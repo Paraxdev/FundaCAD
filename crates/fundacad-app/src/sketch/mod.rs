@@ -142,6 +142,8 @@ pub struct Editor {
     /// The number a modify tool is waiting for, as typed so far.
     pub entry: Option<String>,
     pub offset: Option<tools::OffsetPick>,
+    /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
+    pub offset_chain: bool,
     /// Fillet's two lines, waiting for the radius.
     pub fillet: Option<(String, String)>,
     pub mirror: Option<tools::Mirror>,
@@ -261,6 +263,7 @@ impl Editor {
             first: None,
             entry: None,
             offset: None,
+            offset_chain: true,
             fillet: None,
             mirror: None,
             hot: None,

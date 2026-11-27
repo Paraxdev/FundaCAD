@@ -42,6 +42,9 @@ impl MirrorView {
     }
 }
 
+/// An offset copy: its source's id, its shape and whether its radius moves by -value.
+type OffsetCopy = (String, Value, bool);
+
 const FILLET_RADIUS: f64 = 2.0;
 const APART: f64 = 1e-4;
 /// The keys a move rewrites, so a size held by a parameter keeps it.
@@ -87,7 +90,7 @@ impl Editor {
     /// FundaCAD 1's prompt for what the tool wants now.
     pub fn prompt(&self) -> String {
         if self.offset.is_some() {
-            return t("sketch.offset.pickSide");
+            return format!("{} · C {}", t("sketch.offset.pickSide"), t("sketch.offset.chain"));
         }
         if self.tool == Tool::Move && !self.clicks.is_empty() {
             return t("sketch.modify.clickDestination");
@@ -99,7 +102,7 @@ impl Editor {
     pub fn picked(&self) -> Vec<String> {
         let mut out: Vec<String> = self.first.iter().cloned().collect();
         out.extend(self.fillet.iter().flat_map(|(a, b)| [a.clone(), b.clone()]));
-        out.extend(self.offset.iter().map(|o| o.id.clone()));
+        out.extend(self.offset.iter().flat_map(|o| self.offset_sources(&o.id)));
         if let Some(m) = &self.mirror {
             out.extend(m.objects.iter().cloned());
             out.extend(m.line.iter().filter_map(|l| l.0.clone()));
@@ -328,6 +331,49 @@ impl Editor {
         }
     }
 
+    /// Every shape in document order with its id, as the chain walk reads them.
+    fn all_shapes(&self) -> (Vec<String>, Vec<Value>) {
+        self.entities
+            .iter()
+            .filter_map(|e| e.get("id").and_then(Value::as_str))
+            .filter_map(|id| Some((id.to_string(), self.shape(id)?)))
+            .unzip()
+    }
+
+    /// The offset copies of `id` with each one's source and flip, and whether the offset constraint can link them:
+    /// the whole chain under Chain Selection, falling back to the one curve for a lone curve or a junction.
+    pub(super) fn offset_copies(&self, id: &str, dist: f64) -> Option<(Vec<OffsetCopy>, bool)> {
+        if dist.abs() < 1e-6 {
+            return None;
+        }
+        if self.offset_chain {
+            let (ids, shapes) = self.all_shapes();
+            if let Some(pieces) = ids.iter().position(|i| i == id).and_then(|k| modify::offset_chain(&shapes, k, dist)) {
+                return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), true));
+            }
+        }
+        let (copy, linked) = modify::offset(&self.shape(id)?, dist)?;
+        Some((vec![(id.to_string(), copy, false)], linked))
+    }
+
+    /// The curves an offset of `id` takes, the chain through it under Chain Selection.
+    fn offset_sources(&self, id: &str) -> Vec<String> {
+        if !self.offset_chain {
+            return vec![id.to_string()];
+        }
+        let (ids, shapes) = self.all_shapes();
+        ids.iter().position(|i| i == id).map_or_else(
+            || vec![id.to_string()],
+            |k| modify::chain_members(&shapes, k).into_iter().map(|j| ids[j].clone()).collect(),
+        )
+    }
+
+    /// Flips Chain Selection, FundaCAD 1's toggle in the Offset menu.
+    pub fn toggle_offset_chain(&mut self) {
+        self.offset_chain = !self.offset_chain;
+        self.notice = Some(t(if self.offset_chain { "sketch.offset.chainOn" } else { "sketch.offset.chainOff" }));
+    }
+
     fn commit_offset(&mut self) -> Option<String> {
         let typed = self.entry.as_deref().filter(|s| !s.trim().is_empty());
         if let Some(s) = typed {
@@ -347,21 +393,26 @@ impl Editor {
             return None;
         }
         let dist = o.side * o.mag;
-        let Some((copy, linked)) = self.shape(&o.id).and_then(|s| modify::offset(&s, dist)) else {
+        let Some((copies, linked)) = self.offset_copies(&o.id, dist) else {
             self.notice = Some(t("sketch.offset.collapse"));
             self.cancel_modify();
             return None;
         };
         self.cancel_modify();
-        let ty = copy["type"].as_str().unwrap_or_default().to_string();
-        let construction = self.doc_construction(&o.id);
-        let id = self.push_shape(copy, construction);
-        if linked {
-            let pairs: Vec<Value> = if ty == "rectangle" {
-                (0..4).map(|k| json!({"src": format!("{}~{k}", o.id), "cpy": format!("{id}~{k}")})).collect()
+        let mut pairs: Vec<Value> = Vec::new();
+        for (src, copy, flip) in copies {
+            let ty = copy["type"].as_str().unwrap_or_default().to_string();
+            let construction = self.doc_construction(&src);
+            let id = self.push_shape(copy, construction);
+            if ty == "rectangle" {
+                pairs.extend((0..4).map(|k| json!({"src": format!("{src}~{k}"), "cpy": format!("{id}~{k}")})));
+            } else if flip {
+                pairs.push(json!({"src": src, "cpy": id, "flip": true}));
             } else {
-                vec![json!({"src": o.id, "cpy": id})]
-            };
+                pairs.push(json!({"src": src, "cpy": id}));
+            }
+        }
+        if linked {
             let cid = fresh_id("d", &self.taken());
             self.constraints.push(json!({"type": "offset", "pairs": pairs, "value": dist, "id": cid}));
         } else {
@@ -515,6 +566,7 @@ impl Editor {
             }
             "escape" => self.cancel_modify(),
             "backspace" => drop(text.pop()),
+            "c" if self.offset.is_some() => self.toggle_offset_chain(),
             _ => {
                 if let Some(c) = ch.filter(|c| c.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-')) {
                     text.push_str(c);
@@ -540,8 +592,7 @@ impl Editor {
     /// What the modify tool would add or change, as document JSON.
     pub fn modify_preview(&self) -> Vec<Value> {
         if let Some(o) = &self.offset {
-            let src = self.shape(&o.id);
-            return src.and_then(|s| modify::offset(&s, o.side * o.mag)).filter(|_| o.mag > 1e-6).map(|(c, _)| c).into_iter().collect();
+            return self.offset_copies(&o.id, o.side * o.mag).map_or_else(Vec::new, |(c, _)| c.into_iter().map(|c| c.1).collect());
         }
         if let Some(m) = &self.mirror {
             let Some((line_id, a, b)) = &m.line else { return Vec::new() };

@@ -1,6 +1,7 @@
 //! The modify tools' geometry, FundaCAD 1's sketch/modify.ts, mirror.ts and pattern.ts translated: trim, extend,
 //! fillet, offset, reflect and translate. Shapes go in and come out as .funda JSON without ids.
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
 use fundacad_sketch::geom::{ccw_delta, circumcenter, v};
@@ -440,6 +441,241 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
         }
         _ => None,
     }
+}
+
+/// One curve of an offset chain: its source's index, the copy and whether the copy's radius moves by -value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChainPiece {
+    pub src: usize,
+    pub shape: Value,
+    pub flip: bool,
+}
+
+/// A chain member in walk order. `ccw` is for arcs: whether the walk runs along the arc's CCW sweep.
+#[derive(Clone, Copy, Debug)]
+struct Member {
+    i: usize,
+    from: DVec2,
+    to: DVec2,
+    ccw: bool,
+    arc: Option<ArcGeom>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Off {
+    Line { src: usize, a: DVec2, b: DVec2, dir: DVec2 },
+    Arc { src: usize, a: DVec2, b: DVec2, c: DVec2, r: f64, ccw: bool, flip: bool },
+}
+
+impl Off {
+    fn set_b(&mut self, p: DVec2) {
+        match self {
+            Off::Line { b, .. } | Off::Arc { b, .. } => *b = p,
+        }
+    }
+    fn set_a(&mut self, p: DVec2) {
+        match self {
+            Off::Line { a, .. } | Off::Arc { a, .. } => *a = p,
+        }
+    }
+}
+
+/// Past this multiple of the distance a corner is left butted, nearly collinear lines meet arbitrarily far away.
+const MITER_LIMIT: f64 = 4.0;
+
+fn ends(e: &Value) -> (DVec2, DVec2) {
+    (pt(e, "x1", "y1"), pt(e, "x2", "y2"))
+}
+
+fn is_chain(e: &Value) -> bool {
+    matches!(ty(e), "line" | "arc")
+}
+
+type Key = (i64, i64);
+
+fn key(p: DVec2) -> Key {
+    fundacad_sketch::geom::coinc_key(p.x, p.y)
+}
+
+/// The simple chain of lines and arcs joined end to end through `index`, in walk order, and whether it closes. None
+/// for a lone curve or at a junction, where more than two curves share an end.
+fn chain_walk(shapes: &[Value], index: usize) -> Option<(Vec<Member>, bool)> {
+    if !shapes.get(index).is_some_and(is_chain) {
+        return None;
+    }
+    let mut touch: HashMap<Key, Vec<usize>> = HashMap::new();
+    for (i, e) in shapes.iter().enumerate().filter(|(_, e)| is_chain(e)) {
+        let (a, b) = ends(e);
+        for k in [key(a), key(b)] {
+            touch.entry(k).or_default().push(i);
+        }
+    }
+    let mut comp = BTreeSet::new();
+    let mut stack = vec![index];
+    while let Some(i) = stack.pop() {
+        if !comp.insert(i) {
+            continue;
+        }
+        let (a, b) = ends(&shapes[i]);
+        for k in [key(a), key(b)] {
+            let arr = &touch[&k];
+            if arr.len() > 2 {
+                return None;
+            }
+            stack.extend(arr.iter().filter(|&&j| j != i));
+        }
+    }
+    if comp.len() < 2 {
+        return None;
+    }
+    let free = |p: DVec2| touch[&key(p)].len() == 1;
+    let start = comp.iter().find_map(|&i| {
+        let (a, b) = ends(&shapes[i]);
+        if free(a) {
+            Some((i, key(a)))
+        } else if free(b) {
+            Some((i, key(b)))
+        } else {
+            None
+        }
+    });
+    let closed = start.is_none();
+    let (mut cur, mut cur_key) = start.unwrap_or_else(|| {
+        let i = comp.first().copied().unwrap_or(index);
+        (i, key(ends(&shapes[i]).0))
+    });
+    let mut path = Vec::new();
+    let mut used = HashSet::new();
+    while used.insert(cur) {
+        let e = &shapes[cur];
+        let (p1, p2) = ends(e);
+        let (from, to) = if key(p1) == cur_key { (p1, p2) } else { (p2, p1) };
+        let (mut ccw, mut arc) = (true, None);
+        if ty(e) == "arc" {
+            let g = arc_geom(p1, p2, pt(e, "mx", "my"))?;
+            let s = polar(g.c, g.r, g.start);
+            ccw = from.distance(s) <= to.distance(s);
+            arc = Some(g);
+        }
+        path.push(Member { i: cur, from, to, ccw, arc });
+        cur_key = key(to);
+        match touch[&cur_key].iter().find(|&&j| j != cur && !used.contains(&j)) {
+            Some(&j) => cur = j,
+            None => break,
+        }
+    }
+    (path.len() >= 2).then_some((path, closed))
+}
+
+/// The indices of the chain through `index`, or just `index` for a lone curve or a junction.
+pub fn chain_members(shapes: &[Value], index: usize) -> Vec<usize> {
+    chain_walk(shapes, index).map_or_else(|| vec![index], |(p, _)| p.iter().map(|m| m.i).collect())
+}
+
+fn line_circle_intersect(a: DVec2, b: DVec2, c: DVec2, r: f64) -> Vec<DVec2> {
+    let d = b - a;
+    let f = a - c;
+    let (qa, qb, qc) = (d.dot(d), 2.0 * f.dot(d), f.dot(f) - r * r);
+    let disc = qb * qb - 4.0 * qa * qc;
+    if qa < 1e-18 || disc < 0.0 {
+        return Vec::new();
+    }
+    let s = disc.sqrt();
+    vec![a + d * ((-qb - s) / (2.0 * qa)), a + d * ((-qb + s) / (2.0 * qa))]
+}
+
+/// A CW sweep comes out as the same arc from the other end, an arc carries no direction.
+fn arc_from_ends(c: DVec2, r: f64, a: DVec2, b: DVec2, ccw: bool) -> Option<Value> {
+    let ang = |p: DVec2| (p.y - c.y).atan2(p.x - c.x);
+    let (s, e) = (ang(a), ang(b));
+    let delta = if ccw { ccw_delta(s, e) } else { ccw_delta(e, s) };
+    (delta >= 1e-9).then(|| arc_json(c, r, if ccw { s } else { e }, delta))
+}
+
+/// FundaCAD 1's offsetChain: the chain of lines and arcs through `index` offset as one with its corners joined, `dist`
+/// signed as `offset` signs it for the picked curve alone. None for a lone curve or a junction, where the caller falls
+/// back to `offset`, or when the distance swallows the whole chain.
+pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<ChainPiece>> {
+    let (path, closed) = chain_walk(shapes, index)?;
+    let value = dist;
+    let mut dist = dist;
+    if let Some(m) = path.iter().find(|m| m.i == index) {
+        let backwards = m.from.distance(ends(&shapes[m.i]).0) > 1e-9;
+        if if m.arc.is_none() { backwards } else { m.ccw } {
+            dist = -dist;
+        }
+    }
+    // Members shift left of the walk, the left normal of a CCW arc points at its centre.
+    let offset_one = |m: &Member| -> Option<Off> {
+        let Some(g) = m.arc else {
+            let dir = (m.to - m.from).normalize_or_zero();
+            let n = d2(-dir.y, dir.x) * dist;
+            return Some(Off::Line { src: m.i, a: m.from + n, b: m.to + n, dir });
+        };
+        let dr = if m.ccw { -dist } else { dist };
+        let r = g.r + dr;
+        if r < 1e-3 {
+            return None;
+        }
+        let at = |p: DVec2| polar(g.c, r, (p.y - g.c.y).atan2(p.x - g.c.x));
+        Some(Off::Arc { src: m.i, a: at(m.from), b: at(m.to), c: g.c, r, ccw: m.ccw, flip: (dr - value).abs() > 1e-12 })
+    };
+    // The root nearest the original corner keeps a line and arc join on the right branch.
+    let join = |s0: &mut Off, s1: &mut Off, corner: DVec2| {
+        let cands = match (*s0, *s1) {
+            (Off::Line { a, b, .. }, Off::Line { a: c, b: d, .. }) => line_intersect(a, b, c, d).into_iter().collect(),
+            (Off::Line { a, b, .. }, Off::Arc { c, r, .. }) | (Off::Arc { c, r, .. }, Off::Line { a, b, .. }) => {
+                line_circle_intersect(a, b, c, r)
+            }
+            (Off::Arc { c, r, .. }, Off::Arc { c: c2, r: r2, .. }) => circle_circle_intersect(c, r, c2, r2),
+        };
+        let Some(best) = cands.into_iter().min_by(|p, q| p.distance(corner).total_cmp(&q.distance(corner))) else { return };
+        if best.distance(corner) <= MITER_LIMIT * dist.abs() + 1e-9 {
+            s0.set_b(best);
+            s1.set_a(best);
+        }
+    };
+    // An inward offset past the smallest feature turns lines backwards, those are dropped and the gap joined again.
+    let mut live = path.clone();
+    let mut offs: Vec<Off> = Vec::new();
+    for _ in 0..=path.len() {
+        let built: Vec<Option<Off>> = live.iter().map(offset_one).collect();
+        live = live.iter().zip(&built).filter(|(_, o)| o.is_some()).map(|(m, _)| *m).collect();
+        offs = built.into_iter().flatten().collect();
+        if offs.is_empty() {
+            return None;
+        }
+        let last = offs.len() - 1;
+        for k in 0..last {
+            let (l, r) = offs.split_at_mut(k + 1);
+            join(&mut l[k], &mut r[0], live[k].to);
+        }
+        if closed && last > 0 {
+            let (l, r) = offs.split_at_mut(last);
+            join(&mut r[0], &mut l[0], live[last].to);
+        }
+        let reversed: Vec<usize> = offs
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| matches!(o, Off::Line { a, b, dir, .. } if (*b - *a).dot(*dir) < 0.0))
+            .map(|(k, _)| k)
+            .collect();
+        if reversed.is_empty() {
+            break;
+        }
+        live = live.iter().enumerate().filter(|(k, _)| !reversed.contains(k)).map(|(_, m)| *m).collect();
+        if live.is_empty() {
+            return None;
+        }
+    }
+    let pieces: Vec<ChainPiece> = offs
+        .into_iter()
+        .filter_map(|o| match o {
+            Off::Line { src, a, b, .. } => Some(ChainPiece { src, shape: line_json(a, b), flip: false }),
+            Off::Arc { src, a, b, c, r, ccw, flip } => arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip }),
+        })
+        .collect();
+    (!pieces.is_empty()).then_some(pieces)
 }
 
 /// Every point of a shape through `f`, the angle of a rectangle or polygon through `turn`.
