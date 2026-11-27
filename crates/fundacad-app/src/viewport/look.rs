@@ -90,3 +90,12 @@ pub fn linear(rgb: u32, alpha: f32) -> [f32; 4] {
     };
     [c(16), c(8), c(0), alpha]
 }
+
+/// edgeLines.ts faded: a tangent edge's colour, its own this far toward a mid grey, mixed in linear light as
+/// THREE.Color.lerp does.
+pub fn faint(rgb: u32) -> [f32; 4] {
+    const TOWARD: u32 = 0x76808a;
+    const MIX: f32 = 0.6;
+    let (a, b) = (linear(rgb, 1.0), linear(TOWARD, 1.0));
+    [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * MIX)
+}

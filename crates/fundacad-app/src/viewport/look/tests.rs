@@ -65,3 +65,13 @@ fn the_wire_colour_is_linearised() {
     assert_eq!(linear(0xffffff, 0.5), [1.0, 1.0, 1.0, 0.5]);
     assert_eq!(linear(0, 1.0)[0], 0.0);
 }
+
+#[test]
+fn a_faint_edge_is_its_colour_most_of_the_way_to_grey() {
+    let (idle, grey, f) = (linear(EDGE_IDLE, 1.0), linear(0x76808a, 1.0), faint(EDGE_IDLE));
+    for i in 0..3 {
+        assert!((f[i] - (idle[i] * 0.4 + grey[i] * 0.6)).abs() < 1e-6);
+        assert!(f[i] > idle[i] && f[i] < grey[i]);
+    }
+    assert_eq!(f[3], 1.0);
+}
