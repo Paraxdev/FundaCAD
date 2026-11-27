@@ -46,6 +46,7 @@ impl MirrorView {
 type OffsetCopy = (String, Value, bool);
 
 const FILLET_RADIUS: f64 = 2.0;
+const CHAMFER_DISTANCE: f64 = 2.0;
 const APART: f64 = 1e-4;
 /// The keys a move rewrites, so a size held by a parameter keeps it.
 const POINT_KEYS: [&str; 10] = ["x1", "y1", "x2", "y2", "mx", "my", "x", "y", "points", "poles"];
@@ -263,7 +264,19 @@ impl Editor {
                 self.drop_separated_joins(&[&id]);
                 self.done()
             }
-            Tool::Fillet => {
+            Tool::Break => {
+                let id = hit?;
+                if self.guard(&id) {
+                    return None;
+                }
+                let pieces = self.solved_of(&id).map(|e| modify::break_at(e, at)).unwrap_or_default();
+                if pieces.is_empty() {
+                    return None;
+                }
+                self.replace(&id, pieces);
+                self.done()
+            }
+            Tool::Fillet | Tool::Chamfer => {
                 let id = hit?;
                 if self.guard(&id) || !matches!(self.solved_of(&id), Some(Entity::Line { .. })) || self.fillet.is_some() {
                     return None;
@@ -510,6 +523,19 @@ impl Editor {
         self.done()
     }
 
+    fn apply_chamfer(&mut self, d: f64) -> Option<String> {
+        let (a, b) = self.fillet.take()?;
+        self.first = None;
+        let seg = |id: &str| self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)));
+        let (na, nb, bevel) = modify::chamfer(seg(&a)?, seg(&b)?, d)?;
+        let line = |(p, q): (DVec2, DVec2)| json!({"x1": p.x, "y1": p.y, "x2": q.x, "y2": q.y});
+        self.set_shape(&a, &line(na));
+        self.set_shape(&b, &line(nb));
+        self.drop_separated_joins(&[&a, &b]);
+        self.push_shape(bevel, false);
+        self.done()
+    }
+
     fn mirror_click(&mut self, at: DVec2, hit: Option<String>, tol: f64) {
         let Some(m) = self.mirror.clone() else { return };
         if m.picking_line {
@@ -637,8 +663,12 @@ impl Editor {
                 if matches!(self.tool, Tool::Rotate | Tool::Scale) {
                     return self.commit_transform();
                 }
-                let r = text.trim().parse::<f64>().ok().filter(|r| *r > 0.0).unwrap_or(FILLET_RADIUS);
+                let typed = text.trim().parse::<f64>().ok().filter(|r| *r > 0.0);
                 self.entry = None;
+                if self.tool == Tool::Chamfer {
+                    return self.apply_chamfer(typed.unwrap_or(CHAMFER_DISTANCE));
+                }
+                let r = typed.unwrap_or(FILLET_RADIUS);
                 return self.apply_fillet(r);
             }
             "escape" => {
