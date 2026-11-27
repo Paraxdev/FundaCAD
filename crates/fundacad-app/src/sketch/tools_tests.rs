@@ -78,7 +78,7 @@ fn offset_follows_the_cursor_and_a_typed_sign_picks_the_side() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 5}]));
     e.arm(Tool::Offset);
     assert!(e.click(p(5.0, 0.0), PPM).is_none());
-    assert_eq!(e.prompt(), "Move to pick the side, or type a distance · Enter · Esc");
+    assert_eq!(e.prompt(), "Move to pick the side, or type a distance · Enter · Esc · C Chain Selection");
     e.hover(p(8.0, 0.0), PPM);
     assert_eq!(e.modify_preview()[0]["radius"], 8.0);
     e.entry_key("-", Some("-"));
@@ -258,4 +258,24 @@ fn move_keeps_a_size_held_by_a_parameter() {
     assert!(e.click(p(5.0, 0.0), PPM).is_some());
     assert_eq!(e.entities[0]["radius"], "r");
     assert_eq!(e.entities[0]["x"].as_f64(), Some(5.0));
+}
+
+#[test]
+fn offset_takes_the_whole_chain_and_links_each_piece() {
+    let mut e = editor(json!([
+        {"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"id": "l2", "type": "line", "x1": 10, "y1": 0, "x2": 10, "y2": 10}
+    ]));
+    e.arm(Tool::Offset);
+    e.click(p(5.0, 0.0), PPM);
+    assert_eq!(e.picked(), ["l1", "l2"]);
+    e.hover(p(5.0, 2.0), PPM);
+    assert_eq!(e.modify_preview().len(), 2);
+    e.entry_key("c", Some("c"));
+    assert!(!e.offset_chain);
+    assert_eq!(e.modify_preview().len(), 1);
+    e.entry_key("c", Some("c"));
+    assert!(e.click(p(5.0, 2.0), PPM).is_some());
+    assert_eq!(ids(&e), ["l1", "l2", "line1", "line2"]);
+    assert_eq!(e.constraints[0]["pairs"], json!([{"src": "l1", "cpy": "line1"}, {"src": "l2", "cpy": "line2"}]));
 }
