@@ -458,6 +458,15 @@ impl Viewport {
         cx.notify();
     }
 
+    pub fn sketch_mirror(&self) -> Option<crate::sketch::tools::MirrorView> {
+        self.sketch.as_ref()?.mirror_view()
+    }
+
+    /// A Mirror panel action on the open sketch, committed as an undo step when it applied the mirror.
+    pub fn sketch_mirror_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
+        self.sketch_do(cx, f);
+    }
+
     /// Finishes the sketch and extrudes every closed area of it.
     pub fn sketch_extrude(&mut self, revolve: bool, cx: &mut Context<Self>) {
         let Some(e) = &self.sketch else { return };
