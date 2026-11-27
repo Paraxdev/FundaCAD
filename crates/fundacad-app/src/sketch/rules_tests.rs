@@ -94,6 +94,9 @@ fn every_tool_has_fundacad_1_prompt() {
         Tool::Fillet,
         Tool::Mirror,
         Tool::Move,
+        Tool::Copy,
+        Tool::Rotate,
+        Tool::Scale,
     ];
     let rules = super::ONE_LINE.iter().chain(super::TWO_LINES).map(|k| Tool::Constrain(k));
     for t in tools.into_iter().chain(rules) {

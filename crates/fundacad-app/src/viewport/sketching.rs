@@ -682,7 +682,12 @@ impl Viewport {
         }
         if let (Some(text), Some(c)) = (&e.entry, &e.cursor) {
             if let Some(s) = self.to_screen(e.plane.to_3d(c.p).as_vec3()) {
-                let what = if e.offset.is_some() { i18n::t("tool.offset") } else { "R".to_string() };
+                let what = match e.tool {
+                    _ if e.offset.is_some() => i18n::t("tool.offset"),
+                    Tool::Rotate => i18n::t("tool.rotate"),
+                    Tool::Scale => i18n::t("tool.scale"),
+                    _ => "R".to_string(),
+                };
                 layer = layer.child(
                     div()
                         .absolute()
@@ -909,6 +914,9 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("fillet-sketch", "tool.fillet", Tool::Fillet),
         ("mirror-sketch", "tool.mirror", Tool::Mirror),
         ("move-sketch", "tool.moveRotate", Tool::Move),
+        ("copy-sketch", "tool.copy", Tool::Copy),
+        ("rotate-sketch", "tool.rotate", Tool::Rotate),
+        ("scale-sketch", "tool.scale", Tool::Scale),
     ];
     for (id, label, tool) in tools {
         let v = viewport.clone();
