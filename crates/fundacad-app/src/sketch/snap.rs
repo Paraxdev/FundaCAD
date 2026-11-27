@@ -83,11 +83,9 @@ pub fn candidates(entities: &[Entity]) -> Vec<Cand> {
     out
 }
 
-/// A grid step that is a round number near 20 pixels.
+/// The drawn grid's step, FundaCAD 1 snaps to the lattice on screen.
 pub fn grid_step(px_per_mm: f64) -> f64 {
-    let want = 20.0 / px_per_mm.max(1e-9);
-    let base = 10f64.powf(want.log10().floor());
-    [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * base).find(|s| *s >= want).unwrap_or(base * 10.0)
+    super::grid::snap_step(1.0 / px_per_mm.max(1e-9))
 }
 
 /// The best snap of `raw` within `PIXEL_TOL` pixels: a point by priority then distance, else alignment with points,

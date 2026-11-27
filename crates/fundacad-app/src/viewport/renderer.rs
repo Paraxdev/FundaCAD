@@ -118,6 +118,8 @@ pub struct Overlay {
     /// The idle edge outlines.
     pub edges: bool,
     pub grid: Option<super::ground::Grid>,
+    /// The open sketch's grid, added onto what is under it and tested against the model's depth.
+    pub sketch_grid: Vec<DatumVertex>,
     /// The origin triad's ghost, drawn over the model, and its solid part, tested against it.
     pub triad: [Vec<DatumVertex>; 2],
 }
@@ -184,6 +186,8 @@ pub struct Renderer {
     cap_pipeline: wgpu::RenderPipeline,
     /// Datums tested against the model's depth, and over it.
     datum_pipelines: [wgpu::RenderPipeline; 2],
+    /// Datum triangles added onto the colour under them, tested against the model's depth.
+    additive_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     body_layout: wgpu::BindGroupLayout,
@@ -344,7 +348,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let datum_pipelines = [wgpu::CompareFunction::Less, wgpu::CompareFunction::Always].map(|compare| {
+        let datum_pipeline = |compare, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("viewport datums"),
                 layout: Some(&datum_layout),
@@ -367,14 +371,22 @@ impl Renderer {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
                 cache: None,
             })
-        });
+        };
+        let datum_pipelines = [wgpu::CompareFunction::Less, wgpu::CompareFunction::Always]
+            .map(|compare| datum_pipeline(compare, wgpu::BlendState::ALPHA_BLENDING));
+        let add = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let additive_pipeline = datum_pipeline(wgpu::CompareFunction::Less, wgpu::BlendState { color: add, alpha: add });
         let line_pipeline = super::wire::pipeline(
             &device,
             &datum_layout,
@@ -421,6 +433,7 @@ impl Renderer {
             count_pipeline,
             cap_pipeline,
             datum_pipelines,
+            additive_pipeline,
             uniforms,
             bind_group,
             body_layout,
@@ -712,6 +725,7 @@ impl Renderer {
             })
         };
         let datums = triangles(&overlay.datums);
+        let sketch_grid = triangles(&overlay.sketch_grid);
         let triad = overlay.triad.each_ref().map(|v| triangles(v));
         // scene.ts draws the grid in the transparent list ahead of see through bodies and behind solid ones' depth.
         let grid_first = overlay.look.blended();
@@ -769,6 +783,12 @@ impl Renderer {
                 pass.set_pipeline(&self.grid_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.draw(0..6, 0..1);
+            }
+            if let Some(buffer) = &sketch_grid {
+                pass.set_pipeline(&self.additive_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..overlay.sketch_grid.len() as u32, 0..1);
             }
             if overlay.look.wire() || overlay.edges {
                 pass.set_pipeline(&self.line_pipeline);
