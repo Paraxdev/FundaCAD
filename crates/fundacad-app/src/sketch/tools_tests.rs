@@ -325,3 +325,71 @@ fn a_chained_offset_with_a_flipped_arc_solves_in_place_and_links_every_piece() {
         assert!((arc_radius(&e, copy) - r).abs() < 1e-6, "{typed}");
     }
 }
+
+#[test]
+fn copy_adds_a_moved_shape_under_a_new_id_and_keeps_construction() {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 2, "construction": true}]));
+    e.selected = Some("c1".into());
+    e.arm(Tool::Copy);
+    e.click(p(0.0, 0.0), PPM);
+    assert_eq!(e.prompt(), "Click the destination point");
+    assert!(e.click(p(10.0, 0.0), PPM).is_some());
+    assert_eq!(e.entities.len(), 2);
+    assert_eq!(e.entities[0]["x"].as_f64(), Some(0.0));
+    let copy = &e.entities[1];
+    assert_ne!(copy["id"], "c1");
+    assert_eq!((copy["x"].as_f64(), copy["construction"].as_bool()), (Some(10.0), Some(true)));
+    assert_eq!(e.selected.as_deref(), copy["id"].as_str());
+}
+
+#[test]
+fn rotate_takes_a_centre_then_a_typed_angle_and_keeps_a_parameter_size() {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 10, "y": 0, "radius": "r"}]));
+    e.params.insert("r".into(), 2.0);
+    e.resolve(false);
+    e.arm(Tool::Rotate);
+    assert!(e.click(p(0.0, 0.0), PPM).is_none());
+    assert!(e.notice.take().is_some());
+    e.selected = Some("c1".into());
+    e.arm(Tool::Rotate);
+    e.click(p(0.0, 0.0), PPM);
+    assert_eq!(e.prompt(), "Rotate: type an angle in degrees");
+    for c in ["9", "0"] {
+        e.entry_key(c, Some(c));
+    }
+    assert_eq!(e.modify_preview().len(), 1);
+    assert!(e.entry_key("enter", None).is_some());
+    let c = &e.entities[0];
+    assert!(c["x"].as_f64().unwrap().abs() < 1e-9 && (c["y"].as_f64().unwrap() - 10.0).abs() < 1e-9);
+    assert_eq!(c["radius"], "r");
+    assert!(e.clicks.is_empty() && e.entry.is_none());
+}
+
+#[test]
+fn scale_takes_a_base_then_a_factor_and_esc_drops_the_base() {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 2, "y": 0, "radius": 1}]));
+    e.selected = Some("c1".into());
+    e.arm(Tool::Scale);
+    e.click(p(0.0, 0.0), PPM);
+    e.entry_key("escape", None);
+    assert!(e.clicks.is_empty() && e.entry.is_none());
+    e.click(p(0.0, 0.0), PPM);
+    assert_eq!(e.prompt(), "Scale: type a factor (e.g. 2 or 0.5)");
+    assert!(e.entry_key("enter", None).is_none(), "nothing typed yet");
+    e.entry_key("3", Some("3"));
+    assert!(e.entry_key("enter", None).is_some());
+    assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["radius"].as_f64()), (Some(6.0), Some(3.0)));
+}
+
+#[test]
+fn scale_reads_a_polygon_radius_parameter_instead_of_dropping_it() {
+    let mut e = editor(json!([{"id": "p1", "type": "polygon", "x": 2, "y": 0, "radius": "r", "sides": 6, "angle": 0}]));
+    e.params.insert("r".into(), 1.5);
+    e.resolve(false);
+    e.selected = Some("p1".into());
+    e.arm(Tool::Scale);
+    e.click(p(0.0, 0.0), PPM);
+    e.entry_key("2", Some("2"));
+    assert!(e.entry_key("enter", None).is_some());
+    assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["radius"].as_f64()), (Some(4.0), Some(3.0)));
+}
