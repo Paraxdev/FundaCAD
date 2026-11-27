@@ -39,6 +39,10 @@ struct Uniforms {
     grid: [[f32; 4]; 2],
     grid_minor: [f32; 4],
     grid_major: [f32; 4],
+    /// The colour of the tangent edges in the line list, linear.
+    edge_faint: [f32; 4],
+    /// wire::uniform.
+    line: [f32; 4],
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -153,7 +157,7 @@ struct GpuBody {
     vertex_count: usize,
     indices: wgpu::Buffer,
     index_count: u32,
-    /// The body's edges as a line list, for the wireframe.
+    /// The body's edges as wire::Segment instances.
     edges: wgpu::Buffer,
     edge_count: u32,
 }
@@ -501,7 +505,7 @@ impl Renderer {
         };
         let mut edges = super::wire::segments(&body.source);
         let edge_count = edges.len();
-        edges.resize(edge_count.max(2), [0.0; 3]);
+        edges.resize(edge_count.max(1), Default::default());
         GpuBody {
             source: body.source.clone(),
             vertices: init("body vertices", bytemuck::cast_slice(&body.vertices), wgpu::BufferUsages::VERTEX),
@@ -666,6 +670,7 @@ impl Renderer {
             return self.texture_index;
         }
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
+        let edge = if overlay.look.wire() { look::EDGE_WIRE } else { look::EDGE_IDLE };
         let uniforms = Uniforms {
             view_proj: (camera.projection(aspect) * camera.view()).to_cols_array_2d(),
             eye: camera.eye().extend(1.0).into(),
@@ -675,10 +680,12 @@ impl Renderer {
             hatch: hatch(self.scale),
             view_up: camera.view().inverse().y_axis.truncate().extend(0.0).into(),
             look: overlay.look.uniform(),
-            edge: look::linear(if overlay.look.wire() { look::EDGE_WIRE } else { look::EDGE_IDLE }, 1.0),
+            edge: look::linear(edge, 1.0),
+            edge_faint: look::faint(edge),
             grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
+            line: super::wire::uniform(self.scale, size.width.0 as u32, size.height.0 as u32),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let mut capped = vec![false; self.bodies.len()];
@@ -775,7 +782,7 @@ impl Renderer {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 for body in self.bodies.iter().filter(|b| b.edge_count > 0) {
                     pass.set_vertex_buffer(0, body.edges.slice(..));
-                    pass.draw(0..body.edge_count, 0..1);
+                    pass.draw(0..6, 0..body.edge_count);
                 }
             }
             if let Some(buffer) = &datums {
