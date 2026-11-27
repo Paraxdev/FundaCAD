@@ -1,4 +1,4 @@
-use super::Foot;
+use super::{fit, Fit, Foot};
 
 #[test]
 fn the_foot_toggles_read_their_own_state_and_measure_is_no_toggle() {
@@ -7,6 +7,15 @@ fn the_foot_toggles_read_their_own_state_and_measure_is_no_toggle() {
     let section = Foot { isolate: false, section: true };
     assert_eq!(["Isolate", "Section View", "Measure"].map(|l| section.on(l)), [Some(false), Some(true), None]);
     assert_eq!(Foot::default().on("Sketch"), None);
+}
+
+#[test]
+fn the_rail_compacts_before_it_scrolls() {
+    // The sketch rail: Search, Exit Sketching and 18 entries over the Construction foot.
+    let at = |h| fit(h, 20, 1);
+    assert_eq!(at(1000.), Fit { compact: false, scrolls: false });
+    assert_eq!(at(800.), Fit { compact: true, scrolls: false });
+    assert_eq!(at(640.), Fit { compact: true, scrolls: true });
 }
 
 mod model {
