@@ -151,6 +151,31 @@ fn mirror_across_the_origin_axis_and_a_mirrored_line_leaves_the_objects() {
 }
 
 #[test]
+fn the_mirror_panel_names_its_fields_and_clears_or_removes_them() {
+    let mut e = editor(json!([
+        {"id": "c1", "type": "circle", "x": 5, "y": 3, "radius": 1},
+        {"id": "c2", "type": "circle", "x": 9, "y": 3, "radius": 1}
+    ]));
+    assert!(e.mirror_view().is_none());
+    e.arm(Tool::Mirror);
+    e.click(p(5.0, 4.0), PPM);
+    e.click(p(9.0, 4.0), PPM);
+    e.mirror_activate(true);
+    e.click(p(30.0, 0.0), PPM);
+    let v = e.mirror_view().unwrap();
+    assert_eq!((v.objects.len(), v.line.as_deref(), v.picking_line, v.ready()), (2, Some("X axis"), false, true));
+    e.mirror_remove(false, 0);
+    assert_eq!(e.mirror.as_ref().unwrap().objects, ["c2"]);
+    e.mirror_remove(true, 0);
+    assert!(!e.mirror_view().unwrap().ready());
+    e.mirror_clear(false);
+    let v = e.mirror_view().unwrap();
+    assert!(v.objects.is_empty() && !v.picking_line);
+    e.mirror_clear(true);
+    assert!(e.mirror_view().unwrap().picking_line);
+}
+
+#[test]
 fn move_needs_a_selection_then_two_clicks() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 2}]));
     e.arm(Tool::Move);

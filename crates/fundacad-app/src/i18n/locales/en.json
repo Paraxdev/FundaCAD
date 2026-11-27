@@ -3324,6 +3324,7 @@
   "ui.pickList.clearAll": "Clear all",
   "ui.pickList.clearAllTip": "Remove every entry",
   "ui.pickList.clickToAdd": "Click geometry to add",
+  "ui.pickList.removeOne": "Remove this one",
   "ui.remove": "Remove",
   "ui.removeNamed": "Remove {name}",
   "ui.switch.off": "Off",
