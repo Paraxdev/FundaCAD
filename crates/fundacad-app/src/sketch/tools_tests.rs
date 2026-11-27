@@ -176,6 +176,27 @@ fn the_mirror_panel_names_its_fields_and_clears_or_removes_them() {
 }
 
 #[test]
+fn mirror_cancel_and_esc_end_the_run_and_give_back_the_selection() {
+    let mut e = editor(json!([
+        {"id": "c1", "type": "circle", "x": 5, "y": 3, "radius": 1},
+        {"id": "c2", "type": "circle", "x": 9, "y": 3, "radius": 1}
+    ]));
+    e.selected = Some("c1".into());
+    e.arm(Tool::Mirror);
+    e.mirror_activate(true);
+    e.click(p(30.0, 0.0), PPM);
+    e.click(p(9.0, 4.0), PPM);
+    assert!(e.escape());
+    assert!((e.tool, e.mirror_view(), e.selected.as_deref()) == (Tool::Select, None, Some("c1")));
+    e.arm(Tool::Mirror);
+    assert!(e.escape());
+    assert!((e.tool, e.mirror_view(), e.selected.as_deref()) == (Tool::Select, None, Some("c1")));
+    e.arm(Tool::Mirror);
+    e.mirror_cancel();
+    assert!(e.mirror.is_none() && e.selected.as_deref() == Some("c1"));
+}
+
+#[test]
 fn move_needs_a_selection_then_two_clicks() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 2}]));
     e.arm(Tool::Move);
