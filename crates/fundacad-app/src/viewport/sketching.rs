@@ -504,10 +504,12 @@ impl Viewport {
         let step = sketch::grid::step(mm_per_px);
         let lines = sketch::grid::lines(e.plane.to_2d(self.camera.target.as_dvec3()), step, sketch::grid::reach(mm_per_px, diagonal));
         let view = draw::View::new(&self.camera, size.height.as_f32());
+        let lift = e.plane.n * sketch::grid::lift(mm_per_px);
+        let at = |p: DVec2| (e.plane.to_3d(p) + lift).as_vec3();
         for (segs, hex) in [(&lines.minor, sketch::grid::MINOR), (&lines.major, sketch::grid::MAJOR)] {
             let color = draw::linear(hex, 1.0);
             for (a, b) in segs {
-                draw::line(&mut out, &view, e.plane.to_3d(*a).as_vec3(), e.plane.to_3d(*b).as_vec3(), 1.0, color);
+                draw::line(&mut out, &view, at(*a), at(*b), 1.0, color);
             }
         }
         out

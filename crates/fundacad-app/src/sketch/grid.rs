@@ -12,6 +12,8 @@ pub const COVER: f64 = 1.5;
 const MAX_LINES: i64 = 512;
 /// A snap lattice finer than this is smaller than a cursor can aim at.
 pub const MIN_SNAP_STEP: f64 = 0.01;
+/// Lift off the plane in pixels, a sketch on a face is coplanar with it and would z-fight.
+pub const LIFT_PX: f64 = 0.75;
 
 pub const MINOR: u32 = 0x2c333a;
 pub const MAJOR: u32 = 0x44505c;
@@ -44,6 +46,12 @@ pub fn step(mm_per_px: f64) -> f64 {
 pub fn snap_step(mm_per_px: f64) -> f64 {
     let s = step(mm_per_px);
     if s.is_finite() && s > 0.0 { s.max(MIN_SNAP_STEP) } else { MIN_SNAP_STEP }
+}
+
+/// The lift along the plane normal in mm for `mm_per_px`.
+pub fn lift(mm_per_px: f64) -> f64 {
+    let l = mm_per_px * LIFT_PX;
+    if l > 0.0 && l.is_finite() { l } else { 0.0 }
 }
 
 /// How far the lattice runs from the view centre in mm.
