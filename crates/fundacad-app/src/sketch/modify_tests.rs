@@ -239,3 +239,18 @@ fn scale_moves_points_from_the_base_and_grows_lengths() {
     let s = scale(&json!({"type": "spline", "points": [{"x": 2, "y": 0}, {"x": 0, "y": 2}]}), p(0.0, 0.0), 3.0);
     assert_eq!(pts(&s, "points"), [p(6.0, 0.0), p(0.0, 6.0)]);
 }
+
+#[test]
+fn rotate_and_scale_treat_a_rectangle_as_centred_so_its_corners_follow() {
+    use fundacad_sketch::geom::rect_corners;
+    let corners = |r: &Value| rect_corners(num(r, "x"), num(r, "y"), num(r, "width"), num(r, "height"), num(r, "angle"));
+    let src = json!({"type": "rectangle", "x": 2, "y": 1, "width": 4, "height": 2, "angle": 0});
+    let want: Vec<DVec2> = corners(&src).iter().map(|c| rotate_point(p(c.x, c.y), p(0.0, 0.0), 90.0)).collect();
+    let got = corners(&rotate(&src, p(0.0, 0.0), 90.0));
+    for w in &want {
+        assert!(got.iter().any(|g| p(g.x, g.y).distance(*w) < 1e-9), "{w} missing from {got:?}");
+    }
+    let scaled = corners(&scale(&src, p(0.0, 0.0), 2.0));
+    assert!(scaled.iter().any(|g| p(g.x, g.y).distance(p(8.0, 4.0)) < 1e-9 && g.x.max(g.y) > 0.0), "{scaled:?}");
+    assert!(scaled.iter().any(|g| p(g.x, g.y).distance(p(0.0, 0.0)) < 1e-9), "{scaled:?}");
+}

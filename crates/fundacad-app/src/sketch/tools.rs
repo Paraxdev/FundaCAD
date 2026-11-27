@@ -155,6 +155,14 @@ impl Editor {
         if let Some(o) = out.as_object_mut() {
             o.remove("id");
             o.remove("construction");
+            // A polygon never reaches the solver, so its parameter names are read here or every tool sees zero.
+            if o.get("type").and_then(Value::as_str) == Some("polygon") {
+                for k in ["x", "y", "radius", "sides", "angle"] {
+                    if let Some(v) = o.get(k).and_then(Value::as_str).and_then(|s| self.params.get(s).copied()) {
+                        o.insert(k.into(), json!(v));
+                    }
+                }
+            }
         }
         Some(out)
     }

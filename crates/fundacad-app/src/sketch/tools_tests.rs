@@ -380,3 +380,16 @@ fn scale_takes_a_base_then_a_factor_and_esc_drops_the_base() {
     assert!(e.entry_key("enter", None).is_some());
     assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["radius"].as_f64()), (Some(6.0), Some(3.0)));
 }
+
+#[test]
+fn scale_reads_a_polygon_radius_parameter_instead_of_dropping_it() {
+    let mut e = editor(json!([{"id": "p1", "type": "polygon", "x": 2, "y": 0, "radius": "r", "sides": 6, "angle": 0}]));
+    e.params.insert("r".into(), 1.5);
+    e.resolve(false);
+    e.selected = Some("p1".into());
+    e.arm(Tool::Scale);
+    e.click(p(0.0, 0.0), PPM);
+    e.entry_key("2", Some("2"));
+    assert!(e.entry_key("enter", None).is_some());
+    assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["radius"].as_f64()), (Some(4.0), Some(3.0)));
+}
