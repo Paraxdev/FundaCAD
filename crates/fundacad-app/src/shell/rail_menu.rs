@@ -39,6 +39,7 @@ pub(super) struct RailState {
     tiles: Spots,
     /// The flyout's tool tiles, what a hold is released over.
     picks: Spots,
+    list: ScrollHandle,
 }
 
 #[derive(Clone)]
@@ -471,7 +472,11 @@ impl Shell {
                             .id("rail-list")
                             .flex_shrink_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            // Note: the list's own wheel handling would act on its whole box, the shadow room too,
+                            // so over the Items card and the view it would scroll along with them, and an occluding
+                            // tile would hide it. The wheel cover below scrolls it instead.
+                            .overflow_y_hidden()
+                            .track_scroll(&self.rail.list)
                             .p(px(SHADOW_ROOM))
                             .m(px(-SHADOW_ROOM))
                             // FundaCAD 1's .scrolls rule: without the bottom overhang the clip ends a gap above the foot.
@@ -483,6 +488,20 @@ impl Shell {
                     )
                     .child(div().flex_none().flex().flex_col().gap(px(gap)).children(foot)),
             )
+            .child(div().absolute().inset_0().on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
+                let list = &this.rail.list;
+                if !scrolls || e.position.y > list.bounds().bottom() {
+                    return;
+                }
+                let mut at = list.offset();
+                let y = (at.y + e.delta.pixel_delta(window.line_height()).y).clamp(-list.max_offset().y, px(0.));
+                if y != at.y {
+                    at.y = y;
+                    list.set_offset(at);
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            })))
             .children(flyout)
     }
 
