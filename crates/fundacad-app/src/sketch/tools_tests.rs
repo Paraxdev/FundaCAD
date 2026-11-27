@@ -279,3 +279,49 @@ fn offset_takes_the_whole_chain_and_links_each_piece() {
     assert_eq!(ids(&e), ["l1", "l2", "line1", "line2"]);
     assert_eq!(e.constraints[0]["pairs"], json!([{"src": "l1", "cpy": "line1"}, {"src": "l2", "cpy": "line2"}]));
 }
+
+/// Lines into an arc at a corner, centre (4.75, 5) and radius 7.25. Tangent joins leave the corner point rank deficient.
+fn u_chain() -> Value {
+    json!([
+        {"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"id": "a1", "type": "arc", "x1": 10, "y1": 0, "x2": 10, "y2": 10, "mx": 12, "my": 5},
+        {"id": "l2", "type": "line", "x1": 10, "y1": 10, "x2": 0, "y2": 10}
+    ])
+}
+
+fn arc_radius(e: &Editor, id: &str) -> f64 {
+    match e.solved.entities.iter().find(|x| x.id() == id) {
+        Some(fundacad_sketch::Entity::Arc { x1, y1, .. }) => (x1 - 4.75).hypot(y1 - 5.0),
+        other => panic!("not an arc: {other:?}"),
+    }
+}
+
+#[test]
+fn a_chained_offset_with_a_flipped_arc_solves_in_place_and_links_every_piece() {
+    for (typed, r) in [("1", 6.25), ("-1", 8.25)] {
+        let mut e = editor(u_chain());
+        let free = e.solved.dof;
+        e.arm(Tool::Offset);
+        e.click(p(5.0, 0.0), PPM);
+        for c in typed.chars() {
+            let s = c.to_string();
+            e.entry_key(&s, Some(&s));
+        }
+        assert!(e.entry_key("enter", None).is_some());
+        let pairs = e.constraints[0]["pairs"].as_array().unwrap().clone();
+        assert_eq!(pairs.len(), 3);
+        assert_eq!(pairs[1]["flip"], true, "{typed}: the arc shrinks for +1 and grows for -1");
+        let before = e.entities.clone();
+        e.resolve(true);
+        assert!(e.solved.ok && e.solved.conflicts.is_empty() && e.solved.over.is_empty(), "{typed}");
+        assert_eq!(e.solved.dof, free + 2, "{typed}: only the two open ends of the copy slide");
+        for (a, b) in before.iter().zip(&e.entities) {
+            for k in ["x1", "y1", "x2", "y2"] {
+                let (a, b) = (a[k].as_f64().unwrap(), b[k].as_f64().unwrap());
+                assert!((a - b).abs() < 1e-6, "{typed}: {k} moved {a} to {b}");
+            }
+        }
+        let copy = pairs[1]["cpy"].as_str().unwrap();
+        assert!((arc_radius(&e, copy) - r).abs() < 1e-6, "{typed}");
+    }
+}
