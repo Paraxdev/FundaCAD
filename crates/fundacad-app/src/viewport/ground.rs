@@ -9,10 +9,10 @@ use glam::Vec3;
 use super::datums::draw::{self, View};
 use super::look;
 use super::renderer::DatumVertex;
+use crate::sketch::grid;
 
-/// planeGrid.ts GRID_CELL_PX, the size a minor cell aims for on screen.
-pub const GRID_CELL_PX: f32 = 64.0;
-const GRID_MAJOR_EVERY: f32 = 5.0;
+pub const GRID_CELL_PX: f32 = grid::CELL_PX as f32;
+const GRID_MAJOR_EVERY: f32 = grid::MAJOR_EVERY as f32;
 const GROUND_COVER: f32 = 3.0;
 const MIN_GROUND_CELLS: f32 = 40.0;
 const MAX_GROUND_CELLS: f32 = 600.0;
@@ -41,21 +41,7 @@ const GLYPH_MODEL_FRACTION: f32 = 0.45;
 
 /// units.ts niceStep: `rough` rounded to 1, 2 or 5 times a power of ten.
 pub fn nice_step(rough: f32) -> f32 {
-    if !(rough > 0.0 && rough.is_finite()) {
-        return 1.0;
-    }
-    let exp = rough.log10().floor();
-    let base = rough / 10f32.powf(exp);
-    let nice = if base < 1.5 {
-        1.0
-    } else if base < 3.5 {
-        2.0
-    } else if base < 7.5 {
-        5.0
-    } else {
-        10.0
-    };
-    nice * 10f32.powf(exp)
+    grid::nice_step(rough as f64) as f32
 }
 
 /// The minor grid step in millimetres for `per_px` millimetres a pixel.

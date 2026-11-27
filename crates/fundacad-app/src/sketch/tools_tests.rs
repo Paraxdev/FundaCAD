@@ -161,8 +161,8 @@ fn move_needs_a_selection_then_two_clicks() {
     assert_eq!(e.selected.as_deref(), Some("c1"));
     assert!(e.click(p(0.0, 0.0), PPM).is_none());
     assert_eq!(e.prompt(), "Click the destination point");
-    assert!(e.click(p(10.0, 6.0), PPM).is_some(), "on the grid");
-    assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["y"].as_f64()), (Some(10.0), Some(6.0)));
+    assert!(e.click(p(10.0, 5.0), PPM).is_some(), "on the grid");
+    assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["y"].as_f64()), (Some(10.0), Some(5.0)));
     assert_eq!(e.entities[0]["id"], "c1");
 }
 
@@ -209,7 +209,7 @@ fn move_keeps_a_size_held_by_a_parameter() {
     e.selected = Some("c1".into());
     e.arm(Tool::Move);
     e.click(p(0.0, 0.0), PPM);
-    assert!(e.click(p(4.0, 0.0), PPM).is_some());
+    assert!(e.click(p(5.0, 0.0), PPM).is_some());
     assert_eq!(e.entities[0]["radius"], "r");
-    assert_eq!(e.entities[0]["x"].as_f64(), Some(4.0));
+    assert_eq!(e.entities[0]["x"].as_f64(), Some(5.0));
 }
