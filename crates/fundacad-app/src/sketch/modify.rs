@@ -347,7 +347,10 @@ pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
         }
         Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
             let Some(g) = arc_geom(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)) else { return Vec::new() };
-            let t = (ccw_delta(g.start, (click.y - g.c.y).atan2(click.x - g.c.x)) / g.delta).clamp(0.02, 0.98);
+            let s = ccw_delta(g.start, (click.y - g.c.y).atan2(click.x - g.c.x));
+            // A click just before the start wraps to nearly TAU and would break at the far end.
+            let s = if s > g.delta && s - g.delta > (TAU - g.delta) / 2.0 { 0.0 } else { s };
+            let t = (s / g.delta).clamp(0.02, 0.98);
             vec![arc_json(g.c, g.r, g.start, t * g.delta), arc_json(g.c, g.r, g.start + t * g.delta, (1.0 - t) * g.delta)]
         }
         _ => Vec::new(),
