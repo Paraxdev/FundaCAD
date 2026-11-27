@@ -91,6 +91,43 @@ fn a_fillet_cuts_both_lines_to_tangent_points_of_the_arc() {
 }
 
 #[test]
+fn a_chamfer_cuts_both_lines_back_by_the_distance_and_bevels_between() {
+    let (a, b, bevel) = chamfer((p(0.0, 0.0), p(20.0, 0.0)), (p(20.0, 20.0), p(20.0, 0.0)), 4.0).unwrap();
+    assert_eq!(a, (p(0.0, 0.0), p(16.0, 0.0)));
+    assert_eq!(b, (p(20.0, 20.0), p(20.0, 4.0)));
+    close(&bevel, "x1", 16.0);
+    close(&bevel, "y2", 4.0);
+    assert!(chamfer((p(0.0, 0.0), p(20.0, 0.0)), (p(20.0, 0.0), p(20.0, 20.0)), 30.0).is_none(), "too big");
+}
+
+#[test]
+fn a_break_splits_a_line_at_the_click_and_opens_a_circle() {
+    let pieces = break_at(&line("l", 0.0, 0.0, 10.0, 0.0), p(3.0, 1.0));
+    assert_eq!(pieces.len(), 2);
+    close(&pieces[0], "x2", 3.0);
+    close(&pieces[1], "x1", 3.0);
+    close(&pieces[1], "x2", 10.0);
+    let edge = break_at(&line("l", 0.0, 0.0, 10.0, 0.0), p(-5.0, 0.0));
+    close(&edge[0], "x2", 0.2);
+    let open = break_at(&Entity::Circle { id: "c".into(), x: 0.0, y: 0.0, radius: 5.0 }, p(5.0, 0.0));
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0]["type"], "arc");
+}
+
+#[test]
+fn a_break_on_a_clockwise_arc_across_the_wrap_splits_at_the_click_or_the_nearer_end() {
+    let (s, c) = (10f64.to_radians().sin() * 10.0, 10f64.to_radians().cos() * 10.0);
+    let wrap = Entity::Arc { id: "a".into(), x1: -c, y1: -s, x2: -c, y2: s, mx: -10.0, my: 0.0 };
+    let pieces = break_at(&wrap, p(-10.0, 0.0));
+    close(&pieces[0], "x2", -10.0);
+    close(&pieces[1], "x1", -10.0);
+    let h = 50f64.sqrt();
+    let quarter = Entity::Arc { id: "a".into(), x1: 0.0, y1: 10.0, x2: 10.0, y2: 0.0, mx: h, my: h };
+    let before_start = break_at(&quarter, p(9.962, -0.8716));
+    close(&before_start[0], "x2", 10.0 * 1.8f64.to_radians().cos());
+}
+
+#[test]
 fn offset_grows_closed_shapes_and_shifts_lines_to_their_left() {
     let (c, linked) = offset(&json!({"type": "circle", "x": 0, "y": 0, "radius": 5}), 2.0).unwrap();
     assert!(linked);
