@@ -274,7 +274,7 @@ struct Line {
   @location(1) @interpolate(linear) across: f32,
   @location(2) @interpolate(flat) faint: f32,
   @location(3) @interpolate(linear) along: f32,
-  @location(4) @interpolate(flat) span: f32,
+  @location(4) @interpolate(linear) back: f32,
 }
 
 // LineSegments2: each segment is a quad facing the screen, its two ends trimmed to the near plane, widened by half the
@@ -321,8 +321,11 @@ fn vs_wide(
   let end = select(ca, cb, corner.x > 0.5);
   let offset = px * 2.0 / size * end.w;
   let clip = vec4<f32>(end.xy + offset, end.z - 2e-5 * end.w, end.w);
-  let along_px = select(-reach, span + reach, corner.x > 0.5);
-  return Line(clip, select(wa, wb, corner.x > 0.5), corner.y * reach, faint, along_px, span);
+  // Each end measures from itself: an end trimmed to the near plane can lie 1e8 px away, and a difference of two such
+  // values loses tens of pixels of f32 precision at the other end.
+  let from_a = select(-reach, span + reach, corner.x > 0.5);
+  let from_b = select(span + reach, -reach, corner.x > 0.5);
+  return Line(clip, select(wa, wb, corner.x > 0.5), corner.y * reach, faint, from_a, from_b);
 }
 
 @fragment
@@ -331,7 +334,7 @@ fn fs_wide(in: Line) -> @location(0) vec4<f32> {
     discard;
   }
   // Round caps as LineSegments2 draws them: coverage falls off with the distance from the centre line segment.
-  let beyond = max(max(-in.along, in.along - in.span), 0.0);
+  let beyond = max(max(-in.along, -in.back), 0.0);
   let off = length(vec2<f32>(beyond, in.across));
   let cover = clamp((u.line.x + u.line.y * 0.5 - off) / u.line.y, 0.0, 1.0);
   if (cover <= 0.0) {
