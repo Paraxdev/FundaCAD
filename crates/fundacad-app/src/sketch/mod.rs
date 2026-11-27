@@ -46,6 +46,9 @@ pub enum Tool {
     Fillet,
     Mirror,
     Move,
+    Copy,
+    Rotate,
+    Scale,
 }
 
 impl Tool {
@@ -66,6 +69,9 @@ impl Tool {
             Tool::Fillet => "fillet-sketch",
             Tool::Mirror => "mirror-sketch",
             Tool::Move => "move-sketch",
+            Tool::Copy => "copy-sketch",
+            Tool::Rotate => "rotate-sketch",
+            Tool::Scale => "scale-sketch",
         })
     }
 
@@ -75,13 +81,16 @@ impl Tool {
             Tool::Fillet => "fillet",
             Tool::Mirror => "mirror",
             Tool::Move => "move",
+            Tool::Copy => "copy",
+            Tool::Rotate => "rotate",
+            Tool::Scale => "scale",
             _ => self.action().unwrap_or("select"),
         }
     }
 
     /// The modify tools, which pick whole shapes.
     pub fn modifies(self) -> bool {
-        matches!(self, Tool::Trim | Tool::Offset | Tool::Extend | Tool::Fillet | Tool::Mirror | Tool::Move)
+        matches!(self, Tool::Trim | Tool::Offset | Tool::Extend | Tool::Fillet | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale)
     }
 
     /// FundaCAD 1's prompt for what the tool wants next, actionTables.ts SKETCH_PROMPTS.
@@ -105,7 +114,15 @@ impl Tool {
             Tool::Fillet => "tool.fillet",
             Tool::Mirror => "tool.mirror",
             Tool::Move => "tool.moveRotate",
+            Tool::Copy => "tool.copy",
+            Tool::Rotate => "tool.rotate",
+            Tool::Scale => "tool.scale",
         })
+    }
+
+    /// The tools that act on the selection about clicked points.
+    pub fn transforms(self) -> bool {
+        matches!(self, Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale)
     }
 }
 
@@ -388,13 +405,13 @@ impl Editor {
     }
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
-        self.cursor = Some(if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_)) || (self.tool.modifies() && self.tool != Tool::Move) {
+        self.cursor = Some(if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_)) || (self.tool.modifies() && !self.tool.transforms()) {
             Snap::free(raw)
         } else {
             snap::snap(raw, &snap::candidates(&self.solved.entities), px_per_mm, self.snap_grid)
         });
         if self.tool.modifies() {
-            self.hot = (self.offset.is_none() && self.tool != Tool::Move).then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm)).flatten();
+            self.hot = (self.offset.is_none() && !self.tool.transforms()).then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm)).flatten();
             self.offset_follow(raw);
         }
     }
@@ -463,7 +480,7 @@ impl Editor {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.rule_pick(kind, id)
             }
-            Tool::Trim | Tool::Offset | Tool::Extend | Tool::Fillet | Tool::Mirror | Tool::Move => {
+            Tool::Trim | Tool::Offset | Tool::Extend | Tool::Fillet | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => {
                 let tol = snap::PIXEL_TOL / px_per_mm;
                 let hit = self.nearest(raw, tol);
                 self.modify_click(raw, hit, tol)

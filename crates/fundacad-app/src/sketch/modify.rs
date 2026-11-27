@@ -722,6 +722,31 @@ pub fn translate(e: &Value, d: DVec2) -> Value {
     map_points(e, |p| p + d, |deg| deg)
 }
 
+pub fn rotate_point(p: DVec2, c: DVec2, deg: f64) -> DVec2 {
+    c + DVec2::from_angle(deg.to_radians()).rotate(p - c)
+}
+
+/// The shape turned `deg` degrees counterclockwise about c. A rectangle or polygon keeps an explicit angle so writing
+/// the result over the old one replaces it.
+pub fn rotate(e: &Value, c: DVec2, deg: f64) -> Value {
+    let mut out = map_points(e, |p| rotate_point(p, c, deg), |a| (a + deg).rem_euclid(360.0));
+    if matches!(ty(e), "rectangle" | "polygon") && out.get("angle").is_none() {
+        out["angle"] = json!(0.0);
+    }
+    out
+}
+
+/// The shape scaled by f about c, its lengths with it.
+pub fn scale(e: &Value, c: DVec2, f: f64) -> Value {
+    let mut out = map_points(e, |p| c + (p - c) * f, |a| a);
+    for k in ["radius", "width", "height"] {
+        if let Some(v) = e.get(k).and_then(Value::as_f64) {
+            out[k] = json!(v * f);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "modify_tests.rs"]
 mod tests;
