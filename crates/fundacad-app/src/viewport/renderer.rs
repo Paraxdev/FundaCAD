@@ -4,7 +4,7 @@ use std::sync::Arc;
 #[path = "renderer_tests.rs"]
 mod tests;
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use gpui::{DevicePixels, Size};
 use gpui_wgpu::{wgpu, WgpuContext};
 use wgpu::util::DeviceExt;
@@ -39,6 +39,10 @@ struct Uniforms {
     grid: [[f32; 4]; 2],
     grid_minor: [f32; 4],
     grid_major: [f32; 4],
+    /// The colour of the tangent edges in the line list, linear.
+    edge_faint: [f32; 4],
+    /// wire::uniform.
+    line: [f32; 4],
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -74,6 +78,15 @@ pub(crate) fn body_cap(clip: Option<[f32; 4]>, bounds: (Vec3, Vec3)) -> [f32; 4]
         Some(clip) if straddles(clip, bounds.0, bounds.1) => cap_quad(clip, bounds.0, bounds.1),
         _ => [0.0; 4],
     }
+}
+
+/// three.js's transparent list order: the body whose box middle lies deepest in the view first, its z after the
+/// projection, as each x-ray body is its own transparent object there.
+pub(crate) fn back_to_front(view_proj: Mat4, boxes: &[(Vec3, Vec3)]) -> Vec<usize> {
+    let z: Vec<f32> = boxes.iter().map(|(lo, hi)| view_proj.project_point3((*lo + *hi) * 0.5).z).collect();
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by(|a, b| z[*b].total_cmp(&z[*a]));
+    order
 }
 
 /// FundaCAD 1's hatch, a 9 px pitch and 2 px stripes at the given scale.
@@ -113,6 +126,8 @@ pub struct Overlay {
     pub clip: Option<[f32; 4]>,
     pub shade: Option<[f32; 4]>,
     pub datums: Vec<DatumVertex>,
+    /// How many of the first datum vertices are plane squares.
+    pub datum_planes: usize,
     pub datums_on_top: bool,
     pub look: Look,
     /// The idle edge outlines.
@@ -155,7 +170,7 @@ struct GpuBody {
     vertex_count: usize,
     indices: wgpu::Buffer,
     index_count: u32,
-    /// The body's edges as a line list, for the wireframe.
+    /// The body's edges as wire::Segment instances.
     edges: wgpu::Buffer,
     edge_count: u32,
 }
@@ -514,7 +529,7 @@ impl Renderer {
         };
         let mut edges = super::wire::segments(&body.source);
         let edge_count = edges.len();
-        edges.resize(edge_count.max(2), [0.0; 3]);
+        edges.resize(edge_count.max(1), Default::default());
         GpuBody {
             source: body.source.clone(),
             vertices: init("body vertices", bytemuck::cast_slice(&body.vertices), wgpu::BufferUsages::VERTEX),
@@ -679,8 +694,10 @@ impl Renderer {
             return self.texture_index;
         }
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
+        let view_proj = camera.projection(aspect) * camera.view();
+        let edge = if overlay.look.wire() { look::EDGE_WIRE } else { look::EDGE_IDLE };
         let uniforms = Uniforms {
-            view_proj: (camera.projection(aspect) * camera.view()).to_cols_array_2d(),
+            view_proj: view_proj.to_cols_array_2d(),
             eye: camera.eye().extend(1.0).into(),
             encode_srgb: [if self.format.is_srgb() { 0.0 } else { 1.0 }; 4],
             clip: overlay.clip.unwrap_or_default(),
@@ -688,10 +705,12 @@ impl Renderer {
             hatch: hatch(self.scale),
             view_up: camera.view().inverse().y_axis.truncate().extend(0.0).into(),
             look: overlay.look.uniform(),
-            edge: look::linear(if overlay.look.wire() { look::EDGE_WIRE } else { look::EDGE_IDLE }, 1.0),
+            edge: look::linear(edge, 1.0),
+            edge_faint: look::faint(edge),
             grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
+            line: super::wire::uniform(self.scale, size.width.0 as u32, size.height.0 as u32),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let mut capped = vec![false; self.bodies.len()];
@@ -729,6 +748,13 @@ impl Renderer {
         let triad = overlay.triad.each_ref().map(|v| triangles(v));
         // scene.ts draws the grid in the transparent list ahead of see through bodies and behind solid ones' depth.
         let grid_first = overlay.look.blended();
+        let planes_first = overlay.look.blended();
+        let planes = overlay.datum_planes.min(overlay.datums.len()) as u32;
+        let order = if overlay.look.blended() {
+            back_to_front(view_proj, &self.bodies.iter().map(|b| b.bounds).collect::<Vec<_>>())
+        } else {
+            (0..self.bodies.len()).collect()
+        };
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -753,10 +779,21 @@ impl Renderer {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.draw(0..6, 0..1);
             }
+            let datum_pipeline = &self.datum_pipelines[usize::from(overlay.datums_on_top)];
+            if let Some(buffer) = datums.as_ref().filter(|_| planes_first && planes > 0) {
+                pass.set_pipeline(datum_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..planes, 0..1);
+            }
             if let Some((_, group, _)) = &self.body_uniforms {
                 pass.set_pipeline(if overlay.look.blended() { &self.see_through_pipeline } else { &self.pipeline });
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                for (i, body) in self.bodies.iter().enumerate().filter(|(_, b)| b.index_count > 0) {
+                for &i in &order {
+                    let body = &self.bodies[i];
+                    if body.index_count == 0 {
+                        continue;
+                    }
                     pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                     pass.set_vertex_buffer(0, body.vertices.slice(..));
                     pass.set_vertex_buffer(1, body.mask.slice(..));
@@ -795,14 +832,15 @@ impl Renderer {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 for body in self.bodies.iter().filter(|b| b.edge_count > 0) {
                     pass.set_vertex_buffer(0, body.edges.slice(..));
-                    pass.draw(0..body.edge_count, 0..1);
+                    pass.draw(0..6, 0..body.edge_count);
                 }
             }
-            if let Some(buffer) = &datums {
-                pass.set_pipeline(&self.datum_pipelines[usize::from(overlay.datums_on_top)]);
+            let skip = if planes_first { planes } else { 0 };
+            if let Some(buffer) = datums.as_ref().filter(|_| overlay.datums.len() as u32 > skip) {
+                pass.set_pipeline(datum_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..overlay.datums.len() as u32, 0..1);
+                pass.draw(skip..overlay.datums.len() as u32, 0..1);
             }
             for (i, buffer) in triad.iter().enumerate() {
                 let Some(buffer) = buffer else { continue };

@@ -12,6 +12,8 @@ struct Uniforms {
   grid_cell: vec4<f32>,
   grid_minor: vec4<f32>,
   grid_major: vec4<f32>,
+  edge_faint: vec4<f32>,
+  line: vec4<f32>,
 }
 
 struct Body {
@@ -269,20 +271,67 @@ fn fs_datum(in: Datum) -> @location(0) vec4<f32> {
 struct Line {
   @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
+  @location(1) @interpolate(linear) across: f32,
+  @location(2) @interpolate(flat) faint: f32,
 }
 
+// LineSegments2: each segment is a quad facing the screen, its two ends trimmed to the near plane, widened by half the
+// line width plus the antialiasing ramp each side and lengthened by as much at each end.
 @vertex
-fn vs_line(@location(0) position: vec3<f32>) -> Line {
-  let clip = u.view_proj * vec4<f32>(position, 1.0);
-  return Line(vec4<f32>(clip.xy, clip.z - 2e-5 * clip.w, clip.w), position);
+fn vs_wide(
+  @builtin(vertex_index) i: u32,
+  @location(0) a: vec3<f32>,
+  @location(1) b: vec3<f32>,
+  @location(2) faint: f32,
+) -> Line {
+  let corners = array<vec2<f32>, 6>(
+    vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+    vec2<f32>(0.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+  );
+  let corner = corners[i];
+  var ca = u.view_proj * vec4<f32>(a, 1.0);
+  var cb = u.view_proj * vec4<f32>(b, 1.0);
+  var wa = a;
+  var wb = b;
+  let near = 1e-5;
+  if (ca.w < near && cb.w >= near) {
+    let t = (near - ca.w) / (cb.w - ca.w);
+    ca = mix(ca, cb, t);
+    wa = mix(a, b, t);
+  } else if (cb.w < near && ca.w >= near) {
+    let t = (near - cb.w) / (ca.w - cb.w);
+    cb = mix(cb, ca, t);
+    wb = mix(b, a, t);
+  }
+  let size = u.line.zw;
+  let sa = ca.xy / ca.w * size;
+  let sb = cb.xy / cb.w * size;
+  var dir = sb - sa;
+  if (dot(dir, dir) < 1e-12) {
+    dir = vec2<f32>(1.0, 0.0);
+  }
+  dir = normalize(dir);
+  let side = vec2<f32>(-dir.y, dir.x);
+  let reach = u.line.x + u.line.y;
+  let along = select(-1.0, 1.0, corner.x > 0.5);
+  let px = side * corner.y * reach + dir * along * reach;
+  let end = select(ca, cb, corner.x > 0.5);
+  let offset = px * 2.0 / size * end.w;
+  let clip = vec4<f32>(end.xy + offset, end.z - 2e-5 * end.w, end.w);
+  return Line(clip, select(wa, wb, corner.x > 0.5), corner.y * reach, faint);
 }
 
 @fragment
-fn fs_line(in: Line) -> @location(0) vec4<f32> {
+fn fs_wide(in: Line) -> @location(0) vec4<f32> {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
-  return vec4<f32>(encode(u.edge.rgb), u.edge.a);
+  let cover = clamp((u.line.x + u.line.y * 0.5 - abs(in.across)) / u.line.y, 0.0, 1.0);
+  if (cover <= 0.0) {
+    discard;
+  }
+  let colour = select(u.edge, u.edge_faint, in.faint > 0.5);
+  return vec4<f32>(encode(colour.rgb), colour.a * cover);
 }
 
 struct Ground {
