@@ -34,7 +34,13 @@ fn a_tangent_edge_draws_faint() {
 
 #[test]
 fn the_width_is_fundacad_1s_in_device_pixels() {
-    assert_eq!(uniform(1.0, 800, 600), [0.8, 1.0, 800.0, 600.0]);
-    assert_eq!(uniform(2.0, 0, 600)[..3], [1.6, 1.0, 1.0]);
-    assert_eq!(uniform(0.0, 10, 10)[0], 0.8);
+    assert_eq!(uniform(1.0, false, 800, 600), [0.8, 1.0, 800.0, 600.0]);
+    assert_eq!(uniform(2.0, false, 0, 600)[..3], [1.6, 1.0, 1.0]);
+    assert_eq!(uniform(0.0, false, 10, 10)[0], 0.8);
+}
+
+#[test]
+fn pickable_edges_are_fundacad_1s_emphasised_width() {
+    assert_eq!(uniform(1.0, true, 800, 600)[0], 1.4);
+    assert_eq!(uniform(2.0, true, 800, 600)[0], 2.8);
 }
