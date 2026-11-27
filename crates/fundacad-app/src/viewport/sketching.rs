@@ -492,6 +492,27 @@ impl Viewport {
         }
     }
 
+    /// The grid on the open sketch's plane around the view centre, while the palette's Sketch Grid is on.
+    pub(super) fn sketch_grid(&self) -> Vec<super::renderer::DatumVertex> {
+        use super::datums::draw;
+        let mut out = Vec::new();
+        let on = self.display.sketch.grid && self.display.shows(super::display::OverlayKind::Grid);
+        let Some(e) = self.sketch.as_ref().filter(|_| on) else { return out };
+        let mm_per_px = 1.0 / self.px_per_mm();
+        let size = self.bounds.size;
+        let diagonal = (size.width.as_f32() as f64).hypot(size.height.as_f32() as f64);
+        let step = sketch::grid::step(mm_per_px);
+        let lines = sketch::grid::lines(e.plane.to_2d(self.camera.target.as_dvec3()), step, sketch::grid::reach(mm_per_px, diagonal));
+        let view = draw::View::new(&self.camera, size.height.as_f32());
+        for (segs, hex) in [(&lines.minor, sketch::grid::MINOR), (&lines.major, sketch::grid::MAJOR)] {
+            let color = draw::linear(hex, 1.0);
+            for (a, b) in segs {
+                draw::line(&mut out, &view, e.plane.to_3d(*a).as_vec3(), e.plane.to_3d(*b).as_vec3(), 1.0, color);
+            }
+        }
+        out
+    }
+
     pub fn sketching(&self) -> bool {
         self.sketch.is_some()
     }
