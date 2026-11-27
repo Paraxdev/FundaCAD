@@ -74,6 +74,37 @@ fn fillet_picks_two_lines_then_takes_a_typed_radius() {
 }
 
 #[test]
+fn break_splits_the_clicked_line_in_place_and_drops_its_constraints() {
+    let mut e = editor(cross());
+    e.constraints.push(json!({"type": "horizontal", "line": "l1"}));
+    e.arm(Tool::Break);
+    assert_eq!(e.click(p(15.0, 0.0), PPM).as_deref(), Some("Break"));
+    assert_eq!(ids(&e), ["line1", "line2", "l2", "l3"]);
+    assert!((e.entities[0]["x2"].as_f64().unwrap() - 15.0).abs() < 1e-6);
+    assert!(e.constraints.is_empty());
+    assert_eq!(e.tool, Tool::Break);
+}
+
+#[test]
+fn chamfer_picks_two_lines_then_takes_a_typed_setback() {
+    let mut e = editor(json!([
+        {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0},
+        {"id": "b", "type": "line", "x1": 20, "y1": 0, "x2": 20, "y2": 20}
+    ]));
+    e.arm(Tool::Chamfer);
+    assert!(e.click(p(10.0, 0.0), PPM).is_none());
+    assert!(e.click(p(20.0, 10.0), PPM).is_none());
+    assert_eq!(e.entry.as_deref(), Some(""));
+    e.entry_key("3", Some("3"));
+    assert!(e.entry_key("enter", None).is_some());
+    assert_eq!(ids(&e), ["a", "b", "line1"]);
+    assert!((e.entities[0]["x2"].as_f64().unwrap() - 17.0).abs() < 1e-6);
+    assert!((e.entities[1]["y1"].as_f64().unwrap() - 3.0).abs() < 1e-6);
+    assert!(e.constraints.iter().all(|c| c["type"] != "tangent2"));
+    assert_eq!((e.first.as_ref(), e.entry.as_ref()), (None, None));
+}
+
+#[test]
 fn offset_follows_the_cursor_and_a_typed_sign_picks_the_side() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 5}]));
     e.arm(Tool::Offset);
