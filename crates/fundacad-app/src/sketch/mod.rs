@@ -6,6 +6,7 @@ pub mod areas;
 pub mod dims;
 pub mod escape;
 pub mod glyphs;
+pub mod grid;
 pub mod modify;
 pub mod palette;
 pub mod plane;
@@ -844,6 +845,8 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
 mod tests;
 #[cfg(test)]
 mod glyphs_tests;
+#[cfg(test)]
+mod grid_tests;
 #[cfg(test)]
 mod palette_tests;
 #[cfg(test)]

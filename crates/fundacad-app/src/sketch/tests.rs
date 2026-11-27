@@ -58,16 +58,16 @@ fn snapping_prefers_endpoints_then_alignment_then_the_grid() {
     let mut e = editor();
     e.set_tool(Tool::Line);
     e.click(p(0.0, 0.0), 10.0);
-    e.click(p(24.0, 16.0), 10.0);
+    e.click(p(25.0, 15.0), 10.0);
     let cands = snap::candidates(&e.solved.entities);
-    let s = snap::snap(p(23.6, 16.3), &cands, 10.0, true);
-    assert_eq!((s.kind, s.p), (snap::Kind::Endpoint, p(24.0, 16.0)));
+    let s = snap::snap(p(24.6, 15.3), &cands, 10.0, true);
+    assert_eq!((s.kind, s.p), (snap::Kind::Endpoint, p(25.0, 15.0)));
     let s = snap::snap(p(12.4, 7.6), &cands, 10.0, true);
     assert_eq!(s.kind, snap::Kind::Midpoint);
-    let s = snap::snap(p(23.8, 40.3), &cands, 10.0, true);
-    assert_eq!((s.kind, s.p), (snap::Kind::Align, p(24.0, 40.0)));
+    let s = snap::snap(p(24.8, 40.3), &cands, 10.0, true);
+    assert_eq!((s.kind, s.p), (snap::Kind::Align, p(25.0, 40.0)));
     let s = snap::snap(p(51.0, 61.0), &cands, 10.0, true);
-    assert_eq!((s.kind, s.p), (snap::Kind::Grid, p(52.0, 62.0)));
+    assert_eq!((s.kind, s.p), (snap::Kind::Grid, p(50.0, 60.0)));
 }
 
 #[test]
@@ -115,11 +115,11 @@ fn a_circle_snapped_to_an_endpoint_is_tied_to_it() {
     let mut e = editor();
     e.set_tool(Tool::Line);
     e.click(p(0.0, 0.0), 10.0);
-    e.click(p(20.0, 7.0), 10.0);
+    e.click(p(20.0, 5.0), 10.0);
     e.escape();
     e.set_tool(Tool::Circle);
-    e.click(p(20.2, 7.1), 10.0);
-    e.click(p(25.0, 7.0), 10.0);
+    e.click(p(20.2, 5.1), 10.0);
+    e.click(p(25.0, 5.0), 10.0);
     assert!(e.constraints.iter().any(|c| c["type"] == "coincident" && c["e1"] == "circle1" && c["e2"] == "line1" && c["p2"] == 1));
 }
 
@@ -145,11 +145,11 @@ fn construction_and_delete_edit_the_selected_shape() {
 fn a_dragged_point_moves_through_the_solver_and_writes_back() {
     let mut e = editor();
     e.set_tool(Tool::Line);
-    e.click(p(6.0, 6.0), 10.0);
-    e.click(p(26.0, 6.3), 10.0);
+    e.click(p(5.0, 5.0), 10.0);
+    e.click(p(25.0, 5.3), 10.0);
     e.escape();
     e.set_tool(Tool::Select);
-    assert!(e.drag_start(p(26.2, 6.0), 1.0));
+    assert!(e.drag_start(p(25.2, 5.0), 1.0));
     e.drag_to(p(40.0, 9.0));
     assert!(e.drag_end().is_some());
     let l = &e.entities[0];
