@@ -55,3 +55,11 @@ fn a_lattice_too_fine_for_its_reach_is_left_out() {
     assert_eq!(lines(DVec2::ZERO, 0.001, 10.0), Lines::default());
     assert_eq!(lines(DVec2::ZERO, 0.0, 10.0), Lines::default());
 }
+
+#[test]
+fn the_grid_lifts_three_quarters_of_a_pixel_off_its_plane() {
+    assert!((lift(0.1) - 0.075).abs() < 1e-12);
+    assert_eq!(lift(2.0), 1.5);
+    assert_eq!(lift(f64::NAN), 0.0);
+    assert_eq!(lift(-1.0), 0.0);
+}
