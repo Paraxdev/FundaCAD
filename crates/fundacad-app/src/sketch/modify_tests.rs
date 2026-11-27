@@ -211,3 +211,31 @@ fn chain_offset_grows_an_arc_against_its_walk_and_flips_its_pair() {
     assert!((g.r - 6.0).abs() < 1e-6 && g.c.distance(p(10.0, 5.0)) < 1e-6);
     assert!(out[1].flip && !out[0].flip);
 }
+
+#[test]
+fn rotate_turns_points_about_the_centre_and_a_rectangle_keeps_its_angle() {
+    let l = rotate(&json!({"type": "line", "x1": 2, "y1": 0, "x2": 4, "y2": 0}), p(1.0, 0.0), 90.0);
+    close(&l, "x1", 1.0);
+    close(&l, "y1", 1.0);
+    close(&l, "x2", 1.0);
+    close(&l, "y2", 3.0);
+    let r = rotate(&json!({"type": "rectangle", "x": 1, "y": 0, "width": 4, "height": 2, "angle": 30}), p(0.0, 0.0), -30.0);
+    close(&r, "angle", 0.0);
+    close(&r, "x", 30f64.to_radians().cos());
+    close(&r, "width", 4.0);
+}
+
+#[test]
+fn scale_moves_points_from_the_base_and_grows_lengths() {
+    let c = scale(&json!({"type": "circle", "x": 3, "y": 1, "radius": 2}), p(1.0, 1.0), 2.0);
+    close(&c, "x", 5.0);
+    close(&c, "y", 1.0);
+    close(&c, "radius", 4.0);
+    let r = scale(&json!({"type": "rectangle", "x": 0, "y": 0, "width": 4, "height": 2}), p(2.0, 2.0), 0.5);
+    close(&r, "x", 1.0);
+    close(&r, "y", 1.0);
+    close(&r, "width", 2.0);
+    close(&r, "height", 1.0);
+    let s = scale(&json!({"type": "spline", "points": [{"x": 2, "y": 0}, {"x": 0, "y": 2}]}), p(0.0, 0.0), 3.0);
+    assert_eq!(pts(&s, "points"), [p(6.0, 0.0), p(0.0, 6.0)]);
+}

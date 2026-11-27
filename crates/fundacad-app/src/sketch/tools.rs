@@ -78,7 +78,7 @@ impl Editor {
         let sel = pre.as_deref().map(|s| base(s).to_string());
         self.set_tool(tool);
         match tool {
-            Tool::Move => self.selected = sel,
+            Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
             Tool::Mirror => {
                 let objects = sel.into_iter().filter(|s| !self.guard(s)).collect();
                 self.mirror = Some(Mirror { objects, pre, ..Mirror::default() });
@@ -92,8 +92,13 @@ impl Editor {
         if self.offset.is_some() {
             return format!("{} · C {}", t("sketch.offset.pickSide"), t("sketch.offset.chain"));
         }
-        if self.tool == Tool::Move && !self.clicks.is_empty() {
-            return t("sketch.modify.clickDestination");
+        if !self.clicks.is_empty() {
+            match self.tool {
+                Tool::Move | Tool::Copy => return t("sketch.modify.clickDestination"),
+                Tool::Rotate => return t("sketch.modify.rotateHint"),
+                Tool::Scale => return t("sketch.modify.scaleHint"),
+                _ => {}
+            }
         }
         self.tool.prompt()
     }
@@ -286,7 +291,21 @@ impl Editor {
                 self.mirror_click(at, hit, tol);
                 None
             }
-            Tool::Move => {
+            Tool::Rotate | Tool::Scale => {
+                let what = if self.tool == Tool::Rotate { "rotate" } else { "scale" };
+                if self.selected.is_none() {
+                    self.notice = Some(tr!("sketch.modify.selectFirst", tool = what));
+                    return None;
+                }
+                if self.clicks.is_empty() {
+                    let p = self.cursor.as_ref().map_or(at, |c| c.p);
+                    self.clicks.push(snap::Snap::free(p));
+                    self.entry = Some(String::new());
+                    return None;
+                }
+                self.commit_transform()
+            }
+            Tool::Move | Tool::Copy => {
                 let Some(sel) = self.selected.clone() else {
                     self.notice = Some(tr!("sketch.modify.selectFirst", tool = "move"));
                     return None;
@@ -302,6 +321,11 @@ impl Editor {
                     return None;
                 }
                 let moved = modify::translate(&self.shape(&id)?, p - from);
+                if self.tool == Tool::Copy {
+                    let c = self.doc_construction(&id);
+                    self.selected = Some(self.push_shape(moved, c));
+                    return self.done();
+                }
                 let moved: serde_json::Map<String, Value> =
                     moved.as_object()?.iter().filter(|(k, _)| POINT_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
                 self.set_shape(&id, &Value::Object(moved));
@@ -310,6 +334,48 @@ impl Editor {
             }
             _ => None,
         }
+    }
+
+    /// The Rotate angle in degrees or the Scale factor: the typed value, else for Rotate the cursor's bearing from
+    /// the centre. None while nothing usable is there.
+    fn transform_value(&self) -> Option<f64> {
+        let c = self.clicks.first()?.p;
+        let typed = self.entry.as_deref().and_then(|s| s.trim().parse::<f64>().ok());
+        match self.tool {
+            Tool::Rotate => typed.or_else(|| {
+                let d = self.cursor.as_ref()?.p - c;
+                (d.length() > 1e-9).then(|| d.y.atan2(d.x).to_degrees())
+            }),
+            Tool::Scale => typed.filter(|f| *f > 0.0),
+            _ => None,
+        }
+    }
+
+    fn transformed(&self, s: &Value) -> Option<Value> {
+        let c = self.clicks.first()?.p;
+        let v = self.transform_value()?;
+        Some(if self.tool == Tool::Rotate { modify::rotate(s, c, v) } else { modify::scale(s, c, v) })
+    }
+
+    /// Rotate or Scale applied to the selection, writing only its geometry keys so parameter links elsewhere survive.
+    fn commit_transform(&mut self) -> Option<String> {
+        let id = base(self.selected.as_deref()?).to_string();
+        if self.guard(&id) {
+            return None;
+        }
+        let out = self.transformed(&self.shape(&id)?)?;
+        self.clicks.clear();
+        self.entry = None;
+        let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &["radius", "width", "height"] };
+        let out: serde_json::Map<String, Value> = out
+            .as_object()?
+            .iter()
+            .filter(|(k, _)| POINT_KEYS.contains(&k.as_str()) || keys.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.set_shape(&id, &Value::Object(out));
+        self.drop_separated_joins(&[&id]);
+        self.done()
     }
 
     /// The live offset side and distance under the cursor, unless a typed value owns them.
@@ -560,11 +626,19 @@ impl Editor {
                 if self.offset.is_some() {
                     return self.commit_offset();
                 }
+                if matches!(self.tool, Tool::Rotate | Tool::Scale) {
+                    return self.commit_transform();
+                }
                 let r = text.trim().parse::<f64>().ok().filter(|r| *r > 0.0).unwrap_or(FILLET_RADIUS);
                 self.entry = None;
                 return self.apply_fillet(r);
             }
-            "escape" => self.cancel_modify(),
+            "escape" => {
+                self.cancel_modify();
+                if matches!(self.tool, Tool::Rotate | Tool::Scale) {
+                    self.clicks.clear();
+                }
+            }
             "backspace" => drop(text.pop()),
             "c" if self.offset.is_some() => self.toggle_offset_chain(),
             _ => {
@@ -604,7 +678,10 @@ impl Editor {
                 .map(|s| modify::reflect(&s, *a, *b))
                 .collect();
         }
-        if self.tool == Tool::Move {
+        if matches!(self.tool, Tool::Rotate | Tool::Scale) {
+            return self.selected.as_deref().and_then(|s| self.shape(base(s))).and_then(|s| self.transformed(&s)).into_iter().collect();
+        }
+        if matches!(self.tool, Tool::Move | Tool::Copy) {
             let (Some(from), Some(to), Some(sel)) = (self.clicks.first(), self.cursor.as_ref(), self.selected.as_deref()) else {
                 return Vec::new();
             };
