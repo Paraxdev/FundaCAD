@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, W_SEMIBOLD};
 use crate::ui::{chip, icon, text, tile};
 
 pub(super) mod model;
@@ -12,6 +12,26 @@ pub(super) const GAP: f32 = 6.;
 pub(super) const SEP: f32 = 4.;
 pub(super) const COMPACT_TILE: f32 = 32.;
 pub(super) const COMPACT_GAP: f32 = 4.;
+/// `.rail-list`'s room for the tile shadows, padded in and cancelled by a negative margin, as the list clips its box.
+pub(super) const SHADOW_ROOM: f32 = 32.;
+
+/// FundaCAD 1's ToolRail measureFit: smaller tiles and no sub labels once the full tiles no longer fit the height, and
+/// a scrolling list once even the compact ones do not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Fit {
+    pub compact: bool,
+    pub scrolls: bool,
+}
+
+/// `rows` counts the list's buttons above the foot, `foot` the foot's.
+pub(super) fn fit(height: f32, rows: usize, foot: usize) -> Fit {
+    let need = |tile: f32, gap: f32| {
+        let span = |n: usize| n as f32 * tile + n.saturating_sub(1) as f32 * gap;
+        span(rows) + gap + SEP + FLOAT_GAP + span(foot)
+    };
+    let compact = need(RAIL_TILE, GAP) > height;
+    Fit { compact, scrolls: compact && need(COMPACT_TILE, COMPACT_GAP) > height }
+}
 
 /// The foot's labels stay English, inspect's foot_act matches on them.
 pub(super) fn spoken(label: &str) -> SharedString {

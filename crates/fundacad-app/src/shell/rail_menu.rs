@@ -6,14 +6,15 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::rail::model::{self, Effect, Entry, Family, Hold, HoldEvent, Mode, Style, Tool};
-use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP};
+use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP, SHADOW_ROOM};
 use super::Shell;
 use crate::i18n::t;
 use crate::motion::glass_in_after;
-use crate::theme::{Theme, RAIL_TILE, T_STAGGER};
+use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE, T_STAGGER};
 
 type Spots = Rc<RefCell<Vec<(SharedString, Bounds<Pixels>)>>>;
 type Spot = Rc<Cell<Option<Bounds<Pixels>>>>;
@@ -38,6 +39,7 @@ pub(super) struct RailState {
     tiles: Spots,
     /// The flyout's tool tiles, what a hold is released over.
     picks: Spots,
+    list: ScrollHandle,
 }
 
 #[derive(Clone)]
@@ -65,6 +67,21 @@ fn measure(spots: Spots, key: SharedString) -> impl IntoElement {
             let mut s = spots.borrow_mut();
             s.retain(|(k, _)| *k != key);
             s.push((key, b));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// Fits the rail again when its height changes, as FundaCAD 1's ResizeObserver did: the fit reads the last frame's
+/// height, so a resize would otherwise keep the old fit until something else redraws.
+fn measure_rail(cell: Spot) -> impl IntoElement {
+    canvas(
+        move |b, window, _| {
+            if cell.replace(Some(b)).is_none_or(|old| old.size.height != b.size.height) {
+                window.request_animation_frame();
+            }
         },
         |_, _, _, _| {},
     )
@@ -394,11 +411,9 @@ impl Shell {
             }
         };
 
-        // Smaller tiles and no sub labels once the tools no longer fit the height, a scroll past that.
         let height = self.rail.rail.get().map_or(f32::MAX, |b| b.size.height / px(1.));
-        let span = |n: usize| n as f32 * RAIL_TILE + n.saturating_sub(1) as f32 * GAP;
         let rows = 1 + usize::from(head.is_some()) + entries.len();
-        let compact = span(rows) + SEP + GAP + span(foot.len()) + 12. > height;
+        let rail::Fit { compact, scrolls } = rail::fit(height, rows, foot.len());
         let gap = if compact { COMPACT_GAP } else { GAP };
 
         let search = Button {
@@ -443,7 +458,7 @@ impl Shell {
         div()
             .relative()
             .h_full()
-            .child(measure_one(self.rail.rail.clone()))
+            .child(measure_rail(self.rail.rail.clone()))
             .child(listen)
             .child(
                 div()
@@ -451,13 +466,21 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .justify_between()
-                    .gap(px(gap))
+                    .gap(px(FLOAT_GAP))
                     .child(
                         div()
                             .id("rail-list")
                             .flex_shrink_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            // Note: the list's own wheel handling would act on its whole box, the shadow room too,
+                            // so over the Items card and the view it would scroll along with them, and an occluding
+                            // tile would hide it. The wheel cover below scrolls it instead.
+                            .overflow_y_hidden()
+                            .track_scroll(&self.rail.list)
+                            .p(px(SHADOW_ROOM))
+                            .m(px(-SHADOW_ROOM))
+                            // FundaCAD 1's .scrolls rule: without the bottom overhang the clip ends a gap above the foot.
+                            .when(scrolls, |d| d.mb_0())
                             .flex()
                             .flex_col()
                             .gap(px(gap))
@@ -465,6 +488,20 @@ impl Shell {
                     )
                     .child(div().flex_none().flex().flex_col().gap(px(gap)).children(foot)),
             )
+            .child(div().absolute().inset_0().on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
+                let list = &this.rail.list;
+                if !scrolls || e.position.y > list.bounds().bottom() {
+                    return;
+                }
+                let mut at = list.offset();
+                let y = (at.y + e.delta.pixel_delta(window.line_height()).y).clamp(-list.max_offset().y, px(0.));
+                if y != at.y {
+                    at.y = y;
+                    list.set_offset(at);
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            })))
             .children(flyout)
     }
 
