@@ -24,6 +24,22 @@ pub struct Mirror {
     pub objects: Vec<String>,
     pub line: Option<(Option<String>, DVec2, DVec2)>,
     pub picking_line: bool,
+    /// The selection from before the run, back on Cancel or Esc as in FundaCAD 1.
+    pub pre: Option<String>,
+}
+
+/// What the Mirror panel shows, FundaCAD 1's MirrorPanelView in a sketch: each field's rows by name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MirrorView {
+    pub objects: Vec<String>,
+    pub line: Option<String>,
+    pub picking_line: bool,
+}
+
+impl MirrorView {
+    pub fn ready(&self) -> bool {
+        !self.objects.is_empty() && self.line.is_some()
+    }
 }
 
 const FILLET_RADIUS: f64 = 2.0;
@@ -55,13 +71,14 @@ fn curve_json(c: &Curve) -> Option<Value> {
 impl Editor {
     /// Arms a tool from its command. Move and Mirror take the selection with them.
     pub fn arm(&mut self, tool: Tool) {
-        let sel = self.selected.clone().map(|s| base(&s).to_string());
+        let pre = self.selected.clone();
+        let sel = pre.as_deref().map(|s| base(s).to_string());
         self.set_tool(tool);
         match tool {
             Tool::Move => self.selected = sel,
             Tool::Mirror => {
                 let objects = sel.into_iter().filter(|s| !self.guard(s)).collect();
-                self.mirror = Some(Mirror { objects, ..Mirror::default() });
+                self.mirror = Some(Mirror { objects, pre, ..Mirror::default() });
             }
             _ => {}
         }
@@ -390,7 +407,7 @@ impl Editor {
                     self.notice = Some(t("sketch.mirror.lineLeftObjects"));
                 }
             }
-            self.mirror = Some(Mirror { objects, line: Some(line), picking_line: false });
+            self.mirror = Some(Mirror { objects, line: Some(line), picking_line: false, ..m });
             return;
         }
         let Some(id) = hit else { return };
@@ -407,6 +424,56 @@ impl Editor {
             m.objects.push(id);
         }
         self.mirror = Some(m);
+    }
+
+    pub fn mirror_view(&self) -> Option<MirrorView> {
+        let m = self.mirror.as_ref().filter(|_| self.tool == Tool::Mirror)?;
+        let objects = m.objects.iter().map(|id| super::dims::shape_name(&self.entities, id)).collect();
+        let line = m.line.as_ref().map(|(id, _, b)| {
+            let kind = match id {
+                None if b.y.abs() < 0.5 => "x",
+                None => "y",
+                Some(id) if matches!(self.solved_of(id), Some(Entity::Projected { .. })) => "projected",
+                Some(id) if self.is_construction(id) => "construction",
+                Some(_) => "line",
+            };
+            tr!("sketch.mirror.axis", kind = kind)
+        });
+        Some(MirrorView { objects, line, picking_line: m.picking_line })
+    }
+
+    /// A click on a Mirror panel field: it takes the next picks.
+    pub fn mirror_activate(&mut self, line: bool) {
+        if let Some(m) = &mut self.mirror {
+            m.picking_line = line;
+        }
+    }
+
+    /// Clear all on a field, which then takes the next picks as in FundaCAD 1.
+    pub fn mirror_clear(&mut self, line: bool) {
+        if let Some(m) = &mut self.mirror {
+            match line {
+                true => m.line = None,
+                false => m.objects.clear(),
+            }
+            m.picking_line = line;
+        }
+    }
+
+    /// Cancel or Esc: drops the run unapplied, arms Select and gives back the selection from before it.
+    pub fn mirror_cancel(&mut self) {
+        let pre = self.mirror.as_mut().and_then(|m| m.pre.take());
+        self.set_tool(Tool::Select);
+        self.selected = pre;
+    }
+
+    pub fn mirror_remove(&mut self, line: bool, i: usize) {
+        let Some(m) = &mut self.mirror else { return };
+        if line {
+            m.line = None;
+        } else if i < m.objects.len() {
+            m.objects.remove(i);
+        }
     }
 
     /// Enter in Mirror: on to the empty field, or the mirror applied once both hold something. Tab switches field.

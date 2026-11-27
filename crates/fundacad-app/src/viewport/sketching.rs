@@ -401,7 +401,7 @@ impl Viewport {
     }
 
     fn dim_at(&self, position: Point<Pixels>) -> Option<String> {
-        let e = self.sketch.as_ref()?;
+        let e = self.sketch.as_ref().filter(|_| self.display.sketch.dimensions)?;
         let gap = 14.0 / self.px_per_mm();
         e.dims(gap).into_iter().find_map(|d| {
             let s = self.to_screen(e.plane.to_3d(d.anchor).as_vec3())?;
@@ -456,6 +456,15 @@ impl Viewport {
             self.commit_sketch(label, cx);
         }
         cx.notify();
+    }
+
+    pub fn sketch_mirror(&self) -> Option<crate::sketch::tools::MirrorView> {
+        self.sketch.as_ref()?.mirror_view()
+    }
+
+    /// A Mirror panel action on the open sketch, committed as an undo step when it applied the mirror.
+    pub fn sketch_mirror_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
+        self.sketch_do(cx, f);
     }
 
     /// Finishes the sketch and extrudes every closed area of it.

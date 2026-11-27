@@ -9,6 +9,7 @@ mod inspector;
 #[cfg(test)]
 mod inspector_tests;
 mod items;
+mod mirror_card;
 pub mod modal;
 mod params;
 pub(crate) mod radial;
@@ -239,7 +240,8 @@ impl Render for Shell {
                     .flex_col()
                     .gap(gap)
                     .child(self.items_card(t, window, cx))
-                    .children(self.tool_card(t, window, cx)),
+                    .children(self.tool_card(t, window, cx))
+                    .children(self.mirror_card(t, cx)),
             )
             .child(self.tool_rail(t, window, cx));
         let palette = self.sketch_palette(t, cx);
