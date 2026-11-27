@@ -43,7 +43,9 @@ pub enum Tool {
     Trim,
     Offset,
     Extend,
+    Break,
     Fillet,
+    Chamfer,
     Mirror,
     Move,
     Copy,
@@ -66,7 +68,9 @@ impl Tool {
             Tool::Trim => "trim",
             Tool::Offset => "offset",
             Tool::Extend => "extend",
+            Tool::Break => "break",
             Tool::Fillet => "fillet-sketch",
+            Tool::Chamfer => "chamfer-sketch",
             Tool::Mirror => "mirror-sketch",
             Tool::Move => "move-sketch",
             Tool::Copy => "copy-sketch",
@@ -79,6 +83,7 @@ impl Tool {
     pub fn hint(self) -> &'static str {
         match self {
             Tool::Fillet => "fillet",
+            Tool::Chamfer => "chamfer",
             Tool::Mirror => "mirror",
             Tool::Move => "move",
             Tool::Copy => "copy",
@@ -90,7 +95,7 @@ impl Tool {
 
     /// The modify tools, which pick whole shapes.
     pub fn modifies(self) -> bool {
-        matches!(self, Tool::Trim | Tool::Offset | Tool::Extend | Tool::Fillet | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale)
+        matches!(self, Tool::Trim | Tool::Offset | Tool::Extend | Tool::Break | Tool::Fillet | Tool::Chamfer | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale)
     }
 
     /// FundaCAD 1's prompt for what the tool wants next, actionTables.ts SKETCH_PROMPTS.
@@ -111,7 +116,9 @@ impl Tool {
             Tool::Trim => "tool.trim",
             Tool::Offset => "tool.offset",
             Tool::Extend => "tool.extend",
+            Tool::Break => "tool.break",
             Tool::Fillet => "tool.fillet",
+            Tool::Chamfer => "tool.chamfer",
             Tool::Mirror => "tool.mirror",
             Tool::Move => "tool.moveRotate",
             Tool::Copy => "tool.copy",
@@ -480,7 +487,7 @@ impl Editor {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.rule_pick(kind, id)
             }
-            Tool::Trim | Tool::Offset | Tool::Extend | Tool::Fillet | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => {
+            Tool::Trim | Tool::Offset | Tool::Extend | Tool::Break | Tool::Fillet | Tool::Chamfer | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => {
                 let tol = snap::PIXEL_TOL / px_per_mm;
                 let hit = self.nearest(raw, tol);
                 self.modify_click(raw, hit, tol)
