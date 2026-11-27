@@ -88,8 +88,9 @@ impl Viewport {
                     let color = if lit { LIT } else { PLANE };
                     draw::quad(&mut out, c, draw::linear(color, if lit { 0.22 } else { 0.1 }));
                     let (width, edge) = (if lit { 2.0 } else { 1.0 }, draw::linear(color, 0.8));
+                    // originTiles.ts draws the rim after the bodies (renderOrder 952) and the fill before them.
                     for i in 0..4 {
-                        draw::line(&mut out, &view, c[i], c[(i + 1) % 4], width, edge);
+                        draw::line(&mut rest, &view, c[i], c[(i + 1) % 4], width, edge);
                     }
                 }
                 Mark::Axis { origin, dir, .. } => {

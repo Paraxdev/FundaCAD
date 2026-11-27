@@ -13,6 +13,9 @@ use super::edges::polylines;
 /// edgeLines.ts EDGE_IDLE_WIDTH, in CSS pixels as LineMaterial's resolution is.
 pub const WIDTH: f32 = 1.6;
 
+/// viewport.ts emphasizeEdges, every edge widened while a tool asks for edges.
+pub const PICKABLE_WIDTH: f32 = 2.8;
+
 /// One segment of an edge, drawn as one instance of six vertices.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -36,9 +39,10 @@ pub fn segments(body: &Body) -> Vec<Segment> {
 }
 
 /// The shader's `line`: x half the width and y the antialiasing ramp, both in device pixels, z and w the target size.
-pub fn uniform(scale: f32, width: u32, height: u32) -> [f32; 4] {
+pub fn uniform(scale: f32, pickable: bool, width: u32, height: u32) -> [f32; 4] {
     let scale = if scale > 0.0 { scale } else { 1.0 };
-    [WIDTH * scale * 0.5, 1.0, width.max(1) as f32, height.max(1) as f32]
+    let line = if pickable { PICKABLE_WIDTH } else { WIDTH };
+    [line * scale * 0.5, 1.0, width.max(1) as f32, height.max(1) as f32]
 }
 
 pub(super) fn pipeline(

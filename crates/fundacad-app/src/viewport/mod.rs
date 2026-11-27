@@ -579,6 +579,7 @@ impl Viewport {
             datums_on_top,
             look: look::Look::of(&self.display),
             edges: self.display.shows(OverlayKind::Edges),
+            edges_pickable: self.arm().is_some_and(|a| a.kind == crate::selection::PickKind::Edge),
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
             triad,
