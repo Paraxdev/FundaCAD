@@ -317,6 +317,46 @@ pub fn fillet(a: (DVec2, DVec2), b: (DVec2, DVec2), r: f64) -> Option<Fillet> {
     })
 }
 
+/// A chamfer `d` back from the corner of two lines: each line cut to its bevel point, ends kept in order, and the bevel.
+pub fn chamfer(a: (DVec2, DVec2), b: (DVec2, DVec2), d: f64) -> Option<((DVec2, DVec2), (DVec2, DVec2), Value)> {
+    let corner = line_intersect(a.0, a.1, b.0, b.1)?;
+    let far = |l: (DVec2, DVec2)| if l.0.distance(corner) >= l.1.distance(corner) { (l.0, true) } else { (l.1, false) };
+    let ((af, a_start), (bf, b_start)) = (far(a), far(b));
+    let (d1, d2v) = ((af - corner).normalize_or_zero(), (bf - corner).normalize_or_zero());
+    let theta = d1.dot(d2v).clamp(-1.0, 1.0).acos();
+    if theta < 1e-3 || PI - theta < 1e-3 || d > af.distance(corner) || d > bf.distance(corner) {
+        return None;
+    }
+    let (t1, t2) = (corner + d1 * d, corner + d2v * d);
+    let cut = |keep_start: bool, far: DVec2, t: DVec2| if keep_start { (far, t) } else { (t, far) };
+    Some((cut(a_start, af, t1), cut(b_start, bf, t2), line_json(t1, t2)))
+}
+
+/// The line or arc split in two at the click, a circle opened there into one near full arc, FundaCAD 1's breakAt.
+pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
+    match e {
+        Entity::Line { x1, y1, x2, y2, .. } => {
+            let (p1, p2) = (d2(*x1, *y1), d2(*x2, *y2));
+            let m = p1 + (p2 - p1) * param_on_seg(p1, p2, click).clamp(0.02, 0.98);
+            vec![line_json(p1, m), line_json(m, p2)]
+        }
+        Entity::Circle { x, y, radius, .. } => {
+            let c = d2(*x, *y);
+            let gap = 1e-3;
+            vec![arc_json(c, *radius, (click.y - c.y).atan2(click.x - c.x) + gap, TAU - 2.0 * gap)]
+        }
+        Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
+            let Some(g) = arc_geom(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)) else { return Vec::new() };
+            let s = ccw_delta(g.start, (click.y - g.c.y).atan2(click.x - g.c.x));
+            // A click just before the start wraps to nearly TAU and would break at the far end.
+            let s = if s > g.delta && s - g.delta > (TAU - g.delta) / 2.0 { 0.0 } else { s };
+            let t = (s / g.delta).clamp(0.02, 0.98);
+            vec![arc_json(g.c, g.r, g.start, t * g.delta), arc_json(g.c, g.r, g.start + t * g.delta, (1.0 - t) * g.delta)]
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn num(e: &Value, k: &str) -> f64 {
     e.get(k).and_then(Value::as_f64).unwrap_or(0.0)
 }
