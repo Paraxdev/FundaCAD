@@ -15,6 +15,9 @@ pub const EDGE_WIRE: u32 = 0xc4ced9;
 /// edgeLines.ts EDGE_IDLE_COLOR, the outline every model edge draws in.
 pub const EDGE_IDLE: u32 = 0x1b1f24;
 
+/// viewport.ts EDGE_PICKABLE, every edge while a tool asks for edges.
+pub const EDGE_PICKABLE: u32 = 0xd98a4a;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Shading {
     #[default]
