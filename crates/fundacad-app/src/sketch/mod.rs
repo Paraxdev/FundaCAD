@@ -361,6 +361,10 @@ impl Editor {
 
     /// Esc: peels one layer, false when none is left and the caller finishes the sketch.
     pub fn escape(&mut self) -> bool {
+        if self.tool == Tool::Mirror && self.mirror.is_some() && self.drag.is_none() {
+            self.mirror_cancel();
+            return true;
+        }
         match escape::action(self.escape_state()) {
             escape::Action::CancelDrag => {
                 if let Some(d) = self.drag.take() {

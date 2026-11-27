@@ -24,6 +24,8 @@ pub struct Mirror {
     pub objects: Vec<String>,
     pub line: Option<(Option<String>, DVec2, DVec2)>,
     pub picking_line: bool,
+    /// The selection from before the run, back on Cancel or Esc as in FundaCAD 1.
+    pub pre: Option<String>,
 }
 
 /// What the Mirror panel shows, FundaCAD 1's MirrorPanelView in a sketch: each field's rows by name.
@@ -69,13 +71,14 @@ fn curve_json(c: &Curve) -> Option<Value> {
 impl Editor {
     /// Arms a tool from its command. Move and Mirror take the selection with them.
     pub fn arm(&mut self, tool: Tool) {
-        let sel = self.selected.clone().map(|s| base(&s).to_string());
+        let pre = self.selected.clone();
+        let sel = pre.as_deref().map(|s| base(s).to_string());
         self.set_tool(tool);
         match tool {
             Tool::Move => self.selected = sel,
             Tool::Mirror => {
                 let objects = sel.into_iter().filter(|s| !self.guard(s)).collect();
-                self.mirror = Some(Mirror { objects, ..Mirror::default() });
+                self.mirror = Some(Mirror { objects, pre, ..Mirror::default() });
             }
             _ => {}
         }
@@ -404,7 +407,7 @@ impl Editor {
                     self.notice = Some(t("sketch.mirror.lineLeftObjects"));
                 }
             }
-            self.mirror = Some(Mirror { objects, line: Some(line), picking_line: false });
+            self.mirror = Some(Mirror { objects, line: Some(line), picking_line: false, ..m });
             return;
         }
         let Some(id) = hit else { return };
@@ -455,6 +458,13 @@ impl Editor {
             }
             m.picking_line = line;
         }
+    }
+
+    /// Cancel or Esc: drops the run unapplied, arms Select and gives back the selection from before it.
+    pub fn mirror_cancel(&mut self) {
+        let pre = self.mirror.as_mut().and_then(|m| m.pre.take());
+        self.set_tool(Tool::Select);
+        self.selected = pre;
     }
 
     pub fn mirror_remove(&mut self, line: bool, i: usize) {

@@ -8,7 +8,6 @@ use gpui_kit::component::tooltip::Tooltip;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{glass_in, hover_bg};
-use crate::sketch::Tool;
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
 
@@ -73,7 +72,7 @@ impl Shell {
             .child(button("mirror-cancel", i18n::t("common.cancel"), false, None).on_click(cx.listener(|this, _, _, cx| {
                 this.viewport.update(cx, |v, cx| {
                     v.sketch_mirror_do(cx, |e| {
-                        e.set_tool(Tool::Select);
+                        e.mirror_cancel();
                         None
                     })
                 });
