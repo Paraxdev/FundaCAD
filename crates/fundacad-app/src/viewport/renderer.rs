@@ -132,6 +132,8 @@ pub struct Overlay {
     pub look: Look,
     /// The idle edge outlines.
     pub edges: bool,
+    /// A tool is asking for edges, so they draw wider and in the pickable colour.
+    pub edges_pickable: bool,
     pub grid: Option<super::ground::Grid>,
     /// The open sketch's grid, added onto what is under it and tested against the model's depth.
     pub sketch_grid: Vec<DatumVertex>,
@@ -695,7 +697,13 @@ impl Renderer {
         }
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
         let view_proj = camera.projection(aspect) * camera.view();
-        let edge = if overlay.look.wire() { look::EDGE_WIRE } else { look::EDGE_IDLE };
+        let edge = if overlay.edges_pickable {
+            look::EDGE_PICKABLE
+        } else if overlay.look.wire() {
+            look::EDGE_WIRE
+        } else {
+            look::EDGE_IDLE
+        };
         let uniforms = Uniforms {
             view_proj: view_proj.to_cols_array_2d(),
             eye: camera.eye().extend(1.0).into(),
@@ -710,7 +718,7 @@ impl Renderer {
             grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
-            line: super::wire::uniform(self.scale, size.width.0 as u32, size.height.0 as u32),
+            line: super::wire::uniform(self.scale, overlay.edges_pickable, size.width.0 as u32, size.height.0 as u32),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let mut capped = vec![false; self.bodies.len()];
