@@ -561,7 +561,7 @@ impl Viewport {
         let highlight = self.display.shows(OverlayKind::Highlight);
         let hover = [f.on.clone(), f.off.clone()]
             .map(|h| h.filter(|_| highlight).map(|((b, face, ok), a)| (b, face, ok, ease(a))));
-        let (datums, datums_on_top) =
+        let (datums, datum_planes, datums_on_top) =
             if self.display.shows(OverlayKind::Origin) { self.datum_triangles() } else { Default::default() };
         let (grid, triad) = self.ground(accent);
         let stretch =
@@ -575,6 +575,7 @@ impl Viewport {
             clip: self.clip_plane(),
             shade: self.shade_uniform(),
             datums,
+            datum_planes,
             datums_on_top,
             look: look::Look::of(&self.display),
             edges: self.display.shows(OverlayKind::Edges),

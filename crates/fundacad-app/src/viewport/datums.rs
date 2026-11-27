@@ -67,13 +67,16 @@ impl Viewport {
     }
 
     /// The datum marks as triangles, and whether they go over the model: FundaCAD 1 tests them against it except
-    /// while a plane is being picked.
-    pub(super) fn datum_triangles(&self) -> (Vec<DatumVertex>, bool) {
+    /// while a plane is being picked. The plane squares come first, the count of their vertices second: FundaCAD 1
+    /// gives them renderOrder -1 and the points and axes 3, so in x-ray the faces blend over the planes and under the
+    /// rest.
+    pub(super) fn datum_triangles(&self) -> (Vec<DatumVertex>, usize, bool) {
         let mut out = Vec::new();
+        let mut rest = Vec::new();
         let marks = self.datum_marks();
         let on_top = self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
         if marks.is_empty() {
-            return (out, on_top);
+            return (out, 0, on_top);
         }
         let half = self.datum_half();
         let view = draw::View::new(&self.camera, self.bounds.size.height.as_f32());
@@ -92,14 +95,16 @@ impl Viewport {
                 Mark::Axis { origin, dir, .. } => {
                     let (a, b) = ((*origin - *dir * half).as_vec3(), (*origin + *dir * half).as_vec3());
                     let color = draw::linear(if lit { LIT } else { AXIS }, 0.9);
-                    draw::dashed(&mut out, &view, a, b, if lit { 2.5 } else { 1.5 }, 8.0, 4.0, color);
+                    draw::dashed(&mut rest, &view, a, b, if lit { 2.5 } else { 1.5 }, 8.0, 4.0, color);
                 }
                 Mark::Point { at, .. } => {
                     let color = draw::linear(if lit { LIT } else { POINT }, 0.95);
-                    draw::disc(&mut out, &view, at.as_vec3(), if lit { 5.0 } else { 3.5 }, color);
+                    draw::disc(&mut rest, &view, at.as_vec3(), if lit { 5.0 } else { 3.5 }, color);
                 }
             }
         }
-        (out, on_top)
+        let planes = out.len();
+        out.append(&mut rest);
+        (out, planes, on_top)
     }
 }
