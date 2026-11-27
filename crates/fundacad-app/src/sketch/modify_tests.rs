@@ -144,3 +144,70 @@ fn extend_keeps_a_clockwise_stored_arc_s_end_order() {
     close(&grown, "x2", 10.0);
     close(&grown, "y2", 0.0);
 }
+
+fn ell() -> Vec<Value> {
+    vec![
+        json!({"type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0}),
+        json!({"type": "line", "x1": 10, "y1": 10, "x2": 10, "y2": 0}),
+    ]
+}
+
+#[test]
+fn chain_offset_moves_every_piece_and_meets_them_at_the_corner() {
+    let out = offset_chain(&ell(), 0, 1.0).unwrap();
+    assert_eq!(out.len(), 2);
+    let (a, b) = (&out[0].shape, &out[1].shape);
+    close(a, "x1", 0.0);
+    close(a, "y1", 1.0);
+    close(a, "x2", 9.0);
+    close(a, "y2", 1.0);
+    close(b, "x1", 9.0);
+    close(b, "y1", 1.0);
+    close(b, "x2", 9.0);
+    close(b, "y2", 10.0);
+    assert_eq!((out[0].src, out[1].src), (0, 1));
+    let back = offset_chain(&ell(), 1, -1.0).unwrap();
+    close(&back[0].shape, "y1", 1.0);
+}
+
+#[test]
+fn chain_offset_of_a_closed_loop_joins_the_last_corner_too() {
+    let sq: Vec<Value> = [(0, 0, 10, 0), (10, 0, 10, 10), (10, 10, 0, 10), (0, 10, 0, 0)]
+        .iter()
+        .map(|(a, b, c, d)| json!({"type": "line", "x1": a, "y1": b, "x2": c, "y2": d}))
+        .collect();
+    let out = offset_chain(&sq, 0, 1.0).unwrap();
+    assert_eq!(out.len(), 4);
+    for piece in &out {
+        for k in ["x1", "y1", "x2", "y2"] {
+            let v = piece.shape[k].as_f64().unwrap();
+            assert!((v - 1.0).abs() < 1e-6 || (v - 9.0).abs() < 1e-6, "{k} in {}", piece.shape);
+        }
+    }
+    assert!(offset_chain(&sq, 0, 6.0).is_none(), "past the half width the loop is swallowed");
+}
+
+#[test]
+fn chain_offset_skips_a_lone_curve_and_a_junction() {
+    assert!(offset_chain(&ell()[..1], 0, 1.0).is_none());
+    let mut three = ell();
+    three.push(json!({"type": "line", "x1": 10, "y1": 0, "x2": 20, "y2": -5}));
+    assert!(offset_chain(&three, 0, 1.0).is_none());
+    assert_eq!(chain_members(&three, 0), [0]);
+    assert_eq!(chain_members(&ell(), 1), [0, 1]);
+}
+
+#[test]
+fn chain_offset_grows_an_arc_against_its_walk_and_flips_its_pair() {
+    let shapes = vec![
+        json!({"type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0}),
+        json!({"type": "arc", "x1": 10, "y1": 0, "x2": 10, "y2": 10, "mx": 15, "my": 5}),
+    ];
+    let out = offset_chain(&shapes, 0, -1.0).unwrap();
+    close(&out[0].shape, "x2", 10.0);
+    close(&out[0].shape, "y2", -1.0);
+    let arc = &out[1].shape;
+    let g = arc_geom(p(num(arc, "x1"), num(arc, "y1")), p(num(arc, "x2"), num(arc, "y2")), p(num(arc, "mx"), num(arc, "my"))).unwrap();
+    assert!((g.r - 6.0).abs() < 1e-6 && g.c.distance(p(10.0, 5.0)) < 1e-6);
+    assert!(out[1].flip && !out[0].flip);
+}
