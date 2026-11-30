@@ -2,6 +2,7 @@ mod area;
 mod blend;
 mod blur;
 mod camera;
+mod choice;
 mod context;
 mod gesture;
 mod datums;
@@ -45,6 +46,7 @@ use gpui::*;
 
 pub use blur::Frost;
 pub use camera::{store_fov, stored_fov, Camera};
+pub use choice::EdgeChoice;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use gesture::CanvasGesture;
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
