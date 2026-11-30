@@ -1,6 +1,6 @@
 //! The Render workspace and the render prefs of FundaCAD 1 that the realtime view can draw: the environment
-//! brightness, kept under FundaCAD 1's key, and the edge lines. FundaCAD 1 keeps those only for a saved picture and
-//! never stores them, so `renderEdges` is FundaCAD 2's own key and the switch hides the live view's outlines.
+//! brightness, kept under FundaCAD 1's key. The Camera tab's edge lines only change FundaCAD 1's saved picture, so
+//! the live outlines follow the Overlays switch in both workspaces.
 
 #[cfg(test)]
 mod tests;
@@ -33,18 +33,15 @@ pub const BRIGHTNESS_STEP: f32 = 0.05;
 pub struct Studio {
     /// How strongly the environment lights the model, 1 as built.
     pub brightness: f32,
-    /// Whether the edge outlines draw in the Render workspace, off as FundaCAD 1's picture has them.
-    pub edges: bool,
 }
 
 impl Default for Studio {
     fn default() -> Self {
-        Self { brightness: 1.0, edges: false }
+        Self { brightness: 1.0 }
     }
 }
 
 const BRIGHTNESS_KEY: &str = "brightness";
-const EDGES_KEY: &str = "renderEdges";
 
 /// A stored brightness held to the range, the default when it is not a number.
 pub fn as_brightness(v: Option<f64>) -> f32 {
@@ -53,14 +50,10 @@ pub fn as_brightness(v: Option<f64>) -> f32 {
 
 impl Studio {
     pub fn load() -> Self {
-        Self {
-            brightness: as_brightness(settings::read(BRIGHTNESS_KEY)),
-            edges: settings::read(EDGES_KEY).unwrap_or(false),
-        }
+        Self { brightness: as_brightness(settings::read(BRIGHTNESS_KEY)) }
     }
 
     pub fn save(&self) {
         settings::write(BRIGHTNESS_KEY, &self.brightness);
-        settings::write(EDGES_KEY, &self.edges);
     }
 }

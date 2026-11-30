@@ -53,6 +53,14 @@ impl Tab {
         }
     }
 
+    pub fn command_label(self) -> Label {
+        match self {
+            Tab::Material => Label::With("render.tab.command", &[("tab", "material")]),
+            Tab::Environment => Label::With("render.tab.command", &[("tab", "environment")]),
+            Tab::Camera => Label::With("render.tab.command", &[("tab", "camera")]),
+        }
+    }
+
     pub fn command(self) -> &'static str {
         match self {
             Tab::Material => "render-tab-material",
@@ -144,9 +152,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         let Some((workspace, tab)) = command_target(id) else { continue };
         let label = match (workspace, tab) {
             (Workspace::Model, _) => Label::Key("shell.main"),
-            (_, Some(t)) => {
-                Label::Text(format!("{}: {}", t_("render.dock.label"), t_(&format!("render.tab.{}", t.id()))).into())
-            }
+            (_, Some(t)) => t.command_label(),
             _ if id == "materials" => Label::Key("tool.materials"),
             _ => Label::Key("render.dock.label"),
         };
@@ -367,7 +373,7 @@ impl Shell {
         let body = match now {
             Tab::Material => self.material_tab(t),
             Tab::Environment => self.environment_tab(t, cx),
-            Tab::Camera => self.camera_tab(t, cx),
+            Tab::Camera => self.camera_tab(t),
         };
         Some(
             solid_card(t)
@@ -415,8 +421,7 @@ impl Shell {
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
         vec![
             search.into_any_element(),
-            hint(t, "Materials are not in FundaCAD 2 yet, every body draws in its own colour.".into())
-                .into_any_element(),
+            hint(t, t_("render.mat.notYet")).into_any_element(),
         ]
     }
 
@@ -510,14 +515,14 @@ impl Shell {
                 t,
                 "render.shadows.title",
                 vec![
-                    chips([chip(t, "rd-shadows", "Off".into(), false, false)]).into_any_element(),
+                    chips([chip(t, "rd-shadows", t_("render.shadows.off"), false, false)]).into_any_element(),
                     hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
         ]
     }
 
-    fn camera_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
+    fn camera_tab(&self, t: &Theme) -> Vec<AnyElement> {
         let fov = crate::viewport::stored_fov();
         let set_fov: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
             let deg = slider_value(FOV_MIN, FOV_MAX, 1., f);
@@ -526,11 +531,7 @@ impl Shell {
                 cx.refresh_windows();
             }
         });
-        let edges = self.viewport.read(cx).display().studio.edges;
-        let v = self.viewport.clone();
-        let edge_toggle = widgets::toggle(t, "rd-edges", t_("render.camera.edges"), edges, true)
-            .mx(px(-S_2))
-            .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.edges = !d.studio.edges));
+        let edge_toggle = widgets::toggle(t, "rd-edges", t_("render.camera.edges"), false, false).mx(px(-S_2));
         let scales = [1usize, 2, 3, 4].map(|s| chip(t, ("rd-scale", s), format!("{s}×"), s == 2, false));
         let save = text(t, FS_SMALL)
             .mt(px(S_3))
@@ -581,7 +582,7 @@ impl Shell {
                     chips(scales).into_any_element(),
                     edge_toggle.into_any_element(),
                     div().flex().child(save).into_any_element(),
-                    hint(t, t_("render.camera.edgesHint")).mt(px(S_2)).into_any_element(),
+                    hint(t, t_("prefs.notYet")).mt(px(S_2)).into_any_element(),
                 ],
             ),
         ]
