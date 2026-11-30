@@ -41,6 +41,7 @@ pub(super) struct Ui {
     lit: Vec<String>,
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
+    pub(super) boxing: Option<super::sketch_box::SketchBox>,
 }
 
 fn rgb_a(hex: u32, a: f32) -> Hsla {
@@ -260,7 +261,10 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        let label = e.click_with(p, ppm, window.modifiers().shift);
+        let mods = window.modifiers();
+        self.sketch_box_arm(position, p, &mods);
+        let e = self.sketch.as_mut().expect("checked above");
+        let label = e.click_with(p, ppm, mods.shift);
         self.sketch_notice(cx);
         if let Some(label) = label {
             self.commit_sketch(label, cx);
@@ -277,6 +281,7 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        self.sketch_box_end();
         if let Some(label) = self.sketch.as_mut().and_then(Editor::drag_end) {
             self.commit_sketch(label, cx);
         }
@@ -288,6 +293,9 @@ impl Viewport {
         if self.sketch_ui.picking {
             self.sketch_ui.plane_hover = self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
             cx.notify();
+            return true;
+        }
+        if event.pressed_button == Some(MouseButton::Left) && self.sketch_box_to(event.position, cx) {
             return true;
         }
         self.hover_glyph(event.position, cx);
@@ -742,6 +750,7 @@ impl Viewport {
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
     pub(super) fn paint_sketch(&self, window: &mut Window) {
+        self.paint_sketch_box(rgb(ACCENT).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
             if dash {

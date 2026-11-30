@@ -25,6 +25,7 @@ mod resolve;
 pub mod scene;
 mod select;
 mod session;
+mod sketch_box;
 mod sketching;
 mod undo;
 mod views;
