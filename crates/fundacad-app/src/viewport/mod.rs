@@ -476,6 +476,7 @@ impl Viewport {
             }
         }
         self.picking.rescan(&self.scene);
+        self.area_rescan();
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
@@ -914,6 +915,7 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_up(MouseButton::Middle, cx.listener(|this, _: &MouseUpEvent, _, _| this.nav = None))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.area_end(cx)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.gesture_move(e, cx) {
                     return;

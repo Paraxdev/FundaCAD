@@ -168,7 +168,8 @@ impl Viewport {
             Some(keep) => (items::show_only(&eyes, keep), "rail.isolate"),
             None => (items::all(eyes.into_keys(), true), "command.showAllBodies"),
         };
-        self.inspect.isolate = keep;
+        let ends = keep.is_none();
+        let before = std::mem::replace(&mut self.inspect.isolate, keep);
         let edited = self.edit_step(
             None,
             Some(crate::i18n::t(label)),
@@ -176,11 +177,16 @@ impl Viewport {
             cx,
         );
         match edited {
-            Err(why) => log::info!("isolate was not applied: {why}"),
-            Ok(_) => match kept {
-                Some(b) => self.frame_isolated(b, cx),
-                None => self.isolate_ended(cx.reduce_motion()),
-            },
+            Err(why) => {
+                self.inspect.isolate = before;
+                log::info!("isolate was not applied: {why}");
+            }
+            Ok(_) if ends => self.isolate_ended(cx.reduce_motion()),
+            Ok(_) => {
+                if let Some(b) = kept {
+                    self.frame_isolated(b, cx);
+                }
+            }
         }
     }
 

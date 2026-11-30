@@ -235,7 +235,7 @@ impl Viewport {
             drag.grab = None;
             let from = drag.last;
             let pivot = *drag.pivot.get_or_insert_with(|| self.orbit_pivot(from));
-            self.motion.goal(&self.camera).orbit_about(pivot, delta, size.y);
+            self.motion.orbit_about(&self.camera, pivot, delta, size.y);
         }
         drag.last = event.position;
         self.nav = Some(drag);
