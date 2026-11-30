@@ -13,6 +13,7 @@ mod edges;
 mod gesture;
 mod gizmo;
 mod ground;
+mod highlight;
 pub mod inspecting;
 mod issues;
 pub mod look;
@@ -28,6 +29,8 @@ mod resolve;
 pub mod scene;
 mod select;
 mod session;
+#[cfg(feature = "shot")]
+pub mod shot_pick;
 mod sketch_box;
 mod sketching;
 pub mod stress_overlay;
@@ -622,6 +625,7 @@ impl Viewport {
             triad,
             ref_images: self.ref_quads(accent),
             stress: self.stress_draw(),
+            accent,
         }
     }
 
@@ -928,10 +932,11 @@ impl Viewport {
         let local = position - b.origin;
         let ndc = Vec2::new(local.x.as_f32() / w * 2.0 - 1.0, 1.0 - local.y.as_f32() / h * 2.0);
         let (o, d) = self.ray_at(position);
-        match self.pick_ray(o, d) {
-            Some(hit) => motion::zoom_about(self.motion.goal(&self.camera), hit.point, log),
-            None => self.motion.goal(&self.camera).zoom_at(log / -(0.88f32.ln()), ndc, w / h),
-        }
+        let anchor =
+            self.pick_ray(o, d).map_or_else(|| motion::zoom::plane_anchor(&self.camera, ndc, w / h), |h| h.point);
+        let (cam, cursor) = (&self.camera, Vec2::new(local.x.as_f32(), local.y.as_f32()));
+        let same = |a| cam.pixel(a, Vec2::new(w, h)).is_some_and(|p| (p - cursor).abs().max_element() < 0.5);
+        self.motion.zoom(cam, anchor, log, same);
         cx.notify();
     }
 }
@@ -1056,7 +1061,7 @@ impl Render for Viewport {
                                 cx.notify();
                             }
                             if this.display.shows(OverlayKind::Edges) {
-                                this.paint_edges(bounds, picked, hover, window);
+                                this.paint_edges(bounds, window);
                             }
                             this.paint_gizmo(axes, hover, window);
                             this.paint_inspect(bounds, hover, window);

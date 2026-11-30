@@ -11,6 +11,7 @@ use wgpu::util::DeviceExt;
 
 use super::blur::{Blur, Chain, Panel};
 use super::camera::Camera;
+use super::highlight;
 use super::look::{self, Look};
 use super::scene::{Body, Scene, Vertex};
 
@@ -45,6 +46,13 @@ struct Uniforms {
     line: [f32; 4],
     /// Look::light.
     light: [f32; 4],
+    /// highlight::HOVER and SELECT, linear, the hover's w: highlight::FACE_OVER_GLOW.
+    hover_colour: [f32; 4],
+    select_colour: [f32; 4],
+    /// rgb: the glow's accent, linear, w: highlight::GLOW_POWER.
+    glow: [f32; 4],
+    /// xyz: toward the eye, which an orthographic glow takes for every pixel, w: 1 when orthographic.
+    glow_view: [f32; 4],
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -112,6 +120,8 @@ struct BodyUniforms {
     cap: [f32; 4],
     /// x and y: whether the whole body was selected before and is now, 1 or 0.
     selected: [f32; 4],
+    /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero.
+    glow: [f32; 4],
 }
 
 /// What one frame shows beyond the scene.
@@ -144,6 +154,8 @@ pub struct Overlay {
     pub triad: [Vec<DatumVertex>; 2],
     pub ref_images: Vec<super::refimages::gpu::RefQuad>,
     pub stress: Option<super::stress_overlay::StressDraw>,
+    /// The body glow's accent, sRGB.
+    pub accent: u32,
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -206,6 +218,7 @@ pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
     /// The bodies blended over what is behind them with no depth written, for x-ray and wireframe.
     see_through_pipeline: wgpu::RenderPipeline,
+    glow_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     count_pipeline: wgpu::RenderPipeline,
@@ -355,6 +368,15 @@ impl Renderer {
             wgpu::ColorWrites::ALL,
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
+        let glow_pipeline = make(
+            "viewport glow",
+            "vs",
+            "fs_glow",
+            &buffers,
+            depth(false, wgpu::CompareFunction::LessEqual, Default::default()),
+            wgpu::ColorWrites::ALL,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
         // Each clipped triangle over a sample flips its low bit, so the bit ends set where the plane runs inside the
         // body, however many shells it has.
         let count_pipeline = make(
@@ -472,6 +494,7 @@ impl Renderer {
             format,
             pipeline,
             see_through_pipeline,
+            glow_pipeline,
             line_pipeline,
             grid_pipeline,
             count_pipeline,
@@ -730,7 +753,8 @@ impl Renderer {
             return self.texture_index;
         }
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
-        let view_proj = camera.projection(aspect) * camera.view();
+        let projection = camera.projection(aspect);
+        let view_proj = projection * camera.view();
         let edge = if overlay.edges_pickable {
             look::EDGE_PICKABLE
         } else if overlay.look.wire() {
@@ -754,9 +778,17 @@ impl Renderer {
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
             line: super::wire::uniform(self.scale, overlay.edges_pickable, size.width.0 as u32, size.height.0 as u32),
             light: overlay.look.light(),
+            hover_colour: look::linear(highlight::HOVER, highlight::FACE_OVER_GLOW),
+            select_colour: look::linear(highlight::SELECT, 1.0),
+            glow: {
+                let [r, g, b, _] = look::linear(overlay.accent, 1.0);
+                [r, g, b, highlight::GLOW_POWER]
+            },
+            glow_view: camera.view().row(2).truncate().extend(f32::from(projection.w_axis.w == 1.0)).into(),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let mut capped = vec![false; self.bodies.len()];
+        let mut glowing = vec![false; self.bodies.len()];
         if let Some((buffer, _, _)) = &self.body_uniforms {
             for (i, gpu) in self.bodies.iter().enumerate() {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
@@ -773,7 +805,18 @@ impl Renderer {
                 let cap = body_cap(overlay.clip, stretched(gpu.bounds, moved));
                 capped[i] = cap[3] > 0.0;
                 let selected = [gpu.whole[0], gpu.whole[1], 0.0, 0.0];
-                let u = BodyUniforms { offset: moved.extend(0.0).into(), hover, fade, cap, selected };
+                let whole = gpu.whole[0] + (gpu.whole[1] - gpu.whole[0]) * overlay.selection_fade;
+                let hovered = overlay.hover.iter().flatten().filter(|h| h.0 == i && h.1 == WHOLE).map(|h| h.3);
+                let lit = highlight::intensity(whole, hovered.fold(0.0, f32::max));
+                let dim = if lit.rim > 0.0 || lit.fill > 0.0 {
+                    let (lo, hi) = stretched(gpu.bounds, moved);
+                    highlight::glow_fade(highlight::screen_coverage(lo, hi, view_proj))
+                } else {
+                    0.0
+                };
+                glowing[i] = dim > 0.0 && gpu.index_count > 0;
+                let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
+                let u = BodyUniforms { offset: moved.extend(0.0).into(), hover, fade, cap, selected, glow };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }
@@ -846,6 +889,18 @@ impl Renderer {
                     pass.set_vertex_buffer(2, body.selected.slice(..));
                     pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..body.index_count, 0, 0..1);
+                }
+                if glowing.contains(&true) {
+                    pass.set_pipeline(&self.glow_pipeline);
+                    for &i in order.iter().filter(|&&i| glowing[i]) {
+                        let body = &self.bodies[i];
+                        pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
+                        pass.set_vertex_buffer(0, body.vertices.slice(..));
+                        pass.set_vertex_buffer(1, body.mask.slice(..));
+                        pass.set_vertex_buffer(2, body.selected.slice(..));
+                        pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..body.index_count, 0, 0..1);
+                    }
                 }
                 if capped.contains(&true) {
                     pass.set_stencil_reference(1);
