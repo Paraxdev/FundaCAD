@@ -66,6 +66,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
             MenuRow::Separator,
             item(cx, "import").label_more(),
             item(cx, "insert-document").label_more(),
+            item(cx, "insert-reference-image").label_more(),
             item(cx, "export").label_more(),
             item(cx, "check-links"),
         ],
