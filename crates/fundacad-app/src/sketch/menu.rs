@@ -57,7 +57,7 @@ impl Entry {
             Entry::Exit => "finish-sketch",
             Entry::BreakLink(_) => "break-link",
             Entry::Rule(kind) => kind,
-            Entry::Fix { label: "fixCentre", .. } => "fix",
+            Entry::Fix { label: "fixCentre" | "fix", .. } => "fix",
             Entry::Construction(_) => "construction",
             Entry::Delete => "delete",
             _ => return None,
@@ -144,8 +144,10 @@ impl Editor {
 
     /// FundaCAD 1's constraintTools singleOptions for the one selected shape, `at` naming the point clicked on it.
     fn single_options(&self, sel: &str, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
+        let clicked = at.and_then(|p| self.point_at(p, tol, false)).filter(|(id, _)| id == base(sel)).map(|(_, k)| k);
         if sel.contains('~') {
-            return Vec::new();
+            // A rectangle side offers nothing, but a click on one of its corners still offers Fix there.
+            return clicked.map(|p| Entry::Fix { p, label: "fix" }).into_iter().collect();
         }
         let Some(e) = self.solved_entity_of(sel) else { return Vec::new() };
         let mut out = Vec::new();
@@ -166,7 +168,6 @@ impl Editor {
             }
             _ => {}
         }
-        let clicked = at.and_then(|p| self.point_at(p, tol, false)).filter(|(id, _)| id == sel).map(|(_, k)| k);
         let only = match e.dim_ref_points().as_slice() {
             [(k, _)] => Some(*k),
             _ => None,
