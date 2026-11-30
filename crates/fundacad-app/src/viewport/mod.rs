@@ -28,6 +28,7 @@ mod select;
 mod session;
 mod sketch_box;
 mod sketching;
+pub mod studio;
 mod undo;
 mod views;
 mod visible;
@@ -45,7 +46,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-pub use camera::{store_fov, stored_fov, Camera};
+pub use camera::{store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use choice::EdgeChoice;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use gesture::CanvasGesture;
@@ -272,6 +273,8 @@ impl Viewport {
         self.message = None;
         self.rebuild_ms = None;
         self.fitted = false;
+        // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
+        self.display.workspace = studio::Workspace::Model;
         self._wake = None;
         self._demo = None;
         self.inspect = inspecting::Inspecting::opened(match &opened {

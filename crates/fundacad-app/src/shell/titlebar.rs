@@ -2,8 +2,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::Shell;
-use crate::theme::{Mode, Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, S_4, W_BOLD, W_MEDIUM, W_SEMIBOLD};
-use crate::ui::{icon, icon_button, text};
+use crate::theme::{Mode, Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_3, S_4, W_BOLD, W_MEDIUM};
+use crate::ui::{icon_button, text};
 
 /// The lockup's viewBox is 640 by 124, shown 22 high as in the Vue title bar.
 const LOCKUP_W: f32 = 640. * 22. / 124.;
@@ -75,34 +75,7 @@ impl Shell {
                     .when(doc.dirty, |d| d.child(div().flex_none().text_color(t.accent).child("*"))),
             )
             .child(div().flex_1())
-            .child(self.workspace_toggle(t))
-    }
-
-    fn workspace_toggle(&self, t: &Theme) -> Div {
-        let segment = |glyph: &'static str, label: &'static str, on: bool| {
-            text(t, FS_SMALL)
-                .h(px(20.))
-                .px(px(S_2))
-                .flex()
-                .items_center()
-                .gap(px(S_1))
-                .rounded(px(3.))
-                .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                .text_color(if on { t.accent_hot } else { t.text_dim })
-                .when(on, |d| d.bg(t.accent_wash))
-                .child(icon(glyph, 12., if on { t.accent_hot } else { t.text_dim }))
-                .child(crate::i18n::t(label))
-        };
-        div()
-            .flex()
-            .gap(px(2.))
-            .p(px(1.))
-            .rounded(px(4.))
-            .bg(t.field_bg)
-            .border_1()
-            .border_color(t.control_edge)
-            .child(segment("primitive", "shell.main", true))
-            .child(segment("sync", "render.dock.label", false))
+            .children(self.workspace_segments(t, cx))
     }
 }
 

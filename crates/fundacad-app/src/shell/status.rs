@@ -32,7 +32,7 @@ pub fn span(width: f32) -> (f32, f32) {
 }
 
 pub fn status(t: &Theme, line: String, window: &Window) -> Div {
-    let (left, right) = span(window.viewport_size().width / px(1.));
+    let (left, right) = span(super::stage_w(window));
     div().absolute().left(px(left)).right(px(right)).bottom(px(FLOAT_GAP)).flex().justify_center().child(
         chip(t)
             .min_w_0()
