@@ -52,12 +52,13 @@ fn an_orbit_keeps_the_pivot_on_its_pixel() {
     let mut cam = Camera { target: Vec3::new(5.0, -3.0, 2.0), distance: 80.0, ..Default::default() };
     let pivot = Vec3::new(12.0, 4.0, -6.0);
     let before = cam.pixel(pivot, SIZE).unwrap();
+    let reach = cam.eye().distance(pivot);
     for step in [Vec2::new(40.0, 0.0), Vec2::new(-13.0, 22.0), Vec2::new(7.0, -31.0)] {
         cam.orbit_about(pivot, step, SIZE.y);
         let after = cam.pixel(pivot, SIZE).unwrap();
         assert!(before.distance(after) < 0.05, "{before} vs {after}");
     }
-    assert!((cam.eye().distance(pivot) - cam.eye().distance(pivot)).abs() < 1e-4);
+    assert!((cam.eye().distance(pivot) - reach).abs() < 1e-3, "the eye keeps its distance to the pivot");
 }
 
 #[test]
