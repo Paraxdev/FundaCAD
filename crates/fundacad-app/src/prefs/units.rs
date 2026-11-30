@@ -70,6 +70,16 @@ impl Unit {
     }
 }
 
+/// A typed length in mm: a number in `unit`, or one with its own unit written after it, as "4 in". None when it is
+/// not a finite number.
+pub fn parse_length(text: &str, unit: Unit) -> Option<f64> {
+    let t = text.trim();
+    let written = [("mm", 1.), ("cm", 10.), ("in", 25.4), ("\"", 25.4), ("m", 1000.)];
+    let (num, factor) =
+        written.iter().find_map(|(u, f)| t.strip_suffix(u).map(|n| (n, *f))).unwrap_or((t, unit.factor()));
+    num.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v * factor)
+}
+
 pub fn current() -> Unit {
     Unit::parse(settings::read::<String>(KEY).as_deref())
 }

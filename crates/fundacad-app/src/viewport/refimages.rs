@@ -8,12 +8,15 @@ mod tests;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glam::DVec2;
 use gpui::*;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
+use super::display::OverlayKind;
 use super::Viewport;
 use crate::i18n::t;
 use crate::refimage::{self, decode::Rgba, Anchor, RefImage};
+use crate::sketch::Plane;
 use gpu::RefQuad;
 
 #[derive(Clone)]
@@ -23,20 +26,45 @@ enum Slot {
     Missing,
 }
 
+/// Where a calibration is: the points clicked so far on the image's plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Calibrating {
+    First,
+    Second(DVec2),
+    Distance(DVec2, DVec2),
+}
+
+/// A Shift drag of the selected image along its plane.
+struct Drag {
+    id: String,
+    plane: Plane,
+    from: DVec2,
+    start: [f64; 2],
+}
+
 #[derive(Default)]
 pub struct RefImages {
     /// The image the panel shows.
     selected: Option<String>,
     /// Decoded pictures by blob hash.
     pixels: HashMap<String, Slot>,
+    calibrating: Option<(String, Calibrating)>,
+    drag: Option<Drag>,
 }
 
 impl RefImages {
     /// Drops the decoded pictures no image names now, and the panel's image once an undo or a delete took it away.
     pub fn forget_gone(&mut self, list: &[RefImage]) {
         self.pixels.retain(|hash, _| list.iter().any(|r| &r.image == hash));
-        if self.selected.as_ref().is_some_and(|id| list.iter().all(|r| &r.id != id)) {
+        let gone = |id: &String| list.iter().all(|r| &r.id != id);
+        if self.selected.as_ref().is_some_and(gone) {
             self.selected = None;
+        }
+        if self.calibrating.as_ref().is_some_and(|(id, _)| gone(id)) {
+            self.calibrating = None;
+        }
+        if self.drag.as_ref().is_some_and(|d| gone(&d.id)) {
+            self.drag = None;
         }
     }
 }
@@ -55,6 +83,7 @@ impl Viewport {
     pub fn select_ref_image(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.ref_images_state.selected != id {
             self.ref_images_state.selected = id;
+            self.ref_images_state.calibrating = None;
             self.undo.close();
             cx.notify();
         }
@@ -172,15 +201,20 @@ impl Viewport {
     }
 
     /// The visible images as the renderer draws them.
-    pub(super) fn ref_quads(&self) -> Vec<RefQuad> {
+    pub(super) fn ref_quads(&self, accent: u32) -> Vec<RefQuad> {
+        if !self.display.shows(OverlayKind::References) {
+            return Vec::new();
+        }
         let empty = Map::new();
         let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
+        let lit = self.ref_images_state.selected.as_deref().filter(|_| self.display.shows(OverlayKind::Highlight));
         self.ref_images()
             .into_iter()
             .filter(|r| !r.hidden)
             .map(|r| RefQuad {
                 corners: refimage::world_corners(&r, result),
                 opacity: r.opacity as f32,
+                highlight: (lit == Some(r.id.as_str())).then(|| super::look::linear(accent, 1.0)),
                 pixels: match self.ref_images_state.pixels.get(&r.image) {
                     Some(Slot::Ready(p)) => Some(p.clone()),
                     _ => None,
@@ -188,5 +222,152 @@ impl Viewport {
                 hash: r.image,
             })
             .collect()
+    }
+
+    /// The plane the image sits on now.
+    fn ref_plane(&self, r: &RefImage) -> Plane {
+        let empty = Map::new();
+        let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
+        refimage::plane_of(r, result)
+    }
+
+    /// The cursor's point on the image's plane, when it lands on the image itself.
+    fn ref_point(&self, r: &RefImage, position: Point<Pixels>) -> Option<DVec2> {
+        let (o, d) = self.ray_at(position);
+        refimage::ray_on_plane(&self.ref_plane(r), o, d).filter(|p| refimage::on_image(r, *p))
+    }
+
+    /// The image being calibrated and where the calibration is.
+    pub fn ref_calibrating(&self) -> Option<(String, Calibrating)> {
+        self.ref_images_state.calibrating.clone()
+    }
+
+    pub fn start_calibrate(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let r = self.ref_images().into_iter().find(|r| r.id == id).ok_or_else(|| format!("no reference image {id}"))?;
+        if r.locked {
+            return Err(t("refImage.calibrate.locked"));
+        }
+        self.select_ref_image(Some(id.to_string()), cx);
+        self.ref_images_state.calibrating = Some((id.to_string(), Calibrating::First));
+        self.said = None;
+        cx.notify();
+        Ok(())
+    }
+
+    pub fn cancel_calibrate(&mut self, cx: &mut Context<Self>) {
+        if self.ref_images_state.calibrating.take().is_some() {
+            self.said = None;
+            cx.notify();
+        }
+    }
+
+    /// Applies the typed distance, in the unit shown unless the text names its own, as one undo step.
+    pub fn finish_calibrate(&mut self, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some((id, Calibrating::Distance(a, b))) = self.ref_images_state.calibrating.clone() else {
+            return Ok(());
+        };
+        let r = self.ref_images().into_iter().find(|r| r.id == id).ok_or_else(|| format!("no reference image {id}"))?;
+        let distance = crate::prefs::units::parse_length(text, crate::prefs::units::current());
+        let (at, width) =
+            distance.and_then(|d| refimage::calibrate(&r, a, b, d)).ok_or_else(|| t("refImage.calibrate.bad"))?;
+        let mut change = Map::new();
+        change.insert("at".into(), json!(at));
+        change.insert("width".into(), json!(width));
+        self.edit_step(None, Some(t("refImage.undo.calibrate")), move |d| refimage::patch(d, &id, &change), cx)?;
+        self.ref_images_state.calibrating = None;
+        Ok(())
+    }
+
+    /// A left press for a calibration's point or a Shift drag's start, true when it took the press.
+    pub(super) fn ref_press(&mut self, position: Point<Pixels>, shift: bool, cx: &mut Context<Self>) -> bool {
+        if let Some((id, step)) = self.ref_images_state.calibrating.clone() {
+            if matches!(step, Calibrating::Distance(..)) {
+                return false;
+            }
+            let Some(r) = self.ref_images().into_iter().find(|r| r.id == id) else {
+                self.ref_images_state.calibrating = None;
+                return false;
+            };
+            match (self.ref_point(&r, position), step) {
+                (None, _) => self.said = Some(t("refImage.calibrate.offImage")),
+                (Some(a), Calibrating::First) => {
+                    self.said = None;
+                    self.ref_images_state.calibrating = Some((id, Calibrating::Second(a)));
+                }
+                (Some(b), Calibrating::Second(a)) => {
+                    self.said = None;
+                    self.ref_images_state.calibrating = Some((id, Calibrating::Distance(a, b)));
+                }
+                (Some(_), Calibrating::Distance(..)) => {}
+            }
+            cx.notify();
+            return true;
+        }
+        if !shift || !self.display.shows(OverlayKind::References) {
+            return false;
+        }
+        let Some(r) = self.ref_selected().filter(|r| !r.locked && !r.hidden) else { return false };
+        let Some(from) = self.ref_point(&r, position) else { return false };
+        self.ref_images_state.drag = Some(Drag { plane: self.ref_plane(&r), id: r.id, from, start: r.at });
+        self.undo.close();
+        true
+    }
+
+    fn ref_move_to(&mut self, id: String, at: [f64; 2], cx: &mut Context<Self>) {
+        let mut change = Map::new();
+        change.insert("at".into(), json!(at));
+        let key = format!("refImage:{id}:move");
+        let moved =
+            self.edit_step(Some(key), Some(t("refImage.undo.move")), move |doc| refimage::patch(doc, &id, &change), cx);
+        if let Err(why) = moved {
+            log::info!("the reference image did not move: {why}");
+        }
+    }
+
+    /// Follows a Shift drag, true while one runs.
+    pub(super) fn ref_drag_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        let Some(d) = &self.ref_images_state.drag else { return false };
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.ref_release();
+            return true;
+        }
+        let (o, dir) = self.ray_at(e.position);
+        let Some(to) = refimage::ray_on_plane(&d.plane, o, dir) else { return true };
+        let (id, at) = (d.id.clone(), refimage::dragged(d.start, d.from, to));
+        self.ref_move_to(id, at, cx);
+        true
+    }
+
+    /// Ends a Shift drag as one undo step, true when one ran.
+    pub(super) fn ref_release(&mut self) -> bool {
+        if self.ref_images_state.drag.take().is_none() {
+            return false;
+        }
+        self.undo.close();
+        true
+    }
+
+    /// Esc during a drag puts the image back, during a calibration ends it. True when it took the press.
+    pub(super) fn ref_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(d) = self.ref_images_state.drag.take() {
+            self.ref_move_to(d.id, d.start, cx);
+            self.undo.close();
+            return true;
+        }
+        if self.ref_images_state.calibrating.is_some() {
+            self.cancel_calibrate(cx);
+            return true;
+        }
+        false
+    }
+
+    /// The calibration's prompt for the status line.
+    pub(super) fn ref_status(&self) -> Option<String> {
+        let (_, step) = self.ref_images_state.calibrating.as_ref()?;
+        Some(t(match step {
+            Calibrating::First => "refImage.calibrate.first",
+            Calibrating::Second(_) => "refImage.calibrate.second",
+            Calibrating::Distance(..) => "refImage.calibrate.type",
+        }))
     }
 }

@@ -20,9 +20,10 @@ use crate::theme::{
     Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_1, S_2, S_3, W_SEMIBOLD,
 };
 use crate::ui::{chip, icon, text};
-use crate::viewport::Viewport;
+use crate::viewport::{Calibrating, Viewport};
 
 const FOLDER: &str = "refImages";
+const CALIB: &str = "calib";
 const ROW: f32 = 33.;
 
 /// The opacity slider's track as last painted, and whether a drag on it is running.
@@ -150,6 +151,15 @@ impl Shell {
         for (key, text) in self.ref_texts(cx) {
             self.field(&key, &text, window, cx);
         }
+        let asking = match self.viewport.read(cx).ref_calibrating() {
+            Some((id, Calibrating::Distance(..))) => Some(field_key(&id, CALIB)),
+            _ => None,
+        };
+        self.fields.retain(|k, _| !(k.starts_with("ri:") && k.ends_with(CALIB)) || Some(k) == asking.as_ref());
+        if let Some(key) = asking.filter(|k| !self.fields.contains_key(k)) {
+            let input = self.field(&key, "", window, cx);
+            input.update(cx, |i, cx| i.focus(window, cx));
+        }
     }
 
     /// Applies a typed Width or Angle, true when `key` is one of them.
@@ -158,6 +168,15 @@ impl Shell {
         let Some((id, what)) = rest.rsplit_once(':') else { return true };
         let Some(r) = self.viewport.read(cx).ref_images().into_iter().find(|r| r.id == id) else { return true };
         let Some(field) = self.fields.get(key) else { return true };
+        if what == CALIB {
+            let text = field.input.read(cx).value().to_string();
+            if !text.trim().is_empty() {
+                if let Err(why) = self.viewport.update(cx, |v, cx| v.finish_calibrate(&text, cx)) {
+                    self.viewport.update(cx, |v, cx| v.say(why, cx));
+                }
+            }
+            return true;
+        }
         let typed = crate::document::parse_value(&field.input.read(cx).value());
         let next = match what {
             "width" => {
@@ -365,6 +384,8 @@ impl Shell {
                 cx.listener(move |this, _, _, cx| this.set_ref(&lock_id, change("locked", json!(!locked)), None, cx)),
             ));
         let opacity = ref_row(t, t_("refImage.opacity")).child(self.opacity_slider(t, &r, cx));
+        let calibrating = self.viewport.read(cx).ref_calibrating().filter(|(id, _)| *id == r.id).map(|(_, s)| s);
+        let calibrate = self.ref_calibrate(t, &r, calibrating, cx);
         let card = chip(t)
             .id("ref-image-card")
             .w(px(super::items::WIDTH))
@@ -381,8 +402,53 @@ impl Shell {
             .child(self.ref_field(t, t_("refImage.angle"), &field_key(&r.id, "angle"), locked, "°"))
             .child(opacity)
             .child(flips)
-            .child(lock);
+            .child(lock)
+            .child(calibrate);
         Some(crate::motion::glass_in("ref-image-card-in", card).into_any_element())
+    }
+
+    /// The Calibrate button, or while calibrating its prompt, the distance box once both points are in, and Cancel.
+    fn ref_calibrate(&self, t: &Theme, r: &RefImage, step: Option<Calibrating>, cx: &mut Context<Self>) -> Div {
+        let id = r.id.clone();
+        let Some(step) = step else {
+            let enabled = !r.locked;
+            let button =
+                super::modal::button(t, "ref-calibrate", t_("refImage.calibrate"), false, enabled).when(enabled, |b| {
+                    b.on_click(cx.listener(move |this, _, _, cx| {
+                        if let Err(why) = this.viewport.update(cx, |v, cx| v.start_calibrate(&id, cx)) {
+                            overlay::toast(cx, Toast::error(why));
+                        }
+                    }))
+                });
+            return div().pt(px(S_1)).flex().justify_end().child(button);
+        };
+        let prompt = match step {
+            Calibrating::First => "refImage.calibrate.first",
+            Calibrating::Second(_) => "refImage.calibrate.second",
+            Calibrating::Distance(..) => "refImage.calibrate.type",
+        };
+        let cancel = super::modal::button(t, "ref-calibrate-cancel", t_("common.cancel"), false, true)
+            .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.cancel_calibrate(cx))));
+        let key = field_key(&r.id, CALIB);
+        let distance = matches!(step, Calibrating::Distance(..)).then(|| {
+            let unit = crate::prefs::units::current().id();
+            self.ref_field(t, t_("refImage.calibrate.distance"), &key, false, unit).capture_key_down(cx.listener(
+                |this, ev: &KeyDownEvent, _, cx| {
+                    if ev.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.viewport.update(cx, |v, cx| v.cancel_calibrate(cx));
+                    }
+                },
+            ))
+        });
+        div()
+            .pt(px(S_1))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(text(t, FS_SMALL).text_color(t.accent).child(t_(prompt)))
+            .children(distance)
+            .child(div().flex().justify_end().child(cancel))
     }
 
     /// The Reference images folder of the Items list, nothing while the document has none.

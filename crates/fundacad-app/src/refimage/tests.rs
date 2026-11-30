@@ -245,3 +245,58 @@ fn a_repeated_id_reads_as_its_first_entry() {
     assert_eq!(l.len(), 1);
     assert_eq!(l[0].width, 10.0);
 }
+
+#[test]
+fn plane_to_image_undoes_image_to_plane_and_tells_on_from_off() {
+    let mut r = placed(80., [400., 200.], 30., true, false);
+    r.at = [5., -7.];
+    for uv in [[0.001, 0.002], [0.999, 0.001], [0.25, 0.75], [0.5, 0.5]] {
+        let p = image_to_plane(&r, DVec2::from(uv));
+        assert!(near(plane_to_image(&r, p), uv));
+        assert!(on_image(&r, p));
+    }
+    assert!(!on_image(&r, image_to_plane(&r, DVec2::new(1.1, 0.5))));
+    assert!(!on_image(&r, image_to_plane(&r, DVec2::new(0.5, -0.01))));
+}
+
+#[test]
+fn calibrating_scales_about_the_first_point() {
+    let mut r = placed(100., [200., 100.], 0., false, false);
+    r.at = [10., 0.];
+    let (a, b) = (DVec2::new(0., 0.), DVec2::new(20., 0.));
+    let (at, width) = calibrate(&r, a, b, 50.).unwrap();
+    assert!((width - 250.).abs() < 1e-9);
+    assert!(near(DVec2::from(at), [25., 0.]));
+    let mut after = r.clone();
+    after.at = at;
+    after.width = width;
+    let ua = plane_to_image(&r, a);
+    let ub = plane_to_image(&r, b);
+    assert!(near(image_to_plane(&after, ua), [0., 0.]), "the first point stays put");
+    assert!((image_to_plane(&after, ub) - image_to_plane(&after, ua)).length() - 50. < 1e-9);
+}
+
+#[test]
+fn calibrating_refuses_coincident_points_and_a_distance_that_is_not_a_length() {
+    let r = placed(100., [1., 1.], 0., false, false);
+    let a = DVec2::new(3., 4.);
+    assert_eq!(calibrate(&r, a, a, 10.), None);
+    for d in [0., -5., f64::NAN, f64::INFINITY] {
+        assert_eq!(calibrate(&r, a, DVec2::ZERO, d), None);
+    }
+}
+
+#[test]
+fn a_drag_moves_the_centre_by_the_cursor_travel_on_the_plane() {
+    assert_eq!(dragged([10., 20.], DVec2::new(1., 1.), DVec2::new(4., -3.)), [13., 16.]);
+}
+
+#[test]
+fn a_cursor_ray_meets_a_tilted_plane_in_its_own_frame() {
+    use glam::Vec3;
+    let xz = Plane::named("XZ").unwrap();
+    let hit = ray_on_plane(&xz, Vec3::new(3., 50., 4.), Vec3::new(0., -1., 0.)).unwrap();
+    assert!((xz.to_3d(hit) - glam::DVec3::new(3., 0., 4.)).length() < 1e-9);
+    assert_eq!(ray_on_plane(&xz, Vec3::new(0., 50., 0.), Vec3::new(1., 0., 0.)), None, "along the plane");
+    assert_eq!(ray_on_plane(&xz, Vec3::new(0., 50., 0.), Vec3::new(0., 1., 0.)), None, "away from it");
+}
