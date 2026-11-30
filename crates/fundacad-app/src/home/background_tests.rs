@@ -67,3 +67,42 @@ fn a_wrong_or_missing_or_huge_file_is_refused() {
     assert_eq!(StoreError::TooLarge.message(), "That picture is over 25 MB.");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn only_its_own_pictures_are_removed_and_no_tmp_is_left() {
+    let dir = temp("own");
+    let png = dir.join("in.png");
+    std::fs::write(&png, PNG).unwrap();
+    let store = dir.join("settings");
+    std::fs::create_dir_all(&store).unwrap();
+    let others = ["home-imagery.png", "home-image-notes.png", "home-image.png", "settings.json", "home-image-7.gif"];
+    for f in others {
+        std::fs::write(store.join(f), b"keep").unwrap();
+    }
+    store_image_in(&store, &png, 5).unwrap();
+    let kept = store_image_in(&store, &png, 6).unwrap();
+    for f in others {
+        assert!(store.join(f).exists(), "{f} was removed");
+    }
+    let leftovers: Vec<_> = std::fs::read_dir(&store)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".tmp") || n == "home-image-5.png" || n == "home-image-6.png")
+        .collect();
+    assert_eq!(leftovers, [kept.file_name().unwrap().to_string_lossy().into_owned()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_picture_stored_in_the_same_millisecond_still_gets_a_new_name() {
+    let dir = temp("stamp");
+    let png = dir.join("in.png");
+    std::fs::write(&png, PNG).unwrap();
+    let store = dir.join("settings");
+    let first = store_image_in(&store, &png, 9).unwrap();
+    let second = store_image_in(&store, &png, 9).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(image_path_in(&store), Some(second));
+    let _ = std::fs::remove_dir_all(&dir);
+}

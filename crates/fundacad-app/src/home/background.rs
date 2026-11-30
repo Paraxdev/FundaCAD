@@ -107,24 +107,38 @@ pub fn store_image(src: &Path) -> Result<PathBuf, StoreError> {
 /// older pictures are removed once the new one is in place.
 pub fn store_image_in(dir: &Path, src: &Path, stamp: u64) -> Result<PathBuf, StoreError> {
     let meta = std::fs::metadata(src).map_err(|_| StoreError::Unreadable)?;
+    let mut file = std::fs::File::open(src).map_err(|_| StoreError::Unreadable)?;
     let mut head = [0u8; 8];
-    let got = std::fs::File::open(src).and_then(|mut f| f.read(&mut head)).map_err(|_| StoreError::Unreadable)?;
+    let got = file.read(&mut head).map_err(|_| StoreError::Unreadable)?;
     let kind = sniff(&head[..got]).ok_or(StoreError::Type)?;
     if meta.len() > MAX_IMAGE_BYTES {
         return Err(StoreError::TooLarge);
     }
     std::fs::create_dir_all(dir).map_err(|_| StoreError::NotSaved)?;
+    let stamp = stored_images(dir).iter().map(|p| stamp_of(p).saturating_add(1)).fold(stamp, u64::max);
     let dest = dir.join(format!("{IMAGE_STEM}-{stamp}.{}", kind.ext()));
-    let tmp = dir.join(format!("{IMAGE_STEM}.tmp"));
-    std::fs::copy(src, &tmp).map_err(|_| StoreError::NotSaved)?;
-    std::fs::rename(&tmp, &dest).map_err(|_| {
+    let tmp = dir.join(format!("{IMAGE_STEM}-{stamp}.tmp"));
+    let copied = copy_capped(&head[..got], &mut file, &tmp);
+    if let Err(e) = copied.and_then(|()| std::fs::rename(&tmp, &dest).map_err(|_| StoreError::NotSaved)) {
         let _ = std::fs::remove_file(&tmp);
-        StoreError::NotSaved
-    })?;
+        return Err(e);
+    }
     for old in stored_images(dir).into_iter().filter(|p| p != &dest) {
         let _ = std::fs::remove_file(old);
     }
     Ok(dest)
+}
+
+/// The file may have grown since it was measured, so the cap holds while it is copied too.
+fn copy_capped(head: &[u8], rest: &mut std::fs::File, to: &Path) -> Result<(), StoreError> {
+    let mut out = std::fs::File::create(to).map_err(|_| StoreError::NotSaved)?;
+    std::io::Write::write_all(&mut out, head).map_err(|_| StoreError::NotSaved)?;
+    let room = MAX_IMAGE_BYTES + 1 - head.len() as u64;
+    let n = std::io::copy(&mut rest.take(room), &mut out).map_err(|_| StoreError::Unreadable)?;
+    if head.len() as u64 + n > MAX_IMAGE_BYTES {
+        return Err(StoreError::TooLarge);
+    }
+    out.sync_all().map_err(|_| StoreError::NotSaved)
 }
 
 /// The stored picture, None when there is none.
@@ -137,21 +151,28 @@ pub fn image_path_in(dir: &Path) -> Option<PathBuf> {
 }
 
 fn stamp_of(path: &Path) -> u64 {
-    path.file_stem()
-        .and_then(|s| s.to_str())
-        .and_then(|s| s.strip_prefix(IMAGE_STEM)?.strip_prefix('-')?.parse().ok())
-        .unwrap_or(0)
+    stamp_in(path).unwrap_or(0)
+}
+
+/// The stamp of a picture this module stored, None for any other file, which is never touched.
+fn stamp_in(path: &Path) -> Option<u64> {
+    let ext = path.extension()?.to_str()?;
+    if ext != "png" && ext != "jpg" {
+        return None;
+    }
+    let digits = path.file_stem()?.to_str()?.strip_prefix(IMAGE_STEM)?.strip_prefix('-')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 fn stored_images(dir: &Path) -> Vec<PathBuf> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     read.flatten()
+        .filter(|e| e.file_type().is_ok_and(|k| k.is_file()))
         .map(|e| e.path())
-        .filter(|p| {
-            let named = p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.starts_with(IMAGE_STEM));
-            let ext = p.extension().and_then(|e| e.to_str()).is_some_and(|e| e == "png" || e == "jpg");
-            named && ext
-        })
+        .filter(|p| stamp_in(p).is_some())
         .collect()
 }
 

@@ -28,7 +28,7 @@ pub struct HomeFolder {
 pub fn readable(values: Vec<serde_json::Value>) -> Vec<HomeFolder> {
     let mut out: Vec<HomeFolder> = Vec::new();
     for f in values.into_iter().filter_map(|v| serde_json::from_value::<HomeFolder>(v).ok()) {
-        if !f.path.as_os_str().is_empty() && !out.iter().any(|o| o.path == f.path) {
+        if !f.path.as_os_str().is_empty() && !out.iter().any(|o| same_path(&o.path, &f.path)) {
             out.push(f);
         }
     }
@@ -37,7 +37,7 @@ pub fn readable(values: Vec<serde_json::Value>) -> Vec<HomeFolder> {
 
 /// None when the folder is there already or the list is full.
 pub fn added(list: &[HomeFolder], path: &Path, now: u64) -> Option<Vec<HomeFolder>> {
-    if list.len() >= MAX || list.iter().any(|f| f.path == path) {
+    if list.len() >= MAX || list.iter().any(|f| same_path(&f.path, path)) {
         return None;
     }
     let mut out = list.to_vec();
@@ -46,7 +46,16 @@ pub fn added(list: &[HomeFolder], path: &Path, now: u64) -> Option<Vec<HomeFolde
 }
 
 pub fn removed(list: &[HomeFolder], path: &Path) -> Vec<HomeFolder> {
-    list.iter().filter(|f| f.path != path).cloned().collect()
+    list.iter().filter(|f| !same_path(&f.path, path)).cloned().collect()
+}
+
+/// Windows paths ignore case, so "C:\Work" and "c:\work" are one folder there.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
+    }
 }
 
 pub fn get() -> Vec<HomeFolder> {
@@ -77,7 +86,7 @@ pub fn folder_entries(files: &[(PathBuf, Option<u64>)], recents: &[Recent]) -> V
             path: path.clone(),
             name: display_name(path),
             folder: folder_label(path),
-            opened_at: recents.iter().find(|r| &r.path == path).map(|r| r.opened_at),
+            opened_at: recents.iter().find(|r| same_path(&r.path, path)).map(|r| r.opened_at),
             edited_at: *edited,
             missing: false,
         })
@@ -96,36 +105,42 @@ fn is_doc(path: &Path) -> bool {
 
 /// The documents in `dir` and its subfolders, four levels deep, hidden folders skipped. Errs for a folder that is gone.
 pub fn list_folder(dir: &Path) -> std::io::Result<Listing> {
+    list_folder_capped(dir, MAX_LISTED)
+}
+
+/// Breadth first in name order, so a listing cut at `cap` keeps the shallow documents. Links are not followed.
+pub fn list_folder_capped(dir: &Path, cap: usize) -> std::io::Result<Listing> {
     let mut out = Listing::default();
-    let mut stack = vec![(dir.to_path_buf(), 0)];
-    let mut first = true;
-    while let Some((at, depth)) = stack.pop() {
-        let read = match std::fs::read_dir(&at) {
-            Ok(r) => r,
-            Err(e) if first => return Err(e),
-            Err(_) => continue,
-        };
-        first = false;
-        let mut subdirs = Vec::new();
-        for item in read.flatten() {
-            let path = item.path();
-            let Ok(kind) = item.file_type() else { continue };
-            if kind.is_dir() {
-                let hidden = item.file_name().to_string_lossy().starts_with('.');
-                if !hidden && depth < DEPTH {
-                    subdirs.push(path);
+    let mut level = vec![dir.to_path_buf()];
+    for depth in 0..=DEPTH {
+        let mut next = Vec::new();
+        for at in &level {
+            let read = match std::fs::read_dir(at) {
+                Ok(r) => r,
+                Err(e) if depth == 0 => return Err(e),
+                Err(_) => continue,
+            };
+            let mut items: Vec<_> = read.flatten().collect();
+            items.sort_by_key(|e| e.file_name());
+            for item in items {
+                let path = item.path();
+                let Ok(kind) = item.file_type() else { continue };
+                if kind.is_dir() {
+                    let hidden = item.file_name().to_string_lossy().starts_with('.');
+                    if !hidden && depth < DEPTH {
+                        next.push(path);
+                    }
+                } else if kind.is_file() && is_doc(&path) {
+                    if out.files.len() == cap {
+                        out.truncated = true;
+                        return Ok(out);
+                    }
+                    let edited = item.metadata().ok().as_ref().and_then(mtime_ms);
+                    out.files.push((path, edited));
                 }
-            } else if kind.is_file() && is_doc(&path) {
-                if out.files.len() == MAX_LISTED {
-                    out.truncated = true;
-                    return Ok(out);
-                }
-                let edited = item.metadata().ok().as_ref().and_then(mtime_ms);
-                out.files.push((path, edited));
             }
         }
-        subdirs.sort();
-        stack.extend(subdirs.into_iter().rev().map(|d| (d, depth + 1)));
+        level = next;
     }
     Ok(out)
 }
