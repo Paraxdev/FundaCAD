@@ -139,7 +139,7 @@ interface FolderNode {
   id?: string | undefined;
   rename?: ((name: string) => void) | undefined;
   remove?: (() => void) | undefined;
-  extraMenu?: CtxItem[] | undefined;
+  extraMenu?: (() => CtxItem[]) | undefined;
   dragStart?: (() => void) | undefined;
   acceptDrop?: (() => boolean) | undefined;
   dropHere?: (() => void) | undefined;
@@ -168,7 +168,7 @@ interface RowNode {
   edit?: (() => void) | undefined;
   rename?: ((name: string) => void) | undefined;
   remove?: (() => void) | undefined;
-  extraMenu?: CtxItem[] | undefined;
+  extraMenu?: (() => CtxItem[]) | undefined;
   dragStart?: (() => void) | undefined;
   acceptDrop?: (() => boolean) | undefined;
   dropHere?: (() => void) | undefined;
@@ -517,86 +517,82 @@ const nodes = useDocValue((doc): TreeNode[] => {
   // body row is drawn only when something does; see bodyRow below.
   const paintedBodies = contributedPalette().length > 0;
 
-  /** A collapsible section head plus its rows, or an empty state. Returns
-   *  nothing, everything is appended to `out` in document order. */
+  /** Counts come from the source; collapsed sections never construct their rows. */
   // `id` is English and keys the collapse state, so a language switch keeps what is folded.
-  const folder = (id: string, label: string, icon: string, rows: RowNode[], empty = "") => {
+  const folder = <T,>(
+    id: string,
+    label: string,
+    icon: string,
+    source: readonly T[],
+    row: (value: T, index: number) => RowNode,
+    empty = "",
+  ) => {
     const key = `f:${id}`;
     const collapsed = browser.isCollapsed(key);
-    out.push({ kind: "folder", k: key, key, label, icon, count: rows.length, depth: 0, collapsed });
+    out.push({ kind: "folder", k: key, key, label, icon, count: source.length, depth: 0, collapsed });
     if (collapsed) return;
-    if (!rows.length) {
+    if (!source.length) {
       if (empty) out.push({ kind: "empty", k: `${key}:empty`, text: empty });
       return;
     }
-    out.push(...rows);
+    out.push(...source.map(row));
   };
 
   if (show("origin"))
-    folder(
-      "Origin",
-      t("items.folder.origin"),
-      "origin",
-      BASE_PLANES.map((p) => ({
-        kind: "row" as const,
-        k: `o:${p}`,
-        depth: 1,
-        label: t("items.origin.plane", { plane: p }),
-        icon: "plane",
-        dim: true,
-        selected: picked.has(`o:${p}`),
-        activate: viaTool(
-          () => ({ kind: "basePlane", plane: p }),
-          (e) => {
-            const mods = modsOf(e);
-            if (mods.toggle || mods.range) selectRowIn(["o:XY", "o:XZ", "o:YZ"], `o:${p}`, e);
-            else sketchOnPlane(engine, { kind: "basePlane", plane: p });
-          },
-        ),
-        title: fmtKeys(t("items.origin.tip", { plane: p })),
-      })),
-    );
+    folder("Origin", t("items.folder.origin"), "origin", BASE_PLANES, (p) => ({
+      kind: "row" as const,
+      k: `o:${p}`,
+      depth: 1,
+      label: t("items.origin.plane", { plane: p }),
+      icon: "plane",
+      dim: true,
+      selected: picked.has(`o:${p}`),
+      activate: viaTool(
+        () => ({ kind: "basePlane", plane: p }),
+        (e) => {
+          const mods = modsOf(e);
+          if (mods.toggle || mods.range) selectRowIn(["o:XY", "o:XZ", "o:YZ"], `o:${p}`, e);
+          else sketchOnPlane(engine, { kind: "basePlane", plane: p });
+        },
+      ),
+      title: fmtKeys(t("items.origin.tip", { plane: p })),
+    }));
 
   if (datums.length && show("planes")) {
-    folder(
-      "Planes",
-      t("items.folder.planes"),
-      "plane",
-      datums.map((f, i) => {
-        const targets = targetsIn(datums, f.id);
-        const many = targets.length > 1;
-        return {
-          kind: "row" as const,
-          k: `p:${f.id}`,
-          depth: 1,
-          label: datumPlaneName(f, i),
-          icon: "plane",
-          selected: picked.has(f.id) || selection.featureId === f.id,
-          error: errId === f.id,
-          suppressed: store.isSuppressed(f.id),
-          ...eye({ category: "planes", key: f.id }, store.isPlaneVisible(f.id)),
-          activate: viaTool(
-            () => featurePick(engine, f),
-            (e) =>
-              selectRowIn(
-                datums.map((d) => d.id),
-                f.id,
-                e,
-              ),
-          ),
-          extraMenu: [
-            many
-              ? { label: t("items.plane.cutAllOne"), disabled: true }
-              : { label: t("items.plane.cutAll"), onClick: () => void engine.starters.startCutByPlane(f.id) },
-            visibilityMenu("planes", targets),
-            ...(many ? [{ label: t("items.plane.renameOne"), disabled: true }] : []),
-          ],
-          rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-          remove: () => deleteRows(engine, targets),
-          title: fmtKeys(t("items.plane.tip")),
-        };
-      }),
-    );
+    folder("Planes", t("items.folder.planes"), "plane", datums, (f, i) => {
+      const targets = targetsIn(datums, f.id);
+      const many = targets.length > 1;
+      return {
+        kind: "row" as const,
+        k: `p:${f.id}`,
+        depth: 1,
+        label: datumPlaneName(f, i),
+        icon: "plane",
+        selected: picked.has(f.id) || selection.featureId === f.id,
+        error: errId === f.id,
+        suppressed: store.isSuppressed(f.id),
+        ...eye({ category: "planes", key: f.id }, store.isPlaneVisible(f.id)),
+        activate: viaTool(
+          () => featurePick(engine, f),
+          (e) =>
+            selectRowIn(
+              datums.map((d) => d.id),
+              f.id,
+              e,
+            ),
+        ),
+        extraMenu: () => [
+          many
+            ? { label: t("items.plane.cutAllOne"), disabled: true }
+            : { label: t("items.plane.cutAll"), onClick: () => void engine.starters.startCutByPlane(f.id) },
+          visibilityMenu("planes", targets),
+          ...(many ? [{ label: t("items.plane.renameOne"), disabled: true }] : []),
+        ],
+        rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+        remove: () => deleteRows(engine, targets),
+        title: fmtKeys(t("items.plane.tip")),
+      };
+    });
   }
 
   // Datum points and axes build no body, so they sit with the planes under the same filter, each with its own mark.
@@ -605,42 +601,37 @@ const nodes = useDocValue((doc): TreeNode[] => {
       f.type === "datumPoint" || f.type === "datumAxis",
   );
   if (refGeom.length && show("planes")) {
-    folder(
-      "Datums",
-      t("items.folder.datums"),
-      "datumPoint",
-      refGeom.map((f, i) => {
-        const targets = targetsIn(refGeom, f.id);
-        const many = targets.length > 1;
-        return {
-          kind: "row" as const,
-          k: `d:${f.id}`,
-          depth: 1,
-          label: f.name || (f.type === "datumAxis" ? `Axis${i + 1}` : `Point${i + 1}`),
-          icon: f.type === "datumAxis" ? "datumAxis" : "datumPoint",
-          selected: picked.has(f.id) || selection.featureId === f.id,
-          error: errId === f.id,
-          suppressed: store.isSuppressed(f.id),
-          ...eye({ category: "datums", key: f.id }, store.isPlaneVisible(f.id)),
-          activate: viaTool(
-            () => featurePick(engine, f),
-            (e) =>
-              selectRowIn(
-                refGeom.map((d) => d.id),
-                f.id,
-                e,
-              ),
-          ),
-          extraMenu: [
-            visibilityMenu("datums", targets),
-            ...(many ? [{ label: t("items.datum.renameOne"), disabled: true }] : []),
-          ],
-          rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-          remove: () => deleteRows(engine, targets),
-          title: fmtKeys(t("items.datum.tip")),
-        };
-      }),
-    );
+    folder("Datums", t("items.folder.datums"), "datumPoint", refGeom, (f, i) => {
+      const targets = targetsIn(refGeom, f.id);
+      const many = targets.length > 1;
+      return {
+        kind: "row" as const,
+        k: `d:${f.id}`,
+        depth: 1,
+        label: f.name || (f.type === "datumAxis" ? `Axis${i + 1}` : `Point${i + 1}`),
+        icon: f.type === "datumAxis" ? "datumAxis" : "datumPoint",
+        selected: picked.has(f.id) || selection.featureId === f.id,
+        error: errId === f.id,
+        suppressed: store.isSuppressed(f.id),
+        ...eye({ category: "datums", key: f.id }, store.isPlaneVisible(f.id)),
+        activate: viaTool(
+          () => featurePick(engine, f),
+          (e) =>
+            selectRowIn(
+              refGeom.map((d) => d.id),
+              f.id,
+              e,
+            ),
+        ),
+        extraMenu: () => [
+          visibilityMenu("datums", targets),
+          ...(many ? [{ label: t("items.datum.renameOne"), disabled: true }] : []),
+        ],
+        rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+        remove: () => deleteRows(engine, targets),
+        title: fmtKeys(t("items.datum.tip")),
+      };
+    });
   }
 
   // Plugin sections go between the structure and the bodies, the one that exists is about the bodies. A section with no
@@ -673,7 +664,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
         () => ({ kind: "body", id: b.id }),
         (e) => selectBody(b.id, e),
       ),
-      extraMenu: [
+      extraMenu: () => [
         moveBodiesMenu(actOn(b.id), store.bodyElementOf(b.id)),
         materialMenu(store.materialLibrary, actOn(b.id), store.bodyMaterialId(b.id), (m) =>
           store.setBodiesMaterial(actOn(b.id), m),
@@ -724,7 +715,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
             id: element,
             rename: (name: string) => store.renameElement(element, name),
             remove: () => store.removeElement(element),
-            extraMenu: [
+            extraMenu: () => [
               { label: t("items.element.newInside"), onClick: () => fileIntoNewElement([], element) },
               ...(ids.length ? [moveBodiesMenu(ids, element), visibilityMenu("bodies", ids)] : []),
               moveElementMenu(element),
@@ -734,7 +725,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
             acceptDrop: () => canDropInto(element),
             dropHere: () => dropInto(element),
           }
-        : { extraMenu: [...assemblyMenu(g.key), ...(ids.length ? [visibilityMenu("bodies", ids)] : [])] }),
+        : { extraMenu: () => [...assemblyMenu(g.key), ...(ids.length ? [visibilityMenu("bodies", ids)] : [])] }),
     });
     if (collapsed) return;
     for (const c of g.children) groupNode(c, depth + 1);
@@ -742,7 +733,6 @@ const nodes = useDocValue((doc): TreeNode[] => {
   };
 
   if (show("bodies")) {
-    const tree = bodyTree(doc);
     const collapsed = browser.isCollapsed("f:Bodies");
     out.push({
       kind: "folder",
@@ -753,12 +743,13 @@ const nodes = useDocValue((doc): TreeNode[] => {
       count: bodies.length,
       depth: 0,
       collapsed,
-      extraMenu: [{ label: t("items.element.new"), onClick: () => fileIntoNewElement([]) }],
+      extraMenu: () => [{ label: t("items.element.new"), onClick: () => fileIntoNewElement([]) }],
       // Dropping onto Bodies is the way out of a folder, or a misfiled part could never return to the top level by drag.
       acceptDrop: () => canDropInto(null),
       dropHere: () => dropInto(null),
     });
     if (!collapsed) {
+      const tree = bodyTree(doc);
       if (!tree.groups.length && !tree.loose.length) {
         out.push({ kind: "empty", k: "f:Bodies:empty", text: t("items.empty.bodies") });
       }
@@ -771,58 +762,48 @@ const nodes = useDocValue((doc): TreeNode[] => {
   const joints = doc.features.filter((f): f is Extract<Feature, { type: "joint" }> => f.type === "joint");
   if (joints.length && show("bodies")) {
     const nameOf = (id: string | undefined) => bodies.find((b) => b.id === id)?.name ?? id ?? "?";
-    folder(
-      "Joints",
-      t("items.folder.joints"),
-      "assembly",
-      joints.map((f, i) => ({
-        kind: "row" as const,
-        k: `j:${f.id}`,
-        depth: 1,
-        label: f.name || `${nameOf(f.moving)} → ${nameOf(f.to?.body)}`,
-        icon: "assembly",
-        selected: selection.featureId === f.id,
-        error: errId === f.id,
-        suppressed: store.isSuppressed(f.id),
-        activate: viaTool(
-          () => ({ kind: "feature", id: f.id }),
-          () => engine.selectFeature(f.id),
-        ),
-        edit: editRow(f.id),
-        rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-        remove: () => deleteRows(engine, [f.id]),
-        title: t("items.joint.tip", { n: i + 1 }),
-      })),
-    );
+    folder("Joints", t("items.folder.joints"), "assembly", joints, (f, i) => ({
+      kind: "row" as const,
+      k: `j:${f.id}`,
+      depth: 1,
+      label: f.name || `${nameOf(f.moving)} → ${nameOf(f.to?.body)}`,
+      icon: "assembly",
+      selected: selection.featureId === f.id,
+      error: errId === f.id,
+      suppressed: store.isSuppressed(f.id),
+      activate: viaTool(
+        () => ({ kind: "feature", id: f.id }),
+        () => engine.selectFeature(f.id),
+      ),
+      edit: editRow(f.id),
+      rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+      remove: () => deleteRows(engine, [f.id]),
+      title: t("items.joint.tip", { n: i + 1 }),
+    }));
   }
 
   // Mechanisms follow the joints, and double-click raises the drive's handle as from the timeline.
   const mechanisms = doc.features.filter((f): f is Extract<Feature, { type: "mechanism" }> => f.type === "mechanism");
   if (mechanisms.length && show("bodies")) {
     const nameOf = (id: string | undefined) => bodies.find((b) => b.id === id)?.name ?? id ?? "?";
-    folder(
-      "Mechanisms",
-      t("items.folder.mechanisms"),
-      "mechanism",
-      mechanisms.map((f, i) => ({
-        kind: "row" as const,
-        k: `m:${f.id}`,
-        depth: 1,
-        label: f.name || `Mechanism ${i + 1}`,
-        icon: "mechanism",
-        selected: selection.featureId === f.id,
-        error: errId === f.id,
-        suppressed: store.isSuppressed(f.id),
-        activate: viaTool(
-          () => ({ kind: "feature", id: f.id }),
-          () => engine.selectFeature(f.id),
-        ),
-        edit: editRow(f.id),
-        rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-        remove: () => deleteRows(engine, [f.id]),
-        title: t("items.mechanism.tip", { n: i + 1, ground: nameOf(f.ground) }),
-      })),
-    );
+    folder("Mechanisms", t("items.folder.mechanisms"), "mechanism", mechanisms, (f, i) => ({
+      kind: "row" as const,
+      k: `m:${f.id}`,
+      depth: 1,
+      label: f.name || `Mechanism ${i + 1}`,
+      icon: "mechanism",
+      selected: selection.featureId === f.id,
+      error: errId === f.id,
+      suppressed: store.isSuppressed(f.id),
+      activate: viaTool(
+        () => ({ kind: "feature", id: f.id }),
+        () => engine.selectFeature(f.id),
+      ),
+      edit: editRow(f.id),
+      rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+      remove: () => deleteRows(engine, [f.id]),
+      title: t("items.mechanism.tip", { n: i + 1, ground: nameOf(f.ground) }),
+    }));
   }
 
   if (show("sketches"))
@@ -830,7 +811,8 @@ const nodes = useDocValue((doc): TreeNode[] => {
       "Sketches",
       t("items.folder.sketches"),
       "sketch",
-      sketches.map((f, i) => {
+      sketches,
+      (f, i) => {
         const targets = targetsIn(sketches, f.id);
         const many = targets.length > 1;
         const one = (label: string, onClick: () => void): CtxItem =>
@@ -855,7 +837,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
               ),
           ),
           edit: many ? undefined : editRow(f.id),
-          extraMenu: [
+          extraMenu: () => [
             visibilityMenu("sketches", targets),
             one(t("items.sketch.exportDxf"), () => exportSketch(f.id, "dxf")),
             one(t("items.sketch.exportSvg"), () => exportSketch(f.id, "svg")),
@@ -866,7 +848,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
           remove: () => deleteRows(engine, targets),
           title: fmtKeys(t("items.sketch.tip")),
         };
-      }),
+      },
       t("items.empty.sketches"),
     );
 
