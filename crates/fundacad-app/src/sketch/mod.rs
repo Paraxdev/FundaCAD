@@ -8,6 +8,7 @@ pub mod escape;
 pub mod glyphs;
 pub mod grid;
 pub mod links;
+pub mod menu;
 pub mod modify;
 pub mod palette;
 pub mod picks;

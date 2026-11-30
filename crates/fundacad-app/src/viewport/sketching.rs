@@ -174,14 +174,14 @@ impl Viewport {
         Some(point(b.origin.x + px((ndc.x + 1.0) * 0.5 * wd), b.origin.y + px((1.0 - ndc.y) * 0.5 * h)))
     }
 
-    fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {
+    pub(super) fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {
         let plane = self.sketch.as_ref()?.plane;
         let (o, d) = self.ray_at(position);
         plane.hit(o, d)
     }
 
     /// Screen pixels per sketch millimetre near the plane's centre of view.
-    fn px_per_mm(&self) -> f64 {
+    pub(super) fn px_per_mm(&self) -> f64 {
         let Some(e) = &self.sketch else { return 1.0 };
         let c = e.plane.to_2d(self.camera.target.as_dvec3());
         let a = self.to_screen(e.plane.to_3d(c).as_vec3());
@@ -448,7 +448,7 @@ impl Viewport {
         true
     }
 
-    fn sketch_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
+    pub(super) fn sketch_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
         let Some(e) = &mut self.sketch else { return };
         let label = f(e);
         self.sketch_notice(cx);
