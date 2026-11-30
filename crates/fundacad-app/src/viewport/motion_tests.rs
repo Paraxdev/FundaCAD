@@ -189,3 +189,24 @@ fn halting_drops_an_easing_orbit_where_the_view_is() {
     assert!(!m.step(&mut cam, Instant::now(), false));
     assert_eq!(cam, at);
 }
+
+#[test]
+fn a_view_step_drops_a_flight_and_an_orbit_but_a_wheel_zoom_eases_on() {
+    let mut cam = Camera { distance: 50.0, ..Default::default() };
+    let mut m = Motion::default();
+    m.zoom(&cam, glam::Vec3::ZERO, 0.4, |_| false);
+    m.orbit_about(&cam, glam::Vec3::new(3.0, 0.0, 0.0), glam::Vec2::new(80.0, 0.0), 700.0);
+    cam.yaw += 0.3;
+    m.stop(&cam);
+    assert!(!m.orbiting() && m.heading().is_none());
+    assert!(m.moving(), "the zoom goes on");
+    let (before, yaw) = (cam.distance, cam.yaw);
+    let t0 = Instant::now();
+    let mut frames = 0;
+    while m.step(&mut cam, t0 + Duration::from_micros(16_667 * frames), false) {
+        frames += 1;
+        assert!(frames < 600);
+    }
+    assert!(cam.distance < before, "{} vs {before}", cam.distance);
+    assert!((cam.yaw - yaw).abs() < 1e-6, "the step's turn stays");
+}
