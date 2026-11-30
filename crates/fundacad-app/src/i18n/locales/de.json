@@ -1516,6 +1516,7 @@
   "prefs.viewportLabels.medium": "Mittel",
   "prefs.viewportLabels.small": "Klein",
   "prefs.viewportLabels.title": "Beschriftungen der 3D-Ansicht",
+  "printing.command.send": "An den Drucker senden…",
   "project.filter": "Projektionsfilter",
   "properties.allBodies": "Alle Körper",
   "properties.area": "Oberfläche",
