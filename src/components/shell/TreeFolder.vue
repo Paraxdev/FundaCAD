@@ -34,8 +34,8 @@ const props = defineProps<{
   id?: string | undefined;
   /** Omit to leave the head read-only. */
   rename?: ((name: string) => void) | undefined;
-  /** Extra right-click rows, above Rename/Delete. */
-  extraMenu?: CtxItem[] | undefined;
+  /** Built only when a pointer or keyboard opens the menu, using current state. */
+  extraMenu?: (() => CtxItem[]) | undefined;
   /** "Delete" row on the right-click menu. */
   remove?: (() => void) | undefined;
   /** Begin dragging whatever this head stands for. */
@@ -112,7 +112,7 @@ watch(
 );
 
 function menuItems(): CtxItem[] {
-  const items: CtxItem[] = [...(props.extraMenu ?? [])];
+  const items: CtxItem[] = [...(props.extraMenu?.() ?? [])];
   if (props.toggleVis)
     items.push({
       label: props.visible === false ? t("items.row.show") : t("items.row.hide"),

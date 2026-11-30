@@ -43,8 +43,8 @@ const props = defineProps<{
   /** "Rename", also double-click when there is no `edit`. */
   rename?: ((name: string) => void) | undefined;
   remove?: (() => void) | undefined;
-  /** Menu items prepended to the row's own (Cut all bodies, Color). */
-  extraMenu?: CtxItem[] | undefined;
+  /** Built only when a pointer or keyboard opens the menu, using current state. */
+  extraMenu?: (() => CtxItem[]) | undefined;
   /** Begin dragging this row (a body being filed into an element). Omit and the
    *  row is not draggable at all, which is what every non-body row stays. */
   dragStart?: (() => void) | undefined;
@@ -116,7 +116,7 @@ function onDblClick(e: MouseEvent) {
 }
 
 function menuItems(): CtxItem[] {
-  const items: CtxItem[] = [...(props.extraMenu ?? [])];
+  const items: CtxItem[] = [...(props.extraMenu?.() ?? [])];
   if (props.toggleVis)
     items.push({
       label: props.visible === false ? t("items.row.show") : t("items.row.hide"),
