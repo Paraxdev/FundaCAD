@@ -29,6 +29,8 @@ pub struct Picking {
     pub choice: Option<super::choice::EdgeChoice>,
     /// The edge a menu or pick list row names, drawn over everything.
     pub lit_edge: Option<(usize, usize)>,
+    /// Whether the face highlight is a row's, so clearing a row leaves another owner's highlight alone.
+    lit_face: bool,
     /// The tool card's pick list row a click pinned lit.
     pub held_target: Option<usize>,
     /// Each scene body's edges.
@@ -42,6 +44,7 @@ impl Picking {
         self.hover_edge = None;
         self.choice = None;
         self.lit_edge = None;
+        self.held_target = None;
         let before = self.selection.picks.clone();
         self.selection.retain_bodies(|id| scene.body_index(id).is_some());
         let lines = &self.lines;
@@ -170,7 +173,10 @@ impl Viewport {
             self.picking.lit_edge = edge;
             cx.notify();
         }
-        self.set_highlight(face, cx);
+        if face.is_some() || std::mem::take(&mut self.picking.lit_face) {
+            self.picking.lit_face = face.is_some();
+            self.set_highlight(face, cx);
+        }
     }
 
     pub(super) fn hover_edge_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {

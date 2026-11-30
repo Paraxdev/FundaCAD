@@ -85,22 +85,13 @@ pub fn distinguish(labels: &[String]) -> Vec<String> {
 impl Viewport {
     /// The edges tied under `position`, labelled, or None when the click is not ambiguous.
     pub(super) fn edge_ties(&self, position: Point<Pixels>) -> Option<Vec<(String, Pick)>> {
-        let (origin, dir) = self.ray_at(position);
-        let hit = self.pick_ray(origin, dir);
         let local = position - self.bounds.origin;
         let cursor = glam::Vec2::new(local.x.as_f32(), local.y.as_f32());
-        let eye = self.camera.eye();
-        let limit = hit.map(|h| h.point.distance(eye) + self.radius * 0.02);
         let project = self.screen();
         let mut near: Vec<(usize, edges::Near)> = Vec::new();
         for (bi, lines) in self.picking.lines().iter().enumerate() {
             let found = edges::within(lines, &project, cursor, super::select::EDGE_REACH);
-            near.extend(
-                found
-                    .into_iter()
-                    .filter(|n| !limit.is_some_and(|l| n.point.distance(eye) > l) && !self.clipped(n.point))
-                    .map(|n| (bi, n)),
-            );
+            near.extend(found.into_iter().filter(|n| self.in_sight(n.point, &project)).map(|n| (bi, n)));
         }
         if near.len() < 2 {
             return None;
@@ -126,6 +117,18 @@ impl Viewport {
         let rows: Vec<(String, Pick)> =
             ties(cands, TIE_BAND).into_iter().filter_map(|(l, (bi, ei))| Some((l, self.edge_pick(bi, ei)?))).collect();
         (rows.len() > 1).then_some(rows)
+    }
+
+    /// Asked along the sight line to the edge's own point, not under the cursor: beside a silhouette the ray under
+    /// the cursor misses everything, and a back edge drawn on the same pixels would pass.
+    fn in_sight(&self, p: glam::Vec3, project: &impl Fn(glam::Vec3) -> Option<glam::Vec2>) -> bool {
+        if self.clipped(p) {
+            return false;
+        }
+        let Some(s) = project(p) else { return false };
+        let (origin, dir) = self.ray_at(self.bounds.origin + point(px(s.x), px(s.y)));
+        let edge = (p - origin).dot(dir);
+        self.pick_ray(origin, dir).is_none_or(|h| edge <= (h.point - origin).dot(dir) + self.radius * 0.02)
     }
 
     /// Opens the menu for a click that hit tied edges, true when it did and the click is spent on it.

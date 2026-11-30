@@ -159,7 +159,6 @@ mod viewport {
                 v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
                 v.camera = Camera { target: Vec3::new(5.0, 5.0, 2.5), yaw: 0.3, pitch: 1.4, distance: 80.0 };
                 let body = v.scene.bodies[0].source.id.clone();
-                v.picking.filter = Filter::Faces;
 
                 v.area_begin(point(px(2.), px(2.)), Mods::default());
                 v.area_to(point(px(798.), px(598.)), cx);
@@ -172,6 +171,13 @@ mod viewport {
                 v.area_end(cx);
                 assert_eq!(v.picking.selection.picks, vec![Pick::Body { body: body.clone() }]);
                 assert!(v.picking.area.is_none());
+
+                v.picking.filter = Filter::Auto;
+                v.area_begin(point(px(2.), px(2.)), Mods::default());
+                v.area_to(point(px(798.), px(598.)), cx);
+                let preview = &v.picking.area.as_ref().unwrap().preview;
+                assert_eq!(preview, &vec![Pick::Body { body: body.clone() }], "after a body, the default box takes bodies");
+                v.picking.area = None;
 
                 v.picking.filter = Filter::Faces;
                 v.area_begin(point(px(799.), px(599.)), Mods { shift: true, ..Mods::default() });

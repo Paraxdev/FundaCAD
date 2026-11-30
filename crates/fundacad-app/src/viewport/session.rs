@@ -214,16 +214,20 @@ impl Viewport {
     }
 
     /// FundaCAD 1's target editor rows: what the armed field holds, one row each, and whether this build shows it.
-    pub fn target_rows(&self) -> Vec<(String, bool)> {
-        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
-        let Some(arm) = tool.arm else { return Vec::new() };
+    /// None for a field of sketch areas, points or planes, which the editor never listed.
+    pub fn target_rows(&self) -> Option<Vec<(String, bool)>> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        let arm = tool.arm.filter(|a| matches!(a.kind, PickKind::Body | PickKind::Face | PickKind::Edge))?;
         let refs: Vec<items::BodyRef> = self.built.iter().map(|b| items::BodyRef::of(b)).collect();
         let names = items::body_labels(&refs, |id| items::user_body_name(doc, id));
         let body = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
-        tools::entries(doc, &tool.feature, arm.field)
-            .iter()
-            .map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body))
-            .collect()
+        let entries = tools::entries(doc, &tool.feature, arm.field);
+        Some(entries.iter().map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body)).collect())
+    }
+
+    pub fn holds_targets(&self) -> bool {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
+        tool.arm.is_some_and(|a| !tools::entries(doc, &tool.feature, a.field).is_empty())
     }
 
     /// Drops the armed field's entry `i`, as clicking it again in the view would.

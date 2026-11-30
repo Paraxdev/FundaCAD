@@ -124,6 +124,35 @@ mod viewport {
     }
 
     #[test]
+    fn a_back_edge_on_the_same_pixels_is_no_question_beside_the_silhouette() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = crate::overlay::test_window(&mut app);
+        let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let mut b = block(Vec3::ZERO, Vec3::new(10.0, 10.0, 5.0), "ex1");
+                b.edges.points = vec![0.0, 0.0, 5.0, 10.0, 0.0, 5.0, 0.0, 10.0, 5.0, 10.0, 10.0, 5.0];
+                b.edges.counts = vec![2, 2];
+                v.show(&[Arc::new(b)]);
+                v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+                let yaw = -std::f32::consts::FRAC_PI_2;
+                v.camera = Camera { target: Vec3::new(5.0, 5.0, 4.8), yaw, pitch: -0.01, distance: 60.0 };
+                let front = v.screen()(Vec3::new(5.0, 0.0, 5.0)).unwrap();
+                let back = v.screen()(Vec3::new(5.0, 10.0, 5.0)).unwrap();
+                assert!(
+                    back.y > front.y && back.y - front.y < 3.0,
+                    "the back edge drawn just under the front one: {front} {back}"
+                );
+                let above = point(px(front.x), px(front.y - 2.0));
+                v.picking.filter = Filter::Faces;
+                v.click(above, Mods::default(), cx);
+                assert!(v.edge_choice().is_none(), "the back edge is hidden behind the front face");
+                assert!(matches!(v.picking.selection.picks.as_slice(), [Pick::Edge { edge: 0, .. }]));
+            })
+        });
+    }
+
+    #[test]
     fn a_lone_edge_is_taken_without_a_menu() {
         let mut app = TestAppContext::single();
         let (cx, _overlay) = crate::overlay::test_window(&mut app);
