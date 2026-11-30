@@ -105,14 +105,9 @@ impl Shell {
         match mode {
             Mode::Model => {
                 let mut out = model::model_rail(&hint);
-                // A plugin group shows its first tool's icon, FundaCAD.Printing's print.
-                out.push(Entry::Family(Family {
-                    id: "Print".into(),
-                    label: t("rail.print").into(),
-                    glyph: "printing/print".into(),
-                    style: Style::Category,
-                    items: Vec::new(),
-                }));
+                let built: Vec<(&str, SharedString)> =
+                    crate::commands::available(cx).into_iter().map(|c| (c.id, c.label)).collect();
+                out.extend(model::print_family(&built, t("rail.print").into(), &hint).map(Entry::Family));
                 out
             }
             Mode::Sketch => model::sketch_rail(&hint),
