@@ -48,7 +48,7 @@ import {
 } from "../../ui/browserFilter";
 import type { CtxItem } from "../../ui/menu";
 import { actOn as actOnSelection, modsOf, selectGroup, selectRow } from "../../ui/rowSelection";
-import { clickFeatureRow, deleteRows, rowTargets } from "../../app/featureRows";
+import { clickFeatureRow, deleteRows } from "../../app/featureRows";
 import { VisibilityPaint } from "../../ui/visibilityPaint";
 import { routeTreeClick, type TreePick } from "../../ui/treePick";
 import { featurePick } from "../../app/featurePick";
@@ -121,6 +121,13 @@ interface VisTag {
   ids?: readonly string[];
 }
 
+type SelectionTag =
+  | { kind: "body"; id: string }
+  | { kind: "bodies"; ids: readonly string[] }
+  | { kind: "feature"; id: string }
+  | { kind: "featureRow"; id: string; ids: readonly string[]; singleEdit?: boolean | undefined }
+  | { kind: "pickedRow"; key: string };
+
 interface FolderNode {
   kind: "folder";
   k: string; // v-for key
@@ -145,6 +152,7 @@ interface FolderNode {
   dropHere?: (() => void) | undefined;
   activate?: ((e: MouseEvent) => void) | undefined;
   selected?: boolean | undefined;
+  selection?: SelectionTag | undefined;
   toggle: () => void;
 }
 interface RowNode {
@@ -157,6 +165,7 @@ interface RowNode {
   swatch?: string | undefined;
   dim?: boolean | undefined;
   selected?: boolean | undefined;
+  selection?: SelectionTag | undefined;
   error?: boolean | undefined;
   suppressed?: boolean | undefined;
   visible?: boolean | undefined;
@@ -417,9 +426,9 @@ function selectRowIn(order: readonly string[], id: string, e: MouseEvent) {
 }
 
 /** The rows a menu or delete on `id` covers, kept to the one list: a mixed selection acts on each list separately. */
-function targetsIn(list: readonly { id: string }[], id: string): string[] {
-  const here = new Set(list.map((f) => f.id));
-  return rowTargets(id, store.document.features).filter((t) => here.has(t));
+function targetsIn(ids: readonly string[], id: string): string[] {
+  const here = new Set(ids);
+  return actOnSelection(selection.rows.keys, id).filter((target) => here.has(target));
 }
 
 /** The per-body list the panel renders: the rebuild's own bodies, or a single
@@ -557,7 +566,7 @@ onUnmounted(stopContrib);
 
 /** The whole panel as a flat list. Reads docVersion, buildVersion and the view tick first and unconditionally, see
  *  app/useDoc.ts. */
-const nodes = useDocValue((doc): TreeNode[] => {
+const structuralNodes = useDocValue((doc): TreeNode[] => {
   engine.bridge.buildVersion.value; // bodies, body names, body colours
   browser.viewTick; // sketch + plane visibility, which the store does not emit
 
@@ -569,8 +578,6 @@ const nodes = useDocValue((doc): TreeNode[] => {
   const bodies = bodyList();
   const sketches = featuresOf(doc.features, "sketch");
   const datums = featuresOf(doc.features, "datumPlane");
-  const selectedIds = new Set(browser.selectedBodyIds);
-  const picked = new Set(selection.rows.keys);
   const out: TreeNode[] = [];
   // Whether anything claims this document's bodies have colours. The swatch on a
   // body row is drawn only when something does; see bodyRow below.
@@ -615,7 +622,8 @@ const nodes = useDocValue((doc): TreeNode[] => {
       label: t("items.origin.plane", { plane: p }),
       icon: "plane",
       dim: true,
-      selected: picked.has(`o:${p}`),
+      selected: false,
+      selection: { kind: "pickedRow", key: `o:${p}` },
       activate: viaTool(
         () => ({ kind: "basePlane", plane: p }),
         (e) => {
@@ -628,37 +636,36 @@ const nodes = useDocValue((doc): TreeNode[] => {
     }));
 
   if (datums.length && show("planes")) {
+    const datumIds = datums.map((datum) => datum.id);
     folder("Planes", t("items.folder.planes"), "plane", datums, (f, i) => {
-      const targets = targetsIn(datums, f.id);
-      const many = targets.length > 1;
       return {
         kind: "row" as const,
         k: `p:${f.id}`,
         depth: 1,
         label: datumPlaneName(f, i),
         icon: "plane",
-        selected: picked.has(f.id) || selection.featureId === f.id,
+        selected: false,
+        selection: { kind: "featureRow", id: f.id, ids: datumIds },
         error: errId === f.id,
         suppressed: store.isSuppressed(f.id),
         ...eye({ category: "planes", key: f.id }, store.isPlaneVisible(f.id)),
         activate: viaTool(
           () => featurePick(engine, f),
-          (e) =>
-            selectRowIn(
-              datums.map((d) => d.id),
-              f.id,
-              e,
-            ),
+          (e) => selectRowIn(datumIds, f.id, e),
         ),
-        extraMenu: () => [
-          many
-            ? { label: t("items.plane.cutAllOne"), disabled: true }
-            : { label: t("items.plane.cutAll"), onClick: () => void engine.starters.startCutByPlane(f.id) },
-          visibilityMenu("planes", targets),
-          ...(many ? [{ label: t("items.plane.renameOne"), disabled: true }] : []),
-        ],
-        rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-        remove: () => deleteRows(engine, targets),
+        extraMenu: () => {
+          const targets = targetsIn(datumIds, f.id);
+          const many = targets.length > 1;
+          return [
+            many
+              ? { label: t("items.plane.cutAllOne"), disabled: true }
+              : { label: t("items.plane.cutAll"), onClick: () => void engine.starters.startCutByPlane(f.id) },
+            visibilityMenu("planes", targets),
+            ...(many ? [{ label: t("items.plane.renameOne"), disabled: true }] : []),
+          ];
+        },
+        rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+        remove: () => deleteRows(engine, targetsIn(datumIds, f.id)),
         title: fmtKeys(t("items.plane.tip")),
       };
     });
@@ -670,34 +677,32 @@ const nodes = useDocValue((doc): TreeNode[] => {
       f.type === "datumPoint" || f.type === "datumAxis",
   );
   if (refGeom.length && show("planes")) {
+    const refGeomIds = refGeom.map((datum) => datum.id);
     folder("Datums", t("items.folder.datums"), "datumPoint", refGeom, (f, i) => {
-      const targets = targetsIn(refGeom, f.id);
-      const many = targets.length > 1;
       return {
         kind: "row" as const,
         k: `d:${f.id}`,
         depth: 1,
         label: f.name || (f.type === "datumAxis" ? `Axis${i + 1}` : `Point${i + 1}`),
         icon: f.type === "datumAxis" ? "datumAxis" : "datumPoint",
-        selected: picked.has(f.id) || selection.featureId === f.id,
+        selected: false,
+        selection: { kind: "featureRow", id: f.id, ids: refGeomIds },
         error: errId === f.id,
         suppressed: store.isSuppressed(f.id),
         ...eye({ category: "datums", key: f.id }, store.isPlaneVisible(f.id)),
         activate: viaTool(
           () => featurePick(engine, f),
-          (e) =>
-            selectRowIn(
-              refGeom.map((d) => d.id),
-              f.id,
-              e,
-            ),
+          (e) => selectRowIn(refGeomIds, f.id, e),
         ),
-        extraMenu: () => [
-          visibilityMenu("datums", targets),
-          ...(many ? [{ label: t("items.datum.renameOne"), disabled: true }] : []),
-        ],
-        rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-        remove: () => deleteRows(engine, targets),
+        extraMenu: () => {
+          const targets = targetsIn(refGeomIds, f.id);
+          return [
+            visibilityMenu("datums", targets),
+            ...(targets.length > 1 ? [{ label: t("items.datum.renameOne"), disabled: true }] : []),
+          ];
+        },
+        rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+        remove: () => deleteRows(engine, targetsIn(refGeomIds, f.id)),
         title: fmtKeys(t("items.datum.tip")),
       };
     });
@@ -727,7 +732,8 @@ const nodes = useDocValue((doc): TreeNode[] => {
       label: labels.get(b.id) ?? store.bodyName(b.id) ?? b.name,
       icon: scanIds.has(b.id) ? "scan" : "body",
       ...(chip ? { swatch: chip } : {}),
-      selected: selectedIds.has(b.id),
+      selected: false,
+      selection: { kind: "body", id: b.id },
       ...eye({ category: "bodies", key: b.id }, store.isBodyVisible(b.id)),
       activate: viaTool(
         () => ({ kind: "body", id: b.id }),
@@ -775,7 +781,8 @@ const nodes = useDocValue((doc): TreeNode[] => {
         () => ({ kind: "bodies", ids }),
         (e) => selectFolder(ids, e),
       ),
-      selected: ids.length > 0 && ids.every((id) => selectedIds.has(id)),
+      selected: false,
+      selection: { kind: "bodies", ids },
       // The head's eye stands for every body under it, see setVisibility. Its Visibility menu is the eye's Alt click
       // for keys.
       ...eye({ category: "bodies", key: `g:${g.key}`, ids }, anyVisible),
@@ -839,7 +846,8 @@ const nodes = useDocValue((doc): TreeNode[] => {
       depth: 1,
       label: f.name || `${nameOf(f.moving)} → ${nameOf(f.to?.body)}`,
       icon: "assembly",
-      selected: selection.featureId === f.id,
+      selected: false,
+      selection: { kind: "feature", id: f.id },
       error: errId === f.id,
       suppressed: store.isSuppressed(f.id),
       activate: viaTool(
@@ -863,7 +871,8 @@ const nodes = useDocValue((doc): TreeNode[] => {
       depth: 1,
       label: f.name || `Mechanism ${i + 1}`,
       icon: "mechanism",
-      selected: selection.featureId === f.id,
+      selected: false,
+      selection: { kind: "feature", id: f.id },
       error: errId === f.id,
       suppressed: store.isSuppressed(f.id),
       activate: viaTool(
@@ -877,54 +886,85 @@ const nodes = useDocValue((doc): TreeNode[] => {
     }));
   }
 
-  if (show("sketches"))
+  if (show("sketches")) {
+    const sketchIds = sketches.map((sketch) => sketch.id);
     folder(
       "Sketches",
       t("items.folder.sketches"),
       "sketch",
       sketches,
       (f, i) => {
-        const targets = targetsIn(sketches, f.id);
-        const many = targets.length > 1;
-        const one = (label: string, onClick: () => void): CtxItem =>
-          many ? { label: t("items.sketch.selectOne", { label }), disabled: true } : { label, onClick };
         return {
           kind: "row" as const,
           k: `s:${f.id}`,
           depth: 1,
           label: f.name || `Sketch${i + 1}`,
           icon: "sketch",
-          selected: picked.has(f.id) || selection.featureId === f.id,
+          selected: false,
+          selection: { kind: "featureRow", id: f.id, ids: sketchIds, singleEdit: true },
           error: errId === f.id,
           suppressed: store.isSuppressed(f.id),
           ...eye({ category: "sketches", key: f.id }, engine.isSketchVisible(f.id)),
           activate: viaTool(
             () => ({ kind: "sketch", id: f.id }),
-            (e) =>
-              selectRowIn(
-                sketches.map((d) => d.id),
-                f.id,
-                e,
-              ),
+            (e) => selectRowIn(sketchIds, f.id, e),
           ),
-          edit: many ? undefined : editRow(f.id),
-          extraMenu: () => [
-            visibilityMenu("sketches", targets),
-            one(t("items.sketch.exportDxf"), () => exportSketch(f.id, "dxf")),
-            one(t("items.sketch.exportSvg"), () => exportSketch(f.id, "svg")),
-            ...(many ? [{ label: t("items.sketch.editOne"), disabled: true }] : []),
-            ...(many ? [{ label: t("items.sketch.renameOne"), disabled: true }] : []),
-          ],
-          rename: many ? undefined : (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
-          remove: () => deleteRows(engine, targets),
+          edit: editRow(f.id),
+          extraMenu: () => {
+            const targets = targetsIn(sketchIds, f.id);
+            const many = targets.length > 1;
+            const one = (label: string, onClick: () => void): CtxItem =>
+              many ? { label: t("items.sketch.selectOne", { label }), disabled: true } : { label, onClick };
+            return [
+              visibilityMenu("sketches", targets),
+              one(t("items.sketch.exportDxf"), () => exportSketch(f.id, "dxf")),
+              one(t("items.sketch.exportSvg"), () => exportSketch(f.id, "svg")),
+              ...(many ? [{ label: t("items.sketch.editOne"), disabled: true }] : []),
+              ...(many ? [{ label: t("items.sketch.renameOne"), disabled: true }] : []),
+            ];
+          },
+          rename: (name: string) => store.updateFeature(f.id, { name } as Partial<Feature>),
+          remove: () => deleteRows(engine, targetsIn(sketchIds, f.id)),
           title: fmtKeys(t("items.sketch.tip")),
         };
       },
       t("items.empty.sketches"),
     );
+  }
 
   stabilizeNodeCallbacks(out);
   return out;
+});
+
+/** Selection changes far more often than document structure. Keep them out of
+ *  the expensive builder above: this pass only scans the already-built nodes
+ *  and clones the handful that are selected. */
+const nodes = computed<TreeNode[]>(() => {
+  const bodies = new Set(browser.selectedBodyIds);
+  const picked = new Set(selection.rows.keys);
+  const feature = selection.featureId;
+  const pickedInList = new Map<readonly string[], number>();
+  const pickedCount = (ids: readonly string[]) => {
+    const held = pickedInList.get(ids);
+    if (held !== undefined) return held;
+    const count = ids.reduce((n, id) => n + Number(picked.has(id)), 0);
+    pickedInList.set(ids, count);
+    return count;
+  };
+  return structuralNodes.value.map((node) => {
+    if ((node.kind !== "row" && node.kind !== "folder") || !node.selection) return node;
+    const tag = node.selection;
+    let selected = false;
+    if (tag.kind === "body") selected = bodies.has(tag.id);
+    else if (tag.kind === "bodies") selected = tag.ids.length > 0 && tag.ids.every((id) => bodies.has(id));
+    else if (tag.kind === "feature") selected = feature === tag.id;
+    else if (tag.kind === "featureRow") {
+      selected = feature === tag.id || picked.has(tag.id);
+      const many = picked.has(tag.id) && pickedCount(tag.ids) > 1;
+      if (many) return { ...node, selected, rename: undefined, ...(tag.singleEdit ? { edit: undefined } : {}) };
+    } else selected = picked.has(tag.key);
+    return selected ? { ...node, selected: true } : node;
+  });
 });
 
 const emptySections = ref<ReadonlySet<string>>(new Set());

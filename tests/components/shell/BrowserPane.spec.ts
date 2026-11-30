@@ -1235,6 +1235,33 @@ describe("BrowserPane", () => {
     expect(body("B").props("selected")).toBe(false);
     for (const name of callbackProps) expect(body("B").props(name), name).toBe(before[name]);
   });
+
+  it("updates selection without rebuilding structural feature or body rows", async () => {
+    const fake = makeEngine(
+      { parameters: {}, features: [sketch("s1", "Profile")] },
+      ["A", "B"].map((name, i) => ({ id: `b${i + 1}`, name })),
+    );
+    const bodyTree = vi.spyOn(fake.store, "bodyElementMap");
+    const featureState = vi.spyOn(fake.store, "isSuppressed");
+    const w = render(fake);
+    await nextTick();
+    const bodyTreeCalls = bodyTree.mock.calls.length;
+    const featureStateCalls = featureState.mock.calls.length;
+    expect(bodyTreeCalls).toBeGreaterThan(0);
+    expect(featureStateCalls).toBeGreaterThan(0);
+
+    useBrowserStore().setSelectedBodies(["b1"]);
+    await nextTick();
+    expect(rowNamed(w, "A").classes()).toContain("selected");
+    expect(bodyTree).toHaveBeenCalledTimes(bodyTreeCalls);
+    expect(featureState).toHaveBeenCalledTimes(featureStateCalls);
+
+    fake.engine.selectFeature("s1");
+    await nextTick();
+    expect(rowNamed(w, "Profile").classes()).toContain("selected");
+    expect(bodyTree).toHaveBeenCalledTimes(bodyTreeCalls);
+    expect(featureState).toHaveBeenCalledTimes(featureStateCalls);
+  });
 });
 
 // MO-3: Offset Plane waiting for "a plane or face", the YZ row clicked. The row
