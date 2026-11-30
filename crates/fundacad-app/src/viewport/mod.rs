@@ -269,6 +269,7 @@ impl Viewport {
         self.hover = None;
         self.tool = None;
         self.picking = Default::default();
+        self.ref_images_state = Default::default();
         self.carry = Default::default();
         self.message = None;
         self.rebuild_ms = None;

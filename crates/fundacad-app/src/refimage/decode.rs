@@ -47,7 +47,12 @@ pub fn size(bytes: &[u8]) -> Result<[u32; 2], Refusal> {
     Ok([w, h])
 }
 
+/// A decoder panic on a hostile file is a refusal, not a crash of the thread that decodes it.
 pub fn pixels(bytes: &[u8]) -> Result<Rgba, Refusal> {
+    std::panic::catch_unwind(|| decoded(bytes)).unwrap_or(Err(Refusal::Unreadable))
+}
+
+fn decoded(bytes: &[u8]) -> Result<Rgba, Refusal> {
     size(bytes)?;
     let img = reader(bytes)?.decode().map_err(|_| Refusal::Unreadable)?;
     let (w, h) = fit(img.width(), img.height());

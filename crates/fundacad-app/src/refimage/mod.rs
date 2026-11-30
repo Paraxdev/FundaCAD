@@ -91,8 +91,15 @@ pub fn read(raw: &Value) -> Option<RefImage> {
     })
 }
 
+/// The first of a repeated id wins, as in FundaCAD 1, since a patch finds that one.
 pub fn list(doc: &Doc) -> Vec<RefImage> {
-    doc.get(KEY).and_then(Value::as_array).into_iter().flatten().filter_map(read).collect()
+    let mut out: Vec<RefImage> = Vec::new();
+    for r in doc.get(KEY).and_then(Value::as_array).into_iter().flatten().filter_map(read) {
+        if out.iter().all(|o| o.id != r.id) {
+            out.push(r);
+        }
+    }
+    out
 }
 
 pub fn height_of(r: &RefImage) -> f64 {

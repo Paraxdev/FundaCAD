@@ -51,6 +51,15 @@ impl Held {
     }
 }
 
+/// Top level keys the engine never reads, so an edit of only these has nothing to build.
+const UNBUILT_KEYS: [&str; 1] = ["referenceImages"];
+
+/// True when `a` and `b` differ only in keys the engine never reads.
+pub fn builds_same(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
+    let read = |k: &&String| !UNBUILT_KEYS.contains(&k.as_str());
+    a.keys().chain(b.keys()).filter(read).all(|k| a.get(k) == b.get(k))
+}
+
 /// The document the worker builds: the features before the rollback marker that are not suppressed. `rollback` is
 /// the count of active features, absent or null for all. The full document is the one saved.
 pub fn built(doc: &Map<String, Value>) -> Cow<'_, Map<String, Value>> {
@@ -124,6 +133,20 @@ pub fn set_param(doc: &mut Map<String, Value>, name: &str, value: f64) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_image_change_builds_the_same_and_a_feature_change_does_not() {
+        let a = doc();
+        let mut b = a.clone();
+        b.insert("referenceImages".into(), json!([{"id": "ri1", "opacity": 0.5}]));
+        assert!(builds_same(&a, &b));
+        assert!(builds_same(&b, &a));
+        b.insert("features".into(), json!([]));
+        assert!(!builds_same(&a, &b));
+        let mut c = a.clone();
+        c.remove("parameters");
+        assert!(!builds_same(&a, &c));
+    }
 
     fn doc() -> Map<String, Value> {
         let v = json!({
