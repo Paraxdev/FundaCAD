@@ -1,3 +1,4 @@
+mod area;
 mod blend;
 mod blur;
 mod camera;
@@ -450,6 +451,7 @@ impl Viewport {
             (None, Some((_, Err(why)))) => parts.push(why.clone()),
             (None, None) => {}
         }
+        parts.extend(self.area_status());
         parts.extend(self.blend_status());
         parts.extend(self.sketch_status());
         if let Some(m) = &self.message {
@@ -766,6 +768,7 @@ impl Viewport {
     }
 
     fn release(&mut self, cx: &mut Context<Self>) {
+        self.area_end(cx);
         if let Some((at, mods)) = self.picking.pressed.take() {
             if self.blend_open() {
                 self.blend_away(cx);
@@ -792,12 +795,23 @@ impl Viewport {
         if self.nav_move(event, cx) {
             return;
         }
-        if let Some((at, _)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
+        if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
             if Self::dragged(at, event.position) {
                 self.picking.pressed = None;
                 self.press(at, cx);
-                self.push_to(event.position, cx);
-                self.blend_to(event.position, event.modifiers.shift, cx);
+                if self.area_allowed() {
+                    self.area_begin(at, mods);
+                    self.area_to(event.position, cx);
+                } else {
+                    self.push_to(event.position, cx);
+                    self.blend_to(event.position, event.modifiers.shift, cx);
+                }
+            }
+        } else if self.picking.area.is_some() {
+            if event.pressed_button == Some(MouseButton::Left) {
+                self.area_to(event.position, cx);
+            } else {
+                self.area_end(cx);
             }
         } else if self.blend_held() {
             if event.pressed_button == Some(MouseButton::Left) {
@@ -849,7 +863,7 @@ impl Render for Viewport {
             .track_focus(&focus)
             .when(self.sketch_typing() || self.blend_typing(), |d| d.key_context("Input"))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if !this.blend_key(e, cx) {
+                if !this.area_key(e, cx) && !this.blend_key(e, cx) {
                     this.sketch_key(e, cx)
                 }
             }))
@@ -900,12 +914,17 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_up(MouseButton::Middle, cx.listener(|this, _: &MouseUpEvent, _, _| this.nav = None))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.gesture_move(e, cx) {
                     return;
                 }
                 if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx)) {
-                    this.mouse_move(e, cx)
+                    let boxing = this.picking.area.is_some();
+                    this.mouse_move(e, cx);
+                    if !boxing && this.picking.area.is_some() {
+                        let focus = this.sketch_focus(cx);
+                        w.focus(&focus, cx);
+                    }
                 }
             }))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
@@ -938,6 +957,7 @@ impl Render for Viewport {
                             this.paint_inspect(bounds, hover, window);
                             this.paint_blend(bounds, picked, window);
                             this.paint_carry(bounds, dragging, hover, window);
+                            this.paint_area(bounds, picked, window);
                             this.motion.painted(began.elapsed());
                         });
                     },
