@@ -94,6 +94,18 @@ fn a_point_offers_fix_and_a_rectangle_side_no_constraints() {
 }
 
 #[test]
+fn a_rectangle_corner_offers_fix_on_that_corner() {
+    let mut e = editor(shapes());
+    let corners = e.solved.entities.iter().find(|x| x.id() == "r1").unwrap().dim_ref_points();
+    let (k, q) = corners[2];
+    let rows = e.menu(Some(p(q.x + 0.1, q.y)), TOL);
+    assert!(e.selected.as_deref().is_some_and(|s| s.starts_with("r1~")));
+    assert_eq!(rows[0], Entry::Fix { p: k, label: "fix" });
+    assert!(e.menu_run(&rows[0]).is_some());
+    assert_eq!(e.constraints[0], json!({"type": "fix", "e": "r1", "p": k}));
+}
+
+#[test]
 fn a_projected_curve_offers_break_link_and_no_constraints() {
     let mut e = editor(shapes());
     let mut want = vec![Entry::BreakLink(1)];
