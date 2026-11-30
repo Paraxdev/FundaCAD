@@ -10,7 +10,7 @@ fn image(id: &str, hash: char) -> RefImage {
 }
 
 fn ready() -> Slot {
-    Slot::Ready(Arc::new(Rgba { width: 1, height: 1, data: vec![0; 4] }))
+    Slot::Ready(Arc::new(Rgba { width: 1, height: 1, data: vec![0; 4], mips: Vec::new() }))
 }
 
 #[test]

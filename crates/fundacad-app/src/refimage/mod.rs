@@ -3,8 +3,10 @@
 //! not know survives, and the picture's bytes in the blob store by hash, which a save embeds like imported geometry.
 
 pub mod decode;
+pub mod mips;
 
 #[cfg(test)]
+#[path = "reference_image_tests.rs"]
 mod tests;
 
 use std::path::Path;
@@ -121,6 +123,41 @@ pub fn image_to_plane(r: &RefImage, uv: DVec2) -> DVec2 {
     let sy = if r.flip_y { -1.0 } else { 1.0 };
     let local = DVec2::new((uv.x - 0.5) * r.width * sx, (0.5 - uv.y) * height_of(r) * sy);
     turn(local, r.angle) + DVec2::from(r.at)
+}
+
+/// The inverse of `image_to_plane`.
+pub fn plane_to_image(r: &RefImage, p: DVec2) -> DVec2 {
+    let sx = if r.flip_x { -1.0 } else { 1.0 };
+    let sy = if r.flip_y { -1.0 } else { 1.0 };
+    let local = turn(p - DVec2::from(r.at), -r.angle);
+    DVec2::new(local.x / (r.width * sx) + 0.5, 0.5 - local.y / (height_of(r) * sy))
+}
+
+pub fn on_image(r: &RefImage, p: DVec2) -> bool {
+    let uv = plane_to_image(r, p);
+    (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y)
+}
+
+/// The centre and width that put `a` and `b` `distance` apart, scaled about `a`. None when the points coincide or the
+/// distance is not a length.
+pub fn calibrate(r: &RefImage, a: DVec2, b: DVec2, distance: f64) -> Option<([f64; 2], f64)> {
+    let d = a.distance(b);
+    if !(d > 1e-9) || !distance.is_finite() || !(distance > 0.0) {
+        return None;
+    }
+    let s = distance / d;
+    let at = a + (DVec2::from(r.at) - a) * s;
+    Some((at.into(), r.width * s))
+}
+
+/// Where a drag that took the image at `from` with its centre at `start` puts the centre once the cursor is at `to`.
+pub fn dragged(start: [f64; 2], from: DVec2, to: DVec2) -> [f64; 2] {
+    (DVec2::from(start) + (to - from)).into()
+}
+
+/// Where a cursor ray meets the image's plane, in the plane's frame, None when it runs along or away from it.
+pub fn ray_on_plane(plane: &Plane, origin: Vec3, dir: Vec3) -> Option<DVec2> {
+    plane.hit(origin, dir)
 }
 
 /// The texture corners in the order the quad draws them, top left, top right, bottom right, bottom left.

@@ -39,6 +39,16 @@ impl UndoStack {
         self.open = None;
     }
 
+    /// Drops the step still open under `key` and gives back the document from before it, for a gesture cancelled
+    /// midway. None when no step is open under that key.
+    pub fn take_open(&mut self, key: &str) -> Option<Doc> {
+        if self.open.as_deref() != Some(key) {
+            return None;
+        }
+        self.open = None;
+        self.done.pop().map(|s| s.doc)
+    }
+
     /// The document to go back to, given the one shown now.
     pub fn undo(&mut self, now: Doc) -> Option<Doc> {
         let step = self.done.pop()?;
@@ -73,4 +83,5 @@ impl UndoStack {
 }
 
 #[cfg(test)]
+#[path = "undo_tests.rs"]
 mod tests;

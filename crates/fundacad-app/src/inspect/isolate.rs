@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 #[cfg(test)]
+#[path = "isolate_tests.rs"]
 mod tests;
 
 /// Each id once, in the order it was first picked.

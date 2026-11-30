@@ -2,6 +2,7 @@
 //! where they stand.
 
 #[cfg(test)]
+#[path = "draw_tests.rs"]
 mod tests;
 
 use glam::Vec3;

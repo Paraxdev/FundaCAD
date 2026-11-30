@@ -2,6 +2,7 @@
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
 #[cfg(test)]
+#[path = "render_dock_tests.rs"]
 mod tests;
 
 use std::cell::Cell;
@@ -373,7 +374,7 @@ impl Shell {
         let body = match now {
             Tab::Material => self.material_tab(t),
             Tab::Environment => self.environment_tab(t, cx),
-            Tab::Camera => self.camera_tab(t),
+            Tab::Camera => self.camera_tab(t, cx),
         };
         Some(
             solid_card(t)
@@ -519,7 +520,7 @@ impl Shell {
         ]
     }
 
-    fn camera_tab(&self, t: &Theme) -> Vec<AnyElement> {
+    fn camera_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let fov = crate::viewport::stored_fov();
         let set_fov: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
             let deg = slider_value(FOV_MIN, FOV_MAX, 1., f);
@@ -529,6 +530,9 @@ impl Shell {
             }
         });
         let edge_toggle = widgets::toggle(t, "rd-edges", t_("render.camera.edges"), false, false).mx(px(-S_2));
+        // FundaCAD 1 offers it only while the document has a reference image, off by default as they are for drawing over.
+        let references = (!self.viewport.read(cx).ref_images().is_empty())
+            .then(|| widgets::toggle(t, "rd-references", t_("render.camera.references"), false, false).mx(px(-S_2)));
         let scales = [1usize, 2, 3, 4].map(|s| chip(t, ("rd-scale", s), format!("{s}×"), s == 2, false));
         let save = text(t, FS_SMALL)
             .mt(px(S_3))
@@ -544,6 +548,10 @@ impl Shell {
             .font_weight(W_MEDIUM)
             .opacity(DISABLED)
             .child(t_("render.picture.save"));
+        let mut picture = vec![chips(scales).into_any_element(), edge_toggle.into_any_element()];
+        picture.extend(references.map(IntoElement::into_any_element));
+        picture.push(div().flex().child(save).into_any_element());
+        picture.push(hint(t, t_("prefs.notYet")).mt(px(S_2)).into_any_element());
         vec![
             section(
                 t,
@@ -572,16 +580,7 @@ impl Shell {
                     hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
-            section(
-                t,
-                "render.camera.picture",
-                vec![
-                    chips(scales).into_any_element(),
-                    edge_toggle.into_any_element(),
-                    div().flex().child(save).into_any_element(),
-                    hint(t, t_("prefs.notYet")).mt(px(S_2)).into_any_element(),
-                ],
-            ),
+            section(t, "render.camera.picture", picture),
         ]
     }
 

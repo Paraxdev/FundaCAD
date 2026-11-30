@@ -3,6 +3,7 @@
 
 pub mod gpu;
 #[cfg(test)]
+#[path = "stress_overlay_tests.rs"]
 mod tests;
 
 use std::sync::Arc;

@@ -161,4 +161,5 @@ pub fn add_mover(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 #[cfg(test)]
+#[path = "place_tests.rs"]
 mod tests;

@@ -7,6 +7,7 @@ mod folders_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
+#[path = "recent_examples_tests.rs"]
 mod tests;
 #[cfg(test)]
 mod welcome_tests;

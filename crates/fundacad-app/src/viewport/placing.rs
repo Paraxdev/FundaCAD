@@ -3,6 +3,7 @@
 //! axis. A plugin hands over a `Carried` to drag from its panel, and registers a mover for parts already placed.
 
 #[cfg(test)]
+#[path = "placing_tests.rs"]
 mod tests;
 
 use std::rc::Rc;

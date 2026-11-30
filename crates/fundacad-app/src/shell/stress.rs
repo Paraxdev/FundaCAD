@@ -6,6 +6,7 @@ mod model;
 mod results;
 mod setup;
 #[cfg(test)]
+#[path = "stress_panel_tests.rs"]
 mod tests;
 mod verdict;
 mod view;

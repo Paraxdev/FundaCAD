@@ -17,6 +17,8 @@ pub struct Rgba {
     pub height: u32,
     /// sRGB, four bytes a pixel, rows top first.
     pub data: Vec<u8>,
+    /// The smaller levels for the texture, half a side each down to one pixel. Empty on a level itself.
+    pub mips: Vec<Rgba>,
 }
 
 impl std::fmt::Debug for Rgba {
@@ -61,7 +63,9 @@ fn decoded(bytes: &[u8]) -> Result<Rgba, Refusal> {
     } else {
         img.resize_exact(w, h, image::imageops::FilterType::Triangle)
     };
-    Ok(Rgba { width: w, height: h, data: img.into_rgba8().into_raw() })
+    let mut out = Rgba { width: w, height: h, data: img.into_rgba8().into_raw(), mips: Vec::new() };
+    out.mips = super::mips::chain(&out);
+    Ok(out)
 }
 
 /// The texture size for a picture of `w` by `h`, the same aspect within `MAX_TEXTURE`.

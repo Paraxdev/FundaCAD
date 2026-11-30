@@ -167,4 +167,5 @@ impl Notes {
 }
 
 #[cfg(test)]
+#[path = "state_tests.rs"]
 mod tests;

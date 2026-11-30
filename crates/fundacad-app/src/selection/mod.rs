@@ -2,6 +2,7 @@
 //! whole bodies, sketches and planes, with the click rules and the filter of the 1, 2 and 3 keys.
 
 #[cfg(test)]
+#[path = "click_rules_tests.rs"]
 mod tests;
 
 use serde_json::{json, Value};

@@ -331,4 +331,5 @@ pub(in crate::shell) fn shown(v: &Viewport) -> bool {
 }
 
 #[cfg(test)]
+#[path = "toggle_commands_tests.rs"]
 mod tests;
