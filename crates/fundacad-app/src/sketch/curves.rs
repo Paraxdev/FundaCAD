@@ -64,5 +64,32 @@ pub fn bspline(poles: &[DVec2], closed: bool) -> Vec<DVec2> {
         .collect()
 }
 
+impl super::Editor {
+    /// Every shape as the polyline a selection box tests, FundaCAD 1's entityPolyline: closed outlines end where
+    /// they start and a point is its one vertex.
+    pub fn outlines(&self) -> Vec<(String, Vec<DVec2>)> {
+        let closed = |mut o: Vec<DVec2>| {
+            if let Some(f) = o.first().copied() {
+                o.push(f);
+            }
+            o
+        };
+        let mut out: Vec<(String, Vec<DVec2>)> = self
+            .solved
+            .entities
+            .iter()
+            .filter_map(|e| {
+                let pts = match e {
+                    Entity::Point { x, y, .. } => vec![d2(*x, *y)],
+                    _ => regions::outline(e).map(closed).or_else(|| regions::path(e)).or_else(|| pick_path(e))?,
+                };
+                Some((e.id().to_string(), pts))
+            })
+            .collect();
+        out.extend(self.polygons().into_iter().map(|(id, pts)| (id, closed(pts))));
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests;

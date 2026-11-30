@@ -40,3 +40,18 @@ fn splines_control_point_curves_and_projected_circles_can_be_picked_but_a_point_
     e.click_with(DVec2::new(5.0, 2.5), 10.0, true);
     assert_eq!(e.selected, ["b1", "s1"]);
 }
+
+#[test]
+fn outlines_close_closed_shapes_and_keep_a_point_as_one_vertex() {
+    let e = editor(json!([
+        {"id": "r1", "type": "rectangle", "x": 0, "y": 0, "width": 4, "height": 2},
+        {"id": "pt", "type": "point", "x": 40, "y": 40},
+        {"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 5, "y2": 0}
+    ]));
+    let o = e.outlines();
+    let get = |id: &str| o.iter().find(|(i, _)| i == id).map(|(_, p)| p.clone()).unwrap();
+    let r = get("r1");
+    assert_eq!((r.len(), r[0]), (5, r[4]));
+    assert_eq!(get("pt"), [DVec2::new(40.0, 40.0)]);
+    assert_eq!(get("l1").len(), 2);
+}
