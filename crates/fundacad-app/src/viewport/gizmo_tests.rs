@@ -33,7 +33,24 @@ fn kinds_and_their_handles() {
     use Handle::*;
     assert_eq!(handles(Kind::Rect), vec![Arrow(0), Arrow(1)]);
     assert_eq!(handles(Kind::Linear), vec![Arrow(0), Arrow(1), Arrow(2)]);
-    assert_eq!(handles(Kind::Move), vec![Arrow(0), Arrow(1), Arrow(2), Ring(0), Ring(1), Ring(2)]);
+    assert_eq!(
+        handles(Kind::Move),
+        vec![
+            Arrow(0),
+            Arrow(1),
+            Arrow(2),
+            Ring(0),
+            Ring(1),
+            Ring(2),
+            Plane(0),
+            Plane(1),
+            Plane(2),
+            Cube(0),
+            Cube(1),
+            Cube(2),
+            Origin
+        ]
+    );
 }
 
 #[test]
@@ -68,16 +85,27 @@ fn a_move_arrow_slides_in_steps() {
     let start = json!({"id": "f3", "type": "move", "dx": 1.5, "bodies": ["f1"]});
     let pivot = Vec3::new(20.0, 5.0, -3.0);
     let f = dragged(Kind::Move, &start, pivot, Handle::Arrow(1), 13.7, 5.0, false);
-    assert_eq!(
-        f,
-        json!({"id": "f3", "type": "move", "bodies": ["f1"], "dx": 1.5, "dy": 15.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0})
-    );
+    assert_eq!(f, json!({"id": "f3", "type": "move", "bodies": ["f1"], "dx": 1.5, "dy": 15.0}));
     let back = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), -0.4, 5.0, false);
     assert_eq!(back["dx"], json!(0.0));
     let typed = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), 2.4, 5.0, false);
     assert_eq!(typed["dx"], json!(5.0), "a typed value lands on the step lattice, as FundaCAD 1's snap(grab + travel)");
     let fine = dragged(Kind::Move, &json!({"type": "move", "dx": 0.1}), pivot, Handle::Arrow(0), 0.2, 0.1, false);
     assert_eq!(fine["dx"], json!(0.3));
+}
+
+#[test]
+fn a_move_arrow_leaves_the_turn_and_the_other_axes_exactly_as_typed() {
+    let start = json!({"type": "move", "dx": 0.123456, "dy": 2.0, "dz": 1.23456, "rx": 170.0, "ry": 120.0, "rz": 0.0});
+    let pivot = Vec3::new(4.0, -2.0, 7.0);
+    let (_, t) = decompose(&start, pivot.as_dvec3());
+    let f = dragged(Kind::Move, &start, pivot, Handle::Arrow(1), 3.2, 0.5, false);
+    for k in ["rx", "ry", "rz", "dx", "dz"] {
+        assert_eq!(f[k], start[k], "{k}");
+    }
+    let (_, moved) = decompose(&f, pivot.as_dvec3());
+    assert!((moved.y - snap(t.y + 3.2, 0.5)).abs() < 1e-3);
+    assert!((moved.x - t.x).abs() < 1e-9 && (moved.z - t.z).abs() < 1e-9);
 }
 
 #[test]
@@ -149,19 +177,19 @@ fn hit_picks_the_nearest_handle_within_reach() {
         (Handle::Arrow(0), vec![Vec2::new(100.0, 100.0), Vec2::new(168.0, 100.0)]),
         (Handle::Ring(2), vec![Vec2::new(130.0, 60.0), Vec2::new(130.0, 140.0)]),
     ];
-    assert_eq!(hit(&[], Vec2::new(100.0, 100.0)), None);
-    assert_eq!(hit(&shapes, Vec2::new(150.0, 104.0)), Some(Handle::Arrow(0)));
-    assert_eq!(hit(&shapes, Vec2::new(133.0, 70.0)), Some(Handle::Ring(2)));
-    assert_eq!(hit(&shapes, Vec2::new(131.0, 101.0)), Some(Handle::Arrow(0)));
-    assert_eq!(hit(&shapes, Vec2::new(150.0, 109.0)), None);
-    assert_eq!(hit(&shapes, Vec2::new(178.0, 100.0)), None);
+    assert_eq!(hit(&[], Vec2::new(100.0, 100.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(150.0, 104.0), 1.0), Some(Handle::Arrow(0)));
+    assert_eq!(hit(&shapes, Vec2::new(133.0, 70.0), 1.0), Some(Handle::Ring(2)));
+    assert_eq!(hit(&shapes, Vec2::new(131.0, 101.0), 1.0), Some(Handle::Arrow(0)));
+    assert_eq!(hit(&shapes, Vec2::new(150.0, 109.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(178.0, 100.0), 1.0), None);
 }
 
 #[test]
 fn outline_sizes_handles_in_pixels() {
     let at = Vec3::new(5.0, -2.0, 1.0);
     let lines = outline(Kind::Move, at, 0.5);
-    assert_eq!(lines.len(), 6);
+    assert_eq!(lines.len(), 13);
     assert_eq!(lines[1], (Handle::Arrow(1), vec![at, at + Vec3::Y * 34.0]));
     let (h, ring) = &lines[5];
     assert_eq!(*h, Handle::Ring(2));
@@ -204,8 +232,10 @@ fn split_draft_and_face_offset_get_one_normal_arrow_unless_bound() {
     assert_eq!(kind(&json!({"type": "draft", "angle": 3})), Some(Kind::Draft));
     assert_eq!(kind(&json!({"type": "offsetFace", "distance": "t"})), None);
     assert!(Kind::OffsetFace.along_normal() && !Kind::Move.along_normal());
-    let arrow = outline_along(Vec3::ZERO, Vec3::NEG_Y, 0.5);
-    assert_eq!(arrow, vec![(Handle::Arrow(1), vec![Vec3::ZERO, Vec3::new(0.0, -22.5, 0.0)])]);
+    let arrow = outline_along(Vec3::ZERO, Vec3::NEG_Y, 0.5, 1.0);
+    assert_eq!(arrow, vec![(Handle::Push(1), vec![Vec3::ZERO, Vec3::new(0.0, -22.5, 0.0)])]);
+    let small = outline_along(Vec3::ZERO, Vec3::X, 1.0, 0.45);
+    assert_eq!(small[0].1[1], Vec3::new(45.0 * 0.45, 0.0, 0.0));
 }
 
 #[test]
@@ -270,4 +300,43 @@ fn a_split_arrow_sits_on_the_bodies_the_engine_cuts() {
     assert_eq!(split_sources(&json!({"bodies": ["a"], "body": "b"})), json!({"bodies": ["a"]}));
     assert_eq!(split_sources(&json!({"bodies": [], "body": "b"})), json!({"bodies": ["b"]}));
     assert_eq!(split_sources(&json!({"body": ""})), json!({}));
+}
+
+#[test]
+fn the_origin_wins_over_a_square_and_a_square_over_a_ring() {
+    let square = vec![
+        Vec2::new(10.0, 10.0),
+        Vec2::new(30.0, 10.0),
+        Vec2::new(30.0, 30.0),
+        Vec2::new(10.0, 30.0),
+        Vec2::new(10.0, 10.0),
+    ];
+    let shapes = vec![
+        (Handle::Ring(0), vec![Vec2::new(0.0, 20.0), Vec2::new(40.0, 20.0)]),
+        (Handle::Plane(2), square),
+        (Handle::Origin, vec![Vec2::new(12.0, 12.0)]),
+    ];
+    assert_eq!(hit(&shapes, Vec2::new(25.0, 20.0), 1.0), Some(Handle::Plane(2)));
+    assert_eq!(hit(&shapes, Vec2::new(14.0, 14.0), 1.0), Some(Handle::Origin));
+    assert_eq!(hit(&shapes, Vec2::new(35.0, 21.0), 1.0), Some(Handle::Ring(0)));
+    assert_eq!(hit(&shapes, Vec2::new(35.0, 35.0), 1.0), None);
+}
+
+#[test]
+fn a_push_handle_shrinks_over_a_small_model_down_to_its_floor() {
+    assert_eq!(push_scale(None, 1.0), 1.0);
+    assert_eq!(push_scale(Some(1000.0), 1.0), 1.0);
+    assert!((push_scale(Some(50.0), 1.0) - 0.5).abs() < 1e-6);
+    assert_eq!(push_scale(Some(1.0), 1.0), 0.45);
+}
+
+#[test]
+fn move_squares_and_cubes_sit_where_fundacad_1_put_them() {
+    let lines = outline(Kind::Move, Vec3::ZERO, 1.0);
+    let (_, square) = lines.iter().find(|(h, _)| *h == Handle::Plane(2)).unwrap();
+    let c = square[..4].iter().copied().sum::<Vec3>() / 4.0;
+    assert!(c.abs_diff_eq(Vec3::new(25.0, 25.0, 0.0), 1e-4));
+    let (_, cube) = lines.iter().find(|(h, _)| *h == Handle::Cube(0)).unwrap();
+    let c = cube.iter().copied().sum::<Vec3>() / 8.0;
+    assert!(c.abs_diff_eq(Vec3::new(79.0, 0.0, 0.0), 1e-4));
 }

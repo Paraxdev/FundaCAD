@@ -6,7 +6,7 @@ use super::{register, set_enabled, Group};
 use crate::files::{self, Files};
 use crate::i18n::{tr, Label, LabelArgs};
 use crate::overlay::{self, Toast};
-use crate::viewport::{View, Viewport};
+use crate::viewport::{StepDir, View, Viewport};
 
 const MANUAL_URL: &str = "https://fundacad.dev/dev/";
 const ISSUES_URL: &str = "https://github.com/Paraxdev/fundacad/issues";
@@ -59,6 +59,22 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
         let v = viewport.clone();
         register(cx, id, Label::With("view.command", args), Group::View, move |_, cx| {
             v.update(cx, |v, cx| v.look_from(view, cx))
+        });
+    }
+    let steps: [(&str, &str, LabelArgs, StepDir, bool); 8] = [
+        ("view-step-left", "shortcuts.action.turnLeft", &[("deg", "15")], StepDir::Left, false),
+        ("view-step-right", "shortcuts.action.turnRight", &[("deg", "15")], StepDir::Right, false),
+        ("view-step-up", "shortcuts.action.tiltUp", &[("deg", "15")], StepDir::Up, false),
+        ("view-step-down", "shortcuts.action.tiltDown", &[("deg", "15")], StepDir::Down, false),
+        ("view-step-left-fine", "shortcuts.action.turnLeft", &[("deg", "5")], StepDir::Left, true),
+        ("view-step-right-fine", "shortcuts.action.turnRight", &[("deg", "5")], StepDir::Right, true),
+        ("view-step-up-fine", "shortcuts.action.tiltUp", &[("deg", "5")], StepDir::Up, true),
+        ("view-step-down-fine", "shortcuts.action.tiltDown", &[("deg", "5")], StepDir::Down, true),
+    ];
+    for (id, key, args, dir, fine) in steps {
+        let v = viewport.clone();
+        register(cx, id, Label::With(key, args), Group::View, move |_, cx| {
+            v.update(cx, |v, cx| v.step_view(dir, fine, cx))
         });
     }
 
