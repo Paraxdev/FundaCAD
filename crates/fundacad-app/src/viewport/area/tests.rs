@@ -159,6 +159,7 @@ mod viewport {
                 v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
                 v.camera = Camera { target: Vec3::new(5.0, 5.0, 2.5), yaw: 0.3, pitch: 1.4, distance: 80.0 };
                 let body = v.scene.bodies[0].source.id.clone();
+                v.picking.filter = Filter::Faces;
 
                 v.area_begin(point(px(2.), px(2.)), Mods::default());
                 v.area_to(point(px(798.), px(598.)), cx);

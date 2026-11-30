@@ -12,6 +12,7 @@ mod items;
 mod mirror_card;
 pub mod modal;
 mod params;
+mod pick_list;
 pub(crate) mod radial;
 mod rail;
 mod rail_menu;

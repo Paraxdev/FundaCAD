@@ -131,6 +131,14 @@ pub fn open_menu(window: &mut Window, cx: &mut App, position: Point<Pixels>, row
     overlay.update(cx, |o, cx| o.open_menu(menu::OpenMenu::new(rows, menu::At::Point(position)), window, cx));
 }
 
+/// A menu at `position` that tells `on_active` which row is lit, as the edge choice lights the edge a row names.
+pub fn open_menu_lit(window: &mut Window, cx: &mut App, position: Point<Pixels>, rows: Vec<MenuRow>, on_active: menu::OnActive) {
+    let Some(overlay) = handle(cx) else { return };
+    let mut menu = menu::OpenMenu::new(rows, menu::At::Point(position));
+    menu.on_active = Some(on_active);
+    overlay.update(cx, |o, cx| o.open_menu(menu, window, cx));
+}
+
 /// Opens the menu bar's menu at `i`, File first.
 #[cfg_attr(not(feature = "shot"), allow(dead_code, reason = "the shot feature drives it"))]
 pub fn open_bar(window: &mut Window, cx: &mut App, i: usize) {

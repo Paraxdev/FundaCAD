@@ -89,11 +89,10 @@ impl PickKind {
 /// The 1, 2 and 3 keys: what a click in the view takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
-    /// Faces and edges, the default.
-    #[default]
     Faces,
     Bodies,
-    /// A first click takes the body, a click on a body already selected takes its face.
+    /// The default, FundaCAD 1's "auto" policy: a first click takes the body, a click on a chosen body takes its face.
+    #[default]
     Auto,
 }
 
@@ -166,17 +165,27 @@ impl Selection {
 }
 
 /// What a click on the model takes under `filter`, from the face and edge under the cursor. An edge wins over the face
-/// it borders, as FundaCAD 1's picking.
-pub fn resolve(filter: Filter, sel: &Selection, face: Option<Pick>, edge: Option<Pick>) -> Option<Pick> {
+/// it borders, as FundaCAD 1's picking, and under Auto an edge is taken straight away, only a face asks `takes_body`.
+pub fn resolve(filter: Filter, sel: &Selection, face: Option<Pick>, edge: Option<Pick>, additive: bool) -> Option<Pick> {
     let body = face.as_ref().or(edge.as_ref()).and_then(|p| p.body()).map(|b| Pick::Body { body: b.to_string() });
     match filter {
         Filter::Faces => edge.or(face),
         Filter::Bodies => body,
-        Filter::Auto => match &body {
-            Some(b) if sel.has(b) || sel.picks.iter().any(|p| p.body() == b.body() && p.kind() != PickKind::Body) => {
-                edge.or(face)
-            }
-            _ => body,
+        Filter::Auto if edge.is_some() => edge,
+        Filter::Auto => match body {
+            Some(Pick::Body { body }) if !takes_body(sel, &body, additive) => face,
+            body => body,
         },
     }
+}
+
+/// FundaCAD 1's clickTakes: whether a click on `body` takes it whole rather than the face under the cursor.
+pub fn takes_body(sel: &Selection, body: &str, additive: bool) -> bool {
+    let whole: Vec<&str> = sel.picks.iter().filter(|p| p.kind() == PickKind::Body).filter_map(Pick::body).collect();
+    if !whole.is_empty() {
+        return additive || !whole.contains(&body);
+    }
+    let drilled: Vec<&str> =
+        sel.picks.iter().filter(|p| matches!(p, Pick::Face { .. } | Pick::Edge { .. })).filter_map(Pick::body).collect();
+    !drilled.contains(&body) && !(additive && !drilled.is_empty())
 }
