@@ -615,6 +615,13 @@ This file starts on 2026-08-03. For anything before that, see the
 
 ### Fixed
 
+- **The printer camera says why it has no picture.** A camera that stayed at "No camera frame yet"
+  and then "camera unavailable" now adds the reason, such as the connection error, the HTTP status
+  or "reply was not an image", in the window and in the console. On macOS the app now carries a
+  Local Network usage description, and a "No route to host" error points at the Local Network
+  switch in System Settings. A first run no longer lists two printers that belong to the
+  developer, it writes one example entry to edit in `printers.json`.
+
 - **A chamfer too large for a plate full of holes is refused with the size that fits.**
   Chamfering the top of a plate with about two hundred holes at a size that does not
   fit took close to a minute to work out the size to offer, long enough that the engine
