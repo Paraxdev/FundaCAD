@@ -245,7 +245,20 @@ fn a_reply_that_is_not_an_image_says_so() {
     assert_eq!(image_of(&r(200, Some("image/jpeg"), b"\xff\xd8")), Ok(&b"\xff\xd8"[..]));
     assert_eq!(image_of(&r(404, None, b"")), Err("HTTP 404".into()));
     assert_eq!(image_of(&r(200, Some("text/html"), b"<p>")), Err("reply was not an image (text/html)".into()));
-    assert_eq!(image_of(&r(200, None, b"")), Err("reply was not an image".into()));
+    assert_eq!(
+        image_of(&r(200, Some("application/json; charset=utf-8"), b"{}")),
+        Err("reply was not an image (application/json)".into())
+    );
+    assert!(image_of(&r(200, Some("application/problem+json"), b"{}")).is_err());
+    assert_eq!(image_of(&r(200, None, b"")), Err("reply was empty".into()));
+}
+
+#[test]
+fn only_an_html_or_json_reply_is_called_not_an_image() {
+    let r = |ct: Option<&str>| Response { status: 200, content_type: ct.map(Into::into), body: b"JFIF".to_vec() };
+    for ct in [None, Some("application/octet-stream"), Some("text/plain"), Some("image/jpeg; q=1"), Some("")] {
+        assert_eq!(image_of(&r(ct)), Ok(&b"JFIF"[..]), "{ct:?}");
+    }
 }
 
 #[test]
