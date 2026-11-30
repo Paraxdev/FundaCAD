@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type * as THREE from "three";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
 import { ViewCube } from "../../src/viewport/viewCube";
 import { setPointerKindForTest } from "../../src/input/pointerKind";
 
@@ -47,5 +47,51 @@ describe("view cube pick for a finger", () => {
     expect(vc.pick(near, cy)).not.toBeNull();
     // Beyond the outer ring there is still nothing.
     expect(vc.pick(miss + 20, cy)).toBeNull();
+  });
+});
+
+describe("view cube motion rendering", () => {
+  it("renders at display resolution on a separate non-interactive canvas during motion", () => {
+    const host = document.createElement("div");
+    const canvas = document.createElement("canvas");
+    host.append(canvas);
+    const main = {
+      autoClear: true,
+      setViewport: vi.fn(),
+      setScissor: vi.fn(),
+      setScissorTest: vi.fn(),
+      clearDepth: vi.fn(),
+      render: vi.fn(),
+    };
+    let overlay: {
+      domElement: HTMLCanvasElement;
+      render: ReturnType<typeof vi.fn>;
+      getPixelRatio: () => number;
+      setPixelRatio: ReturnType<typeof vi.fn>;
+      getSize: (v: THREE.Vector2) => THREE.Vector2;
+      setSize: ReturnType<typeof vi.fn>;
+    };
+    const makeOverlay = (element: HTMLCanvasElement) => {
+      overlay = {
+        domElement: element,
+        render: vi.fn(),
+        getPixelRatio: () => 1,
+        setPixelRatio: vi.fn(),
+        getSize: (v) => v.set(0, 0),
+        setSize: vi.fn(),
+      };
+      return overlay as unknown as THREE.WebGLRenderer;
+    };
+    const hooks = { getOverrides: () => ({}), applySide: () => {}, applyDir: () => {} };
+    const vc = new ViewCube(canvas, main as unknown as THREE.WebGLRenderer, hooks as never, makeOverlay);
+    vc.render(new THREE.PerspectiveCamera(), true);
+    expect(overlay!.domElement.parentElement).toBe(host);
+    expect(overlay!.domElement.style.pointerEvents).toBe("none");
+    expect(overlay!.setSize).toHaveBeenCalledWith(120, 120);
+    expect(overlay!.render).toHaveBeenCalledOnce();
+    expect(main.render).not.toHaveBeenCalled();
+    vc.render(new THREE.PerspectiveCamera(), false);
+    expect(overlay!.domElement.style.display).toBe("none");
+    expect(main.render).toHaveBeenCalledOnce();
   });
 });
