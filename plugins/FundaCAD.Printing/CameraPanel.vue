@@ -4,6 +4,7 @@
 
 import { ref, watch } from "vue";
 import { cameraPanel } from "./state";
+import { t } from "./lines";
 import { toast } from "fundacad";
 import { Button, Panel } from "fundacad/ui";
 import {
@@ -41,7 +42,7 @@ async function start(id: string) {
   } catch (e) {
     if (cameraPanel.value !== id) return;
     reason.value = cameraFailure(e);
-    const line = `Printer camera ${id}: ${reason.value}`;
+    const line = t("camera.failed", { id, reason: reason.value });
     console.warn(line);
     toast(line, { kind: "warning", source: "printing", silent: true });
     offline.value = true;
