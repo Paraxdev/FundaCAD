@@ -26,7 +26,9 @@ impl Area {
     /// Whether the world point `p` of `sketch` lies in this area.
     pub fn holds(&self, sketch: &str, p: [f64; 3]) -> bool {
         let w = DVec3::from(p);
-        sketch == self.sketch && (w - self.plane.origin).dot(self.plane.n).abs() < 1e-3 && self.contains(self.plane.to_2d(w))
+        sketch == self.sketch
+            && (w - self.plane.origin).dot(self.plane.n).abs() < 1e-3
+            && self.contains(self.plane.to_2d(w))
     }
 }
 

@@ -22,7 +22,10 @@ pub const EDGE_PICKABLE: u32 = 0xd98a4a;
 pub enum Shading {
     #[default]
     Lit,
-    Matcap { style: Matcap, tint: bool },
+    Matcap {
+        style: Matcap,
+        tint: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -102,7 +105,11 @@ impl Look {
 pub fn linear(rgb: u32, alpha: f32) -> [f32; 4] {
     let c = |shift: u32| {
         let v = ((rgb >> shift) & 0xff) as f32 / 255.0;
-        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
     };
     [c(16), c(8), c(0), alpha]
 }

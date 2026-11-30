@@ -4,9 +4,9 @@
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
-use std::cell::Cell;
 
 use gpui::Context;
 use serde::{Deserialize, Serialize};
@@ -15,8 +15,8 @@ use super::camera::{Camera, PITCH_LIMIT};
 use super::studio::{Studio, Workspace};
 use super::Viewport;
 use crate::selection::Filter;
-use crate::sketch::palette::Palette;
 use crate::settings;
+use crate::sketch::palette::Palette;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

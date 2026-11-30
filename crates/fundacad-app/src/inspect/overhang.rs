@@ -58,7 +58,11 @@ pub fn classify(normal: Vec3, build: Vec3, threshold: f32) -> Tint {
 }
 
 /// Area in mm² that needs support, prints as is and faces up, over the triangles of `bodies`.
-pub fn areas<'a>(bodies: impl IntoIterator<Item = &'a crate::viewport::scene::SceneBody>, build: Vec3, threshold: f32) -> [f64; 3] {
+pub fn areas<'a>(
+    bodies: impl IntoIterator<Item = &'a crate::viewport::scene::SceneBody>,
+    build: Vec3,
+    threshold: f32,
+) -> [f64; 3] {
     let mut out = [0.0; 3];
     for b in bodies {
         for t in b.indices.chunks_exact(3) {
@@ -76,5 +80,9 @@ pub fn areas<'a>(bodies: impl IntoIterator<Item = &'a crate::viewport::scene::Sc
 }
 
 pub fn rows(areas: [f64; 3]) -> Vec<super::Row> {
-    [Tint::Overhang, Tint::Wall, Tint::Top].iter().zip(areas).map(|(t, a)| (crate::i18n::t(t.label()), crate::prefs::units::current().spell_area(a))).collect()
+    [Tint::Overhang, Tint::Wall, Tint::Top]
+        .iter()
+        .zip(areas)
+        .map(|(t, a)| (crate::i18n::t(t.label()), crate::prefs::units::current().spell_area(a)))
+        .collect()
 }

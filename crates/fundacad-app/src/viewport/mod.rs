@@ -4,13 +4,13 @@ mod blur;
 mod camera;
 mod choice;
 mod context;
-mod gesture;
 mod datums;
 mod demo;
 mod display;
 mod drag;
 mod dwell;
 mod edges;
+mod gesture;
 mod gizmo;
 mod ground;
 pub mod inspecting;
@@ -50,12 +50,12 @@ pub use blur::Frost;
 pub use camera::{store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use choice::EdgeChoice;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
-pub use gesture::CanvasGesture;
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
+pub use gesture::CanvasGesture;
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
 pub use issues::FeatureIssue;
-use pick::Hit;
 use motion::ease;
+use pick::Hit;
 use renderer::{Overlay, Renderer};
 use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
@@ -947,7 +947,9 @@ impl Render for Viewport {
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav = Some(navigate::NavDrag::new(Nav::Pan, e.position))),
+                cx.listener(|this, e: &MouseDownEvent, _, _| {
+                    this.nav = Some(navigate::NavDrag::new(Nav::Pan, e.position))
+                }),
             )
             .on_mouse_up(
                 MouseButton::Right,
@@ -970,7 +972,8 @@ impl Render for Viewport {
                 if this.gesture_move(e, cx) {
                     return;
                 }
-                if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx)) {
+                if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))
+                {
                     let boxing = this.picking.area.is_some();
                     this.mouse_move(e, cx);
                     if !boxing && this.picking.area.is_some() {
@@ -980,9 +983,13 @@ impl Render for Viewport {
                 }
             }))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
-            .on_pinch(cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)))
+            .on_pinch(
+                cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
+            )
             .on_drop(cx.listener(|this, c: &placing::Carried, w, cx| this.land(c, w, cx)))
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<placing::Carried>, _, cx| this.drag_over(e.event.position, cx)))
+            .on_drag_move(
+                cx.listener(|this, e: &DragMoveEvent<placing::Carried>, _, cx| this.drag_over(e.event.position, cx)),
+            )
             .child(
                 canvas(
                     |_, _, _| {},

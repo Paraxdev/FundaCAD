@@ -31,13 +31,16 @@ fn one_overhang_gives_its_lean_area_face_and_start_height() {
     })));
     assert_eq!(
         r.bodies,
-        vec![("Box".to_string(), vec![Finding {
-            body: "b1".into(),
-            face: 4,
-            title: "Overhang, 52.25°, 132 mm²".into(),
-            place: "Face 4, 7.5 mm above the bed".into(),
-            rgb: 0xe24a3b,
-        }])]
+        vec![(
+            "Box".to_string(),
+            vec![Finding {
+                body: "b1".into(),
+                face: 4,
+                title: "Overhang, 52.25°, 132 mm²".into(),
+                place: "Face 4, 7.5 mm above the bed".into(),
+                rgb: 0xe24a3b,
+            }]
+        )]
     );
     assert_eq!(summary(&r), "1 thing to look at");
 }

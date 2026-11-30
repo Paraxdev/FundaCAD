@@ -596,7 +596,8 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
             .into_iter()
             .map(|p| {
                 let on = plane_visible(doc, p);
-                let mut row = Node { dim: !on, ..Node::row(format!("o:{p}"), 1, tr!("items.origin.plane", plane = p), "plane") };
+                let mut row =
+                    Node { dim: !on, ..Node::row(format!("o:{p}"), 1, tr!("items.origin.plane", plane = p), "plane") };
                 row.eye = Some(eye(Category::Planes, p, on));
                 row
             })

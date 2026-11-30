@@ -45,9 +45,23 @@ fn row(v: &Value, detail: String, close: bool) -> Clash {
 pub fn read(reply: &Map<String, Value>) -> Report {
     let list = |k: &str| reply.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-    let mut rows: Vec<Clash> =
-        list("pairs").iter().map(|p| row(p, tr!("interference.overlap", volume = crate::prefs::units::current().spell_volume(num(p, "volume"))), false)).collect();
-    rows.extend(list("clearances").iter().map(|p| row(p, tr!("interference.apart", distance = crate::prefs::units::current().spell_length(num(p, "distance"))), true)));
+    let mut rows: Vec<Clash> = list("pairs")
+        .iter()
+        .map(|p| {
+            row(
+                p,
+                tr!("interference.overlap", volume = crate::prefs::units::current().spell_volume(num(p, "volume"))),
+                false,
+            )
+        })
+        .collect();
+    rows.extend(list("clearances").iter().map(|p| {
+        row(
+            p,
+            tr!("interference.apart", distance = crate::prefs::units::current().spell_length(num(p, "distance"))),
+            true,
+        )
+    }));
     let unchecked = list("unchecked")
         .iter()
         .map(|u| {

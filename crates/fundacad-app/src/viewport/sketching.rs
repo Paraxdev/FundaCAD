@@ -8,9 +8,9 @@ use serde_json::{json, Value};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::relations::{self, Row};
-use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::{self, Editor, Plane, Tool};
 
 const FREE: u32 = 0x5b9bff;
@@ -112,7 +112,11 @@ impl Viewport {
     /// The last sketch in the document, for Edit Sketch until History opens one by double click.
     /// Opens History's double clicked step when it is a sketch, as FC1 did.
     pub fn open_sketch_step(&mut self, id: &str, cx: &mut Context<Self>) {
-        let is_sketch = self.session.as_ref().and_then(|s| sketch::feature(&s.doc, id)).is_some_and(|f| f.get("type").and_then(Value::as_str) == Some("sketch"));
+        let is_sketch = self
+            .session
+            .as_ref()
+            .and_then(|s| sketch::feature(&s.doc, id))
+            .is_some_and(|f| f.get("type").and_then(Value::as_str) == Some("sketch"));
         if is_sketch && self.sketch.as_ref().is_none_or(|e| e.feature != id) {
             self.finish_sketch(cx);
             self.edit_sketch(id, cx);
@@ -121,7 +125,15 @@ impl Viewport {
 
     pub fn edit_last_sketch(&mut self, cx: &mut Context<Self>) {
         let id = self.session.as_ref().and_then(|s| {
-            s.doc.get("features")?.as_array()?.iter().rev().find(|f| f["type"] == "sketch")?.get("id")?.as_str().map(String::from)
+            s.doc
+                .get("features")?
+                .as_array()?
+                .iter()
+                .rev()
+                .find(|f| f["type"] == "sketch")?
+                .get("id")?
+                .as_str()
+                .map(String::from)
         });
         match id {
             Some(id) => self.edit_sketch(&id, cx),
@@ -153,12 +165,7 @@ impl Viewport {
     fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
         let Some(e) = &self.sketch else { return };
         let (id, es, cs) = (e.feature.clone(), e.entities.clone(), e.constraints.clone());
-        let r = self.edit_step(
-            None,
-            Some(label),
-            move |d| sketch::write(d, &id, &es, &cs),
-            cx,
-        );
+        let r = self.edit_step(None, Some(label), move |d| sketch::write(d, &id, &es, &cs), cx);
         if let Err(e) = r {
             self.say(e, cx);
         }
@@ -228,7 +235,12 @@ impl Viewport {
     }
 
     /// Handles a left press while sketching or picking a plane, true when it took it.
-    pub(super) fn sketch_press(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn sketch_press(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.sketch_ui.picking {
             if let Some((_, spec)) = self.face_plane_at(position).or_else(|| self.origin_plane_at(position)) {
                 self.new_sketch(spec, cx);
@@ -250,7 +262,8 @@ impl Viewport {
             return true;
         }
         if let Some(key) = self.dim_at(position) {
-            let value = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key)).map(|d| fmt(d.value));
+            let value =
+                self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key)).map(|d| fmt(d.value));
             self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
             cx.notify();
             return true;
@@ -291,7 +304,8 @@ impl Viewport {
     /// The cursor while sketching or picking a plane, true when it took it.
     pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
-            self.sketch_ui.plane_hover = self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
+            self.sketch_ui.plane_hover =
+                self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
             cx.notify();
             return true;
         }
@@ -350,9 +364,8 @@ impl Viewport {
                 self.sketch_ui.typing = None;
                 let angle = key.contains("angle");
                 let kind = if angle { crate::inspector::Kind::Angle } else { crate::inspector::Kind::Length };
-                let r = crate::inspector::parse(kind, &text).and_then(|v| {
-                    self.sketch.as_mut().ok_or_else(|| "no sketch".to_string())?.set_dim(&key, v)
-                });
+                let r = crate::inspector::parse(kind, &text)
+                    .and_then(|v| self.sketch.as_mut().ok_or_else(|| "no sketch".to_string())?.set_dim(&key, v));
                 match r {
                     Ok(label) => self.commit_sketch(label, cx),
                     Err(e) => self.say(e, cx),
@@ -385,7 +398,8 @@ impl Viewport {
         if self.sketch.as_ref().is_none_or(|e| e.tool == Tool::Dimension) {
             return None;
         }
-        let screen: Vec<_> = self.glyphs_on_screen().iter().map(|(g, s)| (g.index, f32::from(s.x), f32::from(s.y))).collect();
+        let screen: Vec<_> =
+            self.glyphs_on_screen().iter().map(|(g, s)| (g.index, f32::from(s.x), f32::from(s.y))).collect();
         glyphs::hit(&screen, f32::from(position.x), f32::from(position.y), (GLYPH.0 / 2., GLYPH.1 / 2.))
     }
 
@@ -519,7 +533,11 @@ impl Viewport {
         let size = self.bounds.size;
         let diagonal = (size.width.as_f32() as f64).hypot(size.height.as_f32() as f64);
         let step = sketch::grid::step(mm_per_px);
-        let lines = sketch::grid::lines(e.plane.to_2d(self.camera.target.as_dvec3()), step, sketch::grid::reach(mm_per_px, diagonal));
+        let lines = sketch::grid::lines(
+            e.plane.to_2d(self.camera.target.as_dvec3()),
+            step,
+            sketch::grid::reach(mm_per_px, diagonal),
+        );
         let view = draw::View::new(&self.camera, size.height.as_f32());
         let lift = e.plane.n * sketch::grid::lift(mm_per_px);
         let at = |p: DVec2| (e.plane.to_3d(p) + lift).as_vec3();
@@ -669,7 +687,15 @@ impl Viewport {
                 }
             });
             let over = d.constraint.is_some_and(|i| e.solved.over.contains(&i));
-            let color = if conflict { CONFLICT } else if over { OVER } else if typing.is_some() { ACCENT } else { DEFINED };
+            let color = if conflict {
+                CONFLICT
+            } else if over {
+                OVER
+            } else if typing.is_some() {
+                ACCENT
+            } else {
+                DEFINED
+            };
             layer = layer.child(
                 div()
                     .absolute()
@@ -742,7 +768,9 @@ impl Viewport {
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .child(crate::ui::icon(g.icon, 12., ink))
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    }),
             );
         }
         Some(layer.into_any_element())
@@ -787,7 +815,8 @@ impl Viewport {
         };
         if self.sketch_ui.picking {
             let size = self.plane_size();
-            let sq = [DVec2::new(-size, -size), DVec2::new(size, -size), DVec2::new(size, size), DVec2::new(-size, size)];
+            let sq =
+                [DVec2::new(-size, -size), DVec2::new(size, -size), DVec2::new(size, size), DVec2::new(-size, size)];
             for n in ["XY", "XZ", "YZ"] {
                 let p = Plane::named(n).expect("a named plane");
                 let hot = self.sketch_ui.plane_hover.as_ref().is_some_and(|(h, _)| *h == p);
@@ -796,9 +825,19 @@ impl Viewport {
                 ring.push(sq[0]);
                 line(&ring, &p, 1.0, rgb_a(AID, 0.8), false, window);
             }
-            if let Some((p, _)) = self.sketch_ui.plane_hover.as_ref().filter(|(p, _)| p.origin != glam::DVec3::ZERO || Plane::named("XY") != Some(*p)) {
+            if let Some((p, _)) = self
+                .sketch_ui
+                .plane_hover
+                .as_ref()
+                .filter(|(p, _)| p.origin != glam::DVec3::ZERO || Plane::named("XY") != Some(*p))
+            {
                 let s = size * 0.3;
-                fill(&[DVec2::new(-s, -s), DVec2::new(s, -s), DVec2::new(s, s), DVec2::new(-s, s)], p, rgb_a(FILL, 0.4), window);
+                fill(
+                    &[DVec2::new(-s, -s), DVec2::new(s, -s), DVec2::new(s, s), DVec2::new(-s, s)],
+                    p,
+                    rgb_a(FILL, 0.4),
+                    window,
+                );
             }
             return;
         }
@@ -817,7 +856,10 @@ impl Viewport {
             .conflicts
             .iter()
             .filter_map(|i| e.constraints.get(*i))
-            .flat_map(|c| ["line", "circle", "e", "e1", "e2", "l1", "l2"].map(|k| c.get(k).and_then(Value::as_str).map(|s| s.split('~').next().unwrap_or(s).to_string())))
+            .flat_map(|c| {
+                ["line", "circle", "e", "e1", "e2", "l1", "l2"]
+                    .map(|k| c.get(k).and_then(Value::as_str).map(|s| s.split('~').next().unwrap_or(s).to_string()))
+            })
             .flatten()
             .collect();
         let picked = e.picked();
@@ -869,7 +911,11 @@ impl Viewport {
             }
             if s.kind != crate::sketch::snap::Kind::Free && s.kind != crate::sketch::snap::Kind::Grid {
                 if let Some(c) = self.to_screen(plane.to_3d(s.p).as_vec3()) {
-                    window.paint_quad(outline(Bounds::centered_at(c, size(px(10.), px(10.))), rgb(SNAP), BorderStyle::default()));
+                    window.paint_quad(outline(
+                        Bounds::centered_at(c, size(px(10.), px(10.))),
+                        rgb(SNAP),
+                        BorderStyle::default(),
+                    ));
                 }
             }
         }
@@ -888,7 +934,8 @@ fn closed_or_path(x: &fundacad_sketch::Entity) -> Option<Vec<DVec2>> {
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
     if pv["type"] == "polygon" {
         let n = pv["sides"].as_u64().unwrap_or(6) as usize;
-        let (c, r, a) = (DVec2::new(pv["x"].as_f64()?, pv["y"].as_f64()?), pv["radius"].as_f64()?, pv["angle"].as_f64()?);
+        let (c, r, a) =
+            (DVec2::new(pv["x"].as_f64()?, pv["y"].as_f64()?), pv["radius"].as_f64()?, pv["angle"].as_f64()?);
         let tau = std::f64::consts::TAU;
         return Some((0..=n).map(|k| c + DVec2::from_angle(a.to_radians() + k as f64 / n as f64 * tau) * r).collect());
     }
@@ -961,7 +1008,12 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             v.update(cx, |v, cx| v.sketch_do(cx, |e| e.pick_key(kind)))
         });
     }
-    on("break-link", Label::With("sketch.menu.breakLink", &[("n", "1")]), |v, cx| v.sketch_do(cx, Editor::break_link), cx);
+    on(
+        "break-link",
+        Label::With("sketch.menu.breakLink", &[("n", "1")]),
+        |v, cx| v.sketch_do(cx, Editor::break_link),
+        cx,
+    );
     let v = viewport.clone();
     commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
         v.update(cx, |v, cx| v.sketch_do(cx, Editor::delete_selected));

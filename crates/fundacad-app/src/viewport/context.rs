@@ -6,8 +6,8 @@ mod tests;
 
 use gpui::*;
 
-use super::Viewport;
 use super::inspecting::Card;
+use super::Viewport;
 use crate::selection::{self, Pick};
 use crate::sketch::menu::Entry;
 use crate::sketch::palette::Toggle;

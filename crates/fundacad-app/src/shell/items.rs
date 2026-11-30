@@ -135,19 +135,10 @@ pub(super) fn popup(
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     rows: Vec<AnyElement>,
 ) -> impl IntoElement {
-    deferred(
-        anchored().position(pos).snap_to_window_with_margin(px(8.)).child(
-            pop_in(
-                SharedString::from(format!("popup:{}:{}", f32::from(pos.x) as i32, f32::from(pos.y) as i32)),
-                solid_card(t)
-                    .bg(t.float_bg_solid)
-                    .min_w(px(180.))
-                    .p(px(S_1))
-                    .on_mouse_down_out(close)
-                    .children(rows),
-            ),
-        ),
-    )
+    deferred(anchored().position(pos).snap_to_window_with_margin(px(8.)).child(pop_in(
+        SharedString::from(format!("popup:{}:{}", f32::from(pos.x) as i32, f32::from(pos.y) as i32)),
+        solid_card(t).bg(t.float_bg_solid).min_w(px(180.)).p(px(S_1)).on_mouse_down_out(close).children(rows),
+    )))
     .with_priority(1)
 }
 
@@ -693,7 +684,12 @@ impl Shell {
                 .child(i18n::t(label))
         };
         let tabs = div().flex().pl(px(5.)).child(tab(0, "items.tab.items", cx)).child(tab(1, "items.tab.geometry", cx));
-        let card = float_card(t).w(px(WIDTH)).flex_1().min_h_0().child(card_head(t, "Items", i18n::t("items.title"))).child(tabs);
+        let card = float_card(t)
+            .w(px(WIDTH))
+            .flex_1()
+            .min_h_0()
+            .child(card_head(t, "Items", i18n::t("items.title")))
+            .child(tabs);
         if self.items_tab == 1 {
             return card.child(self.geometry_tab(t, window, cx));
         }

@@ -135,41 +135,41 @@ pub fn menubar(t: &Theme, cx: &App) -> Div {
         let hover = t.raised;
         let wash = t.accent_wash;
         let el = text(t, FS_BODY)
-                .id(label)
-                .relative()
-                .h(px(20.))
-                .px(px(S_4))
-                .mx(px(1.))
-                .flex()
-                .items_center()
-                .rounded(px(4.))
-                .child(tr!(label))
-                .child(
-                    canvas(move |bounds, _, _| PLACED.with(|p| p.borrow_mut()[i] = bounds), |_, _, _, _| {})
-                        .absolute()
-                        .size_full(),
-                )
-                .on_mouse_down(MouseButton::Left, move |e, window, cx| {
-                    let Some(overlay) = handle(cx) else { return };
-                    overlay.update(cx, |o, cx| {
-                        if o.closed_by.take() == Some((i, e.position)) {
-                            return;
-                        }
-                        if o.open_bar_index() == Some(i) {
-                            o.close_menu(window, cx);
-                        } else {
-                            o.open_bar(i, window, cx);
-                        }
-                    });
-                })
-                .on_mouse_move(move |_, window, cx| {
-                    let Some(overlay) = handle(cx) else { return };
-                    overlay.update(cx, |o, cx| {
-                        if o.open_bar_index().is_some_and(|at| at != i) {
-                            o.open_bar(i, window, cx);
-                        }
-                    });
+            .id(label)
+            .relative()
+            .h(px(20.))
+            .px(px(S_4))
+            .mx(px(1.))
+            .flex()
+            .items_center()
+            .rounded(px(4.))
+            .child(tr!(label))
+            .child(
+                canvas(move |bounds, _, _| PLACED.with(|p| p.borrow_mut()[i] = bounds), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                let Some(overlay) = handle(cx) else { return };
+                overlay.update(cx, |o, cx| {
+                    if o.closed_by.take() == Some((i, e.position)) {
+                        return;
+                    }
+                    if o.open_bar_index() == Some(i) {
+                        o.close_menu(window, cx);
+                    } else {
+                        o.open_bar(i, window, cx);
+                    }
                 });
+            })
+            .on_mouse_move(move |_, window, cx| {
+                let Some(overlay) = handle(cx) else { return };
+                overlay.update(cx, |o, cx| {
+                    if o.open_bar_index().is_some_and(|at| at != i) {
+                        o.open_bar(i, window, cx);
+                    }
+                });
+            });
         let el = motion::hover(("bar-lit", i), el, move |d, m| {
             d.bg(mix(mix(Rgb::TRANSPARENT, hover, m.hover * (1. - m.on)), wash, m.on))
         });

@@ -7,7 +7,11 @@ fn ok(text: &str, file: &str, taken: &[String]) -> (Custom, String) {
 
 #[test]
 fn a_flat_or_wrapped_palette_keeps_only_the_tokens_it_knows() {
-    let (c, _) = ok(r##"{"--BG": " #141414 ", "--accent": "rgb(240, 152, 45)", "--panel": "nope", "--made-up": "#fff"}"##, "warm.json", &[]);
+    let (c, _) = ok(
+        r##"{"--BG": " #141414 ", "--accent": "rgb(240, 152, 45)", "--panel": "nope", "--made-up": "#fff"}"##,
+        "warm.json",
+        &[],
+    );
     assert_eq!((c.id.as_str(), c.label.as_str(), c.mode), ("custom-warm", "warm", Mode::Dark));
     assert_eq!(c.palette.bg, Rgb::hex(0x141414));
     assert_eq!(c.palette.accent, Rgb::hex(0xf0982d));

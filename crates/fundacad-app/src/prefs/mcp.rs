@@ -56,7 +56,8 @@ pub fn setup(host: Host, server: &str) -> String {
     match host {
         Host::ClaudeCode => format!("claude mcp add --scope user fundacad -- {}", quoted(server)),
         Host::ClaudeDesktop => {
-            let block = serde_json::json!({ "mcpServers": { "fundacad": { "command": server, "args": [], "env": {} } } });
+            let block =
+                serde_json::json!({ "mcpServers": { "fundacad": { "command": server, "args": [], "env": {} } } });
             serde_json::to_string_pretty(&block).unwrap_or_default()
         }
         Host::Other => quoted(server),

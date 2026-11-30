@@ -64,7 +64,9 @@ fn curve_json(c: &Curve) -> Option<Value> {
     Some(match c {
         Curve::Line { x1, y1, x2, y2 } => json!({"type": "line", "x1": x1, "y1": y1, "x2": x2, "y2": y2}),
         Curve::Circle { x, y, r } => json!({"type": "circle", "x": x, "y": y, "radius": r}),
-        Curve::Arc { x1, y1, x2, y2, mx, my } => json!({"type": "arc", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "mx": mx, "my": my}),
+        Curve::Arc { x1, y1, x2, y2, mx, my } => {
+            json!({"type": "arc", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "mx": mx, "my": my})
+        }
         Curve::Poly(_) => return None,
     })
 }
@@ -130,8 +132,12 @@ impl Editor {
     pub fn shape(&self, id: &str) -> Option<Value> {
         let doc = self.entities.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(id));
         let solved = match self.solved_of(id) {
-            Some(Entity::Line { x1, y1, x2, y2, .. }) => Some(json!({"type": "line", "x1": x1, "y1": y1, "x2": x2, "y2": y2})),
-            Some(Entity::Circle { x, y, radius, .. }) => Some(json!({"type": "circle", "x": x, "y": y, "radius": radius})),
+            Some(Entity::Line { x1, y1, x2, y2, .. }) => {
+                Some(json!({"type": "line", "x1": x1, "y1": y1, "x2": x2, "y2": y2}))
+            }
+            Some(Entity::Circle { x, y, radius, .. }) => {
+                Some(json!({"type": "circle", "x": x, "y": y, "radius": radius}))
+            }
             Some(Entity::Arc { x1, y1, x2, y2, mx, my, .. }) => {
                 Some(json!({"type": "arc", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "mx": mx, "my": my}))
             }
@@ -142,9 +148,9 @@ impl Editor {
                 }
                 Some(r)
             }
-            Some(Entity::Spline { points, .. }) => {
-                Some(json!({"type": "spline", "points": points.iter().map(|p| json!({"x": p.x, "y": p.y})).collect::<Vec<_>>()}))
-            }
+            Some(Entity::Spline { points, .. }) => Some(
+                json!({"type": "spline", "points": points.iter().map(|p| json!({"x": p.x, "y": p.y})).collect::<Vec<_>>()}),
+            ),
             Some(Entity::Point { x, y, .. }) => Some(json!({"type": "point", "x": x, "y": y})),
             Some(Entity::Projected { curve, .. }) => curve_json(curve),
             _ => None,
@@ -184,7 +190,9 @@ impl Editor {
     /// The shape `id` replaced by `pieces` under fresh ids, in its place, and every constraint naming it dropped.
     fn replace(&mut self, id: &str, pieces: Vec<Value>) {
         let construction = self.doc_construction(id);
-        let Some(at) = self.entities.iter().position(|e| e.get("id").and_then(Value::as_str) == Some(id)) else { return };
+        let Some(at) = self.entities.iter().position(|e| e.get("id").and_then(Value::as_str) == Some(id)) else {
+            return;
+        };
         self.entities.remove(at);
         self.drop_constraints_on(id);
         let n = self.entities.len();
@@ -197,7 +205,9 @@ impl Editor {
 
     /// The geometry of `id` set to `shape`'s, its id, construction and other keys kept.
     fn set_shape(&mut self, id: &str, shape: &Value) {
-        let Some(e) = self.entities.iter_mut().find(|e| e.get("id").and_then(Value::as_str) == Some(id)) else { return };
+        let Some(e) = self.entities.iter_mut().find(|e| e.get("id").and_then(Value::as_str) == Some(id)) else {
+            return;
+        };
         if let (Some(o), Some(s)) = (e.as_object_mut(), shape.as_object()) {
             for (k, v) in s {
                 o.insert(k.clone(), v.clone());
@@ -213,7 +223,13 @@ impl Editor {
             .solved
             .entities
             .iter()
-            .map(|e| if changed.contains(&e.id()) { now.iter().find(|n| n.id() == e.id()).unwrap_or(e).clone() } else { e.clone() })
+            .map(|e| {
+                if changed.contains(&e.id()) {
+                    now.iter().find(|n| n.id() == e.id()).unwrap_or(e).clone()
+                } else {
+                    e.clone()
+                }
+            })
             .collect();
         let at = |es: &[Entity], e: &Value, p: &Value| {
             let q = es.iter().find(|x| Some(x.id()) == e.as_str())?.ref_point(p.as_f64().unwrap_or(0.0) as i64)?;
@@ -275,7 +291,8 @@ impl Editor {
             }
             Tool::Fillet | Tool::Chamfer => {
                 let id = hit?;
-                if self.guard(&id) || !matches!(self.solved_of(&id), Some(Entity::Line { .. })) || self.fillet.is_some() {
+                if self.guard(&id) || !matches!(self.solved_of(&id), Some(Entity::Line { .. })) || self.fillet.is_some()
+                {
                     return None;
                 }
                 match self.first.take() {
@@ -385,8 +402,10 @@ impl Editor {
         self.transform_value()?;
         let ids = self.movable();
         let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &["radius", "width", "height"] };
-        let out: Vec<(String, Value)> =
-            ids.iter().filter_map(|id| Some((id.clone(), only_keys(&self.transformed(&self.shape(id)?)?, keys)))).collect();
+        let out: Vec<(String, Value)> = ids
+            .iter()
+            .filter_map(|id| Some((id.clone(), only_keys(&self.transformed(&self.shape(id)?)?, keys))))
+            .collect();
         self.clicks.clear();
         self.entry = None;
         if out.is_empty() {
@@ -402,7 +421,8 @@ impl Editor {
     /// The selected shapes a transform moves: projected ones stay, a fixed reference, with FundaCAD 1's notice.
     fn movable(&mut self) -> Vec<String> {
         let ids = self.selected_bases();
-        let projected: Vec<bool> = ids.iter().map(|id| matches!(self.solved_of(id), Some(Entity::Projected { .. }))).collect();
+        let projected: Vec<bool> =
+            ids.iter().map(|id| matches!(self.solved_of(id), Some(Entity::Projected { .. }))).collect();
         if projected.contains(&true) {
             self.notice = Some(t("sketch.projectedFixed"));
         }
@@ -445,7 +465,8 @@ impl Editor {
         }
         if self.offset_chain {
             let (ids, shapes) = self.all_shapes();
-            if let Some(pieces) = ids.iter().position(|i| i == id).and_then(|k| modify::offset_chain(&shapes, k, dist)) {
+            if let Some(pieces) = ids.iter().position(|i| i == id).and_then(|k| modify::offset_chain(&shapes, k, dist))
+            {
                 return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), true));
             }
         }
@@ -521,7 +542,9 @@ impl Editor {
     fn apply_fillet(&mut self, r: f64) -> Option<String> {
         let (a, b) = self.fillet.take()?;
         self.first = None;
-        let seg = |id: &str| self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)));
+        let seg = |id: &str| {
+            self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)))
+        };
         let f = modify::fillet(seg(&a)?, seg(&b)?, r)?;
         let line = |(p, q): (DVec2, DVec2)| json!({"x1": p.x, "y1": p.y, "x2": q.x, "y2": q.y});
         self.set_shape(&a, &line(f.a));
@@ -536,7 +559,9 @@ impl Editor {
     fn apply_chamfer(&mut self, d: f64) -> Option<String> {
         let (a, b) = self.fillet.take()?;
         self.first = None;
-        let seg = |id: &str| self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)));
+        let seg = |id: &str| {
+            self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)))
+        };
         let (na, nb, bevel) = modify::chamfer(seg(&a)?, seg(&b)?, d)?;
         let line = |(p, q): (DVec2, DVec2)| json!({"x1": p.x, "y1": p.y, "x2": q.x, "y2": q.y});
         self.set_shape(&a, &line(na));
@@ -650,7 +675,8 @@ impl Editor {
         }
         let m = self.mirror.take()?;
         let (line_id, a, b) = m.line?;
-        let order: Vec<String> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str).map(String::from)).collect();
+        let order: Vec<String> =
+            self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str).map(String::from)).collect();
         for id in order.iter().filter(|id| m.objects.contains(id) && Some(*id) != line_id.as_ref()) {
             if let Some(s) = self.shape(id) {
                 let c = self.doc_construction(id);
@@ -714,7 +740,9 @@ impl Editor {
     /// What the modify tool would add or change, as document JSON.
     pub fn modify_preview(&self) -> Vec<Value> {
         if let Some(o) = &self.offset {
-            return self.offset_copies(&o.id, o.side * o.mag).map_or_else(Vec::new, |(c, _)| c.into_iter().map(|c| c.1).collect());
+            return self
+                .offset_copies(&o.id, o.side * o.mag)
+                .map_or_else(Vec::new, |(c, _)| c.into_iter().map(|c| c.1).collect());
         }
         if let Some(m) = &self.mirror {
             let Some((line_id, a, b)) = &m.line else { return Vec::new() };
@@ -727,14 +755,24 @@ impl Editor {
                 .collect();
         }
         if matches!(self.tool, Tool::Rotate | Tool::Scale) {
-            return self.selected_bases().iter().filter_map(|id| self.shape(id)).filter_map(|s| self.transformed(&s)).collect();
+            return self
+                .selected_bases()
+                .iter()
+                .filter_map(|id| self.shape(id))
+                .filter_map(|s| self.transformed(&s))
+                .collect();
         }
         if matches!(self.tool, Tool::Move | Tool::Copy) {
             let (Some(from), Some(to)) = (self.clicks.first(), self.cursor.as_ref()) else {
                 return Vec::new();
             };
             let d = to.p - from.p;
-            return self.selected_bases().iter().filter_map(|id| self.shape(id)).map(|s| modify::translate(&s, d)).collect();
+            return self
+                .selected_bases()
+                .iter()
+                .filter_map(|id| self.shape(id))
+                .map(|s| modify::translate(&s, d))
+                .collect();
         }
         Vec::new()
     }
@@ -743,7 +781,10 @@ impl Editor {
 /// `shape`'s point keys and `keys`, what a transform writes back so parameter links on other keys survive.
 fn only_keys(shape: &Value, keys: &[&str]) -> Value {
     let o = shape.as_object().map(|o| {
-        o.iter().filter(|(k, _)| POINT_KEYS.contains(&k.as_str()) || keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+        o.iter()
+            .filter(|(k, _)| POINT_KEYS.contains(&k.as_str()) || keys.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     });
     Value::Object(o.unwrap_or_default())
 }

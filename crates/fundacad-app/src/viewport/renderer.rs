@@ -325,7 +325,12 @@ impl Renderer {
             bias: Default::default(),
         };
         let parity = |compare, op| {
-            let face = wgpu::StencilFaceState { compare, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: op, pass_op: op };
+            let face = wgpu::StencilFaceState {
+                compare,
+                fail_op: wgpu::StencilOperation::Keep,
+                depth_fail_op: op,
+                pass_op: op,
+            };
             wgpu::StencilState { front: face, back: face, read_mask: 1, write_mask: 1 }
         };
         let pipeline = make(
@@ -353,7 +358,11 @@ impl Renderer {
             "vs",
             "fs_count",
             &buffers,
-            depth(false, wgpu::CompareFunction::Always, parity(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert)),
+            depth(
+                false,
+                wgpu::CompareFunction::Always,
+                parity(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert),
+            ),
             wgpu::ColorWrites::empty(),
             None,
         );
@@ -363,7 +372,11 @@ impl Renderer {
             "vs_cap",
             "fs_cap",
             &[],
-            depth(true, wgpu::CompareFunction::Less, parity(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Zero)),
+            depth(
+                true,
+                wgpu::CompareFunction::Less,
+                parity(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Zero),
+            ),
             wgpu::ColorWrites::ALL,
             None,
         );
@@ -410,7 +423,8 @@ impl Renderer {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let additive_pipeline = datum_pipeline(wgpu::CompareFunction::Less, wgpu::BlendState { color: add, alpha: add });
+        let additive_pipeline =
+            datum_pipeline(wgpu::CompareFunction::Less, wgpu::BlendState { color: add, alpha: add });
         let line_pipeline = super::wire::pipeline(
             &device,
             &datum_layout,
@@ -672,7 +686,11 @@ impl Renderer {
     /// scene.ts targetGridZ: the grid sits on the model's floor, or on the XY plane with no model.
     fn floor(&self) -> f32 {
         let z = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds.0.z).fold(f32::INFINITY, f32::min);
-        if z.is_finite() { z } else { 0.0 }
+        if z.is_finite() {
+            z
+        } else {
+            0.0
+        }
     }
 
     pub fn render(

@@ -58,11 +58,17 @@ pub fn marks(doc: &Map<String, Value>, result: &Map<String, Value>) -> Vec<Mark>
         }
         let mark = result.get("datumMarks").and_then(|m| m.get(id));
         let found = match f.get("type").and_then(Value::as_str) {
-            Some("datumPlane") => built_plane(result, id).or_else(|| own_plane(f)).map(|plane| Mark::Plane { id: id.into(), plane }),
+            Some("datumPlane") => {
+                built_plane(result, id).or_else(|| own_plane(f)).map(|plane| Mark::Plane { id: id.into(), plane })
+            }
             Some("datumAxis") => {
                 let origin = vec3(mark.and_then(|m| m.get("origin"))).or_else(|| vec3(f.get("origin")));
                 let dir = vec3(mark.and_then(|m| m.get("dir"))).or_else(|| vec3(f.get("dir")));
-                origin.zip(dir.and_then(|d| d.try_normalize())).map(|(origin, dir)| Mark::Axis { id: id.into(), origin, dir })
+                origin.zip(dir.and_then(|d| d.try_normalize())).map(|(origin, dir)| Mark::Axis {
+                    id: id.into(),
+                    origin,
+                    dir,
+                })
             }
             Some("datumPoint") => vec3(mark.and_then(|m| m.get("position")))
                 .or_else(|| vec3(f.get("point")))

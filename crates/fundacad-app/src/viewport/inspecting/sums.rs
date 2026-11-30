@@ -42,10 +42,13 @@ fn ptrs<'a>(bodies: impl IntoIterator<Item = &'a Arc<Body>>) -> Ptrs {
 
 /// Properties of the `picked` bodies among `shown`, or of every shown body when none is picked.
 pub fn properties(shown: &[Arc<Body>], picked: &[String]) -> Properties {
-    let bodies: Vec<Arc<Body>> = shown.iter().filter(|b| picked.is_empty() || picked.contains(&b.id)).cloned().collect();
+    let bodies: Vec<Arc<Body>> =
+        shown.iter().filter(|b| picked.is_empty() || picked.contains(&b.id)).cloned().collect();
     let names = bodies.iter().filter(|b| picked.contains(&b.id)).map(|b| b.name.clone()).collect();
-    let faults =
-        bodies.iter().filter_map(|b| props::fault(b).map(|f| format!("{} is not a sound solid, {f}", b.name))).collect();
+    let faults = bodies
+        .iter()
+        .filter_map(|b| props::fault(b).map(|f| format!("{} is not a sound solid, {f}", b.name)))
+        .collect();
     let found = props::of(bodies.iter().map(|b| &**b));
     Properties { picked: names, faults, found }
 }
@@ -76,7 +79,8 @@ impl Viewport {
                 return *areas;
             }
         }
-        let areas = overhang::areas(&self.scene.bodies, overhang::direction(overhang::DIRECTIONS[shade.up]), shade.threshold);
+        let areas =
+            overhang::areas(&self.scene.bodies, overhang::direction(overhang::DIRECTIONS[shade.up]), shade.threshold);
         *memo = Some((key, areas));
         areas
     }

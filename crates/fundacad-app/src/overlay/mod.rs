@@ -132,7 +132,13 @@ pub fn open_menu(window: &mut Window, cx: &mut App, position: Point<Pixels>, row
 }
 
 /// A menu at `position` that tells `on_active` which row is lit, as the edge choice lights the edge a row names.
-pub fn open_menu_lit(window: &mut Window, cx: &mut App, position: Point<Pixels>, rows: Vec<MenuRow>, on_active: menu::OnActive) {
+pub fn open_menu_lit(
+    window: &mut Window,
+    cx: &mut App,
+    position: Point<Pixels>,
+    rows: Vec<MenuRow>,
+    on_active: menu::OnActive,
+) {
     let Some(overlay) = handle(cx) else { return };
     let mut menu = menu::OpenMenu::new(rows, menu::At::Point(position));
     menu.on_active = Some(on_active);

@@ -264,7 +264,10 @@ fn a_draft_on_its_neutral_plane_has_no_arrow() {
     let f = json!({"type": "draft", "angle": 45});
     assert_eq!(arrow_at(Kind::Draft, &f, Vec3::ZERO, Vec3::X, 0.0), None);
     assert_eq!(arrow_at(Kind::Draft, &f, Vec3::ZERO, Vec3::X, 2.0).map(|v| (v.x * 1e4).round()), Some(-2e4));
-    assert_eq!(arrow_at(Kind::OffsetFace, &json!({"distance": 3}), Vec3::Z, Vec3::X, 0.0), Some(Vec3::new(3.0, 0.0, 1.0)));
+    assert_eq!(
+        arrow_at(Kind::OffsetFace, &json!({"distance": 3}), Vec3::Z, Vec3::X, 0.0),
+        Some(Vec3::new(3.0, 0.0, 1.0))
+    );
 }
 
 #[test]

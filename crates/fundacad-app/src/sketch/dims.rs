@@ -130,7 +130,19 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             let anchor = if angle { from + (to - from) * 0.3 } else { beside(from, to, gap) };
             let key = format!("constraints.{id}.value");
             let diameter = ty == "diameter";
-            out.push(Dim { key, label, value, angle, diameter, expr: None, constraint: Some(i), driven, from, to, anchor });
+            out.push(Dim {
+                key,
+                label,
+                value,
+                angle,
+                diameter,
+                expr: None,
+                constraint: Some(i),
+                driven,
+                from,
+                to,
+                anchor,
+            });
         }
     }
     for e in entities {
@@ -145,7 +157,19 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             let key = format!("entities.{id}.{field}");
             let anchor = beside(from, to, gap);
             let diameter = field == "diameter";
-            out.push(Dim { key, label, value, angle: false, diameter, expr, constraint: None, driven: false, from, to, anchor });
+            out.push(Dim {
+                key,
+                label,
+                value,
+                angle: false,
+                diameter,
+                expr,
+                constraint: None,
+                driven: false,
+                from,
+                to,
+                anchor,
+            });
         };
         match r {
             Entity::Rectangle { x, y, width, height, angle, .. } => {

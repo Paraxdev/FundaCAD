@@ -45,19 +45,31 @@ pub fn step(mm_per_px: f64) -> f64 {
 /// The lattice the cursor snaps to is the drawn one.
 pub fn snap_step(mm_per_px: f64) -> f64 {
     let s = step(mm_per_px);
-    if s.is_finite() && s > 0.0 { s.max(MIN_SNAP_STEP) } else { MIN_SNAP_STEP }
+    if s.is_finite() && s > 0.0 {
+        s.max(MIN_SNAP_STEP)
+    } else {
+        MIN_SNAP_STEP
+    }
 }
 
 /// The lift along the plane normal in mm for `mm_per_px`.
 pub fn lift(mm_per_px: f64) -> f64 {
     let l = mm_per_px * LIFT_PX;
-    if l > 0.0 && l.is_finite() { l } else { 0.0 }
+    if l > 0.0 && l.is_finite() {
+        l
+    } else {
+        0.0
+    }
 }
 
 /// How far the lattice runs from the view centre in mm.
 pub fn reach(mm_per_px: f64, diagonal_px: f64) -> f64 {
     let r = mm_per_px * diagonal_px * COVER;
-    if r > 0.0 && r.is_finite() { r } else { 0.0 }
+    if r > 0.0 && r.is_finite() {
+        r
+    } else {
+        0.0
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]

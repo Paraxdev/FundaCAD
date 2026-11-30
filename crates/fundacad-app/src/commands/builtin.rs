@@ -17,9 +17,13 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
     let f = files.clone();
     register(cx, "open", Label::Command("command.open"), Group::File, move |w, cx| files::open(f.clone(), w, cx));
     let f = files.clone();
-    register(cx, "save", Label::Command("command.save"), Group::File, move |w, cx| files::save(f.clone(), false, w, cx));
+    register(cx, "save", Label::Command("command.save"), Group::File, move |w, cx| {
+        files::save(f.clone(), false, w, cx)
+    });
     let f = files.clone();
-    register(cx, "save-as", Label::Command("command.saveAs"), Group::File, move |w, cx| files::save(f.clone(), true, w, cx));
+    register(cx, "save-as", Label::Command("command.saveAs"), Group::File, move |w, cx| {
+        files::save(f.clone(), true, w, cx)
+    });
 
     let v = viewport.clone();
     register(cx, "undo", Label::Command("command.undo"), Group::Edit, move |_, cx| v.update(cx, |v, cx| v.undo(cx)));
@@ -37,7 +41,9 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
     let v = viewport.clone();
     register(cx, "fit", Label::Command("command.fit"), Group::View, move |_, cx| v.update(cx, |v, cx| v.fit_view(cx)));
     let v = viewport.clone();
-    register(cx, "reset-camera", Label::Command("command.resetCamera"), Group::View, move |_, cx| v.update(cx, |v, cx| v.reset_camera(cx)));
+    register(cx, "reset-camera", Label::Command("command.resetCamera"), Group::View, move |_, cx| {
+        v.update(cx, |v, cx| v.reset_camera(cx))
+    });
     let views: [(&str, LabelArgs, View); 7] = [
         ("front", &[("view", "front")], View::Front),
         ("back", &[("view", "back")], View::Back),
@@ -49,12 +55,17 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
     ];
     for (id, args, view) in views {
         let v = viewport.clone();
-        register(cx, id, Label::With("view.command", args), Group::View, move |_, cx| v.update(cx, |v, cx| v.look_from(view, cx)));
+        register(cx, id, Label::With("view.command", args), Group::View, move |_, cx| {
+            v.update(cx, |v, cx| v.look_from(view, cx))
+        });
     }
 
     register(cx, "manual", Label::Command("command.manual"), Group::Help, |_, cx| cx.open_url(MANUAL_URL));
     register(cx, "issues", Label::Key("menu.help.issueTracker"), Group::Help, |_, cx| cx.open_url(ISSUES_URL));
     register(cx, "about", Label::With("menu.help.about", &[("name", "FundaCAD 2")]), Group::Help, |_, cx| {
-        overlay::toast(cx, Toast::info(format!("FundaCAD 2, {}", tr!("updates.version", version = env!("CARGO_PKG_VERSION")))));
+        overlay::toast(
+            cx,
+            Toast::info(format!("FundaCAD 2, {}", tr!("updates.version", version = env!("CARGO_PKG_VERSION")))),
+        );
     });
 }

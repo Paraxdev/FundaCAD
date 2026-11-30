@@ -176,8 +176,7 @@ impl Shell {
                     }))
                     .child(k.label());
                 row_bg(SharedString::from(format!("geo-seg-{}", k.label())), el, on, raised, raised)
-            }),
-        );
+            }));
 
         let open = |which: GeoMenu| {
             cx.listener(move |this: &mut Self, ev: &ClickEvent, _, cx| {

@@ -216,7 +216,11 @@ pub fn point_near(held: &[Value], at: [f32; 3], reach: f64) -> Option<Value> {
         let [x, y, z] = <[f64; 3]>::try_from(p).ok()?;
         Some(((x - at[0] as f64).powi(2) + (y - at[1] as f64).powi(2) + (z - at[2] as f64).powi(2)).sqrt())
     };
-    held.iter().filter_map(|e| Some((d(e)?, e))).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, e)| e.clone())
+    held.iter()
+        .filter_map(|e| Some((d(e)?, e)))
+        .filter(|(d, _)| *d <= reach)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, e)| e.clone())
 }
 
 fn round(v: [f32; 3]) -> [f64; 3] {

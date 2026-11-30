@@ -103,7 +103,14 @@ impl Shell {
         self.viewport.update(cx, |v, cx| edit_display(v, f, cx));
     }
 
-    fn pop_button(&self, t: &Theme, pop: Pop, glyph: &'static str, tip: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn pop_button(
+        &self,
+        t: &Theme,
+        pop: Pop,
+        glyph: &'static str,
+        tip: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let lit = self.view_ctl.is_open(pop) || (pop == Pop::Display && self.lit_display(cx));
         column_button(t, glyph, tip, lit).on_click(cx.listener(move |this, _, _, cx| {
             this.view_ctl.toggle(pop, Instant::now());
@@ -155,7 +162,10 @@ impl Shell {
 
         let me = cx.entity();
         let anchored = |button: AnyElement, pop: Pop, body: Option<Vec<AnyElement>>| {
-            div().relative().child(button).children(body.map(|rows| popover(t, pop.key(), Self::close_pop(me.clone()), rows)))
+            div()
+                .relative()
+                .child(button)
+                .children(body.map(|rows| popover(t, pop.key(), Self::close_pop(me.clone()), rows)))
         };
         let open = |p: Pop| self.view_ctl.is_open(p);
         let snap = anchored(
@@ -203,10 +213,12 @@ impl Shell {
                         },
                     ))),
             )
-            .child(float_group(t).child(
-                column_button(t, "bug", "Report a problem", false)
-                    .on_click(|_, window, cx| commands::run("report-problem", window, cx)),
-            ))
+            .child(
+                float_group(t).child(
+                    column_button(t, "bug", "Report a problem", false)
+                        .on_click(|_, window, cx| commands::run("report-problem", window, cx)),
+                ),
+            )
     }
 
     fn snap_rows(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -264,10 +276,18 @@ impl Shell {
             .into_any_element();
         let mut rows = vec![tabs_row];
         if !appearance {
-            let run = |id: &'static str| move |_: &ClickEvent, window: &mut Window, cx: &mut App| commands::run(id, window, cx);
-            rows.push(wide(t, "view-default", Some("view-iso"), "Default View", false).on_click(run("iso")).into_any_element());
+            let run = |id: &'static str| {
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| commands::run(id, window, cx)
+            };
+            rows.push(
+                wide(t, "view-default", Some("view-iso"), "Default View", false)
+                    .on_click(run("iso"))
+                    .into_any_element(),
+            );
             rows.push(div().h(px(S_1)).into_any_element());
-            rows.push(wide(t, "view-fit", Some("view-fit"), "Fit to Model", true).on_click(run("fit")).into_any_element());
+            rows.push(
+                wide(t, "view-fit", Some("view-fit"), "Fit to Model", true).on_click(run("fit")).into_any_element(),
+            );
             rows.push(rule(t));
             rows.extend(VIEWS.map(|(id, label)| {
                 let glyph = match id {
@@ -383,11 +403,17 @@ fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) ->
         div().id(glyph).size(px(40.)).flex().items_center().justify_center().rounded(px(FLOAT_RADIUS - 4.)).squircle();
     let el = motion::hover(SharedString::from(format!("view-bg-{glyph}")), el, move |d, m| {
         let lift = m.hover * (1. - m.on);
-        d.bg(mix(mix(Rgb::TRANSPARENT, hover, lift), wash, m.on))
-            .child(icon(glyph, 18., mix(mix(dim, text_hover, lift), hot, m.on)))
+        d.bg(mix(mix(Rgb::TRANSPARENT, hover, lift), wash, m.on)).child(icon(
+            glyph,
+            18.,
+            mix(mix(dim, text_hover, lift), hot, m.on),
+        ))
     })
     .on(on);
-    div().id(SharedString::from(format!("vc-{glyph}"))).child(el).tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+    div()
+        .id(SharedString::from(format!("vc-{glyph}")))
+        .child(el)
+        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
 }
 
 fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> Stateful<Div> {

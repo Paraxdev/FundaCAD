@@ -44,7 +44,16 @@ fn locked(key: &str) -> bool {
     let Some(rest) = key.strip_prefix("prefs.language.") else { return false };
     matches!(
         rest,
-        "system" | "systemYours" | "yours" | "machineYours" | "inUse" | "skipped" | "skip" | "more" | "remove" | "safeMode"
+        "system"
+            | "systemYours"
+            | "yours"
+            | "machineYours"
+            | "inUse"
+            | "skipped"
+            | "skip"
+            | "more"
+            | "remove"
+            | "safeMode"
     ) || rest.strip_prefix("error.").is_some_and(|e| !e.is_empty())
 }
 

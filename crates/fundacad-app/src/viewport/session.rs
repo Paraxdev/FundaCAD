@@ -16,7 +16,11 @@ mod tests;
 
 /// FundaCAD 1's labelFor: a body by its name, a face or an edge by its body, and an entry this build cannot place
 /// marked rather than hidden, or a set of four shown as three would lose one on the next OK.
-pub(super) fn row_label(entry: &serde_json::Value, found: Option<&Pick>, body: impl Fn(&str) -> String) -> (String, bool) {
+pub(super) fn row_label(
+    entry: &serde_json::Value,
+    found: Option<&Pick>,
+    body: impl Fn(&str) -> String,
+) -> (String, bool) {
     match (found, entry.as_str()) {
         (found, Some(id)) => (body(id), found.is_some()),
         (Some(p @ (Pick::Face { .. } | Pick::Edge { .. })), _) => {
@@ -124,10 +128,9 @@ impl Viewport {
     /// A plane or axis click, which `tools::place` turns into the field's value.
     fn place_target(&mut self, arm: Target, pick: Pick, cx: &mut Context<Self>) {
         let line = match &pick {
-            Pick::Edge { body, edge, .. } => self
-                .scene
-                .body_index(body)
-                .and_then(|b| self.picking.lines().get(b)?.get(*edge as usize).cloned()),
+            Pick::Edge { body, edge, .. } => {
+                self.scene.body_index(body).and_then(|b| self.picking.lines().get(b)?.get(*edge as usize).cloned())
+            }
             _ => None,
         };
         let done = self.run_edit(
@@ -168,7 +171,11 @@ impl Viewport {
             if had.is_none() {
                 tools::build::fits(d, &feature, field, &picked)?;
             }
-            r.pick(d, value, had.clone()).map(|_| if had.is_none() { tools::build::after_pick(d, &feature, field, &picked) })
+            r.pick(d, value, had.clone()).map(|_| {
+                if had.is_none() {
+                    tools::build::after_pick(d, &feature, field, &picked)
+                }
+            })
         };
         if let Some(Err(why)) = self.run_edit(edit, cx) {
             self.say(why, cx);
@@ -222,7 +229,12 @@ impl Viewport {
         let names = items::body_labels(&refs, |id| items::user_body_name(doc, id));
         let body = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
         let entries = tools::entries(doc, &tool.feature, arm.field);
-        Some(entries.iter().map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body)).collect())
+        Some(
+            entries
+                .iter()
+                .map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body))
+                .collect(),
+        )
     }
 
     pub fn holds_targets(&self) -> bool {

@@ -18,7 +18,8 @@ fn shape(rows: &[MenuRow]) -> String {
 
 #[test]
 fn separators_left_by_empty_sections_go() {
-    let rows = vec![MenuRow::Separator, item("a"), MenuRow::Separator, MenuRow::Separator, item("b"), MenuRow::Separator];
+    let rows =
+        vec![MenuRow::Separator, item("a"), MenuRow::Separator, MenuRow::Separator, item("b"), MenuRow::Separator];
     assert_eq!(shape(&tidy(rows)), "a - b");
 }
 

@@ -39,6 +39,10 @@ fn areas_split_an_off_origin_block_into_floor_walls_and_top() {
     assert_eq!(areas([&b], Vec3::Z, 0.0), [0.0, 72.0, 28.0]);
     assert_eq!(
         rows([28.0, 44.5, 0.0]),
-        [("Needs support".to_string(), "28 mm²".to_string()), ("Prints as is".into(), "44.5 mm²".into()), ("Faces up".into(), "0 mm²".into())]
+        [
+            ("Needs support".to_string(), "28 mm²".to_string()),
+            ("Prints as is".into(), "44.5 mm²".into()),
+            ("Faces up".into(), "0 mm²".into())
+        ]
     );
 }

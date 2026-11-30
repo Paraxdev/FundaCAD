@@ -113,7 +113,8 @@ fn the_uniforms_match_the_shader_field_for_field() {
 fn see_through_bodies_draw_farthest_first() {
     use super::back_to_front;
     let eye = Vec3::new(0.0, -100.0, 0.0);
-    let view_proj = glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0) * glam::Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
+    let view_proj =
+        glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0) * glam::Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
     let at = |y: f32| (Vec3::new(-1.0, y - 1.0, -1.0), Vec3::new(1.0, y + 1.0, 1.0));
     assert_eq!(back_to_front(view_proj, &[at(0.0), at(40.0), at(-50.0)]), vec![1, 0, 2]);
     assert_eq!(back_to_front(view_proj, &[at(-50.0), at(-50.0)]), vec![0, 1]);

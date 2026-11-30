@@ -102,7 +102,13 @@ pub fn canonical_dir(d: [f32; 3]) -> [f32; 3] {
         return [0.0, 0.0, 1.0];
     }
     let a = u.abs();
-    let k = if a.x >= a.y && a.x >= a.z { 0 } else if a.y >= a.z { 1 } else { 2 };
+    let k = if a.x >= a.y && a.x >= a.z {
+        0
+    } else if a.y >= a.z {
+        1
+    } else {
+        2
+    };
     (if u[k] < 0.0 { -u } else { u }).to_array().map(|c| c + 0.0)
 }
 

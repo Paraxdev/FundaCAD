@@ -222,9 +222,9 @@ impl Viewport {
         }
         let additive = mods.ctrl || mods.shift;
         let dwelt = self.dwelt_under(face.as_ref());
-        let pick = self.plane_pick(position).or_else(|| {
-            selection::resolve(self.picking.filter, &self.picking.selection, face, edge, additive, dwelt)
-        });
+        let pick = self
+            .plane_pick(position)
+            .or_else(|| selection::resolve(self.picking.filter, &self.picking.selection, face, edge, additive, dwelt));
         // Asked before the selection is touched, so dismissing the menu leaves it as it was.
         if matches!(pick, Some(Pick::Edge { .. })) && self.offer_edge_choice(position, mods, cx) {
             return;

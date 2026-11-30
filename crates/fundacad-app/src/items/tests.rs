@@ -49,8 +49,8 @@ fn a_body_nests_under_its_products_whole_ancestor_chain() {
 
 #[test]
 fn two_occurrences_of_one_subassembly_stay_apart() {
-    let out = assembly_groups(&[body("body1", "MCU", Some("f1/3")), body("body2", "MCU", Some("f1/6"))], &nested())
-        .unwrap();
+    let out =
+        assembly_groups(&[body("body1", "MCU", Some("f1/3")), body("body2", "MCU", Some("f1/6"))], &nested()).unwrap();
     let electronics = &out.roots[0].children[0];
     let labels: Vec<_> = electronics.children.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(labels, ["Board", "Board"]);
@@ -169,8 +169,13 @@ fn body_labels_number_repeats_in_order() {
         &[("body3", "Box"), ("body1", "Cylinder"), ("body8", "Box"), ("body2", "Box"), ("body5", "Cylinder")],
         &[],
     );
-    let want =
-        pairs(&[("body3", "Box"), ("body1", "Cylinder"), ("body8", "Box 2"), ("body2", "Box 3"), ("body5", "Cylinder 2")]);
+    let want = pairs(&[
+        ("body3", "Box"),
+        ("body1", "Cylinder"),
+        ("body8", "Box 2"),
+        ("body2", "Box 3"),
+        ("body5", "Cylinder 2"),
+    ]);
     assert_eq!(got, want);
 }
 
@@ -252,12 +257,35 @@ fn the_document_reads_as_folders_and_rows() {
     let d = sample();
     let built = [BodyRef::new("body1", "Box"), BodyRef::new("body2", "Box")];
     let errors = HashSet::from(["s1".to_string()]);
-    let nodes = nodes(&Inputs { doc: &d, bodies: &built, collapse: &Collapse::default(), filter: Filter::All, errors: &errors });
+    let nodes = nodes(&Inputs {
+        doc: &d,
+        bodies: &built,
+        collapse: &Collapse::default(),
+        filter: Filter::All,
+        errors: &errors,
+    });
     assert_eq!(
         keys(&nodes),
         [
-            "f:Origin", "o:XY", "o:XZ", "o:YZ", "f:Planes", "p:dp", "f:Datums", "d:ax", "f:Bodies", "e:e1", "b:body2",
-            "b:body1", "f:Joints", "j:j1", "f:Mechanisms", "m:m1", "f:Sketches", "s:s1", "s:s2",
+            "f:Origin",
+            "o:XY",
+            "o:XZ",
+            "o:YZ",
+            "f:Planes",
+            "p:dp",
+            "f:Datums",
+            "d:ax",
+            "f:Bodies",
+            "e:e1",
+            "b:body2",
+            "b:body1",
+            "f:Joints",
+            "j:j1",
+            "f:Mechanisms",
+            "m:m1",
+            "f:Sketches",
+            "s:s1",
+            "s:s2",
         ]
     );
     let by = |k: &str| nodes.iter().find(|n| n.k == k).unwrap();
@@ -299,7 +327,10 @@ fn empty_folders_say_so_and_bodies_fall_back_to_the_documents_ids() {
     assert_eq!(notes, ["No bodies yet", "No sketches yet"]);
     let d = sample();
     let list = body_list(&d, &[]);
-    assert_eq!(list.iter().map(|b| (b.id.as_str(), b.name.as_str())).collect::<Vec<_>>(), [("body1", "Body1"), ("body2", "Body2")]);
+    assert_eq!(
+        list.iter().map(|b| (b.id.as_str(), b.name.as_str())).collect::<Vec<_>>(),
+        [("body1", "Body1"), ("body2", "Body2")]
+    );
 }
 
 #[test]
@@ -309,7 +340,8 @@ fn assembly_nodes_start_folded_and_a_lone_part_reads_as_its_body() {
     let built = [body("body1", "Arm", Some("f1/1")), body("body2", "Base", Some("f1/2"))];
     let errors = HashSet::new();
     let mut collapse = Collapse::default();
-    let list = |c: &Collapse| nodes(&Inputs { doc: &d, bodies: &built, collapse: c, filter: Filter::Bodies, errors: &errors });
+    let list =
+        |c: &Collapse| nodes(&Inputs { doc: &d, bodies: &built, collapse: c, filter: Filter::Bodies, errors: &errors });
     assert_eq!(keys(&list(&collapse)), ["f:Bodies", "n:f1/0"]);
     collapse.toggle("n:f1/0");
     assert_eq!(keys(&list(&collapse)), ["f:Bodies", "n:f1/0", "b:body1", "b:body2"]);

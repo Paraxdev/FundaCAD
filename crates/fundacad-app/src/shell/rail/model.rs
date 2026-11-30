@@ -70,12 +70,7 @@ impl Entry {
 pub type Hint<'a> = &'a dyn Fn(&str) -> Option<SharedString>;
 
 pub fn tool(t: &ToolItem, hint: Hint) -> Tool {
-    Tool {
-        action: t.action.into(),
-        label: crate::i18n::t(t.label).into(),
-        glyph: t.glyph.into(),
-        keys: hint(t.action),
-    }
+    Tool { action: t.action.into(), label: crate::i18n::t(t.label).into(), glyph: t.glyph.into(), keys: hint(t.action) }
 }
 
 fn variants(id: &str, label: &str, glyph: &str, children: &[ToolItem], hint: Hint) -> Family {
@@ -179,18 +174,31 @@ pub const HOLD: Duration = Duration::from_millis(300);
 pub enum Hold {
     #[default]
     Idle,
-    Pressing { group: SharedString, variants: bool },
+    Pressing {
+        group: SharedString,
+        variants: bool,
+    },
     /// Reached by holding, or straight away from a right click.
-    Open { group: SharedString },
+    Open {
+        group: SharedString,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HoldEvent {
-    Press { group: SharedString, variants: bool },
+    Press {
+        group: SharedString,
+        variants: bool,
+    },
     Hold,
     /// `over` is the flyout row under the pointer, as (group, action).
-    Release { over: Option<(SharedString, SharedString)> },
-    ContextMenu { group: SharedString, variants: bool },
+    Release {
+        over: Option<(SharedString, SharedString)>,
+    },
+    ContextMenu {
+        group: SharedString,
+        variants: bool,
+    },
     Cancel,
 }
 
@@ -202,7 +210,10 @@ pub enum Effect {
     /// Leaves the default alone: a click is a use of it, not a vote for it.
     RunDefault(SharedString),
     /// Runs this variant and makes it the family's new face.
-    Pick { group: SharedString, action: SharedString },
+    Pick {
+        group: SharedString,
+        action: SharedString,
+    },
 }
 
 impl Hold {
@@ -225,7 +236,9 @@ pub fn hold_step(state: &Hold, ev: HoldEvent) -> (Hold, Effect) {
             _ => (Hold::Pressing { group, variants }, Effect::None),
         },
         HoldEvent::Hold => match state {
-            Hold::Pressing { group, variants: true } => (Hold::Open { group: group.clone() }, Effect::Open(group.clone())),
+            Hold::Pressing { group, variants: true } => {
+                (Hold::Open { group: group.clone() }, Effect::Open(group.clone()))
+            }
             _ => (state.clone(), Effect::None),
         },
         HoldEvent::Release { over } => match state {
@@ -240,7 +253,9 @@ pub fn hold_step(state: &Hold, ev: HoldEvent) -> (Hold, Effect) {
             false => (Hold::Idle, if matches!(state, Hold::Open { .. }) { Effect::Close } else { Effect::None }),
             true => (Hold::Open { group: group.clone() }, Effect::Open(group)),
         },
-        HoldEvent::Cancel => (Hold::Idle, if matches!(state, Hold::Open { .. }) { Effect::Close } else { Effect::None }),
+        HoldEvent::Cancel => {
+            (Hold::Idle, if matches!(state, Hold::Open { .. }) { Effect::Close } else { Effect::None })
+        }
     }
 }
 

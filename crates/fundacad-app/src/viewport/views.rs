@@ -45,7 +45,11 @@ impl Viewport {
     pub(super) fn aspect(&self) -> f32 {
         let s = self.bounds.size;
         let (w, h) = (s.width.as_f32(), s.height.as_f32());
-        if w > 0.0 && h > 0.0 { w / h } else { 16.0 / 9.0 }
+        if w > 0.0 && h > 0.0 {
+            w / h
+        } else {
+            16.0 / 9.0
+        }
     }
 
     /// `cam` framing the box from `min` to `max`, keeping the direction it looks from.

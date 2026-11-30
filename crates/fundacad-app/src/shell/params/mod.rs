@@ -14,7 +14,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use crate::i18n;
 use crate::motion::{glass_in, hover_bg, row_bg, Leave};
-use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, S_3, S_4, T_FAST, W_SEMIBOLD};
+use crate::theme::{
+    ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, S_3, S_4, T_FAST, W_SEMIBOLD,
+};
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use rows::{value_text, Row, Rows};
@@ -359,9 +361,11 @@ impl ParamsPanel {
             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)))
             .child(i18n::t("params.add"));
         let add = hover_bg("params-add", add, fill, hot);
-        let preview = self.notes.preview.get(&Key::NewExpr).map(|v| {
-            text(t, FS_SMALL).flex_none().text_color(t.accent_hot).child(value_text(*v, self.unit))
-        });
+        let preview = self
+            .notes
+            .preview
+            .get(&Key::NewExpr)
+            .map(|v| text(t, FS_SMALL).flex_none().text_color(t.accent_hot).child(value_text(*v, self.unit)));
         let note = self.notes.problems.get(&Key::Add).or_else(|| self.notes.problems.get(&Key::NewExpr));
         div()
             .flex()

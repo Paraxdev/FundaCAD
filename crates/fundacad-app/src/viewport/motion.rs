@@ -21,13 +21,21 @@ const MIN_DISTANCE: f32 = 1e-3;
 /// The log zoom of a wheel sweep of `px` pixels, positive is in.
 pub fn zoom_log(px: f32) -> f32 {
     let log = px.clamp(-MAX_SWEEP_PX, MAX_SWEEP_PX) * WHEEL_LOG_PER_PX;
-    if log.is_finite() { log } else { 0.0 }
+    if log.is_finite() {
+        log
+    } else {
+        0.0
+    }
 }
 
 /// The log zoom of a pinch scaling the view by 1 + `delta`. A browser hands FundaCAD 1 a pinch as a Ctrl wheel of
 /// 100 pixels to e, gpui hands it over as its own event, so this is the same rate.
 pub fn pinch_log(delta: f32) -> f32 {
-    if delta.is_finite() { (1.0 + delta).max(1e-3).ln() } else { 0.0 }
+    if delta.is_finite() {
+        (1.0 + delta).max(1e-3).ln()
+    } else {
+        0.0
+    }
 }
 
 /// Scales the view about `anchor` by e^-log, as FundaCAD 1's zoom channel: the anchor stays under the cursor, and as
