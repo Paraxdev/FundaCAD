@@ -129,7 +129,19 @@ impl PrefsWindow {
                 .on_click(move |_, _, cx| super::set_background(b, cx))
                 .into_any_element()
         });
-        let mut cards = vec![card(t_, t("prefs.background.title"), None, row(chips))];
+        let fov = crate::viewport::stored_fov();
+        let lenses = [15u32, 25, 35, 45, 55, 70].into_iter().map(|d| {
+            chip(t_, ("fov", d as usize), format!("{d}°"), (fov - d as f32).abs() < 0.5)
+                .on_click(move |_, _, cx| {
+                    crate::viewport::store_fov(d as f32);
+                    cx.refresh_windows();
+                })
+                .into_any_element()
+        });
+        let mut cards = vec![
+            card(t_, t("prefs.background.title"), None, row(chips)),
+            card(t_, t("render.camera.fov"), None, row(lenses)),
+        ];
         cards.extend(radial_cards(t_));
         cards
     }
