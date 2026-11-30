@@ -130,6 +130,11 @@ pub struct Viewport {
     scene: Scene,
     radius: f32,
     fitted: bool,
+    /// The sketch's flat view waits for the flight to the plane to land.
+    flat_pending: bool,
+    /// The way the view looked before the open sketch, and whether the view was navigated since.
+    pre_sketch: Option<(f32, f32)>,
+    sketch_navigated: bool,
     renderer: Option<Renderer>,
     nav: Option<navigate::NavDrag>,
     bounds: Bounds<Pixels>,
@@ -200,6 +205,9 @@ impl Viewport {
             scene: Scene::default(),
             radius: 1.0,
             fitted: false,
+            flat_pending: false,
+            pre_sketch: None,
+            sketch_navigated: false,
             renderer: None,
             nav: None,
             bounds: Bounds::default(),
@@ -637,6 +645,11 @@ impl Viewport {
         let now = std::time::Instant::now();
         self.isolate_watch(reduce);
         let moving = self.motion.step(&mut self.camera, now, reduce);
+        display::set_orbiting(self.orbiting());
+        if self.flat_pending && !self.motion.moving() {
+            self.flat_pending = false;
+            display::set_sketch_flat(self.sketch.is_some());
+        }
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
         self.hover_fade.step(now) | moving | selecting
@@ -873,7 +886,10 @@ impl Viewport {
     }
 
     fn zoom(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(20.));
+        if !self.nav_input_open() {
+            return;
+        }
+        let delta = event.delta.pixel_delta(px(motion::WHEEL_LINE_PX));
         let nav = crate::prefs::navigation::current();
         if nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control) {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
@@ -891,6 +907,9 @@ impl Viewport {
     }
 
     fn zoom_by(&mut self, log: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.nav_input_open() {
+            return;
+        }
         let b = self.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
         let local = position - b.origin;

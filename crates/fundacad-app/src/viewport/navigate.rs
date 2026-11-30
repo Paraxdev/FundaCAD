@@ -82,6 +82,23 @@ impl NavDrag {
 }
 
 impl Viewport {
+    /// Whether the view takes input: not while a sketch's flight to its plane is in the air. Input while a sketch is
+    /// open counts as navigating it, which keeps the view where the user took it on exit.
+    pub(super) fn nav_input_open(&mut self) -> bool {
+        if self.motion.locked() {
+            return false;
+        }
+        if self.sketch.is_some() {
+            self.sketch_navigated = true;
+        }
+        true
+    }
+
+    /// An orbit drag has begun, or its easing has not finished.
+    pub(super) fn orbiting(&self) -> bool {
+        self.motion.orbiting() || self.nav.as_ref().is_some_and(|d| d.kind == Nav::Orbit && d.started)
+    }
+
     fn view_size(&self) -> Vec2 {
         let s = self.bounds.size;
         Vec2::new(s.width.as_f32().max(1.0), s.height.as_f32().max(1.0))
@@ -138,6 +155,16 @@ impl Viewport {
         let t = n.dot(origin - o) / denom;
         let depth = self.camera.depth(o + d * t);
         (t > 0.0 && depth <= 2.0 * self.camera.distance && (self.ortho() || depth > 0.0)).then_some(depth)
+    }
+
+    /// How far in front of the eye the model or the plane lies at the middle of the view, FundaCAD 1's centreDepth.
+    pub(super) fn centre_depth(&self) -> Option<f32> {
+        let size = self.view_size();
+        let ray = self.ray_local(size * 0.5);
+        match self.pick_ray(ray.0, ray.1) {
+            Some(hit) => Some(self.camera.depth(hit.point)),
+            None => self.plane_depth(ray),
+        }
     }
 
     fn selection_centre(&self) -> Option<Vec3> {
@@ -215,6 +242,10 @@ impl Viewport {
     /// A move while the right or middle button drives the view. False once the button is no longer held.
     pub(super) fn nav_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         let Some(mut drag) = self.nav.take() else { return false };
+        if !self.nav_input_open() {
+            self.nav = Some(drag);
+            return true;
+        }
         let held = match drag.kind {
             Nav::Orbit => event.pressed_button == Some(MouseButton::Right),
             Nav::Pan => matches!(event.pressed_button, Some(MouseButton::Right | MouseButton::Middle)),
