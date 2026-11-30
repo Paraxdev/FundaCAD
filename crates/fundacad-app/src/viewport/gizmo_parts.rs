@@ -5,7 +5,7 @@
 use glam::{DVec3, Vec2, Vec3};
 use serde_json::{json, Value};
 
-use super::{clean, decompose, feel, snap, AXES};
+use super::{clean, decompose, feel, snap, Kind, AXES};
 use crate::tools::{self, Doc};
 
 #[cfg(test)]
@@ -99,6 +99,19 @@ pub fn slid(start: &Value, pivot: Vec3, n: usize, delta: DVec3, step: f64) -> Va
         f[key] = json!(clean(d + snap(t[j] + delta[j], step) - t[j]));
     }
     f
+}
+
+/// Whether the push handle turns to point the way a value under zero runs, and whether it takes the cut colour: a face
+/// offset and a draft both (faceOffsetTool.ts, draftTool.ts), a split's plane offset only turns (planeOffsetTool.ts).
+pub fn push_tone(kind: Kind, f: &Value) -> (bool, bool) {
+    let key = match kind {
+        Kind::Split => "offset",
+        Kind::OffsetFace => "distance",
+        Kind::Draft => "angle",
+        _ => return (false, false),
+    };
+    let flip = f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
+    (flip, flip && kind != Kind::Split)
 }
 
 /// gizmoStep.ts snapScaleFactor: the dragged extent lands on whole slide steps, never under one.

@@ -63,7 +63,7 @@ impl Shell {
     /// The open step's feature id and rows.
     fn open_rows(&self, cx: &App) -> Option<(String, Vec<Row>)> {
         if let (Some(id), Some(doc)) = (self.tool_feature(cx), &self.source) {
-            let rows = model::rows(doc, &id, self.viewport.read(cx).feature_issues());
+            let rows = self.tool_rows(doc, &id, cx);
             return Some((id, rows));
         }
         let f = &self.doc.features[self.open_step()?];
@@ -146,9 +146,10 @@ impl Shell {
         }
         let step = self.open_rows(cx).map(|(id, _)| crate::timeline::labels::name_of(&self.timeline.doc, &id));
         let label = step.map(|s| tr!("sketch.name.of", label = &n.label, subject = s));
-        let edited = self
-            .viewport
-            .update(cx, |v, cx| v.edit_step(None, label, move |d| model::set_number(d, &target, value), cx));
+        let edited = self.viewport.update(cx, |v, cx| match super::move_scale::axis_of(&target) {
+            Some(k) => v.set_move_factor(k, value, cx),
+            None => v.edit_step(None, label, move |d| model::set_number(d, &target, value), cx).map(|_| ()),
+        });
         if let Err(why) = edited {
             log::info!("the edit was not applied: {why}");
         }

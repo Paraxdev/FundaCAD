@@ -140,3 +140,14 @@ fn turning_copy_on_takes_the_resize_out_and_puts_the_marker_back() {
         b
     });
 }
+
+#[test]
+fn a_push_under_zero_turns_and_cuts_but_a_split_only_turns() {
+    let off = |v: f64| json!({"type": "offsetFace", "distance": v});
+    assert_eq!(push_tone(Kind::OffsetFace, &off(-2.0)), (true, true));
+    assert_eq!(push_tone(Kind::OffsetFace, &off(2.0)), (false, false));
+    assert_eq!(push_tone(Kind::OffsetFace, &off(0.0)), (false, false));
+    assert_eq!(push_tone(Kind::Draft, &json!({"type": "draft", "angle": -3.0})), (true, true));
+    assert_eq!(push_tone(Kind::Split, &json!({"type": "split", "offset": -4.0})), (true, false));
+    assert_eq!(push_tone(Kind::Split, &json!({"type": "split"})), (false, false));
+}

@@ -11,6 +11,7 @@ mod inspector_tests;
 mod items;
 mod mirror_card;
 pub mod modal;
+mod move_scale;
 mod params;
 mod pick_list;
 pub(crate) mod radial;
@@ -156,7 +157,8 @@ impl Shell {
         self.doc = Document::from_funda(self.doc.name.clone(), doc);
         self.source = Some(doc.clone());
         self.timeline_synced(doc);
-        let texts: HashMap<String, String> = self.texts();
+        let mut texts: HashMap<String, String> = self.texts();
+        texts.extend(self.factor_texts(cx));
         let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
