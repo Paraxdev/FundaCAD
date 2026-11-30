@@ -86,8 +86,12 @@ fn variants(id: &str, label: &str, glyph: &str, children: &[ToolItem], hint: Hin
 /// The model rail with nothing selected: Sketch on its own, then each ribbon group as a category of its tools, a split
 /// family flattened and a kept family as one variants tile.
 /// FundaCAD.Printing's commands on the Print tile, as `(id, glyph)`.
-pub const PRINT_TOOLS: [(&str, &str); 3] =
-    [("send-to-printer", "printing/print"), ("printer-camera", "camera"), ("printers", "settings")];
+pub const PRINT_TOOLS: [(&str, &str); 4] = [
+    ("open-in-slicer", "export"),
+    ("send-to-printer", "printing/print"),
+    ("printer-camera", "camera"),
+    ("printers", "settings"),
+];
 
 /// The Print tile, holding the printing commands that `built` has, or none while the plugin is off.
 pub fn print_family(built: &[(&str, SharedString)], label: SharedString, hint: Hint) -> Option<Family> {

@@ -6,6 +6,7 @@ mod camera;
 mod client;
 mod mapping;
 mod net;
+mod slicer;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -109,6 +110,8 @@ pub struct Printing {
     monitor: u64,
     camera: camera::Poller,
     cam: Option<CameraView>,
+    /// An export for the slicer is under way.
+    slicing: bool,
     focus: FocusHandle,
     cam_focus: FocusHandle,
     name: Entity<InputState>,
@@ -140,6 +143,8 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
             monitor: 0,
             camera: camera::Poller::default(),
             cam: None,
+            slicing: false,
+
             focus: cx.focus_handle(),
             cam_focus: cx.focus_handle(),
             name: input(cx, None),
@@ -161,6 +166,10 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
     let v = view.clone();
     super::command(cx, ID, "send-to-printer", "printing.command.send", Group::File, move |window, cx| {
         v.update(cx, |p, cx| p.start_send(window, cx))
+    });
+    let v = view.clone();
+    super::command(cx, ID, "open-in-slicer", "printing.command.slicer", Group::File, move |_, cx| {
+        v.update(cx, |p, cx| p.open_in_slicer(cx))
     });
     let v = view.clone();
     super::command(cx, ID, "printer-camera", "printing.command.camera", Group::File, move |window, cx| {
@@ -453,6 +462,57 @@ impl Printing {
             self.close_camera(None, cx);
         }
         cx.notify();
+    }
+
+    /// printFlow.ts openInOrca: the model as a 3MF in a temp folder, then the slicer started on it.
+    fn open_in_slicer(&mut self, cx: &mut Context<Self>) {
+        use fundacad_client::transfer::export::{export_fields, scope_from_selection, BodyScope, ExportFormat};
+        if self.slicing {
+            return;
+        }
+        let Some(vp) = self.viewport.upgrade() else { return };
+        let vp = vp.read(cx);
+        let Some(link) = vp.session_link(None) else {
+            return fail_toast(cx, i18n::t("files.openDocumentFirst"));
+        };
+        if vp.bodies().is_empty() {
+            return fail_toast(cx, i18n::t("printing.slicer.nothing"));
+        }
+        let stem = vp.doc().and_then(|d| d.get("name")).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+        let dir = std::env::temp_dir().join("FundaCAD-slicer");
+        let path = dir.join(slicer::staging_name(&stem, ExportFormat::ThreeMf.ext()));
+        let programs = slicer::programs(self.dir.as_deref(), &slicer::SystemDirs::here());
+        let settings =
+            fundacad_client::transfer::export::ExportSettings { format: ExportFormat::ThreeMf, ..Default::default() };
+        let start = scope_from_selection(&[], &[], &[], &stem);
+        let fields = export_fields(&settings, &BodyScope::All, &start, None, &path.to_string_lossy(), None);
+        self.slicing = true;
+        overlay::toast(cx, Toast::info(i18n::t("printing.slicer.exporting")));
+        let client = link.client.clone();
+        let task = cx.background_spawn(async move {
+            std::fs::create_dir_all(&dir).map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
+            let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
+            let written = fundacad_client::transfer::export::written_paths(&result);
+            let model = written.first().map_or(path, PathBuf::from);
+            let program =
+                slicer::launch(&programs, &model).map_err(|why| tr!("printing.slicer.launchFailed", reason = &why))?;
+            Ok::<_, String>((program, model))
+        });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.slicing = false;
+                match out {
+                    Ok((program, model)) => {
+                        log::info!("printing: started {} on {}", program.display(), model.display());
+                        let name = program.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        overlay::toast(cx, Toast::info(tr!("printing.slicer.opened", program = &name)));
+                    }
+                    Err(line) => fail_toast(cx, line),
+                }
+            });
+        })
+        .detach();
     }
 
     /// The slots the open document prints, one when it has no palette.
