@@ -173,3 +173,25 @@ fn warnings_read_in_plain_words() {
     assert!(plain_warning("printed parts are weaker across their layers than these").starts_with("A printed part"));
     assert_eq!(plain_warning("something new happened"), "Something new happened.");
 }
+
+#[test]
+fn the_weak_spot_pin_says_how_safe_or_how_far_over() {
+    assert_eq!(weak_spot_label(None), "Weakest");
+    assert_eq!(weak_spot_label(Some(f64::INFINITY)), "Weakest");
+    assert_eq!(weak_spot_label(Some(3.47)), "Weakest, 3.4x safe");
+    assert_eq!(weak_spot_label(Some(0.8)), "Weakest, 25% over");
+    assert_eq!(weak_spot_label(Some(0.25)), "Weakest, 4x over");
+}
+
+#[test]
+fn a_probe_reads_stress_in_mpa_and_deflection_in_the_unit() {
+    assert_eq!(probe_label(12.3456, None, Unit::Mm), "12.35 MPa");
+    assert_eq!(probe_label(0.5, Some(0.25), Unit::Mm), "0.5 MPa, 0.25 mm");
+}
+
+#[test]
+fn the_verdict_points_at_the_marked_spot_while_its_pin_shows() {
+    let marked = verdict(Some(3.), None, SAFE_MARGIN, true);
+    assert_eq!(marked.detail.as_deref(), Some("Weakest at the marked spot."));
+    assert_eq!(verdict(Some(3.), None, SAFE_MARGIN, false).detail, None);
+}

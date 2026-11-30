@@ -310,6 +310,7 @@ impl Viewport {
             && self.blend.is_none()
             && self.arm().is_none()
             && !self.inspect_takes_click()
+            && !self.stress_takes_click()
     }
 
     fn area_shot(&self) -> Shot {

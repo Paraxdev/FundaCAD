@@ -198,6 +198,9 @@ impl Viewport {
     /// A click that did not drag: a target pick while one is armed, else the selection.
     pub(super) fn click(&mut self, position: Point<Pixels>, mods: Mods, cx: &mut Context<Self>) {
         self.picking.choice = None;
+        if self.stress_click(position, mods, cx) {
+            return;
+        }
         let (face, edge) = self.picks_at(position);
         if self.inspect_takes_click() {
             return self.inspect_click(face, edge, cx);
