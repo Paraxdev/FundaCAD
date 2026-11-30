@@ -166,12 +166,12 @@ fn hit_picks_the_nearest_handle_within_reach() {
         (Handle::Arrow(0), vec![Vec2::new(100.0, 100.0), Vec2::new(168.0, 100.0)]),
         (Handle::Ring(2), vec![Vec2::new(130.0, 60.0), Vec2::new(130.0, 140.0)]),
     ];
-    assert_eq!(hit(&[], Vec2::new(100.0, 100.0)), None);
-    assert_eq!(hit(&shapes, Vec2::new(150.0, 104.0)), Some(Handle::Arrow(0)));
-    assert_eq!(hit(&shapes, Vec2::new(133.0, 70.0)), Some(Handle::Ring(2)));
-    assert_eq!(hit(&shapes, Vec2::new(131.0, 101.0)), Some(Handle::Arrow(0)));
-    assert_eq!(hit(&shapes, Vec2::new(150.0, 109.0)), None);
-    assert_eq!(hit(&shapes, Vec2::new(178.0, 100.0)), None);
+    assert_eq!(hit(&[], Vec2::new(100.0, 100.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(150.0, 104.0), 1.0), Some(Handle::Arrow(0)));
+    assert_eq!(hit(&shapes, Vec2::new(133.0, 70.0), 1.0), Some(Handle::Ring(2)));
+    assert_eq!(hit(&shapes, Vec2::new(131.0, 101.0), 1.0), Some(Handle::Arrow(0)));
+    assert_eq!(hit(&shapes, Vec2::new(150.0, 109.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(178.0, 100.0), 1.0), None);
 }
 
 #[test]
@@ -305,10 +305,10 @@ fn the_origin_wins_over_a_square_and_a_square_over_a_ring() {
         (Handle::Plane(2), square),
         (Handle::Origin, vec![Vec2::new(12.0, 12.0)]),
     ];
-    assert_eq!(hit(&shapes, Vec2::new(25.0, 20.0)), Some(Handle::Plane(2)));
-    assert_eq!(hit(&shapes, Vec2::new(14.0, 14.0)), Some(Handle::Origin));
-    assert_eq!(hit(&shapes, Vec2::new(35.0, 21.0)), Some(Handle::Ring(0)));
-    assert_eq!(hit(&shapes, Vec2::new(35.0, 35.0)), None);
+    assert_eq!(hit(&shapes, Vec2::new(25.0, 20.0), 1.0), Some(Handle::Plane(2)));
+    assert_eq!(hit(&shapes, Vec2::new(14.0, 14.0), 1.0), Some(Handle::Origin));
+    assert_eq!(hit(&shapes, Vec2::new(35.0, 21.0), 1.0), Some(Handle::Ring(0)));
+    assert_eq!(hit(&shapes, Vec2::new(35.0, 35.0), 1.0), None);
 }
 
 #[test]
