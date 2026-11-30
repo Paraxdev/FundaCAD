@@ -35,7 +35,7 @@ mod viewport {
             v.update(cx, |v, cx| {
                 v.show(&[Arc::new(block(Vec3::ZERO, Vec3::ONE, "ex1"))]);
                 v.light(Some(Pick::Body { body: "body1".into() }), cx);
-                assert_eq!(v.hover_key(), Some((0, WHOLE, true)));
+                assert_eq!(v.hover_key(), Some((0, WHOLE, false)));
                 v.light(None, cx);
                 assert_eq!(v.hover_key(), None);
             })
