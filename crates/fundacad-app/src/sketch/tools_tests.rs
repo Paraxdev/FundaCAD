@@ -150,7 +150,7 @@ fn mirror_takes_the_selection_then_a_line_and_enter_applies() {
         {"id": "c1", "type": "circle", "x": 5, "y": 3, "radius": 1, "construction": true},
         {"id": "ax", "type": "line", "x1": 0, "y1": -10, "x2": 0, "y2": 10}
     ]));
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Mirror);
     assert_eq!(e.mirror.as_ref().unwrap().objects, ["c1"]);
     assert!(e.mirror_key("enter").is_none());
@@ -212,19 +212,19 @@ fn mirror_cancel_and_esc_end_the_run_and_give_back_the_selection() {
         {"id": "c1", "type": "circle", "x": 5, "y": 3, "radius": 1},
         {"id": "c2", "type": "circle", "x": 9, "y": 3, "radius": 1}
     ]));
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Mirror);
     e.mirror_activate(true);
     e.click(p(30.0, 0.0), PPM);
     e.click(p(9.0, 4.0), PPM);
     assert!(e.escape());
-    assert!((e.tool, e.mirror_view(), e.selected.as_deref()) == (Tool::Select, None, Some("c1")));
+    assert!((e.tool, e.mirror_view(), e.single().as_deref()) == (Tool::Select, None, Some("c1")));
     e.arm(Tool::Mirror);
     assert!(e.escape());
-    assert!((e.tool, e.mirror_view(), e.selected.as_deref()) == (Tool::Select, None, Some("c1")));
+    assert!((e.tool, e.mirror_view(), e.single().as_deref()) == (Tool::Select, None, Some("c1")));
     e.arm(Tool::Mirror);
     e.mirror_cancel();
-    assert!(e.mirror.is_none() && e.selected.as_deref() == Some("c1"));
+    assert!(e.mirror.is_none() && e.single().as_deref() == Some("c1"));
 }
 
 #[test]
@@ -233,9 +233,9 @@ fn move_needs_a_selection_then_two_clicks() {
     e.arm(Tool::Move);
     assert!(e.click(p(0.0, 0.0), PPM).is_none());
     assert!(e.notice.take().is_some());
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Move);
-    assert_eq!(e.selected.as_deref(), Some("c1"));
+    assert_eq!(e.single().as_deref(), Some("c1"));
     assert!(e.click(p(0.0, 0.0), PPM).is_none());
     assert_eq!(e.prompt(), "Click the destination point");
     assert!(e.click(p(10.0, 5.0), PPM).is_some(), "on the grid");
@@ -283,7 +283,7 @@ fn move_keeps_a_size_held_by_a_parameter() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": "r"}]));
     e.params.insert("r".into(), 2.0);
     e.resolve(false);
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Move);
     e.click(p(0.0, 0.0), PPM);
     assert!(e.click(p(5.0, 0.0), PPM).is_some());
@@ -360,7 +360,7 @@ fn a_chained_offset_with_a_flipped_arc_solves_in_place_and_links_every_piece() {
 #[test]
 fn copy_adds_a_moved_shape_under_a_new_id_and_keeps_construction() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 2, "construction": true}]));
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Copy);
     e.click(p(0.0, 0.0), PPM);
     assert_eq!(e.prompt(), "Click the destination point");
@@ -370,7 +370,7 @@ fn copy_adds_a_moved_shape_under_a_new_id_and_keeps_construction() {
     let copy = &e.entities[1];
     assert_ne!(copy["id"], "c1");
     assert_eq!((copy["x"].as_f64(), copy["construction"].as_bool()), (Some(10.0), Some(true)));
-    assert_eq!(e.selected.as_deref(), copy["id"].as_str());
+    assert_eq!(e.single().as_deref(), copy["id"].as_str());
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn rotate_takes_a_centre_then_a_typed_angle_and_keeps_a_parameter_size() {
     e.arm(Tool::Rotate);
     assert!(e.click(p(0.0, 0.0), PPM).is_none());
     assert!(e.notice.take().is_some());
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Rotate);
     e.click(p(0.0, 0.0), PPM);
     assert_eq!(e.prompt(), "Rotate: type an angle in degrees");
@@ -399,7 +399,7 @@ fn rotate_takes_a_centre_then_a_typed_angle_and_keeps_a_parameter_size() {
 #[test]
 fn scale_takes_a_base_then_a_factor_and_esc_drops_the_base() {
     let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 2, "y": 0, "radius": 1}]));
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.arm(Tool::Scale);
     e.click(p(0.0, 0.0), PPM);
     e.entry_key("escape", None);
@@ -417,7 +417,7 @@ fn scale_reads_a_polygon_radius_parameter_instead_of_dropping_it() {
     let mut e = editor(json!([{"id": "p1", "type": "polygon", "x": 2, "y": 0, "radius": "r", "sides": 6, "angle": 0}]));
     e.params.insert("r".into(), 1.5);
     e.resolve(false);
-    e.selected = Some("p1".into());
+    e.selected = vec!["p1".into()];
     e.arm(Tool::Scale);
     e.click(p(0.0, 0.0), PPM);
     e.entry_key("2", Some("2"));

@@ -21,7 +21,18 @@ const FILE: &str = "settings.json";
 
 /// The folder the settings live in, None when the OS names no config folder.
 pub fn config_dir() -> Option<PathBuf> {
-    dir_from(std::env::var_os(DIR_ENV), dirs::config_dir())
+    dir_from(std::env::var_os(DIR_ENV), os_config_dir())
+}
+
+#[cfg(not(test))]
+fn os_config_dir() -> Option<PathBuf> {
+    dirs::config_dir()
+}
+
+// Tests never reach the real config folder, so file side effects like Remove theme find nothing.
+#[cfg(test)]
+fn os_config_dir() -> Option<PathBuf> {
+    None
 }
 
 fn dir_from(env: Option<OsString>, os: Option<PathBuf>) -> Option<PathBuf> {

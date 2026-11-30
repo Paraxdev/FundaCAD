@@ -5,7 +5,7 @@ use fundacad_sketch::Entity;
 use serde_json::json;
 
 use super::{dims, relations, Editor, Tool};
-use crate::i18n::tr;
+use crate::i18n::{t, tr};
 
 pub const ONE_LINE: &[&str] = &["horizontal", "vertical"];
 pub const TWO_LINES: &[&str] = &["parallel", "perpendicular", "collinear"];
@@ -34,7 +34,15 @@ impl Editor {
     /// A click on `id` with the `kind` tool armed, the undo label when it added a constraint.
     pub fn rule_pick(&mut self, kind: &'static str, id: String) -> Option<String> {
         if ONE_LINE.contains(&kind) {
-            return self.plain_line(&id).then(|| self.add_rule(json!({"type": kind, "line": id})));
+            if self.plain_line(&id) {
+                return Some(self.add_rule(json!({"type": kind, "line": id})));
+            }
+            if matches!(self.solved.entities.iter().find(|e| e.id() == id), Some(Entity::Projected { .. }))
+                && self.line_operand(&id)
+            {
+                self.notice = Some(t("sketch.projectedFixed"));
+            }
+            return None;
         }
         if !self.line_operand(&id) {
             return None;
@@ -52,7 +60,7 @@ impl Editor {
     /// The shortcut or rail button for `kind`: applied to the selected line when it fits and Select is the tool, as
     /// FundaCAD 1's applySelectedConstraint, else the tool armed with a selected line as its first pick.
     pub fn rule_key(&mut self, kind: &'static str) -> Option<String> {
-        let sel = self.selected.clone();
+        let sel = self.single();
         if self.tool == Tool::Select && ONE_LINE.contains(&kind) && sel.as_deref().is_some_and(|s| self.plain_line(s)) {
             return self.constrain(kind);
         }

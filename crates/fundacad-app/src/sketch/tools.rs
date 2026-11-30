@@ -6,6 +6,7 @@ use glam::DVec2;
 use serde_json::{json, Value};
 
 use super::modify::{self, Cutter};
+use super::selection::base;
 use super::{fresh_id, snap, Editor, Tool};
 use crate::i18n::{t, tr};
 
@@ -25,7 +26,7 @@ pub struct Mirror {
     pub line: Option<(Option<String>, DVec2, DVec2)>,
     pub picking_line: bool,
     /// The selection from before the run, back on Cancel or Esc as in FundaCAD 1.
-    pub pre: Option<String>,
+    pub pre: Vec<String>,
 }
 
 /// What the Mirror panel shows, FundaCAD 1's MirrorPanelView in a sketch: each field's rows by name.
@@ -51,10 +52,6 @@ const APART: f64 = 1e-4;
 /// The keys a move rewrites, so a size held by a parameter keeps it.
 const POINT_KEYS: [&str; 10] = ["x1", "y1", "x2", "y2", "mx", "my", "x", "y", "points", "poles"];
 
-fn base(id: &str) -> &str {
-    id.split('~').next().unwrap_or(id)
-}
-
 fn prefix(ty: &str) -> &str {
     match ty {
         "rectangle" => "rect",
@@ -76,7 +73,7 @@ impl Editor {
     /// Arms a tool from its command. Move and Mirror take the selection with them.
     pub fn arm(&mut self, tool: Tool) {
         let pre = self.selected.clone();
-        let sel = pre.as_deref().map(|s| base(s).to_string());
+        let sel = self.selected_bases();
         self.set_tool(tool);
         match tool {
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
@@ -314,7 +311,7 @@ impl Editor {
             }
             Tool::Rotate | Tool::Scale => {
                 let what = if self.tool == Tool::Rotate { "rotate" } else { "scale" };
-                if self.selected.is_none() {
+                if self.selected.is_empty() {
                     self.notice = Some(tr!("sketch.modify.selectFirst", tool = what));
                     return None;
                 }
@@ -327,30 +324,35 @@ impl Editor {
                 self.commit_transform()
             }
             Tool::Move | Tool::Copy => {
-                let Some(sel) = self.selected.clone() else {
+                if self.selected.is_empty() {
                     self.notice = Some(tr!("sketch.modify.selectFirst", tool = "move"));
                     return None;
-                };
+                }
                 let p = self.cursor.as_ref().map_or(at, |c| c.p);
                 let Some(from) = self.clicks.first().map(|c| c.p) else {
                     self.clicks.push(snap::Snap::free(p));
                     return None;
                 };
                 self.clicks.clear();
-                let id = base(&sel).to_string();
-                if self.guard(&id) {
+                let ids = self.movable();
+                if ids.is_empty() {
                     return None;
                 }
-                let moved = modify::translate(&self.shape(&id)?, p - from);
                 if self.tool == Tool::Copy {
-                    let c = self.doc_construction(&id);
-                    self.selected = Some(self.push_shape(moved, c));
+                    let mut copies = Vec::new();
+                    for id in &ids {
+                        let Some(s) = self.shape(id) else { continue };
+                        let c = self.doc_construction(id);
+                        copies.push(self.push_shape(modify::translate(&s, p - from), c));
+                    }
+                    self.selected = copies;
                     return self.done();
                 }
-                let moved: serde_json::Map<String, Value> =
-                    moved.as_object()?.iter().filter(|(k, _)| POINT_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-                self.set_shape(&id, &Value::Object(moved));
-                self.drop_separated_joins(&[&id]);
+                for id in &ids {
+                    let Some(s) = self.shape(id) else { continue };
+                    self.set_shape(id, &only_keys(&modify::translate(&s, p - from), &[]));
+                }
+                self.drop_separated_joins(&ids.iter().map(String::as_str).collect::<Vec<_>>());
                 self.done()
             }
             _ => None,
@@ -380,23 +382,31 @@ impl Editor {
 
     /// Rotate or Scale applied to the selection, writing only its geometry keys so parameter links elsewhere survive.
     fn commit_transform(&mut self) -> Option<String> {
-        let id = base(self.selected.as_deref()?).to_string();
-        if self.guard(&id) {
-            return None;
-        }
-        let out = self.transformed(&self.shape(&id)?)?;
+        self.transform_value()?;
+        let ids = self.movable();
+        let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &["radius", "width", "height"] };
+        let out: Vec<(String, Value)> =
+            ids.iter().filter_map(|id| Some((id.clone(), only_keys(&self.transformed(&self.shape(id)?)?, keys)))).collect();
         self.clicks.clear();
         self.entry = None;
-        let keys: &[&str] = if self.tool == Tool::Rotate { &["angle"] } else { &["radius", "width", "height"] };
-        let out: serde_json::Map<String, Value> = out
-            .as_object()?
-            .iter()
-            .filter(|(k, _)| POINT_KEYS.contains(&k.as_str()) || keys.contains(&k.as_str()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        self.set_shape(&id, &Value::Object(out));
-        self.drop_separated_joins(&[&id]);
+        if out.is_empty() {
+            return None;
+        }
+        for (id, shape) in &out {
+            self.set_shape(id, shape);
+        }
+        self.drop_separated_joins(&ids.iter().map(String::as_str).collect::<Vec<_>>());
         self.done()
+    }
+
+    /// The selected shapes a transform moves: projected ones stay, a fixed reference, with FundaCAD 1's notice.
+    fn movable(&mut self) -> Vec<String> {
+        let ids = self.selected_bases();
+        let projected: Vec<bool> = ids.iter().map(|id| matches!(self.solved_of(id), Some(Entity::Projected { .. }))).collect();
+        if projected.contains(&true) {
+            self.notice = Some(t("sketch.projectedFixed"));
+        }
+        ids.into_iter().zip(projected).filter(|(_, p)| !p).map(|(id, _)| id).collect()
     }
 
     /// The live offset side and distance under the cursor, unless a typed value owns them.
@@ -461,7 +471,7 @@ impl Editor {
         self.notice = Some(t(if self.offset_chain { "sketch.offset.chainOn" } else { "sketch.offset.chainOff" }));
     }
 
-    fn commit_offset(&mut self) -> Option<String> {
+    pub(super) fn commit_offset(&mut self) -> Option<String> {
         let typed = self.entry.as_deref().filter(|s| !s.trim().is_empty());
         if let Some(s) = typed {
             let Ok(v) = s.trim().parse::<f64>() else {
@@ -613,7 +623,7 @@ impl Editor {
 
     /// Cancel or Esc: drops the run unapplied, arms Select and gives back the selection from before it.
     pub fn mirror_cancel(&mut self) {
-        let pre = self.mirror.as_mut().and_then(|m| m.pre.take());
+        let pre = self.mirror.as_mut().map(|m| std::mem::take(&mut m.pre)).unwrap_or_default();
         self.set_tool(Tool::Select);
         self.selected = pre;
     }
@@ -717,16 +727,25 @@ impl Editor {
                 .collect();
         }
         if matches!(self.tool, Tool::Rotate | Tool::Scale) {
-            return self.selected.as_deref().and_then(|s| self.shape(base(s))).and_then(|s| self.transformed(&s)).into_iter().collect();
+            return self.selected_bases().iter().filter_map(|id| self.shape(id)).filter_map(|s| self.transformed(&s)).collect();
         }
         if matches!(self.tool, Tool::Move | Tool::Copy) {
-            let (Some(from), Some(to), Some(sel)) = (self.clicks.first(), self.cursor.as_ref(), self.selected.as_deref()) else {
+            let (Some(from), Some(to)) = (self.clicks.first(), self.cursor.as_ref()) else {
                 return Vec::new();
             };
-            return self.shape(base(sel)).map(|s| modify::translate(&s, to.p - from.p)).into_iter().collect();
+            let d = to.p - from.p;
+            return self.selected_bases().iter().filter_map(|id| self.shape(id)).map(|s| modify::translate(&s, d)).collect();
         }
         Vec::new()
     }
+}
+
+/// `shape`'s point keys and `keys`, what a transform writes back so parameter links on other keys survive.
+fn only_keys(shape: &Value, keys: &[&str]) -> Value {
+    let o = shape.as_object().map(|o| {
+        o.iter().filter(|(k, _)| POINT_KEYS.contains(&k.as_str()) || keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+    });
+    Value::Object(o.unwrap_or_default())
 }
 
 #[cfg(test)]

@@ -1,43 +1,80 @@
 //! The Preferences window, FundaCAD 1's PreferencesDialog: categories down the left, the open one's cards on the
-//! right. It holds the keyboard while open.
+//! right. It holds the keyboard while open; Esc, Done, the close button and a click on the scrim close it.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::tooltip::Tooltip;
 
+use super::mcp::{self, Host};
+use super::navigation::{self, PivotPref, TwoFinger, Wheel};
+use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::i18n::{self, t, tr};
+use crate::motion::{self, hover_bg, mix, Transition};
+use crate::overlay::{self, Choice, Toast};
+use crate::theme::Rgb;
 use crate::theme::{
-    self, ActiveTheme as _, Contrast, Theme, FS_BODY, FS_SMALL, FS_TITLE, R_MD, R_SM, S_1, S_2, S_3, S_4,
+    self, custom, ActiveTheme as _, Contrast, Theme, FS_BODY, FS_DISPLAY, FS_SMALL, FS_TITLE, MONO_FONT, R_LG, R_MD,
+    R_SM, S_1, S_2, S_3, S_4, S_5,
 };
 use crate::theme::{W_MEDIUM, W_SEMIBOLD};
-use crate::motion::{self, hover_bg, mix, Transition};
-use crate::theme::Rgb;
-use crate::ui::{icon, solid_card, text};
+use crate::ui::{icon, icon_button, solid_card, text};
+use crate::viewport::look::Tangent;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
+/// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
     Appearance,
     Viewport,
+    Navigation,
     Access,
+    Mcp,
+    Plugins,
+    Experimental,
+    Shortcuts,
 }
 
-impl Tab {
-    const ALL: [Tab; 3] = [Tab::Appearance, Tab::Viewport, Tab::Access];
+impl Page {
+    const ALL: [Page; 8] = [
+        Page::Appearance,
+        Page::Viewport,
+        Page::Navigation,
+        Page::Access,
+        Page::Mcp,
+        Page::Plugins,
+        Page::Experimental,
+        Page::Shortcuts,
+    ];
 
     fn label(self) -> String {
         t(match self {
-            Tab::Appearance => "prefs.tab.appearance",
-            Tab::Viewport => "prefs.tab.viewport",
-            Tab::Access => "prefs.tab.access",
+            Page::Appearance => "prefs.tab.appearance",
+            Page::Viewport => "prefs.tab.viewport",
+            Page::Navigation => "prefs.tab.navigation",
+            Page::Access => "prefs.tab.access",
+            Page::Mcp => "prefs.tab.mcp",
+            Page::Plugins => "prefs.tab.plugins",
+            Page::Experimental => "prefs.tab.experimental",
+            Page::Shortcuts => "prefs.tab.shortcuts",
         })
     }
 }
 
+/// The Smoothing steps, seconds, FundaCAD 1's slider from 0 to 0.3 at its default and a few stops either side.
+const SMOOTHING: [f32; 6] = [0., 0.05, 0.1, 0.125, 0.2, navigation::MAX_SMOOTH];
+
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod tests;
+
 pub struct PrefsWindow {
-    tab: Tab,
+    page: Page,
     focus: FocusHandle,
     restore: Option<FocusHandle>,
+    /// Why the last theme upload was refused.
+    theme_error: Option<String>,
+    host: Host,
 }
 
 #[derive(Default)]
@@ -55,12 +92,23 @@ pub fn open(window: &mut Window, cx: &mut App) {
         window.focus(&focus, cx);
         return;
     }
+    open_at(Page::Appearance, window, cx);
+}
+
+/// Opens Preferences on `page`, or turns an open one to it.
+pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
+    if let Some(open) = view(cx) {
+        open.update(cx, |p, cx| {
+            p.page = page;
+            cx.notify();
+        });
+        let focus = open.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        return;
+    }
     let restore = window.focused(cx);
-    let entity = cx.new(|cx| PrefsWindow {
-        tab: Tab::Appearance,
-        focus: cx.focus_handle(),
-        restore,
-    });
+    let entity =
+        cx.new(|cx| PrefsWindow { page, focus: cx.focus_handle(), restore, theme_error: None, host: Host::ClaudeCode });
     let focus = entity.read(cx).focus.clone();
     cx.set_global(Open(Some(entity)));
     window.focus(&focus, cx);
@@ -86,6 +134,50 @@ impl PrefsWindow {
         }
     }
 
+    fn upload_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme_error = None;
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title(t("prefs.theme.upload"))
+            .add_filter(t("prefs.theme.filter"), &["json"]);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(picked) = dialog.pick_file().await else { return };
+            let path = picked.path().to_path_buf();
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let read = match std::fs::metadata(&path) {
+                Ok(m) if m.len() > custom::MAX_BYTES => Err(custom::Problem::TooLarge),
+                _ => std::fs::read(&path)
+                    .map_err(|e| custom::Problem::Io(e.to_string()))
+                    .map(|b| String::from_utf8_lossy(&b).into_owned()),
+            };
+            let _ = this.update(cx, |this, cx| {
+                let done = read.and_then(|text| super::add_theme(&text, &name, cx));
+                this.theme_error = done.err().map(|p| p.message());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn ask_remove_theme(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme_error = None;
+        cx.notify();
+        let Some(name) = theme::state(cx).custom().iter().find(|c| c.id == id).map(|c| c.label.clone()) else { return };
+        let choices = vec![
+            Choice::danger(t("prefs.theme.remove")).hint(t("prefs.theme.removeBody")),
+            Choice::plain(t("common.cancel")),
+        ];
+        let answer = overlay::confirm(window, cx, tr!("prefs.theme.removeTitle", name = name.as_str()), choices);
+        cx.spawn_in(window, async move |_, cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| {
+                    super::remove_theme(&id, cx);
+                    overlay::toast(cx, Toast::info(tr!("prefs.theme.removeDone", name = name.as_str())));
+                });
+            }
+        })
+        .detach();
+    }
+
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let lang = i18n::setting();
         let mut langs = vec![(i18n::SYSTEM.to_string(), t("prefs.theme.system"))];
@@ -99,11 +191,38 @@ impl PrefsWindow {
         });
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
+        let active_custom = state.custom().iter().any(|c| c.id == choice);
         let themes = state.entries().into_iter().enumerate().map(|(i, e)| {
             let label: SharedString = if e.id == theme::SYSTEM_ID { t("prefs.theme.system").into() } else { e.label };
             let id = e.id.to_string();
             chip(t_, ("theme", i), label, id == choice)
                 .on_click(move |_, _, cx| super::set_theme(cx, |s| s.choice = id.clone()))
+                .into_any_element()
+        });
+        let mut actions = vec![button(t_, "theme-upload", t("prefs.theme.upload"), false)
+            .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
+            .into_any_element()];
+        if active_custom {
+            let id = choice.clone();
+            actions.push(
+                button(t_, "theme-remove", t("prefs.theme.remove"), false)
+                    .on_click(cx.listener(move |this, _, w, cx| this.ask_remove_theme(id.clone(), w, cx)))
+                    .into_any_element(),
+            );
+        }
+        let theme_body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(row(themes))
+            .child(hint(t_, format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint"))))
+            .child(div().flex().gap(px(S_2)).children(actions))
+            .when_some(self.theme_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
+            .into_any_element();
+        let unit = units::current();
+        let unit_chips = Unit::ALL.into_iter().map(|u| {
+            chip(t_, ("unit", u as usize), u.id(), u == unit)
+                .on_click(move |_, _, cx| units::set(u, cx))
                 .into_any_element()
         });
         let now = super::size();
@@ -116,8 +235,9 @@ impl PrefsWindow {
                 .into_any_element()
         });
         vec![
+            card(t_, t("prefs.theme.title"), None, theme_body),
+            card(t_, t("prefs.units.title"), Some(t("prefs.units.hint")), row(unit_chips)),
             card(t_, t("prefs.language.title"), Some(t("prefs.language.hint")), row(langs)),
-            card(t_, t("prefs.theme.title"), None, row(themes)),
             card(t_, t("prefs.size.title"), Some(tr!("prefs.size.hint", keys = t("prefs.size.keys"))), row(sizes)),
         ]
     }
@@ -129,7 +249,58 @@ impl PrefsWindow {
                 .on_click(move |_, _, cx| super::set_background(b, cx))
                 .into_any_element()
         });
-        let mut cards = vec![card(t_, t("prefs.background.title"), None, row(chips))];
+        let tangent = super::tangent();
+        let tangents = Tangent::ALL.into_iter().map(|g| {
+            chip(t_, ("tangent", g as usize), t(&format!("prefs.tangent.{}", super::tangent_id(g))), g == tangent)
+                .on_click(move |_, _, cx| super::set_tangent(g, cx))
+                .into_any_element()
+        });
+        let fov = crate::viewport::stored_fov();
+        let lenses = [15u32, 25, 35, 45, 55, 70].into_iter().map(|d| {
+            chip(t_, ("fov", d as usize), format!("{d}°"), (fov - d as f32).abs() < 0.5)
+                .on_click(move |_, _, cx| {
+                    crate::viewport::store_fov(d as f32);
+                    cx.refresh_windows();
+                })
+                .into_any_element()
+        });
+        vec![
+            card(t_, t("prefs.background.title"), None, row(chips)),
+            card(t_, t("render.camera.fov"), None, row(lenses)),
+            card(t_, t("prefs.tangent.title"), Some(t("prefs.tangent.hint")), row(tangents)),
+        ]
+    }
+
+    fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
+        let nav = navigation::current();
+        let smooth = SMOOTHING.into_iter().enumerate().map(|(i, s)| {
+            chip(t_, ("smooth", i), format!("{s} s"), (s - nav.smooth_time).abs() < 1e-4)
+                .on_click(move |_, _, cx| navigation::set(cx, |n| n.smooth_time = s))
+                .into_any_element()
+        });
+        let wheels = Wheel::ALL.into_iter().map(|w| {
+            chip(t_, ("wheel", w as usize), t(&format!("prefs.scrolling.{}", w.id())), w == nav.wheel)
+                .on_click(move |_, _, cx| navigation::set(cx, |n| n.wheel = w))
+                .into_any_element()
+        });
+        let fingers = TwoFinger::ALL.into_iter().map(|f| {
+            chip(t_, ("two-finger", f as usize), t(&format!("prefs.twoFinger.{}", f.id())), f == nav.two_finger)
+                .on_click(move |_, _, cx| navigation::set(cx, |n| n.two_finger = f))
+                .into_any_element()
+        });
+        let pivots = PivotPref::ALL.into_iter().map(|p| {
+            chip(t_, ("pivot", p as usize), t(&format!("prefs.orbitPivot.{}", p.id())), p == nav.pivot)
+                .on_click(move |_, _, cx| navigation::set(cx, |n| n.pivot = p))
+                .into_any_element()
+        });
+        let readout = format!("{} s", (nav.smooth_time * 1000.).round() / 1000.);
+        let mut cards = vec![
+            card(t_, format!("{}  {readout}", t("prefs.smoothing.title")), Some(t("prefs.smoothing.hint")), row(smooth)),
+            card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
+            card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
+            card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.orbitPivot.hintDrag")), row(pivots)),
+            card(t_, None::<String>, Some(t("prefs.notYet")), off(checkbox(t_, "inertia", t("prefs.inertia.title"), false))),
+        ];
         cards.extend(radial_cards(t_));
         cards
     }
@@ -169,6 +340,96 @@ impl PrefsWindow {
             ),
         ]
     }
+
+    fn mcp(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let live = ["off", "read", "edit"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| off(chip(t_, ("live", i), t(&format!("prefs.mcp.live.{id}")), i == 0)));
+        let live_body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(row(live))
+            .child(hint(t_, t("prefs.mcp.liveHint")))
+            .child(hint(t_, t("prefs.mcp.liveNotYet")))
+            .into_any_element();
+        let status = text(t_, FS_SMALL).text_color(t_.text_dim).child(t("prefs.mcp.statusNotShared")).into_any_element();
+        let connect = match mcp::server_path() {
+            None => hint(t_, tr!("prefs.mcp.notFound", name = mcp::exe_name())),
+            Some(server) => {
+                let now = self.host;
+                let hosts = Host::ALL.into_iter().map(|h| {
+                    chip(t_, ("mcp-host", h as usize), t(&format!("prefs.mcp.host.{}", h.key())), h == now)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.host = h;
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                });
+                let snippet = mcp::setup(now, &server.to_string_lossy());
+                let host_hint = match now {
+                    Host::Other => t("prefs.mcp.hint.otherServer"),
+                    h => t(&format!("prefs.mcp.hint.{}", h.key())),
+                };
+                let copied = snippet.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S_2))
+                    .child(row(hosts))
+                    .child(hint(t_, host_hint))
+                    .child(
+                        div()
+                            .p(px(S_2))
+                            .rounded(px(R_MD))
+                            .bg(t_.panel)
+                            .border_1()
+                            .border_color(t_.line)
+                            .font_family(MONO_FONT)
+                            .text_size(px(FS_SMALL))
+                            .text_color(t_.text)
+                            .child(snippet),
+                    )
+                    .child(div().flex().child(button(t_, "mcp-copy", t("prefs.mcp.copy"), false).on_click(
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                            overlay::toast(cx, Toast::info(t("prefs.mcp.copied")));
+                        },
+                    )))
+                    .child(hint(t_, t("prefs.mcp.scopeServer")))
+                    .into_any_element()
+            }
+        };
+        vec![
+            card(t_, t("prefs.mcp.live"), None, live_body),
+            card(t_, t("prefs.mcp.status"), None, status),
+            card(t_, t("prefs.mcp.how"), None, connect),
+        ]
+    }
+
+    fn plugins(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(hint(t_, t("plugins.installedHint")))
+            .child(crate::plugins::manager::list(t_, cx))
+            .child(hint(t_, t("plugins.offKeepsData")))
+            .into_any_element();
+        vec![card(t_, None::<String>, None, body)]
+    }
+
+    fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(text(t_, FS_SMALL).text_color(t_.warn).child(t("prefs.experimental.warning")))
+            .child(hint(t_, t("prefs.experimental.none")))
+            .into_any_element();
+        vec![card(t_, None::<String>, None, body)]
+    }
 }
 
 impl Render for PrefsWindow {
@@ -177,78 +438,128 @@ impl Render for PrefsWindow {
         let t_ = &t_;
         let mut context = KeyContext::default();
         context.add(MODAL);
-        let cards = match self.tab {
-            Tab::Appearance => self.appearance(t_, cx),
-            Tab::Viewport => self.viewport(t_),
-            Tab::Access => self.access(t_, cx),
+        let cards = match self.page {
+            Page::Appearance => self.appearance(t_, cx),
+            Page::Viewport => self.viewport(t_),
+            Page::Navigation => self.navigation(t_),
+            Page::Access => self.access(t_, cx),
+            Page::Mcp => self.mcp(t_, cx),
+            Page::Plugins => self.plugins(t_, cx),
+            Page::Experimental => self.experimental(t_),
+            Page::Shortcuts => Vec::new(),
         };
-        let nav = Tab::ALL.into_iter().enumerate().map(|(i, tab)| {
-            let on = tab == self.tab;
-            let el = text(t_, FS_BODY)
+        let (wash, tint, edge) = (t_.hover_wash, t_.accent_tint, t_.accent_tint_2);
+        let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {
+            let on = page == self.page;
+            let el = text(t_, 14.)
                 .id(("tab", i))
                 .px(px(S_3))
-                .h(px(t_.hit(30.)))
+                .min_h(px(t_.hit(32.)))
                 .flex()
                 .items_center()
-                .rounded(px(R_MD))
+                .rounded(px(R_LG))
+                .border_1()
                 .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                .text_color(if on { t_.text } else { t_.text_dim })
+                .text_color(if on { t_.accent_hot } else { t_.text_dim })
                 .when(!on, |d| d.cursor_pointer())
-                .child(tab.label());
-            motion::row_bg(("tab-bg", i), el, on, t_.hover_wash, t_.accent_wash).on_click(cx.listener(move |this, _, _, cx| {
-                    this.tab = tab;
-                    cx.notify();
-                }))
+                .child(page.label());
+            // `.prefs-nav-btn`: the hover wash, and the accent tint with its edge on the open one.
+            motion::hover(("tab-bg", i), el, move |d, m| {
+                d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover * (1. - m.on)), tint, m.on))
+                    .border_color(mix(Rgb::TRANSPARENT, edge, m.on))
+            })
+            .on(on)
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if page == Page::Shortcuts {
+                    super::shortcuts::toggle(w, cx);
+                    return;
+                }
+                this.page = page;
+                cx.notify();
+            }))
         });
-        div().absolute().inset_0().flex().items_center().justify_center().bg(hsla(0., 0., 0., 0.45)).occlude().child(
-            solid_card(t_)
-                .id("prefs")
-                .track_focus(&self.focus)
-                .key_context(context)
-                .on_key_down(cx.listener(Self::on_key))
-                .w(px(780.))
-                .h(px(560.))
-                .max_w(relative(0.95))
-                .max_h(relative(0.92))
-                .bg(t_.panel)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .px(px(S_4))
-                        .pt(px(S_4))
-                        .pb(px(S_2))
-                        .child(text(t_, FS_TITLE).flex_1().font_weight(W_SEMIBOLD).child(t("prefs.title"))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_h_0()
-                        .child(div().w(px(180.)).flex_none().flex().flex_col().gap(px(S_1)).p(px(S_3)).children(nav))
-                        .child(
-                            div()
-                                .id("prefs-pane")
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_y_scroll()
-                                .p(px(S_3))
-                                .flex()
-                                .flex_col()
-                                .gap(px(S_3))
-                                .child(text(t_, FS_BODY).font_weight(W_SEMIBOLD).child(self.tab.label()))
-                                .children(cards),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .px(px(S_4))
-                        .py(px(S_3))
-                        .child(button(t_, "done", t("prefs.done"), true).on_click(|_, w, cx| close(w, cx))),
-                ),
-        )
+        let close_tip: SharedString = t("common.close").into();
+        let panel = solid_card(t_)
+            .id("prefs")
+            .track_focus(&self.focus)
+            .key_context(context)
+            .on_key_down(cx.listener(Self::on_key))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .w(px(960.))
+            .h(px(680.))
+            .max_w(relative(0.94))
+            .max_h(relative(0.88))
+            .bg(t_.panel)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px(px(S_4))
+                    .py(px(S_3))
+                    .border_b_1()
+                    .border_color(t_.line)
+                    .child(text(t_, FS_TITLE).flex_1().font_weight(W_SEMIBOLD).child(t("prefs.title")))
+                    .child(
+                        icon_button(t_, "prefs-close", "close", 28., 15., t_.text_mute)
+                            .tooltip(move |window, cx| Tooltip::new(close_tip.clone()).build(window, cx))
+                            .on_click(|_, w, cx| close(w, cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("prefs-nav")
+                            .w(px(190.))
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(px(S_1))
+                            .px(px(S_3))
+                            .py(px(S_4))
+                            .border_r_1()
+                            .border_color(t_.line)
+                            .overflow_y_scroll()
+                            .children(nav),
+                    )
+                    .child(
+                        div()
+                            .id("prefs-pane")
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .p(px(S_5))
+                            .flex()
+                            .flex_col()
+                            .gap(px(S_3))
+                            .child(text(t_, FS_DISPLAY).font_weight(W_SEMIBOLD).child(self.page.label()))
+                            .children(cards),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .px(px(S_4))
+                    .py(px(S_3))
+                    .border_t_1()
+                    .border_color(t_.line)
+                    .child(button(t_, "done", t("prefs.done"), true).on_click(|_, w, cx| close(w, cx))),
+            );
+        div()
+            .id("prefs-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.45))
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, w, cx| close(w, cx))
+            .child(panel)
     }
 }
 
@@ -279,17 +590,29 @@ fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
     div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
 }
 
-fn card(t_: &Theme, title: impl Into<Option<String>>, hint: Option<String>, control: AnyElement) -> AnyElement {
+fn hint(t_: &Theme, s: impl Into<SharedString>) -> AnyElement {
+    text(t_, FS_SMALL).text_color(t_.text_mute).child(s.into()).into_any_element()
+}
+
+/// A control with nothing behind it in FundaCAD 2 yet: shown as FundaCAD 1 has it, dimmed and inert.
+fn off(el: impl IntoElement) -> AnyElement {
+    div().opacity(0.45).child(el).into_any_element()
+}
+
+/// `.pref-card`.
+fn card(t_: &Theme, title: impl Into<Option<String>>, hint_: Option<String>, control: AnyElement) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .gap(px(S_2))
-        .p(px(S_3))
-        .rounded(px(R_MD))
-        .bg(t_.raised)
-        .when_some(title.into(), |d, title| d.child(text(t_, FS_BODY).font_weight(W_MEDIUM).child(title)))
+        .p(px(S_4))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(t_.line)
+        .bg(t_.panel_2)
+        .when_some(title.into(), |d, title| d.child(text(t_, FS_BODY).font_weight(W_SEMIBOLD).child(title)))
         .child(control)
-        .when_some(hint, |d, h| d.child(text(t_, FS_SMALL).text_color(t_.text_mute).child(h)))
+        .when_some(hint_, |d, h| d.child(hint(t_, h)))
         .into_any_element()
 }
 

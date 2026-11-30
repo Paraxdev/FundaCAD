@@ -53,7 +53,7 @@ fn main() {
         if let Ok(id) = std::env::var("FUNDA_THEME") {
             settings.choice = id;
         }
-        theme::init(settings, vec![], cx);
+        theme::init(settings, theme::custom::load(), cx);
         theme::kit::bind(cx);
         overlay::init(cx);
         prefs::install(cx);

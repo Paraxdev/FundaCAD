@@ -1,3 +1,4 @@
+mod area;
 mod blend;
 mod blur;
 mod camera;
@@ -12,9 +13,10 @@ mod gizmo;
 mod ground;
 pub mod inspecting;
 mod issues;
-mod look;
+pub mod look;
 pub mod mesh;
-mod motion;
+pub mod motion;
+pub mod navigate;
 mod pick;
 pub mod placing;
 mod profiles;
@@ -23,6 +25,7 @@ mod resolve;
 pub mod scene;
 mod select;
 mod session;
+mod sketch_box;
 mod sketching;
 mod undo;
 mod views;
@@ -41,8 +44,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-pub use camera::Camera;
-pub use context::{CanvasClick, CanvasTarget};
+pub use camera::{store_fov, stored_fov, Camera};
+pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use gesture::CanvasGesture;
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
@@ -122,7 +125,7 @@ pub struct Viewport {
     radius: f32,
     fitted: bool,
     renderer: Option<Renderer>,
-    nav: Option<(Nav, Point<Pixels>)>,
+    nav: Option<navigate::NavDrag>,
     bounds: Bounds<Pixels>,
     backend: Option<String>,
     session: Option<Session>,
@@ -179,6 +182,7 @@ impl Viewport {
     }
 
     pub fn new() -> Self {
+        camera::set_fov(stored_fov());
         Self {
             camera: Camera::default(),
             motion: Default::default(),
@@ -448,6 +452,7 @@ impl Viewport {
             (None, Some((_, Err(why)))) => parts.push(why.clone()),
             (None, None) => {}
         }
+        parts.extend(self.area_status());
         parts.extend(self.blend_status());
         parts.extend(self.sketch_status());
         if let Some(m) = &self.message {
@@ -464,14 +469,15 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
-        if let Some((centre, radius)) = self.scene.bounds() {
+        if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {
-                self.camera.fit(centre, radius);
+                self.camera = self.framed(self.camera.clone());
                 self.fitted = true;
             }
         }
         self.picking.rescan(&self.scene);
+        self.area_rescan();
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
@@ -597,6 +603,7 @@ impl Viewport {
     /// Advances the camera and the fades by one frame, true while any of them has more to show.
     fn tick(&mut self, reduce: bool) -> bool {
         let now = std::time::Instant::now();
+        self.isolate_watch(reduce);
         let moving = self.motion.step(&mut self.camera, now, reduce);
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
@@ -763,6 +770,7 @@ impl Viewport {
     }
 
     fn release(&mut self, cx: &mut Context<Self>) {
+        self.area_end(cx);
         if let Some((at, mods)) = self.picking.pressed.take() {
             if self.blend_open() {
                 self.blend_away(cx);
@@ -786,34 +794,26 @@ impl Viewport {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if let Some((kind, last)) = self.nav {
-            let held = match kind {
-                Nav::Orbit => event.pressed_button == Some(MouseButton::Right),
-                Nav::Pan => matches!(event.pressed_button, Some(MouseButton::Right | MouseButton::Middle)),
-            };
-            if !held {
-                self.nav = None;
-                return;
-            }
-            self.right.moved(event.position);
-            let delta = event.position - last;
-            let delta = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
-            self.nav = Some((kind, event.position));
-            let height = self.bounds.size.height.as_f32();
-            let locked = self.sketch_locked();
-            let goal = self.motion.goal(&self.camera);
-            match kind {
-                Nav::Orbit if locked => {}
-                Nav::Orbit if !event.modifiers.shift => goal.orbit(delta),
-                _ => goal.pan(delta, height),
-            }
-            cx.notify();
-        } else if let Some((at, _)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
+        if self.nav_move(event, cx) {
+            return;
+        }
+        if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
             if Self::dragged(at, event.position) {
                 self.picking.pressed = None;
                 self.press(at, cx);
-                self.push_to(event.position, cx);
-                self.blend_to(event.position, event.modifiers.shift, cx);
+                if self.area_allowed() {
+                    self.area_begin(at, mods);
+                    self.area_to(event.position, cx);
+                } else {
+                    self.push_to(event.position, cx);
+                    self.blend_to(event.position, event.modifiers.shift, cx);
+                }
+            }
+        } else if self.picking.area.is_some() {
+            if event.pressed_button == Some(MouseButton::Left) {
+                self.area_to(event.position, cx);
+            } else {
+                self.area_end(cx);
             }
         } else if self.blend_held() {
             if event.pressed_button == Some(MouseButton::Left) {
@@ -837,7 +837,21 @@ impl Viewport {
     }
 
     fn zoom(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        self.zoom_by(motion::zoom_log(event.delta.pixel_delta(px(20.)).y.as_f32()), event.position, cx);
+        let delta = event.delta.pixel_delta(px(20.));
+        let nav = crate::prefs::navigation::current();
+        if nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control) {
+            let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
+            let height = self.bounds.size.height.as_f32();
+            if nav.pans(event.modifiers.shift) {
+                self.motion.goal(&self.camera).pan(d, height);
+            } else if !self.sketch_locked() {
+                let pivot = self.orbit_pivot(event.position);
+                self.motion.goal(&self.camera).orbit_about(pivot, d, height);
+            }
+            cx.notify();
+            return;
+        }
+        self.zoom_by(motion::zoom_log(delta.y.as_f32()), event.position, cx);
     }
 
     fn zoom_by(&mut self, log: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -865,7 +879,7 @@ impl Render for Viewport {
             .track_focus(&focus)
             .when(self.sketch_typing() || self.blend_typing(), |d| d.key_context("Input"))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if !this.blend_key(e, cx) {
+                if !this.area_key(e, cx) && !this.blend_key(e, cx) {
                     this.sketch_key(e, cx)
                 }
             }))
@@ -898,13 +912,13 @@ impl Render for Viewport {
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
                     if !this.right_down(e) {
                         let kind = if e.modifiers.shift { Nav::Pan } else { Nav::Orbit };
-                        this.nav = Some((kind, e.position));
+                        this.nav = Some(navigate::NavDrag::new(kind, e.position));
                     }
                 }),
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav = Some((Nav::Pan, e.position))),
+                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav = Some(navigate::NavDrag::new(Nav::Pan, e.position))),
             )
             .on_mouse_up(
                 MouseButton::Right,
@@ -916,12 +930,24 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_up(MouseButton::Middle, cx.listener(|this, _: &MouseUpEvent, _, _| this.nav = None))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.sketch_box_end();
+                    this.area_end(cx);
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.gesture_move(e, cx) {
                     return;
                 }
                 if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx)) {
-                    this.mouse_move(e, cx)
+                    let boxing = this.picking.area.is_some();
+                    this.mouse_move(e, cx);
+                    if !boxing && this.picking.area.is_some() {
+                        let focus = this.sketch_focus(cx);
+                        w.focus(&focus, cx);
+                    }
                 }
             }))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
@@ -954,6 +980,7 @@ impl Render for Viewport {
                             this.paint_inspect(bounds, hover, window);
                             this.paint_blend(bounds, picked, window);
                             this.paint_carry(bounds, dragging, hover, window);
+                            this.paint_area(bounds, picked, window);
                             this.motion.painted(began.elapsed());
                         });
                     },
