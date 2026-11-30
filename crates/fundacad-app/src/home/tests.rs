@@ -1,6 +1,5 @@
-use std::path::Path;
 
-use super::{card_names, date, example_doc, opened_line, EXAMPLES};
+use super::{date, edited_line, example_doc, matching_examples, opened_line, EXAMPLES};
 
 const MIN: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MIN;
@@ -27,11 +26,18 @@ fn an_old_file_shows_its_date() {
 }
 
 #[test]
-fn a_card_names_the_file_and_its_folder() {
-    let (name, folder) = card_names(Path::new("/work/brackets/wall.funda"));
-    assert_eq!((name.as_str(), folder.as_str()), ("wall", "brackets"));
-    let (name, folder) = card_names(Path::new("lone.funda"));
-    assert_eq!((name.as_str(), folder.as_str()), ("lone", ""));
+fn an_edited_line_reads_like_the_opened_one() {
+    let now = 1_795_000_000_000;
+    assert_eq!(edited_line(now, now - 42 * MIN), "Edited 42 min ago");
+    assert_eq!(edited_line(now + 30 * DAY, now), "Edited on 18 Nov 2026");
+}
+
+#[test]
+fn the_search_narrows_the_examples_by_name() {
+    assert_eq!(matching_examples("").len(), EXAMPLES.len());
+    let plate: Vec<&str> = matching_examples("PLATE").iter().map(|&i| EXAMPLES[i].id).collect();
+    assert_eq!(plate, ["plate"]);
+    assert!(matching_examples("nothing like this").is_empty());
 }
 
 #[test]
@@ -65,11 +71,18 @@ fn the_printer_is_a_placeholder_until_its_file_lands() {
 #[test]
 fn every_home_glyph_is_in_the_icon_pack() {
     use gpui::AssetSource as _;
-    let fixed = ["plus", "open", "close", "body", "history"];
+    let fixed = ["plus", "open", "close", "body", "history", "search", "caretDown"];
     let missing: Vec<&str> = fixed
         .into_iter()
         .chain(EXAMPLES.iter().map(|e| e.icon))
         .filter(|g| crate::assets::Assets.load(&crate::ui::icon_path(g)).ok().flatten().is_none())
         .collect();
     assert!(missing.is_empty(), "missing icons: {missing:?}");
+}
+
+#[test]
+fn the_search_row_shows_only_with_something_to_search() {
+    assert!(!super::shows_tools(false, false));
+    assert!(super::shows_tools(true, false));
+    assert!(super::shows_tools(false, true));
 }

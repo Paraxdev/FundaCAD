@@ -229,6 +229,7 @@ impl Shell {
         let s = v.running()?;
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
+        let (listed, has) = (v.target_rows(), v.holds_targets());
         let rows = self.source.as_ref().map(|d| model::rows(d, &feature, v.feature_issues())).unwrap_or_default();
         let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, primary: bool| {
@@ -261,7 +262,7 @@ impl Shell {
         let picking = arm.as_ref().map(|a| {
             let line = prompt(a);
             let key = SharedString::from(format!("tool-prompt:{line}"));
-            let el = div()
+            let head = div()
                 .flex()
                 .items_center()
                 .justify_between()
@@ -271,17 +272,20 @@ impl Shell {
                     div()
                         .flex_none()
                         .flex()
+                        .items_center()
                         .gap(px(S_1))
-                        .child(button("tool.target.clear", false).on_click(cx.listener(|this, _, _, cx| {
-                            this.viewport.update(cx, |v, cx| v.clear_target(cx));
-                        })))
+                        .child(self.clear_all(t, has, cx))
                         .when(a.many, |d| {
                             d.child(button("common.done", false).on_click(cx.listener(|this, _, _, cx| {
                                 this.viewport.update(cx, |v, cx| v.set_arm(None, cx));
                             })))
                         }),
                 );
-            prompt_in(key, el)
+            // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
+            let list = listed.map(|rows| {
+                div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
+            });
+            prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).children(list))
         });
         let foot = div()
             .flex()

@@ -12,7 +12,7 @@ use crate::i18n::tr;
 use crate::selection::{self, Filter, Mods, Pick, PickKind, Selection};
 
 /// How far the cursor may be from an edge on screen and still take it, and how far a press travels before it drags.
-const EDGE_REACH: f32 = 6.0;
+pub(super) const EDGE_REACH: f32 = 6.0;
 const DRAG_START: f32 = 4.0;
 
 #[derive(Default)]
@@ -25,6 +25,14 @@ pub struct Picking {
     pub pressed: Option<(Point<Pixels>, Mods)>,
     /// A box select being dragged.
     pub area: Option<super::area::Drag>,
+    /// Tied edges a click asked about, while their menu is open.
+    pub choice: Option<super::choice::EdgeChoice>,
+    /// The edge a menu or pick list row names, drawn over everything.
+    pub lit_edge: Option<(usize, usize)>,
+    /// Whether the face highlight is a row's, so clearing a row leaves another owner's highlight alone.
+    lit_face: bool,
+    /// The tool card's pick list row a click pinned lit.
+    pub held_target: Option<usize>,
     /// Each scene body's edges.
     lines: Vec<Vec<Vec<Vec3>>>,
     pub revision: u64,
@@ -34,6 +42,9 @@ impl Picking {
     pub fn rescan(&mut self, scene: &Scene) {
         self.lines = scene.bodies.iter().map(|b| edges::polylines(&b.source)).collect();
         self.hover_edge = None;
+        self.choice = None;
+        self.lit_edge = None;
+        self.held_target = None;
         let before = self.selection.picks.clone();
         self.selection.retain_bodies(|id| scene.body_index(id).is_some());
         let lines = &self.lines;
@@ -137,13 +148,35 @@ impl Viewport {
                 best = Some((bi, n));
             }
         }
-        let edge = best.and_then(|(bi, n)| {
-            let mid = edges::midpoint(&self.picking.lines[bi][n.edge])?;
-            let body = self.scene.bodies[bi].source.id.clone();
-            let dir = edges::straight(&self.picking.lines[bi][n.edge]).map(|d| d.to_array());
-            Some((bi, n.edge, Pick::Edge { body, edge: n.edge as u32, mid: mid.to_array(), dir }))
-        });
+        let edge = best.and_then(|(bi, n)| Some((bi, n.edge, self.edge_pick(bi, n.edge)?)));
         (face, edge)
+    }
+
+    pub(super) fn edge_pick(&self, bi: usize, ei: usize) -> Option<Pick> {
+        let line = self.picking.lines.get(bi)?.get(ei)?;
+        let body = self.scene.bodies.get(bi)?.source.id.clone();
+        let dir = edges::straight(line).map(|d| d.to_array());
+        Some(Pick::Edge { body, edge: ei as u32, mid: edges::midpoint(line)?.to_array(), dir })
+    }
+
+    /// Lights `pick` over the model as a hover does, for a menu or pick list row; None clears it.
+    pub fn light(&mut self, pick: Option<Pick>, cx: &mut Context<Self>) {
+        let edge = match &pick {
+            Some(Pick::Edge { body, edge, .. }) => self.scene.body_index(body).map(|b| (b, *edge as usize)),
+            _ => None,
+        };
+        let face = match pick {
+            Some(Pick::Face { body, face, .. }) => Some((body, face)),
+            _ => None,
+        };
+        if edge != self.picking.lit_edge {
+            self.picking.lit_edge = edge;
+            cx.notify();
+        }
+        if face.is_some() || std::mem::take(&mut self.picking.lit_face) {
+            self.picking.lit_face = face.is_some();
+            self.set_highlight(face, cx);
+        }
     }
 
     pub(super) fn hover_edge_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -160,6 +193,7 @@ impl Viewport {
 
     /// A click that did not drag: a target pick while one is armed, else the selection.
     pub(super) fn click(&mut self, position: Point<Pixels>, mods: Mods, cx: &mut Context<Self>) {
+        self.picking.choice = None;
         let (face, edge) = self.picks_at(position);
         if self.inspect_takes_click() {
             return self.inspect_click(face, edge, cx);
@@ -182,7 +216,14 @@ impl Viewport {
             }
             return;
         }
-        let pick = self.plane_pick(position).or_else(|| selection::resolve(self.picking.filter, &self.picking.selection, face, edge));
+        let additive = mods.ctrl || mods.shift;
+        let pick = self
+            .plane_pick(position)
+            .or_else(|| selection::resolve(self.picking.filter, &self.picking.selection, face, edge, additive));
+        // Asked before the selection is touched, so dismissing the menu leaves it as it was.
+        if matches!(pick, Some(Pick::Edge { .. })) && self.offer_edge_choice(position, mods, cx) {
+            return;
+        }
         let before = self.picking.selection.clone();
         self.picking.selection.click(pick, mods);
         if before != self.picking.selection {
@@ -230,6 +271,9 @@ impl Viewport {
         }
         if let Some((bi, ei)) = self.picking.hover_edge {
             draw(bi, ei, hover, 2.0);
+        }
+        if let Some((bi, ei)) = self.picking.lit_edge {
+            draw(bi, ei, hover, 4.0);
         }
     }
 }

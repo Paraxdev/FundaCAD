@@ -10,6 +10,7 @@ use super::navigation::{self, PivotPref, TwoFinger, Wheel};
 use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
+use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, hover_bg, mix, Transition};
 use crate::overlay::{self, Choice, Toast};
@@ -74,6 +75,8 @@ pub struct PrefsWindow {
     restore: Option<FocusHandle>,
     /// Why the last theme upload was refused.
     theme_error: Option<String>,
+    /// Why the last Home picture was refused.
+    home_image_error: Option<String>,
     host: Host,
 }
 
@@ -108,7 +111,14 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     }
     let restore = window.focused(cx);
     let entity =
-        cx.new(|cx| PrefsWindow { page, focus: cx.focus_handle(), restore, theme_error: None, host: Host::ClaudeCode });
+        cx.new(|cx| PrefsWindow {
+        page,
+        focus: cx.focus_handle(),
+        restore,
+        theme_error: None,
+        home_image_error: None,
+        host: Host::ClaudeCode,
+    });
     let focus = entity.read(cx).focus.clone();
     cx.set_global(Open(Some(entity)));
     window.focus(&focus, cx);
@@ -153,6 +163,38 @@ impl PrefsWindow {
                 let done = read.and_then(|text| super::add_theme(&text, &name, cx));
                 this.theme_error = done.err().map(|p| p.message());
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn pick_home_background(&mut self, b: HomeBg, window: &mut Window, cx: &mut Context<Self>) {
+        self.home_image_error = None;
+        if b == HomeBg::Image && home_bg::image_path().is_none() {
+            self.choose_home_image(window, cx);
+        } else {
+            home_bg::set(b);
+            cx.refresh_windows();
+        }
+    }
+
+    fn choose_home_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.home_image_error = None;
+        cx.notify();
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title(t("prefs.homeBackground.choose"))
+            .add_filter(t("prefs.homeBackground.filter"), &["png", "jpg", "jpeg"]);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(picked) = dialog.pick_file().await else { return };
+            let path = picked.path().to_path_buf();
+            let stored = cx.background_spawn(async move { home_bg::store_image(&path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                match stored {
+                    Ok(_) => home_bg::set(HomeBg::Image),
+                    Err(e) => this.home_image_error = Some(e.message()),
+                }
+                cx.notify();
+                cx.refresh_windows();
             });
         })
         .detach();
@@ -234,8 +276,31 @@ impl PrefsWindow {
                 })
                 .into_any_element()
         });
+        let home_now = home_bg::get();
+        let home_chips = HomeBg::ALL.into_iter().map(|b| {
+            chip(t_, ("home-bg", b as usize), b.label(), b == home_now)
+                .on_click(cx.listener(move |this, _, w, cx| this.pick_home_background(b, w, cx)))
+                .into_any_element()
+        });
+        let home_body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(row(home_chips))
+            .child(hint(t_, t("prefs.homeBackground.hint")))
+            .when(home_now == HomeBg::Image, |d| {
+                d.child(
+                    div().flex().gap(px(S_2)).child(
+                        button(t_, "home-bg-choose", t("prefs.homeBackground.choose"), false)
+                            .on_click(cx.listener(|this, _, w, cx| this.choose_home_image(w, cx))),
+                    ),
+                )
+            })
+            .when_some(self.home_image_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
+            .into_any_element();
         vec![
             card(t_, t("prefs.theme.title"), None, theme_body),
+            card(t_, t("prefs.homeBackground.title"), None, home_body),
             card(t_, t("prefs.units.title"), Some(t("prefs.units.hint")), row(unit_chips)),
             card(t_, t("prefs.language.title"), Some(t("prefs.language.hint")), row(langs)),
             card(t_, t("prefs.size.title"), Some(tr!("prefs.size.hint", keys = t("prefs.size.keys"))), row(sizes)),

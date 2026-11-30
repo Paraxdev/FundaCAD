@@ -172,6 +172,13 @@ mod viewport {
                 assert_eq!(v.picking.selection.picks, vec![Pick::Body { body: body.clone() }]);
                 assert!(v.picking.area.is_none());
 
+                v.picking.filter = Filter::Auto;
+                v.area_begin(point(px(2.), px(2.)), Mods::default());
+                v.area_to(point(px(798.), px(598.)), cx);
+                let preview = &v.picking.area.as_ref().unwrap().preview;
+                assert_eq!(preview, &vec![Pick::Body { body: body.clone() }], "after a body, the default box takes bodies");
+                v.picking.area = None;
+
                 v.picking.filter = Filter::Faces;
                 v.area_begin(point(px(799.), px(599.)), Mods { shift: true, ..Mods::default() });
                 v.area_to(point(px(1.), px(1.)), cx);
