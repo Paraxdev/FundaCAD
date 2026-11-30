@@ -175,6 +175,11 @@ impl Motion {
         self.flight.is_some() || self.goal.is_some()
     }
 
+    /// Where the view is heading, a flight's landing or a gesture's goal, None at rest.
+    pub fn heading(&self) -> Option<&Camera> {
+        self.flight.as_ref().map(|f| &f.to).or(self.goal.as_ref())
+    }
+
     fn adopt(&mut self, cam: &Camera) {
         if self.shown.as_ref() != Some(cam) {
             self.goal = None;
@@ -430,8 +435,8 @@ mod tests {
     fn a_gesture_eases_onto_its_goal_and_stops() {
         let mut cam = Camera::default();
         let mut m = Motion::default();
-        m.goal(&cam).orbit(glam::Vec2::new(100.0, 0.0));
-        let want = cam.yaw - 0.8;
+        m.goal(&cam).orbit(glam::Vec2::new(100.0, 0.0), 785.0);
+        let want = cam.yaw - 100.0 * (2.0 * PI / 785.0);
         let t0 = Instant::now();
         m.step(&mut cam, t0, false);
         assert!(cam.yaw > want + 0.1, "the first frame is part way");
@@ -458,7 +463,7 @@ mod tests {
             Camera { target: Vec3::new(20_000.0, 5_000.0, 1_000.0), yaw: 200.0, distance: 10.0, ..Default::default() };
         let mut m = Motion::default();
         let goal = m.goal(&cam);
-        goal.orbit(glam::Vec2::new(37.0, 11.0));
+        goal.orbit(glam::Vec2::new(37.0, 11.0), 700.0);
         goal.pan(glam::Vec2::new(13.0, -7.0), 700.0);
         assert!(run(&mut m, &mut cam, 2000) < 300);
         assert!(!m.moving());

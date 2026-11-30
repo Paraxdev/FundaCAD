@@ -15,6 +15,7 @@ mod issues;
 mod look;
 pub mod mesh;
 mod motion;
+mod navigate;
 mod pick;
 pub mod placing;
 mod profiles;
@@ -41,7 +42,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-pub use camera::Camera;
+pub use camera::{store_fov, stored_fov, Camera};
 pub use context::{CanvasClick, CanvasTarget};
 pub use gesture::CanvasGesture;
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
@@ -122,7 +123,7 @@ pub struct Viewport {
     radius: f32,
     fitted: bool,
     renderer: Option<Renderer>,
-    nav: Option<(Nav, Point<Pixels>)>,
+    nav: Option<navigate::NavDrag>,
     bounds: Bounds<Pixels>,
     backend: Option<String>,
     session: Option<Session>,
@@ -179,6 +180,7 @@ impl Viewport {
     }
 
     pub fn new() -> Self {
+        camera::set_fov(stored_fov());
         Self {
             camera: Camera::default(),
             motion: Default::default(),
@@ -464,10 +466,10 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
-        if let Some((centre, radius)) = self.scene.bounds() {
+        if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {
-                self.camera.fit(centre, radius);
+                self.camera = self.framed(self.camera.clone());
                 self.fitted = true;
             }
         }
@@ -597,6 +599,7 @@ impl Viewport {
     /// Advances the camera and the fades by one frame, true while any of them has more to show.
     fn tick(&mut self, reduce: bool) -> bool {
         let now = std::time::Instant::now();
+        self.isolate_watch(reduce);
         let moving = self.motion.step(&mut self.camera, now, reduce);
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
@@ -786,29 +789,10 @@ impl Viewport {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if let Some((kind, last)) = self.nav {
-            let held = match kind {
-                Nav::Orbit => event.pressed_button == Some(MouseButton::Right),
-                Nav::Pan => matches!(event.pressed_button, Some(MouseButton::Right | MouseButton::Middle)),
-            };
-            if !held {
-                self.nav = None;
-                return;
-            }
-            self.right.moved(event.position);
-            let delta = event.position - last;
-            let delta = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
-            self.nav = Some((kind, event.position));
-            let height = self.bounds.size.height.as_f32();
-            let locked = self.sketch_locked();
-            let goal = self.motion.goal(&self.camera);
-            match kind {
-                Nav::Orbit if locked => {}
-                Nav::Orbit if !event.modifiers.shift => goal.orbit(delta),
-                _ => goal.pan(delta, height),
-            }
-            cx.notify();
-        } else if let Some((at, _)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
+        if self.nav_move(event, cx) {
+            return;
+        }
+        if let Some((at, _)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
             if Self::dragged(at, event.position) {
                 self.picking.pressed = None;
                 self.press(at, cx);
@@ -898,13 +882,13 @@ impl Render for Viewport {
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
                     if !this.right_down(e) {
                         let kind = if e.modifiers.shift { Nav::Pan } else { Nav::Orbit };
-                        this.nav = Some((kind, e.position));
+                        this.nav = Some(navigate::NavDrag::new(kind, e.position));
                     }
                 }),
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav = Some((Nav::Pan, e.position))),
+                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav = Some(navigate::NavDrag::new(Nav::Pan, e.position))),
             )
             .on_mouse_up(
                 MouseButton::Right,
