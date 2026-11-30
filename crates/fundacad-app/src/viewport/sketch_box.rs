@@ -38,6 +38,7 @@ pub fn boxed(shapes: &[(String, Vec<Vec2>)], r: &Rect, mode: Mode, base: &[Strin
 impl Viewport {
     /// A Select press on empty space arms a box, read before the click settles the selection.
     pub(super) fn sketch_box_arm(&mut self, at: Point<Pixels>, p: glam::DVec2, mods: &Modifiers) {
+        self.sketch_ui.boxing = None;
         let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
         let Some(e) = self.sketch.as_ref() else { return };
         if e.tool != Tool::Select || e.nearest(p, tol).is_some() {
