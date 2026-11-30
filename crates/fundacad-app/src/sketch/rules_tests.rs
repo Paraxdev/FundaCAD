@@ -108,6 +108,35 @@ fn every_tool_has_fundacad_1_prompt() {
     assert_eq!(Tool::Select.prompt(), "Line (L) · Rectangle (R) · Circle (C) · Arc (A) · Trim (T)");
 }
 
+fn with_projected(e: &mut Editor, id: &str, curve: serde_json::Value) {
+    let source = json!({"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 30, 0]}});
+    e.entities.push(json!({"id": id, "type": "projected", "source": source, "curve": curve}));
+    e.resolve(false);
+}
+
+#[test]
+fn horizontal_or_vertical_on_a_projected_line_says_it_is_fixed() {
+    for kind in ["horizontal", "vertical"] {
+        let mut e = editor();
+        with_projected(&mut e, "p1", json!({"kind": "line", "x1": 0, "y1": 30, "x2": 20, "y2": 35}));
+        e.rule_key(kind);
+        assert_eq!(e.click(p(10.0, 32.5), 10.0), None, "{kind}");
+        assert_eq!(e.notice.as_deref(), Some("Projected geometry is fixed, Break Link to edit it"), "{kind}");
+        assert!(e.constraints.is_empty(), "{kind}");
+    }
+}
+
+#[test]
+fn horizontal_on_a_rectangle_side_or_a_projected_circle_stays_quiet() {
+    let mut e = editor();
+    e.entities.push(json!({"id": "r1", "type": "rectangle", "x": 0, "y": 50, "width": 10, "height": 4}));
+    with_projected(&mut e, "pc", json!({"kind": "circle", "x": 60, "y": 0, "r": 5}));
+    e.rule_key("horizontal");
+    assert_eq!(e.click(p(5.0, 50.0), 10.0), None);
+    assert_eq!(e.click(p(65.0, 0.0), 10.0), None);
+    assert_eq!(e.notice, None);
+}
+
 #[test]
 fn a_projected_line_pairs_but_takes_no_horizontal() {
     let mut e = editor();
