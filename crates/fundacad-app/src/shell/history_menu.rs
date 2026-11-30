@@ -15,7 +15,11 @@ impl Shell {
     pub(super) fn history_menu(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.timeline.menu.as_ref()?;
         let entries = super::timeline::menu(&self.timeline.doc, &menu.targets);
-        let key = SharedString::from(format!("history-menu-in:{}:{}", f32::from(menu.at.x) as i32, f32::from(menu.at.y) as i32));
+        let key = SharedString::from(format!(
+            "history-menu-in:{}:{}",
+            f32::from(menu.at.x) as i32,
+            f32::from(menu.at.y) as i32
+        ));
         let mut list = div()
             .id("history-menu")
             .min_w(px(168.))
@@ -59,7 +63,9 @@ impl Shell {
                             Some(act) => hover(("history-menu-lit", i), d, move |d, m| {
                                 d.bg(mix(Rgb::TRANSPARENT, wash, m.hover)).text_color(mix(colour, hot, m.hover))
                             })
-                            .on_click(cx.listener(move |this, _, window, cx| this.run(act, targets.clone(), window, cx)))
+                            .on_click(
+                                cx.listener(move |this, _, window, cx| this.run(act, targets.clone(), window, cx)),
+                            )
                             .into_any_element(),
                             None => d.opacity(0.45).into_any_element(),
                         })

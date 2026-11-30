@@ -77,17 +77,21 @@ pub enum At {
     Point(Point<Pixels>),
 }
 
+pub type OnActive = Rc<dyn Fn(Option<usize>, &mut App)>;
+
 pub struct OpenMenu {
     pub rows: Vec<MenuRow>,
     pub at: At,
     pub active: Option<usize>,
     /// The open submenu's row and its own active row.
     pub sub: Option<(usize, Option<usize>)>,
+    /// Told the top level row the pointer or the keys are on, and None once the menu closes.
+    pub on_active: Option<OnActive>,
 }
 
 impl OpenMenu {
     pub fn new(rows: Vec<MenuRow>, at: At) -> Self {
-        Self { rows, at, active: None, sub: None }
+        Self { rows, at, active: None, sub: None, on_active: None }
     }
 }
 
@@ -115,13 +119,25 @@ impl Overlay {
     pub(super) fn open_menu(&mut self, menu: OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
         self.radial = None;
         self.take_keyboard(window, cx);
-        self.menu = Some(menu);
+        if let Some(f) = self.menu.replace(menu).and_then(|m| m.on_active) {
+            f(None, cx);
+        }
         cx.notify();
     }
 
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
+        if let Some(m) = self.menu.take() {
             self.release_keyboard(window, cx);
+            if let Some(f) = m.on_active {
+                f(None, cx);
+            }
+        }
+    }
+
+    fn tell_active(&self, before: Option<usize>, cx: &mut App) {
+        let Some(m) = &self.menu else { return };
+        if let Some(f) = m.on_active.clone().filter(|_| m.active != before) {
+            f(m.active, cx);
         }
     }
 
@@ -138,6 +154,12 @@ impl Overlay {
     }
 
     pub(super) fn menu_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.menu.as_ref().and_then(|m| m.active);
+        self.step_menu(key, window, cx);
+        self.tell_active(before, cx);
+    }
+
+    fn step_menu(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = &mut self.menu else { return };
         let in_sub = m.sub.and_then(|(row, active)| match &m.rows[row] {
             MenuRow::Submenu { rows, .. } => Some((row, active, rows.clone())),
@@ -205,12 +227,19 @@ impl Overlay {
     pub(super) fn popup(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let sub = m.sub;
-        let mut card = card(t).on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
-            if let Some(At::Bar(i)) = this.menu.as_ref().map(|m| m.at) {
-                this.closed_by = Some((i, e.position));
-            }
-            this.close_menu(window, cx);
-        }));
+        let mut card = card(t)
+            .id("menu-card")
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !*over {
+                    this.pointer_left(cx);
+                }
+            }))
+            .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if let Some(At::Bar(i)) = this.menu.as_ref().map(|m| m.at) {
+                    this.closed_by = Some((i, e.position));
+                }
+                this.close_menu(window, cx);
+            }));
         for (i, row) in m.rows.iter().enumerate() {
             let active = m.active == Some(i);
             card = card.child(match row {
@@ -260,17 +289,29 @@ impl Overlay {
             card = card.child(match row {
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
-                    let el = row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled)
-                        .on_mouse_move(
-                            cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(parent, Some(Some(j)), cx)),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
+                    let el =
+                        row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled)
+                            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                                this.hover_row(parent, Some(Some(j)), cx)
+                            }))
+                            .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
                     lit(t, ("sub-lit", j), active == Some(j) && !item.disabled, el).into_any_element()
                 }
                 _ => separator(t).into_any_element(),
             });
         }
         card
+    }
+
+    /// The pointer left the menu card: the row it lit stops being lit, unless a submenu it opened is where it went.
+    pub(super) fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.menu else { return };
+        if m.sub.is_some() || m.active.is_none() {
+            return;
+        }
+        let before = m.active.take();
+        cx.notify();
+        self.tell_active(before, cx);
     }
 
     /// `sub` is None for a plain row, Some for a submenu row or a row inside it.
@@ -281,9 +322,11 @@ impl Overlay {
             Some(inner) => (Some(row), Some((row, inner))),
         };
         if m.active != active || m.sub != open {
+            let before = m.active;
             m.active = active;
             m.sub = open;
             cx.notify();
+            self.tell_active(before, cx);
         }
     }
 }

@@ -153,9 +153,10 @@ impl super::Viewport {
         use super::display::OverlayKind;
         let size = self.bounds.size;
         let (w, h) = (size.width.as_f32(), size.height.as_f32());
-        let grid = self.display.shows(OverlayKind::Grid).then(|| {
-            Grid::at(self.camera.target, self.camera.per_pixel(h), w.hypot(h), accent)
-        });
+        let grid = self
+            .display
+            .shows(OverlayKind::Grid)
+            .then(|| Grid::at(self.camera.target, self.camera.per_pixel(h), w.hypot(h), accent));
         let triad = if self.display.shows(OverlayKind::Origin) {
             let diagonal = (!self.scene.bodies.is_empty()).then_some(self.radius * 2.0);
             triad(&View::new(&self.camera, h), diagonal)

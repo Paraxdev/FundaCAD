@@ -67,7 +67,16 @@ pub fn line(out: &mut Vec<DatumVertex>, view: &View, a: Vec3, b: Vec3, width: f3
 
 /// `on` pixels drawn and `off` left out in turn, measured at the middle of the line.
 #[allow(clippy::too_many_arguments)]
-pub fn dashed(out: &mut Vec<DatumVertex>, view: &View, a: Vec3, b: Vec3, width: f32, on: f32, off: f32, color: [f32; 4]) {
+pub fn dashed(
+    out: &mut Vec<DatumVertex>,
+    view: &View,
+    a: Vec3,
+    b: Vec3,
+    width: f32,
+    on: f32,
+    off: f32,
+    color: [f32; 4],
+) {
     let length = a.distance(b);
     let px = view.px((a + b) * 0.5);
     let period = ((on + off) * px).max(length / MAX_DASHES);

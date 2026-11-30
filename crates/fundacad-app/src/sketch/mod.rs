@@ -100,7 +100,20 @@ impl Tool {
 
     /// The modify tools, which pick whole shapes.
     pub fn modifies(self) -> bool {
-        matches!(self, Tool::Trim | Tool::Offset | Tool::Extend | Tool::Break | Tool::Fillet | Tool::Chamfer | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale)
+        matches!(
+            self,
+            Tool::Trim
+                | Tool::Offset
+                | Tool::Extend
+                | Tool::Break
+                | Tool::Fillet
+                | Tool::Chamfer
+                | Tool::Mirror
+                | Tool::Move
+                | Tool::Copy
+                | Tool::Rotate
+                | Tool::Scale
+        )
     }
 
     /// FundaCAD 1's prompt for what the tool wants next, actionTables.ts SKETCH_PROMPTS.
@@ -426,13 +439,19 @@ impl Editor {
     }
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
-        self.cursor = Some(if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_)) || (self.tool.modifies() && !self.tool.transforms()) {
-            Snap::free(raw)
-        } else {
-            snap::snap(raw, &snap::candidates(&self.solved.entities), px_per_mm, self.snap_grid)
-        });
+        self.cursor = Some(
+            if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
+                || (self.tool.modifies() && !self.tool.transforms())
+            {
+                Snap::free(raw)
+            } else {
+                snap::snap(raw, &snap::candidates(&self.solved.entities), px_per_mm, self.snap_grid)
+            },
+        );
         if self.tool.modifies() {
-            self.hot = (self.offset.is_none() && !self.tool.transforms()).then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm)).flatten();
+            self.hot = (self.offset.is_none() && !self.tool.transforms())
+                .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
+                .flatten();
             self.offset_follow(raw);
         }
     }
@@ -504,12 +523,24 @@ impl Editor {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.dimension(&id)
             }
-            Tool::Constrain(kind) if picks::KINDS.contains(&kind) => self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm),
+            Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
+                self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm)
+            }
             Tool::Constrain(kind) => {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.rule_pick(kind, id)
             }
-            Tool::Trim | Tool::Offset | Tool::Extend | Tool::Break | Tool::Fillet | Tool::Chamfer | Tool::Mirror | Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => {
+            Tool::Trim
+            | Tool::Offset
+            | Tool::Extend
+            | Tool::Break
+            | Tool::Fillet
+            | Tool::Chamfer
+            | Tool::Mirror
+            | Tool::Move
+            | Tool::Copy
+            | Tool::Rotate
+            | Tool::Scale => {
                 let tol = snap::PIXEL_TOL / px_per_mm;
                 let hit = self.nearest(raw, tol);
                 self.modify_click(raw, hit, tol)
@@ -745,18 +776,18 @@ impl Editor {
             return None;
         }
         let on = !ids.iter().all(|id| self.is_construction(id));
-        for e in self.entities.iter_mut().filter(|e| e.get("id").and_then(Value::as_str).is_some_and(|id| ids.iter().any(|i| i == id))) {
+        for e in self
+            .entities
+            .iter_mut()
+            .filter(|e| e.get("id").and_then(Value::as_str).is_some_and(|id| ids.iter().any(|i| i == id)))
+        {
             if on {
                 e["construction"] = json!(true);
             } else if let Some(o) = e.as_object_mut() {
                 o.remove("construction");
             }
         }
-        Some(tr!(
-            "sketch.step.construction",
-            on = if on { "yes" } else { "no" },
-            name = self.names_of(&ids)
-        ))
+        Some(tr!("sketch.step.construction", on = if on { "yes" } else { "no" }, name = self.names_of(&ids)))
     }
 
     /// One shape's name, or how many shapes there are.
@@ -783,7 +814,12 @@ impl Editor {
         if i >= self.constraints.len() {
             return None;
         }
-        let rows = relations::constraint_rows(&self.entities, &self.constraints[i..=i], &Default::default(), &Default::default());
+        let rows = relations::constraint_rows(
+            &self.entities,
+            &self.constraints[i..=i],
+            &Default::default(),
+            &Default::default(),
+        );
         self.constraints.remove(i);
         self.resolve(false);
         Some(tr!("step.label.delete", n = 1, step = rows[0].name.clone()))
@@ -814,7 +850,9 @@ impl Editor {
                     .filter(|(k, _)| *k != "id" && *k != "type")
                     .any(|(_, v)| v.as_str().is_some_and(|s| s.split('~').next() == Some(base)))
                     || o.get("pairs").and_then(Value::as_array).is_some_and(|ps| {
-                        ps.iter().flat_map(|p| [&p["src"], &p["cpy"]]).any(|s| s.as_str().is_some_and(|s| s.split('~').next() == Some(base)))
+                        ps.iter()
+                            .flat_map(|p| [&p["src"], &p["cpy"]])
+                            .any(|s| s.as_str().is_some_and(|s| s.split('~').next() == Some(base)))
                     })
             })
         };
@@ -910,8 +948,6 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod glyphs_tests;
 #[cfg(test)]
 mod grid_tests;
@@ -919,3 +955,5 @@ mod grid_tests;
 mod palette_tests;
 #[cfg(test)]
 mod relations_tests;
+#[cfg(test)]
+mod tests;

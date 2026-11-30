@@ -16,7 +16,8 @@ fn the_groups_are_ribbon_defs_model() {
 #[test]
 fn every_tool_this_lane_built_is_on_the_rail() {
     let all: Vec<&str> = MODEL.iter().flat_map(leaves).map(|t| t.action).collect();
-    let missing: Vec<&str> = crate::tools::TOOLS.iter().map(|t| t.id).filter(|id| *id != "primitive" && !all.contains(id)).collect();
+    let missing: Vec<&str> =
+        crate::tools::TOOLS.iter().map(|t| t.id).filter(|id| *id != "primitive" && !all.contains(id)).collect();
     assert!(missing.is_empty(), "not on the rail: {missing:?}");
 }
 

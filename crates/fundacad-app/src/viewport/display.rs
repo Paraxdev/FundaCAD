@@ -4,18 +4,19 @@
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
-use std::cell::Cell;
 
 use gpui::Context;
 use serde::{Deserialize, Serialize};
 
 use super::camera::{Camera, PITCH_LIMIT};
+use super::studio::{Studio, Workspace};
 use super::Viewport;
 use crate::selection::Filter;
-use crate::sketch::palette::Palette;
 use crate::settings;
+use crate::sketch::palette::Palette;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -226,6 +227,8 @@ pub struct Display {
     pub projection: Projection,
     /// The Sketch Palette's switches, which the Snapping popover shows too.
     pub sketch: Palette,
+    pub workspace: Workspace,
+    pub studio: Studio,
 }
 
 const VIEW_MODE_KEY: &str = "viewMode";
@@ -246,6 +249,8 @@ impl Display {
             wireframe: false,
             projection: settings::read(PROJECTION_KEY).unwrap_or_default(),
             sketch: settings::read(SKETCH_KEY).unwrap_or_default(),
+            workspace: Workspace::Model,
+            studio: Studio::load(),
         }
     }
 
@@ -256,6 +261,7 @@ impl Display {
         settings::write(OVERLAYS_KEY, &self.overlays);
         settings::write(PROJECTION_KEY, &self.projection);
         settings::write(SKETCH_KEY, &self.sketch);
+        self.studio.save();
     }
 
     /// Whether an overlay draws: its own switch under the master one.

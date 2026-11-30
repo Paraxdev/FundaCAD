@@ -129,7 +129,9 @@ fn consented(dir: &Path, m: &Manifest) -> bool {
 pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
     let mut out: Vec<Found> = natives
         .iter()
-        .filter_map(|m| Manifest::parse(m).map_err(|e| log::warn!("a native plugin's manifest does not read: {e}")).ok())
+        .filter_map(|m| {
+            Manifest::parse(m).map_err(|e| log::warn!("a native plugin's manifest does not read: {e}")).ok()
+        })
         .map(|manifest| Found { manifest, dir: None, native: true, problem: None })
         .collect();
     for root in roots {
@@ -147,7 +149,14 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                 Ok(m) => m,
                 Err(why) => {
                     let id = if manifest::id_ok(&folder) { folder.clone() } else { "Unknown.Plugin".to_owned() };
-                    let m = Manifest { id, name: folder.clone(), version: "0".into(), kind: "panel".into(), enabled_by_default: true, ..Default::default() };
+                    let m = Manifest {
+                        id,
+                        name: folder.clone(),
+                        version: "0".into(),
+                        kind: "panel".into(),
+                        enabled_by_default: true,
+                        ..Default::default()
+                    };
                     out.push(Found { manifest: m, dir: Some(dir), native: false, problem: Some(why) });
                     continue;
                 }
@@ -165,10 +174,7 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                 }
                 Some(_) => {}
                 None => {
-                    let problem = manifest
-                        .geometry_wasm
-                        .is_none()
-                        .then(|| crate::i18n::t("plugins.engine.fc1Only"));
+                    let problem = manifest.geometry_wasm.is_none().then(|| crate::i18n::t("plugins.engine.fc1Only"));
                     out.push(Found { manifest, dir: Some(dir), native: false, problem });
                 }
             }
@@ -270,7 +276,11 @@ pub fn command(
     crate::commands::set_enabled(cx, id, move |cx| enabled(cx, plugin));
 }
 
-pub fn add_body_menu(cx: &mut App, plugin: &'static str, f: impl Fn(&Doc, &[String], &mut App) -> Vec<MenuRow> + 'static) {
+pub fn add_body_menu(
+    cx: &mut App,
+    plugin: &'static str,
+    f: impl Fn(&Doc, &[String], &mut App) -> Vec<MenuRow> + 'static,
+) {
     cx.default_global::<Host>().body_menus.push((plugin, Rc::new(f)));
 }
 

@@ -57,7 +57,10 @@ fn last(d: &Doc) -> Value {
 #[test]
 fn operation_is_new_until_something_makes_a_solid() {
     assert_eq!(operation(&doc(json!({}))), "new");
-    assert_eq!(operation(&doc(json!({"features": [rect_sketch("s1", "XY", false), {"id": "d1", "type": "datumPlane"}]}))), "new");
+    assert_eq!(
+        operation(&doc(json!({"features": [rect_sketch("s1", "XY", false), {"id": "d1", "type": "datumPlane"}]}))),
+        "new"
+    );
     let boxed = json!({"features": [{"id": "b1", "type": "box"}, rect_sketch("s1", "XY", false)]});
     assert_eq!(operation(&doc(boxed.clone())), "join");
     let mut d = doc(boxed);
@@ -214,7 +217,8 @@ fn sweep_follows_an_open_sketch_and_waits_for_a_path() {
     r.pick(&mut now, json!({"sketch": "s1", "point": [13.0, 5.0, 0.0]}), None).unwrap();
     assert_eq!(last(&now)["profile"], "s1");
     assert_eq!(r.missing(&now), Some("Draw a path sketch first".into()));
-    let d = doc(json!({"features": [path_sketch("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
+    let d =
+        doc(json!({"features": [path_sketch("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(vec![area("s2", [13.0, 0.0, 5.0])])).unwrap();
     assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": "p1"}));
     let picks = vec![Pick::Sketch { feature: "s1".into() }, Pick::Sketch { feature: "s2".into() }];
@@ -247,10 +251,15 @@ fn a_hole_takes_its_face_then_a_point_per_click() {
 
 #[test]
 fn a_face_picked_into_a_datum_plane_brings_its_plane_and_spot() {
-    let mut d = doc(json!({"features": [{"id": "f1", "type": "datumPlane", "plane": "XY", "offset": 10}, {"id": "f2", "type": "hole"}]}));
+    let mut d = doc(
+        json!({"features": [{"id": "f1", "type": "datumPlane", "plane": "XY", "offset": 10}, {"id": "f2", "type": "hole"}]}),
+    );
     let tilted = Pick::Face { body: "body1".into(), face: 2, point: [4.5, -3.0, 8.0], normal: [1.0, 0.0, 0.0] };
     after_pick(&mut d, "f1", "face", &tilted);
-    assert_eq!(d["features"][0]["plane"], json!({"origin": [4.5, -3.0, 8.0], "normal": [1.0, 0.0, 0.0], "xdir": [0.0, 1.0, 0.0]}));
+    assert_eq!(
+        d["features"][0]["plane"],
+        json!({"origin": [4.5, -3.0, 8.0], "normal": [1.0, 0.0, 0.0], "xdir": [0.0, 1.0, 0.0]})
+    );
     assert_eq!(d["features"][0]["at"], json!([4.5, -3.0, 8.0]));
     let before = d.clone();
     after_pick(&mut d, "f2", "face", &tilted);
@@ -278,7 +287,9 @@ fn a_click_near_a_hole_point_finds_the_nearest_within_reach() {
 
 #[test]
 fn a_waiting_datum_plane_takes_a_face_a_world_plane_or_a_datum_plane() {
-    let d = doc(json!({"features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "datumPlane", "plane": "XZ", "offset": 4}]}));
+    let d = doc(
+        json!({"features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "datumPlane", "plane": "XZ", "offset": 4}]}),
+    );
     let (mut r, mut now, s) = run_of(&d, "offset-plane", vec![]);
     let id = r.feature.clone();
     assert_eq!(s.arm(), Some(PLANE));
@@ -298,7 +309,10 @@ fn a_waiting_datum_plane_takes_a_face_a_world_plane_or_a_datum_plane() {
     assert_eq!(r.missing(&now), None);
     r.set_arm(&mut now, Some(PLANE));
     r.pick(&mut now, json!({"plane": "f2"}), None).unwrap();
-    assert_eq!(last(&now), json!({"type": "datumPlane", "offset": 10.0, "name": "Offset plane", "plane": "XY", "planeId": "f2"}));
+    assert_eq!(
+        last(&now),
+        json!({"type": "datumPlane", "offset": 10.0, "name": "Offset plane", "plane": "XY", "planeId": "f2"})
+    );
     r.set_arm(&mut now, Some(PLANE));
     r.pick(&mut now, json!({"plane": "YZ"}), None).unwrap();
     assert_eq!(last(&now), json!({"type": "datumPlane", "offset": 10.0, "name": "Offset plane", "plane": "YZ"}));

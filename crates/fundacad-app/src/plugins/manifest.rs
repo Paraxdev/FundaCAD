@@ -70,9 +70,10 @@ pub fn same_id(a: &str, b: &str) -> bool {
 fn strings(v: &Value, key: &str) -> Result<Vec<String>, String> {
     match v.get(key) {
         None => Ok(Vec::new()),
-        Some(Value::Array(a)) => {
-            a.iter().map(|x| x.as_str().map(str::to_owned).ok_or(format!("{key} holds a value that is not text"))).collect()
-        }
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|x| x.as_str().map(str::to_owned).ok_or(format!("{key} holds a value that is not text")))
+            .collect(),
         Some(_) => Err(format!("{key} is not a list")),
     }
 }
@@ -111,7 +112,8 @@ fn translations(v: Option<&Value>) -> BTreeMap<String, Translation> {
         if out.len() >= MAX_TRANSLATIONS {
             break;
         }
-        let ok_code = !code.is_empty() && code.len() <= 16 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        let ok_code =
+            !code.is_empty() && code.len() <= 16 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
         let line = |k: &str| {
             entry
                 .get(k)

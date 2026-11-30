@@ -5,7 +5,10 @@ use std::collections::{HashMap, HashSet};
 use fundacad_core::schema::sketch::SketchEntity;
 use fundacad_sketch::compile::constraint_index_of;
 use fundacad_sketch::geom::v;
-use fundacad_sketch::{compile_and_solve, resolve_entities, solve_keeping_axes, shape_freedom, write_back, Constraint, DragReq, Entity, Freedom, SolveOpts};
+use fundacad_sketch::{
+    compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragReq, Entity,
+    Freedom, SolveOpts,
+};
 use glam::DVec2;
 use serde_json::{Map, Value};
 

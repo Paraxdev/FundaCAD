@@ -274,7 +274,11 @@ pub fn tune_groups(doc: &Doc) -> Vec<Group> {
             .map(|(name, d)| Row {
                 name: name.clone(),
                 value: d.get("value").and_then(Value::as_f64).unwrap_or(0.0),
-                control: Control::read(d.get("control")).unwrap_or(Control::Number { min: None, max: None, step: None }),
+                control: Control::read(d.get("control")).unwrap_or(Control::Number {
+                    min: None,
+                    max: None,
+                    step: None,
+                }),
                 editable: is_plain_number(d.get("expr").and_then(Value::as_str).unwrap_or_default()),
                 problem: control_problem(d),
                 unit: unit_label(d),
@@ -304,11 +308,9 @@ pub fn convert_control(from: Option<&Control>, kind: &str, value: f64) -> Option
             Some(Control::Choice(cs)) => Control::Choice(cs.clone()),
             _ => Control::Choice(vec![Choice { label: spell(value), value }]),
         },
-        "slider" => Control::Slider {
-            min: min.unwrap_or(value.min(0.0)),
-            max: max.unwrap_or((value * 2.0).max(1.0)),
-            step,
-        },
+        "slider" => {
+            Control::Slider { min: min.unwrap_or(value.min(0.0)), max: max.unwrap_or((value * 2.0).max(1.0)), step }
+        }
         "number" => Control::Number { min, max, step },
         _ => return None,
     })

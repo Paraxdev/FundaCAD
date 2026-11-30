@@ -33,7 +33,8 @@ fn a_control_keeps_its_value_in_range_and_on_step() {
     assert_eq!(clamp_to_control(Some(&slider), 9.), 5.);
     assert_eq!(clamp_to_control(Some(&slider), -3.), 1.);
     assert_eq!(clamp_to_control(Some(&Control::Toggle), 0.2), 1.);
-    let choice = Control::Choice(vec![Choice { label: "a".into(), value: 2. }, Choice { label: "b".into(), value: 6. }]);
+    let choice =
+        Control::Choice(vec![Choice { label: "a".into(), value: 2. }, Choice { label: "b".into(), value: 6. }]);
     assert_eq!(clamp_to_control(Some(&choice), 4.5), 6.);
     let step = Control::Number { min: None, max: None, step: Some(0.1) };
     assert_eq!(clamp_to_control(Some(&step), 0.30000000000000004), 0.3);
@@ -82,7 +83,10 @@ fn a_control_round_trips_as_fundacad_1_writes_it() {
     assert_eq!(c.to_json(), json!({"kind": "slider", "min": 0, "max": 10, "step": 0.5}));
     let mut d = doc();
     set_control(&mut d, "wall", Some(&Control::Choice(vec![Choice { label: "thin".into(), value: 1. }]))).unwrap();
-    assert_eq!(d["paramDefs"]["wall"]["control"], json!({"kind": "choice", "choices": [{"label": "thin", "value": 1}]}));
+    assert_eq!(
+        d["paramDefs"]["wall"]["control"],
+        json!({"kind": "choice", "choices": [{"label": "thin", "value": 1}]})
+    );
     set_control(&mut d, "wall", None).unwrap();
     assert!(d["paramDefs"]["wall"].get("control").is_none());
 }
@@ -117,10 +121,10 @@ fn a_configuration_captures_applies_and_drifts() {
 #[test]
 fn a_configuration_naming_a_lost_parameter_changes_nothing() {
     let mut d = doc();
-    d["paramExtras"].as_object_mut().unwrap().insert(
-        "configurations".into(),
-        json!([{"id": "k", "name": "Old", "values": {"wall": "3", "gone": "1"}}]),
-    );
+    d["paramExtras"]
+        .as_object_mut()
+        .unwrap()
+        .insert("configurations".into(), json!([{"id": "k", "name": "Old", "values": {"wall": "3", "gone": "1"}}]));
     let before = d.clone();
     let e = apply_configuration(&mut d, "k").unwrap_err();
     assert!(e.contains("gone"), "{e}");

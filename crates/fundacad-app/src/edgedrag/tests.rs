@@ -50,12 +50,24 @@ fn the_verdict_refuses_past_a_refusal_without_asking() {
 
 #[test]
 fn a_refused_drag_commits_what_is_shown_or_nothing() {
-    assert_eq!(commit_decision(5.0, Verdict::Refused, false, Some(2.0), false), Commit::Commit { value: 2.0, unverified: false });
+    assert_eq!(
+        commit_decision(5.0, Verdict::Refused, false, Some(2.0), false),
+        Commit::Commit { value: 2.0, unverified: false }
+    );
     assert_eq!(commit_decision(5.0, Verdict::Refused, false, None, false), Commit::Cancel);
     assert_eq!(commit_decision(5.0, Verdict::Refused, false, Some(2.0), true), Commit::Stay);
-    assert_eq!(commit_decision(2.0, Verdict::Unknown, true, Some(2.0), false), Commit::Commit { value: 2.0, unverified: false });
-    assert_eq!(commit_decision(3.0, Verdict::Unknown, false, Some(2.0), false), Commit::Commit { value: 3.0, unverified: true });
-    assert_eq!(commit_decision(1.0, Verdict::Builds, false, Some(2.0), false), Commit::Commit { value: 1.0, unverified: false });
+    assert_eq!(
+        commit_decision(2.0, Verdict::Unknown, true, Some(2.0), false),
+        Commit::Commit { value: 2.0, unverified: false }
+    );
+    assert_eq!(
+        commit_decision(3.0, Verdict::Unknown, false, Some(2.0), false),
+        Commit::Commit { value: 3.0, unverified: true }
+    );
+    assert_eq!(
+        commit_decision(1.0, Verdict::Builds, false, Some(2.0), false),
+        Commit::Commit { value: 1.0, unverified: false }
+    );
 }
 
 #[test]
@@ -64,13 +76,12 @@ fn a_too_large_blend_says_what_it_fits_up_to() {
     assert_eq!(one, "Radius too large for the faces around this edge, it fits up to 4.99 mm");
     let older = refusal_reason(Treatment::Chamfer, 2, None, "use a smaller value");
     assert_eq!(older, "Distance too large for the faces around these edges");
-    let pair = refusal_reason(
-        Treatment::Chamfer,
-        1,
-        Some("blendTooLarge"),
-        "It fits up to 3.99mm with distance 2 at 9.97mm",
+    let pair =
+        refusal_reason(Treatment::Chamfer, 1, Some("blendTooLarge"), "It fits up to 3.99mm with distance 2 at 9.97mm");
+    assert_eq!(
+        pair,
+        "Distance too large for the faces around this edge, it fits up to 3.99 mm with distance 2 at 9.97 mm"
     );
-    assert_eq!(pair, "Distance too large for the faces around this edge, it fits up to 3.99 mm with distance 2 at 9.97 mm");
 }
 
 #[test]
@@ -79,8 +90,14 @@ fn other_refusals_never_say_go_smaller() {
     assert_eq!(smooth, "This edge is already smooth, there is no corner to round");
     assert!(refusal_reason(Treatment::Chamfer, 2, Some("edgeIsSeam"), "x").starts_with("These edges are a seam"));
     assert!(refusal_reason(Treatment::Fillet, 1, Some("blendHasNoEnd"), "x").starts_with("No fillet size works"));
-    assert_eq!(refusal_reason(Treatment::Chamfer, 1, Some("blendFoldsOver"), "x"), "At this size the chamfer folds back over the model");
-    assert_eq!(refusal_reason(Treatment::Fillet, 1, None, "Fillet failed on f3: the faces do not meet"), "the faces do not meet");
+    assert_eq!(
+        refusal_reason(Treatment::Chamfer, 1, Some("blendFoldsOver"), "x"),
+        "At this size the chamfer folds back over the model"
+    );
+    assert_eq!(
+        refusal_reason(Treatment::Fillet, 1, None, "Fillet failed on f3: the faces do not meet"),
+        "the faces do not meet"
+    );
 }
 
 #[test]
@@ -219,5 +236,8 @@ fn enter_waits_only_for_an_unanswered_unknown_value() {
 #[test]
 fn a_typed_refusal_stays_open_and_a_dragged_one_falls_back() {
     assert_eq!(commit_decision(9.0, Verdict::Refused, false, Some(2.0), true), Commit::Stay);
-    assert_eq!(commit_decision(9.0, Verdict::Refused, false, Some(2.0), false), Commit::Commit { value: 2.0, unverified: false });
+    assert_eq!(
+        commit_decision(9.0, Verdict::Refused, false, Some(2.0), false),
+        Commit::Commit { value: 2.0, unverified: false }
+    );
 }

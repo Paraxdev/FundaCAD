@@ -9,9 +9,9 @@ use serde_json::{Map, Value};
 use super::pick::{self, Hit};
 use super::Viewport;
 use crate::inspect::measure::{self, Probe};
+use crate::inspect::section::{self, Section};
 use crate::inspect::{isolate, overhang};
 use crate::items;
-use crate::inspect::section::{self, Section};
 use crate::selection::Pick;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +163,9 @@ impl Viewport {
     /// Isolate `keep`, or with None show every body, as one eye step in the document like the Items browser's.
     pub fn set_isolate(&mut self, keep: Option<Vec<String>>, cx: &mut Context<Self>) {
         let eyes = self.body_eyes();
-        let kept = keep.as_ref().and_then(|k| super::scene::bodies_box(self.built.iter().filter(|b| k.contains(&b.id)).map(|b| &**b)));
+        let kept = keep
+            .as_ref()
+            .and_then(|k| super::scene::bodies_box(self.built.iter().filter(|b| k.contains(&b.id)).map(|b| &**b)));
         let (changes, label) = match &keep {
             Some(keep) => (items::show_only(&eyes, keep), "rail.isolate"),
             None => (items::all(eyes.into_keys(), true), "command.showAllBodies"),
@@ -242,7 +244,12 @@ impl Viewport {
         self.inspect.card == Some(Card::Measure) || self.inspect.section_face
     }
 
-    pub(super) fn inspect_click(&mut self, face: Option<Pick>, edge: Option<(usize, usize, Pick)>, cx: &mut Context<Self>) {
+    pub(super) fn inspect_click(
+        &mut self,
+        face: Option<Pick>,
+        edge: Option<(usize, usize, Pick)>,
+        cx: &mut Context<Self>,
+    ) {
         if self.inspect.section_face {
             if let Some(Pick::Face { point, normal, .. }) = face {
                 let s = Section::on_face(Vec3::from(point), Vec3::from(normal));
@@ -251,7 +258,9 @@ impl Viewport {
             return;
         }
         let probe = match (edge, face) {
-            (Some((bi, ei, _)), _) => self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe),
+            (Some((bi, ei, _)), _) => {
+                self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe)
+            }
             (None, Some(Pick::Face { body, face, .. })) => self
                 .scene
                 .body_index(&body)
@@ -282,7 +291,9 @@ impl Viewport {
                 }
                 let reply = match answer {
                     Ok(m) => match m.get("error") {
-                        Some(e) => Asked::Failed(e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string)),
+                        Some(e) => Asked::Failed(
+                            e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string),
+                        ),
                         None => Asked::Done(m),
                     },
                     Err(r) => Asked::Failed(r.message),
@@ -344,7 +355,8 @@ impl Viewport {
                 dot(pb, 3.0, window);
             }
         }
-        let marker = (self.inspect.card == Some(Card::Properties)).then(|| self.properties().centre_of_mass()).flatten();
+        let marker =
+            (self.inspect.card == Some(Card::Properties)).then(|| self.properties().centre_of_mass()).flatten();
         if let Some(c) = marker.and_then(at) {
             stroke(vec![point(c.x - px(8.), c.y), point(c.x + px(8.), c.y)], 2.0, window);
             stroke(vec![point(c.x, c.y - px(8.)), point(c.x, c.y + px(8.))], 2.0, window);

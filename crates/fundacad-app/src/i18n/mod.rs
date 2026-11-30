@@ -276,8 +276,8 @@ fn system_tags() -> Vec<String> {
 
 #[cfg(windows)]
 fn windows_ui_languages() -> Option<Vec<String>> {
-    use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
     use windows::core::PWSTR;
+    use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
     let (mut count, mut len) = (0u32, 0u32);
     unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut len) }.ok()?;
     let mut buf = vec![0u16; len as usize];

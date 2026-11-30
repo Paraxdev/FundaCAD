@@ -110,8 +110,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         return;
     }
     let restore = window.focused(cx);
-    let entity =
-        cx.new(|cx| PrefsWindow {
+    let entity = cx.new(|cx| PrefsWindow {
         page,
         focus: cx.focus_handle(),
         restore,
@@ -360,11 +359,21 @@ impl PrefsWindow {
         });
         let readout = format!("{} s", (nav.smooth_time * 1000.).round() / 1000.);
         let mut cards = vec![
-            card(t_, format!("{}  {readout}", t("prefs.smoothing.title")), Some(t("prefs.smoothing.hint")), row(smooth)),
+            card(
+                t_,
+                format!("{}  {readout}", t("prefs.smoothing.title")),
+                Some(t("prefs.smoothing.hint")),
+                row(smooth),
+            ),
             card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
             card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
             card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.orbitPivot.hintDrag")), row(pivots)),
-            card(t_, None::<String>, Some(t("prefs.notYet")), off(checkbox(t_, "inertia", t("prefs.inertia.title"), false))),
+            card(
+                t_,
+                None::<String>,
+                Some(t("prefs.notYet")),
+                off(checkbox(t_, "inertia", t("prefs.inertia.title"), false)),
+            ),
         ];
         cards.extend(radial_cards(t_));
         cards
@@ -419,7 +428,8 @@ impl PrefsWindow {
             .child(hint(t_, t("prefs.mcp.liveHint")))
             .child(hint(t_, t("prefs.mcp.liveNotYet")))
             .into_any_element();
-        let status = text(t_, FS_SMALL).text_color(t_.text_dim).child(t("prefs.mcp.statusNotShared")).into_any_element();
+        let status =
+            text(t_, FS_SMALL).text_color(t_.text_dim).child(t("prefs.mcp.statusNotShared")).into_any_element();
         let connect = match mcp::server_path() {
             None => hint(t_, tr!("prefs.mcp.notFound", name = mcp::exe_name())),
             Some(server) => {
@@ -530,8 +540,11 @@ impl Render for PrefsWindow {
                 .child(page.label());
             // `.prefs-nav-btn`: the hover wash, and the accent tint with its edge on the open one.
             motion::hover(("tab-bg", i), el, move |d, m| {
-                d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover * (1. - m.on)), tint, m.on))
-                    .border_color(mix(Rgb::TRANSPARENT, edge, m.on))
+                d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover * (1. - m.on)), tint, m.on)).border_color(mix(
+                    Rgb::TRANSPARENT,
+                    edge,
+                    m.on,
+                ))
             })
             .on(on)
             .on_click(cx.listener(move |this, _, w, cx| {

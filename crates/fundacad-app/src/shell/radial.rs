@@ -69,9 +69,7 @@ pub fn ring_of<T>(ids: &[String], make: impl Fn(&str) -> Option<T>, more: impl F
 fn items(viewport: &Entity<Viewport>, cx: &App) -> Vec<RadialItem> {
     let v = viewport.read(cx);
     let ids = prefs::items(prefs::context_of(v.sketching(), v.selection().picks.len()));
-    let make = |id: &str| {
-        commands::registered(cx, id).then(|| RadialItem::new(MenuItem::command(cx, id), icon_of(id)))
-    };
+    let make = |id: &str| commands::registered(cx, id).then(|| RadialItem::new(MenuItem::command(cx, id), icon_of(id)));
     ring_of(&ids, make, |rest| RadialItem::group("More", Some("more"), rest))
 }
 

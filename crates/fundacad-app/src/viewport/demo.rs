@@ -43,10 +43,14 @@ pub async fn run(this: WeakEntity<Viewport>, cx: &mut AsyncApp, travel: f64) {
         cx.background_executor().timer(FRAME).await;
         let Ok(now) = this.update(cx, |v, _| {
             let back = match press {
-                true => v.doc().is_some_and(|d| !d["features"].as_array().is_some_and(|fs| {
-                    fs.iter().any(|f| f["id"].as_str() == Some(&first.feature))
-                })),
-                false => v.candidate(wanted.as_deref(), false).is_some_and(|(_, g)| (g.start - first.start).abs() < 1e-9),
+                true => v.doc().is_some_and(|d| {
+                    !d["features"]
+                        .as_array()
+                        .is_some_and(|fs| fs.iter().any(|f| f["id"].as_str() == Some(&first.feature)))
+                }),
+                false => {
+                    v.candidate(wanted.as_deref(), false).is_some_and(|(_, g)| (g.start - first.start).abs() < 1e-9)
+                }
             };
             back.then(|| v.can_undo())
         }) else {

@@ -143,14 +143,16 @@ impl Editor {
         let (a, ai) = picked[0].clone();
         if kind == "coincident" {
             if let Some((b, bi)) = ep {
-                return (b != a).then(|| self.add_pick(json!({"type": "coincident", "e1": a, "p1": ai, "e2": b, "p2": bi})));
+                return (b != a)
+                    .then(|| self.add_pick(json!({"type": "coincident", "e1": a, "p1": ai, "e2": b, "p2": bi})));
             }
             let curve = self.nearest(p, tol).filter(|c| base(c) != a && self.curve_kind(c).is_some())?;
             return Some(self.add_pick(json!({"type": "pointOnCurve", "e": a, "p": ai, "curve": curve})));
         }
         let line = self.nearest(p, tol).filter(|l| self.curve_kind(l) == Some(Kind::Line))?;
         if kind == "midpoint" {
-            return (base(&line) != a).then(|| self.add_pick(json!({"type": "midpoint", "e": a, "p": ai, "line": line})));
+            return (base(&line) != a)
+                .then(|| self.add_pick(json!({"type": "midpoint", "e": a, "p": ai, "line": line})));
         }
         let (b, bi) = picked[1].clone();
         Some(self.add_pick(json!({"type": "symmetric", "e1": a, "p1": ai, "e2": b, "p2": bi, "line": line})))
@@ -173,7 +175,10 @@ impl Editor {
     pub fn pick_key(&mut self, kind: &'static str) -> Option<String> {
         let sel = self.single();
         if self.tool == Tool::Select && kind == "fix" {
-            let at = sel.as_deref().and_then(|s| self.solved_entity(s)).and_then(|e| whole_fix_point(e).map(|k| (e.id().to_string(), k)));
+            let at = sel
+                .as_deref()
+                .and_then(|s| self.solved_entity(s))
+                .and_then(|e| whole_fix_point(e).map(|k| (e.id().to_string(), k)));
             if let Some((e, k)) = at {
                 return Some(self.add_pick(json!({"type": "fix", "e": e, "p": k})));
             }
@@ -198,8 +203,12 @@ impl Editor {
         self.constraints.push(c);
         self.resolve(true);
         let last = self.constraints.len() - 1;
-        let rows =
-            relations::constraint_rows(&self.entities, &self.constraints[last..], &Default::default(), &Default::default());
+        let rows = relations::constraint_rows(
+            &self.entities,
+            &self.constraints[last..],
+            &Default::default(),
+            &Default::default(),
+        );
         let kind = self.constraints[last]["type"].as_str().unwrap_or_default().to_string();
         tr!("step.label.add", step = rows.first().map(|r| r.name.clone()).unwrap_or(kind))
     }

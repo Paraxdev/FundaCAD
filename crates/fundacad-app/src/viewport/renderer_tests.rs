@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use super::{body_cap, cap_quad, hatch, straddles, stretched};
+use super::{body_cap, cap_quad, hatch, straddles, stretched, Uniforms};
 
 #[test]
 fn the_cap_sits_on_the_plane_and_covers_the_box() {
@@ -73,10 +73,48 @@ fn the_viewport_shader_validates() {
 }
 
 #[test]
+fn the_uniforms_match_the_shader_field_for_field() {
+    use gpui_wgpu::wgpu::naga;
+    use std::mem::offset_of;
+    let module = naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader.wgsl parses");
+    let (members, span) = module
+        .types
+        .iter()
+        .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
+            (Some(n), naga::TypeInner::Struct { members, span }) if n == "Uniforms" => Some((members.clone(), *span)),
+            _ => None,
+        })
+        .expect("shader.wgsl has Uniforms");
+    let rust = [
+        ("view_proj", offset_of!(Uniforms, view_proj)),
+        ("eye", offset_of!(Uniforms, eye)),
+        ("encode_srgb", offset_of!(Uniforms, encode_srgb)),
+        ("clip", offset_of!(Uniforms, clip)),
+        ("shade", offset_of!(Uniforms, shade)),
+        ("hatch", offset_of!(Uniforms, hatch)),
+        ("view_up", offset_of!(Uniforms, view_up)),
+        ("look", offset_of!(Uniforms, look)),
+        ("edge", offset_of!(Uniforms, edge)),
+        ("grid", offset_of!(Uniforms, grid)),
+        ("grid_cell", offset_of!(Uniforms, grid) + 16),
+        ("grid_minor", offset_of!(Uniforms, grid_minor)),
+        ("grid_major", offset_of!(Uniforms, grid_major)),
+        ("edge_faint", offset_of!(Uniforms, edge_faint)),
+        ("line", offset_of!(Uniforms, line)),
+        ("light", offset_of!(Uniforms, light)),
+    ];
+    let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
+    let rust: Vec<_> = rust.iter().map(|(n, o)| (n.to_string(), *o)).collect();
+    assert_eq!(wgsl, rust);
+    assert_eq!(span as usize, std::mem::size_of::<Uniforms>());
+}
+
+#[test]
 fn see_through_bodies_draw_farthest_first() {
     use super::back_to_front;
     let eye = Vec3::new(0.0, -100.0, 0.0);
-    let view_proj = glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0) * glam::Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
+    let view_proj =
+        glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0) * glam::Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
     let at = |y: f32| (Vec3::new(-1.0, y - 1.0, -1.0), Vec3::new(1.0, y + 1.0, 1.0));
     assert_eq!(back_to_front(view_proj, &[at(0.0), at(40.0), at(-50.0)]), vec![1, 0, 2]);
     assert_eq!(back_to_front(view_proj, &[at(-50.0), at(-50.0)]), vec![0, 1]);

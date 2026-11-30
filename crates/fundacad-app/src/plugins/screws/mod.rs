@@ -224,7 +224,9 @@ impl Render for Library {
             .flex()
             .items_center()
             .justify_between()
-            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(i18n::t("screws.panel.title")))
+            .child(
+                text(t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(i18n::t("screws.panel.title")),
+            )
             .child(icon_button(t, "fasteners-close", "close", 28., 14., t.text_mute).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.open = false;
@@ -237,10 +239,12 @@ impl Render for Library {
             body = body
                 .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(name))
                 .child(Self::spec_lines(t, spec))
-                .child(pill(t, "fasteners-back", &i18n::t("screws.panel.catalogue"), false).on_click(cx.listener(|this, _, _, cx| {
-                    this.document_spec = None;
-                    cx.notify();
-                })));
+                .child(pill(t, "fasteners-back", &i18n::t("screws.panel.catalogue"), false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.document_spec = None;
+                        cx.notify();
+                    },
+                )));
         } else {
             let present: Vec<(String, &'static str)> = catalogue::CATEGORY_ORDER
                 .into_iter()
@@ -251,9 +255,18 @@ impl Render for Library {
             let fams: Vec<(String, String)> = catalogue::families()
                 .iter()
                 .filter(|f| catalogue::category(f) == self.category)
-                .map(|f| (format!("{} {}", catalogue::standard(f), catalogue::name(f)), catalogue::family_id(f).to_owned()))
+                .map(|f| {
+                    (format!("{} {}", catalogue::standard(f), catalogue::name(f)), catalogue::family_id(f).to_owned())
+                })
                 .collect();
-            body = body.child(self.chips(t, "fam", fams, Some(self.choice.family.clone()), |l, id| l.pick_family(&id), cx));
+            body = body.child(self.chips(
+                t,
+                "fam",
+                fams,
+                Some(self.choice.family.clone()),
+                |l, id| l.pick_family(&id),
+                cx,
+            ));
             if let Some(f) = catalogue::family(&self.choice.family) {
                 let sizes: Vec<(String, String)> =
                     catalogue::sizes(f).into_iter().map(|s| (s.to_owned(), s.to_owned())).collect();
@@ -273,19 +286,22 @@ impl Render for Library {
                 let lengths: Vec<(String, u64)> = catalogue::lengths(f, &self.choice.size)
                     .into_iter()
                     .map(|l| {
-                        let label = if inch { format!("{}\"", catalogue::format_inch(l)) } else { catalogue::js_number(l) };
+                        let label =
+                            if inch { format!("{}\"", catalogue::format_inch(l)) } else { catalogue::js_number(l) };
                         (label, l.to_bits())
                     })
                     .collect();
                 if !lengths.is_empty() {
-                    body = body.child(text(t, FS_MICRO).text_color(t.text_mute).child(i18n::t("screws.field.length"))).child(self.chips(
-                        t,
-                        "len",
-                        lengths,
-                        self.choice.length.map(f64::to_bits),
-                        |l, bits| l.settle_length(Some(f64::from_bits(bits))),
-                        cx,
-                    ));
+                    body = body
+                        .child(text(t, FS_MICRO).text_color(t.text_mute).child(i18n::t("screws.field.length")))
+                        .child(self.chips(
+                            t,
+                            "len",
+                            lengths,
+                            self.choice.length.map(f64::to_bits),
+                            |l, bits| l.settle_length(Some(f64::from_bits(bits))),
+                            cx,
+                        ));
                 }
                 let drives = catalogue::drives(f);
                 if drives.len() > 1 {
@@ -300,10 +316,24 @@ impl Render for Library {
                         .map(|p| (catalogue::designation(f, &self.choice.size, *p), p.to_bits()))
                         .collect();
                     let on = self.choice.pitch.or(pitches.first().copied()).map(f64::to_bits);
-                    body = body.child(self.chips(t, "pitch", items, on, |l, p| l.choice.pitch = Some(f64::from_bits(p)), cx));
+                    body = body.child(self.chips(
+                        t,
+                        "pitch",
+                        items,
+                        on,
+                        |l, p| l.choice.pitch = Some(f64::from_bits(p)),
+                        cx,
+                    ));
                 }
                 let thread = vec![(i18n::t("screws.label.plain"), false), (i18n::t("screws.thread.modelled"), true)];
-                body = body.child(self.chips(t, "thread", thread, Some(self.choice.modelled), |l, m| l.choice.modelled = m, cx));
+                body = body.child(self.chips(
+                    t,
+                    "thread",
+                    thread,
+                    Some(self.choice.modelled),
+                    |l, m| l.choice.modelled = m,
+                    cx,
+                ));
             }
             match catalogue::expand(&self.choice) {
                 Ok(spec) => {
@@ -327,7 +357,9 @@ impl Render for Library {
                                 .child(i18n::t(if busy { "screws.panel.insertBusy" } else { "screws.panel.insert" }))
                                 .when(!busy, |d| {
                                     d.on_click(cx.listener(|this, _, _, cx| this.insert(cx)))
-                                        .on_drag(self.carried(spec.clone()), |c, _, _, cx| cx.new(|_| Ghost(c.label.clone())))
+                                        .on_drag(self.carried(spec.clone()), |c, _, _, cx| {
+                                            cx.new(|_| Ghost(c.label.clone()))
+                                        })
                                 }),
                         );
                 }

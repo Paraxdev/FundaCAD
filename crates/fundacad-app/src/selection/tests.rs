@@ -79,12 +79,89 @@ fn writes_nearest_selectors() {
 fn the_filter_decides_what_a_click_takes() {
     let none = Selection::default();
     let body = Pick::Body { body: "b1".into() };
-    assert_eq!(resolve(Filter::Faces, &none, Some(face("b1", 2)), Some(edge("b1", 4))), Some(edge("b1", 4)));
-    assert_eq!(resolve(Filter::Faces, &none, Some(face("b1", 2)), None), Some(face("b1", 2)));
-    assert_eq!(resolve(Filter::Faces, &none, None, None), None);
-    assert_eq!(resolve(Filter::Bodies, &none, Some(face("b1", 2)), Some(edge("b1", 4))), Some(body.clone()));
-    assert_eq!(resolve(Filter::Auto, &none, Some(face("b1", 2)), None), Some(body.clone()));
+    assert_eq!(
+        resolve(Filter::Faces, &none, Some(face("b1", 2)), Some(edge("b1", 4)), false, false),
+        Some(edge("b1", 4))
+    );
+    assert_eq!(resolve(Filter::Faces, &none, Some(face("b1", 2)), None, false, false), Some(face("b1", 2)));
+    assert_eq!(resolve(Filter::Faces, &none, None, None, false, false), None);
+    assert_eq!(
+        resolve(Filter::Bodies, &none, Some(face("b1", 2)), Some(edge("b1", 4)), false, false),
+        Some(body.clone())
+    );
+    assert_eq!(resolve(Filter::Auto, &none, Some(face("b1", 2)), None, false, false), Some(body.clone()));
     let picked = Selection { picks: vec![body.clone()] };
-    assert_eq!(resolve(Filter::Auto, &picked, Some(face("b1", 2)), None), Some(face("b1", 2)));
-    assert_eq!(resolve(Filter::Auto, &picked, Some(face("b2", 2)), None), Some(Pick::Body { body: "b2".into() }));
+    assert_eq!(resolve(Filter::Auto, &picked, Some(face("b1", 2)), None, false, false), Some(face("b1", 2)));
+    assert_eq!(
+        resolve(Filter::Auto, &picked, Some(face("b2", 2)), None, false, false),
+        Some(Pick::Body { body: "b2".into() })
+    );
+}
+
+#[test]
+fn the_default_takes_the_body_then_its_faces() {
+    assert_eq!(Filter::default(), Filter::Auto);
+    let none = Selection::default();
+    let body = |b: &str| Pick::Body { body: b.into() };
+    assert_eq!(
+        resolve(Filter::Auto, &none, Some(face("b1", 2)), Some(edge("b1", 4)), false, false),
+        Some(edge("b1", 4)),
+        "an edge is taken straight away"
+    );
+    let drilled = Selection { picks: vec![face("b1", 2)] };
+    assert_eq!(resolve(Filter::Auto, &drilled, Some(face("b1", 3)), None, false, false), Some(face("b1", 3)));
+    assert_eq!(resolve(Filter::Auto, &drilled, Some(face("b2", 3)), None, false, false), Some(body("b2")));
+    assert_eq!(
+        resolve(Filter::Auto, &drilled, Some(face("b2", 3)), None, true, false),
+        Some(face("b2", 3)),
+        "adding to faces adds a face"
+    );
+    let whole = Selection { picks: vec![body("b1")] };
+    assert_eq!(
+        resolve(Filter::Auto, &whole, Some(face("b1", 2)), None, true, false),
+        Some(body("b1")),
+        "adding on a chosen body toggles it"
+    );
+    assert_eq!(resolve(Filter::Auto, &whole, Some(face("b2", 2)), None, true, false), Some(body("b2")));
+}
+
+#[test]
+fn a_cursor_that_dwelt_on_a_body_takes_the_face_under_it() {
+    let none = Selection::default();
+    assert_eq!(resolve(Filter::Auto, &none, Some(face("b1", 2)), None, false, true), Some(face("b1", 2)));
+    let whole = Selection { picks: vec![Pick::Body { body: "b2".into() }] };
+    assert_eq!(resolve(Filter::Auto, &whole, Some(face("b1", 2)), None, true, true), Some(face("b1", 2)));
+    assert_eq!(
+        resolve(Filter::Bodies, &none, Some(face("b1", 2)), None, false, true),
+        Some(Pick::Body { body: "b1".into() })
+    );
+}
+
+#[test]
+fn bodies_and_faces_or_edges_never_share_a_selection() {
+    let body = |b: &str| Pick::Body { body: b.into() };
+    let mut s = Selection { picks: vec![face("b1", 2), edge("b1", 4)] };
+    s.click(Some(body("b2")), CTRL);
+    assert_eq!(s.picks, vec![body("b2")]);
+    s.click(Some(face("b2", 1)), SHIFT);
+    assert_eq!(s.picks, vec![face("b2", 1)]);
+    s.click(Some(body("b3")), SHIFT);
+    s.click(Some(edge("b3", 0)), CTRL);
+    assert_eq!(s.picks, vec![edge("b3", 0)]);
+    let mut s = Selection { picks: vec![Pick::Plane { id: "XY".into() }, face("b1", 2)] };
+    s.click(Some(body("b1")), CTRL);
+    assert_eq!(s.picks, vec![Pick::Plane { id: "XY".into() }, body("b1")], "only faces and edges give way to a body");
+}
+
+#[test]
+fn shift_or_ctrl_on_a_chosen_body_deselects_it() {
+    let body = |b: &str| Pick::Body { body: b.into() };
+    for mods in [SHIFT, CTRL] {
+        let mut s = Selection { picks: vec![body("b1"), body("b2")] };
+        s.click(Some(body("b1")), mods);
+        assert_eq!(s.picks, vec![body("b2")]);
+    }
+    let mut s = Selection { picks: vec![body("b1")] };
+    s.click(Some(body("b2")), SHIFT);
+    assert_eq!(s.picks, vec![body("b1"), body("b2")]);
 }

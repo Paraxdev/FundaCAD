@@ -3,7 +3,13 @@ use serde_json::json;
 use super::*;
 
 fn row(name: &str, expr: &str, value: &str) -> Row {
-    let unit = if value.ends_with(" mm") { "mm" } else if value.ends_with('\u{b0}') { "deg" } else { "count" };
+    let unit = if value.ends_with(" mm") {
+        "mm"
+    } else if value.ends_with('\u{b0}') {
+        "deg"
+    } else {
+        "count"
+    };
     Row {
         name: name.into(),
         expr: expr.into(),

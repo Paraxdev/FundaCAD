@@ -13,7 +13,8 @@ const ON_KEY: &str = "radialMenu";
 const DRAG_KEY: &str = "radialDrag";
 const ITEMS_KEY: &str = "radialItems";
 
-pub const HINT: &str = "A ring of commands at the cursor, chosen by what you are doing. Hold the trigger, move towards \
+pub const HINT: &str =
+    "A ring of commands at the cursor, chosen by what you are doing. Hold the trigger, move towards \
                         a command and let go, or tap the key and click. Its key is W unless you move it in Shortcuts.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -44,7 +44,10 @@ fn construction_carries_over_and_native_shapes_are_left_alone() {
     p["construction"] = json!(true);
     assert_eq!(native(&p).unwrap()["construction"], json!(true));
     assert_eq!(native(&json!({"id": "l", "type": "line", "x1": 0, "y1": 0, "x2": 1, "y2": 0})), None);
-    let mut ents = vec![json!({"id": "l", "type": "line"}), projected("a", json!({"kind": "line", "x1": 0, "y1": 0, "x2": 1, "y2": 0}))];
+    let mut ents = vec![
+        json!({"id": "l", "type": "line"}),
+        projected("a", json!({"kind": "line", "x1": 0, "y1": 0, "x2": 1, "y2": 0})),
+    ];
     assert_eq!(break_links(&mut ents, &["l"]), 0);
     assert_eq!(break_links(&mut ents, &["a"]), 1);
     assert_eq!(ents[1]["type"], "line");

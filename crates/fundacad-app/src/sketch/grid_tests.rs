@@ -30,7 +30,10 @@ fn every_fifth_line_from_the_origin_is_major() {
     let mut xs: Vec<f64> = l.major.iter().filter(|(a, b)| a.x == b.x).map(|(a, _)| a.x).collect();
     xs.sort_by(f64::total_cmp);
     assert_eq!(xs, [-10.0, -5.0, 0.0, 5.0, 10.0]);
-    assert!(l.minor.iter().all(|(a, b)| a.x == b.x && (a.x / 5.0).fract() != 0.0 || a.y == b.y && (a.y / 5.0).fract() != 0.0));
+    assert!(l
+        .minor
+        .iter()
+        .all(|(a, b)| a.x == b.x && (a.x / 5.0).fract() != 0.0 || a.y == b.y && (a.y / 5.0).fract() != 0.0));
 }
 
 #[test]

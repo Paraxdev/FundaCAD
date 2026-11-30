@@ -13,8 +13,7 @@ use crate::commands::{self, MODAL};
 use crate::i18n::{t, tr};
 use crate::motion::{self, hover_bg, mix};
 use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FS_MICRO, FS_SMALL, R_LG, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_MEDIUM,
-    W_SEMIBOLD,
+    ActiveTheme as _, Rgb, Theme, FS_MICRO, FS_SMALL, R_LG, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
 
@@ -84,7 +83,10 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey])
         name: "shortcuts.group.mouse",
         rows: vec![
             fixed(gesture("right", "drag"), t("shortcuts.mouse.orbit")),
-            fixed(tr!("shortcuts.mouse.gestureHeld", mods = "Shift", button = "right", kind = "drag"), t("shortcuts.mouse.pan")),
+            fixed(
+                tr!("shortcuts.mouse.gestureHeld", mods = "Shift", button = "right", kind = "drag"),
+                t("shortcuts.mouse.pan"),
+            ),
             fixed(gesture("middle", "drag"), t("shortcuts.mouse.pan")),
             fixed(t("shortcuts.mouse.wheel"), t("shortcuts.mouse.zoom")),
             fixed(gesture("left", "drag"), t("shortcuts.mouse.boxSelect")),
@@ -223,9 +225,11 @@ impl ShortcutsWindow {
         let (rows, _) = commands::rows(cx);
         self.pending = match keymap::clash(&rows, &id, &combo) {
             None => return self.commit(&id, Some(&combo), None, cx),
-            Some(Clash::Taken { by }) => {
-                Some(Pending { id, words: tr!("shortcuts.problem.taken", keys = combo.to_string(), action = by), replace: None })
-            }
+            Some(Clash::Taken { by }) => Some(Pending {
+                id,
+                words: tr!("shortcuts.problem.taken", keys = combo.to_string(), action = by),
+                replace: None,
+            }),
             Some(Clash::Used { by, id: other }) => Some(Pending {
                 id,
                 words: tr!("shortcuts.problem.used", keys = combo.to_string(), action = by),
@@ -277,7 +281,9 @@ impl ShortcutsWindow {
             .when(r.changed, |d| d.child(tag("shortcuts.changed")));
         match &r.id {
             None => {
-                row = row.child(kbd(r.key.clone())).child(text(t_, FS_MICRO).text_color(t_.text_mute).child(t("shortcuts.fixed")));
+                row = row
+                    .child(kbd(r.key.clone()))
+                    .child(text(t_, FS_MICRO).text_color(t_.text_mute).child(t("shortcuts.fixed")));
             }
             Some(id) => {
                 let (shown, unset) = match (capturing, r.key.is_empty()) {
@@ -304,13 +310,13 @@ impl ShortcutsWindow {
                 let bg = t_.bg;
                 let pick = id.clone();
                 let tip = t(if capturing { "shortcuts.captureTip" } else { "shortcuts.changeTip" });
-                let el = el
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                let el = el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)).on_click(
+                    cx.listener(move |this, _, window, cx| {
                         (this.capturing, this.pending) = (Some(pick.clone()), None);
                         window.focus(&this.focus, cx);
                         cx.notify();
-                    }));
+                    }),
+                );
                 row = row.child(
                     motion::hover(SharedString::from(format!("sc-key-bg:{id}")), el, move |d, m| {
                         d.bg(mix(bg, tint, m.on)).border_color(mix(mix(line, accent, m.hover), accent, m.on))
@@ -319,9 +325,10 @@ impl ShortcutsWindow {
                 );
                 if capturing {
                     let clear = id.clone();
-                    row = row.child(link(t_, ("sc-clear", g * 1000 + i), t("shortcuts.clear")).on_click(cx.listener(
-                        move |this, _, _, cx| this.commit(&clear, None, None, cx),
-                    )));
+                    row = row.child(
+                        link(t_, ("sc-clear", g * 1000 + i), t("shortcuts.clear"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.commit(&clear, None, None, cx))),
+                    );
                 }
                 if mine {
                     let reset = id.clone();
@@ -346,16 +353,20 @@ impl ShortcutsWindow {
                     .border_color(t_.accent)
                     .child(text(t_, FS_SMALL).flex_1().child(p.words.clone()))
                     .when(replace, |d| {
-                        d.child(button(t_, "sc-replace", t("shortcuts.replace"), true).on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Pending { id, replace: Some((combo, other)), .. }) = this.pending.take() {
-                                this.commit(&id, Some(&combo), Some(&other), cx);
-                            }
-                        })))
+                        d.child(button(t_, "sc-replace", t("shortcuts.replace"), true).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                if let Some(Pending { id, replace: Some((combo, other)), .. }) = this.pending.take() {
+                                    this.commit(&id, Some(&combo), Some(&other), cx);
+                                }
+                            },
+                        )))
                     })
-                    .child(button(t_, "sc-cancel", t("shortcuts.cancel"), false).on_click(cx.listener(|this, _, _, cx| {
-                        this.pending = None;
-                        cx.notify();
-                    }))),
+                    .child(button(t_, "sc-cancel", t("shortcuts.cancel"), false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.pending = None;
+                            cx.notify();
+                        },
+                    ))),
             );
         }
         row.into_any_element()
@@ -363,7 +374,13 @@ impl ShortcutsWindow {
 }
 
 fn link(t_: &Theme, id: impl Into<ElementId>, label: String) -> Stateful<Div> {
-    text(t_, 12.).id(id).text_color(t_.text_dim).underline().cursor_pointer().hover(|d| d.text_color(t_.text)).child(label)
+    text(t_, 12.)
+        .id(id)
+        .text_color(t_.text_dim)
+        .underline()
+        .cursor_pointer()
+        .hover(|d| d.text_color(t_.text))
+        .child(label)
 }
 
 impl Render for ShortcutsWindow {
@@ -393,7 +410,8 @@ impl Render for ShortcutsWindow {
                 .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
                 .cursor_pointer()
                 .child(t("shortcuts.page.general"));
-            let (wash, tint, tint2, dim, hot) = (t_.hover_wash, t_.accent_tint, t_.accent_tint_2, t_.text_dim, t_.accent_hot);
+            let (wash, tint, tint2, dim, hot) =
+                (t_.hover_wash, t_.accent_tint, t_.accent_tint_2, t_.text_dim, t_.accent_hot);
             motion::hover("sc-page-general-bg", el, move |d, m| {
                 d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover), tint, m.on))
                     .border_color(mix(Rgb::TRANSPARENT, tint2, m.on))
@@ -406,22 +424,33 @@ impl Render for ShortcutsWindow {
             }))
         };
 
-        let cards = shown.iter().enumerate().map(|(gi, g)| {
-            let rows: Vec<AnyElement> = g.rows.iter().enumerate().map(|(i, r)| self.row(t_, gi, i, r, mine(r), cx)).collect();
-            div()
-                .when(g.wide(), |d| d.w_full())
-                .when(!g.wide(), |d| d.flex_1().min_w(px(290.)))
-                .flex()
-                .flex_col()
-                .gap(px(S_2))
-                .p(px(S_4))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(t_.line)
-                .bg(t_.panel_2)
-                .child(div().min_h(px(30.)).flex().items_center().child(text(t_, 14.).font_weight(W_SEMIBOLD).child(t(g.name))))
-                .children(rows)
-        }).collect::<Vec<_>>();
+        let cards = shown
+            .iter()
+            .enumerate()
+            .map(|(gi, g)| {
+                let rows: Vec<AnyElement> =
+                    g.rows.iter().enumerate().map(|(i, r)| self.row(t_, gi, i, r, mine(r), cx)).collect();
+                div()
+                    .when(g.wide(), |d| d.w_full())
+                    .when(!g.wide(), |d| d.flex_1().min_w(px(290.)))
+                    .flex()
+                    .flex_col()
+                    .gap(px(S_2))
+                    .p(px(S_4))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(t_.line)
+                    .bg(t_.panel_2)
+                    .child(
+                        div()
+                            .min_h(px(30.))
+                            .flex()
+                            .items_center()
+                            .child(text(t_, 14.).font_weight(W_SEMIBOLD).child(t(g.name))),
+                    )
+                    .children(rows)
+            })
+            .collect::<Vec<_>>();
         let head = div()
             .flex()
             .items_baseline()
@@ -430,9 +459,10 @@ impl Render for ShortcutsWindow {
             .mb(px(S_3))
             .child(text(t_, 18.).font_weight(W_SEMIBOLD).child(t("shortcuts.page.general")))
             .when(!searching && !resettable.is_empty(), |d| {
-                d.child(button(t_, "sc-reset-all", t("shortcuts.resetAll"), false).on_click(cx.listener(move |this, _, _, cx| {
-                    this.reset(&resettable, cx)
-                })))
+                d.child(
+                    button(t_, "sc-reset-all", t("shortcuts.resetAll"), false)
+                        .on_click(cx.listener(move |this, _, _, cx| this.reset(&resettable, cx))),
+                )
             });
         let pane = div()
             .id("sc-pane")
@@ -440,15 +470,9 @@ impl Render for ShortcutsWindow {
             .min_w_0()
             .overflow_y_scroll()
             .p(px(S_5))
-            .child(
-                div()
-                    .my(px(S_2))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(t_.line)
-                    .bg(t_.panel_2)
-                    .child(Input::new(&self.search).appearance(false).bordered(false).focus_bordered(false).text_size(px(12.))),
-            )
+            .child(div().my(px(S_2)).rounded(px(6.)).border_1().border_color(t_.line).bg(t_.panel_2).child(
+                Input::new(&self.search).appearance(false).bordered(false).focus_bordered(false).text_size(px(12.)),
+            ))
             .when(shown.is_empty(), |d| d.child(text(t_, 12.5).text_color(t_.text_mute).child(t("shortcuts.empty"))))
             .when(!shown.is_empty(), |d| d.child(head).child(div().flex().flex_wrap().gap(px(S_3)).children(cards)));
 
@@ -485,9 +509,14 @@ impl Render for ShortcutsWindow {
                             .pb(px(S_2))
                             .child(text(t_, 16.).flex_1().font_weight(W_SEMIBOLD).child(t("shortcuts.title")))
                             .child(
-                                hover_bg("sc-close", div().id("sc-close").p(px(S_1)).rounded(px(R_SM)).cursor_pointer(), Rgb::TRANSPARENT, t_.raised_2)
-                                    .child(icon("close", 16., t_.text_dim))
-                                    .on_click(|_, w, cx| close(w, cx)),
+                                hover_bg(
+                                    "sc-close",
+                                    div().id("sc-close").p(px(S_1)).rounded(px(R_SM)).cursor_pointer(),
+                                    Rgb::TRANSPARENT,
+                                    t_.raised_2,
+                                )
+                                .child(icon("close", 16., t_.text_dim))
+                                .on_click(|_, w, cx| close(w, cx)),
                             ),
                     )
                     .child(

@@ -289,7 +289,11 @@ pub fn snap_step(mm_per_px: f64, fine: bool) -> f64 {
     let want = (mm_per_px * 10.0).max(1e-4);
     let decade = 10f64.powf(want.log10().floor());
     let step = [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * decade).find(|s| *s >= want * 0.999).unwrap_or(decade * 10.0);
-    if fine { step / 10.0 } else { step }
+    if fine {
+        step / 10.0
+    } else {
+        step
+    }
 }
 
 /// `positive` is what the arrow's own direction means, the magnitude is the radius or setback. At exactly 0 the kind

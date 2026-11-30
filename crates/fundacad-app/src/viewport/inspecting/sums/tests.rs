@@ -41,7 +41,8 @@ fn a_pick_on_a_hidden_body_measures_nothing() {
 
 #[test]
 fn a_faulty_body_has_no_centre_of_mass() {
-    let mut bad = Body { id: "b1".into(), name: "Box".into(), ..solid(Vec3::new(3.0, -2.0, 5.0), Vec3::new(7.0, 5.0, 7.0)) };
+    let mut bad =
+        Body { id: "b1".into(), name: "Box".into(), ..solid(Vec3::new(3.0, -2.0, 5.0), Vec3::new(7.0, 5.0, 7.0)) };
     bad.fields.insert("fault".into(), serde_json::json!("open edges"));
     let p = properties(&[Arc::new(bad)], &[]);
     assert_eq!(p.faults, ["Box is not a sound solid, open edges"]);

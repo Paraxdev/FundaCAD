@@ -22,7 +22,10 @@ pub const EDGE_PICKABLE: u32 = 0xd98a4a;
 pub enum Shading {
     #[default]
     Lit,
-    Matcap { style: Matcap, tint: bool },
+    Matcap {
+        style: Matcap,
+        tint: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,10 +38,18 @@ pub enum Faces {
     Hidden,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub shading: Shading,
     pub faces: Faces,
+    /// renderPrefs.ts brightness, what the shading is scaled by.
+    pub brightness: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { shading: Shading::default(), faces: Faces::default(), brightness: 1.0 }
+    }
 }
 
 impl Look {
@@ -55,7 +66,7 @@ impl Look {
         } else {
             Faces::Solid
         };
-        Self { shading, faces }
+        Self { shading, faces, brightness: d.studio.brightness }
     }
 
     /// Whether the faces blend over what is behind them instead of hiding it.
@@ -83,13 +94,22 @@ impl Look {
             }
         }
     }
+
+    /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too.
+    pub fn light(self) -> [f32; 4] {
+        [self.brightness, 0.0, 0.0, 0.0]
+    }
 }
 
 /// An sRGB colour as linear RGBA.
 pub fn linear(rgb: u32, alpha: f32) -> [f32; 4] {
     let c = |shift: u32| {
         let v = ((rgb >> shift) & 0xff) as f32 / 255.0;
-        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
     };
     [c(16), c(8), c(0), alpha]
 }

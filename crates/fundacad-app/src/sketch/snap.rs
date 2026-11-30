@@ -115,7 +115,12 @@ pub fn snap(raw: DVec2, cands: &[Cand], px_per_mm: f64, grid: bool) -> Snap {
         let step = grid_step(px_per_mm);
         let g = |v: f64| if grid { (v / step).round() * step } else { v };
         let p = DVec2::new(ax.map_or(g(raw.x), |(p, _)| p.x), ay.map_or(g(raw.y), |(p, _)| p.y));
-        return Snap { p, kind: Kind::Align, r: None, guides: [ax, ay].into_iter().flatten().map(|(p, _)| p).collect() };
+        return Snap {
+            p,
+            kind: Kind::Align,
+            r: None,
+            guides: [ax, ay].into_iter().flatten().map(|(p, _)| p).collect(),
+        };
     }
     if grid {
         let step = grid_step(px_per_mm);
@@ -127,7 +132,9 @@ pub fn snap(raw: DVec2, cands: &[Cand], px_per_mm: f64, grid: bool) -> Snap {
 /// The relation a new shape's point `p` keeps with what it snapped to, FundaCAD 1's pointRelation.
 pub fn point_relation(id: &str, p: i64, r: &Option<Ref>) -> Option<Value> {
     match r.as_ref()? {
-        Ref::Point { entity, at } => Some(json!({"type": "coincident", "e1": id, "p1": p, "e2": entity, "p2": at, "snap": true})),
+        Ref::Point { entity, at } => {
+            Some(json!({"type": "coincident", "e1": id, "p1": p, "e2": entity, "p2": at, "snap": true}))
+        }
         Ref::Mid { line } => Some(json!({"type": "midpoint", "e": id, "p": p, "line": line})),
     }
 }

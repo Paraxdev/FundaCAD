@@ -63,7 +63,10 @@ mod model {
         let open = Hold::Open { group: "c".into() };
         assert_eq!(hold_step(&open, press("c", false)), (Hold::Idle, Effect::Close));
         assert_eq!(hold_step(&open, press("d", true)).1, Effect::Close);
-        assert_eq!(hold_step(&Hold::Idle, HoldEvent::ContextMenu { group: "p".into(), variants: true }).1, Effect::Open("p".into()));
+        assert_eq!(
+            hold_step(&Hold::Idle, HoldEvent::ContextMenu { group: "p".into(), variants: true }).1,
+            Effect::Open("p".into())
+        );
         assert_eq!(hold_step(&Hold::Idle, HoldEvent::Release { over: None }), (Hold::Idle, Effect::None));
     }
 

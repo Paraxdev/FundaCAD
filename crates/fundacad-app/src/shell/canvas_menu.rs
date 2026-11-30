@@ -18,17 +18,42 @@ use crate::items::Category;
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
-use crate::viewport::{CanvasClick, CanvasTarget, SketchMenu, Viewport};
+use crate::viewport::{CanvasClick, CanvasTarget, EdgeChoice, SketchMenu, Viewport};
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
 
 pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
     cx.subscribe_in(viewport, window, |this, _, e: &CanvasClick, window, cx| this.canvas_menu(e, window, cx)).detach();
-    cx.subscribe_in(viewport, window, |this, _, e: &SketchMenu, window, cx| sketch::open(&this.viewport, e, window, cx)).detach();
+    cx.subscribe_in(viewport, window, |this, _, e: &SketchMenu, window, cx| {
+        sketch::open(&this.viewport, e, window, cx)
+    })
+    .detach();
+    cx.subscribe_in(viewport, window, |this, _, e: &EdgeChoice, window, cx| edge_choice(&this.viewport, e, window, cx))
+        .detach();
     let shell = cx.weak_entity();
     register(cx, "show-all-bodies", Label::Command("command.showAllBodies"), Group::View, move |w, cx| {
         let _ = shell.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));
     });
+}
+
+/// The tied edges' menu, the edge a row names lit while the row is.
+fn edge_choice(v: &Entity<Viewport>, e: &EdgeChoice, window: &mut Window, cx: &mut App) {
+    let rows = (0..e.rows.len())
+        .map(|i| {
+            let v = v.clone();
+            MenuRow::Item(MenuItem::call(e.rows[i].0.clone(), move |_, cx| v.update(cx, |v, cx| v.choose_edge(i, cx))))
+        })
+        .collect();
+    let lit = v.downgrade();
+    overlay::open_menu_lit(
+        window,
+        cx,
+        e.at,
+        rows,
+        std::rc::Rc::new(move |row, cx| {
+            let _ = lit.update(cx, |v, cx| v.light_edge_choice(row, cx));
+        }),
+    );
 }
 
 /// A command's row, its key hint and greying kept, `pick` selected alone first so the command acts on it.
@@ -162,8 +187,15 @@ impl Shell {
         }
         rows.push(MenuRow::Separator);
         let Pick::Face { body, face, .. } = pick else { return rows };
-        let owner = v.read(cx).bodies().iter().find(|b| b.id == *body).and_then(|b| b.face_owners.get(*face as usize).cloned().flatten());
-        if let Some(owner) = owner.filter(|o| self.source.as_ref().is_some_and(|d| crate::tools::feature(d, o).is_some())) {
+        let owner = v
+            .read(cx)
+            .bodies()
+            .iter()
+            .find(|b| b.id == *body)
+            .and_then(|b| b.face_owners.get(*face as usize).cloned().flatten());
+        if let Some(owner) =
+            owner.filter(|o| self.source.as_ref().is_some_and(|d| crate::tools::feature(d, o).is_some()))
+        {
             let doc = self.source.clone().unwrap_or_default();
             let name = crate::timeline::labels::name_of(&doc, &owner);
             let shell = cx.weak_entity();

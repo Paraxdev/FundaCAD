@@ -4,8 +4,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::Overlay;
-use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_MD, S_1, S_2, S_3, S_5, W_MEDIUM};
 use crate::motion::{hover_bg, Transition};
+use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_MD, S_1, S_2, S_3, S_5, W_MEDIUM};
 use crate::ui::text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

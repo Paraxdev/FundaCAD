@@ -1,0 +1,629 @@
+//! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
+//! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
+
+#[cfg(test)]
+mod tests;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+
+use super::view_controls::widgets;
+use super::Shell;
+use crate::i18n::{t as t_, Label};
+use crate::prefs::Background;
+use crate::theme::{
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6, W_BOLD,
+    W_MEDIUM, W_SEMIBOLD,
+};
+use crate::ui::{icon, solid_card, text};
+use crate::viewport::studio::{Workspace, BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
+use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
+
+/// _renderdock.scss `#renderdock` width.
+pub const DOCK_W: f32 = 300.;
+const DISABLED: f32 = 0.55;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    Material,
+    #[default]
+    Environment,
+    Camera,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 3] = [Tab::Material, Tab::Environment, Tab::Camera];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Tab::Material => "material",
+            Tab::Environment => "environment",
+            Tab::Camera => "camera",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Tab::Material => "material",
+            Tab::Environment => "sphere",
+            Tab::Camera => "camera",
+        }
+    }
+
+    pub fn command_label(self) -> Label {
+        match self {
+            Tab::Material => Label::With("render.tab.command", &[("tab", "material")]),
+            Tab::Environment => Label::With("render.tab.command", &[("tab", "environment")]),
+            Tab::Camera => Label::With("render.tab.command", &[("tab", "camera")]),
+        }
+    }
+
+    pub fn command(self) -> &'static str {
+        match self {
+            Tab::Material => "render-tab-material",
+            Tab::Environment => "render-tab-environment",
+            Tab::Camera => "render-tab-camera",
+        }
+    }
+}
+
+/// The workspace and tab a dock command opens, None for an id that is not one.
+pub fn command_target(id: &str) -> Option<(Workspace, Option<Tab>)> {
+    match id {
+        "workspace-model" => Some((Workspace::Model, None)),
+        "workspace-render" | "materials" => Some((Workspace::Render, None)),
+        _ => Tab::ALL.into_iter().find(|t| t.command() == id).map(|t| (Workspace::Render, Some(t))),
+    }
+}
+
+/// Home covers the stage and a sketch is its own mode, so the dock steps aside for both, as RenderDock.vue does.
+pub fn dock_open(workspace: Workspace, home: bool, sketching: bool) -> bool {
+    workspace == Workspace::Render && !home && !sketching
+}
+
+/// The value a slider from `min` to `max` in `step`s reads at `frac` of its width.
+pub fn slider_value(min: f32, max: f32, step: f32, frac: f32) -> f32 {
+    let steps = ((max - min) * frac.clamp(0., 1.) / step).round();
+    // Note: rounded to a thousandth so 0.4 + 12 * 0.05 is stored as 1, not 0.99999994.
+    ((min + steps * step).clamp(min, max) * 1000.).round() / 1000.
+}
+
+pub fn slider_frac(min: f32, max: f32, v: f32) -> f32 {
+    if max > min {
+        ((v - min) / (max - min)).clamp(0., 1.)
+    } else {
+        0.
+    }
+}
+
+pub fn brightness_text(b: f32) -> String {
+    format!("{b:.2}x")
+}
+
+pub fn fov_text(deg: f32) -> String {
+    format!("{}°", deg.round() as i32)
+}
+
+/// The Backdrop chips' labels, FundaCAD 1's "Mid grey" for the middle one.
+pub fn backdrop_key(b: Background) -> &'static str {
+    match b {
+        Background::Theme => "prefs.background.theme",
+        Background::Dark => "prefs.background.dark",
+        Background::Grey => "render.background.grey",
+        Background::Light => "prefs.background.light",
+    }
+}
+
+/// renderPrefs.ts ENVIRONMENTS_LIST: id, the lit and shadowed end of its swatch, and the swatch's angle.
+const ENVIRONMENTS: [(&str, u32, u32, f32); 6] = [
+    ("studio", 0xf4f6f8, 0x3d4249, 150.),
+    ("softbox", 0xffffff, 0x14171b, 150.),
+    ("warm", 0xffd9a0, 0x2b3550, 210.),
+    ("dusk", 0x0a0c12, 0xd8e8ff, 180.),
+    ("bright", 0xffffff, 0xb9c0c8, 150.),
+    ("flat", 0x6a727b, 0x4a5058, 160.),
+];
+
+#[derive(Default)]
+struct DockState {
+    tab: Tab,
+}
+
+impl Global for DockState {}
+
+fn tab_now(cx: &App) -> Tab {
+    cx.try_global::<DockState>().map(|s| s.tab).unwrap_or_default()
+}
+
+fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
+    viewport.update(cx, |v, cx| {
+        let mut d = v.display().clone();
+        f(&mut d);
+        v.set_display(d, cx);
+    });
+}
+
+pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
+    let ids = ["workspace-model", "workspace-render", "materials"].into_iter().chain(Tab::ALL.map(Tab::command));
+    for id in ids {
+        let Some((workspace, tab)) = command_target(id) else { continue };
+        let label = match (workspace, tab) {
+            (Workspace::Model, _) => Label::Key("shell.main"),
+            (_, Some(t)) => t.command_label(),
+            _ if id == "materials" => Label::Key("tool.materials"),
+            _ => Label::Key("render.dock.label"),
+        };
+        let v = viewport.clone();
+        crate::commands::register(cx, id, label, crate::commands::Group::View, move |_, cx| {
+            if let Some(tab) = tab {
+                cx.default_global::<DockState>().tab = tab;
+            }
+            edit(&v, cx, |d| d.workspace = workspace);
+            cx.refresh_windows();
+        });
+    }
+}
+
+fn head(t: &Theme, label: String) -> Div {
+    text(t, 10.5).mb(px(S_2)).font_weight(W_BOLD).text_color(t.text_mute).child(label.to_uppercase())
+}
+
+fn hint(t: &Theme, body: String) -> Div {
+    text(t, 11.).text_color(t.text_dim).child(body)
+}
+
+fn section(t: &Theme, title: &str, rows: Vec<AnyElement>) -> AnyElement {
+    div().flex().flex_col().child(head(t, t_(title))).children(rows).into_any_element()
+}
+
+/// `#renderdock .prefs-row`: a 72px label, the control, then an optional readout.
+fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String>) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .mb(px(S_1))
+        .child(text(t, FS_SMALL).w(px(72.)).flex_none().text_color(t.text_dim).child(label))
+        .child(div().flex_1().min_w_0().child(control))
+        .children(value.map(|v| text(t, 11.).min_w(px(34.)).flex_none().text_right().text_color(t.text_mute).child(v)))
+        .into_any_element()
+}
+
+/// `.rd-chip`.
+fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Stateful<Div> {
+    let (raised, ink) = (t.raised, t.text);
+    let el = text(t, 11.)
+        .id(id)
+        .px(px(S_2))
+        .py(px(3.))
+        .border_1()
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
+        .border_color(if on { t.accent } else { t.line })
+        .bg(if on { t.accent_tint_2 } else { t.panel_2 })
+        .text_color(if on { t.accent_hot } else { t.text_dim })
+        .child(label);
+    if !enabled {
+        el.opacity(DISABLED)
+    } else if on {
+        el
+    } else {
+        el.cursor_pointer().hover(move |s| s.bg(raised).text_color(ink))
+    }
+}
+
+fn chips(items: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+    div().flex().flex_wrap().gap(px(S_1)).mb(px(S_2)).children(items)
+}
+
+thread_local! {
+    /// The slider a press started on, which keeps following the pointer past its ends until the button is let go.
+    static DRAG: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// The width the open dock takes from the stage, its margin included.
+    static RESERVED: Cell<f32> = const { Cell::new(0.) };
+}
+
+/// The width the open dock takes off the right of the window, 0 while it is put away.
+pub fn reserved() -> f32 {
+    RESERVED.get()
+}
+
+fn frac_at(b: Bounds<Pixels>, x: Pixels) -> Option<f32> {
+    (b.size.width > px(0.)).then(|| ((x - b.origin.x) / b.size.width).clamp(0., 1.))
+}
+
+/// `.sm-slider`: a track filled to the value, set by a press on it and a drag that started there.
+fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn Fn(f32, &mut App)>>) -> Stateful<Div> {
+    let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+    let accent = if set.is_some() { t.accent } else { t.text_mute };
+    let follow = set.clone();
+    let track = canvas(
+        {
+            let bounds = bounds.clone();
+            move |b, _, _| bounds.set(b)
+        },
+        move |b, _, window, _| {
+            let Some(set) = follow else { return };
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase != DispatchPhase::Bubble || DRAG.get() != Some(id) {
+                    return;
+                }
+                if e.pressed_button != Some(MouseButton::Left) {
+                    DRAG.set(None);
+                    return;
+                }
+                if let Some(f) = frac_at(b, e.position.x) {
+                    set(f, cx);
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| {
+                if DRAG.get() == Some(id) {
+                    DRAG.set(None);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full();
+    let el = div()
+        .id(id)
+        .relative()
+        .h(px(16.))
+        .w_full()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .h(px(4.))
+                .w_full()
+                .rounded(px(R_PILL))
+                .bg(t.line)
+                .child(div().h_full().w(relative(frac)).rounded(px(R_PILL)).bg(accent)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(relative(frac))
+                .ml(px(-6.))
+                .size(px(12.))
+                .rounded(px(R_PILL))
+                .bg(accent)
+                .border_2()
+                .border_color(t.panel_2),
+        )
+        .child(track);
+    match set {
+        None => el.opacity(DISABLED),
+        Some(set) => el.cursor_pointer().on_mouse_down(MouseButton::Left, move |e, _, cx| {
+            if let Some(f) = frac_at(bounds.get(), e.position.x) {
+                DRAG.set(Some(id));
+                set(f, cx);
+            }
+        }),
+    }
+}
+
+/// `.rd-tile` with its `.rd-ball`.
+fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> AnyElement {
+    let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
+    div()
+        .id(SharedString::from(format!("rd-env-{id}")))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .p(px(S_1))
+        .border_1()
+        .rounded(px(FLOAT_TILE_RADIUS))
+        .squircle()
+        .border_color(if selected { t.accent } else { t.line })
+        .bg(t.panel_2)
+        .opacity(DISABLED)
+        .child(div().w_full().aspect_square().rounded(px(R_SM)).bg(fill))
+        .child(text(t, 11.5).truncate().child(t_(&format!("prefs.env.{id}"))))
+        .child(text(t, 10.).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))))
+        .into_any_element()
+}
+
+impl Shell {
+    pub(super) fn workspace(&self, cx: &App) -> Workspace {
+        self.viewport.read(cx).display().workspace
+    }
+
+    /// The dock beside the stage, None while it is put away.
+    pub(super) fn render_dock(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sketching = self.viewport.read(cx).sketching();
+        let workspace = self.workspace(cx);
+        RESERVED.set(0.);
+        if sketching && workspace == Workspace::Render {
+            edit(&self.viewport, cx, |d| d.workspace = Workspace::Model);
+            return None;
+        }
+        if !dock_open(workspace, crate::home::is_shown(cx), sketching) {
+            return None;
+        }
+        RESERVED.set(DOCK_W + S_3);
+        let now = tab_now(cx);
+        let tabs = Tab::ALL.map(|tab| {
+            let on = tab == now;
+            let (dim, raised) = (t.text_dim, t.raised);
+            text(t, 11.5)
+                .id(SharedString::from(format!("rd-tab-{}", tab.id())))
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(S_1))
+                .py(px(S_2))
+                .px(px(S_1))
+                .border_b_2()
+                .border_color(if on { t.accent.into() } else { Hsla::transparent_black() })
+                .text_color(if on { t.accent_hot } else { t.text_mute })
+                .when(!on, |d| d.cursor_pointer().hover(move |s| s.bg(raised).text_color(dim)))
+                .child(icon(tab.icon(), 14., if on { t.accent_hot } else { t.text_mute }))
+                .child(t_(&format!("render.tab.{}", tab.id())))
+                .on_click(move |_, _, cx| {
+                    cx.default_global::<DockState>().tab = tab;
+                    cx.refresh_windows();
+                })
+        });
+        let body = match now {
+            Tab::Material => self.material_tab(t),
+            Tab::Environment => self.environment_tab(t, cx),
+            Tab::Camera => self.camera_tab(t),
+        };
+        Some(
+            solid_card(t)
+                .id("renderdock")
+                .w(px(DOCK_W))
+                .flex_none()
+                .m(px(S_3))
+                .ml_0()
+                .bg(t.float_bg_solid)
+                .border_color(t.line)
+                .text_color(t.text)
+                .child(div().flex().flex_none().border_b_1().border_color(t.line).children(tabs))
+                .child(
+                    div()
+                        .id("rd-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .pt(px(S_3))
+                        .px(px(S_3))
+                        .pb(px(S_6))
+                        .flex()
+                        .flex_col()
+                        .gap(px(S_4))
+                        .children(body),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn material_tab(&self, t: &Theme) -> Vec<AnyElement> {
+        let search = div()
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .px(px(S_2))
+            .py(px(S_1))
+            .border_1()
+            .border_color(t.line)
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
+            .bg(t.panel_2)
+            .opacity(DISABLED)
+            .child(icon("search", 14., t.text_mute))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
+        vec![search.into_any_element(), hint(t, t_("render.mat.notYet")).into_any_element()]
+    }
+
+    fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
+        let studio = self.viewport.read(cx).display().studio;
+        let tiles = ENVIRONMENTS.map(|e| tile(t, e, e.0 == "studio"));
+        let v = self.viewport.clone();
+        let set_brightness: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+            let b = slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, f);
+            if v.read(cx).display().studio.brightness != b {
+                edit(&v, cx, |d| d.studio.brightness = b);
+            }
+        });
+        let now = crate::prefs::background();
+        let backdrops = Background::ALL.map(|b| {
+            chip(t, ("rd-bg", b as usize), t_(backdrop_key(b)), b == now, true)
+                .on_click(move |_, _, cx| crate::prefs::set_background(b, cx))
+        });
+        let floors = [("none", true), ("shadow", false)].map(|(id, on)| {
+            chip(t, SharedString::from(format!("rd-floor-{id}")), t_(&format!("render.ground.{id}")), on, false)
+        });
+        vec![
+            section(
+                t,
+                "render.studio.title",
+                vec![
+                    div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "render.custom.title",
+                vec![
+                    chips([
+                        chip(t, "rd-env-import", t_("render.import"), false, false),
+                        chip(t, "rd-env-save", t_("render.saveAs"), false, false),
+                    ])
+                    .into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "prefs.brightness.title",
+                vec![
+                    row(
+                        t,
+                        t_("render.amount"),
+                        slider(
+                            t,
+                            "rd-brightness",
+                            slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, studio.brightness),
+                            Some(set_brightness),
+                        ),
+                        Some(brightness_text(studio.brightness)),
+                    ),
+                    hint(t, t_("render.brightness.hint")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "render.ground.title",
+                vec![
+                    row(t, t_("render.backdrop"), chips(backdrops).mb_0(), None),
+                    row(t, t_("render.floor"), chips(floors).mb_0(), None),
+                    hint(t, t_("render.backdropHint")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "render.keyLight.title",
+                vec![
+                    chips([
+                        chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false),
+                        chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, false),
+                    ])
+                    .into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "prefs.bloom.title",
+                vec![
+                    row(t, t_("render.amount"), slider(t, "rd-bloom", 0.4, None), None),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "render.shadows.title",
+                vec![
+                    chips([chip(t, "rd-shadows", t_("render.shadows.off"), false, false)]).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
+            ),
+        ]
+    }
+
+    fn camera_tab(&self, t: &Theme) -> Vec<AnyElement> {
+        let fov = crate::viewport::stored_fov();
+        let set_fov: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+            let deg = slider_value(FOV_MIN, FOV_MAX, 1., f);
+            if (crate::viewport::stored_fov() - deg).abs() > 1e-3 {
+                crate::viewport::store_fov(deg);
+                cx.refresh_windows();
+            }
+        });
+        let edge_toggle = widgets::toggle(t, "rd-edges", t_("render.camera.edges"), false, false).mx(px(-S_2));
+        let scales = [1usize, 2, 3, 4].map(|s| chip(t, ("rd-scale", s), format!("{s}×"), s == 2, false));
+        let save = text(t, FS_SMALL)
+            .mt(px(S_3))
+            .h(px(28.))
+            .px(px(S_4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(R_MD))
+            .squircle()
+            .bg(t.accent)
+            .text_color(t.on_accent)
+            .font_weight(W_MEDIUM)
+            .opacity(DISABLED)
+            .child(t_("render.picture.save"));
+        vec![
+            section(
+                t,
+                "render.camera.lens",
+                vec![
+                    row(
+                        t,
+                        t_("render.camera.fov"),
+                        slider(t, "rd-fov", slider_frac(FOV_MIN, FOV_MAX, fov), Some(set_fov)),
+                        Some(fov_text(fov)),
+                    ),
+                    hint(t, t_("render.camera.lensHint")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "render.camera.depthOfField",
+                vec![
+                    row(t, t_("render.camera.blur"), slider(t, "rd-blur", 0., None), Some(t_("render.camera.blurOff"))),
+                    row(
+                        t,
+                        t_("render.camera.aperture"),
+                        chips([chip(t, "rd-aperture", "f/4".into(), false, false)]).mb_0(),
+                        None,
+                    ),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
+            ),
+            section(
+                t,
+                "render.camera.picture",
+                vec![
+                    chips(scales).into_any_element(),
+                    edge_toggle.into_any_element(),
+                    div().flex().child(save).into_any_element(),
+                    hint(t, t_("prefs.notYet")).mt(px(S_2)).into_any_element(),
+                ],
+            ),
+        ]
+    }
+
+    /// The title bar's Model and Render pair, hidden while a sketch is open as WorkspaceToggle.vue is.
+    pub(super) fn workspace_segments(&self, t: &Theme, cx: &App) -> Option<Div> {
+        if self.viewport.read(cx).sketching() {
+            return None;
+        }
+        let now = self.workspace(cx);
+        let segment = |w: Workspace, glyph: &'static str, label: String| {
+            let on = w == now;
+            let (wash, dim) = (t.hover_wash, t.text);
+            let command = if w == Workspace::Model { "workspace-model" } else { "workspace-render" };
+            text(t, FS_SMALL)
+                .id(SharedString::from(format!("workspace-{}", w.id())))
+                .h(px(20.))
+                .px(px(S_2))
+                .flex()
+                .items_center()
+                .gap(px(S_1))
+                .rounded(px(R_SM))
+                .squircle()
+                .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
+                .text_color(if on { t.accent_hot } else { t.text_dim })
+                .when(on, |d| d.bg(t.accent_wash))
+                .when(!on, |d| d.cursor_pointer().hover(move |s| s.bg(wash).text_color(dim)))
+                .child(icon(glyph, 12., if on { t.accent_hot } else { t.text_dim }))
+                .child(label)
+                .on_click(move |_, window, cx| crate::commands::run(command, window, cx))
+        };
+        Some(
+            div()
+                .flex()
+                .gap(px(S_0))
+                .p(px(1.))
+                .rounded(px(R_MD))
+                .squircle()
+                .bg(t.field_bg)
+                .border_1()
+                .border_color(t.control_edge)
+                .child(segment(Workspace::Model, "box", t_("shell.main")))
+                .child(segment(Workspace::Render, "material", t_("render.dock.label"))),
+        )
+    }
+}
