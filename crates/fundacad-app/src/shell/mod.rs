@@ -78,6 +78,9 @@ impl Shell {
     pub fn new(viewport: Entity<Viewport>, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
+            if this.viewport.read(cx).edge_choice().is_none() {
+                crate::overlay::close_menu_lit(window, cx);
+            }
             cx.notify();
         })
         .detach();

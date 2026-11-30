@@ -36,7 +36,8 @@ impl Viewport {
         }
     }
 
-    /// A face the Geometry list points at, drawn like the hover, by body id and the body's own face index.
+    /// A face the Geometry list points at, drawn like the hover, by body id and the body's own face index, or the whole
+    /// body with `renderer::WHOLE`.
     pub fn set_highlight(&mut self, face: Option<(String, u32)>, cx: &mut gpui::Context<Self>) {
         if self.highlight != face {
             self.highlight = face;
@@ -53,7 +54,7 @@ impl Viewport {
 
     pub(super) fn highlighted(&self) -> Option<(usize, u32, bool)> {
         let (id, face) = self.highlight.as_ref()?;
-        Some((self.scene.body_index(id)?, *face, true))
+        Some((self.scene.body_index(id)?, *face, *face != super::renderer::WHOLE))
     }
 }
 
