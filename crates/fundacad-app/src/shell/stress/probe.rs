@@ -93,7 +93,9 @@ impl StressPanel {
         let setup = self.setup.as_ref();
         let mode = match (self.open, self.probe, self.placing, setup) {
             (true, true, _, _) => Mode::Probe,
-            (true, false, Some(t), Some(s)) => Mode::Placing { color: color(s, t), radius: self.spot_radius(cx) },
+            (true, false, Some(t), Some(s)) => {
+                Mode::Placing { color: color(s, t), radius: self.spot_radius(s.body.as_deref(), cx) }
+            }
             _ => Mode::Off,
         };
         let mut marks = Vec::new();
@@ -119,6 +121,9 @@ impl StressPanel {
 
     /// Probe mode needs the colours, so turning it on puts them back and stops placing.
     pub(super) fn set_probe(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on && !self.open {
+            return;
+        }
         if on && self.drawn.colours == Colours::None {
             return self.say("Stress: run the analysis first, then probe its result", cx);
         }
@@ -138,6 +143,9 @@ impl StressPanel {
     pub(super) fn place(&mut self, target: Target, cx: &mut Context<Self>) {
         if self.placing == Some(target) {
             return self.stop_placing(cx);
+        }
+        if !self.open {
+            return;
         }
         let Some(s) = self.setup.as_mut() else { return };
         if row_spots(s, target).is_none() {
@@ -177,14 +185,14 @@ impl StressPanel {
         );
     }
 
-    /// The radius a new spot gets: the last one placed, else one in proportion to the body analysed.
-    fn spot_radius(&self, cx: &Context<Self>) -> f64 {
+    /// The radius a new spot gets on `body`: the last one placed, else one in proportion to the body.
+    fn spot_radius(&self, body: Option<&str>, cx: &Context<Self>) -> f64 {
         let Some(s) = &self.setup else { return defaults::RADIUS };
         if let Some(r) = last_radius(s) {
             return r;
         }
         let v = self.viewport.read(cx);
-        let body = s.body.as_ref().and_then(|id| v.bodies().iter().find(|b| &b.id == id));
+        let body = body.and_then(|id| v.bodies().iter().find(|b| b.id == id));
         let diagonal = body
             .and_then(|b| bodies_box(std::iter::once(b.as_ref())))
             .map_or(f64::NAN, |(lo, hi)| f64::from(lo.distance(hi)));
@@ -225,7 +233,7 @@ impl StressPanel {
                 cx,
             );
         }
-        let radius = self.spot_radius(cx);
+        let radius = self.spot_radius(Some(&body), cx);
         self.edit(
             move |s| {
                 s.body.get_or_insert(body);

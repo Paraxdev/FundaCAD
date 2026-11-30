@@ -261,13 +261,11 @@ impl Viewport {
             let project = self.screen();
             let mut n = 0;
             for m in &p.marks {
-                let Some(s) = pick::point_at(mesh, scale, m.at).and_then(&project) else { continue };
-                let text = if m.weak {
-                    m.label.clone()
-                } else {
+                if !m.weak {
                     n += 1;
-                    format!("{n}  {}", m.label)
-                };
+                }
+                let Some(s) = pick::point_at(mesh, scale, m.at).and_then(&project) else { continue };
+                let text = if m.weak { m.label.clone() } else { format!("{n}  {}", m.label) };
                 let label = pill(text).left(px(s.x + 8.)).top(px(s.y - 8.));
                 layer = layer.child(if m.weak { label.font_weight(FontWeight::SEMIBOLD) } else { label });
             }
