@@ -266,9 +266,6 @@ impl Display {
 
     /// Whether an overlay draws: its own switch under the master one.
     pub fn shows(&self, k: OverlayKind) -> bool {
-        if k == OverlayKind::Edges && self.workspace == Workspace::Render && !self.studio.edges {
-            return false;
-        }
         self.overlays.on && self.overlays.kind(k)
     }
 }

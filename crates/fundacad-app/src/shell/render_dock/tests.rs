@@ -78,3 +78,12 @@ fn every_glyph_the_dock_draws_is_in_the_icon_pack() {
         assert!(crate::assets::Assets.load(&path).ok().flatten().is_some(), "{path}");
     }
 }
+
+#[test]
+fn the_tab_commands_read_their_label_when_shown() {
+    let labels = Tab::ALL.map(|t| t.command_label().text().to_string());
+    assert_eq!(labels, ["Render: Material", "Render: Environment", "Render: Camera"]);
+    for key in ["render.mat.notYet", "render.shadows.off"] {
+        assert_ne!(crate::i18n::t(key), key);
+    }
+}

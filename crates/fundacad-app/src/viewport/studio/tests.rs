@@ -12,29 +12,22 @@ fn a_stored_brightness_is_held_to_fundacad_1s_range() {
 }
 
 #[test]
-fn the_studio_starts_as_built_with_the_picture_edges_off() {
-    assert_eq!(Studio::default(), Studio { brightness: 1.0, edges: false });
+fn the_studio_starts_as_built() {
+    assert_eq!(Studio::default(), Studio { brightness: 1.0 });
     assert_eq!(Display::default().workspace, Workspace::Model);
 }
 
 #[test]
-fn render_hides_the_edges_until_its_edge_lines_are_on() {
+fn render_keeps_the_edge_outlines_as_the_overlays_switch_says() {
     let mut d = Display::default();
-    assert!(d.shows(OverlayKind::Edges));
     d.workspace = Workspace::Render;
-    assert!(!d.shows(OverlayKind::Edges));
-    assert!(d.shows(OverlayKind::Grid));
-    d.studio.edges = true;
     assert!(d.shows(OverlayKind::Edges));
+    assert!(d.shows(OverlayKind::Grid));
+    d.overlays.set(OverlayKind::Edges, false);
+    assert!(!d.shows(OverlayKind::Edges));
+    d.overlays.set(OverlayKind::Edges, true);
     d.overlays.on = false;
     assert!(!d.shows(OverlayKind::Edges));
-}
-
-#[test]
-fn model_keeps_the_edges_whatever_the_picture_switch_says() {
-    let mut d = Display::default();
-    d.studio.edges = false;
-    assert!(d.shows(OverlayKind::Edges));
 }
 
 #[test]
