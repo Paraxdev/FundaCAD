@@ -175,3 +175,17 @@ fn a_hard_flight_is_locked_until_it_lands() {
     m.fly(&mut cam, Camera { yaw: 0.0, ..Default::default() }, false);
     assert!(!m.locked());
 }
+
+#[test]
+fn halting_drops_an_easing_orbit_where_the_view_is() {
+    let mut cam = Camera::default();
+    let mut m = Motion::default();
+    m.orbit_about(&cam, Vec3::ZERO, glam::Vec2::new(300.0, 0.0), 600.0);
+    m.step(&mut cam, Instant::now(), false);
+    assert!(m.orbiting() && m.moving());
+    let at = cam.clone();
+    m.halt_orbit(&cam);
+    assert!(!m.orbiting() && !m.moving());
+    assert!(!m.step(&mut cam, Instant::now(), false));
+    assert_eq!(cam, at);
+}

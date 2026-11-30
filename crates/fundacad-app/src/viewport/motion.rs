@@ -8,6 +8,7 @@ use glam::Vec3;
 
 use super::camera::Camera;
 
+mod reseat;
 pub mod selection;
 pub mod zoom;
 #[cfg(test)]
@@ -297,6 +298,17 @@ impl Motion {
         goal.orbit_about(pivot, delta, height);
         let off = cam.target - goal.target_turned(pivot, cam.yaw, cam.pitch);
         self.pivot = Some((pivot, off));
+    }
+
+    /// Stops an orbit still easing or coasting where the view is now, as FundaCAD 1's beginOrbit drops the last
+    /// orbit channel.
+    pub fn halt_orbit(&mut self, cam: &Camera) {
+        self.adopt(cam);
+        if self.pivot.take().is_some() {
+            self.goal = None;
+            self.springs = Default::default();
+            self.shown = Some(cam.clone());
+        }
     }
 
     /// Flies from `cam` to `to`, or lands at once when the view is already about there or motion is reduced.
