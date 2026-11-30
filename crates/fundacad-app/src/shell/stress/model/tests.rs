@@ -254,3 +254,30 @@ fn a_mesh_face_facing_is_its_area_weighted_normal() {
     assert_eq!(n, [0., 0., -0.5]);
     assert_eq!(mesh_facing(&positions, &indices, &face_ids, 9), None);
 }
+
+#[test]
+fn repeated_or_zero_row_ids_are_renumbered_from_one() {
+    let mut study = wall_bracket();
+    study["loads"] = json!([{"id": 3, "force": 1.0}, {"id": 3, "force": 2.0}]);
+    study["supports"] = json!([{"id": 0, "faces": []}, {"id": 7, "faces": []}]);
+    let s = Setup::from_study(&study);
+    assert_eq!(s.loads.iter().map(|l| l.id).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(s.supports.iter().map(|x| x.id).collect::<Vec<_>>(), [1, 7]);
+}
+
+#[test]
+fn a_study_without_row_lists_is_not_read() {
+    assert!(Setup::readable(&wall_bracket()));
+    assert!(!Setup::readable(&json!(null)));
+    assert!(!Setup::readable(&json!({"supports": [], "loads": {}})));
+}
+
+#[test]
+fn a_saved_spot_without_a_size_takes_the_default_radius_and_is_kept() {
+    let mut study = wall_bracket();
+    study["supports"][0]["spots"] = json!([{"at": [1, 2, 3], "radius": -1}, {"at": [4, 5, 6]}]);
+    let s = Setup::from_study(&study);
+    assert_eq!(s.supports[0].spots.len(), 2);
+    assert!(s.supports[0].spots.iter().all(|p| p["radius"] == json!(defaults::RADIUS)));
+    assert_eq!(s.to_study()["supports"][0]["spots"].as_array().map(Vec::len), Some(2));
+}
