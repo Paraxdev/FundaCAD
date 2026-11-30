@@ -1,0 +1,719 @@
+//! FundaCAD.Printing: the printers on the local network, sending a sliced job to one, and its progress in a pill above
+//! the status line. The Moonraker calls are in `client` and `net`, as printerClient.ts and the native localnet.rs were
+//! in FundaCAD 1.
+
+mod client;
+mod net;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use gpui_kit::component::input::{Input, InputState};
+
+use super::manager::switch;
+use super::Native;
+use crate::commands::Group;
+use crate::i18n::{self, tr};
+use crate::overlay::{self, Toast};
+use crate::shell::modal::{button, choice, modal, note, row};
+use crate::theme::{ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, S_3, S_5, W_SEMIBOLD};
+use crate::ui::text;
+use crate::viewport::Viewport;
+use client::{LogicalSlot, PrinterConfig, PrinterError, PrinterKind, StartOpts, ToolheadFilament};
+use net::Link;
+
+pub const ID: &str = "FundaCAD.Printing";
+
+pub const NATIVE: Native =
+    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Printing/manifest.json"), install };
+
+/// FundaCAD 1's `fundacad.activePrinter`.
+const ACTIVE_KEY: &str = "activePrinter";
+const POLL: Duration = Duration::from_secs(2);
+const MAX_POLL_FAILS: u32 = 3;
+
+enum Dialog {
+    List,
+    Edit(Edit),
+    Send(Box<SendJob>),
+}
+
+#[derive(Clone)]
+struct Edit {
+    /// None while adding one.
+    id: Option<String>,
+    kind: PrinterKind,
+    error: Option<String>,
+    test: Option<Result<String, String>>,
+    testing: bool,
+}
+
+struct SendJob {
+    printer: PrinterConfig,
+    file: String,
+    bytes: Vec<u8>,
+    /// None while the printer is asked what it has loaded.
+    toolheads: Option<Vec<ToolheadFilament>>,
+    slots: Vec<LogicalSlot>,
+    opts: StartOpts,
+    sending: bool,
+}
+
+impl SendJob {
+    fn map_table(&self) -> Vec<(usize, usize)> {
+        let heads = self.toolheads.as_deref().unwrap_or_default();
+        self.slots
+            .iter()
+            .map(|s| (s.index, if heads.is_empty() { s.index } else { client::auto_match(s, heads) }))
+            .collect()
+    }
+}
+
+pub struct Printing {
+    dir: Option<PathBuf>,
+    printers: Vec<PrinterConfig>,
+    active: String,
+    dialog: Option<Dialog>,
+    pill: Option<String>,
+    /// Bumped by each new monitor, so an older one stops.
+    monitor: u64,
+    focus: FocusHandle,
+    name: Entity<InputState>,
+    host: Entity<InputState>,
+    port: Entity<InputState>,
+    webcam_port: Entity<InputState>,
+}
+
+fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> AnyView {
+    let active: String = crate::settings::get(cx, ACTIVE_KEY).unwrap_or_else(|| "u1".into());
+    let view = cx.new(|cx| {
+        let mut input = |cx: &mut Context<Printing>, hint: Option<String>| {
+            cx.new(|cx| {
+                let s = InputState::new(window, cx);
+                match hint {
+                    Some(h) => s.placeholder(h),
+                    None => s,
+                }
+            })
+        };
+        let mut p = Printing {
+            dir: crate::settings::config_dir().map(|d| client::data_dir(&d)),
+            printers: Vec::new(),
+            active,
+            dialog: None,
+            pill: None,
+            monitor: 0,
+            focus: cx.focus_handle(),
+            name: input(cx, None),
+            host: input(cx, Some(i18n::t("printing.edit.hostHint"))),
+            port: input(cx, None),
+            webcam_port: input(cx, None),
+        };
+        if std::env::var("FUNDA_PANEL").is_ok_and(|v| v == "print-status") {
+            p.pill = client::status_line(&client::PrintStatus {
+                state: "printing".into(),
+                filename: "bracket.gcode".into(),
+                progress: 0.42,
+                print_duration: 0.,
+                total_duration: 0.,
+            });
+        }
+        p
+    });
+    let v = view.clone();
+    super::command(cx, ID, "send-to-printer", "printing.command.send", Group::File, move |window, cx| {
+        v.update(cx, |p, cx| p.start_send(window, cx))
+    });
+    let v = view.clone();
+    super::command(cx, ID, "printers", "printing.command.printers", Group::File, move |window, cx| {
+        v.update(cx, |p, cx| {
+            p.reload();
+            p.open(Dialog::List, window, cx);
+        })
+    });
+    // FUNDA_PANEL opens a part at start, for captures.
+    let panel = std::env::var("FUNDA_PANEL").unwrap_or_default();
+    if panel == "printers" || panel == "printer-edit" {
+        let v = view.clone();
+        window.defer(cx, move |window, cx| {
+            v.update(cx, |p, cx| {
+                p.reload();
+                match panel.as_str() {
+                    "printers" => p.open(Dialog::List, window, cx),
+                    _ => p.open_edit(p.printers.first().map(|f| f.id.clone()), window, cx),
+                }
+            })
+        });
+    }
+    view.into()
+}
+
+fn fail_toast(cx: &mut App, line: String) {
+    log::warn!("printing: {line}");
+    overlay::toast(cx, Toast::error(line));
+}
+
+fn port_of(state: &Entity<InputState>, field: &str, cx: &App) -> Result<u16, String> {
+    let text = state.read(cx).value().trim().to_string();
+    text.parse::<u16>().ok().filter(|p| *p > 0).ok_or_else(|| tr!("printing.edit.badPort", field = field))
+}
+
+impl Printing {
+    /// The list from disk, the example written first on a fresh install.
+    fn reload(&mut self) -> Option<PrinterError> {
+        let Some(dir) = &self.dir else {
+            return Some(client::fail(client::Code::Config, "the system names no settings folder"));
+        };
+        match client::load(dir) {
+            Ok(list) => {
+                self.printers = list;
+                None
+            }
+            Err(e) => {
+                log::warn!("printing: {}", e.message);
+                Some(e)
+            }
+        }
+    }
+
+    fn store(&mut self) -> Result<(), PrinterError> {
+        let dir = self.dir.as_ref().ok_or_else(|| client::fail(client::Code::Config, "no settings folder"))?;
+        client::save(dir, &self.printers)
+    }
+
+    fn set_active(&mut self, id: String, cx: &mut Context<Self>) {
+        crate::settings::set(cx, ACTIVE_KEY, &id);
+        self.active = id;
+        cx.notify();
+    }
+
+    fn open(&mut self, d: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = Some(d);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        cx.notify();
+    }
+
+    fn open_edit(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let existing = id.as_ref().and_then(|id| self.printers.iter().find(|p| &p.id == id)).cloned();
+        let fresh = || PrinterConfig {
+            id: String::new(),
+            name: tr!("printing.edit.newName", n = &(self.printers.len() + 1).to_string()),
+            host: String::new(),
+            port: 7125,
+            kind: PrinterKind::MoonrakerU1,
+            webcam_port: 80,
+        };
+        let cfg = existing.unwrap_or_else(fresh);
+        let fill = [
+            (&self.name, cfg.name.clone()),
+            (&self.host, cfg.host.clone()),
+            (&self.port, cfg.port.to_string()),
+            (&self.webcam_port, cfg.webcam_port.to_string()),
+        ];
+        for (state, value) in fill {
+            state.update(cx, |s, cx| s.set_value(value, window, cx));
+        }
+        let edit = Edit { id, kind: cfg.kind, error: None, test: None, testing: false };
+        self.open(Dialog::Edit(edit), window, cx);
+    }
+
+    /// The printer the edit dialog's fields describe.
+    fn edited(&self, cx: &App) -> Result<PrinterConfig, String> {
+        let Some(Dialog::Edit(e)) = &self.dialog else { return Err(String::new()) };
+        let host = self.host.read(cx).value().trim().to_string();
+        if !client::valid_host(&host) {
+            return Err(tr!("printing.edit.hostHint"));
+        }
+        Ok(PrinterConfig {
+            id: e.id.clone().unwrap_or_else(|| client::fresh_id(&self.printers)),
+            name: self.name.read(cx).value().trim().to_string(),
+            host,
+            port: port_of(&self.port, &i18n::t("printing.edit.port"), cx)?,
+            kind: e.kind,
+            webcam_port: port_of(&self.webcam_port, &i18n::t("printing.edit.webcamPort"), cx)?,
+        })
+    }
+
+    fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = self.edited(cx).and_then(|cfg| {
+            let mut list = self.printers.clone();
+            client::upsert(&mut list, cfg).map_err(|e| e.message)?;
+            let before = std::mem::replace(&mut self.printers, list);
+            self.store().map_err(|e| {
+                self.printers = before;
+                e.message
+            })
+        });
+        match saved {
+            Ok(()) => {
+                if !self.printers.iter().any(|p| p.id == self.active) {
+                    if let Some(first) = self.printers.first().map(|p| p.id.clone()) {
+                        self.set_active(first, cx);
+                    }
+                }
+                self.open(Dialog::List, window, cx);
+            }
+            Err(why) => {
+                if let Some(Dialog::Edit(e)) = &mut self.dialog {
+                    log::warn!("printing: the printer was not saved: {why}");
+                    e.error = Some(why);
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn test_edit(&mut self, cx: &mut Context<Self>) {
+        let cfg = self.edited(cx);
+        let Some(Dialog::Edit(e)) = &mut self.dialog else { return };
+        let cfg = match cfg {
+            Ok(c) => c,
+            Err(why) => {
+                e.test = Some(Err(why));
+                return cx.notify();
+            }
+        };
+        (e.testing, e.test) = (true, None);
+        cx.notify();
+        let task = cx.background_spawn(async move { Link::LOCAL.probe(&cfg) });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(Dialog::Edit(e)) = &mut this.dialog else { return };
+                e.testing = false;
+                e.test = Some(match out {
+                    Ok(p) if p.online => {
+                        Ok(tr!("printing.edit.online", version = &p.moonraker_version, state = &p.klippy_state))
+                    }
+                    Ok(p) => Err(tr!("printing.edit.klippyDown", state = &p.klippy_state)),
+                    Err(err) => Err(client::reach_failure(&err)),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn remove(&mut self, id: String, cx: &mut Context<Self>) {
+        let before = self.printers.clone();
+        self.printers.retain(|p| p.id != id);
+        if let Err(e) = self.store() {
+            self.printers = before;
+            return fail_toast(cx, client::send_failure(&e));
+        }
+        if self.active == id {
+            let next = self.printers.first().map(|p| p.id.clone()).unwrap_or_default();
+            self.set_active(next, cx);
+        }
+        cx.notify();
+    }
+
+    /// printFlow.ts sendToPrinter: pick a sliced .gcode, read what the printer has loaded, map, upload and start.
+    fn start_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(e) = self.reload() {
+            return fail_toast(cx, client::reach_failure(&e));
+        }
+        let printer = match client::resolve(&self.printers, &self.active) {
+            Ok(p) => p.clone(),
+            Err(e) => return fail_toast(cx, client::reach_failure(&e)),
+        };
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title(i18n::t("printing.pick.title"))
+            .add_filter(i18n::t("printing.pick.filter"), &["gcode"]);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(picked) = dialog.pick_file().await else { return };
+            let path = picked.path().to_path_buf();
+            let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if !file.to_ascii_lowercase().ends_with(".gcode") {
+                let _ = cx.update(|_, cx| fail_toast(cx, i18n::t("printing.pick.notGcode")));
+                return;
+            }
+            let read = cx.background_spawn(async move { std::fs::read(&path) }).await;
+            let bytes = match read {
+                Ok(b) => b,
+                Err(e) => {
+                    let line = tr!("printing.pick.unreadable", reason = &e.to_string());
+                    let _ = cx.update(|_, cx| fail_toast(cx, line));
+                    return;
+                }
+            };
+            let plain = printer.kind == PrinterKind::Moonraker;
+            let job = SendJob {
+                printer: printer.clone(),
+                file,
+                bytes,
+                toolheads: plain.then(Vec::new),
+                slots: vec![LogicalSlot {
+                    index: 0,
+                    name: tr!("printing.send.slot", n = "1"),
+                    color: "#808080".into(),
+                    material: None,
+                }],
+                opts: StartOpts::default(),
+                sending: false,
+            };
+            let _ = this.update_in(cx, |this, window, cx| this.open(Dialog::Send(Box::new(job)), window, cx));
+            if plain {
+                return;
+            }
+            let heads = cx.background_spawn(async move { Link::LOCAL.filaments(&printer) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(Dialog::Send(job)) = &mut this.dialog else { return };
+                match heads {
+                    Ok(h) => job.toolheads = Some(h),
+                    Err(e) => {
+                        this.dialog = None;
+                        fail_toast(cx, client::reach_failure(&e));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_send(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Send(job)) = &mut self.dialog else { return };
+        if job.sending || job.toolheads.is_none() {
+            return;
+        }
+        job.sending = true;
+        let (printer, file, bytes, map, opts) =
+            (job.printer.clone(), job.file.clone(), std::mem::take(&mut job.bytes), job.map_table(), job.opts);
+        cx.notify();
+        let id = printer.id.clone();
+        let task = cx.background_spawn(async move {
+            let cfg = printer;
+            Link::LOCAL.upload_and_print(&cfg, &file, bytes, &map, opts).map(|remote| (cfg, remote))
+        });
+        cx.spawn(async move |this, cx| {
+            let out = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.dialog = None;
+                match out {
+                    Ok((cfg, remote)) => {
+                        overlay::toast(cx, Toast::info(tr!("printing.sent", file = &remote)));
+                        this.watch(cfg, cx);
+                    }
+                    Err(e) => {
+                        log::warn!("printing: send to {id} failed: {}", e.message);
+                        fail_toast(cx, client::send_failure(&e));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// printFlow.ts startMonitoring: the pill follows the job until it stops or the printer stops answering.
+    fn watch(&mut self, cfg: PrinterConfig, cx: &mut Context<Self>) {
+        self.monitor += 1;
+        let run = self.monitor;
+        cx.spawn(async move |this, cx| {
+            let mut fails = 0;
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let current = this.read_with(cx, |p, _| p.monitor == run).unwrap_or(false);
+                if !current {
+                    return;
+                }
+                let c = cfg.clone();
+                let got = cx.background_spawn(async move { Link::LOCAL.status(&c) }).await;
+                let stop = this
+                    .update(cx, |this, cx| {
+                        let stop = match &got {
+                            Ok(s) => {
+                                fails = 0;
+                                this.pill = client::status_line(s);
+                                if !s.running() {
+                                    if s.state == "complete" {
+                                        overlay::toast(cx, Toast::info(tr!("printing.complete", file = &s.filename)));
+                                    } else if s.state == "error" {
+                                        fail_toast(cx, tr!("printing.failed", file = &s.filename));
+                                    }
+                                }
+                                !s.running()
+                            }
+                            Err(e) => {
+                                fails += 1;
+                                if fails >= MAX_POLL_FAILS {
+                                    this.pill = None;
+                                    fail_toast(cx, tr!("printing.fail.offline", reason = &e.message));
+                                }
+                                fails >= MAX_POLL_FAILS
+                            }
+                        };
+                        cx.notify();
+                        stop
+                    })
+                    .unwrap_or(true);
+                if stop {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn render_pill(&self, t: &Theme) -> Option<Div> {
+        let line = self.pill.clone()?;
+        Some(
+            div().absolute().left_0().right_0().bottom(crate::shell::status::reach()).flex().justify_center().child(
+                text(t, FS_SMALL)
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_3))
+                    .px(px(S_5))
+                    .py(px(S_3))
+                    .rounded(px(R_PILL))
+                    .bg(t.panel)
+                    .border_1()
+                    .border_color(t.accent)
+                    .shadow(t.float_shadow.clone())
+                    .child(line),
+            ),
+        )
+    }
+
+    fn render_list(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let mut body = div().flex().flex_col();
+        if self.printers.is_empty() {
+            body = body.child(note(t, i18n::t("printing.list.empty")));
+        }
+        let n = self.printers.len();
+        for (i, p) in self.printers.iter().enumerate() {
+            let active = p.id == self.active;
+            let kind = match p.kind {
+                PrinterKind::MoonrakerU1 => i18n::t("printing.edit.kindU1"),
+                PrinterKind::Moonraker => i18n::t("printing.edit.kindMoonraker"),
+            };
+            let (use_id, edit_id, remove_id) = (p.id.clone(), p.id.clone(), p.id.clone());
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .py(px(S_2))
+                    .when(i + 1 < n, |d| d.border_b_1().border_color(t.line))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).truncate().child(p.name.clone()))
+                            .child(
+                                text(t, FS_MICRO)
+                                    .text_color(t.text_dim)
+                                    .child(format!("{}:{} \u{b7} {kind}", p.host, p.port)),
+                            ),
+                    )
+                    .child(if active {
+                        text(t, FS_MICRO).text_color(t.accent).child(i18n::t("printing.list.active")).into_any_element()
+                    } else {
+                        button(t, ("printer-use", i), i18n::t("printing.list.use"), false, true)
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_active(use_id.clone(), cx)))
+                            .into_any_element()
+                    })
+                    .child(button(t, ("printer-edit", i), i18n::t("printing.list.edit"), false, true).on_click(
+                        cx.listener(move |this, _, window, cx| this.open_edit(Some(edit_id.clone()), window, cx)),
+                    ))
+                    .child(
+                        button(t, ("printer-remove", i), i18n::t("printing.list.remove"), false, true)
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove(remove_id.clone(), cx))),
+                    ),
+            );
+        }
+        if let Some(dir) = &self.dir {
+            let path = dir.join(client::REGISTRY).display().to_string();
+            body = body.child(
+                text(t, FS_MICRO).pt(px(S_2)).text_color(t.text_mute).child(tr!("printing.list.where", path = &path)),
+            );
+        }
+        let buttons = vec![
+            button(t, "printer-add", i18n::t("printing.list.add"), false, true)
+                .on_click(cx.listener(|this, _, window, cx| this.open_edit(None, window, cx)))
+                .into_any_element(),
+            button(t, "printers-done", i18n::t("common.done"), true, true)
+                .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                .into_any_element(),
+        ];
+        self.modal(t, i18n::t("printing.list.title"), body, buttons, cx)
+    }
+
+    fn render_edit(&self, t: &Theme, e: &Edit, cx: &mut Context<Self>) -> Div {
+        let field = |s: &Entity<InputState>| Input::new(s).text_size(px(FS_SMALL)).flex_1();
+        let kind = |k: PrinterKind, label: &str, cx: &mut Context<Self>| {
+            choice(t, SharedString::from(format!("printer-kind-{k:?}")), i18n::t(label), e.kind == k, true).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(Dialog::Edit(e)) = &mut this.dialog {
+                        e.kind = k;
+                        cx.notify();
+                    }
+                }),
+            )
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(row(t, i18n::t("printing.edit.name"), field(&self.name)))
+            .child(row(t, i18n::t("printing.edit.host"), field(&self.host)))
+            .child(row(t, i18n::t("printing.edit.port"), field(&self.port)))
+            .child(row(t, i18n::t("printing.edit.webcamPort"), field(&self.webcam_port)))
+            .child(row(
+                t,
+                i18n::t("printing.edit.kind"),
+                div()
+                    .flex()
+                    .gap(px(S_1))
+                    .child(kind(PrinterKind::MoonrakerU1, "printing.edit.kindU1", cx))
+                    .child(kind(PrinterKind::Moonraker, "printing.edit.kindMoonraker", cx)),
+            ))
+            .when(e.testing, |d| d.child(note(t, i18n::t("printing.edit.testing"))))
+            .when_some(e.test.clone(), |d, r| {
+                d.child(match r {
+                    Ok(line) => text(t, FS_SMALL).text_color(t.text_dim).child(line),
+                    Err(line) => text(t, FS_SMALL).text_color(t.error).child(line),
+                })
+            })
+            .when_some(e.error.clone(), |d, why| d.child(text(t, FS_SMALL).text_color(t.error).child(why)));
+        let buttons = vec![
+            button(t, "printer-test", i18n::t("printing.edit.test"), false, !e.testing)
+                .on_click(cx.listener(|this, _, _, cx| this.test_edit(cx)))
+                .into_any_element(),
+            button(t, "printer-cancel", i18n::t("common.cancel"), false, true)
+                .on_click(cx.listener(|this, _, window, cx| this.open(Dialog::List, window, cx)))
+                .into_any_element(),
+            button(t, "printer-save", i18n::t("command.save"), true, true)
+                .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx)))
+                .into_any_element(),
+        ];
+        let title = if e.id.is_some() { "printing.edit.title" } else { "printing.edit.titleNew" };
+        self.modal(t, i18n::t(title), body, buttons, cx)
+    }
+
+    fn render_send(&self, t: &Theme, job: &SendJob, cx: &mut Context<Self>) -> Div {
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .child(row(t, i18n::t("printing.send.printer"), text(t, FS_SMALL).child(job.printer.name.clone())))
+            .child(row(t, i18n::t("printing.send.file"), text(t, FS_SMALL).truncate().child(job.file.clone())));
+        match &job.toolheads {
+            None => body = body.child(note(t, i18n::t("printing.send.reading"))),
+            Some(heads) if heads.is_empty() => body = body.child(note(t, i18n::t("printing.send.plain"))),
+            Some(heads) => {
+                let mut rows = div().flex().flex_col().gap(px(S_1));
+                for (slot, (_, physical)) in job.slots.iter().zip(job.map_table()) {
+                    let head = heads.iter().find(|h| h.index == physical);
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2))
+                            .child(swatch(&slot.color))
+                            .child(text(t, FS_SMALL).child(slot.name.clone()))
+                            .child(text(t, FS_SMALL).text_color(t.text_mute).child("\u{2192}"))
+                            .children(head.map(|h| swatch(&h.color)))
+                            .child(text(t, FS_SMALL).child(head.map(client::toolhead_label).unwrap_or_default())),
+                    );
+                }
+                body = body.child(row(t, i18n::t("printing.send.slots"), rows));
+                let opt = |key: &'static str, on: bool, set: fn(&mut StartOpts, bool), cx: &mut Context<Self>| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S_2))
+                        .child(switch(t, SharedString::from(format!("print-opt-{key}")), on).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                if let Some(Dialog::Send(job)) = &mut this.dialog {
+                                    set(&mut job.opts, !on);
+                                    cx.notify();
+                                }
+                            },
+                        )))
+                        .child(text(t, FS_SMALL).child(i18n::t(key)))
+                };
+                let o = job.opts;
+                body = body.child(row(
+                    t,
+                    i18n::t("printing.send.options"),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(S_1))
+                        .child(opt("printing.send.bedLevel", o.bed_level, |o, v| o.bed_level = v, cx))
+                        .child(opt("printing.send.flowCalibrate", o.flow_calibrate, |o, v| o.flow_calibrate = v, cx))
+                        .child(opt("printing.send.timeLapse", o.time_lapse_camera, |o, v| o.time_lapse_camera = v, cx)),
+                ));
+            }
+        }
+        if job.sending {
+            body = body.child(note(t, tr!("printing.send.sending", file = &job.file)));
+        }
+        let ready = job.toolheads.is_some() && !job.sending;
+        let buttons = vec![
+            button(t, "print-cancel", i18n::t("common.cancel"), false, !job.sending)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !matches!(&this.dialog, Some(Dialog::Send(j)) if j.sending) {
+                        this.close(cx)
+                    }
+                }))
+                .into_any_element(),
+            button(t, "print-go", i18n::t("printing.send.go"), true, ready)
+                .on_click(cx.listener(|this, _, _, cx| this.confirm_send(cx)))
+                .into_any_element(),
+        ];
+        self.modal(t, i18n::t("printing.send.title"), body, buttons, cx)
+    }
+
+    fn modal(&self, t: &Theme, title: String, body: Div, buttons: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
+        let me = cx.entity().downgrade();
+        modal(t, &self.focus, title, body, buttons, move |_, cx| {
+            let _ = me.update(cx, |this, cx| {
+                if !matches!(&this.dialog, Some(Dialog::Send(j)) if j.sending) {
+                    this.close(cx)
+                }
+            });
+        })
+    }
+}
+
+fn swatch(hex: &str) -> Div {
+    let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x808080);
+    div().size(px(12.)).flex_none().rounded(px(3.)).squircle().bg(gpui::rgb(rgb))
+}
+
+impl Render for Printing {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !super::enabled(cx, ID) {
+            return div();
+        }
+        let t = cx.theme().clone();
+        let dialog = match &self.dialog {
+            None => None,
+            Some(Dialog::List) => Some(self.render_list(&t, cx)),
+            Some(Dialog::Edit(e)) => {
+                let e = e.clone();
+                Some(self.render_edit(&t, &e, cx))
+            }
+            Some(Dialog::Send(_)) => {
+                let Some(Dialog::Send(job)) = self.dialog.take() else { unreachable!() };
+                let out = self.render_send(&t, &job, cx);
+                self.dialog = Some(Dialog::Send(job));
+                Some(out)
+            }
+        };
+        div().absolute().inset_0().children(self.render_pill(&t)).children(dialog)
+    }
+}
