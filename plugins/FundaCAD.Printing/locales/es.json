@@ -1,4 +1,5 @@
 {
+  "camera.failed": "Cámara de la impresora {id}: {reason}",
   "group.print": "Imprimir",
   "menu.file.camera": "Cámara…",
   "menu.file.exportPrint": "Exportar para imprimir (3MF)…",

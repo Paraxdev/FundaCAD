@@ -1,4 +1,5 @@
 {
+  "camera.failed": "打印机摄像头 {id}：{reason}",
   "group.print": "打印",
   "menu.file.camera": "摄像头…",
   "menu.file.exportPrint": "导出用于打印 (3MF)…",
