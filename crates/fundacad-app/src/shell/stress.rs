@@ -6,8 +6,10 @@ mod model;
 mod results;
 mod setup;
 #[cfg(test)]
+#[path = "stress_panel_tests.rs"]
 mod tests;
 mod verdict;
+mod view;
 
 use std::collections::HashMap;
 
@@ -89,6 +91,7 @@ pub struct StressPanel {
     error: Option<String>,
     result: Option<ResultView>,
     ran: Option<Ran>,
+    drawn: view::Drawn,
     _escape: Subscription,
 }
 
@@ -155,6 +158,15 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
             }
         })
     });
+    register(cx, "stress.colours", Label::Text("Stress: Show or hide the colours".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| p.set_colours(p.drawn.colours != view::Colours::Shown, cx))
+    });
+    register(cx, "stress.animate", Label::Text("Stress: Play or pause the bend".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| p.set_animate(!p.drawn.animate, cx))
+    });
+    register(cx, "stress.trueSize", Label::Text("Stress: Draw the bend at true size".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| p.set_deformation(1., cx))
+    });
 }
 
 pub(super) fn view(cx: &App) -> Option<AnyView> {
@@ -166,6 +178,7 @@ impl StressPanel {
         cx.observe_in(&viewport, window, |this, _, _, cx| {
             if this.open {
                 this.load(cx);
+                this.sync_view(cx);
                 cx.notify();
             }
         })
@@ -196,6 +209,7 @@ impl StressPanel {
             error: None,
             result: None,
             ran: None,
+            drawn: Default::default(),
             _escape: escape,
         }
     }
@@ -210,6 +224,7 @@ impl StressPanel {
         self.open = true;
         self.step = Step::Setup;
         self.load(cx);
+        self.sync_view(cx);
         self.viewport.update(cx, |v, cx| v.open_card(None, cx));
         cx.notify();
     }
@@ -217,12 +232,16 @@ impl StressPanel {
     /// The setup and the last result stay for the next opening.
     fn close(&mut self, cx: &mut Context<Self>) {
         self.open = false;
+        self.sync_view(cx);
         cx.notify();
     }
 
     fn show_step(&mut self, step: Step, cx: &mut Context<Self>) {
         if step == Step::Results && self.result.is_none() {
             return;
+        }
+        if step == Step::Setup && self.drawn.animate {
+            self.set_animate(false, cx);
         }
         self.step = step;
         cx.notify();
@@ -249,6 +268,7 @@ impl StressPanel {
             self.task = None;
             self.result = None;
             self.ran = None;
+            self.drawn = Default::default();
             self.error = None;
             self.step = Step::Setup;
         }
@@ -280,7 +300,7 @@ impl StressPanel {
             Ok(f) => f,
             Err(why) => {
                 self.error = Some(sentence(&why));
-                self.step = Step::Setup;
+                self.show_step(Step::Setup, cx);
                 return cx.notify();
             }
         };
@@ -330,19 +350,20 @@ impl StressPanel {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
                     self.error = Some(sentence(&panel_message(&msg)));
-                    self.step = Step::Setup;
+                    self.show_step(Step::Setup, cx);
                 }
                 None => {
                     self.result = Some(format_result(&m, super::view_controls::units::unit(), kinds));
                     self.ran = Some(ran);
                     self.details_open = false;
                     self.step = Step::Results;
+                    self.replace_drawn(view::Drawn::from_reply(&m), cx);
                 }
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
                 self.error = Some(sentence(&panel_message(&r.message)));
-                self.step = Step::Setup;
+                self.show_step(Step::Setup, cx);
             }
         }
         cx.notify();

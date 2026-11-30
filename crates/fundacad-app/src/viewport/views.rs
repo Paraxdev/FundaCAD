@@ -62,7 +62,12 @@ impl Viewport {
 
     /// `cam` framing everything shown, keeping the direction it looks from.
     pub(super) fn framed(&self, cam: Camera) -> Camera {
-        match self.scene.aabb() {
+        // The body under the stress colours is out of the scene, its overlay stands in for it.
+        let b = match (self.scene.aabb(), self.stress_aabb()) {
+            (Some(a), Some(s)) => Some((a.0.min(s.0), a.1.max(s.1))),
+            (a, s) => a.or(s),
+        };
+        match b {
             Some(b) => self.framing(cam, b),
             None => cam,
         }
