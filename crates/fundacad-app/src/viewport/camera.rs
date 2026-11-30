@@ -86,28 +86,40 @@ impl Camera {
         Mat4::look_at_rh(self.eye(), self.target, turn(self.yaw, self.pitch) * Vec3::Z)
     }
 
+    /// Near and far fitted to the content, as FundaCAD 1's rig.
     pub fn projection(&self, aspect: f32) -> Mat4 {
-        if super::display::projection().ortho_for(self) {
+        if self.ortho_now() {
             return self.ortho(aspect);
         }
-        let near = (self.distance * 0.01).max(1e-4);
-        Mat4::perspective_rh(fov_y(), aspect, near, self.distance * 100.0)
+        let (near, far) = super::clip::planes(self, aspect, false);
+        Mat4::perspective_rh(fov_y(), aspect, near, far)
     }
 
     /// Orthographic, sized so the orbit target keeps the scale perspective gives it, and deep enough both ways
-    /// that nothing behind the eye is cut off.
+    /// that the content behind the eye is not cut off.
     pub fn ortho(&self, aspect: f32) -> Mat4 {
         let half_h = self.distance * half_tan();
         let half_w = half_h * aspect;
-        Mat4::orthographic_rh(-half_w, half_w, -half_h, half_h, -self.distance * 100.0, self.distance * 100.0)
+        let (near, far) = super::clip::planes(self, aspect, true);
+        Mat4::orthographic_rh(-half_w, half_w, -half_h, half_h, near, far)
     }
 
-    /// The world ray through `ndc` (-1..1, y up): origin on the near plane and unit direction.
+    /// The world ray through `ndc` (-1..1, y up) and its unit direction: perspective starts it on the near plane,
+    /// orthographic behind the eye before all the content, as FundaCAD 1's rayAt. Built from the view's
+    /// axes rather than by inverting the projection, which f32 cannot do with a far plane 1e8 near planes out.
     pub fn ray(&self, ndc: Vec2, aspect: f32) -> (Vec3, Vec3) {
-        let inverse = (self.projection(aspect) * self.view()).inverse();
-        let near = inverse.project_point3(ndc.extend(0.0));
-        let far = inverse.project_point3(ndc.extend(1.0));
-        (near, (far - near).normalize())
+        let view = self.view();
+        let (right, up, fwd) = (view.row(0).truncate(), view.row(1).truncate(), -view.row(2).truncate());
+        let t = half_tan();
+        let eye = self.eye();
+        if self.ortho_now() {
+            let half_h = self.distance * t;
+            let side = right * (ndc.x * half_h * aspect) + up * (ndc.y * half_h);
+            return (eye + side - fwd * super::clip::ortho_back(self), fwd);
+        }
+        let (near, _) = super::clip::planes(self, aspect, false);
+        let dir = (fwd + right * (ndc.x * t * aspect) + up * (ndc.y * t)).normalize();
+        (eye + dir * (near / dir.dot(fwd)), dir)
     }
 
     #[cfg(test)]
