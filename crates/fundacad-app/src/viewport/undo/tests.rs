@@ -63,3 +63,29 @@ fn a_step_goes_by_its_own_label_or_by_what_changed() {
     assert_eq!(u.label(false, &back).as_deref(), Some("Move B"), "the label travels with the step");
     assert_eq!(u.label(true, &back).as_deref(), Some("Rename A"));
 }
+
+#[test]
+fn a_reference_image_insert_and_an_opacity_drag_undo_one_step_each() {
+    use crate::refimage::{self, Anchor};
+    let opacity = |d: &Doc| refimage::list(d).first().map(|r| r.opacity);
+    let mut u = UndoStack::default();
+    let mut now = Doc::new();
+    u.record(now.clone(), None, None);
+    refimage::insert(
+        &mut now,
+        refimage::entry("ri1", "a.png", &"0".repeat(32), "image/png", [4, 2], &Anchor::Named("XY".into())),
+    );
+    for o in [0.4, 0.3, 0.2] {
+        u.record(now.clone(), Some("refImage:ri1:opacity".into()), None);
+        let mut change = serde_json::Map::new();
+        change.insert("opacity".into(), json!(o));
+        refimage::patch(&mut now, "ri1", &change).unwrap();
+    }
+    u.close();
+    assert_eq!(opacity(&now), Some(0.2));
+    let before_drag = u.undo(now.clone()).unwrap();
+    assert_eq!(opacity(&before_drag), Some(0.5));
+    let before_insert = u.undo(before_drag).unwrap();
+    assert!(refimage::list(&before_insert).is_empty());
+    assert!(!u.can_undo());
+}

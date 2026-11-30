@@ -414,6 +414,9 @@ impl Driver {
         if *d == before {
             return Ok(None);
         }
+        if doc::builds_same(&before, d) {
+            return Ok(Some(self.revision));
+        }
         self.revision += 1;
         self.wanted();
         Ok(Some(self.revision))
