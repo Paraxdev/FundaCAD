@@ -292,7 +292,6 @@ pub fn filaments_query(cfg: &PrinterConfig) -> Request {
     objects_query(cfg, "print_task_config")
 }
 
-#[allow(dead_code, reason = "the camera panel of slice B reads it")]
 pub fn snapshot(cfg: &PrinterConfig) -> Request {
     Request::get(&cfg.host, cfg.webcam_port, "/webcam/snapshot.jpg".into())
 }
@@ -556,19 +555,21 @@ pub fn interpret_start_reply(v: &Map<String, Value>) -> Option<PrinterError> {
     Some(fail(code, if msg.is_empty() { "printer rejected the job".into() } else { msg }))
 }
 
-/// The bytes of a camera snapshot, or why the reply is not one.
-#[allow(dead_code, reason = "the camera panel of slice B reads it")]
+/// The bytes of a camera snapshot, or why the reply is not one. Only an HTML or JSON page is called not an image, a
+/// camera that labels its JPEG oddly still gets decoded.
 pub fn image_of(r: &Response) -> Result<&[u8], String> {
     if !r.ok() {
         return Err(format!("HTTP {}", r.status));
     }
+    if r.body.is_empty() {
+        return Err("reply was empty".into());
+    }
     let ct = r.content_type.as_deref().unwrap_or("").to_ascii_lowercase();
-    if r.body.is_empty() || ct.starts_with("text/") || ct.starts_with("application/json") {
-        return Err(if ct.is_empty() {
-            "reply was not an image".into()
-        } else {
-            format!("reply was not an image ({ct})")
-        });
+    let mime = ct.split(';').next().unwrap_or("").trim();
+    let page = matches!(mime, "text/html" | "application/xhtml+xml" | "application/json" | "text/json")
+        || mime.ends_with("+json");
+    if page {
+        return Err(format!("reply was not an image ({mime})"));
     }
     Ok(&r.body)
 }
