@@ -400,6 +400,7 @@ impl Viewport {
                 self.undo.record(before, key, label);
             }
             self.settle_tool(cx);
+            self.gizmo_settle_copy(cx);
         }
         self.hover = None;
         self.show_built();

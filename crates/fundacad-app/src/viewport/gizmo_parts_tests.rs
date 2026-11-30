@@ -100,3 +100,43 @@ fn the_pattern_arrow_in_use_is_the_chosen_one() {
     assert_eq!(chosen(Kind::Rect, &json!({}), 0), None);
     assert_eq!(chosen(Kind::Move, &json!({}), 0), None);
 }
+
+#[test]
+fn a_square_slide_leaves_the_turn_and_the_third_axis_exactly_as_typed() {
+    let start = json!({"type": "move", "dx": 0.3, "dy": 2.0, "dz": 1.23456, "rx": 170.0, "ry": 120.0, "rz": 0.0});
+    let pivot = Vec3::new(4.0, -2.0, 7.0);
+    let (_, t) = decompose(&start, pivot.as_dvec3());
+    let f = slid(&start, pivot, 2, DVec3::new(3.2, -1.4, 9.0), 0.5);
+    for k in ["rx", "ry", "rz", "dz"] {
+        assert_eq!(f[k], start[k], "{k}");
+    }
+    let (_, moved) = decompose(&f, pivot.as_dvec3());
+    assert!((moved.x - snap(t.x + 3.2, 0.5)).abs() < 1e-3);
+    assert!((moved.y - snap(t.y - 1.4, 0.5)).abs() < 1e-3);
+}
+
+#[test]
+fn the_push_grab_shrinks_with_the_handle() {
+    let (root, tip) = (Vec2::ZERO, Vec2::new(45.0, 0.0));
+    assert!(push_reach(root, tip, Vec2::new(20.0, 9.0), 1.0) <= 0.0);
+    assert!(push_reach(root, tip, Vec2::new(38.0, 16.0), 1.0) <= 0.0);
+    let small = Vec2::new(45.0 * 0.45, 0.0);
+    assert!(push_reach(root, small, Vec2::new(9.0, 9.0), 0.45) > 0.0);
+    assert!(push_reach(root, small, Vec2::new(9.0, 4.0), 0.45) <= 0.0);
+}
+
+#[test]
+fn turning_copy_on_takes_the_resize_out_and_puts_the_marker_back() {
+    let before =
+        doc(json!({"features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "duplicate", "bodies": ["b0"]}]}));
+    let mut d = before.clone();
+    d.insert("rollback".into(), json!(2));
+    set_companion(&mut d, "f2", "f3", [2.0, 1.0, 1.0], Vec3::ZERO).unwrap();
+    let sid = companion(&d, &before, "f2").and_then(|c| c.get("id")?.as_str()).unwrap().to_string();
+    set_companion(&mut d, "f2", &sid, [1.0; 3], Vec3::ZERO).unwrap();
+    assert_eq!(d, {
+        let mut b = before.clone();
+        b.insert("rollback".into(), json!(2));
+        b
+    });
+}

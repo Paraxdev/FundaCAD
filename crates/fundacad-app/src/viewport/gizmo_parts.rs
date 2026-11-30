@@ -5,7 +5,7 @@
 use glam::{DVec3, Vec2, Vec3};
 use serde_json::{json, Value};
 
-use super::{compose, decompose, feel, snap, AXES};
+use super::{clean, decompose, feel, snap, AXES};
 use crate::tools::{self, Doc};
 
 #[cfg(test)]
@@ -64,6 +64,16 @@ pub fn hull(pts: &[Vec2]) -> Vec<Vec2> {
     out
 }
 
+/// How far `p` is outside manipulator.ts's grab proxies for the push handle from `root` to `tip` at `scale`: a
+/// stem of radius PUSH_GRAB over 4 to 34 of the profile's 45 and a head of radius PUSH_GRAB_HEAD at 38, both
+/// shrinking with the handle. At most 0 is a hit.
+pub fn push_reach(root: Vec2, tip: Vec2, p: Vec2, scale: f32) -> f32 {
+    let at = |y: f32| root + (tip - root) * (y / feel::SHORT_ARROW);
+    let stem = super::to_segment(p, at(4.0), at(34.0)) - feel::PUSH_GRAB * scale;
+    let head = p.distance(at(38.0)) - feel::PUSH_GRAB_HEAD * scale;
+    stem.min(head)
+}
+
 /// Even odd, over a closed outline.
 pub fn inside(poly: &[Vec2], p: Vec2) -> bool {
     let mut on = false;
@@ -79,12 +89,15 @@ pub fn inside(poly: &[Vec2], p: Vec2) -> bool {
 /// A move after the square for plane `n` slid `delta`: both axes it spans land on `step`, the third stays put.
 pub fn slid(start: &Value, pivot: Vec3, n: usize, delta: DVec3, step: f64) -> Value {
     let mut f = start.clone();
-    let (rot, mut t) = decompose(start, pivot.as_dvec3());
+    let (_, t) = decompose(start, pivot.as_dvec3());
     let (u, v) = plane_axes(n);
+    // Each d moves by just its own axis's travel, so the turn and the third axis keep their numbers exactly: a
+    // recompose rounds them and can swap the Euler angles for an equal turn.
     for j in [u, v] {
-        t[j] = snap(t[j] + delta[j], step);
+        let key = ["dx", "dy", "dz"][j];
+        let d = start.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+        f[key] = json!(clean(d + snap(t[j] + delta[j], step) - t[j]));
     }
-    compose(&mut f, pivot.as_dvec3(), rot, t);
     f
 }
 

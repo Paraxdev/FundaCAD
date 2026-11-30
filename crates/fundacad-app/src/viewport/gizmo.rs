@@ -265,10 +265,12 @@ fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 
 /// The handle under `p` within its grab distance, by moveTool.ts's order where two overlap and then the nearest.
 /// A square or a cube is a closed outline taken from inside, the origin a lone point.
-pub fn hit(shapes: &[(Handle, Vec<Vec2>)], p: Vec2) -> Option<Handle> {
+/// The push handle is at `push` of its full size, its grab shrinking with it as manipulator.ts's does.
+pub fn hit(shapes: &[(Handle, Vec<Vec2>)], p: Vec2, push: f32) -> Option<Handle> {
     let mut best: Option<(u8, f32, Handle)> = None;
     for (h, line) in shapes {
         let d = match (h, line.as_slice()) {
+            (Handle::Push(_), &[root, tip]) => parts::push_reach(root, tip, p, push) + feel::grab(*h),
             (Handle::Plane(_) | Handle::Cube(_), l) if parts::inside(l, p) => 0.0,
             (_, [one]) => p.distance(*one),
             (_, l) => l.windows(2).map(|w| to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min),
@@ -634,7 +636,7 @@ impl Viewport {
     pub(super) fn gizmo_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some((kind, mut f, at)) = self.gizmo_target() else { return false };
         let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };
-        let Some(handle) = hit(&shapes, Vec2::new(position.x.as_f32(), position.y.as_f32())) else { return false };
+        let Some(handle) = self.gizmo_hit(&shapes, at, position) else { return false };
         let turned = match (kind, handle) {
             (Kind::Circular, Handle::Arrow(k)) => Some(grabbed_axis(&f, k)),
             (Kind::Linear, Handle::Arrow(k)) => {
@@ -665,14 +667,29 @@ impl Viewport {
         true
     }
 
+    fn gizmo_hit(&self, shapes: &[(Handle, Vec<Vec2>)], at: Vec3, position: Point<Pixels>) -> Option<Handle> {
+        let push = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(w));
+        hit(shapes, Vec2::new(position.x.as_f32(), position.y.as_f32()), push)
+    }
+
     pub(super) fn gizmo_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        // A drag outlives its tool when a key ends the tool or swaps the document under a held button, and its next
+        // write would land on a document that no longer runs it.
+        let stale = self.gizmo.drag.as_ref().is_some_and(|d| {
+            let id = d.start.get("id").and_then(Value::as_str);
+            self.tool.as_ref().is_none_or(|t| t.arm.is_some() || Some(t.feature.as_str()) != id)
+        });
+        if stale {
+            self.gizmo.drag = None;
+            cx.notify();
+            return false;
+        }
         let Some(drag) = &self.gizmo.drag else {
             if e.pressed_button.is_none() {
-                let cursor = Vec2::new(e.position.x.as_f32(), e.position.y.as_f32());
-                let hover = self
-                    .gizmo_target()
-                    .and_then(|(kind, f, at)| self.gizmo_shapes(kind, &f, at))
-                    .and_then(|s| hit(&s, cursor));
+                let hover = self.gizmo_target().and_then(|(kind, f, at)| {
+                    let shapes = self.gizmo_shapes(kind, &f, at)?;
+                    self.gizmo_hit(&shapes, at, e.position)
+                });
                 if hover != self.gizmo.hover {
                     self.gizmo.hover = hover;
                     cx.notify();
@@ -797,6 +814,32 @@ impl Viewport {
         if let Err(e) = self.edit(move |d| tools::replace(d, &id, f.clone()), cx) {
             self.message = Some(e);
         }
+    }
+
+    /// A copy cannot carry a resize, its scale would resize the originals, so turning Copy on takes out the scale the
+    /// cubes wrote, as moveTarget.ts bodyMoveFeatures leaves it out of a copy.
+    pub(super) fn gizmo_settle_copy(&mut self, cx: &mut Context<Self>) {
+        let Some(tool) = self.tool.as_ref() else { return };
+        let Some(doc) = self.doc() else { return };
+        let Some(f) = tools::feature(doc, &tool.feature) else { return };
+        if f.get("type").and_then(Value::as_str) != Some("duplicate") {
+            return;
+        }
+        let Some(sid) = parts::companion(doc, &tool.before, &tool.feature).and_then(|c| c.get("id")?.as_str()) else {
+            return;
+        };
+        let (id, sid) = (tool.feature.clone(), sid.to_string());
+        // Disarmed first, so the rollback marker arming holds back is the one the removal shifts.
+        if tool.arm.is_some() {
+            self.set_arm(None, cx);
+        }
+        let Some(session) = self.session.as_mut() else { return };
+        match session.edit(move |d| parts::set_companion(d, &id, &sid, [1.0; 3], Vec3::ZERO)) {
+            Ok(Some(_)) => self.changes += 1,
+            Ok(None) => {}
+            Err(e) => self.message = Some(e),
+        }
+        cx.notify();
     }
 
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
