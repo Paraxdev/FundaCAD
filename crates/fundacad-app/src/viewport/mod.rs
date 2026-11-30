@@ -506,7 +506,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
-        clip::set_content(&self.scene);
+        clip::set_content(&self.scene, self.stress_aabb());
         if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {

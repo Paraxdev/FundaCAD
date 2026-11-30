@@ -48,10 +48,12 @@ thread_local! {
     static LAST: RefCell<Option<(Key, (f32, f32))>> = const { RefCell::new(None) };
 }
 
-/// The bodies the planes fit, FundaCAD 1's setContentBox with the model's box and each body's.
-pub fn set_content(scene: &Scene) {
-    let parts: Vec<Box3> =
+/// The bodies the planes fit, FundaCAD 1's setContentBox with the model's box and each body's, and the stress
+/// overlay's body, which the scene leaves out while it stands in for it.
+pub fn set_content(scene: &Scene, stress: Option<Box3>) {
+    let mut parts: Vec<Box3> =
         scene.bodies.iter().filter_map(|b| super::scene::span(b.vertices.iter().map(|v| v.position()))).collect();
+    parts.extend(stress);
     set_boxes(parts);
 }
 
@@ -91,6 +93,33 @@ pub fn ortho_back(cam: &Camera) -> f32 {
     let (lo, _) = CONTENT.with_borrow(|c| depth_range(cam, c.whole));
     let d = cam.distance;
     d.max(if lo.is_finite() { -lo + d * 0.01 } else { 0.0 })
+}
+
+/// How far behind the eye an orthographic picking ray starts: on the near plane drawn, as three.js's setFromCamera
+/// starts FundaCAD 1's picks, so a sketch or datum plane drawn behind the content stays pickable. Held to 100 pivot
+/// distances, as before the planes were fitted, so a tiny view keeps its f32 precision.
+pub fn ortho_ray_back(cam: &Camera, aspect: f32) -> f32 {
+    let (near, _) = planes(cam, aspect, true);
+    ortho_back(cam).max((-near).min(cam.distance * 100.0))
+}
+
+/// The factor on the shaders' fixed clip space nudges toward the eye (datums, edge lines, reference images), so they
+/// keep the world size they were tuned at with the old planes, a hundredth and 100 pivot distances, rather than
+/// growing with the far to near ratio of the fitted ones.
+pub fn depth_bias(cam: &Camera, aspect: f32, ortho: bool) -> f32 {
+    let (near, far) = planes(cam, aspect, ortho);
+    let d = cam.distance;
+    let scale = if ortho {
+        200.0 * d / (far - near)
+    } else {
+        let old = (d * 0.01).max(1e-4);
+        (1.0 / old - 1.0 / (d * 100.0)) / (1.0 / near - 1.0 / far)
+    };
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
 }
 
 pub fn persp_near(distance: f32, gap: f32) -> f32 {
