@@ -3,6 +3,7 @@
 //! not know survives, and the picture's bytes in the blob store by hash, which a save embeds like imported geometry.
 
 pub mod decode;
+pub mod mips;
 
 #[cfg(test)]
 mod tests;
