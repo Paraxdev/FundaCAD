@@ -113,6 +113,8 @@ pub enum Rename {
     Body(String),
     Feature(String),
     Element(String),
+    /// A reference image, by its id under `referenceImages`.
+    RefImage(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

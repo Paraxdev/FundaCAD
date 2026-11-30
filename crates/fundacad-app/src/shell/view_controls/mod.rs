@@ -90,6 +90,22 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         let v = viewport.clone();
         register(cx, id, label, Group::View, move |_, cx| v.update(cx, |v, cx| edit_display(v, edit, cx)));
     }
+    let v = viewport.clone();
+    register(
+        cx,
+        "toggle-reference-images",
+        crate::i18n::Label::Key("refImage.toggleAll"),
+        Group::View,
+        move |_, cx| {
+            v.update(cx, |v, cx| {
+                edit_display(
+                    v,
+                    |d| d.overlays.set(OverlayKind::References, !d.overlays.kind(OverlayKind::References)),
+                    cx,
+                )
+            })
+        },
+    );
 }
 
 fn edit_display(v: &mut Viewport, f: impl FnOnce(&mut Display), cx: &mut Context<Viewport>) {
