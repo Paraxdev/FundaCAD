@@ -2,6 +2,7 @@
 //! report, so one crash is offered once.
 
 #[cfg(test)]
+#[path = "crash_tests.rs"]
 mod tests;
 
 use std::path::{Path, PathBuf};

@@ -1,6 +1,7 @@
 //! A document open on the engine worker through fundacad-client, or a plain STL.
 
 #[cfg(test)]
+#[path = "document_open_tests.rs"]
 mod tests;
 
 use std::path::{Path, PathBuf};

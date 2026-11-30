@@ -3,6 +3,7 @@
 pub mod drop;
 pub mod recent;
 #[cfg(test)]
+#[path = "document_file_tests.rs"]
 mod tests;
 
 use std::collections::BTreeMap;
