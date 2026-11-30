@@ -232,7 +232,7 @@ pub fn dragged(kind: Kind, start: &Value, pivot: Vec3, handle: Handle, travel: f
     match (kind, handle) {
         (Kind::Move, Handle::Arrow(k)) => {
             let (rot, mut t) = decompose(start, pivot.as_dvec3());
-            t[k] += snap(travel, step);
+            t[k] = snap(t[k] + travel, step);
             compose(&mut f, pivot.as_dvec3(), rot, t);
         }
         (Kind::Move, Handle::Ring(k)) => {

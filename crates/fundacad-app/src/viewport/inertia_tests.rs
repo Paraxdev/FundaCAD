@@ -44,3 +44,14 @@ fn still_or_broken_steps_leave_the_velocity_and_stop_clears_it() {
     f.stop();
     assert_eq!(f.coast(), Vec2::ZERO);
 }
+
+#[test]
+fn a_pause_before_letting_go_leaves_no_coast() {
+    let t0 = Instant::now();
+    let mut f = Flick::new(t0);
+    let dt = f.tick(t0 + Duration::from_millis(10));
+    f.add(Vec2::new(10.0, 0.0), dt);
+    let moving = f.coast();
+    assert_eq!(f.coast_at(t0 + Duration::from_millis(30)), moving);
+    assert_eq!(f.coast_at(t0 + Duration::from_millis(200)), Vec2::ZERO);
+}

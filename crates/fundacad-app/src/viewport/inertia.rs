@@ -63,6 +63,15 @@ impl Flick {
     pub fn coast(&self) -> Vec2 {
         self.v * INERTIA_S
     }
+
+    /// The coast of a release at `now`. A held pointer sends no moves, so a pause before letting go would otherwise
+    /// keep the speed the drag had before it stopped.
+    pub fn coast_at(&self, now: Instant) -> Vec2 {
+        if now.saturating_duration_since(self.at).as_secs_f32() > FOLLOW_S {
+            return Vec2::ZERO;
+        }
+        self.coast()
+    }
 }
 
 impl Default for Flick {
@@ -72,6 +81,12 @@ impl Default for Flick {
 }
 
 impl Viewport {
+    /// A right or middle press takes the view: an orbit still coasting stops where it is.
+    pub(super) fn nav_press(&mut self, kind: super::Nav, at: gpui::Point<gpui::Pixels>) {
+        self.motion.halt_orbit(&self.camera);
+        self.nav = Some(super::navigate::NavDrag::new(kind, at));
+    }
+
     /// The right button came up: the drag ends, an orbit coasting on when the preference asks for it.
     pub(super) fn nav_release(&mut self) {
         if let Some(drag) = self.nav.take() {
@@ -81,7 +96,7 @@ impl Viewport {
 
     pub(super) fn coast(&mut self, drag: &super::navigate::NavDrag) {
         let Some(pivot) = drag.pivot.filter(|_| on() && drag.orbited) else { return };
-        let d = drag.flick.coast();
+        let d = drag.flick.coast_at(Instant::now());
         if d == Vec2::ZERO || self.motion.locked() || self.sketch_locked() {
             return;
         }

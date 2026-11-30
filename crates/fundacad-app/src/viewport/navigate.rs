@@ -267,6 +267,7 @@ impl Viewport {
         };
         if !held {
             self.coast(&drag);
+            cx.notify();
             return true;
         }
         let dt = drag.flick.tick(std::time::Instant::now());
