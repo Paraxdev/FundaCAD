@@ -70,6 +70,18 @@ fn a_stored_slicer_path_replaces_the_install_places() {
 }
 
 #[test]
+fn the_orca_datadir_is_stored_or_in_the_config_folder() {
+    assert_eq!(stored_datadir(Some(r#"{"orca_datadir":" D:/Orca/data "}"#)), Some("D:/Orca/data".into()));
+    assert_eq!(stored_datadir(Some(r#"{"orca_datadir":""}"#)), None);
+    let config = PathBuf::from("C:/Users/x/AppData/Roaming");
+    assert_eq!(datadir(None, Some(&config)), Some(config.join("OrcaSlicer")));
+    assert_eq!(datadir(None, None), None);
+    let dir = scratch("datadir");
+    std::fs::write(dir.join(SETTINGS), r#"{"orca_datadir":"D:/Orca/data"}"#).unwrap();
+    assert_eq!(datadir(Some(&dir), Some(&config)), Some("D:/Orca/data".into()));
+}
+
+#[test]
 fn the_first_existing_absolute_file_is_the_program() {
     let dir = scratch("first");
     let real = dir.join("orca.exe");

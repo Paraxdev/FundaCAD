@@ -6,6 +6,8 @@ use serde_json::{json, Map, Value};
 pub enum ExportFormat {
     Stl,
     ThreeMf,
+    /// The Orca project 3MF, one object per body with its palette slot as extruder.
+    ThreeMfProject,
     Step,
     Glb,
     Dxf,
@@ -20,9 +22,15 @@ pub struct FormatInfo {
     pub exts: &'static [&'static str],
 }
 
-pub const FORMATS: [FormatInfo; 6] = [
+pub const FORMATS: [FormatInfo; 7] = [
     FormatInfo { format: ExportFormat::Stl, value: "stl", label: "STL (*.stl)", exts: &["stl"] },
     FormatInfo { format: ExportFormat::ThreeMf, value: "3mf", label: "3MF (*.3mf)", exts: &["3mf"] },
+    FormatInfo {
+        format: ExportFormat::ThreeMfProject,
+        value: "3mf-project",
+        label: "3MF colour project (*.3mf)",
+        exts: &["3mf"],
+    },
     FormatInfo { format: ExportFormat::Step, value: "step", label: "STEP (*.step, *.stp)", exts: &["step", "stp"] },
     FormatInfo { format: ExportFormat::Glb, value: "glb", label: "GLB glTF (*.glb)", exts: &["glb"] },
     FormatInfo { format: ExportFormat::Dxf, value: "dxf", label: "DXF R12 (*.dxf)", exts: &["dxf"] },
@@ -48,7 +56,7 @@ impl ExportFormat {
 
     /// Faceting means something only to a format written as triangles.
     pub fn is_mesh(self) -> bool {
-        matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf | ExportFormat::Glb)
+        matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf | ExportFormat::ThreeMfProject | ExportFormat::Glb)
     }
 
     /// A drawing of one sketch or flat face rather than of bodies.
@@ -56,7 +64,12 @@ impl ExportFormat {
         matches!(self, ExportFormat::Dxf | ExportFormat::Svg)
     }
 
-    /// GLB is metres by convention and viewers expect it, so it takes no unit.
+    /// One material per body, from the document's palette and body colours.
+    pub fn takes_colors(self) -> bool {
+        matches!(self, ExportFormat::Glb | ExportFormat::ThreeMfProject)
+    }
+
+    /// GLB is metres by convention and viewers expect it, so it takes no unit, and a slicer project is millimetres.
     pub fn takes_unit(self) -> bool {
         matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf)
     }
@@ -343,7 +356,7 @@ impl FlatSource {
     }
 }
 
-/// The document's colours, which GLB writes one material per body from.
+/// The document's colours, which GLB and the project 3MF write one material per body from.
 pub struct Colors<'a> {
     pub palette: &'a Value,
     pub body_colors: &'a Value,
