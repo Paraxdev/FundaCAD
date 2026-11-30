@@ -111,6 +111,9 @@ pub const T_TOAST_OUT: Duration = Duration::from_millis(180);
 /// `.rail-flyout-grid > .rail-btn`, each tile of a flyout a step behind the one before.
 pub const T_STAGGER: Duration = Duration::from_millis(16);
 
+/// ContextMenuHost's `scheduleSubClose`, how long a flyout outlasts the pointer leaving its row.
+pub const T_SUB_CLOSE: Duration = Duration::from_millis(300);
+
 /// A one shot animation of `d` on --ease. GPUI snaps it to its end while reduce motion is set.
 pub fn eased(d: Duration) -> gpui::Animation {
     gpui::Animation::new(d).with_easing(ease)

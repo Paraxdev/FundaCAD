@@ -140,32 +140,38 @@ fn input_stops_a_flight_where_it_is() {
 }
 
 #[test]
-fn a_ramp_restarts_on_a_new_key() {
+fn a_ramp_lands_at_once_on_a_new_key() {
     let mut r = Ramp::default();
     let t0 = Instant::now();
     assert!(!r.step(0, false, t0));
-    assert!(r.step(1, false, t0));
-    assert!(r.t < 1.0);
-    for i in 1..20 {
-        r.step(1, false, t0 + Duration::from_millis(16 * i));
-    }
+    r.step(1, false, t0);
     assert_eq!(r.t, 1.0);
     r.step(2, true, t0);
     assert_eq!(r.t, 1.0);
 }
 
 #[test]
-fn a_fade_eases_in_and_hands_its_level_back() {
+fn a_hover_shows_and_clears_at_once_as_fundacad_1s_does() {
     let mut f = Fade::default();
     f.set(Some(1), false);
-    let t0 = Instant::now();
-    assert!(f.step(t0));
+    assert_eq!(f.on, Some((1, 1.0)));
     f.set(Some(2), false);
-    assert!(f.off.as_ref().is_some_and(|(k, _)| *k == 1));
-    for i in 1..30 {
-        f.step(t0 + Duration::from_millis(16 * i));
-    }
     assert_eq!(f.on, Some((2, 1.0)));
     assert!(f.off.is_none());
-    assert!(!f.step(t0 + Duration::from_millis(600)));
+    let t0 = Instant::now();
+    assert!(!f.step(t0));
+    f.set(None, false);
+    assert!(f.on.is_none() && f.off.is_none());
+}
+
+#[test]
+fn a_hard_flight_is_locked_until_it_lands() {
+    let mut cam = Camera::default();
+    let mut m = Motion::default();
+    m.fly_hard(&mut cam, Camera { yaw: 2.0, ..Default::default() }, false);
+    assert!(m.locked());
+    run(&mut m, &mut cam, 200);
+    assert!(!m.locked());
+    m.fly(&mut cam, Camera { yaw: 0.0, ..Default::default() }, false);
+    assert!(!m.locked());
 }
