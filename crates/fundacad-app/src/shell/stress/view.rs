@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{Map, Value};
 
 use super::StressPanel;
@@ -14,7 +15,8 @@ use crate::shell::inspect::{button, line};
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, FS_SMALL, R_PILL, R_XS, S_1, S_2};
-use crate::ui::{icon, text};
+use crate::ui::{icon, icon_button, text};
+use crate::viewport::stress_overlay::pick::{corner, nearest_vertex, SurfacePoint};
 use crate::viewport::stress_overlay::{auto_deform_scale, deform_label, deform_slider_max, StressMesh, STOPS};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,6 +44,8 @@ pub struct Drawn {
     pub legend: (f64, f64),
     pub deform: Option<Deform>,
     pub animate: bool,
+    /// The corner nearest the engine's peak stress, pinned while the colours show.
+    pub weak: Option<SurfacePoint>,
     /// Whether the viewport shows it now.
     up: bool,
 }
@@ -80,11 +84,29 @@ impl Drawn {
         let Some(mesh) = StressMesh::new(&positions, &indices, &values, &displacement, legend) else {
             return Self::default();
         };
+        let peak = m.get("maxVonMises").and_then(|p| p.get("at")).map(|a| numbers(Some(a)));
+        let weak = peak
+            .filter(|a| a.len() == 3)
+            .and_then(|a| nearest_vertex(&mesh, [a[0], a[1], a[2]]))
+            .and_then(|v| corner(&mesh, v));
         let deform = (displacement.len() == positions.len()).then(|| {
             let auto = auto_deform_scale(&positions, &displacement, 0.05);
             Deform { scale: auto, max: deform_slider_max(auto) }
         });
-        Self { colours: Colours::Shown, body, mesh: Some(Arc::new(mesh)), legend, deform, animate: false, up: false }
+        Self {
+            colours: Colours::Shown,
+            body,
+            mesh: Some(Arc::new(mesh)),
+            legend,
+            deform,
+            animate: false,
+            weak,
+            up: false,
+        }
+    }
+
+    pub fn mesh(&self) -> Option<&StressMesh> {
+        self.mesh.as_deref()
     }
 }
 
@@ -114,6 +136,7 @@ impl StressPanel {
             self.viewport.update(cx, |v, cx| v.set_stress(None, 0., cx));
         }
         self.drawn.up = want;
+        self.sync_marks(cx);
     }
 
     /// A new drawing in place of the last, taken off the view first so the sync puts the new one up.
@@ -202,10 +225,40 @@ impl StressPanel {
             );
         }
         let on = d.colours == Colours::Shown;
+        let probing = self.probe;
         col = col.child(
-            widgets::toggle(t, "stress-colours", "Colours", on, true)
-                .on_click(cx.listener(move |this, _, _, cx| this.set_colours(!on, cx))),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(S_2))
+                .child(
+                    widgets::toggle(t, "stress-colours", "Colours", on, true)
+                        .flex_1()
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_colours(!on, cx))),
+                )
+                .child(
+                    button(t, "stress-probe", "Read a point", false)
+                        .when(probing, |b| b.border_color(t.accent).bg(t.accent_wash))
+                        .tooltip(|window, cx| Tooltip::new("Read the stress at a point on the body").build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_probe(!probing, cx))),
+                ),
         );
+        for (i, p) in self.pins.iter().enumerate() {
+            let id = p.id;
+            col = col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .child(text(t, FS_SMALL).text_color(t.text_mute).child(format!("Point {}", i + 1)))
+                    .child(text(t, FS_SMALL).flex_1().text_right().child(p.label.clone()))
+                    .child(
+                        icon_button(t, format!("stress-remove-pin-{id}"), "close", 22., 12., t.text_mute)
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove_pin(id, cx))),
+                    ),
+            );
+        }
         if on {
             col = col.child(legend(t, d.legend));
         }

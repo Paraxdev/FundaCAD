@@ -43,3 +43,17 @@ fn a_reply_without_a_surface_draws_nothing() {
     assert_eq!(d.colours, Colours::Shown);
     assert!(d.deform.is_none());
 }
+
+#[test]
+fn the_weak_spot_sits_on_the_corner_nearest_the_peak() {
+    let reply = json!({
+        "body": "body1",
+        "maxVonMises": {"value": 10, "at": [0.1, 39.8, 0]},
+        "surface": {"positions": [0, 0, 0, 30, 40, 0, 0, 40, 0], "indices": [0, 1, 2], "vonMises": [0, 5, 10]},
+    });
+    let d = Drawn::from_reply(reply.as_object().unwrap());
+    let weak = d.weak.unwrap();
+    assert_eq!((weak.tri, weak.weights), (0, [0., 0., 1.]));
+    let d = Drawn::from_reply(json!({"surface": reply["surface"].clone()}).as_object().unwrap());
+    assert!(d.weak.is_none());
+}
