@@ -1,15 +1,22 @@
 //! Home: New and Open, the recent documents and the examples, over the stage while the title bar stays live.
 
 #[cfg(test)]
+mod list_tests;
+#[cfg(test)]
 mod tests;
 
-use std::path::{Path, PathBuf};
+pub mod list;
+
+use std::path::PathBuf;
 
 use fundacad_client::Doc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 
-use crate::files::recent::{self, Recent};
+use list::{Entry, Sort};
+
+use crate::files::recent;
 use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, Transition};
 use crate::theme::{
@@ -61,18 +68,28 @@ pub fn example_doc(example: &Example) -> Option<Doc> {
     serde_json::from_str(example.text?).ok()
 }
 
+actions!(home, [FocusSearch, Back]);
+
+const CONTEXT: &str = "Home";
+
 struct State {
     shown: bool,
     focus: FocusHandle,
     /// Home was just shown and takes the keyboard on its next frame.
     claim: bool,
+    /// Made on the first frame Home shows and dropped when it closes, so each opening starts with an empty search.
+    search: Option<(Entity<InputState>, Subscription)>,
+    sort: Sort,
 }
 
 impl Global for State {}
 
 pub fn init(cx: &mut App, shown: bool) {
     let focus = cx.focus_handle();
-    cx.set_global(State { shown, focus, claim: shown });
+    let sort = Sort::parse(crate::settings::read::<String>(list::SORT_KEY).as_deref());
+    cx.set_global(State { shown, focus, claim: shown, search: None, sort });
+    // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
+    cx.bind_keys([KeyBinding::new("ctrl-f", FocusSearch, Some(CONTEXT)), KeyBinding::new("escape", Back, Some(CONTEXT))]);
     crate::commands::register(cx, "home", Label::Key("home.title"), crate::commands::Group::View, |_, cx| {
         set(cx, !is_shown(cx))
     });
@@ -87,32 +104,87 @@ pub fn set(cx: &mut App, shown: bool) {
         let s = cx.global_mut::<State>();
         s.claim = shown && !s.shown;
         s.shown = shown;
+        if !shown {
+            s.search = None;
+        }
     }
     cx.refresh_windows();
 }
 
-/// The file's name without its extension, and the name of the folder it is in.
-pub fn card_names(path: &Path) -> (String, String) {
-    let name = path.file_stem().map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into());
-    let folder = path.parent().and_then(Path::file_name).map(|s| s.to_string_lossy().into()).unwrap_or_default();
-    (name, folder)
+fn search_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
+    if let Some((input, _)) = &cx.global::<State>().search {
+        return input.clone();
+    }
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("home.search")));
+    let sub = cx.subscribe(&input, |_, e: &InputEvent, cx| {
+        if matches!(e, InputEvent::Change) {
+            cx.refresh_windows();
+        }
+    });
+    cx.global_mut::<State>().search = Some((input.clone(), sub));
+    input
+}
+
+fn query(cx: &App) -> String {
+    cx.global::<State>().search.as_ref().map(|(i, _)| i.read(cx).value().to_string()).unwrap_or_default()
+}
+
+fn focus_search(window: &mut Window, cx: &mut App) {
+    if let Some((input, _)) = cx.global::<State>().search.as_ref().map(|(i, _)| (i.clone(), ())) {
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+    }
+}
+
+/// Escape clears the search first, a second press closes Home.
+fn back(window: &mut Window, cx: &mut App) {
+    let input = cx.global::<State>().search.as_ref().map(|(i, _)| i.clone());
+    match input {
+        Some(input) if !input.read(cx).value().is_empty() => {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+            cx.refresh_windows();
+        }
+        _ => set(cx, false),
+    }
+}
+
+fn set_sort(cx: &mut App, sort: Sort) {
+    cx.global_mut::<State>().sort = sort;
+    crate::settings::write(list::SORT_KEY, &sort.id());
+    cx.refresh_windows();
+}
+
+fn sort_label(sort: Sort) -> String {
+    i18n::t(&format!("home.sort.{}", sort.id()))
 }
 
 /// When a recent file was opened, in words, from milliseconds since the Unix epoch.
 pub fn opened_line(now: u64, at: u64) -> String {
+    let (kind, when) = ago(now, at);
+    tr!("home.card.opened", kind = kind, when = when)
+}
+
+/// When a file was last saved, in words.
+pub fn edited_line(now: u64, at: u64) -> String {
+    let (kind, when) = ago(now, at);
+    tr!("home.card.edited", kind = kind, when = when)
+}
+
+fn ago(now: u64, at: u64) -> (&'static str, String) {
     const MIN: u64 = 60_000;
     const HOUR: u64 = 60 * MIN;
     const DAY: u64 = 24 * HOUR;
-    let ago = now.saturating_sub(at);
-    let ago_line = |key: &str, n: u64| tr!("home.card.opened", kind = "ago", when = tr!(key, n = n));
-    match ago {
-        a if a < MIN => tr!("home.card.opened", kind = "ago", when = t("time.ago.now")),
-        a if a < HOUR => ago_line("time.ago.minutes", a / MIN),
-        a if a < DAY => ago_line("time.ago.hours", a / HOUR),
-        a if a < 2 * DAY => tr!("home.card.opened", kind = "ago", when = t("time.ago.yesterday")),
-        a if a < 7 * DAY => ago_line("time.ago.days", a / DAY),
-        _ => tr!("home.card.opened", kind = "date", when = date(at)),
-    }
+    let when = match now.saturating_sub(at) {
+        a if a < MIN => t("time.ago.now"),
+        a if a < HOUR => tr!("time.ago.minutes", n = a / MIN),
+        a if a < DAY => tr!("time.ago.hours", n = a / HOUR),
+        a if a < 2 * DAY => t("time.ago.yesterday"),
+        a if a < 7 * DAY => tr!("time.ago.days", n = a / DAY),
+        _ => return ("date", date(at)),
+    };
+    ("ago", when)
 }
 
 /// A UTC date as "12 Nov 2026".
@@ -150,20 +222,35 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     if !is_shown(cx) {
         return None;
     }
+    let search = search_input(window, cx);
     let state = cx.global_mut::<State>();
     let focus = state.focus.clone();
+    let sort = state.sort;
     if std::mem::take(&mut state.claim) {
-        window.focus(&focus, cx);
+        search.update(cx, |s, cx| s.focus(window, cx));
     }
+    let query = query(cx);
     let recents = recent::list(cx);
+    let all = list::recent_entries(&recents, |p| std::fs::metadata(p).ok().as_ref().and_then(list::mtime_ms));
+    let has_docs = !all.is_empty();
+    let entries = list::sort(list::filter(all, &query), sort);
     let now = now();
 
     let mut scroll = div().id("home-scroll").flex_1().min_h_0().overflow_y_scroll().flex().flex_col();
-    if recents.is_empty() {
-        scroll = scroll.child(section(t, i18n::t("home.startHere"))).child(examples(t));
+    let shown_examples = matching_examples(&query);
+    if !has_docs {
+        if !shown_examples.is_empty() {
+            scroll = scroll.child(section(t, i18n::t("home.startHere"))).child(examples(t, &shown_examples));
+        }
     } else {
-        let cards = recents.iter().enumerate().map(|(i, r)| recent_card(t, i, r, now));
-        scroll = scroll.child(grid().children(cards)).child(section(t, i18n::t("home.examples"))).child(examples(t));
+        if !entries.is_empty() {
+            scroll = scroll.child(grid().children(entries.iter().enumerate().map(|(i, e)| doc_card(t, i, e, now))));
+        } else if shown_examples.is_empty() {
+            scroll = scroll.child(empty_line(t, i18n::t("home.empty.noMatch")));
+        }
+        if !shown_examples.is_empty() {
+            scroll = scroll.child(section(t, i18n::t("home.examples"))).child(examples(t, &shown_examples));
+        }
     }
 
     let main = div()
@@ -184,26 +271,76 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .child(div().flex_1())
                 .child(icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false))),
         )
+        .when(has_docs, |d| d.child(tools(t, &search, sort)))
         .child(scroll);
 
+    let mut context = KeyContext::default();
+    context.add(CONTEXT);
     Some(
         div()
             .id("home")
             .absolute()
             .size_full()
             .track_focus(&focus)
-            .on_key_down(|e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    set(cx, false);
-                    cx.stop_propagation();
-                }
-            })
+            .key_context(context)
+            .on_action(|_: &FocusSearch, window, cx| focus_search(window, cx))
+            .on_action(|_: &Back, window, cx| back(window, cx))
             .occlude()
             .bg(t.bg)
             .flex()
             .child(side(t))
             .child(main),
     )
+}
+
+/// The indexes of the examples whose name matches the search.
+pub fn matching_examples(query: &str) -> Vec<usize> {
+    (0..EXAMPLES.len()).filter(|&i| list::matches_query(&EXAMPLES[i].line("name"), query)).collect()
+}
+
+fn field(t: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .h(px(28.))
+        .px(px(S_3))
+        .rounded(px(R_MD))
+        .squircle()
+        .bg(t.field_bg)
+        .border_1()
+        .border_color(t.control_edge)
+}
+
+fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort) -> Div {
+    let search = field(t).flex_1().min_w_0().max_w(px(360.)).child(icon("search", 13., t.text_dim)).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(Input::new(search).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL))),
+    );
+    let sort_el = field(t)
+        .id("home-sort")
+        .gap(px(S_1))
+        .cursor_pointer()
+        .child(text(t, FS_SMALL).child(sort_label(sort)))
+        .child(icon("caretDown", 12., t.text_dim))
+        .on_click(move |e, window, cx| {
+            let rows = Sort::ALL
+                .into_iter()
+                .map(|m| {
+                    let mut item = crate::overlay::MenuItem::call(sort_label(m), move |_, cx| set_sort(cx, m));
+                    item.checked = Some(m == sort);
+                    crate::overlay::MenuRow::Item(item)
+                })
+                .collect();
+            crate::overlay::open_menu(window, cx, e.position(), rows);
+        });
+    div().flex().items_center().gap(px(S_3)).mx(px(S_5)).mb(px(S_2)).p(px(S_2)).child(search).child(sort_el)
+}
+
+fn empty_line(t: &Theme, line: String) -> Div {
+    text(t, FS_SMALL).px(px(S_5)).py(px(S_3)).text_color(t.text_dim).child(line)
 }
 
 fn side(t: &Theme) -> Div {
@@ -331,24 +468,28 @@ fn card_line(t: &Theme, fs: f32) -> Div {
     }
 }
 
-fn recent_card(t: &Theme, i: usize, r: &Recent, now: u64) -> Transition<Stateful<Div>> {
-    let (name, folder) = card_names(&r.path);
-    let missing = !r.path.exists();
-    let path = r.path.clone();
-    let menu_path = r.path.clone();
-    let tip = r.path.display().to_string();
-    card(t, ("home-recent", i))
+fn doc_card(t: &Theme, i: usize, e: &Entry, now: u64) -> Transition<Stateful<Div>> {
+    let missing = e.missing;
+    let path = e.path.clone();
+    let menu_path = e.path.clone();
+    let tip = e.path.display().to_string();
+    let when = if missing {
+        i18n::t("home.card.missing")
+    } else {
+        match (e.opened_at, e.edited_at) {
+            (Some(at), _) => opened_line(now, at),
+            (None, Some(at)) => edited_line(now, at),
+            (None, None) => String::new(),
+        }
+    };
+    card(t, ("home-doc", i))
         .w(px(CARD_W))
         .when(missing, |d| d.opacity(0.55))
         .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
         .child(picture(t, "body"))
-        .child(card_line(t, FS_BODY).child(name))
-        .child(card_line(t, FS_MICRO).child(folder))
-        .child(card_line(t, FS_MICRO).child(if missing {
-            i18n::t("home.card.missing")
-        } else {
-            opened_line(now, r.opened_at)
-        }))
+        .child(card_line(t, FS_BODY).child(e.name.clone()))
+        .child(card_line(t, FS_MICRO).child(e.folder.clone()))
+        .child(card_line(t, FS_MICRO).child(when))
         .on_click(move |_, window, cx| open_path(path.clone(), window, cx))
         .on_mouse_down(MouseButton::Right, move |e, window, cx| {
             crate::overlay::open_menu(window, cx, e.position, recent_menu(menu_path.clone()));
@@ -376,8 +517,9 @@ fn recent_menu(path: PathBuf) -> Vec<crate::overlay::MenuRow> {
     ]
 }
 
-fn examples(t: &Theme) -> Div {
-    grid().children(EXAMPLES.iter().enumerate().map(|(i, ex)| {
+fn examples(t: &Theme, shown: &[usize]) -> Div {
+    grid().children(shown.iter().map(|&i| {
+        let ex = &EXAMPLES[i];
         let ready = ex.text.is_some();
         let hint = ex.line("hint");
         card(t, ex.id)
