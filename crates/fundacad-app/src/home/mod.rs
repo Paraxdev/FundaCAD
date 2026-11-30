@@ -1,6 +1,8 @@
 //! Home: New and Open, the recent documents and the examples, over the stage while the title bar stays live.
 
 #[cfg(test)]
+mod background_tests;
+#[cfg(test)]
 mod folders_tests;
 #[cfg(test)]
 mod list_tests;
@@ -9,6 +11,7 @@ mod tests;
 #[cfg(test)]
 mod welcome_tests;
 
+pub mod background;
 pub mod folders;
 pub mod list;
 pub mod welcome;
@@ -21,6 +24,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
+use background::Background;
 use list::{Entry, Sort};
 
 use crate::files::recent;
@@ -418,8 +422,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .on_action(|_: &FocusSearch, window, cx| focus_search(window, cx))
             .on_action(|_: &Back, window, cx| back(window, cx))
             .occlude()
-            .bg(t.bg)
             .flex()
+            .child(backdrop(t))
             .child(side(t, &saved, folder.as_deref()))
             .child(main),
     )
@@ -442,6 +446,24 @@ fn field(t: &Theme) -> Div {
         .bg(t.field_bg)
         .border_1()
         .border_color(t.control_edge)
+}
+
+/// Behind Home: the theme's paper, the 3D view dimmed, or the stored picture under a veil of the paper. A picture
+/// that is not there falls back to the paper.
+fn backdrop(t: &Theme) -> AnyElement {
+    let layer = || div().absolute().size_full();
+    match background::get() {
+        Background::Workspace => Some(layer().bg(hsla(260. / 360., 0.38, 0.03, 0.45)).into_any_element()),
+        Background::Image => background::image_path().map(|picture| {
+            layer()
+                .bg(t.bg)
+                .child(img(picture).absolute().size_full().object_fit(ObjectFit::Cover))
+                .child(layer().bg(t.bg.alpha(0.55)))
+                .into_any_element()
+        }),
+        Background::Paper => None,
+    }
+    .unwrap_or_else(|| layer().bg(t.bg).into_any_element())
 }
 
 fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort, in_folder: bool) -> Div {
