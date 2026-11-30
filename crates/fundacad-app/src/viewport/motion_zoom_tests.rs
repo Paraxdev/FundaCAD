@@ -45,3 +45,10 @@ fn a_zoom_in_stops_short_of_the_anchor() {
     zoom_about(&mut cam, anchor, -2.0);
     assert!(cam.distance > 1e-3);
 }
+
+#[test]
+fn a_default_wheel_notch_zooms_as_fundacad_1s_hundred_pixels() {
+    let notch = zoom_log(3.0 * super::WHEEL_LINE_PX);
+    assert!((notch.exp() - 1.0016f32.powf(100.0)).abs() < 1e-3, "{}", notch.exp());
+    assert!((notch.exp() - 1.173).abs() < 2e-3);
+}

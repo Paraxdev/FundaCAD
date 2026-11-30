@@ -82,3 +82,16 @@ fn an_open_sketch_draws_flat_whatever_the_pick() {
     assert_eq!(projection(), Projection::Persp);
     assert_eq!(Projection::default(), Projection::Auto, "FundaCAD 1's rig starts on auto");
 }
+
+#[test]
+fn automatic_snaps_within_half_a_degree_of_an_axis_and_holds_while_orbiting() {
+    let near = Camera { yaw: 0.0, pitch: 0.0087 * 0.9, ..Default::default() };
+    assert!(Projection::Auto.ortho_for(&near));
+    let past = Camera { yaw: 0.0, pitch: 0.0087 * 1.2, ..Default::default() };
+    assert!(!Projection::Auto.ortho_for(&past));
+    set_orbiting(true);
+    assert!(!Projection::Auto.ortho_for(&looking(View::Front)));
+    assert!(Projection::Ortho.ortho_for(&looking(View::Front)));
+    set_orbiting(false);
+    assert!(Projection::Auto.ortho_for(&looking(View::Front)));
+}

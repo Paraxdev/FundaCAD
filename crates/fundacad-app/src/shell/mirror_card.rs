@@ -7,9 +7,9 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n::{self, tr};
-use crate::motion::{glass_in, hover_bg};
+use crate::motion::{hover_bg, pop_in};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, icon, text};
+use crate::ui::{chip, clear_button, remove_button, text};
 
 impl Shell {
     pub(super) fn mirror_card(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -94,7 +94,7 @@ impl Shell {
             .child(line)
             .child(actions)
             .child(hint);
-        Some(glass_in("mirror-card-in", card).into_any_element())
+        Some(pop_in("mirror-card-in", card).into_any_element())
     }
 
     /// FundaCAD 1's PickList: a titled list of picked items, lit while it takes the next picks.
@@ -120,13 +120,10 @@ impl Shell {
             .py(px(S_0))
             .rounded(px(R_SM))
             .border_1()
-            .border_color(t.line_strong)
-            .text_color(t.text_dim)
             .child(i18n::t("ui.pickList.clearAll"))
             .map(|d| match has {
                 true => d
                     .cursor_pointer()
-                    .hover(|s| s.text_color(t.accent_hot).border_color(t.accent))
                     .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.clearAllTip")).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.viewport.update(cx, |v, cx| {
@@ -139,6 +136,7 @@ impl Shell {
                     })),
                 false => d.opacity(0.4),
             });
+        let clear = clear_button(ElementId::Name(format!("mirror-clear:{key}").into()), t, has, clear);
         let field_row = div()
             .flex()
             .items_center()
@@ -151,8 +149,9 @@ impl Shell {
             )
             .child(clear);
         let items = rows.iter().enumerate().map(|(i, r)| {
+            let remove_id = ElementId::Name(format!("mirror-remove:{key}:{i}").into());
             let remove = div()
-                .id(ElementId::Name(format!("mirror-remove:{key}:{i}").into()))
+                .id(remove_id.clone())
                 .size(px(20.))
                 .flex_none()
                 .flex()
@@ -160,7 +159,6 @@ impl Shell {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .child(icon("minus", 14., t.text_mute))
                 .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.removeOne")).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| {
@@ -171,6 +169,7 @@ impl Shell {
                     });
                     cx.stop_propagation();
                 }));
+            let remove = remove_button(remove_id, t, remove);
             text(t, FS_SMALL)
                 .id(ElementId::Name(format!("mirror-item:{key}:{i}").into()))
                 .flex()
