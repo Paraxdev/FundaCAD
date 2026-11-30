@@ -15,6 +15,10 @@ struct Uniforms {
   edge_faint: vec4<f32>,
   line: vec4<f32>,
   light: vec4<f32>,
+  hover_colour: vec4<f32>,
+  select_colour: vec4<f32>,
+  glow: vec4<f32>,
+  glow_view: vec4<f32>,
 }
 
 struct Body {
@@ -23,6 +27,7 @@ struct Body {
   fade: vec4<f32>,
   cap: vec4<f32>,
   selected: vec4<f32>,
+  glow: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -66,15 +71,29 @@ fn lit(hover_face: i32, face: u32) -> bool {
   return hover_face == -2 || (hover_face >= 0 && u32(hover_face) == face);
 }
 
-fn hovered(base: vec3<f32>, hover: vec2<i32>, amount: f32, face: u32) -> vec3<f32> {
-  if (!lit(hover.x, face)) {
-    return base;
+fn whole_selected() -> f32 {
+  return clamp(mix(body.selected.x, body.selected.y, body.fade.z), 0.0, 1.0);
+}
+
+// How hovered the face itself is, a whole body hover being the glow's.
+fn face_hovered(face: u32) -> f32 {
+  var a = 0.0;
+  if (body.hover.x >= 0 && u32(body.hover.x) == face) {
+    a = body.fade.x;
   }
-  var tint = vec3<f32>(0.7, 0.72, 0.78);
-  if (hover.y == 1) {
-    tint = vec3<f32>(0.6, 0.62, 0.94);
+  if (body.hover.z >= 0 && u32(body.hover.z) == face) {
+    a = max(a, body.fade.y);
   }
-  return mix(base, tint, amount);
+  return a;
+}
+
+// FundaCAD 1 repaints a face's vertex colour, select over hover: the colour and how much of it.
+fn painted(face: u32, selected: f32) -> vec4<f32> {
+  let picked = clamp(selected - whole_selected(), 0.0, 1.0);
+  if (picked > 0.0) {
+    return vec4<f32>(u.select_colour.rgb, picked);
+  }
+  return vec4<f32>(u.hover_colour.rgb, face_hovered(face));
 }
 
 // A face lying on the plane counts as cut, else it would flip the count on some samples and not others and fight
@@ -84,7 +103,7 @@ fn cut(world: vec3<f32>) -> bool {
   return side > -1e-4 * max(1.0, abs(u.clip.w));
 }
 
-fn tone(raw: vec3<f32>, selected: f32) -> vec3<f32> {
+fn tone(raw: vec3<f32>) -> vec3<f32> {
   var base = vec3<f32>(0.62, 0.66, 0.72);
   if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
     // overhang::classify, the same rule the card's areas use.
@@ -97,7 +116,7 @@ fn tone(raw: vec3<f32>, selected: f32) -> vec3<f32> {
       base = vec3<f32>(0.18, 0.44, 0.8);
     }
   }
-  return mix(base, vec3<f32>(0.36, 0.56, 0.98), clamp(selected, 0.0, 1.0));
+  return base;
 }
 
 // FundaCAD 1's matcap.ts spheres, worked out per pixel instead of baked into a texture. `n` is in the sphere's
@@ -195,9 +214,8 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   if (inside) {
     n = -n;
   }
-  var base = tone(raw, in.selected);
-  base = hovered(base, body.hover.xy, body.fade.x, in.face);
-  base = hovered(base, body.hover.zw, body.fade.y, in.face);
+  let paint = painted(in.face, in.selected);
+  let base = mix(tone(raw), paint.rgb, paint.a);
   if (u.look.x > 0.5) {
     // The lit look's colours carried over relative to its grey, onto matcap.ts's tint: render.ts BASE_COLOR 0x9aa7b4
     // when tinting with body colours, white when not, times its MATCAP_GAIN.
@@ -205,7 +223,8 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (u.look.z > 0.5) {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
-    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7 * u.light.x;
+    let gain = 1.7 * u.light.x;
+    let colour = mix(tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base, paint.rgb, paint.a) * gain;
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }
@@ -217,6 +236,31 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   let spec = pow(max(dot(n, half_dir), 0.0), 48.0) * 0.35;
   let rim = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0) * 0.15;
   return vec4<f32>(encode((base * (hemi + diffuse) + vec3<f32>(spec + rim)) * u.light.x), alpha);
+}
+
+// selectionGlow.ts: an accent fresnel over the body, with a face hover on it drawn again over that at
+// FACE_OVER_GLOW, since the face's own tint barely reads through.
+@fragment
+fn fs_glow(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  var v = normalize(u.eye.xyz - in.world);
+  if (u.glow_view.w > 0.5) {
+    v = u.glow_view.xyz;
+  }
+  let f = pow(1.0 - clamp(dot(normalize(in.normal), v), 0.0, 1.0), u.glow.w);
+  let a = clamp(body.glow.x + body.glow.y * f, 0.0, 1.0);
+  var over = 0.0;
+  if (clamp(in.selected - whole_selected(), 0.0, 1.0) <= 0.0) {
+    over = u.hover_colour.w * face_hovered(in.face);
+  }
+  let alpha = over + (1.0 - over) * a;
+  if (alpha < 0.002) {
+    discard;
+  }
+  let colour = (u.hover_colour.rgb * over + u.glow.rgb * a * (1.0 - over)) / alpha;
+  return vec4<f32>(encode(colour), alpha);
 }
 
 @fragment
@@ -246,7 +290,7 @@ fn vs_cap(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 // FundaCAD 1's section cap, unlit 45 degree stripes at a fixed pixel pitch.
 @fragment
 fn fs_cap(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-  let colour = tone(normalize(u.clip.xyz), mix(body.selected.x, body.selected.y, body.fade.z));
+  let colour = tone(normalize(u.clip.xyz));
   let pitch = u.hatch.x;
   let half_width = u.hatch.y * 0.5;
   let t = abs((frag.x + frag.y) % pitch - pitch * 0.5);

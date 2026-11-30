@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
@@ -10,7 +10,8 @@ mod tests;
 /// The direction FundaCAD 1's HOME_EYE (80, -120, 90) looks from.
 pub const HOME_YAW: f32 = -0.982_793_7;
 pub const HOME_PITCH: f32 = 0.557_907_04;
-pub(super) const PITCH_LIMIT: f32 = 1.55;
+/// FundaCAD 1's elevRange, straight down to straight up.
+pub(super) const PITCH_LIMIT: f32 = FRAC_PI_2;
 /// FundaCAD 1's field of view preference, vertical degrees.
 pub const FOV_MIN: f32 = 15.0;
 pub const FOV_MAX: f32 = 70.0;
@@ -80,8 +81,9 @@ impl Camera {
         self.target + dir * self.distance
     }
 
+    /// Up is the turntable's, so straight down or up keeps the yaw rather than folding onto world Z.
     pub fn view(&self) -> Mat4 {
-        Mat4::look_at_rh(self.eye(), self.target, Vec3::Z)
+        Mat4::look_at_rh(self.eye(), self.target, turn(self.yaw, self.pitch) * Vec3::Z)
     }
 
     pub fn projection(&self, aspect: f32) -> Mat4 {
@@ -174,6 +176,7 @@ impl Camera {
         self.target += (-right * delta.x + up * delta.y) * per_pixel;
     }
 
+    #[cfg(test)]
     /// Zoom by `steps` (positive is in) towards the cursor at `ndc` (-1..1, y up).
     pub fn zoom_at(&mut self, steps: f32, ndc: Vec2, aspect: f32) {
         let factor = 0.88f32.powf(steps);
