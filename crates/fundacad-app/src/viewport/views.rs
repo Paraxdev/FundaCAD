@@ -39,6 +39,7 @@ impl Viewport {
     pub(super) fn fly_to(&mut self, to: Camera, cx: &mut Context<Self>) {
         let reduce = cx.reduce_motion();
         self.motion.fly(&mut self.camera, to, reduce);
+        self.unsettled = false;
         cx.notify();
     }
 
@@ -89,13 +90,11 @@ impl Viewport {
 
     pub(super) fn turn_to(&mut self, yaw: f32, pitch: f32, cx: &mut Context<Self>) {
         let mut to = self.heading_camera();
-        if !self.motion.moving() {
-            match self.centre_depth() {
-                Some(depth) => to.reseat(depth),
-                None => {
-                    if let Some((centre, radius)) = self.scene.bounds() {
-                        to.contain(centre, radius);
-                    }
+        if !self.motion.moving() && self.unsettled {
+            let seated = self.centre_depth().is_some_and(|depth| to.reseat(depth));
+            if !seated {
+                if let Some((centre, radius)) = self.scene.bounds() {
+                    to.contain(centre, radius);
                 }
             }
         }

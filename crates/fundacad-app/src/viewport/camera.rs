@@ -6,7 +6,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 #[cfg(test)]
 mod tests;
 
-/// The direction FundaCAD 1's HOME_EYE (80, -120, 90) looks from, 170 mm out.
+/// The direction FundaCAD 1's HOME_EYE (80, -120, 90) looks from.
 pub const HOME_YAW: f32 = -0.982_793_7;
 pub const HOME_PITCH: f32 = 0.557_907_04;
 pub(super) const PITCH_LIMIT: f32 = 1.55;
@@ -210,14 +210,17 @@ impl Camera {
     }
 
     /// Moves the target to `depth` along the view axis without changing the image, FundaCAD 1's reseat. Orthographic
-    /// keeps its size, which here is the distance, so it is left alone.
-    pub fn reseat(&mut self, depth: f32) {
-        if self.ortho_now() || !(depth.is_finite() && (1e-3..=1e5).contains(&depth)) {
-            return;
+    /// keeps its size, which here is the distance. False when the depth is refused.
+    pub fn reseat(&mut self, depth: f32) -> bool {
+        if !(depth.is_finite() && (1e-3..=1e5).contains(&depth)) {
+            return false;
         }
         let eye = self.eye();
         self.target = eye - (eye - self.target) / self.distance * depth;
-        self.distance = depth;
+        if !self.ortho_now() {
+            self.distance = depth;
+        }
+        true
     }
 
     /// Puts a target that wandered out of the model's ball, `centre` and `radius` times 1.5, back along the view axis

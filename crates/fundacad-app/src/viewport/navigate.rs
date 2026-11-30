@@ -71,13 +71,14 @@ pub(super) struct NavDrag {
     last: Point<Pixels>,
     /// An orbit waits for the press to travel, a press that does not is the right click menu.
     started: bool,
+    orbited: bool,
     pivot: Option<Vec3>,
     grab: Option<Vec3>,
 }
 
 impl NavDrag {
     pub fn new(kind: Nav, at: Point<Pixels>) -> Self {
-        Self { kind, from: at, last: at, started: false, pivot: None, grab: None }
+        Self { kind, from: at, last: at, started: false, orbited: false, pivot: None, grab: None }
     }
 }
 
@@ -91,12 +92,13 @@ impl Viewport {
         if self.sketch.is_some() {
             self.sketch_navigated = true;
         }
+        self.unsettled = true;
         true
     }
 
     /// An orbit drag has begun, or its easing has not finished.
     pub(super) fn orbiting(&self) -> bool {
-        self.motion.orbiting() || self.nav.as_ref().is_some_and(|d| d.kind == Nav::Orbit && d.started)
+        self.motion.orbiting() || self.nav.as_ref().is_some_and(|d| d.orbited)
     }
 
     fn view_size(&self) -> Vec2 {
@@ -243,6 +245,9 @@ impl Viewport {
     pub(super) fn nav_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         let Some(mut drag) = self.nav.take() else { return false };
         if !self.nav_input_open() {
+            drag.last = event.position;
+            drag.grab = None;
+            drag.pivot = None;
             self.nav = Some(drag);
             return true;
         }
@@ -270,6 +275,7 @@ impl Viewport {
             self.motion.goal(&self.camera).pan_to(grab, cursor, size);
         } else if !self.sketch_locked() {
             drag.grab = None;
+            drag.orbited = true;
             let from = drag.last;
             let pivot = *drag.pivot.get_or_insert_with(|| self.orbit_pivot(from));
             self.motion.orbit_about(&self.camera, pivot, delta, size.y);

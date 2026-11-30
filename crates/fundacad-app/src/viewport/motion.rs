@@ -268,6 +268,13 @@ impl Motion {
         self.launch(cam, to, reduce, true);
     }
 
+    /// Lets a hard flight in the air give way to input.
+    pub fn unlock(&mut self) {
+        if let Some(f) = self.flight.as_mut() {
+            f.hard = false;
+        }
+    }
+
     /// A hard flight is in the air.
     pub fn locked(&self) -> bool {
         self.flight.as_ref().is_some_and(|f| f.hard)
@@ -633,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sketch_flight_takes_no_input_until_it_lands() {
+    fn a_hard_flight_is_locked_until_it_lands() {
         let mut cam = Camera::default();
         let mut m = Motion::default();
         m.fly_hard(&mut cam, Camera { yaw: 2.0, ..Default::default() }, false);
