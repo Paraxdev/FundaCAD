@@ -8,7 +8,7 @@ use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::inspector as model;
-use crate::motion::{glass_in, hover_bg, prompt_in};
+use crate::motion::{hover_bg, pop_in, prompt_in};
 use crate::overlay::{self, Toast};
 use crate::selection::{Filter, Pick, PickKind};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
@@ -331,6 +331,6 @@ impl Shell {
             .children(picking)
             .children(rows)
             .child(foot);
-        Some(glass_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
+        Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
 }
