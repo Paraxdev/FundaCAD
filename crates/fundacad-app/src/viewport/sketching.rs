@@ -162,7 +162,7 @@ impl Viewport {
     fn look_at_plane(&mut self, plane: &Plane, reduce: bool) {
         let n = plane.n.as_vec3();
         let mut to = self.camera.clone();
-        to.pitch = n.z.asin().clamp(-1.55, 1.55);
+        to.pitch = n.z.clamp(-1.0, 1.0).asin();
         to.yaw = if n.z.abs() > 0.99 { -std::f32::consts::FRAC_PI_2 } else { n.y.atan2(n.x) };
         let centre = self.scene.bounds().map_or(Vec3::ZERO, |(c, _)| c);
         to.target = plane.to_3d(plane.to_2d(centre.as_dvec3())).as_vec3();
