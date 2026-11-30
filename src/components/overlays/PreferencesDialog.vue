@@ -616,6 +616,21 @@ function onClassicCamera(on: boolean) {
           <div class="prefs-grid">
             <div class="pref-card">
               <div class="pref-head">
+                <label class="pref-title" for="prefs-render-mode">{{ t("prefs.renderMode.title") }}</label>
+                <Select
+                  id="prefs-render-mode"
+                  :label="t('prefs.renderMode.title')"
+                  :model-value="renderMode"
+                  :options="renderModeOptions"
+                  aria-describedby="prefs-render-mode-performance-hint prefs-render-mode-potato-hint"
+                  @update:model-value="pickRenderMode"
+                />
+              </div>
+              <p id="prefs-render-mode-performance-hint" class="pref-hint">{{ t("prefs.performance.hint") }}</p>
+              <p id="prefs-render-mode-potato-hint" class="pref-hint">{{ t("prefs.potato.hint") }}</p>
+            </div>
+            <div class="pref-card">
+              <div class="pref-head">
                 <label class="pref-title" for="prefs-environment">{{ t("prefs.reflections.title") }}</label>
                 <Select
                   id="prefs-environment"
@@ -698,21 +713,6 @@ function onClassicCamera(on: boolean) {
               </div>
               <p id="prefs-tracer-hint" class="pref-hint">{{ t("prefs.tracer.hint") }}</p>
               <DenoiserRow hint-class="pref-hint" button-class="btn btn-md" />
-            </div>
-            <div class="pref-card">
-              <div class="pref-head">
-                <label class="pref-title" for="prefs-render-mode">{{ t("prefs.renderMode.title") }}</label>
-                <Select
-                  id="prefs-render-mode"
-                  :label="t('prefs.renderMode.title')"
-                  :model-value="renderMode"
-                  :options="renderModeOptions"
-                  aria-describedby="prefs-render-mode-performance-hint prefs-render-mode-potato-hint"
-                  @update:model-value="pickRenderMode"
-                />
-              </div>
-              <p id="prefs-render-mode-performance-hint" class="pref-hint">{{ t("prefs.performance.hint") }}</p>
-              <p id="prefs-render-mode-potato-hint" class="pref-hint">{{ t("prefs.potato.hint") }}</p>
             </div>
           </div>
         </section>
