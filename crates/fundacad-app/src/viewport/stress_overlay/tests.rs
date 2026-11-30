@@ -62,3 +62,9 @@ fn a_held_pose_stays_put() {
     let held = Shown { phase: SWING_PERIOD_MS / 4., ..still };
     assert!((held.pose() - 1.5).abs() < 1e-9);
 }
+
+#[test]
+fn a_mesh_needs_a_whole_triangle() {
+    let positions = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
+    assert!(StressMesh::new(&positions, &[0, 1], &[0., 1., 2.], &[], (0., 2.)).is_none());
+}

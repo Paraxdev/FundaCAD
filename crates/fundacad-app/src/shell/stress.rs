@@ -239,6 +239,9 @@ impl StressPanel {
         if step == Step::Results && self.result.is_none() {
             return;
         }
+        if step == Step::Setup && self.drawn.animate {
+            self.set_animate(false, cx);
+        }
         self.step = step;
         cx.notify();
     }
@@ -296,7 +299,7 @@ impl StressPanel {
             Ok(f) => f,
             Err(why) => {
                 self.error = Some(sentence(&why));
-                self.step = Step::Setup;
+                self.show_step(Step::Setup, cx);
                 return cx.notify();
             }
         };
@@ -346,7 +349,7 @@ impl StressPanel {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
                     self.error = Some(sentence(&panel_message(&msg)));
-                    self.step = Step::Setup;
+                    self.show_step(Step::Setup, cx);
                 }
                 None => {
                     self.result = Some(format_result(&m, super::view_controls::units::unit(), kinds));
@@ -359,7 +362,7 @@ impl StressPanel {
             Err(r) if r.cancelled => {}
             Err(r) => {
                 self.error = Some(sentence(&panel_message(&r.message)));
-                self.step = Step::Setup;
+                self.show_step(Step::Setup, cx);
             }
         }
         cx.notify();

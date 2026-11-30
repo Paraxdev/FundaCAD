@@ -95,7 +95,7 @@ pub struct StressMesh {
 }
 
 impl StressMesh {
-    /// None unless there is a value per vertex and every index is in range.
+    /// None unless there is a value per vertex, a whole triangle and every index is in range.
     pub fn new(
         positions: &[f64],
         indices: &[u32],
@@ -104,7 +104,7 @@ impl StressMesh {
         range: (f64, f64),
     ) -> Option<Self> {
         let n = positions.len() / 3;
-        if n == 0 || indices.is_empty() || values.len() != n || indices.iter().any(|&i| i as usize >= n) {
+        if n == 0 || indices.len() < 3 || values.len() != n || indices.iter().any(|&i| i as usize >= n) {
             return None;
         }
         let triple = |v: &[f64], i: usize| [v[i * 3] as f32, v[i * 3 + 1] as f32, v[i * 3 + 2] as f32];
@@ -218,6 +218,11 @@ impl Viewport {
 
     pub(super) fn stress_body(&self) -> Option<&str> {
         self.stress.shown.as_ref().map(|s| s.body.as_str())
+    }
+
+    pub(super) fn stress_aabb(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        let s = self.stress.shown.as_ref()?;
+        super::scene::span(s.mesh.positions.iter().map(|&p| glam::Vec3::from(p)))
     }
 
     pub(super) fn stress_draw(&self) -> Option<StressDraw> {
