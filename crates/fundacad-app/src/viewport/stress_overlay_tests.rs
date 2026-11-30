@@ -68,3 +68,18 @@ fn a_mesh_needs_a_whole_triangle() {
     let positions = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
     assert!(StressMesh::new(&positions, &[0, 1], &[0., 1., 2.], &[], (0., 2.)).is_none());
 }
+
+#[test]
+fn the_status_counts_the_stress_surface_in_place_of_its_body() {
+    let mesh = StressMesh::new(
+        &[0., 0., 0., 1., 0., 0., 0., 1., 0., 1., 1., 0.],
+        &[0, 1, 2, 1, 3, 2],
+        &[1.; 4],
+        &[],
+        (0., 1.),
+    )
+    .unwrap();
+    assert_eq!(drawn_triangles(10, Some(&mesh)), 12);
+    assert_eq!(drawn_triangles(0, Some(&mesh)), 2);
+    assert_eq!(drawn_triangles(7, None), 7);
+}
