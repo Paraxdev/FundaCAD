@@ -2,6 +2,7 @@
 //! from the selection, and what a click on a sketch area or a face spot stores in them.
 
 #[cfg(test)]
+#[path = "build_tools_tests.rs"]
 mod tests;
 
 use serde_json::{json, Value};

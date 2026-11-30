@@ -3,6 +3,7 @@
 //! one arrow along their plane or face normal for the offset, the angle and the distance.
 
 #[cfg(test)]
+#[path = "gizmo_tests.rs"]
 mod tests;
 
 use glam::{DQuat, DVec3, EulerRot, Vec2, Vec3};

@@ -5,6 +5,7 @@ pub mod build;
 pub mod run;
 mod starters;
 #[cfg(test)]
+#[path = "feature_starters_tests.rs"]
 mod tests;
 
 use serde_json::{json, Map, Value};
