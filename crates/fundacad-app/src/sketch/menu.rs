@@ -272,4 +272,5 @@ impl Editor {
 }
 
 #[cfg(test)]
+#[path = "menu_tests.rs"]
 mod tests;

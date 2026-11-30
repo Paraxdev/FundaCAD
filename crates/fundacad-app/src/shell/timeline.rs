@@ -365,4 +365,5 @@ impl Shell {
 }
 
 #[cfg(test)]
+#[path = "timeline_state_tests.rs"]
 mod tests;

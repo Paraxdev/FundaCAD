@@ -3,6 +3,7 @@
 
 mod sketch;
 #[cfg(test)]
+#[path = "canvas_menu_tests.rs"]
 mod tests;
 
 use std::collections::HashMap;

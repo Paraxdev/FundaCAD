@@ -3,6 +3,7 @@
 //! wireframe.
 
 #[cfg(test)]
+#[path = "popover_tests.rs"]
 mod tests;
 pub mod units;
 pub(super) mod widgets;
