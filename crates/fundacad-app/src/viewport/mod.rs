@@ -30,6 +30,7 @@ mod select;
 mod session;
 mod sketch_box;
 mod sketching;
+pub mod stress_overlay;
 pub mod studio;
 mod undo;
 mod views;
@@ -157,6 +158,7 @@ pub struct Viewport {
     profiles: profiles::Profiles,
     datums: datums::Datums,
     ref_images_state: refimages::RefImages,
+    stress: stress_overlay::StressView,
     picking: select::Picking,
     dwell: dwell::Dwell,
     dwell_timer: Option<Task<()>>,
@@ -224,6 +226,7 @@ impl Viewport {
             profiles: Default::default(),
             datums: Default::default(),
             ref_images_state: Default::default(),
+            stress: Default::default(),
             picking: Default::default(),
             dwell: Default::default(),
             dwell_timer: None,
@@ -279,6 +282,7 @@ impl Viewport {
         self.tool = None;
         self.picking = Default::default();
         self.ref_images_state = Default::default();
+        self.stress = Default::default();
         self.carry = Default::default();
         self.message = None;
         self.rebuild_ms = None;
@@ -606,6 +610,7 @@ impl Viewport {
             sketch_grid: self.sketch_grid(),
             triad,
             ref_images: self.ref_quads(accent),
+            stress: self.stress_draw(),
         }
     }
 
@@ -639,7 +644,7 @@ impl Viewport {
         let moving = self.motion.step(&mut self.camera, now, reduce);
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
-        self.hover_fade.step(now) | moving | selecting
+        self.hover_fade.step(now) | moving | selecting | self.stress.playing()
     }
 
     /// Makes or remakes the renderer whenever GPUI has a new device.
