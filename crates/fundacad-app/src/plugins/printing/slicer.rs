@@ -88,9 +88,27 @@ pub fn programs(plugin_dir: Option<&Path>, dirs: &SystemDirs) -> Vec<PathBuf> {
     }
 }
 
-/// The first candidate that is an absolute path to an existing file.
+/// The first candidate that is an absolute path to an existing program. FundaCAD 1 asked before starting any file,
+/// FundaCAD 2 does not ask, so it only starts a native executable: a script or document named in `slicer.json` would
+/// run through a shell or its file association.
 pub fn first_program(candidates: &[PathBuf]) -> Option<&PathBuf> {
-    candidates.iter().find(|p| p.is_absolute() && p.is_file())
+    candidates.iter().find(|p| p.is_absolute() && p.is_file() && executable(p))
+}
+
+#[cfg(windows)]
+fn executable(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+}
+
+#[cfg(unix)]
+fn executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(any(windows, unix)))]
+fn executable(_: &Path) -> bool {
+    true
 }
 
 /// A file name for the model the slicer opens, its stem cut to safe characters.
@@ -101,6 +119,44 @@ pub fn staging_name(stem: &str, ext: &str) -> String {
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
     format!("{}.{ext}", if safe.is_empty() { "part" } else { &safe })
+}
+
+/// Exports older than this are swept on the next export, the slicer has long since read them.
+pub const KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Where the export for the slicer goes: `name` in `dir`, or a numbered name beside it when a slicer still holds
+/// that file open, after the folder is swept of exports older than `KEEP`.
+pub fn staging_path(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    sweep(dir, KEEP);
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    for n in 1..=99 {
+        let file = if n == 1 { name.to_owned() } else { format!("{stem}-{n}.{ext}") };
+        let path = dir.join(file);
+        match std::fs::remove_file(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path),
+            Err(_) => continue,
+        }
+    }
+    Err(std::io::Error::other(format!("every name for {name} in {} is in use", dir.display())))
+}
+
+/// Removes the files in `dir` last written more than `age` ago.
+pub fn sweep(dir: &Path, age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d > age);
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 pub fn command(program: &Path, model: &Path) -> Command {

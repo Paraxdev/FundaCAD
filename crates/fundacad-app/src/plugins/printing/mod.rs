@@ -8,6 +8,10 @@ mod mapping;
 mod net;
 mod slicer;
 
+#[cfg(test)]
+#[path = "send_tests.rs"]
+mod send_tests;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,6 +62,8 @@ struct Edit {
 }
 
 struct SendJob {
+    /// Which Send to Printer opened it, so a toolhead read for an older one is dropped.
+    run: u64,
     printer: PrinterConfig,
     file: String,
     bytes: Vec<u8>,
@@ -72,6 +78,7 @@ impl SendJob {
     fn new(printer: PrinterConfig, file: String, bytes: Vec<u8>, slots: Vec<LogicalSlot>) -> SendJob {
         let plain = printer.kind == PrinterKind::Moonraker;
         SendJob {
+            run: 0,
             printer,
             file,
             bytes,
@@ -86,6 +93,29 @@ impl SendJob {
         let slots = self.mapping.rows.drain(..).map(|(s, _)| s).collect();
         self.mapping = Mapping::new(slots, &heads);
         self.toolheads = Some(heads);
+    }
+}
+
+/// The printer's toolheads land on the Send dialog of run `run`, or why the dialog closes. Anything else on screen,
+/// a newer Send among them, is left alone.
+fn land_heads(
+    dialog: &mut Option<Dialog>,
+    run: u64,
+    heads: Result<Vec<ToolheadFilament>, PrinterError>,
+) -> Option<PrinterError> {
+    let Some(Dialog::Send(job)) = dialog else { return None };
+    if job.run != run {
+        return None;
+    }
+    match heads {
+        Ok(h) => {
+            job.loaded(h);
+            None
+        }
+        Err(e) => {
+            *dialog = None;
+            Some(e)
+        }
     }
 }
 
@@ -108,6 +138,8 @@ pub struct Printing {
     pill: Option<String>,
     /// Bumped by each new monitor, so an older one stops.
     monitor: u64,
+    /// Bumped by each Send to Printer dialog.
+    sends: u64,
     camera: camera::Poller,
     cam: Option<CameraView>,
     /// An export for the slicer is under way.
@@ -141,6 +173,7 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
             dialog: None,
             pill: None,
             monitor: 0,
+            sends: 0,
             camera: camera::Poller::default(),
             cam: None,
             slicing: false,
@@ -249,7 +282,7 @@ impl Printing {
         if self.cam.as_ref().is_some_and(|c| c.printer.id != id) {
             match self.printers.iter().find(|p| p.id == id).cloned() {
                 Some(next) => self.camera_on(next, cx),
-                None => self.close_camera(None, cx),
+                None => self.close_camera(cx),
             }
         }
         self.active = id;
@@ -271,7 +304,7 @@ impl Printing {
 
     fn camera_on(&mut self, printer: PrinterConfig, cx: &mut Context<Self>) {
         let old = self.cam.take().and_then(|c| c.frame);
-        self.drop_frame(old, None, cx);
+        self.drop_frame(old, cx);
         self.cam = Some(CameraView { printer, frame: None, offline: None });
         self.poll_camera(cx);
     }
@@ -298,7 +331,7 @@ impl Printing {
 
     fn camera_live(&mut self, run: u64, cx: &mut Context<Self>) -> bool {
         if !super::enabled(cx, ID) {
-            self.close_camera(None, cx);
+            self.close_camera(cx);
             return false;
         }
         self.camera.live(run)
@@ -314,7 +347,7 @@ impl Printing {
             camera::Step::Frame => {
                 let old = std::mem::replace(&mut view.frame, got.ok());
                 view.offline = None;
-                self.drop_frame(old, None, cx);
+                self.drop_frame(old, cx);
                 cx.notify();
                 true
             }
@@ -327,17 +360,18 @@ impl Printing {
         }
     }
 
-    fn close_camera(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+    fn close_camera(&mut self, cx: &mut Context<Self>) {
         self.camera.stop();
         let old = self.cam.take().and_then(|c| c.frame);
-        self.drop_frame(old, window, cx);
+        self.drop_frame(old, cx);
         cx.notify();
     }
 
-    /// A frame's texture stays in the atlas until it is dropped.
-    fn drop_frame(&self, frame: Option<Arc<RenderImage>>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+    /// A frame's texture stays in the atlas until it is dropped. Note: drop_image skips a window that is mid update,
+    /// as it is under a click or key handler, so the drop waits until every window is back.
+    fn drop_frame(&self, frame: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
         if let Some(f) = frame {
-            cx.drop_image(f, window);
+            cx.defer(move |cx| cx.drop_image(f, None));
         }
     }
 
@@ -459,7 +493,7 @@ impl Printing {
             self.set_active(next, cx);
         }
         if self.cam.as_ref().is_some_and(|c| c.printer.id == id) {
-            self.close_camera(None, cx);
+            self.close_camera(cx);
         }
         cx.notify();
     }
@@ -479,18 +513,22 @@ impl Printing {
             return fail_toast(cx, i18n::t("printing.slicer.nothing"));
         }
         let stem = vp.doc().and_then(|d| d.get("name")).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
-        let dir = std::env::temp_dir().join("FundaCAD-slicer");
-        let path = dir.join(slicer::staging_name(&stem, ExportFormat::ThreeMf.ext()));
-        let programs = slicer::programs(self.dir.as_deref(), &slicer::SystemDirs::here());
+        // The plugin's own folder, as in FundaCAD 1, since a shared temp folder lets another user plant the file.
+        let plugin_dir = self.dir.clone();
+        let dir =
+            plugin_dir.as_ref().map_or_else(|| std::env::temp_dir().join("FundaCAD-slicer"), |d| d.join("staging"));
+        let name = slicer::staging_name(&stem, ExportFormat::ThreeMf.ext());
         let settings =
             fundacad_client::transfer::export::ExportSettings { format: ExportFormat::ThreeMf, ..Default::default() };
         let start = scope_from_selection(&[], &[], &[], &stem);
-        let fields = export_fields(&settings, &BodyScope::All, &start, None, &path.to_string_lossy(), None);
         self.slicing = true;
         overlay::toast(cx, Toast::info(i18n::t("printing.slicer.exporting")));
         let client = link.client.clone();
         let task = cx.background_spawn(async move {
-            std::fs::create_dir_all(&dir).map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
+            let programs = slicer::programs(plugin_dir.as_deref(), &slicer::SystemDirs::here());
+            let path = slicer::staging_path(&dir, &name)
+                .map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
+            let fields = export_fields(&settings, &BodyScope::All, &start, None, &path.to_string_lossy(), None);
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
             let written = fundacad_client::transfer::export::written_paths(&result);
             let model = written.first().map_or(path, PathBuf::from);
@@ -660,20 +698,21 @@ impl Printing {
                 }
             };
             let plain = printer.kind == PrinterKind::Moonraker;
-            let job = SendJob::new(printer.clone(), file, bytes, slots);
-            let _ = this.update_in(cx, |this, window, cx| this.open(Dialog::Send(Box::new(job)), window, cx));
+            let mut job = SendJob::new(printer.clone(), file, bytes, slots);
+            let opened = this.update_in(cx, |this, window, cx| {
+                this.sends += 1;
+                job.run = this.sends;
+                this.open(Dialog::Send(Box::new(job)), window, cx);
+                this.sends
+            });
+            let Ok(run) = opened else { return };
             if plain {
                 return;
             }
             let heads = cx.background_spawn(async move { Link::LOCAL.filaments(&printer) }).await;
             let _ = this.update(cx, |this, cx| {
-                let Some(Dialog::Send(job)) = &mut this.dialog else { return };
-                match heads {
-                    Ok(h) => job.loaded(h),
-                    Err(e) => {
-                        this.dialog = None;
-                        fail_toast(cx, client::reach_failure(&e));
-                    }
+                if let Some(e) = land_heads(&mut this.dialog, run, heads) {
+                    fail_toast(cx, client::reach_failure(&e));
                 }
                 cx.notify();
             });
@@ -1047,7 +1086,7 @@ impl Printing {
                 )
         });
         let close = icon_button(t, "camera-close", "close", 24., 14., t.text_mute)
-            .on_click(cx.listener(|this, _, window, cx| this.close_camera(Some(window), cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.close_camera(cx)));
         let head = div()
             .flex()
             .items_center()
@@ -1063,10 +1102,10 @@ impl Printing {
             .gap(px(S_2))
             .shadow(t.float_shadow.clone())
             .track_focus(&self.cam_focus)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    this.close_camera(Some(window), cx);
+                    this.close_camera(cx);
                 }
             }))
             .child(head)

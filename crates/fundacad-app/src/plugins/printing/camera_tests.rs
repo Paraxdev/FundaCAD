@@ -124,3 +124,31 @@ fn a_retry_starts_a_fresh_count() {
     assert_eq!(p.record(again, Err("x")), Step::Wait);
     assert_eq!(p.record(again, Err("x")), Step::Wait);
 }
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::GrayImage::new(w, h);
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn a_frame_larger_than_a_4k_camera_is_refused_before_it_is_decoded() {
+    assert!(decode(&png(MAX_SIDE, 2)).is_ok());
+    let why = decode(&png(MAX_SIDE + 1, 1)).err().unwrap();
+    assert!(why.starts_with("image could not be decoded"), "{why}");
+}
+
+#[test]
+fn hostile_bytes_are_an_error_not_a_panic() {
+    let whole = png(16, 16);
+    for cut in [0, 8, 20, 33, whole.len() / 2] {
+        assert!(decode(&whole[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut flipped = jpeg();
+    for b in flipped.iter_mut().skip(20).step_by(7) {
+        *b ^= 0x5a;
+    }
+    let _ = decode(&flipped);
+    let _ = decode(&[0xff, 0xd8, 0xff, 0xc0, 0, 0x11, 8, 0xff, 0xff, 0xff, 0xff, 3]);
+}

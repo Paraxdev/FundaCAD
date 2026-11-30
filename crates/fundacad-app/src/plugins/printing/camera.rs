@@ -17,7 +17,9 @@ mod tests;
 
 pub const EVERY: Duration = Duration::from_secs(1);
 pub const MAX_FAILS: u32 = 3;
-const MAX_BYTES: u64 = 256 << 20;
+/// A 4K camera fits, a frame is a texture each second, so nothing much larger is decoded.
+pub const MAX_SIDE: u32 = 4096;
+const MAX_BYTES: u64 = 96 << 20;
 
 /// Which run is live. Every start and stop moves `run` on, so a loop holding an older number ends at its next step.
 #[derive(Default)]
@@ -92,10 +94,17 @@ pub fn grab(link: Link, cfg: &PrinterConfig) -> Result<Arc<RenderImage>, String>
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
+    std::panic::catch_unwind(|| decode_unguarded(bytes))
+        .unwrap_or_else(|_| Err("image could not be decoded: the decoder failed".into()))
+}
+
+fn decode_unguarded(bytes: &[u8]) -> Result<Frame, String> {
     let undecodable = |e: image::ImageError| format!("image could not be decoded: {e}");
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_BYTES);
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
     reader.limits(limits);
     let mut rgba = reader.decode().map_err(undecodable)?.into_rgba8();
     // GPUI draws BGRA.
