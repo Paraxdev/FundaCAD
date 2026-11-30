@@ -187,6 +187,7 @@ struct Drawn {
     background: [u8; 3],
     frost: Vec<Panel>,
     scale: f32,
+    tangent: look::Tangent,
 }
 
 /// Draws the scene into a texture on GPUI's device, which GPUI then composites like any element.
@@ -691,6 +692,7 @@ impl Renderer {
             background: self.background,
             frost: self.frost.clone(),
             scale: self.scale,
+            tangent: look::Tangent::now(),
         };
         if self.drawn.as_ref() == Some(&drawn) {
             return self.texture_index;
@@ -714,7 +716,7 @@ impl Renderer {
             view_up: camera.view().inverse().y_axis.truncate().extend(0.0).into(),
             look: overlay.look.uniform(),
             edge: look::linear(edge, 1.0),
-            edge_faint: look::faint(edge),
+            edge_faint: drawn.tangent.colour(edge),
             grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),

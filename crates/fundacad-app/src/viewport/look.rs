@@ -94,6 +94,38 @@ pub fn linear(rgb: u32, alpha: f32) -> [f32; 4] {
     [c(16), c(8), c(0), alpha]
 }
 
+/// FundaCAD 1's renderPrefs tangentEdges, how the edges where two faces meet smoothly draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tangent {
+    Show,
+    #[default]
+    Faint,
+    Hide,
+}
+
+static TANGENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+impl Tangent {
+    pub const ALL: [Tangent; 3] = [Tangent::Show, Tangent::Faint, Tangent::Hide];
+
+    pub fn now() -> Tangent {
+        Self::ALL.get(usize::from(TANGENT.load(std::sync::atomic::Ordering::Relaxed))).copied().unwrap_or_default()
+    }
+
+    pub fn set(self) {
+        TANGENT.store(self as u8, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The colour a tangent edge draws in, beside the line list's own `rgb`.
+    pub fn colour(self, rgb: u32) -> [f32; 4] {
+        match self {
+            Tangent::Show => linear(rgb, 1.0),
+            Tangent::Faint => faint(rgb),
+            Tangent::Hide => [0.0; 4],
+        }
+    }
+}
+
 /// edgeLines.ts faded: a tangent edge's colour, its own this far toward a mid grey, mixed in linear light as
 /// THREE.Color.lerp does.
 pub fn faint(rgb: u32) -> [f32; 4] {
