@@ -34,3 +34,14 @@ fn a_typed_length_reads_in_the_unit_shown_unless_it_names_its_own() {
         assert_eq!(parse_length(bad, Unit::Mm), None, "{bad}");
     }
 }
+
+#[test]
+fn a_typed_length_takes_a_decimal_comma_and_refuses_a_sign_or_a_guess() {
+    assert_eq!(parse_length("1,5", Unit::Mm), Some(1.5));
+    assert_eq!(parse_length("2,25 cm", Unit::Mm), Some(22.5));
+    assert_eq!(parse_length("-5", Unit::Mm), Some(-5.), "calibrate refuses the sign, the reader keeps it");
+    assert_eq!(parse_length("0", Unit::Mm), Some(0.));
+    for bad in ["1,000", "1,5,0", "1.5,0", ",5", "5,", "mm", " cm "] {
+        assert_eq!(parse_length(bad, Unit::Mm), None, "{bad}");
+    }
+}

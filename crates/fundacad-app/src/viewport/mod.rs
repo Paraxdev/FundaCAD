@@ -922,9 +922,10 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
-                    if !this.ref_press(e.position, e.modifiers.shift, cx)
+                    if !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, cx)
+                        && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
                     }

@@ -89,3 +89,27 @@ fn a_reference_image_insert_and_an_opacity_drag_undo_one_step_each() {
     assert!(refimage::list(&before_insert).is_empty());
     assert!(!u.can_undo());
 }
+
+#[test]
+fn a_cancelled_drag_takes_its_open_step_back_and_leaves_the_earlier_ones() {
+    let mut u = UndoStack::default();
+    u.record(doc(0), None, None);
+    u.close();
+    assert_eq!(u.take_open("refImage:ri1:move"), None, "nothing open under that key");
+    for v in [1, 2, 3] {
+        u.record(doc(v), Some("refImage:ri1:move".into()), None);
+    }
+    assert_eq!(u.take_open("refImage:ri1:move"), Some(doc(1)));
+    assert_eq!(u.take_open("refImage:ri1:move"), None, "taken once");
+    assert_eq!(u.undo(doc(1)), Some(doc(0)));
+    assert!(!u.can_undo());
+}
+
+#[test]
+fn a_closed_drag_step_is_not_taken_by_a_later_cancel() {
+    let mut u = UndoStack::default();
+    u.record(doc(0), Some("refImage:ri1:move".into()), None);
+    u.close();
+    assert_eq!(u.take_open("refImage:ri1:move"), None);
+    assert!(u.can_undo());
+}

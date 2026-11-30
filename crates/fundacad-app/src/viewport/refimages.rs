@@ -247,6 +247,9 @@ impl Viewport {
         if r.locked {
             return Err(t("refImage.calibrate.locked"));
         }
+        if self.tool.is_some() || self.sketch.is_some() {
+            return Err(t("document.version.finishFirst"));
+        }
         self.select_ref_image(Some(id.to_string()), cx);
         self.ref_images_state.calibrating = Some((id.to_string(), Calibrating::First));
         self.said = None;
@@ -278,8 +281,8 @@ impl Viewport {
         Ok(())
     }
 
-    /// A left press for a calibration's point or a Shift drag's start, true when it took the press.
-    pub(super) fn ref_press(&mut self, position: Point<Pixels>, shift: bool, cx: &mut Context<Self>) -> bool {
+    /// A left press for a calibration's point, true when it took the press.
+    pub(super) fn ref_calibrate_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if let Some((id, step)) = self.ref_images_state.calibrating.clone() {
             if matches!(step, Calibrating::Distance(..)) {
                 return false;
@@ -303,7 +306,14 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        if !shift || !self.display.shows(OverlayKind::References) {
+        false
+    }
+
+    /// A Shift press on the selected image starts a drag, true when it took the press. Asked after the sketch and the
+    /// gizmo, and never while a tool runs, as FundaCAD 1's toolBusy.
+    pub(super) fn ref_drag_press(&mut self, position: Point<Pixels>, shift: bool) -> bool {
+        let busy = self.tool.is_some() || self.sketch.is_some() || self.sketch_ui.picking;
+        if !shift || busy || !self.display.shows(OverlayKind::References) {
             return false;
         }
         let Some(r) = self.ref_selected().filter(|r| !r.locked && !r.hidden) else { return false };
@@ -316,7 +326,7 @@ impl Viewport {
     fn ref_move_to(&mut self, id: String, at: [f64; 2], cx: &mut Context<Self>) {
         let mut change = Map::new();
         change.insert("at".into(), json!(at));
-        let key = format!("refImage:{id}:move");
+        let key = move_key(&id);
         let moved =
             self.edit_step(Some(key), Some(t("refImage.undo.move")), move |doc| refimage::patch(doc, &id, &change), cx);
         if let Err(why) = moved {
@@ -350,7 +360,9 @@ impl Viewport {
     /// Esc during a drag puts the image back, during a calibration ends it. True when it took the press.
     pub(super) fn ref_escape(&mut self, cx: &mut Context<Self>) -> bool {
         if let Some(d) = self.ref_images_state.drag.take() {
-            self.ref_move_to(d.id, d.start, cx);
+            if let Some(before) = self.undo.take_open(&move_key(&d.id)) {
+                self.ref_restore(before, cx);
+            }
             self.undo.close();
             return true;
         }
@@ -359,6 +371,20 @@ impl Viewport {
             return true;
         }
         false
+    }
+
+    /// Puts back the document a cancelled drag started from, leaving no undo step.
+    fn ref_restore(&mut self, before: fundacad_client::Doc, cx: &mut Context<Self>) {
+        let Some(session) = self.session.as_mut() else { return };
+        if let Err(why) = session.edit(move |d| {
+            d.clone_from(&before);
+            Ok(())
+        }) {
+            log::info!("the reference image did not go back: {why}");
+        }
+        self.changes += 1;
+        self.show_built();
+        cx.notify();
     }
 
     /// The calibration's prompt for the status line.
@@ -370,4 +396,8 @@ impl Viewport {
             Calibrating::Distance(..) => "refImage.calibrate.type",
         }))
     }
+}
+
+fn move_key(id: &str) -> String {
+    format!("refImage:{id}:move")
 }
