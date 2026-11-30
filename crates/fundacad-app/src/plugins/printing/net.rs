@@ -3,6 +3,7 @@
 //! general web client. Run it off the UI thread.
 
 #[cfg(test)]
+#[path = "net_tests.rs"]
 mod tests;
 
 use std::io::Read as _;
