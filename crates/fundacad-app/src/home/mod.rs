@@ -453,7 +453,7 @@ fn field(t: &Theme) -> Div {
 fn backdrop(t: &Theme) -> AnyElement {
     let layer = || div().absolute().size_full();
     match background::get() {
-        Background::Workspace => Some(layer().bg(hsla(260. / 360., 0.38, 0.03, 0.45)).into_any_element()),
+        Background::Workspace => Some(layer().bg(t.bg.alpha(0.9)).into_any_element()),
         Background::Image => background::image_path().map(|picture| {
             layer()
                 .bg(t.bg)
