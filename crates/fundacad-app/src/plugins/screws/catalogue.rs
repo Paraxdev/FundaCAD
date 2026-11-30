@@ -2,6 +2,7 @@
 //! spec one catalogue choice expands to, which the `fastener` shape generator builds.
 
 #[cfg(test)]
+#[path = "catalogue_tests.rs"]
 mod tests;
 
 use std::sync::OnceLock;
