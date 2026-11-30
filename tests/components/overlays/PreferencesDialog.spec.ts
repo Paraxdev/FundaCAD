@@ -100,6 +100,55 @@ beforeEach(() => {
 });
 
 describe("Preferences choices", () => {
+  it.each([
+    [false, false, "Normal"],
+    [true, false, "Performance"],
+    [false, true, "Potato"],
+    [true, true, "Potato"],
+  ])("shows saved performance=%s and potato=%s as %s in the rendering dropdown", async (performance, potato, shown) => {
+    setRenderPref("performanceMode", performance);
+    setRenderPref("potatoMode", potato);
+    await open();
+    await category("viewport");
+    expect(label($("#prefs-render-mode"))).toBe(shown);
+    expect($("#prefs-render-mode").getAttribute("role")).toBe("combobox");
+    expect(document.querySelector("#prefs-performance-mode, #prefs-potato-mode")).toBeNull();
+  });
+
+  it("selects Normal, Performance and Potato from one dropdown and follows external changes", async () => {
+    setRenderPref("performanceMode", true);
+    setRenderPref("potatoMode", true);
+    await open();
+    await category("viewport");
+    const select = $("#prefs-render-mode");
+    for (const [name, performance, potato] of [
+      ["Normal", false, false],
+      ["Performance", true, false],
+      ["Potato", false, true],
+      ["Performance", true, false],
+      ["Potato", false, true],
+      ["Normal", false, false],
+    ] as const) {
+      select.click();
+      await flushPromises();
+      const options = [...document.querySelectorAll<HTMLElement>("[role=option]")];
+      expect(options.map(label)).toEqual(["Normal", "Performance", "Potato"]);
+      options.find((o) => label(o) === name)!.click();
+      await flushPromises();
+      expect([renderPrefs().performanceMode, renderPrefs().potatoMode]).toEqual([performance, potato]);
+      expect(label(select)).toBe(name);
+    }
+    setRenderPref("potatoMode", true);
+    await flushPromises();
+    expect(label(select)).toBe("Potato");
+    select.focus();
+    await press("ArrowDown");
+    await press("Home");
+    await press("Enter");
+    expect([renderPrefs().performanceMode, renderPrefs().potatoMode]).toEqual([false, false]);
+    expect(label(select)).toBe("Normal");
+  });
+
   it("draws every choice group as a radiogroup that keeps its id, name and choices", async () => {
     await open();
     const groups = [...document.querySelectorAll(".prefs-panel [role=radiogroup]")].map((g) => [

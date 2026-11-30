@@ -90,7 +90,6 @@ import {
   MIN_BRIGHTNESS,
   onRenderPrefsChange,
   ENVIRONMENTS_LIST,
-  performanceModeOn,
   renderPrefs,
   setRenderPref,
 } from "../../ui/renderPrefs";
@@ -117,6 +116,14 @@ const activeIsCustom = computed(() => themeList.value.some((t) => t.custom && t.
 const pack = ref(getIconPack());
 const unit = ref(getUnit());
 const render = ref(renderPrefs());
+const renderMode = computed(() =>
+  render.value.potatoMode ? "potato" : render.value.performanceMode ? "performance" : "normal",
+);
+const renderModeOptions = computed(() => [
+  { value: "normal", label: t("prefs.renderMode.normal") },
+  { value: "performance", label: t("prefs.renderMode.performance") },
+  { value: "potato", label: t("prefs.renderMode.potato") },
+]);
 const dwell = ref(getHoverDwellMs());
 const a11y = ref(a11yPrefs());
 const reducesMotion = ref(systemReducesMotion());
@@ -459,11 +466,9 @@ function pickTangent(id: string) {
   const v = asTangentEdges(id);
   if (v) setRenderPref("tangentEdges", v);
 }
-function onPerformanceMode(on: boolean) {
-  setRenderPref("performanceMode", on);
-}
-function onPotatoMode(on: boolean) {
-  setRenderPref("potatoMode", on);
+function pickRenderMode(mode: string) {
+  setRenderPref("performanceMode", mode === "performance");
+  setRenderPref("potatoMode", mode === "potato");
 }
 function onInertia(on: boolean) {
   setNavPrefs({ inertia: on });
@@ -695,24 +700,19 @@ function onClassicCamera(on: boolean) {
               <DenoiserRow hint-class="pref-hint" button-class="btn btn-md" />
             </div>
             <div class="pref-card">
-              <Checkbox
-                id="prefs-performance-mode"
-                class="pref-head pref-check"
-                :model-value="performanceModeOn(render)"
-                :disabled="render.potatoMode"
-                @update:model-value="onPerformanceMode"
-                ><span class="pref-title">{{ t("prefs.performance.title") }}</span></Checkbox
-              >
-              <p class="pref-hint">{{ t("prefs.performance.hint") }}</p>
-              <Checkbox
-                id="prefs-potato-mode"
-                class="pref-head pref-sub pref-check"
-                :tip="t('prefs.potato.tip')"
-                :model-value="render.potatoMode"
-                @update:model-value="onPotatoMode"
-                ><span class="pref-title">{{ t("prefs.potato.title") }}</span></Checkbox
-              >
-              <p class="pref-hint">{{ t("prefs.potato.hint") }}</p>
+              <div class="pref-head">
+                <label class="pref-title" for="prefs-render-mode">{{ t("prefs.renderMode.title") }}</label>
+                <Select
+                  id="prefs-render-mode"
+                  :label="t('prefs.renderMode.title')"
+                  :model-value="renderMode"
+                  :options="renderModeOptions"
+                  aria-describedby="prefs-render-mode-performance-hint prefs-render-mode-potato-hint"
+                  @update:model-value="pickRenderMode"
+                />
+              </div>
+              <p id="prefs-render-mode-performance-hint" class="pref-hint">{{ t("prefs.performance.hint") }}</p>
+              <p id="prefs-render-mode-potato-hint" class="pref-hint">{{ t("prefs.potato.hint") }}</p>
             </div>
           </div>
         </section>
