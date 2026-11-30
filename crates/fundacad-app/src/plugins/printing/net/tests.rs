@@ -193,3 +193,35 @@ fn the_error_chain_keeps_every_cause() {
     assert!(explain_connect_error("No route to host (os error 65)", true).contains("Local Network"));
     assert_eq!(explain_connect_error("refused", true), "refused");
 }
+
+#[test]
+fn a_printer_that_never_answers_times_out() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hold = std::thread::spawn(move || listener.accept().map(|(s, _)| s));
+    let req = client::Request {
+        timeout: Duration::from_millis(300),
+        ..client::server_info(&printer(port, PrinterKind::MoonrakerU1))
+    };
+    let started = std::time::Instant::now();
+    let e = LOOPBACK.send(&req).unwrap_err();
+    assert_eq!(e.code, Code::Unreachable);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    drop(hold.join());
+}
+
+#[test]
+fn port_zero_is_refused_before_connecting() {
+    let e = LOOPBACK.probe(&printer(0, PrinterKind::MoonrakerU1)).unwrap_err();
+    assert_eq!(e.code, Code::Config);
+    assert!(e.message.contains("port"), "{}", e.message);
+}
+
+#[test]
+fn a_name_is_tried_on_every_checked_address() {
+    let (port, rx) = mock(vec![(200, "application/json", r#"{"result":{"klippy_connected":true}}"#)]);
+    let cfg = PrinterConfig { host: "localhost".into(), ..printer(port, PrinterKind::MoonrakerU1) };
+    assert!(LOOPBACK.probe(&cfg).unwrap().online);
+    let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(seen.header("host").as_deref(), Some(format!("localhost:{port}").as_str()));
+}

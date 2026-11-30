@@ -115,7 +115,11 @@ pub fn parse_registry(text: &str) -> Result<Vec<PrinterConfig>, PrinterError> {
         Some(Value::Null) | None => String::new(),
         Some(v) => v.to_string(),
     };
-    let port_of = |p: &Value, k: &str, dflt: u16| p.get(k).and_then(Value::as_f64).map_or(dflt, |n| n as u16);
+    // A port that is not a whole number in range reads as 0, which every request refuses, rather than wrapping.
+    let port_of = |p: &Value, k: &str, dflt: u16| match p.get(k) {
+        None | Some(Value::Null) => dflt,
+        Some(v) => v.as_u64().and_then(|n| u16::try_from(n).ok()).unwrap_or(0),
+    };
     Ok(items
         .iter()
         .map(|p| PrinterConfig {
@@ -156,6 +160,17 @@ pub fn save(dir: &Path, list: &[PrinterConfig]) -> Result<(), PrinterError> {
     std::fs::rename(&tmp, dir.join(REGISTRY)).map_err(io)
 }
 
+/// Reads the list from disk, applies `change` and writes it back, so a list that failed to read is never overwritten.
+pub fn edit(
+    dir: &Path,
+    change: impl FnOnce(&mut Vec<PrinterConfig>) -> Result<(), PrinterError>,
+) -> Result<Vec<PrinterConfig>, PrinterError> {
+    let mut list = load(dir)?;
+    change(&mut list)?;
+    save(dir, &list)?;
+    Ok(list)
+}
+
 pub fn upsert(list: &mut Vec<PrinterConfig>, cfg: PrinterConfig) -> Result<(), PrinterError> {
     if cfg.id.trim().is_empty() {
         return Err(fail(Code::Config, "printer id required"));
@@ -185,6 +200,9 @@ pub fn resolve<'a>(list: &'a [PrinterConfig], id: &str) -> Result<&'a PrinterCon
         .ok_or_else(|| fail(Code::Config, format!("no printer with id {id:?} in {REGISTRY}")))?;
     if !valid_host(&cfg.host) {
         return Err(fail(Code::Config, format!("invalid host {:?}", cfg.host)));
+    }
+    if cfg.port == 0 {
+        return Err(fail(Code::Config, format!("printer {id:?} has no valid port in {REGISTRY}")));
     }
     Ok(cfg)
 }

@@ -271,3 +271,50 @@ fn a_slot_matches_by_material_then_colour() {
     assert_eq!(toolhead_label(&heads[2]), "3: PLA (empty)");
     assert_eq!(toolhead_label(&head(1, "", "#000000", true)), "2: Toolhead 2");
 }
+
+#[test]
+fn a_corrupt_list_is_reported_and_never_overwritten() {
+    let dir = scratch("corrupt");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(REGISTRY), "[{\"id\":").unwrap();
+    assert_eq!(load(&dir).unwrap_err().code, Code::Config);
+    let e = edit(&dir, |list| upsert(list, u1())).unwrap_err();
+    assert!(e.message.starts_with(REGISTRY), "{}", e.message);
+    assert_eq!(std::fs::read_to_string(dir.join(REGISTRY)).unwrap(), "[{\"id\":");
+    assert!(edit(&dir, |list| {
+        list.clear();
+        Ok(())
+    })
+    .is_err());
+    assert_eq!(std::fs::read_to_string(dir.join(REGISTRY)).unwrap(), "[{\"id\":");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_edit_reads_what_is_on_disk_first() {
+    let dir = scratch("edit");
+    save(&dir, &[u1()]).unwrap();
+    let other = PrinterConfig { id: "b".into(), host: "10.0.0.9".into(), ..u1() };
+    let list = edit(&dir, |list| upsert(list, other.clone())).unwrap();
+    assert_eq!(list, vec![u1(), other.clone()]);
+    assert_eq!(load(&dir).unwrap(), list);
+    let list = edit(&dir, |list| {
+        list.retain(|p| p.id != "u1");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(load(&dir).unwrap(), list);
+    assert_eq!(list, vec![other]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_port_out_of_range_reads_as_none_and_is_refused() {
+    let list = parse_registry(
+        r#"[{"id":"a","host":"10.0.0.2","port":70000},{"id":"b","host":"10.0.0.2","port":-1},{"id":"c","host":"10.0.0.2","port":80.5,"webcam_port":"x"}]"#,
+    )
+    .unwrap();
+    assert!(list.iter().all(|p| p.port == 0));
+    assert_eq!(list[2].webcam_port, 0);
+    assert!(resolve(&list, "a").unwrap_err().message.contains("no valid port"));
+}
