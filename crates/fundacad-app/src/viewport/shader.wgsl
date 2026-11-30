@@ -313,7 +313,7 @@ fn vs_datum(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>) -> 
   var out: Datum;
   let clip = u.view_proj * vec4<f32>(position, 1.0);
   // A hair toward the eye, so a datum lying on a face shows on it rather than fighting it.
-  out.clip = vec4<f32>(clip.xy, clip.z - 2e-5 * clip.w, clip.w);
+  out.clip = vec4<f32>(clip.xy, clip.z - 2e-5 * u.eye.w * clip.w, clip.w);
   out.color = color;
   return out;
 }
@@ -375,7 +375,7 @@ fn vs_wide(
   let px = side * corner.y * reach + dir * along * reach;
   let end = select(ca, cb, corner.x > 0.5);
   let offset = px * 2.0 / size * end.w;
-  let clip = vec4<f32>(end.xy + offset, end.z - 2e-5 * end.w, end.w);
+  let clip = vec4<f32>(end.xy + offset, end.z - 2e-5 * u.eye.w * end.w, end.w);
   // Each end measures from itself: an end trimmed to the near plane can lie 1e8 px away, and a difference of two such
   // values loses tens of pixels of f32 precision at the other end.
   let from_a = select(-reach, span + reach, corner.x > 0.5);

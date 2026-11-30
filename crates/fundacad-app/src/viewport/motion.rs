@@ -300,6 +300,16 @@ impl Motion {
         self.pivot = Some((pivot, off));
     }
 
+    /// Drops a flight and any eased gesture and takes `cam`, written directly, as the pose on screen. A wheel zoom
+    /// still easing goes on about its anchor, as FundaCAD 1's takeInput leaves its zoom channels running.
+    pub fn stop(&mut self, cam: &Camera) {
+        self.goal = None;
+        self.flight = None;
+        self.springs = Default::default();
+        self.pivot = None;
+        self.shown = Some(cam.clone());
+    }
+
     /// Stops an orbit still easing or coasting where the view is now, as FundaCAD 1's beginOrbit drops the last
     /// orbit channel.
     pub fn halt_orbit(&mut self, cam: &Camera) {

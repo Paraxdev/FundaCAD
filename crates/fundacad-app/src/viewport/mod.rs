@@ -3,6 +3,7 @@ mod blend;
 mod blur;
 mod camera;
 mod choice;
+mod clip;
 mod context;
 mod datums;
 mod demo;
@@ -37,6 +38,7 @@ mod sketching;
 pub mod stress_overlay;
 pub mod studio;
 mod undo;
+mod view_step;
 mod views;
 mod visible;
 mod wire;
@@ -68,6 +70,7 @@ use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use session::ToolRun;
 use undo::UndoStack;
+pub use view_step::StepDir;
 
 use crate::engine::{self, Opened, Session};
 use crate::i18n::{self, tr};
@@ -400,6 +403,7 @@ impl Viewport {
                 self.undo.record(before, key, label);
             }
             self.settle_tool(cx);
+            self.gizmo_settle_copy(cx);
         }
         self.hover = None;
         self.show_built();
@@ -505,6 +509,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
+        clip::set_content(&self.scene, self.stress_aabb());
         if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {
@@ -940,6 +945,10 @@ impl Viewport {
         let same = |cam: &Camera, a: Vec3| {
             cam.pixel(a, Vec2::new(w, h)).is_some_and(|p| (p - cursor).abs().max_element() < 0.5)
         };
+        // FundaCAD 1's takeInput: an orbit easing on after its release stops where it is shown.
+        if self.nav.is_none() {
+            self.motion.halt_orbit(&self.camera);
+        }
         if hit.is_some() && self.motion.zoom_starts(|a| same(&self.camera, a)) {
             self.motion.reseat_on(&mut self.camera, anchor);
         }
@@ -1052,6 +1061,8 @@ impl Render for Viewport {
                     move |bounds, _, window, cx| {
                         let t = crate::theme::ActiveTheme::theme(cx);
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
+                        let bg = Hsla::from(t.bg);
+                        let t_error = t.error;
                         let accent = t.accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
@@ -1068,7 +1079,7 @@ impl Render for Viewport {
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }
-                            this.paint_gizmo(picked, hover, window);
+                            this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_blend(bounds, picked, window);
@@ -1082,6 +1093,7 @@ impl Render for Viewport {
             )
             .children(layer)
             .children(self.blend_layer())
+            .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
     }
 }

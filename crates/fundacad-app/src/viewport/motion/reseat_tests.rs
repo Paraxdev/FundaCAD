@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use glam::{Vec2, Vec3};
 
 use super::super::super::camera::Camera;
@@ -34,20 +36,78 @@ fn a_zoom_that_feeds_the_last_channel_does_not_start_a_new_one() {
     assert!(m.zoom_starts(|_| false));
 }
 
+/// The same image: the eye where it was and looking the same way.
+fn same_view(a: &Camera, b: &Camera) -> bool {
+    a.eye().abs_diff_eq(b.eye(), 1e-2) && (a.yaw - b.yaw).abs() < 1e-5 && (a.pitch - b.pitch).abs() < 1e-5
+}
+
+/// Steps `with` and `without` side by side, the first reseated first, and checks every frame shows the same.
+fn eases_alike(mut with: Motion, mut without: Motion, cam: &Camera) {
+    let (mut a, mut b) = (cam.clone(), cam.clone());
+    let anchor = Vec3::new(12.0, 4.0, -1.0);
+    assert!(with.reseat_on(&mut a, anchor));
+    assert!(same_view(&a, &b), "the reseat moved the image");
+    assert!((a.distance - b.distance).abs() > 1.0, "the target moved to the anchor's depth");
+    let t0 = Instant::now();
+    for i in 1..200 {
+        let now = t0 + Duration::from_millis(16 * i);
+        let (ma, mb) = (with.step(&mut a, now, false), without.step(&mut b, now, false));
+        assert!(same_view(&a, &b), "frame {i}: {:?} vs {:?}", a.eye(), b.eye());
+        if !ma && !mb {
+            return;
+        }
+    }
+    panic!("never settled");
+}
+
 #[test]
-fn an_eased_orbit_or_a_flight_keeps_its_target() {
+fn a_reseat_while_an_orbit_eases_keeps_every_frame_of_it() {
+    let c = cam();
+    let mut with = Motion::default();
+    with.orbit_about(&c, Vec3::new(3.0, -1.0, 0.0), Vec2::new(60.0, 25.0), 600.0);
+    let mut without = Motion::default();
+    without.orbit_about(&c, Vec3::new(3.0, -1.0, 0.0), Vec2::new(60.0, 25.0), 600.0);
+    eases_alike(with, without, &c);
+}
+
+#[test]
+fn a_reseat_while_a_pan_eases_lands_where_the_pan_would() {
+    let c = cam();
+    let mut with = Motion::default();
+    with.goal(&c).pan(Vec2::new(-80.0, 30.0), 600.0);
+    let mut without = Motion::default();
+    without.goal(&c).pan(Vec2::new(-80.0, 30.0), 600.0);
+    eases_alike(with, without, &c);
+}
+
+#[test]
+fn a_reseat_stops_a_flight_where_it_is_and_a_hard_one_refuses_it() {
+    let mut c = cam();
+    let to = Camera { yaw: c.yaw + 1.0, ..c.clone() };
+    let mut m = Motion::default();
+    m.fly(&mut c, to.clone(), false);
+    m.step(&mut c, Instant::now(), false);
+    let shown = c.clone();
+    assert!(m.reseat_on(&mut c, Vec3::new(12.0, 4.0, -1.0)));
+    assert!(same_view(&c, &shown) && m.heading().is_none(), "the flight stopped where it was shown");
+    let mut c = cam();
+    let mut m = Motion::default();
+    m.fly_hard(&mut c, to, false);
+    let before = c.clone();
+    assert!(!m.reseat_on(&mut c, Vec3::new(12.0, 4.0, -1.0)));
+    assert_eq!(c, before);
+}
+
+#[test]
+fn a_halted_orbit_then_reseated_stays_put() {
     let mut c = cam();
     let mut m = Motion::default();
     m.orbit_about(&c, Vec3::ZERO, Vec2::new(40.0, 0.0), 600.0);
-    let before = c.clone();
-    assert!(!m.reseat_on(&mut c, Vec3::new(12.0, 4.0, -1.0)));
-    assert_eq!(c, before);
-    let mut m = Motion::default();
-    let to = Camera { yaw: c.yaw + 1.0, ..c.clone() };
-    m.fly(&mut c, to, false);
-    let before = c.clone();
-    assert!(!m.reseat_on(&mut c, Vec3::new(12.0, 4.0, -1.0)));
-    assert_eq!(c, before);
+    m.halt_orbit(&c);
+    assert!(m.reseat_on(&mut c, Vec3::new(12.0, 4.0, -1.0)));
+    let seated = c.clone();
+    assert!(!m.step(&mut c, Instant::now(), false), "nothing left to ease");
+    assert_eq!(c, seated);
 }
 
 #[test]
