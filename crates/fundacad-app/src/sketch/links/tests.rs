@@ -85,3 +85,9 @@ fn a_freed_line_takes_horizontal_where_the_projection_refused_it() {
     e.break_link();
     assert!(e.rule_key("horizontal").is_some());
 }
+
+#[test]
+fn the_palette_label_reads_in_the_language_in_use() {
+    let label = crate::i18n::Label::With("sketch.menu.breakLink", &[("n", "1")]);
+    assert_eq!(label.text(), "Break Link");
+}
