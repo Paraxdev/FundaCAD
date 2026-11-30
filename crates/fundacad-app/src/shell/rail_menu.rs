@@ -170,12 +170,13 @@ impl Shell {
             }
             Mode::Running => {
                 let run = v.running()?;
-                let kind = v
-                    .doc()
-                    .and_then(|d| crate::tools::feature(d, &run.feature))
-                    .and_then(|f| f.get("type").and_then(|t| t.as_str()).map(str::to_owned))
-                    .unwrap_or_default();
-                let glyph = model::ribbon_tool(&kind).map_or(kind.clone(), |t| t.glyph.to_owned());
+                let feat = v.doc().and_then(|d| crate::tools::feature(d, &run.feature)).and_then(|f| f.as_object());
+                let kind = feat.and_then(|f| f.get("type").and_then(|t| t.as_str())).unwrap_or_default();
+                let glyph = model::ribbon_tool(kind)
+                    .map(|t| t.glyph)
+                    .or_else(|| feat.map(|f| crate::document::meta(f).0))
+                    .unwrap_or("dot")
+                    .to_owned();
                 let b = button("running-tool", &glyph, run.title.clone(), None, Some("Esc"), true);
                 Some(Head { button: b, act: Act::CancelTool })
             }
