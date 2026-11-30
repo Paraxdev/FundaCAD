@@ -22,6 +22,8 @@ pub mod defaults {
     pub const NU: f64 = 0.35;
     pub const YIELD: f64 = 40.;
     pub const DENSITY: f64 = 1.2;
+    /// mm, a spot's radius when the file's is not a size.
+    pub const RADIUS: f64 = 5.;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -323,8 +325,29 @@ fn list(v: Option<&Value>) -> Vec<Value> {
     v.and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
+fn saved_spots(v: Option<&Value>) -> Vec<Value> {
+    let mut spots = list(v);
+    for s in spots.iter_mut().filter(|s| spot_radius(s).is_none()) {
+        if let Some(m) = s.as_object_mut() {
+            m.insert("radius".into(), json!(defaults::RADIUS));
+        }
+    }
+    spots
+}
+
 fn row_id(v: &Value, i: usize) -> u32 {
-    v.get("id").and_then(Value::as_u64).map_or(i as u32 + 1, |n| n as u32)
+    v.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(i as u32 + 1)
+}
+
+/// The panel addresses rows by id, so a file with repeats is renumbered from 1 rather than refused.
+fn unique_ids<T>(rows: &mut [T], id: impl Fn(&mut T) -> &mut u32) {
+    let mut seen = std::collections::HashSet::new();
+    if rows.iter_mut().all(|r| seen.insert(*id(r))) {
+        return;
+    }
+    for (i, r) in rows.iter_mut().enumerate() {
+        *id(r) = i as u32 + 1;
+    }
 }
 
 impl Setup {
@@ -348,17 +371,17 @@ impl Setup {
     /// FundaCAD 1's setupFromStudy: the study saved under the document's `stress` key, a missing value its default.
     pub fn from_study(study: &Value) -> Setup {
         let base = Setup::new(None);
-        let supports = list(study.get("supports"))
+        let mut supports: Vec<Support> = list(study.get("supports"))
             .iter()
             .enumerate()
             .map(|(i, s)| Support {
                 id: row_id(s, i),
                 kind: SupportKind::of(s.get("type").and_then(Value::as_str).unwrap_or("fixed")),
                 faces: FaceSet::of_selectors(list(s.get("faces"))),
-                spots: list(s.get("spots")),
+                spots: saved_spots(s.get("spots")),
             })
             .collect();
-        let loads = list(study.get("loads"))
+        let mut loads: Vec<Load> = list(study.get("loads"))
             .iter()
             .enumerate()
             .map(|(i, l)| Load {
@@ -368,13 +391,15 @@ impl Setup {
                     _ => LoadKind::Force,
                 },
                 faces: FaceSet::of_selectors(list(l.get("faces"))),
-                spots: list(l.get("spots")),
+                spots: saved_spots(l.get("spots")),
                 force: num(l.get("force"), defaults::FORCE),
                 direction: Direction::of(l.get("direction").and_then(Value::as_str).unwrap_or("into")),
                 custom: vec3(l.get("custom")).unwrap_or(defaults::CUSTOM),
                 pressure: num(l.get("pressure"), defaults::PRESSURE),
             })
             .collect();
+        unique_ids(&mut supports, |s| &mut s.id);
+        unique_ids(&mut loads, |l| &mut l.id);
         let g = study.get("gravity");
         let c = study.get("custom");
         Setup {
@@ -398,6 +423,11 @@ impl Setup {
             },
             size: study.get("size").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.),
         }
+    }
+
+    /// FundaCAD 1 drops a study whose rows are not lists, and the panel starts afresh.
+    pub fn readable(study: &Value) -> bool {
+        study.get("supports").is_some_and(Value::is_array) && study.get("loads").is_some_and(Value::is_array)
     }
 
     /// FundaCAD 1's studyFromSetup: a field that does not read as a number is saved as its default.

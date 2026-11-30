@@ -5,6 +5,8 @@
 mod model;
 mod results;
 mod setup;
+#[cfg(test)]
+mod tests;
 mod verdict;
 
 use std::collections::HashMap;
@@ -100,17 +102,33 @@ fn model_of(doc: Option<&Doc>) -> Value {
     json!([get("features"), get("parameters"), get("rollback"), get("suppressed")])
 }
 
-fn shown_num(v: f64) -> String {
+fn shown_num(v: f64, mark: char) -> String {
     if v.is_finite() {
-        format!("{v}")
+        i18n::show_stored(&format!("{v}"), mark)
     } else {
         String::new()
     }
 }
 
-/// A typed number, NaN when it does not read as one.
-fn typed_num(s: &str) -> f64 {
-    s.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(f64::NAN)
+/// A typed number in a language that writes `mark`, NaN when it does not read as one.
+fn typed_num(s: &str, mark: char) -> f64 {
+    i18n::read_typed(s.trim(), mark)
+        .ok()
+        .and_then(|t| t.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(f64::NAN)
+}
+
+fn field_live(key: &Key, s: &Setup) -> bool {
+    match key {
+        Key::Force(id) | Key::Pressure(id) | Key::Custom(id, _) => s.loads.iter().any(|l| l.id == *id),
+        _ => true,
+    }
+}
+
+/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged.
+fn same_setup(a: &Setup, b: &Setup) -> bool {
+    a == b || format!("{a:?}") == format!("{b:?}")
 }
 
 fn with_panel(cx: &mut App, f: impl FnOnce(&mut StressPanel, &mut Context<StressPanel>)) {
@@ -213,7 +231,7 @@ impl StressPanel {
     /// Reads the study again when the document's saved one is not the one the panel holds, or another document opened.
     fn load(&mut self, cx: &mut Context<Self>) {
         let v = self.viewport.read(cx);
-        let saved = v.doc().and_then(|d| d.get("stress")).cloned();
+        let saved = v.doc().and_then(|d| d.get("stress")).filter(|s| Setup::readable(s)).cloned();
         let opened = v.opened();
         let other_doc = opened != self.opened;
         if self.setup.is_some() && !other_doc && saved == self.loaded {
@@ -226,6 +244,9 @@ impl StressPanel {
         });
         self.more_open = self.setup.as_ref().is_some_and(|s| s.size.is_some());
         if other_doc {
+            self.ticket += 1;
+            self.running = false;
+            self.task = None;
             self.result = None;
             self.ran = None;
             self.error = None;
@@ -239,6 +260,8 @@ impl StressPanel {
     fn edit(&mut self, f: impl FnOnce(&mut Setup), cx: &mut Context<Self>) {
         if let Some(s) = self.setup.as_mut() {
             f(s);
+            // A removed row's id comes back on the next row added, which must not inherit its typed text.
+            self.fields.retain(|k, _| field_live(k, s));
             self.error = None;
             cx.notify();
         }
@@ -318,7 +341,7 @@ impl StressPanel {
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
-                self.error = Some(sentence(&r.message));
+                self.error = Some(sentence(&panel_message(&r.message)));
                 self.step = Step::Setup;
             }
         }
@@ -339,7 +362,7 @@ impl StressPanel {
     fn stale(&self, cx: &App) -> (bool, bool) {
         let Some(ran) = &self.ran else { return (false, false) };
         let model = model_of(self.viewport.read(cx).doc()) != ran.model;
-        (model, !model && self.setup.as_ref() != Some(&ran.setup))
+        (model, !model && !self.setup.as_ref().is_some_and(|s| same_setup(s, &ran.setup)))
     }
 
     /// The faces selected in the view, on the study's body, as the row's faces.
@@ -383,6 +406,8 @@ impl StressPanel {
     fn key_text(&self, key: &Key) -> String {
         let Some(s) = &self.setup else { return String::new() };
         let load = |id: u32| s.loads.iter().find(|l| l.id == id);
+        let mark = i18n::decimal_mark();
+        let shown_num = |v: f64| shown_num(v, mark);
         match key {
             Key::Force(id) => load(*id).map_or(String::new(), |l| shown_num(l.force)),
             Key::Pressure(id) => load(*id).map_or(String::new(), |l| shown_num(l.pressure)),
@@ -397,7 +422,7 @@ impl StressPanel {
 
     fn typed(&mut self, key: &Key, cx: &mut Context<Self>) {
         let Some(text) = self.fields.get(key).map(|f| f.input.read(cx).value().to_string()) else { return };
-        let v = typed_num(&text);
+        let v = typed_num(&text, i18n::decimal_mark());
         let key = key.clone();
         self.edit(
             move |s| {
