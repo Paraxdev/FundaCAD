@@ -225,3 +225,23 @@ fn a_name_is_tried_on_every_checked_address() {
     let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(seen.header("host").as_deref(), Some(format!("localhost:{port}").as_str()));
 }
+
+#[test]
+fn an_open_port_passes_the_probe() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let open = listener.local_addr().unwrap();
+    let got = reachable(vec![open], Duration::from_secs(2)).unwrap();
+    assert_eq!(got, vec![open]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_refused_port_fails_the_probe_fast_on_windows() {
+    let refused = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let open_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let open = open_listener.local_addr().unwrap();
+    let t = std::time::Instant::now();
+    assert!(reachable(vec![refused], Duration::from_secs(5)).is_err());
+    assert!(t.elapsed() < Duration::from_millis(500), "took {:?}", t.elapsed());
+    assert_eq!(reachable(vec![refused, open], Duration::from_secs(5)).unwrap(), vec![open]);
+}

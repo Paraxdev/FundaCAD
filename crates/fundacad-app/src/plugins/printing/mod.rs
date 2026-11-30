@@ -318,11 +318,10 @@ impl Printing {
         cx.notify();
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(camera::EVERY).await;
-            if !this.update(cx, |p, cx| p.camera_live(run, cx)).unwrap_or(false) {
-                return;
-            }
+            let live = this.update(cx, |p, cx| p.camera_live(run, cx).then(|| p.camera.probe()));
+            let Some(probe) = live.ok().flatten() else { return };
             let c = cfg.clone();
-            let got = cx.background_spawn(async move { camera::grab(Link::LOCAL, &c) }).await;
+            let got = cx.background_spawn(async move { camera::grab(Link::LOCAL, &c, probe) }).await;
             if !this.update(cx, |p, cx| p.camera_frame(run, got, cx)).unwrap_or(false) {
                 return;
             }
