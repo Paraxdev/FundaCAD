@@ -217,3 +217,31 @@ fn a_file_without_images_opens_and_saves_without_them() {
     assert!(again.get(KEY).is_none() && again.get("geometry").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_truncated_or_corrupted_picture_is_refused_without_a_panic() {
+    for (whole, w, h) in [(png(6, 4), 6, 4), (jpeg(64, 48), 64, 48)] {
+        for cut in [whole.len() / 4, whole.len() / 2, whole.len() - 3] {
+            let r = decode::pixels(&whole[..cut]);
+            assert!(r.is_err() || r.as_ref().is_ok_and(|p| (p.width, p.height) == (w, h)), "cut at {cut}");
+        }
+        let mut noisy = whole.clone();
+        for b in noisy.iter_mut().skip(40).step_by(7) {
+            *b ^= 0x5a;
+        }
+        let _ = decode::pixels(&noisy);
+    }
+    let mut huge = png(1, 1);
+    huge[16..24].copy_from_slice(&[0, 0x01, 0, 0, 0, 0x01, 0, 0]);
+    assert_eq!(decode::size(&huge), Err(Refusal::Unreadable), "a 65536 square header is over the pixel cap");
+}
+
+#[test]
+fn a_repeated_id_reads_as_its_first_entry() {
+    let mut d = doc();
+    let hash = "a".repeat(32);
+    d.insert(KEY.into(), json!([{"id": "ri1", "image": hash, "width": 10}, {"id": "ri1", "image": hash, "width": 20}]));
+    let l = list(&d);
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].width, 10.0);
+}

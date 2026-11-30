@@ -2,6 +2,8 @@
 //! draws, and the edits the panel and the Items rows make, each one undo step.
 
 pub mod gpu;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +29,16 @@ pub struct RefImages {
     selected: Option<String>,
     /// Decoded pictures by blob hash.
     pixels: HashMap<String, Slot>,
+}
+
+impl RefImages {
+    /// Drops the decoded pictures no image names now, and the panel's image once an undo or a delete took it away.
+    pub fn forget_gone(&mut self, list: &[RefImage]) {
+        self.pixels.retain(|hash, _| list.iter().any(|r| &r.image == hash));
+        if self.selected.as_ref().is_some_and(|id| list.iter().all(|r| &r.id != id)) {
+            self.selected = None;
+        }
+    }
 }
 
 impl Viewport {
@@ -133,8 +145,10 @@ impl Viewport {
 
     /// Starts decoding each shown picture not decoded yet, off the UI thread.
     pub(super) fn ref_load(&mut self, cx: &mut Context<Self>) {
+        let list = self.ref_images();
+        self.ref_images_state.forget_gone(&list);
         let Some(dir) = self.blob_dir().map(|d| d.to_path_buf()) else { return };
-        for r in self.ref_images() {
+        for r in list {
             if r.hidden || self.ref_images_state.pixels.contains_key(&r.image) {
                 continue;
             }
