@@ -20,6 +20,7 @@ pub mod navigate;
 mod pick;
 pub mod placing;
 mod profiles;
+pub mod refimages;
 mod renderer;
 mod resolve;
 pub mod scene;
@@ -150,6 +151,7 @@ pub struct Viewport {
     sketch_ui: sketching::Ui,
     profiles: profiles::Profiles,
     datums: datums::Datums,
+    ref_images_state: refimages::RefImages,
     picking: select::Picking,
     tool: Option<ToolRun>,
     gizmo: gizmo::Gizmo,
@@ -214,6 +216,7 @@ impl Viewport {
             sketch_ui: Default::default(),
             profiles: Default::default(),
             datums: Default::default(),
+            ref_images_state: Default::default(),
             picking: Default::default(),
             tool: None,
             gizmo: Default::default(),
@@ -589,6 +592,7 @@ impl Viewport {
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
             triad,
+            ref_images: self.ref_quads(),
         }
     }
 
@@ -966,6 +970,7 @@ impl Render for Viewport {
                         let reduce = cx.reduce_motion();
                         entity.update(cx, |this, cx| {
                             let began = std::time::Instant::now();
+                            this.ref_load(cx);
                             if this.tick(reduce) {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
