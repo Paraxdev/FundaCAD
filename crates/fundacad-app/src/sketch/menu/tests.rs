@@ -207,3 +207,32 @@ fn each_row_reads_fundacad_1s_label() {
     assert_eq!(Entry::Construction(true).checked(), Some(true));
     assert_eq!(Entry::Delete.command(), Some("delete"));
 }
+
+fn projected(id: &str, x1: f64, y1: f64, x2: f64, y2: f64) -> Value {
+    let source = json!({"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 0, 0]}});
+    json!({"id": id, "type": "projected", "source": source, "curve": {"kind": "line", "x1": x1, "y1": y1, "x2": x2, "y2": y2}})
+}
+
+#[test]
+fn a_projected_edge_chain_offsets_as_one_and_flips() {
+    let mut e = editor(json!([
+        projected("p1", 0.0, 0.0, 10.0, 0.0),
+        projected("p2", 10.0, 0.0, 10.0, 10.0),
+        projected("p3", 10.0, 10.0, 0.0, 10.0),
+        projected("p4", 0.0, 10.0, 0.0, 0.0)
+    ]));
+    e.arm(Tool::Offset);
+    e.click(p(5.0, 0.0), 10.0);
+    assert_eq!(e.picked(), ["p1", "p2", "p3", "p4"]);
+    e.hover(p(5.0, 2.0), 10.0);
+    let inside = e.modify_preview();
+    assert_eq!(inside.len(), 4);
+    e.menu_run(&Entry::Flip { enabled: true });
+    let outside = e.modify_preview();
+    assert_eq!(outside.len(), 4);
+    assert_ne!(inside, outside);
+    assert!(e.menu_run(&Entry::Ok { enabled: true }).is_some());
+    assert_eq!(e.entities.len(), 8);
+    assert_eq!(e.constraints[0]["type"], "offset");
+    assert_eq!(e.constraints[0]["pairs"].as_array().unwrap().len(), 4);
+}
