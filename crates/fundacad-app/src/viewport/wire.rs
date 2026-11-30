@@ -3,6 +3,7 @@
 //! in `edge_faint`.
 
 #[cfg(test)]
+#[path = "wire_tests.rs"]
 mod tests;
 
 use fundacad_client::Body;

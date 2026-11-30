@@ -2,6 +2,7 @@
 //! is flattened into its group's flyout. Primitive stays one family, its face the shape last picked.
 
 #[cfg(test)]
+#[path = "groups_tests.rs"]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

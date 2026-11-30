@@ -1,6 +1,7 @@
 //! A body's edges as the engine sends them, polylines in one flat array, and finding the one under the cursor.
 
 #[cfg(test)]
+#[path = "edge_pick_tests.rs"]
 mod tests;
 
 use fundacad_client::Body;

@@ -2,6 +2,7 @@
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
 #[cfg(test)]
+#[path = "render_dock_tests.rs"]
 mod tests;
 
 use std::cell::Cell;

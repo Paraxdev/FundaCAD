@@ -100,4 +100,5 @@ impl super::Editor {
 }
 
 #[cfg(test)]
+#[path = "curves_tests.rs"]
 mod tests;

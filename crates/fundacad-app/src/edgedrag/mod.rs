@@ -3,6 +3,7 @@
 //! the origin between, so changing your mind costs a mouse move rather than a restart.
 
 #[cfg(test)]
+#[path = "drag_math_tests.rs"]
 mod tests;
 
 use std::collections::{HashMap, HashSet};

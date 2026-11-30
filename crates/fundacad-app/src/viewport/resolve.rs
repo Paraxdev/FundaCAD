@@ -1,6 +1,7 @@
 //! Finds the face, edge or body a stored target means on the current build, by the point a `nearest` selector keeps.
 
 #[cfg(test)]
+#[path = "resolve_tests.rs"]
 mod tests;
 
 use glam::Vec3;

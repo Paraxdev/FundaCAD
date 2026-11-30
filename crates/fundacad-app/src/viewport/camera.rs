@@ -4,6 +4,7 @@ use std::f32::consts::TAU;
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 #[cfg(test)]
+#[path = "camera_tests.rs"]
 mod tests;
 
 pub(super) const PITCH_LIMIT: f32 = 1.55;

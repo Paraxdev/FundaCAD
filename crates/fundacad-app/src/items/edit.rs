@@ -224,4 +224,5 @@ pub fn act_on(selected: &[String], key: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[path = "edit_tests.rs"]
 mod tests;

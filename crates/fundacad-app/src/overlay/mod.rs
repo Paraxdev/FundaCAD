@@ -9,6 +9,7 @@ mod palette;
 pub mod radial;
 mod score;
 #[cfg(test)]
+#[path = "palette_toasts_menus_tests.rs"]
 mod tests;
 mod toast;
 

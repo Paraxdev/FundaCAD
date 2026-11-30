@@ -3,6 +3,7 @@
 //! never more.
 
 #[cfg(test)]
+#[path = "box_select_tests.rs"]
 mod tests;
 
 use glam::{Vec2, Vec3};
