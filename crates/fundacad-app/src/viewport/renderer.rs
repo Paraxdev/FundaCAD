@@ -139,6 +139,7 @@ pub struct Overlay {
     pub sketch_grid: Vec<DatumVertex>,
     /// The origin triad's ghost, drawn over the model, and its solid part, tested against it.
     pub triad: [Vec<DatumVertex>; 2],
+    pub ref_images: Vec<super::refimages::gpu::RefQuad>,
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -206,6 +207,7 @@ pub struct Renderer {
     datum_pipelines: [wgpu::RenderPipeline; 2],
     /// Datum triangles added onto the colour under them, tested against the model's depth.
     additive_pipeline: wgpu::RenderPipeline,
+    ref_images: super::refimages::gpu::RefGpu,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     body_layout: wgpu::BindGroupLayout,
@@ -438,6 +440,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let ref_images = super::refimages::gpu::RefGpu::new(&device, &layout, format, DEPTH, SAMPLES);
         let align = device.limits().min_uniform_buffer_offset_alignment as u64;
         let body_stride = (std::mem::size_of::<BodyUniforms>() as u64).div_ceil(align) * align;
         Self {
@@ -452,6 +455,7 @@ impl Renderer {
             cap_pipeline,
             datum_pipelines,
             additive_pipeline,
+            ref_images,
             uniforms,
             bind_group,
             body_layout,
@@ -753,6 +757,7 @@ impl Renderer {
                 })
             })
         };
+        let pictures = self.ref_images.prepare(&self.device, &self.queue, &overlay.ref_images);
         let datums = triangles(&overlay.datums);
         let sketch_grid = triangles(&overlay.sketch_grid);
         let triad = overlay.triad.each_ref().map(|v| triangles(v));
@@ -825,6 +830,9 @@ impl Renderer {
                         pass.draw(0..6, 0..1);
                     }
                 }
+            }
+            if let Some(p) = &pictures {
+                self.ref_images.draw(&mut pass, &self.bind_group, p);
             }
             if overlay.grid.is_some() && !grid_first {
                 pass.set_pipeline(&self.grid_pipeline);
