@@ -96,3 +96,18 @@ fn over_empty_space_the_anchor_is_at_the_target_depth_under_the_cursor() {
     assert!(p.distance(want) < 0.05, "{p} {want}");
     assert!(cam.depth(plane_anchor(&cam, ndc, 1.0)) - cam.distance < 1e-3);
 }
+
+#[test]
+fn a_zoom_while_an_orbit_eases_scales_the_orbit_with_it() {
+    let mut cam = Camera { distance: 50.0, ..Default::default() };
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.orbit_about(&cam, Vec3::new(10.0, 5.0, 0.0), Vec2::new(200.0, 80.0), 600.0);
+    motion.step(&mut cam, start, false);
+    motion.zoom(&cam, Vec3::new(-8.0, 3.0, 4.0), 0.6, |_| true);
+    motion.step(&mut cam, start + Duration::from_millis(16), false);
+    let (pivot, off) = motion.pivot.expect("the orbit is still easing");
+    let goal = motion.goal.clone().expect("the orbit is still easing");
+    let on_arc = goal.target_turned(pivot, cam.yaw, cam.pitch) + off;
+    assert!(on_arc.distance(cam.target) < 1e-3, "{on_arc} {}", cam.target);
+}

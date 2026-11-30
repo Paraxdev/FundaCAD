@@ -269,7 +269,8 @@ impl Motion {
                 if let Some(goal) = &mut self.goal {
                     zoom::scale_about(goal, ch.anchor, f);
                 }
-                if let Some((_, off)) = &mut self.pivot {
+                if let Some((pivot, off)) = &mut self.pivot {
+                    *pivot = ch.anchor + (*pivot - ch.anchor) * f;
                     *off *= f;
                 }
             }
