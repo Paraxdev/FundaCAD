@@ -6,6 +6,7 @@ pub mod navigation;
 pub mod radial;
 pub mod shortcuts;
 #[cfg(test)]
+#[path = "appearance_tests.rs"]
 mod tests;
 pub mod units;
 mod view;

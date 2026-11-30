@@ -2,6 +2,7 @@
 //! trigger, and the commands each context shows.
 
 #[cfg(test)]
+#[path = "radial_tests.rs"]
 mod tests;
 
 use gpui::{App, Modifiers};
