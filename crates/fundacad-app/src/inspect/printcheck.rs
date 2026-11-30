@@ -75,8 +75,8 @@ fn finding(f: &Value, bed: f64, name_of: &dyn Fn(&str) -> String) -> Finding {
     let kind = text(f, "kind");
     let (label, rgb) = KINDS.iter().find(|k| k.0 == kind).map_or((kind.to_string(), 0x8a8f98), |k| (t(k.1), k.2));
     let size = match kind {
-        "overhang" => Some(format!("{}°, {} mm²", spell(num(f, "value")), spell(num(f, "area")))),
-        "wall" | "floor" | "gap" | "fused" | "bridge" => Some(format!("{} mm", spell(num(f, "value")))),
+        "overhang" => Some(format!("{}°, {}", spell(num(f, "value")), crate::prefs::units::current().spell_area(num(f, "area")))),
+        "wall" | "floor" | "gap" | "fused" | "bridge" => Some(crate::prefs::units::current().spell_length(num(f, "value"))),
         _ => None,
     };
     let title = match size {

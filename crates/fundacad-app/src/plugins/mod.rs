@@ -3,7 +3,7 @@
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
 mod extra_params;
-mod manager;
+pub mod manager;
 pub mod manifest;
 mod screws;
 #[cfg(test)]
@@ -296,7 +296,8 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     }
     tell_engine(&off);
     cx.set_global(Host { found, off, ..Default::default() });
-    let mut views = vec![manager::install(window, cx)];
+    manager::install(window, cx);
+    let mut views = Vec::new();
     for n in NATIVES {
         views.push((n.install)(viewport, window, cx));
     }

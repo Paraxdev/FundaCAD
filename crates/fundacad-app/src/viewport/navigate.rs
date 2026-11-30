@@ -7,9 +7,6 @@ use gpui::*;
 use super::scene::bodies_box;
 use super::{Nav, Viewport};
 use crate::selection::Pick;
-use crate::settings;
-
-const PIVOT_KEY: &str = "orbitPivot";
 
 /// FundaCAD 1's orbit pivot preference.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +20,16 @@ pub enum PivotPref {
 }
 
 impl PivotPref {
+    pub const ALL: [PivotPref; 3] = [PivotPref::Auto, PivotPref::Origin, PivotPref::Selection];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            PivotPref::Auto => "auto",
+            PivotPref::Origin => "origin",
+            PivotPref::Selection => "selection",
+        }
+    }
+
     pub fn parse(v: Option<&str>) -> Self {
         match v {
             Some("origin") => PivotPref::Origin,
@@ -154,8 +161,7 @@ impl Viewport {
     /// FundaCAD 1's orbitPivot: the preference, then the model under the pixel, the nearest model around it, the
     /// content's centre while it is on screen, and last the target.
     pub(super) fn orbit_pivot(&self, at: Point<Pixels>) -> Vec3 {
-        let pref = PivotPref::parse(settings::read::<String>(PIVOT_KEY).as_deref());
-        match pref {
+        match crate::prefs::navigation::current().pivot {
             PivotPref::Origin => return Vec3::ZERO,
             PivotPref::Selection => {
                 if let Some(c) = self.selection_centre() {

@@ -76,5 +76,5 @@ pub fn areas<'a>(bodies: impl IntoIterator<Item = &'a crate::viewport::scene::Sc
 }
 
 pub fn rows(areas: [f64; 3]) -> Vec<super::Row> {
-    [Tint::Overhang, Tint::Wall, Tint::Top].iter().zip(areas).map(|(t, a)| (crate::i18n::t(t.label()), format!("{} mm²", super::spell(a)))).collect()
+    [Tint::Overhang, Tint::Wall, Tint::Top].iter().zip(areas).map(|(t, a)| (crate::i18n::t(t.label()), crate::prefs::units::current().spell_area(a))).collect()
 }
