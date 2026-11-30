@@ -1,5 +1,5 @@
-//! FundaCAD 1's right click menus inside a sketch, sketchMode.ts onContextMenu, openDimensionMenu:
-//! which rows show for the tool, the selection and the point clicked, and what each does.
+//! FundaCAD 1's right click menus inside a sketch, sketchMode.ts onContextMenu, openDimensionMenu and modifyFlow.ts
+//! openOffsetMenu: which rows show for the tool, the selection and the point clicked, and what each does.
 
 use fundacad_sketch::Entity;
 use glam::DVec2;
@@ -23,6 +23,10 @@ pub enum Entry {
     Construction(bool),
     Delete,
     Driven(bool),
+    Chain(bool),
+    Flip { enabled: bool },
+    Ok { enabled: bool },
+    Cancel { enabled: bool },
     Separator,
 }
 
@@ -39,6 +43,10 @@ impl Entry {
             Entry::Construction(_) => t("sketchPalette.toggle.construction"),
             Entry::Delete => tr!("sketch.menu.delete", n = 1),
             Entry::Driven(_) => t("sketch.menu.driven"),
+            Entry::Chain(_) => t("sketch.offset.chain"),
+            Entry::Flip { .. } => t("sketch.offset.flip"),
+            Entry::Ok { .. } => t("sketch.offset.ok"),
+            Entry::Cancel { .. } => t("sketch.menu.cancel"),
             Entry::Separator => String::new(),
         }
     }
@@ -58,14 +66,16 @@ impl Entry {
 
     pub fn checked(&self) -> Option<bool> {
         match self {
-            Entry::Construction(on) | Entry::Driven(on) => Some(*on),
+            Entry::Construction(on) | Entry::Driven(on) | Entry::Chain(on) => Some(*on),
             _ => None,
         }
     }
 
     pub fn enabled(&self) -> bool {
         match self {
-            Entry::CloseCurve { enabled } => *enabled,
+            Entry::CloseCurve { enabled } | Entry::Flip { enabled } | Entry::Ok { enabled } | Entry::Cancel { enabled } => {
+                *enabled
+            }
             _ => true,
         }
     }
@@ -80,10 +90,22 @@ impl Editor {
     /// cursor becomes the selection first, as FundaCAD 1 does.
     pub fn menu(&mut self, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
         match self.tool {
+            Tool::Offset => self.offset_menu(),
             Tool::Dimension => vec![Entry::Driven(self.reference)],
             Tool::Select => self.select_menu(at, tol),
             _ => Vec::new(),
         }
+    }
+
+    fn offset_menu(&self) -> Vec<Entry> {
+        let picked = self.offset.is_some();
+        vec![
+            Entry::Chain(self.offset_chain),
+            Entry::Flip { enabled: picked },
+            Entry::Separator,
+            Entry::Ok { enabled: picked },
+            Entry::Cancel { enabled: picked },
+        ]
     }
 
     fn select_menu(&mut self, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
@@ -186,10 +208,37 @@ impl Editor {
             }
             Entry::Construction(_) => self.toggle_construction(),
             Entry::Delete => self.delete_selected(),
+            Entry::Chain(_) => {
+                self.toggle_offset_chain();
+                None
+            }
+            Entry::Flip { .. } => {
+                self.flip_offset();
+                None
+            }
+            Entry::Ok { .. } => self.commit_offset(),
+            Entry::Cancel { .. } => {
+                self.cancel_modify();
+                None
+            }
             Entry::Exit | Entry::Driven(_) | Entry::Separator => None,
         }
     }
 
+    /// Puts the offset on the other side of its curve. A typed distance owns the side through its sign, so its sign
+    /// turns with it.
+    pub fn flip_offset(&mut self) {
+        let Some(o) = &mut self.offset else { return };
+        o.side = -o.side;
+        if let Some(text) = &mut self.entry {
+            if text.trim().parse::<f64>().is_ok_and(|v| v != 0.0) {
+                *text = match text.trim().strip_prefix('-') {
+                    Some(rest) => rest.to_string(),
+                    None => format!("-{}", text.trim()),
+                };
+            }
+        }
+    }
 }
 
 #[cfg(test)]

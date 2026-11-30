@@ -147,11 +147,63 @@ fn other_tools_give_no_menu_and_dimension_offers_driven() {
 }
 
 #[test]
+fn the_offset_menu_greys_flip_ok_and_cancel_until_a_curve_is_picked() {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 5}]));
+    e.arm(Tool::Offset);
+    let idle = e.menu(None, TOL);
+    assert_eq!(
+        idle,
+        [Entry::Chain(true), Entry::Flip { enabled: false }, Entry::Separator, Entry::Ok { enabled: false }, Entry::Cancel { enabled: false }]
+    );
+    assert!(idle.iter().filter(|r| r.checked().is_none() && *r != &Entry::Separator).all(|r| !r.enabled()));
+    e.menu_run(&Entry::Chain(true));
+    assert!(!e.offset_chain);
+    e.click(p(5.0, 0.0), 10.0);
+    assert_eq!(
+        e.menu(None, TOL),
+        [Entry::Chain(false), Entry::Flip { enabled: true }, Entry::Separator, Entry::Ok { enabled: true }, Entry::Cancel { enabled: true }]
+    );
+}
+
+#[test]
+fn flip_puts_the_offset_on_the_other_side_and_ok_applies_it() {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 5}]));
+    e.arm(Tool::Offset);
+    e.click(p(5.0, 0.0), 10.0);
+    e.hover(p(8.0, 0.0), 10.0);
+    assert_eq!(e.modify_preview()[0]["radius"], 8.0);
+    e.menu_run(&Entry::Flip { enabled: true });
+    assert_eq!(e.modify_preview()[0]["radius"], 2.0);
+    assert!(e.menu_run(&Entry::Ok { enabled: true }).is_some());
+    assert_eq!(e.constraints[0]["value"], -3.0);
+    assert_eq!(e.tool, Tool::Offset, "the tool stays armed for the next curve");
+}
+
+#[test]
+fn flip_turns_a_typed_distance_and_cancel_drops_the_pick() {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 5}]));
+    e.arm(Tool::Offset);
+    e.click(p(5.0, 0.0), 10.0);
+    e.entry_key("2", Some("2"));
+    assert_eq!(e.modify_preview()[0]["radius"], 7.0);
+    e.menu_run(&Entry::Flip { enabled: true });
+    assert_eq!(e.entry.as_deref(), Some("-2"));
+    assert_eq!(e.modify_preview()[0]["radius"], 3.0);
+    e.menu_run(&Entry::Flip { enabled: true });
+    assert_eq!(e.entry.as_deref(), Some("2"));
+    e.menu_run(&Entry::Cancel { enabled: true });
+    assert!(e.offset.is_none() && e.entry.is_none());
+    assert!(e.constraints.is_empty());
+}
+
+#[test]
 fn each_row_reads_fundacad_1s_label() {
     assert_eq!(Entry::Exit.label(), "Exit Sketching");
     assert_eq!(Entry::BreakLink(2).label(), "Break Link (2)");
     assert_eq!(Entry::Fix { p: 2, label: "fixCentre" }.label(), "Fix centre");
     assert_eq!(Entry::Driven(true).label(), "Driven (reference)");
+    assert_eq!(Entry::Chain(true).label(), "Chain Selection");
+    assert_eq!(Entry::Flip { enabled: true }.label(), "Flip");
     assert_eq!(Entry::Construction(true).checked(), Some(true));
     assert_eq!(Entry::Delete.command(), Some("delete"));
 }
