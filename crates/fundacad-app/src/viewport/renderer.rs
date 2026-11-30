@@ -100,7 +100,8 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
 struct BodyUniforms {
     /// xyz: how far the masked vertices move.
     offset: [f32; 4],
-    /// x: the hovered face, -1 for none or -2 for the whole body, y: 1 when that face can be pushed, z and w: the same for the face it fades out of.
+    /// x: the hovered face, -1 for none or -2 for the whole body, y: 1 when that face can be pushed, z and w: the same
+    /// for the face it fades out of.
     hover: [i32; 4],
     /// x: how far the hover has faded in, y: how much is left of the one fading out, z: how far the selection has
     /// gone from what was selected before to what is now.

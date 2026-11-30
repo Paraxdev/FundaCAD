@@ -54,7 +54,7 @@ impl Viewport {
 
     pub(super) fn highlighted(&self) -> Option<(usize, u32, bool)> {
         let (id, face) = self.highlight.as_ref()?;
-        Some((self.scene.body_index(id)?, *face, true))
+        Some((self.scene.body_index(id)?, *face, *face != super::renderer::WHOLE))
     }
 }
 
