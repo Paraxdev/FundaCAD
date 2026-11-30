@@ -2,6 +2,7 @@
 //! touching bodies each keep their own edge on the same pixels, turn the pick into a menu of which one was meant.
 
 #[cfg(test)]
+#[path = "edge_choice_tests.rs"]
 mod tests;
 
 use std::collections::HashMap;

@@ -2,6 +2,7 @@
 //! pickPlaneInteractive and pattern axis pick: a flat face or a plane to cut or mirror by, an edge or face to turn about.
 
 #[cfg(test)]
+#[path = "place_tests.rs"]
 mod tests;
 
 use glam::Vec3;

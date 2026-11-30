@@ -98,4 +98,5 @@ impl Viewport {
 }
 
 #[cfg(test)]
+#[path = "sketch_box_tests.rs"]
 mod tests;

@@ -2,6 +2,7 @@
 //! viewport tells the shell what is under it. A right drag stays an orbit or a pan.
 
 #[cfg(test)]
+#[path = "canvas_click_tests.rs"]
 mod tests;
 
 use gpui::*;

@@ -2,6 +2,7 @@
 //! the sketch switches. Kept in the settings store under FundaCAD 1's names, X-ray and wireframe only for the run.
 
 #[cfg(test)]
+#[path = "display_tests.rs"]
 mod tests;
 
 use std::cell::Cell;
