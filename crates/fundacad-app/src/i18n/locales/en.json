@@ -1516,6 +1516,7 @@
   "prefs.group.speech": "Speech",
   "prefs.group.vision": "Vision",
   "prefs.homeBackground.choose": "Choose image…",
+  "prefs.homeBackground.filter": "PNG or JPEG picture",
   "prefs.homeBackground.hint": "What Home sits on. Workspace shows your model dimmed behind it.",
   "prefs.homeBackground.title": "Home background",
   "prefs.hover.hint": "How long the pointer rests on a part before its face is highlighted instead of the whole part. A click selects whatever is highlighted, so a longer delay makes it easier to select whole parts.",

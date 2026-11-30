@@ -1,6 +1,5 @@
 //! Home's backdrop: the theme's paper, the dimmed workspace, or the person's own picture, which is copied into the
 //! settings folder so it outlives the file it came from.
-#![allow(dead_code, reason = "the Preferences row that picks the background and its picture is still to come")]
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
