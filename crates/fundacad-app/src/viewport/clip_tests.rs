@@ -89,7 +89,7 @@ fn rays_start_before_the_content_and_reach_the_far_side() {
     for ortho in [false, true] {
         set_sketch_flat(ortho);
         let cam = Camera { target: Vec3::splat(0.5), distance: 4.0, ..Default::default() };
-        let near = if ortho { -ortho_back(&cam) } else { planes(&cam, 1.5, false).0 };
+        let near = if ortho { -ortho_ray_back(&cam, 1.5) } else { planes(&cam, 1.5, false).0 };
         let ndc = Vec2::new(0.3, -0.4);
         let (o, d) = cam.ray(ndc, 1.5);
         assert!((cam.depth(o) - near).abs() < 1e-3 * near.abs().max(1.0), "{ortho}: {} vs {near}", cam.depth(o));
@@ -100,5 +100,47 @@ fn rays_start_before_the_content_and_reach_the_far_side() {
     set_sketch_flat(true);
     let cam = Camera { target: Vec3::new(3000.0, 0.0, 0.0), distance: 4.0, ..Default::default() };
     assert!(cam.depth(cam.ray(Vec2::ZERO, 1.5).0) < cam.depth(BIG.0.min(TINY.0)), "ortho sees content behind the eye");
+    set_sketch_flat(false);
+}
+
+#[test]
+fn an_ortho_pick_reaches_a_plane_drawn_behind_the_content() {
+    set_boxes(vec![TINY]);
+    set_sketch_flat(true);
+    let cam = Camera { target: Vec3::splat(0.5), distance: 4.0, ..Default::default() };
+    let (near, _) = planes(&cam, 1.5, true);
+    let plane_depth = -50.0;
+    assert!(plane_depth > near, "drawn");
+    let (o, _) = cam.ray(Vec2::new(0.2, 0.1), 1.5);
+    assert!(cam.depth(o) < plane_depth, "picked: the ray starts at {}", cam.depth(o));
+    assert!(cam.depth(o) >= near - 1e-3, "never before the near plane");
+    let tiny = Camera { distance: 2e-3, ..cam };
+    let back = -tiny.depth(tiny.ray(Vec2::ZERO, 1.5).0);
+    assert!(back <= ortho_back(&tiny).max(0.2) * 1.001, "a tiny view keeps its ray short: {back}");
+    set_sketch_flat(false);
+}
+
+/// The world distance the shaders' 2e-5 clip space nudge moves a point at the target toward the eye.
+fn nudge(cam: &Camera, ortho: bool) -> f64 {
+    let m = (cam.projection(1.5) * cam.view()).as_dmat4();
+    let fwd = (cam.target - cam.eye()).normalize().as_dvec3();
+    let t = cam.target.as_dvec3();
+    let dz = f64::from(cam.distance) * 1e-4;
+    let slope = (m.project_point3(t + fwd * dz).z - m.project_point3(t - fwd * dz).z) / (2.0 * dz);
+    2e-5 * f64::from(depth_bias(cam, 1.5, ortho)) / slope
+}
+
+#[test]
+fn the_depth_nudge_keeps_its_world_size_on_fitted_planes() {
+    for (ortho, boxes, distance) in
+        [(true, vec![TINY], 10.0), (true, vec![], 1.0), (false, vec![], 1000.0), (false, vec![TINY], 3.0)]
+    {
+        set_boxes(boxes);
+        set_sketch_flat(ortho);
+        let cam = Camera { target: Vec3::splat(0.5), distance, ..Default::default() };
+        let want = if ortho { 4e-3 } else { 2e-3 } * f64::from(distance);
+        let got = nudge(&cam, ortho);
+        assert!((got - want).abs() < want * 0.05, "{ortho} at {distance}: {got} vs {want}");
+    }
     set_sketch_flat(false);
 }

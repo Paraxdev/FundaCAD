@@ -105,7 +105,7 @@ impl Camera {
     }
 
     /// The world ray through `ndc` (-1..1, y up) and its unit direction: perspective starts it on the near plane,
-    /// orthographic behind the eye before all the content, as FundaCAD 1's rayAt. Built from the view's
+    /// orthographic behind the eye before all that is drawn, see clip::ortho_ray_back. Built from the view's
     /// axes rather than by inverting the projection, which f32 cannot do with a far plane 1e8 near planes out.
     pub fn ray(&self, ndc: Vec2, aspect: f32) -> (Vec3, Vec3) {
         let view = self.view();
@@ -115,7 +115,7 @@ impl Camera {
         if self.ortho_now() {
             let half_h = self.distance * t;
             let side = right * (ndc.x * half_h * aspect) + up * (ndc.y * half_h);
-            return (eye + side - fwd * super::clip::ortho_back(self), fwd);
+            return (eye + side - fwd * super::clip::ortho_ray_back(self, aspect), fwd);
         }
         let (near, _) = super::clip::planes(self, aspect, false);
         let dir = (fwd + right * (ndc.x * t * aspect) + up * (ndc.y * t)).normalize();
