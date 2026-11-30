@@ -22,7 +22,7 @@ pub enum View {
 impl View {
     /// Yaw and pitch of the eye around the target, Z up, front looking along +Y.
     pub fn angles(self) -> (f32, f32) {
-        let top = 1.55;
+        let top = super::camera::PITCH_LIMIT;
         match self {
             View::Front => (-FRAC_PI_2, 0.),
             View::Back => (FRAC_PI_2, 0.),
