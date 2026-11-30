@@ -4,6 +4,7 @@
 pub mod gpu;
 pub mod pick;
 pub mod probe;
+pub mod rim;
 #[cfg(test)]
 #[path = "stress_overlay_tests.rs"]
 mod tests;
@@ -87,6 +88,11 @@ pub fn deform_label(scale: f64) -> String {
 /// The swing: 0 to `scale` and back, eased at both ends, at `scale` half way through a period.
 pub fn swing_scale(time_ms: f64, scale: f64) -> f64 {
     scale * (1. - (2. * std::f64::consts::PI * time_ms / SWING_PERIOD_MS).cos()) / 2.
+}
+
+/// The scene's triangles and the stress surface's, which the scene leaves its body out for.
+pub fn drawn_triangles(scene: usize, stress: Option<&StressMesh>) -> usize {
+    scene + stress.map_or(0, |m| m.indices.len() / 3)
 }
 
 /// The overlay's surface: the engine's mesh with a linear colour per vertex and its displacement, zero when none.
@@ -177,6 +183,7 @@ impl Shown {
 pub struct StressView {
     shown: Option<Shown>,
     pub(super) probe: probe::Probing,
+    pub(super) rims: rim::Rims,
 }
 
 impl StressView {
@@ -198,6 +205,11 @@ impl Viewport {
 
     pub fn has_stress(&self) -> bool {
         self.stress.shown.is_some()
+    }
+
+    /// The triangles drawn, the stress surface standing in for the body it hides.
+    pub(super) fn drawn_triangles(&self) -> usize {
+        drawn_triangles(self.scene.triangles(), self.stress.shown.as_ref().map(|s| s.mesh.as_ref()))
     }
 
     /// A swing playing keeps on at the new scale, a still or held shape is drawn at its full pose.
