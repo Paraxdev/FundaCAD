@@ -2,7 +2,7 @@
 // and u1-klipper): LAN fully trusted (no API key), filament state in the `print_task_config` printer object, and a job
 // sent by POST /server/files/upload then POST /server/files/start_local_print with a `map_table` filament remap.
 
-import { readSetting } from "fundacad";
+import { readSetting, toast } from "fundacad";
 import { dataAdopt, dataRead, dataWrite, localRequest, type LocalRequest, type LocalResponse } from "./native";
 
 export type PrinterKind = "MoonrakerU1" | "Moonraker";
@@ -61,10 +61,17 @@ export function asPrinterError(e: unknown): PrinterError | null {
 
 const REGISTRY = "printers.json";
 
-/** The user's two machines, seeded on first run. The Qidi's Moonraker sits on :10088. */
+/** Written on first run so there is a file to edit, since the app has no screen for adding a printer yet. The id stays
+ *  "u1" because that is the active printer until another is picked. */
 export const SEED: PrinterConfig[] = [
-  { id: "u1", name: "Snapmaker U1", host: "192.168.0.46", port: 7125, kind: "MoonrakerU1", webcam_port: 80 },
-  { id: "qidi-xplus4", name: "Qidi X-Plus 4", host: "192.168.0.76", port: 10088, kind: "Moonraker", webcam_port: 80 },
+  {
+    id: "u1",
+    name: "Example printer, edit printers.json",
+    host: "192.168.1.50",
+    port: 7125,
+    kind: "MoonrakerU1",
+    webcam_port: 80,
+  },
 ];
 
 export function validHost(host: string): boolean {
@@ -135,7 +142,7 @@ export async function printersRemove(id: string): Promise<void> {
 
 async function resolve(id: string): Promise<PrinterConfig> {
   const cfg = (await printersList()).find((p) => p.id === id);
-  if (!cfg) throw fail("Config", `no printer with id ${JSON.stringify(id)}`);
+  if (!cfg) throw fail("Config", `no printer with id ${JSON.stringify(id)} in ${REGISTRY}`);
   if (!validHost(cfg.host)) throw fail("Config", `invalid host ${JSON.stringify(cfg.host)}`);
   return cfg;
 }
@@ -342,6 +349,7 @@ export async function printerSetFilament(
 
 type StatusFn = (e: PrintStatus & { id: string }) => void;
 type IdFn = (id: string) => void;
+type ReasonFn = (id: string, reason: string) => void;
 
 const statusFns = new Set<StatusFn>();
 const offlineFns = new Set<IdFn>();
@@ -397,7 +405,7 @@ export function printerMonitorStop(id: string): void {
 type FrameFn = (e: { id: string; data_url: string }) => void;
 
 const frameFns = new Set<FrameFn>();
-const cameraOfflineFns = new Set<IdFn>();
+const cameraOfflineFns = new Set<ReasonFn>();
 const cameras = new Map<string, { stop: boolean }>();
 
 export function onPrinterCameraFrame(fn: FrameFn): () => void {
@@ -405,9 +413,14 @@ export function onPrinterCameraFrame(fn: FrameFn): () => void {
   return () => void frameFns.delete(fn);
 }
 
-export function onPrinterCameraOffline(fn: IdFn): () => void {
+export function onPrinterCameraOffline(fn: ReasonFn): () => void {
   cameraOfflineFns.add(fn);
   return () => void cameraOfflineFns.delete(fn);
+}
+
+/** Why a snapshot attempt gave no frame, in words a person can send in a bug report. */
+export function cameraFailure(e: unknown): string {
+  return asPrinterError(e)?.message ?? String(e);
 }
 
 export async function printerCameraStart(id: string): Promise<void> {
@@ -417,22 +430,29 @@ export async function printerCameraStart(id: string): Promise<void> {
   cameras.set(id, run);
   void (async () => {
     let fails = 0;
+    let reason = "";
     while (!run.stop) {
       await sleep(1000);
       if (run.stop) break;
       let frame: string | null = null;
       try {
         const r = await send({ url, binary: true });
-        if (ok(r) && r.base64) frame = `data:image/jpeg;base64,${r.base64}`;
-      } catch {
-        frame = null;
+        if (!ok(r)) reason = `HTTP ${r.status}`;
+        else if (!r.base64 || (r.contentType && !/^image\//i.test(r.contentType))) reason = "reply was not an image";
+        else frame = `data:image/jpeg;base64,${r.base64}`;
+      } catch (e) {
+        reason = cameraFailure(e);
       }
       if (run.stop) break;
       if (frame) {
         fails = 0;
         for (const fn of frameFns) fn({ id, data_url: frame });
       } else if (++fails >= 3) {
-        for (const fn of cameraOfflineFns) fn(id);
+        const line = `Printer camera ${url}: ${reason}`;
+        console.warn(line);
+        for (const fn of cameraOfflineFns) fn(id, reason);
+        // The app's console records toasts, and a plugin has no other way into it.
+        toast(line, { kind: "warning", source: "printing", silent: true });
         break;
       }
     }

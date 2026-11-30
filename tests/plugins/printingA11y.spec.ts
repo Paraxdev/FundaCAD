@@ -10,7 +10,7 @@ import { createPinia, setActivePinia } from "pinia";
 const printer = vi.hoisted(() => {
   const state = {
     frame: null as null | ((e: { id: string; data_url: string }) => void),
-    offline: null as null | ((id: string) => void),
+    offline: null as null | ((id: string, reason: string) => void),
   };
   return {
     state,
@@ -19,6 +19,7 @@ const printer = vi.hoisted(() => {
   };
 });
 vi.mock("../../plugins/FundaCAD.Printing/printerClient", () => ({
+  cameraFailure: (e: unknown) => (e as { message?: string }).message ?? String(e),
   printerCameraStart: printer.start,
   printerCameraStop: printer.stop,
   onPrinterCameraFrame: (fn: never) => {
@@ -164,13 +165,28 @@ describe("the printer camera panel, for a screen reader", () => {
   it("calls an offline camera an error alert in words and names the retry", async () => {
     const root = await camera();
     expect(root.querySelector("[role=alert]")).toBeNull();
-    printer.state.offline!("u1");
+    printer.state.offline!("u1", "HTTP 503");
     await nextTick();
-    expect(root.querySelector("[role=alert]")?.textContent).toBe("Error: camera unavailable");
+    expect(root.querySelector("[role=alert]")?.textContent).toBe("Error: camera unavailable (HTTP 503)");
     const before = printer.start.mock.calls.length;
     byName<HTMLButtonElement>(root, "button", "Retry")!.click();
     await flushPromises();
     expect(printer.start.mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe("the printer camera panel when it cannot start", () => {
+  it("shows the reason the start threw", async () => {
+    printer.start.mockRejectedValueOnce({ code: "Config", message: 'no printer with id "u1" in printers.json' });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    cameraPanel.value = "u1";
+    mount(CameraPanel, { attachTo: document.body });
+    await flushPromises();
+    expect(document.body.querySelector("[role=alert]")?.textContent).toBe(
+      'Error: camera unavailable (no printer with id "u1" in printers.json)',
+    );
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

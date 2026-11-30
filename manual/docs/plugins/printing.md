@@ -25,4 +25,4 @@ While the job runs, a pill near the bottom of the window shows its progress. Cli
 
 ## Your printers
 
-The printer list is `printers.json`, in the app data folder under `plugin-data/FundaCAD.Printing`. The plugin only reaches addresses on your local network.
+The printer list is `printers.json`, in the app data folder under `plugin-data/FundaCAD.Printing`. The first run writes one example printer there, named "Example printer, edit printers.json". Change its `host` to your printer's address. The plugin only reaches addresses on your local network. On macOS, allow FundaCAD under System Settings, Privacy & Security, Local Network, or the printer and its camera cannot be reached.

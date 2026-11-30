@@ -6,27 +6,37 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+const toast = vi.fn();
+vi.mock("fundacad", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  toast: (...a: unknown[]) => toast(...a),
+}));
 
 import {
   argbToHex,
   baseUrl,
   interpretStartReply,
   mapTableString,
+  onPrinterCameraOffline,
   parseRegistry,
+  printerCameraStart,
+  printerCameraStop,
   printerFilaments,
   printerUploadAndPrint,
   printersList,
   remoteFileName,
   validHost,
   webcamBaseUrl,
-  SEED,
   type PrinterConfig,
 } from "../../plugins/FundaCAD.Printing/printerClient";
 import { orcaDatadir, slicerCandidates } from "../../plugins/FundaCAD.Printing/slicer";
 import { stagingName } from "../../plugins/FundaCAD.Printing/printFlow";
 import type { SystemDirs } from "../../plugins/FundaCAD.Printing/native";
 
-afterEach(() => invoke.mockReset());
+afterEach(() => {
+  invoke.mockReset();
+  toast.mockReset();
+});
 
 describe("the Moonraker wire format", () => {
   it("serializes the filament remap as a nested JSON string", () => {
@@ -89,7 +99,9 @@ describe("the Moonraker wire format", () => {
 });
 
 describe("through the app's generic commands", () => {
-  const u1 = JSON.stringify([SEED[0]]);
+  const u1 = JSON.stringify([
+    { id: "u1", name: "U1", host: "192.168.0.46", port: 7125, kind: "MoonrakerU1", webcam_port: 80 },
+  ]);
 
   function route(handlers: Record<string, (args: Record<string, unknown>) => unknown>) {
     invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
@@ -99,7 +111,7 @@ describe("through the app's generic commands", () => {
     });
   }
 
-  it("moves the shell's old files into the plugin once, then seeds when there is nothing", async () => {
+  it("moves the shell's old files into the plugin once, then seeds one example when there is nothing", async () => {
     const adopted: unknown[] = [];
     const written: Record<string, string> = {};
     route({
@@ -112,8 +124,9 @@ describe("through the app's generic commands", () => {
       ["printers.json", "printers.json"],
       ["settings.json", "slicer.json"],
     ]);
-    expect(list.map((p) => p.id)).toEqual(["u1", "qidi-xplus4"]);
-    expect(JSON.parse(written["printers.json"]!)).toHaveLength(2);
+    expect(list.map((p) => p.id)).toEqual(["u1"]);
+    expect(list[0]!.name).toMatch(/^Example printer/);
+    expect(JSON.parse(written["printers.json"]!)).toHaveLength(1);
   });
 
   it("reads filament slots out of print_task_config over a local request", async () => {
@@ -184,6 +197,58 @@ describe("through the app's generic commands", () => {
         value: { path: "job.gcode", options: { map_table: "[[0,2]]", bed_level: 1, flow_calibrate: 0 } },
       },
     });
+  });
+});
+
+describe("the camera poller says why it stopped", () => {
+  const u1 = JSON.stringify([
+    { id: "u1", name: "U1", host: "192.168.0.46", port: 7125, kind: "MoonrakerU1", webcam_port: 80 },
+  ]);
+
+  async function failures(reply: () => unknown): Promise<{ id: string; reason: string }[]> {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "plugin_data_adopt") return Promise.resolve(false);
+      if (cmd === "plugin_data_read") return Promise.resolve(u1);
+      if (cmd === "plugin_local_request") return Promise.resolve().then(reply);
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+    const seen: { id: string; reason: string }[] = [];
+    const off = onPrinterCameraOffline((id, reason) => seen.push({ id, reason }));
+    try {
+      await printerCameraStart("u1");
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(toast).toHaveBeenCalledWith(
+        expect.stringContaining("Printer camera"),
+        expect.objectContaining({ kind: "warning" }),
+      );
+      expect(String(warn.mock.calls[0]![0])).toContain("http://192.168.0.46:80/webcam/snapshot.jpg");
+    } finally {
+      printerCameraStop("u1");
+      off();
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+    return seen;
+  }
+
+  it("carries the native error text when the request cannot connect", async () => {
+    const seen = await failures(() => {
+      throw "error sending request: client error (Connect): No route to host (os error 65)";
+    });
+    expect(seen).toEqual([{ id: "u1", reason: expect.stringContaining("No route to host (os error 65)") }]);
+  });
+
+  it("carries the status of a refused snapshot", async () => {
+    const seen = await failures(() => ({ status: 503, contentType: null, text: null, base64: null }));
+    expect(seen).toEqual([{ id: "u1", reason: "HTTP 503" }]);
+  });
+
+  it("says when a good status carried no image", async () => {
+    const seen = await failures(() => ({ status: 200, contentType: "text/html", text: null, base64: "PGh0bWw+" }));
+    expect(seen).toEqual([{ id: "u1", reason: "reply was not an image" }]);
   });
 });
 

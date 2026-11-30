@@ -100,6 +100,33 @@ fn resolve_local(host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
     Ok(addrs)
 }
 
+/// reqwest's own text stops at "error sending request", so the io error under it (the part that says "No route to
+/// host" or "Connection refused") is walked out of the source chain.
+pub fn error_chain(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = e.to_string();
+    let mut next = e.source();
+    while let Some(cause) = next {
+        let text = cause.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        next = cause.source();
+    }
+    out
+}
+
+/// macOS answers a connect that its Local Network privacy check refuses with EHOSTUNREACH, which looks like a dead
+/// host and never reaches the person as a prompt for an app without a usage description.
+pub fn explain_connect_error(chain: &str, macos: bool) -> String {
+    let unreachable = chain.contains("No route to host") || chain.contains("(os error 65)");
+    if macos && unreachable {
+        format!("{chain}. macOS may be blocking local network access for FundaCAD, check System Settings, Privacy and Security, Local Network")
+    } else {
+        chain.to_string()
+    }
+}
+
 #[tauri::command]
 pub async fn plugin_local_request(
     handles: State<'_, Handles>,
@@ -181,7 +208,7 @@ pub async fn plugin_local_request(
         }
     };
 
-    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let resp = req.send().await.map_err(|e| explain_connect_error(&error_chain(&e), cfg!(target_os = "macos")))?;
     let status = resp.status().as_u16();
     let content_type =
         resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_string);

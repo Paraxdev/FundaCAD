@@ -5,7 +5,13 @@
 import { ref, watch } from "vue";
 import { cameraPanel } from "./state";
 import { Button, Panel } from "fundacad/ui";
-import { printerCameraStart, printerCameraStop, onPrinterCameraFrame, onPrinterCameraOffline } from "./printerClient";
+import {
+  cameraFailure,
+  printerCameraStart,
+  printerCameraStop,
+  onPrinterCameraFrame,
+  onPrinterCameraOffline,
+} from "./printerClient";
 
 // Inline, because a plugin has nowhere to ship a stylesheet.
 const S = {
@@ -22,6 +28,7 @@ const S = {
 
 const frame = ref<string | null>(null);
 const offline = ref(false);
+const reason = ref("");
 
 let unlistenFrame: (() => void) | null = null;
 let unlistenOffline: (() => void) | null = null;
@@ -30,7 +37,9 @@ async function start(id: string) {
   offline.value = false;
   try {
     await printerCameraStart(id);
-  } catch {
+  } catch (e) {
+    reason.value = cameraFailure(e);
+    console.warn(`Printer camera ${id}: ${reason.value}`);
     offline.value = true;
   }
 }
@@ -41,8 +50,10 @@ function attach(id: string) {
     offline.value = false;
     frame.value = e.data_url;
   });
-  unlistenOffline = onPrinterCameraOffline((offlineId) => {
-    if (offlineId === id) offline.value = true;
+  unlistenOffline = onPrinterCameraOffline((offlineId, why) => {
+    if (offlineId !== id) return;
+    reason.value = why;
+    offline.value = true;
   });
   void start(id);
 }
@@ -55,6 +66,7 @@ function detach(id: string) {
   unlistenOffline = null;
   frame.value = null;
   offline.value = false;
+  reason.value = "";
 }
 
 // One watcher covers open, close AND switching printers while open.
@@ -84,7 +96,7 @@ watch(
       :style="S.frame"
     />
     <div v-if="offline" class="camera-offline" :style="S.offline">
-      <span role="alert">Error: camera unavailable</span>
+      <span role="alert">Error: camera unavailable{{ reason ? ` (${reason})` : "" }}</span>
       <Button class="camera-retry" size="sm" @click="cameraPanel && start(cameraPanel)">Retry</Button>
     </div>
     <div class="measure-hint">~1 frame/s · Esc to close</div>
