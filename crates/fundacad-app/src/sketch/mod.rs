@@ -16,6 +16,7 @@ pub mod plane;
 pub mod regions;
 pub mod relations;
 pub mod rules;
+pub mod selection;
 pub mod snap;
 pub mod solve;
 pub mod tools;
@@ -157,7 +158,8 @@ pub struct Editor {
     pub clicks: Vec<Snap>,
     pub cursor: Option<Snap>,
     pub solved: Solved,
-    pub selected: Option<String>,
+    /// The selected shapes, a rectangle side as `rect~k`.
+    pub selected: Vec<String>,
     pub drag: Option<Drag>,
     pub polygon_sides: u32,
     /// The palette's Snap switch, which FundaCAD 1 aims at the grid lattice only.
@@ -284,7 +286,7 @@ impl Editor {
             clicks: Vec::new(),
             cursor: None,
             solved: Solved::default(),
-            selected: None,
+            selected: Vec::new(),
             drag: None,
             polygon_sides: 6,
             snap_grid: true,
@@ -375,7 +377,7 @@ impl Editor {
         self.clicks.clear();
         self.first = None;
         self.points.clear();
-        self.selected = None;
+        self.selected.clear();
         self.hot = None;
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
@@ -389,7 +391,7 @@ impl Editor {
                 || !self.points.is_empty()
                 || self.entry.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
-            selection: self.selected.is_some(),
+            selection: !self.selected.is_empty(),
             armed: self.tool != Tool::Select,
         }
     }
@@ -413,7 +415,7 @@ impl Editor {
                 self.points.clear();
                 self.cancel_modify();
             }
-            escape::Action::ClearSelection => self.selected = None,
+            escape::Action::ClearSelection => self.selected.clear(),
             escape::Action::ArmSelect => self.set_tool(Tool::Select),
             escape::Action::Close => return false,
         }
@@ -481,11 +483,17 @@ impl Editor {
 
     /// A click with the current tool. What the click added, as an undo label, None while the shape is unfinished.
     pub fn click(&mut self, raw: DVec2, px_per_mm: f64) -> Option<String> {
+        self.click_with(raw, px_per_mm, false)
+    }
+
+    /// A click with Shift held or not, which in Select adds or removes the shape instead of picking it alone.
+    pub fn click_with(&mut self, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
         self.hover(raw, px_per_mm);
         let at = self.cursor.clone()?;
         match self.tool {
             Tool::Select => {
-                self.selected = self.nearest(raw, snap::PIXEL_TOL / px_per_mm);
+                let hit = self.nearest(raw, snap::PIXEL_TOL / px_per_mm);
+                self.select_click(hit, shift);
                 None
             }
             Tool::Dimension => {
@@ -725,30 +733,40 @@ impl Editor {
         ))
     }
 
-    /// Construction on the selected shape, else for the next shapes drawn.
+    /// Construction on the selected shapes, else for the next shapes drawn. As FundaCAD 1's toggleConstruction, a
+    /// selection holding any normal shape goes to construction and an all construction one back to normal.
     pub fn toggle_construction(&mut self) -> Option<String> {
-        let Some(sel) = self.selected.clone() else {
+        let ids = self.selected_bases();
+        if ids.is_empty() {
             self.construction = !self.construction;
             return None;
-        };
-        let base = sel.split('~').next().unwrap_or(&sel).to_string();
-        let e = self.entities.iter_mut().find(|e| e.get("id").and_then(Value::as_str) == Some(base.as_str()))?;
-        let on = e.get("construction").and_then(Value::as_bool) != Some(true);
-        if on {
-            e["construction"] = json!(true);
-        } else if let Some(o) = e.as_object_mut() {
-            o.remove("construction");
+        }
+        let on = !ids.iter().all(|id| self.is_construction(id));
+        for e in self.entities.iter_mut().filter(|e| e.get("id").and_then(Value::as_str).is_some_and(|id| ids.iter().any(|i| i == id))) {
+            if on {
+                e["construction"] = json!(true);
+            } else if let Some(o) = e.as_object_mut() {
+                o.remove("construction");
+            }
         }
         Some(tr!(
             "sketch.step.construction",
             on = if on { "yes" } else { "no" },
-            name = dims::shape_name(&self.entities, &base)
+            name = self.names_of(&ids)
         ))
+    }
+
+    /// One shape's name, or how many shapes there are.
+    fn names_of(&self, ids: &[String]) -> String {
+        match ids {
+            [one] => dims::shape_name(&self.entities, one),
+            _ => tr!("selection.count.item", n = ids.len()),
+        }
     }
 
     /// Horizontal or vertical on the selected line.
     pub fn constrain(&mut self, kind: &str) -> Option<String> {
-        let line = self.selected.clone()?;
+        let line = self.single()?;
         if !matches!(self.solved.entities.iter().find(|e| e.id() == line), Some(Entity::Line { .. })) {
             return None;
         }
@@ -768,15 +786,21 @@ impl Editor {
         Some(tr!("step.label.delete", n = 1, step = rows[0].name.clone()))
     }
 
-    /// Deletes the selected shape and every constraint naming it.
+    /// Deletes the selected shapes and every constraint naming them.
     pub fn delete_selected(&mut self) -> Option<String> {
-        let sel = self.selected.take()?;
-        let base = sel.split('~').next().unwrap_or(&sel).to_string();
-        let name = dims::shape_name(&self.entities, &base);
-        self.entities.retain(|e| e.get("id").and_then(Value::as_str) != Some(base.as_str()));
-        self.drop_constraints_on(&base);
+        let ids = self.selected_bases();
+        self.selected.clear();
+        let label = match ids.as_slice() {
+            [] => return None,
+            [one] => tr!("step.label.delete", n = 1, step = dims::shape_name(&self.entities, one)),
+            _ => tr!("sketch.menu.delete", n = ids.len()),
+        };
+        self.entities.retain(|e| !e.get("id").and_then(Value::as_str).is_some_and(|id| ids.iter().any(|i| i == id)));
+        for id in &ids {
+            self.drop_constraints_on(id);
+        }
         self.resolve(false);
-        Some(tr!("step.label.delete", n = 1, step = name))
+        Some(label)
     }
 
     /// Drops every constraint naming the shape `base` or one of its sides.

@@ -260,7 +260,7 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        let label = e.click(p, ppm);
+        let label = e.click_with(p, ppm, window.modifiers().shift);
         self.sketch_notice(cx);
         if let Some(label) = label {
             self.commit_sketch(label, cx);
@@ -547,7 +547,7 @@ impl Viewport {
     /// The sketch's name, its armed tool's command and whether new shapes are construction, None while not sketching.
     pub fn sketch_rail(&self) -> Option<(String, Option<&'static str>, bool)> {
         let e = self.sketch.as_ref()?;
-        let selected = e.selected.as_ref().is_some_and(|s| e.is_construction(s.split('~').next().unwrap_or(s)));
+        let selected = !e.selected.is_empty() && e.selected_bases().iter().all(|s| e.is_construction(s));
         Some((e.name.clone(), e.tool.action(), e.construction || selected))
     }
 
@@ -592,7 +592,7 @@ impl Viewport {
 
     pub fn select_sketch_shape(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| {
-            e.selected = id;
+            e.selected = id.into_iter().collect();
             None
         });
     }
@@ -813,7 +813,7 @@ impl Viewport {
             .collect();
         let picked = e.picked();
         let color_of = |id: &str| {
-            let sel = [&e.selected, &e.first].into_iter().flatten().any(|s| s.split('~').next() == Some(id))
+            let sel = e.selected.iter().chain(&e.first).any(|s| s.split('~').next() == Some(id))
                 || picked.iter().any(|p| p == id);
             if e.hot.as_deref().is_some_and(|h| h.split('~').next() == Some(id)) && !sel {
                 HOT
