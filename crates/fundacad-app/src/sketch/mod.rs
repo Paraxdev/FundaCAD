@@ -9,6 +9,7 @@ pub mod glyphs;
 pub mod grid;
 pub mod modify;
 pub mod palette;
+pub mod picks;
 pub mod plane;
 pub mod regions;
 pub mod relations;
@@ -163,6 +164,8 @@ pub struct Editor {
     pub reference: bool,
     /// A constraint tool's or Fillet's first pick.
     pub first: Option<String>,
+    /// The point picks of Coincident, Midpoint and Symmetric so far, as (shape, point index).
+    pub points: Vec<(String, i64)>,
     /// The number a modify tool is waiting for, as typed so far.
     pub entry: Option<String>,
     pub offset: Option<tools::OffsetPick>,
@@ -285,6 +288,7 @@ impl Editor {
             snap_grid: true,
             reference: false,
             first: None,
+            points: Vec::new(),
             entry: None,
             offset: None,
             offset_chain: true,
@@ -368,6 +372,7 @@ impl Editor {
         self.tool = tool;
         self.clicks.clear();
         self.first = None;
+        self.points.clear();
         self.selected = None;
         self.hot = None;
         self.cancel_modify();
@@ -379,6 +384,7 @@ impl Editor {
             dragging: self.drag.is_some(),
             pending: !self.clicks.is_empty()
                 || self.first.is_some()
+                || !self.points.is_empty()
                 || self.entry.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
             selection: self.selected.is_some(),
@@ -402,6 +408,7 @@ impl Editor {
             escape::Action::CancelPending => {
                 self.clicks.clear();
                 self.first = None;
+                self.points.clear();
                 self.cancel_modify();
             }
             escape::Action::ClearSelection => self.selected = None,
@@ -483,6 +490,7 @@ impl Editor {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.dimension(&id)
             }
+            Tool::Constrain(kind) if picks::KINDS.contains(&kind) => self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm),
             Tool::Constrain(kind) => {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.rule_pick(kind, id)

@@ -946,6 +946,12 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             v.update(cx, |v, cx| v.sketch_do(cx, |e| e.rule_key(kind)))
         });
     }
+    for &kind in crate::sketch::picks::KINDS {
+        let v = viewport.clone();
+        commands::register(cx, kind, Label::Key(crate::sketch::picks::label(kind)), Group::Sketch, move |_, cx| {
+            v.update(cx, |v, cx| v.sketch_do(cx, |e| e.pick_key(kind)))
+        });
+    }
     let v = viewport.clone();
     commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
         v.update(cx, |v, cx| v.sketch_do(cx, Editor::delete_selected));
