@@ -137,3 +137,26 @@ fn a_lit_row_goes_dark_when_the_pointer_leaves_the_menu_and_a_lit_menu_can_be_cl
         assert!(overlay.read(cx).menu.is_some(), "a plain menu is left alone");
     });
 }
+
+#[test]
+fn a_flyout_outlasts_a_sibling_hover_until_nothing_hovers_or_opens_in_between() {
+    use super::menu::{At, OpenMenu};
+    use gpui::{point, px};
+
+    let mut m =
+        OpenMenu::new(vec![row("a", false), row("b", false), row("c", false)], At::Point(point(px(0.), px(0.))));
+    assert!(m.sibling_hover(1).is_none(), "no flyout, nothing to hold");
+    m.active = Some(0);
+    m.sub = Some((0, None));
+    let held = m.sibling_hover(1).expect("a sibling row schedules the close");
+    assert_eq!((m.active, m.sub), (Some(1), Some((0, None))), "lit now, the flyout stays");
+    assert!(m.sibling_hover(1).is_none(), "moving within the row does not restart the wait");
+    assert!(m.close_held(held));
+    assert_eq!(m.sub, None);
+
+    m.sub = Some((0, None));
+    let held = m.sibling_hover(2).unwrap();
+    m.close_gen += 1;
+    assert!(!m.close_held(held), "a hover in between cancels it");
+    assert_eq!(m.sub, Some((0, None)));
+}

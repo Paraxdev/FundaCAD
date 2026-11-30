@@ -9,7 +9,6 @@ pub(super) mod widgets;
 
 use std::time::{Duration, Instant};
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::tooltip::Tooltip;
 
@@ -154,7 +153,9 @@ impl Shell {
         let grid_label = units::fmt_length(vp.grid_step_mm(), unit);
         let mode = vp.display().view_mode;
 
-        let grid = div()
+        let grid_open = self.view_ctl.is_open(Pop::Grid);
+        let (raised, wash, dim, hot) = (t.raised, t.accent_wash, t.text_dim, t.accent_hot);
+        let grid_el = div()
             .id("grid")
             .h(px(32.))
             .flex()
@@ -166,15 +167,16 @@ impl Shell {
             .text_size(px(FS_MICRO))
             .font_weight(W_SEMIBOLD)
             .cursor_pointer()
-            .text_color(if self.view_ctl.is_open(Pop::Grid) { t.accent_hot } else { t.text_dim })
-            .when(self.view_ctl.is_open(Pop::Grid), |d| d.bg(t.accent_wash))
-            .hover(|s| s.bg(t.raised))
             .tooltip(|window, cx| Tooltip::new("Grid and units").build(window, cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_ctl.toggle(Pop::Grid, Instant::now());
                 cx.notify();
             }))
             .child(grid_label.replace(' ', ""));
+        let grid = motion::hover("grid-bg", grid_el, move |d, m| {
+            d.bg(mix(mix(Rgb::TRANSPARENT, raised, m.hover * (1. - m.on)), wash, m.on)).text_color(mix(dim, hot, m.on))
+        })
+        .on(grid_open);
 
         let me = cx.entity();
         let anchored = |button: AnyElement, pop: Pop, body: Option<Vec<AnyElement>>| {
@@ -432,8 +434,8 @@ fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) ->
         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
 }
 
-fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> Stateful<Div> {
-    crate::ui::text(t, crate::theme::FS_BODY)
+fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> motion::Transition<Stateful<Div>> {
+    let el = crate::ui::text(t, crate::theme::FS_BODY)
         .id(id)
         .flex()
         .items_center()
@@ -442,7 +444,7 @@ fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) ->
         .px(px(S_2))
         .rounded(px(6.))
         .cursor_pointer()
-        .hover(|s| s.bg(t.hover_wash))
         .child(icon(glyph, 18., t.text_dim))
-        .child(label.to_string())
+        .child(label.to_string());
+    motion::hover_bg(id, el, Rgb::TRANSPARENT, t.hover_wash)
 }

@@ -405,6 +405,30 @@ pub fn read_os_contrast() -> bool {
     false
 }
 
+/// Whether the OS asks for less motion, `prefers-reduced-motion: reduce`, which Windows reports as client area
+/// animations being off.
+#[cfg(windows)]
+pub fn read_os_reduces_motion() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut animate: i32 = 1;
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut animate as *mut i32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && animate == 0
+}
+
+#[cfg(not(windows))]
+pub fn read_os_reduces_motion() -> bool {
+    false
+}
+
 /// HCF_HIGHCONTRASTON in a HIGHCONTRAST's dwFlags.
 fn high_contrast_on(flags: u32) -> bool {
     flags & 1 != 0

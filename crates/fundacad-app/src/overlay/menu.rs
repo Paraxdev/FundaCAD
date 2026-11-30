@@ -87,11 +87,34 @@ pub struct OpenMenu {
     pub sub: Option<(usize, Option<usize>)>,
     /// Told the top level row the pointer or the keys are on, and None once the menu closes.
     pub on_active: Option<OnActive>,
+    /// Bumped by each hover, so a close scheduled by an earlier one lets go.
+    pub close_gen: u64,
 }
 
 impl OpenMenu {
     pub fn new(rows: Vec<MenuRow>, at: At) -> Self {
-        Self { rows, at, active: None, sub: None, on_active: None }
+        Self { rows, at, active: None, sub: None, on_active: None, close_gen: 0 }
+    }
+
+    /// A plain row hovered while a flyout is open: hover intent, the row lights now and the flyout waits for
+    /// `T_SUB_CLOSE`, since a diagonal move toward it crosses the rows between. Returns what the close is held to.
+    pub(super) fn sibling_hover(&mut self, row: usize) -> Option<(u64, Option<(usize, Option<usize>)>)> {
+        self.sub?;
+        if self.active == Some(row) {
+            return None;
+        }
+        self.active = Some(row);
+        self.close_gen += 1;
+        Some((self.close_gen, self.sub))
+    }
+
+    /// The flyout closes if nothing hovered or opened since `sibling_hover` handed out `held`.
+    pub(super) fn close_held(&mut self, held: (u64, Option<(usize, Option<usize>)>)) -> bool {
+        let stale = self.close_gen != held.0 || self.sub != held.1;
+        if !stale {
+            self.sub = None;
+        }
+        !stale
     }
 }
 
@@ -317,6 +340,24 @@ impl Overlay {
     /// `sub` is None for a plain row, Some for a submenu row or a row inside it.
     fn hover_row(&mut self, row: usize, sub: Option<Option<usize>>, cx: &mut Context<Self>) {
         let Some(m) = &mut self.menu else { return };
+        if sub.is_none() && m.sub.is_some() {
+            let before = m.active;
+            if let Some(held) = m.sibling_hover(row) {
+                cx.notify();
+                self.tell_active(before, cx);
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(crate::theme::T_SUB_CLOSE).await;
+                    let _ = this.update(cx, |o, cx| {
+                        if o.menu.as_mut().is_some_and(|m| m.close_gen == held.0 && m.close_held(held)) {
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+            return;
+        }
+        m.close_gen += 1;
         let (active, open) = match sub {
             None => (Some(row), None),
             Some(inner) => (Some(row), Some((row, inner))),
