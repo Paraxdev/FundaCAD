@@ -273,7 +273,7 @@ fn calibrating_scales_about_the_first_point() {
     let ua = plane_to_image(&r, a);
     let ub = plane_to_image(&r, b);
     assert!(near(image_to_plane(&after, ua), [0., 0.]), "the first point stays put");
-    assert!((image_to_plane(&after, ub) - image_to_plane(&after, ua)).length() - 50. < 1e-9);
+    assert!(((image_to_plane(&after, ub) - image_to_plane(&after, ua)).length() - 50.).abs() < 1e-9);
 }
 
 #[test]
@@ -327,4 +327,20 @@ fn a_decoded_picture_carries_its_levels() {
     let p = decode::pixels(&png(5, 3)).unwrap();
     let sizes: Vec<(u32, u32)> = p.mips.iter().map(|l| (l.width, l.height)).collect();
     assert_eq!(sizes, [(2, 1), (1, 1)]);
+}
+
+#[test]
+fn calibrating_a_turned_and_flipped_image_keeps_the_first_point_and_sets_the_distance() {
+    for (angle, fx, fy) in [(37., false, false), (-120., true, false), (90., true, true), (200., false, true)] {
+        let mut r = placed(60., [300., 200.], angle, fx, fy);
+        r.at = [12., -4.];
+        let (ua, ub) = (DVec2::new(0.2, 0.3), DVec2::new(0.9, 0.7));
+        let (a, b) = (image_to_plane(&r, ua), image_to_plane(&r, ub));
+        let (at, width) = calibrate(&r, a, b, 75.).unwrap();
+        let mut after = r.clone();
+        after.at = at;
+        after.width = width;
+        assert!(near(image_to_plane(&after, ua), a.into()), "{angle} {fx} {fy}");
+        assert!((image_to_plane(&after, ub).distance(image_to_plane(&after, ua)) - 75.).abs() < 1e-9);
+    }
 }

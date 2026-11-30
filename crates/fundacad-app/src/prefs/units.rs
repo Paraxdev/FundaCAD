@@ -71,13 +71,28 @@ impl Unit {
 }
 
 /// A typed length in mm: a number in `unit`, or one with its own unit written after it, as "4 in". None when it is
-/// not a finite number.
+/// not a finite number. A lone decimal comma reads as a point, as FundaCAD 1's canonicalTyping, except before exactly
+/// three digits, where "1,000" is refused rather than guessed.
 pub fn parse_length(text: &str, unit: Unit) -> Option<f64> {
-    let t = text.trim();
+    let t = decimal_comma(text.trim())?;
+    let t = t.as_str();
     let written = [("mm", 1.), ("cm", 10.), ("in", 25.4), ("\"", 25.4), ("m", 1000.)];
     let (num, factor) =
         written.iter().find_map(|(u, f)| t.strip_suffix(u).map(|n| (n, *f))).unwrap_or((t, unit.factor()));
     num.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v * factor)
+}
+
+fn decimal_comma(t: &str) -> Option<String> {
+    let Some(at) = t.find(',') else { return Some(t.to_owned()) };
+    if t.contains('.') || t.rfind(',') != Some(at) {
+        return None;
+    }
+    let (whole, rest) = (&t[..at], &t[at + 1..]);
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if !whole.ends_with(|c: char| c.is_ascii_digit()) || digits == 0 || digits == 3 {
+        return None;
+    }
+    Some(format!("{whole}.{rest}"))
 }
 
 pub fn current() -> Unit {
