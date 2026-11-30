@@ -3,6 +3,7 @@ mod blend;
 mod blur;
 mod camera;
 mod choice;
+mod clip;
 mod context;
 mod datums;
 mod demo;
@@ -506,6 +507,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
+        clip::set_content(&self.scene, self.stress_aabb());
         if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {
@@ -941,6 +943,10 @@ impl Viewport {
         let same = |cam: &Camera, a: Vec3| {
             cam.pixel(a, Vec2::new(w, h)).is_some_and(|p| (p - cursor).abs().max_element() < 0.5)
         };
+        // FundaCAD 1's takeInput: an orbit easing on after its release stops where it is shown.
+        if self.nav.is_none() {
+            self.motion.halt_orbit(&self.camera);
+        }
         if hit.is_some() && self.motion.zoom_starts(|a| same(&self.camera, a)) {
             self.motion.reseat_on(&mut self.camera, anchor);
         }
