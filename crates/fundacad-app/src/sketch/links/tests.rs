@@ -53,13 +53,13 @@ fn construction_carries_over_and_native_shapes_are_left_alone() {
 #[test]
 fn break_link_frees_the_selected_projection_and_keeps_its_constraints() {
     let mut e = editor();
-    e.selected = Some("p1".into());
+    e.selected = vec!["p1".into()];
     assert_eq!(e.break_link().as_deref(), Some("Break Link"));
     let p1 = e.entities.iter().find(|x| x["id"] == "p1").unwrap();
     assert_eq!(p1["type"], "line");
     assert!(p1.get("source").is_none());
     assert_eq!(e.constraints.len(), 1);
-    assert_eq!(e.selected.as_deref(), Some("p1"));
+    assert_eq!(e.single().as_deref(), Some("p1"));
     assert!(e.solved.ok);
     assert_eq!(e.break_link(), None, "already native");
 }
@@ -68,7 +68,7 @@ fn break_link_frees_the_selected_projection_and_keeps_its_constraints() {
 fn break_link_does_nothing_without_a_projected_selection() {
     let mut e = editor();
     assert_eq!(e.break_link(), None);
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     assert_eq!(e.break_link(), None);
     assert_eq!(e.entities[1]["type"], "projected");
 }
@@ -81,7 +81,7 @@ fn a_freed_line_takes_horizontal_where_the_projection_refused_it() {
     e.rule_key("horizontal");
     assert_eq!(e.click(glam::DVec2::new(10.0, 30.0), 10.0), None);
     e.set_tool(crate::sketch::Tool::Select);
-    e.selected = Some("p1".into());
+    e.selected = vec!["p1".into()];
     e.break_link();
     assert!(e.rule_key("horizontal").is_some());
 }

@@ -51,14 +51,14 @@ pub fn break_links(entities: &mut [Value], ids: &[&str]) -> usize {
 }
 
 impl Editor {
-    /// The projected shapes Break Link would free, the selected one when it is projected.
+    /// The projected shapes Break Link would free, the selected ones that are projected.
     pub fn linked_selection(&self) -> Vec<String> {
-        let Some(sel) = self.selected.as_deref() else { return Vec::new() };
-        let base = sel.split('~').next().unwrap_or(sel);
-        let projected = self.entities.iter().any(|e| {
-            e.get("id").and_then(Value::as_str) == Some(base) && e.get("type").and_then(Value::as_str) == Some("projected")
-        });
-        if projected { vec![base.to_string()] } else { Vec::new() }
+        let projected = |id: &str| {
+            self.entities.iter().any(|e| {
+                e.get("id").and_then(Value::as_str) == Some(id) && e.get("type").and_then(Value::as_str) == Some("projected")
+            })
+        };
+        self.selected_bases().into_iter().filter(|id| projected(id)).collect()
     }
 
     /// Break Link on the selection, the undo label when it freed anything. The selection stays, the shape still
