@@ -142,6 +142,7 @@ impl RefGpu {
             label: Some("reference image"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         Self { pipeline, layout, sampler, textures: HashMap::new() }
@@ -152,24 +153,26 @@ impl RefGpu {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("reference image"),
             size,
-            mip_level_count: 1,
+            mip_level_count: 1 + rgba.mips.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &rgba.data,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(rgba.width * 4), rows_per_image: None },
-            size,
-        );
+        for (level, l) in std::iter::once(rgba).chain(&rgba.mips).enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &l.data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(l.width * 4), rows_per_image: None },
+                wgpu::Extent3d { width: l.width, height: l.height, depth_or_array_layers: 1 },
+            );
+        }
         let view = texture.create_view(&Default::default());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("reference image"),

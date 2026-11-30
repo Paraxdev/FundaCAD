@@ -300,3 +300,31 @@ fn a_cursor_ray_meets_a_tilted_plane_in_its_own_frame() {
     assert_eq!(ray_on_plane(&xz, Vec3::new(0., 50., 0.), Vec3::new(1., 0., 0.)), None, "along the plane");
     assert_eq!(ray_on_plane(&xz, Vec3::new(0., 50., 0.), Vec3::new(0., 1., 0.)), None, "away from it");
 }
+
+#[test]
+fn the_mip_chain_halves_down_to_one_pixel_and_averages_in_linear_light() {
+    use super::mips::{chain, half};
+    let checker: Vec<u8> =
+        (0..4 * 6).flat_map(|i| if (i % 4 + i / 4) % 2 == 0 { [255; 4] } else { [0, 0, 0, 255] }).collect();
+    let base = decode::Rgba { width: 4, height: 6, data: checker, mips: Vec::new() };
+    let sizes: Vec<(u32, u32)> = chain(&base).iter().map(|l| (l.width, l.height)).collect();
+    assert_eq!(sizes, [(2, 3), (1, 1)]);
+    let grey = half(&base);
+    assert_eq!(&grey.data[..4], &[188, 188, 188, 255], "half white in linear light is sRGB 188, not 128");
+    let alone = decode::Rgba { width: 1, height: 1, data: vec![9; 4], mips: Vec::new() };
+    assert!(chain(&alone).is_empty());
+}
+
+#[test]
+fn a_transparent_pixel_does_not_bleed_its_colour_into_the_level_below() {
+    let data = [[255, 0, 0, 255], [0, 255, 0, 0], [255, 0, 0, 255], [0, 255, 0, 0]].concat();
+    let l = super::mips::half(&decode::Rgba { width: 2, height: 2, data, mips: Vec::new() });
+    assert_eq!(l.data, [255, 0, 0, 128]);
+}
+
+#[test]
+fn a_decoded_picture_carries_its_levels() {
+    let p = decode::pixels(&png(5, 3)).unwrap();
+    let sizes: Vec<(u32, u32)> = p.mips.iter().map(|l| (l.width, l.height)).collect();
+    assert_eq!(sizes, [(2, 1), (1, 1)]);
+}
