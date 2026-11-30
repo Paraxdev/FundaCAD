@@ -18,6 +18,7 @@ mod motion;
 mod overlay;
 mod plastic;
 mod prefs;
+mod refimage;
 mod plugins;
 mod recovery;
 mod ribbon;
