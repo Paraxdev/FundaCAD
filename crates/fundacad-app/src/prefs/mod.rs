@@ -199,12 +199,16 @@ pub fn theme_settings() -> theme::Settings {
 }
 
 /// Applies a theme change and stores it.
+/// Animations are stored only when they change, so an unset key keeps following the OS.
 pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
+    let motion = theme::state(cx).settings().motion;
     theme::update(cx, |s, _| f(s));
     let s = theme::state(cx).settings().clone();
     settings::write(THEME_KEY, &s.choice);
     settings::write(CONTRAST_KEY, &contrast_id(s.contrast));
-    settings::write(ANIMATIONS_KEY, &if s.motion { "on" } else { "off" });
+    if s.motion != motion {
+        settings::write(ANIMATIONS_KEY, &if s.motion { "on" } else { "off" });
+    }
     settings::write(TARGETS_KEY, &s.large_targets);
 }
 

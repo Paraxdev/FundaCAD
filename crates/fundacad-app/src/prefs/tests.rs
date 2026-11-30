@@ -32,3 +32,15 @@ fn animations_never_set_follow_the_os_and_a_stored_choice_wins() {
     assert_eq!([motion(None, true), motion(None, false), motion(Some("??"), true)], [false, true, false]);
     assert_eq!([motion(Some("on"), true), motion(Some("off"), false)], [true, false]);
 }
+
+#[test]
+fn a_theme_change_leaves_animations_unstored_and_only_the_toggle_stores_them() {
+    let app = gpui::TestAppContext::single();
+    app.update(|cx| {
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        super::set_theme(cx, |s| s.contrast = Contrast::More);
+        assert_eq!(crate::settings::read::<String>(super::ANIMATIONS_KEY), None);
+        super::set_theme(cx, |s| s.motion = !s.motion);
+        assert!(crate::settings::read::<String>(super::ANIMATIONS_KEY).is_some());
+    });
+}

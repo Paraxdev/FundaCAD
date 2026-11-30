@@ -1,6 +1,7 @@
 //! One menu piece for the menu bar and every right click menu, FundaCAD 1's ui/Menu.vue and _menu.scss.
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -87,13 +88,20 @@ pub struct OpenMenu {
     pub sub: Option<(usize, Option<usize>)>,
     /// Told the top level row the pointer or the keys are on, and None once the menu closes.
     pub on_active: Option<OnActive>,
-    /// Bumped by each hover, so a close scheduled by an earlier one lets go.
+    /// Bumped by each hover, so a close scheduled by an earlier one lets go. Drawn from one counter for every
+    /// menu, so a timer left by a closed menu never matches a new one.
     pub close_gen: u64,
+    pub pointer_in: bool,
+}
+
+fn next_gen() -> u64 {
+    static GEN: AtomicU64 = AtomicU64::new(0);
+    GEN.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl OpenMenu {
     pub fn new(rows: Vec<MenuRow>, at: At) -> Self {
-        Self { rows, at, active: None, sub: None, on_active: None, close_gen: 0 }
+        Self { rows, at, active: None, sub: None, on_active: None, close_gen: next_gen(), pointer_in: false }
     }
 
     /// A plain row hovered while a flyout is open: hover intent, the row lights now and the flyout waits for
@@ -104,15 +112,23 @@ impl OpenMenu {
             return None;
         }
         self.active = Some(row);
-        self.close_gen += 1;
+        self.hold_off();
         Some((self.close_gen, self.sub))
     }
 
-    /// The flyout closes if nothing hovered or opened since `sibling_hover` handed out `held`.
+    pub(super) fn hold_off(&mut self) {
+        self.close_gen = next_gen();
+    }
+
+    /// The flyout closes if nothing hovered or opened since `sibling_hover` handed out `held`, and the lit row goes
+    /// dark with it when the pointer has left the menu meanwhile.
     pub(super) fn close_held(&mut self, held: (u64, Option<(usize, Option<usize>)>)) -> bool {
         let stale = self.close_gen != held.0 || self.sub != held.1;
         if !stale {
             self.sub = None;
+            if !self.pointer_in {
+                self.active = None;
+            }
         }
         !stale
     }
@@ -253,6 +269,9 @@ impl Overlay {
         let mut card = card(t)
             .id("menu-card")
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if let Some(m) = &mut this.menu {
+                    m.pointer_in = *over;
+                }
                 if !*over {
                     this.pointer_left(cx);
                 }
@@ -270,7 +289,11 @@ impl Overlay {
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
                     let el = row_element(t, ("row", i), &item.label, item.hint.clone(), item.checked, item.disabled)
-                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(i, None, cx)))
+                        .when(!item.disabled, |el| {
+                            el.on_mouse_move(
+                                cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(i, None, cx)),
+                            )
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
                     lit(t, ("row-lit", i), active && !item.disabled, el).into_any_element()
                 }
@@ -307,7 +330,11 @@ impl Overlay {
         active: Option<usize>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut card = card(t).ml(px(4.));
+        let mut card = card(t).ml(px(4.)).on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
+            if let Some(m) = &mut this.menu {
+                m.hold_off();
+            }
+        }));
         for (j, row) in rows.iter().enumerate() {
             card = card.child(match row {
                 MenuRow::Item(item) => {
@@ -348,8 +375,11 @@ impl Overlay {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(crate::theme::T_SUB_CLOSE).await;
                     let _ = this.update(cx, |o, cx| {
-                        if o.menu.as_mut().is_some_and(|m| m.close_gen == held.0 && m.close_held(held)) {
+                        let Some(m) = &mut o.menu else { return };
+                        let before = m.active;
+                        if m.close_held(held) {
                             cx.notify();
+                            o.tell_active(before, cx);
                         }
                     });
                 })
@@ -357,7 +387,7 @@ impl Overlay {
             }
             return;
         }
-        m.close_gen += 1;
+        m.hold_off();
         let (active, open) = match sub {
             None => (Some(row), None),
             Some(inner) => (Some(row), Some((row, inner))),
