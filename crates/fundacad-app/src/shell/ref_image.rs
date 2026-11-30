@@ -557,6 +557,16 @@ impl Shell {
                     this.set_ref(&eye_id, change("hidden", json!(!hidden)), None, cx);
                 }));
         let on = selected == Some(r.id.as_str());
+        let name = r.name.clone();
+        let label = self.rename_box(t, &rename_key(&r.id), cx).unwrap_or_else(|| {
+            text(t, FS_BODY)
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(if hidden { t.text_mute } else { t.text_dim })
+                .child(r.name.clone())
+                .into_any_element()
+        });
         let row = div()
             .id(SharedString::from(format!("ref-row-{}", r.id)))
             .flex_none()
@@ -572,19 +582,18 @@ impl Shell {
                 let tip = t_("refImage.missingTip");
                 d.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                if ev.click_count() >= 2 {
+                    this.viewport.update(cx, |v, cx| v.select_ref_image(Some(row_id.clone()), cx));
+                    let target = crate::items::Rename::RefImage(row_id.clone());
+                    this.begin_rename(&rename_key(&row_id), target, name.clone(), window, cx);
+                    return;
+                }
                 let next = (!on).then(|| row_id.clone());
                 this.viewport.update(cx, |v, cx| v.select_ref_image(next, cx));
             }))
             .child(icon("refImage", 14., t.text_dim))
-            .child(
-                text(t, FS_BODY)
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(if hidden { t.text_mute } else { t.text_dim })
-                    .child(r.name.clone()),
-            )
+            .child(label)
             .when(missing, |d| {
                 d.child(text(t, FS_MICRO).flex_none().text_color(t.text_mute).child(t_("refImage.missing")))
             })
@@ -594,6 +603,10 @@ impl Shell {
         row_bg(SharedString::from(format!("ref-row-bg-{}", r.id)), row, on, t.hover_wash, t.accent_wash)
             .into_any_element()
     }
+}
+
+fn rename_key(id: &str) -> String {
+    format!("refImage:{id}")
 }
 
 fn t_(key: &str) -> String {

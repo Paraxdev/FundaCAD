@@ -162,3 +162,15 @@ fn showing_what_is_shown_writes_nothing() {
     set_visibility(&mut d, Category::Sketches, &changes(&[("s1", false)]), &HashMap::new()).unwrap();
     assert_eq!(d, before);
 }
+
+#[test]
+fn a_reference_image_rename_writes_its_name_and_ignores_a_blank_one() {
+    let mut d = doc();
+    d.insert("referenceImages".into(), json!([{"id": "ri1", "name": "a.png", "image": "0".repeat(32), "keep": 1}]));
+    rename(&mut d, &Rename::RefImage("ri1".into()), "  Mat ").unwrap();
+    assert_eq!(d["referenceImages"][0]["name"], "Mat");
+    assert_eq!(d["referenceImages"][0]["keep"], 1);
+    rename(&mut d, &Rename::RefImage("ri1".into()), " ").unwrap();
+    assert_eq!(d["referenceImages"][0]["name"], "Mat");
+    assert!(rename(&mut d, &Rename::RefImage("gone".into()), "x").is_err());
+}
