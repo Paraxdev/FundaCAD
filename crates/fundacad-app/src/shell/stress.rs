@@ -1,0 +1,579 @@
+//! FundaCAD 1's StressPanel.vue: the floating Stress panel with its Set up and Results steps, run by the engine's
+//! `stress` op on the document as built. The study is the document's `stress` key, read when the panel opens and saved
+//! as one undo step when it runs.
+
+mod model;
+mod results;
+mod setup;
+#[cfg(test)]
+mod tests;
+mod verdict;
+
+use std::collections::HashMap;
+
+use fundacad_client::{Answer, Doc};
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use serde_json::{json, Value};
+
+use super::inspect::button;
+use super::params::place::RIGHT_CLEAR;
+use super::view_controls::widgets;
+use crate::commands::{register, Group};
+use crate::i18n::{self, Label};
+use crate::motion::glass_in;
+use crate::overlay::{self, Toast};
+use crate::selection::{Pick, PickKind};
+use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::ui::{icon_button, solid_card, text};
+use crate::viewport::Viewport;
+use model::{FaceSet, Setup};
+use verdict::{format_result, panel_message, sentence, ResultView};
+
+/// _stress.scss `.stress-panel` width.
+const PANEL_W: f32 = 340.;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Step {
+    #[default]
+    Setup,
+    Results,
+}
+
+/// A support or a load, by its row id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Support(u32),
+    Load(u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Force(u32),
+    Pressure(u32),
+    Custom(u32, usize),
+    E,
+    Nu,
+    Yield,
+    Density,
+    Size,
+}
+
+struct Field {
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
+/// What the last Run sent: its setup and the model it ran on, to tell when either has changed since.
+struct Ran {
+    setup: Setup,
+    model: Value,
+}
+
+pub struct StressPanel {
+    viewport: Entity<Viewport>,
+    open: bool,
+    step: Step,
+    setup: Option<Setup>,
+    /// The document's `stress` value the setup was last read from or saved as.
+    loaded: Option<Value>,
+    /// The viewport's count of documents opened when the setup was read.
+    opened: u64,
+    fields: HashMap<Key, Field>,
+    more_open: bool,
+    details_open: bool,
+    running: bool,
+    ticket: u64,
+    task: Option<Task<()>>,
+    error: Option<String>,
+    result: Option<ResultView>,
+    ran: Option<Ran>,
+    _escape: Subscription,
+}
+
+struct Panel(Entity<StressPanel>);
+
+impl Global for Panel {}
+
+/// The parts of the document a result depends on, the study itself left out.
+fn model_of(doc: Option<&Doc>) -> Value {
+    let get = |k: &str| doc.and_then(|d| d.get(k)).cloned().unwrap_or(Value::Null);
+    json!([get("features"), get("parameters"), get("rollback"), get("suppressed")])
+}
+
+fn shown_num(v: f64, mark: char) -> String {
+    if v.is_finite() {
+        i18n::show_stored(&format!("{v}"), mark)
+    } else {
+        String::new()
+    }
+}
+
+/// A typed number in a language that writes `mark`, NaN when it does not read as one.
+fn typed_num(s: &str, mark: char) -> f64 {
+    i18n::read_typed(s.trim(), mark)
+        .ok()
+        .and_then(|t| t.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(f64::NAN)
+}
+
+fn field_live(key: &Key, s: &Setup) -> bool {
+    match key {
+        Key::Force(id) | Key::Pressure(id) | Key::Custom(id, _) => s.loads.iter().any(|l| l.id == *id),
+        _ => true,
+    }
+}
+
+/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged.
+fn same_setup(a: &Setup, b: &Setup) -> bool {
+    a == b || format!("{a:?}") == format!("{b:?}")
+}
+
+fn with_panel(cx: &mut App, f: impl FnOnce(&mut StressPanel, &mut Context<StressPanel>)) {
+    if let Some(p) = cx.try_global::<Panel>().map(|p| p.0.clone()) {
+        p.update(cx, f);
+    }
+}
+
+pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    let v = viewport.clone();
+    let panel = cx.new(|cx| StressPanel::new(v, window, cx));
+    cx.set_global(Panel(panel));
+    register(cx, "stress", Label::Key("tool.stress"), Group::Tools, |_, cx| with_panel(cx, |p, cx| p.toggle(cx)));
+    register(cx, "stress.setup", Label::Text("Stress: Set up".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| p.show_step(Step::Setup, cx))
+    });
+    register(cx, "stress.results", Label::Text("Stress: Results".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| p.show_step(Step::Results, cx))
+    });
+    register(cx, "stress.run", Label::Text("Stress: Run".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| {
+            if p.open {
+                p.run(cx)
+            }
+        })
+    });
+}
+
+pub(super) fn view(cx: &App) -> Option<AnyView> {
+    cx.try_global::<Panel>().map(|p| p.0.clone().into())
+}
+
+impl StressPanel {
+    fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe_in(&viewport, window, |this, _, _, cx| {
+            if this.open {
+                this.load(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        let panel = cx.entity().downgrade();
+        let escape = cx.intercept_keystrokes(move |e, _, cx| {
+            if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+                let _ = panel.update(cx, |p, cx| {
+                    if p.open {
+                        p.close(cx);
+                    }
+                });
+            }
+        });
+        Self {
+            viewport,
+            open: false,
+            step: Step::Setup,
+            setup: None,
+            loaded: None,
+            opened: 0,
+            fields: HashMap::new(),
+            more_open: false,
+            details_open: false,
+            running: false,
+            ticket: 0,
+            task: None,
+            error: None,
+            result: None,
+            ran: None,
+            _escape: escape,
+        }
+    }
+
+    fn toggle(&mut self, cx: &mut Context<Self>) {
+        if self.open {
+            return self.close(cx);
+        }
+        if self.viewport.read(cx).doc().is_none() {
+            return overlay::toast(cx, Toast::info(i18n::t("tool.openDocumentFirst")));
+        }
+        self.open = true;
+        self.step = Step::Setup;
+        self.load(cx);
+        self.viewport.update(cx, |v, cx| v.open_card(None, cx));
+        cx.notify();
+    }
+
+    /// The setup and the last result stay for the next opening.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.open = false;
+        cx.notify();
+    }
+
+    fn show_step(&mut self, step: Step, cx: &mut Context<Self>) {
+        if step == Step::Results && self.result.is_none() {
+            return;
+        }
+        self.step = step;
+        cx.notify();
+    }
+
+    /// Reads the study again when the document's saved one is not the one the panel holds, or another document opened.
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let v = self.viewport.read(cx);
+        let saved = v.doc().and_then(|d| d.get("stress")).filter(|s| Setup::readable(s)).cloned();
+        let opened = v.opened();
+        let other_doc = opened != self.opened;
+        if self.setup.is_some() && !other_doc && saved == self.loaded {
+            return;
+        }
+        let first = v.bodies().first().map(|b| b.id.clone());
+        self.setup = Some(match &saved {
+            Some(s) => Setup::from_study(s),
+            None => Setup::new(first),
+        });
+        self.more_open = self.setup.as_ref().is_some_and(|s| s.size.is_some());
+        if other_doc {
+            self.ticket += 1;
+            self.running = false;
+            self.task = None;
+            self.result = None;
+            self.ran = None;
+            self.error = None;
+            self.step = Step::Setup;
+        }
+        self.loaded = saved;
+        self.opened = opened;
+        self.fields.clear();
+    }
+
+    fn edit(&mut self, f: impl FnOnce(&mut Setup), cx: &mut Context<Self>) {
+        if let Some(s) = self.setup.as_mut() {
+            f(s);
+            // A removed row's id comes back on the next row added, which must not inherit its typed text.
+            self.fields.retain(|k, _| field_live(k, s));
+            self.error = None;
+            cx.notify();
+        }
+    }
+
+    fn ready(&self) -> bool {
+        self.setup.as_ref().is_some_and(|s| s.request().is_ok())
+    }
+
+    fn run(&mut self, cx: &mut Context<Self>) {
+        let Some(setup) = self.setup.clone() else { return };
+        if self.running {
+            return;
+        }
+        let fields = match setup.request() {
+            Ok(f) => f,
+            Err(why) => {
+                self.error = Some(sentence(&why));
+                self.step = Step::Setup;
+                return cx.notify();
+            }
+        };
+        let Some(client) = self.viewport.read(cx).session_link(None).map(|l| l.client) else {
+            self.error = Some(i18n::t("tool.openDocumentFirst"));
+            return cx.notify();
+        };
+        let study = setup.to_study();
+        if self.loaded.as_ref() != Some(&study) {
+            let saved = study.clone();
+            let edited = self.viewport.update(cx, |v, cx| {
+                v.edit(
+                    move |d| {
+                        d.insert("stress".into(), saved.clone());
+                        Ok(())
+                    },
+                    cx,
+                )
+            });
+            match edited {
+                Ok(_) => self.loaded = Some(study),
+                Err(e) => log::warn!("stress: the study was not saved: {e}"),
+            }
+        }
+        let model = model_of(self.viewport.read(cx).doc());
+        let kinds: Vec<_> = setup.supports.iter().map(|s| s.kind).collect();
+        self.ticket += 1;
+        let ticket = self.ticket;
+        self.running = true;
+        self.error = None;
+        self.task = Some(cx.spawn(async move |this, cx| {
+            let answer = cx.background_spawn(async move { client.request_built("stress", fields) }).await;
+            let _ = this.update(cx, |p, cx| {
+                if p.ticket == ticket {
+                    p.answered(answer, Ran { setup, model }, &kinds, cx);
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    fn answered(&mut self, answer: Answer, ran: Ran, kinds: &[model::SupportKind], cx: &mut Context<Self>) {
+        self.running = false;
+        self.task = None;
+        match answer {
+            Ok(m) => match m.get("error") {
+                Some(e) => {
+                    let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
+                    self.error = Some(sentence(&panel_message(&msg)));
+                    self.step = Step::Setup;
+                }
+                None => {
+                    self.result = Some(format_result(&m, super::view_controls::units::unit(), kinds));
+                    self.ran = Some(ran);
+                    self.details_open = false;
+                    self.step = Step::Results;
+                }
+            },
+            Err(r) if r.cancelled => {}
+            Err(r) => {
+                self.error = Some(sentence(&panel_message(&r.message)));
+                self.step = Step::Setup;
+            }
+        }
+        cx.notify();
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = self.viewport.read(cx).session_link(None) {
+            link.client.cancel_requests();
+        }
+        self.ticket += 1;
+        self.running = false;
+        self.task = None;
+        cx.notify();
+    }
+
+    /// (model changed, setup changed) since the last Run.
+    fn stale(&self, cx: &App) -> (bool, bool) {
+        let Some(ran) = &self.ran else { return (false, false) };
+        let model = model_of(self.viewport.read(cx).doc()) != ran.model;
+        (model, !model && !self.setup.as_ref().is_some_and(|s| same_setup(s, &ran.setup)))
+    }
+
+    /// The faces selected in the view, on the study's body, as the row's faces.
+    fn use_selected(&mut self, target: Target, cx: &mut Context<Self>) {
+        let v = self.viewport.read(cx);
+        let picks: Vec<Pick> = v.selection().of(PickKind::Face).into_iter().cloned().collect();
+        let Some(setup) = self.setup.as_ref() else { return };
+        let Some(first) = picks.first() else {
+            self.error = Some("Select faces in the view first, then use them.".into());
+            return cx.notify();
+        };
+        let body = setup.body.clone().or_else(|| first.body().map(str::to_string));
+        let on: Vec<&Pick> = picks.iter().filter(|p| p.body() == body.as_deref()).collect();
+        if on.is_empty() {
+            self.error = Some("None of the selected faces are on the body analysed.".into());
+            return cx.notify();
+        }
+        let mesh = |id: &str| v.bodies().iter().find(|b| b.id == id).cloned();
+        let mut faces = FaceSet::default();
+        for p in on {
+            let (Some(sel), Pick::Face { body, face, .. }) = (p.selector(), p) else { continue };
+            faces.selectors.push(sel);
+            faces
+                .facings
+                .push(mesh(body).and_then(|b| model::mesh_facing(&b.positions, &b.indices, &b.face_ids, *face)));
+        }
+        self.edit(
+            move |s| {
+                s.body = body;
+                match target {
+                    Target::Support(id) => {
+                        s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.faces = faces.clone())
+                    }
+                    Target::Load(id) => s.loads.iter_mut().filter(|l| l.id == id).for_each(|l| l.faces = faces.clone()),
+                }
+            },
+            cx,
+        );
+    }
+
+    fn key_text(&self, key: &Key) -> String {
+        let Some(s) = &self.setup else { return String::new() };
+        let load = |id: u32| s.loads.iter().find(|l| l.id == id);
+        let mark = i18n::decimal_mark();
+        let shown_num = |v: f64| shown_num(v, mark);
+        match key {
+            Key::Force(id) => load(*id).map_or(String::new(), |l| shown_num(l.force)),
+            Key::Pressure(id) => load(*id).map_or(String::new(), |l| shown_num(l.pressure)),
+            Key::Custom(id, k) => load(*id).map_or(String::new(), |l| shown_num(l.custom[*k])),
+            Key::E => shown_num(s.custom.e),
+            Key::Nu => shown_num(s.custom.nu),
+            Key::Yield => shown_num(s.custom.yield_),
+            Key::Density => shown_num(s.custom.density),
+            Key::Size => s.size.map_or(String::new(), shown_num),
+        }
+    }
+
+    fn typed(&mut self, key: &Key, cx: &mut Context<Self>) {
+        let Some(text) = self.fields.get(key).map(|f| f.input.read(cx).value().to_string()) else { return };
+        let v = typed_num(&text, i18n::decimal_mark());
+        let key = key.clone();
+        self.edit(
+            move |s| {
+                let mut load = |id: u32, f: &mut dyn FnMut(&mut model::Load)| {
+                    s.loads.iter_mut().filter(|l| l.id == id).for_each(|l| f(l))
+                };
+                match key {
+                    Key::Force(id) => load(id, &mut |l| l.force = v),
+                    Key::Pressure(id) => load(id, &mut |l| l.pressure = v),
+                    Key::Custom(id, k) => load(id, &mut |l| l.custom[k] = v),
+                    Key::E => s.custom.e = v,
+                    Key::Nu => s.custom.nu = v,
+                    Key::Yield => s.custom.yield_ = v,
+                    Key::Density => s.custom.density = v,
+                    Key::Size => s.size = (!text.trim().is_empty()).then_some(v),
+                }
+            },
+            cx,
+        );
+    }
+
+    /// A number box, made on first draw from the setup's value.
+    fn field(
+        &mut self,
+        t: &Theme,
+        key: Key,
+        unit: Option<&str>,
+        w: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if !self.fields.contains_key(&key) {
+            let shown = self.key_text(&key);
+            let placeholder = if key == Key::Size { "auto" } else { "" };
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(shown).placeholder(placeholder));
+            let owner = key.clone();
+            let events = cx.subscribe_in(&input, window, move |this, _, e: &InputEvent, _, cx| {
+                if let InputEvent::Change = e {
+                    this.typed(&owner, cx);
+                }
+            });
+            self.fields.insert(key.clone(), Field { input, _events: events });
+        }
+        let input = self.fields[&key].input.clone();
+        let bad = self.key_text(&key).is_empty() && key != Key::Size && !input.read(cx).value().trim().is_empty();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .child(
+                div()
+                    .w(px(w))
+                    .h(px(26.))
+                    .px(px(S_2))
+                    .flex()
+                    .items_center()
+                    .rounded(px(R_MD))
+                    .squircle()
+                    .bg(t.field_bg)
+                    .border_1()
+                    .border_color(if bad { t.error } else { t.control_edge })
+                    .child(
+                        Input::new(&input)
+                            .appearance(false)
+                            .bordered(false)
+                            .focus_bordered(false)
+                            .text_size(px(FS_SMALL))
+                            .p_0(),
+                    ),
+            )
+            .children(unit.map(|u| text(t, FS_SMALL).text_color(t.text_mute).child(u.to_string())))
+    }
+
+    fn hint(&self) -> &'static str {
+        match self.step {
+            Step::Results if self.result.is_some() => "Results are linear and approximate.",
+            _ if self.ready() => "Ready, press Run.",
+            _ => "Give each support and load its faces, then Run.",
+        }
+    }
+}
+
+/// A caption over a list, with its count.
+fn caption(t: &Theme, label: &str, count: Option<usize>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .pt(px(S_2))
+        .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).text_color(t.text_dim).child(label.to_string()))
+        .children(count.map(|n| text(t, FS_SMALL).text_color(t.text_mute).child(n.to_string())))
+}
+
+impl Render for StressPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.open || self.setup.is_none() {
+            return div().into_any_element();
+        }
+        let t = cx.theme().clone();
+        let t = &t;
+        let stage_w = super::stage_w(window);
+        let width = PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
+        let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
+        let size = window.viewport_size();
+        let room = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.) - 2. * FLOAT_GAP;
+
+        let head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child("Stress"))
+            .child(
+                icon_button(t, "stress-close", "close", 24., 14., t.text_mute)
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+            );
+        let has_result = self.result.is_some();
+        let tabs = widgets::tab_bar(t)
+            .child(
+                widgets::tab(t, "stress-tab-setup", "Set up", self.step == Step::Setup)
+                    .on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Setup, cx))),
+            )
+            .child(
+                widgets::tab(t, "stress-tab-results", "Results", self.step == Step::Results)
+                    .when(!has_result, |d| d.opacity(0.45).cursor_default())
+                    .when(has_result, |d| d.on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Results, cx)))),
+            );
+        let body = match self.step {
+            Step::Results if has_result => self.results(t, cx).into_any_element(),
+            _ => self.setup_step(t, window, cx).into_any_element(),
+        };
+        let foot = (self.step == Step::Setup).then(|| {
+            let row = div().flex().items_center().justify_end().gap(px(S_2)).pt(px(S_1));
+            if self.running {
+                row.child(text(t, FS_SMALL).text_color(t.text_dim).child("Analysing\u{2026}")).child(
+                    button(t, "stress-cancel", "Cancel", false).on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                )
+            } else {
+                row.child(button(t, "stress-run", "Run", true).on_click(cx.listener(|this, _, _, cx| this.run(cx))))
+            }
+        });
+        let card = solid_card(t)
+            .bg(t.float_bg_solid)
+            .w(px(width))
+            .max_h(px(room.max(160.)))
+            .p(px(S_4))
+            .gap(px(S_2))
+            .child(head)
+            .child(tabs)
+            .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
+            .children(foot);
+        div().absolute().top(px(FLOAT_GAP)).right(px(right)).child(glass_in("stress-in", card)).into_any_element()
+    }
+}
