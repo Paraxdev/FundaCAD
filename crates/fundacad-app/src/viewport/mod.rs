@@ -14,6 +14,7 @@ mod gesture;
 mod gizmo;
 mod ground;
 mod highlight;
+pub mod inertia;
 pub mod inspecting;
 mod issues;
 pub mod look;
@@ -932,11 +933,17 @@ impl Viewport {
         let local = position - b.origin;
         let ndc = Vec2::new(local.x.as_f32() / w * 2.0 - 1.0, 1.0 - local.y.as_f32() / h * 2.0);
         let (o, d) = self.ray_at(position);
-        let anchor =
-            self.pick_ray(o, d).map_or_else(|| motion::zoom::plane_anchor(&self.camera, ndc, w / h), |h| h.point);
-        let (cam, cursor) = (&self.camera, Vec2::new(local.x.as_f32(), local.y.as_f32()));
-        let same = |a| cam.pixel(a, Vec2::new(w, h)).is_some_and(|p| (p - cursor).abs().max_element() < 0.5);
-        self.motion.zoom(cam, anchor, log, same);
+        let hit = self.pick_ray(o, d).map(|h| h.point);
+        let anchor = hit.unwrap_or_else(|| motion::zoom::plane_anchor(&self.camera, ndc, w / h));
+        let cursor = Vec2::new(local.x.as_f32(), local.y.as_f32());
+        let same = |cam: &Camera, a: Vec3| {
+            cam.pixel(a, Vec2::new(w, h)).is_some_and(|p| (p - cursor).abs().max_element() < 0.5)
+        };
+        if hit.is_some() && self.motion.zoom_starts(|a| same(&self.camera, a)) {
+            self.motion.reseat_on(&mut self.camera, anchor);
+        }
+        let cam = &self.camera;
+        self.motion.zoom(cam, anchor, log, |a| same(cam, a));
         cx.notify();
     }
 }
@@ -1002,7 +1009,7 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    this.nav = None;
+                    this.nav_release();
                     display::set_orbiting(this.orbiting());
                     cx.notify();
                     if !this.gesture_up(e.position, cx) {
@@ -1046,7 +1053,6 @@ impl Render for Viewport {
                     move |bounds, _, window, cx| {
                         let t = crate::theme::ActiveTheme::theme(cx);
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
-                        let axes = [t.axis_x, t.axis_y, t.axis_z].map(Hsla::from);
                         let accent = t.accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
@@ -1063,7 +1069,7 @@ impl Render for Viewport {
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }
-                            this.paint_gizmo(axes, hover, window);
+                            this.paint_gizmo(picked, hover, window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_blend(bounds, picked, window);

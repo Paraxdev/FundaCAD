@@ -8,6 +8,7 @@ use glam::Vec3;
 
 use super::camera::Camera;
 
+mod reseat;
 pub mod selection;
 pub mod zoom;
 #[cfg(test)]

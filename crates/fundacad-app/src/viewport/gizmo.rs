@@ -6,6 +6,9 @@
 #[path = "gizmo_tests.rs"]
 mod tests;
 
+#[path = "gizmo_feel.rs"]
+pub mod feel;
+
 use glam::{DQuat, DVec3, EulerRot, Vec2, Vec3};
 use gpui::{point, px, Context, Hsla, MouseMoveEvent, PathBuilder, Pixels, Point, Window};
 use serde_json::{json, Value};
@@ -13,11 +16,6 @@ use serde_json::{json, Value};
 use super::Viewport;
 use crate::tools;
 
-/// In screen pixels, as FundaCAD 1's transform gizmo.
-const ARROW: f32 = 68.0;
-const HEAD: f32 = 14.0;
-const RING: f32 = 46.0;
-const GRAB: f32 = 7.0;
 const RING_STEPS: usize = 48;
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 const NAMES: [&str; 3] = ["X", "Y", "Z"];
@@ -140,18 +138,6 @@ pub fn compose(f: &mut Value, pivot: DVec3, rot: DQuat, travel: DVec3) {
     }
 }
 
-/// A round drag step about ten pixels long, a tenth of it with Shift.
-pub fn step(world_per_px: f32, fine: bool) -> f64 {
-    let raw = (world_per_px as f64 * 10.0).max(1e-6);
-    let tens = 10f64.powf(raw.log10().floor());
-    let nice = [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * tens).find(|s| *s >= raw * 0.999).unwrap_or(raw);
-    if fine {
-        nice / 10.0
-    } else {
-        nice
-    }
-}
-
 fn snap(v: f64, step: f64) -> f64 {
     clean((v / step).round() * step)
 }
@@ -203,10 +189,10 @@ pub fn outline(kind: Kind, at: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3
         .into_iter()
         .map(|h| {
             let line = match h {
-                Handle::Arrow(k) => vec![at, at + AXES[k] * ARROW * world_per_px],
+                Handle::Arrow(k) => vec![at, at + AXES[k] * feel::arrow(kind).length * world_per_px],
                 Handle::Ring(k) => {
                     let (u, v) = (AXES[(k + 1) % 3], AXES[(k + 2) % 3]);
-                    let r = RING * world_per_px;
+                    let r = feel::RING * world_per_px;
                     (0..=RING_STEPS)
                         .map(|i| {
                             let a = i as f32 / RING_STEPS as f32 * std::f32::consts::TAU;
@@ -232,7 +218,7 @@ pub fn hit(shapes: &[(Handle, Vec<Vec2>)], p: Vec2) -> Option<Handle> {
     for (h, line) in shapes {
         let d = line.windows(2).map(|w| to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min);
         let d = if matches!(h, Handle::Arrow(_)) { d - 1.5 } else { d };
-        if d <= GRAB && best.is_none_or(|(b, _)| d < b) {
+        if d <= feel::grab(*h) && best.is_none_or(|(b, _)| d < b) {
             best = Some((d, *h));
         }
     }
@@ -430,7 +416,7 @@ pub fn outline_along(at: Vec3, normal: Vec3, world_per_px: f32) -> Vec<(Handle, 
     } else {
         2
     };
-    vec![(Handle::Arrow(k), vec![at, at + normal * ARROW * world_per_px])]
+    vec![(Handle::Arrow(k), vec![at, at + normal * feel::SHORT_ARROW * world_per_px])]
 }
 
 impl Viewport {
@@ -580,7 +566,7 @@ impl Viewport {
         let Some(kind) = kind(&drag.start) else { return false };
         let (handle, at) = (drag.handle, drag.at);
         let Some(reading) = self.gizmo_reading(kind, handle, at, e.position) else { return true };
-        let step = step(self.world_per_px(at).unwrap_or(0.1), e.modifiers.shift);
+        let step = feel::step(kind, self.world_per_px(at).unwrap_or(0.1), e.modifiers.shift);
         let Some(drag) = &mut self.gizmo.drag else { return true };
         let angular = matches!(handle, Handle::Ring(_)) || kind == Kind::Circular;
         drag.travel = if angular { drag.travel + wrap(reading - drag.last) } else { drag.travel + reading - drag.last };
@@ -610,18 +596,45 @@ impl Viewport {
         }
     }
 
-    pub(super) fn paint_gizmo(&mut self, axes: [Hsla; 3], hot: Hsla, window: &mut Window) {
+    /// `idle` and `hot` colour the one arrow along a normal, FundaCAD 1's accent handle; the move and pattern
+    /// handles keep their own colours.
+    pub(super) fn paint_gizmo(&mut self, idle: Hsla, hot: Hsla, window: &mut Window) {
         let Some((kind, _, at)) = self.gizmo_target() else { return };
         let Some(shapes) = self.gizmo_shapes(kind, at) else { return };
-        let lit = self.gizmo.drag.as_ref().map(|d| d.handle).or(self.gizmo.hover);
+        let grabbed = self.gizmo.drag.as_ref().map(|d| d.handle);
+        let lit = grabbed.or(self.gizmo.hover);
         let pt = |v: Vec2| point(px(v.x), px(v.y));
+        let look = feel::arrow(kind);
+        let along = kind.along_normal();
         for (h, line) in &shapes {
-            let (k, ring) = match h {
-                Handle::Arrow(k) => (*k, false),
-                Handle::Ring(k) => (*k, true),
+            let (width, color) = match *h {
+                Handle::Arrow(k) => {
+                    let color = match (lit == Some(*h), along) {
+                        (true, true) => hot,
+                        (true, false) => feel::hot(),
+                        (false, true) => idle,
+                        (false, false) => feel::axis(k),
+                    };
+                    (look.shaft, color)
+                }
+                Handle::Ring(k) => {
+                    let r = feel::ring_look(*h, self.gizmo.hover, grabbed);
+                    let color = if r.held { feel::hot() } else { feel::axis(k) };
+                    (r.width, color.opacity(r.opacity))
+                }
             };
-            let color = if lit == Some(*h) { hot } else { axes[k] };
-            let mut b = PathBuilder::stroke(px(if ring { 2.0 } else { 2.5 }));
+            let mut line = line.clone();
+            let head = match (*h, line.as_slice()) {
+                (Handle::Arrow(_), &[root, tip]) => {
+                    let dir = (tip - root).try_normalize().unwrap_or(Vec2::X);
+                    // Seen end on, an arrow can be shorter on screen than its head.
+                    let base = tip - dir * look.head.min(tip.distance(root));
+                    line[1] = base;
+                    Some((tip, base, Vec2::new(-dir.y, dir.x) * look.head_r))
+                }
+                _ => None,
+            };
+            let mut b = PathBuilder::stroke(px(width));
             for (i, v) in line.iter().enumerate() {
                 if i == 0 {
                     b.move_to(pt(*v))
@@ -632,13 +645,11 @@ impl Viewport {
             if let Ok(p) = b.build() {
                 window.paint_path(p, color);
             }
-            if let (false, [root, tip]) = (ring, line.as_slice()) {
-                let dir = (*tip - *root).try_normalize().unwrap_or(Vec2::X);
-                let side = Vec2::new(-dir.y, dir.x) * HEAD * 0.32;
+            if let Some((tip, base, side)) = head {
                 let mut b = PathBuilder::fill();
-                b.move_to(pt(*tip + dir * HEAD * 0.6));
-                b.line_to(pt(*tip - dir * HEAD * 0.4 + side));
-                b.line_to(pt(*tip - dir * HEAD * 0.4 - side));
+                b.move_to(pt(tip));
+                b.line_to(pt(base + side));
+                b.line_to(pt(base - side));
                 b.close();
                 if let Ok(p) = b.build() {
                     window.paint_path(p, color);

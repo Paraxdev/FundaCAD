@@ -71,14 +71,24 @@ pub(super) struct NavDrag {
     last: Point<Pixels>,
     /// An orbit waits for the press to travel, a press that does not is the right click menu.
     started: bool,
-    orbited: bool,
-    pivot: Option<Vec3>,
+    pub(super) orbited: bool,
+    pub(super) pivot: Option<Vec3>,
     grab: Option<Vec3>,
+    pub(super) flick: super::inertia::Flick,
 }
 
 impl NavDrag {
     pub fn new(kind: Nav, at: Point<Pixels>) -> Self {
-        Self { kind, from: at, last: at, started: false, orbited: false, pivot: None, grab: None }
+        Self {
+            kind,
+            from: at,
+            last: at,
+            started: false,
+            orbited: false,
+            pivot: None,
+            grab: None,
+            flick: Default::default(),
+        }
     }
 }
 
@@ -256,8 +266,10 @@ impl Viewport {
             Nav::Pan => matches!(event.pressed_button, Some(MouseButton::Right | MouseButton::Middle)),
         };
         if !held {
+            self.coast(&drag);
             return true;
         }
+        let dt = drag.flick.tick(std::time::Instant::now());
         self.right.moved(event.position);
         let pan = drag.kind == Nav::Pan || event.modifiers.shift;
         if !pan && !drag.started && !Self::dragged(drag.from, event.position) {
@@ -269,6 +281,7 @@ impl Viewport {
         let size = self.view_size();
         if pan {
             drag.pivot = None;
+            drag.flick.stop();
             let from = drag.last;
             let grab = *drag.grab.get_or_insert_with(|| self.pan_grab(from));
             let cursor = self.local(event.position);
@@ -279,6 +292,7 @@ impl Viewport {
             let from = drag.last;
             let pivot = *drag.pivot.get_or_insert_with(|| self.orbit_pivot(from));
             self.motion.orbit_about(&self.camera, pivot, delta, size.y);
+            drag.flick.add(delta, dt);
         }
         drag.last = event.position;
         self.nav = Some(drag);
