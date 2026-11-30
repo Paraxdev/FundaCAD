@@ -3,6 +3,7 @@
 //! (viewport/sketching.rs).
 
 pub mod areas;
+pub mod curves;
 pub mod dims;
 pub mod escape;
 pub mod glyphs;
@@ -620,6 +621,9 @@ impl Editor {
         };
         let poly = |pts: &[DVec2], closed: bool| {
             let n = pts.len();
+            if n < 2 {
+                return pts.first().map_or(f64::INFINITY, |q| q.distance(p));
+            }
             (0..n - usize::from(!closed)).map(|i| seg(pts[i], pts[(i + 1) % n])).fold(f64::INFINITY, f64::min)
         };
         let mut best: Option<(String, f64)> = None;
@@ -634,11 +638,7 @@ impl Editor {
                     (format!("{id}~{k}"), d)
                 }
                 Entity::Circle { id, x, y, radius } => (id.clone(), (DVec2::new(*x, *y).distance(p) - radius).abs()),
-                Entity::Projected { id, .. } => match e.as_line_seg() {
-                    Some((a, b)) => (id.clone(), seg(DVec2::new(a.x, a.y), DVec2::new(b.x, b.y))),
-                    None => continue,
-                },
-                _ => match regions::path(e) {
+                _ => match regions::path(e).or_else(|| curves::pick_path(e)) {
                     Some(pts) => (e.id().to_string(), poly(&pts, false)),
                     None => continue,
                 },
