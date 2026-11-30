@@ -1,9 +1,11 @@
 //! FundaCAD 1's StressPanel.vue: the floating Stress panel with its Set up and Results steps, run by the engine's
 //! `stress` op on the document as built. The study is the document's `stress` key, read when the panel opens and saved
-//! as one undo step when it runs.
+//! as it is edited, see save.rs.
 
 mod model;
+mod probe;
 mod results;
+mod save;
 mod setup;
 #[cfg(test)]
 #[path = "stress_panel_tests.rs"]
@@ -44,7 +46,7 @@ pub enum Step {
 }
 
 /// A support or a load, by its row id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     Support(u32),
     Load(u32),
@@ -55,6 +57,8 @@ enum Key {
     Force(u32),
     Pressure(u32),
     Custom(u32, usize),
+    /// A spot's radius, by its place in its row.
+    Radius(Target, usize),
     E,
     Nu,
     Yield,
@@ -92,6 +96,14 @@ pub struct StressPanel {
     result: Option<ResultView>,
     ran: Option<Ran>,
     drawn: view::Drawn,
+    /// "Read a point": hover the coloured body to read it, click to pin.
+    probe: bool,
+    pins: Vec<probe::Pin>,
+    /// The row a click on the body places a spot for.
+    placing: Option<Target>,
+    /// Edited since the setup was read or saved, and the save waiting for the edits to stop.
+    dirty: bool,
+    save_task: Option<Task<()>>,
     _escape: Subscription,
 }
 
@@ -125,6 +137,8 @@ fn typed_num(s: &str, mark: char) -> f64 {
 fn field_live(key: &Key, s: &Setup) -> bool {
     match key {
         Key::Force(id) | Key::Pressure(id) | Key::Custom(id, _) => s.loads.iter().any(|l| l.id == *id),
+        Key::Radius(Target::Support(id), i) => s.supports.iter().any(|x| x.id == *id && *i < x.spots.len()),
+        Key::Radius(Target::Load(id), i) => s.loads.iter().any(|l| l.id == *id && *i < l.spots.len()),
         _ => true,
     }
 }
@@ -164,6 +178,22 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     register(cx, "stress.animate", Label::Text("Stress: Play or pause the bend".into()), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_animate(!p.drawn.animate, cx))
     });
+    register(cx, "stress.probe", Label::Text("Stress: Read a point".into()), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| p.set_probe(!p.probe, cx))
+    });
+    register(
+        cx,
+        "stress.place",
+        Label::Text("Stress: Place a spot for the first support".into()),
+        Group::Tools,
+        |_, cx| {
+            with_panel(cx, |p, cx| {
+                if let Some(id) = p.setup.as_ref().and_then(|s| s.supports.first()).map(|x| x.id) {
+                    p.place(Target::Support(id), cx)
+                }
+            })
+        },
+    );
     register(cx, "stress.trueSize", Label::Text("Stress: Draw the bend at true size".into()), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_deformation(1., cx))
     });
@@ -176,6 +206,7 @@ pub(super) fn view(cx: &App) -> Option<AnyView> {
 impl StressPanel {
     fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, _, cx| {
+            this.take_events(cx);
             if this.open {
                 this.load(cx);
                 this.sync_view(cx);
@@ -187,7 +218,11 @@ impl StressPanel {
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
             if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
                 let _ = panel.update(cx, |p, cx| {
-                    if p.open {
+                    if p.probe {
+                        p.set_probe(false, cx);
+                    } else if p.placing.is_some() {
+                        p.stop_placing(cx);
+                    } else if p.open {
                         p.close(cx);
                     }
                 });
@@ -210,6 +245,11 @@ impl StressPanel {
             result: None,
             ran: None,
             drawn: Default::default(),
+            probe: false,
+            pins: Vec::new(),
+            placing: None,
+            dirty: false,
+            save_task: None,
             _escape: escape,
         }
     }
@@ -229,9 +269,12 @@ impl StressPanel {
         cx.notify();
     }
 
-    /// The setup and the last result stay for the next opening.
+    /// The setup, the last result and its pins stay for the next opening.
     fn close(&mut self, cx: &mut Context<Self>) {
+        self.save_now(false, cx);
         self.open = false;
+        self.probe = false;
+        self.placing = None;
         self.sync_view(cx);
         cx.notify();
     }
@@ -262,7 +305,12 @@ impl StressPanel {
             None => Setup::new(first),
         });
         self.more_open = self.setup.as_ref().is_some_and(|s| s.size.is_some());
+        self.dirty = false;
+        self.save_task = None;
+        self.placing = None;
         if other_doc {
+            self.pins.clear();
+            self.probe = false;
             self.ticket += 1;
             self.running = false;
             self.task = None;
@@ -280,9 +328,14 @@ impl StressPanel {
     fn edit(&mut self, f: impl FnOnce(&mut Setup), cx: &mut Context<Self>) {
         if let Some(s) = self.setup.as_mut() {
             f(s);
+            if self.placing.is_some_and(|t| probe::row_spots(s, t).is_none()) {
+                self.placing = None;
+            }
             // A removed row's id comes back on the next row added, which must not inherit its typed text.
             self.fields.retain(|k, _| field_live(k, s));
             self.error = None;
+            self.schedule_save(cx);
+            self.sync_marks(cx);
             cx.notify();
         }
     }
@@ -308,23 +361,7 @@ impl StressPanel {
             self.error = Some(i18n::t("tool.openDocumentFirst"));
             return cx.notify();
         };
-        let study = setup.to_study();
-        if self.loaded.as_ref() != Some(&study) {
-            let saved = study.clone();
-            let edited = self.viewport.update(cx, |v, cx| {
-                v.edit(
-                    move |d| {
-                        d.insert("stress".into(), saved.clone());
-                        Ok(())
-                    },
-                    cx,
-                )
-            });
-            match edited {
-                Ok(_) => self.loaded = Some(study),
-                Err(e) => log::warn!("stress: the study was not saved: {e}"),
-            }
-        }
+        self.save_now(true, cx);
         let model = model_of(self.viewport.read(cx).doc());
         let kinds: Vec<_> = setup.supports.iter().map(|s| s.kind).collect();
         self.ticket += 1;
@@ -357,6 +394,8 @@ impl StressPanel {
                     self.ran = Some(ran);
                     self.details_open = false;
                     self.step = Step::Results;
+                    self.pins.clear();
+                    self.probe = false;
                     self.replace_drawn(view::Drawn::from_reply(&m), cx);
                 }
             },
@@ -433,6 +472,14 @@ impl StressPanel {
             Key::Force(id) => load(*id).map_or(String::new(), |l| shown_num(l.force)),
             Key::Pressure(id) => load(*id).map_or(String::new(), |l| shown_num(l.pressure)),
             Key::Custom(id, k) => load(*id).map_or(String::new(), |l| shown_num(l.custom[*k])),
+            Key::Radius(target, i) => {
+                let mut s = s.clone();
+                probe::row_spots(&mut s, *target)
+                    .and_then(|v| v.get(*i))
+                    .and_then(|v| v.get("radius"))
+                    .and_then(Value::as_f64)
+                    .map_or(String::new(), shown_num)
+            }
             Key::E => shown_num(s.custom.e),
             Key::Nu => shown_num(s.custom.nu),
             Key::Yield => shown_num(s.custom.yield_),
@@ -454,6 +501,13 @@ impl StressPanel {
                     Key::Force(id) => load(id, &mut |l| l.force = v),
                     Key::Pressure(id) => load(id, &mut |l| l.pressure = v),
                     Key::Custom(id, k) => load(id, &mut |l| l.custom[k] = v),
+                    // A radius that does not read stays as it was, as a spot without one is dropped on save.
+                    Key::Radius(target, i) => {
+                        let spot = probe::row_spots(s, target).and_then(|spots| spots.get_mut(i));
+                        if let Some(m) = spot.and_then(Value::as_object_mut).filter(|_| v > 0.) {
+                            m.insert("radius".into(), json!(v));
+                        }
+                    }
                     Key::E => s.custom.e = v,
                     Key::Nu => s.custom.nu = v,
                     Key::Yield => s.custom.yield_ = v,
@@ -518,6 +572,12 @@ impl StressPanel {
     }
 
     fn hint(&self) -> &'static str {
+        if self.probe {
+            return "Hover the body to read it, click to pin, Esc to stop.";
+        }
+        if self.placing.is_some() {
+            return "Click the body to place a spot, Shift click for more, Esc to stop.";
+        }
         match self.step {
             Step::Results if self.result.is_some() => "Results are linear and approximate.",
             _ if self.ready() => "Ready, press Run.",
