@@ -15,7 +15,7 @@ mod params;
 pub(crate) mod radial;
 mod rail;
 mod rail_menu;
-mod ref_image;
+pub(crate) mod ref_image;
 mod sketch;
 pub(crate) mod status;
 mod timeline;
