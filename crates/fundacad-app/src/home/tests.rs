@@ -79,3 +79,10 @@ fn every_home_glyph_is_in_the_icon_pack() {
         .collect();
     assert!(missing.is_empty(), "missing icons: {missing:?}");
 }
+
+#[test]
+fn the_search_row_shows_only_with_something_to_search() {
+    assert!(!super::shows_tools(false, false));
+    assert!(super::shows_tools(true, false));
+    assert!(super::shows_tools(false, true));
+}

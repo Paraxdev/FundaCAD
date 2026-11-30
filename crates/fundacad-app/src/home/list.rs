@@ -95,6 +95,7 @@ pub fn recent_entries(recents: &[Recent], stat: impl Fn(&Path) -> Option<u64>) -
 pub fn fold(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .map(|c| match c {
             'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
             'ç' | 'ć' | 'č' => 'c',

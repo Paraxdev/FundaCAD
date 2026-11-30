@@ -35,6 +35,8 @@ fn the_query_matches_every_word_ignoring_case_and_accents() {
     assert!(!matches_query("Wall bracket", "wall lid"));
     assert!(matches_query("anything", "   "));
     assert_eq!(fold("Ångström"), "angstrom");
+    assert!(matches_query("Équerre", "e\u{301}querre"));
+    assert!(matches_query("E\u{301}querre", "équerre"));
 }
 
 #[test]

@@ -96,6 +96,8 @@ struct State {
     folder: Option<PathBuf>,
     /// Each folder's last listing, Err for one that could not be read. A folder not in here is still being read.
     listings: HashMap<PathBuf, Result<folders::Listing, ()>>,
+    /// The search field was drawn on the last frame.
+    searchable: bool,
     welcome_hidden: bool,
     /// The What's new card is up this run.
     news: bool,
@@ -120,6 +122,7 @@ pub fn init(cx: &mut App, shown: bool) {
         sort,
         folder: None,
         listings: HashMap::new(),
+        searchable: false,
         welcome_hidden: welcome::closed(),
         news: news == welcome::News::Show,
         news_timer: None,
@@ -168,6 +171,9 @@ fn query(cx: &App) -> String {
 }
 
 fn focus_search(window: &mut Window, cx: &mut App) {
+    if !cx.global::<State>().searchable {
+        return;
+    }
     if let Some((input, _)) = cx.global::<State>().search.as_ref().map(|(i, _)| (i.clone(), ())) {
         input.update(cx, |s, cx| {
             s.focus(window, cx);
@@ -217,8 +223,8 @@ fn add_folder(cx: &mut App) {
         let dir = picked.path().to_path_buf();
         cx.update(|cx| {
             folders::add(&dir, now());
-            if folders::get().iter().any(|f| f.path == dir) {
-                show_folder(cx, Some(dir));
+            if let Some(saved) = folders::get().into_iter().find(|f| folders::same_path(&f.path, &dir)) {
+                show_folder(cx, Some(saved.path));
             }
         });
     })
@@ -321,12 +327,9 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         return None;
     }
     let search = search_input(window, cx);
-    let state = cx.global_mut::<State>();
+    let state = cx.global::<State>();
     let focus = state.focus.clone();
     let sort = state.sort;
-    if std::mem::take(&mut state.claim) {
-        search.update(cx, |s, cx| s.focus(window, cx));
-    }
     time_news(cx);
     let state = cx.global::<State>();
     let (news, welcome_hidden) = (state.news, state.welcome_hidden);
@@ -345,6 +348,16 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     };
     let fresh = folder.is_none() && all.is_empty();
     let has_docs = !all.is_empty();
+    let searchable = shows_tools(has_docs, !saved.is_empty());
+    let state = cx.global_mut::<State>();
+    state.searchable = searchable;
+    let claim = std::mem::take(&mut state.claim);
+    let search_focused = search.focus_handle(cx).is_focused(window);
+    if searchable && claim {
+        search.update(cx, |s, cx| s.focus(window, cx));
+    } else if !searchable && (claim || search_focused) {
+        window.focus(&focus, cx);
+    }
     let entries = list::sort(list::filter(all, &query), shown_sort);
     let now = now();
     let in_folder = folder.is_some();
@@ -403,7 +416,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .child(div().flex_1())
                 .child(icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false))),
         )
-        .when(has_docs || !saved.is_empty(), |d| d.child(tools(t, &search, shown_sort, in_folder)))
+        .when(searchable, |d| d.child(tools(t, &search, shown_sort, in_folder)))
         .when(truncated, |d| {
             d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1)))
         })
@@ -427,6 +440,11 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .child(side(t, &saved, folder.as_deref()))
             .child(main),
     )
+}
+
+/// The search and sort row shows once there is something to search, a field that is not drawn cannot hold the keys.
+pub fn shows_tools(has_docs: bool, has_folders: bool) -> bool {
+    has_docs || has_folders
 }
 
 /// The indexes of the examples whose name matches the search.

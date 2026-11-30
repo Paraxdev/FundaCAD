@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::folders::{added, folder_entries, folder_name, list_folder, readable, removed, HomeFolder, MAX};
+use super::folders::{
+    added, folder_entries, folder_name, list_folder, list_folder_capped, readable, removed, HomeFolder, MAX,
+};
 use crate::files::recent::Recent;
 
 fn temp(name: &str) -> PathBuf {
@@ -72,4 +74,30 @@ fn a_folder_card_takes_the_open_time_of_a_recent_file() {
 fn a_folder_is_named_by_its_last_part() {
     assert_eq!(folder_name(Path::new("/home/me/Brackets")), "Brackets");
     assert_eq!(folder_name(Path::new("/")), "/");
+}
+
+#[test]
+fn a_cut_listing_keeps_the_shallow_documents_first() {
+    let dir = temp("cap");
+    std::fs::create_dir_all(dir.join("a/b")).unwrap();
+    for f in ["a/b/deep.funda", "a/mid.funda", "z.funda", "b.funda"] {
+        std::fs::write(dir.join(f), "{}").unwrap();
+    }
+    let listing = list_folder_capped(&dir, 3).unwrap();
+    let names: Vec<String> =
+        listing.files.iter().map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["b.funda", "z.funda", "mid.funda"]);
+    assert!(listing.truncated);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_folder_differing_only_in_case_is_the_same_on_windows() {
+    let one = added(&[], Path::new(r"C:\Work"), 1).unwrap();
+    assert!(added(&one, Path::new(r"c:\work"), 2).is_none());
+    assert!(removed(&one, Path::new(r"c:\WORK")).is_empty());
+    let recents = vec![Recent { path: r"c:\work\a.funda".into(), opened_at: 9 }];
+    let list = folder_entries(&[(PathBuf::from(r"C:\Work\a.funda"), None)], &recents);
+    assert_eq!(list[0].opened_at, Some(9));
 }
