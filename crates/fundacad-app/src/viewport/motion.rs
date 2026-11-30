@@ -9,6 +9,7 @@ use glam::Vec3;
 use super::camera::Camera;
 
 pub mod selection;
+pub mod zoom;
 #[cfg(test)]
 #[path = "motion_zoom_tests.rs"]
 mod zoom_tests;
@@ -44,13 +45,10 @@ pub fn pinch_log(delta: f32) -> f32 {
 
 /// Scales the view about `anchor` by e^-log, as FundaCAD 1's zoom channel: the anchor stays under the cursor, and as
 /// it is the surface there each step covers a share of what is left to it, so the zoom slows on the way in.
+#[cfg(test)]
 pub fn zoom_about(cam: &mut Camera, anchor: Vec3, log: f32) {
-    let reach = cam.eye().distance(anchor).max(MIN_DISTANCE);
-    let low = (MIN_DISTANCE / reach).max(MIN_DISTANCE / cam.distance).ln();
-    let high = (1e5 / cam.distance).ln();
-    let f = (-log).clamp(low.min(0.0), high.max(0.0)).exp();
-    cam.target = anchor + (cam.target - anchor) * f;
-    cam.distance *= f;
+    let f = (-zoom::allowed(cam, anchor, log)).exp();
+    zoom::scale_about(cam, anchor, f);
 }
 
 /// The smooth time of eased gestures, seconds, FundaCAD 1's default.
@@ -208,6 +206,7 @@ pub struct Motion {
     shown: Option<Camera>,
     flight: Option<Flight>,
     springs: [Spring; 6],
+    zooms: Vec<zoom::Channel>,
     /// While an orbit eases, the pivot and how far the target still is off the arc about it.
     pivot: Option<(glam::Vec3, glam::Vec3)>,
     last: Option<Instant>,
@@ -224,7 +223,7 @@ impl Motion {
     }
 
     pub fn moving(&self) -> bool {
-        self.flight.is_some() || self.goal.is_some()
+        self.flight.is_some() || self.goal.is_some() || !self.zooms.is_empty()
     }
 
     /// Where the view is heading, a flight's landing or a gesture's goal, None at rest.
@@ -238,7 +237,47 @@ impl Motion {
             self.flight = None;
             self.springs = Default::default();
             self.pivot = None;
+            self.zooms.clear();
         }
+    }
+
+    /// A wheel or pinch zoom of `log` about `anchor`, added to the last zoom while `same` takes its anchor as this one.
+    pub fn zoom(&mut self, cam: &Camera, anchor: Vec3, log: f32, same: impl Fn(Vec3) -> bool) {
+        self.adopt(cam);
+        self.flight = None;
+        self.shown = Some(cam.clone());
+        match self.zooms.last_mut().filter(|c| same(c.anchor)) {
+            Some(c) => c.add(log),
+            None => {
+                let mut c = zoom::Channel::new(anchor);
+                c.add(log);
+                self.zooms.push(c);
+            }
+        }
+    }
+
+    fn step_zooms(&mut self, cam: &mut Camera, tau: f32, dt: f32, reduce: bool) {
+        for ch in &mut self.zooms {
+            let want = if reduce { ch.rest() } else { ch.step(tau, dt) };
+            if want == 0.0 {
+                continue;
+            }
+            let got = zoom::allowed(cam, ch.anchor, want);
+            if got != 0.0 {
+                let f = (-got).exp();
+                zoom::scale_about(cam, ch.anchor, f);
+                if let Some(goal) = &mut self.goal {
+                    zoom::scale_about(goal, ch.anchor, f);
+                }
+                if let Some((_, off)) = &mut self.pivot {
+                    *off *= f;
+                }
+            }
+            if got != want {
+                ch.stop_at(got, want);
+            }
+        }
+        self.zooms.retain(|c| !c.settled());
     }
 
     /// The pose input changes, eased onto by the following frames. A flight in the air stops where it is.
@@ -288,6 +327,7 @@ impl Motion {
         self.goal = None;
         self.springs = Default::default();
         self.pivot = None;
+        self.zooms.clear();
         if dur > 0.0 {
             self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur, hard });
         } else {
@@ -364,6 +404,9 @@ impl Motion {
                 self.goal = None;
                 self.pivot = None;
             }
+        }
+        if self.flight.is_none() && !self.zooms.is_empty() {
+            self.step_zooms(cam, smooth_time(), dt, reduce);
         }
         self.shown = Some(cam.clone());
         true
