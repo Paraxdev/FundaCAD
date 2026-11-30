@@ -109,8 +109,7 @@ fn pseudo_stretches_english_between_brackets() {
 
 #[test]
 fn every_shipped_line_parses() {
-    // Note: FundaCAD 2 adds English lines ahead of their translations, a missing line falls back to English.
-    let translated: std::collections::BTreeSet<String> = parse_table(LOCALES[1].1).keys().cloned().collect();
+    let english: std::collections::BTreeSet<String> = english_table().keys().cloned().collect();
     for (code, text) in LOCALES {
         let table = parse_table(text);
         for key in table.keys() {
@@ -118,13 +117,8 @@ fn every_shipped_line_parses() {
         }
         if code != "en" {
             let keys: std::collections::BTreeSet<String> = table.keys().cloned().collect();
-            let missing: Vec<_> = translated.difference(&keys).collect();
-            let extra: Vec<_> = keys.difference(&translated).collect();
-            assert!(
-                missing.is_empty() && extra.is_empty(),
-                "{code} lacks {missing:?} and adds {extra:?} beside {}",
-                LOCALES[1].0
-            );
+            let missing: Vec<_> = english.difference(&keys).collect();
+            assert!(missing.is_empty(), "{code} lacks {missing:?}");
         }
         for (key, src) in &table {
             assert!(format::parse(src).is_ok(), "{code} {key}: {src}");
