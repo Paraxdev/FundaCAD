@@ -769,9 +769,10 @@ impl Viewport {
     }
 
     /// The running body move's resize factors for the card, 1 where the cubes wrote nothing. None for a copy, which
-    /// cannot carry one, and for any other tool.
+    /// cannot carry one, for any other tool, and while a pick is armed, when the cubes hide and the rollback marker
+    /// holds the move back.
     pub fn move_factors(&self) -> Option<[f64; 3]> {
-        let tool = self.tool.as_ref()?;
+        let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let doc = self.doc()?;
         let f = tools::feature(doc, &tool.feature)?;
         let ours = f.get("type").and_then(Value::as_str) == Some("move") && kind(f) == Some(Kind::Move);

@@ -300,13 +300,13 @@ impl Motion {
         self.pivot = Some((pivot, off));
     }
 
-    /// Drops every motion in the air and takes `cam`, written directly, as the pose on screen.
+    /// Drops a flight and any eased gesture and takes `cam`, written directly, as the pose on screen. A wheel zoom
+    /// still easing goes on about its anchor, as FundaCAD 1's takeInput leaves its zoom channels running.
     pub fn stop(&mut self, cam: &Camera) {
         self.goal = None;
         self.flight = None;
         self.springs = Default::default();
         self.pivot = None;
-        self.zooms.clear();
         self.shown = Some(cam.clone());
     }
 
