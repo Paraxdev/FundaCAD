@@ -16,6 +16,7 @@ mod pick_list;
 pub(crate) mod radial;
 mod rail;
 mod rail_menu;
+pub(crate) mod ref_image;
 mod render_dock;
 mod sketch;
 pub(crate) mod status;
@@ -62,6 +63,7 @@ pub struct Shell {
     transfer: transfer::Transfer,
     rail: rail_menu::RailState,
     view_ctl: view_controls::State,
+    ref_ui: ref_image::RefUi,
     _system: Subscription,
 }
 
@@ -111,6 +113,7 @@ impl Shell {
         radial::install(&viewport, window, cx);
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
+        ref_image::install(&viewport, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
             viewport,
@@ -128,6 +131,7 @@ impl Shell {
             transfer: transfer::Transfer::new(cx),
             rail: Default::default(),
             view_ctl: Default::default(),
+            ref_ui: Default::default(),
             _system: theme::follow_system(window, cx),
         };
         shell.sync(window, cx);
@@ -168,6 +172,7 @@ impl Shell {
 
     fn ensure_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_inspector_fields(window, cx);
+        self.ensure_ref_fields(window, cx);
         let Some(open) = self.open_step() else { return };
         let wanted: Vec<(String, String)> = self.doc.features[open]
             .params
@@ -203,7 +208,7 @@ impl Shell {
 
     /// Applies what was typed, or puts the value back when it is not a number.
     fn commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.inspector_commit(key, window, cx) {
+        if self.inspector_commit(key, window, cx) || self.ref_commit(key, window, cx) {
             return;
         }
         let Some(field) = self.fields.get(key) else { return };
@@ -260,7 +265,8 @@ impl Render for Shell {
                     .gap(gap)
                     .child(self.items_card(t, window, cx))
                     .children(self.tool_card(t, window, cx))
-                    .children(self.mirror_card(t, cx)),
+                    .children(self.mirror_card(t, cx))
+                    .children(self.ref_image_card(t, cx)),
             )
             .child(self.tool_rail(t, window, cx));
         let palette = self.sketch_palette(t, cx);

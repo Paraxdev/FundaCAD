@@ -20,6 +20,7 @@ mod plastic;
 mod plugins;
 mod prefs;
 mod recovery;
+mod refimage;
 mod ribbon;
 mod selection;
 mod settings;

@@ -1,0 +1,247 @@
+use std::path::PathBuf;
+
+use fundacad_client::Doc;
+use glam::DVec2;
+use serde_json::{json, Value};
+
+use super::decode::{self, fit, MAX_TEXTURE};
+use super::*;
+use crate::selection::Pick;
+
+const PNG_HEAD: &[u8] = b"\x89PNG\r\n\x1a\n";
+const JPEG_HEAD: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 0, 0x10];
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fundacad-refimage-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8 * 40, y as u8 * 40, 7, 255]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn jpeg(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(w, h, image::Rgb([200, 100, 50]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+    out.into_inner()
+}
+
+fn doc() -> Doc {
+    let mut d = crate::files::new_document();
+    d.insert("features".into(), json!([{"id": "s1", "type": "sketch", "plane": "XY"}]));
+    d
+}
+
+fn placed(width: f64, px: [f64; 2], angle: f64, flip_x: bool, flip_y: bool) -> RefImage {
+    let mut e = entry("ri1", "a.png", &"0".repeat(32), "image/png", [1, 1], &Anchor::Named("XY".into()));
+    e.insert("px".into(), json!(px));
+    e.insert("width".into(), json!(width));
+    e.insert("angle".into(), json!(angle));
+    e.insert("flipX".into(), json!(flip_x));
+    e.insert("flipY".into(), json!(flip_y));
+    read(&Value::Object(e)).unwrap()
+}
+
+fn near(a: DVec2, b: [f64; 2]) -> bool {
+    (a - DVec2::from(b)).length() < 1e-9
+}
+
+#[test]
+fn the_magic_bytes_decide_the_kind() {
+    assert_eq!(check(PNG_HEAD), Ok("image/png"));
+    assert_eq!(check(JPEG_HEAD), Ok("image/jpeg"));
+    assert_eq!(check(b"GIF89a......"), Err(Refusal::Type));
+    assert_eq!(check(b"\x89PN"), Err(Refusal::Type));
+    assert_eq!(check(&[]), Err(Refusal::Type));
+    assert_eq!(check(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), Err(Refusal::Type));
+    let mut big = vec![0u8; MAX_BYTES as usize + 1];
+    big[..PNG_HEAD.len()].copy_from_slice(PNG_HEAD);
+    assert_eq!(check(&big), Err(Refusal::TooLarge));
+    big.truncate(MAX_BYTES as usize);
+    assert_eq!(check(&big), Ok("image/png"));
+}
+
+#[test]
+fn a_png_and_a_jpeg_decode_and_a_fake_does_not() {
+    assert_eq!(decode::size(&png(3, 2)), Ok([3, 2]));
+    let rgba = decode::pixels(&png(3, 2)).unwrap();
+    assert_eq!((rgba.width, rgba.height, rgba.data.len()), (3, 2, 24));
+    assert_eq!(&rgba.data[4..8], &[40, 0, 7, 255]);
+    assert_eq!(decode::size(&jpeg(16, 8)), Ok([16, 8]));
+    assert_eq!(decode::pixels(&jpeg(16, 8)).map(|p| (p.width, p.height)), Ok((16, 8)));
+    let mut fake = PNG_HEAD.to_vec();
+    fake.extend_from_slice(b"not really a png");
+    assert_eq!(decode::size(&fake), Err(Refusal::Unreadable));
+    assert_eq!(decode::pixels(b"plain text"), Err(Refusal::Type));
+}
+
+#[test]
+fn a_large_picture_fits_the_texture_cap_at_its_aspect() {
+    assert_eq!(fit(400, 300), (400, 300));
+    assert_eq!(fit(8192, 4096), (MAX_TEXTURE, 2048));
+    assert_eq!(fit(1000, 9000), (455, MAX_TEXTURE));
+    assert_eq!(fit(100_000, 1), (MAX_TEXTURE, 1));
+}
+
+#[test]
+fn the_quad_corners_follow_width_aspect_angle_and_flips() {
+    let r = placed(100.0, [200.0, 100.0], 0.0, false, false);
+    assert_eq!(height_of(&r), 50.0);
+    let c = corners(&r);
+    assert!(
+        near(c[0], [-50.0, 25.0])
+            && near(c[1], [50.0, 25.0])
+            && near(c[2], [50.0, -25.0])
+            && near(c[3], [-50.0, -25.0])
+    );
+
+    let turned = corners(&placed(100.0, [200.0, 100.0], 90.0, false, false));
+    assert!(near(turned[0], [-25.0, -50.0]) && near(turned[1], [-25.0, 50.0]), "{turned:?}");
+
+    let fx = corners(&placed(100.0, [200.0, 100.0], 0.0, true, false));
+    assert!(near(fx[0], [50.0, 25.0]) && near(fx[1], [-50.0, 25.0]));
+    let fy = corners(&placed(100.0, [200.0, 100.0], 0.0, false, true));
+    assert!(near(fy[0], [-50.0, -25.0]) && near(fy[2], [50.0, 25.0]));
+
+    let mut moved = placed(10.0, [1.0, 1.0], 0.0, false, false);
+    moved.at = [5.0, -5.0];
+    assert!(near(corners(&moved)[0], [0.0, 0.0]));
+}
+
+#[test]
+fn the_world_corners_sit_on_the_plane_or_follow_the_datum() {
+    let mut r = placed(100.0, [100.0, 100.0], 0.0, false, false);
+    r.plane = json!("XZ");
+    let c = world_corners(&r, &Default::default());
+    assert_eq!(c[0], glam::Vec3::new(-50.0, 0.0, 50.0));
+    assert_eq!(c[2], glam::Vec3::new(50.0, 0.0, -50.0));
+
+    r.plane_id = Some("d1".into());
+    let result = json!({"datumPlanes": {"d1": {"origin": [0, 0, 10], "normal": [0, 0, 1], "xdir": [1, 0, 0]}}});
+    let c = world_corners(&r, result.as_object().unwrap());
+    assert_eq!(c[0], glam::Vec3::new(-50.0, 50.0, 10.0));
+}
+
+#[test]
+fn reading_fills_fc1_defaults_and_skips_entries_without_an_image() {
+    let d: Doc = serde_json::from_value(json!({
+        "referenceImages": [
+            {"id": "ri1", "image": "0123456789abcdef0123456789abcdef", "opacity": 7, "width": -3, "plane": "nope"},
+            {"id": "ri2", "image": "not a hash"},
+            {"image": "0123456789abcdef0123456789abcdef"}
+        ]
+    }))
+    .unwrap();
+    let l = list(&d);
+    assert_eq!(l.len(), 1);
+    let r = &l[0];
+    assert_eq!((r.name.as_str(), r.mime.as_str()), ("ri1", "image/png"));
+    assert_eq!((r.width, r.opacity, r.px), (START_WIDTH, 1.0, [1.0, 1.0]));
+    assert_eq!(r.plane, json!("XY"));
+    assert!(!r.hidden && !r.locked && !r.flip_x && !r.flip_y);
+}
+
+#[test]
+fn a_patch_keeps_fields_this_build_does_not_know_and_a_removal_drops_the_empty_list() {
+    let mut d = doc();
+    insert(&mut d, entry("ri1", "a.png", &"a".repeat(32), "image/png", [4, 2], &Anchor::Named("XZ".into())));
+    d[KEY][0]["calibratedFrom"] = json!([1, 2]);
+    assert_eq!(fresh_id(&d), "ri2");
+    let change = json!({"width": 40.0, "hidden": true});
+    patch(&mut d, "ri1", change.as_object().unwrap()).unwrap();
+    assert_eq!(d[KEY][0]["calibratedFrom"], json!([1, 2]));
+    let r = &list(&d)[0];
+    assert_eq!((r.width, r.hidden, r.px), (40.0, true, [4.0, 2.0]));
+    assert!(patch(&mut d, "nope", change.as_object().unwrap()).is_err());
+    remove(&mut d, "ri1").unwrap();
+    assert!(!d.contains_key(KEY));
+    assert_eq!(d, doc());
+}
+
+#[test]
+fn the_selection_picks_the_anchor() {
+    let datum = |id: &str| (id == "d1").then(|| Plane::named("YZ").unwrap());
+    let flat = |_: &Pick| true;
+    assert_eq!(anchor_of(&[], datum, flat), Anchor::Named("XY".into()));
+    assert_eq!(anchor_of(&[Pick::Plane { id: "XZ".into() }], datum, flat), Anchor::Named("XZ".into()));
+    let a = anchor_of(&[Pick::Body { body: "b".into() }, Pick::Plane { id: "d1".into() }], datum, flat);
+    assert!(matches!(a, Anchor::Datum { ref id, .. } if id == "d1"));
+    let face = Pick::Face { body: "b".into(), face: 3, point: [0.0, 0.0, 5.0], normal: [0.0, 0.0, 1.0] };
+    let Anchor::Face(spec) = anchor_of(std::slice::from_ref(&face), datum, flat) else { panic!("a flat face") };
+    assert_eq!(Plane::from_spec(&spec).unwrap().origin, glam::DVec3::new(0.0, 0.0, 5.0));
+    assert_eq!(anchor_of(&[face], datum, |_| false), Anchor::Named("XY".into()));
+}
+
+#[test]
+fn an_image_survives_save_and_reopen_with_its_bytes() {
+    let dir = scratch("roundtrip");
+    let (blobs, reopened) = (dir.join("blobs"), dir.join("reopened"));
+    let bytes = png(5, 3);
+    let hash = store_blob(&blobs, &bytes).unwrap();
+    assert_eq!(store_blob(&blobs, &bytes), Ok(hash.clone()));
+    let mut d = doc();
+    let anchor = Anchor::Datum { id: "d1".into(), plane: Plane::named("XZ").unwrap().spec() };
+    insert(&mut d, entry("ri1", "bracket.png", &hash, "image/png", [5, 3], &anchor));
+    let change = json!({"angle": 30.0, "flipY": true, "opacity": 0.8, "locked": true});
+    patch(&mut d, "ri1", change.as_object().unwrap()).unwrap();
+    for name in ["part.funda", "part.fundab"] {
+        let path = dir.join(name);
+        crate::files::write(&path, &d, Some(&blobs)).unwrap();
+        let _ = std::fs::remove_dir_all(&reopened);
+        let text = fundacad_format::read_document(&path, &reopened).unwrap();
+        let back: Doc = serde_json::from_str(&text).unwrap();
+        assert_eq!(list(&back), list(&d), "{name}");
+        assert_eq!(back[KEY], d[KEY], "{name}");
+        assert_eq!(std::fs::read(blob_path(&reopened, &hash)).unwrap(), bytes, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_without_images_opens_and_saves_without_them() {
+    let dir = scratch("old");
+    let path = dir.join("old.funda");
+    let old = json!({"version": 1, "parameters": {}, "features": [{"id": "s1", "type": "sketch", "plane": "XY"}]});
+    std::fs::write(&path, serde_json::to_string_pretty(&old).unwrap()).unwrap();
+    let text = fundacad_format::read_document(&path, &dir.join("blobs")).unwrap();
+    let back: Doc = serde_json::from_str(&text).unwrap();
+    assert!(list(&back).is_empty());
+    crate::files::write(&path, &back, Some(&dir.join("blobs"))).unwrap();
+    let again: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(again.get(KEY).is_none() && again.get("geometry").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_truncated_or_corrupted_picture_is_refused_without_a_panic() {
+    for (whole, w, h) in [(png(6, 4), 6, 4), (jpeg(64, 48), 64, 48)] {
+        for cut in [whole.len() / 4, whole.len() / 2, whole.len() - 3] {
+            let r = decode::pixels(&whole[..cut]);
+            assert!(r.is_err() || r.as_ref().is_ok_and(|p| (p.width, p.height) == (w, h)), "cut at {cut}");
+        }
+        let mut noisy = whole.clone();
+        for b in noisy.iter_mut().skip(40).step_by(7) {
+            *b ^= 0x5a;
+        }
+        let _ = decode::pixels(&noisy);
+    }
+    let mut huge = png(1, 1);
+    huge[16..24].copy_from_slice(&[0, 0x01, 0, 0, 0, 0x01, 0, 0]);
+    assert_eq!(decode::size(&huge), Err(Refusal::Unreadable), "a 65536 square header is over the pixel cap");
+}
+
+#[test]
+fn a_repeated_id_reads_as_its_first_entry() {
+    let mut d = doc();
+    let hash = "a".repeat(32);
+    d.insert(KEY.into(), json!([{"id": "ri1", "image": hash, "width": 10}, {"id": "ri1", "image": hash, "width": 20}]));
+    let l = list(&d);
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].width, 10.0);
+}

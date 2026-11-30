@@ -32,3 +32,12 @@ if ! gitleaks git --staged --redact --no-banner; then
 fi
 
 echo "✅ gitleaks: no secrets in staged diff"
+
+app_rs=$(git diff --cached --name-only --diff-filter=ACM -- 'crates/fundacad-app/*.rs')
+if [ -n "$app_rs" ] && command -v rustfmt >/dev/null 2>&1; then
+  if ! rustfmt --edition 2021 --check $app_rs >/dev/null 2>&1; then
+    echo "🚨 Commit blocked, Rust code in crates/fundacad-app is not formatted."
+    echo "   Run: cargo fmt --manifest-path crates/fundacad-app/Cargo.toml, then stage again."
+    exit 1
+  fi
+fi
