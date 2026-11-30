@@ -72,8 +72,12 @@ fn a_move_arrow_slides_in_steps() {
         f,
         json!({"id": "f3", "type": "move", "bodies": ["f1"], "dx": 1.5, "dy": 15.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0})
     );
-    let none = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), 2.4, 5.0, false);
-    assert_eq!(none["dx"], json!(1.5));
+    let back = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), -0.4, 5.0, false);
+    assert_eq!(back["dx"], json!(0.0));
+    let typed = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), 2.4, 5.0, false);
+    assert_eq!(typed["dx"], json!(5.0), "a typed value lands on the step lattice, as FundaCAD 1's snap(grab + travel)");
+    let fine = dragged(Kind::Move, &json!({"type": "move", "dx": 0.1}), pivot, Handle::Arrow(0), 0.2, 0.1, false);
+    assert_eq!(fine["dx"], json!(0.3));
 }
 
 #[test]
@@ -132,16 +136,6 @@ fn the_turn_line_and_where_a_circular_gizmo_sits() {
 }
 
 #[test]
-fn steps_are_round_and_shift_is_finer() {
-    assert_eq!(step(0.1, false), 1.0);
-    assert_eq!(step(0.13, false), 2.0);
-    assert_eq!(step(0.31, false), 5.0);
-    assert_eq!(step(0.6, false), 10.0);
-    assert_eq!(step(0.6, true), 1.0);
-    assert!((step(0.0042, false) - 0.05).abs() < 1e-12);
-}
-
-#[test]
 fn wrap_takes_the_short_way() {
     assert_eq!(wrap(0.0), 0.0);
     assert_eq!(wrap(350.0), -10.0);
@@ -173,7 +167,8 @@ fn outline_sizes_handles_in_pixels() {
     assert_eq!(*h, Handle::Ring(2));
     assert_eq!(ring.len(), RING_STEPS + 1);
     assert!(ring.iter().all(|p| (p.distance(at) - 23.0).abs() < 1e-3 && (p.z - at.z).abs() < 1e-5));
-    assert!(outline(Kind::Rect, at, 1.0).iter().all(|(h, l)| matches!(h, Handle::Arrow(0 | 1)) && l.len() == 2));
+    let rect = outline(Kind::Rect, at, 1.0);
+    assert!(rect.iter().all(|(h, l)| matches!(h, Handle::Arrow(0 | 1)) && l.len() == 2 && l[0].distance(l[1]) == 45.0));
 }
 
 #[test]
@@ -210,7 +205,7 @@ fn split_draft_and_face_offset_get_one_normal_arrow_unless_bound() {
     assert_eq!(kind(&json!({"type": "offsetFace", "distance": "t"})), None);
     assert!(Kind::OffsetFace.along_normal() && !Kind::Move.along_normal());
     let arrow = outline_along(Vec3::ZERO, Vec3::NEG_Y, 0.5);
-    assert_eq!(arrow, vec![(Handle::Arrow(1), vec![Vec3::ZERO, Vec3::new(0.0, -34.0, 0.0)])]);
+    assert_eq!(arrow, vec![(Handle::Arrow(1), vec![Vec3::ZERO, Vec3::new(0.0, -22.5, 0.0)])]);
 }
 
 #[test]

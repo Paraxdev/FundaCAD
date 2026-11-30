@@ -219,6 +219,10 @@ pub fn install(cx: &mut App) {
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);
+    #[cfg(feature = "shot")]
+    register(cx, "shot-prefs-navigation", "Preferences, Navigation", Group::Edit, |w, cx| {
+        view::open_at(Page::Navigation, w, cx)
+    });
     type To = fn(u32) -> u32;
     let sizes: [(&'static str, &'static str, To); 3] = [
         ("interface-larger", "Interface size larger", |s| step(s, true)),
