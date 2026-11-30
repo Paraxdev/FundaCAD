@@ -1,11 +1,12 @@
 //! FundaCAD 1's navigation preferences (ui/interactionPrefs.ts), one object under its key. FundaCAD 2 honours the
-//! smoothing and what a scroll does; the fields it has nothing behind (orbitPivot, inertia) are kept as stored.
+//! smoothing, the orbit pivot and what a scroll does; inertia, which it has nothing behind, is kept as stored.
 
 use gpui::App;
 use serde_json::{Map, Value};
 
 use crate::settings;
 use crate::viewport::motion;
+pub use crate::viewport::navigate::PivotPref;
 
 #[cfg(test)]
 #[path = "navigation_tests.rs"]
@@ -55,11 +56,12 @@ pub struct Nav {
     pub smooth_time: f32,
     pub wheel: Wheel,
     pub two_finger: TwoFinger,
+    pub pivot: PivotPref,
 }
 
 impl Default for Nav {
     fn default() -> Self {
-        Self { smooth_time: motion::SMOOTH_TIME, wheel: Wheel::Auto, two_finger: TwoFinger::Orbit }
+        Self { smooth_time: motion::SMOOTH_TIME, wheel: Wheel::Auto, two_finger: TwoFinger::Orbit, pivot: PivotPref::Auto }
     }
 }
 
@@ -84,6 +86,7 @@ impl Nav {
                 .into_iter()
                 .find(|t| Some(t.id()) == str_of("touchpadScroll"))
                 .unwrap_or(if legacy { TwoFinger::Pan } else { d.two_finger }),
+            pivot: PivotPref::parse(str_of("orbitPivot")),
         }
     }
 
@@ -97,6 +100,7 @@ impl Nav {
         o.insert("smoothTime".into(), smooth.into());
         o.insert("wheelDevice".into(), self.wheel.id().into());
         o.insert("touchpadScroll".into(), self.two_finger.id().into());
+        o.insert("orbitPivot".into(), self.pivot.id().into());
         o.remove("scrollPans");
         Value::Object(o)
     }

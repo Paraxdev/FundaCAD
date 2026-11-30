@@ -1588,6 +1588,7 @@
   "prefs.notice.untilDismissed": "Until dismissed",
   "prefs.orbitPivot.auto": "Under cursor",
   "prefs.orbitPivot.hint": "What a drag turns the view about. Under cursor takes the model point you press on, Origin always turns about the world origin, and Selection about the centre of what is selected (under the cursor while nothing is). The arrow keys turn about the same point, 15° a press, 5° with Shift.",
+  "prefs.orbitPivot.hintDrag": "What a drag turns the view about. Under cursor takes the model point you press on, Origin always turns about the world origin, and Selection about the centre of what is selected (under the cursor while nothing is).",
   "prefs.orbitPivot.origin": "Origin",
   "prefs.orbitPivot.selection": "Selection",
   "prefs.orbitPivot.title": "Orbit pivot",
