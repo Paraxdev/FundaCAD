@@ -1,6 +1,7 @@
 //! Drag handles over the view for a running Move or pattern: arrows slide a move or set a pattern's spacing, Move's
-//! rings turn it, a circular pattern's arrows choose the axis and sweep its angle. Split, Draft and Offset Face get
-//! one arrow along their plane or face normal for the offset, the angle and the distance.
+//! rings turn it, its squares slide it in a plane, its cubes resize and its origin dot moves the pivot, a circular
+//! pattern's arrows choose the axis and sweep its angle. Split, Draft and Offset Face get one push handle along their
+//! plane or face normal for the offset, the angle and the distance.
 
 #[cfg(test)]
 #[path = "gizmo_tests.rs"]
@@ -8,9 +9,13 @@ mod tests;
 
 #[path = "gizmo_feel.rs"]
 pub mod feel;
+#[path = "gizmo_paint.rs"]
+mod paint;
+#[path = "gizmo_parts.rs"]
+pub mod parts;
 
 use glam::{DQuat, DVec3, EulerRot, Vec2, Vec3};
-use gpui::{point, px, Context, Hsla, MouseMoveEvent, PathBuilder, Pixels, Point, Window};
+use gpui::{Context, MouseMoveEvent, Pixels, Point};
 use serde_json::{json, Value};
 
 use super::Viewport;
@@ -49,6 +54,25 @@ const DRAFT_STEP: f64 = 1.0;
 pub enum Handle {
     Arrow(usize),
     Ring(usize),
+    /// The square in the plane square to this axis.
+    Plane(usize),
+    Cube(usize),
+    Origin,
+    /// The one handle along a normal, coloured by the world axis it leans on most.
+    Push(usize),
+}
+
+impl Handle {
+    /// moveTool.ts hitHandle's order where two overlap: the origin, then arrows, squares, cubes, rings.
+    fn rank(self) -> u8 {
+        match self {
+            Handle::Origin => 0,
+            Handle::Arrow(_) | Handle::Push(_) => 1,
+            Handle::Plane(_) => 2,
+            Handle::Cube(_) => 3,
+            Handle::Ring(_) => 4,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -56,6 +80,10 @@ pub struct Gizmo {
     key: String,
     pivot: Vec3,
     hover: Option<Handle>,
+    /// The handle last dragged, lit until another is, as FundaCAD 1 keeps it for the next typed value.
+    last: Option<Handle>,
+    /// Whether the origin was last let go on a point the model has.
+    snapped: bool,
     drag: Option<Drag>,
     /// For the kinds along a normal: the normal, and a draft's height above its neutral plane.
     normal: Vec3,
@@ -70,6 +98,23 @@ struct Drag {
     at: Vec3,
     last: f64,
     travel: f64,
+    /// The reading at the press: a ring's start angle, a cube's distance out along its axis.
+    first: f64,
+    /// Where a square's plane was met at the press.
+    point: Vec3,
+    /// The ring's turn so far as it snapped, what the dial shows.
+    turned: f64,
+    /// The step the drag snaps to, as the prompt words it.
+    step: Option<String>,
+    resize: Option<Resize>,
+}
+
+/// A cube drag's scale feature: its id, factors and centre at the press, and the bodies' extent before any resize.
+struct Resize {
+    id: String,
+    from: [f64; 3],
+    about: Vec3,
+    extent: [f64; 3],
 }
 
 /// None too when a value the handles drag is bound to a parameter, a drag would write a number over the name.
@@ -106,6 +151,9 @@ pub fn handles(kind: Kind) -> Vec<Handle> {
     let mut out: Vec<Handle> = (0..arrows).map(Handle::Arrow).collect();
     if kind == Kind::Move {
         out.extend((0..3).map(Handle::Ring));
+        out.extend((0..3).map(Handle::Plane));
+        out.extend((0..3).map(Handle::Cube));
+        out.push(Handle::Origin);
     }
     out
 }
@@ -200,6 +248,9 @@ pub fn outline(kind: Kind, at: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3
                         })
                         .collect()
                 }
+                Handle::Plane(n) => parts::plane_quad(at, n, world_per_px),
+                Handle::Cube(k) => parts::cube_corners(at, k, world_per_px),
+                Handle::Origin | Handle::Push(_) => vec![at],
             };
             (h, line)
         })
@@ -212,17 +263,24 @@ fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     p.distance(a + ab * t)
 }
 
-/// The handle nearest `p` within the grab distance, arrows first when a ring crosses one.
-pub fn hit(shapes: &[(Handle, Vec<Vec2>)], p: Vec2) -> Option<Handle> {
-    let mut best: Option<(f32, Handle)> = None;
+/// The handle under `p` within its grab distance, by moveTool.ts's order where two overlap and then the nearest.
+/// A square or a cube is a closed outline taken from inside, the origin a lone point.
+/// The push handle is at `push` of its full size, its grab shrinking with it as manipulator.ts's does.
+pub fn hit(shapes: &[(Handle, Vec<Vec2>)], p: Vec2, push: f32) -> Option<Handle> {
+    let mut best: Option<(u8, f32, Handle)> = None;
     for (h, line) in shapes {
-        let d = line.windows(2).map(|w| to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min);
+        let d = match (h, line.as_slice()) {
+            (Handle::Push(_), &[root, tip]) => parts::push_reach(root, tip, p, push) + feel::grab(*h),
+            (Handle::Plane(_) | Handle::Cube(_), l) if parts::inside(l, p) => 0.0,
+            (_, [one]) => p.distance(*one),
+            (_, l) => l.windows(2).map(|w| to_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min),
+        };
         let d = if matches!(h, Handle::Arrow(_)) { d - 1.5 } else { d };
-        if d <= feel::grab(*h) && best.is_none_or(|(b, _)| d < b) {
-            best = Some((d, *h));
+        if d <= feel::grab(*h) && best.is_none_or(|(r, b, _)| (h.rank(), d) < (r, b)) {
+            best = Some((h.rank(), d, *h));
         }
     }
-    best.map(|(_, h)| h)
+    best.map(|(_, _, h)| h)
 }
 
 /// The feature after a drag of `travel` (a length along an arrow, degrees about a ring or a circular axis) from `start`.
@@ -406,8 +464,8 @@ pub fn arrow_at(kind: Kind, f: &Value, base: Vec3, normal: Vec3, lever: f32) -> 
     Some(base + normal * along(kind, f, lever) as f32)
 }
 
-/// The one arrow along `normal`, coloured as the world axis it leans on most.
-pub fn outline_along(at: Vec3, normal: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3>)> {
+/// The one push handle along `normal`, `scale` of its full size, named for the world axis it leans on most.
+pub fn outline_along(at: Vec3, normal: Vec3, world_per_px: f32, scale: f32) -> Vec<(Handle, Vec<Vec3>)> {
     let a = normal.abs();
     let k = if a.x >= a.y && a.x >= a.z {
         0
@@ -416,7 +474,13 @@ pub fn outline_along(at: Vec3, normal: Vec3, world_per_px: f32) -> Vec<(Handle, 
     } else {
         2
     };
-    vec![(Handle::Arrow(k), vec![at, at + normal * feel::SHORT_ARROW * world_per_px])]
+    vec![(Handle::Push(k), vec![at, at + normal * feel::SHORT_ARROW * world_per_px * scale])]
+}
+
+/// manipulator.ts handleScale: full size until the handle would cover GLYPH_MODEL_FRACTION of the model on screen,
+/// then smaller, never under MIN_PUSH_SCALE.
+pub fn push_scale(model_diagonal: Option<f32>, world_per_px: f32) -> f32 {
+    super::ground::glyph_scale(feel::SHORT_ARROW, model_diagonal, world_per_px, feel::MIN_PUSH_SCALE)
 }
 
 impl Viewport {
@@ -495,40 +559,84 @@ impl Viewport {
         (d > 1e-6).then(|| 1.0 / d)
     }
 
-    fn gizmo_shapes(&self, kind: Kind, at: Vec3) -> Option<Vec<(Handle, Vec<Vec2>)>> {
+    fn push_scale_at(&self, world_per_px: f32) -> f32 {
+        push_scale((!self.scene.bodies.is_empty()).then_some(self.radius * 2.0), world_per_px)
+    }
+
+    fn gizmo_shapes(&self, kind: Kind, f: &Value, at: Vec3) -> Option<Vec<(Handle, Vec<Vec2>)>> {
         let wpp = self.world_per_px(at)?;
         let screen = |w: &Vec3| self.to_screen(*w).map(|p| Vec2::new(p.x.as_f32(), p.y.as_f32()));
         let lines = match kind.along_normal() {
-            true => outline_along(at, self.gizmo.normal, wpp),
+            true => outline_along(at, self.gizmo.normal, wpp, self.push_scale_at(wpp)),
             false => outline(kind, at, wpp),
         };
-        lines.iter().map(|(h, line)| line.iter().map(screen).collect::<Option<Vec<_>>>().map(|l| (*h, l))).collect()
+        // A copy cannot carry a resize, FundaCAD 1 hides its cubes too.
+        let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
+        lines
+            .iter()
+            .filter(|(h, _)| !(copy && matches!(h, Handle::Cube(_))))
+            .map(|(h, line)| {
+                let l = line.iter().map(screen).collect::<Option<Vec<_>>>()?;
+                Some((*h, if matches!(h, Handle::Cube(_)) { parts::hull(&l) } else { l }))
+            })
+            .collect()
     }
 
-    /// A reading of the cursor for `handle`: a length along an arrow, degrees about a ring or a circular axis.
+    /// A reading of the cursor for `handle`: a length along an arrow or a cube's axis, degrees about a ring or a
+    /// circular axis.
     fn gizmo_reading(&self, kind: Kind, handle: Handle, at: Vec3, position: Point<Pixels>) -> Option<f64> {
         let (o, d) = self.ray_at(position);
         let (axis, angular) = match handle {
             _ if kind.along_normal() => (self.gizmo.normal, false),
             Handle::Arrow(k) => (AXES[k], kind == Kind::Circular),
             Handle::Ring(k) => (AXES[k], true),
+            Handle::Cube(k) => (AXES[k], false),
+            Handle::Plane(_) | Handle::Origin | Handle::Push(_) => return None,
         };
         if !angular {
             return super::drag::axis_travel(at, axis, o, d).map(f64::from);
         }
-        let facing = d.dot(axis);
-        // Edge on, a pixel of mouse would be an unbounded turn.
-        if facing.abs() < 0.12 {
-            return None;
+        Some(angle_at(self.plane_point(at, axis, position)?, at, axis))
+    }
+
+    /// Where the cursor's ray meets the plane through `at` square to `normal`, none edge on, where a pixel of mouse
+    /// would be an unbounded slide or turn.
+    fn plane_point(&self, at: Vec3, normal: Vec3, position: Point<Pixels>) -> Option<Vec3> {
+        let (o, d) = self.ray_at(position);
+        let facing = d.dot(normal);
+        (facing.abs() >= 0.12).then(|| o + d * ((at - o).dot(normal) / facing))
+    }
+
+    fn step_label(kind: Kind, handle: Handle, world_per_px: f32, fine: bool) -> Option<String> {
+        let turn = if fine { 1.0 } else { TURN_STEP };
+        match (kind, handle) {
+            (_, Handle::Origin) => None,
+            (Kind::Move, Handle::Ring(_)) | (Kind::Circular, _) => Some(feel::format_turn(turn)),
+            (Kind::Draft, _) => Some(feel::format_turn(if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP })),
+            _ => Some(crate::edgedrag::fmt_length(feel::step(kind, world_per_px, fine))),
         }
-        let p = o + d * ((at - o).dot(axis) / facing);
-        Some(angle_at(p, at, axis))
+    }
+
+    /// A cube's scale feature as the press finds it: the one this run already wrote, or a new one.
+    fn resize_start(&self, f: &Value) -> Option<Resize> {
+        let tool = self.tool.as_ref()?;
+        let doc = self.doc()?;
+        let c = parts::companion(doc, &tool.before, f.get("id")?.as_str()?);
+        let id = match c.and_then(|c| c.get("id")).and_then(Value::as_str) {
+            Some(id) => id.to_string(),
+            None => tools::next_id(doc),
+        };
+        let from = parts::factors(c);
+        let about = c.and_then(|c| vec3(c.get("about"))).unwrap_or(self.gizmo.pivot);
+        let (lo, hi) = tools::sources_extent(f, &self.shown_bodies())?;
+        let extent = [0, 1, 2].map(|k| f64::from(hi[k] - lo[k]) / from[k].abs().max(parts::MIN_SCALE));
+        Some(Resize { id, from, about, extent })
     }
 
     pub(super) fn gizmo_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some((kind, mut f, at)) = self.gizmo_target() else { return false };
-        let Some(shapes) = self.gizmo_shapes(kind, at) else { return false };
-        let Some(handle) = hit(&shapes, Vec2::new(position.x.as_f32(), position.y.as_f32())) else { return false };
+        let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };
+        let Some(handle) = self.gizmo_hit(&shapes, at, position) else { return false };
         let turned = match (kind, handle) {
             (Kind::Circular, Handle::Arrow(k)) => Some(grabbed_axis(&f, k)),
             (Kind::Linear, Handle::Arrow(k)) => {
@@ -543,19 +651,45 @@ impl Viewport {
             }
         }
         let at = anchor(kind, &f, self.gizmo.pivot);
-        let last = self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0);
-        self.gizmo.drag = Some(Drag { handle, start: f, at, last, travel: 0.0 });
+        let first = self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0);
+        let point = match handle {
+            Handle::Plane(n) => self.plane_point(at, AXES[n], position).unwrap_or(at),
+            _ => at,
+        };
+        let resize = matches!(handle, Handle::Cube(_)).then(|| self.resize_start(&f)).flatten();
+        let step = Self::step_label(kind, handle, self.world_per_px(at).unwrap_or(0.1), false);
+        if kind == Kind::Move && handle != Handle::Origin {
+            self.gizmo.last = Some(handle);
+        }
+        self.gizmo.drag =
+            Some(Drag { handle, start: f, at, last: first, travel: 0.0, first, point, turned: 0.0, step, resize });
         cx.notify();
         true
     }
 
+    fn gizmo_hit(&self, shapes: &[(Handle, Vec<Vec2>)], at: Vec3, position: Point<Pixels>) -> Option<Handle> {
+        let push = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(w));
+        hit(shapes, Vec2::new(position.x.as_f32(), position.y.as_f32()), push)
+    }
+
     pub(super) fn gizmo_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        // A drag outlives its tool when a key ends the tool or swaps the document under a held button, and its next
+        // write would land on a document that no longer runs it.
+        let stale = self.gizmo.drag.as_ref().is_some_and(|d| {
+            let id = d.start.get("id").and_then(Value::as_str);
+            self.tool.as_ref().is_none_or(|t| t.arm.is_some() || Some(t.feature.as_str()) != id)
+        });
+        if stale {
+            self.gizmo.drag = None;
+            cx.notify();
+            return false;
+        }
         let Some(drag) = &self.gizmo.drag else {
             if e.pressed_button.is_none() {
-                let hover = self
-                    .gizmo_target()
-                    .and_then(|(kind, _, at)| self.gizmo_shapes(kind, at))
-                    .and_then(|s| hit(&s, Vec2::new(e.position.x.as_f32(), e.position.y.as_f32())));
+                let hover = self.gizmo_target().and_then(|(kind, f, at)| {
+                    let shapes = self.gizmo_shapes(kind, &f, at)?;
+                    self.gizmo_hit(&shapes, at, e.position)
+                });
                 if hover != self.gizmo.hover {
                     self.gizmo.hover = hover;
                     cx.notify();
@@ -565,18 +699,110 @@ impl Viewport {
         };
         let Some(kind) = kind(&drag.start) else { return false };
         let (handle, at) = (drag.handle, drag.at);
+        let wpp = self.world_per_px(at).unwrap_or(0.1);
+        let fine = e.modifiers.shift;
+        let label = Self::step_label(kind, handle, wpp, fine);
+        if let Some(drag) = &mut self.gizmo.drag {
+            if drag.step != label {
+                drag.step = label;
+                cx.notify();
+            }
+        }
+        let step = feel::step(kind, wpp, fine);
+        match handle {
+            Handle::Origin => {
+                self.origin_drag(e.position, cx);
+                return true;
+            }
+            Handle::Plane(n) => {
+                let Some(p) = self.plane_point(at, AXES[n], e.position) else { return true };
+                let Some(drag) = &self.gizmo.drag else { return true };
+                let next = parts::slid(&drag.start, self.gizmo.pivot, n, (p - drag.point).as_dvec3(), step);
+                self.gizmo_apply(&next, cx);
+                return true;
+            }
+            Handle::Cube(k) => {
+                let Some(reading) = self.gizmo_reading(kind, handle, at, e.position) else { return true };
+                self.resize(k, reading, step, cx);
+                return true;
+            }
+            _ => {}
+        }
         let Some(reading) = self.gizmo_reading(kind, handle, at, e.position) else { return true };
-        let step = feel::step(kind, self.world_per_px(at).unwrap_or(0.1), e.modifiers.shift);
         let Some(drag) = &mut self.gizmo.drag else { return true };
         let angular = matches!(handle, Handle::Ring(_)) || kind == Kind::Circular;
         drag.travel = if angular { drag.travel + wrap(reading - drag.last) } else { drag.travel + reading - drag.last };
         drag.last = reading;
+        if matches!(handle, Handle::Ring(_)) {
+            drag.turned = snap(drag.travel, if fine { 1.0 } else { TURN_STEP });
+        }
         let next = match kind.along_normal() {
-            true => pushed(kind, &drag.start, self.gizmo.lever, drag.travel, step, e.modifiers.shift),
-            false => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, e.modifiers.shift),
+            true => pushed(kind, &drag.start, self.gizmo.lever, drag.travel, step, fine),
+            false => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, fine),
         };
         self.gizmo_apply(&next, cx);
         true
+    }
+
+    /// moveTool.ts's cube drag: the factor grows with the cursor's distance out along the axis, and the extent lands
+    /// on whole slide steps.
+    fn resize(&mut self, k: usize, reading: f64, step: f64, cx: &mut Context<Self>) {
+        let Some(drag) = &self.gizmo.drag else { return };
+        let (Some(r), Some(id)) = (&drag.resize, drag.start.get("id").and_then(Value::as_str)) else { return };
+        if drag.first.abs() < 1e-9 {
+            return;
+        }
+        let mut s = r.from;
+        s[k] = parts::snap_scale_factor(r.from[k] * reading / drag.first, r.extent[k], step).max(parts::MIN_SCALE);
+        let (id, sid, about) = (id.to_string(), r.id.clone(), r.about);
+        if self.doc().map(|d| parts::factors(tools::feature(d, &sid))) == Some(s) {
+            return;
+        }
+        if let Err(e) = self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
+            self.message = Some(e);
+        }
+    }
+
+    /// pointSnap.ts under the origin dot: a corner, an edge middle or the face centre near the cursor, else the
+    /// point on the face, else the cursor on the plane facing the camera through the dot.
+    fn origin_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(drag) = &self.gizmo.drag else { return };
+        let f = drag.start.clone();
+        let cursor = Vec2::new(position.x.as_f32(), position.y.as_f32());
+        let (o, d) = self.ray_at(position);
+        let mut cands: Vec<(Vec3, parts::PointKind)> = Vec::new();
+        for b in &self.scene.bodies {
+            cands.extend(parts::edge_points(&super::edges::polylines(&b.source)));
+        }
+        if let Some(h) = self.pick_ray(o, d) {
+            if let Some(b) = self.scene.bodies.get(h.body) {
+                let at = |i: u32| b.vertices.get(i as usize).map(|v| (v.face, Vec3::from(v.position)));
+                let tris: Vec<[Vec3; 3]> = b
+                    .indices
+                    .chunks_exact(3)
+                    .filter_map(|t| {
+                        let [(fa, p0), (_, p1), (_, p2)] = [at(t[0])?, at(t[1])?, at(t[2])?];
+                        (fa == h.face).then_some([p0, p1, p2])
+                    })
+                    .collect();
+                cands.extend(parts::centre(&tris).map(|c| (c, parts::PointKind::Centre)));
+            }
+            cands.push((h.point, parts::PointKind::Surface));
+        }
+        let to = |p: Vec3| self.to_screen(p).map(|s| Vec2::new(s.x.as_f32(), s.y.as_f32()));
+        let (p, snapped) = match parts::pick_point(&cands, to, cursor, super::placing::SNAP_PX) {
+            Some((p, kind)) => (p, kind != parts::PointKind::Surface),
+            None => {
+                let facing = self.camera.view().row(2).truncate().normalize();
+                let Some(p) = self.plane_point(anchor(Kind::Move, &f, self.gizmo.pivot), facing, position) else {
+                    return;
+                };
+                (p, false)
+            }
+        };
+        self.gizmo.pivot = pivot_of(Kind::Move, &f, p);
+        self.gizmo.snapped = snapped;
+        cx.notify();
     }
 
     fn gizmo_apply(&mut self, f: &Value, cx: &mut Context<Self>) {
@@ -590,71 +816,46 @@ impl Viewport {
         }
     }
 
+    /// A copy cannot carry a resize, its scale would resize the originals, so turning Copy on takes out the scale the
+    /// cubes wrote, as moveTarget.ts bodyMoveFeatures leaves it out of a copy.
+    pub(super) fn gizmo_settle_copy(&mut self, cx: &mut Context<Self>) {
+        let Some(tool) = self.tool.as_ref() else { return };
+        let Some(doc) = self.doc() else { return };
+        let Some(f) = tools::feature(doc, &tool.feature) else { return };
+        if f.get("type").and_then(Value::as_str) != Some("duplicate") {
+            return;
+        }
+        let Some(sid) = parts::companion(doc, &tool.before, &tool.feature).and_then(|c| c.get("id")?.as_str()) else {
+            return;
+        };
+        let (id, sid) = (tool.feature.clone(), sid.to_string());
+        // Disarmed first, so the rollback marker arming holds back is the one the removal shifts.
+        if tool.arm.is_some() {
+            self.set_arm(None, cx);
+        }
+        let Some(session) = self.session.as_mut() else { return };
+        match session.edit(move |d| parts::set_companion(d, &id, &sid, [1.0; 3], Vec3::ZERO)) {
+            Ok(Some(_)) => self.changes += 1,
+            Ok(None) => {}
+            Err(e) => self.message = Some(e),
+        }
+        cx.notify();
+    }
+
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
         if self.gizmo.drag.take().is_some() {
             cx.notify();
         }
     }
 
-    /// `idle` and `hot` colour the one arrow along a normal, FundaCAD 1's accent handle; the move and pattern
-    /// handles keep their own colours.
-    pub(super) fn paint_gizmo(&mut self, idle: Hsla, hot: Hsla, window: &mut Window) {
-        let Some((kind, _, at)) = self.gizmo_target() else { return };
-        let Some(shapes) = self.gizmo_shapes(kind, at) else { return };
-        let grabbed = self.gizmo.drag.as_ref().map(|d| d.handle);
-        let lit = grabbed.or(self.gizmo.hover);
-        let pt = |v: Vec2| point(px(v.x), px(v.y));
-        let look = feel::arrow(kind);
-        let along = kind.along_normal();
-        for (h, line) in &shapes {
-            let (width, color) = match *h {
-                Handle::Arrow(k) => {
-                    let color = match (lit == Some(*h), along) {
-                        (true, true) => hot,
-                        (true, false) => feel::hot(),
-                        (false, true) => idle,
-                        (false, false) => feel::axis(k),
-                    };
-                    (look.shaft, color)
-                }
-                Handle::Ring(k) => {
-                    let r = feel::ring_look(*h, self.gizmo.hover, grabbed);
-                    let color = if r.held { feel::hot() } else { feel::axis(k) };
-                    (r.width, color.opacity(r.opacity))
-                }
-            };
-            let mut line = line.clone();
-            let head = match (*h, line.as_slice()) {
-                (Handle::Arrow(_), &[root, tip]) => {
-                    let dir = (tip - root).try_normalize().unwrap_or(Vec2::X);
-                    // Seen end on, an arrow can be shorter on screen than its head.
-                    let base = tip - dir * look.head.min(tip.distance(root));
-                    line[1] = base;
-                    Some((tip, base, Vec2::new(-dir.y, dir.x) * look.head_r))
-                }
-                _ => None,
-            };
-            let mut b = PathBuilder::stroke(px(width));
-            for (i, v) in line.iter().enumerate() {
-                if i == 0 {
-                    b.move_to(pt(*v))
-                } else {
-                    b.line_to(pt(*v))
-                }
-            }
-            if let Ok(p) = b.build() {
-                window.paint_path(p, color);
-            }
-            if let Some((tip, base, side)) = head {
-                let mut b = PathBuilder::fill();
-                b.move_to(pt(tip));
-                b.line_to(pt(base + side));
-                b.line_to(pt(base - side));
-                b.close();
-                if let Ok(p) = b.build() {
-                    window.paint_path(p, color);
-                }
-            }
+    /// The tool card's line for the gizmo: the step a drag snaps to, or what Move's handles do.
+    pub fn gizmo_prompt(&self) -> Option<String> {
+        if let Some(d) = &self.gizmo.drag {
+            return d.step.as_ref().map(|s| crate::i18n::tr!("tool.move.step", step = s));
         }
+        let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
+        let f = tools::feature(self.doc()?, &tool.feature)?;
+        let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
+        (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.idle", resize = !copy))
     }
 }

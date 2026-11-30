@@ -22,6 +22,7 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
     view_proj: [[f32; 4]; 4],
+    /// w: clip::depth_bias.
     eye: [f32; 4],
     encode_srgb: [f32; 4],
     /// xyz and w: the points p with xyz.p <= w are drawn. Off when xyz is zero.
@@ -764,7 +765,7 @@ impl Renderer {
         };
         let uniforms = Uniforms {
             view_proj: view_proj.to_cols_array_2d(),
-            eye: camera.eye().extend(1.0).into(),
+            eye: camera.eye().extend(super::clip::depth_bias(camera, aspect, projection.w_axis.w == 1.0)).into(),
             encode_srgb: [if self.format.is_srgb() { 0.0 } else { 1.0 }; 4],
             clip: overlay.clip.unwrap_or_default(),
             shade: overlay.shade.unwrap_or_default(),

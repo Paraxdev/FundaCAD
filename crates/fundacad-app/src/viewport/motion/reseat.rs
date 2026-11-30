@@ -5,7 +5,7 @@
 use glam::Vec3;
 
 use super::super::camera::Camera;
-use super::Motion;
+use super::{Motion, MIN_DISTANCE};
 
 #[cfg(test)]
 #[path = "reseat_tests.rs"]
@@ -17,17 +17,27 @@ impl Motion {
         self.zooms.last().is_none_or(|c| !same(c.anchor))
     }
 
-    /// Reseats `cam` onto the depth of a model `anchor`. Left alone while a flight or an eased orbit or pan holds
-    /// its own goal for the target, which a reseat would pull out from under it.
+    /// Reseats `cam` onto the depth of a model `anchor`, as FundaCAD 1 does whatever is moving: a soft flight stops
+    /// where it is, and an eased orbit or pan has its goal shifted by the same step along its own view axis, so
+    /// every frame left of it shows what it would have shown.
     pub fn reseat_on(&mut self, cam: &mut Camera, anchor: Vec3) -> bool {
         self.adopt(cam);
-        if self.flight.is_some() || self.goal.is_some() {
+        if self.locked() {
             return false;
         }
-        let depth = cam.depth(anchor);
+        self.flight = None;
         let mut to = cam.clone();
-        if !to.reseat(depth) || to == *cam {
+        if !to.reseat(cam.depth(anchor)) || to == *cam {
             return false;
+        }
+        let step = (to.target - cam.target).dot((cam.target - cam.eye()).normalize_or_zero());
+        let grow = to.distance - cam.distance;
+        if let Some(goal) = &mut self.goal {
+            let fwd = (goal.target - goal.eye()).normalize_or_zero();
+            let distance = (goal.distance + grow).max(MIN_DISTANCE);
+            let step = if grow == 0.0 { step } else { step + (distance - goal.distance - grow) };
+            goal.target += fwd * step;
+            goal.distance = distance;
         }
         *cam = to;
         self.shown = Some(cam.clone());
