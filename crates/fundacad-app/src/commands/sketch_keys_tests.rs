@@ -27,6 +27,13 @@ fn sketch_mode_reads_fundacad_1_tool_and_constraint_keys() {
         ("N", "perpendicular"),
         ("Shift+P", "parallel"),
         ("Shift+L", "collinear"),
+        ("I", "coincident"),
+        ("G", "tangent"),
+        ("Shift+E", "equal"),
+        ("Shift+C", "concentric"),
+        ("Shift+M", "midpoint"),
+        ("Shift+S", "symmetric"),
+        ("Shift+F", "fix"),
     ];
     for (k, a) in keys {
         assert_eq!(action(k, true), Some(a), "{k}");
