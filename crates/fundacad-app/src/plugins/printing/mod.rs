@@ -2,10 +2,12 @@
 //! the status line. The Moonraker calls are in `client` and `net`, as printerClient.ts and the native localnet.rs were
 //! in FundaCAD 1.
 
+mod camera;
 mod client;
 mod net;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
@@ -18,8 +20,10 @@ use crate::commands::Group;
 use crate::i18n::{self, tr};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, choice, modal, note, row};
-use crate::theme::{ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, S_3, S_5, W_SEMIBOLD};
-use crate::ui::text;
+use crate::theme::{
+    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
+};
+use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use client::{LogicalSlot, PrinterConfig, PrinterError, PrinterKind, StartOpts, ToolheadFilament};
 use net::Link;
@@ -71,6 +75,14 @@ impl SendJob {
     }
 }
 
+/// The camera panel, open on one printer.
+struct CameraView {
+    printer: PrinterConfig,
+    frame: Option<Arc<RenderImage>>,
+    /// Why the last run ended, with a Retry beside it.
+    offline: Option<String>,
+}
+
 pub struct Printing {
     dir: Option<PathBuf>,
     printers: Vec<PrinterConfig>,
@@ -81,7 +93,10 @@ pub struct Printing {
     pill: Option<String>,
     /// Bumped by each new monitor, so an older one stops.
     monitor: u64,
+    camera: camera::Poller,
+    cam: Option<CameraView>,
     focus: FocusHandle,
+    cam_focus: FocusHandle,
     name: Entity<InputState>,
     host: Entity<InputState>,
     port: Entity<InputState>,
@@ -108,7 +123,10 @@ fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> A
             dialog: None,
             pill: None,
             monitor: 0,
+            camera: camera::Poller::default(),
+            cam: None,
             focus: cx.focus_handle(),
+            cam_focus: cx.focus_handle(),
             name: input(cx, None),
             host: input(cx, Some(i18n::t("printing.edit.hostHint"))),
             port: input(cx, None),
@@ -130,6 +148,10 @@ fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> A
         v.update(cx, |p, cx| p.start_send(window, cx))
     });
     let v = view.clone();
+    super::command(cx, ID, "printer-camera", "printing.command.camera", Group::File, move |window, cx| {
+        v.update(cx, |p, cx| p.show_camera(window, cx))
+    });
+    let v = view.clone();
     super::command(cx, ID, "printers", "printing.command.printers", Group::File, move |window, cx| {
         v.update(cx, |p, cx| {
             p.reload();
@@ -138,13 +160,14 @@ fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> A
     });
     // FUNDA_PANEL opens a part at start, for captures.
     let panel = std::env::var("FUNDA_PANEL").unwrap_or_default();
-    if panel == "printers" || panel == "printer-edit" {
+    if matches!(panel.as_str(), "printers" | "printer-edit" | "printer-camera") {
         let v = view.clone();
         window.defer(cx, move |window, cx| {
             v.update(cx, |p, cx| {
                 p.reload();
                 match panel.as_str() {
                     "printers" => p.open(Dialog::List, window, cx),
+                    "printer-camera" => p.show_camera(window, cx),
                     _ => p.open_edit(p.printers.first().map(|f| f.id.clone()), window, cx),
                 }
             })
@@ -195,8 +218,99 @@ impl Printing {
 
     fn set_active(&mut self, id: String, cx: &mut Context<Self>) {
         crate::settings::set(cx, ACTIVE_KEY, &id);
+        if self.cam.as_ref().is_some_and(|c| c.printer.id != id) {
+            match self.printers.iter().find(|p| p.id == id).cloned() {
+                Some(next) => self.camera_on(next, cx),
+                None => self.close_camera(None, cx),
+            }
+        }
         self.active = id;
         cx.notify();
+    }
+
+    /// main.ts showCamera: the panel on the active printer, polling until it closes.
+    fn show_camera(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(e) = self.reload() {
+            return fail_toast(cx, client::reach_failure(&e));
+        }
+        let printer = match client::resolve(&self.printers, &self.active) {
+            Ok(p) => p.clone(),
+            Err(e) => return fail_toast(cx, client::reach_failure(&e)),
+        };
+        self.camera_on(printer, cx);
+        window.focus(&self.cam_focus, cx);
+    }
+
+    fn camera_on(&mut self, printer: PrinterConfig, cx: &mut Context<Self>) {
+        let old = self.cam.take().and_then(|c| c.frame);
+        self.drop_frame(old, None, cx);
+        self.cam = Some(CameraView { printer, frame: None, offline: None });
+        self.poll_camera(cx);
+    }
+
+    fn poll_camera(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = &mut self.cam else { return };
+        view.offline = None;
+        let cfg = view.printer.clone();
+        let run = self.camera.start(&cfg.id);
+        cx.notify();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(camera::EVERY).await;
+            if !this.update(cx, |p, cx| p.camera_live(run, cx)).unwrap_or(false) {
+                return;
+            }
+            let c = cfg.clone();
+            let got = cx.background_spawn(async move { camera::grab(Link::LOCAL, &c) }).await;
+            if !this.update(cx, |p, cx| p.camera_frame(run, got, cx)).unwrap_or(false) {
+                return;
+            }
+        })
+        .detach();
+    }
+
+    fn camera_live(&mut self, run: u64, cx: &mut Context<Self>) -> bool {
+        if !super::enabled(cx, ID) {
+            self.close_camera(None, cx);
+            return false;
+        }
+        self.camera.live(run)
+    }
+
+    /// Whether run `run` goes on after this snapshot.
+    fn camera_frame(&mut self, run: u64, got: Result<Arc<RenderImage>, String>, cx: &mut Context<Self>) -> bool {
+        let step = self.camera.record(run, got.as_ref().map(|_| ()).map_err(String::as_str));
+        let Some(view) = &mut self.cam else { return false };
+        match step {
+            camera::Step::Stale => false,
+            camera::Step::Wait => true,
+            camera::Step::Frame => {
+                let old = std::mem::replace(&mut view.frame, got.ok());
+                view.offline = None;
+                self.drop_frame(old, None, cx);
+                cx.notify();
+                true
+            }
+            camera::Step::Offline(why) => {
+                log::warn!("printing: printer camera {}: {why}", camera::url(&view.printer));
+                view.offline = Some(why);
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    fn close_camera(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.camera.stop();
+        let old = self.cam.take().and_then(|c| c.frame);
+        self.drop_frame(old, window, cx);
+        cx.notify();
+    }
+
+    /// A frame's texture stays in the atlas until it is dropped.
+    fn drop_frame(&self, frame: Option<Arc<RenderImage>>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        if let Some(f) = frame {
+            cx.drop_image(f, window);
+        }
     }
 
     fn open(&mut self, d: Dialog, window: &mut Window, cx: &mut Context<Self>) {
@@ -315,6 +429,9 @@ impl Printing {
         if self.active == id {
             let next = self.printers.first().map(|p| p.id.clone()).unwrap_or_default();
             self.set_active(next, cx);
+        }
+        if self.cam.as_ref().is_some_and(|c| c.printer.id == id) {
+            self.close_camera(None, cx);
         }
         cx.notify();
     }
@@ -486,8 +603,19 @@ impl Printing {
         true
     }
 
-    fn render_pill(&self, t: &Theme) -> Option<Div> {
+    fn render_pill(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let line = self.pill.clone()?;
+        let show = text(t, FS_SMALL)
+            .id("print-show-camera")
+            .px(px(S_2))
+            .py(px(S_0))
+            .rounded(px(R_MD))
+            .squircle()
+            .cursor_pointer()
+            .text_color(t.accent)
+            .hover(|d| d.bg(t.raised))
+            .child(i18n::t("printing.camera.show"))
+            .on_click(cx.listener(|this, _, window, cx| this.show_camera(window, cx)));
         Some(
             div().absolute().left_0().right_0().bottom(crate::shell::status::reach()).flex().justify_center().child(
                 text(t, FS_SMALL)
@@ -502,7 +630,8 @@ impl Printing {
                     .border_1()
                     .border_color(t.accent)
                     .shadow(t.float_shadow.clone())
-                    .child(line),
+                    .child(line)
+                    .child(show),
             ),
         )
     }
@@ -714,6 +843,73 @@ impl Printing {
     }
 }
 
+impl Printing {
+    fn render_camera(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let view = self.cam.as_ref()?;
+        let title = tr!("printing.camera.title", name = &view.printer.name);
+        let picture = match &view.frame {
+            Some(f) => img(f.clone()).size_full().object_fit(ObjectFit::Contain).into_any_element(),
+            None => note(t, i18n::t("printing.camera.noFrame")).into_any_element(),
+        };
+        let frame = div()
+            .w_full()
+            .h(px(270.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(R_MD))
+            .squircle()
+            .overflow_hidden()
+            .bg(gpui::rgb(0x111111))
+            .child(picture);
+        let offline = view.offline.as_ref().map(|why| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S_3))
+                .child(
+                    text(t, FS_SMALL)
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(t.error)
+                        .child(tr!("printing.camera.offline", reason = why)),
+                )
+                .child(
+                    button(t, "camera-retry", i18n::t("printing.camera.retry"), false, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.poll_camera(cx))),
+                )
+        });
+        let close = icon_button(t, "camera-close", "close", 24., 14., t.text_mute)
+            .on_click(cx.listener(|this, _, window, cx| this.close_camera(Some(window), cx)));
+        let head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).truncate().child(title))
+            .child(close);
+        let card = solid_card(t)
+            .id("printer-camera")
+            .occlude()
+            .w(px(480.))
+            .bg(t.float_bg_solid)
+            .p(px(S_3))
+            .gap(px(S_2))
+            .shadow(t.float_shadow.clone())
+            .track_focus(&self.cam_focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.close_camera(Some(window), cx);
+                }
+            }))
+            .child(head)
+            .child(frame)
+            .children(offline)
+            .child(text(t, FS_MICRO).text_color(t.text_mute).child(i18n::t("printing.camera.hint")));
+        Some(div().absolute().top(px(S_4)).left_0().right_0().flex().justify_center().id("camera-slot").child(card))
+    }
+}
+
 fn swatch(hex: &str) -> Div {
     let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x808080);
     div().size(px(12.)).flex_none().rounded(px(3.)).squircle().bg(gpui::rgb(rgb))
@@ -739,6 +935,8 @@ impl Render for Printing {
                 Some(out)
             }
         };
-        div().absolute().inset_0().children(self.render_pill(&t)).children(dialog)
+        let pill = self.render_pill(&t, cx);
+        let camera = self.render_camera(&t, cx);
+        div().absolute().inset_0().children(pill).children(camera).children(dialog)
     }
 }
