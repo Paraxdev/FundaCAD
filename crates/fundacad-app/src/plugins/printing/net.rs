@@ -8,6 +8,11 @@ mod tests;
 use std::io::Read as _;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+
 use super::client::{
     fail, filaments_query, form_body, interpret_start_reply, json_of, parse_filaments, parse_probe, parse_status,
     print_start, remote_file_name, require_ok, server_info, start_local_print, status_query, upload, valid_host, Body,
@@ -83,23 +88,20 @@ fn exchange(req: &Request, allowed: fn(IpAddr) -> bool) -> Result<Response, Prin
     if !valid_host(&req.host) {
         return Err(fail(Code::Config, format!("invalid host {:?} (bare IP/hostname only)", req.host)));
     }
+    if req.port == 0 {
+        return Err(fail(Code::Config, "the port must be between 1 and 65535"));
+    }
     let addrs = resolve_with(&req.host, req.port, allowed).map_err(|e| fail(Code::Config, e))?;
-    let pinned = addrs[0];
-    let ip = match pinned.ip() {
-        IpAddr::V4(v4) => v4.to_string(),
-        IpAddr::V6(v6) => format!("[{v6}]"),
-    };
-    let url = format!("http://{ip}:{}{}", req.port, req.path);
-    let host = format!("{}:{}", req.host, req.port);
+    let url = format!("http://{}:{}{}", req.host, req.port, req.path);
 
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .timeout_global(Some(req.timeout))
         .proxy(None)
         .max_redirects(0)
         .max_redirects_will_error(false)
         .http_status_as_error(false)
-        .build()
-        .into();
+        .build();
+    let agent = ureq::Agent::with_parts(config, DefaultConnector::new(), Pinned(addrs));
     let unreachable = |e: ureq::Error| {
         let chain = match &e {
             ureq::Error::Io(io) => error_chain(io),
@@ -108,18 +110,16 @@ fn exchange(req: &Request, allowed: fn(IpAddr) -> bool) -> Result<Response, Prin
         fail(Code::Unreachable, explain_connect_error(&chain, cfg!(target_os = "macos")))
     };
     let resp = match (&req.body, req.method) {
-        (Body::Empty, "GET") => agent.get(&url).header("Host", &host).call(),
-        (Body::Empty, _) => agent.post(&url).header("Host", &host).send_empty(),
+        (Body::Empty, "GET") => agent.get(&url).call(),
+        (Body::Empty, _) => agent.post(&url).send_empty(),
         (Body::Json(v), _) => agent
             .post(&url)
-            .header("Host", &host)
             .header("Content-Type", "application/json")
             .send(serde_json::to_vec(v).unwrap_or_default().as_slice()),
         (Body::Form(parts), _) => {
             let boundary = format!("----FundaCAD{:016x}", boundary_seed());
             agent
                 .post(&url)
-                .header("Host", &host)
                 .header("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
                 .send(form_body(parts, &boundary).as_slice())
         }
@@ -138,6 +138,21 @@ fn exchange(req: &Request, allowed: fn(IpAddr) -> bool) -> Result<Response, Prin
         return Err(fail(Code::Protocol, format!("the reply is larger than {MAX_RESPONSE} bytes")));
     }
     Ok(Response { status, content_type, body })
+}
+
+/// Hands ureq the addresses the guard checked, so the connection goes to one of them and a second lookup cannot
+/// rebind the name. Keeping the resolved `SocketAddr`s also keeps an IPv6 link local scope id.
+#[derive(Debug)]
+struct Pinned(Vec<SocketAddr>);
+
+impl Resolver for Pinned {
+    fn resolve(&self, _: &Uri, _: &Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let mut out = self.empty();
+        for a in self.0.iter().take(16) {
+            out.push(*a);
+        }
+        Ok(out)
+    }
 }
 
 fn boundary_seed() -> u64 {

@@ -74,6 +74,8 @@ impl SendJob {
 pub struct Printing {
     dir: Option<PathBuf>,
     printers: Vec<PrinterConfig>,
+    /// Why the list on disk could not be read, shown instead of it.
+    broken: Option<String>,
     active: String,
     dialog: Option<Dialog>,
     pill: Option<String>,
@@ -101,6 +103,7 @@ fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> A
         let mut p = Printing {
             dir: crate::settings::config_dir().map(|d| client::data_dir(&d)),
             printers: Vec::new(),
+            broken: None,
             active,
             dialog: None,
             pill: None,
@@ -169,18 +172,25 @@ impl Printing {
         match client::load(dir) {
             Ok(list) => {
                 self.printers = list;
+                self.broken = None;
                 None
             }
             Err(e) => {
                 log::warn!("printing: {}", e.message);
+                self.printers.clear();
+                self.broken = Some(client::reach_failure(&e));
                 Some(e)
             }
         }
     }
 
-    fn store(&mut self) -> Result<(), PrinterError> {
+    fn store(
+        &mut self,
+        change: impl FnOnce(&mut Vec<PrinterConfig>) -> Result<(), PrinterError>,
+    ) -> Result<(), PrinterError> {
         let dir = self.dir.as_ref().ok_or_else(|| client::fail(client::Code::Config, "no settings folder"))?;
-        client::save(dir, &self.printers)
+        self.printers = client::edit(dir, change)?;
+        Ok(())
     }
 
     fn set_active(&mut self, id: String, cx: &mut Context<Self>) {
@@ -242,15 +252,7 @@ impl Printing {
     }
 
     fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let saved = self.edited(cx).and_then(|cfg| {
-            let mut list = self.printers.clone();
-            client::upsert(&mut list, cfg).map_err(|e| e.message)?;
-            let before = std::mem::replace(&mut self.printers, list);
-            self.store().map_err(|e| {
-                self.printers = before;
-                e.message
-            })
-        });
+        let saved = self.edited(cx).and_then(|cfg| self.store(|list| client::upsert(list, cfg)).map_err(|e| e.message));
         match saved {
             Ok(()) => {
                 if !self.printers.iter().any(|p| p.id == self.active) {
@@ -302,11 +304,13 @@ impl Printing {
     }
 
     fn remove(&mut self, id: String, cx: &mut Context<Self>) {
-        let before = self.printers.clone();
-        self.printers.retain(|p| p.id != id);
-        if let Err(e) = self.store() {
-            self.printers = before;
-            return fail_toast(cx, client::send_failure(&e));
+        let gone = id.clone();
+        let removed = self.store(|list| {
+            list.retain(|p| p.id != gone);
+            Ok(())
+        });
+        if let Err(e) = removed {
+            return fail_toast(cx, client::reach_failure(&e));
         }
         if self.active == id {
             let next = self.printers.first().map(|p| p.id.clone()).unwrap_or_default();
@@ -317,6 +321,9 @@ impl Printing {
 
     /// printFlow.ts sendToPrinter: pick a sliced .gcode, read what the printer has loaded, map, upload and start.
     fn start_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&self.dialog, Some(Dialog::Send(j)) if j.sending) {
+            return;
+        }
         if let Some(e) = self.reload() {
             return fail_toast(cx, client::reach_failure(&e));
         }
@@ -421,14 +428,16 @@ impl Printing {
             let mut fails = 0;
             loop {
                 cx.background_executor().timer(POLL).await;
-                let current = this.read_with(cx, |p, _| p.monitor == run).unwrap_or(false);
-                if !current {
+                if !this.update(cx, |p, cx| p.polling(run, cx)).unwrap_or(false) {
                     return;
                 }
                 let c = cfg.clone();
                 let got = cx.background_spawn(async move { Link::LOCAL.status(&c) }).await;
                 let stop = this
                     .update(cx, |this, cx| {
+                        if !this.polling(run, cx) {
+                            return true;
+                        }
                         let stop = match &got {
                             Ok(s) => {
                                 fails = 0;
@@ -463,6 +472,20 @@ impl Printing {
         .detach();
     }
 
+    /// Whether monitor `run` is still the one to follow, a newer print or the plugin switched off ends it.
+    fn polling(&mut self, run: u64, cx: &mut Context<Self>) -> bool {
+        if self.monitor != run {
+            return false;
+        }
+        if !super::enabled(cx, ID) {
+            self.monitor += 1;
+            self.pill = None;
+            cx.notify();
+            return false;
+        }
+        true
+    }
+
     fn render_pill(&self, t: &Theme) -> Option<Div> {
         let line = self.pill.clone()?;
         Some(
@@ -486,7 +509,9 @@ impl Printing {
 
     fn render_list(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let mut body = div().flex().flex_col();
-        if self.printers.is_empty() {
+        if let Some(why) = &self.broken {
+            body = body.child(text(t, FS_SMALL).text_color(t.error).child(why.clone()));
+        } else if self.printers.is_empty() {
             body = body.child(note(t, i18n::t("printing.list.empty")));
         }
         let n = self.printers.len();
