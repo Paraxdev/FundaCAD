@@ -35,10 +35,18 @@ pub enum Faces {
     Hidden,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub shading: Shading,
     pub faces: Faces,
+    /// renderPrefs.ts brightness, what the lit shading is scaled by.
+    pub brightness: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { shading: Shading::default(), faces: Faces::default(), brightness: 1.0 }
+    }
 }
 
 impl Look {
@@ -55,7 +63,7 @@ impl Look {
         } else {
             Faces::Solid
         };
-        Self { shading, faces }
+        Self { shading, faces, brightness: d.studio.brightness }
     }
 
     /// Whether the faces blend over what is behind them instead of hiding it.
@@ -82,6 +90,15 @@ impl Look {
                 [1.0, at as f32, f32::from(u8::from(tint)), alpha]
             }
         }
+    }
+
+    /// The shader's `light`: x the gain on the lit shading. A matcap is a picture of its own light, so it keeps 1.
+    pub fn light(self) -> [f32; 4] {
+        let gain = match self.shading {
+            Shading::Lit => self.brightness,
+            Shading::Matcap { .. } => 1.0,
+        };
+        [gain, 0.0, 0.0, 0.0]
     }
 }
 

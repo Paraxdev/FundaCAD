@@ -43,6 +43,8 @@ struct Uniforms {
     edge_faint: [f32; 4],
     /// wire::uniform.
     line: [f32; 4],
+    /// Look::light.
+    light: [f32; 4],
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -721,6 +723,7 @@ impl Renderer {
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
             line: super::wire::uniform(self.scale, overlay.edges_pickable, size.width.0 as u32, size.height.0 as u32),
+            light: overlay.look.light(),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let mut capped = vec![false; self.bodies.len()];
