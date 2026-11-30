@@ -6,6 +6,7 @@ pub mod gpu;
 pub mod pick;
 pub mod probe;
 pub mod refine;
+pub mod rim;
 #[cfg(test)]
 #[path = "stress_overlay_tests.rs"]
 mod tests;
@@ -109,6 +110,11 @@ pub struct EngineSurface {
     pub values: Vec<f64>,
     /// Zero when the reply carried none.
     pub displacement: Vec<[f32; 3]>,
+}
+
+/// The scene's triangles and the stress surface's, which the scene leaves its body out for.
+pub fn drawn_triangles(scene: usize, stress: Option<&StressMesh>) -> usize {
+    scene + stress.map_or(0, |m| m.indices.len() / 3)
 }
 
 /// The overlay's surface: the engine's mesh subdivided for drawing, with a linear colour per vertex and its
@@ -251,6 +257,7 @@ pub struct StressView {
     shown: Option<Shown>,
     pub(super) probe: probe::Probing,
     arrows: Vec<arrows::ForceArrow>,
+    pub(super) rims: rim::Rims,
 }
 
 impl StressView {
@@ -272,6 +279,11 @@ impl Viewport {
 
     pub fn has_stress(&self) -> bool {
         self.stress.shown.is_some()
+    }
+
+    /// The triangles drawn, the stress surface standing in for the body it hides.
+    pub(super) fn drawn_triangles(&self) -> usize {
+        drawn_triangles(self.scene.triangles(), self.stress.shown.as_ref().map(|s| s.mesh.as_ref()))
     }
 
     /// A swing playing keeps on at the new scale, a still or held shape is drawn at its full pose.
