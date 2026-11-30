@@ -20,11 +20,11 @@ fn p(x: f64, y: f64) -> DVec2 {
 #[test]
 fn horizontal_applies_to_a_selected_line_and_arms_without_one() {
     let mut e = editor();
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     assert!(e.rule_key("horizontal").is_some());
     assert_eq!(e.constraints.last().unwrap(), &json!({"type": "horizontal", "line": "l1"}));
     assert_eq!(e.tool, Tool::Select);
-    e.selected = None;
+    e.selected.clear();
     assert_eq!(e.rule_key("vertical"), None);
     assert_eq!(e.tool, Tool::Constrain("vertical"));
     assert!(e.click(p(10.0, 12.5), 10.0).is_some());
@@ -49,9 +49,9 @@ fn parallel_takes_two_picks_and_esc_drops_the_first() {
 #[test]
 fn a_selected_line_is_the_first_pick_of_a_pair_tool() {
     let mut e = editor();
-    e.selected = Some("l2".into());
+    e.selected = vec!["l2".into()];
     e.rule_key("perpendicular");
-    assert_eq!((e.first.as_deref(), e.selected.as_deref()), (Some("l2"), None));
+    assert_eq!((e.first.as_deref(), e.single().as_deref()), (Some("l2"), None));
 }
 
 #[test]
@@ -61,13 +61,13 @@ fn esc_in_the_editor_peels_drag_then_shape_then_selection_then_tool() {
     assert!(e.drag_start(p(20.0, 3.0), 1.0));
     e.drag_to(p(30.0, 9.0));
     assert_ne!(e.entities, before);
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     assert_eq!(escape::action(e.escape_state()), escape::Action::CancelDrag);
     assert!(e.escape());
     assert_eq!((e.drag.is_none(), &e.entities), (true, &before), "the drag is undone");
     assert_eq!(e.drag_end(), None);
     assert!(e.escape());
-    assert_eq!(e.selected, None);
+    assert!(e.selected.is_empty());
     assert!(!e.escape(), "an idle sketch closes");
     e.set_tool(Tool::Line);
     e.click(p(40.0, 40.0), 10.0);
@@ -156,7 +156,7 @@ fn a_projected_line_pairs_but_takes_no_horizontal() {
 fn a_rule_key_applies_to_the_selection_only_from_select() {
     let mut e = editor();
     e.set_tool(Tool::Line);
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     assert_eq!(e.rule_key("horizontal"), None);
     assert_eq!((e.tool, e.constraints.len()), (Tool::Constrain("horizontal"), 0));
 }

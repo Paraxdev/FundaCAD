@@ -34,7 +34,7 @@ fn shapes() -> Value {
 }
 
 fn tail(on: bool) -> Vec<Entry> {
-    vec![Entry::Construction(on), Entry::Separator, Entry::Delete]
+    vec![Entry::Construction(on), Entry::Separator, Entry::Delete(1)]
 }
 
 #[test]
@@ -47,11 +47,11 @@ fn an_empty_spot_with_nothing_selected_offers_exit_sketching() {
 #[test]
 fn a_right_click_selects_the_shape_under_it() {
     let mut e = editor(shapes());
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     e.menu(Some(p(10.0, 0.0)), TOL);
-    assert_eq!(e.selected.as_deref(), Some("l1"));
+    assert_eq!(e.single().as_deref(), Some("l1"));
     e.menu(Some(p(200.0, 200.0)), TOL);
-    assert_eq!(e.selected.as_deref(), Some("l1"), "a miss keeps the selection");
+    assert_eq!(e.single().as_deref(), Some("l1"), "a miss keeps the selection");
 }
 
 #[test]
@@ -85,12 +85,12 @@ fn a_point_offers_fix_and_a_rectangle_side_no_constraints() {
     let mut e = editor(shapes());
     let mut want = vec![Entry::Fix { p: 0, label: "fix" }, Entry::Separator];
     want.extend(tail(false));
-    e.selected = Some("pt".into());
+    e.selected = vec!["pt".into()];
     assert_eq!(e.menu(None, TOL), want);
     e.entities[4]["construction"] = json!(true);
     e.resolve(false);
     assert_eq!(e.menu(Some(p(2.0, 48.0)), TOL), tail(true));
-    assert_eq!(e.selected.as_deref(), Some("r1~0"));
+    assert_eq!(e.single().as_deref(), Some("r1~0"));
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn a_rectangle_corner_offers_fix_on_that_corner() {
     let corners = e.solved.entities.iter().find(|x| x.id() == "r1").unwrap().dim_ref_points();
     let (k, q) = corners[2];
     let rows = e.menu(Some(p(q.x + 0.1, q.y)), TOL);
-    assert!(e.selected.as_deref().is_some_and(|s| s.starts_with("r1~")));
+    assert!(e.single().as_deref().is_some_and(|s| s.starts_with("r1~")));
     assert_eq!(rows[0], Entry::Fix { p: k, label: "fix" });
     assert!(e.menu_run(&rows[0]).is_some());
     assert_eq!(e.constraints[0], json!({"type": "fix", "e": "r1", "p": k}));
@@ -119,12 +119,12 @@ fn a_projected_curve_offers_break_link_and_no_constraints() {
 #[test]
 fn a_control_point_curve_offers_close_until_closed_then_open() {
     let mut e = editor(shapes());
-    e.selected = Some("b1".into());
+    e.selected = vec!["b1".into()];
     assert_eq!(e.menu(None, TOL)[0], Entry::CloseCurve { enabled: true });
     assert!(e.menu_run(&Entry::CloseCurve { enabled: true }).is_some());
     assert_eq!(e.entities[6]["closed"], true);
     assert_eq!(e.menu(None, TOL)[0], Entry::OpenCurve);
-    e.selected = Some("b2".into());
+    e.selected = vec!["b2".into()];
     assert_eq!(e.menu(None, TOL)[0], Entry::CloseCurve { enabled: false }, "two poles cannot close");
 }
 
@@ -142,7 +142,7 @@ fn the_rows_run_their_edits() {
     assert_eq!((r["type"].as_str(), r["e"].as_str(), r["value"].as_f64()), (Some("radius"), Some("c1"), Some(5.0)));
     assert!(e.menu_run(&Entry::Construction(false)).is_some());
     assert!(e.is_construction("c1"));
-    assert!(e.menu_run(&Entry::Delete).is_some());
+    assert!(e.menu_run(&Entry::Delete(1)).is_some());
     assert!(e.entities.iter().all(|x| x["id"] != "c1"));
     assert!(e.constraints.iter().all(|c| c.get("e").and_then(Value::as_str) != Some("c1")));
 }
@@ -217,7 +217,7 @@ fn each_row_reads_fundacad_1s_label() {
     assert_eq!(Entry::Chain(true).label(), "Chain Selection");
     assert_eq!(Entry::Flip { enabled: true }.label(), "Flip");
     assert_eq!(Entry::Construction(true).checked(), Some(true));
-    assert_eq!(Entry::Delete.command(), Some("delete"));
+    assert_eq!(Entry::Delete(1).command(), Some("delete"));
 }
 
 fn projected(id: &str, x1: f64, y1: f64, x2: f64, y2: f64) -> Value {

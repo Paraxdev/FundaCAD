@@ -131,12 +131,12 @@ fn construction_and_delete_edit_the_selected_shape() {
     e.click(p(10.0, 0.0), 10.0);
     e.set_tool(Tool::Select);
     e.click(p(10.05, 0.0), 10.0);
-    assert_eq!(e.selected.as_deref(), Some("circle1"));
+    assert_eq!(e.single().as_deref(), Some("circle1"));
     assert_eq!(e.toggle_construction().as_deref(), Some("Construction Circle 1"));
     assert!(e.regions().is_empty(), "construction shapes make no region");
     e.set_tool(Tool::Dimension);
     e.click(p(10.0, 0.0), 10.0);
-    e.selected = Some("circle1".into());
+    e.selected = vec!["circle1".into()];
     assert_eq!(e.delete_selected().as_deref(), Some("Delete Circle 1"));
     assert!(e.entities.is_empty() && e.constraints.is_empty());
 }

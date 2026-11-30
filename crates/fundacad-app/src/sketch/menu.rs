@@ -5,6 +5,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{json, Value};
 
+use super::selection::base;
 use super::{fresh_id, Editor, Tool};
 use crate::i18n::{t, tr};
 
@@ -21,7 +22,7 @@ pub enum Entry {
     Fix { p: i64, label: &'static str },
     Radius,
     Construction(bool),
-    Delete,
+    Delete(usize),
     Driven(bool),
     Chain(bool),
     Flip { enabled: bool },
@@ -41,7 +42,7 @@ impl Entry {
             Entry::Fix { label, .. } => t(&format!("sketch.constraint.{label}")),
             Entry::Radius => t("sketch.menu.radius"),
             Entry::Construction(_) => t("sketchPalette.toggle.construction"),
-            Entry::Delete => tr!("sketch.menu.delete", n = 1),
+            Entry::Delete(n) => tr!("sketch.menu.delete", n = *n),
             Entry::Driven(_) => t("sketch.menu.driven"),
             Entry::Chain(_) => t("sketch.offset.chain"),
             Entry::Flip { .. } => t("sketch.offset.flip"),
@@ -59,7 +60,7 @@ impl Entry {
             Entry::Rule(kind) => kind,
             Entry::Fix { label: "fixCentre" | "fix", .. } => "fix",
             Entry::Construction(_) => "construction",
-            Entry::Delete => "delete",
+            Entry::Delete(_) => "delete",
             _ => return None,
         })
     }
@@ -79,10 +80,6 @@ impl Entry {
             _ => true,
         }
     }
-}
-
-fn base(id: &str) -> &str {
-    id.split('~').next().unwrap_or(id)
 }
 
 impl Editor {
@@ -110,31 +107,41 @@ impl Editor {
 
     fn select_menu(&mut self, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
         if let Some(hit) = at.and_then(|p| self.nearest(p, tol)) {
-            if self.selected.as_deref().map(base) != Some(base(&hit)) {
-                self.selected = Some(hit);
+            if !self.is_selected(&hit) {
+                self.selected = vec![hit];
             }
         }
-        let Some(sel) = self.selected.clone() else { return vec![Entry::Exit] };
+        if self.selected.is_empty() {
+            return vec![Entry::Exit];
+        }
+        let ids = self.selected_bases();
         let mut out = Vec::new();
         let linked = self.linked_selection().len();
         if linked > 0 {
             out.push(Entry::BreakLink(linked));
         }
-        if let Some(Entity::Bspline { poles, closed, .. }) = self.solved_entity_of(base(&sel)) {
-            out.push(match closed {
+        let bsplines: Vec<(usize, bool)> = ids
+            .iter()
+            .filter_map(|id| match self.solved_entity_of(id) {
+                Some(Entity::Bspline { poles, closed, .. }) => Some((poles.len(), *closed)),
+                _ => None,
+            })
+            .collect();
+        if !bsplines.is_empty() {
+            out.push(match bsplines.iter().all(|b| b.1) {
                 true => Entry::OpenCurve,
-                false => Entry::CloseCurve { enabled: poles.len() >= 3 },
+                false => Entry::CloseCurve { enabled: bsplines.iter().all(|b| b.0 >= 3) },
             });
             out.push(Entry::Separator);
         }
-        let rules = self.single_options(&sel, at, tol);
+        let rules = self.single().map(|sel| self.single_options(&sel, at, tol)).unwrap_or_default();
         if !rules.is_empty() {
             out.extend(rules);
             out.push(Entry::Separator);
         }
-        out.push(Entry::Construction(self.is_construction(base(&sel))));
+        out.push(Entry::Construction(ids.iter().all(|id| self.is_construction(id))));
         out.push(Entry::Separator);
-        out.push(Entry::Delete);
+        out.push(Entry::Delete(ids.len()));
         out
     }
 
@@ -188,14 +195,24 @@ impl Editor {
 
     /// Runs a row on the editor, the undo label when it changed the sketch. Exit and Driven belong to the viewport.
     pub fn menu_run(&mut self, entry: &Entry) -> Option<String> {
-        let sel = self.selected.clone();
+        let sel = self.single();
         match entry {
             Entry::BreakLink(_) => self.break_link(),
             Entry::CloseCurve { .. } | Entry::OpenCurve => {
-                let id = base(sel.as_deref()?).to_string();
+                let ids = self.selected_bases();
                 let closed = matches!(entry, Entry::CloseCurve { .. });
-                let e = self.entities.iter_mut().find(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str()))?;
-                e["closed"] = json!(closed);
+                let curves = self.entities.iter_mut().filter(|e| {
+                    e.get("type").and_then(Value::as_str) == Some("bspline")
+                        && e.get("id").and_then(Value::as_str).is_some_and(|id| ids.iter().any(|i| i == id))
+                });
+                let mut n = 0;
+                for e in curves {
+                    e["closed"] = json!(closed);
+                    n += 1;
+                }
+                if n == 0 {
+                    return None;
+                }
                 self.resolve(false);
                 Some(entry.label())
             }
@@ -208,7 +225,7 @@ impl Editor {
                 Some(self.add_pick(c))
             }
             Entry::Construction(_) => self.toggle_construction(),
-            Entry::Delete => self.delete_selected(),
+            Entry::Delete(_) => self.delete_selected(),
             Entry::Chain(_) => {
                 self.toggle_offset_chain();
                 None
