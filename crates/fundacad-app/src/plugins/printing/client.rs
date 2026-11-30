@@ -3,6 +3,7 @@
 //! takes a job by POST /server/files/upload then POST /server/files/start_local_print with a `map_table` remap.
 
 #[cfg(test)]
+#[path = "client_tests.rs"]
 mod tests;
 
 use std::path::{Path, PathBuf};
