@@ -246,6 +246,27 @@ describe("the camera poller says why it stopped", () => {
     expect(seen).toEqual([{ id: "u1", reason: "HTTP 503" }]);
   });
 
+  it("starts no run when it was stopped while the printer list was still being read", async () => {
+    vi.useFakeTimers();
+    let release: (v: string) => void = () => {};
+    invoke.mockImplementation((cmd: string) => {
+      if (cmd === "plugin_data_adopt") return Promise.resolve(false);
+      if (cmd === "plugin_data_read") return new Promise((r) => (release = r));
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+    try {
+      const started = printerCameraStart("u1");
+      await vi.advanceTimersByTimeAsync(0);
+      printerCameraStop("u1");
+      release(u1);
+      await started;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(invoke.mock.calls.filter(([cmd]) => cmd === "plugin_local_request")).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says when a good status carried no image", async () => {
     const seen = await failures(() => ({ status: 200, contentType: "text/html", text: null, base64: "PGh0bWw+" }));
     expect(seen).toEqual([{ id: "u1", reason: "reply was not an image" }]);

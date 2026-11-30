@@ -407,6 +407,14 @@ type FrameFn = (e: { id: string; data_url: string }) => void;
 const frameFns = new Set<FrameFn>();
 const cameraOfflineFns = new Set<ReasonFn>();
 const cameras = new Map<string, { stop: boolean }>();
+// Counts starts and stops per printer, so a start still reading printers.json when the panel closes or switches does
+// not begin a run nobody can stop.
+const cameraEpoch = new Map<string, number>();
+const nextEpoch = (id: string) => {
+  const n = (cameraEpoch.get(id) ?? 0) + 1;
+  cameraEpoch.set(id, n);
+  return n;
+};
 
 export function onPrinterCameraFrame(fn: FrameFn): () => void {
   frameFns.add(fn);
@@ -424,8 +432,11 @@ export function cameraFailure(e: unknown): string {
 }
 
 export async function printerCameraStart(id: string): Promise<void> {
+  const epoch = nextEpoch(id);
   const url = `${webcamBaseUrl(await resolve(id))}/webcam/snapshot.jpg`;
-  printerCameraStop(id);
+  if (cameraEpoch.get(id) !== epoch) return;
+  const prev = cameras.get(id);
+  if (prev) prev.stop = true;
   const run = { stop: false };
   cameras.set(id, run);
   void (async () => {
@@ -438,8 +449,9 @@ export async function printerCameraStart(id: string): Promise<void> {
       try {
         const r = await send({ url, binary: true });
         if (!ok(r)) reason = `HTTP ${r.status}`;
-        else if (!r.base64 || (r.contentType && !/^image\//i.test(r.contentType))) reason = "reply was not an image";
-        else frame = `data:image/jpeg;base64,${r.base64}`;
+        else if (!r.base64 || (r.contentType && /^(text\/|application\/json)/i.test(r.contentType))) {
+          reason = "reply was not an image";
+        } else frame = `data:image/jpeg;base64,${r.base64}`;
       } catch (e) {
         reason = cameraFailure(e);
       }
@@ -461,6 +473,7 @@ export async function printerCameraStart(id: string): Promise<void> {
 }
 
 export function printerCameraStop(id: string): void {
+  nextEpoch(id);
   const run = cameras.get(id);
   if (run) run.stop = true;
   cameras.delete(id);
