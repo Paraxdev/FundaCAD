@@ -49,3 +49,20 @@ fn a_stored_theme_reads_back_the_same() {
     assert!(load_from(&dir).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_id_never_shadows_a_shipped_theme_or_a_stored_file_in_another_case() {
+    assert_eq!(unique_id("A", &["Custom-A".to_string()]), "custom-a-2");
+    assert!(reserved(SYSTEM_ID) && reserved("Dracula") && !reserved("custom-dracula"));
+
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-reserved-themes", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (_, stored) = ok(r##"{"name": "Ember", "--accent": "#f0982d"}"##, "e.json", &[]);
+    store_in(&dir, "dracula", &stored).unwrap();
+    store_in(&dir, SYSTEM_ID, &stored).unwrap();
+    std::fs::write(dir.join("custom-huge.json"), " ".repeat(MAX_BYTES as usize + 1) + &stored).unwrap();
+    store_in(&dir, "custom-ember", &stored).unwrap();
+    let ids: Vec<String> = load_from(&dir).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["custom-ember"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

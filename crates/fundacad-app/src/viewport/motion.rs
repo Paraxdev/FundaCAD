@@ -134,6 +134,16 @@ struct Spring {
 }
 
 impl Spring {
+    /// `step`, but a smooth time of 0 follows the hand exactly, since the spring divides by it, and drops any speed
+    /// left from a smoothing changed mid gesture so the goal still settles.
+    fn follow(&mut self, x: f32, goal: f32, tau: f32, dt: f32) -> f32 {
+        if tau < 1e-3 {
+            self.v = 0.0;
+            return goal;
+        }
+        self.step(x, goal, tau, dt)
+    }
+
     fn step(&mut self, x: f32, goal: f32, tau: f32, dt: f32) -> f32 {
         let w = 2.0 / tau;
         let y = x - goal;
@@ -254,8 +264,7 @@ impl Motion {
             let mut settle = |spring: &mut Spring, x: &mut f32, to: f32, eps: f32| {
                 // Far from the origin f32 rounds the last step back to a few ulps short of the goal for good.
                 let eps = eps.max(to.abs() * 8.0 * f32::EPSILON);
-                // A smooth time of 0 follows the hand exactly, and the spring divides by it.
-                *x = if tau < 1e-3 { to } else { spring.step(*x, to, tau, dt) };
+                *x = spring.follow(*x, to, tau, dt);
                 if (*x - to).abs() < eps && spring.v.abs() < eps * 100.0 {
                     *x = to;
                     spring.v = 0.0;
@@ -395,6 +404,15 @@ mod tests {
             }
         }
         frames
+    }
+
+    #[test]
+    fn no_smoothing_lands_on_the_goal_with_no_speed_left() {
+        let mut s = Spring { v: 0.0 };
+        let x = s.follow(0.0, 1.0, 0.125, 1.0 / 60.0);
+        assert!(x > 0.0 && x < 1.0 && s.v != 0.0);
+        assert_eq!(s.follow(x, 1.0, 0.0, 1.0 / 60.0), 1.0);
+        assert_eq!(s.v, 0.0);
     }
 
     #[test]

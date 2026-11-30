@@ -102,8 +102,12 @@ impl Nav {
     }
 
     /// Whether a scroll is a touchpad's two fingers. `precise` is a scroll in pixels; Automatic takes that for a
-    /// touchpad only on macOS, where a wheel reports lines, elsewhere a scroll zooms as before.
-    pub fn touchpad(&self, precise: bool) -> bool {
+    /// touchpad only on macOS, where a wheel reports lines, elsewhere a scroll zooms as before. A scroll with Ctrl
+    /// held always zooms, as FundaCAD 1 does, since a touchpad pinch arrives that way.
+    pub fn touchpad(&self, precise: bool, ctrl: bool) -> bool {
+        if ctrl {
+            return false;
+        }
         match self.wheel {
             Wheel::Touchpad => true,
             Wheel::Mouse => false,

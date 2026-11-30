@@ -85,10 +85,16 @@ fn slug(label: &str) -> String {
     format!("custom-{}", if base.is_empty() { "theme" } else { base })
 }
 
+/// An id a stored palette may not take, as it would shadow System or a shipped theme.
+fn reserved(id: &str) -> bool {
+    id.eq_ignore_ascii_case(SYSTEM_ID) || palette::shipped(&id.to_ascii_lowercase()).is_some()
+}
+
 /// FundaCAD 1's uniqueId: the label's slug, numbered past any id already in use.
 pub fn unique_id(label: &str, taken: &[String]) -> String {
     let base = slug(label);
-    let used = |id: &str| id == SYSTEM_ID || palette::shipped(id).is_some() || taken.iter().any(|t| t == id);
+    // Note: the files are `<id>.json` and Windows and macOS folders ignore case, so a taken id matches in any case.
+    let used = |id: &str| reserved(id) || taken.iter().any(|t| t.eq_ignore_ascii_case(id));
     if !used(&base) {
         return base;
     }
@@ -150,6 +156,10 @@ pub fn load_from(dir: &Path) -> Vec<Custom> {
         .iter()
         .filter_map(|p| {
             let id = p.file_stem()?.to_str()?;
+            if reserved(id) || std::fs::metadata(p).ok()?.len() > MAX_BYTES {
+                log::warn!("skipped the stored theme {}, its name or size is not a theme's", p.display());
+                return None;
+            }
             let text = std::fs::read_to_string(p).ok()?;
             let c = read_stored(id, &text);
             if c.is_none() {

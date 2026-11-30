@@ -35,13 +35,21 @@ fn writing_keeps_the_fields_fundacad_2_does_not_use() {
 #[test]
 fn a_scroll_is_a_touchpad_by_the_choice_and_shift_swaps_orbit_and_pan() {
     let mut n = Nav::default();
-    assert!(!n.touchpad(false));
-    assert_eq!(n.touchpad(true), cfg!(target_os = "macos"));
+    assert!(!n.touchpad(false, false));
+    assert_eq!(n.touchpad(true, false), cfg!(target_os = "macos"));
     n.wheel = Wheel::Touchpad;
-    assert!(n.touchpad(false));
+    assert!(n.touchpad(false, false));
     n.wheel = Wheel::Mouse;
-    assert!(!n.touchpad(true));
+    assert!(!n.touchpad(true, false));
     assert!(!n.pans(false) && n.pans(true));
     n.two_finger = TwoFinger::Pan;
     assert!(n.pans(false) && !n.pans(true));
+}
+
+#[test]
+fn a_pinch_or_ctrl_scroll_zooms_whatever_the_device() {
+    for wheel in Wheel::ALL {
+        let n = Nav { wheel, ..Nav::default() };
+        assert!(!n.touchpad(true, true) && !n.touchpad(false, true), "{wheel:?}");
+    }
 }
