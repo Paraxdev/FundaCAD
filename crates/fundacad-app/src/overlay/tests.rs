@@ -109,3 +109,31 @@ fn a_toast_pushed_out_by_the_limit_fades_instead_of_vanishing() {
     assert_eq!(s.leaving(), vec![1]);
     assert_eq!(s.items.len(), MAX);
 }
+
+#[test]
+fn a_lit_row_goes_dark_when_the_pointer_leaves_the_menu_and_a_lit_menu_can_be_closed_from_outside() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::{point, px, TestAppContext};
+
+    let mut app = TestAppContext::single();
+    let (cx, overlay) = super::test_window(&mut app);
+    let told: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
+    cx.update(|window, cx| {
+        let t = told.clone();
+        let on_active = Rc::new(move |row, _: &mut gpui::App| t.borrow_mut().push(row));
+        super::open_menu_lit(window, cx, point(px(0.), px(0.)), vec![row("a", false), row("b", false)], on_active);
+        overlay.update(cx, |o, cx| {
+            o.menu_key("down", window, cx);
+            o.pointer_left(cx);
+            o.pointer_left(cx);
+        });
+        assert_eq!(*told.borrow(), vec![Some(0), None], "told once when it goes dark");
+        super::close_menu_lit(window, cx);
+        assert!(overlay.read(cx).menu.is_none());
+        super::open_menu(window, cx, point(px(0.), px(0.)), vec![row("a", false)]);
+        super::close_menu_lit(window, cx);
+        assert!(overlay.read(cx).menu.is_some(), "a plain menu is left alone");
+    });
+}

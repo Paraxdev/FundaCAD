@@ -139,6 +139,16 @@ pub fn open_menu_lit(window: &mut Window, cx: &mut App, position: Point<Pixels>,
     overlay.update(cx, |o, cx| o.open_menu(menu, window, cx));
 }
 
+/// Closes the open menu if it is a lit one, as the edge choice's is when a rebuild renumbers the edges it names.
+pub fn close_menu_lit(window: &mut Window, cx: &mut App) {
+    let Some(overlay) = handle(cx) else { return };
+    overlay.update(cx, |o, cx| {
+        if o.menu.as_ref().is_some_and(|m| m.on_active.is_some()) {
+            o.close_menu(window, cx);
+        }
+    });
+}
+
 /// Opens the menu bar's menu at `i`, File first.
 #[cfg_attr(not(feature = "shot"), allow(dead_code, reason = "the shot feature drives it"))]
 pub fn open_bar(window: &mut Window, cx: &mut App, i: usize) {

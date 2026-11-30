@@ -63,3 +63,11 @@ fn a_straight_edge_gives_its_direction_and_a_bent_one_none() {
     assert_eq!(straight(&[v(3.0, 1.0, -2.0)]), None);
     assert_eq!(straight(&[]), None);
 }
+
+#[test]
+fn a_smooth_edge_ranks_six_pixels_further_than_it_is() {
+    let near = |edge: usize, distance: f32| Near { edge, distance, point: Vec3::ZERO };
+    assert_eq!(rank(&near(0, 2.0), &[1]), 2.0);
+    assert_eq!(rank(&near(1, 2.0), &[1]), 8.0);
+    assert!(rank(&near(0, 7.0), &[1]) < rank(&near(1, 2.0), &[1]), "a sharp edge up to six pixels further wins");
+}
