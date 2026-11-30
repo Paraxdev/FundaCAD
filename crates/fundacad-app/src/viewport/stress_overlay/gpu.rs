@@ -25,6 +25,9 @@ struct Uploaded {
 
 pub struct StressGpu {
     pipeline: wgpu::RenderPipeline,
+    /// Blended over what is behind it with no depth written, while the bodies show see-through.
+    see_through: wgpu::RenderPipeline,
+    opacity: f32,
     scale: wgpu::Buffer,
     group: wgpu::BindGroup,
     uploaded: Option<Uploaded>,
@@ -46,7 +49,7 @@ impl StressGpu {
             label: Some("stress"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -71,42 +74,52 @@ impl StressGpu {
             bind_group_layouts: &[Some(uniforms), Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("stress"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<StressVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { pipeline, scale, group, uploaded: None }
+        let make = |write: bool, blend: Option<wgpu::BlendState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("stress"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<StressVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make(true, None);
+        let see_through = make(false, Some(wgpu::BlendState::ALPHA_BLENDING));
+        Self { pipeline, see_through, opacity: 1., scale, group, uploaded: None }
     }
 
-    /// Uploads a mesh not seen before and writes the frame's scale. False when there is nothing to draw.
-    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draw: Option<&StressDraw>) -> bool {
+    /// Uploads a mesh not seen before and writes the frame's scale and `opacity`. False when there is nothing to draw.
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        draw: Option<&StressDraw>,
+        opacity: f32,
+    ) -> bool {
         let Some(draw) = draw else {
             self.uploaded = None;
             return false;
@@ -126,13 +139,14 @@ impl StressGpu {
                 count: m.indices.len() as u32,
             });
         }
-        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&[draw.scale, 0., 0., 0.]));
+        self.opacity = opacity;
+        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&[draw.scale, opacity, 0., 0.]));
         true
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, uniforms: &wgpu::BindGroup) {
         let Some(u) = &self.uploaded else { return };
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(if self.opacity < 1. { &self.see_through } else { &self.pipeline });
         pass.set_bind_group(0, uniforms, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_vertex_buffer(0, u.vertices.slice(..));

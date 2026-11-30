@@ -1,9 +1,11 @@
 //! FundaCAD 1's stress overlay: the analysed body's surface coloured by von Mises stress in its place, the body hidden
 //! meanwhile, drawn bent by `scale` times its displacement and swung between still and bent while it plays.
 
+pub mod arrows;
 pub mod gpu;
 pub mod pick;
 pub mod probe;
+pub mod refine;
 #[cfg(test)]
 #[path = "stress_overlay_tests.rs"]
 mod tests;
@@ -43,6 +45,16 @@ fn linear(c: f32) -> f32 {
         c / 12.92
     } else {
         ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// How opaque the overlay draws under `look`: as the bodies do, solid or see-through. Wireframe hides the bodies'
+/// faces, but the colours are the whole point of the overlay, so it keeps them at the see-through opacity.
+pub fn opacity(look: super::look::Look) -> f32 {
+    match look.faces {
+        super::look::Faces::Solid => 1.,
+        super::look::Faces::SeeThrough(a) => a,
+        super::look::Faces::Hidden => super::look::XRAY_OPACITY,
     }
 }
 
@@ -89,20 +101,34 @@ pub fn swing_scale(time_ms: f64, scale: f64) -> f64 {
     scale * (1. - (2. * std::f64::consts::PI * time_ms / SWING_PERIOD_MS).cos()) / 2.
 }
 
-/// The overlay's surface: the engine's mesh with a linear colour per vertex and its displacement, zero when none.
+/// The engine's surface, which readings come from.
+pub struct EngineSurface {
+    pub positions: Vec<[f32; 3]>,
+    pub indices: Vec<u32>,
+    /// MPa per vertex, the engine's von Mises.
+    pub values: Vec<f64>,
+    /// Zero when the reply carried none.
+    pub displacement: Vec<[f32; 3]>,
+}
+
+/// The overlay's surface: the engine's mesh subdivided for drawing, with a linear colour per vertex and its
+/// displacement, zero when none.
 pub struct StressMesh {
     pub positions: Vec<[f32; 3]>,
     pub displacement: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
-    /// MPa per vertex, the engine's von Mises, which a probe reads.
-    pub values: Vec<f64>,
+    /// The engine triangle each drawn one lies in, and the (u, v) of its corners there.
+    pub parent: Vec<u32>,
+    pub local: Vec<[f32; 6]>,
+    pub engine: EngineSurface,
     /// Whether the reply carried a displacement, so a probe can say how far a point moved.
     pub moves: bool,
 }
 
 impl StressMesh {
-    /// None unless there is a value per vertex, a whole triangle and every index is in range.
+    /// The engine's surface as it is. None unless there is a value per vertex, a whole triangle and every index is in
+    /// range.
     pub fn new(
         positions: &[f64],
         indices: &[u32],
@@ -110,18 +136,65 @@ impl StressMesh {
         displacement: &[f64],
         range: (f64, f64),
     ) -> Option<Self> {
+        Self::with_level(positions, indices, &[], values, displacement, range, 0)
+    }
+
+    /// Drawn finer than the engine's mesh, as many levels as [`refine::DRAWN_BUDGET`] allows, so the part bends and
+    /// colours smoothly. `face_ids` is the B-rep face of each engine triangle, which keeps the edges between faces
+    /// sharp.
+    pub fn refined(
+        positions: &[f64],
+        indices: &[u32],
+        face_ids: &[u32],
+        values: &[f64],
+        displacement: &[f64],
+        range: (f64, f64),
+    ) -> Option<Self> {
+        let level = refine::refine_level(indices.len() / 3, refine::DRAWN_BUDGET);
+        Self::with_level(positions, indices, face_ids, values, displacement, range, level)
+    }
+
+    pub fn with_level(
+        positions: &[f64],
+        indices: &[u32],
+        face_ids: &[u32],
+        values: &[f64],
+        displacement: &[f64],
+        range: (f64, f64),
+        level: u8,
+    ) -> Option<Self> {
         let n = positions.len() / 3;
         if n == 0 || indices.len() < 3 || values.len() != n || indices.iter().any(|&i| i as usize >= n) {
             return None;
         }
-        let triple = |v: &[f64], i: usize| [v[i * 3] as f32, v[i * 3 + 1] as f32, v[i * 3 + 2] as f32];
+        let triples = |v: &[f64]| v.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect();
         let moves = displacement.len() == positions.len();
-        Some(Self {
-            positions: (0..n).map(|i| triple(positions, i)).collect(),
-            displacement: (0..n).map(|i| if moves { triple(displacement, i) } else { [0.; 3] }).collect(),
-            colors: stress_colors(values, range.0, range.1).into_iter().map(|c| c.map(linear)).collect(),
-            indices: indices[..indices.len() / 3 * 3].to_vec(),
+        let indices = &indices[..indices.len() / 3 * 3];
+        let engine = EngineSurface {
+            positions: triples(&positions[..n * 3]),
+            indices: indices.to_vec(),
             values: values.to_vec(),
+            displacement: if moves { triples(displacement) } else { vec![[0.; 3]; n] },
+        };
+        let d = refine::refine_surface(
+            &refine::Engine {
+                positions,
+                indices,
+                face_ids,
+                values,
+                displacement: if moves { displacement } else { &[] },
+            },
+            level,
+        );
+        let drawn = d.positions.len() / 3;
+        Some(Self {
+            positions: triples(&d.positions),
+            displacement: d.displacement.as_deref().map_or_else(|| vec![[0.; 3]; drawn], triples),
+            colors: stress_colors(&d.values, range.0, range.1).into_iter().map(|c| c.map(linear)).collect(),
+            indices: d.indices,
+            parent: d.parent,
+            local: d.local.iter().map(|l| l.map(|x| x as f32)).collect(),
+            engine,
             moves,
         })
     }
@@ -177,6 +250,7 @@ impl Shown {
 pub struct StressView {
     shown: Option<Shown>,
     pub(super) probe: probe::Probing,
+    arrows: Vec<arrows::ForceArrow>,
 }
 
 impl StressView {
