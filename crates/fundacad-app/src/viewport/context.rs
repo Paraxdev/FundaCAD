@@ -9,6 +9,8 @@ use gpui::*;
 use super::Viewport;
 use super::inspecting::Card;
 use crate::selection::{self, Pick};
+use crate::sketch::menu::Entry;
+use crate::sketch::palette::Toggle;
 
 /// What a right click landed on, in FundaCAD 1's order: a plane square over the model, then what a left click would
 /// select there.
@@ -29,6 +31,15 @@ pub struct CanvasClick {
 }
 
 impl EventEmitter<CanvasClick> for Viewport {}
+
+/// A right click inside a sketch, the rows FundaCAD 1's sketch menus show there.
+#[derive(Clone, Debug)]
+pub struct SketchMenu {
+    pub at: Point<Pixels>,
+    pub rows: Vec<Entry>,
+}
+
+impl EventEmitter<SketchMenu> for Viewport {}
 
 #[derive(Default)]
 pub(super) struct RightPress {
@@ -95,6 +106,10 @@ pub fn target_of(plane: Option<Pick>, picked: Option<Pick>) -> CanvasTarget {
 impl Viewport {
     pub(super) fn right_up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(at) = self.right.up(at) else { return };
+        if self.sketch.is_some() && !self.sketch_ui.picking {
+            self.sketch_menu(at, cx);
+            return;
+        }
         // FundaCAD 1's toolOwnsScreen: a running tool, a sketch or a drag keeps the right click to itself.
         let busy = self.tool.is_some()
             || self.sketch.is_some()
@@ -106,6 +121,26 @@ impl Viewport {
         }
         let target = self.canvas_target(at);
         cx.emit(CanvasClick { at, target });
+    }
+
+    fn sketch_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let p = self.sketch_point(at);
+        let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let Some(e) = self.sketch.as_mut() else { return };
+        let rows = e.menu(p, tol);
+        cx.notify();
+        if !rows.is_empty() {
+            cx.emit(SketchMenu { at, rows });
+        }
+    }
+
+    /// Runs a sketch menu row, an edit as its own undo step.
+    pub fn sketch_menu_run(&mut self, row: &Entry, cx: &mut Context<Self>) {
+        match row {
+            Entry::Exit => self.finish_sketch(cx),
+            Entry::Driven(on) => self.set_sketch_toggle(Toggle::Reference, !on, cx),
+            row => self.sketch_do(cx, |e| e.menu_run(row)),
+        }
     }
 
     fn canvas_target(&self, at: Point<Pixels>) -> CanvasTarget {

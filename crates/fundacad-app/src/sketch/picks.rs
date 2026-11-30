@@ -194,7 +194,7 @@ impl Editor {
         None
     }
 
-    fn add_pick(&mut self, c: Value) -> String {
+    pub(super) fn add_pick(&mut self, c: Value) -> String {
         self.constraints.push(c);
         self.resolve(true);
         let last = self.constraints.len() - 1;

@@ -461,7 +461,7 @@ impl Editor {
         self.notice = Some(t(if self.offset_chain { "sketch.offset.chainOn" } else { "sketch.offset.chainOff" }));
     }
 
-    fn commit_offset(&mut self) -> Option<String> {
+    pub(super) fn commit_offset(&mut self) -> Option<String> {
         let typed = self.entry.as_deref().filter(|s| !s.trim().is_empty());
         if let Some(s) = typed {
             let Ok(v) = s.trim().parse::<f64>() else {
