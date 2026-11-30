@@ -114,7 +114,7 @@ impl Overlay {
                 .justify_center()
                 .bg(t.scrim)
                 .occlude()
-                .child(card)
+                .child(crate::motion::glass_in("confirm-in", card))
                 .into_any_element(),
         )
     }

@@ -27,6 +27,7 @@ impl Viewport {
 
     pub(super) fn show_built(&mut self) {
         let mut bodies = shown(self.doc(), &self.built);
+        bodies.retain(|b| self.stress_body() != Some(b.id.as_str()));
         super::placing::hold_landing(&mut bodies, self.carry.landing.as_ref());
         if bodies.len() != self.scene.bodies.len()
             || bodies.iter().zip(&self.scene.bodies).any(|(a, b)| !Arc::ptr_eq(a, &b.source))
@@ -59,4 +60,5 @@ impl Viewport {
 }
 
 #[cfg(test)]
+#[path = "visible_tests.rs"]
 mod tests;

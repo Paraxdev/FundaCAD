@@ -3,6 +3,7 @@
 //! release runs it; opened without one, a click runs it.
 
 #[cfg(test)]
+#[path = "radial_menu_tests.rs"]
 mod tests;
 
 use gpui::prelude::FluentBuilder as _;
@@ -11,8 +12,7 @@ use gpui::*;
 use super::menu::{MenuItem, Run};
 use super::Overlay;
 use crate::commands;
-use crate::motion::{self, mix};
-use crate::theme::{eased, Theme, FS_SMALL, T_FAST, T_MED};
+use crate::theme::{Theme, FS_SMALL};
 use crate::ui::{icon, text};
 
 /// Pointer travel inside this radius picks nothing.
@@ -285,7 +285,6 @@ impl Overlay {
 }
 
 fn ring(t: &Theme, r: &Ring) -> impl IntoElement {
-    let key = format!("radial:{}:{}:{}", f32::from(r.at.x) as i32, f32::from(r.at.y) as i32, r.depth);
     let hub = div()
         .absolute()
         .left(r.at.x - px(DEADZONE))
@@ -296,24 +295,27 @@ fn ring(t: &Theme, r: &Ring) -> impl IntoElement {
         .border_color(t.line_strong)
         .bg(t.float_bg_solid.alpha(0.7));
     let n = r.items.len();
-    let hub = hub.with_animation(SharedString::from(format!("{key}:hub")), eased(T_FAST), |d, p| d.opacity(p));
     let mut root = div().absolute().inset_0().child(hub);
     for (i, it) in r.items.iter().enumerate() {
         let (sx, sy) = slot(i, n, RADIUS);
         let (cx0, cy0) = (f32::from(r.at.x), f32::from(r.at.y));
-        let pill = pill(t, (SharedString::from(format!("{key}:hot")), i), it, r.hot == Some(i));
-        let cell =
-            div().absolute().w(px(CELL.width)).h(px(CELL.height)).flex().items_center().justify_center().child(pill);
-        // The pills come out from the hub, FundaCAD 1 drew them in place: a reduced motion setting snaps them there.
-        root = root.child(cell.with_animation(SharedString::from(format!("{key}:{i}")), eased(T_MED), move |d, p| {
-            let k = 0.6 + 0.4 * p;
-            d.left(px(cx0 + sx * k - CELL.width / 2.)).top(px(cy0 + sy * k - CELL.height / 2.)).opacity(p)
-        }));
+        let pill = pill(t, it, r.hot == Some(i));
+        let cell = div()
+            .absolute()
+            .left(px(cx0 + sx - CELL.width / 2.))
+            .top(px(cy0 + sy - CELL.height / 2.))
+            .w(px(CELL.width))
+            .h(px(CELL.height))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(pill);
+        root = root.child(cell);
     }
     root
 }
 
-fn pill(t: &Theme, id: impl Into<ElementId>, it: &RadialItem, hot: bool) -> impl IntoElement {
+fn pill(t: &Theme, it: &RadialItem, hot: bool) -> impl IntoElement {
     let el = text(t, FS_SMALL)
         .flex()
         .flex_none()
@@ -329,7 +331,9 @@ fn pill(t: &Theme, id: impl Into<ElementId>, it: &RadialItem, hot: bool) -> impl
         .when_some(it.icon, |d, name| d.child(icon(name, 16., t.text)))
         .child(it.item.label.clone())
         .when(!it.children.is_empty(), |d| d.child(icon("caretRight", 10., t.text)));
-    let (solid, line, accent) = (t.float_bg_solid, t.line_strong, t.accent);
-    let lit = accent.mix(0.22, solid);
-    motion::toggle(id, hot, el, move |d, m| d.bg(mix(solid, lit, m.on)).border_color(mix(line, accent, m.on)))
+    let accent = t.accent;
+    match hot {
+        true => el.bg(accent.mix(0.22, t.float_bg_solid)).border_color(accent),
+        false => el.bg(t.float_bg_solid).border_color(t.line_strong),
+    }
 }

@@ -5,6 +5,7 @@ use std::time::Instant;
 use super::{due, warn_now};
 
 #[cfg(test)]
+#[path = "clock_tests.rs"]
 mod tests;
 
 #[derive(Debug, PartialEq, Eq)]

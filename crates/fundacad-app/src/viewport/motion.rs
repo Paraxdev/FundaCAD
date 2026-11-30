@@ -10,10 +10,14 @@ use super::camera::Camera;
 
 pub mod selection;
 #[cfg(test)]
+#[path = "motion_zoom_tests.rs"]
 mod zoom_tests;
 
-/// A wheel pixel of zoom in log scale units, 0.88 a 20 pixel line.
-const WHEEL_LOG_PER_PX: f32 = 0.006_392;
+/// A wheel pixel of zoom in log scale units, FundaCAD 1's ln(1.0016): a 100 pixel notch is 1.17x.
+const WHEEL_LOG_PER_PX: f32 = 0.001_598_72;
+/// Pixels in a wheel line. The WebView hands FundaCAD 1 a default three line notch as 100 pixels, whatever the
+/// system's lines per notch setting scales both by.
+pub const WHEEL_LINE_PX: f32 = 100.0 / 3.0;
 /// FundaCAD 1 holds one wheel event to this many pixels, so a flung wheel does not leap.
 const MAX_SWEEP_PX: f32 = 240.0;
 const MIN_DISTANCE: f32 = 1e-3;
@@ -74,9 +78,19 @@ const SETTLE_ANGLE: f32 = 1e-5;
 const SETTLE_SHARE: f32 = 1e-5;
 /// A frame longer than this is a stall, easing over it would jump anyway.
 const MAX_DT: f32 = 0.05;
-const HOVER_IN_S: f32 = 0.08;
-const HOVER_OUT_S: f32 = 0.14;
-const SELECT_S: f32 = 0.12;
+/// FundaCAD 1 changes a hover or a selection at once, with no fade. A time of 0 does that.
+const HOVER_IN_S: f32 = 0.0;
+const HOVER_OUT_S: f32 = 0.0;
+const SELECT_S: f32 = 0.0;
+
+/// The share of a fade of `secs` that `dt` covers, all of it for no fade.
+fn share(dt: f32, secs: f32) -> f32 {
+    if secs > 0.0 {
+        dt / secs
+    } else {
+        1.0
+    }
+}
 
 /// FUNDA_SLOW_MOTION=<factor> slows every motion of the view down, to watch or capture one mid way.
 fn slow() -> f32 {
@@ -168,6 +182,7 @@ struct Flight {
     to: Camera,
     t: f32,
     dur: f32,
+    hard: bool,
 }
 
 impl Flight {
@@ -203,6 +218,11 @@ pub struct Motion {
 }
 
 impl Motion {
+    /// An orbit is still turning, held or easing.
+    pub fn orbiting(&self) -> bool {
+        self.pivot.is_some()
+    }
+
     pub fn moving(&self) -> bool {
         self.flight.is_some() || self.goal.is_some()
     }
@@ -240,7 +260,28 @@ impl Motion {
     }
 
     /// Flies from `cam` to `to`, or lands at once when the view is already about there or motion is reduced.
-    pub fn fly(&mut self, cam: &mut Camera, mut to: Camera, reduce: bool) {
+    pub fn fly(&mut self, cam: &mut Camera, to: Camera, reduce: bool) {
+        self.launch(cam, to, reduce, false);
+    }
+
+    /// A flight that gives way to no input before it lands.
+    pub fn fly_hard(&mut self, cam: &mut Camera, to: Camera, reduce: bool) {
+        self.launch(cam, to, reduce, true);
+    }
+
+    /// Lets a hard flight in the air give way to input.
+    pub fn unlock(&mut self) {
+        if let Some(f) = self.flight.as_mut() {
+            f.hard = false;
+        }
+    }
+
+    /// A hard flight is in the air.
+    pub fn locked(&self) -> bool {
+        self.flight.as_ref().is_some_and(|f| f.hard)
+    }
+
+    fn launch(&mut self, cam: &mut Camera, mut to: Camera, reduce: bool, hard: bool) {
         self.adopt(cam);
         to.yaw = cam.yaw + wrap(to.yaw - cam.yaw);
         let dur = if reduce { 0.0 } else { flight_duration(cam, &to) };
@@ -248,7 +289,7 @@ impl Motion {
         self.springs = Default::default();
         self.pivot = None;
         if dur > 0.0 {
-            self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur });
+            self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur, hard });
         } else {
             self.flight = None;
             *cam = to;
@@ -375,9 +416,9 @@ impl<K: PartialEq + Clone> Fade<K> {
         let old = self.on.take();
         self.on = want.map(|k| match &self.off {
             Some((o, a)) if *o == k => (k, *a),
-            _ => (k, if reduce { 1.0 } else { 0.0 }),
+            _ => (k, if reduce || HOVER_IN_S <= 0.0 { 1.0 } else { 0.0 }),
         });
-        self.off = old.filter(|_| !reduce);
+        self.off = old.filter(|_| !reduce && HOVER_OUT_S > 0.0);
     }
 
     /// Advances one frame, true while there is more to show.
@@ -385,10 +426,10 @@ impl<K: PartialEq + Clone> Fade<K> {
         let dt = self.last.map_or(Duration::from_millis(16), |l| now.saturating_duration_since(l));
         let dt = dt.as_secs_f32().min(MAX_DT) / slow();
         if let Some((_, a)) = &mut self.on {
-            *a = (*a + dt / HOVER_IN_S).min(1.0);
+            *a = (*a + share(dt, HOVER_IN_S)).min(1.0);
         }
         if let Some((_, a)) = &mut self.off {
-            *a -= dt / HOVER_OUT_S;
+            *a -= share(dt, HOVER_OUT_S);
         }
         if self.off.as_ref().is_some_and(|(_, a)| *a <= 0.0) {
             self.off = None;
@@ -418,7 +459,7 @@ impl Ramp {
     pub fn step(&mut self, key: u64, reduce: bool, now: Instant) -> bool {
         if key != self.key {
             self.key = key;
-            self.t = if reduce { 1.0 } else { 0.0 };
+            self.t = if reduce || SELECT_S <= 0.0 { 1.0 } else { 0.0 };
             self.last = None;
         }
         if self.t >= 1.0 {
@@ -426,182 +467,11 @@ impl Ramp {
         }
         let dt = self.last.map_or(1.0 / 60.0, |l| now.saturating_duration_since(l).as_secs_f32()).min(MAX_DT) / slow();
         self.last = Some(now);
-        self.t = (self.t + dt / SELECT_S).min(1.0);
+        self.t = (self.t + share(dt, SELECT_S)).min(1.0);
         true
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_eased_orbit_holds_its_pivot_on_every_frame() {
-        let size = glam::Vec2::new(1000.0, 700.0);
-        let mut cam = Camera { target: glam::Vec3::new(5.0, -3.0, 2.0), distance: 80.0, ..Default::default() };
-        let pivot = glam::Vec3::new(30.0, 12.0, -6.0);
-        let at = cam.pixel(pivot, size).unwrap();
-        let mut m = Motion::default();
-        m.orbit_about(&cam, pivot, glam::Vec2::new(180.0, -60.0), size.y);
-        let t0 = Instant::now();
-        let mut frames = 0;
-        while m.step(&mut cam, t0 + Duration::from_micros(16_667 * frames), false) {
-            let now = cam.pixel(pivot, size).unwrap();
-            assert!(now.distance(at) < 0.05, "frame {frames}: {now} vs {at}");
-            frames += 1;
-            assert!(frames < 600);
-        }
-        assert!(frames > 3, "it eased over {frames} frames");
-    }
-
-    fn run(m: &mut Motion, cam: &mut Camera, frames: usize) -> usize {
-        let t0 = Instant::now();
-        for i in 0..frames {
-            if !m.step(cam, t0 + Duration::from_micros(16_667 * i as u64), false) {
-                return i;
-            }
-        }
-        frames
-    }
-
-    #[test]
-    fn no_smoothing_lands_on_the_goal_with_no_speed_left() {
-        let mut s = Spring { v: 0.0 };
-        let x = s.follow(0.0, 1.0, 0.125, 1.0 / 60.0);
-        assert!(x > 0.0 && x < 1.0 && s.v != 0.0);
-        assert_eq!(s.follow(x, 1.0, 0.0, 1.0 / 60.0), 1.0);
-        assert_eq!(s.v, 0.0);
-    }
-
-    #[test]
-    fn ease_is_flat_at_both_ends() {
-        assert_eq!(ease(0.0), 0.0);
-        assert_eq!(ease(1.0), 1.0);
-        assert!((ease(0.5) - 0.5).abs() < 1e-6);
-        assert!(ease(0.01) < 0.001);
-    }
-
-    #[test]
-    fn a_flight_lands_exactly_and_takes_its_time() {
-        let mut cam = Camera::default();
-        let mut to = cam.clone();
-        to.yaw += 3.0;
-        to.target = Vec3::new(1.0, 2.0, 3.0);
-        let mut m = Motion::default();
-        m.fly(&mut cam, to.clone(), false);
-        assert!(m.moving());
-        let frames = run(&mut m, &mut cam, 200);
-        assert!((10..40).contains(&frames), "{frames}");
-        assert!((cam.target - to.target).length() < 1e-6);
-        assert!((cam.yaw - to.yaw).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_flight_turns_the_short_way() {
-        let mut cam = Camera { yaw: 3.0, ..Default::default() };
-        let to = Camera { yaw: -3.0, ..Default::default() };
-        let mut m = Motion::default();
-        m.fly(&mut cam, to, false);
-        run(&mut m, &mut cam, 200);
-        assert!((cam.yaw - (-3.0 + 2.0 * PI)).abs() < 1e-5, "{}", cam.yaw);
-    }
-
-    #[test]
-    fn reduced_motion_lands_at_once() {
-        let mut cam = Camera::default();
-        let to = Camera { yaw: 1.0, ..Default::default() };
-        let mut m = Motion::default();
-        m.fly(&mut cam, to, true);
-        assert!(!m.moving());
-        assert_eq!(cam.yaw, 1.0);
-    }
-
-    #[test]
-    fn a_gesture_eases_onto_its_goal_and_stops() {
-        let mut cam = Camera::default();
-        let mut m = Motion::default();
-        m.goal(&cam).orbit(glam::Vec2::new(100.0, 0.0), 785.0);
-        let want = cam.yaw - 100.0 * (2.0 * PI / 785.0);
-        let t0 = Instant::now();
-        m.step(&mut cam, t0, false);
-        assert!(cam.yaw > want + 0.1, "the first frame is part way");
-        let frames = run(&mut m, &mut cam, 600);
-        assert!(frames < 120, "{frames}");
-        assert_eq!(cam.yaw, want);
-        assert!(!m.moving());
-    }
-
-    #[test]
-    fn a_camera_written_directly_is_kept() {
-        let mut cam = Camera::default();
-        let mut m = Motion::default();
-        m.goal(&cam).yaw += 1.0;
-        m.step(&mut cam, Instant::now(), false);
-        cam = Camera { yaw: 5.0, ..Default::default() };
-        assert!(!m.step(&mut cam, Instant::now(), false));
-        assert_eq!(cam.yaw, 5.0);
-    }
-
-    #[test]
-    fn a_gesture_far_from_the_origin_settles() {
-        let mut cam =
-            Camera { target: Vec3::new(20_000.0, 5_000.0, 1_000.0), yaw: 200.0, distance: 10.0, ..Default::default() };
-        let mut m = Motion::default();
-        let goal = m.goal(&cam);
-        goal.orbit(glam::Vec2::new(37.0, 11.0), 700.0);
-        goal.pan(glam::Vec2::new(13.0, -7.0), 700.0);
-        assert!(run(&mut m, &mut cam, 2000) < 300);
-        assert!(!m.moving());
-    }
-
-    #[test]
-    fn reduced_motion_takes_a_gesture_at_once() {
-        let mut cam = Camera::default();
-        let mut m = Motion::default();
-        m.goal(&cam).yaw += 1.0;
-        let want = cam.yaw + 1.0;
-        assert!(!m.step(&mut cam, Instant::now(), true));
-        assert_eq!(cam.yaw, want);
-    }
-
-    #[test]
-    fn input_stops_a_flight_where_it_is() {
-        let mut cam = Camera::default();
-        let mut m = Motion::default();
-        m.fly(&mut cam, Camera { yaw: 2.0, ..Default::default() }, false);
-        run(&mut m, &mut cam, 5);
-        let mid = cam.yaw;
-        assert_eq!(m.goal(&cam).yaw, mid);
-    }
-
-    #[test]
-    fn a_ramp_restarts_on_a_new_key() {
-        let mut r = Ramp::default();
-        let t0 = Instant::now();
-        assert!(!r.step(0, false, t0));
-        assert!(r.step(1, false, t0));
-        assert!(r.t < 1.0);
-        for i in 1..20 {
-            r.step(1, false, t0 + Duration::from_millis(16 * i));
-        }
-        assert_eq!(r.t, 1.0);
-        r.step(2, true, t0);
-        assert_eq!(r.t, 1.0);
-    }
-
-    #[test]
-    fn a_fade_eases_in_and_hands_its_level_back() {
-        let mut f = Fade::default();
-        f.set(Some(1), false);
-        let t0 = Instant::now();
-        assert!(f.step(t0));
-        f.set(Some(2), false);
-        assert!(f.off.as_ref().is_some_and(|(k, _)| *k == 1));
-        for i in 1..30 {
-            f.step(t0 + Duration::from_millis(16 * i));
-        }
-        assert_eq!(f.on, Some((2, 1.0)));
-        assert!(f.off.is_none());
-        assert!(!f.step(t0 + Duration::from_millis(600)));
-    }
-}
+#[path = "motion_tests.rs"]
+mod tests;

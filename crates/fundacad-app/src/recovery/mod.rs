@@ -5,6 +5,7 @@
 mod clock;
 pub mod store;
 #[cfg(test)]
+#[path = "autosave_tests.rs"]
 mod tests;
 
 use std::path::PathBuf;

@@ -2,6 +2,7 @@
 //! rest is charged at the infill fraction. An estimate, not a toolpath.
 
 #[cfg(test)]
+#[path = "filament_estimate_tests.rs"]
 mod tests;
 
 pub struct Material {

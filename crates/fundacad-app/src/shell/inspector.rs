@@ -318,15 +318,11 @@ impl Shell {
             (None, None) => div().child(shown(n)).into_any_element(),
         };
         let problem = key.and_then(|k| self.inspector.problems.get(&k).cloned());
-        let edge = if problem.is_some() {
-            t.error
-        } else if focused {
-            t.accent
-        } else {
-            t.control_edge
-        };
+        let (rest, lit) = if problem.is_some() { (t.error, t.error) } else { (t.control_edge, t.accent) };
         let unit = n.kind.unit();
+        let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
+            .id(field_id.clone())
             .w(px(120.))
             .h(px(32.))
             .flex_none()
@@ -337,11 +333,11 @@ impl Shell {
             .rounded(px(FLOAT_CHIP_RADIUS))
             .bg(t.field_bg)
             .border_1()
-            .border_color(edge)
             .child(shown)
             .when(!unit.is_empty(), |d| {
                 d.child(div().px(px(S_1)).py(px(2.)).font_weight(W_SEMIBOLD).text_color(t.text_mute).child(unit))
             });
+        let field = motion::toggle(field_id, focused, field, move |d, m| d.border_color(mix(rest, lit, m.on)));
         div()
             .flex()
             .flex_col()

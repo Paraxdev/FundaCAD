@@ -1,6 +1,7 @@
 //! The display unit, FundaCAD 1's ui/units.ts: lengths are millimetres inside and shown in the unit picked here.
 
 #[cfg(test)]
+#[path = "units_tests.rs"]
 mod tests;
 
 use serde::{Deserialize, Serialize};

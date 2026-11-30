@@ -4,6 +4,7 @@ use glam::Vec3;
 use serde_json::{json, Map, Value};
 
 #[cfg(test)]
+#[path = "section_view_tests.rs"]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -12,6 +12,7 @@ use crate::tools::{self, Target};
 pub use crate::tools::run::Run as ToolRun;
 
 #[cfg(test)]
+#[path = "session_tests.rs"]
 mod tests;
 
 /// FundaCAD 1's labelFor: a body by its name, a face or an edge by its body, and an entry this build cannot place

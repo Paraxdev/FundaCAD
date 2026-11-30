@@ -3,6 +3,7 @@
 use glam::Vec3;
 
 #[cfg(test)]
+#[path = "overhang_tests.rs"]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

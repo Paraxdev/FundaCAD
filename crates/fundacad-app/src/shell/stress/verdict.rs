@@ -2,6 +2,7 @@
 //! opens with, its rows, and the engine's warnings and refusals in the panel's words.
 
 #[cfg(test)]
+#[path = "verdict_tests.rs"]
 mod tests;
 
 use serde_json::{Map, Value};

@@ -2,6 +2,7 @@
 //! and which plane a ray lands on.
 
 #[cfg(test)]
+#[path = "geom_tests.rs"]
 mod tests;
 
 use glam::{DVec2, DVec3, Vec3};

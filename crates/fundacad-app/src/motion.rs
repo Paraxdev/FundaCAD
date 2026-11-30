@@ -315,6 +315,44 @@ pub fn row_bg<E: Styled + IntoElement + 'static>(
     hover(id, el, move |d, m| d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover * (1. - m.on)), picked, m.on))).on(selected)
 }
 
+/// The three colours a button's `transition: background, border-color, color` runs between.
+#[derive(Clone, Copy)]
+pub struct Paint {
+    pub bg: Rgb,
+    pub fg: Rgb,
+    pub edge: Rgb,
+}
+
+impl Paint {
+    pub fn new(bg: impl Into<Rgb>, fg: impl Into<Rgb>, edge: impl Into<Rgb>) -> Self {
+        Self { bg: bg.into(), fg: fg.into(), edge: edge.into() }
+    }
+
+    pub fn toward(self, to: Paint, p: f32) -> Paint {
+        Paint {
+            bg: mix(self.bg, to.bg, p).into(),
+            fg: mix(self.fg, to.fg, p).into(),
+            edge: mix(self.edge, to.edge, p).into(),
+        }
+    }
+}
+
+/// A button eased between `rest`, `hover` and, while `on`, `lit`, each over --t-fast. A lit button ignores hover.
+pub fn tinted<E: Styled + IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    el: E,
+    on: bool,
+    rest: Paint,
+    hover_paint: Paint,
+    lit: Paint,
+) -> Transition<E> {
+    hover(id, el, move |d, m| {
+        let p = rest.toward(hover_paint, m.hover * (1. - m.on)).toward(lit, m.on);
+        d.bg(p.bg).text_color(p.fg).border_color(p.edge)
+    })
+    .on(on)
+}
+
 /// The solid background `d` was given before the animator runs, transparent without one.
 pub fn base_bg(d: &mut impl Styled) -> Rgb {
     d.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid()).map_or(Rgb::TRANSPARENT, Rgb::from)

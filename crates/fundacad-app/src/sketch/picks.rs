@@ -215,4 +215,5 @@ impl Editor {
 }
 
 #[cfg(test)]
+#[path = "constraint_picks_tests.rs"]
 mod tests;
