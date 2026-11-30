@@ -68,13 +68,13 @@ fn each_key_arms_its_tool_without_a_selection() {
 fn fix_applies_at_once_to_a_selected_circle_arc_or_point() {
     for (id, k) in [("c1", 0), ("a1", 2), ("pt", 0)] {
         let mut e = editor();
-        e.selected = Some(id.into());
+        e.selected = vec![id.into()];
         assert!(e.pick_key("fix").is_some(), "{id}");
         assert_eq!(last(&e), json!({"type": "fix", "e": id, "p": k}));
         assert_eq!(e.tool, Tool::Select);
     }
     let mut e = editor();
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     assert_eq!(e.pick_key("fix"), None, "a line has two ends, Fix waits for a click on one");
     assert_eq!((e.tool, e.constraints.len()), (Tool::Constrain("fix"), 0));
 }
@@ -83,7 +83,7 @@ fn fix_applies_at_once_to_a_selected_circle_arc_or_point() {
 fn fix_only_applies_from_select() {
     let mut e = editor();
     e.set_tool(Tool::Line);
-    e.selected = Some("c1".into());
+    e.selected = vec!["c1".into()];
     assert_eq!(e.pick_key("fix"), None);
     assert_eq!(e.tool, Tool::Constrain("fix"));
 }
@@ -124,14 +124,14 @@ fn coincident_refuses_two_points_of_one_shape() {
 #[test]
 fn a_selected_point_is_the_first_pick_of_a_point_tool() {
     let mut e = editor();
-    e.selected = Some("pt".into());
+    e.selected = vec!["pt".into()];
     e.pick_key("midpoint");
     assert_eq!(e.points, vec![("pt".to_string(), 0)]);
     assert!(e.pick_click("midpoint", p(10.0, 10.0), 1.0).is_some());
     assert_eq!(last(&e), json!({"type": "midpoint", "e": "pt", "p": 0, "line": "l2"}));
 
     let mut e = editor();
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     e.pick_key("coincident");
     assert!(e.points.is_empty(), "a line has two ends, which one is not known");
 }
@@ -175,7 +175,7 @@ fn tangent_pairs_a_line_and_a_circle_and_warns_on_two_lines() {
 #[test]
 fn equal_matches_lines_with_lines_and_rounds_with_rounds() {
     let mut e = editor();
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     e.pick_key("equal");
     assert_eq!(e.first.as_deref(), Some("l1"));
     assert!(e.pick_click("equal", p(10.0, 10.0), 1.0).is_some());
@@ -194,7 +194,7 @@ fn equal_matches_lines_with_lines_and_rounds_with_rounds() {
 #[test]
 fn concentric_ignores_lines() {
     let mut e = editor();
-    e.selected = Some("l1".into());
+    e.selected = vec!["l1".into()];
     e.pick_key("concentric");
     assert_eq!(e.first, None, "a line is no first pick");
     assert_eq!(e.pick_click("concentric", p(10.0, 0.0), 1.0), None);

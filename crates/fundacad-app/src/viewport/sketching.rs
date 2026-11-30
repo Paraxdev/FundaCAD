@@ -41,6 +41,7 @@ pub(super) struct Ui {
     lit: Vec<String>,
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
+    pub(super) boxing: Option<super::sketch_box::SketchBox>,
 }
 
 fn rgb_a(hex: u32, a: f32) -> Hsla {
@@ -260,7 +261,10 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        let label = e.click(p, ppm);
+        let mods = window.modifiers();
+        self.sketch_box_arm(position, p, &mods);
+        let e = self.sketch.as_mut().expect("checked above");
+        let label = e.click_with(p, ppm, mods.shift);
         self.sketch_notice(cx);
         if let Some(label) = label {
             self.commit_sketch(label, cx);
@@ -277,6 +281,7 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        self.sketch_box_end();
         if let Some(label) = self.sketch.as_mut().and_then(Editor::drag_end) {
             self.commit_sketch(label, cx);
         }
@@ -288,6 +293,9 @@ impl Viewport {
         if self.sketch_ui.picking {
             self.sketch_ui.plane_hover = self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
             cx.notify();
+            return true;
+        }
+        if event.pressed_button == Some(MouseButton::Left) && self.sketch_box_to(event.position, cx) {
             return true;
         }
         self.hover_glyph(event.position, cx);
@@ -547,7 +555,7 @@ impl Viewport {
     /// The sketch's name, its armed tool's command and whether new shapes are construction, None while not sketching.
     pub fn sketch_rail(&self) -> Option<(String, Option<&'static str>, bool)> {
         let e = self.sketch.as_ref()?;
-        let selected = e.selected.as_ref().is_some_and(|s| e.is_construction(s.split('~').next().unwrap_or(s)));
+        let selected = !e.selected.is_empty() && e.selected_bases().iter().all(|s| e.is_construction(s));
         Some((e.name.clone(), e.tool.action(), e.construction || selected))
     }
 
@@ -592,7 +600,7 @@ impl Viewport {
 
     pub fn select_sketch_shape(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| {
-            e.selected = id;
+            e.selected = id.into_iter().collect();
             None
         });
     }
@@ -742,6 +750,7 @@ impl Viewport {
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
     pub(super) fn paint_sketch(&self, window: &mut Window) {
+        self.paint_sketch_box(rgb(ACCENT).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
             if dash {
@@ -813,7 +822,7 @@ impl Viewport {
             .collect();
         let picked = e.picked();
         let color_of = |id: &str| {
-            let sel = [&e.selected, &e.first].into_iter().flatten().any(|s| s.split('~').next() == Some(id))
+            let sel = e.selected.iter().chain(&e.first).any(|s| s.split('~').next() == Some(id))
                 || picked.iter().any(|p| p == id);
             if e.hot.as_deref().is_some_and(|h| h.split('~').next() == Some(id)) && !sel {
                 HOT
