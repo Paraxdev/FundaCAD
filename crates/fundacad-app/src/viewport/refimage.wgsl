@@ -26,7 +26,7 @@ fn vs(
   var out: Quad;
   let clip = u.view_proj * vec4<f32>(position, 1.0);
   // Toward the eye like a datum, so an image on a face shows on it.
-  out.clip = vec4<f32>(clip.xy, clip.z - 4e-5 * clip.w, clip.w);
+  out.clip = vec4<f32>(clip.xy, clip.z - 4e-5 * u.eye.w * clip.w, clip.w);
   out.uv = uv;
   out.alpha = alpha;
   out.highlight = highlight;
