@@ -245,3 +245,12 @@ fn a_refused_port_fails_the_probe_fast_on_windows() {
     assert!(t.elapsed() < Duration::from_millis(500), "took {:?}", t.elapsed());
     assert_eq!(reachable(vec![refused, open], Duration::from_secs(5)).unwrap(), vec![open]);
 }
+
+#[cfg(windows)]
+#[test]
+fn the_probe_spends_one_timeout_across_every_address() {
+    let silent: SocketAddr = "192.0.2.1:9".parse().unwrap();
+    let t = std::time::Instant::now();
+    assert!(reachable(vec![silent; 8], Duration::from_millis(300)).is_err());
+    assert!(t.elapsed() < Duration::from_millis(1200), "took {:?}", t.elapsed());
+}

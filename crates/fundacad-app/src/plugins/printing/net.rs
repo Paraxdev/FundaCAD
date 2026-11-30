@@ -162,13 +162,18 @@ impl Resolver for Pinned {
 }
 
 /// The addresses from the first one that takes a TCP connect on, so ureq skips those that refuse. Windows retransmits a
-/// refused SYN for about 2 s per address, the probe turns that off.
+/// refused SYN for about 2 s per address, the probe turns that off. The probes share `timeout` between them.
 #[cfg(windows)]
 pub fn reachable(mut addrs: Vec<SocketAddr>, timeout: Duration) -> std::io::Result<Vec<SocketAddr>> {
     addrs.truncate(16);
+    let deadline = std::time::Instant::now() + timeout;
     let mut last = None;
     for (i, a) in addrs.iter().enumerate() {
-        match fast_fail::connect(*a, timeout) {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        match fast_fail::connect(*a, left) {
             Ok(()) => return Ok(addrs.split_off(i)),
             Err(e) => last = Some(e),
         }
