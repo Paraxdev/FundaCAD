@@ -1,0 +1,47 @@
+use serde_json::json;
+
+use super::*;
+
+#[test]
+fn stored_navigation_reads_field_by_field() {
+    assert_eq!(Nav::parse(None), Nav::default());
+    let n = Nav::parse(Some(&json!({"smoothTime": 0.05, "wheelDevice": "mouse", "touchpadScroll": "pan"})));
+    assert_eq!(n, Nav { smooth_time: 0.05, wheel: Wheel::Mouse, two_finger: TwoFinger::Pan });
+    let junk = Nav::parse(Some(&json!({"smoothTime": "slow", "wheelDevice": "trackball", "touchpadScroll": 3})));
+    assert_eq!(junk, Nav::default());
+    assert_eq!(Nav::parse(Some(&json!({"smoothTime": 9}))).smooth_time, 0.5);
+    assert_eq!(Nav::parse(Some(&json!("nope"))), Nav::default());
+}
+
+#[test]
+fn the_old_scroll_pans_flag_means_a_touchpad_that_pans() {
+    let n = Nav::parse(Some(&json!({"scrollPans": true})));
+    assert_eq!((n.wheel, n.two_finger), (Wheel::Touchpad, TwoFinger::Pan));
+    let n = Nav::parse(Some(&json!({"scrollPans": true, "wheelDevice": "mouse"})));
+    assert_eq!((n.wheel, n.two_finger), (Wheel::Mouse, TwoFinger::Orbit));
+}
+
+#[test]
+fn writing_keeps_the_fields_fundacad_2_does_not_use() {
+    let n = Nav { smooth_time: 0.1234, wheel: Wheel::Touchpad, two_finger: TwoFinger::Orbit };
+    let v = n.merged(Some(json!({"orbitPivot": "origin", "inertia": true, "scrollPans": true})));
+    assert_eq!(
+        v,
+        json!({"orbitPivot": "origin", "inertia": true, "smoothTime": 0.123, "wheelDevice": "touchpad", "touchpadScroll": "orbit"})
+    );
+    assert_eq!(Nav::parse(Some(&v)).wheel, Wheel::Touchpad);
+}
+
+#[test]
+fn a_scroll_is_a_touchpad_by_the_choice_and_shift_swaps_orbit_and_pan() {
+    let mut n = Nav::default();
+    assert!(!n.touchpad(false));
+    assert_eq!(n.touchpad(true), cfg!(target_os = "macos"));
+    n.wheel = Wheel::Touchpad;
+    assert!(n.touchpad(false));
+    n.wheel = Wheel::Mouse;
+    assert!(!n.touchpad(true));
+    assert!(!n.pans(false) && n.pans(true));
+    n.two_finger = TwoFinger::Pan;
+    assert!(n.pans(false) && !n.pans(true));
+}

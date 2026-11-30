@@ -201,11 +201,11 @@ fn on_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> (Vec3, Vec3) {
 }
 
 fn xyz(v: Vec3) -> String {
-    super::spell_xyz(v.as_dvec3().to_array())
+    crate::prefs::units::current().spell_xyz(v.as_dvec3().to_array())
 }
 
 fn mm(v: f32) -> String {
-    format!("{} mm", spell(v as f64))
+    crate::prefs::units::current().spell_length(v as f64)
 }
 
 /// The readout for the picks so far: a prompt, one probe's size and place, or what lies between two.
@@ -214,7 +214,7 @@ pub fn rows(a: Option<&Probe>, b: Option<&Probe>) -> Vec<Row> {
     let Some(a) = a else { return vec![row("", t("inspect.measure.prompt"))] };
     let Some(b) = b else {
         let size = match a {
-            Probe::Face { area, .. } => row(&t("tool.measure.area"), format!("{} mm²", spell(*area as f64))),
+            Probe::Face { area, .. } => row(&t("tool.measure.area"), crate::prefs::units::current().spell_area(*area as f64)),
             Probe::Edge { length, .. } => row(&t("field.length"), mm(*length)),
         };
         return vec![size, row(&t("tool.measure.at"), xyz(a.point()))];

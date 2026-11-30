@@ -12,9 +12,9 @@ mod gizmo;
 mod ground;
 pub mod inspecting;
 mod issues;
-mod look;
+pub mod look;
 pub mod mesh;
-mod motion;
+pub mod motion;
 mod pick;
 pub mod placing;
 mod profiles;
@@ -837,7 +837,22 @@ impl Viewport {
     }
 
     fn zoom(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        self.zoom_by(motion::zoom_log(event.delta.pixel_delta(px(20.)).y.as_f32()), event.position, cx);
+        let delta = event.delta.pixel_delta(px(20.));
+        let nav = crate::prefs::navigation::current();
+        if nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_))) {
+            let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
+            let height = self.bounds.size.height.as_f32();
+            let locked = self.sketch_locked();
+            let goal = self.motion.goal(&self.camera);
+            if nav.pans(event.modifiers.shift) {
+                goal.pan(d, height);
+            } else if !locked {
+                goal.orbit(d);
+            }
+            cx.notify();
+            return;
+        }
+        self.zoom_by(motion::zoom_log(delta.y.as_f32()), event.position, cx);
     }
 
     fn zoom_by(&mut self, log: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
