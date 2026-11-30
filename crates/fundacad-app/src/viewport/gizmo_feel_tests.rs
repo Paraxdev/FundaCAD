@@ -63,3 +63,30 @@ fn hot_and_axis_colours_are_fundacad_1s() {
     assert_eq!(AXIS, [0xff5a5a, 0x5ad15a, 0x5a9bff]);
     assert_eq!(axis(4), axis(1));
 }
+
+#[test]
+fn squares_and_cubes_are_taken_from_inside_the_origin_and_push_by_reach() {
+    assert_eq!(grab(Handle::Plane(0)), 0.0);
+    assert_eq!(grab(Handle::Cube(2)), 0.0);
+    assert_eq!(grab(Handle::Origin), 5.5);
+    assert_eq!(grab(Handle::Push(1)), 11.0);
+    assert_eq!(SNAPPED, 0x64d2ff);
+}
+
+#[test]
+fn a_turn_reads_in_whole_degrees_or_one_decimal() {
+    assert_eq!(format_turn(15.0), "15°");
+    assert_eq!(format_turn(-0.0), "0°");
+    assert_eq!(format_turn(7.25), "7.3°");
+    assert_eq!(format_turn(-90.04), "-90°");
+}
+
+#[test]
+fn the_push_outline_stands_off_the_profile_and_past_both_points() {
+    let o = outset(&PUSH_PROFILE, PUSH_OUTLINE);
+    assert_eq!(o.len(), PUSH_PROFILE.len());
+    assert!(o[0].1 < PUSH_PROFILE[0].1);
+    assert!(o[5].1 > PUSH_PROFILE[5].1);
+    assert!(o[3].0 > PUSH_PROFILE[3].0);
+    assert!(o.iter().all(|(r, _)| *r >= 0.0));
+}

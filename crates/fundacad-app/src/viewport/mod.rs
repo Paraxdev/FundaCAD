@@ -1052,6 +1052,7 @@ impl Render for Viewport {
                     move |bounds, _, window, cx| {
                         let t = crate::theme::ActiveTheme::theme(cx);
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
+                        let bg = Hsla::from(t.bg);
                         let accent = t.accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
@@ -1068,7 +1069,7 @@ impl Render for Viewport {
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }
-                            this.paint_gizmo(picked, hover, window);
+                            this.paint_gizmo(picked, hover, bg, window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_blend(bounds, picked, window);
@@ -1082,6 +1083,7 @@ impl Render for Viewport {
             )
             .children(layer)
             .children(self.blend_layer())
+            .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
     }
 }

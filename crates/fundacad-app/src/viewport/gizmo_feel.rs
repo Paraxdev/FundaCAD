@@ -34,6 +34,36 @@ const RING_IDLE_OPACITY: f32 = 0.75;
 const RING_BACK_OPACITY: f32 = 0.22;
 const RING_DRAG_BACK_OPACITY: f32 = 0.1;
 
+/// The planar move square: its centre this far along both axes it spans, drawn this size, grabbed over the larger.
+pub const PLANE_AT: f32 = 25.0;
+pub const PLANE_SIZE: f32 = 14.0;
+pub const PLANE_HIT: f32 = 21.0;
+pub const PLANE_OPACITY: f32 = 0.5;
+pub const PLANE_HOT_OPACITY: f32 = 0.85;
+/// The resize cube, past the arrowhead so the two never share a pixel.
+pub const SCALE_BOX: f32 = 9.0;
+pub const SCALE_AT: f32 = MOVE_ARROW + 11.0;
+pub const ORIGIN_R: f32 = 5.5;
+/// The origin dot while it sits on a corner, an edge middle or a face centre the model has.
+pub const SNAPPED: u32 = 0x64d2ff;
+pub const ORIGIN_IDLE: u32 = 0xdfe6ee;
+/// rotateDial.ts: the dial's radius, its tick lengths, and where the readout sits past the sweep's leading edge.
+pub const DIAL_RADIUS: f32 = 62.0;
+pub const DIAL_TICK: f32 = 3.0;
+pub const DIAL_MAJOR_TICK: f32 = 7.0;
+pub const DIAL_LABEL_OUT: f32 = 16.0;
+pub const DIAL_WEDGE_OPACITY: f32 = 0.22;
+pub const DIAL_CIRCLE_OPACITY: f32 = 0.7;
+pub const DIAL_ARM_OPACITY: f32 = 0.85;
+/// Every pattern arrow but the chosen one, still drawn: an axis you cannot see is one you cannot switch to.
+pub const UNCHOSEN_OPACITY: f32 = 0.45;
+/// manipulator.ts PROFILE, (radius, height) in pixels: double ended, its lower point stood off the face.
+pub const PUSH_PROFILE: [(f32, f32); 6] = [(0.0, 5.0), (4.5, 14.0), (1.5, 14.0), (1.5, 31.0), (4.5, 31.0), (0.0, 45.0)];
+pub const PUSH_OUTLINE: f32 = 0.9;
+/// The push handle's grab around its stem, MIN_HANDLE_SCALE the least it shrinks to over a model small on screen.
+pub const PUSH_GRAB: f32 = 11.0;
+pub const MIN_PUSH_SCALE: f32 = 0.45;
+
 /// Move steps per minor grid cell, the grid cell is 64 pixels: a 5 mm grid slides in 0.5 mm.
 const MOVE_STEPS_PER_CELL: f64 = 10.0;
 const GRID_CELL_PX: f64 = 64.0;
@@ -64,10 +94,46 @@ pub fn arrow(kind: Kind) -> Arrow {
     }
 }
 
+/// Squares and cubes are hit inside their outline, so they need no reach past it.
 pub fn grab(h: Handle) -> f32 {
     match h {
         Handle::Arrow(_) => ARROW_GRAB,
         Handle::Ring(_) => RING_GRAB,
+        Handle::Plane(_) | Handle::Cube(_) => 0.0,
+        Handle::Origin => ORIGIN_R,
+        Handle::Push(_) => PUSH_GRAB,
+    }
+}
+
+/// The ends extend by `k` too, so a point is covered rather than poking through its outline.
+pub fn outset(profile: &[(f32, f32)], k: f32) -> Vec<(f32, f32)> {
+    let n = profile.len();
+    (0..n)
+        .map(|i| {
+            let (prev, next) = (profile[i.saturating_sub(1)], profile[(i + 1).min(n - 1)]);
+            let (tx, ty) = (next.0 - prev.0, next.1 - prev.1);
+            let len = tx.hypot(ty).max(1e-9);
+            let (nx, ny) = (ty / len, -tx / len);
+            let end = if i == 0 {
+                -k
+            } else if i == n - 1 {
+                k
+            } else {
+                0.0
+            };
+            let (r, y) = profile[i];
+            ((r + nx * k).max(0.0), y + ny * k + end)
+        })
+        .collect()
+}
+
+/// rotateDial.ts formatTurn: whole degrees bare, one decimal otherwise.
+pub fn format_turn(deg: f64) -> String {
+    let r = (deg * 10.0).round() / 10.0 + 0.0;
+    if r.fract() == 0.0 {
+        format!("{r:.0}°")
+    } else {
+        format!("{r:.1}°")
     }
 }
 
