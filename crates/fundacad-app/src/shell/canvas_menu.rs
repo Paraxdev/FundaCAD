@@ -1,6 +1,7 @@
 //! The viewport's right click menus for a body, a face, an edge, a plane and empty space, FundaCAD 1's
 //! ui/contextMenus.ts on the shared overlay menu. Every row runs an existing command or an Items or History edit.
 
+mod sketch;
 #[cfg(test)]
 mod tests;
 
@@ -17,12 +18,13 @@ use crate::items::Category;
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
-use crate::viewport::{CanvasClick, CanvasTarget, Viewport};
+use crate::viewport::{CanvasClick, CanvasTarget, SketchMenu, Viewport};
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
 
 pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
     cx.subscribe_in(viewport, window, |this, _, e: &CanvasClick, window, cx| this.canvas_menu(e, window, cx)).detach();
+    cx.subscribe_in(viewport, window, |this, _, e: &SketchMenu, window, cx| sketch::open(&this.viewport, e, window, cx)).detach();
     let shell = cx.weak_entity();
     register(cx, "show-all-bodies", Label::Command("command.showAllBodies"), Group::View, move |w, cx| {
         let _ = shell.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));

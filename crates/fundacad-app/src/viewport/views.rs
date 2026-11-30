@@ -2,6 +2,7 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
+use glam::Vec3;
 use gpui::Context;
 
 use super::camera::Camera;
@@ -35,18 +36,32 @@ impl View {
 }
 
 impl Viewport {
-    fn fly_to(&mut self, to: Camera, cx: &mut Context<Self>) {
+    pub(super) fn fly_to(&mut self, to: Camera, cx: &mut Context<Self>) {
         let reduce = cx.reduce_motion();
         self.motion.fly(&mut self.camera, to, reduce);
         cx.notify();
     }
 
-    /// `cam` framing everything shown, keeping the direction it looks from.
-    fn framed(&self, mut cam: Camera) -> Camera {
-        if let Some((centre, radius)) = self.scene.bounds() {
-            cam.fit(centre, radius);
+    pub(super) fn aspect(&self) -> f32 {
+        let s = self.bounds.size;
+        let (w, h) = (s.width.as_f32(), s.height.as_f32());
+        if w > 0.0 && h > 0.0 { w / h } else { 16.0 / 9.0 }
+    }
+
+    /// `cam` framing the box from `min` to `max`, keeping the direction it looks from.
+    pub(super) fn framing(&self, mut cam: Camera, (min, max): (Vec3, Vec3)) -> Camera {
+        if !cam.fit_box(min, max, self.aspect()) {
+            cam.fit((min + max) * 0.5, (max - min).length() * 0.5);
         }
         cam
+    }
+
+    /// `cam` framing everything shown, keeping the direction it looks from.
+    pub(super) fn framed(&self, cam: Camera) -> Camera {
+        match self.scene.aabb() {
+            Some(b) => self.framing(cam, b),
+            None => cam,
+        }
     }
 
     /// Frames everything shown, keeping the direction the camera looks from.

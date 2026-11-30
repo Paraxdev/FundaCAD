@@ -6,13 +6,13 @@ use gpui::*;
 use gpui_kit::component::tooltip::Tooltip;
 
 use super::mcp::{self, Host};
-use super::navigation::{self, TwoFinger, Wheel};
+use super::navigation::{self, PivotPref, TwoFinger, Wheel};
 use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, hover_bg, mix, Transition};
-use crate::overlay::{self, Toast};
+use crate::overlay::{self, Choice, Toast};
 use crate::theme::Rgb;
 use crate::theme::{
     self, custom, ActiveTheme as _, Contrast, Theme, FS_BODY, FS_DISPLAY, FS_SMALL, FS_TITLE, MONO_FONT, R_LG, R_MD,
@@ -63,6 +63,10 @@ impl Page {
 
 /// The Smoothing steps, seconds, FundaCAD 1's slider from 0 to 0.3 at its default and a few stops either side.
 const SMOOTHING: [f32; 6] = [0., 0.05, 0.1, 0.125, 0.2, navigation::MAX_SMOOTH];
+
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod tests;
 
 pub struct PrefsWindow {
     page: Page,
@@ -154,6 +158,26 @@ impl PrefsWindow {
         .detach();
     }
 
+    fn ask_remove_theme(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme_error = None;
+        cx.notify();
+        let Some(name) = theme::state(cx).custom().iter().find(|c| c.id == id).map(|c| c.label.clone()) else { return };
+        let choices = vec![
+            Choice::danger(t("prefs.theme.remove")).hint(t("prefs.theme.removeBody")),
+            Choice::plain(t("common.cancel")),
+        ];
+        let answer = overlay::confirm(window, cx, tr!("prefs.theme.removeTitle", name = name.as_str()), choices);
+        cx.spawn_in(window, async move |_, cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| {
+                    super::remove_theme(&id, cx);
+                    overlay::toast(cx, Toast::info(tr!("prefs.theme.removeDone", name = name.as_str())));
+                });
+            }
+        })
+        .detach();
+    }
+
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let lang = i18n::setting();
         let mut langs = vec![(i18n::SYSTEM.to_string(), t("prefs.theme.system"))];
@@ -182,11 +206,7 @@ impl PrefsWindow {
             let id = choice.clone();
             actions.push(
                 button(t_, "theme-remove", t("prefs.theme.remove"), false)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.theme_error = None;
-                        super::remove_theme(&id, cx);
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, w, cx| this.ask_remove_theme(id.clone(), w, cx)))
                     .into_any_element(),
             );
         }
@@ -235,8 +255,18 @@ impl PrefsWindow {
                 .on_click(move |_, _, cx| super::set_tangent(g, cx))
                 .into_any_element()
         });
+        let fov = crate::viewport::stored_fov();
+        let lenses = [15u32, 25, 35, 45, 55, 70].into_iter().map(|d| {
+            chip(t_, ("fov", d as usize), format!("{d}°"), (fov - d as f32).abs() < 0.5)
+                .on_click(move |_, _, cx| {
+                    crate::viewport::store_fov(d as f32);
+                    cx.refresh_windows();
+                })
+                .into_any_element()
+        });
         vec![
             card(t_, t("prefs.background.title"), None, row(chips)),
+            card(t_, t("render.camera.fov"), None, row(lenses)),
             card(t_, t("prefs.tangent.title"), Some(t("prefs.tangent.hint")), row(tangents)),
         ]
     }
@@ -258,16 +288,17 @@ impl PrefsWindow {
                 .on_click(move |_, _, cx| navigation::set(cx, |n| n.two_finger = f))
                 .into_any_element()
         });
-        let pivots = ["auto", "origin", "selection"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, id)| off(chip(t_, ("pivot", i), t(&format!("prefs.orbitPivot.{id}")), i == 0)));
+        let pivots = PivotPref::ALL.into_iter().map(|p| {
+            chip(t_, ("pivot", p as usize), t(&format!("prefs.orbitPivot.{}", p.id())), p == nav.pivot)
+                .on_click(move |_, _, cx| navigation::set(cx, |n| n.pivot = p))
+                .into_any_element()
+        });
         let readout = format!("{} s", (nav.smooth_time * 1000.).round() / 1000.);
         let mut cards = vec![
             card(t_, format!("{}  {readout}", t("prefs.smoothing.title")), Some(t("prefs.smoothing.hint")), row(smooth)),
             card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
             card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
-            card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.notYet")), row(pivots)),
+            card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.orbitPivot.hintDrag")), row(pivots)),
             card(t_, None::<String>, Some(t("prefs.notYet")), off(checkbox(t_, "inertia", t("prefs.inertia.title"), false))),
         ];
         cards.extend(radial_cards(t_));
