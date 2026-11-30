@@ -44,10 +44,7 @@ fn a_split_shows_its_side_and_plane_with_the_datums_above_it() {
     let d = split_doc(json!({"id": "f3", "type": "split", "plane": "YZ", "keep": "top", "bodies": ["f1"]}));
     assert_eq!(plain(&d, "f3"), vec![bodies("1 body", false), keep("top"), plane(vec![c("p1", "Cut")], "YZ")]);
     let d = split_doc(json!({"id": "f3", "type": "split", "planeId": "p1", "keep": "both"}));
-    assert_eq!(
-        plain(&d, "f3"),
-        vec![bodies("the active body", true), keep("both"), plane(vec![c("p1", "Cut")], "p1")]
-    );
+    assert_eq!(plain(&d, "f3"), vec![bodies("the active body", true), keep("both"), plane(vec![c("p1", "Cut")], "p1")]);
     let face = json!({"origin": [4.5, -2, 7], "normal": [0, 0, 1], "xdir": [1, 0, 0]});
     let d = split_doc(json!({"id": "f3", "type": "split", "plane": face, "keep": "bottom"}));
     assert_eq!(plain(&d, "f3")[2], plane(vec![c("p1", "Cut"), c("picked", "Picked face")], "picked"));

@@ -3,10 +3,10 @@
 
 pub mod mcp;
 pub mod navigation;
-#[cfg(test)]
-mod tests;
 pub mod radial;
 pub mod shortcuts;
+#[cfg(test)]
+mod tests;
 pub mod units;
 mod view;
 

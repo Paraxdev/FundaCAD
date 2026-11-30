@@ -69,14 +69,16 @@ impl Shell {
                         }
                     })),
             )
-            .child(button("mirror-cancel", i18n::t("common.cancel"), false, None).on_click(cx.listener(|this, _, _, cx| {
-                this.viewport.update(cx, |v, cx| {
-                    v.sketch_mirror_do(cx, |e| {
-                        e.mirror_cancel();
-                        None
-                    })
-                });
-            })));
+            .child(button("mirror-cancel", i18n::t("common.cancel"), false, None).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.viewport.update(cx, |v, cx| {
+                        v.sketch_mirror_do(cx, |e| {
+                            e.mirror_cancel();
+                            None
+                        })
+                    });
+                },
+            )));
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
         let card = chip(t)
             .id("mirror-card")
@@ -185,9 +187,7 @@ impl Shell {
                 .child(remove)
                 .into_any_element()
         });
-        let none = (!has).then(|| {
-            text(t, FS_SMALL).p(px(S_2)).italic().text_color(t.text_mute).child(empty)
-        });
+        let none = (!has).then(|| text(t, FS_SMALL).p(px(S_2)).italic().text_color(t.text_mute).child(empty));
         div()
             .id(ElementId::Name(format!("mirror-field:{key}").into()))
             .flex()

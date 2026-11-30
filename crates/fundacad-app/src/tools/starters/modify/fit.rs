@@ -46,7 +46,8 @@ pub fn fit(tool: &str, mut start: Start, doc: &Doc, s: &Selection, shown: &[Arc<
 /// Owners FundaCAD 1's patternSources could repeat: a hole, or a cut or join, which a features pattern writes instead
 /// of the bodies. A face of anything else patterns its body.
 fn patternable(f: &Value) -> bool {
-    let op = f.get("mode").and_then(Value::as_str).filter(|m| *m != "auto").or(f.get("operation").and_then(Value::as_str));
+    let op =
+        f.get("mode").and_then(Value::as_str).filter(|m| *m != "auto").or(f.get("operation").and_then(Value::as_str));
     match f.get("type").and_then(Value::as_str) {
         Some("hole") => true,
         Some("extrude" | "revolve" | "sweep" | "loft" | "press-pull") => matches!(op, Some("cut" | "join")),
@@ -72,7 +73,10 @@ fn pattern(f: &mut Value, doc: &Doc, s: &Selection, shown: &[Arc<Body>]) {
     }
     let extent = sources_extent(f, shown);
     let span = |axis: usize| {
-        extent.map(|(lo, hi)| ((hi[axis] - lo[axis]) as f64 * 100.0).round() / 100.0).filter(|d| *d > 0.0).unwrap_or(SPACING)
+        extent
+            .map(|(lo, hi)| ((hi[axis] - lo[axis]) as f64 * 100.0).round() / 100.0)
+            .filter(|d| *d > 0.0)
+            .unwrap_or(SPACING)
     };
     match f.get("type").and_then(Value::as_str) {
         Some("patternLinear") => f["spacing"] = json!(span(0)),
@@ -87,9 +91,9 @@ fn pattern(f: &mut Value, doc: &Doc, s: &Selection, shown: &[Arc<Body>]) {
 /// The box around what a pattern repeats: the faces its `features` made, its `bodies`, else the active body.
 pub fn sources_extent(f: &Value, shown: &[Arc<Body>]) -> Option<([f32; 3], [f32; 3])> {
     let list = |field: &str| -> Vec<String> {
-        f.get(field).and_then(Value::as_array).map_or_else(Vec::new, |a| {
-            a.iter().filter_map(Value::as_str).map(str::to_string).collect()
-        })
+        f.get(field)
+            .and_then(Value::as_array)
+            .map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
     };
     let (owners, named) = (list("features"), list("bodies"));
     if !owners.is_empty() {
@@ -147,6 +151,8 @@ fn mirror_face(f: &mut Value, doc: &Doc, s: &Selection) -> Option<Value> {
         Some(_) => json!({"name": id}),
         None => json!(id),
     };
-    Some(json!({"id": id, "type": "datumPlane", "plane": plane_def(*point, *normal), "offset": 0, "name": "Mirror plane",
-        "face": p.selector(), "at": round(*point)}))
+    Some(
+        json!({"id": id, "type": "datumPlane", "plane": plane_def(*point, *normal), "offset": 0, "name": "Mirror plane",
+        "face": p.selector(), "at": round(*point)}),
+    )
 }

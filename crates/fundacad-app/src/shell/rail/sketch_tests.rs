@@ -21,7 +21,11 @@ fn a_familys_face_is_the_variant_last_picked_else_its_first() {
     assert_eq!(circles.style, Style::Variants);
     assert_eq!(face_of(circles, None).map(|t| t.action.as_ref()), Some("circle"));
     assert_eq!(face_of(circles, Some("circle3")).map(|t| t.action.as_ref()), Some("circle3"));
-    assert_eq!(face_of(circles, Some("line")).map(|t| t.action.as_ref()), Some("circle"), "a tool from another family leaves the face");
+    assert_eq!(
+        face_of(circles, Some("line")).map(|t| t.action.as_ref()),
+        Some("circle"),
+        "a tool from another family leaves the face"
+    );
 }
 
 #[test]

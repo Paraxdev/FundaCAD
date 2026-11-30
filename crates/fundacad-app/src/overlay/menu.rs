@@ -289,11 +289,12 @@ impl Overlay {
             card = card.child(match row {
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
-                    let el = row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled)
-                        .on_mouse_move(
-                            cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(parent, Some(Some(j)), cx)),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
+                    let el =
+                        row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled)
+                            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                                this.hover_row(parent, Some(Some(j)), cx)
+                            }))
+                            .on_click(cx.listener(move |this, _, window, cx| this.pick(item2.clone(), window, cx)));
                     lit(t, ("sub-lit", j), active == Some(j) && !item.disabled, el).into_any_element()
                 }
                 _ => separator(t).into_any_element(),

@@ -1,4 +1,3 @@
-
 use super::{date, edited_line, example_doc, matching_examples, opened_line, EXAMPLES};
 
 const MIN: u64 = 60_000;

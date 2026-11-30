@@ -135,7 +135,15 @@ pub fn icon_button(
     let (hover, hover_text, color) = (t.raised, t.text, color.into());
     let id = id.into();
     let name = SharedString::from(name.to_string());
-    let el = div().id(id.clone()).size(px(t.hit(box_size))).flex_none().flex().items_center().justify_center().rounded(px(4.)).squircle();
+    let el = div()
+        .id(id.clone())
+        .size(px(t.hit(box_size)))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .squircle();
     motion::hover(id, el, move |mut d, m| {
         let base = motion::base_bg(&mut d);
         d.bg(mix(base, hover, m.hover)).child(icon(&name, icon_size, mix(color, hover_text, m.hover)))

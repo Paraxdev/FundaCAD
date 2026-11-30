@@ -67,11 +67,13 @@ fn an_extent_off_the_box_rules_a_crossing_out() {
 #[test]
 fn the_filter_cycles_round_its_four_kinds() {
     let mut t = Takes::All;
-    let ids: Vec<&str> = (0..5).map(|_| {
-        let id = t.id();
-        t = t.next();
-        id
-    }).collect();
+    let ids: Vec<&str> = (0..5)
+        .map(|_| {
+            let id = t.id();
+            t = t.next();
+            id
+        })
+        .collect();
     assert_eq!(ids, ["all", "faces", "edges", "bodies", "all"]);
 }
 
@@ -176,7 +178,11 @@ mod viewport {
                 v.area_begin(point(px(2.), px(2.)), Mods::default());
                 v.area_to(point(px(798.), px(598.)), cx);
                 let preview = &v.picking.area.as_ref().unwrap().preview;
-                assert_eq!(preview, &vec![Pick::Body { body: body.clone() }], "after a body, the default box takes bodies");
+                assert_eq!(
+                    preview,
+                    &vec![Pick::Body { body: body.clone() }],
+                    "after a body, the default box takes bodies"
+                );
                 v.picking.area = None;
 
                 v.picking.filter = Filter::Faces;

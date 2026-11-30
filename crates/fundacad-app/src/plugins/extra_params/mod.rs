@@ -22,10 +22,8 @@ use model::{Control, Row};
 
 pub const ID: &str = "FundaCAD.ExtraParameters";
 
-pub const NATIVE: Native = Native {
-    manifest: include_str!("../../../../../plugins/FundaCAD.ExtraParameters/manifest.json"),
-    install,
-};
+pub const NATIVE: Native =
+    Native { manifest: include_str!("../../../../../plugins/FundaCAD.ExtraParameters/manifest.json"), install };
 
 pub struct Tune {
     viewport: Entity<Viewport>,
@@ -50,8 +48,10 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
             setup: false,
             drag: None,
             tracks: Rc::default(),
-            check_expr: cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("extraParams.check.rulePlaceholder"))),
-            check_message: cx.new(|cx| InputState::new(window, cx).placeholder(i18n::t("extraParams.check.messagePlaceholder"))),
+            check_expr: cx
+                .new(|cx| InputState::new(window, cx).placeholder(i18n::t("extraParams.check.rulePlaceholder"))),
+            check_message: cx
+                .new(|cx| InputState::new(window, cx).placeholder(i18n::t("extraParams.check.messagePlaceholder"))),
             refused: None,
             _observe: observe,
         }
@@ -101,13 +101,18 @@ impl Tune {
     fn control(&self, t: &Theme, r: &Row, cx: &mut Context<Self>) -> AnyElement {
         let name = r.name.clone();
         if !r.editable {
-            return text(t, FS_SMALL).text_color(t.text_dim).child(i18n::t("extraParams.expression")).into_any_element();
+            return text(t, FS_SMALL)
+                .text_color(t.text_dim)
+                .child(i18n::t("extraParams.expression"))
+                .into_any_element();
         }
         match &r.control {
             Control::Toggle => {
                 let on = r.value != 0.0;
                 switch(t, SharedString::from(format!("tune-{name}")), on)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_value(name.clone(), if on { 0. } else { 1. }, cx)))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set_value(name.clone(), if on { 0. } else { 1. }, cx)),
+                    )
                     .into_any_element()
             }
             Control::Choice(cs) => div()
@@ -140,17 +145,19 @@ impl Tune {
                             .h(px(16.))
                             .flex()
                             .items_center()
-                            .child(canvas(
-                                move |b, _, _| {
-                                    let mut all = tracks.take();
-                                    all.retain(|(n, _)| *n != key);
-                                    all.push((key.clone(), b));
-                                    tracks.set(all);
-                                },
-                                |_, _, _, _| {},
+                            .child(
+                                canvas(
+                                    move |b, _, _| {
+                                        let mut all = tracks.take();
+                                        all.retain(|(n, _)| *n != key);
+                                        all.push((key.clone(), b));
+                                        tracks.set(all);
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
                             )
-                            .absolute()
-                            .size_full())
                             .child(div().w_full().h(px(4.)).rounded(px(2.)).bg(t.raised_2))
                             .child(div().absolute().left_0().w(relative(frac)).h(px(4.)).rounded(px(2.)).bg(t.accent))
                             .child(
@@ -205,7 +212,11 @@ impl Tune {
                         pill(t, SharedString::from(format!("tune-{name}-dn")), "\u{2212}", false)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_value(lo.clone(), v - step, cx))),
                     )
-                    .child(text(t, FS_SMALL).min_w(px(56.)).flex().justify_center().child(format!("{} {}", fmt(v), r.unit)))
+                    .child(text(t, FS_SMALL).min_w(px(56.)).flex().justify_center().child(format!(
+                        "{} {}",
+                        fmt(v),
+                        r.unit
+                    )))
                     .child(
                         pill(t, SharedString::from(format!("tune-{name}-up")), "+", false)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_value(hi.clone(), v + step, cx))),
@@ -242,27 +253,47 @@ impl Tune {
         let mut chips = div().flex().flex_wrap().gap(px(S_1));
         for k in kinds {
             let (name, from, value) = (r.name.clone(), r.control.clone(), r.value);
-            chips = chips.child(pill(t, SharedString::from(format!("kind-{}-{k}", r.name)), &i18n::t(&format!("extraParams.kind.{k}")), k == on_kind).on_click(
-                cx.listener(move |this, _, _, cx| {
+            chips = chips.child(
+                pill(
+                    t,
+                    SharedString::from(format!("kind-{}-{k}", r.name)),
+                    &i18n::t(&format!("extraParams.kind.{k}")),
+                    k == on_kind,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
                     let (n, c) = (name.clone(), model::convert_control(Some(&from), k, value));
-                    this.edit(tr!("extraParams.step.control", name = &name), move |d| model::set_control(d, &n, c.as_ref()), cx);
-                }),
-            ));
+                    this.edit(
+                        tr!("extraParams.step.control", name = &name),
+                        move |d| model::set_control(d, &n, c.as_ref()),
+                        cx,
+                    );
+                })),
+            );
         }
         let (gname, hname) = (r.name.clone(), r.name.clone());
         chips = chips
             .child(pill(t, SharedString::from(format!("group-{}", r.name)), &group_label, false).on_click(cx.listener(
                 move |this, _, _, cx| {
                     let (n, g) = (gname.clone(), next_group.clone());
-                    this.edit(tr!("extraParams.step.group", name = &gname), move |d| model::set_group(d, &n, g.as_deref()), cx);
+                    this.edit(
+                        tr!("extraParams.step.group", name = &gname),
+                        move |d| model::set_group(d, &n, g.as_deref()),
+                        cx,
+                    );
                 },
             )))
-            .child(pill(t, SharedString::from(format!("hide-{}", r.name)), &i18n::t("extraParams.hide"), false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let n = hname.clone();
-                    this.edit(tr!("extraParams.step.hide", name = &hname), move |d| model::set_hidden(d, &n, true), cx);
-                },
-            )));
+            .child(
+                pill(t, SharedString::from(format!("hide-{}", r.name)), &i18n::t("extraParams.hide"), false).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        let n = hname.clone();
+                        this.edit(
+                            tr!("extraParams.step.hide", name = &hname),
+                            move |d| model::set_hidden(d, &n, true),
+                            cx,
+                        );
+                    }),
+                ),
+            );
         div()
             .flex()
             .items_center()
@@ -337,16 +368,18 @@ impl Render for Tune {
             .items_center()
             .gap(px(S_2))
             .child(
-                text(t, FS_BODY)
-                    .flex_1()
-                    .font_weight(W_SEMIBOLD)
-                    .text_color(t.accent_hot)
-                    .child(i18n::t(if setup { "extraParams.title.setup" } else { "extraParams.title.tune" })),
+                text(t, FS_BODY).flex_1().font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(i18n::t(if setup {
+                    "extraParams.title.setup"
+                } else {
+                    "extraParams.title.tune"
+                })),
             )
-            .child(pill(t, "tune-setup", &i18n::t("extraParams.setup"), setup).on_click(cx.listener(|this, _, _, cx| {
-                this.setup = !this.setup;
-                cx.notify();
-            })))
+            .child(pill(t, "tune-setup", &i18n::t("extraParams.setup"), setup).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.setup = !this.setup;
+                    cx.notify();
+                },
+            )))
             .child(icon_button(t, "tune-close", "close", 28., 14., t.text_mute).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.open = false;
@@ -367,7 +400,11 @@ impl Render for Tune {
                     pill(t, SharedString::from(format!("cfg-{id}")), &label, active.as_deref() == Some(id)).on_click(
                         cx.listener(move |this, _, _, cx| {
                             let id = apply.clone();
-                            this.edit(i18n::t("extraParams.step.applyConfig"), move |d| model::apply_configuration(d, &id), cx);
+                            this.edit(
+                                i18n::t("extraParams.step.applyConfig"),
+                                move |d| model::apply_configuration(d, &id),
+                                cx,
+                            );
                         }),
                     ),
                 );
@@ -390,16 +427,18 @@ impl Render for Tune {
             }
             if setup {
                 let n = configs.len() + 1;
-                row = row.child(pill(t, "cfg-add", &i18n::t("extraParams.config.save"), false).on_click(cx.listener(move |this, _, _, cx| {
-                    this.edit(
-                        i18n::t("extraParams.step.saveConfig"),
-                        move |d| {
-                            model::add_configuration(d, &tr!("extraParams.config.name", n = n));
-                            Ok(())
-                        },
-                        cx,
-                    );
-                })));
+                row = row.child(pill(t, "cfg-add", &i18n::t("extraParams.config.save"), false).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.edit(
+                            i18n::t("extraParams.step.saveConfig"),
+                            move |d| {
+                                model::add_configuration(d, &tr!("extraParams.config.name", n = n));
+                                Ok(())
+                            },
+                            cx,
+                        );
+                    },
+                )));
             }
             body = body.child(section(t, i18n::t("extraParams.configurations"))).child(row);
         }
@@ -409,7 +448,13 @@ impl Render for Tune {
         if !failing.is_empty() || setup {
             body = body.child(section(t, i18n::t("extraParams.checks")));
             for c in if setup { checks.iter().collect::<Vec<_>>() } else { failing } {
-                let colour = if c.ok { t.text_dim } else if c.error_level { t.error } else { t.warn };
+                let colour = if c.ok {
+                    t.text_dim
+                } else if c.error_level {
+                    t.error
+                } else {
+                    t.warn
+                };
                 let line = match &c.error {
                     Some(e) => format!("{} ({e})", c.message),
                     None => c.message.clone(),
@@ -446,7 +491,10 @@ impl Render for Tune {
                         .mt(px(S_1))
                         .child(Input::new(&self.check_expr).text_size(px(FS_SMALL)).flex_1())
                         .child(Input::new(&self.check_message).text_size(px(FS_SMALL)).flex_1())
-                        .child(pill(t, "check-add", &i18n::t("extraParams.check.add"), false).on_click(cx.listener(|this, _, w, cx| this.add_check(w, cx)))),
+                        .child(
+                            pill(t, "check-add", &i18n::t("extraParams.check.add"), false)
+                                .on_click(cx.listener(|this, _, w, cx| this.add_check(w, cx))),
+                        ),
                 );
             }
         }
@@ -456,7 +504,8 @@ impl Render for Tune {
             body = body.child(text(t, FS_SMALL).text_color(t.text_dim).mt(px(S_3)).child(i18n::t("extraParams.empty")));
         }
         for g in &groups {
-            body = body.child(section(t, if g.name.is_empty() { i18n::t("extraParams.title.tune") } else { g.name.clone() }));
+            body = body
+                .child(section(t, if g.name.is_empty() { i18n::t("extraParams.title.tune") } else { g.name.clone() }));
             for r in &g.rows {
                 body = body.child(if setup {
                     self.setup_row(t, r, &doc, cx)
@@ -473,24 +522,28 @@ impl Render for Tune {
                                 .child(text(t, FS_SMALL).w(px(100.)).flex_none().truncate().child(r.name.clone()))
                                 .child(self.control(t, r, cx)),
                         )
-                        .children(r.problem.clone().map(|p| text(t, FS_MICRO).text_color(t.warn).pl(px(100. + S_3)).child(p)))
+                        .children(
+                            r.problem.clone().map(|p| text(t, FS_MICRO).text_color(t.warn).pl(px(100. + S_3)).child(p)),
+                        )
                 });
             }
         }
         if setup {
             let n = model::groups(&doc).len() + 1;
-            body = body.child(div().mt(px(S_2)).child(pill(t, "group-add", &i18n::t("extraParams.group.add"), false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.edit(
-                        i18n::t("extraParams.step.addGroup"),
-                        move |d| {
-                            model::add_group(d, &tr!("extraParams.group.name", n = n));
-                            Ok(())
-                        },
-                        cx,
-                    );
-                },
-            ))));
+            body = body.child(div().mt(px(S_2)).child(
+                pill(t, "group-add", &i18n::t("extraParams.group.add"), false).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.edit(
+                            i18n::t("extraParams.step.addGroup"),
+                            move |d| {
+                                model::add_group(d, &tr!("extraParams.group.name", n = n));
+                                Ok(())
+                            },
+                            cx,
+                        );
+                    },
+                )),
+            ));
         }
         div()
             .absolute()

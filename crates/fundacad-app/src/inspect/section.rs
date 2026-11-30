@@ -67,7 +67,8 @@ pub fn read(doc: &Map<String, Value>) -> Option<Section> {
     let raw = doc.get(KEY)?.as_object()?;
     let vec = |k: &str| -> Option<Vec3> {
         let a = raw.get(k)?.as_array()?;
-        let c: Vec<f32> = a.iter().map(|c| c.as_f64().filter(|c| c.is_finite()).map(|c| c as f32)).collect::<Option<_>>()?;
+        let c: Vec<f32> =
+            a.iter().map(|c| c.as_f64().filter(|c| c.is_finite()).map(|c| c as f32)).collect::<Option<_>>()?;
         (c.len() == 3).then(|| Vec3::new(c[0], c[1], c[2]))
     };
     let normal = vec("normal")?.try_normalize()?;

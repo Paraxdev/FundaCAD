@@ -214,7 +214,9 @@ pub fn rows(a: Option<&Probe>, b: Option<&Probe>) -> Vec<Row> {
     let Some(a) = a else { return vec![row("", t("inspect.measure.prompt"))] };
     let Some(b) = b else {
         let size = match a {
-            Probe::Face { area, .. } => row(&t("tool.measure.area"), crate::prefs::units::current().spell_area(*area as f64)),
+            Probe::Face { area, .. } => {
+                row(&t("tool.measure.area"), crate::prefs::units::current().spell_area(*area as f64))
+            }
             Probe::Edge { length, .. } => row(&t("field.length"), mm(*length)),
         };
         return vec![size, row(&t("tool.measure.at"), xyz(a.point()))];

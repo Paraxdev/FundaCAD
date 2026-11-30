@@ -53,7 +53,8 @@ pub fn apply(
         }
         Target::Moved(id) => {
             let geom = reply.get("geom").filter(|g| !g.is_null()).ok_or("the generator made no geometry")?;
-            let features = doc.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
+            let features =
+                doc.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
             let f = features
                 .iter_mut()
                 .find(|f| f.get("id").and_then(Value::as_str) == Some(id))

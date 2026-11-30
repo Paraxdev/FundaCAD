@@ -22,7 +22,13 @@ pub struct Language {
 
 pub const SHIPPED: &[Language] = &[
     Language { code: "en", native: "English", machine: None, bcp47: "en", follows_system: true },
-    Language { code: "de", native: "Deutsch", machine: Some("maschinell übersetzt"), bcp47: "de", follows_system: false },
+    Language {
+        code: "de",
+        native: "Deutsch",
+        machine: Some("maschinell übersetzt"),
+        bcp47: "de",
+        follows_system: false,
+    },
     Language {
         code: "fr",
         native: "Français",
@@ -37,7 +43,9 @@ pub const SHIPPED: &[Language] = &[
         bcp47: "es",
         follows_system: false,
     },
-    Language { code: "zh-CN", native: "简体中文", machine: Some("机器翻译"), bcp47: "zh-CN", follows_system: false },
+    Language {
+        code: "zh-CN", native: "简体中文", machine: Some("机器翻译"), bcp47: "zh-CN", follows_system: false
+    },
     Language { code: "ja", native: "日本語", machine: Some("機械翻訳"), bcp47: "ja", follows_system: false },
 ];
 
@@ -74,16 +82,15 @@ pub fn is_language_code(code: &str) -> bool {
 }
 
 fn traditional(tag: &str) -> bool {
-    tag.strip_prefix("zh-").is_some_and(|rest| {
-        rest == "hant" || rest.starts_with("hant-") || matches!(rest, "tw" | "hk" | "mo")
-    })
+    tag.strip_prefix("zh-")
+        .is_some_and(|rest| rest == "hant" || rest.starts_with("hant-") || matches!(rest, "tw" | "hk" | "mo"))
 }
 
 fn simplified(tag: &str) -> bool {
     tag == "zh"
-        || tag.strip_prefix("zh-").is_some_and(|rest| {
-            rest == "hans" || rest.starts_with("hans-") || matches!(rest, "cn" | "sg")
-        })
+        || tag
+            .strip_prefix("zh-")
+            .is_some_and(|rest| rest == "hans" || rest.starts_with("hans-") || matches!(rest, "cn" | "sg"))
 }
 
 /// The first OS language offered. A Traditional Chinese tag ends the search, so it never gets Simplified.

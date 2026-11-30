@@ -80,7 +80,11 @@ mod viewport {
                 assert_eq!(v.hover_key().map(|k| k.1), Some(WHOLE), "a first click takes the body, so the body lights");
 
                 v.picking.selection.click(Some(body()), Mods::default());
-                assert_eq!(v.hover_key().map(|k| k.1), Some(face), "a click on a chosen body drills, so the face lights");
+                assert_eq!(
+                    v.hover_key().map(|k| k.1),
+                    Some(face),
+                    "a click on a chosen body drills, so the face lights"
+                );
 
                 v.picking.selection.picks.clear();
                 v.picking.filter = Filter::Faces;

@@ -54,7 +54,10 @@ fn the_revolve_axis_row_lists_world_sketch_and_datum_axes_above_it() {
     }
     let d = with(json!({"id": "f3", "type": "revolve", "axis": "W"}));
     let (options, current) = revolve_axis_choice(&d, all(&d)[2], &all(&d));
-    assert_eq!((values(&options), current.as_str()), (vec![("X", "X"), ("Y", "Y"), ("Z", "Z"), ("f2", "Spindle"), ("W", "W")], "W"));
+    assert_eq!(
+        (values(&options), current.as_str()),
+        (vec![("X", "X"), ("Y", "Y"), ("Z", "Z"), ("f2", "Spindle"), ("W", "W")], "W")
+    );
 }
 
 #[test]
@@ -65,7 +68,10 @@ fn picking_an_axis_writes_its_line_and_drops_the_edge() {
     assert_eq!(patch("Y"), Some(vec![("axis".into(), Some(json!("Y"))), ("axisEdge".into(), None)]));
     assert_eq!(
         patch(SKETCH),
-        Some(vec![("axis".into(), Some(json!({"origin": [0.0, 0.0, 0.0], "dir": [0.0, 1.0, 0.0]}))), ("axisEdge".into(), None)])
+        Some(vec![
+            ("axis".into(), Some(json!({"origin": [0.0, 0.0, 0.0], "dir": [0.0, 1.0, 0.0]}))),
+            ("axisEdge".into(), None)
+        ])
     );
     assert_eq!(
         patch("f2"),
@@ -88,7 +94,9 @@ fn the_sweep_path_row_lists_the_other_sketches_above() {
     let none = doc(json!({"features": [sketch("f1"), {"id": "f2", "type": "sweep", "profile": "f1"}]}));
     let (options, current) = sweep_path_choice(all(&none)[1], &all(&none));
     assert_eq!((values(&options), current.as_str()), (vec![("", "None")], ""));
-    let gone = doc(json!({"features": [sketch("f1"), sketch("f2"), sketch("f3"), {"id": "f4", "type": "sweep", "profile": "f2", "path": "f9"}]}));
+    let gone = doc(
+        json!({"features": [sketch("f1"), sketch("f2"), sketch("f3"), {"id": "f4", "type": "sweep", "profile": "f2", "path": "f9"}]}),
+    );
     let (options, current) = sweep_path_choice(all(&gone)[3], &all(&gone));
     assert_eq!((values(&options), current.as_str()), (vec![("f1", "f1"), ("f3", "f3"), ("f9", "f9 (missing)")], "f9"));
 }

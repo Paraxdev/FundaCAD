@@ -21,7 +21,12 @@ pub fn resolve(scene: &Scene, lines: &[Vec<Vec<Vec3>>], entry: &Value) -> Option
     let bi = scene.body_index(body)?;
     match entry.get("kind")?.as_str()? {
         "edge" => {
-            let (edge, _) = lines.get(bi)?.iter().enumerate().map(|(i, l)| (i, line_distance(l, at))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+            let (edge, _) = lines
+                .get(bi)?
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (i, line_distance(l, at)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))?;
             let mid = edges::midpoint(&lines[bi][edge])?;
             let dir = edges::straight(&lines[bi][edge]).map(|d| d.to_array());
             Some(Pick::Edge { body: body.into(), edge: edge as u32, mid: mid.to_array(), dir })
@@ -47,7 +52,8 @@ fn line_distance(line: &[Vec3], at: Vec3) -> f32 {
     line.windows(2)
         .map(|s| {
             let d = s[1] - s[0];
-            let t = if d.length_squared() > 0.0 { ((at - s[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+            let t =
+                if d.length_squared() > 0.0 { ((at - s[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
             (s[0] + d * t).distance(at)
         })
         .fold(f32::INFINITY, f32::min)

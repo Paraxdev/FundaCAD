@@ -80,8 +80,12 @@ impl Editor {
             let line = self.constraints[last]["line"].as_str().unwrap_or_default().to_string();
             return tr!("sketch.step.align", kind = kind, name = dims::shape_name(&self.entities, &line));
         }
-        let rows =
-            relations::constraint_rows(&self.entities, &self.constraints[last..], &Default::default(), &Default::default());
+        let rows = relations::constraint_rows(
+            &self.entities,
+            &self.constraints[last..],
+            &Default::default(),
+            &Default::default(),
+        );
         tr!("step.label.add", step = rows.first().map(|r| r.name.clone()).unwrap_or(kind))
     }
 }

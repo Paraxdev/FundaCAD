@@ -11,7 +11,11 @@ fn line(id: &str, x1: f64, y1: f64, x2: f64, y2: f64) -> Entity {
 
 #[test]
 fn constraints_read_in_the_order_added_with_names_values_and_states() {
-    let ents = vec![json!({"id": "a", "type": "line"}), json!({"id": "b", "type": "line"}), json!({"id": "c", "type": "circle"})];
+    let ents = vec![
+        json!({"id": "a", "type": "line"}),
+        json!({"id": "b", "type": "line"}),
+        json!({"id": "c", "type": "circle"}),
+    ];
     let cs = vec![
         json!({"type": "parallel", "l1": "a", "l2": "b"}),
         json!({"type": "diameter", "circle": "c", "value": 12.5}),
@@ -39,7 +43,11 @@ fn a_rectangle_edge_operand_reads_as_its_edge() {
 
 #[test]
 fn shared_endpoints_are_an_implied_join_unless_a_coincident_already_ties_them() {
-    let ents = vec![json!({"id": "a", "type": "line"}), json!({"id": "b", "type": "line"}), json!({"id": "k", "type": "line"})];
+    let ents = vec![
+        json!({"id": "a", "type": "line"}),
+        json!({"id": "b", "type": "line"}),
+        json!({"id": "k", "type": "line"}),
+    ];
     let solved = vec![line("a", 0., 0., 10., 0.), line("b", 10., 0., 10., 10.), line("k", 10., 10., 0., 0.)];
     let none = |_: &str| false;
     let rows = implied_joins(&ents, &solved, &none, &[]);

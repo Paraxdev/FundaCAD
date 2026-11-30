@@ -96,7 +96,9 @@ fn dimensions_drive_the_sketch_and_fix_its_freedom() {
     assert!(e.solved.dof > 0);
     // The first corner snapped to the origin is tied to it.
     let dims = e.dims(5.0);
-    assert!(dims.iter().any(|d| d.key == "entities.rect1.width" && d.value == 30.0 && d.label == "Width of Rectangle 1"));
+    assert!(dims
+        .iter()
+        .any(|d| d.key == "entities.rect1.width" && d.value == 30.0 && d.label == "Width of Rectangle 1"));
     e.set_tool(Tool::Dimension);
     assert_eq!(e.click(p(15.0, 0.2), 10.0).as_deref(), Some("Dimension Rectangle 1"));
     e.click(p(30.1, 10.0), 10.0);
@@ -120,7 +122,10 @@ fn a_circle_snapped_to_an_endpoint_is_tied_to_it() {
     e.set_tool(Tool::Circle);
     e.click(p(20.2, 5.1), 10.0);
     e.click(p(25.0, 5.0), 10.0);
-    assert!(e.constraints.iter().any(|c| c["type"] == "coincident" && c["e1"] == "circle1" && c["e2"] == "line1" && c["p2"] == 1));
+    assert!(e
+        .constraints
+        .iter()
+        .any(|c| c["type"] == "coincident" && c["e1"] == "circle1" && c["e2"] == "line1" && c["p2"] == 1));
 }
 
 #[test]
@@ -177,7 +182,10 @@ fn a_dimension_edited_in_the_document_solves_the_sketch_again() {
     let mut d = doc();
     let f = feature_mut(&mut d, "sketch1").unwrap();
     f.insert("entities".into(), json!([{"type": "line", "id": "l1", "x1": 0, "y1": 0, "x2": 10, "y2": 0}]));
-    f.insert("constraints".into(), json!([{"type": "horizontal", "line": "l1"}, {"type": "distance", "id": "d1", "line": "l1", "value": 25}]));
+    f.insert(
+        "constraints".into(),
+        json!([{"type": "horizontal", "line": "l1"}, {"type": "distance", "id": "d1", "line": "l1", "value": 25}]),
+    );
     solve::resolve_feature(&mut d, "sketch1", Some("constraints.d1.value"));
     let l = &feature(&d, "sketch1").unwrap()["entities"][0];
     assert!((l["x2"].as_f64().unwrap() - l["x1"].as_f64().unwrap() - 25.0).abs() < 1e-6, "{l}");
@@ -186,7 +194,8 @@ fn a_dimension_edited_in_the_document_solves_the_sketch_again() {
 #[test]
 fn a_circle_inside_a_rectangle_is_left_out_of_the_extrude() {
     let rect = vec![p(0.0, 0.0), p(40.0, 0.0), p(40.0, 20.0), p(0.0, 20.0)];
-    let circle: Vec<DVec2> = (0..32).map(|k| p(20.0, 10.0) + DVec2::from_angle(k as f64 / 32.0 * std::f64::consts::TAU) * 5.0).collect();
+    let circle: Vec<DVec2> =
+        (0..32).map(|k| p(20.0, 10.0) + DVec2::from_angle(k as f64 / 32.0 * std::f64::consts::TAU) * 5.0).collect();
     let pts = regions::fill_points(&[rect.clone(), circle.clone()]);
     assert_eq!(pts.len(), 1, "only the rectangle's area, the circle is its hole");
     assert!(regions::contains(&rect, pts[0]) && !regions::contains(&circle, pts[0]));
@@ -214,7 +223,10 @@ fn a_circle_shows_and_takes_its_diameter_as_fc1_did() {
     let f = feature_mut(&mut d, "sketch1").unwrap();
     f.insert("entities".into(), json!([{"type": "circle", "id": "c1", "x": 0, "y": 0, "radius": 5}]));
     let dim = dims::feature_dims(feature(&d, "sketch1").unwrap()).remove(0);
-    assert_eq!((dim.key.as_str(), dim.label.as_str(), dim.value), ("entities.c1.diameter", "Diameter of Circle 1", 10.0));
+    assert_eq!(
+        (dim.key.as_str(), dim.label.as_str(), dim.value),
+        ("entities.c1.diameter", "Diameter of Circle 1", 10.0)
+    );
     assert_eq!(dims::virtual_field(feature(&d, "sketch1").unwrap(), &dim.key), Some((&json!(5), 2.0)));
     feature_mut(&mut d, "sketch1").unwrap()["entities"][0]["diameter"] = json!(16);
     solve::resolve_feature(&mut d, "sketch1", Some(&dim.key));
@@ -256,6 +268,7 @@ fn degenerate_shapes_make_no_region_and_no_arc() {
 #[test]
 fn a_revolve_keeps_its_areas_as_fc1_wrote_them() {
     let mut d = doc();
-    let id = add_revolve(&mut d, "sketch1", json!({"origin": [0, 0, 0], "dir": [0, 1, 0]}), &[[5.0, 1.0, 0.0]]).unwrap();
+    let id =
+        add_revolve(&mut d, "sketch1", json!({"origin": [0, 0, 0], "dir": [0, 1, 0]}), &[[5.0, 1.0, 0.0]]).unwrap();
     assert_eq!(feature(&d, &id).unwrap()["regions"], json!([[5.0, 1.0, 0.0]]));
 }

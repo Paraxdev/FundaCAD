@@ -234,7 +234,11 @@ pub fn trim(e: &Entity, cut: &[Cutter], click: DVec2) -> Vec<Value> {
             }
             let (lo, hi) = span(&sorted, param_on_seg(p1, p2, click).clamp(0.0, 1.0));
             let at = |t: f64| p1 + (p2 - p1) * t;
-            [(0.0, lo), (hi, 1.0)].into_iter().filter(|(a, b)| b - a >= 1e-3).map(|(a, b)| line_json(at(a), at(b))).collect()
+            [(0.0, lo), (hi, 1.0)]
+                .into_iter()
+                .filter(|(a, b)| b - a >= 1e-3)
+                .map(|(a, b)| line_json(at(a), at(b)))
+                .collect()
         }
         _ => Vec::new(),
     }
@@ -351,7 +355,10 @@ pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
             // A click just before the start wraps to nearly TAU and would break at the far end.
             let s = if s > g.delta && s - g.delta > (TAU - g.delta) / 2.0 { 0.0 } else { s };
             let t = (s / g.delta).clamp(0.02, 0.98);
-            vec![arc_json(g.c, g.r, g.start, t * g.delta), arc_json(g.c, g.r, g.start + t * g.delta, (1.0 - t) * g.delta)]
+            vec![
+                arc_json(g.c, g.r, g.start, t * g.delta),
+                arc_json(g.c, g.r, g.start + t * g.delta, (1.0 - t) * g.delta),
+            ]
         }
         _ => Vec::new(),
     }
@@ -463,8 +470,20 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             let closed = n > 3 && p[0].distance(p[n - 1]) < 1e-9;
             let moved: Vec<Value> = (0..n)
                 .map(|i| {
-                    let prev = if i > 0 { p[i - 1] } else if closed { p[n - 2] } else { p[i] };
-                    let next = if i + 1 < n { p[i + 1] } else if closed { p[1] } else { p[i] };
+                    let prev = if i > 0 {
+                        p[i - 1]
+                    } else if closed {
+                        p[n - 2]
+                    } else {
+                        p[i]
+                    };
+                    let next = if i + 1 < n {
+                        p[i + 1]
+                    } else if closed {
+                        p[1]
+                    } else {
+                        p[i]
+                    };
                     let d = next - prev;
                     let len = if d.length() > 0.0 { d.length() } else { 1.0 };
                     let q = p[i] + d2(-d.y, d.x) / len * dist;
@@ -669,7 +688,9 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
             }
             (Off::Arc { c, r, .. }, Off::Arc { c: c2, r: r2, .. }) => circle_circle_intersect(c, r, c2, r2),
         };
-        let Some(best) = cands.into_iter().min_by(|p, q| p.distance(corner).total_cmp(&q.distance(corner))) else { return };
+        let Some(best) = cands.into_iter().min_by(|p, q| p.distance(corner).total_cmp(&q.distance(corner))) else {
+            return;
+        };
         if best.distance(corner) <= MITER_LIMIT * dist.abs() + 1e-9 {
             s0.set_b(best);
             s1.set_a(best);
@@ -712,7 +733,9 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         .into_iter()
         .filter_map(|o| match o {
             Off::Line { src, a, b, .. } => Some(ChainPiece { src, shape: line_json(a, b), flip: false }),
-            Off::Arc { src, a, b, c, r, ccw, flip } => arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip }),
+            Off::Arc { src, a, b, c, r, ccw, flip } => {
+                arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip })
+            }
         })
         .collect();
     (!pieces.is_empty()).then_some(pieces)

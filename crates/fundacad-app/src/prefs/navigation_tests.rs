@@ -5,9 +5,16 @@ use super::*;
 #[test]
 fn stored_navigation_reads_field_by_field() {
     assert_eq!(Nav::parse(None), Nav::default());
-    let n = Nav::parse(Some(&json!({"smoothTime": 0.05, "wheelDevice": "mouse", "touchpadScroll": "pan", "orbitPivot": "selection"})));
-    assert_eq!(n, Nav { smooth_time: 0.05, wheel: Wheel::Mouse, two_finger: TwoFinger::Pan, pivot: PivotPref::Selection });
-    let junk = Nav::parse(Some(&json!({"smoothTime": "slow", "wheelDevice": "trackball", "touchpadScroll": 3, "orbitPivot": "moon"})));
+    let n = Nav::parse(Some(
+        &json!({"smoothTime": 0.05, "wheelDevice": "mouse", "touchpadScroll": "pan", "orbitPivot": "selection"}),
+    ));
+    assert_eq!(
+        n,
+        Nav { smooth_time: 0.05, wheel: Wheel::Mouse, two_finger: TwoFinger::Pan, pivot: PivotPref::Selection }
+    );
+    let junk = Nav::parse(Some(
+        &json!({"smoothTime": "slow", "wheelDevice": "trackball", "touchpadScroll": 3, "orbitPivot": "moon"}),
+    ));
     assert_eq!(junk, Nav::default());
     assert_eq!(Nav::parse(Some(&json!({"smoothTime": 9}))).smooth_time, 0.5);
     assert_eq!(Nav::parse(Some(&json!("nope"))), Nav::default());

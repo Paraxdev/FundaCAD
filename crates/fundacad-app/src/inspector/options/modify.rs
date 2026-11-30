@@ -6,11 +6,14 @@ mod tests;
 
 use serde_json::{json, Map, Value};
 
-use super::{above, choice, of_type, owned, text, toggle, Choice, ChoiceField, Opt, Patch, ToggleField, PICKED_POINT, PLANES};
+use super::{
+    above, choice, of_type, owned, text, toggle, Choice, ChoiceField, Opt, Patch, ToggleField, PICKED_POINT, PLANES,
+};
 
 const KEEP: &[Opt] = &[("both", "tool.split.both"), ("top", "tool.split.top"), ("bottom", "tool.split.bottom")];
 
-pub const SPLIT: &[ChoiceField] = &[choice("keep", "field.keep", KEEP, "both"), choice("plane", "field.plane", PLANES, "XY")];
+pub const SPLIT: &[ChoiceField] =
+    &[choice("keep", "field.keep", KEEP, "both"), choice("plane", "field.plane", PLANES, "XY")];
 pub const COPY: &[ToggleField] = &[toggle("copy", "field.copy", false)];
 
 /// The world planes and the datum planes above the split, with its planeId over its plane, a picked face as such.

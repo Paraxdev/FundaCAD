@@ -65,7 +65,8 @@ impl Viewport {
             .outlines()
             .into_iter()
             .map(|(id, pts)| {
-                let screen = pts.iter().map(|q| self.to_screen(plane.to_3d(*q).as_vec3()).map_or(Vec2::NAN, v)).collect();
+                let screen =
+                    pts.iter().map(|q| self.to_screen(plane.to_3d(*q).as_vec3()).map_or(Vec2::NAN, v)).collect();
                 (id, screen)
             })
             .collect();

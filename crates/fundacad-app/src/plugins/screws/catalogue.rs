@@ -97,8 +97,14 @@ fn row<'a>(f: &'a Value, size: &str) -> Option<&'a Value> {
 }
 
 pub fn drives(f: &Value) -> Vec<String> {
-    let listed: Vec<String> =
-        f.get("drives").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    let listed: Vec<String> = f
+        .get("drives")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
     if !listed.is_empty() {
         return listed;
     }
@@ -285,8 +291,8 @@ pub fn expand(c: &ItemChoice) -> Result<Value, String> {
     spec.insert("thread".into(), Value::Null);
 
     let ls = lengths(f, &c.size);
-    let length = (!ls.is_empty())
-        .then(|| c.length.filter(|l| ls.iter().any(|x| (x - l).abs() < 1e-9)).unwrap_or(ls[0]));
+    let length =
+        (!ls.is_empty()).then(|| c.length.filter(|l| ls.iter().any(|x| (x - l).abs() < 1e-9)).unwrap_or(ls[0]));
     if let Some(l) = length {
         match f.get("lengthPath").and_then(Value::as_str) {
             Some(path) => set_path(&mut spec, path, num(l)),

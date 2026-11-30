@@ -53,7 +53,9 @@ fn doc_with(cut: serde_json::Value) -> serde_json::Map<String, serde_json::Value
 
 #[test]
 fn a_saved_fundacad_1_cut_reads_with_its_slide_and_side() {
-    let doc = doc_with(serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [0.0, 0.0, 2.0], "offset": 1.5, "side": 1, "ghost": "faint" }));
+    let doc = doc_with(
+        serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [0.0, 0.0, 2.0], "offset": 1.5, "side": 1, "ghost": "faint" }),
+    );
     assert_eq!(read(&doc), Some(Section { normal: Vec3::Z, offset: 6.5, anchor: 5.0, flip: true }));
     let low = doc_with(serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [1.0, 0.0, 0.0], "side": -1 }));
     assert_eq!(read(&low), Some(Section { normal: Vec3::X, offset: 3.0, anchor: 3.0, flip: false }));
@@ -70,7 +72,9 @@ fn a_bad_or_missing_cut_reads_as_none() {
 
 #[test]
 fn writing_a_cut_keeps_unknown_fields_and_reads_back_the_same() {
-    let mut doc = doc_with(serde_json::json!({ "origin": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0], "ghost": "strong", "dial": 7 }));
+    let mut doc = doc_with(
+        serde_json::json!({ "origin": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0], "ghost": "strong", "dial": 7 }),
+    );
     let s = Section { normal: Vec3::Y, offset: -2.0, anchor: 4.0, flip: false };
     write(&mut doc, Some(&s));
     assert_eq!(

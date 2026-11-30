@@ -75,8 +75,12 @@ fn finding(f: &Value, bed: f64, name_of: &dyn Fn(&str) -> String) -> Finding {
     let kind = text(f, "kind");
     let (label, rgb) = KINDS.iter().find(|k| k.0 == kind).map_or((kind.to_string(), 0x8a8f98), |k| (t(k.1), k.2));
     let size = match kind {
-        "overhang" => Some(format!("{}°, {}", spell(num(f, "value")), crate::prefs::units::current().spell_area(num(f, "area")))),
-        "wall" | "floor" | "gap" | "fused" | "bridge" => Some(crate::prefs::units::current().spell_length(num(f, "value"))),
+        "overhang" => {
+            Some(format!("{}°, {}", spell(num(f, "value")), crate::prefs::units::current().spell_area(num(f, "area"))))
+        }
+        "wall" | "floor" | "gap" | "fused" | "bridge" => {
+            Some(crate::prefs::units::current().spell_length(num(f, "value")))
+        }
         _ => None,
     };
     let title = match size {
@@ -86,7 +90,9 @@ fn finding(f: &Value, bed: f64, name_of: &dyn Fn(&str) -> String) -> Finding {
     let face = num(f, "face") as u32;
     let other = f.get("other").filter(|o| o.is_object());
     let faces = match (other.and_then(|o| o.get("face")).and_then(Value::as_u64), other.map(|o| text(o, "body"))) {
-        (Some(o), Some(b)) if !b.is_empty() && b != text(f, "body") => tr!("inspect.finding.facesOn", face = face.to_string(), other = o.to_string(), body = name_of(b)),
+        (Some(o), Some(b)) if !b.is_empty() && b != text(f, "body") => {
+            tr!("inspect.finding.facesOn", face = face.to_string(), other = o.to_string(), body = name_of(b))
+        }
         (Some(o), _) => tr!("inspect.finding.faces", face = face.to_string(), other = o.to_string()),
         (None, _) => tr!("inspect.finding.face", face = face.to_string()),
     };
@@ -112,7 +118,8 @@ pub fn read(reply: &Map<String, Value>) -> Report {
         let id = text(b, "id");
         let name = if text(b, "name").is_empty() { id } else { text(b, "name") };
         let bed = num(b, "bed");
-        let mine: Vec<Finding> = findings.iter().filter(|f| text(f, "body") == id).map(|f| finding(f, bed, &name_of)).collect();
+        let mine: Vec<Finding> =
+            findings.iter().filter(|f| text(f, "body") == id).map(|f| finding(f, bed, &name_of)).collect();
         if let Some(why) = b.get("fault").and_then(Value::as_str) {
             out.faults.push(format!("{name}: {why}"));
         }

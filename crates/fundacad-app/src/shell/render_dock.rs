@@ -419,10 +419,7 @@ impl Shell {
             .opacity(DISABLED)
             .child(icon("search", 14., t.text_mute))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
-        vec![
-            search.into_any_element(),
-            hint(t, t_("render.mat.notYet")).into_any_element(),
-        ]
+        vec![search.into_any_element(), hint(t, t_("render.mat.notYet")).into_any_element()]
     }
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {

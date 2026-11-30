@@ -5,8 +5,8 @@ use gpui::*;
 
 use crate::motion::{self, mix, pop_in};
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_1, S_2, S_3,
-    W_MEDIUM, W_SEMIBOLD,
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_1, S_2, S_3, W_MEDIUM,
+    W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
 
@@ -166,12 +166,9 @@ pub fn tab(t: &Theme, id: &'static str, label: &'static str, on: bool) -> Statef
 /// One matcap ball: a lit corner fading into its shadow, ringed when picked.
 pub fn swatch(t: &Theme, id: &'static str, (lit, dark): (u32, u32), on: bool) -> Stateful<Div> {
     let fill = linear_gradient(135., linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    div()
-        .id(id)
-        .size(px(36.))
-        .rounded(px(R_PILL))
-        .bg(fill)
-        .cursor_pointer()
-        .border_2()
-        .border_color(if on { t.accent.into() } else { Hsla::transparent_black() })
+    div().id(id).size(px(36.)).rounded(px(R_PILL)).bg(fill).cursor_pointer().border_2().border_color(if on {
+        t.accent.into()
+    } else {
+        Hsla::transparent_black()
+    })
 }

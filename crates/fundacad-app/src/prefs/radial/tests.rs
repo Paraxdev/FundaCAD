@@ -40,6 +40,9 @@ fn stored_lists_replace_the_defaults_one_context_at_a_time() {
     let stored = serde_json::json!({"model": ["fit", "measure"]});
     assert_eq!(items_from(Some(stored.clone()), Situation::Model), ["fit", "measure"]);
     assert_eq!(items_from(Some(stored), Situation::Selection), defaults(Situation::Selection));
-    assert_eq!(items_from(Some(serde_json::json!({"sketch": "not a list"})), Situation::Sketch), defaults(Situation::Sketch));
+    assert_eq!(
+        items_from(Some(serde_json::json!({"sketch": "not a list"})), Situation::Sketch),
+        defaults(Situation::Sketch)
+    );
     assert_eq!(items_from(None, Situation::Model).len(), 8);
 }

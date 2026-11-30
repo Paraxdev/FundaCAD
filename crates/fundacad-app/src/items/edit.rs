@@ -58,7 +58,9 @@ pub fn vis_rows(doc: &Map<String, Value>, built: &[BodyRef], category: Category)
             .collect()
     };
     match category {
-        Category::Bodies => body_list(doc, built).into_iter().map(|b| (b.id.clone(), body_visible(doc, &b.id))).collect(),
+        Category::Bodies => {
+            body_list(doc, built).into_iter().map(|b| (b.id.clone(), body_visible(doc, &b.id))).collect()
+        }
         Category::Sketches => ids(&["sketch"]).into_iter().map(|id| (id.clone(), sketch_visible(doc, &id))).collect(),
         Category::Planes => ids(&["datumPlane"]).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect(),
         Category::Datums => {

@@ -60,7 +60,8 @@ fn a_line_offers_horizontal_vertical_and_a_fix_on_the_clicked_end() {
     let mut want = vec![Entry::Rule("horizontal"), Entry::Rule("vertical"), Entry::Separator];
     want.extend(tail(false));
     assert_eq!(e.menu(Some(p(10.0, 0.0)), TOL), want);
-    let mut want = vec![Entry::Rule("horizontal"), Entry::Rule("vertical"), Entry::Fix { p: 1, label: "fix" }, Entry::Separator];
+    let mut want =
+        vec![Entry::Rule("horizontal"), Entry::Rule("vertical"), Entry::Fix { p: 1, label: "fix" }, Entry::Separator];
     want.extend(tail(false));
     assert_eq!(e.menu(Some(p(19.8, 0.0)), TOL), want);
 }
@@ -76,7 +77,12 @@ fn a_circle_and_an_arc_offer_their_fixes_and_a_radius_until_sized() {
     let arc = e.menu(Some(p(85.0, 5.0)), TOL);
     assert_eq!(
         arc[..4],
-        [Entry::Fix { p: 2, label: "fixCentre" }, Entry::Fix { p: 0, label: "fixStart" }, Entry::Fix { p: 1, label: "fixEnd" }, Entry::Radius]
+        [
+            Entry::Fix { p: 2, label: "fixCentre" },
+            Entry::Fix { p: 0, label: "fixStart" },
+            Entry::Fix { p: 1, label: "fixEnd" },
+            Entry::Radius
+        ]
     );
 }
 
@@ -165,7 +171,13 @@ fn the_offset_menu_greys_flip_ok_and_cancel_until_a_curve_is_picked() {
     let idle = e.menu(None, TOL);
     assert_eq!(
         idle,
-        [Entry::Chain(true), Entry::Flip { enabled: false }, Entry::Separator, Entry::Ok { enabled: false }, Entry::Cancel { enabled: false }]
+        [
+            Entry::Chain(true),
+            Entry::Flip { enabled: false },
+            Entry::Separator,
+            Entry::Ok { enabled: false },
+            Entry::Cancel { enabled: false }
+        ]
     );
     assert!(idle.iter().filter(|r| r.checked().is_none() && *r != &Entry::Separator).all(|r| !r.enabled()));
     e.menu_run(&Entry::Chain(true));
@@ -173,7 +185,13 @@ fn the_offset_menu_greys_flip_ok_and_cancel_until_a_curve_is_picked() {
     e.click(p(5.0, 0.0), 10.0);
     assert_eq!(
         e.menu(None, TOL),
-        [Entry::Chain(false), Entry::Flip { enabled: true }, Entry::Separator, Entry::Ok { enabled: true }, Entry::Cancel { enabled: true }]
+        [
+            Entry::Chain(false),
+            Entry::Flip { enabled: true },
+            Entry::Separator,
+            Entry::Ok { enabled: true },
+            Entry::Cancel { enabled: true }
+        ]
     );
 }
 

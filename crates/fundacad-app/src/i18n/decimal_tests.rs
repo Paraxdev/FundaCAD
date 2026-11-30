@@ -51,7 +51,10 @@ fn a_point_before_three_digits_could_be_a_thousands_point() {
     for (typed, number, at) in refused {
         let e = commas_to_points(typed).unwrap_err();
         assert_eq!(e, Ambiguous { number: number.into(), at }, "{typed}");
-        assert_eq!(e.to_string(), format!("\"{number}\" is ambiguous, write a comma for decimals or leave the point out"));
+        assert_eq!(
+            e.to_string(),
+            format!("\"{number}\" is ambiguous, write a comma for decimals or leave the point out")
+        );
     }
     for typed in ["1.50", "1.5000", "1.500e3", "0.250", "-0.250", "00.250", ".500", "breite * 0.250"] {
         assert_eq!(commas_to_points(typed).unwrap(), typed);

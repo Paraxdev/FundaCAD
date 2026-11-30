@@ -42,7 +42,15 @@ pub struct Palette {
 impl Default for Palette {
     fn default() -> Self {
         // Lock to Plane is off: entry already squares the view, the lock is for people who want the camera nailed down.
-        Self { lock_view: false, reference: false, grid: true, snap: true, profile: true, dimensions: true, constraints: true }
+        Self {
+            lock_view: false,
+            reference: false,
+            grid: true,
+            snap: true,
+            profile: true,
+            dimensions: true,
+            constraints: true,
+        }
     }
 }
 

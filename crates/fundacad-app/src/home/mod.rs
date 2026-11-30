@@ -30,11 +30,11 @@ use list::{Entry, Sort};
 use crate::files::recent;
 use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, Transition};
-use crate::theme::{
-    Mode, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5,
-    W_SEMIBOLD,
-};
 use crate::shell::modal::button;
+use crate::theme::{
+    Mode, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, S_0, S_1, S_2, S_3,
+    S_4, S_5, W_SEMIBOLD,
+};
 use crate::ui::{icon, icon_button, solid_card, text};
 
 const SIDE_W: f32 = 220.;
@@ -128,7 +128,10 @@ pub fn init(cx: &mut App, shown: bool) {
         news_timer: None,
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
-    cx.bind_keys([KeyBinding::new("ctrl-f", FocusSearch, Some(CONTEXT)), KeyBinding::new("escape", Back, Some(CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-f", FocusSearch, Some(CONTEXT)),
+        KeyBinding::new("escape", Back, Some(CONTEXT)),
+    ]);
     crate::commands::register(cx, "home", Label::Key("home.title"), crate::commands::Group::View, |_, cx| {
         set(cx, !is_shown(cx))
     });
@@ -417,9 +420,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .child(icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false))),
         )
         .when(searchable, |d| d.child(tools(t, &search, shown_sort, in_folder)))
-        .when(truncated, |d| {
-            d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1)))
-        })
+        .when(truncated, |d| d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1))))
         .child(scroll)
         .child(foot(t));
 
@@ -536,12 +537,17 @@ fn welcome_block(t: &Theme) -> Div {
             div()
                 .flex()
                 .gap(px(S_2))
-                .child(button(t, "home-welcome-manual", i18n::t("home.welcome.manual"), false, true).on_click(run("manual")))
-                .child(button(t, "home-welcome-hide", i18n::t("home.welcome.hide"), false, true).on_click(|_, _, cx| {
-                    welcome::close();
-                    cx.global_mut::<State>().welcome_hidden = true;
-                    cx.refresh_windows();
-                })),
+                .child(
+                    button(t, "home-welcome-manual", i18n::t("home.welcome.manual"), false, true)
+                        .on_click(run("manual")),
+                )
+                .child(button(t, "home-welcome-hide", i18n::t("home.welcome.hide"), false, true).on_click(
+                    |_, _, cx| {
+                        welcome::close();
+                        cx.global_mut::<State>().welcome_hidden = true;
+                        cx.refresh_windows();
+                    },
+                )),
         )
 }
 
@@ -552,7 +558,9 @@ fn news_card(t: &Theme) -> Div {
             .flex_col()
             .gap(px(S_1))
             .pb(px(S_2))
-            .child(text(t, FS_MICRO).font_weight(W_SEMIBOLD).text_color(t.text_dim).child(i18n::t(g.title).to_uppercase()))
+            .child(
+                text(t, FS_MICRO).font_weight(W_SEMIBOLD).text_color(t.text_dim).child(i18n::t(g.title).to_uppercase()),
+            )
             .children(g.bullets.iter().map(|b| {
                 div()
                     .flex()
@@ -574,7 +582,10 @@ fn news_card(t: &Theme) -> Div {
                     button(t, "home-news-all", i18n::t("home.news.all"), false, true)
                         .on_click(|_, _, cx| cx.open_url(welcome::RELEASES_URL)),
                 )
-                .child(button(t, "home-news-hide", i18n::t("home.news.hide"), false, true).on_click(|_, _, cx| hide_news(cx))),
+                .child(
+                    button(t, "home-news-hide", i18n::t("home.news.hide"), false, true)
+                        .on_click(|_, _, cx| hide_news(cx)),
+                ),
         )
 }
 
@@ -676,8 +687,8 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
                 cx.stop_propagation();
             })
     });
-    let add_row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
-        .on_click(|_, _, cx| add_folder(cx));
+    let add_row =
+        nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false).on_click(|_, _, cx| add_folder(cx));
     solid_card(t)
         .bg(t.float_bg_solid)
         .w(px(SIDE_W))

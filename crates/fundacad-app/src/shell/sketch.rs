@@ -102,7 +102,12 @@ impl Shell {
                     .child(summary),
             );
             card = if rows.is_empty() {
-                card.child(text(t, 11.).line_height(rems(1.45)).text_color(t.text_mute).child(crate::i18n::t("sketchPalette.rel.empty")))
+                card.child(
+                    text(t, 11.)
+                        .line_height(rems(1.45))
+                        .text_color(t.text_mute)
+                        .child(crate::i18n::t("sketchPalette.rel.empty")),
+                )
             } else {
                 card.child(
                     div()
@@ -160,7 +165,8 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .when(implied, |d| d.border_dashed())
         .rounded(px(R_SM))
         .child(icon(r.icon, 12., glyph));
-    let detail = if implied { tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone()) } else { r.detail.clone() };
+    let detail =
+        if implied { tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone()) } else { r.detail.clone() };
     let head = div()
         .flex()
         .items_baseline()

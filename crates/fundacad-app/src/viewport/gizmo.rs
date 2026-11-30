@@ -422,7 +422,13 @@ pub fn arrow_at(kind: Kind, f: &Value, base: Vec3, normal: Vec3, lever: f32) -> 
 /// The one arrow along `normal`, coloured as the world axis it leans on most.
 pub fn outline_along(at: Vec3, normal: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3>)> {
     let a = normal.abs();
-    let k = if a.x >= a.y && a.x >= a.z { 0 } else if a.y >= a.z { 1 } else { 2 };
+    let k = if a.x >= a.y && a.x >= a.z {
+        0
+    } else if a.y >= a.z {
+        1
+    } else {
+        2
+    };
     vec![(Handle::Arrow(k), vec![at, at + normal * ARROW * world_per_px])]
 }
 
@@ -509,10 +515,7 @@ impl Viewport {
             true => outline_along(at, self.gizmo.normal, wpp),
             false => outline(kind, at, wpp),
         };
-        lines
-            .iter()
-            .map(|(h, line)| line.iter().map(screen).collect::<Option<Vec<_>>>().map(|l| (*h, l)))
-            .collect()
+        lines.iter().map(|(h, line)| line.iter().map(screen).collect::<Option<Vec<_>>>().map(|l| (*h, l))).collect()
     }
 
     /// A reading of the cursor for `handle`: a length along an arrow, degrees about a ring or a circular axis.
@@ -541,7 +544,9 @@ impl Viewport {
         let Some(handle) = hit(&shapes, Vec2::new(position.x.as_f32(), position.y.as_f32())) else { return false };
         let turned = match (kind, handle) {
             (Kind::Circular, Handle::Arrow(k)) => Some(grabbed_axis(&f, k)),
-            (Kind::Linear, Handle::Arrow(k)) => Some(linear_axis(&f, k, crate::tools::sources_extent(&f, &self.shown_bodies()))),
+            (Kind::Linear, Handle::Arrow(k)) => {
+                Some(linear_axis(&f, k, crate::tools::sources_extent(&f, &self.shown_bodies())))
+            }
             _ => None,
         };
         if let Some(turned) = turned {

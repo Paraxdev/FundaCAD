@@ -167,8 +167,15 @@ impl super::Overlay {
         let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
         let right = right + crate::shell::dock_reserved();
         let bottom = px(64.).max(crate::shell::status::reach());
-        let mut stack =
-            div().absolute().bottom(bottom).left(px(left)).right(px(right)).flex().flex_col().items_center().gap(px(S_2));
+        let mut stack = div()
+            .absolute()
+            .bottom(bottom)
+            .left(px(left))
+            .right(px(right))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(S_2));
         let mut leaving: Vec<(usize, AnyElement)> = Vec::new();
         self.toasts.leaving.retain_mut(|(at, item, leave)| match leave.opacity(T_TOAST_OUT, window, cx) {
             Some(o) => {
