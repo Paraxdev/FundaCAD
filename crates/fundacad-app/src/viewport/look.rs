@@ -39,7 +39,7 @@ pub enum Faces {
 pub struct Look {
     pub shading: Shading,
     pub faces: Faces,
-    /// renderPrefs.ts brightness, what the lit shading is scaled by.
+    /// renderPrefs.ts brightness, what the shading is scaled by.
     pub brightness: f32,
 }
 
@@ -92,13 +92,9 @@ impl Look {
         }
     }
 
-    /// The shader's `light`: x the gain on the lit shading. A matcap is a picture of its own light, so it keeps 1.
+    /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too.
     pub fn light(self) -> [f32; 4] {
-        let gain = match self.shading {
-            Shading::Lit => self.brightness,
-            Shading::Matcap { .. } => 1.0,
-        };
-        [gain, 0.0, 0.0, 0.0]
+        [self.brightness, 0.0, 0.0, 0.0]
     }
 }
 

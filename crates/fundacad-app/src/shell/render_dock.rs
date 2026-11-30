@@ -213,17 +213,55 @@ fn chips(items: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div().flex().flex_wrap().gap(px(S_1)).mb(px(S_2)).children(items)
 }
 
-/// `.sm-slider`: a track filled to the value, set by a press or a drag along it.
+thread_local! {
+    /// The slider a press started on, which keeps following the pointer past its ends until the button is let go.
+    static DRAG: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// The width the open dock takes from the stage, its margin included.
+    static RESERVED: Cell<f32> = const { Cell::new(0.) };
+}
+
+/// The width the open dock takes off the right of the window, 0 while it is put away.
+pub fn reserved() -> f32 {
+    RESERVED.get()
+}
+
+fn frac_at(b: Bounds<Pixels>, x: Pixels) -> Option<f32> {
+    (b.size.width > px(0.)).then(|| ((x - b.origin.x) / b.size.width).clamp(0., 1.))
+}
+
+/// `.sm-slider`: a track filled to the value, set by a press on it and a drag that started there.
 fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn Fn(f32, &mut App)>>) -> Stateful<Div> {
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
-    let at = {
-        let bounds = bounds.clone();
-        move |x: Pixels| {
-            let b = bounds.get();
-            (b.size.width > px(0.)).then(|| ((x - b.origin.x) / b.size.width).clamp(0., 1.))
-        }
-    };
     let accent = if set.is_some() { t.accent } else { t.text_mute };
+    let follow = set.clone();
+    let track = canvas(
+        {
+            let bounds = bounds.clone();
+            move |b, _, _| bounds.set(b)
+        },
+        move |b, _, window, _| {
+            let Some(set) = follow else { return };
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase != DispatchPhase::Bubble || DRAG.get() != Some(id) {
+                    return;
+                }
+                if e.pressed_button != Some(MouseButton::Left) {
+                    DRAG.set(None);
+                    return;
+                }
+                if let Some(f) = frac_at(b, e.position.x) {
+                    set(f, cx);
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| {
+                if DRAG.get() == Some(id) {
+                    DRAG.set(None);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full();
     let el = div()
         .id(id)
         .relative()
@@ -251,26 +289,15 @@ fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn Fn(f32, &mu
                 .border_2()
                 .border_color(t.panel_2),
         )
-        .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full());
+        .child(track);
     match set {
         None => el.opacity(DISABLED),
-        Some(set) => {
-            let (down, drag) = (at.clone(), at);
-            let set2 = set.clone();
-            el.cursor_pointer()
-                .on_mouse_down(MouseButton::Left, move |e, _, cx| {
-                    if let Some(f) = down(e.position.x) {
-                        set(f, cx);
-                    }
-                })
-                .on_mouse_move(move |e, _, cx| {
-                    if e.pressed_button == Some(MouseButton::Left) {
-                        if let Some(f) = drag(e.position.x) {
-                            set2(f, cx);
-                        }
-                    }
-                })
-        }
+        Some(set) => el.cursor_pointer().on_mouse_down(MouseButton::Left, move |e, _, cx| {
+            if let Some(f) = frac_at(bounds.get(), e.position.x) {
+                DRAG.set(Some(id));
+                set(f, cx);
+            }
+        }),
     }
 }
 
@@ -304,6 +331,7 @@ impl Shell {
     pub(super) fn render_dock(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let sketching = self.viewport.read(cx).sketching();
         let workspace = self.workspace(cx);
+        RESERVED.set(0.);
         if sketching && workspace == Workspace::Render {
             edit(&self.viewport, cx, |d| d.workspace = Workspace::Model);
             return None;
@@ -311,6 +339,7 @@ impl Shell {
         if !dock_open(workspace, crate::home::is_shown(cx), sketching) {
             return None;
         }
+        RESERVED.set(DOCK_W + S_3);
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
@@ -415,7 +444,7 @@ impl Shell {
                 "render.studio.title",
                 vec![
                     div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element(),
-                    hint(t, t_("render.studio.hint")).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
             section(
@@ -427,7 +456,7 @@ impl Shell {
                         chip(t, "rd-env-save", t_("render.saveAs"), false, false),
                     ])
                     .into_any_element(),
-                    hint(t, t_("render.custom.hint")).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
             section(
@@ -445,7 +474,7 @@ impl Shell {
                         ),
                         Some(brightness_text(studio.brightness)),
                     ),
-                    hint(t, t_("prefs.brightness.hint")).into_any_element(),
+                    hint(t, t_("render.brightness.hint")).into_any_element(),
                 ],
             ),
             section(
@@ -454,24 +483,27 @@ impl Shell {
                 vec![
                     row(t, t_("render.backdrop"), chips(backdrops).mb_0(), None),
                     row(t, t_("render.floor"), chips(floors).mb_0(), None),
-                    hint(t, t_("render.ground.hint")).into_any_element(),
+                    hint(t, t_("render.backdropHint")).into_any_element(),
                 ],
             ),
             section(
                 t,
                 "render.keyLight.title",
-                vec![chips([
-                    chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false),
-                    chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, false),
-                ])
-                .into_any_element()],
+                vec![
+                    chips([
+                        chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false),
+                        chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, false),
+                    ])
+                    .into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
+                ],
             ),
             section(
                 t,
                 "prefs.bloom.title",
                 vec![
                     row(t, t_("render.amount"), slider(t, "rd-bloom", 0.4, None), None),
-                    hint(t, t_("prefs.bloom.hint")).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
             section(
@@ -479,7 +511,7 @@ impl Shell {
                 "render.shadows.title",
                 vec![
                     chips([chip(t, "rd-shadows", "Off".into(), false, false)]).into_any_element(),
-                    hint(t, t_("render.shadows.hint")).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
         ]
@@ -539,7 +571,7 @@ impl Shell {
                         chips([chip(t, "rd-aperture", "f/4".into(), false, false)]).mb_0(),
                         None,
                     ),
-                    hint(t, t_("render.camera.focusHint")).into_any_element(),
+                    hint(t, t_("prefs.notYet")).into_any_element(),
                 ],
             ),
             section(
@@ -549,7 +581,7 @@ impl Shell {
                     chips(scales).into_any_element(),
                     edge_toggle.into_any_element(),
                     div().flex().child(save).into_any_element(),
-                    hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element(),
+                    hint(t, t_("render.camera.edgesHint")).mt(px(S_2)).into_any_element(),
                 ],
             ),
         ]

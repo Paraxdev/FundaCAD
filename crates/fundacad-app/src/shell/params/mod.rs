@@ -391,7 +391,7 @@ impl Render for ParamsPanel {
         self.refresh(window, cx);
         self.ensure_fields(window, cx);
         let size = window.viewport_size();
-        let window_w = size.width / px(1.);
+        let window_w = super::stage_w(window);
         let card = if super::inspect::shown(self.viewport.read(cx)) { place::card_w(window_w) } else { 0. };
         let stage_h = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.);
         let (left, top, width) = place::place(window_w, stage_h, card, place::card_h());

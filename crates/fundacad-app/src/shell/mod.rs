@@ -63,6 +63,16 @@ pub struct Shell {
     _system: Subscription,
 }
 
+/// The stage's width: the window's, less what the Render dock takes beside it.
+pub fn stage_w(window: &Window) -> f32 {
+    window.viewport_size().width / px(1.) - render_dock::reserved()
+}
+
+/// What the Render dock takes off the window's right edge.
+pub fn dock_reserved() -> f32 {
+    render_dock::reserved()
+}
+
 impl Shell {
     pub fn new(viewport: Entity<Viewport>, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| {
@@ -227,6 +237,7 @@ impl Render for Shell {
         let gap = px(FLOAT_GAP);
         self.ensure_fields(window, cx);
         self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));
+        let dock = self.render_dock(t, cx);
 
         let left = div()
             .absolute()
@@ -261,7 +272,7 @@ impl Render for Shell {
             .gap(gap)
             // FundaCAD 1's narrow stage rule: a card opens to the left of the view controls, which keep their place.
             .child(div().relative().child(self.view_controls(t, cx)).children(card.map(|c| {
-                let w = params::place::card_w(window.viewport_size().width / px(1.));
+                let w = params::place::card_w(stage_w(window));
                 div().absolute().top_0().right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
                     canvas(
                         |bounds, window, _| {
@@ -280,7 +291,6 @@ impl Render for Shell {
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
         let status = status::status(t, self.viewport.read(cx).status(), window);
-        let dock = self.render_dock(t, cx);
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {
