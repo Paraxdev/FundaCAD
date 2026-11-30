@@ -161,12 +161,14 @@ pub fn contrast_id(c: Contrast) -> &'static str {
     }
 }
 
-/// The theme settings from what was stored, anything unreadable at its default.
+/// The theme settings from what was stored, anything unreadable at its default. Animations never set follow the OS
+/// reduce motion preference, as in ui/motion.ts.
 pub fn theme_from(
     choice: Option<String>,
     contrast: Option<&str>,
     animations: Option<&str>,
     targets: Option<bool>,
+    os_reduces_motion: bool,
 ) -> theme::Settings {
     let d = theme::Settings::default();
     theme::Settings {
@@ -175,7 +177,11 @@ pub fn theme_from(
             .into_iter()
             .find(|c| Some(contrast_id(*c)) == contrast)
             .unwrap_or(d.contrast),
-        motion: animations != Some("off"),
+        motion: match animations {
+            Some("on") => true,
+            Some("off") => false,
+            _ => !os_reduces_motion,
+        },
         large_targets: targets.unwrap_or(d.large_targets),
     }
 }
@@ -183,7 +189,13 @@ pub fn theme_from(
 pub fn theme_settings() -> theme::Settings {
     let contrast: Option<String> = settings::read(CONTRAST_KEY);
     let animations: Option<String> = settings::read(ANIMATIONS_KEY);
-    theme_from(settings::read(THEME_KEY), contrast.as_deref(), animations.as_deref(), settings::read(TARGETS_KEY))
+    theme_from(
+        settings::read(THEME_KEY),
+        contrast.as_deref(),
+        animations.as_deref(),
+        settings::read(TARGETS_KEY),
+        theme::read_os_reduces_motion(),
+    )
 }
 
 /// Applies a theme change and stores it.

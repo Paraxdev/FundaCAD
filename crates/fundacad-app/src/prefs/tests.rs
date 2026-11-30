@@ -11,9 +11,12 @@ fn a_stored_size_snaps_to_a_step_and_steps_stop_at_the_ends() {
 
 #[test]
 fn theme_settings_read_back_with_garbage_at_the_defaults() {
-    let s = theme_from(Some("light".into()), Some("maximum"), Some("off"), Some(true));
+    let s = theme_from(Some("light".into()), Some("maximum"), Some("off"), Some(true), false);
     assert_eq!((s.choice.as_str(), s.contrast, s.motion, s.large_targets), ("light", Contrast::Maximum, false, true));
-    assert_eq!(theme_from(Some(String::new()), Some("loud"), Some("??"), None), crate::theme::Settings::default());
+    assert_eq!(
+        theme_from(Some(String::new()), Some("loud"), Some("??"), None, false),
+        crate::theme::Settings::default()
+    );
 }
 
 #[test]
@@ -21,4 +24,11 @@ fn backgrounds_parse_by_id_and_the_theme_one_has_no_colour() {
     assert_eq!(Background::parse(Some("grey")), Background::Grey);
     assert_eq!(Background::parse(Some("pink")), Background::Theme);
     assert_eq!((Background::Theme.rgb(), Background::Light.rgb()), (None, Some([0xd8, 0xdb, 0xe0])));
+}
+
+#[test]
+fn animations_never_set_follow_the_os_and_a_stored_choice_wins() {
+    let motion = |stored: Option<&str>, os_reduces| theme_from(None, None, stored, None, os_reduces).motion;
+    assert_eq!([motion(None, true), motion(None, false), motion(Some("??"), true)], [false, true, false]);
+    assert_eq!([motion(Some("on"), true), motion(Some("off"), false)], [true, false]);
 }

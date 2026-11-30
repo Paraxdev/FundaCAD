@@ -373,14 +373,11 @@ impl ShortcutsWindow {
     }
 }
 
-fn link(t_: &Theme, id: impl Into<ElementId>, label: String) -> Stateful<Div> {
-    text(t_, 12.)
-        .id(id)
-        .text_color(t_.text_dim)
-        .underline()
-        .cursor_pointer()
-        .hover(|d| d.text_color(t_.text))
-        .child(label)
+fn link(t_: &Theme, id: impl Into<ElementId>, label: String) -> motion::Transition<Stateful<Div>> {
+    let id = id.into();
+    let (dim, lit) = (t_.text_dim, t_.text);
+    let el = text(t_, 12.).id(id.clone()).underline().cursor_pointer().child(label);
+    motion::hover(id, el, move |d, m| d.text_color(mix(dim, lit, m.hover)))
 }
 
 impl Render for ShortcutsWindow {

@@ -13,10 +13,11 @@ use gpui::*;
 use super::view_controls::widgets;
 use super::Shell;
 use crate::i18n::{t as t_, Label};
+use crate::motion::{self, tinted, Paint, Transition};
 use crate::prefs::Background;
 use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6, W_BOLD,
-    W_MEDIUM, W_SEMIBOLD,
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6,
+    W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
 use crate::viewport::studio::{Workspace, BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
@@ -193,29 +194,24 @@ fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String
 }
 
 /// `.rd-chip`.
-fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Stateful<Div> {
-    let (raised, ink) = (t.raised, t.text);
+fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Transition<Stateful<Div>> {
+    let id = id.into();
     let el = text(t, 11.)
-        .id(id)
+        .id(id.clone())
         .px(px(S_2))
         .py(px(3.))
         .border_1()
         .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
-        .border_color(if on { t.accent } else { t.line })
-        .bg(if on { t.accent_tint_2 } else { t.panel_2 })
-        .text_color(if on { t.accent_hot } else { t.text_dim })
         .child(label);
-    if !enabled {
-        el.opacity(DISABLED)
-    } else if on {
-        el
-    } else {
-        el.cursor_pointer().hover(move |s| s.bg(raised).text_color(ink))
-    }
+    let el = if enabled { el.when(!on, |d| d.cursor_pointer()) } else { el.opacity(DISABLED) };
+    let rest = Paint::new(t.panel_2, t.text_dim, t.line);
+    let lit = Paint::new(t.accent_tint_2, t.accent_hot, t.accent);
+    let lifted = if enabled { Paint::new(t.raised, t.text, t.line) } else { rest };
+    tinted(id, el, on, rest, lifted, lit)
 }
 
-fn chips(items: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+fn chips(items: impl IntoIterator<Item = Transition<Stateful<Div>>>) -> Div {
     div().flex().flex_wrap().gap(px(S_1)).mb(px(S_2)).children(items)
 }
 
@@ -349,9 +345,9 @@ impl Shell {
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
-            let (dim, raised) = (t.text_dim, t.raised);
-            text(t, 11.5)
-                .id(SharedString::from(format!("rd-tab-{}", tab.id())))
+            let tab_id = SharedString::from(format!("rd-tab-{}", tab.id()));
+            let el = text(t, 11.5)
+                .id(tab_id.clone())
                 .flex_1()
                 .flex()
                 .items_center()
@@ -360,15 +356,23 @@ impl Shell {
                 .py(px(S_2))
                 .px(px(S_1))
                 .border_b_2()
-                .border_color(if on { t.accent.into() } else { Hsla::transparent_black() })
-                .text_color(if on { t.accent_hot } else { t.text_mute })
-                .when(!on, |d| d.cursor_pointer().hover(move |s| s.bg(raised).text_color(dim)))
-                .child(icon(tab.icon(), 14., if on { t.accent_hot } else { t.text_mute }))
-                .child(t_(&format!("render.tab.{}", tab.id())))
+                .when(!on, |d| d.cursor_pointer())
                 .on_click(move |_, _, cx| {
                     cx.default_global::<DockState>().tab = tab;
                     cx.refresh_windows();
-                })
+                });
+            let none = Rgb::TRANSPARENT;
+            let (rest, lift, lit) = (
+                Paint::new(none, t.text_mute, none),
+                Paint::new(t.raised, t.text_dim, none),
+                Paint::new(none, t.accent_hot, t.accent),
+            );
+            let (glyph, label) = (tab.icon(), t_(&format!("render.tab.{}", tab.id())));
+            motion::hover(tab_id, el, move |d, m| {
+                let p = rest.toward(lift, m.hover * (1. - m.on)).toward(lit, m.on);
+                d.bg(p.bg).border_color(p.edge).text_color(p.fg).child(icon(glyph, 14., p.fg)).child(label.clone())
+            })
+            .on(on)
         });
         let body = match now {
             Tab::Material => self.material_tab(t),
@@ -591,10 +595,10 @@ impl Shell {
         let now = self.workspace(cx);
         let segment = |w: Workspace, glyph: &'static str, label: String| {
             let on = w == now;
-            let (wash, dim) = (t.hover_wash, t.text);
             let command = if w == Workspace::Model { "workspace-model" } else { "workspace-render" };
-            text(t, FS_SMALL)
-                .id(SharedString::from(format!("workspace-{}", w.id())))
+            let seg_id = SharedString::from(format!("workspace-{}", w.id()));
+            let el = text(t, FS_SMALL)
+                .id(seg_id.clone())
                 .h(px(20.))
                 .px(px(S_2))
                 .flex()
@@ -603,12 +607,19 @@ impl Shell {
                 .rounded(px(R_SM))
                 .squircle()
                 .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                .text_color(if on { t.accent_hot } else { t.text_dim })
-                .when(on, |d| d.bg(t.accent_wash))
-                .when(!on, |d| d.cursor_pointer().hover(move |s| s.bg(wash).text_color(dim)))
-                .child(icon(glyph, 12., if on { t.accent_hot } else { t.text_dim }))
-                .child(label)
-                .on_click(move |_, window, cx| crate::commands::run(command, window, cx))
+                .when(!on, |d| d.cursor_pointer())
+                .on_click(move |_, window, cx| crate::commands::run(command, window, cx));
+            let none = Rgb::TRANSPARENT;
+            let (rest, lift, lit) = (
+                Paint::new(none, t.text_dim, none),
+                Paint::new(t.hover_wash, t.text, none),
+                Paint::new(t.accent_wash, t.accent_hot, none),
+            );
+            motion::hover(seg_id, el, move |d, m| {
+                let p = rest.toward(lift, m.hover * (1. - m.on)).toward(lit, m.on);
+                d.bg(p.bg).text_color(p.fg).child(icon(glyph, 12., p.fg)).child(label.clone())
+            })
+            .on(on)
         };
         Some(
             div()
