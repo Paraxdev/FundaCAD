@@ -38,6 +38,7 @@ mod sketching;
 pub mod stress_overlay;
 pub mod studio;
 mod undo;
+mod view_step;
 mod views;
 mod visible;
 mod wire;
@@ -69,6 +70,7 @@ use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use session::ToolRun;
 use undo::UndoStack;
+pub use view_step::StepDir;
 
 use crate::engine::{self, Opened, Session};
 use crate::i18n::{self, tr};
@@ -1060,6 +1062,7 @@ impl Render for Viewport {
                         let t = crate::theme::ActiveTheme::theme(cx);
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
+                        let t_error = t.error;
                         let accent = t.accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
@@ -1076,7 +1079,7 @@ impl Render for Viewport {
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }
-                            this.paint_gizmo(picked, hover, bg, window);
+                            this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_blend(bounds, picked, window);

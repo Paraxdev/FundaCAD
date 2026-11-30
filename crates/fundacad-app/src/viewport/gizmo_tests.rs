@@ -85,16 +85,27 @@ fn a_move_arrow_slides_in_steps() {
     let start = json!({"id": "f3", "type": "move", "dx": 1.5, "bodies": ["f1"]});
     let pivot = Vec3::new(20.0, 5.0, -3.0);
     let f = dragged(Kind::Move, &start, pivot, Handle::Arrow(1), 13.7, 5.0, false);
-    assert_eq!(
-        f,
-        json!({"id": "f3", "type": "move", "bodies": ["f1"], "dx": 1.5, "dy": 15.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0})
-    );
+    assert_eq!(f, json!({"id": "f3", "type": "move", "bodies": ["f1"], "dx": 1.5, "dy": 15.0}));
     let back = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), -0.4, 5.0, false);
     assert_eq!(back["dx"], json!(0.0));
     let typed = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), 2.4, 5.0, false);
     assert_eq!(typed["dx"], json!(5.0), "a typed value lands on the step lattice, as FundaCAD 1's snap(grab + travel)");
     let fine = dragged(Kind::Move, &json!({"type": "move", "dx": 0.1}), pivot, Handle::Arrow(0), 0.2, 0.1, false);
     assert_eq!(fine["dx"], json!(0.3));
+}
+
+#[test]
+fn a_move_arrow_leaves_the_turn_and_the_other_axes_exactly_as_typed() {
+    let start = json!({"type": "move", "dx": 0.123456, "dy": 2.0, "dz": 1.23456, "rx": 170.0, "ry": 120.0, "rz": 0.0});
+    let pivot = Vec3::new(4.0, -2.0, 7.0);
+    let (_, t) = decompose(&start, pivot.as_dvec3());
+    let f = dragged(Kind::Move, &start, pivot, Handle::Arrow(1), 3.2, 0.5, false);
+    for k in ["rx", "ry", "rz", "dx", "dz"] {
+        assert_eq!(f[k], start[k], "{k}");
+    }
+    let (_, moved) = decompose(&f, pivot.as_dvec3());
+    assert!((moved.y - snap(t.y + 3.2, 0.5)).abs() < 1e-3);
+    assert!((moved.x - t.x).abs() < 1e-9 && (moved.z - t.z).abs() < 1e-9);
 }
 
 #[test]

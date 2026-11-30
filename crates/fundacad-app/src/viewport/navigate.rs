@@ -179,7 +179,7 @@ impl Viewport {
         }
     }
 
-    fn selection_centre(&self) -> Option<Vec3> {
+    pub(super) fn selection_centre(&self) -> Option<Vec3> {
         let mut points: Vec<Vec3> = Vec::new();
         for p in &self.picking.selection.picks {
             match p {
