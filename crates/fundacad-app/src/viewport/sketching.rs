@@ -952,7 +952,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             v.update(cx, |v, cx| v.sketch_do(cx, |e| e.pick_key(kind)))
         });
     }
-    on("break-link", Label::Text(i18n::tr!("sketch.menu.breakLink", n = 1).into()), |v, cx| v.sketch_do(cx, Editor::break_link), cx);
+    on("break-link", Label::With("sketch.menu.breakLink", &[("n", "1")]), |v, cx| v.sketch_do(cx, Editor::break_link), cx);
     let v = viewport.clone();
     commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
         v.update(cx, |v, cx| v.sketch_do(cx, Editor::delete_selected));
