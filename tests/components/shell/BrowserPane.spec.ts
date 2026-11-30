@@ -337,6 +337,79 @@ describe("BrowserPane", () => {
     expect(aside.attributes("aria-labelledby")).toBe(h.attributes("id"));
   });
 
+  it("does not build body menus during renders, and resolves contributions and materials when opened", async () => {
+    const fake = makeEngine({ parameters: {}, features: [] }, [{ id: "b1", name: "Plate" }]);
+    const bodyMenu = vi.fn(() => [{ label: "Plugin action" }]);
+    const off = contribute("Lazy.Menu", { bodyMenu });
+    const w = render(fake);
+    try {
+      fake.store.addMaterial({ name: "Steel", color: "#808080" });
+      useBrowserStore().bumpView();
+      await nextTick();
+      expect(bodyMenu).not.toHaveBeenCalled();
+
+      await rowNamed(w, "Plate").trigger("contextmenu");
+      expect(bodyMenu).toHaveBeenCalledExactlyOnceWith("b1");
+      const items = vi.mocked(contextMenu).mock.calls.at(-1)![2] as CtxItem[];
+      expect(items.some((i) => i.label === "Plugin action")).toBe(true);
+      const material = items.find((i) => i.label === "Material")!;
+      material.children!.find((i) => i.label === "Steel")!.onClick!();
+      expect(fake.store.bodyMaterialOf("b1")?.name).toBe("Steel");
+
+      off();
+      await nextTick();
+      await rowNamed(w, "Plate").trigger("contextmenu");
+      const fresh = vi.mocked(contextMenu).mock.calls.at(-1)![2] as CtxItem[];
+      expect(fresh.some((i) => i.label === "Plugin action")).toBe(false);
+      expect(bodyMenu).toHaveBeenCalledTimes(1);
+    } finally {
+      w.unmount();
+    }
+  });
+
+  it.each([
+    ["Sketches", sketch("s1", "Base")],
+    ["Planes", { id: "p1", type: "datumPlane", plane: "XY", offset: 1, name: "Base" } as Feature],
+    ["Datums", { id: "a1", type: "datumAxis", origin: [0, 0, 0], dir: [0, 0, 1], name: "Base" } as Feature],
+  ])("keeps the %s count current without resolving collapsed child rows", async (section, feature) => {
+    useBrowserStore().toggle(`f:${section}`);
+    const fake = makeEngine({ parameters: {}, features: [feature] });
+    const suppressed = vi.spyOn(fake.store, "isSuppressed");
+    const w = render(fake);
+    try {
+      expect(folderNamed(w, section)!.get(".tree-count").text()).toBe("1");
+      expect(suppressed).not.toHaveBeenCalled();
+      fake.edit((doc) => doc.features.push({ ...feature, id: "second", name: "Second" } as Feature));
+      await nextTick();
+      expect(folderNamed(w, section)!.get(".tree-count").text()).toBe("2");
+      expect(suppressed).not.toHaveBeenCalled();
+
+      await folderNamed(w, section)!.get(".tree-caret").trigger("click");
+      expect(rowNamed(w, "Base").exists()).toBe(true);
+      expect(rowNamed(w, "Second").exists()).toBe(true);
+      expect(suppressed).toHaveBeenCalledWith(feature.id);
+      expect(suppressed).toHaveBeenCalledWith("second");
+    } finally {
+      w.unmount();
+    }
+  });
+
+  it("does not walk the body tree until Bodies expands", async () => {
+    useBrowserStore().toggle("f:Bodies");
+    const fake = makeEngine({ parameters: {}, features: [] }, [{ id: "b1", name: "Plate" }]);
+    const tree = vi.spyOn(fake.store, "bodyElementMap");
+    const w = render(fake);
+    try {
+      expect(folderNamed(w, "Bodies")!.get(".tree-count").text()).toBe("1");
+      expect(tree).not.toHaveBeenCalled();
+      await folderNamed(w, "Bodies")!.get(".tree-caret").trigger("click");
+      expect(rowNamed(w, "Plate").exists()).toBe(true);
+      expect(tree).toHaveBeenCalledTimes(1);
+    } finally {
+      w.unmount();
+    }
+  });
+
   describe("tabs", () => {
     const mounted: VueWrapper[] = [];
     const withList = (fake: ReturnType<typeof makeEngine>) => {
