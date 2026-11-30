@@ -183,6 +183,7 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("import", "tool.importMesh", "import"),
             one("insert-document", "tool.insertDocument", "insertDocument"),
+            one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
             one("simplify-mesh", "tool.simplifyMesh", "simplifyMesh"),
             one("clean-up", "tool.cleanUp", "cleanUp"),
             one("compute-all", "tool.computeAll", "computeAll"),

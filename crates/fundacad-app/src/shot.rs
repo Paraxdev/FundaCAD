@@ -112,7 +112,8 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
 /// A command id, `menu:<index>`, `toast:<text>`, `ask:<question>`, `key:<keystroke>` such as `key:ctrl-k`,
 /// `click:<x>,<y>` (`,ctrl` or `,shift` to add, `,double` for a double click), `move:<x>,<y>` or `hover:<x>,<y>` in window pixels, `down:`, `drag:`
 /// and `up:` for a held left button, `drag:<x>,<y>,<x2>,<y2>` to sweep with it held (`,hold` keeps it down),
-/// `orbit:<x>,<y>,<x2>,<y2>,<ms>` to sweep with the right button over `ms`, `rclick:<x>,<y>` for a right click, `radial:<x>,<y>[,<hot>]` opens the radial menu there without moving the pointer, `wheel:<x>,<y>,<pixels>`, or `wait:<ms>`.
+/// `orbit:<x>,<y>,<x2>,<y2>,<ms>` to sweep with the right button over `ms`, `rclick:<x>,<y>` for a right click, `radial:<x>,<y>[,<hot>]` opens the radial menu there without moving the pointer, `wheel:<x>,<y>,<pixels>`,
+/// `refimage:<path>` to insert a reference image on the selected plane or face without the file dialog, or `wait:<ms>`.
 /// The timed ones (click, sweeps, wait) run in the shot loop, the rest here.
 fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     if let Some(i) = step.strip_prefix("menu:").and_then(|i| i.parse().ok()) {
@@ -152,6 +153,8 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
             ..Default::default()
         };
         window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
+    } else if let Some(path) = step.strip_prefix("refimage:") {
+        crate::shell::ref_image::insert_path(path.into(), cx);
     } else if let Some(question) = step.strip_prefix("ask:") {
         use crate::overlay::Choice;
         let choices = vec![
