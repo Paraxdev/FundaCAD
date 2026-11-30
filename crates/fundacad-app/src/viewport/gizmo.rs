@@ -289,9 +289,11 @@ pub fn dragged(kind: Kind, start: &Value, pivot: Vec3, handle: Handle, travel: f
     let turn = if fine { 1.0 } else { TURN_STEP };
     match (kind, handle) {
         (Kind::Move, Handle::Arrow(k)) => {
-            let (rot, mut t) = decompose(start, pivot.as_dvec3());
-            t[k] = snap(t[k] + travel, step);
-            compose(&mut f, pivot.as_dvec3(), rot, t);
+            // Only the dragged d moves, as parts::slid: a recompose would round the other two and the turn, and could
+            // swap the Euler angles for an equal turn.
+            let (_, t) = decompose(start, pivot.as_dvec3());
+            let key = ["dx", "dy", "dz"][k];
+            f[key] = json!(clean(num(start, key) + snap(t[k] + travel, step) - t[k]));
         }
         (Kind::Move, Handle::Ring(k)) => {
             let (rot, t) = decompose(start, pivot.as_dvec3());
@@ -567,7 +569,10 @@ impl Viewport {
         let wpp = self.world_per_px(at)?;
         let screen = |w: &Vec3| self.to_screen(*w).map(|p| Vec2::new(p.x.as_f32(), p.y.as_f32()));
         let lines = match kind.along_normal() {
-            true => outline_along(at, self.gizmo.normal, wpp, self.push_scale_at(wpp)),
+            true => {
+                let n = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
+                outline_along(at, n, wpp, self.push_scale_at(wpp))
+            }
             false => outline(kind, at, wpp),
         };
         // A copy cannot carry a resize, FundaCAD 1 hides its cubes too.
@@ -761,6 +766,33 @@ impl Viewport {
         if let Err(e) = self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
             self.message = Some(e);
         }
+    }
+
+    /// The running body move's resize factors for the card, 1 where the cubes wrote nothing. None for a copy, which
+    /// cannot carry one, and for any other tool.
+    pub fn move_factors(&self) -> Option<[f64; 3]> {
+        let tool = self.tool.as_ref()?;
+        let doc = self.doc()?;
+        let f = tools::feature(doc, &tool.feature)?;
+        let ours = f.get("type").and_then(Value::as_str) == Some("move") && kind(f) == Some(Kind::Move);
+        ours.then(|| parts::factors(parts::companion(doc, &tool.before, &tool.feature)))
+    }
+
+    /// A factor typed into the card, written as a cube drag writes it: into the scale just before the move, taken out
+    /// again once every factor is 1.
+    pub fn set_move_factor(&mut self, k: usize, v: f64, cx: &mut Context<Self>) -> Result<(), String> {
+        let from = self.move_factors().ok_or("no body move is running")?;
+        let tool = self.tool.as_ref().ok_or("no tool is running")?;
+        let doc = self.doc().ok_or("no document is open")?;
+        let f = tools::feature(doc, &tool.feature).ok_or("the move is gone")?.clone();
+        let r = self.resize_start(&f).ok_or("the move has no bodies to resize")?;
+        let mut s = from;
+        s[k] = v.max(parts::MIN_SCALE);
+        if s == from {
+            return Ok(());
+        }
+        let (id, sid, about) = (tool.feature.clone(), r.id, r.about);
+        self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx).map(|_| ())
     }
 
     /// pointSnap.ts under the origin dot: a corner, an edge middle or the face centre near the cursor, else the

@@ -300,6 +300,16 @@ impl Motion {
         self.pivot = Some((pivot, off));
     }
 
+    /// Drops every motion in the air and takes `cam`, written directly, as the pose on screen.
+    pub fn stop(&mut self, cam: &Camera) {
+        self.goal = None;
+        self.flight = None;
+        self.springs = Default::default();
+        self.pivot = None;
+        self.zooms.clear();
+        self.shown = Some(cam.clone());
+    }
+
     /// Stops an orbit still easing or coasting where the view is now, as FundaCAD 1's beginOrbit drops the last
     /// orbit channel.
     pub fn halt_orbit(&mut self, cam: &Camera) {

@@ -11,6 +11,7 @@ mod inspector_tests;
 mod items;
 mod mirror_card;
 pub mod modal;
+mod move_scale;
 mod params;
 mod pick_list;
 pub(crate) mod radial;

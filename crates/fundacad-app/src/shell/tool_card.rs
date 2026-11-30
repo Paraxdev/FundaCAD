@@ -238,7 +238,7 @@ impl Shell {
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
         let gizmo = v.gizmo_prompt().filter(|_| arm.is_none());
-        let rows = self.source.as_ref().map(|d| model::rows(d, &feature, v.feature_issues())).unwrap_or_default();
+        let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
         let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, primary: bool| {
             let (rest, lit) = match primary {

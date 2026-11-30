@@ -55,9 +55,9 @@ fn dial_frame(n: Vec3) -> (Vec3, Vec3) {
 }
 
 impl Viewport {
-    /// `idle` and `hot` colour the push handle along a normal, FundaCAD 1's accent handle, `bg` its outline; the move
-    /// and pattern handles keep their own colours.
-    pub(in crate::viewport) fn paint_gizmo(&mut self, idle: Hsla, hot: Hsla, bg: Hsla, window: &mut Window) {
+    /// `idle` and `hot` colour the push handle along a normal, FundaCAD 1's accent handle, `cut` it while its value
+    /// takes material away, `bg` its outline; the move and pattern handles keep their own colours.
+    pub(in crate::viewport) fn paint_gizmo(&mut self, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
         let Some((kind, f, at)) = self.gizmo_target() else { return };
         let Some(mut shapes) = self.gizmo_shapes(kind, &f, at) else { return };
         let grabbed = self.gizmo.drag.as_ref().map(|d| d.handle);
@@ -121,7 +121,11 @@ impl Viewport {
                 }
                 (Handle::Push(_), &[root, tip]) => {
                     let scale = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(w));
-                    let color = if on { hot } else { idle };
+                    let color = match (on, parts::push_tone(kind, &f).1) {
+                        (true, _) => hot,
+                        (false, true) => cut,
+                        (false, false) => idle,
+                    };
                     if root.distance(tip) < 1.0 {
                         shape(window, &disc(root, (4.5 + feel::PUSH_OUTLINE) * scale), None, bg);
                         shape(window, &disc(root, 4.5 * scale), None, color);
