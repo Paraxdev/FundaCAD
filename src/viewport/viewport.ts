@@ -4779,7 +4779,7 @@ export class Viewport {
           this.scene.post.edgeFrame = null;
           shadows.autoUpdate = true;
         }
-        this.cube.render(this.rig.active); // draw the ViewCube overlay in the corner
+        this.cube.render(this.rig.active, this.motionScale < 1); // draw the ViewCube overlay in the corner
         this.fence.mark();
         this.fps.frame();
         if (!moved && !this.glowLinked) {

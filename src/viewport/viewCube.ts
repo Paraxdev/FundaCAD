@@ -95,11 +95,14 @@ export class ViewCube {
   private faceTextures = new Map<ViewCubeSide, { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture }>();
   private bodyMesh!: THREE.Mesh;
   private outlineMesh!: THREE.LineSegments;
+  private overlay: THREE.WebGLRenderer | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
     private renderer: THREE.WebGLRenderer,
     private hooks: ViewCubeHooks,
+    private makeOverlay: (canvas: HTMLCanvasElement) => THREE.WebGLRenderer = (canvas) =>
+      new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }),
   ) {
     // Framed a little past the cube's half diagonal (√3·HALF ≈ 0.87).
     const r = 1.15;
@@ -242,7 +245,7 @@ export class ViewCube {
     this.refreshOverrideMarks();
   }
 
-  render(mainCamera: THREE.Camera) {
+  render(mainCamera: THREE.Camera, movingAtReducedResolution = false) {
     // Inverse of the camera rotation, so looking from +Y shows the BACK face.
     this.group.quaternion.copy(mainCamera.quaternion).invert();
 
@@ -253,17 +256,41 @@ export class ViewCube {
     const x = rect.width - size - MARGIN - this.rightInset;
     const y = rect.height - size - MARGIN; // WebGL viewport origin is bottom-left
 
-    const prevAutoClear = this.renderer.autoClear;
-    this.renderer.autoClear = false;
-    this.renderer.setViewport(x, y, size, size);
-    this.renderer.setScissor(x, y, size, size);
-    this.renderer.setScissorTest(true);
-    this.renderer.clearDepth(); // draw the cube over the main scene
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setScissorTest(false);
-    this.renderer.autoClear = prevAutoClear;
-    // The next main render expects the full viewport.
-    this.renderer.setViewport(0, 0, rect.width, rect.height);
+    // The main canvas shrinks during motion. A small transparent canvas keeps
+    // the interactive cube sharp without restoring the whole model's resolution.
+    if (movingAtReducedResolution && this.canvas.parentElement) {
+      if (!this.overlay) {
+        const canvas = document.createElement("canvas");
+        Object.assign(canvas.style, { position: "absolute", pointerEvents: "none", top: `${MARGIN}px` });
+        this.overlay = this.makeOverlay(canvas);
+      }
+    }
+    if (movingAtReducedResolution && this.canvas.parentElement && this.overlay) {
+      const overlay = this.overlay;
+      if (overlay.domElement.parentElement !== this.canvas.parentElement) {
+        this.canvas.parentElement.insertBefore(overlay.domElement, this.canvas.nextSibling);
+      }
+      overlay.domElement.style.right = `${MARGIN + this.rightInset}px`;
+      overlay.domElement.style.display = "block";
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      if (overlay.getPixelRatio() !== ratio) overlay.setPixelRatio(ratio);
+      const current = overlay.getSize(new THREE.Vector2());
+      if (current.x !== size || current.y !== size) overlay.setSize(size, size);
+      overlay.render(this.scene, this.camera);
+    } else {
+      if (this.overlay) this.overlay.domElement.style.display = "none";
+      const prevAutoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      this.renderer.setViewport(x, y, size, size);
+      this.renderer.setScissor(x, y, size, size);
+      this.renderer.setScissorTest(true);
+      this.renderer.clearDepth(); // draw the cube over the main scene
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setScissorTest(false);
+      this.renderer.autoClear = prevAutoClear;
+      // The next main render expects the full viewport.
+      this.renderer.setViewport(0, 0, rect.width, rect.height);
+    }
   }
 
   hitsRegion(clientX: number, clientY: number): boolean {
