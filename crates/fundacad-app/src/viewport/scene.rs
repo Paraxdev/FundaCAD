@@ -95,12 +95,26 @@ impl Scene {
 
     /// Centre and radius of a sphere around every vertex.
     pub fn bounds(&self) -> Option<(Vec3, f32)> {
-        let mut iter = self.bodies.iter().flat_map(|b| b.vertices.iter().map(Vertex::position));
-        let first = iter.next()?;
-        let (min, max) = iter.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        let (min, max) = self.aabb()?;
         let centre = (min + max) * 0.5;
         Some((centre, (max - centre).length()))
     }
+
+    /// The box around every vertex, min and max corners.
+    pub fn aabb(&self) -> Option<(Vec3, Vec3)> {
+        span(self.bodies.iter().flat_map(|b| b.vertices.iter().map(Vertex::position)))
+    }
+}
+
+/// The box around `points`, None for none.
+pub fn span(mut points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
+    let first = points.next()?;
+    Some(points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p))))
+}
+
+/// The box around the positions of `bodies`, as the engine built them.
+pub fn bodies_box<'a>(bodies: impl IntoIterator<Item = &'a Body>) -> Option<(Vec3, Vec3)> {
+    span(bodies.into_iter().flat_map(|b| b.positions.chunks_exact(3).map(Vec3::from_slice)))
 }
 
 #[cfg(test)]
