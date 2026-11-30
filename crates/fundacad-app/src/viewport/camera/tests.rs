@@ -170,3 +170,42 @@ fn a_wider_lens_frames_from_closer() {
     assert!(wide.distance < narrow.distance);
     assert!((fov_y() - FOV_DEFAULT.to_radians()).abs() < 1e-6);
 }
+
+#[test]
+fn a_reseat_moves_the_target_along_the_view_axis_and_leaves_the_image() {
+    let mut cam = Camera { target: Vec3::new(3.0, 1.0, 2.0), yaw: 0.7, pitch: 0.3, distance: 10.0 };
+    let (eye, point) = (cam.eye(), Vec3::new(5.0, 4.0, 1.0));
+    let before = cam.pixel(point, SIZE).unwrap();
+    cam.reseat(4.0);
+    assert!(cam.eye().distance(eye) < 1e-4);
+    assert!((cam.depth(cam.target) - 4.0).abs() < 1e-4);
+    assert!(cam.pixel(point, SIZE).unwrap().distance(before) < 1e-3);
+}
+
+#[test]
+fn a_box_wholly_to_one_side_is_off_screen() {
+    let cam = Camera { target: Vec3::ZERO, yaw: 0.0, pitch: 0.0, distance: 10.0 };
+    let aspect = SIZE.x / SIZE.y;
+    assert!(!cam.box_off_screen(Vec3::splat(-1.0), Vec3::splat(1.0), aspect));
+    assert!(cam.box_off_screen(Vec3::new(-1.0, 40.0, -1.0), Vec3::new(1.0, 42.0, 1.0), aspect));
+    assert!(cam.box_off_screen(Vec3::new(30.0, -1.0, -1.0), Vec3::new(32.0, 1.0, 1.0), aspect));
+}
+
+#[test]
+fn a_target_far_out_of_the_model_comes_back_into_its_ball() {
+    let mut cam = Camera { target: Vec3::ZERO, yaw: 0.0, pitch: 0.0, distance: 100.0 };
+    cam.contain(Vec3::ZERO, 5.0);
+    assert_eq!(cam.distance, 100.0, "inside the ball it stays");
+    let mut cam = Camera { target: Vec3::new(-60.0, 0.0, 0.0), yaw: 0.0, pitch: 0.0, distance: 160.0 };
+    let eye = cam.eye();
+    cam.contain(Vec3::ZERO, 5.0);
+    assert!(cam.eye().distance(eye) < 1e-3, "the image does not move");
+    assert!((cam.target.distance(Vec3::ZERO) - 7.5).abs() < 1e-3, "the target sits on the 1.5x ball");
+}
+
+#[test]
+fn the_home_view_looks_from_fundacad_1s_home_eye() {
+    let c = Camera::default();
+    let dir = (c.eye() - c.target).normalize();
+    assert!(dir.distance(Vec3::new(80.0, -120.0, 90.0).normalize()) < 1e-4);
+}

@@ -79,10 +79,36 @@ impl Viewport {
         self.fly_to(to, cx);
     }
 
+    /// Turns about the target keeping it and the size, as FundaCAD 1's turnTo: the target first settles onto the
+    /// surface at the middle of the view, or back inside the model's ball, and the model is framed only when the turn
+    /// would leave it wholly off screen.
     pub fn look_from(&mut self, view: View, cx: &mut Context<Self>) {
-        let mut to = self.camera.clone();
-        (to.yaw, to.pitch) = view.angles();
-        let to = self.framed(to);
+        let (yaw, pitch) = view.angles();
+        self.turn_to(yaw, pitch, cx);
+    }
+
+    pub(super) fn turn_to(&mut self, yaw: f32, pitch: f32, cx: &mut Context<Self>) {
+        let mut to = self.heading_camera();
+        if !self.motion.moving() {
+            match self.centre_depth() {
+                Some(depth) => to.reseat(depth),
+                None => {
+                    if let Some((centre, radius)) = self.scene.bounds() {
+                        to.contain(centre, radius);
+                    }
+                }
+            }
+        }
+        (to.yaw, to.pitch) = (yaw, pitch);
+        if let Some((min, max)) = self.scene.aabb() {
+            if to.box_off_screen(min, max, self.aspect()) {
+                to = self.framing(to, (min, max));
+            }
+        }
         self.fly_to(to, cx);
+    }
+
+    fn heading_camera(&self) -> Camera {
+        self.motion.heading().unwrap_or(&self.camera).clone()
     }
 }

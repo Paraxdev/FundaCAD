@@ -6,7 +6,6 @@ mod tests;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::f32::consts::FRAC_PI_2;
 
 use gpui::Context;
 use serde::{Deserialize, Serialize};
@@ -116,20 +115,25 @@ impl Projection {
         match self {
             Projection::Persp => false,
             Projection::Ortho => true,
-            Projection::Auto => straight_on(cam),
+            Projection::Auto => !ORBITING.get() && straight_on(cam),
         }
     }
 }
 
-/// Looking along an axis: a standard view, or orbited onto the top or bottom stop.
+/// Looking along an axis within half a degree, as FundaCAD 1's AXIS_SNAP_COS: a standard view, or orbited onto the
+/// top or bottom stop.
 pub fn straight_on(cam: &Camera) -> bool {
     const E: f32 = 1e-3;
     if cam.pitch.abs() >= PITCH_LIMIT - E {
         return true;
     }
-    let q = cam.yaw.rem_euclid(FRAC_PI_2);
-    cam.pitch.abs() < E && (q < E || q > FRAC_PI_2 - E)
+    let (sin_pitch, cos_pitch) = cam.pitch.sin_cos();
+    let (sin_yaw, cos_yaw) = cam.yaw.sin_cos();
+    let look = glam::Vec3::new(cos_pitch * cos_yaw, cos_pitch * sin_yaw, sin_pitch).abs();
+    look.max_element() >= AXIS_SNAP_COS
 }
+
+const AXIS_SNAP_COS: f32 = 0.999_961_9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayKind {
@@ -275,6 +279,12 @@ impl Display {
 thread_local! {
     static PROJECTION: Cell<Projection> = const { Cell::new(Projection::Persp) };
     static SKETCH_FLAT: Cell<bool> = const { Cell::new(false) };
+    static ORBITING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Automatic projection holds while an orbit is turning, so the view does not flip as it crosses an axis.
+pub(super) fn set_orbiting(on: bool) {
+    ORBITING.set(on);
 }
 
 /// The mode the camera draws with: the one picked, orthographic while a sketch is open, as FundaCAD 1's setSketchFlat.
