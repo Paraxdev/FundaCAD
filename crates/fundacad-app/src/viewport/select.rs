@@ -23,6 +23,8 @@ pub struct Picking {
     pub hover_edge: Option<(usize, usize)>,
     /// Where the left button went down, while it has not moved far enough to drag.
     pub pressed: Option<(Point<Pixels>, Mods)>,
+    /// A box select being dragged.
+    pub area: Option<super::area::Drag>,
     /// Each scene body's edges.
     lines: Vec<Vec<Vec<Vec3>>>,
     pub revision: u64,
@@ -78,7 +80,7 @@ pub fn mods(m: &Modifiers) -> Mods {
 impl Viewport {
     pub(super) fn tint(&self) -> Vec<Selected> {
         let armed = self.arm_picks();
-        Picking::tinted(self.picking.selection.picks.iter().chain(&armed), &self.scene)
+        Picking::tinted(self.shown_picks().iter().chain(&armed), &self.scene)
     }
 
     pub fn selection(&self) -> &Selection {
@@ -217,7 +219,7 @@ impl Viewport {
                 window.paint_path(path, color);
             }
         };
-        for p in &self.picking.selection.picks {
+        for p in self.shown_picks() {
             let Pick::Edge { body, edge, .. } = p else { continue };
             if let Some(bi) = self.scene.body_index(body) {
                 draw(bi, *edge as usize, picked, 3.0);
