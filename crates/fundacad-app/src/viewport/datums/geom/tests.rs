@@ -64,7 +64,10 @@ fn built_datums_win_and_hidden_suppressed_or_rolled_back_ones_are_left_out() {
 
 #[test]
 fn a_ray_takes_the_nearest_plane_square_it_lands_inside() {
-    assert_eq!(square(4.0), [DVec2::new(-4.0, -4.0), DVec2::new(4.0, -4.0), DVec2::new(4.0, 4.0), DVec2::new(-4.0, 4.0)]);
+    assert_eq!(
+        square(4.0),
+        [DVec2::new(-4.0, -4.0), DVec2::new(4.0, -4.0), DVec2::new(4.0, 4.0), DVec2::new(-4.0, 4.0)]
+    );
     let mut high = Plane::named("XY").unwrap();
     high.origin = DVec3::new(5.0, -3.0, 6.0);
     let marks = vec![

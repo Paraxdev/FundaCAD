@@ -68,14 +68,12 @@ fn map(nodes: &[Node]) -> Vec<Node> {
         .iter()
         .map(|node| match node {
             Node::Text(v) => Node::Text(stretch(v)),
-            Node::Plural { name, options } => Node::Plural {
-                name: name.clone(),
-                options: options.iter().map(|(k, o)| (k.clone(), map(o))).collect(),
-            },
-            Node::Select { name, options } => Node::Select {
-                name: name.clone(),
-                options: options.iter().map(|(k, o)| (k.clone(), map(o))).collect(),
-            },
+            Node::Plural { name, options } => {
+                Node::Plural { name: name.clone(), options: options.iter().map(|(k, o)| (k.clone(), map(o))).collect() }
+            }
+            Node::Select { name, options } => {
+                Node::Select { name: name.clone(), options: options.iter().map(|(k, o)| (k.clone(), map(o))).collect() }
+            }
             other => other.clone(),
         })
         .collect()

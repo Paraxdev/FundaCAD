@@ -18,7 +18,13 @@ fn one_clash_names_the_pair_and_its_volume() {
     let r = read(&reply(json!({"pairs": [{"a": "b1", "b": "b2", "aName": "Box", "bName": "Lid", "volume": 12.3456}]})));
     assert_eq!(
         r.rows,
-        vec![Clash { a: "b1".into(), b: "b2".into(), pair: "Box and Lid".into(), detail: "12.346 mm³ overlap".into(), close: false }]
+        vec![Clash {
+            a: "b1".into(),
+            b: "b2".into(),
+            pair: "Box and Lid".into(),
+            detail: "12.346 mm³ overlap".into(),
+            close: false
+        }]
     );
     assert_eq!(summary(&r), "1 clash");
 }
@@ -37,7 +43,11 @@ fn many_clashes_close_pairs_and_unchecked_bodies() {
     let pairs: Vec<(&str, &str, bool)> = r.rows.iter().map(|c| (c.pair.as_str(), c.detail.as_str(), c.close)).collect();
     assert_eq!(
         pairs,
-        [("Box and Lid", "3 mm³ overlap", false), ("b2 and Pin", "0.5 mm³ overlap", false), ("Box and Pin", "0.15 mm apart", true)]
+        [
+            ("Box and Lid", "3 mm³ overlap", false),
+            ("b2 and Pin", "0.5 mm³ overlap", false),
+            ("Box and Pin", "0.15 mm apart", true)
+        ]
     );
     assert_eq!(r.unchecked, ["Shell: not a closed solid", "b5: open"]);
     assert_eq!(r.note.as_deref(), Some("Stopped after checking 64 candidate pairs"));

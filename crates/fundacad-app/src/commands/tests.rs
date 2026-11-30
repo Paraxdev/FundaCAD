@@ -42,7 +42,8 @@ fn the_shipped_table_has_no_clash_and_fixed_rows_first() {
     assert_eq!(conflicts(&rows), Vec::<(usize, usize)>::new());
     let fixed = rows.iter().take_while(|r| r.fixed).count();
     assert_eq!(fixed, 15);
-    let redo: Vec<String> = rows.iter().filter(|r| r.action == "redo").map(|r| r.combo.clone().unwrap().to_string()).collect();
+    let redo: Vec<String> =
+        rows.iter().filter(|r| r.action == "redo").map(|r| r.combo.clone().unwrap().to_string()).collect();
     assert_eq!(redo, vec!["Ctrl+Y", "Ctrl+Shift+Z"], "the menu shows the first, Ctrl+Y as FundaCAD 1");
     assert!(rows[fixed..].iter().all(|r| !r.fixed));
     let sketch = rows.iter().find(|r| r.action == "sketch").unwrap();
@@ -134,8 +135,17 @@ fn keys_the_app_holds_outside_the_table_are_refused() {
 fn single_key_shortcuts_off_leaves_only_ctrl_and_named_keys() {
     let rows = table();
     let of = |action: &str| rows.iter().find(|r| r.action == action).unwrap();
-    let cases = [("sketch", false), ("show-all-bodies", false), ("shortcut-help", false), ("save", true), ("front", true),
-        ("fit", true), ("escape", true), ("region-next", true), ("next-face", true)];
+    let cases = [
+        ("sketch", false),
+        ("show-all-bodies", false),
+        ("shortcut-help", false),
+        ("save", true),
+        ("front", true),
+        ("fit", true),
+        ("escape", true),
+        ("region-next", true),
+        ("next-face", true),
+    ];
     for (action, kept) in cases {
         assert_eq!(live(of(action), false), kept, "{action}");
         assert!(live(of(action), true), "{action}");
@@ -231,7 +241,9 @@ mod dispatch {
 
         allowed.set(false);
         cx.update(|window, cx| run("fit", window, cx));
-        let ids = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| available(cx).iter().map(|c| c.id).collect::<Vec<_>>());
+        let ids = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| available(cx).iter().map(|c| c.id).collect::<Vec<_>>())
+        };
         assert_eq!((calls.get(), cx.update(|_, cx| enabled(cx, "fit")), ids(cx)), (1, false, vec![]));
 
         allowed.set(true);
@@ -243,7 +255,10 @@ mod dispatch {
         assert_eq!(calls.get(), 1);
         assert_eq!(
             cx.update(|_, cx| toasts(cx)),
-            vec![SharedString::from("Chamfer (bevel) is not in FundaCAD 2 yet"), "no-such-id is not in FundaCAD 2 yet".into()]
+            vec![
+                SharedString::from("Chamfer (bevel) is not in FundaCAD 2 yet"),
+                "no-such-id is not in FundaCAD 2 yet".into()
+            ]
         );
         assert!(cx.update(|_, cx| enabled(cx, "chamfer")), "a command this build lacks stays enabled");
     }

@@ -140,7 +140,8 @@ fn offset_grows_closed_shapes_and_shifts_lines_to_their_left() {
     close(&r, "width", 8.0);
     close(&r, "height", 2.0);
     assert!(offset(&json!({"type": "rectangle", "x": 0, "y": 0, "width": 10, "height": 4}), -2.0).is_none());
-    let (poly, linked) = offset(&json!({"type": "polygon", "x": 0, "y": 0, "radius": 10, "sides": 4, "angle": 0}), 1.0).unwrap();
+    let (poly, linked) =
+        offset(&json!({"type": "polygon", "x": 0, "y": 0, "radius": 10, "sides": 4, "angle": 0}), 1.0).unwrap();
     assert!(!linked);
     close(&poly, "radius", 10.0 + 1.0 / (std::f64::consts::PI / 4.0).cos());
     assert!(offset(&json!({"type": "point", "x": 0, "y": 0}), 1.0).is_none());
@@ -244,7 +245,12 @@ fn chain_offset_grows_an_arc_against_its_walk_and_flips_its_pair() {
     close(&out[0].shape, "x2", 10.0);
     close(&out[0].shape, "y2", -1.0);
     let arc = &out[1].shape;
-    let g = arc_geom(p(num(arc, "x1"), num(arc, "y1")), p(num(arc, "x2"), num(arc, "y2")), p(num(arc, "mx"), num(arc, "my"))).unwrap();
+    let g = arc_geom(
+        p(num(arc, "x1"), num(arc, "y1")),
+        p(num(arc, "x2"), num(arc, "y2")),
+        p(num(arc, "mx"), num(arc, "my")),
+    )
+    .unwrap();
     assert!((g.r - 6.0).abs() < 1e-6 && g.c.distance(p(10.0, 5.0)) < 1e-6);
     assert!(out[1].flip && !out[0].flip);
 }
@@ -256,7 +262,8 @@ fn rotate_turns_points_about_the_centre_and_a_rectangle_keeps_its_angle() {
     close(&l, "y1", 1.0);
     close(&l, "x2", 1.0);
     close(&l, "y2", 3.0);
-    let r = rotate(&json!({"type": "rectangle", "x": 1, "y": 0, "width": 4, "height": 2, "angle": 30}), p(0.0, 0.0), -30.0);
+    let r =
+        rotate(&json!({"type": "rectangle", "x": 1, "y": 0, "width": 4, "height": 2, "angle": 30}), p(0.0, 0.0), -30.0);
     close(&r, "angle", 0.0);
     close(&r, "x", 30f64.to_radians().cos());
     close(&r, "width", 4.0);
@@ -280,7 +287,8 @@ fn scale_moves_points_from_the_base_and_grows_lengths() {
 #[test]
 fn rotate_and_scale_treat_a_rectangle_as_centred_so_its_corners_follow() {
     use fundacad_sketch::geom::rect_corners;
-    let corners = |r: &Value| rect_corners(num(r, "x"), num(r, "y"), num(r, "width"), num(r, "height"), num(r, "angle"));
+    let corners =
+        |r: &Value| rect_corners(num(r, "x"), num(r, "y"), num(r, "width"), num(r, "height"), num(r, "angle"));
     let src = json!({"type": "rectangle", "x": 2, "y": 1, "width": 4, "height": 2, "angle": 0});
     let want: Vec<DVec2> = corners(&src).iter().map(|c| rotate_point(p(c.x, c.y), p(0.0, 0.0), 90.0)).collect();
     let got = corners(&rotate(&src, p(0.0, 0.0), 90.0));

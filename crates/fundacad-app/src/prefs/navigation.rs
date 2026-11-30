@@ -61,7 +61,12 @@ pub struct Nav {
 
 impl Default for Nav {
     fn default() -> Self {
-        Self { smooth_time: motion::SMOOTH_TIME, wheel: Wheel::Auto, two_finger: TwoFinger::Orbit, pivot: PivotPref::Auto }
+        Self {
+            smooth_time: motion::SMOOTH_TIME,
+            wheel: Wheel::Auto,
+            two_finger: TwoFinger::Orbit,
+            pivot: PivotPref::Auto,
+        }
     }
 }
 
@@ -78,10 +83,11 @@ impl Nav {
         let smooth = o.get("smoothTime").and_then(Value::as_f64).filter(|t| t.is_finite());
         Nav {
             smooth_time: smooth.map_or(d.smooth_time, |t| (t as f32).clamp(0.0, 0.5)),
-            wheel: Wheel::ALL
-                .into_iter()
-                .find(|w| Some(w.id()) == str_of("wheelDevice"))
-                .unwrap_or(if legacy { Wheel::Touchpad } else { d.wheel }),
+            wheel: Wheel::ALL.into_iter().find(|w| Some(w.id()) == str_of("wheelDevice")).unwrap_or(if legacy {
+                Wheel::Touchpad
+            } else {
+                d.wheel
+            }),
             two_finger: TwoFinger::ALL
                 .into_iter()
                 .find(|t| Some(t.id()) == str_of("touchpadScroll"))

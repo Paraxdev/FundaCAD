@@ -28,11 +28,12 @@ fn facing_ties_go_z_then_y_and_a_tilt_is_in_degrees() {
 
 fn ring(r: f32, n: usize, closed: bool) -> Vec<Vec3> {
     let steps = if closed { n } else { n / 2 };
-    (0..=steps).map(|i| {
-        let a = i as f32 / n as f32 * std::f32::consts::TAU;
-        Vec3::new(r * a.cos(), r * a.sin(), 0.)
-    })
-    .collect()
+    (0..=steps)
+        .map(|i| {
+            let a = i as f32 / n as f32 * std::f32::consts::TAU;
+            Vec3::new(r * a.cos(), r * a.sin(), 0.)
+        })
+        .collect()
 }
 
 #[test]
@@ -57,7 +58,8 @@ fn a_cylinder_face_is_told_from_a_dome() {
 #[test]
 fn edge_rows_read_the_wire_polylines() {
     let mut body = block(Vec3::ZERO, Vec3::ONE, "ex1");
-    body.edges.points = [0., 0., 0., 4., 0., 0.].into_iter().chain(ring(2., 16, true).iter().flat_map(|p| p.to_array())).collect();
+    body.edges.points =
+        [0., 0., 0., 4., 0., 0.].into_iter().chain(ring(2., 16, true).iter().flat_map(|p| p.to_array())).collect();
     body.edges.counts = vec![2, 17];
     let rows = edge_rows(&body);
     assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Straight edge 1", "Round edge 2"]);

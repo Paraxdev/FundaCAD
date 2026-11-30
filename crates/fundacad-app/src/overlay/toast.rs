@@ -164,10 +164,18 @@ impl super::Overlay {
         use crate::theme::{S_2, T_TOAST_OUT};
         use gpui::*;
         // Over the status line and in the same free stretch of the row, so neither runs into the other or the rail.
-        let (left, right) = crate::shell::status::span(window.viewport_size().width / px(1.));
+        let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
+        let right = right + crate::shell::dock_reserved();
         let bottom = px(64.).max(crate::shell::status::reach());
-        let mut stack =
-            div().absolute().bottom(bottom).left(px(left)).right(px(right)).flex().flex_col().items_center().gap(px(S_2));
+        let mut stack = div()
+            .absolute()
+            .bottom(bottom)
+            .left(px(left))
+            .right(px(right))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(S_2));
         let mut leaving: Vec<(usize, AnyElement)> = Vec::new();
         self.toasts.leaving.retain_mut(|(at, item, leave)| match leave.opacity(T_TOAST_OUT, window, cx) {
             Some(o) => {

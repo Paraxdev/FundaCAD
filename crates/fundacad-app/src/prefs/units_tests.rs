@@ -2,12 +2,10 @@ use super::*;
 
 #[test]
 fn a_stored_unit_parses_and_anything_else_is_mm() {
-    assert_eq!([Unit::parse(Some("cm")), Unit::parse(Some("in")), Unit::parse(Some("ft")), Unit::parse(None)], [
-        Unit::Cm,
-        Unit::In,
-        Unit::Mm,
-        Unit::Mm
-    ]);
+    assert_eq!(
+        [Unit::parse(Some("cm")), Unit::parse(Some("in")), Unit::parse(Some("ft")), Unit::parse(None)],
+        [Unit::Cm, Unit::In, Unit::Mm, Unit::Mm]
+    );
     assert_eq!(current(), Unit::Mm);
     crate::settings::write(KEY, &"in");
     assert_eq!(current(), Unit::In);

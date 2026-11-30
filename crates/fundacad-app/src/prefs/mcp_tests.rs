@@ -2,7 +2,10 @@ use super::*;
 
 #[test]
 fn paths_are_quoted_for_their_shell() {
-    assert_eq!(quoted(r"C:\Program Files\FundaCAD\fundacad-mcp.exe"), r#""C:\Program Files\FundaCAD\fundacad-mcp.exe""#);
+    assert_eq!(
+        quoted(r"C:\Program Files\FundaCAD\fundacad-mcp.exe"),
+        r#""C:\Program Files\FundaCAD\fundacad-mcp.exe""#
+    );
     assert_eq!(quoted("/opt/funda cad/fundacad-mcp"), "'/opt/funda cad/fundacad-mcp'");
     assert_eq!(quoted("/home/o'neil/mcp"), r"'/home/o'\''neil/mcp'");
 }

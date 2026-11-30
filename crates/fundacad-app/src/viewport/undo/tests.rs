@@ -71,7 +71,10 @@ fn a_reference_image_insert_and_an_opacity_drag_undo_one_step_each() {
     let mut u = UndoStack::default();
     let mut now = Doc::new();
     u.record(now.clone(), None, None);
-    refimage::insert(&mut now, refimage::entry("ri1", "a.png", &"0".repeat(32), "image/png", [4, 2], &Anchor::Named("XY".into())));
+    refimage::insert(
+        &mut now,
+        refimage::entry("ri1", "a.png", &"0".repeat(32), "image/png", [4, 2], &Anchor::Named("XY".into())),
+    );
     for o in [0.4, 0.3, 0.2] {
         u.record(now.clone(), Some("refImage:ri1:opacity".into()), None);
         let mut change = serde_json::Map::new();

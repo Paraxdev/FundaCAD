@@ -273,9 +273,12 @@ impl Overlay {
                 this.radial_outcome(o, window, cx);
             }));
         let layer = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().fold(layer, |d, b| {
-            d.on_mouse_up(b, cx.listener(move |this, e: &MouseUpEvent, window, cx| {
-                this.radial_up(Trigger::Button(b), e.position, window, cx)
-            }))
+            d.on_mouse_up(
+                b,
+                cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+                    this.radial_up(Trigger::Button(b), e.position, window, cx)
+                }),
+            )
         });
         Some(div().child(layer).child(deferred(ring(t, r)).with_priority(2)).into_any_element())
     }
@@ -299,23 +302,13 @@ fn ring(t: &Theme, r: &Ring) -> impl IntoElement {
         let (sx, sy) = slot(i, n, RADIUS);
         let (cx0, cy0) = (f32::from(r.at.x), f32::from(r.at.y));
         let pill = pill(t, (SharedString::from(format!("{key}:hot")), i), it, r.hot == Some(i));
-        let cell = div()
-            .absolute()
-            .w(px(CELL.width))
-            .h(px(CELL.height))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(pill);
+        let cell =
+            div().absolute().w(px(CELL.width)).h(px(CELL.height)).flex().items_center().justify_center().child(pill);
         // The pills come out from the hub, FundaCAD 1 drew them in place: a reduced motion setting snaps them there.
-        root = root.child(cell.with_animation(
-            SharedString::from(format!("{key}:{i}")),
-            eased(T_MED),
-            move |d, p| {
-                let k = 0.6 + 0.4 * p;
-                d.left(px(cx0 + sx * k - CELL.width / 2.)).top(px(cy0 + sy * k - CELL.height / 2.)).opacity(p)
-            },
-        ));
+        root = root.child(cell.with_animation(SharedString::from(format!("{key}:{i}")), eased(T_MED), move |d, p| {
+            let k = 0.6 + 0.4 * p;
+            d.left(px(cx0 + sx * k - CELL.width / 2.)).top(px(cy0 + sy * k - CELL.height / 2.)).opacity(p)
+        }));
     }
     root
 }

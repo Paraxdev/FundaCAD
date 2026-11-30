@@ -89,7 +89,8 @@ impl Viewport {
     /// Whether the held `entry` of the running feature is the area `pick` landed in, so the click drops it.
     pub(super) fn holds_area(&self, feature: &str, entry: &Value, pick: &Pick) -> bool {
         let Pick::Area { sketch, point } = pick else { return false };
-        let own = self.doc().and_then(|d| tools::feature(d, feature)).and_then(|f| f.get("sketch")).and_then(Value::as_str);
+        let own =
+            self.doc().and_then(|d| tools::feature(d, feature)).and_then(|f| f.get("sketch")).and_then(Value::as_str);
         let area = self.profiles.shown.iter().flat_map(|s| &s.areas).find(|a| a.holds(sketch, *point));
         area.is_some_and(|a| names(a, entry, own))
     }

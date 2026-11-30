@@ -4,7 +4,10 @@ use crate::selection::{Pick, PickKind, Selection};
 use crate::tools::{started, tool, Doc, Start, Target};
 
 fn doc() -> Doc {
-    json!({"features": [{"id": "f1", "type": "box", "length": 30, "width": 12, "height": 7}]}).as_object().cloned().unwrap()
+    json!({"features": [{"id": "f1", "type": "box", "length": 30, "width": 12, "height": 7}]})
+        .as_object()
+        .cloned()
+        .unwrap()
 }
 
 fn face(body: &str, face: u32, point: [f32; 3], normal: [f32; 3]) -> Pick {
@@ -105,7 +108,8 @@ fn patterns_start_with_fundacad_1s_counts_on_the_selected_bodies() {
     let s = run("pattern-linear", vec![]).unwrap();
     assert_eq!(s.feature, json!({"id": "f2", "type": "patternLinear", "count": 4, "spacing": 20, "axis": "X"}));
     assert_eq!(s.need, vec![]);
-    let s = run("pattern-linear", vec![body("f1"), face("f4", 1, [1.0, 2.0, 3.0], [0.0, 0.0, 1.0]), body("f1")]).unwrap();
+    let s =
+        run("pattern-linear", vec![body("f1"), face("f4", 1, [1.0, 2.0, 3.0], [0.0, 0.0, 1.0]), body("f1")]).unwrap();
     assert_eq!(s.feature["bodies"], json!(["f1", "f4"]));
     let s = run("pattern-rect", vec![body("f1")]).unwrap();
     assert_eq!(
@@ -127,7 +131,8 @@ fn a_circular_pattern_turns_about_z_or_the_picked_edge_or_face() {
             "axis": {"origin": [15.0, -6.0, 3.5], "dir": [0.0, 0.0, 1.0]},
             "axisRef": sel("edge", [15.0, -6.0, 3.5], "f1"), "bodies": ["f1"]})
     );
-    let s = run("pattern-circular", vec![face("f1", 5, [2.5, 3.0, 7.0], [0.0, 1.0, 0.0]), body("f8"), body("f9")]).unwrap();
+    let s =
+        run("pattern-circular", vec![face("f1", 5, [2.5, 3.0, 7.0], [0.0, 1.0, 0.0]), body("f8"), body("f9")]).unwrap();
     assert_eq!(s.feature["axis"], json!({"origin": [2.5, 3.0, 7.0], "dir": [0.0, 1.0, 0.0]}));
     assert_eq!(s.feature["axisRef"], sel("face", [2.5, 3.0, 7.0], "f1"));
     assert_eq!(s.feature["bodies"], json!(["f8", "f9"]));

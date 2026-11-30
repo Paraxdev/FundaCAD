@@ -57,7 +57,9 @@ pub fn of<'a>(bodies: impl IntoIterator<Item = &'a Body>) -> Option<Props> {
 pub fn fault(b: &Body) -> Option<String> {
     match b.fields.get("fault") {
         Some(serde_json::Value::String(s)) => Some(s.clone()),
-        Some(serde_json::Value::Null) | None => b.fields.get("insideOut").filter(|v| v.as_bool() == Some(true)).map(|_| "its faces point inward".into()),
+        Some(serde_json::Value::Null) | None => {
+            b.fields.get("insideOut").filter(|v| v.as_bool() == Some(true)).map(|_| "its faces point inward".into())
+        }
         Some(other) => Some(other.to_string()),
     }
 }

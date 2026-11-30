@@ -17,7 +17,9 @@ pub fn native(e: &Value) -> Option<Value> {
     let mut out = match c.get("kind")?.as_str()? {
         "line" => json!({"type": "line", "x1": n("x1"), "y1": n("y1"), "x2": n("x2"), "y2": n("y2")}),
         "circle" => json!({"type": "circle", "x": n("x"), "y": n("y"), "radius": n("r")}),
-        "arc" => json!({"type": "arc", "x1": n("x1"), "y1": n("y1"), "x2": n("x2"), "y2": n("y2"), "mx": n("mx"), "my": n("my")}),
+        "arc" => {
+            json!({"type": "arc", "x1": n("x1"), "y1": n("y1"), "x2": n("x2"), "y2": n("y2"), "mx": n("mx"), "my": n("my")})
+        }
         "poly" => {
             let pts = c.get("pts")?.as_array()?;
             let points: Vec<Value> = pts.iter().filter_map(|p| Some(json!({"x": p.get(0)?, "y": p.get(1)?}))).collect();
@@ -55,7 +57,8 @@ impl Editor {
     pub fn linked_selection(&self) -> Vec<String> {
         let projected = |id: &str| {
             self.entities.iter().any(|e| {
-                e.get("id").and_then(Value::as_str) == Some(id) && e.get("type").and_then(Value::as_str) == Some("projected")
+                e.get("id").and_then(Value::as_str) == Some(id)
+                    && e.get("type").and_then(Value::as_str) == Some("projected")
             })
         };
         self.selected_bases().into_iter().filter(|id| projected(id)).collect()

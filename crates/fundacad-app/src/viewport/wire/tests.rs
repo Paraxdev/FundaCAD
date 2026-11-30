@@ -17,7 +17,11 @@ fn each_polyline_becomes_its_segments() {
     b.edges.counts = vec![2, 3, 1];
     assert_eq!(
         segments(&b),
-        vec![seg([0., 0., 0.], [1., 0., 0.], 0.), seg([5., 5., 5.], [6., 5., 5.], 0.), seg([6., 5., 5.], [6., 6., 5.], 0.)]
+        vec![
+            seg([0., 0., 0.], [1., 0., 0.], 0.),
+            seg([5., 5., 5.], [6., 5., 5.], 0.),
+            seg([6., 5., 5.], [6., 6., 5.], 0.)
+        ]
     );
     assert!(segments(&Body::default()).is_empty());
 }
@@ -25,7 +29,8 @@ fn each_polyline_becomes_its_segments() {
 #[test]
 fn a_tangent_edge_draws_faint() {
     let mut b = Body::default();
-    b.edges.points = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.], [2., 1., 0.]].iter().flatten().copied().collect();
+    b.edges.points =
+        [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.], [2., 1., 0.]].iter().flatten().copied().collect();
     b.edges.counts = vec![2, 3];
     b.edges.smooth = vec![1];
     let faint: Vec<f32> = segments(&b).iter().map(|s| s.faint).collect();

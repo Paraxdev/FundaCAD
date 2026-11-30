@@ -270,11 +270,12 @@ impl Shell {
                 .text_color(t.text)
                 .child(o.label.clone());
             let bg = ElementId::Name(format!("option-bg:{key}:{n}").into());
-            motion::row_bg(bg, el, o.value == c.current, t.hover_wash, t.accent_wash)
-                .on_click(cx.listener(move |this, _, _, cx| {
+            motion::row_bg(bg, el, o.value == c.current, t.hover_wash, t.accent_wash).on_click(cx.listener(
+                move |this, _, _, cx| {
                     this.inspector.open_choice = None;
                     this.apply_option(id.clone(), field, Value::String(value.clone()), cx);
-                }))
+                },
+            ))
         });
         let list = div()
             .min_w(px(120.))

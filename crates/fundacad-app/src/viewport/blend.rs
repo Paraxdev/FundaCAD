@@ -120,12 +120,18 @@ fn bound_param(doc: &Doc, id: &str, field: &str) -> Result<Option<String>, &'sta
     }
     // Writing a parameter that is itself an expression would overwrite that expression with a number.
     let named = |n: &str| match defs.get(n) {
-        Some(d) => d.get("expr").and_then(Value::as_str).is_some_and(|e| e.trim().parse::<f64>().is_ok_and(f64::is_finite)),
+        Some(d) => {
+            d.get("expr").and_then(Value::as_str).is_some_and(|e| e.trim().parse::<f64>().is_ok_and(f64::is_finite))
+        }
         None => doc.get("parameters").and_then(|p| p.get(n)).is_some(),
     };
     let bare = expr.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && expr.chars().all(|c| c.is_alphanumeric() || c == '_');
-    if bare && expr != name && named(expr) { Ok(Some(expr.to_string())) } else { Err(EXPRESSION) }
+    if bare && expr != name && named(expr) {
+        Ok(Some(expr.to_string()))
+    } else {
+        Err(EXPRESSION)
+    }
 }
 
 /// Why the step cannot be opened for a drag, None when it can.
@@ -176,16 +182,18 @@ impl Blend {
     fn doc_with(&self, feature: Option<&Value>) -> Result<Doc, String> {
         let mut doc = self.before.clone();
         let original = self.original.as_ref().and_then(|(_, o)| Treatment::of(o["type"].as_str()?));
-        let bound = self.edit.as_ref().and_then(|e| e.param.as_deref()).zip(original).zip(feature).and_then(|((p, k), f)| {
-            (Treatment::of(f["type"].as_str()?) == Some(k)).then(|| Some((p, f.get(k.field())?.as_f64()?)))?
-        });
+        let bound =
+            self.edit.as_ref().and_then(|e| e.param.as_deref()).zip(original).zip(feature).and_then(|((p, k), f)| {
+                (Treatment::of(f["type"].as_str()?) == Some(k)).then(|| Some((p, f.get(k.field())?.as_f64()?)))?
+            });
         match (&self.original, feature) {
             (Some(_), Some(_)) if bound.is_some() => {
                 let (param, value) = bound.expect("checked");
                 fundacad_client::set_param(&mut doc, param, value)?;
             }
             (Some((at, _)), f) => {
-                let list = doc.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
+                let list =
+                    doc.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
                 match f {
                     Some(f) => list[*at] = f.clone(),
                     None => drop(list.remove(*at)),
@@ -201,12 +209,16 @@ impl Blend {
     }
 
     fn same_kind(&self) -> bool {
-        self.original.as_ref().is_some_and(|(_, o)| Treatment::of(o["type"].as_str().unwrap_or_default()) == Some(self.kind))
+        self.original
+            .as_ref()
+            .is_some_and(|(_, o)| Treatment::of(o["type"].as_str().unwrap_or_default()) == Some(self.kind))
     }
 
     /// The edited feature's size is back where it was, so letting go changes nothing.
     fn unchanged(&self) -> bool {
-        let Some((_, o)) = self.original.as_ref().filter(|_| self.edit.is_some() && self.same_kind()) else { return false };
+        let Some((_, o)) = self.original.as_ref().filter(|_| self.edit.is_some() && self.same_kind()) else {
+            return false;
+        };
         o.get(self.kind.field()).and_then(Value::as_f64) == Some(self.value())
     }
 
@@ -287,7 +299,11 @@ impl Viewport {
         let across = tangent.map(|t| t.cross(forward)).filter(|a| a.length_squared() > 1e-6);
         let axis = across.unwrap_or_else(|| self.camera.view().row(0).truncate()).normalize_or_zero();
         let centre = self.scene.bounds().map_or(Vec3::ZERO, |(c, _)| c);
-        if (anchor - centre).dot(axis) < 0.0 { -axis } else { axis }
+        if (anchor - centre).dot(axis) < 0.0 {
+            -axis
+        } else {
+            axis
+        }
     }
 
     /// The handle on screen: the anchor and the knob.
@@ -303,7 +319,8 @@ impl Viewport {
         if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
             return None;
         }
-        let picked: Vec<&Pick> = self.picking.selection.picks.iter().filter(|p| matches!(p, Pick::Edge { .. })).collect();
+        let picked: Vec<&Pick> =
+            self.picking.selection.picks.iter().filter(|p| matches!(p, Pick::Edge { .. })).collect();
         let line = |bi: usize, ei: usize| self.picking.lines().get(bi).and_then(|l| l.get(ei));
         if let Some(Pick::Edge { body, edge, mid, .. }) = picked.last() {
             let tangent = match (picked.len(), self.scene.body_index(body)) {
@@ -319,7 +336,8 @@ impl Viewport {
         let (bi, ei) = self.blend_hover?;
         let (mid, tangent) = mid_and_tangent(line(bi, ei)?)?;
         let body = self.scene.bodies.get(bi)?.source.id.clone();
-        let edges = Pick::Edge { body, edge: ei as u32, mid: mid.to_array(), dir: None }.selector().into_iter().collect();
+        let edges =
+            Pick::Edge { body, edge: ei as u32, mid: mid.to_array(), dir: None }.selector().into_iter().collect();
         Some(Target { edges, anchor: mid, tangent })
     }
 
@@ -383,13 +401,27 @@ impl Viewport {
             let (_, _, pick) = self.picks_at(position).1?;
             let picked = self.picking.selection.has(&pick);
             let Pick::Edge { mid, .. } = &pick else { return None };
-            let mut t = Target { edges: pick.selector().into_iter().collect(), anchor: Vec3::from(*mid), tangent: None };
+            let mut t =
+                Target { edges: pick.selector().into_iter().collect(), anchor: Vec3::from(*mid), tangent: None };
             if picked {
-                t.edges = self.picking.selection.picks.iter().filter(|p| matches!(p, Pick::Edge { .. })).filter_map(Pick::selector).collect();
+                t.edges = self
+                    .picking
+                    .selection
+                    .picks
+                    .iter()
+                    .filter(|p| matches!(p, Pick::Edge { .. }))
+                    .filter_map(Pick::selector)
+                    .collect();
             }
             if t.edges.len() == 1 {
                 let (bi, ei, _) = self.picks_at(position).1?;
-                t.tangent = self.picking.lines().get(bi).and_then(|l| l.get(ei)).and_then(|l| mid_and_tangent(l)).and_then(|(_, t)| t);
+                t.tangent = self
+                    .picking
+                    .lines()
+                    .get(bi)
+                    .and_then(|l| l.get(ei))
+                    .and_then(|l| mid_and_tangent(l))
+                    .and_then(|(_, t)| t);
             }
             Some(t)
         });
@@ -759,14 +791,21 @@ impl Viewport {
     }
 
     /// Notes the reply in the blend's outcomes and holds what last built when it refused. True when it refused.
-    fn blend_note(&mut self, revision: u64, sent: Option<Value>, result: Option<&Map<String, Value>>, cx: &mut Context<Self>) -> bool {
+    fn blend_note(
+        &mut self,
+        revision: u64,
+        sent: Option<Value>,
+        result: Option<&Map<String, Value>>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(b) = self.blend.as_mut() else { return false };
         let reply = match (&sent, result) {
             (_, None) => Reply::Failed,
             (None, Some(_)) => Reply::Built,
             (Some(f), Some(r)) => {
                 let errors = r.get("featureErrors").and_then(Value::as_array).into_iter().flatten();
-                let mine = errors.into_iter().find(|e| e.get("feature_id").and_then(Value::as_str) == Some(b.id.as_str()));
+                let mine =
+                    errors.into_iter().find(|e| e.get("feature_id").and_then(Value::as_str) == Some(b.id.as_str()));
                 let size = f.get(b.kind.field()).and_then(Value::as_f64).unwrap_or(0.0);
                 b.range = b.range.note(size, mine.is_none());
                 match mine {
@@ -959,7 +998,11 @@ impl Viewport {
             "enter" => self.blend_enter(cx),
             "tab" => {
                 b.awaiting = None;
-                let (kind, value) = ed::switch_treatment(b.kind, if b.neutral() { ed::seed_value(b.kind.other(), bounds) } else { b.value() }, bounds);
+                let (kind, value) = ed::switch_treatment(
+                    b.kind,
+                    if b.neutral() { ed::seed_value(b.kind.other(), bounds) } else { b.value() },
+                    bounds,
+                );
                 b.kind = kind;
                 b.positive = kind;
                 b.signed = value;
@@ -1046,7 +1089,11 @@ impl Viewport {
         for i in 0..=20 {
             let t = i as f32 / 20.0 * std::f32::consts::TAU;
             let p = at(k + Vec2::new(t.cos(), t.sin()) * KNOB_PX);
-            if i == 0 { knob.move_to(p) } else { knob.line_to(p) }
+            if i == 0 {
+                knob.move_to(p)
+            } else {
+                knob.line_to(p)
+            }
         }
         if let Ok(p) = knob.build() {
             window.paint_path(p, color);
@@ -1102,7 +1149,14 @@ impl Viewport {
         );
         if let Some(why) = refusal {
             col = col.child(
-                div().max_w(px(260.)).px_1().rounded_sm().bg(rgba(0x15131cd9)).text_size(px(11.)).text_color(rgb(0xff8a8a)).child(why),
+                div()
+                    .max_w(px(260.))
+                    .px_1()
+                    .rounded_sm()
+                    .bg(rgba(0x15131cd9))
+                    .text_size(px(11.))
+                    .text_color(rgb(0xff8a8a))
+                    .child(why),
             );
         }
         Some(col.into_any_element())

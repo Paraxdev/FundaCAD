@@ -14,6 +14,7 @@ struct Uniforms {
   grid_major: vec4<f32>,
   edge_faint: vec4<f32>,
   line: vec4<f32>,
+  light: vec4<f32>,
 }
 
 struct Body {
@@ -60,8 +61,13 @@ fn encode(c: vec3<f32>) -> vec3<f32> {
   return c;
 }
 
+// A hover of -2 lights every face of the body.
+fn lit(hover_face: i32, face: u32) -> bool {
+  return hover_face == -2 || (hover_face >= 0 && u32(hover_face) == face);
+}
+
 fn hovered(base: vec3<f32>, hover: vec2<i32>, amount: f32, face: u32) -> vec3<f32> {
-  if (hover.x < 0 || u32(hover.x) != face) {
+  if (!lit(hover.x, face)) {
     return base;
   }
   var tint = vec3<f32>(0.7, 0.72, 0.78);
@@ -162,10 +168,10 @@ fn neutral(c_in: vec3<f32>) -> vec3<f32> {
 
 fn hover_amount(face: u32) -> f32 {
   var a = 0.0;
-  if (body.hover.x >= 0 && u32(body.hover.x) == face) {
+  if (lit(body.hover.x, face)) {
     a = body.fade.x;
   }
-  if (body.hover.z >= 0 && u32(body.hover.z) == face) {
+  if (lit(body.hover.z, face)) {
     a = max(a, body.fade.y);
   }
   return a;
@@ -199,7 +205,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (u.look.z > 0.5) {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
-    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7;
+    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7 * u.light.x;
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }
@@ -210,7 +216,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   let half_dir = normalize(key + view_dir);
   let spec = pow(max(dot(n, half_dir), 0.0), 48.0) * 0.35;
   let rim = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0) * 0.15;
-  return vec4<f32>(encode(base * (hemi + diffuse) + vec3<f32>(spec + rim)), alpha);
+  return vec4<f32>(encode((base * (hemi + diffuse) + vec3<f32>(spec + rim)) * u.light.x), alpha);
 }
 
 @fragment

@@ -8,7 +8,7 @@ fn display(f: impl FnOnce(&mut Display)) -> Look {
 
 #[test]
 fn realtime_and_path_traced_draw_lit_and_solid() {
-    assert_eq!(display(|_| {}), Look { shading: Shading::Lit, faces: Faces::Solid });
+    assert_eq!(display(|_| {}), Look { shading: Shading::Lit, faces: Faces::Solid, brightness: 1.0 });
     assert_eq!(display(|d| d.view_mode = ViewMode::Pathtraced).shading, Shading::Lit);
     assert_eq!(display(|_| {}).uniform(), [0.0, 0.0, 0.0, 1.0]);
 }

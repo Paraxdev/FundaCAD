@@ -70,7 +70,8 @@ fn a_click_away_without_a_blend_does_nothing() {
 
 #[test]
 fn an_edit_builds_up_to_the_blend_or_just_before_it() {
-    let doc: crate::tools::Doc = serde_json::from_value(json!({"features": [{"id": "a"}, {"id": "b"}, {"id": "c"}]})).unwrap();
+    let doc: crate::tools::Doc =
+        serde_json::from_value(json!({"features": [{"id": "a"}, {"id": "b"}, {"id": "c"}]})).unwrap();
     assert_eq!(super::rolled_back(doc.clone(), 1, false)["rollback"], json!(1));
     assert_eq!(super::rolled_back(doc.clone(), 1, true)["rollback"], json!(2));
     assert!(super::rolled_back(doc, 2, true).get("rollback").is_none());
@@ -82,7 +83,8 @@ fn only_a_plain_size_on_pointed_edges_opens_for_a_drag() {
     assert_eq!(super::edit_refusal(&json!({"type": "fillet", "radius": 2.0, "edges": [edge.clone()]})), None);
     assert_eq!(super::edit_refusal(&json!({"type": "chamfer", "distance": 1, "edges": edge.clone()})), None);
     assert!(super::edit_refusal(&json!({"type": "fillet", "radius": "r * 2", "edges": [edge]})).is_some());
-    assert!(super::edit_refusal(&json!({"type": "fillet", "radius": 2.0, "edges": [{"kind": "edge", "index": 3}]})).is_some());
+    assert!(super::edit_refusal(&json!({"type": "fillet", "radius": 2.0, "edges": [{"kind": "edge", "index": 3}]}))
+        .is_some());
     assert!(super::edit_refusal(&json!({"type": "fillet", "radius": 2.0})).is_some());
     let matched = json!({"kind": "edge", "by": "match", "fp": {"mid": [5, 0, 55]}, "body": "body1"});
     assert_eq!(super::edit_refusal(&json!({"type": "fillet", "radius": 4, "edges": matched})), None);

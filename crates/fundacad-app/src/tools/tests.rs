@@ -42,7 +42,8 @@ fn inserts_at_the_rollback_marker() {
 
 #[test]
 fn targets_add_drop_and_replace() {
-    let mut d = doc(json!({"features": [{"id": "f2", "type": "fillet", "edges": []}, {"id": "f3", "type": "boolean"}]}));
+    let mut d =
+        doc(json!({"features": [{"id": "f2", "type": "fillet", "edges": []}, {"id": "f3", "type": "boolean"}]}));
     set_target(&mut d, "f2", "edges", json!("e1"), true, false).unwrap();
     set_target(&mut d, "f2", "edges", json!("e2"), true, false).unwrap();
     set_target(&mut d, "f2", "edges", json!("e1"), true, false).unwrap();
@@ -93,7 +94,12 @@ fn booleans_keep_the_first_body() {
     let (_, s) = run("boolean-union", &d, vec![Pick::Body { body: "b2".into() }]).unwrap();
     assert_eq!(s.feature, json!({"id": "f1", "type": "boolean", "operation": "union", "tools": [], "target": "b2"}));
     assert_eq!(s.arm(), Some(Target { field: "tools", kind: PickKind::Body, many: true }));
-    let picks = vec![face("b4", 1, [0., 0., 0.]), Pick::Body { body: "b1".into() }, edge("b4", 2, [1., 1., 1.]), Pick::Body { body: "b7".into() }];
+    let picks = vec![
+        face("b4", 1, [0., 0., 0.]),
+        Pick::Body { body: "b1".into() },
+        edge("b4", 2, [1., 1., 1.]),
+        Pick::Body { body: "b7".into() },
+    ];
     let (_, s) = run("boolean-intersect", &d, picks).unwrap();
     assert_eq!(s.feature["target"], json!("b4"));
     assert_eq!(s.feature["tools"], json!(["b1", "b7"]));
@@ -149,8 +155,13 @@ fn reference_datums_need_their_selection() {
     assert_eq!(run("datum-axis", &d, vec![edge("b1", 4, [1., 2., 13.])]).unwrap_err(), axis_words);
     let spots = vec![face("b1", 1, [1., 2., 3.]), edge("b1", 4, [1., 2., 13.])];
     assert_eq!(run("datum-axis", &d, spots).unwrap_err(), axis_words, "a face spot is not what the engine reads");
-    let picks = vec![Pick::Body { body: "b1".into() }, edge("b1", 4, [1., 2., 13.]), face("b1", 1, [8., 8., 8.]),
-        edge("b1", 6, [4., 2., 13.]), edge("b1", 7, [9., 9., 9.])];
+    let picks = vec![
+        Pick::Body { body: "b1".into() },
+        edge("b1", 4, [1., 2., 13.]),
+        face("b1", 1, [8., 8., 8.]),
+        edge("b1", 6, [4., 2., 13.]),
+        edge("b1", 7, [9., 9., 9.]),
+    ];
     let (_, s) = run("datum-axis", &d, picks).unwrap();
     assert_eq!(
         s.feature,
@@ -170,7 +181,10 @@ fn plane_through_points_needs_three_off_a_line() {
     let d = doc(json!({}));
     let words = "Select three edges to lay the plane through, then Plane, 3 Pts";
     assert_eq!(run("plane-points", &d, vec![]).unwrap_err(), words);
-    assert_eq!(run("plane-points", &d, vec![edge("b1", 1, [3., 1., 5.]), edge("b1", 2, [7., 1., 5.])]).unwrap_err(), words);
+    assert_eq!(
+        run("plane-points", &d, vec![edge("b1", 1, [3., 1., 5.]), edge("b1", 2, [7., 1., 5.])]).unwrap_err(),
+        words
+    );
     let faces = vec![face("b1", 1, [3., 1., 5.]), edge("b1", 2, [7., 1., 5.]), face("b1", 3, [3., 6., 5.])];
     assert_eq!(run("plane-points", &d, faces).unwrap_err(), words, "a face's spot is not the point the engine takes");
     let in_line = vec![edge("b1", 1, [3., 1., 5.]), edge("b1", 2, [7., 1., 5.]), edge("b1", 3, [11., 1., 5.])];

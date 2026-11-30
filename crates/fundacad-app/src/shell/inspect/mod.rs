@@ -7,13 +7,13 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::Shell;
-use crate::motion::{glass_in, pop_in};
 use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::inspect::filament::Prefs as Filament;
 use crate::inspect::printcheck::Settings;
 use crate::inspect::section::Section;
 use crate::inspect::{bedfit, isolate, Row};
+use crate::motion::{glass_in, pop_in};
 use crate::overlay::{self, Toast};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, text};
@@ -104,7 +104,12 @@ fn open(viewport: &Entity<Viewport>, card: Card, cx: &mut App) {
     }
 }
 
-pub(super) fn button(t: &Theme, id: impl Into<SharedString>, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
+pub(super) fn button(
+    t: &Theme,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    primary: bool,
+) -> Stateful<Div> {
     text(t, FS_SMALL)
         .id(ElementId::Name(id.into()))
         .h(px(26.))
@@ -122,7 +127,12 @@ pub(super) fn button(t: &Theme, id: impl Into<SharedString>, label: impl Into<Sh
 }
 
 /// One of a set of choices, lit when it is the one in use.
-pub(super) fn choice(t: &Theme, id: impl Into<SharedString>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+pub(super) fn choice(
+    t: &Theme,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
     text(t, FS_SMALL)
         .id(ElementId::Name(id.into()))
         .h(px(24.))
@@ -253,10 +263,11 @@ impl Shell {
         let v = self.viewport.read(cx);
         let i = v.inspecting();
         match i.card {
-            Some(card) => Some(glass_in(SharedString::from(format!("inspect-card-in:{card:?}")), self.card(t, card, cx)).into_any_element()),
-            None if shown(v) => {
-                Some(pop_in("view-chips-in", self.view_chips(t, cx)).into_any_element())
-            }
+            Some(card) => Some(
+                glass_in(SharedString::from(format!("inspect-card-in:{card:?}")), self.card(t, card, cx))
+                    .into_any_element(),
+            ),
+            None if shown(v) => Some(pop_in("view-chips-in", self.view_chips(t, cx)).into_any_element()),
             None => None,
         }
     }
@@ -264,7 +275,9 @@ impl Shell {
     fn view_chips(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let v = self.viewport.read(cx);
         let (section, isolate) = (v.inspecting().section.is_some(), v.isolated());
-        let bar = |label: String| div().flex().items_center().justify_between().gap(px(S_2)).child(text(t, FS_SMALL).child(label));
+        let bar = |label: String| {
+            div().flex().items_center().justify_between().gap(px(S_2)).child(text(t, FS_SMALL).child(label))
+        };
         chip(t)
             .id("inspect-chips")
             .w_full()
@@ -279,26 +292,34 @@ impl Shell {
                         div()
                             .flex()
                             .gap(px(S_1))
-                            .child(button(t, "section:edit", i18n::t("shell.section.edit"), false).on_click(cx.listener(|this, _, _, cx| {
-                                this.viewport.update(cx, |v, cx| v.open_card(Some(Card::Section), cx));
-                            })))
-                            .child(button(t, "section:flip", i18n::t("shell.section.flip"), false).on_click(cx.listener(|this, _, _, cx| {
-                                this.viewport.update(cx, |v, cx| {
-                                    let s = v.inspecting().section.map(|s| Section { flip: !s.flip, ..s });
-                                    v.set_section(s, cx);
-                                });
-                            })))
-                            .child(button(t, "section:off", i18n::t("shell.section.off"), false).on_click(cx.listener(|this, _, _, cx| {
-                                this.viewport.update(cx, |v, cx| v.set_section(None, cx));
-                            }))),
+                            .child(button(t, "section:edit", i18n::t("shell.section.edit"), false).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.viewport.update(cx, |v, cx| v.open_card(Some(Card::Section), cx));
+                                }),
+                            ))
+                            .child(button(t, "section:flip", i18n::t("shell.section.flip"), false).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.viewport.update(cx, |v, cx| {
+                                        let s = v.inspecting().section.map(|s| Section { flip: !s.flip, ..s });
+                                        v.set_section(s, cx);
+                                    });
+                                }),
+                            ))
+                            .child(button(t, "section:off", i18n::t("shell.section.off"), false).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.viewport.update(cx, |v, cx| v.set_section(None, cx));
+                                }),
+                            )),
                     ),
                 )
             })
             .when_some(isolate, |d, n| {
                 let label = tr!("inspect.isolated", n = n);
-                d.child(bar(label).child(button(t, "isolate:off", i18n::t("shell.section.off"), false).on_click(cx.listener(|this, _, _, cx| {
-                    this.viewport.update(cx, |v, cx| v.set_isolate(None, cx));
-                }))))
+                d.child(bar(label).child(button(t, "isolate:off", i18n::t("shell.section.off"), false).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.viewport.update(cx, |v, cx| v.set_isolate(None, cx));
+                    }),
+                )))
             })
     }
 }

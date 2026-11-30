@@ -16,9 +16,17 @@ pub struct ToolItem {
 pub enum Item {
     Tool(ToolItem),
     /// `label` is a catalog key.
-    Split { label: &'static str, children: &'static [ToolItem] },
+    Split {
+        label: &'static str,
+        children: &'static [ToolItem],
+    },
     /// One tile in the flyout that runs its last picked child, a hold shows the rest.
-    Family { id: &'static str, label: &'static str, glyph: &'static str, children: &'static [ToolItem] },
+    Family {
+        id: &'static str,
+        label: &'static str,
+        glyph: &'static str,
+        children: &'static [ToolItem],
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,7 +69,11 @@ pub const MODEL: &[Group] = &[
             },
             Item::Split {
                 label: "tool.revolve",
-                children: &[tool("revolve", "tool.revolve", "revolve"), tool("loft", "tool.loft", "loft"), tool("sweep", "tool.sweep", "sweep")],
+                children: &[
+                    tool("revolve", "tool.revolve", "revolve"),
+                    tool("loft", "tool.loft", "loft"),
+                    tool("sweep", "tool.sweep", "sweep"),
+                ],
             },
         ],
     },

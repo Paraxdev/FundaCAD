@@ -25,7 +25,8 @@ fn removing_a_theme_asks_first_and_cancel_keeps_it() {
         super::super::set_theme(cx, |s| s.choice = ID.into());
         open_at(Page::Appearance, window, cx);
     });
-    let present = |cx: &mut VisualTestContext| cx.update(|_, cx| crate::theme::state(cx).custom().iter().any(|c| c.id == ID));
+    let present =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| crate::theme::state(cx).custom().iter().any(|c| c.id == ID));
 
     ask(cx);
     let asked = cx.update(|_, cx| crate::overlay::asking(cx)).expect("a question");

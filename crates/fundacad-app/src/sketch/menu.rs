@@ -14,20 +14,31 @@ pub enum Entry {
     /// Nothing under the cursor or selected, so a near miss followed by an idle Esc cannot close the sketch unwarned.
     Exit,
     BreakLink(usize),
-    CloseCurve { enabled: bool },
+    CloseCurve {
+        enabled: bool,
+    },
     OpenCurve,
     /// Horizontal or Vertical on the selected line.
     Rule(&'static str),
     /// A fix on point `p` of the selected shape, `label` its sketch.constraint key.
-    Fix { p: i64, label: &'static str },
+    Fix {
+        p: i64,
+        label: &'static str,
+    },
     Radius,
     Construction(bool),
     Delete(usize),
     Driven(bool),
     Chain(bool),
-    Flip { enabled: bool },
-    Ok { enabled: bool },
-    Cancel { enabled: bool },
+    Flip {
+        enabled: bool,
+    },
+    Ok {
+        enabled: bool,
+    },
+    Cancel {
+        enabled: bool,
+    },
     Separator,
 }
 
@@ -74,9 +85,10 @@ impl Entry {
 
     pub fn enabled(&self) -> bool {
         match self {
-            Entry::CloseCurve { enabled } | Entry::Flip { enabled } | Entry::Ok { enabled } | Entry::Cancel { enabled } => {
-                *enabled
-            }
+            Entry::CloseCurve { enabled }
+            | Entry::Flip { enabled }
+            | Entry::Ok { enabled }
+            | Entry::Cancel { enabled } => *enabled,
             _ => true,
         }
     }

@@ -8,9 +8,9 @@ use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::inspector as model;
+use crate::motion::{glass_in, hover_bg, prompt_in};
 use crate::overlay::{self, Toast};
 use crate::selection::{Filter, Pick, PickKind};
-use crate::motion::{glass_in, hover_bg, prompt_in};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, text};
@@ -94,10 +94,17 @@ fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) 
     let offered = tools::offer(tool.id, v.selection());
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
-        v.begin_tool(i18n::t(tool.label), label, id.clone(), need, move |d| {
-            before.iter().try_for_each(|b| tools::insert(d, b.clone()))?;
-            tools::insert(d, feature.clone())
-        }, cx)?;
+        v.begin_tool(
+            i18n::t(tool.label),
+            label,
+            id.clone(),
+            need,
+            move |d| {
+                before.iter().try_for_each(|b| tools::insert(d, b.clone()))?;
+                tools::insert(d, feature.clone())
+            },
+            cx,
+        )?;
         v.clear_selection(cx);
         match start.arm() {
             // A boolean with its bodies picked is done at once, as in FundaCAD 1.
@@ -229,6 +236,7 @@ impl Shell {
         let s = v.running()?;
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
+        let (listed, has) = (v.target_rows(), v.holds_targets());
         let rows = self.source.as_ref().map(|d| model::rows(d, &feature, v.feature_issues())).unwrap_or_default();
         let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, primary: bool| {
@@ -261,27 +269,25 @@ impl Shell {
         let picking = arm.as_ref().map(|a| {
             let line = prompt(a);
             let key = SharedString::from(format!("tool-prompt:{line}"));
-            let el = div()
+            let head = div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(S_2))
                 .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.accent).child(line))
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .gap(px(S_1))
-                        .child(button("tool.target.clear", false).on_click(cx.listener(|this, _, _, cx| {
-                            this.viewport.update(cx, |v, cx| v.clear_target(cx));
+                .child(div().flex_none().flex().items_center().gap(px(S_1)).child(self.clear_all(t, has, cx)).when(
+                    a.many,
+                    |d| {
+                        d.child(button("common.done", false).on_click(cx.listener(|this, _, _, cx| {
+                            this.viewport.update(cx, |v, cx| v.set_arm(None, cx));
                         })))
-                        .when(a.many, |d| {
-                            d.child(button("common.done", false).on_click(cx.listener(|this, _, _, cx| {
-                                this.viewport.update(cx, |v, cx| v.set_arm(None, cx));
-                            })))
-                        }),
-                );
-            prompt_in(key, el)
+                    },
+                ));
+            // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
+            let list = listed.map(|rows| {
+                div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
+            });
+            prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).children(list))
         });
         let foot = div()
             .flex()
@@ -312,19 +318,19 @@ impl Shell {
                 .children(rows)
         });
         let card = chip(t)
-                .id("tool-card")
-                .w(px(super::items::WIDTH))
-                .flex_none()
-                .max_h(cap)
-                .p(px(S_3))
-                .flex()
-                .flex_col()
-                .gap(px(S_2))
-                .occlude()
-                .child(head)
-                .children(picking)
-                .children(rows)
-                .child(foot);
+            .id("tool-card")
+            .w(px(super::items::WIDTH))
+            .flex_none()
+            .max_h(cap)
+            .p(px(S_3))
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .occlude()
+            .child(head)
+            .children(picking)
+            .children(rows)
+            .child(foot);
         Some(glass_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
 }

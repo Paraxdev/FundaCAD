@@ -269,8 +269,21 @@ pub fn decimal_mark(bcp47: &str) -> char {
     // Regions whose base writes a comma but which write a point themselves.
     if matches!(
         lower.as_str(),
-        "de-ch" | "de-li" | "it-ch" | "es-mx" | "es-us" | "es-419" | "es-pr" | "es-do" | "es-gt" | "es-hn" | "es-ni"
-            | "es-pa" | "es-sv" | "es-pe" | "pt-mo"
+        "de-ch"
+            | "de-li"
+            | "it-ch"
+            | "es-mx"
+            | "es-us"
+            | "es-419"
+            | "es-pr"
+            | "es-do"
+            | "es-gt"
+            | "es-hn"
+            | "es-ni"
+            | "es-pa"
+            | "es-sv"
+            | "es-pe"
+            | "pt-mo"
     ) {
         return '.';
     }

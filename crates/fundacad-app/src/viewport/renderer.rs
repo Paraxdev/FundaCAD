@@ -43,6 +43,8 @@ struct Uniforms {
     edge_faint: [f32; 4],
     /// wire::uniform.
     line: [f32; 4],
+    /// Look::light.
+    light: [f32; 4],
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -100,7 +102,8 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
 struct BodyUniforms {
     /// xyz: how far the masked vertices move.
     offset: [f32; 4],
-    /// x: the hovered face or -1, y: 1 when that face can be pushed, z and w: the same for the face it fades out of.
+    /// x: the hovered face, -1 for none or -2 for the whole body, y: 1 when that face can be pushed, z and w: the same
+    /// for the face it fades out of.
     hover: [i32; 4],
     /// x: how far the hover has faded in, y: how much is left of the one fading out, z: how far the selection has
     /// gone from what was selected before to what is now.
@@ -149,6 +152,9 @@ pub struct DatumVertex {
     pub position: [f32; 3],
     pub color: [f32; 4],
 }
+
+/// Stands for every face of the body in a hover's face slot.
+pub const WHOLE: u32 = u32::MAX;
 
 /// A selected body by scene index, with the faces of it selected, None for the whole body.
 pub type Selected = (usize, Option<Vec<u32>>);
@@ -321,7 +327,12 @@ impl Renderer {
             bias: Default::default(),
         };
         let parity = |compare, op| {
-            let face = wgpu::StencilFaceState { compare, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: op, pass_op: op };
+            let face = wgpu::StencilFaceState {
+                compare,
+                fail_op: wgpu::StencilOperation::Keep,
+                depth_fail_op: op,
+                pass_op: op,
+            };
             wgpu::StencilState { front: face, back: face, read_mask: 1, write_mask: 1 }
         };
         let pipeline = make(
@@ -349,7 +360,11 @@ impl Renderer {
             "vs",
             "fs_count",
             &buffers,
-            depth(false, wgpu::CompareFunction::Always, parity(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert)),
+            depth(
+                false,
+                wgpu::CompareFunction::Always,
+                parity(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert),
+            ),
             wgpu::ColorWrites::empty(),
             None,
         );
@@ -359,7 +374,11 @@ impl Renderer {
             "vs_cap",
             "fs_cap",
             &[],
-            depth(true, wgpu::CompareFunction::Less, parity(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Zero)),
+            depth(
+                true,
+                wgpu::CompareFunction::Less,
+                parity(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Zero),
+            ),
             wgpu::ColorWrites::ALL,
             None,
         );
@@ -406,7 +425,8 @@ impl Renderer {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let additive_pipeline = datum_pipeline(wgpu::CompareFunction::Less, wgpu::BlendState { color: add, alpha: add });
+        let additive_pipeline =
+            datum_pipeline(wgpu::CompareFunction::Less, wgpu::BlendState { color: add, alpha: add });
         let line_pipeline = super::wire::pipeline(
             &device,
             &datum_layout,
@@ -670,7 +690,11 @@ impl Renderer {
     /// scene.ts targetGridZ: the grid sits on the model's floor, or on the XY plane with no model.
     fn floor(&self) -> f32 {
         let z = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds.0.z).fold(f32::INFINITY, f32::min);
-        if z.is_finite() { z } else { 0.0 }
+        if z.is_finite() {
+            z
+        } else {
+            0.0
+        }
     }
 
     pub fn render(
@@ -725,6 +749,7 @@ impl Renderer {
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
             line: super::wire::uniform(self.scale, overlay.edges_pickable, size.width.0 as u32, size.height.0 as u32),
+            light: overlay.look.light(),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let mut capped = vec![false; self.bodies.len()];
@@ -733,7 +758,8 @@ impl Renderer {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
                 for (slot, h) in overlay.hover.iter().enumerate() {
                     if let Some((_, face, pushable, a)) = h.filter(|h| h.0 == i) {
-                        (hover[slot * 2], hover[slot * 2 + 1], fade[slot]) = (face as i32, pushable as i32, a);
+                        let face = if face == WHOLE { -2 } else { face as i32 };
+                        (hover[slot * 2], hover[slot * 2 + 1], fade[slot]) = (face, pushable as i32, a);
                     }
                 }
                 let moved = match overlay.stretch {

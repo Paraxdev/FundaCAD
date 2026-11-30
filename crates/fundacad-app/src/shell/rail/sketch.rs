@@ -49,11 +49,19 @@ pub const SLOTS: &[Slot] = &[
         ],
     },
     one("polygon", "tool.polygon", "polygon"),
-    Slot::Family { id: "slot", label: "tool.slot", items: &[t("slot", "tool.slot", "slot"), t("point", "tool.point", "point")] },
+    Slot::Family {
+        id: "slot",
+        label: "tool.slot",
+        items: &[t("slot", "tool.slot", "slot"), t("point", "tool.point", "point")],
+    },
     Slot::Family {
         id: "offset",
         label: "tool.offset",
-        items: &[t("offset", "tool.offset", "offset"), t("extend", "tool.extend", "extend"), t("break", "tool.break", "break")],
+        items: &[
+            t("offset", "tool.offset", "offset"),
+            t("extend", "tool.extend", "extend"),
+            t("break", "tool.break", "break"),
+        ],
     },
     Slot::Family {
         id: "corner",

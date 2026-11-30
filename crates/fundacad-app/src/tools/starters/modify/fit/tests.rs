@@ -112,7 +112,10 @@ fn drilled() -> Vec<Arc<Body>> {
 #[test]
 fn a_face_of_a_hole_patterns_the_hole() {
     let f = feature("pattern-linear", &holed(), vec![face("b1", 8)], &drilled());
-    assert_eq!(f, json!({"id": "f5", "type": "patternLinear", "count": 4, "spacing": 4.5, "axis": "X", "features": ["f3"]}));
+    assert_eq!(
+        f,
+        json!({"id": "f5", "type": "patternLinear", "count": 4, "spacing": 4.5, "axis": "X", "features": ["f3"]})
+    );
 }
 
 #[test]
@@ -130,7 +133,10 @@ fn faces_of_several_cuts_pattern_them_in_timeline_order() {
 fn a_face_of_a_box_or_a_new_extrude_patterns_its_body() {
     for picked in [1, 19] {
         let f = feature("pattern-linear", &holed(), vec![face("b1", picked)], &drilled());
-        assert_eq!(f, json!({"id": "f5", "type": "patternLinear", "count": 4, "spacing": 30.0, "axis": "X", "bodies": ["b1"]}));
+        assert_eq!(
+            f,
+            json!({"id": "f5", "type": "patternLinear", "count": 4, "spacing": 30.0, "axis": "X", "bodies": ["b1"]})
+        );
     }
 }
 
@@ -147,7 +153,10 @@ fn a_circular_pattern_of_a_hole_keeps_its_angle() {
 fn a_split_by_a_datum_alone_cuts_every_shown_body() {
     let picks = vec![Pick::Plane { id: "f2".into() }];
     let f = feature("split", &plain(), picks, &two_bodies());
-    assert_eq!(f, json!({"id": "f3", "type": "split", "keep": "both", "groupSides": true, "planeId": "f2", "bodies": ["b1", "b2"]}));
+    assert_eq!(
+        f,
+        json!({"id": "f3", "type": "split", "keep": "both", "groupSides": true, "planeId": "f2", "bodies": ["b1", "b2"]})
+    );
     let picks = vec![Pick::Plane { id: "f2".into() }, Pick::Body { body: "b2".into() }];
     assert_eq!(feature("split", &plain(), picks, &two_bodies())["bodies"], json!(["b2"]));
     let picks = vec![Pick::Plane { id: "XZ".into() }];
@@ -184,5 +193,8 @@ fn a_mirror_with_a_plane_picked_needs_no_datum() {
     let picks = vec![face("b1", 5), Pick::Plane { id: "YZ".into() }];
     let f = feature("mirror", &plain(), picks, &two_bodies());
     assert_eq!(f, json!({"id": "f3", "type": "mirror", "plane": {"name": "YZ"}, "bodies": ["b1"]}));
-    assert_eq!(feature("mirror", &plain(), vec![], &two_bodies()), json!({"id": "f3", "type": "mirror", "plane": "XY"}));
+    assert_eq!(
+        feature("mirror", &plain(), vec![], &two_bodies()),
+        json!({"id": "f3", "type": "mirror", "plane": "XY"})
+    );
 }

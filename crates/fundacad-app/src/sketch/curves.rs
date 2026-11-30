@@ -17,13 +17,21 @@ fn d2(x: f64, y: f64) -> DVec2 {
 pub fn pick_path(e: &Entity) -> Option<Vec<DVec2>> {
     match e {
         Entity::Spline { points, .. } => Some(points.iter().map(|p| d2(p.x, p.y)).collect()),
-        Entity::Bspline { poles, closed, .. } => Some(bspline(&poles.iter().map(|p| d2(p.x, p.y)).collect::<Vec<_>>(), *closed)),
+        Entity::Bspline { poles, closed, .. } => {
+            Some(bspline(&poles.iter().map(|p| d2(p.x, p.y)).collect::<Vec<_>>(), *closed))
+        }
         Entity::Projected { curve, .. } => match curve {
             Curve::Circle { x, y, r } => {
                 let c = d2(*x, *y);
-                Some((0..=SEGS).map(|k| c + DVec2::from_angle(k as f64 / SEGS as f64 * std::f64::consts::TAU) * *r).collect())
+                Some(
+                    (0..=SEGS)
+                        .map(|k| c + DVec2::from_angle(k as f64 / SEGS as f64 * std::f64::consts::TAU) * *r)
+                        .collect(),
+                )
             }
-            Curve::Arc { x1, y1, x2, y2, mx, my } => Some(regions::arc_points(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my))),
+            Curve::Arc { x1, y1, x2, y2, mx, my } => {
+                Some(regions::arc_points(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)))
+            }
             Curve::Poly(pts) => Some(pts.iter().map(|p| d2(p.x, p.y)).collect()),
             Curve::Line { x1, y1, x2, y2 } => Some(vec![d2(*x1, *y1), d2(*x2, *y2)]),
         },

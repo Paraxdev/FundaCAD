@@ -62,12 +62,28 @@ pub struct Near {
     pub point: Vec3,
 }
 
+/// A smooth (tangent) edge ranks as if it were this many pixels further from the cursor, FundaCAD 1's
+/// SMOOTH_EDGE_PENALTY_PX, so a sharp edge that much further away is preferred over it.
+pub const SMOOTH_PENALTY: f32 = 6.0;
+
+/// What candidates are ordered and tied by: the screen distance, pushed back for an edge in `smooth`.
+pub fn rank(n: &Near, smooth: &[u32]) -> f32 {
+    n.distance + if smooth.contains(&(n.edge as u32)) { SMOOTH_PENALTY } else { 0.0 }
+}
+
 /// The edge nearest `cursor` on screen within `reach` pixels. `project` puts a world point on screen and says None for
 /// one behind the camera.
+#[cfg(test)]
 pub fn nearest(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Option<Near> {
-    let mut best: Option<Near> = None;
+    within(lines, project, cursor, reach).into_iter().min_by(|a, b| a.distance.total_cmp(&b.distance))
+}
+
+/// Every edge within `reach` pixels of `cursor`, each at its closest approach, in edge order.
+pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Vec<Near> {
+    let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let screen: Vec<Option<Vec2>> = line.iter().map(|p| project(*p)).collect();
+        let mut best: Option<Near> = None;
         for (w, world) in screen.windows(2).zip(line.windows(2)) {
             let (Some(a), Some(b)) = (w[0], w[1]) else { continue };
             let (d, t) = to_segment(cursor, a, b);
@@ -75,6 +91,7 @@ pub fn nearest(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, curs
                 best = Some(Near { edge: i, distance: d, point: world[0].lerp(world[1], t) });
             }
         }
+        out.extend(best);
     }
-    best
+    out
 }

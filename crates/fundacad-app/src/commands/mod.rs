@@ -15,8 +15,8 @@ use std::rc::Rc;
 
 use gpui::*;
 
-pub use builtin::install;
 use crate::i18n::{tr, Label};
+pub use builtin::install;
 use keys::{Ctx, Shortcut};
 
 /// Runs the command with this id.

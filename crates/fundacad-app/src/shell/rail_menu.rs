@@ -149,17 +149,18 @@ impl Shell {
 
     fn rail_head(&self, mode: Mode, cx: &App) -> Option<Head> {
         let v = self.viewport.read(cx);
-        let button = |id: &str, glyph: &str, label: String, sub: Option<String>, keys: Option<&str>, lit: bool| Button {
-            id: id.to_owned().into(),
-            glyph: glyph.to_owned().into(),
-            label: label.into(),
-            sub: sub.map(Into::into),
-            keys: keys.map(|k| SharedString::from(k.to_owned())),
-            lit,
-            menu: false,
-            muted: false,
-            keep_sub: true,
-        };
+        let button =
+            |id: &str, glyph: &str, label: String, sub: Option<String>, keys: Option<&str>, lit: bool| Button {
+                id: id.to_owned().into(),
+                glyph: glyph.to_owned().into(),
+                label: label.into(),
+                sub: sub.map(Into::into),
+                keys: keys.map(|k| SharedString::from(k.to_owned())),
+                lit,
+                menu: false,
+                muted: false,
+                keep_sub: true,
+            };
         match mode {
             Mode::Model => None,
             Mode::Sketch => {
@@ -317,7 +318,14 @@ impl Shell {
         rail::button(t, b, compact).relative().child(cover).into_any_element()
     }
 
-    fn family_button(&self, t: &Theme, f: &Family, compact: bool, in_flyout: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn family_button(
+        &self,
+        t: &Theme,
+        f: &Family,
+        compact: bool,
+        in_flyout: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let open = self.rail.open.as_ref();
         let holding = self.rail.hold.group() == Some(&f.id);
         let nested_open = open.is_some_and(|o| model::find(&f.items, o).is_some());
@@ -334,14 +342,18 @@ impl Shell {
             muted: face.is_some_and(|t| self.muted(&t.action)),
             keep_sub: false,
         };
-        let cover = div().id(ElementId::Name(format!("rail-family:{}", f.id).into())).absolute().inset_0().cursor_pointer();
+        let cover =
+            div().id(ElementId::Name(format!("rail-family:{}", f.id).into())).absolute().inset_0().cursor_pointer();
         let cover = match f.style {
             Style::Category => {
                 let (left, right) = (f.id.clone(), f.id.clone());
                 cover
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_category(left.clone(), cx)))
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.toggle_category(right.clone(), cx)))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, _, _, cx| this.toggle_category(right.clone(), cx)),
+                    )
             }
             Style::Variants => {
                 let (left, right) = (f.clone(), f.clone());
@@ -406,7 +418,10 @@ impl Shell {
                 let f = self.rail_foot(cx);
                 vec![
                     (foot_button("isolate", "isolate", "Isolate", f.on("Isolate")), Act::Foot("Isolate")),
-                    (foot_button("section", "section", "Section View", f.on("Section View")), Act::Foot("Section View")),
+                    (
+                        foot_button("section", "section", "Section View", f.on("Section View")),
+                        Act::Foot("Section View"),
+                    ),
                     (foot_button("measure", "measure", "Measure", None), Act::Foot("Measure")),
                 ]
             }
@@ -548,7 +563,8 @@ impl Shell {
                             this.rail_act(Act::Run(action.clone()), window, cx);
                         },
                     ));
-                    let b = Button { lit: self.armed(&tool.action), muted: self.muted(&tool.action), ..tool_button(tool) };
+                    let b =
+                        Button { lit: self.armed(&tool.action), muted: self.muted(&tool.action), ..tool_button(tool) };
                     rail::button(t, b, compact)
                         .relative()
                         .child(cover)
