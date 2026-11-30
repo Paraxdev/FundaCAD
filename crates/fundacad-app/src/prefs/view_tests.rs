@@ -48,3 +48,25 @@ fn removing_a_theme_asks_first_and_cancel_keeps_it() {
     assert!(!present(cx));
     assert_eq!(cx.update(|_, cx| crate::theme::state(cx).settings().choice.clone()), crate::theme::SYSTEM_ID);
 }
+
+#[test]
+fn the_home_background_row_sets_the_setting_and_clears_an_old_error() {
+    use crate::home::background::{self, Background};
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        open_at(Page::Appearance, window, cx);
+    });
+    for b in [Background::Workspace, Background::Paper] {
+        cx.update(|window, cx| {
+            let prefs = view(cx).expect("Preferences open");
+            prefs.update(cx, |p, cx| {
+                p.home_image_error = Some("old".into());
+                p.pick_home_background(b, window, cx);
+                assert_eq!(p.home_image_error, None);
+            });
+        });
+        assert_eq!(background::get(), b);
+    }
+}
