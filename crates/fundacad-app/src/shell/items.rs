@@ -400,6 +400,18 @@ impl Shell {
         let Some(node) = nodes.iter().find(|n| n.k == key) else { return };
         let Some(target) = node.rename.clone() else { return };
         let before = node.label.clone();
+        self.begin_rename(key, target, before, window, cx);
+    }
+
+    /// Puts a name box on the row `key`, which renames `target` from `before` on Enter or when it loses focus.
+    pub(super) fn begin_rename(
+        &mut self,
+        key: &str,
+        target: Rename,
+        before: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(before.clone()));
         let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
@@ -457,33 +469,11 @@ impl Shell {
         }
     }
 
-    fn item_row(&self, t: &Theme, node: &Node, nodes: &Rc<Vec<Node>>, cx: &mut Context<Self>) -> AnyElement {
-        if node.kind == Kind::Empty {
-            return text(t, FS_SMALL)
-                .h(px(ROW))
-                .flex()
-                .items_center()
-                .pl(px(items::row_indent(node.depth)))
-                .text_color(t.text_mute)
-                .child(node.label.clone())
-                .into_any_element();
-        }
-        let folder = node.is_folder();
-        let selected = self.items.selection.has(&node.k);
-        let hidden = node.eye.as_ref().is_some_and(|e| !e.visible);
-        let indent = if folder { items::folder_indent(node.depth) } else { items::row_indent(node.depth) };
-        let color: Hsla = if node.error {
-            t.error.into()
-        } else if node.dim || node.suppressed || hidden {
-            t.text_mute.into()
-        } else if folder {
-            t.text.into()
-        } else {
-            t.text_dim.into()
-        };
-        let renaming = self.items.renaming.as_ref().filter(|r| r.key == node.k);
-        let label: AnyElement = match renaming {
-            Some(r) => div()
+    /// The name box on row `key` while it is being renamed.
+    pub(super) fn rename_box(&self, t: &Theme, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let r = self.items.renaming.as_ref().filter(|r| r.key == key)?;
+        Some(
+            div()
                 .flex_1()
                 .min_w_0()
                 .h(px(24.))
@@ -509,6 +499,35 @@ impl Shell {
                         .p_0(),
                 )
                 .into_any_element(),
+        )
+    }
+
+    fn item_row(&self, t: &Theme, node: &Node, nodes: &Rc<Vec<Node>>, cx: &mut Context<Self>) -> AnyElement {
+        if node.kind == Kind::Empty {
+            return text(t, FS_SMALL)
+                .h(px(ROW))
+                .flex()
+                .items_center()
+                .pl(px(items::row_indent(node.depth)))
+                .text_color(t.text_mute)
+                .child(node.label.clone())
+                .into_any_element();
+        }
+        let folder = node.is_folder();
+        let selected = self.items.selection.has(&node.k);
+        let hidden = node.eye.as_ref().is_some_and(|e| !e.visible);
+        let indent = if folder { items::folder_indent(node.depth) } else { items::row_indent(node.depth) };
+        let color: Hsla = if node.error {
+            t.error.into()
+        } else if node.dim || node.suppressed || hidden {
+            t.text_mute.into()
+        } else if folder {
+            t.text.into()
+        } else {
+            t.text_dim.into()
+        };
+        let label: AnyElement = match self.rename_box(t, &node.k, cx) {
+            Some(b) => b,
             None => text(t, FS_BODY)
                 .flex_1()
                 .min_w_0()
