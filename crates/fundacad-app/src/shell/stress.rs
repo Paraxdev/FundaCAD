@@ -328,6 +328,9 @@ impl StressPanel {
     fn edit(&mut self, f: impl FnOnce(&mut Setup), cx: &mut Context<Self>) {
         if let Some(s) = self.setup.as_mut() {
             f(s);
+            if self.placing.is_some_and(|t| probe::row_spots(s, t).is_none()) {
+                self.placing = None;
+            }
             // A removed row's id comes back on the next row added, which must not inherit its typed text.
             self.fields.retain(|k, _| field_live(k, s));
             self.error = None;

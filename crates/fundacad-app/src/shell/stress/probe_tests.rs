@@ -38,3 +38,12 @@ fn spots_are_ringed_in_their_row_colour() {
     assert_eq!(rings[1].normal, [0., 0., 1.]);
     assert_eq!(rings[1].color, LOAD_COLOR);
 }
+
+#[test]
+fn a_removed_row_has_no_spots_to_place_into() {
+    let mut s = Setup::new(Some("body1".into()));
+    s.add_load();
+    assert!(row_spots(&mut s, Target::Load(2)).is_some());
+    s.remove_load(2);
+    assert!(row_spots(&mut s, Target::Load(2)).is_none());
+}
