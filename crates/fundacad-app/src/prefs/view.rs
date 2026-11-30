@@ -365,15 +365,17 @@ impl PrefsWindow {
                 Some(t("prefs.smoothing.hint")),
                 row(smooth),
             ),
-            card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
-            card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
             card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.orbitPivot.hintDrag")), row(pivots)),
             card(
                 t_,
                 None::<String>,
-                Some(t("prefs.notYet")),
-                off(checkbox(t_, "inertia", t("prefs.inertia.title"), false)),
+                Some(t("prefs.inertia.hint")),
+                checkbox(t_, "inertia", t("prefs.inertia.title"), nav.inertia)
+                    .on_click(move |_, _, cx| navigation::set(cx, |n| n.inertia = !n.inertia))
+                    .into_any_element(),
             ),
+            card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
+            card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
         ];
         cards.extend(radial_cards(t_));
         cards

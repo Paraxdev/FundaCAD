@@ -1,12 +1,12 @@
 //! FundaCAD 1's navigation preferences (ui/interactionPrefs.ts), one object under its key. FundaCAD 2 honours the
-//! smoothing, the orbit pivot and what a scroll does; inertia, which it has nothing behind, is kept as stored.
+//! smoothing, the orbit pivot, what a scroll does and orbit inertia.
 
 use gpui::App;
 use serde_json::{Map, Value};
 
 use crate::settings;
-use crate::viewport::motion;
 pub use crate::viewport::navigate::PivotPref;
+use crate::viewport::{inertia, motion};
 
 #[cfg(test)]
 #[path = "navigation_tests.rs"]
@@ -57,6 +57,7 @@ pub struct Nav {
     pub wheel: Wheel,
     pub two_finger: TwoFinger,
     pub pivot: PivotPref,
+    pub inertia: bool,
 }
 
 impl Default for Nav {
@@ -66,6 +67,7 @@ impl Default for Nav {
             wheel: Wheel::Auto,
             two_finger: TwoFinger::Orbit,
             pivot: PivotPref::Auto,
+            inertia: false,
         }
     }
 }
@@ -93,6 +95,7 @@ impl Nav {
                 .find(|t| Some(t.id()) == str_of("touchpadScroll"))
                 .unwrap_or(if legacy { TwoFinger::Pan } else { d.two_finger }),
             pivot: PivotPref::parse(str_of("orbitPivot")),
+            inertia: o.get("inertia").and_then(Value::as_bool).unwrap_or(d.inertia),
         }
     }
 
@@ -107,6 +110,7 @@ impl Nav {
         o.insert("wheelDevice".into(), self.wheel.id().into());
         o.insert("touchpadScroll".into(), self.two_finger.id().into());
         o.insert("orbitPivot".into(), self.pivot.id().into());
+        o.insert("inertia".into(), self.inertia.into());
         o.remove("scrollPans");
         Value::Object(o)
     }
@@ -135,9 +139,11 @@ pub fn current() -> Nav {
     Nav::parse(settings::read::<Value>(KEY).as_ref())
 }
 
-/// Puts the stored smoothing on the view, at startup.
+/// Puts the stored smoothing and inertia on the view, at startup.
 pub fn apply() {
-    motion::set_smooth_time(current().smooth_time);
+    let nav = current();
+    motion::set_smooth_time(nav.smooth_time);
+    inertia::set_on(nav.inertia);
 }
 
 pub fn set(cx: &mut App, f: impl FnOnce(&mut Nav)) {
@@ -145,5 +151,6 @@ pub fn set(cx: &mut App, f: impl FnOnce(&mut Nav)) {
     f(&mut nav);
     settings::write(KEY, &nav.merged(settings::read::<Value>(KEY)));
     motion::set_smooth_time(nav.smooth_time);
+    inertia::set_on(nav.inertia);
     cx.refresh_windows();
 }

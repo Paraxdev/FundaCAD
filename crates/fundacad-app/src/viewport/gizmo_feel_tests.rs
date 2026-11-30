@@ -1,0 +1,65 @@
+use super::*;
+
+#[test]
+fn nice_steps_round_to_the_nearest_one_two_five() {
+    assert_eq!(nice_step(1.4), 1.0);
+    assert_eq!(nice_step(1.5), 2.0);
+    assert_eq!(nice_step(3.4), 2.0);
+    assert_eq!(nice_step(3.5), 5.0);
+    assert_eq!(nice_step(7.4), 5.0);
+    assert_eq!(nice_step(7.5), 10.0);
+    assert!((nice_step(0.03) - 0.02).abs() < 1e-12);
+    assert_eq!(nice_step(0.0), 1.0);
+    assert_eq!(nice_step(f64::NAN), 1.0);
+}
+
+#[test]
+fn a_move_slides_in_tenths_of_the_grid_cell() {
+    // 0.1 mm a pixel draws a 5 mm grid (6.4 niced), the move slides in 0.5 mm.
+    assert!((move_step(0.1, false) - 0.5).abs() < 1e-12);
+    assert!((move_step(0.1, true) - 0.05).abs() < 1e-12);
+    assert!((move_step(1.0, false) - 5.0).abs() < 1e-12);
+    assert_eq!(move_step(1e-7, true), 0.001);
+    assert_eq!(move_step(0.0, false), 0.001);
+}
+
+#[test]
+fn other_handles_snap_to_a_niced_pixel() {
+    assert!((drag_step(0.1, false) - 0.1).abs() < 1e-12);
+    assert!((drag_step(0.13, false) - 0.1).abs() < 1e-12);
+    assert!((drag_step(0.3, false) - 0.2).abs() < 1e-12);
+    assert!((drag_step(0.3, true) - 0.02).abs() < 1e-12);
+    assert_eq!(drag_step(-1.0, false), 0.001);
+    assert_eq!(step(Kind::Linear, 0.1, false), drag_step(0.1, false));
+    assert_eq!(step(Kind::Move, 0.1, false), move_step(0.1, false));
+}
+
+#[test]
+fn arrows_are_fundacad_1s_sizes() {
+    assert_eq!(arrow(Kind::Move), Arrow { length: 68.0, head: 16.0, head_r: 4.6, shaft: 3.2 });
+    for k in [Kind::Linear, Kind::Rect, Kind::Circular, Kind::Split, Kind::Draft, Kind::OffsetFace] {
+        assert_eq!(arrow(k), Arrow { length: 45.0, head: 11.0, head_r: 3.6, shaft: 2.2 });
+    }
+    assert_eq!(grab(Handle::Arrow(0)), 6.5);
+    assert_eq!(grab(Handle::Ring(1)), 8.0);
+}
+
+#[test]
+fn the_ring_under_the_hand_thickens_and_the_held_one_lights() {
+    let (r0, r1) = (Handle::Ring(0), Handle::Ring(1));
+    let idle = RingLook { width: 2.2, opacity: 0.75, held: false };
+    assert_eq!(ring_look(r0, None, None), idle);
+    assert_eq!(ring_look(r0, Some(Handle::Arrow(0)), None), idle);
+    assert_eq!(ring_look(r0, Some(r0), None), RingLook { width: 4.8, opacity: 1.0, held: false });
+    assert_eq!(ring_look(r1, Some(r0), None), RingLook { width: 2.2, opacity: 0.22, held: false });
+    assert_eq!(ring_look(r0, Some(r1), Some(r0)), RingLook { width: 4.8, opacity: 1.0, held: true });
+    assert_eq!(ring_look(r1, None, Some(r0)), RingLook { width: 2.2, opacity: 0.1, held: false });
+    assert_eq!(ring_look(r0, Some(r0), Some(Handle::Arrow(2))), idle);
+}
+
+#[test]
+fn hot_and_axis_colours_are_fundacad_1s() {
+    assert_eq!(HOT, 0xffe9a8);
+    assert_eq!(AXIS, [0xff5a5a, 0x5ad15a, 0x5a9bff]);
+    assert_eq!(axis(4), axis(1));
+}
