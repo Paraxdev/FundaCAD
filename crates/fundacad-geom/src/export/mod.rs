@@ -4,6 +4,7 @@
 pub mod flat;
 pub mod glb;
 pub mod names;
+pub mod project3mf;
 pub mod pyfmt;
 pub mod refine;
 pub mod step;
@@ -180,6 +181,8 @@ pub struct Exporter<'a> {
     pub opts: MeshOptions,
     pub palette: Vec<Value>,
     pub body_colors: Map<String, Value>,
+    /// Keys a project 3MF carries over its base settings, slicer presets among them.
+    pub settings: Map<String, Value>,
     pub warnings: Vec<Value>,
     pub document: &'a Value,
 }
@@ -248,6 +251,36 @@ impl Exporter<'_> {
         Ok(())
     }
 
+    /// One object per body, its palette slot as its extruder, in millimetres whatever the unit.
+    fn project(&mut self, bodies: &[ExportBody<'_>], path: &Path) -> Result<(), Failure> {
+        let palette = project3mf::sanitize_palette(&self.palette);
+        let doc = self.document;
+        let names = doc.get("bodyNames").and_then(Value::as_object);
+        let colors = std::mem::take(&mut self.body_colors);
+        let mut meshes: Vec<Option<(String, usize, Vec<f64>, Vec<u32>)>> = vec![None; bodies.len()];
+        let at = |id: &str| bodies.iter().position(|b| b.id == id);
+        self.meshes(bodies, |b, pos, idx| {
+            let (pos, idx) = weld(&pos, &idx);
+            let name = names.and_then(|n| n.get(b.id)).and_then(Value::as_str).filter(|s| !s.is_empty());
+            let slot = project3mf::slot_of(&colors, b.id, palette.len());
+            if let Some(i) = at(b.id) {
+                meshes[i] = Some((name.unwrap_or(b.name).to_owned(), slot, pos, idx));
+            }
+        })?;
+        self.body_colors = colors;
+        let meshes: Vec<_> = meshes.into_iter().flatten().collect();
+        let parts: Vec<project3mf::ProjectBody<'_>> = meshes
+            .iter()
+            .map(|(name, slot, pos, idx)| project3mf::ProjectBody { positions: pos, indices: idx, name, slot: *slot })
+            .collect();
+        let mut settings = project3mf::base_settings();
+        for (k, v) in &self.settings {
+            project3mf::set_setting(&mut settings, k, v.clone());
+        }
+        project3mf::write_project_file(&parts, &palette, &settings, path)?;
+        Ok(())
+    }
+
     fn glb(&mut self, bodies: &[ExportBody<'_>], path: &Path) -> Result<(), Failure> {
         let mut entries = Vec::new();
         let palette = self.palette.clone();
@@ -285,6 +318,7 @@ impl Exporter<'_> {
     fn one_body(&mut self, b: &ExportBody<'_>, path: &Path) -> Result<(), Failure> {
         match self.format.as_str() {
             "glb" => self.glb(std::slice::from_ref(b), path),
+            project3mf::FORMAT => self.project(std::slice::from_ref(b), path),
             "stl" | "3mf" => self.merged(std::slice::from_ref(b), path),
             "step" => {
                 step::write_shape(b.shape, path)?;
@@ -408,6 +442,7 @@ fn export_inner(
     } else {
         match ex.format.as_str() {
             "glb" => ex.glb(bodies, Path::new(path))?,
+            project3mf::FORMAT => ex.project(bodies, Path::new(path))?,
             "stl" | "3mf" => ex.merged(bodies, Path::new(path))?,
             "step" => {
                 let stem = Path::new(path)
@@ -482,6 +517,7 @@ pub fn export_built(
         opts: mesh_options(req.get("mesh")),
         palette: req.get("palette").and_then(Value::as_array).cloned().unwrap_or_default(),
         body_colors: req.get("bodyColors").and_then(Value::as_object).cloned().unwrap_or_default(),
+        settings: req.get("settings").and_then(Value::as_object).cloned().unwrap_or_default(),
         warnings: errors.iter().map(builder::FeatureError::wire).collect(),
         document: doc,
     };

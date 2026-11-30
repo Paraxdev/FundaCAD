@@ -152,6 +152,10 @@ fn formats_by_path_and_kind() {
     assert!(ExportFormat::Glb.is_mesh() && !ExportFormat::Glb.takes_unit());
     assert!(ExportFormat::Svg.is_flat() && !ExportFormat::Step.is_mesh());
     assert_eq!(ExportFormat::Step.ext(), "step");
+    assert_eq!(format_of_path("x/y.3mf"), ExportFormat::ThreeMf);
+    let p = ExportFormat::ThreeMfProject;
+    assert!(p.is_mesh() && p.takes_colors() && !p.takes_unit() && !ExportFormat::ThreeMf.takes_colors());
+    assert_eq!((p.ext(), ExportFormat::parse("3mf-project")), ("3mf", Some(p)));
 }
 
 #[test]

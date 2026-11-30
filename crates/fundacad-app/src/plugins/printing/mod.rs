@@ -6,6 +6,7 @@ mod camera;
 mod client;
 mod mapping;
 mod net;
+mod presets;
 mod slicer;
 
 #[cfg(test)]
@@ -498,9 +499,12 @@ impl Printing {
         cx.notify();
     }
 
-    /// printFlow.ts openInOrca: the model as a 3MF in a temp folder, then the slicer started on it.
+    /// printFlow.ts openInOrca: the colour project 3MF in the plugin's staging folder, the user's OrcaSlicer machine
+    /// preset flattened into it when it can be read, then the slicer started on it.
     fn open_in_slicer(&mut self, cx: &mut Context<Self>) {
-        use fundacad_client::transfer::export::{export_fields, scope_from_selection, BodyScope, ExportFormat};
+        use fundacad_client::transfer::export::{
+            export_fields, scope_from_selection, BodyScope, Colors, ExportFormat, ExportSettings,
+        };
         if self.slicing {
             return;
         }
@@ -512,14 +516,19 @@ impl Printing {
         if vp.bodies().is_empty() {
             return fail_toast(cx, i18n::t("printing.slicer.nothing"));
         }
-        let stem = vp.doc().and_then(|d| d.get("name")).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+        let doc = vp.doc();
+        let stem = doc.and_then(|d| d.get("name")).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+        let palette =
+            doc.and_then(|d| d.get("palette")).cloned().unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+        let body_colors = doc.and_then(|d| d.get("bodyColors")).cloned().unwrap_or_else(|| serde_json::json!({}));
+        // One filament without a palette: asking for more makes Orca open a toolchanger preset on a one head printer.
+        let filaments = palette.as_array().map_or(0, Vec::len).clamp(1, 8);
         // The plugin's own folder, as in FundaCAD 1, since a shared temp folder lets another user plant the file.
         let plugin_dir = self.dir.clone();
         let dir =
             plugin_dir.as_ref().map_or_else(|| std::env::temp_dir().join("FundaCAD-slicer"), |d| d.join("staging"));
-        let name = slicer::staging_name(&stem, ExportFormat::ThreeMf.ext());
-        let settings =
-            fundacad_client::transfer::export::ExportSettings { format: ExportFormat::ThreeMf, ..Default::default() };
+        let name = slicer::staging_name(&stem, ExportFormat::ThreeMfProject.ext());
+        let settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
         let start = scope_from_selection(&[], &[], &[], &stem);
         self.slicing = true;
         overlay::toast(cx, Toast::info(i18n::t("printing.slicer.exporting")));
@@ -528,23 +537,32 @@ impl Printing {
             let programs = slicer::programs(plugin_dir.as_deref(), &slicer::SystemDirs::here());
             let path = slicer::staging_path(&dir, &name)
                 .map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
-            let fields = export_fields(&settings, &BodyScope::All, &start, None, &path.to_string_lossy(), None);
+            let datadir = slicer::datadir(plugin_dir.as_deref(), dirs::config_dir().as_deref()).unwrap_or_default();
+            let presets = presets::project_settings(&datadir, filaments)
+                .inspect_err(|e| log::warn!("printing: slicer presets not flattened: {e}"))
+                .ok();
+            let colors = Some(Colors { palette: &palette, body_colors: &body_colors });
+            let mut fields = export_fields(&settings, &BodyScope::All, &start, None, &path.to_string_lossy(), colors);
+            if let Some(p) = &presets {
+                fields.insert("settings".into(), serde_json::Value::Object(p.iter().cloned().collect()));
+            }
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
             let written = fundacad_client::transfer::export::written_paths(&result);
             let model = written.first().map_or(path, PathBuf::from);
             let program =
                 slicer::launch(&programs, &model).map_err(|why| tr!("printing.slicer.launchFailed", reason = &why))?;
-            Ok::<_, String>((program, model))
+            Ok::<_, String>((program, model, presets.is_some()))
         });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.slicing = false;
                 match out {
-                    Ok((program, model)) => {
+                    Ok((program, model, preset)) => {
                         log::info!("printing: started {} on {}", program.display(), model.display());
                         let name = program.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                        overlay::toast(cx, Toast::info(tr!("printing.slicer.opened", program = &name)));
+                        let key = if preset { "printing.slicer.openedPreset" } else { "printing.slicer.opened" };
+                        overlay::toast(cx, Toast::info(tr!(key, program = &name)));
                     }
                     Err(line) => fail_toast(cx, line),
                 }
