@@ -16,6 +16,8 @@ pub struct RefQuad {
     pub hash: String,
     pub corners: [Vec3; 4],
     pub opacity: f32,
+    /// The selection's outline colour, linear, on the selected image.
+    pub highlight: Option<[f32; 4]>,
     pub pixels: Option<Arc<Rgba>>,
 }
 
@@ -24,6 +26,7 @@ impl PartialEq for RefQuad {
         self.hash == o.hash
             && self.corners == o.corners
             && self.opacity == o.opacity
+            && self.highlight == o.highlight
             && self.pixels.is_some() == o.pixels.is_some()
     }
 }
@@ -40,11 +43,14 @@ pub struct QuadVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
     pub alpha: f32,
+    /// The outline colour, with alpha 0 on an image not selected.
+    pub highlight: [f32; 4],
 }
 
 /// The two triangles of a quad whose corners match `UVS`.
 pub fn triangles(q: &RefQuad) -> [QuadVertex; 6] {
-    [0, 1, 2, 0, 2, 3].map(|i| QuadVertex { position: q.corners[i].into(), uv: UVS[i], alpha: q.opacity })
+    let highlight = q.highlight.unwrap_or([0.0; 4]);
+    [0, 1, 2, 0, 2, 3].map(|i| QuadVertex { position: q.corners[i].into(), uv: UVS[i], alpha: q.opacity, highlight })
 }
 
 pub struct RefGpu {
@@ -107,7 +113,7 @@ impl RefGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<QuadVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32x4],
                 })],
             },
             primitive: wgpu::PrimitiveState::default(),
