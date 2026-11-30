@@ -132,6 +132,27 @@ pub fn verdict(sf: Option<f64>, place: Option<PeakPlace>, margin: f64, marked: b
     Verdict { level: Level::Holds, headline: format!("{holds} {about}x safe."), detail }
 }
 
+/// The weakest spot's pin in the view.
+pub fn weak_spot_label(sf: Option<f64>) -> String {
+    let Some(sf) = sf.filter(|s| s.is_finite()) else { return "Weakest".into() };
+    if sf >= 1. {
+        return format!("Weakest, {}x safe", about_factor(sf, true));
+    }
+    match overload(sf) {
+        Over::Pct(p) => format!("Weakest, {p}% over"),
+        Over::Factor(f) => format!("Weakest, {f}x over"),
+    }
+}
+
+/// A probe's readout: stress in MPa, deflection in the display unit.
+pub fn probe_label(von_mises: f64, deflection: Option<f64>, unit: Unit) -> String {
+    let vm = format!("{} MPa", display_round(von_mises) + 0.);
+    match deflection {
+        Some(d) => format!("{vm}, {}", fmt_length(d, unit)),
+        None => vm,
+    }
+}
+
 /// How far the part bends. `scale` is how the view draws it, None while the view draws no bend.
 pub fn deflection_note(max_mm: Option<f64>, unit: Unit, scale: Option<f64>) -> Option<String> {
     let max = max_mm.filter(|m| m.is_finite())?;
