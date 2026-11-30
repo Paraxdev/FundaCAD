@@ -1,0 +1,279 @@
+//! Where a drag takes hold of the view, after FundaCAD 1's navigator anchors: an orbit turns about the model under the
+//! press, a pan keeps the point it grabbed under the cursor.
+
+use glam::{Vec2, Vec3};
+use gpui::*;
+
+use super::scene::bodies_box;
+use super::{Nav, Viewport};
+use crate::selection::Pick;
+use crate::settings;
+
+const PIVOT_KEY: &str = "orbitPivot";
+
+/// FundaCAD 1's orbit pivot preference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PivotPref {
+    /// The model under the cursor.
+    #[default]
+    Auto,
+    Origin,
+    /// The centre of the selection, under the cursor while nothing is selected.
+    Selection,
+}
+
+impl PivotPref {
+    pub fn parse(v: Option<&str>) -> Self {
+        match v {
+            Some("origin") => PivotPref::Origin,
+            Some("selection") => PivotPref::Selection,
+            _ => PivotPref::Auto,
+        }
+    }
+}
+
+/// Probe offsets as shares of the view height, two rings of eight with the outer turned half a step, inner first.
+pub fn ring() -> impl Iterator<Item = Vec2> {
+    (0..16).map(|i| {
+        let (r, a) = if i < 8 { (0.08, i as f32) } else { (0.2, i as f32 - 7.5) };
+        let a = a * std::f32::consts::FRAC_PI_4;
+        Vec2::new(a.cos(), a.sin()) * r
+    })
+}
+
+/// Where a ray from `o` along `d` enters the box, its distance along the ray, None when it misses or starts inside.
+pub fn box_entry(o: Vec3, d: Vec3, (min, max): (Vec3, Vec3)) -> Option<f32> {
+    let (mut lo, mut hi) = (f32::NEG_INFINITY, f32::INFINITY);
+    for k in 0..3 {
+        if d[k].abs() < 1e-15 {
+            if o[k] < min[k] || o[k] > max[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((min[k] - o[k]) / d[k], (max[k] - o[k]) / d[k]);
+        lo = lo.max(a.min(b));
+        hi = hi.min(a.max(b));
+    }
+    (lo <= hi && lo > 0.0).then_some(lo)
+}
+
+pub(super) struct NavDrag {
+    pub kind: Nav,
+    from: Point<Pixels>,
+    last: Point<Pixels>,
+    /// An orbit waits for the press to travel, a press that does not is the right click menu.
+    started: bool,
+    pivot: Option<Vec3>,
+    grab: Option<Vec3>,
+}
+
+impl NavDrag {
+    pub fn new(kind: Nav, at: Point<Pixels>) -> Self {
+        Self { kind, from: at, last: at, started: false, pivot: None, grab: None }
+    }
+}
+
+impl Viewport {
+    fn view_size(&self) -> Vec2 {
+        let s = self.bounds.size;
+        Vec2::new(s.width.as_f32().max(1.0), s.height.as_f32().max(1.0))
+    }
+
+    fn ray_local(&self, at: Vec2) -> (Vec3, Vec3) {
+        self.ray_at(self.bounds.origin + point(px(at.x), px(at.y)))
+    }
+
+    fn on_ray(&self, (o, d): (Vec3, Vec3), depth: f32) -> Vec3 {
+        let eye = self.camera.eye();
+        let fwd = (self.camera.target - eye).normalize_or_zero();
+        o + d * ((depth - self.camera.depth(o)) / d.dot(fwd).max(1e-6))
+    }
+
+    fn ortho(&self) -> bool {
+        super::display::projection().ortho_for(&self.camera)
+    }
+
+    /// The model hits around `at`, inner ring first: the first one found and the least depth of all.
+    fn probe(&self, at: Vec2) -> Option<(Vec3, f32)> {
+        let size = self.view_size();
+        let mut found: Option<(Vec3, f32)> = None;
+        for off in ring() {
+            let p = at + off * size.y;
+            if p.x < 0.0 || p.y < 0.0 || p.x > size.x || p.y > size.y {
+                continue;
+            }
+            let (o, d) = self.ray_local(p);
+            let Some(hit) = self.pick_ray(o, d) else { continue };
+            let depth = self.camera.depth(hit.point);
+            if !self.ortho() && depth <= 0.0 {
+                continue;
+            }
+            found = Some(match found {
+                Some((first, least)) => (first, least.min(depth)),
+                None => (hit.point, depth),
+            });
+        }
+        found
+    }
+
+    /// The open sketch's plane, else the ground while the grid shows, within twice the eye distance.
+    fn plane_depth(&self, (o, d): (Vec3, Vec3)) -> Option<f32> {
+        let (origin, n) = match &self.sketch {
+            Some(e) => (e.plane.origin.as_vec3(), e.plane.n.as_vec3()),
+            None if self.display.shows(super::display::OverlayKind::Grid) => (Vec3::ZERO, Vec3::Z),
+            None => return None,
+        };
+        let denom = n.dot(d);
+        if denom.abs() <= 1e-9 {
+            return None;
+        }
+        let t = n.dot(origin - o) / denom;
+        let depth = self.camera.depth(o + d * t);
+        (t > 0.0 && depth <= 2.0 * self.camera.distance && (self.ortho() || depth > 0.0)).then_some(depth)
+    }
+
+    fn selection_centre(&self) -> Option<Vec3> {
+        let mut points: Vec<Vec3> = Vec::new();
+        for p in &self.picking.selection.picks {
+            match p {
+                Pick::Face { point, .. } => points.push(Vec3::from(*point)),
+                Pick::Edge { mid, .. } => points.push(Vec3::from(*mid)),
+                Pick::Body { body } => {
+                    let found = self.scene.bodies.iter().find(|b| b.source.id == *body);
+                    if let Some((lo, hi)) = found.and_then(|b| bodies_box([&*b.source])) {
+                        points.extend([lo, hi]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        super::scene::span(points.into_iter()).map(|(lo, hi)| (lo + hi) * 0.5)
+    }
+
+    /// FundaCAD 1's orbitPivot: the preference, then the model under the pixel, the nearest model around it, the
+    /// content's centre while it is on screen, and last the target.
+    pub(super) fn orbit_pivot(&self, at: Point<Pixels>) -> Vec3 {
+        let pref = PivotPref::parse(settings::read::<String>(PIVOT_KEY).as_deref());
+        match pref {
+            PivotPref::Origin => return Vec3::ZERO,
+            PivotPref::Selection => {
+                if let Some(c) = self.selection_centre() {
+                    return c;
+                }
+            }
+            PivotPref::Auto => {}
+        }
+        let at = self.local(at);
+        let (o, d) = self.ray_local(at);
+        if let Some(hit) = self.pick_ray(o, d) {
+            return hit.point;
+        }
+        if let Some((nearest, _)) = self.probe(at) {
+            return nearest;
+        }
+        if let Some((lo, hi)) = self.scene.aabb() {
+            let c = (lo + hi) * 0.5;
+            let size = self.view_size();
+            let in_front = self.ortho() || self.camera.depth(c) > 0.0;
+            if let Some(s) = self.camera.pixel(c, size).filter(|_| in_front) {
+                if s.cmpge(Vec2::ZERO).all() && s.cmple(size).all() {
+                    return c;
+                }
+            }
+        }
+        self.camera.target
+    }
+
+    /// FundaCAD 1's zoomAnchor, what a pan takes hold of: the model under the pixel, the sketch plane or the ground,
+    /// the nearest model depth around it, where the ray enters the content, and last the target's depth.
+    pub(super) fn pan_grab(&self, at: Point<Pixels>) -> Vec3 {
+        let at = self.local(at);
+        let ray = self.ray_local(at);
+        if let Some(hit) = self.pick_ray(ray.0, ray.1) {
+            return hit.point;
+        }
+        if let Some(depth) = self.plane_depth(ray) {
+            return self.on_ray(ray, depth);
+        }
+        if let Some((_, least)) = self.probe(at) {
+            return self.on_ray(ray, least);
+        }
+        let entry = self.scene.aabb().and_then(|b| box_entry(ray.0, ray.1, b));
+        match entry.map(|t| ray.0 + ray.1 * t).filter(|p| self.ortho() || self.camera.depth(*p) > 0.0) {
+            Some(p) => p,
+            None => self.on_ray(ray, self.camera.distance),
+        }
+    }
+
+    /// A move while the right or middle button drives the view. False once the button is no longer held.
+    pub(super) fn nav_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        let Some(mut drag) = self.nav.take() else { return false };
+        let held = match drag.kind {
+            Nav::Orbit => event.pressed_button == Some(MouseButton::Right),
+            Nav::Pan => matches!(event.pressed_button, Some(MouseButton::Right | MouseButton::Middle)),
+        };
+        if !held {
+            return true;
+        }
+        self.right.moved(event.position);
+        let pan = drag.kind == Nav::Pan || event.modifiers.shift;
+        if !pan && !drag.started && !Self::dragged(drag.from, event.position) {
+            self.nav = Some(drag);
+            return true;
+        }
+        drag.started = true;
+        let delta = self.local(event.position) - self.local(drag.last);
+        let size = self.view_size();
+        if pan {
+            drag.pivot = None;
+            let from = drag.last;
+            let grab = *drag.grab.get_or_insert_with(|| self.pan_grab(from));
+            let cursor = self.local(event.position);
+            self.motion.goal(&self.camera).pan_to(grab, cursor, size);
+        } else if !self.sketch_locked() {
+            drag.grab = None;
+            let from = drag.last;
+            let pivot = *drag.pivot.get_or_insert_with(|| self.orbit_pivot(from));
+            self.motion.goal(&self.camera).orbit_about(pivot, delta, size.y);
+        }
+        drag.last = event.position;
+        self.nav = Some(drag);
+        cx.notify();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{box_entry, ring, PivotPref};
+    use glam::{Vec2, Vec3};
+
+    #[test]
+    fn the_probe_rings_are_sixteen_inner_first() {
+        let r: Vec<Vec2> = ring().collect();
+        assert_eq!(r.len(), 16);
+        assert!(r[..8].iter().all(|p| (p.length() - 0.08).abs() < 1e-6));
+        assert!(r[8..].iter().all(|p| (p.length() - 0.2).abs() < 1e-6));
+        let turned = r[8].y.atan2(r[8].x);
+        assert!((turned - std::f32::consts::FRAC_PI_8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_ray_enters_a_box_on_its_near_side() {
+        let b = (Vec3::splat(-1.0), Vec3::splat(1.0));
+        let t = box_entry(Vec3::new(0.0, 0.0, 10.0), -Vec3::Z, b).unwrap();
+        assert!((t - 9.0).abs() < 1e-6);
+        assert!(box_entry(Vec3::new(5.0, 0.0, 10.0), -Vec3::Z, b).is_none());
+        assert!(box_entry(Vec3::ZERO, -Vec3::Z, b).is_none(), "a ray starting inside does not enter");
+        assert!(box_entry(Vec3::new(0.0, 0.0, 10.0), Vec3::Z, b).is_none(), "nor one pointing away");
+    }
+
+    #[test]
+    fn the_pivot_preference_reads_fundacad_1s_names() {
+        assert_eq!(PivotPref::parse(Some("origin")), PivotPref::Origin);
+        assert_eq!(PivotPref::parse(Some("selection")), PivotPref::Selection);
+        assert_eq!(PivotPref::parse(Some("auto")), PivotPref::Auto);
+        assert_eq!(PivotPref::parse(None), PivotPref::Auto);
+    }
+}

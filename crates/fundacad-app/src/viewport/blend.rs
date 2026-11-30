@@ -266,7 +266,7 @@ impl Viewport {
         (c.w > 1e-6).then(|| Vec2::new((c.x / c.w + 1.0) * 0.5 * w, (1.0 - c.y / c.w) * 0.5 * h))
     }
 
-    fn local(&self, position: Point<Pixels>) -> Vec2 {
+    pub(super) fn local(&self, position: Point<Pixels>) -> Vec2 {
         let l = position - self.bounds.origin;
         Vec2::new(l.x.as_f32(), l.y.as_f32())
     }

@@ -54,6 +54,8 @@ pub struct Inspecting {
     pub section_face: bool,
     /// What Isolate kept, on only while the eyes still match it, see `Viewport::isolated`.
     pub isolate: Option<Vec<String>>,
+    /// The view before Isolate framed what it kept, and the view it framed.
+    isolate_view: Option<(super::Camera, super::Camera)>,
     pub shade: Shade,
     memo: sums::Memo,
     pub asked: Option<(Card, Asked)>,
@@ -74,6 +76,15 @@ impl Inspecting {
     pub fn opened(doc: Option<&Map<String, Value>>) -> Self {
         Self { section: doc.and_then(section::read), ..Self::default() }
     }
+}
+
+/// The same pose to within what easing leaves.
+pub fn same_view(a: &super::Camera, b: &super::Camera) -> bool {
+    let len = a.distance.max(1e-6) * 1e-3;
+    (a.distance - b.distance).abs() <= len
+        && a.target.distance(b.target) <= len
+        && (super::motion::wrap(a.yaw - b.yaw)).abs() < 1e-3
+        && (a.pitch - b.pitch).abs() < 1e-3
 }
 
 /// Measure's picks after one more: a third starts over.
@@ -152,6 +163,7 @@ impl Viewport {
     /// Isolate `keep`, or with None show every body, as one eye step in the document like the Items browser's.
     pub fn set_isolate(&mut self, keep: Option<Vec<String>>, cx: &mut Context<Self>) {
         let eyes = self.body_eyes();
+        let kept = keep.as_ref().and_then(|k| super::scene::bodies_box(self.built.iter().filter(|b| k.contains(&b.id)).map(|b| &**b)));
         let (changes, label) = match &keep {
             Some(keep) => (items::show_only(&eyes, keep), "rail.isolate"),
             None => (items::all(eyes.into_keys(), true), "command.showAllBodies"),
@@ -163,8 +175,36 @@ impl Viewport {
             move |d| items::set_visibility(d, items::Category::Bodies, &changes, &Default::default()),
             cx,
         );
-        if let Err(why) = edited {
-            log::info!("isolate was not applied: {why}");
+        match edited {
+            Err(why) => log::info!("isolate was not applied: {why}"),
+            Ok(_) => match kept {
+                Some(b) => self.frame_isolated(b, cx),
+                None => self.isolate_ended(cx.reduce_motion()),
+            },
+        }
+    }
+
+    /// As FundaCAD 1's isolateCamera: Isolate frames what it keeps, remembering the view it came from.
+    fn frame_isolated(&mut self, b: (Vec3, Vec3), cx: &mut Context<Self>) {
+        let from = self.motion.heading().unwrap_or(&self.camera).clone();
+        let framed = self.framing(from.clone(), b);
+        let before = self.inspect.isolate_view.take().map_or(from, |(before, _)| before);
+        self.inspect.isolate_view = Some((before, framed.clone()));
+        self.fly_to(framed, cx);
+    }
+
+    /// Ending Isolate puts the view back, unless it was moved since Isolate framed it.
+    fn isolate_ended(&mut self, reduce: bool) {
+        let Some((before, framed)) = self.inspect.isolate_view.take() else { return };
+        if same_view(self.motion.heading().unwrap_or(&self.camera), &framed) {
+            self.motion.fly(&mut self.camera, before, reduce);
+        }
+    }
+
+    /// Isolate also ends when an undo or an eye shows another body, this frame notices.
+    pub(super) fn isolate_watch(&mut self, reduce: bool) {
+        if self.inspect.isolate_view.is_some() && self.isolated().is_none() {
+            self.isolate_ended(reduce);
         }
     }
 
