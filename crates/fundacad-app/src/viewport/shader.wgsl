@@ -14,6 +14,7 @@ struct Uniforms {
   grid_major: vec4<f32>,
   edge_faint: vec4<f32>,
   line: vec4<f32>,
+  light: vec4<f32>,
 }
 
 struct Body {
@@ -199,7 +200,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (u.look.z > 0.5) {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
-    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7;
+    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7 * u.light.x;
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }
@@ -210,7 +211,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   let half_dir = normalize(key + view_dir);
   let spec = pow(max(dot(n, half_dir), 0.0), 48.0) * 0.35;
   let rim = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0) * 0.15;
-  return vec4<f32>(encode(base * (hemi + diffuse) + vec3<f32>(spec + rim)), alpha);
+  return vec4<f32>(encode((base * (hemi + diffuse) + vec3<f32>(spec + rim)) * u.light.x), alpha);
 }
 
 @fragment

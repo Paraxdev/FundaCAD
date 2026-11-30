@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod tests;
 pub mod units;
-mod widgets;
+pub(super) mod widgets;
 
 use std::time::{Duration, Instant};
 
