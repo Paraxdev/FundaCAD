@@ -9,6 +9,7 @@ mod rebind_tests;
 #[cfg(test)]
 mod sketch_keys_tests;
 #[cfg(test)]
+#[path = "keymap_tests.rs"]
 mod tests;
 
 use std::rc::Rc;

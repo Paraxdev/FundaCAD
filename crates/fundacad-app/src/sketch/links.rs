@@ -79,4 +79,5 @@ impl Editor {
 }
 
 #[cfg(test)]
+#[path = "links_tests.rs"]
 mod tests;

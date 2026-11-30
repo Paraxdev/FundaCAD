@@ -8,6 +8,7 @@ pub mod manifest;
 mod printing;
 mod screws;
 #[cfg(test)]
+#[path = "host_tests.rs"]
 mod tests;
 
 use std::collections::BTreeSet;

@@ -3,6 +3,7 @@
 //! push's, and letting go records one undo step. Dragging a fillet or chamfer face resizes that feature.
 
 #[cfg(test)]
+#[path = "edge_blend_tests.rs"]
 mod tests;
 
 use glam::{Vec2, Vec3};

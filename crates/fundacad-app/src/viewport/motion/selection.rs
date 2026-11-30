@@ -83,4 +83,5 @@ impl Blend {
 }
 
 #[cfg(test)]
+#[path = "selection_fade_tests.rs"]
 mod tests;

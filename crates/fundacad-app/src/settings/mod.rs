@@ -2,6 +2,7 @@
 //! writes its key, so a key this build does not know is kept as it was.
 
 #[cfg(test)]
+#[path = "store_tests.rs"]
 mod tests;
 
 use std::ffi::OsString;

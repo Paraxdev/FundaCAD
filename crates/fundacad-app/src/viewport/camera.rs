@@ -4,8 +4,12 @@ use std::f32::consts::TAU;
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 #[cfg(test)]
+#[path = "camera_tests.rs"]
 mod tests;
 
+/// The direction FundaCAD 1's HOME_EYE (80, -120, 90) looks from.
+pub const HOME_YAW: f32 = -0.982_793_7;
+pub const HOME_PITCH: f32 = 0.557_907_04;
 pub(super) const PITCH_LIMIT: f32 = 1.55;
 /// FundaCAD 1's field of view preference, vertical degrees.
 pub const FOV_MIN: f32 = 15.0;
@@ -66,7 +70,7 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { target: Vec3::ZERO, yaw: -0.9, pitch: 0.55, distance: 3.2 }
+        Self { target: Vec3::ZERO, yaw: HOME_YAW, pitch: HOME_PITCH, distance: 3.2 }
     }
 }
 
@@ -180,6 +184,63 @@ impl Camera {
         let under_cursor = self.target + right * (ndc.x * half_h * aspect) + up * (ndc.y * half_h);
         self.target = under_cursor + (self.target - under_cursor) * factor;
         self.distance = (self.distance * factor).clamp(1e-3, 1e5);
+    }
+
+    /// Whether the box lies wholly outside the view: every corner past the same side of the frustum, or behind the
+    /// eye, as FundaCAD 1's boxOffScreen.
+    pub fn box_off_screen(&self, min: Vec3, max: Vec3, aspect: f32) -> bool {
+        let eye = self.eye();
+        let view = self.view();
+        let (right, up) = (view.row(0).truncate(), view.row(1).truncate());
+        let forward = -view.row(2).truncate();
+        let a = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
+        let (t, ortho) = (half_tan(), self.ortho_now());
+        let mut out = [0u8; 5];
+        for i in 0..8 {
+            let c = Vec3::select(glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0), max, min) - eye;
+            let z = c.dot(forward);
+            let hy = if ortho { self.distance * t } else { z * t };
+            let (x, y) = (c.dot(right), c.dot(up));
+            out[0] += u8::from(x < -hy * a);
+            out[1] += u8::from(x > hy * a);
+            out[2] += u8::from(y < -hy);
+            out[3] += u8::from(y > hy);
+            out[4] += u8::from(!ortho && z <= 0.0);
+        }
+        out.contains(&8)
+    }
+
+    /// Moves the target to `depth` along the view axis without changing the image, FundaCAD 1's reseat. Orthographic
+    /// keeps its size, which here is the distance. False when the depth is refused.
+    pub fn reseat(&mut self, depth: f32) -> bool {
+        if !(depth.is_finite() && (1e-3..=1e5).contains(&depth)) {
+            return false;
+        }
+        let eye = self.eye();
+        self.target = eye - (eye - self.target) / self.distance * depth;
+        if !self.ortho_now() {
+            self.distance = depth;
+        }
+        true
+    }
+
+    /// Puts a target that wandered out of the model's ball, `centre` and `radius` times 1.5, back along the view axis
+    /// to where the axis crosses the ball nearest the current depth, as FundaCAD 1's contain.
+    pub fn contain(&mut self, centre: Vec3, radius: f32) {
+        let r = radius.max(1e-9) * 1.5;
+        if self.target.distance(centre) <= r {
+            return;
+        }
+        let dc = self.depth(centre);
+        let eye = self.eye();
+        let forward = (self.target - eye).normalize_or_zero();
+        let off = (eye + forward * dc).distance(centre);
+        let mut depth = dc;
+        if off < r {
+            let h = (r * r - off * off).sqrt();
+            depth = if (dc - h - self.distance).abs() < (dc + h - self.distance).abs() { dc - h } else { dc + h };
+        }
+        self.reseat(depth.max(1e-3));
     }
 
     /// Frames a bounding sphere.

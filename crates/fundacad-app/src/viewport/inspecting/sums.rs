@@ -12,6 +12,7 @@ use crate::viewport::scene::Body;
 use crate::viewport::Viewport;
 
 #[cfg(test)]
+#[path = "sums_tests.rs"]
 mod tests;
 
 #[derive(Clone)]

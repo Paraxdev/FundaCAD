@@ -7,6 +7,7 @@ mod folders_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
+#[path = "recent_examples_tests.rs"]
 mod tests;
 #[cfg(test)]
 mod welcome_tests;
@@ -29,11 +30,11 @@ use list::{Entry, Sort};
 
 use crate::files::recent;
 use crate::i18n::{self, t, tr, Label};
-use crate::motion::{hover_bg, Transition};
+use crate::motion::{hover_bg, mix, Transition};
 use crate::shell::modal::button;
 use crate::theme::{
-    Mode, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, S_0, S_1, S_2, S_3,
-    S_4, S_5, W_SEMIBOLD,
+    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, S_0, S_1, S_2,
+    S_3, S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::{icon, icon_button, solid_card, text};
 
@@ -644,11 +645,12 @@ fn empty_line(t: &Theme, line: String) -> Div {
     text(t, FS_SMALL).px(px(S_5)).py(px(S_3)).text_color(t.text_dim).child(line)
 }
 
-fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, active: bool) -> Stateful<Div> {
+fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, active: bool) -> Transition<Stateful<Div>> {
+    let id = id.into();
     let ink = if active { t.accent_hot } else { t.text };
-    let hover = t.hover_wash;
-    text(t, FS_SMALL)
-        .id(id)
+    let (hover, wash) = (t.hover_wash, t.accent_wash);
+    let el = text(t, FS_SMALL)
+        .id(id.clone())
         .flex()
         .items_center()
         .gap(px(S_2))
@@ -659,10 +661,11 @@ fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, acti
         .min_w_0()
         .cursor_pointer()
         .text_color(ink)
-        .when(active, |d| d.bg(t.accent_wash).font_weight(W_SEMIBOLD))
-        .when(!active, |d| d.hover(move |s| s.bg(hover)))
+        .when(active, |d| d.font_weight(W_SEMIBOLD))
         .child(icon(glyph, 14., ink))
-        .child(div().min_w_0().truncate().child(label))
+        .child(div().min_w_0().truncate().child(label));
+    crate::motion::hover(id, el, move |d, m| d.bg(mix(mix(Rgb::TRANSPARENT, hover, m.hover * (1. - m.on)), wash, m.on)))
+        .on(active)
 }
 
 fn nav_heading(t: &Theme, key: &str) -> Div {

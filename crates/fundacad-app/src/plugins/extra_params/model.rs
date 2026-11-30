@@ -3,6 +3,7 @@
 //! `paramExtras`), so a document builds and reads the same in either app.
 
 #[cfg(test)]
+#[path = "model_tests.rs"]
 mod tests;
 
 use fundacad_client::Doc;

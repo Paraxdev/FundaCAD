@@ -30,6 +30,7 @@ mod select;
 mod session;
 mod sketch_box;
 mod sketching;
+pub mod stress_overlay;
 pub mod studio;
 mod undo;
 mod views;
@@ -130,6 +131,13 @@ pub struct Viewport {
     scene: Scene,
     radius: f32,
     fitted: bool,
+    /// The sketch's flat view waits for the flight to the plane to land.
+    flat_pending: bool,
+    /// The way the view looked before the open sketch, and whether the view was navigated since.
+    pre_sketch: Option<(f32, f32)>,
+    sketch_navigated: bool,
+    /// A gesture moved the view since the last flight, so a named view first settles the target.
+    unsettled: bool,
     renderer: Option<Renderer>,
     nav: Option<navigate::NavDrag>,
     bounds: Bounds<Pixels>,
@@ -157,6 +165,7 @@ pub struct Viewport {
     profiles: profiles::Profiles,
     datums: datums::Datums,
     ref_images_state: refimages::RefImages,
+    stress: stress_overlay::StressView,
     picking: select::Picking,
     dwell: dwell::Dwell,
     dwell_timer: Option<Task<()>>,
@@ -200,6 +209,10 @@ impl Viewport {
             scene: Scene::default(),
             radius: 1.0,
             fitted: false,
+            flat_pending: false,
+            pre_sketch: None,
+            sketch_navigated: false,
+            unsettled: false,
             renderer: None,
             nav: None,
             bounds: Bounds::default(),
@@ -224,6 +237,7 @@ impl Viewport {
             profiles: Default::default(),
             datums: Default::default(),
             ref_images_state: Default::default(),
+            stress: Default::default(),
             picking: Default::default(),
             dwell: Default::default(),
             dwell_timer: None,
@@ -279,6 +293,7 @@ impl Viewport {
         self.tool = None;
         self.picking = Default::default();
         self.ref_images_state = Default::default();
+        self.stress = Default::default();
         self.carry = Default::default();
         self.message = None;
         self.rebuild_ms = None;
@@ -606,6 +621,7 @@ impl Viewport {
             sketch_grid: self.sketch_grid(),
             triad,
             ref_images: self.ref_quads(accent),
+            stress: self.stress_draw(),
         }
     }
 
@@ -637,9 +653,14 @@ impl Viewport {
         let now = std::time::Instant::now();
         self.isolate_watch(reduce);
         let moving = self.motion.step(&mut self.camera, now, reduce);
+        display::set_orbiting(self.orbiting());
+        if self.flat_pending && !self.motion.moving() {
+            self.flat_pending = false;
+            display::set_sketch_flat(self.sketch.is_some());
+        }
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
-        self.hover_fade.step(now) | moving | selecting
+        self.hover_fade.step(now) | moving | selecting | self.stress.playing()
     }
 
     /// Makes or remakes the renderer whenever GPUI has a new device.
@@ -873,16 +894,21 @@ impl Viewport {
     }
 
     fn zoom(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(20.));
+        if !self.nav_input_open() {
+            return;
+        }
         let nav = crate::prefs::navigation::current();
-        if nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control) {
+        let touchpad = nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
+        let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
+        let delta = event.delta.pixel_delta(line);
+        if touchpad {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.bounds.size.height.as_f32();
             if nav.pans(event.modifiers.shift) {
                 self.motion.goal(&self.camera).pan(d, height);
             } else if !self.sketch_locked() {
                 let pivot = self.orbit_pivot(event.position);
-                self.motion.goal(&self.camera).orbit_about(pivot, d, height);
+                self.motion.orbit_about(&self.camera, pivot, d, height);
             }
             cx.notify();
             return;
@@ -891,6 +917,9 @@ impl Viewport {
     }
 
     fn zoom_by(&mut self, log: f32, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.nav_input_open() {
+            return;
+        }
         let b = self.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
         let local = position - b.origin;
@@ -966,6 +995,8 @@ impl Render for Viewport {
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.nav = None;
+                    display::set_orbiting(this.orbiting());
+                    cx.notify();
                     if !this.gesture_up(e.position, cx) {
                         this.right_up(e.position, cx);
                     }

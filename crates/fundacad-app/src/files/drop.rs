@@ -2,6 +2,7 @@
 //! opens through the unsaved changes guard, the rest are named in a toast.
 
 #[cfg(test)]
+#[path = "drop_tests.rs"]
 mod tests;
 
 use std::path::{Path, PathBuf};

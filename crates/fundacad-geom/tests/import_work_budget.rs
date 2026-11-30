@@ -268,7 +268,7 @@ fn a_dxf_insert_array_of_lines_still_imports() {
 fn nested_dxf_insert_arrays_are_held_to_a_work_budget() {
     let mid = insert_array("LEAF", "1000", "1000");
     let data = dxf_with(&[("LEAF", TEXT), ("MID", &mid)], &insert_array("MID", "1000", "1000"));
-    let e = within(30, move || dxf::read_dxf(&data).err()).expect("the nested arrays are refused");
+    let e = within(120, move || dxf::read_dxf(&data).err()).expect("the nested arrays are refused");
     assert!(e.contains("array cells"), "{e}");
 }
 

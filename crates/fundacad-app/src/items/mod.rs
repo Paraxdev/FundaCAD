@@ -759,4 +759,5 @@ pub const GLYPHS: [&str; 9] =
     ["origin", "plane", "datumPoint", "datumAxis", "body", "element", "assembly", "mechanism", "sketch"];
 
 #[cfg(test)]
+#[path = "browser_tests.rs"]
 mod tests;

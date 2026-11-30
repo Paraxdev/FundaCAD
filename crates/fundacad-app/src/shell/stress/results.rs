@@ -1,5 +1,5 @@
 //! FundaCAD 1's StressResultsStep.vue and StressVerdict.vue, as text: the verdict, the key rows, Details and warnings.
-//! The colours, the legend, the bent shape and the probe come with the view's part.
+//! The colours, the legend and the bent shape are view.rs, the probe comes later.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -47,6 +47,7 @@ impl StressPanel {
             );
         }
 
+        // Note: not marked till the weak spot's pin is drawn (slice 2b), or the verdict would point at nothing.
         let v = verdict(r.safety, r.peak_place, SAFE_MARGIN, false);
         let (rule, head) = match v.level {
             Level::Holds => (t.ok, t.text),
@@ -54,7 +55,7 @@ impl StressPanel {
             Level::Fails => (t.error, t.error.mix(0.6, t.text)),
             Level::None => (t.control_edge, t.text),
         };
-        let bend = deflection_note(r.max_deflection, unit(), None);
+        let bend = deflection_note(r.max_deflection, unit(), self.drawn.deform.map(|d| d.scale));
         col = col.child(fade(
             div()
                 .flex()
@@ -71,6 +72,7 @@ impl StressPanel {
         if let Some(ran) = &self.ran {
             col = col.child(fade(text(t, FS_SMALL).text_color(t.text_mute).child(ran.setup.summary())));
         }
+        col = col.child(self.view_rows(t, model_changed, cx));
 
         for (k, val) in &r.rows {
             let yields = k == "Safety factor" && r.yields;

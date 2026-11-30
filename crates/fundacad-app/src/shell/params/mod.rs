@@ -219,18 +219,22 @@ fn section(t: &Theme, label: &str) -> Div {
 }
 
 impl ParamsPanel {
-    fn input(&self, t: &Theme, key: &Key, stale: bool, window: &Window, cx: &App) -> Div {
+    fn input(
+        &self,
+        t: &Theme,
+        key: &Key,
+        stale: bool,
+        window: &Window,
+        cx: &App,
+    ) -> crate::motion::Transition<Stateful<Div>> {
         let field = self.fields.get(key);
         let focused = field.is_some_and(|f| f.input.focus_handle(cx).is_focused(window));
-        let edge = if self.notes.problems.contains_key(key) {
-            t.error
-        } else if focused {
-            t.accent
-        } else {
-            t.control_edge
-        };
+        let problem = self.notes.problems.contains_key(key);
+        let (rest, lit) = if problem { (t.error, t.error) } else { (t.control_edge, t.accent) };
         let colour = if stale { t.warn } else { t.text };
-        div()
+        let id = SharedString::from(format!("param-field:{key:?}"));
+        let el = div()
+            .id(id.clone())
             .h(px(FIELD_H))
             .min_w_0()
             .px(px(S_2))
@@ -239,7 +243,6 @@ impl ParamsPanel {
             .rounded(px(R_MD))
             .bg(t.field_bg)
             .border_1()
-            .border_color(edge)
             .when_some(field, |d, f| {
                 d.child(
                     Input::new(&f.input)
@@ -250,7 +253,8 @@ impl ParamsPanel {
                         .text_color(colour)
                         .p_0(),
                 )
-            })
+            });
+        crate::motion::toggle(id, focused, el, move |d, m| d.border_color(crate::motion::mix(rest, lit, m.on)))
     }
 
     /// The value cell: what a typed expression comes to, else the stored value.
@@ -289,8 +293,9 @@ impl ParamsPanel {
                 .border_color(transparent_black())
                 .truncate()
                 .text_color(t.text_dim)
-                .child(drives.clone()),
-            None => self.input(t, &key(Col::Comment), false, window, cx).flex_1(),
+                .child(drives.clone())
+                .into_any_element(),
+            None => self.input(t, &key(Col::Comment), false, window, cx).flex_1().into_any_element(),
         };
         let del = match r.drives {
             Some(_) => div().w(px(DEL_W)).flex_none(),

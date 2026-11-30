@@ -78,4 +78,5 @@ pub fn tooltip(f: &Map<String, Value>, i: usize, m: &Marks) -> String {
 }
 
 #[cfg(test)]
+#[path = "chips_tests.rs"]
 mod tests;

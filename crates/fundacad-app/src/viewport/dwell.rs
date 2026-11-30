@@ -2,6 +2,7 @@
 //! arrival, and once the cursor has rested on it for the hover delay the face or edge under it is what a click takes.
 
 #[cfg(test)]
+#[path = "dwell_tests.rs"]
 mod tests;
 
 use std::time::{Duration, Instant};

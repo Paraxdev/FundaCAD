@@ -123,4 +123,5 @@ pub fn dependents(doc: &Map<String, Value>, gone: &[String]) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[path = "dependency_tests.rs"]
 mod tests;
