@@ -95,4 +95,5 @@ pub fn rows(doc: &Map<String, Value>) -> Rows {
 }
 
 #[cfg(test)]
+#[path = "rows_tests.rs"]
 mod tests;

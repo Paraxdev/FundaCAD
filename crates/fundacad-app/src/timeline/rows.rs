@@ -74,4 +74,5 @@ impl Rows {
 }
 
 #[cfg(test)]
+#[path = "row_selection_tests.rs"]
 mod tests;

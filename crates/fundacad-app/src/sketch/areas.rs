@@ -1,6 +1,7 @@
 //! The closed areas of finished sketches as the view draws them and a click finds them, FundaCAD 1's regionUnder.
 
 #[cfg(test)]
+#[path = "areas_tests.rs"]
 mod tests;
 
 use glam::{DVec2, DVec3, Vec3};

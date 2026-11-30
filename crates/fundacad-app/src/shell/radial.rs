@@ -2,6 +2,7 @@
 //! W key (held picks on release, tapped leaves the ring up to click) and the Alt+right drag the viewport reports.
 
 #[cfg(test)]
+#[path = "radial_tests.rs"]
 mod tests;
 
 use std::cell::RefCell;

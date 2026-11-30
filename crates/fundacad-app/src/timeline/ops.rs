@@ -129,4 +129,5 @@ pub fn note(doc: &Map<String, Value>, id: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "edit_ops_tests.rs"]
 mod tests;
