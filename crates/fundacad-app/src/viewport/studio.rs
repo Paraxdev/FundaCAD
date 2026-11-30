@@ -3,6 +3,7 @@
 //! the live outlines follow the Overlays switch in both workspaces.
 
 #[cfg(test)]
+#[path = "studio_tests.rs"]
 mod tests;
 
 use crate::settings;

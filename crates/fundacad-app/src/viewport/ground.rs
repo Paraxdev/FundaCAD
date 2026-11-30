@@ -2,6 +2,7 @@
 //! one pixel lines fading out toward its edge, and originTriad.ts's muted axis hairlines.
 
 #[cfg(test)]
+#[path = "ground_grid_tests.rs"]
 mod tests;
 
 use glam::Vec3;

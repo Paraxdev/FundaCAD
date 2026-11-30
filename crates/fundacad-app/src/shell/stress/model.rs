@@ -2,6 +2,7 @@
 //! key, and the `stress` request the engine takes from it.
 
 #[cfg(test)]
+#[path = "model_tests.rs"]
 mod tests;
 
 use serde_json::{json, Map, Value};

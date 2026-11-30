@@ -8,6 +8,7 @@ use crate::i18n::t;
 use crate::viewport::scene::SceneBody;
 
 #[cfg(test)]
+#[path = "measure_tests.rs"]
 mod tests;
 
 #[derive(Clone, Debug, PartialEq)]

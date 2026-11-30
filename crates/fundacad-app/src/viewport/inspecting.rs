@@ -368,4 +368,5 @@ impl Viewport {
 mod sums;
 
 #[cfg(test)]
+#[path = "inspecting_tests.rs"]
 mod tests;

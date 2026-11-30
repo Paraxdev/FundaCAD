@@ -308,4 +308,5 @@ fn slider(t: &Theme, frac: f32, set: Rc<dyn Fn(f32, &mut App)>) -> Stateful<Div>
 }
 
 #[cfg(test)]
+#[path = "view_tests.rs"]
 mod tests;

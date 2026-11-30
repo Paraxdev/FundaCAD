@@ -113,6 +113,8 @@ pub enum Rename {
     Body(String),
     Feature(String),
     Element(String),
+    /// A reference image, by its id under `referenceImages`.
+    RefImage(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -757,4 +759,5 @@ pub const GLYPHS: [&str; 9] =
     ["origin", "plane", "datumPoint", "datumAxis", "body", "element", "assembly", "mechanism", "sketch"];
 
 #[cfg(test)]
+#[path = "browser_tests.rs"]
 mod tests;

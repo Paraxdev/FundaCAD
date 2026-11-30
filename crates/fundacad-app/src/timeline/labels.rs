@@ -179,4 +179,5 @@ pub fn stepped(undo: bool, label: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "labels_tests.rs"]
 mod tests;

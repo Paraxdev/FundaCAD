@@ -12,6 +12,7 @@ pub mod props;
 pub mod section;
 
 #[cfg(test)]
+#[path = "solid_helpers_tests.rs"]
 pub(crate) mod tests;
 
 /// One readout line, a name and its value.

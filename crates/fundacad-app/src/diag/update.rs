@@ -2,6 +2,7 @@
 //! above this build's by semver. It only tells, the download page installs.
 
 #[cfg(test)]
+#[path = "update_tests.rs"]
 mod tests;
 
 use std::cmp::Ordering;

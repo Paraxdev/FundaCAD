@@ -60,4 +60,5 @@ impl Viewport {
 }
 
 #[cfg(test)]
+#[path = "visible_tests.rs"]
 mod tests;
