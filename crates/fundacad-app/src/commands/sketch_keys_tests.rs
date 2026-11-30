@@ -27,6 +27,13 @@ fn sketch_mode_reads_fundacad_1_tool_and_constraint_keys() {
         ("N", "perpendicular"),
         ("Shift+P", "parallel"),
         ("Shift+L", "collinear"),
+        ("I", "coincident"),
+        ("G", "tangent"),
+        ("Shift+E", "equal"),
+        ("Shift+C", "concentric"),
+        ("Shift+M", "midpoint"),
+        ("Shift+S", "symmetric"),
+        ("Shift+F", "fix"),
     ];
     for (k, a) in keys {
         assert_eq!(action(k, true), Some(a), "{k}");
@@ -55,4 +62,14 @@ fn a_sketch_key_rebinds_and_clashes_only_with_sketch_rows() {
     assert_eq!(resolve(&rows, &combo("J"), true).map(|r| r.action), Some("parallel"));
     assert_eq!(resolve(&rows, &combo("J"), false).map(|r| r.action), None);
     assert!(rows.iter().any(|r| r.id == line && r.combo == Some(combo("L"))));
+}
+
+#[test]
+fn k_arms_sketch_mirror_and_stays_split_body_outside_a_sketch() {
+    assert_eq!(action("K", true), Some("mirror-sketch"));
+    assert_eq!(action("K", false), Some("split"));
+    let rows = table();
+    let mirror = rows.iter().find(|r| r.action == "mirror-sketch").unwrap();
+    assert_eq!((mirror.context, mirror.combo.clone()), (Ctx::Sketch, Some(combo("K"))));
+    assert_eq!(clash(&rows, &mirror.id, &combo("K")), None);
 }

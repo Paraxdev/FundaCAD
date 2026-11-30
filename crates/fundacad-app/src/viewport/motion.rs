@@ -43,6 +43,18 @@ pub fn zoom_about(cam: &mut Camera, anchor: Vec3, log: f32) {
 
 /// The smooth time of eased gestures, seconds, FundaCAD 1's default.
 pub const SMOOTH_TIME: f32 = 0.125;
+
+static SMOOTH_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SMOOTH_TIME.to_bits());
+
+/// The Navigation preference Smoothing, read by every eased gesture from the next frame on.
+pub fn set_smooth_time(s: f32) {
+    let s = if s.is_finite() { s.clamp(0.0, 0.5) } else { SMOOTH_TIME };
+    SMOOTH_BITS.store(s.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn smooth_time() -> f32 {
+    f32::from_bits(SMOOTH_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// Below this a move reads as a cut rather than a motion.
 const MIN_FLIGHT_S: f32 = 0.18;
 /// A half turn is the worst case, past this the animation becomes a wait.
@@ -122,6 +134,16 @@ struct Spring {
 }
 
 impl Spring {
+    /// `step`, but a smooth time of 0 follows the hand exactly, since the spring divides by it, and drops any speed
+    /// left from a smoothing changed mid gesture so the goal still settles.
+    fn follow(&mut self, x: f32, goal: f32, tau: f32, dt: f32) -> f32 {
+        if tau < 1e-3 {
+            self.v = 0.0;
+            return goal;
+        }
+        self.step(x, goal, tau, dt)
+    }
+
     fn step(&mut self, x: f32, goal: f32, tau: f32, dt: f32) -> f32 {
         let w = 2.0 / tau;
         let y = x - goal;
@@ -163,6 +185,8 @@ pub struct Motion {
     shown: Option<Camera>,
     flight: Option<Flight>,
     springs: [Spring; 6],
+    /// While an orbit eases, the pivot and how far the target still is off the arc about it.
+    pivot: Option<(glam::Vec3, glam::Vec3)>,
     last: Option<Instant>,
     /// Frames drawn in the current motion and their intervals, for the frame time log.
     frames: Vec<f32>,
@@ -175,11 +199,17 @@ impl Motion {
         self.flight.is_some() || self.goal.is_some()
     }
 
+    /// Where the view is heading, a flight's landing or a gesture's goal, None at rest.
+    pub fn heading(&self) -> Option<&Camera> {
+        self.flight.as_ref().map(|f| &f.to).or(self.goal.as_ref())
+    }
+
     fn adopt(&mut self, cam: &Camera) {
         if self.shown.as_ref() != Some(cam) {
             self.goal = None;
             self.flight = None;
             self.springs = Default::default();
+            self.pivot = None;
         }
     }
 
@@ -187,8 +217,18 @@ impl Motion {
     pub fn goal(&mut self, cam: &Camera) -> &mut Camera {
         self.adopt(cam);
         self.flight = None;
+        self.pivot = None;
         self.shown = Some(cam.clone());
         self.goal.get_or_insert_with(|| cam.clone())
+    }
+
+    /// An orbit about `pivot`, eased in angle with the target on the arc about the pivot, so the pivot holds its
+    /// pixel on every frame and not only at the end.
+    pub fn orbit_about(&mut self, cam: &Camera, pivot: glam::Vec3, delta: glam::Vec2, height: f32) {
+        let goal = self.goal(cam);
+        goal.orbit_about(pivot, delta, height);
+        let off = cam.target - goal.target_turned(pivot, cam.yaw, cam.pitch);
+        self.pivot = Some((pivot, off));
     }
 
     /// Flies from `cam` to `to`, or lands at once when the view is already about there or motion is reduced.
@@ -198,6 +238,7 @@ impl Motion {
         let dur = if reduce { 0.0 } else { flight_duration(cam, &to) };
         self.goal = None;
         self.springs = Default::default();
+        self.pivot = None;
         if dur > 0.0 {
             self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur });
         } else {
@@ -214,6 +255,7 @@ impl Motion {
             if let Some(goal) = self.goal.take() {
                 *cam = goal;
                 self.springs = Default::default();
+                self.pivot = None;
                 self.shown = Some(cam.clone());
             }
         }
@@ -238,10 +280,11 @@ impl Motion {
             let s = &mut self.springs;
             let d = goal.distance.max(1e-6);
             let mut settled = true;
+            let tau = smooth_time();
             let mut settle = |spring: &mut Spring, x: &mut f32, to: f32, eps: f32| {
                 // Far from the origin f32 rounds the last step back to a few ulps short of the goal for good.
                 let eps = eps.max(to.abs() * 8.0 * f32::EPSILON);
-                *x = spring.step(*x, to, SMOOTH_TIME, dt);
+                *x = spring.follow(*x, to, tau, dt);
                 if (*x - to).abs() < eps && spring.v.abs() < eps * 100.0 {
                     *x = to;
                     spring.v = 0.0;
@@ -254,12 +297,23 @@ impl Motion {
             settle(&mut s[2], &mut cam.distance, goal.distance, d * SETTLE_SHARE);
             // A fast zoom stopped hard at the clamp can carry the spring past it.
             cam.distance = cam.distance.max(1e-3);
-            settle(&mut s[3], &mut cam.target.x, goal.target.x, d * SETTLE_SHARE);
-            settle(&mut s[4], &mut cam.target.y, goal.target.y, d * SETTLE_SHARE);
-            settle(&mut s[5], &mut cam.target.z, goal.target.z, d * SETTLE_SHARE);
+            match &mut self.pivot {
+                Some((pivot, off)) => {
+                    settle(&mut s[3], &mut off.x, 0.0, d * SETTLE_SHARE);
+                    settle(&mut s[4], &mut off.y, 0.0, d * SETTLE_SHARE);
+                    settle(&mut s[5], &mut off.z, 0.0, d * SETTLE_SHARE);
+                    cam.target = goal.target_turned(*pivot, cam.yaw, cam.pitch) + *off;
+                }
+                None => {
+                    settle(&mut s[3], &mut cam.target.x, goal.target.x, d * SETTLE_SHARE);
+                    settle(&mut s[4], &mut cam.target.y, goal.target.y, d * SETTLE_SHARE);
+                    settle(&mut s[5], &mut cam.target.z, goal.target.z, d * SETTLE_SHARE);
+                }
+            }
             if settled {
                 *cam = goal.clone();
                 self.goal = None;
+                self.pivot = None;
             }
         }
         self.shown = Some(cam.clone());
@@ -373,6 +427,25 @@ impl Ramp {
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_eased_orbit_holds_its_pivot_on_every_frame() {
+        let size = glam::Vec2::new(1000.0, 700.0);
+        let mut cam = Camera { target: glam::Vec3::new(5.0, -3.0, 2.0), distance: 80.0, ..Default::default() };
+        let pivot = glam::Vec3::new(30.0, 12.0, -6.0);
+        let at = cam.pixel(pivot, size).unwrap();
+        let mut m = Motion::default();
+        m.orbit_about(&cam, pivot, glam::Vec2::new(180.0, -60.0), size.y);
+        let t0 = Instant::now();
+        let mut frames = 0;
+        while m.step(&mut cam, t0 + Duration::from_micros(16_667 * frames), false) {
+            let now = cam.pixel(pivot, size).unwrap();
+            assert!(now.distance(at) < 0.05, "frame {frames}: {now} vs {at}");
+            frames += 1;
+            assert!(frames < 600);
+        }
+        assert!(frames > 3, "it eased over {frames} frames");
+    }
+
     fn run(m: &mut Motion, cam: &mut Camera, frames: usize) -> usize {
         let t0 = Instant::now();
         for i in 0..frames {
@@ -381,6 +454,15 @@ mod tests {
             }
         }
         frames
+    }
+
+    #[test]
+    fn no_smoothing_lands_on_the_goal_with_no_speed_left() {
+        let mut s = Spring { v: 0.0 };
+        let x = s.follow(0.0, 1.0, 0.125, 1.0 / 60.0);
+        assert!(x > 0.0 && x < 1.0 && s.v != 0.0);
+        assert_eq!(s.follow(x, 1.0, 0.0, 1.0 / 60.0), 1.0);
+        assert_eq!(s.v, 0.0);
     }
 
     #[test]
@@ -430,8 +512,8 @@ mod tests {
     fn a_gesture_eases_onto_its_goal_and_stops() {
         let mut cam = Camera::default();
         let mut m = Motion::default();
-        m.goal(&cam).orbit(glam::Vec2::new(100.0, 0.0));
-        let want = cam.yaw - 0.8;
+        m.goal(&cam).orbit(glam::Vec2::new(100.0, 0.0), 785.0);
+        let want = cam.yaw - 100.0 * (2.0 * PI / 785.0);
         let t0 = Instant::now();
         m.step(&mut cam, t0, false);
         assert!(cam.yaw > want + 0.1, "the first frame is part way");
@@ -458,7 +540,7 @@ mod tests {
             Camera { target: Vec3::new(20_000.0, 5_000.0, 1_000.0), yaw: 200.0, distance: 10.0, ..Default::default() };
         let mut m = Motion::default();
         let goal = m.goal(&cam);
-        goal.orbit(glam::Vec2::new(37.0, 11.0));
+        goal.orbit(glam::Vec2::new(37.0, 11.0), 700.0);
         goal.pan(glam::Vec2::new(13.0, -7.0), 700.0);
         assert!(run(&mut m, &mut cam, 2000) < 300);
         assert!(!m.moving());
