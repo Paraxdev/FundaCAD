@@ -103,3 +103,15 @@ mod model {
         assert!(offers(Counts { face: 1, ..Default::default() }).contains(&"presspull"));
     }
 }
+
+#[test]
+fn the_print_tile_holds_the_printing_commands_and_hides_without_them() {
+    use super::model::{print_family, Entry};
+    let hint = |_: &str| None;
+    assert!(print_family(&[("save", "Save".into())], "Print".into(), &hint).is_none());
+    let built = [("printers", "Printers…".into()), ("send-to-printer", "Send to Printer…".into())];
+    let f = print_family(&built, "Print".into(), &hint).unwrap();
+    let actions: Vec<&str> = f.items.iter().map(|e| e.key().as_ref()).collect();
+    assert_eq!(actions, ["send-to-printer", "printers"]);
+    assert!(matches!(&f.items[0], Entry::Tool(t) if t.label == "Send to Printer…" && t.glyph == "printing/print"));
+}
