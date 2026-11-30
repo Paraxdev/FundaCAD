@@ -3,7 +3,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use crate::motion::{self, mix, pop_in};
+use crate::motion::{self, glass_in, hover_bg, mix, Transition};
 use crate::theme::{
     Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_1, S_2, S_3, W_MEDIUM,
     W_SEMIBOLD,
@@ -37,7 +37,7 @@ pub fn popover(
             anchored()
                 .anchor(Anchor::TopRight)
                 .snap_to_window_with_margin(px(8.))
-                .child(pop_in(SharedString::from(format!("vc-pop-{key}")), card)),
+                .child(glass_in(SharedString::from(format!("vc-pop-{key}")), card)),
         )
         .with_priority(1),
     )
@@ -62,10 +62,10 @@ pub fn note(t: &Theme, body: impl Into<SharedString>) -> AnyElement {
     text(t, FS_SMALL).px(px(S_2)).py(px(S_1)).text_color(t.text_mute).child(body.into()).into_any_element()
 }
 
-fn row(t: &Theme, id: impl Into<ElementId>) -> Stateful<Div> {
-    let wash = t.hover_wash;
-    text(t, FS_BODY)
-        .id(id)
+fn row(t: &Theme, id: impl Into<ElementId>) -> Transition<Stateful<Div>> {
+    let (id, wash) = (id.into(), t.hover_wash);
+    let el = text(t, FS_BODY)
+        .id(id.clone())
         .flex()
         .items_center()
         .gap(px(S_2))
@@ -74,12 +74,18 @@ fn row(t: &Theme, id: impl Into<ElementId>) -> Stateful<Div> {
         .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
         .font_weight(W_MEDIUM)
-        .cursor_pointer()
-        .hover(move |s| s.bg(wash))
+        .cursor_pointer();
+    hover_bg(id, el, Rgb::TRANSPARENT, wash)
 }
 
 /// FundaCAD 1's Toggle: the label with a switch at the end, the whole row flipping it.
-pub fn toggle(t: &Theme, id: &str, label: impl Into<SharedString>, on: bool, enabled: bool) -> Stateful<Div> {
+pub fn toggle(
+    t: &Theme,
+    id: &str,
+    label: impl Into<SharedString>,
+    on: bool,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
     let id = SharedString::from(id.to_string());
     let (off, accent, knob) = (t.control_edge, t.accent, t.on_accent);
     let track = div().w(px(28.)).h(px(16.)).flex_none().p(px(2.)).rounded(px(R_PILL));
@@ -102,7 +108,7 @@ pub fn choice(
     hint: Option<&str>,
     chosen: bool,
     enabled: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
     let colour = if chosen { t.accent_hot } else { t.text };
     let tick = div().size(px(14.)).flex_none().when(chosen, |d| d.child(icon("check", 14., t.accent_hot)));
     let words = div()
@@ -121,9 +127,9 @@ pub fn choice(
 }
 
 /// `.pop-wide`, filled, or `ghost` for the quieter one.
-pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost: bool) -> Stateful<Div> {
+pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost: bool) -> Transition<Stateful<Div>> {
     let (bg, hover) = if ghost { (Rgb::TRANSPARENT, t.hover_wash) } else { (t.raised_2, t.raised) };
-    text(t, FS_BODY)
+    let el = text(t, FS_BODY)
         .id(id)
         .h(px(t.hit(30.)))
         .px(px(S_3))
@@ -135,11 +141,10 @@ pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost
         .squircle()
         .font_weight(W_MEDIUM)
         .cursor_pointer()
-        .bg(bg)
         .when(ghost, |d| d.border_1().border_color(t.control_edge))
-        .hover(move |s| s.bg(hover))
         .children(glyph.map(|g| icon(g, 16., t.text_dim)))
-        .child(label.to_string())
+        .child(label.to_string());
+    hover_bg(id, el, bg, hover)
 }
 
 /// FundaCAD 1's Tabs: a segmented strip across the popover's top, one `tab` per choice.

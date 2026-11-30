@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use gpui::*;
 
 use crate::motion::{self, mix, Transition};
-use crate::theme::{line_normal, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FLOAT_TILE_RADIUS};
+use crate::theme::{line_normal, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FLOAT_TILE_RADIUS};
 use crate::viewport::{Frost, Viewport};
 
 thread_local! {
@@ -148,4 +148,26 @@ pub fn icon_button(
         let base = motion::base_bg(&mut d);
         d.bg(mix(base, hover, m.hover)).child(icon(&name, icon_size, mix(color, hover_text, m.hover)))
     })
+}
+
+/// A small outlined text button, `.tgt-clear`, its colour and edge eased to the accent under the pointer while `live`.
+pub fn clear_button<E: Styled + IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    t: &Theme,
+    live: bool,
+    el: E,
+) -> Transition<E> {
+    let rest = motion::Paint::new(Rgb::TRANSPARENT, t.text_dim, t.line_strong);
+    let hot = if live { motion::Paint::new(Rgb::TRANSPARENT, t.accent_hot, t.accent) } else { rest };
+    motion::tinted(id, el, false, rest, hot, rest)
+}
+
+/// The round minus of a picked row, `.tgt-remove`, its glyph eased to the error colour under the pointer.
+pub fn remove_button<E: Styled + ParentElement + IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    t: &Theme,
+    el: E,
+) -> Transition<E> {
+    let (mute, error) = (t.text_mute, t.error);
+    motion::hover(id, el, move |d, m| d.child(icon("minus", 14., mix(mute, error, m.hover))))
 }
