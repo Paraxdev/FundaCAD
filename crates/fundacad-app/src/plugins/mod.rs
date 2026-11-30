@@ -5,6 +5,7 @@
 mod extra_params;
 pub mod manager;
 pub mod manifest;
+mod printing;
 mod screws;
 #[cfg(test)]
 #[path = "host_tests.rs"]
@@ -44,7 +45,7 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, screws::NATIVE];
+const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
