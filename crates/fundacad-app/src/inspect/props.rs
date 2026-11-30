@@ -3,7 +3,7 @@
 
 use glam::DVec3;
 
-use super::{spell, spell_xyz, Row};
+use super::{spell, Row};
 use crate::i18n::{t, tr};
 use crate::viewport::scene::Body;
 
@@ -64,16 +64,17 @@ pub fn fault(b: &Body) -> Option<String> {
 
 pub fn rows(p: &Props, solid: bool) -> Vec<Row> {
     let row = |k: &str, v: String| (k.to_string(), v);
+    let u = crate::prefs::units::current();
     let mut out = Vec::new();
     if solid {
-        out.push(row(&t("properties.volume"), format!("{} mm³", spell(p.volume))));
+        out.push(row(&t("properties.volume"), u.spell_volume(p.volume)));
     }
-    out.push(row(&t("properties.area"), format!("{} mm²", spell(p.area))));
+    out.push(row(&t("properties.area"), u.spell_area(p.area)));
     if solid {
-        out.push(row(&t("properties.centerOfMass"), spell_xyz(p.com.to_array())));
+        out.push(row(&t("properties.centerOfMass"), u.spell_xyz(p.com.to_array())));
     }
-    let [w, d, h] = p.size().map(spell);
-    out.push(row(&t("properties.boundingBox"), format!("{w} × {d} × {h} mm")));
+    let [w, d, h] = p.size().map(|v| spell(u.length(v)));
+    out.push(row(&t("properties.boundingBox"), format!("{w} × {d} × {h} {}", u.id())));
     out
 }
 

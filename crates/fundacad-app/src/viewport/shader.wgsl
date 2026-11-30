@@ -341,6 +341,9 @@ fn fs_wide(in: Line) -> @location(0) vec4<f32> {
     discard;
   }
   let colour = select(u.edge, u.edge_faint, in.faint > 0.5);
+  if (colour.a <= 0.0) {
+    discard;
+  }
   return vec4<f32>(encode(colour.rgb), colour.a * cover);
 }
 

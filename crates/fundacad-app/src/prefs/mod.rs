@@ -1,20 +1,24 @@
 //! Preferences: what FundaCAD 1's PreferencesDialog set that FundaCAD 2 has something behind, kept in the settings
 //! store under FundaCAD 1's names and applied the moment it changes.
 
+pub mod mcp;
+pub mod navigation;
 #[cfg(test)]
 mod tests;
 pub mod radial;
 pub mod shortcuts;
+pub mod units;
 mod view;
 
 use gpui::*;
 
 use crate::commands::{self, register, Group, Run};
-use crate::i18n::Label;
+use crate::i18n::{self, Label};
 use crate::settings;
-use crate::theme::{self, Contrast, Theme};
+use crate::theme::{self, custom, Contrast, Theme};
+use crate::viewport::look::Tangent;
 
-pub use view::view;
+pub use view::{open_at, view, Page};
 
 pub const SIZES: [u32; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
 const SIZE_KEY: &str = "interfaceSize";
@@ -23,6 +27,7 @@ const CONTRAST_KEY: &str = "contrast";
 const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
 const BACKGROUND_KEY: &str = "background";
+const TANGENT_KEY: &str = "tangentEdges";
 
 /// A stored size that is not one of SIZES snaps to the nearest one.
 pub fn as_size(v: Option<f64>) -> u32 {
@@ -100,6 +105,54 @@ pub fn viewport_bg(t: &Theme) -> [u8; 3] {
     background().rgb().unwrap_or_else(|| t.viewport_bg.bytes())
 }
 
+pub fn tangent_id(t: Tangent) -> &'static str {
+    match t {
+        Tangent::Show => "show",
+        Tangent::Faint => "faint",
+        Tangent::Hide => "hide",
+    }
+}
+
+pub fn parse_tangent(v: Option<&str>) -> Tangent {
+    Tangent::ALL.into_iter().find(|t| Some(tangent_id(*t)) == v).unwrap_or_default()
+}
+
+pub fn tangent() -> Tangent {
+    parse_tangent(settings::read::<String>(TANGENT_KEY).as_deref())
+}
+
+pub fn set_tangent(t: Tangent, cx: &mut App) {
+    settings::write(TANGENT_KEY, &tangent_id(t));
+    t.set();
+    cx.refresh_windows();
+}
+
+/// Adds an uploaded palette, keeps its file and switches to it, as FundaCAD 1 does after an upload.
+pub fn add_theme(file_text: &str, file_name: &str, cx: &mut App) -> Result<(), custom::Problem> {
+    let taken: Vec<String> = theme::state(cx).custom().iter().map(|c| c.id.clone()).collect();
+    let (theme, stored) = custom::parse(file_text, file_name, &taken)?;
+    let dir = custom::dir().ok_or_else(|| custom::Problem::Io(i18n::t("prefs.theme.noFolder")))?;
+    custom::store_in(&dir, &theme.id, &stored)?;
+    let id = theme.id.clone();
+    theme::update(cx, |_, list| list.push(theme));
+    set_theme(cx, |s| s.choice = id);
+    Ok(())
+}
+
+/// Removes an uploaded palette and its file, the theme falling back to System when it was the one in use.
+pub fn remove_theme(id: &str, cx: &mut App) {
+    if let Some(dir) = custom::dir() {
+        if let Err(e) = custom::remove_from(&dir, id) {
+            log::warn!("the theme file {id} was not removed: {e}");
+        }
+    }
+    let gone = id.to_string();
+    theme::update(cx, |_, list| list.retain(|c| c.id != gone));
+    if theme::state(cx).settings().choice == id {
+        set_theme(cx, |s| s.choice = theme::SYSTEM_ID.into());
+    }
+}
+
 pub fn contrast_id(c: Contrast) -> &'static str {
     match c {
         Contrast::Standard => "standard",
@@ -145,6 +198,8 @@ pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
 
 /// The Preferences command and the interface size keys, which FundaCAD 1 held outside the key table.
 pub fn install(cx: &mut App) {
+    navigation::apply();
+    tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);
     type To = fn(u32) -> u32;

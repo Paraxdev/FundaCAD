@@ -4,6 +4,7 @@
 //! `kit` carries the result onto the gpui-kit controls.
 
 pub mod color;
+pub mod custom;
 pub mod fonts;
 pub mod kit;
 pub mod palette;

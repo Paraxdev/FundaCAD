@@ -43,6 +43,18 @@ pub fn zoom_about(cam: &mut Camera, anchor: Vec3, log: f32) {
 
 /// The smooth time of eased gestures, seconds, FundaCAD 1's default.
 pub const SMOOTH_TIME: f32 = 0.125;
+
+static SMOOTH_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SMOOTH_TIME.to_bits());
+
+/// The Navigation preference Smoothing, read by every eased gesture from the next frame on.
+pub fn set_smooth_time(s: f32) {
+    let s = if s.is_finite() { s.clamp(0.0, 0.5) } else { SMOOTH_TIME };
+    SMOOTH_BITS.store(s.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn smooth_time() -> f32 {
+    f32::from_bits(SMOOTH_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// Below this a move reads as a cut rather than a motion.
 const MIN_FLIGHT_S: f32 = 0.18;
 /// A half turn is the worst case, past this the animation becomes a wait.
@@ -238,10 +250,12 @@ impl Motion {
             let s = &mut self.springs;
             let d = goal.distance.max(1e-6);
             let mut settled = true;
+            let tau = smooth_time();
             let mut settle = |spring: &mut Spring, x: &mut f32, to: f32, eps: f32| {
                 // Far from the origin f32 rounds the last step back to a few ulps short of the goal for good.
                 let eps = eps.max(to.abs() * 8.0 * f32::EPSILON);
-                *x = spring.step(*x, to, SMOOTH_TIME, dt);
+                // A smooth time of 0 follows the hand exactly, and the spring divides by it.
+                *x = if tau < 1e-3 { to } else { spring.step(*x, to, tau, dt) };
                 if (*x - to).abs() < eps && spring.v.abs() < eps * 100.0 {
                     *x = to;
                     spring.v = 0.0;
