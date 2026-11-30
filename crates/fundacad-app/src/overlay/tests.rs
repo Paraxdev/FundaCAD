@@ -158,5 +158,21 @@ fn a_flyout_outlasts_a_sibling_hover_until_nothing_hovers_or_opens_in_between() 
     let held = m.sibling_hover(2).unwrap();
     m.close_gen += 1;
     assert!(!m.close_held(held), "a hover in between cancels it");
+
+    m.pointer_in = true;
+    let held = m.sibling_hover(1).unwrap();
+    assert!(m.close_held(held));
+    assert_eq!(m.active, Some(1), "the pointer still on the menu keeps its row lit");
+
+    m.pointer_in = false;
+    m.sub = Some((0, None));
+    let held = m.sibling_hover(2).unwrap();
+    assert!(m.close_held(held));
+    assert_eq!((m.active, m.sub), (None, None), "the pointer gone, the row goes dark with the flyout");
+
+    m.sub = Some((0, None));
+    let held = m.sibling_hover(1).unwrap();
+    let other = OpenMenu::new(vec![row("a", false)], At::Point(point(px(0.), px(0.))));
+    assert_ne!(other.close_gen, held.0, "a new menu never shares a pending close's generation");
     assert_eq!(m.sub, Some((0, None)));
 }
