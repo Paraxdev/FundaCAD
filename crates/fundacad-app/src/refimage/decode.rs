@@ -1,0 +1,67 @@
+//! The picture's pixels for the texture, cut to `MAX_TEXTURE` a side: a 12 MP photo is a 48 MB texture, the file keeps
+//! every pixel, the view does not need them.
+
+use std::io::Cursor;
+
+use image::{ImageFormat, ImageReader, Limits};
+
+use super::Refusal;
+
+pub const MAX_TEXTURE: u32 = 4096;
+/// A picture claiming more pixels than this is refused before it is decoded.
+const MAX_PIXELS: u64 = 120_000_000;
+
+#[derive(PartialEq, Eq)]
+pub struct Rgba {
+    pub width: u32,
+    pub height: u32,
+    /// sRGB, four bytes a pixel, rows top first.
+    pub data: Vec<u8>,
+}
+
+impl std::fmt::Debug for Rgba {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Rgba({}x{})", self.width, self.height)
+    }
+}
+
+fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, Refusal> {
+    let format = match super::sniff(bytes) {
+        Some("image/png") => ImageFormat::Png,
+        Some(_) => ImageFormat::Jpeg,
+        None => return Err(Refusal::Type),
+    };
+    let mut r = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_PIXELS * 4);
+    r.limits(limits);
+    Ok(r)
+}
+
+/// The picture's size in pixels, read from its header.
+pub fn size(bytes: &[u8]) -> Result<[u32; 2], Refusal> {
+    let (w, h) = reader(bytes)?.into_dimensions().map_err(|_| Refusal::Unreadable)?;
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(Refusal::Unreadable);
+    }
+    Ok([w, h])
+}
+
+pub fn pixels(bytes: &[u8]) -> Result<Rgba, Refusal> {
+    size(bytes)?;
+    let img = reader(bytes)?.decode().map_err(|_| Refusal::Unreadable)?;
+    let (w, h) = fit(img.width(), img.height());
+    let img = if (w, h) == (img.width(), img.height()) {
+        img
+    } else {
+        img.resize_exact(w, h, image::imageops::FilterType::Triangle)
+    };
+    Ok(Rgba { width: w, height: h, data: img.into_rgba8().into_raw() })
+}
+
+/// The texture size for a picture of `w` by `h`, the same aspect within `MAX_TEXTURE`.
+pub fn fit(w: u32, h: u32) -> (u32, u32) {
+    let k = (MAX_TEXTURE as f64 / w.max(h).max(1) as f64).min(1.0);
+    let side = |n: u32| ((n as f64 * k).round() as u32).max(1);
+    (side(w), side(h))
+}
