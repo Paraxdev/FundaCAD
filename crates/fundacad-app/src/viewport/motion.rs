@@ -300,6 +300,17 @@ impl Motion {
         self.pivot = Some((pivot, off));
     }
 
+    /// Stops an orbit still easing or coasting where the view is now, as FundaCAD 1's beginOrbit drops the last
+    /// orbit channel.
+    pub fn halt_orbit(&mut self, cam: &Camera) {
+        self.adopt(cam);
+        if self.pivot.take().is_some() {
+            self.goal = None;
+            self.springs = Default::default();
+            self.shown = Some(cam.clone());
+        }
+    }
+
     /// Flies from `cam` to `to`, or lands at once when the view is already about there or motion is reduced.
     pub fn fly(&mut self, cam: &mut Camera, to: Camera, reduce: bool) {
         self.launch(cam, to, reduce, false);

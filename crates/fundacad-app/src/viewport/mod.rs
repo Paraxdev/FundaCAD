@@ -302,6 +302,7 @@ impl Viewport {
         self.message = None;
         self.rebuild_ms = None;
         self.fitted = false;
+        self.motion.halt_orbit(&self.camera);
         // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
         self.display.workspace = studio::Workspace::Model;
         self._wake = None;
@@ -996,15 +997,13 @@ impl Render for Viewport {
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
                     if !this.right_down(e) {
                         let kind = if e.modifiers.shift { Nav::Pan } else { Nav::Orbit };
-                        this.nav = Some(navigate::NavDrag::new(kind, e.position));
+                        this.nav_press(kind, e.position);
                     }
                 }),
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    this.nav = Some(navigate::NavDrag::new(Nav::Pan, e.position))
-                }),
+                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav_press(Nav::Pan, e.position)),
             )
             .on_mouse_up(
                 MouseButton::Right,

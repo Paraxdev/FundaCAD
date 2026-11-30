@@ -72,8 +72,12 @@ fn a_move_arrow_slides_in_steps() {
         f,
         json!({"id": "f3", "type": "move", "bodies": ["f1"], "dx": 1.5, "dy": 15.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0})
     );
-    let none = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), 2.4, 5.0, false);
-    assert_eq!(none["dx"], json!(1.5));
+    let back = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), -0.4, 5.0, false);
+    assert_eq!(back["dx"], json!(0.0));
+    let typed = dragged(Kind::Move, &start, pivot, Handle::Arrow(0), 2.4, 5.0, false);
+    assert_eq!(typed["dx"], json!(5.0), "a typed value lands on the step lattice, as FundaCAD 1's snap(grab + travel)");
+    let fine = dragged(Kind::Move, &json!({"type": "move", "dx": 0.1}), pivot, Handle::Arrow(0), 0.2, 0.1, false);
+    assert_eq!(fine["dx"], json!(0.3));
 }
 
 #[test]
