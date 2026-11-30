@@ -2,6 +2,7 @@
 //! under the cursor and the ones the running feature holds lit.
 
 #[cfg(test)]
+#[path = "profiles_tests.rs"]
 mod tests;
 
 use glam::DVec2;

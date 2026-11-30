@@ -83,4 +83,5 @@ impl UndoStack {
 }
 
 #[cfg(test)]
+#[path = "undo_tests.rs"]
 mod tests;

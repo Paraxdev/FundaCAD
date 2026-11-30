@@ -1,6 +1,7 @@
 //! The problem report's text and its GitHub issue link, FundaCAD 1's src/ui/reportText.ts.
 
 #[cfg(test)]
+#[path = "report_tests.rs"]
 mod tests;
 
 pub const REPO_URL: &str = "https://github.com/Paraxdev/fundacad";

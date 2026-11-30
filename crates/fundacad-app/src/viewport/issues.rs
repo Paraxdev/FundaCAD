@@ -67,4 +67,5 @@ pub fn failed(issues: &mut Vec<FeatureIssue>, feature_id: &str, message: &str) {
 }
 
 #[cfg(test)]
+#[path = "issues_tests.rs"]
 mod tests;

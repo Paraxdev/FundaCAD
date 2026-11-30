@@ -3,6 +3,7 @@
 //! OK hands back the one undo step it made, Cancel puts the document back.
 
 #[cfg(test)]
+#[path = "tool_run_tests.rs"]
 mod tests;
 
 use serde_json::{json, Value};

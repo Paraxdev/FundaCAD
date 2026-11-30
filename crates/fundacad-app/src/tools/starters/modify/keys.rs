@@ -3,6 +3,7 @@
 //! the origin and the middle of what it repeats.
 
 #[cfg(test)]
+#[path = "keys_tests.rs"]
 mod tests;
 
 use std::sync::Arc;

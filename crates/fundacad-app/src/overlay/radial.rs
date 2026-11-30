@@ -3,6 +3,7 @@
 //! release runs it; opened without one, a click runs it.
 
 #[cfg(test)]
+#[path = "radial_menu_tests.rs"]
 mod tests;
 
 use gpui::prelude::FluentBuilder as _;

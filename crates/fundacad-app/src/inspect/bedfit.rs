@@ -1,6 +1,7 @@
 //! Bed Fit Check, FundaCAD.PrintToolbox's bedFit.ts: does the model's bounding box fit the bed as it sits.
 
 #[cfg(test)]
+#[path = "bed_fit_tests.rs"]
 mod tests;
 
 pub struct Bed {

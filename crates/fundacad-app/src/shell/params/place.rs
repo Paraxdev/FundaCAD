@@ -58,4 +58,5 @@ pub fn place(window_w: f32, stage_h: f32, card: f32, card_h: Option<f32>) -> (f3
 }
 
 #[cfg(test)]
+#[path = "place_tests.rs"]
 mod tests;

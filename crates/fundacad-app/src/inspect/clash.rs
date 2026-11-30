@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use crate::i18n::{t, tr};
 
 #[cfg(test)]
+#[path = "clash_tests.rs"]
 mod tests;
 
 #[derive(Clone, Debug, PartialEq)]

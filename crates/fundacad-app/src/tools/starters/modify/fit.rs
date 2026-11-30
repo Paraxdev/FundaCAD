@@ -2,6 +2,7 @@
 //! hole or cut a picked face came from, a datum cut reaching every body, a mirror about a flat face.
 
 #[cfg(test)]
+#[path = "fit_tests.rs"]
 mod tests;
 
 use std::sync::Arc;

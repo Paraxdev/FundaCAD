@@ -443,4 +443,5 @@ pub fn page_count(total: usize) -> usize {
 }
 
 #[cfg(test)]
+#[path = "geometry_tests.rs"]
 mod tests;

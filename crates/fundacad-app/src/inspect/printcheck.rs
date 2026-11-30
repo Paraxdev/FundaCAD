@@ -7,6 +7,7 @@ use super::spell;
 use crate::i18n::{t, tr};
 
 #[cfg(test)]
+#[path = "printcheck_tests.rs"]
 mod tests;
 
 #[derive(Clone, Debug, PartialEq)]

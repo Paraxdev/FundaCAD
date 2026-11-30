@@ -2,6 +2,7 @@
 //! wireframe (bodyFinish.ts), packed for the shader. Path traced is not built yet and draws as Realtime.
 
 #[cfg(test)]
+#[path = "look_tests.rs"]
 mod tests;
 
 use super::display::{Display, Matcap, ViewMode};

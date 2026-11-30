@@ -3,6 +3,7 @@
 
 pub mod gpu;
 #[cfg(test)]
+#[path = "refimages_tests.rs"]
 mod tests;
 
 use std::collections::HashMap;

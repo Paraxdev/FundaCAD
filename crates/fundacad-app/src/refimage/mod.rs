@@ -6,6 +6,7 @@ pub mod decode;
 pub mod mips;
 
 #[cfg(test)]
+#[path = "reference_image_tests.rs"]
 mod tests;
 
 use std::path::Path;

@@ -2,6 +2,7 @@
 //! passes 4 MB, with two older generations kept. Every record also goes to stderr and to the ring the console shows.
 
 #[cfg(test)]
+#[path = "logfile_tests.rs"]
 mod tests;
 
 use std::collections::VecDeque;

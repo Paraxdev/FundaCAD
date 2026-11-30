@@ -956,4 +956,5 @@ mod palette_tests;
 #[cfg(test)]
 mod relations_tests;
 #[cfg(test)]
+#[path = "model_tests.rs"]
 mod tests;

@@ -181,6 +181,7 @@ fn rail_tile(t: &Theme, key: SharedString, lit: bool, full: f32, tile: Div) -> i
 #[cfg(test)]
 mod sketch_tests;
 #[cfg(test)]
+#[path = "rail_tests.rs"]
 mod tests;
 
 #[cfg(test)]

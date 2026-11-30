@@ -2,6 +2,7 @@
 //! duplicate.
 
 #[cfg(test)]
+#[path = "modify_rows_tests.rs"]
 mod tests;
 
 use serde_json::{json, Map, Value};
