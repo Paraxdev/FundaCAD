@@ -209,3 +209,21 @@ fn the_home_view_looks_from_fundacad_1s_home_eye() {
     let dir = (c.eye() - c.target).normalize();
     assert!(dir.distance(Vec3::new(80.0, -120.0, 90.0).normalize()) < 1e-4);
 }
+
+#[test]
+fn top_and_bottom_look_straight_along_z_with_x_to_the_right() {
+    for (pitch, look) in [(PITCH_LIMIT, -1.0), (-PITCH_LIMIT, 1.0)] {
+        let cam = Camera { yaw: -std::f32::consts::FRAC_PI_2, pitch, distance: 10.0, ..Default::default() };
+        let view = cam.view();
+        assert!(view.is_finite());
+        assert!((-view.row(2).truncate()).abs_diff_eq(Vec3::new(0.0, 0.0, look), 1e-6));
+        assert!(view.row(0).truncate().abs_diff_eq(Vec3::X, 1e-6));
+    }
+}
+
+#[test]
+fn the_turntable_up_matches_world_z_off_the_poles() {
+    let cam = Camera { yaw: 0.7, pitch: 0.4, distance: 10.0, ..Default::default() };
+    let z_up = Mat4::look_at_rh(cam.eye(), cam.target, Vec3::Z);
+    assert!(cam.view().abs_diff_eq(z_up, 1e-5));
+}
