@@ -13,8 +13,11 @@ pub mod selection;
 #[path = "motion_zoom_tests.rs"]
 mod zoom_tests;
 
-/// A wheel pixel of zoom in log scale units, 0.88 a 20 pixel line.
-const WHEEL_LOG_PER_PX: f32 = 0.006_392;
+/// A wheel pixel of zoom in log scale units, FundaCAD 1's ln(1.0016): a 100 pixel notch is 1.17x.
+const WHEEL_LOG_PER_PX: f32 = 0.001_598_72;
+/// Pixels in a wheel line. The WebView hands FundaCAD 1 a default three line notch as 100 pixels, whatever the
+/// system's lines per notch setting scales both by.
+pub const WHEEL_LINE_PX: f32 = 100.0 / 3.0;
 /// FundaCAD 1 holds one wheel event to this many pixels, so a flung wheel does not leap.
 const MAX_SWEEP_PX: f32 = 240.0;
 const MIN_DISTANCE: f32 = 1e-3;
@@ -75,9 +78,19 @@ const SETTLE_ANGLE: f32 = 1e-5;
 const SETTLE_SHARE: f32 = 1e-5;
 /// A frame longer than this is a stall, easing over it would jump anyway.
 const MAX_DT: f32 = 0.05;
-const HOVER_IN_S: f32 = 0.08;
-const HOVER_OUT_S: f32 = 0.14;
-const SELECT_S: f32 = 0.12;
+/// FundaCAD 1 changes a hover or a selection at once, with no fade. A time of 0 does that.
+const HOVER_IN_S: f32 = 0.0;
+const HOVER_OUT_S: f32 = 0.0;
+const SELECT_S: f32 = 0.0;
+
+/// The share of a fade of `secs` that `dt` covers, all of it for no fade.
+fn share(dt: f32, secs: f32) -> f32 {
+    if secs > 0.0 {
+        dt / secs
+    } else {
+        1.0
+    }
+}
 
 /// FUNDA_SLOW_MOTION=<factor> slows every motion of the view down, to watch or capture one mid way.
 fn slow() -> f32 {
@@ -169,6 +182,7 @@ struct Flight {
     to: Camera,
     t: f32,
     dur: f32,
+    hard: bool,
 }
 
 impl Flight {
@@ -204,6 +218,11 @@ pub struct Motion {
 }
 
 impl Motion {
+    /// An orbit is still turning, held or easing.
+    pub fn orbiting(&self) -> bool {
+        self.pivot.is_some()
+    }
+
     pub fn moving(&self) -> bool {
         self.flight.is_some() || self.goal.is_some()
     }
@@ -241,7 +260,28 @@ impl Motion {
     }
 
     /// Flies from `cam` to `to`, or lands at once when the view is already about there or motion is reduced.
-    pub fn fly(&mut self, cam: &mut Camera, mut to: Camera, reduce: bool) {
+    pub fn fly(&mut self, cam: &mut Camera, to: Camera, reduce: bool) {
+        self.launch(cam, to, reduce, false);
+    }
+
+    /// A flight that gives way to no input before it lands.
+    pub fn fly_hard(&mut self, cam: &mut Camera, to: Camera, reduce: bool) {
+        self.launch(cam, to, reduce, true);
+    }
+
+    /// Lets a hard flight in the air give way to input.
+    pub fn unlock(&mut self) {
+        if let Some(f) = self.flight.as_mut() {
+            f.hard = false;
+        }
+    }
+
+    /// A hard flight is in the air.
+    pub fn locked(&self) -> bool {
+        self.flight.as_ref().is_some_and(|f| f.hard)
+    }
+
+    fn launch(&mut self, cam: &mut Camera, mut to: Camera, reduce: bool, hard: bool) {
         self.adopt(cam);
         to.yaw = cam.yaw + wrap(to.yaw - cam.yaw);
         let dur = if reduce { 0.0 } else { flight_duration(cam, &to) };
@@ -249,7 +289,7 @@ impl Motion {
         self.springs = Default::default();
         self.pivot = None;
         if dur > 0.0 {
-            self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur });
+            self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur, hard });
         } else {
             self.flight = None;
             *cam = to;
@@ -376,9 +416,9 @@ impl<K: PartialEq + Clone> Fade<K> {
         let old = self.on.take();
         self.on = want.map(|k| match &self.off {
             Some((o, a)) if *o == k => (k, *a),
-            _ => (k, if reduce { 1.0 } else { 0.0 }),
+            _ => (k, if reduce || HOVER_IN_S <= 0.0 { 1.0 } else { 0.0 }),
         });
-        self.off = old.filter(|_| !reduce);
+        self.off = old.filter(|_| !reduce && HOVER_OUT_S > 0.0);
     }
 
     /// Advances one frame, true while there is more to show.
@@ -386,10 +426,10 @@ impl<K: PartialEq + Clone> Fade<K> {
         let dt = self.last.map_or(Duration::from_millis(16), |l| now.saturating_duration_since(l));
         let dt = dt.as_secs_f32().min(MAX_DT) / slow();
         if let Some((_, a)) = &mut self.on {
-            *a = (*a + dt / HOVER_IN_S).min(1.0);
+            *a = (*a + share(dt, HOVER_IN_S)).min(1.0);
         }
         if let Some((_, a)) = &mut self.off {
-            *a -= dt / HOVER_OUT_S;
+            *a -= share(dt, HOVER_OUT_S);
         }
         if self.off.as_ref().is_some_and(|(_, a)| *a <= 0.0) {
             self.off = None;
@@ -419,7 +459,7 @@ impl Ramp {
     pub fn step(&mut self, key: u64, reduce: bool, now: Instant) -> bool {
         if key != self.key {
             self.key = key;
-            self.t = if reduce { 1.0 } else { 0.0 };
+            self.t = if reduce || SELECT_S <= 0.0 { 1.0 } else { 0.0 };
             self.last = None;
         }
         if self.t >= 1.0 {
@@ -427,7 +467,7 @@ impl Ramp {
         }
         let dt = self.last.map_or(1.0 / 60.0, |l| now.saturating_duration_since(l).as_secs_f32()).min(MAX_DT) / slow();
         self.last = Some(now);
-        self.t = (self.t + dt / SELECT_S).min(1.0);
+        self.t = (self.t + share(dt, SELECT_S)).min(1.0);
         true
     }
 }

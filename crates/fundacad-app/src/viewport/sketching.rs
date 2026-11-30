@@ -99,9 +99,14 @@ impl Viewport {
             return;
         };
         self.blend_before_step(cx);
+        if self.sketch.is_none() {
+            let heading = self.motion.heading().unwrap_or(&self.camera);
+            self.pre_sketch = Some((heading.yaw, heading.pitch));
+            self.sketch_navigated = false;
+        }
         self.look_at_plane(&editor.plane, cx.reduce_motion());
         self.sketch = Some(editor);
-        super::display::set_sketch_flat(true);
+        self.flat_pending = true;
         self.apply_sketch_switches();
         self.sketch_ui.picking = false;
         self.hover = None;
@@ -142,8 +147,13 @@ impl Viewport {
     }
 
     pub fn finish_sketch(&mut self, cx: &mut Context<Self>) {
-        self.sketch = None;
+        let was_open = self.sketch.take().is_some();
+        self.flat_pending = false;
+        self.motion.unlock();
         super::display::set_sketch_flat(false);
+        if let Some((yaw, pitch)) = self.pre_sketch.take().filter(|_| was_open && !self.sketch_navigated) {
+            self.turn_to(yaw, pitch, cx);
+        }
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
@@ -159,7 +169,7 @@ impl Viewport {
         if self.scene.bounds().is_none() {
             to.distance = 200.0;
         }
-        self.motion.fly(&mut self.camera, to, reduce);
+        self.motion.fly_hard(&mut self.camera, to, reduce);
     }
 
     fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
