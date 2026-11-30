@@ -4,6 +4,7 @@
 
 mod camera;
 mod client;
+mod mapping;
 mod net;
 
 use std::path::PathBuf;
@@ -21,11 +22,12 @@ use crate::i18n::{self, tr};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, choice, modal, note, row};
 use crate::theme::{
-    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
+    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use client::{LogicalSlot, PrinterConfig, PrinterError, PrinterKind, StartOpts, ToolheadFilament};
+use mapping::Mapping;
 use net::Link;
 
 pub const ID: &str = "FundaCAD.Printing";
@@ -60,18 +62,29 @@ struct SendJob {
     bytes: Vec<u8>,
     /// None while the printer is asked what it has loaded.
     toolheads: Option<Vec<ToolheadFilament>>,
-    slots: Vec<LogicalSlot>,
+    mapping: Mapping,
     opts: StartOpts,
     sending: bool,
 }
 
 impl SendJob {
-    fn map_table(&self) -> Vec<(usize, usize)> {
-        let heads = self.toolheads.as_deref().unwrap_or_default();
-        self.slots
-            .iter()
-            .map(|s| (s.index, if heads.is_empty() { s.index } else { client::auto_match(s, heads) }))
-            .collect()
+    fn new(printer: PrinterConfig, file: String, bytes: Vec<u8>, slots: Vec<LogicalSlot>) -> SendJob {
+        let plain = printer.kind == PrinterKind::Moonraker;
+        SendJob {
+            printer,
+            file,
+            bytes,
+            toolheads: plain.then(Vec::new),
+            mapping: Mapping::new(slots, &[]),
+            opts: StartOpts::default(),
+            sending: false,
+        }
+    }
+
+    fn loaded(&mut self, heads: Vec<ToolheadFilament>) {
+        let slots = self.mapping.rows.drain(..).map(|(s, _)| s).collect();
+        self.mapping = Mapping::new(slots, &heads);
+        self.toolheads = Some(heads);
     }
 }
 
@@ -84,6 +97,7 @@ struct CameraView {
 }
 
 pub struct Printing {
+    viewport: WeakEntity<Viewport>,
     dir: Option<PathBuf>,
     printers: Vec<PrinterConfig>,
     /// Why the list on disk could not be read, shown instead of it.
@@ -103,7 +117,7 @@ pub struct Printing {
     webcam_port: Entity<InputState>,
 }
 
-fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> AnyView {
+fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> AnyView {
     let active: String = crate::settings::get(cx, ACTIVE_KEY).unwrap_or_else(|| "u1".into());
     let view = cx.new(|cx| {
         let mut input = |cx: &mut Context<Printing>, hint: Option<String>| {
@@ -116,6 +130,7 @@ fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> A
             })
         };
         let mut p = Printing {
+            viewport: viewport.downgrade(),
             dir: crate::settings::config_dir().map(|d| client::data_dir(&d)),
             printers: Vec::new(),
             broken: None,
@@ -160,6 +175,10 @@ fn install(_viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> A
     });
     // FUNDA_PANEL opens a part at start, for captures.
     let panel = std::env::var("FUNDA_PANEL").unwrap_or_default();
+    if panel == "print-map" {
+        let v = view.clone();
+        window.defer(cx, move |window, cx| v.update(cx, |p, cx| p.demo_send(window, cx)));
+    }
     if matches!(panel.as_str(), "printers" | "printer-edit" | "printer-camera") {
         let v = view.clone();
         window.defer(cx, move |window, cx| {
@@ -436,6 +455,117 @@ impl Printing {
         cx.notify();
     }
 
+    /// The slots the open document prints, one when it has no palette.
+    fn used_slots(&self, cx: &App) -> Vec<LogicalSlot> {
+        let Some(vp) = self.viewport.upgrade() else { return mapping::used_slots(None, &[]) };
+        let vp = vp.read(cx);
+        let ids: Vec<&str> = vp.bodies().iter().map(|b| b.id.as_str()).collect();
+        mapping::used_slots(vp.doc(), &ids)
+    }
+
+    /// FUNDA_PANEL=print-map: the mapping of a three colour job on a four head printer, for captures.
+    fn demo_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let printer = client::seed().remove(0);
+        let doc = serde_json::json!({
+            "palette": [
+                {"name": "Body", "color": "#E8E8E8", "material": "PLA"},
+                {"name": "Accent", "color": "#E0482B", "material": "PLA"},
+                {"name": "Gasket", "color": "#202020", "material": "TPU"},
+            ],
+            "bodyColors": {"a": 0, "b": 1, "c": 2},
+        });
+        let slots = mapping::used_slots(doc.as_object(), &["a", "b", "c"]);
+        let head = |index, vendor: &str, material: &str, color: &str, present| ToolheadFilament {
+            index,
+            vendor: vendor.into(),
+            material: material.into(),
+            sub_type: String::new(),
+            color: color.into(),
+            present,
+        };
+        let mut job = SendJob::new(printer, "bracket.gcode".into(), Vec::new(), slots);
+        job.loaded(vec![
+            head(0, "Polymaker", "PLA", "#F2F2F2", true),
+            head(1, "Bambu", "PLA", "#D03A22", true),
+            head(2, "", "", "#808080", false),
+            head(3, "Sunlu", "TPU", "#1A1A1A", true),
+        ]);
+        self.open(Dialog::Send(Box::new(job)), window, cx);
+    }
+
+    fn pick_head(&mut self, row: usize, head: usize, cx: &mut Context<Self>) {
+        let Some(Dialog::Send(job)) = &mut self.dialog else { return };
+        if job.sending {
+            return;
+        }
+        let heads = job.toolheads.as_deref().unwrap_or_default();
+        if job.mapping.pick(row, head, heads) {
+            cx.notify();
+        }
+    }
+
+    /// One FilamentMappingDialog.vue row: the slot, then a chip per toolhead with the chosen one marked.
+    fn slot_row(
+        &self,
+        t: &Theme,
+        r: usize,
+        slot: &LogicalSlot,
+        physical: usize,
+        heads: &[ToolheadFilament],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let chips = heads.iter().map(|h| {
+            let (on, head) = (h.index == physical, h.index);
+            div()
+                .id(SharedString::from(format!("print-map-{r}-{head}")))
+                .flex()
+                .items_center()
+                .gap(px(S_1))
+                .h(px(t.hit(22.)))
+                .px(px(S_2))
+                .rounded(px(R_SM))
+                .squircle()
+                .border_1()
+                .border_color(if on { t.accent } else { t.control_edge })
+                .when(on, |d| d.bg(t.accent_wash))
+                .when(!on, |d| d.cursor_pointer().hover(|d| d.bg(t.hover_wash)))
+                .when(!h.present, |d| d.opacity(0.55))
+                .child(swatch(&h.color))
+                .child(
+                    text(t, FS_SMALL)
+                        .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
+                        .text_color(if on { t.accent_hot } else { t.text_dim })
+                        .child((head + 1).to_string()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_head(r, head, cx)))
+        });
+        let chosen = heads.iter().find(|h| h.index == physical).map(client::toolhead_label).unwrap_or_default();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .py(px(S_1))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .child(
+                        div()
+                            .w(px(130.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2))
+                            .child(swatch(&slot.color))
+                            .child(text(t, FS_SMALL).truncate().child(slot.name.clone())),
+                    )
+                    .child(text(t, FS_SMALL).text_color(t.text_mute).child("\u{2192}"))
+                    .child(div().flex().flex_wrap().gap(px(S_1)).children(chips)),
+            )
+            .child(text(t, FS_MICRO).pl(px(130. + S_2)).text_color(t.text_mute).truncate().child(chosen))
+    }
+
     /// printFlow.ts sendToPrinter: pick a sliced .gcode, read what the printer has loaded, map, upload and start.
     fn start_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.dialog, Some(Dialog::Send(j)) if j.sending) {
@@ -448,6 +578,7 @@ impl Printing {
             Ok(p) => p.clone(),
             Err(e) => return fail_toast(cx, client::reach_failure(&e)),
         };
+        let slots = self.used_slots(cx);
         let dialog = rfd::AsyncFileDialog::new()
             .set_title(i18n::t("printing.pick.title"))
             .add_filter(i18n::t("printing.pick.filter"), &["gcode"]);
@@ -469,20 +600,7 @@ impl Printing {
                 }
             };
             let plain = printer.kind == PrinterKind::Moonraker;
-            let job = SendJob {
-                printer: printer.clone(),
-                file,
-                bytes,
-                toolheads: plain.then(Vec::new),
-                slots: vec![LogicalSlot {
-                    index: 0,
-                    name: tr!("printing.send.slot", n = "1"),
-                    color: "#808080".into(),
-                    material: None,
-                }],
-                opts: StartOpts::default(),
-                sending: false,
-            };
+            let job = SendJob::new(printer.clone(), file, bytes, slots);
             let _ = this.update_in(cx, |this, window, cx| this.open(Dialog::Send(Box::new(job)), window, cx));
             if plain {
                 return;
@@ -491,7 +609,7 @@ impl Printing {
             let _ = this.update(cx, |this, cx| {
                 let Some(Dialog::Send(job)) = &mut this.dialog else { return };
                 match heads {
-                    Ok(h) => job.toolheads = Some(h),
+                    Ok(h) => job.loaded(h),
                     Err(e) => {
                         this.dialog = None;
                         fail_toast(cx, client::reach_failure(&e));
@@ -510,7 +628,7 @@ impl Printing {
         }
         job.sending = true;
         let (printer, file, bytes, map, opts) =
-            (job.printer.clone(), job.file.clone(), std::mem::take(&mut job.bytes), job.map_table(), job.opts);
+            (job.printer.clone(), job.file.clone(), std::mem::take(&mut job.bytes), job.mapping.map_table(), job.opts);
         cx.notify();
         let id = printer.id.clone();
         let task = cx.background_spawn(async move {
@@ -767,22 +885,11 @@ impl Printing {
             None => body = body.child(note(t, i18n::t("printing.send.reading"))),
             Some(heads) if heads.is_empty() => body = body.child(note(t, i18n::t("printing.send.plain"))),
             Some(heads) => {
-                let mut rows = div().flex().flex_col().gap(px(S_1));
-                for (slot, (_, physical)) in job.slots.iter().zip(job.map_table()) {
-                    let head = heads.iter().find(|h| h.index == physical);
-                    rows = rows.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(S_2))
-                            .child(swatch(&slot.color))
-                            .child(text(t, FS_SMALL).child(slot.name.clone()))
-                            .child(text(t, FS_SMALL).text_color(t.text_mute).child("\u{2192}"))
-                            .children(head.map(|h| swatch(&h.color)))
-                            .child(text(t, FS_SMALL).child(head.map(client::toolhead_label).unwrap_or_default())),
-                    );
+                body = body.child(text(t, FS_SMALL).text_color(t.text_dim).child(i18n::t("printing.send.slots")));
+                for (r, (slot, physical)) in job.mapping.rows.iter().enumerate() {
+                    body = body.child(self.slot_row(t, r, slot, *physical, heads, cx));
                 }
-                body = body.child(row(t, i18n::t("printing.send.slots"), rows));
+
                 let opt = |key: &'static str, on: bool, set: fn(&mut StartOpts, bool), cx: &mut Context<Self>| {
                     div()
                         .flex()
