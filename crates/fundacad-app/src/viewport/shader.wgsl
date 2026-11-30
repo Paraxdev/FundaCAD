@@ -249,7 +249,12 @@ fn fs_glow(in: Varying) -> @location(0) vec4<f32> {
   if (u.glow_view.w > 0.5) {
     v = u.glow_view.xyz;
   }
-  let f = pow(1.0 - clamp(dot(normalize(in.normal), v), 0.0, 1.0), u.glow.w);
+  let facing = dot(normalize(in.normal), v);
+  // Seen through, nothing else hides the far side, which would take the full rim. FundaCAD 1 culls it.
+  if (u.look.w < 1.0 && facing < 0.0) {
+    discard;
+  }
+  let f = pow(1.0 - clamp(facing, 0.0, 1.0), u.glow.w);
   let a = clamp(body.glow.x + body.glow.y * f, 0.0, 1.0);
   var over = 0.0;
   if (clamp(in.selected - whole_selected(), 0.0, 1.0) <= 0.0) {
