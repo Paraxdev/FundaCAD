@@ -187,6 +187,7 @@ const TABLE: &[Row] = &[
     ("f", "", "fillet-sketch", S, "Sketch Fillet"),
     ("p", "", "project", S, "Project"),
     ("m", "", "move-sketch", S, "Move/Rotate"),
+    ("k", "", "mirror-sketch", S, "Mirror"),
     ("e", "", "extrude", S, "Finish & Extrude"),
     ("q", "", "presspull", S, "Finish & Press/Pull"),
     ("h", "", "horizontal", S, "Horizontal"),
