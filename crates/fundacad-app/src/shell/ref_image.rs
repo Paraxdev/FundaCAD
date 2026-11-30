@@ -52,14 +52,29 @@ fn load(path: &Path, blob_dir: &Path) -> Result<Loaded, Refusal> {
     Ok(Loaded { hash, mime, px, pixels })
 }
 
+#[cfg(feature = "shot")]
+thread_local! {
+    static VIEWPORT: std::cell::RefCell<Option<WeakEntity<Viewport>>> = const { std::cell::RefCell::new(None) };
+}
+
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
+    #[cfg(feature = "shot")]
+    VIEWPORT.set(Some(viewport.downgrade()));
     let v = viewport.downgrade();
     register(cx, "insert-reference-image", Label::Key("tool.insertReferenceImage"), Group::File, move |_, cx| {
-        insert(v.clone(), cx)
+        insert(v.clone(), None, cx)
     });
 }
 
-fn insert(v: WeakEntity<Viewport>, cx: &mut App) {
+/// Inserts the picture at `path` as the Insert command would, without its file dialog, for shots.
+#[cfg(feature = "shot")]
+pub fn insert_path(path: PathBuf, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(Clone::clone) else { return };
+    insert(v, Some(path), cx);
+}
+
+/// `path` None asks for the file.
+fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, cx: &mut App) {
     let Some(viewport) = v.upgrade() else { return };
     let (dir, anchor) = {
         let vp = viewport.read(cx);
@@ -73,8 +88,13 @@ fn insert(v: WeakEntity<Viewport>, cx: &mut App) {
         .set_title(t("refImage.pick"))
         .add_filter(t("refImage.filter"), &["png", "jpg", "jpeg"]);
     cx.spawn(async move |cx| {
-        let Some(picked) = dialog.pick_file().await else { return };
-        let path: PathBuf = picked.path().to_path_buf();
+        let path: PathBuf = match path {
+            Some(p) => p,
+            None => match dialog.pick_file().await {
+                Some(picked) => picked.path().to_path_buf(),
+                None => return,
+            },
+        };
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let read = path.clone();
         let loaded = cx.background_spawn(async move { load(&read, &dir) }).await;
