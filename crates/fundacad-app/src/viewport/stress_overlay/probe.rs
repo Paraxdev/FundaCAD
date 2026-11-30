@@ -62,6 +62,16 @@ pub struct Probing {
     events: Vec<Event>,
 }
 
+impl Probing {
+    pub(super) fn spots(&self) -> &[Spot] {
+        &self.spots
+    }
+
+    pub(super) fn mode(&self) -> Mode {
+        self.mode
+    }
+}
+
 const PIN_R: f32 = 3.5;
 const RING_SIDES: usize = 40;
 
@@ -93,7 +103,7 @@ fn round4(v: f32) -> f64 {
     (f64::from(v) * 1e4).round() / 1e4 + 0.
 }
 
-fn pill(text: String) -> Div {
+pub(super) fn pill(text: String) -> Div {
     div()
         .absolute()
         .px_1()
@@ -134,6 +144,11 @@ impl Viewport {
     /// The clicks made for the panel since it last asked.
     pub fn take_stress_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.stress.probe.events)
+    }
+
+    /// Takes the hover readout off, true when there was one.
+    pub(in crate::viewport) fn stress_readout_off(&mut self) -> bool {
+        self.stress.probe.cursor.take().is_some()
     }
 
     pub(in crate::viewport) fn stress_takes_click(&self) -> bool {

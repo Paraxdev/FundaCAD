@@ -132,6 +132,12 @@ pub fn worth_flying(turn: f32, zoom: f32) -> bool {
     turn.is_finite() && zoom.is_finite() && zoom > 0.0 && (turn.abs() > SNAP_TURN_RAD || zoom.log2().abs() > 0.08)
 }
 
+/// The camera's right, up and back in the world.
+fn basis(c: &Camera) -> [Vec3; 3] {
+    let v = c.view();
+    [0, 1, 2].map(|i| v.row(i).truncate())
+}
+
 fn look(c: &Camera) -> Vec3 {
     (c.target - c.eye()).normalize_or_zero()
 }
@@ -308,6 +314,30 @@ impl Motion {
         self.springs = Default::default();
         self.pivot = None;
         self.shown = Some(cam.clone());
+    }
+
+    /// A view step turned the camera from `from` to `to` at once. As FundaCAD 1's takeInput, a flight and an orbit stop
+    /// and a wheel zoom eases on, and a pan still easing goes on across the screen as it was: what it had left to
+    /// travel and its speed, in the camera's own right, up and back, carry onto the turned camera.
+    pub fn turned(&mut self, from: &Camera, to: &Camera) {
+        let pan = self.goal.as_ref().filter(|_| self.pivot.is_none() && self.flight.is_none()).map(|goal| {
+            let (a, b) = (basis(from), basis(to));
+            let carry = |v: Vec3| b[0] * v.dot(a[0]) + b[1] * v.dot(a[1]) + b[2] * v.dot(a[2]);
+            let mut next = to.clone();
+            next.target = to.target + carry(goal.target - from.target);
+            next.distance = to.distance * goal.distance / from.distance.max(MIN_DISTANCE);
+            let s = &self.springs;
+            let v = carry(Vec3::new(s[3].v, s[4].v, s[5].v));
+            let mut springs = [Spring::default(); 6];
+            springs[2] = s[2];
+            (springs[3].v, springs[4].v, springs[5].v) = (v.x, v.y, v.z);
+            (next, springs)
+        });
+        self.stop(to);
+        if let Some((goal, springs)) = pan {
+            self.goal = Some(goal);
+            self.springs = springs;
+        }
     }
 
     /// Stops an orbit still easing or coasting where the view is now, as FundaCAD 1's beginOrbit drops the last

@@ -6,6 +6,7 @@ mod arrows;
 mod model;
 mod probe;
 mod results;
+mod rim;
 mod save;
 mod setup;
 #[cfg(test)]
@@ -105,6 +106,9 @@ pub struct StressPanel {
     /// Edited since the setup was read or saved, and the save waiting for the edits to stop.
     dirty: bool,
     save_task: Option<Task<()>>,
+    /// The view refused the last save as a drag held its edits, to be tried again once it is over.
+    save_refused: bool,
+    rim: Option<rim::Held>,
     _escape: Subscription,
 }
 
@@ -195,6 +199,19 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
             })
         },
     );
+    register(
+        cx,
+        "stress.placeLoad",
+        Label::Text("Stress: Place a spot for the first load".into()),
+        Group::Tools,
+        |_, cx| {
+            with_panel(cx, |p, cx| {
+                if let Some(id) = p.setup.as_ref().and_then(|s| s.loads.first()).map(|l| l.id) {
+                    p.place(Target::Load(id), cx)
+                }
+            })
+        },
+    );
     register(cx, "stress.trueSize", Label::Text("Stress: Draw the bend at true size".into()), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_deformation(1., cx))
     });
@@ -208,6 +225,8 @@ impl StressPanel {
     fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, _, cx| {
             this.take_events(cx);
+            this.take_rim_events(cx);
+            this.retry_save(cx);
             if this.open {
                 this.load(cx);
                 this.sync_view(cx);
@@ -219,7 +238,9 @@ impl StressPanel {
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
             if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
                 let _ = panel.update(cx, |p, cx| {
-                    if p.probe {
+                    if p.viewport.read(cx).stress_rim_dragging() {
+                        p.viewport.update(cx, |v, cx| v.stress_rim_cancel(cx));
+                    } else if p.probe {
                         p.set_probe(false, cx);
                     } else if p.placing.is_some() {
                         p.stop_placing(cx);
@@ -251,6 +272,8 @@ impl StressPanel {
             placing: None,
             dirty: false,
             save_task: None,
+            save_refused: false,
+            rim: None,
             _escape: escape,
         }
     }
@@ -272,6 +295,7 @@ impl StressPanel {
 
     /// The setup, the last result and its pins stay for the next opening.
     fn close(&mut self, cx: &mut Context<Self>) {
+        self.rim = None;
         self.save_now(false, cx);
         self.open = false;
         self.probe = false;
@@ -308,6 +332,8 @@ impl StressPanel {
         self.more_open = self.setup.as_ref().is_some_and(|s| s.size.is_some());
         self.dirty = false;
         self.save_task = None;
+        self.save_refused = false;
+        self.rim = None;
         self.placing = None;
         if other_doc {
             self.pins.clear();

@@ -10,8 +10,13 @@ use super::StressPanel;
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 
 impl StressPanel {
+    /// Through a drag of a spot's rim the study waits, to be saved once as the drag ends.
     pub(super) fn schedule_save(&mut self, cx: &mut Context<Self>) {
         self.dirty = true;
+        if self.rim.is_some() {
+            self.save_task = None;
+            return;
+        }
         self.save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_AFTER).await;
             let _ = this.update(cx, |p, cx| p.save_now(false, cx));
@@ -46,6 +51,7 @@ impl StressPanel {
             Ok(_) => self.loaded = Some(study),
             Err(e) => {
                 self.dirty = true;
+                self.save_refused = self.viewport.read(cx).edits_held();
                 log::warn!("stress: the study was not saved: {e}");
             }
         }
