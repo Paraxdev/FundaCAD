@@ -1,13 +1,17 @@
 //! Home: New and Open, the recent documents and the examples, over the stage while the title bar stays live.
 
 #[cfg(test)]
+mod folders_tests;
+#[cfg(test)]
 mod list_tests;
 #[cfg(test)]
 mod tests;
 
+pub mod folders;
 pub mod list;
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use fundacad_client::Doc;
 use gpui::prelude::FluentBuilder as _;
@@ -80,6 +84,10 @@ struct State {
     /// Made on the first frame Home shows and dropped when it closes, so each opening starts with an empty search.
     search: Option<(Entity<InputState>, Subscription)>,
     sort: Sort,
+    /// The folder shown, None for the recent files.
+    folder: Option<PathBuf>,
+    /// Each folder's last listing, Err for one that could not be read. A folder not in here is still being read.
+    listings: HashMap<PathBuf, Result<folders::Listing, ()>>,
 }
 
 impl Global for State {}
@@ -87,7 +95,7 @@ impl Global for State {}
 pub fn init(cx: &mut App, shown: bool) {
     let focus = cx.focus_handle();
     let sort = Sort::parse(crate::settings::read::<String>(list::SORT_KEY).as_deref());
-    cx.set_global(State { shown, focus, claim: shown, search: None, sort });
+    cx.set_global(State { shown, focus, claim: shown, search: None, sort, folder: None, listings: HashMap::new() });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([KeyBinding::new("ctrl-f", FocusSearch, Some(CONTEXT)), KeyBinding::new("escape", Back, Some(CONTEXT))]);
     crate::commands::register(cx, "home", Label::Key("home.title"), crate::commands::Group::View, |_, cx| {
@@ -106,6 +114,7 @@ pub fn set(cx: &mut App, shown: bool) {
         s.shown = shown;
         if !shown {
             s.search = None;
+            s.folder = None;
         }
     }
     cx.refresh_windows();
@@ -153,6 +162,47 @@ fn back(window: &mut Window, cx: &mut App) {
 fn set_sort(cx: &mut App, sort: Sort) {
     cx.global_mut::<State>().sort = sort;
     crate::settings::write(list::SORT_KEY, &sort.id());
+    cx.refresh_windows();
+}
+
+/// Shows a folder's documents, read again each time, or the recent files for None.
+fn show_folder(cx: &mut App, folder: Option<PathBuf>) {
+    cx.global_mut::<State>().folder = folder.clone();
+    cx.refresh_windows();
+    let Some(dir) = folder else { return };
+    cx.spawn(async move |cx| {
+        let read = dir.clone();
+        let listing = cx.background_spawn(async move { folders::list_folder(&read).map_err(|_| ()) }).await;
+        cx.update(|cx| {
+            cx.global_mut::<State>().listings.insert(dir, listing);
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+fn add_folder(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let dialog = rfd::AsyncFileDialog::new().set_title(i18n::t("home.nav.addFolderTitle"));
+        let Some(picked) = dialog.pick_folder().await else { return };
+        let dir = picked.path().to_path_buf();
+        cx.update(|cx| {
+            folders::add(&dir, now());
+            if folders::get().iter().any(|f| f.path == dir) {
+                show_folder(cx, Some(dir));
+            }
+        });
+    })
+    .detach();
+}
+
+fn remove_folder(cx: &mut App, dir: &Path) {
+    folders::remove(dir);
+    let s = cx.global_mut::<State>();
+    s.listings.remove(dir);
+    if s.folder.as_deref() == Some(dir) {
+        s.folder = None;
+    }
     cx.refresh_windows();
 }
 
@@ -229,29 +279,53 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     if std::mem::take(&mut state.claim) {
         search.update(cx, |s, cx| s.focus(window, cx));
     }
+    let state = cx.global::<State>();
+    let folder = state.folder.clone();
+    let listing = folder.as_ref().map(|d| state.listings.get(d).cloned());
     let query = query(cx);
     let recents = recent::list(cx);
-    let all = list::recent_entries(&recents, |p| std::fs::metadata(p).ok().as_ref().and_then(list::mtime_ms));
+    let saved = folders::get();
+    let (all, shown_sort) = match &listing {
+        None => {
+            let stat = |p: &Path| std::fs::metadata(p).ok().as_ref().and_then(list::mtime_ms);
+            (list::recent_entries(&recents, stat), sort)
+        }
+        Some(Some(Ok(l))) => (folders::folder_entries(&l.files, &recents), sort.in_folder()),
+        Some(_) => (Vec::new(), sort.in_folder()),
+    };
+    let fresh = folder.is_none() && all.is_empty();
     let has_docs = !all.is_empty();
-    let entries = list::sort(list::filter(all, &query), sort);
+    let entries = list::sort(list::filter(all, &query), shown_sort);
     let now = now();
+    let in_folder = folder.is_some();
 
     let mut scroll = div().id("home-scroll").flex_1().min_h_0().overflow_y_scroll().flex().flex_col();
     let shown_examples = matching_examples(&query);
-    if !has_docs {
+    if fresh {
         if !shown_examples.is_empty() {
             scroll = scroll.child(section(t, i18n::t("home.startHere"))).child(examples(t, &shown_examples));
         }
     } else {
         if !entries.is_empty() {
-            scroll = scroll.child(grid().children(entries.iter().enumerate().map(|(i, e)| doc_card(t, i, e, now))));
-        } else if shown_examples.is_empty() {
-            scroll = scroll.child(empty_line(t, i18n::t("home.empty.noMatch")));
+            let cards = entries.iter().enumerate().map(|(i, e)| doc_card(t, i, e, now, in_folder));
+            scroll = scroll.child(grid().children(cards));
+        } else if has_docs {
+            if shown_examples.is_empty() {
+                scroll = scroll.child(empty_line(t, i18n::t("home.empty.noMatch")));
+            }
+        } else if let (Some(dir), Some(l)) = (&folder, &listing) {
+            let line = match l {
+                Some(Err(())) => tr!("home.empty.folderUnreadable", folder = folders::folder_name(dir)),
+                Some(Ok(_)) => i18n::t("home.empty.folder"),
+                None => i18n::t("home.empty.looking"),
+            };
+            scroll = scroll.child(empty_line(t, line));
         }
         if !shown_examples.is_empty() {
             scroll = scroll.child(section(t, i18n::t("home.examples"))).child(examples(t, &shown_examples));
         }
     }
+    let truncated = matches!(&listing, Some(Some(Ok(l))) if l.truncated);
 
     let main = div()
         .flex_1()
@@ -271,7 +345,10 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .child(div().flex_1())
                 .child(icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false))),
         )
-        .when(has_docs, |d| d.child(tools(t, &search, sort)))
+        .when(has_docs || !saved.is_empty(), |d| d.child(tools(t, &search, shown_sort, in_folder)))
+        .when(truncated, |d| {
+            d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1)))
+        })
         .child(scroll);
 
     let mut context = KeyContext::default();
@@ -288,7 +365,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .occlude()
             .bg(t.bg)
             .flex()
-            .child(side(t))
+            .child(side(t, &saved, folder.as_deref()))
             .child(main),
     )
 }
@@ -312,7 +389,7 @@ fn field(t: &Theme) -> Div {
         .border_color(t.control_edge)
 }
 
-fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort) -> Div {
+fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort, in_folder: bool) -> Div {
     let search = field(t).flex_1().min_w_0().max_w(px(360.)).child(icon("search", 13., t.text_dim)).child(
         div()
             .flex_1()
@@ -328,6 +405,7 @@ fn tools(t: &Theme, search: &Entity<InputState>, sort: Sort) -> Div {
         .on_click(move |e, window, cx| {
             let rows = Sort::ALL
                 .into_iter()
+                .filter(|&m| !in_folder || m != Sort::Opened)
                 .map(|m| {
                     let mut item = crate::overlay::MenuItem::call(sort_label(m), move |_, cx| set_sort(cx, m));
                     item.checked = Some(m == sort);
@@ -343,19 +421,51 @@ fn empty_line(t: &Theme, line: String) -> Div {
     text(t, FS_SMALL).px(px(S_5)).py(px(S_3)).text_color(t.text_dim).child(line)
 }
 
-fn side(t: &Theme) -> Div {
-    let recent_row = text(t, FS_SMALL)
+fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, active: bool) -> Stateful<Div> {
+    let ink = if active { t.accent_hot } else { t.text };
+    let hover = t.hover_wash;
+    text(t, FS_SMALL)
+        .id(id)
         .flex()
         .items_center()
         .gap(px(S_2))
         .h(px(28.))
         .px(px(S_3))
         .rounded(px(R_MD))
-        .bg(t.accent_wash)
-        .text_color(t.accent_hot)
-        .font_weight(W_SEMIBOLD)
-        .child(icon("history", 14., t.accent_hot))
-        .child(i18n::t("home.nav.recent"));
+        .squircle()
+        .min_w_0()
+        .cursor_pointer()
+        .text_color(ink)
+        .when(active, |d| d.bg(t.accent_wash).font_weight(W_SEMIBOLD))
+        .when(!active, |d| d.hover(move |s| s.bg(hover)))
+        .child(icon(glyph, 14., ink))
+        .child(div().min_w_0().truncate().child(label))
+}
+
+fn nav_heading(t: &Theme, key: &str) -> Div {
+    text(t, FS_MICRO).px(px(S_3)).pb(px(S_1)).text_color(t.text_mute).child(i18n::t(key).to_uppercase())
+}
+
+fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
+    let recent_row = nav_row(t, "home-nav-recent", "history", i18n::t("home.nav.recent"), shown.is_none())
+        .on_click(|_, _, cx| show_folder(cx, None));
+    let folder_rows = saved.iter().enumerate().map(|(i, f)| {
+        let (open, menu, tip) = (f.path.clone(), f.path.clone(), f.path.display().to_string());
+        nav_row(t, ("home-nav-folder", i), "open", folders::folder_name(&f.path), shown == Some(f.path.as_path()))
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(move |_, _, cx| show_folder(cx, Some(open.clone())))
+            .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                use crate::overlay::{MenuItem, MenuRow};
+                let dir = menu.clone();
+                let rows = vec![MenuRow::Item(MenuItem::call(i18n::t("home.folderMenu.remove"), move |_, cx| {
+                    remove_folder(cx, &dir)
+                }))];
+                crate::overlay::open_menu(window, cx, e.position, rows);
+                cx.stop_propagation();
+            })
+    });
+    let add_row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
+        .on_click(|_, _, cx| add_folder(cx));
     solid_card(t)
         .bg(t.float_bg_solid)
         .w(px(SIDE_W))
@@ -375,17 +485,17 @@ fn side(t: &Theme) -> Div {
         )
         .child(
             div()
+                .id("home-nav")
                 .flex()
                 .flex_col()
                 .gap(px(S_0))
-                .child(
-                    text(t, FS_MICRO)
-                        .px(px(S_3))
-                        .pb(px(S_1))
-                        .text_color(t.text_mute)
-                        .child(i18n::t("home.documents").to_uppercase()),
-                )
-                .child(recent_row),
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(nav_heading(t, "home.documents"))
+                .child(recent_row)
+                .child(nav_heading(t, "home.nav.folders").mt(px(S_3)))
+                .children(folder_rows)
+                .child(add_row),
         )
 }
 
@@ -468,7 +578,7 @@ fn card_line(t: &Theme, fs: f32) -> Div {
     }
 }
 
-fn doc_card(t: &Theme, i: usize, e: &Entry, now: u64) -> Transition<Stateful<Div>> {
+fn doc_card(t: &Theme, i: usize, e: &Entry, now: u64, in_folder: bool) -> Transition<Stateful<Div>> {
     let missing = e.missing;
     let path = e.path.clone();
     let menu_path = e.path.clone();
@@ -492,7 +602,7 @@ fn doc_card(t: &Theme, i: usize, e: &Entry, now: u64) -> Transition<Stateful<Div
         .child(card_line(t, FS_MICRO).child(when))
         .on_click(move |_, window, cx| open_path(path.clone(), window, cx))
         .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-            crate::overlay::open_menu(window, cx, e.position, recent_menu(menu_path.clone()));
+            crate::overlay::open_menu(window, cx, e.position, doc_menu(menu_path.clone(), in_folder));
             cx.stop_propagation();
         })
 }
@@ -501,20 +611,25 @@ fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     crate::files::open_recent_path(path, window, cx);
 }
 
-fn recent_menu(path: PathBuf) -> Vec<crate::overlay::MenuRow> {
+fn doc_menu(path: PathBuf, in_folder: bool) -> Vec<crate::overlay::MenuRow> {
     use crate::overlay::{MenuItem, MenuRow};
     let (open, gone, copied) = (path.clone(), path.clone(), path);
-    vec![
-        MenuRow::Item(MenuItem::call(i18n::t("home.menu.open"), move |window, cx| open_path(open.clone(), window, cx))),
-        MenuRow::Item(MenuItem::call(i18n::t("home.menu.remove"), move |_, cx| {
+    let mut rows = vec![MenuRow::Item(MenuItem::call(i18n::t("home.menu.open"), move |window, cx| {
+        open_path(open.clone(), window, cx)
+    }))];
+    if !in_folder {
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("home.menu.remove"), move |_, cx| {
             recent::forget(cx, &gone);
             cx.refresh_windows();
-        })),
+        })));
+    }
+    rows.extend([
         MenuRow::Separator,
         MenuRow::Item(MenuItem::call(i18n::t("home.menu.copyPath"), move |_, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copied.display().to_string()));
         })),
-    ]
+    ]);
+    rows
 }
 
 fn examples(t: &Theme, shown: &[usize]) -> Div {

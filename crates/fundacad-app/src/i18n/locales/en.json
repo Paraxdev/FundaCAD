@@ -863,6 +863,7 @@
   "home.missing.removeHint": "nothing is deleted",
   "home.missing.title": "{name} was not found.",
   "home.nav.addFolder": "Add folder…",
+  "home.nav.addFolderTitle": "Add folder to Home",
   "home.nav.folders": "Folders",
   "home.nav.recent": "Recent",
   "home.new.blank": "Blank",
