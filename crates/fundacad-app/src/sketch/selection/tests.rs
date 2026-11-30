@@ -156,3 +156,16 @@ fn mirror_takes_every_selected_shape_as_its_objects() {
     e.mirror_cancel();
     assert_eq!(e.selected, ["c1", "c2"]);
 }
+
+#[test]
+fn an_undo_that_removes_selected_shapes_drops_them_from_the_selection() {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    add_sketch(&mut d, json!("XY")).unwrap();
+    let mut e = Editor::open(&d, "sketch1").unwrap();
+    e.entities = three().as_array().unwrap().clone();
+    e.resolve(false);
+    e.selected = vec!["c1".into(), "c2".into(), "r1~2".into()];
+    crate::sketch::write(&mut d, "sketch1", &three().as_array().unwrap()[..1], &[]).unwrap();
+    assert!(e.reload(&d));
+    assert_eq!(e.selected, ["c1"]);
+}

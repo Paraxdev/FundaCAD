@@ -317,6 +317,8 @@ impl Editor {
         if es != self.entities || cs != self.constraints || params != self.params {
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
+            let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
+            self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
         }
         true
