@@ -57,6 +57,7 @@ pub use gesture::CanvasGesture;
 pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
+pub use refimages::Calibrating;
 use renderer::{Overlay, Renderer};
 use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
@@ -469,6 +470,7 @@ impl Viewport {
         parts.extend(self.area_status());
         parts.extend(self.blend_status());
         parts.extend(self.sketch_status());
+        parts.extend(self.ref_status());
         if let Some(m) = &self.message {
             parts.push(m.clone());
         }
@@ -603,7 +605,7 @@ impl Viewport {
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
             triad,
-            ref_images: self.ref_quads(),
+            ref_images: self.ref_quads(accent),
         }
     }
 
@@ -920,7 +922,11 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
-                    if !this.sketch_press(e.position, w, cx) && !this.gizmo_press(e.position, cx) {
+                    if !this.ref_calibrate_press(e.position, cx)
+                        && !this.sketch_press(e.position, w, cx)
+                        && !this.gizmo_press(e.position, cx)
+                        && !this.ref_drag_press(e.position, e.modifiers.shift)
+                    {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
                     }
                 }),
@@ -928,7 +934,7 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, w, cx| {
-                    if this.carry_release(w, cx) {
+                    if this.ref_release() || this.carry_release(w, cx) {
                         return;
                     }
                     this.sketch_release(cx);
@@ -974,7 +980,7 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
-                if this.gesture_move(e, cx) {
+                if this.ref_drag_move(e, cx) || this.gesture_move(e, cx) {
                     return;
                 }
                 if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))

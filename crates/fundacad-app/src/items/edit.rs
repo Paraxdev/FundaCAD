@@ -143,6 +143,14 @@ pub fn rename(doc: &mut Map<String, Value>, target: &Rename, name: &str) -> Resu
             let e = list.iter_mut().find(|e| str_of(e, "id") == Some(id)).ok_or("the element is gone")?;
             e.as_object_mut().ok_or("the element is not a map")?.insert("name".into(), Value::String(name.into()));
         }
+        Rename::RefImage(id) => {
+            if name.is_empty() {
+                return Ok(());
+            }
+            let mut change = Map::new();
+            change.insert("name".into(), Value::String(name.into()));
+            crate::refimage::patch(doc, id, &change)?;
+        }
     }
     Ok(())
 }

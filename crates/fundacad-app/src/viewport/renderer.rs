@@ -857,13 +857,14 @@ impl Renderer {
                     }
                 }
             }
-            if let Some(p) = &pictures {
-                self.ref_images.draw(&mut pass, &self.bind_group, p);
-            }
             if overlay.grid.is_some() && !grid_first {
                 pass.set_pipeline(&self.grid_pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.draw(0..6, 0..1);
+            }
+            // After the grid, as quads.ts renderOrder -1 over the grid's -2, so an image on XY covers the grid.
+            if let Some(p) = &pictures {
+                self.ref_images.draw(&mut pass, &self.bind_group, p);
             }
             if let Some(buffer) = &sketch_grid {
                 pass.set_pipeline(&self.additive_pipeline);
