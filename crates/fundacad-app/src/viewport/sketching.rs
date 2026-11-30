@@ -149,6 +149,7 @@ impl Viewport {
     pub fn finish_sketch(&mut self, cx: &mut Context<Self>) {
         let was_open = self.sketch.take().is_some();
         self.flat_pending = false;
+        self.motion.unlock();
         super::display::set_sketch_flat(false);
         if let Some((yaw, pitch)) = self.pre_sketch.take().filter(|_| was_open && !self.sketch_navigated) {
             self.turn_to(yaw, pitch, cx);

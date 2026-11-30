@@ -135,6 +135,8 @@ pub struct Viewport {
     /// The way the view looked before the open sketch, and whether the view was navigated since.
     pre_sketch: Option<(f32, f32)>,
     sketch_navigated: bool,
+    /// A gesture moved the view since the last flight, so a named view first settles the target.
+    unsettled: bool,
     renderer: Option<Renderer>,
     nav: Option<navigate::NavDrag>,
     bounds: Bounds<Pixels>,
@@ -208,6 +210,7 @@ impl Viewport {
             flat_pending: false,
             pre_sketch: None,
             sketch_navigated: false,
+            unsettled: false,
             renderer: None,
             nav: None,
             bounds: Bounds::default(),
@@ -889,16 +892,18 @@ impl Viewport {
         if !self.nav_input_open() {
             return;
         }
-        let delta = event.delta.pixel_delta(px(motion::WHEEL_LINE_PX));
         let nav = crate::prefs::navigation::current();
-        if nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control) {
+        let touchpad = nav.touchpad(matches!(event.delta, ScrollDelta::Pixels(_)), event.modifiers.control);
+        let line = if touchpad { px(20.) } else { px(motion::WHEEL_LINE_PX) };
+        let delta = event.delta.pixel_delta(line);
+        if touchpad {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.bounds.size.height.as_f32();
             if nav.pans(event.modifiers.shift) {
                 self.motion.goal(&self.camera).pan(d, height);
             } else if !self.sketch_locked() {
                 let pivot = self.orbit_pivot(event.position);
-                self.motion.goal(&self.camera).orbit_about(pivot, d, height);
+                self.motion.orbit_about(&self.camera, pivot, d, height);
             }
             cx.notify();
             return;
@@ -985,6 +990,8 @@ impl Render for Viewport {
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.nav = None;
+                    display::set_orbiting(this.orbiting());
+                    cx.notify();
                     if !this.gesture_up(e.position, cx) {
                         this.right_up(e.position, cx);
                     }
