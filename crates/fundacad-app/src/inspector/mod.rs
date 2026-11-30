@@ -285,4 +285,5 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
 }
 
 #[cfg(test)]
+#[path = "feature_rows_tests.rs"]
 mod tests;

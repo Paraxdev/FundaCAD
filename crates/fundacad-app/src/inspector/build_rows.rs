@@ -1,6 +1,7 @@
 //! The revolve's Axis row and the sweep's Path row, which list what the document holds above the feature.
 
 #[cfg(test)]
+#[path = "build_rows_tests.rs"]
 mod tests;
 
 use serde_json::{json, Map, Value};
