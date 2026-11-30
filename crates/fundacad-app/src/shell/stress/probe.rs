@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 
+use super::arrows::force_arrows;
 use super::model::{defaults, Setup, LOAD_COLOR};
 use super::verdict::{probe_label, weak_spot_label};
 use super::view::Colours;
@@ -107,10 +108,15 @@ impl StressPanel {
             }
         }
         let spots = setup.filter(|_| self.open).map(spot_rings).unwrap_or_default();
+        let arrows = setup.filter(|_| self.open).map_or_else(Vec::new, |s| {
+            let shown = self.viewport.read(cx).shown_bodies();
+            force_arrows(s, s.body.as_deref().and_then(|id| shown.iter().find(|b| b.id == id)).map(|b| &**b))
+        });
         self.viewport.update(cx, |v, cx| {
             v.set_stress_mode(mode, label, cx);
             v.set_stress_marks(marks, cx);
             v.set_stress_spots(spots, cx);
+            v.set_stress_arrows(arrows, cx);
         });
     }
 

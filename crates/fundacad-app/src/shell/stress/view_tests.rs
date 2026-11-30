@@ -53,7 +53,8 @@ fn the_weak_spot_sits_on_the_corner_nearest_the_peak() {
     });
     let d = Drawn::from_reply(reply.as_object().unwrap());
     let weak = d.weak.unwrap();
-    assert_eq!((weak.tri, weak.weights), (0, [0., 0., 1.]));
+    let k = weak.weights.iter().position(|w| *w == 1.).unwrap();
+    assert_eq!(d.mesh.as_ref().unwrap().indices[weak.tri as usize * 3 + k], 2);
     let d = Drawn::from_reply(json!({"surface": reply["surface"].clone()}).as_object().unwrap());
     assert!(d.weak.is_none());
 }

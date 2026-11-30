@@ -2,6 +2,7 @@
 //! `stress` op on the document as built. The study is the document's `stress` key, read when the panel opens and saved
 //! as it is edited, see save.rs.
 
+mod arrows;
 mod model;
 mod probe;
 mod results;
