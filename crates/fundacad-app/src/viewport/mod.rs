@@ -42,7 +42,7 @@ use gpui::*;
 
 pub use blur::Frost;
 pub use camera::Camera;
-pub use context::{CanvasClick, CanvasTarget};
+pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use gesture::CanvasGesture;
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
