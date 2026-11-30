@@ -77,17 +77,21 @@ pub enum At {
     Point(Point<Pixels>),
 }
 
+pub type OnActive = Rc<dyn Fn(Option<usize>, &mut App)>;
+
 pub struct OpenMenu {
     pub rows: Vec<MenuRow>,
     pub at: At,
     pub active: Option<usize>,
     /// The open submenu's row and its own active row.
     pub sub: Option<(usize, Option<usize>)>,
+    /// Told the top level row the pointer or the keys are on, and None once the menu closes.
+    pub on_active: Option<OnActive>,
 }
 
 impl OpenMenu {
     pub fn new(rows: Vec<MenuRow>, at: At) -> Self {
-        Self { rows, at, active: None, sub: None }
+        Self { rows, at, active: None, sub: None, on_active: None }
     }
 }
 
@@ -115,13 +119,25 @@ impl Overlay {
     pub(super) fn open_menu(&mut self, menu: OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
         self.radial = None;
         self.take_keyboard(window, cx);
-        self.menu = Some(menu);
+        if let Some(f) = self.menu.replace(menu).and_then(|m| m.on_active) {
+            f(None, cx);
+        }
         cx.notify();
     }
 
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
+        if let Some(m) = self.menu.take() {
             self.release_keyboard(window, cx);
+            if let Some(f) = m.on_active {
+                f(None, cx);
+            }
+        }
+    }
+
+    fn tell_active(&self, before: Option<usize>, cx: &mut App) {
+        let Some(m) = &self.menu else { return };
+        if let Some(f) = m.on_active.clone().filter(|_| m.active != before) {
+            f(m.active, cx);
         }
     }
 
@@ -138,6 +154,12 @@ impl Overlay {
     }
 
     pub(super) fn menu_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.menu.as_ref().and_then(|m| m.active);
+        self.step_menu(key, window, cx);
+        self.tell_active(before, cx);
+    }
+
+    fn step_menu(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = &mut self.menu else { return };
         let in_sub = m.sub.and_then(|(row, active)| match &m.rows[row] {
             MenuRow::Submenu { rows, .. } => Some((row, active, rows.clone())),
@@ -281,9 +303,11 @@ impl Overlay {
             Some(inner) => (Some(row), Some((row, inner))),
         };
         if m.active != active || m.sub != open {
+            let before = m.active;
             m.active = active;
             m.sub = open;
             cx.notify();
+            self.tell_active(before, cx);
         }
     }
 }

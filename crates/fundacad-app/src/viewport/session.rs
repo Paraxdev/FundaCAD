@@ -4,11 +4,35 @@ use gpui::*;
 
 use super::resolve::resolve;
 use super::Viewport;
-use crate::i18n;
+use crate::i18n::{self, tr};
+use crate::items;
 use crate::selection::{Pick, PickKind};
 use crate::tools::{self, Target};
 
 pub use crate::tools::run::Run as ToolRun;
+
+#[cfg(test)]
+mod tests;
+
+/// FundaCAD 1's labelFor: a body by its name, a face or an edge by its body, and an entry this build cannot place
+/// marked rather than hidden, or a set of four shown as three would lose one on the next OK.
+pub(super) fn row_label(entry: &serde_json::Value, found: Option<&Pick>, body: impl Fn(&str) -> String) -> (String, bool) {
+    match (found, entry.as_str()) {
+        (found, Some(id)) => (body(id), found.is_some()),
+        (Some(p @ (Pick::Face { .. } | Pick::Edge { .. })), _) => {
+            let what = match p {
+                Pick::Face { .. } => i18n::t("tool.target.face"),
+                _ => i18n::t("viewport.edgeFallback"),
+            };
+            (tr!("tool.target.ofBody", what = what, body = body(p.body().unwrap_or_default())), true)
+        }
+        (Some(p), _) => (p.kind().words(1), true),
+        (None, _) => {
+            let edge = entry.get("kind").and_then(|k| k.as_str()) == Some("edge");
+            (tr!("tool.target.notOnBuild", kind = if edge { "edge" } else { "face" }), false)
+        }
+    }
+}
 
 impl Viewport {
     pub fn running(&self) -> Option<&ToolRun> {
@@ -82,6 +106,7 @@ impl Viewport {
     }
 
     pub fn set_arm(&mut self, arm: Option<Target>, cx: &mut Context<Self>) {
+        self.drop_held(cx);
         self.run_edit(|r, d| r.set_arm(d, arm), cx);
     }
 
@@ -118,6 +143,7 @@ impl Viewport {
     }
 
     pub(super) fn pick_target(&mut self, pick: Pick, cx: &mut Context<Self>) {
+        self.drop_held(cx);
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
@@ -150,6 +176,7 @@ impl Viewport {
     }
 
     pub fn clear_target(&mut self, cx: &mut Context<Self>) {
+        self.drop_held(cx);
         if let Some(Err(why)) = self.run_edit(|r, d| r.clear(d), cx) {
             self.say(why, cx);
         }
@@ -165,6 +192,7 @@ impl Viewport {
         }
         self.tool = None;
         self.hover = None;
+        self.drop_held(cx);
         self.show_built();
         cx.notify();
     }
@@ -183,6 +211,64 @@ impl Viewport {
             .flat_map(|f| tools::entries(doc, &tool.feature, f))
             .filter_map(|e| resolve(&self.scene, self.picking.lines(), &e))
             .collect()
+    }
+
+    /// FundaCAD 1's target editor rows: what the armed field holds, one row each, and whether this build shows it.
+    /// None for a field of sketch areas, points or planes, which the editor never listed.
+    pub fn target_rows(&self) -> Option<Vec<(String, bool)>> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        let arm = tool.arm.filter(|a| matches!(a.kind, PickKind::Body | PickKind::Face | PickKind::Edge))?;
+        let refs: Vec<items::BodyRef> = self.built.iter().map(|b| items::BodyRef::of(b)).collect();
+        let names = items::body_labels(&refs, |id| items::user_body_name(doc, id));
+        let body = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+        let entries = tools::entries(doc, &tool.feature, arm.field);
+        Some(entries.iter().map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body)).collect())
+    }
+
+    pub fn holds_targets(&self) -> bool {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
+        tool.arm.is_some_and(|a| !tools::entries(doc, &tool.feature, a.field).is_empty())
+    }
+
+    /// Drops the armed field's entry `i`, as clicking it again in the view would.
+    pub fn remove_target(&mut self, i: usize, cx: &mut Context<Self>) {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return };
+        let Some(arm) = tool.arm else { return };
+        let Some(entry) = tools::entries(doc, &tool.feature, arm.field).into_iter().nth(i) else { return };
+        self.drop_held(cx);
+        if let Some(Err(why)) = self.run_edit(|r, d| r.pick(d, entry.clone(), Some(entry)), cx) {
+            self.say(why, cx);
+        }
+    }
+
+    pub fn held_target(&self) -> Option<usize> {
+        self.picking.held_target
+    }
+
+    /// A clicked row stays lit after the pointer leaves it, until another is clicked or the list changes.
+    pub fn hold_target(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.picking.held_target = Some(i);
+        self.light_target(Some(i), cx);
+    }
+
+    /// The pointer left the rows: the held one, if any, stays lit.
+    pub fn leave_target(&mut self, cx: &mut Context<Self>) {
+        self.light_target(self.picking.held_target, cx);
+    }
+
+    fn drop_held(&mut self, cx: &mut Context<Self>) {
+        self.picking.held_target = None;
+        self.light(None, cx);
+    }
+
+    /// Lights the armed field's entry `i` in the view, None clears it.
+    pub fn light_target(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
+        let pick = i.and_then(|i| {
+            let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+            let entry = tools::entries(doc, &tool.feature, tool.arm?.field).into_iter().nth(i)?;
+            resolve(&self.scene, self.picking.lines(), &entry)
+        });
+        self.light(pick, cx);
     }
 
     /// The edges of the armed pick, by scene body and edge index.
