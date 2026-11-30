@@ -1,0 +1,157 @@
+use glam::DVec2;
+use serde_json::{json, Value};
+
+use super::Entry;
+use crate::sketch::{add_sketch, Editor, Tool};
+
+const TOL: f64 = 1.0;
+
+fn editor(shapes: Value) -> Editor {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    add_sketch(&mut d, json!("XY")).unwrap();
+    let mut e = Editor::open(&d, "sketch1").unwrap();
+    e.entities = shapes.as_array().unwrap().clone();
+    e.resolve(false);
+    e
+}
+
+fn p(x: f64, y: f64) -> DVec2 {
+    DVec2::new(x, y)
+}
+
+fn shapes() -> Value {
+    let source = json!({"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 0, 0]}});
+    json!([
+        {"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0},
+        {"id": "c1", "type": "circle", "x": 40, "y": 0, "radius": 5},
+        {"id": "a1", "type": "arc", "x1": 80, "y1": 0, "x2": 90, "y2": 0, "mx": 85, "my": 5},
+        {"id": "pt", "type": "point", "x": 30, "y": 30},
+        {"id": "r1", "type": "rectangle", "x": 0, "y": 50, "width": 10, "height": 4},
+        {"id": "p1", "type": "projected", "source": source, "curve": {"kind": "line", "x1": 0, "y1": -30, "x2": 20, "y2": -30}},
+        {"id": "b1", "type": "bspline", "poles": [{"x": 0, "y": 80}, {"x": 10, "y": 90}, {"x": 20, "y": 80}], "closed": false},
+        {"id": "b2", "type": "bspline", "poles": [{"x": 50, "y": 80}, {"x": 60, "y": 90}], "closed": false}
+    ])
+}
+
+fn tail(on: bool) -> Vec<Entry> {
+    vec![Entry::Construction(on), Entry::Separator, Entry::Delete]
+}
+
+#[test]
+fn an_empty_spot_with_nothing_selected_offers_exit_sketching() {
+    let mut e = editor(shapes());
+    assert_eq!(e.menu(Some(p(200.0, 200.0)), TOL), [Entry::Exit]);
+    assert_eq!(e.menu(None, TOL), [Entry::Exit]);
+}
+
+#[test]
+fn a_right_click_selects_the_shape_under_it() {
+    let mut e = editor(shapes());
+    e.selected = Some("c1".into());
+    e.menu(Some(p(10.0, 0.0)), TOL);
+    assert_eq!(e.selected.as_deref(), Some("l1"));
+    e.menu(Some(p(200.0, 200.0)), TOL);
+    assert_eq!(e.selected.as_deref(), Some("l1"), "a miss keeps the selection");
+}
+
+#[test]
+fn a_line_offers_horizontal_vertical_and_a_fix_on_the_clicked_end() {
+    let mut e = editor(shapes());
+    let mut want = vec![Entry::Rule("horizontal"), Entry::Rule("vertical"), Entry::Separator];
+    want.extend(tail(false));
+    assert_eq!(e.menu(Some(p(10.0, 0.0)), TOL), want);
+    let mut want = vec![Entry::Rule("horizontal"), Entry::Rule("vertical"), Entry::Fix { p: 1, label: "fix" }, Entry::Separator];
+    want.extend(tail(false));
+    assert_eq!(e.menu(Some(p(19.8, 0.0)), TOL), want);
+}
+
+#[test]
+fn a_circle_and_an_arc_offer_their_fixes_and_a_radius_until_sized() {
+    let mut e = editor(shapes());
+    let mut want = vec![Entry::Fix { p: 0, label: "fixCentre" }, Entry::Radius, Entry::Separator];
+    want.extend(tail(false));
+    assert_eq!(e.menu(Some(p(45.0, 0.0)), TOL), want);
+    e.constraints.push(json!({"type": "diameter", "circle": "c1", "value": 10}));
+    assert!(!e.menu(Some(p(45.0, 0.0)), TOL).contains(&Entry::Radius));
+    let arc = e.menu(Some(p(85.0, 5.0)), TOL);
+    assert_eq!(
+        arc[..4],
+        [Entry::Fix { p: 2, label: "fixCentre" }, Entry::Fix { p: 0, label: "fixStart" }, Entry::Fix { p: 1, label: "fixEnd" }, Entry::Radius]
+    );
+}
+
+#[test]
+fn a_point_offers_fix_and_a_rectangle_side_no_constraints() {
+    let mut e = editor(shapes());
+    let mut want = vec![Entry::Fix { p: 0, label: "fix" }, Entry::Separator];
+    want.extend(tail(false));
+    e.selected = Some("pt".into());
+    assert_eq!(e.menu(None, TOL), want);
+    e.entities[4]["construction"] = json!(true);
+    e.resolve(false);
+    assert_eq!(e.menu(Some(p(2.0, 48.0)), TOL), tail(true));
+    assert_eq!(e.selected.as_deref(), Some("r1~0"));
+}
+
+#[test]
+fn a_projected_curve_offers_break_link_and_no_constraints() {
+    let mut e = editor(shapes());
+    let mut want = vec![Entry::BreakLink(1)];
+    want.extend(tail(false));
+    assert_eq!(e.menu(Some(p(10.0, -30.0)), TOL), want);
+    assert!(e.menu_run(&Entry::BreakLink(1)).is_some());
+    assert_eq!(e.entities[5]["type"], "line");
+    assert!(!e.menu(Some(p(10.0, -30.0)), TOL).contains(&Entry::BreakLink(1)));
+}
+
+#[test]
+fn a_control_point_curve_offers_close_until_closed_then_open() {
+    let mut e = editor(shapes());
+    e.selected = Some("b1".into());
+    assert_eq!(e.menu(None, TOL)[0], Entry::CloseCurve { enabled: true });
+    assert!(e.menu_run(&Entry::CloseCurve { enabled: true }).is_some());
+    assert_eq!(e.entities[6]["closed"], true);
+    assert_eq!(e.menu(None, TOL)[0], Entry::OpenCurve);
+    e.selected = Some("b2".into());
+    assert_eq!(e.menu(None, TOL)[0], Entry::CloseCurve { enabled: false }, "two poles cannot close");
+}
+
+#[test]
+fn the_rows_run_their_edits() {
+    let mut e = editor(shapes());
+    e.menu(Some(p(10.0, 0.0)), TOL);
+    assert!(e.menu_run(&Entry::Rule("horizontal")).is_some());
+    assert_eq!(e.constraints.last().unwrap(), &json!({"type": "horizontal", "line": "l1"}));
+    e.menu(Some(p(45.0, 0.0)), TOL);
+    assert!(e.menu_run(&Entry::Fix { p: 0, label: "fixCentre" }).is_some());
+    assert_eq!(e.constraints.last().unwrap()["type"], "fix");
+    assert!(e.menu_run(&Entry::Radius).is_some());
+    let r = e.constraints.last().unwrap();
+    assert_eq!((r["type"].as_str(), r["e"].as_str(), r["value"].as_f64()), (Some("radius"), Some("c1"), Some(5.0)));
+    assert!(e.menu_run(&Entry::Construction(false)).is_some());
+    assert!(e.is_construction("c1"));
+    assert!(e.menu_run(&Entry::Delete).is_some());
+    assert!(e.entities.iter().all(|x| x["id"] != "c1"));
+    assert!(e.constraints.iter().all(|c| c.get("e").and_then(Value::as_str) != Some("c1")));
+}
+
+#[test]
+fn other_tools_give_no_menu_and_dimension_offers_driven() {
+    let mut e = editor(shapes());
+    e.arm(Tool::Line);
+    assert!(e.menu(Some(p(10.0, 0.0)), TOL).is_empty());
+    e.arm(Tool::Dimension);
+    assert_eq!(e.menu(None, TOL), [Entry::Driven(false)]);
+    e.reference = true;
+    assert_eq!(e.menu(None, TOL), [Entry::Driven(true)]);
+}
+
+#[test]
+fn each_row_reads_fundacad_1s_label() {
+    assert_eq!(Entry::Exit.label(), "Exit Sketching");
+    assert_eq!(Entry::BreakLink(2).label(), "Break Link (2)");
+    assert_eq!(Entry::Fix { p: 2, label: "fixCentre" }.label(), "Fix centre");
+    assert_eq!(Entry::Driven(true).label(), "Driven (reference)");
+    assert_eq!(Entry::Construction(true).checked(), Some(true));
+    assert_eq!(Entry::Delete.command(), Some("delete"));
+}
