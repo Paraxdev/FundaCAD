@@ -485,6 +485,7 @@ impl Editor {
     }
 
     /// A click with the current tool. What the click added, as an undo label, None while the shape is unfinished.
+    #[cfg(test)]
     pub fn click(&mut self, raw: DVec2, px_per_mm: f64) -> Option<String> {
         self.click_with(raw, px_per_mm, false)
     }
