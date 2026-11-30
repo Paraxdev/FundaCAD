@@ -15,6 +15,7 @@ mod params;
 pub(crate) mod radial;
 mod rail;
 mod rail_menu;
+mod render_dock;
 mod sketch;
 pub(crate) mod status;
 mod timeline;
@@ -90,6 +91,7 @@ impl Shell {
         );
         tool_card::install(&viewport, cx);
         view_controls::install(&viewport, cx);
+        render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);
         radial::install(&viewport, window, cx);
         inspect::install(&viewport, cx);
@@ -278,6 +280,7 @@ impl Render for Shell {
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
         let status = status::status(t, self.viewport.read(cx).status(), window);
+        let dock = self.render_dock(t, cx);
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {
@@ -308,15 +311,22 @@ impl Render for Shell {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .relative()
+                    .flex()
                     .bg(t.viewport_bg)
-                    .child(div().absolute().size_full().child(self.viewport.clone()))
-                    .child(left)
-                    .child(right)
-                    .child(status)
-                    .child(self.params.clone())
-                    .children(crate::plugins::views(cx))
-                    .children(crate::home::view(t, window, cx)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .relative()
+                            .child(div().absolute().size_full().child(self.viewport.clone()))
+                            .child(left)
+                            .child(right)
+                            .child(status)
+                            .child(self.params.clone())
+                            .children(crate::plugins::views(cx))
+                            .children(crate::home::view(t, window, cx)),
+                    )
+                    .children(dock),
             )
             .children(self.history_menu(t, cx))
             .children(self.transfer_modal(t, cx))
