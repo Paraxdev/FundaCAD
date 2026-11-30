@@ -145,6 +145,7 @@ interface FolderNode {
   dropHere?: (() => void) | undefined;
   activate?: ((e: MouseEvent) => void) | undefined;
   selected?: boolean | undefined;
+  toggle: () => void;
 }
 interface RowNode {
   kind: "row";
@@ -188,6 +189,64 @@ interface PluginNode {
   component: Component;
 }
 type TreeNode = FolderNode | RowNode | EmptyNode | PluginNode;
+
+interface CallbackSlot<Args extends unknown[], Result> {
+  current: (...args: Args) => Result;
+  stable: (...args: Args) => Result;
+}
+
+/** Vue skips a keyed child only when its props are unchanged. Node construction
+ *  creates fresh closures, so keep the prop identity stable while forwarding to
+ *  the newest closure. This is the same freshness guarantee as an ordinary
+ *  re-render, without making every unchanged row update with the selected one. */
+const callbackSlots = new Map<string, unknown>();
+function stableCallback<Args extends unknown[], Result>(
+  key: string,
+  callback: ((...args: Args) => Result) | undefined,
+): ((...args: Args) => Result) | undefined {
+  if (!callback) return undefined;
+  let slot = callbackSlots.get(key) as CallbackSlot<Args, Result> | undefined;
+  if (!slot) {
+    const created: CallbackSlot<Args, Result> = {
+      current: callback,
+      stable: (...args) => created.current(...args),
+    };
+    slot = created;
+    callbackSlots.set(key, created);
+  } else slot.current = callback;
+  return slot.stable;
+}
+
+function stabilizeNodeCallbacks(nodes: readonly TreeNode[]): void {
+  const used = new Set<string>();
+  const keep = <Args extends unknown[], Result>(
+    node: RowNode | FolderNode,
+    name: string,
+    callback: ((...args: Args) => Result) | undefined,
+  ) => {
+    const key = `${node.k}:${name}`;
+    if (callback) used.add(key);
+    return stableCallback(key, callback);
+  };
+
+  for (const node of nodes) {
+    if (node.kind !== "row" && node.kind !== "folder") continue;
+    node.eyeDown = keep(node, "eyeDown", node.eyeDown);
+    node.toggleVis = keep(node, "toggleVis", node.toggleVis);
+    node.eyeOver = keep(node, "eyeOver", node.eyeOver);
+    node.activate = keep(node, "activate", node.activate);
+    node.rename = keep(node, "rename", node.rename);
+    node.remove = keep(node, "remove", node.remove);
+    node.extraMenu = keep(node, "extraMenu", node.extraMenu);
+    node.dragStart = keep(node, "dragStart", node.dragStart);
+    node.acceptDrop = keep(node, "acceptDrop", node.acceptDrop);
+    node.dropHere = keep(node, "dropHere", node.dropHere);
+    if (node.kind === "row") node.edit = keep(node, "edit", node.edit);
+    else node.toggle = keep(node, "toggle", node.toggle)!;
+  }
+
+  for (const key of callbackSlots.keys()) if (!used.has(key)) callbackSlots.delete(key);
+}
 
 // The panel reads live engine state directly rather than taking props, so several callbacks consult the viewport or a
 // tool.
@@ -529,7 +588,17 @@ const nodes = useDocValue((doc): TreeNode[] => {
   ) => {
     const key = `f:${id}`;
     const collapsed = browser.isCollapsed(key);
-    out.push({ kind: "folder", k: key, key, label, icon, count: source.length, depth: 0, collapsed });
+    out.push({
+      kind: "folder",
+      k: key,
+      key,
+      label,
+      icon,
+      count: source.length,
+      depth: 0,
+      collapsed,
+      toggle: () => browser.toggle(key),
+    });
     if (collapsed) return;
     if (!source.length) {
       if (empty) out.push({ kind: "empty", k: `${key}:empty`, text: empty });
@@ -701,6 +770,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
       count: g.total,
       depth,
       collapsed,
+      toggle: () => browser.toggle(g.key),
       activate: viaTool(
         () => ({ kind: "bodies", ids }),
         (e) => selectFolder(ids, e),
@@ -743,6 +813,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
       count: bodies.length,
       depth: 0,
       collapsed,
+      toggle: () => browser.toggle("f:Bodies"),
       extraMenu: () => [{ label: t("items.element.new"), onClick: () => fileIntoNewElement([]) }],
       // Dropping onto Bodies is the way out of a folder, or a misfiled part could never return to the top level by drag.
       acceptDrop: () => canDropInto(null),
@@ -852,6 +923,7 @@ const nodes = useDocValue((doc): TreeNode[] => {
       t("items.empty.sketches"),
     );
 
+  stabilizeNodeCallbacks(out);
   return out;
 });
 
@@ -990,7 +1062,7 @@ useWheelScroll(root);
               :drop-here="n.dropHere"
               :activate="n.activate"
               :selected="n.selected"
-              @toggle="browser.toggle(n.key)"
+              @toggle="n.toggle"
             />
             <TreeRow
               v-else-if="n.kind === 'row'"
