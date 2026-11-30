@@ -80,6 +80,8 @@ impl StressPanel {
                 t,
                 face_count_label(&x.faces, x.spots.len()),
                 Target::Support(id),
+                x.spots.len(),
+                window,
                 cx,
             )));
         }
@@ -156,21 +158,61 @@ impl StressPanel {
             .child(row.flex_1().min_w_0())
     }
 
-    fn faces_row(&self, t: &Theme, label: String, target: Target, cx: &mut Context<Self>) -> Div {
-        let id = match target {
-            Target::Support(id) => format!("stress-set-support-{id}"),
-            Target::Load(id) => format!("stress-set-load-{id}"),
+    /// `.stress-faces` and the row's spots, each with its radius.
+    fn faces_row(
+        &mut self,
+        t: &Theme,
+        label: String,
+        target: Target,
+        spots: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let name = match target {
+            Target::Support(id) => format!("support-{id}"),
+            Target::Load(id) => format!("load-{id}"),
         };
-        div()
+        let placing = self.placing == Some(target);
+        let actions = div()
             .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(S_2))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(label))
+            .gap(px(S_1))
             .child(
-                button(t, id, "Use selected faces", false)
-                    .on_click(cx.listener(move |this, _, _, cx| this.use_selected(target, cx))),
+                button(
+                    t,
+                    format!("stress-place-{name}"),
+                    if placing { "Placing\u{2026}" } else { "Click on body" },
+                    false,
+                )
+                .when(placing, |b| b.border_color(t.accent).bg(t.accent_wash))
+                .tooltip(|window, cx| Tooltip::new("Click the body to place a spot").build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| this.place(target, cx))),
             )
+            .child(
+                button(t, format!("stress-set-{name}"), "Use selected faces", false)
+                    .on_click(cx.listener(move |this, _, _, cx| this.use_selected(target, cx))),
+            );
+        let mut col = div().flex().flex_col().gap(px(S_1)).child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(S_2))
+                .child(text(t, FS_SMALL).text_color(t.text_mute).child(label))
+                .child(actions),
+        );
+        for k in 0..spots {
+            col = col.child(
+                labelled(t, &format!("Spot {}", k + 1))
+                    .child(self.field(t, Key::Radius(target, k), Some("mm"), NUM_W, window, cx))
+                    .child(div().flex_1())
+                    .child(
+                        icon_button(t, format!("stress-remove-spot-{name}-{k}"), "close", 22., 12., t.text_mute)
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove_spot(target, k, cx))),
+                    ),
+            );
+        }
+        col
     }
 
     fn add_button(
@@ -220,6 +262,8 @@ impl StressPanel {
             t,
             face_count_label(&l.faces, l.spots.len()),
             Target::Load(id),
+            l.spots.len(),
+            window,
             cx,
         ));
         match l.kind {

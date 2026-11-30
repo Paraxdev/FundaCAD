@@ -721,7 +721,7 @@ impl Viewport {
 
     fn press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         // A running tool's edits are one step, a push would make another the tool's Cancel cannot take back.
-        if self.tool.is_some() {
+        if self.tool.is_some() || self.stress_takes_click() {
             return;
         }
         // A released drag is still waiting for its mesh, a grip read off the old mesh would push a stale face.
@@ -869,6 +869,9 @@ impl Viewport {
             }
         } else if event.pressed_button.is_none() {
             self.picking.pressed = None;
+            if self.stress_hover(event.position, cx) {
+                return;
+            }
             self.hover_at(event.position, cx);
             self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
             self.hover_edge_at(event.position, cx);
@@ -1031,6 +1034,7 @@ impl Render for Viewport {
                             }
                             this.paint_gizmo(axes, hover, window);
                             this.paint_inspect(bounds, hover, window);
+                            this.paint_stress(bounds, window);
                             this.paint_blend(bounds, picked, window);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
@@ -1042,5 +1046,6 @@ impl Render for Viewport {
             )
             .children(layer)
             .children(self.blend_layer())
+            .children(self.stress_layer())
     }
 }

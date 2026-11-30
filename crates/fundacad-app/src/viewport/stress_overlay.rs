@@ -2,6 +2,8 @@
 //! meanwhile, drawn bent by `scale` times its displacement and swung between still and bent while it plays.
 
 pub mod gpu;
+pub mod pick;
+pub mod probe;
 #[cfg(test)]
 #[path = "stress_overlay_tests.rs"]
 mod tests;
@@ -93,6 +95,10 @@ pub struct StressMesh {
     pub displacement: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
+    /// MPa per vertex, the engine's von Mises, which a probe reads.
+    pub values: Vec<f64>,
+    /// Whether the reply carried a displacement, so a probe can say how far a point moved.
+    pub moves: bool,
 }
 
 impl StressMesh {
@@ -115,6 +121,8 @@ impl StressMesh {
             displacement: (0..n).map(|i| if moves { triple(displacement, i) } else { [0.; 3] }).collect(),
             colors: stress_colors(values, range.0, range.1).into_iter().map(|c| c.map(linear)).collect(),
             indices: indices[..indices.len() / 3 * 3].to_vec(),
+            values: values.to_vec(),
+            moves,
         })
     }
 }
@@ -168,6 +176,7 @@ impl Shown {
 #[derive(Default)]
 pub struct StressView {
     shown: Option<Shown>,
+    pub(super) probe: probe::Probing,
 }
 
 impl StressView {
@@ -224,6 +233,11 @@ impl Viewport {
     pub(super) fn stress_aabb(&self) -> Option<(glam::Vec3, glam::Vec3)> {
         let s = self.stress.shown.as_ref()?;
         super::scene::span(s.mesh.positions.iter().map(|&p| glam::Vec3::from(p)))
+    }
+
+    /// The surface on screen and the scale it is bent by this frame.
+    pub(super) fn stress_shown(&self) -> Option<(&Arc<StressMesh>, f32)> {
+        self.stress.shown.as_ref().map(|s| (&s.mesh, s.pose() as f32))
     }
 
     pub(super) fn stress_draw(&self) -> Option<StressDraw> {
