@@ -160,6 +160,9 @@ pub struct FaceShot {
     pub face: u32,
     pub tris: Vec<[Vec2; 3]>,
     pub extent: Extent,
+    /// The middle of its largest triangle and the normal there, where a pick of it points.
+    pub spot: (Vec3, Vec3),
+    area: f32,
 }
 
 pub struct BodyShot {
@@ -191,18 +194,26 @@ pub fn shoot(
     for body in bodies {
         let screen: Vec<Vec2> = body.vertices.iter().map(|v| project(v.position()).unwrap_or(nan)).collect();
         let mut faces: Vec<FaceShot> = Vec::new();
+        let mut slot: std::collections::HashMap<u32, usize> = Default::default();
         for tri in body.indices.chunks_exact(3) {
             let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| &body.vertices[i as usize]);
             let n = a.normal() + b.normal() + c.normal();
+            let face = a.face;
             let [a, b, c] = [a, b, c].map(|v| v.position());
             if (!see_through && !facing(a, n)) || !kept((a + b + c) / 3.0) {
                 continue;
             }
-            let face = body.vertices[tri[0] as usize].face;
             let t = [tri[0], tri[1], tri[2]].map(|i| screen[i as usize]);
-            match faces.iter_mut().find(|f| f.face == face) {
-                Some(f) => f.tris.push(t),
-                None => faces.push(FaceShot { face, tris: vec![t], extent: None }),
+            let i = *slot.entry(face).or_insert_with(|| {
+                faces.push(FaceShot { face, tris: Vec::new(), extent: None, spot: (a, n), area: -1.0 });
+                faces.len() - 1
+            });
+            let f = &mut faces[i];
+            f.tris.push(t);
+            let area = (b - a).cross(c - a).length();
+            if area > f.area {
+                f.area = area;
+                f.spot = ((a + b + c) / 3.0, n.normalize_or_zero());
             }
         }
         let mut all: Option<Vec<Vec2>> = Some(Vec::new());
@@ -287,23 +298,6 @@ impl Drag {
     }
 }
 
-/// A point on `face` and its normal there: the middle of its largest triangle.
-fn face_spot(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
-    let mut best: Option<(f32, Vec3, Vec3)> = None;
-    for tri in body.indices.chunks_exact(3) {
-        let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| &body.vertices[i as usize]);
-        if a.face != face {
-            continue;
-        }
-        let area = (b.position() - a.position()).cross(c.position() - a.position()).length();
-        if best.as_ref().is_none_or(|(s, _, _)| area > *s) {
-            let mid = (a.position() + b.position() + c.position()) / 3.0;
-            best = Some((area, mid, (a.normal() + b.normal() + c.normal()).normalize_or_zero()));
-        }
-    }
-    best.map(|(_, p, n)| (p, n))
-}
-
 impl Viewport {
     /// FundaCAD 1's canAreaSelect: not while a tool, a sketch, a target pick or a drag owns the screen.
     pub(super) fn area_allowed(&self) -> bool {
@@ -317,19 +311,26 @@ impl Viewport {
             && !self.inspect_takes_click()
     }
 
-    pub(super) fn area_begin(&mut self, from: Point<Pixels>, mods: Mods) {
+    fn area_shot(&self) -> Shot {
         let eye = self.camera.eye();
         let look = (self.camera.target - eye).normalize_or_zero();
         let ortho = super::display::projection().ortho_for(&self.camera);
         let facing = |p: Vec3, n: Vec3| n.dot(if ortho { look } else { p - eye }) < 0.0;
-        let shot = shoot(
-            &self.scene.bodies,
-            self.picking.lines(),
-            self.screen(),
-            facing,
-            |p| !self.clipped(p),
-            self.display.xray,
-        );
+        shoot(&self.scene.bodies, self.picking.lines(), self.screen(), facing, |p| !self.clipped(p), self.display.xray)
+    }
+
+    /// A build landing mid drag replaces the scene the box was taken of, so it is taken again.
+    pub(super) fn area_rescan(&mut self) {
+        if self.picking.area.is_some() {
+            let shot = self.area_shot();
+            if let Some(d) = &mut self.picking.area {
+                d.shot = shot;
+            }
+        }
+    }
+
+    pub(super) fn area_begin(&mut self, from: Point<Pixels>, mods: Mods) {
+        let shot = self.area_shot();
         let local = from - self.bounds.origin;
         let from = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let additive = mods.shift;
@@ -360,23 +361,25 @@ impl Viewport {
                 picks.push(p);
             }
         };
-        let id = |bi: usize| self.scene.bodies[bi].source.id.clone();
+        let id = |bi: usize| self.scene.bodies.get(bi).map(|b| b.source.id.clone());
         if bodies {
-            got.bodies.iter().for_each(|bi| add(Pick::Body { body: id(*bi) }));
+            got.bodies.iter().filter_map(|bi| id(*bi)).for_each(|body| add(Pick::Body { body }));
         } else {
             if d.takes != Takes::Edges {
                 for (bi, face) in &got.faces {
-                    if let Some((point, normal)) = face_spot(&self.scene.bodies[*bi], *face) {
-                        add(Pick::Face { body: id(*bi), face: *face, point: point.to_array(), normal: normal.to_array() });
-                    }
+                    let shot = d.shot.bodies.get(*bi).and_then(|b| b.faces.iter().find(|f| f.face == *face));
+                    let (Some(body), Some(f)) = (id(*bi), shot) else { continue };
+                    let (point, normal) = (f.spot.0.to_array(), f.spot.1.to_array());
+                    add(Pick::Face { body, face: *face, point, normal });
                 }
             }
             if d.takes != Takes::Faces {
                 for (bi, ei) in &got.edges {
-                    let line = &self.picking.lines()[*bi][*ei];
+                    let line = self.picking.lines().get(*bi).and_then(|l| l.get(*ei));
+                    let (Some(body), Some(line)) = (id(*bi), line) else { continue };
                     let Some(mid) = edges::midpoint(line) else { continue };
                     let dir = edges::straight(line).map(|d| d.to_array());
-                    add(Pick::Edge { body: id(*bi), edge: *ei as u32, mid: mid.to_array(), dir });
+                    add(Pick::Edge { body, edge: *ei as u32, mid: mid.to_array(), dir });
                 }
             }
         }

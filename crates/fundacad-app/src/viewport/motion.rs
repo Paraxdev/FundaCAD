@@ -163,6 +163,8 @@ pub struct Motion {
     shown: Option<Camera>,
     flight: Option<Flight>,
     springs: [Spring; 6],
+    /// While an orbit eases, the pivot and how far the target still is off the arc about it.
+    pivot: Option<(glam::Vec3, glam::Vec3)>,
     last: Option<Instant>,
     /// Frames drawn in the current motion and their intervals, for the frame time log.
     frames: Vec<f32>,
@@ -185,6 +187,7 @@ impl Motion {
             self.goal = None;
             self.flight = None;
             self.springs = Default::default();
+            self.pivot = None;
         }
     }
 
@@ -192,8 +195,18 @@ impl Motion {
     pub fn goal(&mut self, cam: &Camera) -> &mut Camera {
         self.adopt(cam);
         self.flight = None;
+        self.pivot = None;
         self.shown = Some(cam.clone());
         self.goal.get_or_insert_with(|| cam.clone())
+    }
+
+    /// An orbit about `pivot`, eased in angle with the target on the arc about the pivot, so the pivot holds its
+    /// pixel on every frame and not only at the end.
+    pub fn orbit_about(&mut self, cam: &Camera, pivot: glam::Vec3, delta: glam::Vec2, height: f32) {
+        let goal = self.goal(cam);
+        goal.orbit_about(pivot, delta, height);
+        let off = cam.target - goal.target_turned(pivot, cam.yaw, cam.pitch);
+        self.pivot = Some((pivot, off));
     }
 
     /// Flies from `cam` to `to`, or lands at once when the view is already about there or motion is reduced.
@@ -203,6 +216,7 @@ impl Motion {
         let dur = if reduce { 0.0 } else { flight_duration(cam, &to) };
         self.goal = None;
         self.springs = Default::default();
+        self.pivot = None;
         if dur > 0.0 {
             self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur });
         } else {
@@ -219,6 +233,7 @@ impl Motion {
             if let Some(goal) = self.goal.take() {
                 *cam = goal;
                 self.springs = Default::default();
+                self.pivot = None;
                 self.shown = Some(cam.clone());
             }
         }
@@ -259,12 +274,23 @@ impl Motion {
             settle(&mut s[2], &mut cam.distance, goal.distance, d * SETTLE_SHARE);
             // A fast zoom stopped hard at the clamp can carry the spring past it.
             cam.distance = cam.distance.max(1e-3);
-            settle(&mut s[3], &mut cam.target.x, goal.target.x, d * SETTLE_SHARE);
-            settle(&mut s[4], &mut cam.target.y, goal.target.y, d * SETTLE_SHARE);
-            settle(&mut s[5], &mut cam.target.z, goal.target.z, d * SETTLE_SHARE);
+            match &mut self.pivot {
+                Some((pivot, off)) => {
+                    settle(&mut s[3], &mut off.x, 0.0, d * SETTLE_SHARE);
+                    settle(&mut s[4], &mut off.y, 0.0, d * SETTLE_SHARE);
+                    settle(&mut s[5], &mut off.z, 0.0, d * SETTLE_SHARE);
+                    cam.target = goal.target_turned(*pivot, cam.yaw, cam.pitch) + *off;
+                }
+                None => {
+                    settle(&mut s[3], &mut cam.target.x, goal.target.x, d * SETTLE_SHARE);
+                    settle(&mut s[4], &mut cam.target.y, goal.target.y, d * SETTLE_SHARE);
+                    settle(&mut s[5], &mut cam.target.z, goal.target.z, d * SETTLE_SHARE);
+                }
+            }
             if settled {
                 *cam = goal.clone();
                 self.goal = None;
+                self.pivot = None;
             }
         }
         self.shown = Some(cam.clone());
@@ -377,6 +403,25 @@ impl Ramp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_eased_orbit_holds_its_pivot_on_every_frame() {
+        let size = glam::Vec2::new(1000.0, 700.0);
+        let mut cam = Camera { target: glam::Vec3::new(5.0, -3.0, 2.0), distance: 80.0, ..Default::default() };
+        let pivot = glam::Vec3::new(30.0, 12.0, -6.0);
+        let at = cam.pixel(pivot, size).unwrap();
+        let mut m = Motion::default();
+        m.orbit_about(&cam, pivot, glam::Vec2::new(180.0, -60.0), size.y);
+        let t0 = Instant::now();
+        let mut frames = 0;
+        while m.step(&mut cam, t0 + Duration::from_micros(16_667 * frames), false) {
+            let now = cam.pixel(pivot, size).unwrap();
+            assert!(now.distance(at) < 0.05, "frame {frames}: {now} vs {at}");
+            frames += 1;
+            assert!(frames < 600);
+        }
+        assert!(frames > 3, "it eased over {frames} frames");
+    }
 
     fn run(m: &mut Motion, cam: &mut Camera, frames: usize) -> usize {
         let t0 = Instant::now();

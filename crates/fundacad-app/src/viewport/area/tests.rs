@@ -182,4 +182,27 @@ mod viewport {
             })
         });
     }
+
+    #[test]
+    fn a_build_landing_mid_drag_takes_the_box_again() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = crate::overlay::test_window(&mut app);
+        let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let mut second = block(Vec3::new(20.0, 0.0, 0.0), Vec3::new(30.0, 10.0, 5.0), "ex2");
+                second.id = "body2".into();
+                let two = [Arc::new(block(Vec3::ZERO, Vec3::new(10.0, 10.0, 5.0), "ex1")), Arc::new(second)];
+                v.show(&two);
+                v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+                v.camera = Camera { target: Vec3::new(15.0, 5.0, 2.5), yaw: 0.3, pitch: 1.4, distance: 120.0 };
+                v.area_begin(point(px(2.), px(2.)), Mods::default());
+                v.show(&two[..1]);
+                v.area_to(point(px(798.), px(598.)), cx);
+                v.area_end(cx);
+                assert!(!v.picking.selection.picks.is_empty());
+                assert!(v.picking.selection.picks.iter().all(|p| p.body() == Some("body1")));
+            })
+        });
+    }
 }

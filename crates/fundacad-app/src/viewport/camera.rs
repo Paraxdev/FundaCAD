@@ -111,13 +111,17 @@ impl Camera {
         self.orbit_about(pivot, delta, height);
     }
 
+    /// Where the target of `self` is when its view is turned to `yaw` and `pitch` about `pivot`.
+    pub fn target_turned(&self, pivot: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+        pivot + turn(yaw, pitch) * turn(self.yaw, self.pitch).inverse() * (self.target - pivot)
+    }
+
     /// Orbit about `pivot`, a full turn per view height, so the pivot keeps its pixel.
     pub fn orbit_about(&mut self, pivot: Vec3, delta: Vec2, height: f32) {
         let rate = ORBIT_PER_HEIGHT / height.max(1.0);
         let yaw = self.yaw - delta.x * rate;
         let pitch = (self.pitch + delta.y * rate).clamp(-PITCH_LIMIT, PITCH_LIMIT);
-        let r = turn(yaw, pitch) * turn(self.yaw, self.pitch).inverse();
-        self.target = pivot + r * (self.target - pivot);
+        self.target = self.target_turned(pivot, yaw, pitch);
         (self.yaw, self.pitch) = (yaw, pitch);
     }
 
