@@ -19,6 +19,7 @@ mod rail_menu;
 mod render_dock;
 mod sketch;
 pub(crate) mod status;
+mod stress;
 mod timeline;
 mod titlebar;
 mod tool_card;
@@ -109,6 +110,7 @@ impl Shell {
         canvas_menu::install(&viewport, window, cx);
         radial::install(&viewport, window, cx);
         inspect::install(&viewport, cx);
+        stress::install(&viewport, window, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
             viewport,
@@ -337,6 +339,7 @@ impl Render for Shell {
                             .child(right)
                             .child(status)
                             .child(self.params.clone())
+                            .children(stress::view(cx))
                             .children(crate::plugins::views(cx))
                             .children(crate::home::view(t, window, cx)),
                     )
