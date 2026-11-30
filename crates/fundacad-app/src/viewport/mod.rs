@@ -9,6 +9,7 @@ mod datums;
 mod demo;
 mod display;
 mod drag;
+mod dwell;
 mod edges;
 mod gizmo;
 mod ground;
@@ -154,6 +155,8 @@ pub struct Viewport {
     profiles: profiles::Profiles,
     datums: datums::Datums,
     picking: select::Picking,
+    dwell: dwell::Dwell,
+    dwell_timer: Option<Task<()>>,
     tool: Option<ToolRun>,
     gizmo: gizmo::Gizmo,
     inspect: inspecting::Inspecting,
@@ -218,6 +221,8 @@ impl Viewport {
             profiles: Default::default(),
             datums: Default::default(),
             picking: Default::default(),
+            dwell: Default::default(),
+            dwell_timer: None,
             tool: None,
             gizmo: Default::default(),
             inspect: Default::default(),
@@ -600,9 +605,24 @@ impl Viewport {
     fn hover_key(&self) -> Option<(usize, u32, bool)> {
         match (&self.push, &self.hover) {
             (Some(_), _) => None,
-            (None, Some((hit, grip))) => Some((hit.body, hit.face, grip.is_ok())),
+            (None, Some((hit, grip))) => self.lit_under(hit, grip.is_ok()),
             (None, None) => self.highlighted(),
         }
+    }
+
+    /// What the cursor lights over `hit`. Under the default filter that is what a plain click would take: the whole
+    /// body, or the face once it drills, and nothing but the edge when the click would take an edge.
+    fn lit_under(&self, hit: &Hit, pushable: bool) -> Option<(usize, u32, bool)> {
+        let face = (hit.body, hit.face, pushable);
+        if self.picking.filter != crate::selection::Filter::Auto || self.arm().is_some() || self.inspect_takes_click() {
+            return Some(face);
+        }
+        if self.picking.hover_edge.is_some() {
+            return None;
+        }
+        let id = &self.scene.bodies[hit.body].source.id;
+        let whole = crate::selection::takes_body(&self.picking.selection, id, false) && !self.dwelt_on(id);
+        Some(if whole { (hit.body, renderer::WHOLE, false) } else { face })
     }
 
     /// Advances the camera and the fades by one frame, true while any of them has more to show.
@@ -799,6 +819,9 @@ impl Viewport {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if event.pressed_button.is_some() {
+            self.stop_dwell();
+        }
         if self.nav_move(event, cx) {
             return;
         }
@@ -835,6 +858,7 @@ impl Viewport {
         } else if event.pressed_button.is_none() {
             self.picking.pressed = None;
             self.hover_at(event.position, cx);
+            self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
             self.hover_edge_at(event.position, cx);
             self.hover_area_at(event.position, cx);
             self.blend_hover_at(event.position, cx);

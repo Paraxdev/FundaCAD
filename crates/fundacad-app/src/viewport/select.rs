@@ -138,17 +138,20 @@ impl Viewport {
         let eye = self.camera.eye();
         let limit = hit.map(|h| h.point.distance(eye) + self.radius * 0.02);
         let project = self.screen();
-        let mut best: Option<(usize, edges::Near)> = None;
+        let mut best: Option<(usize, edges::Near, f32)> = None;
         for (bi, lines) in self.picking.lines.iter().enumerate() {
-            let Some(n) = edges::nearest(lines, &project, cursor, EDGE_REACH) else { continue };
-            if limit.is_some_and(|l| n.point.distance(eye) > l) || self.clipped(n.point) {
-                continue;
-            }
-            if best.as_ref().is_none_or(|(_, b)| n.distance < b.distance) {
-                best = Some((bi, n));
+            let smooth = &self.scene.bodies[bi].source.edges.smooth;
+            for n in edges::within(lines, &project, cursor, EDGE_REACH) {
+                if limit.is_some_and(|l| n.point.distance(eye) > l) || self.clipped(n.point) {
+                    continue;
+                }
+                let rank = edges::rank(&n, smooth);
+                if best.as_ref().is_none_or(|b| rank < b.2) {
+                    best = Some((bi, n, rank));
+                }
             }
         }
-        let edge = best.and_then(|(bi, n)| Some((bi, n.edge, self.edge_pick(bi, n.edge)?)));
+        let edge = best.and_then(|(bi, n, _)| Some((bi, n.edge, self.edge_pick(bi, n.edge)?)));
         (face, edge)
     }
 
@@ -167,6 +170,7 @@ impl Viewport {
         };
         let face = match pick {
             Some(Pick::Face { body, face, .. }) => Some((body, face)),
+            Some(Pick::Body { body }) => Some((body, super::renderer::WHOLE)),
             _ => None,
         };
         if edge != self.picking.lit_edge {
@@ -217,9 +221,10 @@ impl Viewport {
             return;
         }
         let additive = mods.ctrl || mods.shift;
-        let pick = self
-            .plane_pick(position)
-            .or_else(|| selection::resolve(self.picking.filter, &self.picking.selection, face, edge, additive));
+        let dwelt = self.dwelt_under(face.as_ref());
+        let pick = self.plane_pick(position).or_else(|| {
+            selection::resolve(self.picking.filter, &self.picking.selection, face, edge, additive, dwelt)
+        });
         // Asked before the selection is touched, so dismissing the menu leaves it as it was.
         if matches!(pick, Some(Pick::Edge { .. })) && self.offer_edge_choice(position, mods, cx) {
             return;

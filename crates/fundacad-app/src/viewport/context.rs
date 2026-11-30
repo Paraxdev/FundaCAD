@@ -145,7 +145,9 @@ impl Viewport {
 
     fn canvas_target(&self, at: Point<Pixels>) -> CanvasTarget {
         let (face, edge) = self.picks_at(at);
-        let picked = selection::resolve(self.picking.filter, &self.picking.selection, face, edge.map(|(_, _, p)| p), false);
+        let dwelt = self.dwelt_under(face.as_ref());
+        let edge = edge.map(|(_, _, p)| p);
+        let picked = selection::resolve(self.picking.filter, &self.picking.selection, face, edge, false, dwelt);
         target_of(self.plane_pick(at), picked)
     }
 

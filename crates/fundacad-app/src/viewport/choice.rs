@@ -112,8 +112,11 @@ impl Viewport {
                 label(names.get(&body.id).map(String::as_str), feature.as_deref(), Some(&name))
             })
             .collect();
-        let cands =
-            distinguish(&labels).into_iter().zip(near).map(|(l, (bi, n))| (l, n.distance, (bi, n.edge))).collect();
+        let cands = distinguish(&labels)
+            .into_iter()
+            .zip(near)
+            .map(|(l, (bi, n))| (l, edges::rank(&n, &self.scene.bodies[bi].source.edges.smooth), (bi, n.edge)))
+            .collect();
         let rows: Vec<(String, Pick)> =
             ties(cands, TIE_BAND).into_iter().filter_map(|(l, (bi, ei))| Some((l, self.edge_pick(bi, ei)?))).collect();
         (rows.len() > 1).then_some(rows)
@@ -141,7 +144,6 @@ impl Viewport {
         true
     }
 
-    #[cfg(test)]
     pub fn edge_choice(&self) -> Option<&EdgeChoice> {
         self.picking.choice.as_ref()
     }

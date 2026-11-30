@@ -62,8 +62,18 @@ pub struct Near {
     pub point: Vec3,
 }
 
+/// A smooth (tangent) edge ranks as if it were this many pixels further from the cursor, FundaCAD 1's
+/// SMOOTH_EDGE_PENALTY_PX, so a sharp edge that much further away is preferred over it.
+pub const SMOOTH_PENALTY: f32 = 6.0;
+
+/// What candidates are ordered and tied by: the screen distance, pushed back for an edge in `smooth`.
+pub fn rank(n: &Near, smooth: &[u32]) -> f32 {
+    n.distance + if smooth.contains(&(n.edge as u32)) { SMOOTH_PENALTY } else { 0.0 }
+}
+
 /// The edge nearest `cursor` on screen within `reach` pixels. `project` puts a world point on screen and says None for
 /// one behind the camera.
+#[cfg(test)]
 pub fn nearest(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Option<Near> {
     within(lines, project, cursor, reach).into_iter().min_by(|a, b| a.distance.total_cmp(&b.distance))
 }
