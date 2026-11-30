@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use super::{body_cap, cap_quad, hatch, straddles, stretched};
+use super::{body_cap, cap_quad, hatch, straddles, stretched, Uniforms};
 
 #[test]
 fn the_cap_sits_on_the_plane_and_covers_the_box() {
@@ -70,6 +70,43 @@ fn the_viewport_shader_validates() {
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .expect("shader.wgsl validates");
+}
+
+#[test]
+fn the_uniforms_match_the_shader_field_for_field() {
+    use gpui_wgpu::wgpu::naga;
+    use std::mem::offset_of;
+    let module = naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader.wgsl parses");
+    let (members, span) = module
+        .types
+        .iter()
+        .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
+            (Some(n), naga::TypeInner::Struct { members, span }) if n == "Uniforms" => Some((members.clone(), *span)),
+            _ => None,
+        })
+        .expect("shader.wgsl has Uniforms");
+    let rust = [
+        ("view_proj", offset_of!(Uniforms, view_proj)),
+        ("eye", offset_of!(Uniforms, eye)),
+        ("encode_srgb", offset_of!(Uniforms, encode_srgb)),
+        ("clip", offset_of!(Uniforms, clip)),
+        ("shade", offset_of!(Uniforms, shade)),
+        ("hatch", offset_of!(Uniforms, hatch)),
+        ("view_up", offset_of!(Uniforms, view_up)),
+        ("look", offset_of!(Uniforms, look)),
+        ("edge", offset_of!(Uniforms, edge)),
+        ("grid", offset_of!(Uniforms, grid)),
+        ("grid_cell", offset_of!(Uniforms, grid) + 16),
+        ("grid_minor", offset_of!(Uniforms, grid_minor)),
+        ("grid_major", offset_of!(Uniforms, grid_major)),
+        ("edge_faint", offset_of!(Uniforms, edge_faint)),
+        ("line", offset_of!(Uniforms, line)),
+        ("light", offset_of!(Uniforms, light)),
+    ];
+    let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
+    let rust: Vec<_> = rust.iter().map(|(n, o)| (n.to_string(), *o)).collect();
+    assert_eq!(wgsl, rust);
+    assert_eq!(span as usize, std::mem::size_of::<Uniforms>());
 }
 
 #[test]

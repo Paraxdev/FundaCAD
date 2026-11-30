@@ -271,6 +271,8 @@ impl Viewport {
         self.message = None;
         self.rebuild_ms = None;
         self.fitted = false;
+        // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
+        self.display.workspace = studio::Workspace::Model;
         self._wake = None;
         self._demo = None;
         self.inspect = inspecting::Inspecting::opened(match &opened {

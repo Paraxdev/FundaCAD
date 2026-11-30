@@ -200,7 +200,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     if (u.look.z > 0.5) {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
-    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7;
+    let colour = base / vec3<f32>(0.62, 0.66, 0.72) * neutral_base * 1.7 * u.light.x;
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }

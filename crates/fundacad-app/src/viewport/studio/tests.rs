@@ -38,12 +38,13 @@ fn model_keeps_the_edges_whatever_the_picture_switch_says() {
 }
 
 #[test]
-fn brightness_reaches_the_lit_shading_and_not_a_matcap() {
+fn brightness_reaches_the_lit_shading_and_the_matcap_alike() {
     let mut d = Display::default();
+    assert_eq!(Look::of(&d).light(), [1.0, 0.0, 0.0, 0.0]);
     d.studio.brightness = 1.6;
     assert_eq!(Look::of(&d).light(), [1.6, 0.0, 0.0, 0.0]);
     d.view_mode = crate::viewport::display::ViewMode::Matcap;
-    assert_eq!(Look::of(&d).light()[0], 1.0);
+    assert_eq!(Look::of(&d).light()[0], 1.6);
 }
 
 #[test]

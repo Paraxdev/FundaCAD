@@ -1,5 +1,6 @@
 //! The Render workspace and the render prefs of FundaCAD 1 that the realtime view can draw: the environment
-//! brightness and the picture's edge lines. Kept in the settings store under FundaCAD 1's names.
+//! brightness, kept under FundaCAD 1's key, and the edge lines. FundaCAD 1 keeps those only for a saved picture and
+//! never stores them, so `renderEdges` is FundaCAD 2's own key and the switch hides the live view's outlines.
 
 #[cfg(test)]
 mod tests;
