@@ -22,6 +22,7 @@ import { nextTick, ref } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import BrowserPane from "../../../src/components/shell/BrowserPane.vue";
+import TreeRow from "../../../src/components/shell/TreeRow.vue";
 import Select from "../../../src/components/ui/Select.vue";
 import { useToastStore } from "../../../src/stores/toasts";
 import { useShellStore } from "../../../src/stores/shell";
@@ -1204,6 +1205,35 @@ describe("BrowserPane", () => {
     await rowNamed(w, "C").trigger("click", { shiftKey: true });
     const viewport = (fake.engine as unknown as { viewport: { getSelectedBodies(): string[] } }).viewport;
     expect(viewport.getSelectedBodies()).toEqual(["b1", "b2", "b3"]);
+  });
+
+  it("keeps unchanged row callbacks stable when body selection changes", async () => {
+    const fake = makeEngine(
+      { parameters: {}, features: [] },
+      ["A", "B", "C"].map((name, i) => ({ id: `b${i + 1}`, name })),
+    );
+    const w = render(fake);
+    const body = (label: string) => w.findAllComponents(TreeRow).find((row) => row.props("label") === label)!;
+    const callbackProps = [
+      "activate",
+      "eyeDown",
+      "toggleVis",
+      "eyeOver",
+      "rename",
+      "remove",
+      "extraMenu",
+      "dragStart",
+      "acceptDrop",
+      "dropHere",
+    ] as const;
+    const before = Object.fromEntries(callbackProps.map((name) => [name, body("B").props(name)]));
+
+    useBrowserStore().setSelectedBodies(["b1"]);
+    await nextTick();
+
+    expect(body("A").props("selected")).toBe(true);
+    expect(body("B").props("selected")).toBe(false);
+    for (const name of callbackProps) expect(body("B").props(name), name).toBe(before[name]);
   });
 });
 
