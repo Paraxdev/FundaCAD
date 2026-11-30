@@ -229,7 +229,7 @@ impl Shell {
         let s = v.running()?;
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
-        let has = !v.target_rows().is_empty();
+        let (listed, has) = (v.target_rows(), v.holds_targets());
         let rows = self.source.as_ref().map(|d| model::rows(d, &feature, v.feature_issues())).unwrap_or_default();
         let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, primary: bool| {
@@ -282,8 +282,10 @@ impl Shell {
                         }),
                 );
             // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
-            let list = div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, cx));
-            prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).child(list))
+            let list = listed.map(|rows| {
+                div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
+            });
+            prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).children(list))
         });
         let foot = div()
             .flex()

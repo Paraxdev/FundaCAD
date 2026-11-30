@@ -351,7 +351,11 @@ impl Viewport {
         let (r, mode) = d.rect();
         let got = collect(&d.shot, &r, mode);
         let bodies = match d.takes {
-            Takes::All => self.picking.filter != Filter::Faces,
+            Takes::All => match self.picking.filter {
+                Filter::Faces => false,
+                Filter::Bodies => true,
+                Filter::Auto => self.picking.selection.picks.iter().any(|p| matches!(p, Pick::Body { .. })),
+            },
             Takes::Bodies => true,
             Takes::Faces | Takes::Edges => false,
         };

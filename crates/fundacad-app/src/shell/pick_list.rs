@@ -34,10 +34,8 @@ impl Shell {
             })
     }
 
-    pub(super) fn target_list(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let v = self.viewport.read(cx);
-        let rows = v.target_rows();
-        let held = v.held_target();
+    pub(super) fn target_list(&self, t: &Theme, rows: Vec<(String, bool)>, cx: &mut Context<Self>) -> AnyElement {
+        let held = self.viewport.read(cx).held_target();
         let items = rows.into_iter().enumerate().map(|(i, (label, resolved))| {
             let remove = div()
                 .id(("tool-pick-remove", i))
