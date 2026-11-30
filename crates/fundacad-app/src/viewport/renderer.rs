@@ -100,7 +100,7 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
 struct BodyUniforms {
     /// xyz: how far the masked vertices move.
     offset: [f32; 4],
-    /// x: the hovered face or -1, y: 1 when that face can be pushed, z and w: the same for the face it fades out of.
+    /// x: the hovered face, -1 for none or -2 for the whole body, y: 1 when that face can be pushed, z and w: the same for the face it fades out of.
     hover: [i32; 4],
     /// x: how far the hover has faded in, y: how much is left of the one fading out, z: how far the selection has
     /// gone from what was selected before to what is now.
@@ -148,6 +148,9 @@ pub struct DatumVertex {
     pub position: [f32; 3],
     pub color: [f32; 4],
 }
+
+/// Stands for every face of the body in a hover's face slot.
+pub const WHOLE: u32 = u32::MAX;
 
 /// A selected body by scene index, with the faces of it selected, None for the whole body.
 pub type Selected = (usize, Option<Vec<u32>>);
@@ -729,7 +732,8 @@ impl Renderer {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
                 for (slot, h) in overlay.hover.iter().enumerate() {
                     if let Some((_, face, pushable, a)) = h.filter(|h| h.0 == i) {
-                        (hover[slot * 2], hover[slot * 2 + 1], fade[slot]) = (face as i32, pushable as i32, a);
+                        let face = if face == WHOLE { -2 } else { face as i32 };
+                        (hover[slot * 2], hover[slot * 2 + 1], fade[slot]) = (face, pushable as i32, a);
                     }
                 }
                 let moved = match overlay.stretch {

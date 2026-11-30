@@ -170,4 +170,24 @@ mod viewport {
             })
         });
     }
+
+    #[test]
+    fn a_smooth_edge_ranks_behind_a_sharp_one_on_the_same_pixels() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = crate::overlay::test_window(&mut app);
+        let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                touching(v);
+                let mut smooth = (*v.scene.bodies[0].source).clone();
+                smooth.edges.smooth = vec![0];
+                let sharp = v.scene.bodies[1].source.clone();
+                v.show(&[Arc::new(smooth), sharp]);
+                let at = on_edge(v);
+                v.click(at, Mods::default(), cx);
+                assert!(v.edge_choice().is_none(), "a faint tangent edge beside a sharp one is not a question");
+                assert!(matches!(v.picking.selection.picks.as_slice(), [Pick::Edge { body, .. }] if body == "body2"));
+            })
+        });
+    }
 }

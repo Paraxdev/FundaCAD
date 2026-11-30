@@ -60,8 +60,13 @@ fn encode(c: vec3<f32>) -> vec3<f32> {
   return c;
 }
 
+// A hover of -2 lights every face of the body.
+fn lit(hover_face: i32, face: u32) -> bool {
+  return hover_face == -2 || (hover_face >= 0 && u32(hover_face) == face);
+}
+
 fn hovered(base: vec3<f32>, hover: vec2<i32>, amount: f32, face: u32) -> vec3<f32> {
-  if (hover.x < 0 || u32(hover.x) != face) {
+  if (!lit(hover.x, face)) {
     return base;
   }
   var tint = vec3<f32>(0.7, 0.72, 0.78);
@@ -162,10 +167,10 @@ fn neutral(c_in: vec3<f32>) -> vec3<f32> {
 
 fn hover_amount(face: u32) -> f32 {
   var a = 0.0;
-  if (body.hover.x >= 0 && u32(body.hover.x) == face) {
+  if (lit(body.hover.x, face)) {
     a = body.fade.x;
   }
-  if (body.hover.z >= 0 && u32(body.hover.z) == face) {
+  if (lit(body.hover.z, face)) {
     a = max(a, body.fade.y);
   }
   return a;

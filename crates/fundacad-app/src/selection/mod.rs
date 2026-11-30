@@ -126,8 +126,9 @@ impl Selection {
         self.picks.iter().filter(|p| p.kind() == kind).collect()
     }
 
-    /// A plain click takes only what it hit, Ctrl adds or drops it, Shift adds it. A click on nothing clears unless a
-    /// modifier is held.
+    /// A plain click takes only what it hit, Ctrl or Shift adds it, and Ctrl drops a picked item again, Shift too for
+    /// a body. A click on nothing clears unless a modifier is held. Whole bodies and faces or edges never share a
+    /// selection, taking one kind drops the other as FundaCAD 1's setSelectionMode does.
     pub fn click(&mut self, pick: Option<Pick>, mods: Mods) {
         let Some(pick) = pick else {
             if !mods.ctrl && !mods.shift {
@@ -136,13 +137,25 @@ impl Selection {
             return;
         };
         let at = self.picks.iter().position(|q| q.same(&pick));
-        match (mods.ctrl, mods.shift, at) {
-            (true, _, Some(i)) => {
+        let drops = mods.ctrl || (mods.shift && pick.kind() == PickKind::Body);
+        match (mods.ctrl || mods.shift, at) {
+            (true, Some(i)) if drops => {
                 self.picks.remove(i);
             }
-            (true, _, None) | (false, true, None) => self.picks.push(pick),
-            (false, true, Some(_)) => {}
-            (false, false, _) => self.picks = vec![pick],
+            (true, Some(_)) => {}
+            (true, None) => {
+                self.unmix(&pick);
+                self.picks.push(pick);
+            }
+            (false, _) => self.picks = vec![pick],
+        }
+    }
+
+    fn unmix(&mut self, incoming: &Pick) {
+        match incoming.kind() {
+            PickKind::Body => self.picks.retain(|p| !matches!(p, Pick::Face { .. } | Pick::Edge { .. })),
+            PickKind::Face | PickKind::Edge => self.picks.retain(|p| p.kind() != PickKind::Body),
+            _ => {}
         }
     }
 
@@ -165,15 +178,23 @@ impl Selection {
 }
 
 /// What a click on the model takes under `filter`, from the face and edge under the cursor. An edge wins over the face
-/// it borders, as FundaCAD 1's picking, and under Auto an edge is taken straight away, only a face asks `takes_body`.
-pub fn resolve(filter: Filter, sel: &Selection, face: Option<Pick>, edge: Option<Pick>, additive: bool) -> Option<Pick> {
+/// it borders, as FundaCAD 1's picking, and under Auto an edge is taken straight away, only a face asks `takes_body`,
+/// and not even that once the cursor has `dwelt` on its body.
+pub fn resolve(
+    filter: Filter,
+    sel: &Selection,
+    face: Option<Pick>,
+    edge: Option<Pick>,
+    additive: bool,
+    dwelt: bool,
+) -> Option<Pick> {
     let body = face.as_ref().or(edge.as_ref()).and_then(|p| p.body()).map(|b| Pick::Body { body: b.to_string() });
     match filter {
         Filter::Faces => edge.or(face),
         Filter::Bodies => body,
         Filter::Auto if edge.is_some() => edge,
         Filter::Auto => match body {
-            Some(Pick::Body { body }) if !takes_body(sel, &body, additive) => face,
+            Some(Pick::Body { body }) if dwelt || !takes_body(sel, &body, additive) => face,
             body => body,
         },
     }

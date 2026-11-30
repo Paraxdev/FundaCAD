@@ -227,12 +227,19 @@ impl Overlay {
     pub(super) fn popup(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let sub = m.sub;
-        let mut card = card(t).on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
-            if let Some(At::Bar(i)) = this.menu.as_ref().map(|m| m.at) {
-                this.closed_by = Some((i, e.position));
-            }
-            this.close_menu(window, cx);
-        }));
+        let mut card = card(t)
+            .id("menu-card")
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !*over {
+                    this.pointer_left(cx);
+                }
+            }))
+            .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if let Some(At::Bar(i)) = this.menu.as_ref().map(|m| m.at) {
+                    this.closed_by = Some((i, e.position));
+                }
+                this.close_menu(window, cx);
+            }));
         for (i, row) in m.rows.iter().enumerate() {
             let active = m.active == Some(i);
             card = card.child(match row {
@@ -293,6 +300,17 @@ impl Overlay {
             });
         }
         card
+    }
+
+    /// The pointer left the menu card: the row it lit stops being lit, unless a submenu it opened is where it went.
+    pub(super) fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.menu else { return };
+        if m.sub.is_some() || m.active.is_none() {
+            return;
+        }
+        let before = m.active.take();
+        cx.notify();
+        self.tell_active(before, cx);
     }
 
     /// `sub` is None for a plain row, Some for a submenu row or a row inside it.
