@@ -95,6 +95,9 @@ impl Shell {
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
+            if let Some(tip) = spec::chip_tip(chip) {
+                popup = popup.tip(tip);
+            }
         }
         let problem = keys.iter().find_map(|k| self.inspector_problem(k));
         Some((popup.problem(problem.map(SharedString::from)), keys))

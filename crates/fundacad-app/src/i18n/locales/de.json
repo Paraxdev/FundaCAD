@@ -560,6 +560,7 @@
   "field.tolerance": "Toleranz",
   "field.topRadius": "Oberer Radius",
   "field.total": "Gesamt",
+  "field.total.tip": "Die ganze Dicke bis zur gegenüberliegenden Fläche lesen und eingeben statt der Änderung",
   "field.tubeRadius": "Röhrenradius",
   "field.twoSided": "Zweiseitig",
   "field.type": "Typ",

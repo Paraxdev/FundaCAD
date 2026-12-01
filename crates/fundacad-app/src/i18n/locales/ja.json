@@ -560,6 +560,7 @@
   "field.tolerance": "公差",
   "field.topRadius": "上の半径",
   "field.total": "総厚",
+  "field.total.tip": "変化量ではなく、反対側の面までの厚さ全体を表示・入力します",
   "field.tubeRadius": "管の半径",
   "field.twoSided": "両面",
   "field.type": "種類",

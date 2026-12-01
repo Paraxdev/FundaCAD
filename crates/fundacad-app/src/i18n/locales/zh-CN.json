@@ -560,6 +560,7 @@
   "field.tolerance": "公差",
   "field.topRadius": "顶部半径",
   "field.total": "总厚",
+  "field.total.tip": "读取并输入到对面的总厚度，而不是变化量",
   "field.tubeRadius": "管半径",
   "field.twoSided": "双向",
   "field.type": "类型",

@@ -560,6 +560,7 @@
   "field.tolerance": "Tolerance",
   "field.topRadius": "Top radius",
   "field.total": "Total",
+  "field.total.tip": "Read and type the whole thickness to the opposite face instead of the change",
   "field.tubeRadius": "Tube radius",
   "field.twoSided": "Two sided",
   "field.type": "Type",

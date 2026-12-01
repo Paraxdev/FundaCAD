@@ -560,6 +560,7 @@
   "field.tolerance": "Tolerancia",
   "field.topRadius": "Radio superior",
   "field.total": "Total",
+  "field.total.tip": "Leer y escribir el grosor total hasta la cara opuesta en lugar del cambio",
   "field.tubeRadius": "Radio del tubo",
   "field.twoSided": "Dos caras",
   "field.type": "Tipo",

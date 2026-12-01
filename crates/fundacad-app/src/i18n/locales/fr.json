@@ -560,6 +560,7 @@
   "field.tolerance": "Tolérance",
   "field.topRadius": "Rayon du haut",
   "field.total": "Total",
+  "field.total.tip": "Lire et saisir l'épaisseur totale jusqu'à la face opposée au lieu de la variation",
   "field.tubeRadius": "Rayon du tube",
   "field.twoSided": "Bilatéral",
   "field.type": "Type",

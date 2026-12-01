@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::tools::{chip_face, chip_press, spec, ChipSpec, Label};
+use super::tools::{chip_face, chip_press, chip_tip, spec, ChipSpec, Label};
 use super::{input_w, walk};
 
 #[test]
@@ -70,4 +70,16 @@ fn the_prompts_are_fc1s_lines() {
     assert_eq!(value_prompt(&shell).unwrap(), "Type a thickness · click to commit · Esc");
     let circ = json!({"type": "patternCircular", "count": 4, "angle": 360, "axis": "Z"});
     assert!(value_prompt(&circ).unwrap().starts_with("4 copies over 360° about Z, through the origin · click an edge"));
+}
+
+#[test]
+fn total_says_what_it_does_on_hover_as_fc1s_toggle_title() {
+    assert_eq!(
+        chip_tip(ChipSpec::Total).as_deref(),
+        Some("Read and type the whole thickness to the opposite face instead of the change")
+    );
+    assert_eq!(chip_tip(ChipSpec::Symmetric), None);
+    let popup = super::ValuePopup::new("p").chip("A", false, |_, _| {}).chip("B", true, |_, _| {}).tip("why");
+    assert_eq!(popup.chips[0].tip, None);
+    assert_eq!(popup.chips[1].tip.as_ref().map(|t| t.as_ref()), Some("why"));
 }
