@@ -1024,6 +1024,7 @@ impl Render for Viewport {
         let pattern_popup = self.pattern_popup(window, cx);
         self.text_warm(cx);
         let text_popup = self.text_popup(window, cx);
+        let project_chips = self.project_chips(window, cx);
         div()
             .id("viewport")
             .size_full()
@@ -1168,6 +1169,7 @@ impl Render for Viewport {
             .children(layer)
             .children(pattern_popup)
             .children(text_popup)
+            .children(project_chips)
             .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
