@@ -220,6 +220,7 @@ impl Files {
 
     /// Draws Home's picture of what is shown for the file at `path`, read back and stored off the UI thread.
     fn take_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let path = crate::home::thumbs::spelled(&path);
         let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();

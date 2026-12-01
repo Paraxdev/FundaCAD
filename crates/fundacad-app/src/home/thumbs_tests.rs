@@ -123,3 +123,18 @@ fn a_card_reads_its_picture_again_only_after_an_edit() {
     assert!(stale_picture(Some(Some(5)), Some(6)), "edited since");
     assert!(!stale_picture(Some(None), None));
 }
+
+#[cfg(windows)]
+#[test]
+fn a_picture_stored_under_forward_slashes_is_found_under_the_recent_files_backslashes() {
+    let dir = temp("slashes");
+    let doc = dir.join("bracket.funda");
+    std::fs::write(&doc, b"doc").unwrap();
+    let forward = PathBuf::from(doc.to_string_lossy().replace('\\', "/"));
+    let jpeg = encode(&checker(16, 16), 16, 16).unwrap();
+    put(&dir.join("thumbs"), &forward, &jpeg).unwrap();
+    assert_eq!(key(&forward), key(&doc));
+    assert!(has(&dir.join("thumbs"), &doc));
+    assert_eq!(get(&dir.join("thumbs"), &doc), Some(jpeg));
+    let _ = std::fs::remove_dir_all(&dir);
+}
