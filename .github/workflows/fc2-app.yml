@@ -221,7 +221,7 @@ jobs:
           path: |
             ${{ runner.temp }}/fb-state/downloads
             ${{ runner.temp }}/fb-state/ccache
-          key: fc2-flatpak-${{ hashFiles('Cargo.lock', 'crates/fundacad-app/Cargo.lock', 'packaging/fc2/flatpak/dev.fundacad.Experimental.yml') }}-${{ github.sha }}
+          key: fc2-flatpak-${{ hashFiles('Cargo.lock', 'crates/fundacad-app/Cargo.lock', 'packaging/fc2/flatpak/dev.fundacad.Experimental.yml') }}
           restore-keys: fc2-flatpak-
 
       # The state and build dirs stay outside the checkout, which the app
@@ -241,7 +241,7 @@ jobs:
           df -h /
 
       - name: Save the Flatpak cache
-        if: always() && steps.fbcache.outputs.cache-hit != 'true'
+        if: steps.fbcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

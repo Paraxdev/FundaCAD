@@ -4,7 +4,12 @@
 # The tools in packaging/fc2/appimage-tools.sha256 are fetched into $TOOLS (default a temp dir).
 set -euo pipefail
 
-app=$(realpath "$1") engine=$(realpath "$2") mcp=$(realpath "$3") out=$(realpath -m "$4")
+[ $# -eq 4 ] || { echo "usage: $0 <fundacad-app> <fundacad-engine> <fundacad-mcp> <out.AppImage>" >&2; exit 2; }
+for b in "$1" "$2" "$3"; do test -x "$b" || { echo "$b is not an executable" >&2; exit 1; }; done
+app=$(realpath "$1")
+engine=$(realpath "$2")
+mcp=$(realpath "$3")
+out=$(realpath -m "$4")
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 id=dev.fundacad.Experimental
