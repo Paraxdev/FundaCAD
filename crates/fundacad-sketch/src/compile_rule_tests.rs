@@ -283,11 +283,7 @@ fn an_off_origin_foot_grows_with_the_leg_held_vertical() {
     let mut c = fix("h", &[0]);
     c.push(dim_h(14));
     let r = solve_keeping_axes(&ents, &cs(c), None).unwrap();
-    entities_near(
-        &r.entities,
-        &[line("h", -42.0, -30.5, -28.0, -30.5), line("v", -28.0, -30.5, -28.0, -22.5)],
-        5e-7,
-    );
+    entities_near(&r.entities, &[line("h", -42.0, -30.5, -28.0, -30.5), line("v", -28.0, -30.5, -28.0, -22.5)], 5e-7);
     assert_pass(&r, 3, true, &[], &[]);
 }
 

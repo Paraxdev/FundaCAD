@@ -6,6 +6,7 @@
 
 mod blend;
 mod host;
+pub(super) use host::install;
 pub(in crate::shell) use host::popup_blend;
 pub use host::popup_type;
 pub mod tools;

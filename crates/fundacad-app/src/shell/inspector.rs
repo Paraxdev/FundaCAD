@@ -146,12 +146,21 @@ impl Shell {
         }
         let step = self.open_rows(cx).map(|(id, _)| crate::timeline::labels::name_of(&self.timeline.doc, &id));
         let label = step.map(|s| tr!("sketch.name.of", label = &n.label, subject = s));
-        let edited = self.viewport.update(cx, |v, cx| match super::move_scale::axis_of(&target) {
-            Some(k) => v.set_move_factor(k, value, cx),
-            None => v.edit_step(None, label, move |d| model::set_number(d, &target, value), cx).map(|_| ()),
+        let typed = super::move_scale::typed_of(&target);
+        let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+            (Some(which), _) => v.set_move_typed(which, value, cx),
+            (_, Some(k)) => v.set_move_factor(k, value, cx),
+            _ => v.edit_step(None, label, move |d| model::set_number(d, &target, value), cx).map(|_| ()),
         });
-        if let Err(why) = edited {
-            log::info!("the edit was not applied: {why}");
+        match edited {
+            // Kept as typed, as moveTool.ts flags it, so a handle grabbed next and Enter enter it then.
+            Err(why) if typed.is_some() => {
+                self.inspector.problems.insert(key.to_string(), why);
+                cx.notify();
+                return true;
+            }
+            Err(why) => log::info!("the edit was not applied: {why}"),
+            Ok(()) => {}
         }
         self.sync(window, cx);
         let text = self.open_number(key, cx).map(|n| shown(&n)).unwrap_or_default();
@@ -159,6 +168,11 @@ impl Shell {
             field.input.update(cx, |i, cx| i.set_value(text, window, cx));
         }
         true
+    }
+
+    /// What the field `key` shows for the open step or running tool, None when neither has that row.
+    pub(super) fn inspector_text(&self, key: &str, cx: &App) -> Option<String> {
+        self.open_number(key, cx).map(|n| shown(&n))
     }
 
     /// Why what was typed into the field `key` was refused.

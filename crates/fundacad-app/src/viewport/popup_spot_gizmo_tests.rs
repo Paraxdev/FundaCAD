@@ -1,0 +1,25 @@
+use glam::Vec3;
+use serde_json::json;
+
+use super::{click_commits, click_passes_through, model_point};
+
+#[test]
+fn a_datum_plane_hangs_its_popup_beside_its_placed_origin() {
+    let f = json!({"type": "datumPlane", "plane": "XY", "offset": 10});
+    assert_eq!(model_point(&f, &[]), Some((Vec3::new(0., 0., 10.), [108., 16.])));
+}
+
+#[test]
+fn a_move_or_split_with_no_shown_body_has_no_spot() {
+    assert_eq!(model_point(&json!({"type": "move"}), &[]), None);
+    assert_eq!(model_point(&json!({"type": "split", "plane": "XY"}), &[]), None);
+}
+
+#[test]
+fn a_click_off_the_handles_commits_move_split_and_the_datum_plane_and_a_move_still_selects() {
+    for ty in ["split", "move", "duplicate", "datumPlane"] {
+        assert!(click_commits(ty, true) && click_commits(ty, false), "{ty}");
+    }
+    assert!(click_passes_through("move") && click_passes_through("duplicate"));
+    assert!(!click_passes_through("split") && !click_passes_through("datumPlane"));
+}

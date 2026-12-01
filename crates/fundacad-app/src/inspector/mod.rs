@@ -274,7 +274,7 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     if ty == "press-pull" && key == "taper" {
         v = v.clamp(-MAX_PP_TAPER, MAX_PP_TAPER);
     }
-    let left_out = fields::absent_value(&ty, key) == Some(v);
+    let left_out = fields::absent_value(&ty, key) == Some(v) && !fields::written_at_absent(&ty, key);
     let next = (!left_out).then(|| crate::document::number(v));
     let was = fields::read_field(f, key).cloned();
     if was == next {

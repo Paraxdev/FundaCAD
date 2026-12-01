@@ -1,0 +1,36 @@
+use glam::DVec3;
+use serde_json::json;
+
+use super::{shown, sized, typed, Typed};
+use crate::viewport::gizmo::Handle;
+
+#[test]
+fn move_runs_along_the_arrow_last_grabbed_and_refuses_without_one() {
+    let f = json!({"type": "move", "dx": 5, "dy": 2});
+    assert_eq!(shown(&f, DVec3::ZERO, [1.0; 3], Some(Handle::Arrow(1)))[0], 2.0);
+    let out = typed(&f, DVec3::ZERO, Some(Handle::Arrow(1)), Typed::Move, 12.0).unwrap();
+    assert_eq!((out["dx"].as_f64(), out["dy"].as_f64()), (Some(5.0), Some(12.0)));
+    assert!(typed(&f, DVec3::ZERO, None, Typed::Move, 3.0).is_err());
+    assert!(typed(&f, DVec3::ZERO, Some(Handle::Cube(0)), Typed::Move, 3.0).is_err());
+}
+
+#[test]
+fn angle_turns_about_the_last_ring_and_keeps_the_pivot_in_place() {
+    let f = json!({"type": "move"});
+    let pivot = DVec3::new(10.0, 0.0, 0.0);
+    let out = typed(&f, pivot, Some(Handle::Ring(2)), Typed::Turn, 90.0).unwrap();
+    assert_eq!(out["rz"].as_f64(), Some(90.0));
+    assert_eq!(shown(&out, pivot, [1.0; 3], Some(Handle::Ring(2)))[1], 90.0);
+    let (_, travel) = crate::viewport::gizmo::decompose(&out, pivot);
+    assert!(travel.length() < 1e-3);
+    assert!(typed(&f, pivot, Some(Handle::Arrow(0)), Typed::Turn, 30.0).is_err());
+}
+
+#[test]
+fn scale_stretches_along_the_last_cube_and_refuses_without_one() {
+    assert_eq!(sized([1.0, 2.0, 1.0], Some(Handle::Cube(2)), 3.0), Ok([1.0, 2.0, 3.0]));
+    assert_eq!(sized([1.0; 3], Some(Handle::Cube(0)), 0.0), Ok([0.01, 1.0, 1.0]));
+    assert_eq!(sized([1.0; 3], None, 1.5), Err("Click a cube for the scale to stretch along".into()));
+    assert!(sized([1.0; 3], Some(Handle::Arrow(0)), 1.5).is_err());
+    assert_eq!(shown(&json!({}), DVec3::ZERO, [1.0, 2.0, 4.0], Some(Handle::Cube(2)))[2], 4.0);
+}
