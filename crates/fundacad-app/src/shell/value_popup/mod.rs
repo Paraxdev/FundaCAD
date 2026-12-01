@@ -30,6 +30,8 @@ const BTN_W: f32 = 26.;
 /// The input's floor and cap, it grows with what is typed as FundaCAD 1's sizeToContent.
 const INPUT_MIN: f32 = 22.;
 const INPUT_MAX: f32 = 140.;
+/// The problem line's widest, it wraps past it and at the popup's cap when that is narrower.
+const PROBLEM_W: f32 = 264.;
 /// Where the popup goes when the tool has no model point yet, from the window's top left.
 const FALLBACK: Point<Pixels> = Point { x: px(360.), y: px(140.) };
 
@@ -235,7 +237,7 @@ impl ValuePopup {
             .child(cross);
         let problem = self.problem.clone().map(|why| {
             text(t, 10.)
-                .max_w(px(264.))
+                .max_w(px(cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
                 .px(px(S_2))
                 .py(px(S_1))
                 .font_weight(W_SEMIBOLD)

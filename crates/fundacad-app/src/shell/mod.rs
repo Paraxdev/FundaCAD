@@ -353,7 +353,8 @@ impl Render for Shell {
                             .top(px(view_cube::MARGIN - FLOAT_GAP))
                             .right(relative(1.))
                             .pr(px(view_cube::MARGIN))
-                            .child(self.view_cube(t, cx)),
+                            .child(self.view_cube(t, cx))
+                            .child(value_popup::room::measure(value_popup::room::set_cube)),
                     )
                     .children(card.map(|c| {
                         let w = params::place::card_w(stage_w(window));
