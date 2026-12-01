@@ -53,6 +53,11 @@ impl Unit {
         mm3 / self.factor().powi(3)
     }
 
+    /// FundaCAD 1's fmtLength, as `40 mm` or `1.57 in`.
+    pub fn fmt_length(self, mm: f64) -> String {
+        format!("{} {}", display_round(self.length(mm)) + 0., self.id())
+    }
+
     pub fn spell_length(self, mm: f64) -> String {
         format!("{} {}", spell(self.length(mm)), self.id())
     }
@@ -68,6 +73,24 @@ impl Unit {
     pub fn spell_xyz(self, mm: [f64; 3]) -> String {
         crate::inspect::spell_xyz(mm.map(|v| self.length(v)))
     }
+}
+
+/// FundaCAD 1's roundForDisplay: a thousandth when that is exact, else two decimals, more below one.
+pub fn display_round(v: f64) -> f64 {
+    if !v.is_finite() {
+        return v;
+    }
+    let chosen = (v * 1e3).round() / 1e3;
+    if (v - chosen).abs() <= 1e-9 * v.abs().max(1.) {
+        return chosen;
+    }
+    let a = v.abs();
+    if a >= 1. {
+        return (v * 100.).round() / 100.;
+    }
+    let dp = (2. + (-a.log10()).ceil()).min(6.);
+    let f = 10f64.powf(dp);
+    (v * f).round() / f
 }
 
 /// A typed length in mm: a number in `unit`, or one with its own unit written after it, as "4 in". None when it is
