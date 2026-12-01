@@ -80,6 +80,11 @@ pub fn set_size(w: f32, h: f32, capped: bool) -> bool {
     (ow - w).abs() > 0.5 || (oh - h).abs() > 0.5
 }
 
+/// The size the popup last laid out at.
+pub fn size() -> (f32, f32) {
+    SIZE.get()
+}
+
 /// A cover over its parent that hands `set` the parent's bounds each frame and lays out again when they moved.
 pub fn measure(set: fn(Bounds<Pixels>) -> bool) -> Canvas<()> {
     canvas(

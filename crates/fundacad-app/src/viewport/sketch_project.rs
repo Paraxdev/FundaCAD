@@ -182,13 +182,12 @@ impl Viewport {
         true
     }
 
-    /// projectPanel.ts's filter chips, ProjectFilterBar.vue as a value popup at the top of the view.
+    /// projectPanel.ts's filter chips, ProjectFilterBar.vue as a value popup centred at the top of the view.
     pub(super) fn project_chips(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.projecting() {
             return None;
         }
-        let b = self.bounds;
-        let at = point(b.origin.x + b.size.width / 2. - px(170.), b.origin.y + px(10.));
+        let at = chips_at(self.bounds, crate::shell::value_popup::room::size().0);
         let mut popup = crate::shell::value_popup::ValuePopup::new("project-filter").at(Some(at));
         for (filter, key) in project::Filter::CHIPS {
             let me = cx.entity().downgrade();
@@ -293,6 +292,11 @@ impl Viewport {
             self.sketch_sync(cx);
         }
     }
+}
+
+/// ProjectFilterBar.vue's place: 10 px under the view's top, centred on it by the bar's laid out width `w`.
+pub(super) fn chips_at(view: Bounds<Pixels>, w: f32) -> Point<Pixels> {
+    point(view.center().x - px(w / 2.), view.origin.y + px(10.))
 }
 
 fn error_text(e: &Value) -> String {
