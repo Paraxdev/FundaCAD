@@ -80,8 +80,9 @@ impl Drawn {
         let indices: Vec<u32> = numbers(s.get("indices")).into_iter().map(|i| i as u32).collect();
         let values = numbers(s.get("vonMises"));
         let displacement = numbers(s.get("displacement"));
+        let face_ids: Vec<u32> = numbers(s.get("faceIds")).into_iter().map(|i| i as u32).collect();
         let legend = value_range(&values);
-        let Some(mesh) = StressMesh::new(&positions, &indices, &values, &displacement, legend) else {
+        let Some(mesh) = StressMesh::refined(&positions, &indices, &face_ids, &values, &displacement, legend) else {
             return Self::default();
         };
         let peak = m.get("maxVonMises").and_then(|p| p.get("at")).map(|a| numbers(Some(a)));

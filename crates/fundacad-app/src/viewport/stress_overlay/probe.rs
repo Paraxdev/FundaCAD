@@ -62,6 +62,16 @@ pub struct Probing {
     events: Vec<Event>,
 }
 
+impl Probing {
+    pub(super) fn spots(&self) -> &[Spot] {
+        &self.spots
+    }
+
+    pub(super) fn mode(&self) -> Mode {
+        self.mode
+    }
+}
+
 const PIN_R: f32 = 3.5;
 const RING_SIDES: usize = 40;
 
@@ -93,7 +103,7 @@ fn round4(v: f32) -> f64 {
     (f64::from(v) * 1e4).round() / 1e4 + 0.
 }
 
-fn pill(text: String) -> Div {
+pub(super) fn pill(text: String) -> Div {
     div()
         .absolute()
         .px_1()
@@ -127,6 +137,7 @@ impl Viewport {
     pub fn set_stress_spots(&mut self, spots: Vec<Spot>, cx: &mut Context<Self>) {
         if self.stress.probe.spots != spots {
             self.stress.probe.spots = spots;
+            self.rims_follow_spots();
             cx.notify();
         }
     }
@@ -136,6 +147,11 @@ impl Viewport {
         std::mem::take(&mut self.stress.probe.events)
     }
 
+    /// Takes the hover readout off, true when there was one.
+    pub(in crate::viewport) fn stress_readout_off(&mut self) -> bool {
+        self.stress.probe.cursor.take().is_some()
+    }
+
     pub(in crate::viewport) fn stress_takes_click(&self) -> bool {
         self.stress.probe.mode != Mode::Off
     }
@@ -143,7 +159,7 @@ impl Viewport {
     fn stress_point(&self, position: Point<Pixels>) -> Option<SurfacePoint> {
         let (mesh, scale) = self.stress_shown()?;
         let (origin, dir) = self.ray_at(position);
-        pick::pick_surface(mesh, scale, origin, dir).map(|(_, p)| p)
+        pick::pick_surface(mesh, scale, origin, dir, |q| !self.clipped(q)).map(|(_, p)| p)
     }
 
     /// Updates the readout or the spot preview under the cursor, false when neither is wanted.
@@ -224,6 +240,7 @@ impl Viewport {
                 window,
             );
         }
+        self.paint_stress_arrows(bounds, window);
         let Some((mesh, scale)) = self.stress_shown() else { return };
         let dot = |c: Point<Pixels>, r: f32, color: Hsla, window: &mut Window| {
             let mut path = PathBuilder::fill();
@@ -242,7 +259,7 @@ impl Viewport {
             }
         };
         for m in &p.marks {
-            if let Some(c) = pick::point_at(mesh, scale, m.at).and_then(&at) {
+            if let Some(c) = pick::point_at(mesh, scale, m.at).filter(|q| !self.clipped(*q)).and_then(&at) {
                 dot(c, PIN_R + 1.2, hex(0x1b1f24), window);
                 dot(c, PIN_R, hex(0xffffff), window);
             }
@@ -264,7 +281,9 @@ impl Viewport {
                 if !m.weak {
                     n += 1;
                 }
-                let Some(s) = pick::point_at(mesh, scale, m.at).and_then(&project) else { continue };
+                let Some(s) = pick::point_at(mesh, scale, m.at).filter(|q| !self.clipped(*q)).and_then(&project) else {
+                    continue;
+                };
                 let text = if m.weak { m.label.clone() } else { format!("{n}  {}", m.label) };
                 let label = pill(text).left(px(s.x + 8.)).top(px(s.y - 8.));
                 layer = layer.child(if m.weak { label.font_weight(FontWeight::SEMIBOLD) } else { label });

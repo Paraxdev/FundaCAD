@@ -475,7 +475,7 @@ impl Viewport {
 
     /// One line for the status bar.
     pub fn status(&self) -> String {
-        let mut parts = vec![tr!("viewport.status.triangles", n = self.scene.triangles())];
+        let mut parts = vec![tr!("viewport.status.triangles", n = self.drawn_triangles())];
         if let Some(b) = &self.backend {
             parts.push(b.clone());
         }
@@ -976,7 +976,8 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
-                    if !this.ref_calibrate_press(e.position, cx)
+                    if !this.rim_press(e.position, cx)
+                        && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
@@ -988,7 +989,7 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, w, cx| {
-                    if this.ref_release() || this.carry_release(w, cx) {
+                    if this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx) {
                         return;
                     }
                     this.sketch_release(cx);
@@ -1029,12 +1030,13 @@ impl Render for Viewport {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.rim_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
-                if this.ref_drag_move(e, cx) || this.gesture_move(e, cx) {
+                if this.rim_move(e, cx) || this.ref_drag_move(e, cx) || this.gesture_move(e, cx) {
                     return;
                 }
                 if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))
@@ -1047,6 +1049,12 @@ impl Render for Viewport {
                     }
                 }
             }))
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !*over {
+                    this.stress_left(cx);
+                }
+            }))
+            .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
@@ -1082,6 +1090,7 @@ impl Render for Viewport {
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
+                            this.paint_stress_rims(bounds, window);
                             this.paint_blend(bounds, picked, window);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
@@ -1095,5 +1104,6 @@ impl Render for Viewport {
             .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
+            .children(self.stress_rim_layer())
     }
 }
