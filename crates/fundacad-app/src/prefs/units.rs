@@ -45,6 +45,10 @@ impl Unit {
         mm / self.factor()
     }
 
+    pub fn to_mm(self, v: f64) -> f64 {
+        v * self.factor()
+    }
+
     pub fn area(self, mm2: f64) -> f64 {
         mm2 / self.factor().powi(2)
     }

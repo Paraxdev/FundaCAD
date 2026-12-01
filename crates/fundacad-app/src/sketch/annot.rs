@@ -26,6 +26,21 @@ pub fn fmt_dim(value: f64, angle: bool, driven: bool, fx: bool, unit: Unit) -> S
     }
 }
 
+/// The number a clicked label opens with, in the display unit as the label reads.
+pub fn typing_text(value: f64, angle: bool, unit: Unit) -> String {
+    format!("{}", display_round(if angle { value } else { unit.length(value) }) + 0.)
+}
+
+/// What a label's typed text sets, in mm or degrees. A bare length is in the display unit.
+pub fn typed_value(text: &str, angle: bool, unit: Unit) -> Result<f64, String> {
+    use crate::inspector::{parse_in, Kind};
+    if angle {
+        parse_in(Kind::Angle, text, 1.)
+    } else {
+        parse_in(Kind::Length, text, unit.to_mm(1.))
+    }
+}
+
 /// A real formula earns `fx: `, a bare number held as text does not.
 pub fn is_formula(expr: Option<&str>) -> bool {
     expr.is_some_and(|x| x.trim().parse::<f64>().map_or(true, |v| !v.is_finite()))
