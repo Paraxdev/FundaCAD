@@ -13,7 +13,7 @@ struct Stress {
   deform: vec4<f32>,
   // xyz: the middle of the section cap on the plane, w: half its side. Off when w is zero.
   cap: vec4<f32>,
-  // rgb: the analysed body's paint, linear, which the cap takes.
+  // rgb: the paint the cap takes, linear.
   paint: vec4<f32>,
 }
 
@@ -64,7 +64,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
 }
 
 // shader.wgsl's section count and cap, so the overlay gets the bodies' hatched cap where the plane cuts it, in the
-// analysed body's paint as FundaCAD 1 caps it.
+// bodies' grey rather than the overhang shading, as FundaCAD 1 caps an unpainted body.
 @fragment
 fn fs_count(in: Varying) {
   if (cut(in.world)) {
