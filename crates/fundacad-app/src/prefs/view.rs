@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, TwoFinger, Wheel};
@@ -14,16 +13,18 @@ use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
-use crate::motion::{self, hover_bg, mix, Transition};
+use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, Toast};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
-use crate::theme::Rgb;
-use crate::theme::{
-    self, custom, ActiveTheme as _, Contrast, Theme, FS_BODY, FS_DISPLAY, FS_SMALL, FS_TITLE, MONO_FONT, R_LG, R_MD,
-    R_SM, S_1, S_2, S_3, S_4, S_5,
+use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
+use crate::ui::button::{Button, Size, Variant};
+use crate::ui::field::Kind as FieldKind;
+use crate::ui::prefs_card::{self, NavButton};
+use crate::ui::toggle::SwitchKind;
+use crate::ui::tokens::*;
+use crate::ui::{
+    card, icon, text, Choice as Opt, Control as _, Field, IconButton, PrefsCard, Segmented, Select, Switch,
 };
-use crate::theme::{W_MEDIUM, W_SEMIBOLD};
-use crate::ui::{icon, icon_button, solid_card, text};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
@@ -44,7 +45,7 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 8] = [
+    pub const ALL: [Page; 8] = [
         Page::Appearance,
         Page::Viewport,
         Page::Navigation,
@@ -54,6 +55,20 @@ impl Page {
         Page::Experimental,
         Page::Shortcuts,
     ];
+
+    #[cfg(feature = "shot")]
+    pub fn slug(self) -> &'static str {
+        match self {
+            Page::Appearance => "appearance",
+            Page::Viewport => "viewport",
+            Page::Navigation => "navigation",
+            Page::Access => "access",
+            Page::Mcp => "mcp",
+            Page::Plugins => "plugins",
+            Page::Experimental => "experimental",
+            Page::Shortcuts => "shortcuts",
+        }
+    }
 
     fn label(self) -> String {
         t(match self {
@@ -160,7 +175,9 @@ impl PrefsWindow {
         let m = k.modifiers;
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
-            close(window, cx);
+            if !crate::ui::select::close_open(cx) {
+                close(window, cx);
+            }
         }
     }
 
@@ -244,134 +261,95 @@ impl PrefsWindow {
         let lang = i18n::setting();
         let mut langs = vec![(i18n::SYSTEM.to_string(), t("prefs.theme.system"))];
         langs.extend(i18n::choices().into_iter().map(|c| (c.code, c.native)));
-        let langs = langs.into_iter().enumerate().map(|(i, (code, label))| {
-            chip(t_, ("lang", i), label, code == lang)
-                .on_click(move |_, _, cx| {
-                    i18n::choose(cx, &code);
-                })
-                .into_any_element()
+        let language = select("prefs-language", langs, &lang, |code, _, cx| {
+            let _ = i18n::choose(cx, &code);
         });
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
         let active_custom = state.custom().iter().any(|c| c.id == choice);
-        let themes: Vec<(String, SharedString)> = state
+        let themes: Vec<(String, String)> = state
             .entries()
             .into_iter()
             .map(|e| {
-                let label = if e.id == theme::SYSTEM_ID { t("prefs.theme.system").into() } else { e.label };
+                let label = if e.id == theme::SYSTEM_ID { t("prefs.theme.system") } else { e.label.to_string() };
                 (e.id.to_string(), label)
             })
             .collect();
-        let shown = themes.iter().find(|(id, _)| *id == choice).map(|(_, l)| l.clone()).unwrap_or_default();
-        let current = choice.clone();
-        let theme_select = select(t_, "prefs-theme", shown).on_click(move |e, window, cx| {
-            let rows = themes
-                .iter()
-                .map(|(id, label)| {
-                    let pick = id.clone();
-                    let mut item = overlay::MenuItem::call(label.clone(), move |_, cx| {
-                        let pick = pick.clone();
-                        super::set_theme(cx, |s| s.choice = pick)
-                    });
-                    item.checked = Some(*id == current);
-                    overlay::MenuRow::Item(item)
-                })
-                .collect();
-            overlay::open_menu(window, cx, e.position(), rows);
-        });
-        let mut actions = vec![button(t_, "theme-upload", t("prefs.theme.upload"), false)
+        let theme_select =
+            select("prefs-theme", themes, &choice, |pick, _, cx| super::set_theme(cx, |s| s.choice = pick));
+        let mut actions = vec![button("theme-upload", t("prefs.theme.upload"))
             .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
             .into_any_element()];
         if active_custom {
             let id = choice.clone();
             actions.push(
-                button(t_, "theme-remove", t("prefs.theme.remove"), false)
+                button("theme-remove", t("prefs.theme.remove"))
                     .on_click(cx.listener(move |this, _, w, cx| this.ask_remove_theme(id.clone(), w, cx)))
                     .into_any_element(),
             );
         }
-        let theme_body = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_2))
-            .child(hint(t_, format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint"))))
+        let theme_card = PrefsCard::new("pc-theme", t("prefs.theme.title"))
+            .control(theme_select)
+            .hint(format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint")))
             .child(div().flex().gap(px(S_2)).children(actions))
-            .when_some(self.theme_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
-            .into_any_element();
-        let pack = super::icons::current();
-        let packs = super::icons::Pack::ALL.into_iter().map(|p| {
-            chip(t_, ("icon-pack", p as usize), t(&format!("prefs.icons.{}", p.id())), p == pack)
-                .on_click(move |_, _, cx| super::icons::set(p, cx))
-                .into_any_element()
+            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)));
+        let packs = super::icons::Pack::ALL.into_iter().map(|p| (p, t(&format!("prefs.icons.{}", p.id())))).collect();
+        let icons = select("prefs-iconpack", packs, &super::icons::current(), |p, _, cx| super::icons::set(p, cx));
+        let units = seg("prefs-unit", Unit::ALL.map(|u| (u, u.id().to_string())), units::current(), |u, _, cx| {
+            units::set(u, cx)
         });
-        let unit = units::current();
-        let unit_chips = Unit::ALL.into_iter().map(|u| {
-            chip(t_, ("unit", u as usize), u.id(), u == unit)
-                .on_click(move |_, _, cx| units::set(u, cx))
-                .into_any_element()
-        });
-        let now = super::size();
-        let sizes = SIZES.into_iter().map(|s| {
-            chip(t_, ("size", s as usize), format!("{s}%"), s == now)
-                .on_click(move |_, w, cx| {
-                    super::set_size(s, w, cx);
-                    cx.refresh_windows();
-                })
-                .into_any_element()
+        let sizes = SIZES.into_iter().map(|s| (s, format!("{s}%"))).collect();
+        let size = select("prefs-size", sizes, &super::size(), |s, w, cx| {
+            super::set_size(s, w, cx);
+            cx.refresh_windows();
         });
         let home_now = home_bg::get();
-        let home_chips = HomeBg::ALL.into_iter().map(|b| {
-            chip(t_, ("home-bg", b as usize), b.label(), b == home_now)
-                .on_click(cx.listener(move |this, _, w, cx| this.pick_home_background(b, w, cx)))
-                .into_any_element()
+        let pick_home = cx.listener(|this, b: &HomeBg, w, cx| this.pick_home_background(*b, w, cx));
+        let home = seg("prefs-home-background", HomeBg::ALL.map(|b| (b, b.label())), home_now, move |b, w, cx| {
+            pick_home(&b, w, cx)
         });
-        let home_body = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_2))
-            .child(row(home_chips))
-            .child(hint(t_, t("prefs.homeBackground.hint")))
-            .when(home_now == HomeBg::Image, |d| {
-                d.child(
-                    div().flex().gap(px(S_2)).child(
-                        button(t_, "home-bg-choose", t("prefs.homeBackground.choose"), false)
+        let home_card = PrefsCard::new("pc-home-background", t("prefs.homeBackground.title"))
+            .control(home)
+            .hint(t("prefs.homeBackground.hint"))
+            .when(home_now == HomeBg::Image, |c| {
+                c.child(
+                    div().flex().child(
+                        button("home-bg-choose", t("prefs.homeBackground.choose"))
                             .on_click(cx.listener(|this, _, w, cx| this.choose_home_image(w, cx))),
                     ),
                 )
             })
-            .when_some(self.home_image_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
-            .into_any_element();
+            .children(self.home_image_error.clone().map(|e| prefs_card::error(t_, e)));
         vec![
-            wide(head_card(t_, t("prefs.theme.title"), theme_select.into_any_element(), theme_body)),
-            card(t_, t("prefs.icons.title"), None, row(packs)),
-            wide(card_body(t_, t("prefs.homeBackground.title"), None, home_body)),
-            card(t_, t("prefs.units.title"), Some(t("prefs.units.hint")), row(unit_chips)),
-            card(t_, t("prefs.language.title"), Some(t("prefs.language.hint")), row(langs)),
-            card(t_, t("prefs.size.title"), Some(tr!("prefs.size.hint", keys = t("prefs.size.keys"))), row(sizes)),
+            wide(theme_card),
+            cell(PrefsCard::new("pc-icons", t("prefs.icons.title")).control(icons)),
+            wide(home_card),
+            cell(PrefsCard::new("pc-units", t("prefs.units.title")).control(units).hint(t("prefs.units.hint"))),
+            cell(
+                PrefsCard::new("pc-language", t("prefs.language.title"))
+                    .control(language)
+                    .hint(t("prefs.language.hint")),
+            ),
+            cell(
+                PrefsCard::new("pc-size", t("prefs.size.title"))
+                    .control(size)
+                    .hint(tr!("prefs.size.hint", keys = t("prefs.size.keys"))),
+            ),
         ]
     }
 
     fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let now = super::background();
-        let chips = Background::ALL.into_iter().map(|b| {
-            chip(t_, ("bg", b as usize), t(&format!("prefs.background.{}", b.id())), b == now)
-                .on_click(move |_, _, cx| super::set_background(b, cx))
-                .into_any_element()
-        });
-        let tangent = super::tangent();
-        let tangents = Tangent::ALL.into_iter().map(|g| {
-            chip(t_, ("tangent", g as usize), t(&format!("prefs.tangent.{}", super::tangent_id(g))), g == tangent)
-                .on_click(move |_, _, cx| super::set_tangent(g, cx))
-                .into_any_element()
-        });
+        let backgrounds = Background::ALL.map(|b| (b, t(&format!("prefs.background.{}", b.id()))));
+        let background =
+            seg("prefs-background", backgrounds, super::background(), |b, _, cx| super::set_background(b, cx));
+        let tangents = Tangent::ALL.map(|g| (g, t(&format!("prefs.tangent.{}", super::tangent_id(g)))));
+        let tangent = seg("prefs-tangent-edges", tangents, super::tangent(), |g, _, cx| super::set_tangent(g, cx));
         let fov = crate::viewport::stored_fov();
-        let lenses = [15u32, 25, 35, 45, 55, 70].into_iter().map(|d| {
-            chip(t_, ("fov", d as usize), format!("{d}°"), (fov - d as f32).abs() < 0.5)
-                .on_click(move |_, _, cx| {
-                    crate::viewport::store_fov(d as f32);
-                    cx.refresh_windows();
-                })
-                .into_any_element()
+        let lenses = [15u32, 25, 35, 45, 55, 70];
+        let lens = lenses.into_iter().find(|d| (fov - *d as f32).abs() < 0.5).unwrap_or(0);
+        let lenses = seg("prefs-fov", lenses.map(|d| (d, format!("{d}°"))), lens, |d, _, cx| {
+            crate::viewport::store_fov(d as f32);
+            cx.refresh_windows();
         });
         let brightness = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()).map(|v| {
             let now = v.read(cx).display().studio.brightness;
@@ -393,70 +371,59 @@ impl PrefsWindow {
         };
         let trace =
             crate::files::current(cx).map(|f| f.read(cx).viewport().read(cx).display().trace).unwrap_or_default();
-        let rooms = Room::ALL.into_iter().enumerate().map(|(i, r)| {
-            chip(t_, ("room", i), t(r.label_key()), r == trace.room)
-                .on_click(move |_, _, cx| edit_trace(cx, |p| p.room = r))
-                .into_any_element()
-        });
+        let rooms = Room::ALL.into_iter().map(|r| (r, t(r.label_key()))).collect();
+        let rooms = select("prefs-environment", rooms, &trace.room, |r, _, cx| edit_trace(cx, |p| p.room = r));
         let set_bloom: Rc<dyn Fn(f32, &mut App)> =
             Rc::new(|f, cx| edit_trace(cx, |p| p.bloom = (f * 20.).round() / 20.));
-        let tracers =
-            [TracerPref::Auto, TracerPref::Native, TracerPref::Webgpu].into_iter().enumerate().map(|(i, k)| {
-                let id = match k {
-                    TracerPref::Auto => "auto",
-                    TracerPref::Native => "native",
-                    TracerPref::Webgpu => "webgpu",
-                };
-                let el = chip(t_, ("tracer", i), t(&format!("prefs.tracer.{id}")), k == trace.tracer);
-                if k == TracerPref::Webgpu {
-                    off(el).into_any_element()
-                } else {
-                    el.on_click(move |_, _, cx| edit_trace(cx, |p| p.tracer = k)).into_any_element()
-                }
-            });
+        let tracers = [TracerPref::Auto, TracerPref::Native, TracerPref::Webgpu].map(|k| {
+            let id = match k {
+                TracerPref::Auto => "auto",
+                TracerPref::Native => "native",
+                TracerPref::Webgpu => "webgpu",
+            };
+            (k, t(&format!("prefs.tracer.{id}")))
+        });
+        let tracer = seg("prefs-tracer", tracers, trace.tracer, |k, _, cx| {
+            if k != TracerPref::Webgpu {
+                edit_trace(cx, |p| p.tracer = k)
+            }
+        })
+        .disable_last(true);
         let denoiser = crate::viewport::trace::denoiser_line();
+        let switch = |id: &'static str| Switch::new(id, false).kind(SwitchKind::Param);
+        let performance = PrefsCard::new("pc-performance", t("prefs.performance.title"))
+            .control(switch("prefs-performance"))
+            .hint(t("prefs.performance.hint"))
+            .child(prefs_card::head(t_, t("prefs.potato.title"), true).child(switch("prefs-potato")))
+            .child(prefs_card::hint(t_, t("prefs.potato.hint")));
         vec![
-            head_hint_card(t_, t("prefs.reflections.title"), row(rooms), t("prefs.reflections.hint")),
-            head_hint_card(t_, t("prefs.background.title"), row(chips), None),
-            card(
-                t_,
-                format!("{}  {}", t("prefs.brightness.title"), crate::shell::render_dock::brightness_text(bright_now)),
-                Some(t("prefs.brightness.hint")),
-                bright.into_any_element(),
+            cell(
+                PrefsCard::new("pc-reflections", t("prefs.reflections.title"))
+                    .control(rooms)
+                    .hint(t("prefs.reflections.hint")),
             ),
-            head_hint_card(t_, t("prefs.tangent.title"), row(tangents), t("prefs.tangent.hint")),
-            card(
-                t_,
-                format!("{}  {}%", t("prefs.bloom.title"), (trace.bloom * 100.).round()),
-                Some(t("prefs.bloom.hint")),
-                slider(t_, "prefs-bloom", trace.bloom, Some(set_bloom)).into_any_element(),
+            cell(PrefsCard::new("pc-background", t("prefs.background.title")).control(background)),
+            cell(
+                PrefsCard::new("pc-brightness", t("prefs.brightness.title"))
+                    .control(prefs_card::readout(t_, crate::shell::render_dock::brightness_text(bright_now)))
+                    .child(bright)
+                    .child(prefs_card::hint(t_, t("prefs.brightness.hint"))),
             ),
-            head_hint_card(
-                t_,
-                t("prefs.tracer.title"),
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S_2))
-                    .child(row(tracers))
-                    .children(denoiser.map(|d| hint(t_, d)))
-                    .into_any_element(),
-                t("prefs.tracer.hint"),
+            cell(PrefsCard::new("pc-tangent", t("prefs.tangent.title")).control(tangent).hint(t("prefs.tangent.hint"))),
+            cell(
+                PrefsCard::new("pc-bloom", t("prefs.bloom.title"))
+                    .control(prefs_card::readout(t_, format!("{}%", (trace.bloom * 100.).round())))
+                    .child(slider(t_, "prefs-bloom", trace.bloom, Some(set_bloom)))
+                    .child(prefs_card::hint(t_, t("prefs.bloom.hint"))),
             ),
-            card(
-                t_,
-                None::<String>,
-                None,
-                off(div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S_2))
-                    .child(checkbox(t_, "prefs-performance", t("prefs.performance.title"), false))
-                    .child(hint(t_, t("prefs.performance.hint")))
-                    .child(checkbox(t_, "prefs-potato", t("prefs.potato.title"), false))
-                    .child(hint(t_, t("prefs.potato.hint")))),
+            cell(
+                PrefsCard::new("pc-tracer", t("prefs.tracer.title"))
+                    .control(tracer)
+                    .hint(t("prefs.tracer.hint"))
+                    .children(denoiser.map(|d| prefs_card::hint(t_, d))),
             ),
-            card(t_, t("render.camera.fov"), None, row(lenses)),
+            cell(off(performance)),
+            cell(PrefsCard::new("pc-fov", t("render.camera.fov")).child(div().flex().child(lenses))),
         ]
     }
 
@@ -470,199 +437,153 @@ impl PrefsWindow {
         });
         let smooth =
             slider(t_, "prefs-smoothing", slider_frac(0., navigation::MAX_SMOOTH, nav.smooth_time), Some(set_smooth));
-        let wheels = Wheel::ALL.into_iter().map(|w| {
-            chip(t_, ("wheel", w as usize), t(&format!("prefs.scrolling.{}", w.id())), w == nav.wheel)
-                .on_click(move |_, _, cx| navigation::set(cx, |n| n.wheel = w))
-                .into_any_element()
-        });
-        let fingers = TwoFinger::ALL.into_iter().map(|f| {
-            chip(t_, ("two-finger", f as usize), t(&format!("prefs.twoFinger.{}", f.id())), f == nav.two_finger)
-                .on_click(move |_, _, cx| navigation::set(cx, |n| n.two_finger = f))
-                .into_any_element()
-        });
-        let pivots = PivotPref::ALL.into_iter().map(|p| {
-            chip(t_, ("pivot", p as usize), t(&format!("prefs.orbitPivot.{}", p.id())), p == nav.pivot)
-                .on_click(move |_, _, cx| navigation::set(cx, |n| n.pivot = p))
-                .into_any_element()
-        });
+        let wheels = Wheel::ALL.map(|w| (w, t(&format!("prefs.scrolling.{}", w.id()))));
+        let wheels = seg("prefs-wheel-device", wheels, nav.wheel, |w, _, cx| navigation::set(cx, |n| n.wheel = w));
+        let fingers = TwoFinger::ALL.map(|f| (f, t(&format!("prefs.twoFinger.{}", f.id()))));
+        let fingers =
+            seg("prefs-touchpad-scroll", fingers, nav.two_finger, |f, _, cx| navigation::set(cx, |n| n.two_finger = f));
+        let pivots = PivotPref::ALL.map(|p| (p, t(&format!("prefs.orbitPivot.{}", p.id()))));
+        let pivots = seg("prefs-orbit-pivot", pivots, nav.pivot, |p, _, cx| navigation::set(cx, |n| n.pivot = p));
         let readout = format!("{} s", (nav.smooth_time * 1000.).round() / 1000.);
-        let mut cards = vec![
-            card(
-                t_,
-                format!("{}  {readout}", t("prefs.smoothing.title")),
-                Some(t("prefs.smoothing.hint")),
-                smooth.into_any_element(),
+        vec![
+            cell(
+                PrefsCard::new("pc-smoothing", t("prefs.smoothing.title"))
+                    .control(prefs_card::readout(t_, readout))
+                    .child(smooth)
+                    .child(prefs_card::hint(t_, t("prefs.smoothing.hint"))),
             ),
-            card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.orbitPivot.hintDrag")), row(pivots)),
-            card(
-                t_,
-                None::<String>,
-                Some(t("prefs.inertia.hint")),
-                checkbox(t_, "inertia", t("prefs.inertia.title"), nav.inertia)
-                    .on_click(move |_, _, cx| navigation::set(cx, |n| n.inertia = !n.inertia))
-                    .into_any_element(),
+            cell(
+                PrefsCard::new("pc-orbit-pivot", t("prefs.orbitPivot.title"))
+                    .child(div().flex().child(pivots))
+                    .child(prefs_card::hint(t_, t("prefs.orbitPivot.hintDrag"))),
             ),
-            card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
-            card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
-        ];
-        cards.push(card(
-            t_,
-            None::<String>,
-            Some(t("prefs.classic.hint")),
-            off(checkbox(t_, "prefs-classic-camera", t("prefs.classic.title"), false)),
-        ));
-        cards
+            cell(switch_card("inertia", t("prefs.inertia.title"), t("prefs.inertia.hint"), nav.inertia, |cx| {
+                navigation::set(cx, |n| n.inertia = !n.inertia)
+            })),
+            cell(
+                PrefsCard::new("pc-scrolling", t("prefs.scrolling.title"))
+                    .control(wheels)
+                    .hint(tr!("prefs.scrolling.hint", seen = "other")),
+            ),
+            cell(
+                PrefsCard::new("pc-two-finger", t("prefs.twoFinger.title"))
+                    .control(fingers)
+                    .hint(t("prefs.twoFinger.hint")),
+            ),
+            cell(off(PrefsCard::new("pc-classic", t("prefs.classic.title"))
+                .control(Switch::new("prefs-classic-camera", false).kind(SwitchKind::Param))
+                .hint(t("prefs.classic.hint")))),
+        ]
     }
 
     fn access(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = theme::state(cx).settings().clone();
-        let contrasts = [Contrast::Standard, Contrast::More, Contrast::Maximum].into_iter().map(|c| {
-            chip(t_, ("contrast", c as usize), t(&format!("prefs.contrast.{}", super::contrast_id(c))), c == s.contrast)
-                .on_click(move |_, _, cx| super::set_theme(cx, |s| s.contrast = c))
-                .into_any_element()
-        });
-        let motion = [(true, "prefs.animations.on"), (false, "prefs.animations.off")].into_iter().map(|(on, key)| {
-            chip(t_, ("motion", usize::from(on)), t(key), on == s.motion)
-                .on_click(move |_, _, cx| super::set_theme(cx, |s| s.motion = on))
-                .into_any_element()
-        });
-        let targets = s.large_targets;
+        let contrasts = [Contrast::Standard, Contrast::More, Contrast::Maximum]
+            .map(|c| (c, t(&format!("prefs.contrast.{}", super::contrast_id(c)))));
+        let contrast =
+            seg("prefs-contrast", contrasts, s.contrast, |c, _, cx| super::set_theme(cx, |s| s.contrast = c));
+        let (motion, targets) = (s.motion, s.large_targets);
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
-        let dwells = DWELLS.into_iter().map(|ms| {
-            chip(t_, ("dwell", ms as usize), format!("{:.2} s", ms as f32 / 1000.), ms == wait)
-                .on_click(move |_, _, cx| {
-                    dwell::set_dwell_ms(ms);
-                    cx.refresh_windows();
-                })
-                .into_any_element()
+        let last = (DWELLS.len() - 1) as f32;
+        let at = DWELLS.iter().position(|ms| *ms >= wait).unwrap_or(DWELLS.len() - 1);
+        let set_dwell: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+            let ms = DWELLS[(f.clamp(0., 1.) * last).round() as usize];
+            if ms != dwell::hover_dwell().as_millis() as u64 {
+                dwell::set_dwell_ms(ms);
+                cx.refresh_windows();
+            }
         });
         vec![
-            card(t_, t("prefs.contrast.title"), None, row(contrasts)),
-            card(t_, t("prefs.animations.title"), None, row(motion)),
-            card(
-                t_,
-                format!("{}  {:.2} s", t("prefs.hover.title"), wait as f32 / 1000.),
-                Some(t("prefs.hover.hint")),
-                row(dwells),
+            cell(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast)),
+            cell(switch_card("motion", t("prefs.animations.title"), None::<String>, motion, move |cx| {
+                super::set_theme(cx, |s| s.motion = !motion)
+            })),
+            cell(
+                PrefsCard::new("pc-hover-dwell", t("prefs.hover.title"))
+                    .control(prefs_card::readout(t_, format!("{:.2} s", wait as f32 / 1000.)))
+                    .child(slider(t_, "prefs-hover-dwell", at as f32 / last, Some(set_dwell)))
+                    .child(prefs_card::hint(t_, t("prefs.hover.hint"))),
             ),
-            card(
-                t_,
-                None::<String>,
-                Some(t("prefs.targets.hint")),
-                checkbox(t_, "targets", t("prefs.targets.title"), targets)
-                    .on_click(move |_, _, cx| super::set_theme(cx, |s| s.large_targets = !targets))
-                    .into_any_element(),
-            ),
-            card(
-                t_,
-                None::<String>,
-                Some(t("prefs.singleKeys.hint")),
-                checkbox(t_, "single-keys", t("prefs.singleKeys.title"), single)
-                    .on_click(move |_, _, cx| commands::set_single_keys(cx, !single))
-                    .into_any_element(),
-            ),
+            cell(switch_card("targets", t("prefs.targets.title"), t("prefs.targets.hint"), targets, move |cx| {
+                super::set_theme(cx, |s| s.large_targets = !targets)
+            })),
+            cell(switch_card(
+                "single-keys",
+                t("prefs.singleKeys.title"),
+                t("prefs.singleKeys.hint"),
+                single,
+                move |cx| commands::set_single_keys(cx, !single),
+            )),
         ]
     }
 
     fn mcp(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let live = ["off", "read", "edit"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, id)| off(chip(t_, ("live", i), t(&format!("prefs.mcp.live.{id}")), i == 0)));
-        let live_body = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_2))
-            .child(row(live))
-            .child(hint(t_, t("prefs.mcp.liveHint")))
-            .child(hint(t_, t("prefs.mcp.liveNotYet")))
-            .into_any_element();
-        let status =
-            text(t_, FS_SMALL).text_color(t_.text_dim).child(t("prefs.mcp.statusNotShared")).into_any_element();
+        let live = ["off", "read", "edit"].map(|id| (id, t(&format!("prefs.mcp.live.{id}"))));
+        let live = seg("prefs-mcp-live", live, "off", |_, _, _| {}).disabled(true);
+        let live_card = PrefsCard::new("pc-mcp-live", t("prefs.mcp.live"))
+            .child(div().flex().child(live))
+            .child(prefs_card::hint(t_, t("prefs.mcp.liveHint")))
+            .child(prefs_card::hint(t_, t("prefs.mcp.liveNotYet")));
+        let status = PrefsCard::new("pc-mcp-status", t("prefs.mcp.status"))
+            .child(prefs_card::hint(t_, t("prefs.mcp.statusNotShared")));
+        let connect = PrefsCard::new("pc-mcp-how", t("prefs.mcp.how"));
         let connect = match mcp::server_path() {
-            None => hint(t_, tr!("prefs.mcp.notFound", name = mcp::exe_name())),
+            None => connect.child(prefs_card::hint(t_, tr!("prefs.mcp.notFound", name = mcp::exe_name()))),
             Some(server) => {
                 let now = self.host;
-                let hosts = Host::ALL.into_iter().map(|h| {
-                    chip(t_, ("mcp-host", h as usize), t(&format!("prefs.mcp.host.{}", h.key())), h == now)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.host = h;
-                            cx.notify();
-                        }))
-                        .into_any_element()
+                let pick = cx.listener(|this, h: &Host, _, cx| {
+                    this.host = *h;
+                    cx.notify();
                 });
+                let hosts = Host::ALL.map(|h| (h, t(&format!("prefs.mcp.host.{}", h.key()))));
+                let hosts = seg("prefs-mcp-host", hosts, now, move |h, w, cx| pick(&h, w, cx));
                 let snippet = mcp::setup(now, &server.to_string_lossy());
                 let host_hint = match now {
                     Host::Other => t("prefs.mcp.hint.otherServer"),
                     h => t(&format!("prefs.mcp.hint.{}", h.key())),
                 };
                 let copied = snippet.clone();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S_2))
-                    .child(row(hosts))
-                    .child(hint(t_, host_hint))
+                connect
+                    .child(div().flex().child(hosts))
+                    .child(prefs_card::hint(t_, host_hint))
                     .child(
                         div()
                             .p(px(S_2))
                             .rounded(px(R_MD))
                             .bg(t_.panel)
-                            .border_1()
+                            .border(px(BORDER))
                             .border_color(t_.line)
                             .font_family(MONO_FONT)
-                            .text_size(px(FS_SMALL))
+                            .text_size(px(FS_12))
                             .text_color(t_.text)
                             .child(snippet),
                     )
-                    .child(div().flex().child(button(t_, "mcp-copy", t("prefs.mcp.copy"), false).on_click(
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                            overlay::toast(cx, Toast::info(t("prefs.mcp.copied")));
-                        },
-                    )))
-                    .child(hint(t_, t("prefs.mcp.scopeServer")))
-                    .into_any_element()
+                    .child(div().flex().child(button("mcp-copy", t("prefs.mcp.copy")).on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                        overlay::toast(cx, Toast::info(t("prefs.mcp.copied")));
+                    })))
+                    .child(prefs_card::hint(t_, t("prefs.mcp.scopeServer")))
             }
         };
-        vec![
-            card(t_, t("prefs.mcp.live"), None, live_body),
-            card(t_, t("prefs.mcp.status"), None, status),
-            wide(card_body(t_, t("prefs.mcp.how"), None, connect)),
-        ]
+        vec![wide(live_card), wide(status), wide(connect)]
     }
 
     fn plugins(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_2))
-            .child(hint(t_, t("plugins.installedHint")))
-            .child(crate::plugins::manager::list(t_, cx))
-            .child(hint(t_, t("plugins.offKeepsData")))
-            .into_any_element();
-        vec![wide(card_body(t_, None::<String>, None, body))]
+        vec![wide(
+            PrefsCard::new("pc-plugins", "")
+                .child(prefs_card::hint(t_, t("plugins.installedHint")))
+                .child(crate::plugins::manager::list(t_, cx))
+                .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
+        )]
     }
 
     fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_2))
-            .child(text(t_, FS_SMALL).text_color(t_.warn).child(t("prefs.experimental.warning")))
-            .into_any_element();
-        let mut cards = vec![wide(card_body(t_, None::<String>, None, body))];
-        let widths = ["2048", "4096", "8192", "16384", "GPU maximum"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, w)| chip(t_, ("env-width", i), w.to_string(), i == 0).into_any_element());
-        cards.push(wide(off(head_hint_card(
-            t_,
-            t("prefs.experimental.envWidth.title"),
-            div().flex().flex_wrap().gap(px(S_1)).children(widths).into_any_element(),
-            t("prefs.experimental.envWidth.hint"),
-        ))));
+        let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
+        let widths = ["2048", "4096", "8192", "16384", "GPU maximum"].map(|w| (w, w.to_string()));
+        cards.push(wide(off(PrefsCard::new("pc-env-width", t("prefs.experimental.envWidth.title"))
+            .control(seg("prefs-env-width", widths, "2048", |_, _, _| {}))
+            .hint(t("prefs.experimental.envWidth.hint")))));
         for (key, value, unit) in LIMITS.into_iter().chain([(TRIANGLES.0, TRIANGLES.1, true)]) {
             if key == "envWidth" {
                 continue;
@@ -671,46 +592,23 @@ impl PrefsWindow {
                 .flex()
                 .items_center()
                 .gap(px(S_2))
-                .child(
-                    text(t_, FS_SMALL)
-                        .w(px(96.))
-                        .h(px(28.))
-                        .px(px(S_2))
-                        .flex()
-                        .items_center()
-                        .rounded(px(R_SM))
-                        .border_1()
-                        .border_color(t_.control_edge)
-                        .bg(t_.field_bg)
-                        .child(value.to_string()),
-                )
+                .child(Field::new(SharedString::from(format!("prefs-x-{key}"))).kind(FieldKind::Pref).value(value))
                 .when(unit && value != "Auto", |d| {
-                    d.child(
-                        text(t_, FS_SMALL).text_color(t_.text_mute).child(t(&format!("prefs.experimental.{key}.unit"))),
-                    )
+                    d.child(prefs_card::readout(t_, t(&format!("prefs.experimental.{key}.unit"))))
                 });
             let h = format!(
                 "{} {}",
                 t(&format!("prefs.experimental.{key}.hint")),
                 tr!("prefs.experimental.default", value = value)
             );
-            cards.push(
-                cell()
-                    .child(off(head_hint_card(
-                        t_,
-                        t(&format!("prefs.experimental.{key}.title")),
-                        field.into_any_element(),
-                        h,
-                    )))
-                    .into_any_element(),
-            );
+            let id = SharedString::from(format!("pc-x-{key}"));
+            cards.push(cell(off(PrefsCard::new(id, t(&format!("prefs.experimental.{key}.title")))
+                .control(field)
+                .hint(h))));
         }
-        cards.push(wide(off(div().flex().child(button(
-            t_,
-            "prefs-experimental-reset",
-            t("prefs.experimental.reset"),
-            false,
-        )))));
+        cards.push(wide(off(div().flex().child(
+            Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary),
+        ))));
         cards
     }
 }
@@ -731,110 +629,40 @@ impl Render for PrefsWindow {
             Page::Experimental => self.experimental(t_),
             Page::Shortcuts => Vec::new(),
         };
-        let (wash, tint, edge) = (t_.hover_wash, t_.accent_tint, t_.accent_tint_2);
         let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {
-            let on = page == self.page;
-            let el = text(t_, 14.)
-                .id(("tab", i))
-                .px(px(S_3))
-                .min_h(px(t_.hit(32.)))
-                .flex()
-                .items_center()
-                .rounded(px(R_LG))
-                .border_1()
-                .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                .text_color(if on { t_.accent_hot } else { t_.text_dim })
-                .when(!on, |d| d.cursor_pointer())
-                .child(page.label());
-            // `.prefs-nav-btn`: the hover wash, and the accent tint with its edge on the open one.
-            motion::hover(("tab-bg", i), el, move |d, m| {
-                d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover * (1. - m.on)), tint, m.on)).border_color(mix(
-                    Rgb::TRANSPARENT,
-                    edge,
-                    m.on,
-                ))
-            })
-            .on(on)
-            .on_click(cx.listener(move |this, _, w, cx| {
-                if page == Page::Shortcuts {
-                    super::shortcuts::toggle(w, cx);
-                    return;
-                }
-                this.page = page;
-                cx.notify();
-            }))
+            NavButton::new(("tab", i), page.label()).selected(page == self.page).on_click(cx.listener(
+                move |this, _, w, cx| {
+                    if page == Page::Shortcuts {
+                        super::shortcuts::toggle(w, cx);
+                        return;
+                    }
+                    this.page = page;
+                    cx.notify();
+                },
+            ))
         });
-        let close_tip: SharedString = t("common.close").into();
-        let panel = solid_card(t_)
-            .id("prefs")
+        let panel = frame(t_, "prefs", t("prefs.title"), |w, cx| close(w, cx))
             .track_focus(&self.focus)
             .key_context(context)
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(px(960.))
-            .h(px(680.))
-            .max_w(relative(0.94))
-            .max_h(relative(0.88))
-            .bg(t_.panel)
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px(px(S_4))
-                    .py(px(S_3))
-                    .border_b_1()
-                    .border_color(t_.line)
-                    .child(text(t_, FS_TITLE).flex_1().font_weight(W_SEMIBOLD).child(t("prefs.title")))
-                    .child(
-                        icon_button(t_, "prefs-close", "close", 28., 15., t_.text_mute)
-                            .tooltip(move |window, cx| Tooltip::new(close_tip.clone()).build(window, cx))
-                            .on_click(|_, w, cx| close(w, cx)),
-                    ),
+                div().flex().flex_1().min_h_0().child(nav_column("prefs-nav", t_).children(nav)).child(
+                    div()
+                        .id("prefs-pane")
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .p(px(S_5))
+                        .flex()
+                        .flex_col()
+                        .child(prefs_card::pane_title(t_, self.page.label()).mb(px(S_4)))
+                        .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
+                ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id("prefs-nav")
-                            .w(px(190.))
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap(px(S_1))
-                            .px(px(S_3))
-                            .py(px(S_4))
-                            .border_r_1()
-                            .border_color(t_.line)
-                            .overflow_y_scroll()
-                            .children(nav),
-                    )
-                    .child(
-                        div()
-                            .id("prefs-pane")
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .p(px(S_5))
-                            .flex()
-                            .flex_col()
-                            .gap(px(S_3))
-                            .child(text(t_, FS_DISPLAY).font_weight(W_SEMIBOLD).child(self.page.label()))
-                            .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .px(px(S_4))
-                    .py(px(S_3))
-                    .border_t_1()
-                    .border_color(t_.line)
-                    .child(button(t_, "done", t("prefs.done"), true).on_click(|_, w, cx| close(w, cx))),
-            );
+            .child(foot(t_).child(
+                Button::new("done", t("prefs.done")).primary().size(Size::Pref).on_click(|_, w, cx| close(w, cx)),
+            ));
         div()
             .id("prefs-scrim")
             .absolute()
@@ -849,106 +677,139 @@ impl Render for PrefsWindow {
     }
 }
 
-pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
-    div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
-}
-
-fn hint(t_: &Theme, s: impl Into<SharedString>) -> AnyElement {
-    text(t_, FS_SMALL).text_color(t_.text_mute).child(s.into()).into_any_element()
-}
-
-/// A control with nothing behind it in FundaCAD 2 yet: shown as FundaCAD 1 has it, dimmed and inert.
-fn off(el: impl IntoElement) -> AnyElement {
-    div().opacity(0.45).child(el).into_any_element()
-}
-
-/// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
-fn cell() -> Div {
-    div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0()
-}
-
-/// `.pref-card.wide`: the whole row.
-fn wide(el: AnyElement) -> AnyElement {
-    div().w_full().flex_basis(relative(1.)).child(el).into_any_element()
-}
-
-/// `.pref-select`: the chosen value with a caret, opening its list.
-fn select(t_: &Theme, id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
-    text(t_, FS_SMALL)
-        .id(id)
-        .h(px(t_.hit(28.)))
-        .min_w(px(160.))
-        .px(px(S_3))
+/// `.modal-panel.prefs-panel` with its `.modal-head`, shared with the shortcuts page.
+pub(super) fn frame(
+    t_: &Theme,
+    id: &'static str,
+    title: String,
+    close: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let tip = t("common.close");
+    // GPUI has no backdrop blur, so the glass wash would show Home through the panel.
+    let mut look = card::look(t_, card::Kind::Glass);
+    look.bg = t_.panel;
+    look.apply(div().id(id))
         .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(S_2))
-        .rounded(px(R_SM))
-        .border_1()
-        .border_color(t_.control_edge)
-        .bg(t_.field_bg)
-        .cursor_pointer()
-        .child(div().min_w_0().truncate().child(label.into()))
-        .child(icon("caretDown", 10., t_.text_dim))
-}
-
-/// `.pref-head`: the title with its control beside it, then the body.
-fn head_card(t_: &Theme, title: String, control: AnyElement, body: AnyElement) -> AnyElement {
-    card_shell(t_)
+        .flex_col()
+        .overflow_hidden()
+        .occlude()
+        .w(px(prefs_card::PANEL_W))
+        .h(px(prefs_card::PANEL_H))
+        .max_w(relative(prefs_card::PANEL_MAX.0))
+        .max_h(relative(prefs_card::PANEL_MAX.1))
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(S_3))
-                .child(text(t_, FS_BODY).font_weight(W_SEMIBOLD).child(title))
-                .child(control),
+                .p(px(S_5))
+                .border_b(px(BORDER))
+                .border_color(t_.line)
+                .child(prefs_card::title_look(t_).apply(div()).child(title))
+                .child(
+                    IconButton::new(SharedString::from(format!("{id}-close")), "close")
+                        .card()
+                        .title(tip)
+                        .on_click(move |_, w, cx| close(w, cx)),
+                ),
         )
-        .child(body)
-        .into_any_element()
 }
 
-fn head_hint_card(t_: &Theme, title: String, control: AnyElement, hint_: impl Into<Option<String>>) -> AnyElement {
-    let body = match hint_.into() {
-        Some(h) => hint(t_, h),
-        None => div().into_any_element(),
-    };
-    cell().child(head_card(t_, title, control, body)).into_any_element()
-}
-
-fn card_shell(t_: &Theme) -> Div {
+/// `.prefs-nav`.
+pub(super) fn nav_column(id: &'static str, t_: &Theme) -> Stateful<Div> {
     div()
-        .size_full()
+        .id(id)
+        .w(px(prefs_card::NAV_W))
+        .flex_none()
         .flex()
         .flex_col()
-        .gap(px(S_2))
-        .p(px(S_4))
-        .rounded(px(8.))
-        .border_1()
+        .gap(px(S_1))
+        .px(px(S_3))
+        .py(px(S_4))
+        .border_r(px(BORDER))
         .border_color(t_.line)
-        .bg(t_.panel_2)
+        .overflow_y_scroll()
 }
 
-/// `.pref-card`.
-fn card(t_: &Theme, title: impl Into<Option<String>>, hint_: Option<String>, control: AnyElement) -> AnyElement {
-    cell().child(card_body(t_, title, hint_, control)).into_any_element()
+/// `.modal-foot`.
+pub(super) fn foot(t_: &Theme) -> Div {
+    div().flex().justify_end().gap(px(S_3)).p(px(S_5)).border_t(px(BORDER)).border_color(t_.line)
 }
 
-fn card_body(t_: &Theme, title: impl Into<Option<String>>, hint_: Option<String>, control: AnyElement) -> AnyElement {
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .gap(px(S_2))
-        .p(px(S_4))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(t_.line)
-        .bg(t_.panel_2)
-        .when_some(title.into(), |d, title| d.child(text(t_, FS_BODY).font_weight(W_SEMIBOLD).child(title)))
-        .child(control)
-        .when_some(hint_, |d, h| d.child(hint(t_, h)))
-        .into_any_element()
+/// A `.pref-seg` over `items`, `now` on, calling `pick` with the one pressed.
+fn seg<T: Copy + PartialEq + 'static, const N: usize>(
+    id: &'static str,
+    items: [(T, String); N],
+    now: T,
+    pick: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Segmented {
+    let at = items.iter().position(|(v, _)| *v == now).map(|i| i.to_string()).unwrap_or_default();
+    let s = items.iter().enumerate().fold(Segmented::new(id, at), |s, (i, (_, l))| s.option(i.to_string(), l.clone()));
+    let values = items.map(|(v, _)| v);
+    s.on_change(move |i, w, cx| {
+        if let Some(v) = i.parse::<usize>().ok().and_then(|i| values.get(i)) {
+            pick(*v, w, cx)
+        }
+    })
+}
+
+/// A `.pref-card .sm-select` over `items`, `now` shown.
+fn select<T: Clone + PartialEq + 'static>(
+    id: &'static str,
+    items: Vec<(T, String)>,
+    now: &T,
+    pick: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let at = items.iter().position(|(v, _)| v == now).map(|i| i.to_string()).unwrap_or_default();
+    let options = items.iter().enumerate().map(|(i, (_, l))| Opt::new(i.to_string(), l.clone())).collect();
+    let values: Vec<T> = items.into_iter().map(|(v, _)| v).collect();
+    let select = Select::new(id, options, at).pref().on_change(move |i, w, cx| {
+        if let Some(v) = i.parse::<usize>().ok().and_then(|i| values.get(i)) {
+            pick(v.clone(), w, cx)
+        }
+    });
+    div().flex_none().max_w(relative(prefs_card::SELECT_MAX_W)).child(select).into_any_element()
+}
+
+/// A card whose head is a switch's label, `label.pref-head` with a `.param-switch`.
+fn switch_card(
+    id: &'static str,
+    title: String,
+    hint: impl Into<Option<String>>,
+    on: bool,
+    flip: impl Fn(&mut App) + 'static,
+) -> PrefsCard {
+    let card = PrefsCard::new(SharedString::from(format!("pc-{id}")), title)
+        .control(Switch::new(id, on).kind(SwitchKind::Param))
+        .on_head_click(move |_, _, cx| flip(cx));
+    match hint.into() {
+        Some(h) => card.hint(h),
+        None => card,
+    }
+}
+
+/// `.pref-card .btn`.
+fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id, label).variant(Variant::Secondary).size(Size::Pref)
+}
+
+pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
+    div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
+}
+
+/// A control with nothing behind it in FundaCAD 2 yet: shown as FundaCAD 1 has it, dimmed and inert.
+fn off(el: impl IntoElement) -> Div {
+    div().size_full().opacity(DISABLED).child(el)
+}
+
+/// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
+fn cell(el: impl IntoElement) -> AnyElement {
+    div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0().child(el).into_any_element()
+}
+
+/// `.pref-card.wide`: the whole row.
+fn wide(el: impl IntoElement) -> AnyElement {
+    div().w_full().flex_basis(relative(1.)).child(el).into_any_element()
 }
 
 pub(crate) fn chip(
@@ -1020,28 +881,6 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool, led: 
         .when(led, |d| d.child(label.clone()))
         .child(mark)
         .when(!led, |d| d.child(label))
-}
-
-pub(super) fn button(
-    t_: &Theme,
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    primary: bool,
-) -> Transition<Stateful<Div>> {
-    let (rest, hover) = if primary { (t_.accent, t_.accent_hot) } else { (t_.raised_2, t_.raised_2) };
-    let id = id.into();
-    let el = text(t_, FS_BODY)
-        .id(id.clone())
-        .h(px(t_.hit(28.)))
-        .px(px(S_4))
-        .flex()
-        .items_center()
-        .rounded(px(R_MD))
-        .font_weight(W_MEDIUM)
-        .cursor_pointer()
-        .when(primary, |d| d.text_color(t_.on_accent))
-        .child(label.into());
-    hover_bg(id, el, rest, hover)
 }
 
 /// Changes the render preferences the tracer backs on the open viewport, which saves them.

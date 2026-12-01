@@ -24,3 +24,11 @@ fn button_states_use_the_tokens() {
     assert_eq!(look(&t, Variant::Ghost, Size::Default, Status::HOVER).bg, Rgb::TRANSPARENT);
     assert_eq!(look(&t, Variant::Danger, Size::Default, Status::DISABLED).bg, t.kbd_bg());
 }
+
+#[test]
+fn a_link_is_bare_text() {
+    let t = theme(NOIR_ID);
+    let rest = look(&t, Variant::Link, Size::Pref, Status::REST);
+    assert_eq!((rest.edge_w, rest.pad, rest.h, rest.text, rest.fg), (0., Pad::ZERO, None, FS_12, t.text_dim));
+    assert_eq!(look(&t, Variant::Link, Size::Default, Status::HOVER).fg, t.text);
+}

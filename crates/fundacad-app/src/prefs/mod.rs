@@ -224,9 +224,13 @@ pub fn install(cx: &mut App) {
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);
     #[cfg(feature = "shot")]
-    register(cx, "shot-prefs-navigation", "Preferences, Navigation", Group::Edit, |w, cx| {
-        view::open_at(Page::Navigation, w, cx)
-    });
+    for page in Page::ALL {
+        let id: &'static str = format!("shot-prefs-{}", page.slug()).leak();
+        register(cx, id, id, Group::Edit, move |w, cx| match page {
+            Page::Shortcuts => shortcuts::toggle(w, cx),
+            _ => view::open_at(page, w, cx),
+        });
+    }
     type To = fn(u32) -> u32;
     let sizes: [(&'static str, &'static str, To); 3] = [
         ("interface-larger", "Interface size larger", |s| step(s, true)),
