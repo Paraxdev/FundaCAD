@@ -218,9 +218,16 @@ impl Viewport {
                 PickKind::Plane => self.plane_pick(position).or(face),
                 PickKind::Sketch => None,
             };
-            if let Some(pick) = pick {
-                self.pick_target(pick, cx);
+            match pick {
+                Some(pick) => self.pick_target(pick, cx),
+                None if arm.kind == PickKind::Area => {
+                    self.popup_click(false, cx);
+                }
+                None => {}
             }
+            return;
+        }
+        if self.popup_click(face.is_some() || edge.is_some(), cx) {
             return;
         }
         let additive = mods.ctrl || mods.shift;

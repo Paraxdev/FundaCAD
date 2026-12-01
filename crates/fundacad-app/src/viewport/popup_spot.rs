@@ -1,0 +1,85 @@
+//! Where a running tool's value popup hangs, as FundaCAD 1's tools place their DimInput: by the model point the tool
+//! acts on, offset so the box sits beside it and not over the handle.
+
+#[cfg(test)]
+#[path = "popup_spot_tests.rs"]
+mod tests;
+
+use std::sync::Arc;
+
+use glam::Vec3;
+use gpui::{point, px, Context, Pixels, Point};
+use serde_json::Value;
+
+use super::gizmo;
+use super::scene::Body;
+use super::Viewport;
+use crate::tools;
+
+/// DimInput.position's cursor offset, the box's top left this far right of and below the point.
+const CURSOR: f32 = 16.;
+
+/// The world point a tool's popup is placed by and the screen offset of the box's top left from it, in px.
+pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
+    let ty = f.get("type").and_then(Value::as_str)?;
+    let at = |v: &Value| {
+        let a: Vec<f32> = v.as_array()?.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
+        (a.len() == 3).then(|| Vec3::new(a[0], a[1], a[2]))
+    };
+    let first = |field: &str| {
+        let v = f.get(field)?;
+        let v = v.as_array().map_or(Some(v), |a| a.first())?;
+        at(v.get("point")?)
+    };
+    match ty {
+        // extrudeTool.ts positionDim: 28 px past the selection centre.
+        "extrude" => {
+            let points: Vec<Vec3> = f.get("regions")?.as_array()?.iter().filter_map(at).collect();
+            let n = points.len().max(1) as f32;
+            (!points.is_empty()).then(|| (points.iter().sum::<Vec3>() / n, [28., 28.]))
+        }
+        "press-pull" => first("face").map(|p| (p, [CURSOR, CURSOR])),
+        "shell" | "draft" | "offsetFace" => first("faces").map(|p| (p, [CURSOR, CURSOR])),
+        // patternTool.ts: below and right of the gizmo, the arrows are the control.
+        "patternLinear" | "patternCircular" => {
+            let kind = gizmo::kind(f)?;
+            let (lo, hi) = tools::sources_extent(f, shown)?;
+            let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+            let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre));
+            Some((at, [24. + CURSOR, 84. + CURSOR]))
+        }
+        _ => None,
+    }
+}
+
+/// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply".
+const CLICK_COMMITS: [&str; 7] =
+    ["extrude", "press-pull", "shell", "draft", "offsetFace", "patternLinear", "patternCircular"];
+
+/// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
+/// for its axis, FC1's "click an edge or face to turn about it".
+pub fn click_commits(ty: &str, on_model: bool) -> bool {
+    CLICK_COMMITS.contains(&ty) && !(ty == "patternCircular" && on_model)
+}
+
+impl Viewport {
+    /// Commits the running popup tool on a click that picks nothing for it, true when it did.
+    pub(super) fn popup_click(&mut self, on_model: bool, cx: &mut Context<Self>) -> bool {
+        let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return false };
+        let ty = tools::feature(doc, &run.feature).and_then(|f| f.get("type")).and_then(Value::as_str);
+        if run.missing(doc).is_some() || !ty.is_some_and(|ty| click_commits(ty, on_model)) {
+            return false;
+        }
+        self.finish(true, cx);
+        true
+    }
+
+    /// The window point the running tool's popup puts its top left at, None when the tool has no model point yet.
+    pub fn popup_spot(&self) -> Option<Point<Pixels>> {
+        let run = self.running()?;
+        let f = tools::feature(self.doc()?, &run.feature)?;
+        let (at, [dx, dy]) = model_point(f, &self.shown_bodies())?;
+        let s = self.to_screen(at)?;
+        Some(point(s.x + px(dx), s.y + px(dy)))
+    }
+}

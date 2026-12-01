@@ -1,0 +1,73 @@
+use serde_json::json;
+
+use super::tools::{chip_face, chip_press, spec, ChipSpec, Label};
+use super::{input_w, walk};
+
+#[test]
+fn tab_walks_the_fields_round_and_shift_tab_back() {
+    assert_eq!(walk(3, None, false), Some(0));
+    assert_eq!(walk(3, Some(0), false), Some(1));
+    assert_eq!(walk(3, Some(2), false), Some(0));
+    assert_eq!(walk(3, Some(0), true), Some(2));
+    assert_eq!(walk(0, None, false), None);
+}
+
+#[test]
+fn the_input_grows_with_its_text_between_a_floor_and_a_cap() {
+    assert_eq!(input_w(0), 22.);
+    assert!(input_w(6) > input_w(3));
+    assert_eq!(input_w(400), 140.);
+}
+
+#[test]
+fn each_tool_shows_fc1s_fields() {
+    let names = |ty| spec(ty).map(|(f, _)| f.iter().map(|f| f.field).collect::<Vec<_>>());
+    assert_eq!(names("press-pull"), Some(vec!["distance", "taper"]));
+    assert_eq!(names("shell"), Some(vec!["thickness"]));
+    assert_eq!(names("patternLinear"), Some(vec!["spacing", "count"]));
+    assert_eq!(names("patternCircular"), Some(vec!["angle", "count"]));
+    assert_eq!(names("fillet"), None);
+    let (shell, _) = spec("shell").unwrap();
+    assert_eq!(shell[0].label, Label::Letter("T"));
+}
+
+#[test]
+fn push_pulls_switch_walks_fc1s_modes_and_is_lit_off_auto() {
+    let f = json!({"type": "press-pull"});
+    assert_eq!(chip_face(ChipSpec::Mode, &f).1, false);
+    assert_eq!(chip_press(ChipSpec::Mode, &f), ("mode", json!("join")));
+    let f = json!({"type": "press-pull", "mode": "intersect"});
+    assert_eq!(chip_press(ChipSpec::Mode, &f), ("mode", json!("auto")));
+    assert!(chip_face(ChipSpec::Mode, &json!({"mode": "cut"})).1);
+}
+
+#[test]
+fn symmetric_flips() {
+    let f = json!({"type": "extrude", "symmetric": true});
+    assert!(chip_face(ChipSpec::Symmetric, &f).1);
+    assert_eq!(chip_press(ChipSpec::Symmetric, &f), ("symmetric", json!(false)));
+}
+
+#[test]
+fn the_prompts_are_fc1s_lines() {
+    use super::tools::{pick_prompt, value_prompt};
+    use crate::selection::PickKind;
+    use crate::tools::Target;
+    let regions = Target { field: "regions", kind: PickKind::Area, many: true };
+    let ex = json!({"type": "extrude", "regions": []});
+    assert_eq!(pick_prompt(&ex, &regions).unwrap(), "Click a profile · Ctrl-click adds areas · Enter");
+    let lin = json!({"type": "patternLinear", "count": 4, "spacing": 40, "axis": "X"});
+    assert_eq!(
+        value_prompt(&lin).unwrap(),
+        "4 copies, 40 mm apart along X · drag an arrow · [ and ] change the count · Enter or click to apply · Esc"
+    );
+    let draft = json!({"type": "draft", "faces": [{}], "axis": "Y"});
+    assert_eq!(
+        value_prompt(&draft).unwrap(),
+        "drag or type an angle (max 60°) · pull along Y, X cycles · click to commit · Esc"
+    );
+    let shell = json!({"type": "shell", "faces": [{}]});
+    assert_eq!(value_prompt(&shell).unwrap(), "type a thickness · click to commit · Esc");
+    let circ = json!({"type": "patternCircular", "count": 4, "angle": 360, "axis": "Z"});
+    assert!(value_prompt(&circ).unwrap().starts_with("4 copies over 360° about Z, through the origin · click an edge"));
+}
