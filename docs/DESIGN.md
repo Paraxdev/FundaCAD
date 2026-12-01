@@ -143,12 +143,12 @@ Accent (also what selected edges, dimensions and manipulator handles are drawn i
 
 | Token | Noir | Use |
 |---|---|---|
-| `--accent` | `#9a9ff0` | Primary button fill, the focus outline, the tab underline, the `.rd-tab` bar, a checked checkbox, switch on |
-| `--accent-hot` | `#bcc0f7` | Text and icons of an active, selected or hovered row; primary hover |
-| `--accent-tint` | `rgba(154, 159, 240, 0.14)` | Light selected fill (`.prefs-nav-btn.active`) |
-| `--accent-tint-2` | `rgba(154, 159, 240, 0.24)` | Stronger selected fill (`.seg-btn.active`, `.rd-chip.active`, `.pref-seg .on`) |
+| `--accent` | `#4bf9bc` | Primary button fill, the focus outline, the tab underline, the `.rd-tab` bar, a checked checkbox, switch on |
+| `--accent-hot` | `#7dffd4` | Text and icons of an active, selected or hovered row; primary hover |
+| `--accent-tint` | `rgba(75, 249, 188, 0.14)` | Light selected fill (`.prefs-nav-btn.active`) |
+| `--accent-tint-2` | `rgba(75, 249, 188, 0.24)` | Stronger selected fill (`.seg-btn.active`, `.rd-chip.active`, `.pref-seg .on`) |
 | `--accent-wash` | `color-mix(in srgb, var(--accent) 20%, transparent)` | The on state of a tile, laid over the tile fill as a gradient layer (`.rail-btn.active .rail-tile`, `.icon-btn.active`) |
-| `--on-accent` | `#0c0d26` | Text on an accent fill |
+| `--on-accent` | `#00140d` | Text on an accent fill |
 | `--accent-blue` | `var(--accent)` | Legacy alias kept for old plugins and palettes (`theme.ts` writes it with the accent). Never read it in new code |
 
 Fills of depth ([3](#3-surfaces-and-elevation) puts them to use):
@@ -1722,7 +1722,7 @@ them and the others do not):
    `--glass-inset`, `--glass-rim` and `--accent-glow` are defined as
    transparent in `_tokens.scss`, and no component or partial reads them.
 7. **The accent is calm.** `--float-blur` saturates only lightly (`saturate(1.0x)`) and
-   `--accent` is `#9a9ff0`, a periwinkle.
+   `--accent` is `#4bf9bc`, a mint, as in FundaCAD 1. Noir Lavender keeps the periwinkle.
 8. **The light theme reads.** On Solarized Light every text token reaches
    4.5:1 on the card, solid card, tile, chip and field, `--on-accent` on
    `--accent` clears 4.5:1, and a card clears its viewport at above 1.15:1.

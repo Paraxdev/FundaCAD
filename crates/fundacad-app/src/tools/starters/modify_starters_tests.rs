@@ -159,7 +159,9 @@ fn mirror_names_its_plane_by_ref_once_it_names_bodies() {
     assert_eq!(s.feature, json!({"id": "f2", "type": "mirror", "plane": "p4"}));
     let s = run("mirror", vec![body("f1"), plane("p4"), body("f6")]).unwrap();
     assert_eq!(s.feature, json!({"id": "f2", "type": "mirror", "plane": {"name": "p4"}, "bodies": ["f1", "f6"]}));
-    assert_eq!(s.need, vec![]);
+    assert_eq!(s.need, vec![crate::tools::MIRROR_BODIES]);
+    assert_eq!(s.arm(), None);
+    assert_eq!(run("mirror", vec![]).unwrap().arm(), Some(crate::tools::MIRROR_BODIES));
 }
 
 #[test]
