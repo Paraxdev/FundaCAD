@@ -213,3 +213,15 @@ fn a_stored_placement_moves_the_label_as_fc1_reads_it() {
     let unplaced = dim(d(-5., 0.), d(5., 0.), Look::Diameter);
     assert!(near(super::annot::shown_place(&unplaced, 0.1), d(0., 2.)));
 }
+
+#[test]
+fn a_polygon_radius_runs_to_its_vertex_without_an_arrowhead() {
+    let mut p = dim(d(0., 0.), d(10., 0.), Look::Spoke);
+    let drawn = draw(&p, 0.1, 0.);
+    assert_eq!(drawn.lines, vec![(d(0., 0.), d(10., 0.))]);
+    assert!(near(drawn.label, d(6., 0.)));
+    p.place = Some(d(14., 3.));
+    let drawn = draw(&p, 0.1, 0.);
+    assert!(near(drawn.label, d(14., 0.)));
+    assert_eq!(drawn.lines, vec![(d(0., 0.), d(14., 0.))]);
+}

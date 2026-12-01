@@ -72,7 +72,7 @@ pub fn slide(d: &Dim) -> DVec2 {
     match d.look {
         Look::Linear { normal } => normal,
         Look::Diameter => DVec2::Y,
-        Look::Radius | Look::Angle { .. } => (d.to - d.from).normalize_or_zero(),
+        Look::Radius | Look::Spoke | Look::Angle { .. } => (d.to - d.from).normalize_or_zero(),
     }
 }
 
@@ -80,7 +80,7 @@ pub fn slide(d: &Dim) -> DVec2 {
 pub fn origin(d: &Dim) -> DVec2 {
     match d.look {
         Look::Linear { .. } | Look::Diameter => (d.from + d.to) / 2.,
-        Look::Radius => d.from,
+        Look::Radius | Look::Spoke => d.from,
         Look::Angle { .. } => super::dims::anchor_of(d.look, d.from, d.to, 0.),
     }
 }
@@ -132,6 +132,15 @@ pub fn draw(d: &Dim, mm_per_px: f64, extra: f64) -> Drawn {
             };
             lines.push((a, a + u * r.max(dist)));
             lines.extend(arrow(a + u * r, u, arrow_size(r, mm_per_px)));
+            a + u * dist
+        }
+        Look::Spoke => {
+            let r = a.distance(b);
+            let dist = match place {
+                Some(p) => p.dot(u).max(LABEL_CLEAR_PX * mm_per_px),
+                None => r * 0.6 + extra,
+            };
+            lines.push((a, a + u * r.max(dist)));
             a + u * dist
         }
         Look::Angle { s1, s2, rays } => {
