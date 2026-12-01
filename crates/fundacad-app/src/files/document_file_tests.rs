@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::recent::{forgotten, noted, Recent, MAX};
-use super::{new_document, saves_in_place, shown_name, window_title, with_doc_ext, write};
+use super::{new_document, save_dir, saves_in_place, shown_name, window_title, with_doc_ext, write};
 
 #[test]
 fn a_new_document_is_empty_at_the_current_version() {
@@ -210,4 +210,14 @@ mod guard {
         assert_eq!(*got.borrow(), Some(Close::Stay));
         assert_eq!(cx.update(|_, cx| overlay::toasts(cx)), Vec::<SharedString>::new());
     }
+}
+
+#[test]
+fn save_as_opens_in_the_documents_folder_then_the_home_folder_it_came_from() {
+    let home = Some(Path::new("D:/projects/lids"));
+    let own = Some(Path::new("D:/parts/Lid.funda"));
+    assert_eq!(save_dir(own, home), Some(PathBuf::from("D:/parts")));
+    assert_eq!(save_dir(None, home), Some(PathBuf::from("D:/projects/lids")));
+    assert_eq!(save_dir(Some(Path::new("Lid.funda")), home), Some(PathBuf::from("D:/projects/lids")));
+    assert_eq!(save_dir(None, None), None);
 }

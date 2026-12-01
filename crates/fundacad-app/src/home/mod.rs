@@ -151,6 +151,11 @@ pub fn is_shown(cx: &App) -> bool {
     cx.try_global::<State>().is_some_and(|s| s.shown)
 }
 
+/// The folder Home shows, None while Home is closed or shows the recent files.
+pub fn shown_folder(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<State>().filter(|s| s.shown).and_then(|s| s.folder.clone())
+}
+
 pub fn set(cx: &mut App, shown: bool) {
     if cx.has_global::<State>() {
         let s = cx.global_mut::<State>();
