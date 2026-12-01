@@ -2075,6 +2075,7 @@
   "render.behind.group": "Panorama hinter dem Modell",
   "render.behind.shown": "Hinter dem Modell sichtbar",
   "render.brightness.hint": "Wie stark das Modell in den schattierten Ansichten beleuchtet wird.",
+  "render.bloom.hint": "Licht, das von den hellsten Glanzlichtern überstrahlt, sobald die Stärke hoch genug ist, dass sie die Schwelle überschreiten.",
   "render.camera.aperture": "Blende",
   "render.camera.apertureReason": "Erhöhen Sie die Unschärfe über null, um eine Blende zu wählen",
   "render.camera.blur": "Unschärfe",

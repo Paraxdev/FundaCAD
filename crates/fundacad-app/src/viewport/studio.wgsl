@@ -75,11 +75,7 @@ fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> v
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, lit by lightRig.ts's key and fill and the room's diffuse
 // light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
-@fragment
-fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
-  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
-    discard;
-  }
+fn studio_light(in: Varying) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let v = normalize(u.eye.xyz - in.world);
@@ -103,7 +99,27 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   let nv = max(dot(n, v), 0.0);
   let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
   c += sh_light(reflect(-v, n)) * f_env;
-  return vec4<f32>(encode(neutral(c * u.light.x)), 1.0);
+  return c * u.light.x;
+}
+
+@fragment
+fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  return vec4<f32>(encode(neutral(studio_light(in))), 1.0);
+}
+
+// The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
+// threshold in catcher.z.
+@fragment
+fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  let c = studio_light(in);
+  let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
+  return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }
 
 struct Floor {

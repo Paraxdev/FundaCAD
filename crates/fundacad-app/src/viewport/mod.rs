@@ -2,6 +2,7 @@ mod area;
 mod blend;
 mod blend_chain;
 pub mod blend_tool;
+mod bloom;
 mod blur;
 mod camera;
 mod choice;

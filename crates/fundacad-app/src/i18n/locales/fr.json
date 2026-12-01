@@ -2075,6 +2075,7 @@
   "render.behind.group": "Panorama derrière le modèle",
   "render.behind.shown": "Affiché derrière le modèle",
   "render.brightness.hint": "L'intensité de l'éclairage du modèle dans les vues ombrées.",
+  "render.bloom.hint": "Lumière qui déborde des reflets les plus brillants, dès que l'intensité est assez haute pour qu'ils dépassent le seuil.",
   "render.camera.aperture": "Ouverture",
   "render.camera.apertureReason": "Augmentez le flou au-dessus de zéro pour choisir une ouverture",
   "render.camera.blur": "Flou",

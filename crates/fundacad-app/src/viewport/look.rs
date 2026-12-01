@@ -89,6 +89,7 @@ impl Look {
                 key: d.studio.key(),
                 shadows: d.studio.shadows,
                 floor: d.studio.ground == super::studio::Ground::Shadow,
+                bloom: d.trace.bloom,
             });
         Self { shading, faces, brightness: d.studio.brightness, zebra: d.zebra, body_colors: d.body_colors, studio }
     }

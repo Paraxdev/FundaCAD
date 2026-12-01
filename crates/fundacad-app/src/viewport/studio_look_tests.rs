@@ -99,7 +99,7 @@ fn every_room_lights_and_the_flat_one_keeps_fundacad_1s_y_up_hemisphere() {
 
 #[test]
 fn the_uniform_carries_the_switches_and_lights() {
-    let look = StudioLook { room: Room::Studio, key: [0.0, 0.0, 2.0], shadows: true, floor: true };
+    let look = StudioLook { room: Room::Studio, key: [0.0, 0.0, 2.0], shadows: true, floor: true, bloom: 0.4 };
     let u = uniforms(look, Some((Vec3::ZERO, Vec3::splat(10.0))));
     assert_eq!(u.key, [0.0, 0.0, 1.0, KEY_INTENSITY]);
     assert_eq!(u.params[0], 1.0);

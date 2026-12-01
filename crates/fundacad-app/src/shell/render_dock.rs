@@ -568,7 +568,7 @@ impl Shell {
                         slider(t, "rd-bloom", trace.bloom, Some(set_bloom)),
                         Some(format!("{}%", (trace.bloom * 100.).round())),
                     ),
-                    hint(t, t_("prefs.bloom.hint")).into_any_element(),
+                    hint(t, t_("render.bloom.hint")).into_any_element(),
                 ],
             ),
             section(

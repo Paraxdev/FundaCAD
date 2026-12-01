@@ -349,6 +349,7 @@ impl StudioGpu {
         bounds: Option<(Vec3, Vec3)>,
         scene_revision: u64,
         casters: &[Caster<'_>],
+        bloom_threshold: f32,
     ) {
         if look.shadows && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -358,7 +359,8 @@ impl StudioGpu {
             self.key_map = Some(map);
             self.baked = None;
         }
-        let u = studio_look::uniforms(look, bounds);
+        let mut u = studio_look::uniforms(look, bounds);
+        u.catcher[2] = bloom_threshold;
         if self.written != Some(u) {
             queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
             self.written = Some(u);
@@ -422,6 +424,15 @@ impl StudioGpu {
     pub fn bodies<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>) -> &'a wgpu::RenderPipeline {
         pass.set_bind_group(2, &self.bind_group, &[]);
         &self.body
+    }
+
+    pub fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// The light at group 2, for the bloom's own draw of the bodies.
+    pub fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_bind_group(2, &self.bind_group, &[]);
     }
 
     /// The catcher, drawn after the solid bodies with group 0 and a body group 1 still bound.

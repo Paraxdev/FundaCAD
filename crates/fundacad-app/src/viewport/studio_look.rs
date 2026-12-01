@@ -36,6 +36,8 @@ pub struct StudioLook {
     pub key: [f32; 3],
     pub shadows: bool,
     pub floor: bool,
+    /// renderPrefs.ts bloom, the slider's 0 to 1.
+    pub bloom: f32,
 }
 
 /// contactShadow.ts CatcherPlane: a square under the model's footprint, on its lowest point.
@@ -190,7 +192,7 @@ pub struct StudioUniforms {
     pub floor: [f32; 4],
     /// x 1 with cast shadows, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
     pub params: [f32; 4],
-    /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY.
+    /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY, z the bloom's threshold.
     pub catcher: [f32; 4],
 }
 

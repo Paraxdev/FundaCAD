@@ -2072,6 +2072,7 @@
   "render.backdropHint": "The colour behind the model. The floor that shows only the model's shadow is not in FundaCAD 2 yet.",
   "render.background.grey": "Mid grey",
   "render.brightness.hint": "How strongly the model is lit in the shaded views.",
+  "render.bloom.hint": "Light spilling off the brightest highlights, once the amount is high enough for them to pass its threshold.",
   "render.behind.colour": "Backdrop colour behind",
   "render.behind.group": "Panorama behind the model",
   "render.behind.shown": "Shown behind the model",
