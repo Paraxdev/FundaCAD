@@ -633,6 +633,7 @@
   "files.unreadable.versionDamaged": "其格式版本已损坏",
   "files.writeFailed": "无法写入 {path}：{error}",
   "fillet.addEdge": "添加边",
+  "fillet.addPrompt": "在视图中单击一条边，将其添加到{kind, select, chamfer {倒角} other {圆角}}",
   "fillet.includeTangent": "包含相切边",
   "fillet.profile.chipTip": "{name}。左右拖动或滚动可调整，点击可查看预设",
   "fillet.profile.endChord": "弦",
