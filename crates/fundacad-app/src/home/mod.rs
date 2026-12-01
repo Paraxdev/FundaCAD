@@ -206,7 +206,7 @@ pub fn card_when(now: u64, opened_at: Option<u64>, edited_at: Option<u64>) -> St
 pub fn show_versions(cx: &mut App, path: PathBuf) {
     set(cx, true);
     let name = list::display_name(&path);
-    drawer::show(cx, path, name);
+    drawer::show(cx, path, name, true);
 }
 
 pub fn set(cx: &mut App, shown: bool) {
@@ -1014,7 +1014,7 @@ fn doc_card(
                             })
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
-                                drawer::show(cx, drawer_path.clone(), drawer_name.clone());
+                                drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
                             }),
                     ),
             )
@@ -1036,7 +1036,7 @@ fn doc_menu(path: PathBuf, name: &str, missing: bool, in_folder: bool) -> Vec<cr
     if !missing {
         let name = name.to_string();
         rows.push(MenuRow::Item(MenuItem::call(i18n::t("home.menu.versions"), move |_, cx| {
-            drawer::show(cx, versions.clone(), name.clone())
+            drawer::show(cx, versions.clone(), name.clone(), false)
         })));
     }
     if !in_folder {

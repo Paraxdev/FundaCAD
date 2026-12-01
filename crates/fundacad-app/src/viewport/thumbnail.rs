@@ -52,7 +52,9 @@ impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
-        let overlay = Overlay { look: super::look::Look::of(&self.display), edges: true, ..Default::default() };
+        // Home cards and versions show the model, not the analysis on screen when it was saved.
+        let look = super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.display) };
+        let overlay = Overlay { look, edges: true, ..Default::default() };
         let background = self.background;
         self.renderer()?;
         let renderer = self.renderer.as_mut()?;

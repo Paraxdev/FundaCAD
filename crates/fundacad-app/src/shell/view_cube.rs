@@ -180,6 +180,10 @@ pub fn layout(rot: Mat3) -> Cube {
         }
     }
     for (dir, size) in nub_dirs() {
+        // FundaCAD 1 depth tests the cube, so a nub on the far side never shows through the body.
+        if (rot * dir).z < 0. {
+            continue;
+        }
         boxed(rot, dir * HALF, size / 2., Part::Nub(dir.normalize()), &mut front);
     }
     front.sort_by(|a, b| a.depth.total_cmp(&b.depth));
