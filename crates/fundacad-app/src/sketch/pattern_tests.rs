@@ -83,6 +83,7 @@ fn a_typed_count_is_rounded_and_held_at_its_floor() {
         sweep: None,
         typed: Vec::new(),
         slot: None,
+        centre_drag: false,
     };
     assert!(q.set("rings", -2.4));
     assert_eq!(q.value("rings"), Some(0.));
@@ -241,4 +242,23 @@ fn an_edit_that_changed_nothing_makes_no_step_and_keeps_its_place() {
     e.pattern_edit("pattern1");
     assert_eq!(e.pattern_escape(), Some(None));
     assert_eq!(e.patterns[0]["id"], "pattern1");
+}
+
+#[test]
+fn the_circular_centre_dot_drags_the_centre_and_restarts_the_sweep() {
+    let mut e = editor();
+    e.selected = vec!["c".into()];
+    e.arm(Tool::Pattern("patternCircular"));
+    e.pattern_follow(DVec2::new(10., 10.));
+    assert!(!e.pattern_grab(DVec2::new(3., 0.), 1.));
+    assert!(e.pattern_grab(DVec2::new(10.5, 0.), 1.));
+    e.pattern_follow(DVec2::new(0., 0.));
+    let q = e.pattern.as_ref().unwrap();
+    assert_eq!(q.centre, DVec2::ZERO);
+    assert_eq!((q.pat["cx"].as_f64(), q.pat["cy"].as_f64()), (Some(0.), Some(0.)));
+    assert_eq!(q.sweep, None);
+    assert!(e.pattern_release());
+    assert!(!e.pattern_release());
+    e.pattern_follow(DVec2::new(5., 5.));
+    assert_eq!(e.pattern.as_ref().unwrap().centre, DVec2::ZERO);
 }
