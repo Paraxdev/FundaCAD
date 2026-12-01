@@ -216,16 +216,26 @@ impl Viewport {
                 let list = m.get("families")?.as_array()?;
                 Some(list.iter().filter_map(|f| f.as_str().map(str::to_string)).collect())
             });
-            let _ = this.update(cx, |v, _| match families {
+            let wait = this.update(cx, |v, cx| match families {
                 Some(families) => {
                     v.sketch_text.backoff.ok(FONTS);
                     v.sketch_text.fonts = families;
+                    cx.notify();
+                    None
                 }
                 None => {
                     v.sketch_text.fonts_asked = false;
-                    v.sketch_text.backoff.fail(FONTS, Instant::now());
+                    Some(v.sketch_text.backoff.fail(FONTS, Instant::now()))
                 }
             });
+            if let Ok(Some(wait)) = wait {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |v, cx| {
+                    if v.sketch_text.form.is_some() {
+                        v.text_fonts(cx);
+                    }
+                });
+            }
         })
         .detach();
     }

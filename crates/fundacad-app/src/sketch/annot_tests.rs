@@ -189,6 +189,9 @@ fn held_labels_line_up_along_their_edge_then_wrap_inward() {
     assert!((c.y - 100.).abs() >= 20.);
     let column: Vec<Rect> = (0..20).map(|k| Rect { c: d(380., k as f64 * 20.), half }).collect();
     assert_eq!(line_up(held, half, spot, &column, 6.), d(334., 100.));
+    let corner = d(380., 284.);
+    let row: Vec<Rect> = (0..20).map(|k| Rect { c: d(k as f64 * 40., 284.), half }).collect();
+    assert_eq!(line_up(corner, half, d(450., 330.), &row, 6.), d(380., 258.));
 }
 
 #[test]

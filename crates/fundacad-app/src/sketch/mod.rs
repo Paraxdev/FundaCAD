@@ -462,7 +462,8 @@ impl Editor {
         regions::fill_points(&self.regions()).into_iter().map(|p| self.plane.to_3d(p).to_array()).collect()
     }
 
-    pub fn set_tool(&mut self, tool: Tool) {
+    /// The undo label when a pending pattern was kept.
+    pub fn set_tool(&mut self, tool: Tool) -> Option<String> {
         if tool != self.tool {
             self.tangent_arc = false;
         }
@@ -475,9 +476,7 @@ impl Editor {
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
         // FC1's flushPending: a pattern still being placed or edited is kept, an edited one is out of the list.
-        if let Some(q) = self.pattern.take() {
-            q.place(&mut self.patterns);
-        }
+        self.pattern.take().and_then(|q| q.place(&mut self.patterns))
     }
 
     pub fn escape_state(&self) -> escape::State {
@@ -514,7 +513,7 @@ impl Editor {
                 self.cancel_modify();
             }
             escape::Action::ClearSelection => self.selected.clear(),
-            escape::Action::ArmSelect => self.set_tool(Tool::Select),
+            escape::Action::ArmSelect => drop(self.set_tool(Tool::Select)),
             escape::Action::Close => return false,
         }
         true

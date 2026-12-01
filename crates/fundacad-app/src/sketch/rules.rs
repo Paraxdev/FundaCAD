@@ -64,11 +64,11 @@ impl Editor {
         if self.tool == Tool::Select && ONE_LINE.contains(&kind) && sel.as_deref().is_some_and(|s| self.plain_line(s)) {
             return self.constrain(kind);
         }
-        self.set_tool(Tool::Constrain(kind));
+        let kept = self.set_tool(Tool::Constrain(kind));
         if TWO_LINES.contains(&kind) {
             self.first = sel.filter(|s| self.line_operand(s));
         }
-        None
+        kept
     }
 
     fn add_rule(&mut self, c: serde_json::Value) -> String {

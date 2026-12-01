@@ -183,8 +183,8 @@ impl Editor {
                 return Some(self.add_pick(json!({"type": "fix", "e": e, "p": k})));
             }
         }
-        self.set_tool(Tool::Constrain(kind));
-        let s = sel?;
+        let kept = self.set_tool(Tool::Constrain(kind));
+        let Some(s) = sel else { return kept };
         match kind {
             "tangent" | "equal" => self.first = self.curve_kind(&s).map(|_| s),
             "concentric" => self.first = self.curve_kind(&s).filter(|k| *k != Kind::Line).map(|_| s),
@@ -196,7 +196,7 @@ impl Editor {
             }
             _ => {}
         }
-        None
+        kept
     }
 
     pub(super) fn add_pick(&mut self, c: Value) -> String {

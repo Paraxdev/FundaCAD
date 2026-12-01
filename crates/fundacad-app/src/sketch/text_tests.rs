@@ -142,6 +142,13 @@ fn a_typed_field_sets_its_value_or_is_refused() {
     assert_eq!(v.box_width, 0.);
     assert!(set_field(&mut v, 3, "-1").is_err());
     assert!(set_field(&mut v, 2, "inf").is_err());
+    assert!(set_field(&mut v, 1, "1 in").is_ok());
+    assert!((v.height - 25.4).abs() < 1e-9);
+    assert!(set_field(&mut v, 1, "2,5").is_ok());
+    assert_eq!(v.height, 2.5);
+    assert!(set_field(&mut v, 2, "45°").is_ok());
+    assert_eq!(v.angle, 45.);
+    assert!(set_field(&mut v, 2, "45mm").is_err());
 }
 
 #[test]
