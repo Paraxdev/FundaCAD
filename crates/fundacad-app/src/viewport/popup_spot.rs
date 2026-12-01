@@ -108,7 +108,8 @@ pub fn face_centre(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
 }
 
 /// The popup's left edge: `dx` right of the model point, else as far to its left, so a gizmo near the view controls
-/// keeps the box clear of both, else pushed in against `right`. Never left of `left`.
+/// keeps the box clear of both, else against `left` while it still ends short of the point, else pushed in against
+/// `right`. Never left of `left`.
 pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
     let x = anchor + dx;
     if x + w <= right {
@@ -117,6 +118,8 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
     let flipped = anchor - dx - w;
     if flipped >= left {
         flipped
+    } else if left + w <= anchor {
+        left
     } else {
         (right - w).max(left)
     }
@@ -177,8 +180,8 @@ impl Viewport {
 
     /// The model point's window x and how far right of it the popup starts, for the shell to flip it left of the
     /// point when the view controls are in the way.
-    pub fn popup_beside(&self) -> Option<(f32, f32)> {
-        self.popup_anchor().map(|(s, [dx, _])| (s.x.as_f32(), dx))
+    pub fn popup_beside(&self) -> Option<(f32, f32, f32)> {
+        self.popup_anchor().map(|(s, [dx, _])| (s.x.as_f32(), dx, self.bounds.origin.x.as_f32()))
     }
 
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {
