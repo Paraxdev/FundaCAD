@@ -29,13 +29,15 @@ pub(super) struct Drawer {
     read: Read,
     /// The branch whose versions are listed, None for the current one.
     picked: Option<String>,
+    /// Opened from the viewport's Versions button, so closing goes back to the document.
+    back: bool,
 }
 
-pub(super) fn show(cx: &mut App, path: PathBuf, name: String) {
+pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
     let live = crate::files::current(cx).and_then(|f| f.read(cx).live_versions(&path, cx));
     let loading = live.is_none();
     let read = live.map_or(Read::Loading, Read::Ready);
-    cx.global_mut::<State>().drawer = Some(Drawer { path: path.clone(), name, read, picked: None });
+    cx.global_mut::<State>().drawer = Some(Drawer { path: path.clone(), name, read, picked: None, back });
     cx.refresh_windows();
     if !loading {
         return;
@@ -60,7 +62,10 @@ pub(super) fn show(cx: &mut App, path: PathBuf, name: String) {
 }
 
 pub(super) fn close(cx: &mut App) {
-    cx.global_mut::<State>().drawer = None;
+    let back = cx.global_mut::<State>().drawer.take().is_some_and(|d| d.back);
+    if back {
+        super::set(cx, false);
+    }
     cx.refresh_windows();
 }
 
@@ -267,7 +272,7 @@ pub(super) fn register_shots(cx: &mut App) {
         if let Some(path) = open_path(cx) {
             super::set(cx, true);
             let name = super::list::display_name(&path);
-            show(cx, path, name);
+            show(cx, path, name, false);
         }
     });
     register(cx, "shot-home-versions-restore", "Home, restore the oldest version", Group::View, |window, cx| {

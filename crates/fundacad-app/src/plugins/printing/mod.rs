@@ -21,14 +21,13 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
-use super::manager::switch;
 use super::Native;
 use crate::commands::Group;
 use crate::i18n::{self, tr};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, choice, modal, note, row};
 use crate::theme::{
-    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_MEDIUM, W_SEMIBOLD,
+    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
@@ -619,7 +618,7 @@ impl Printing {
         }
     }
 
-    /// One FilamentMappingDialog.vue row: the slot, then a chip per toolhead with the chosen one marked.
+    /// One FilamentMappingDialog.vue row: the slot, an arrow, and a select of the printer's toolheads.
     fn slot_row(
         &self,
         t: &Theme,
@@ -629,56 +628,57 @@ impl Printing {
         heads: &[ToolheadFilament],
         cx: &mut Context<Self>,
     ) -> Div {
-        let chips = heads.iter().map(|h| {
-            let (on, head) = (h.index == physical, h.index);
-            div()
-                .id(SharedString::from(format!("print-map-{r}-{head}")))
-                .flex()
-                .items_center()
-                .gap(px(S_1))
-                .h(px(t.hit(22.)))
-                .px(px(S_2))
-                .rounded(px(R_SM))
-                .squircle()
-                .border_1()
-                .border_color(if on { t.accent } else { t.control_edge })
-                .when(on, |d| d.bg(t.accent_wash))
-                .when(!on, |d| d.cursor_pointer().hover(|d| d.bg(t.hover_wash)))
-                .when(!h.present, |d| d.opacity(0.55))
-                .child(swatch(&h.color))
-                .child(
-                    text(t, FS_SMALL)
-                        .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                        .text_color(if on { t.accent_hot } else { t.text_dim })
-                        .child((head + 1).to_string()),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_head(r, head, cx)))
-        });
         let chosen = heads.iter().find(|h| h.index == physical).map(client::toolhead_label).unwrap_or_default();
+        let options: Vec<(usize, String)> = heads.iter().map(|h| (h.index, client::toolhead_label(h))).collect();
+        let me = cx.entity().downgrade();
+        let select = div()
+            .id(SharedString::from(format!("print-map-{r}")))
+            .flex_1()
+            .min_w_0()
+            .h(px(t.hit(28.)))
+            .px(px(S_2))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S_1))
+            .rounded(px(R_SM))
+            .border_1()
+            .border_color(t.control_edge)
+            .bg(t.field_bg)
+            .cursor_pointer()
+            .child(text(t, FS_SMALL).min_w_0().truncate().child(chosen))
+            .child(crate::ui::icon("caretDown", 10., t.text_dim))
+            .on_click(move |e, window, cx| {
+                let rows = options
+                    .iter()
+                    .map(|(head, label)| {
+                        let (me, head) = (me.clone(), *head);
+                        let mut item = overlay::MenuItem::call(label.clone(), move |_, cx| {
+                            let _ = me.update(cx, |this, cx| this.pick_head(r, head, cx));
+                        });
+                        item.checked = Some(head == physical);
+                        overlay::MenuRow::Item(item)
+                    })
+                    .collect();
+                overlay::open_menu(window, cx, e.position(), rows);
+            });
         div()
             .flex()
-            .flex_col()
-            .gap(px(S_1))
+            .items_center()
+            .gap(px(S_2))
             .py(px(S_1))
             .child(
                 div()
+                    .w(px(130.))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(S_2))
-                    .child(
-                        div()
-                            .w(px(130.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(S_2))
-                            .child(swatch(&slot.color))
-                            .child(text(t, FS_SMALL).truncate().child(slot.name.clone())),
-                    )
-                    .child(text(t, FS_SMALL).text_color(t.text_mute).child("\u{2192}"))
-                    .child(div().flex().flex_wrap().gap(px(S_1)).children(chips)),
+                    .child(swatch(&slot.color))
+                    .child(text(t, FS_SMALL).truncate().child(slot.name.clone())),
             )
-            .child(text(t, FS_MICRO).pl(px(130. + S_2)).text_color(t.text_mute).truncate().child(chosen))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child("\u{2192}"))
+            .child(select)
     }
 
     /// printFlow.ts sendToPrinter: pick a sliced .gcode, read what the printer has loaded, map, upload and start.
@@ -991,17 +991,11 @@ impl Printing {
     }
 
     fn render_send(&self, t: &Theme, job: &SendJob, cx: &mut Context<Self>) -> Div {
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(S_2))
-            .child(row(t, i18n::t("printing.send.printer"), text(t, FS_SMALL).child(job.printer.name.clone())))
-            .child(row(t, i18n::t("printing.send.file"), text(t, FS_SMALL).truncate().child(job.file.clone())));
+        let mut body = div().flex().flex_col().gap(px(S_2));
         match &job.toolheads {
             None => body = body.child(note(t, i18n::t("printing.send.reading"))),
             Some(heads) if heads.is_empty() => body = body.child(note(t, i18n::t("printing.send.plain"))),
             Some(heads) => {
-                body = body.child(text(t, FS_SMALL).text_color(t.text_dim).child(i18n::t("printing.send.slots")));
                 for (r, (slot, physical)) in job.mapping.rows.iter().enumerate() {
                     body = body.child(self.slot_row(t, r, slot, *physical, heads, cx));
                 }
@@ -1011,28 +1005,28 @@ impl Printing {
                         .flex()
                         .items_center()
                         .gap(px(S_2))
-                        .child(switch(t, SharedString::from(format!("print-opt-{key}")), on).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                if let Some(Dialog::Send(job)) = &mut this.dialog {
-                                    set(&mut job.opts, !on);
-                                    cx.notify();
-                                }
-                            },
-                        )))
+                        .id(SharedString::from(format!("print-opt-{key}")))
+                        .cursor_pointer()
+                        .child(check(t, on))
                         .child(text(t, FS_SMALL).child(i18n::t(key)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(Dialog::Send(job)) = &mut this.dialog {
+                                set(&mut job.opts, !on);
+                                cx.notify();
+                            }
+                        }))
                 };
                 let o = job.opts;
-                body = body.child(row(
-                    t,
-                    i18n::t("printing.send.options"),
+                body = body.child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(S_1))
+                        .pt(px(S_2))
                         .child(opt("printing.send.bedLevel", o.bed_level, |o, v| o.bed_level = v, cx))
                         .child(opt("printing.send.flowCalibrate", o.flow_calibrate, |o, v| o.flow_calibrate = v, cx))
                         .child(opt("printing.send.timeLapse", o.time_lapse_camera, |o, v| o.time_lapse_camera = v, cx)),
-                ));
+                );
             }
         }
         if job.sending {
@@ -1041,6 +1035,8 @@ impl Printing {
         let ready = job.toolheads.is_some() && !job.sending;
         let buttons = vec![
             button(t, "print-cancel", i18n::t("common.cancel"), false, !job.sending)
+                .flex_1()
+                .justify_center()
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !matches!(&this.dialog, Some(Dialog::Send(j)) if j.sending) {
                         this.close(cx)
@@ -1048,6 +1044,8 @@ impl Printing {
                 }))
                 .into_any_element(),
             button(t, "print-go", i18n::t("printing.send.go"), true, ready)
+                .flex_1()
+                .justify_center()
                 .on_click(cx.listener(|this, _, _, cx| this.confirm_send(cx)))
                 .into_any_element(),
         ];
@@ -1064,6 +1062,20 @@ impl Printing {
             });
         })
     }
+}
+
+/// FundaCAD 1's `.choice-check` box.
+fn check(t: &Theme, on: bool) -> Div {
+    div()
+        .size(px(14.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if on { t.accent } else { t.control_edge })
+        .when(on, |d| d.bg(t.accent).child(crate::ui::icon("check", 10., t.on_accent)))
 }
 
 impl Printing {
