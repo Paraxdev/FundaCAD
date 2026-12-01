@@ -12,6 +12,7 @@ mod screws;
 #[path = "host_tests.rs"]
 mod tests;
 mod texture;
+mod toolbox;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -47,7 +48,7 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE];
+const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE, toolbox::NATIVE];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] = &["texture"];

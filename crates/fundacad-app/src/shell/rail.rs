@@ -5,7 +5,7 @@ use crate::motion::{self, mix};
 use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, W_SEMIBOLD};
 use crate::ui::{chip, icon, text, tile};
 
-pub(super) mod model;
+pub(crate) mod model;
 mod sketch;
 
 pub(super) const GAP: f32 = 6.;

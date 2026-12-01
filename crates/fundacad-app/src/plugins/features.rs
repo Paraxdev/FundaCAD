@@ -20,6 +20,8 @@ pub struct FeatureKind {
     /// The key of its name.
     pub name: &'static str,
     pub nums: &'static [(&'static str, &'static str, Kind)],
+    /// Rows past `nums` that the feature's own values name, as (path, spoken label, kind).
+    pub more: fn(&Map<String, Value>) -> Vec<(String, String, Kind)>,
     pub choices: &'static [ChoiceField],
     pub toggles: &'static [ToggleField],
     pub files: &'static [FileField],
@@ -39,5 +41,5 @@ pub struct FeatureKind {
 const KINDS: &[&FeatureKind] = &[&super::texture::KIND];
 
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {
-    KINDS.iter().copied().find(|k| k.ty == ty)
+    KINDS.iter().copied().chain(&super::toolbox::KINDS).find(|k| k.ty == ty)
 }
