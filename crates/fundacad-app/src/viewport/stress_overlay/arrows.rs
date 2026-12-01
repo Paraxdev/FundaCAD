@@ -1,5 +1,5 @@
-//! FundaCAD 1's force arrows from stressGlyphs.ts: one per force load, standing on its faces or its first spot, a
-//! screen sized arrow whose length grows with the cube root of the force, drawn over the model with a dark rim.
+//! FundaCAD 1's load arrows from stressGlyphs.ts, screen sized arrows drawn over the model with a dark rim: a force's
+//! grows with the cube root of the force, a pressure's and own weight's keep one length.
 
 use glam::{Vec2, Vec3};
 use gpui::*;
@@ -20,13 +20,15 @@ const EDGE_COLOR: u32 = 0x1b1f24;
 const OPACITY: f32 = 0.95;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct ForceArrow {
+pub struct LoadArrow {
     /// Where the arrow stands, mm.
     pub at: [f64; 3],
-    /// Unit direction as applied, a negative force's sign included.
+    /// Unit direction as applied, a negative load's sign included.
     pub dir: [f64; 3],
-    /// N, its size.
-    pub force: f64,
+    /// Its length on screen.
+    pub px: f64,
+    /// Whether it ends at `at` rather than starting there, as a pushing pressure's does.
+    pub tip_at_root: bool,
     pub color: u32,
 }
 
@@ -96,7 +98,7 @@ fn disc(at: Vec2, r: f32) -> Vec<Vec2> {
 }
 
 impl Viewport {
-    pub fn set_stress_arrows(&mut self, arrows: Vec<ForceArrow>, cx: &mut Context<Self>) {
+    pub fn set_stress_arrows(&mut self, arrows: Vec<LoadArrow>, cx: &mut Context<Self>) {
         if self.stress.arrows != arrows {
             self.stress.arrows = arrows;
             cx.notify();
@@ -117,9 +119,10 @@ impl Viewport {
         for a in &self.stress.arrows {
             let at = Vec3::new(a.at[0] as f32, a.at[1] as f32, a.at[2] as f32);
             let dir = Vec3::new(a.dir[0] as f32, a.dir[1] as f32, a.dir[2] as f32).normalize_or_zero();
-            let length = force_to_arrow_px(a.force) as f32;
+            let length = a.px as f32;
             let Some(k) = self.stress_world_per_px(at) else { continue };
-            let (Some(root), Some(tip)) = (project(at), project(at + dir * length * k)) else { continue };
+            let (from, to) = if a.tip_at_root { (at - dir * length * k, at) } else { (at, at + dir * length * k) };
+            let (Some(root), Some(tip)) = (project(from), project(to)) else { continue };
             let (edge, body) = (colour(EDGE_COLOR), colour(a.color));
             match outline(root, tip, length) {
                 Outline::Side { shaft_edge, head_edge, shaft, head } => {

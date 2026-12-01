@@ -837,6 +837,7 @@ impl Renderer {
             &self.queue,
             overlay.stress.as_ref(),
             super::stress_overlay::opacity(overlay.look),
+            overlay.clip,
         );
         let datums = triangles(&overlay.datums);
         let sketch_grid = triangles(&overlay.sketch_grid);

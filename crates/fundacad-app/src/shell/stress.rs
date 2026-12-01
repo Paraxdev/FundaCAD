@@ -16,8 +16,9 @@ mod verdict;
 mod view;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use fundacad_client::{Answer, Doc};
+use fundacad_client::{Answer, Body, Doc};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -33,6 +34,7 @@ use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
 use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::ui::{icon_button, solid_card, text};
+use crate::viewport::stress_overlay::arrows::LoadArrow;
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
 use verdict::{format_result, panel_message, sentence, ResultView};
@@ -109,6 +111,8 @@ pub struct StressPanel {
     /// The view refused the last save as a drag held its edits, to be tried again once it is over.
     save_refused: bool,
     rim: Option<rim::Held>,
+    /// The setup and the body the load arrows were last worked out for, and the arrows.
+    arrows_for: Option<(Setup, Arc<Body>, Vec<LoadArrow>)>,
     _escape: Subscription,
 }
 
@@ -269,6 +273,7 @@ impl StressPanel {
             drawn: Default::default(),
             probe: false,
             pins: Vec::new(),
+            arrows_for: None,
             placing: None,
             dirty: false,
             save_task: None,

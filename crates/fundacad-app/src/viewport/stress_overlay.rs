@@ -257,7 +257,7 @@ impl Shown {
 pub struct StressView {
     shown: Option<Shown>,
     pub(super) probe: probe::Probing,
-    arrows: Vec<arrows::ForceArrow>,
+    arrows: Vec<arrows::LoadArrow>,
     pub(super) rims: rim::Rims,
 }
 
