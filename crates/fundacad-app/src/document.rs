@@ -244,6 +244,7 @@ impl Document {
     /// The shell's view of a .funda document.
     pub fn from_funda(name: SharedString, doc: &Map<String, Value>) -> Self {
         let defs = doc.get("paramDefs").and_then(Value::as_object);
+        let sketch_params = crate::sketch::solve::params(doc);
         let features: Vec<&Map<String, Value>> =
             doc.get("features").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).collect();
         let suppressed: Vec<&str> =
@@ -264,7 +265,9 @@ impl Document {
             let (glyph, label) = meta(f);
             let own = f.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty());
             let mut params = Vec::new();
-            for n in crate::inspector::num_fields(f.get("type").and_then(Value::as_str).unwrap_or(""), f) {
+            for n in
+                crate::inspector::num_fields(f.get("type").and_then(Value::as_str).unwrap_or(""), f, &sketch_params)
+            {
                 let (key, label, kind) = (n.key.as_str(), n.label.as_str(), n.kind);
                 let Some(raw) = f.get(key) else { continue };
                 let param = |value, expr: Option<&str>, target| Param {

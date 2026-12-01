@@ -322,11 +322,10 @@ fn is_construction(e: &Value) -> bool {
 
 /// The dimensions of a sketch feature as the document holds them, for the inspector's rows. A line's length is the
 /// canvas's alone, the file keeps the line's ends, and a circle's diameter beside its radius constraint is too.
-pub fn feature_dims(f: &Map<String, Value>) -> Vec<Dim> {
+pub fn feature_dims(f: &Map<String, Value>, params: &std::collections::HashMap<String, f64>) -> Vec<Dim> {
     let list = |k: &str| f.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let (es, cs) = (list("entities"), list("constraints"));
-    let params = Default::default();
-    let solved = super::solve::resolve(&es, &params);
+    let solved = super::solve::resolve(&es, params);
     let radius_held = |key: &str| {
         let e = key.strip_prefix("entities.").and_then(|k| k.strip_suffix(".diameter"));
         e.is_some_and(|e| {
@@ -337,7 +336,7 @@ pub fn feature_dims(f: &Map<String, Value>) -> Vec<Dim> {
             })
         })
     };
-    dims(&es, &cs, &solved, &params, 0.0)
+    dims(&es, &cs, &solved, params, 0.0)
         .into_iter()
         .filter(|d| !is_line_length(&d.key) && !radius_held(&d.key))
         .collect()

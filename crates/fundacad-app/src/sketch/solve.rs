@@ -131,7 +131,8 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
     }
     let list = |k: &str| f.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let (entities, cs) = (list("entities"), list("constraints"));
-    let anchor = key.and_then(|k| super::dims::feature_dims(f).into_iter().find(|d| d.key == k)).map(|d| d.from);
+    let anchor =
+        key.and_then(|k| super::dims::feature_dims(f, &params).into_iter().find(|d| d.key == k)).map(|d| d.from);
     let (out, solved) = solve(&entities, &cs, &params, How::Typed(anchor), false);
     if solved.ok {
         f.insert("entities".into(), Value::Array(out));
