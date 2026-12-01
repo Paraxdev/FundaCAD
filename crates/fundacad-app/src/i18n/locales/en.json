@@ -633,6 +633,7 @@
   "files.unreadable.versionDamaged": "its format version is damaged",
   "files.writeFailed": "Couldn't write {path}: {error}",
   "fillet.addEdge": "Add edge",
+  "fillet.addPrompt": "Click an edge in the view to add it to the {kind, select, chamfer {chamfer} other {fillet}}",
   "fillet.includeTangent": "Include tangent edges",
   "fillet.profile.chipTip": "{name}. Drag sideways or scroll to change, click for presets",
   "fillet.profile.endChord": "chord",

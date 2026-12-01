@@ -35,6 +35,7 @@ pub struct Picking {
     pub held_target: Option<usize>,
     /// Each scene body's edges.
     lines: Vec<Vec<Vec<Vec3>>>,
+    pub ghosts: super::blend_tool::Ghosts,
     pub revision: u64,
 }
 
@@ -201,11 +202,11 @@ impl Viewport {
         if self.stress_click(position, mods, cx) {
             return;
         }
-        let (face, edge) = self.picks_at(position);
+        let (face, hit) = self.picks_at(position);
         if self.inspect_takes_click() {
-            return self.inspect_click(face, edge, cx);
+            return self.inspect_click(face, hit, cx);
         }
-        let edge = edge.map(|(_, _, p)| p);
+        let edge = hit.as_ref().map(|(_, _, p)| p.clone());
         if let Some(arm) = self.arm() {
             let body = face.as_ref().or(edge.as_ref()).and_then(|p| p.body()).map(|b| Pick::Body { body: b.into() });
             if (mods.shift || mods.ctrl) && self.mirror_keeps(arm) {
@@ -231,6 +232,9 @@ impl Viewport {
                 }
                 None => {}
             }
+            return;
+        }
+        if self.blend_click(position, hit.as_ref(), cx) {
             return;
         }
         if self.popup_click(face.is_some() || edge.is_some(), cx) {
@@ -298,5 +302,6 @@ impl Viewport {
         if let Some((bi, ei)) = self.picking.lit_edge {
             draw(bi, ei, hover, 4.0);
         }
+        self.paint_blend_ghosts(bounds, picked, window);
     }
 }

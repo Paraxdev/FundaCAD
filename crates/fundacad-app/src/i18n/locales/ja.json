@@ -633,6 +633,7 @@
   "files.unreadable.versionDamaged": "形式のバージョンが破損しています",
   "files.writeFailed": "{path} に書き込めませんでした: {error}",
   "fillet.addEdge": "エッジを追加",
+  "fillet.addPrompt": "ビューでエッジをクリックすると{kind, select, chamfer {面取り} other {フィレット}}に追加されます",
   "fillet.includeTangent": "接するエッジを含める",
   "fillet.profile.chipTip": "{name}。横にドラッグするかスクロールして変更、クリックでプリセットを表示",
   "fillet.profile.endChord": "弦",
