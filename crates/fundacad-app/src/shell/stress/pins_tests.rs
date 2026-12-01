@@ -68,3 +68,24 @@ fn each_cylindrical_face_of_a_pinned_support_gets_an_axis_in_its_colour() {
     assert!((axes[0].from[0] - 1.).abs() < 1e-4 && (axes[0].to[1] - 2.).abs() < 1e-4, "{:?}", axes[0]);
     assert!(pin_axes(&s, None).is_empty());
 }
+
+#[test]
+fn a_quarter_round_fillet_strip_turns_about_its_own_axis() {
+    // wall-bracket.funda's corner fillet as the engine meshes it: radius 4 about (9, y, 51), y from -12 to -4.5.
+    let (mut points, mut normals) = (Vec::new(), Vec::new());
+    let at = |k: usize, y: f64| {
+        let a = std::f64::consts::PI + std::f64::consts::FRAC_PI_2 * k as f64 / 18.;
+        DVec3::new(9. + 4. * a.cos(), y, 51. - 4. * a.sin())
+    };
+    for k in 0..18 {
+        for t in [[at(k + 1, -12.), at(k, -12.), at(k, -4.5)], [at(k + 1, -12.), at(k, -4.5), at(k + 1, -4.5)]] {
+            normals.push((t[1] - t[0]).cross(t[2] - t[0]));
+            points.extend(t);
+        }
+    }
+    let (from, to) = pin_axis_segment(&points, &normals).unwrap();
+    for end in [from, to] {
+        assert!((end.x - 9.).abs() < 1e-6 && (end.z - 51.).abs() < 1e-6, "{end}");
+    }
+    assert!((from.y.min(to.y) + 16.).abs() < 1e-6 && (from.y.max(to.y) + 0.5).abs() < 1e-6, "{from} {to}");
+}
