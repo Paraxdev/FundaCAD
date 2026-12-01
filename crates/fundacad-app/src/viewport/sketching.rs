@@ -36,6 +36,7 @@ const PROJECTED: u32 = 0xb07fe8;
 const PROJECTED_STALE: u32 = 0xd9a24d;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
+const PROJECT_HOVER: u32 = 0x33aaff;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
 
@@ -1232,6 +1233,11 @@ impl Viewport {
             let color = if live { rgb(PREVIEW).into() } else { rgb(color_of(&id)).into() };
             for pts in polys {
                 line(&pts, &plane, 1.5, color, e.is_construction(&id), window);
+            }
+        }
+        if let Some((on, lines)) = self.project_hover_lines() {
+            for pts in lines {
+                line(&pts, &on, 3.0, rgb(PROJECT_HOVER).into(), false, window);
             }
         }
         if let Some(pts) = self.text_drag_rect() {

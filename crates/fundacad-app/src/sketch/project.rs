@@ -231,3 +231,27 @@ pub fn curve_at(shown: &[Editor], origin: glam::Vec3, dir: glam::Vec3, tol: f64)
     }
     best.map(|(_, s, id)| (s, id))
 }
+
+impl Editor {
+    /// The plane polylines of shape `id`, closed shapes closed, as the Project hover preview draws a curve whole.
+    pub fn shape_lines(&self, id: &str) -> Vec<Vec<glam::DVec2>> {
+        let mut out: Vec<Vec<glam::DVec2>> = self
+            .solved
+            .entities
+            .iter()
+            .filter(|x| x.id() == id)
+            .filter_map(|x| {
+                super::regions::path(x).or_else(|| {
+                    let mut ring = super::regions::outline(x)?;
+                    ring.extend(ring.first().copied());
+                    Some(ring)
+                })
+            })
+            .collect();
+        out.extend(self.polygons().into_iter().filter(|(p, _)| p == id).map(|(_, mut p)| {
+            p.extend(p.first().copied());
+            p
+        }));
+        out
+    }
+}
