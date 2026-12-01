@@ -70,3 +70,7 @@ pub(crate) fn pipeline_at(
         cache: None,
     })
 }
+
+#[cfg(test)]
+#[path = "hlsl_tests.rs"]
+mod hlsl_tests;

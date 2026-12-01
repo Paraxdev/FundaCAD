@@ -23,7 +23,7 @@ png = "0.17"
 
 [dev-dependencies]
 # The binding and layout tests read the kernels as wgpu compiles them.
-naga = { version = "=30.0.1", features = ["wgsl-in"] }
+naga = { version = "=30.0.1", features = ["wgsl-in", "hlsl-out"] }
 
 # Its own workspace, like fundacad-app, so the engine jobs skip wgpu.
 [workspace]
