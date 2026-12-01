@@ -633,6 +633,7 @@
   "files.unreadable.versionDamaged": "sa version de format est endommagée",
   "files.writeFailed": "Impossible d'écrire {path} : {error}",
   "fillet.addEdge": "Ajouter une arête",
+  "fillet.addPrompt": "Cliquez sur une arête dans la vue pour l'ajouter au {kind, select, chamfer {chanfrein} other {congé}}",
   "fillet.includeTangent": "Inclure les arêtes tangentes",
   "fillet.profile.chipTip": "{name}. Faites glisser latéralement ou faites défiler pour modifier, cliquez pour les préréglages",
   "fillet.profile.endChord": "corde",
