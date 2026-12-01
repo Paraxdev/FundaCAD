@@ -272,3 +272,13 @@ fn a_revolve_keeps_its_areas_as_fc1_wrote_them() {
         add_revolve(&mut d, "sketch1", json!({"origin": [0, 0, 0], "dir": [0, 1, 0]}), &[[5.0, 1.0, 0.0]]).unwrap();
     assert_eq!(feature(&d, &id).unwrap()["regions"], json!([[5.0, 1.0, 0.0]]));
 }
+
+#[test]
+fn typing_a_line_length_moves_its_far_end_along_it() {
+    let mut e = editor();
+    e.entities = vec![json!({"type": "line", "id": "l1", "x1": 1, "y1": 1, "x2": 4, "y2": 5})];
+    e.resolve(false);
+    e.set_dim("entities.l1.length", 10.0).unwrap();
+    let (a, b) = e.solved.entities[0].as_line_seg().unwrap();
+    assert!((a.x - 1.0).abs() < 1e-6 && (b.x - 7.0).abs() < 1e-6 && (b.y - 9.0).abs() < 1e-6, "{a:?} {b:?}");
+}

@@ -21,10 +21,24 @@ pub struct Dim {
     /// The constraint's index, for conflict colours.
     pub constraint: Option<usize>,
     pub driven: bool,
-    /// The measured span and where the label sits, in sketch mm.
+    /// The measured span and where the label sits, in sketch mm. A radius runs from the centre to the rim.
     pub from: DVec2,
     pub to: DVec2,
     pub anchor: DVec2,
+    pub look: Look,
+}
+
+/// How a dimension is drawn, FundaCAD 1's entityDims.ts shapes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    /// Witness lines out to a dimension line `normal` of the span.
+    Linear {
+        normal: DVec2,
+    },
+    /// A chord through the centre with the label above it.
+    Diameter,
+    Radius,
+    Angle,
 }
 
 fn d2(x: f64, y: f64) -> DVec2 {
@@ -67,10 +81,31 @@ pub(super) fn span_of(solved: &[Entity], line: &str) -> Option<(DVec2, DVec2)> {
     Some((d2(a.x, a.y), d2(b.x, b.y)))
 }
 
-fn beside(a: DVec2, b: DVec2, gap: f64) -> DVec2 {
-    let d = (b - a).normalize_or_zero();
-    (a + b) / 2.0 + DVec2::new(-d.y, d.x) * gap
+fn left_of(a: DVec2, b: DVec2) -> DVec2 {
+    (b - a).normalize_or_zero().perp()
 }
+
+/// A rectangle side's normal, pointing away from the rectangle's centre.
+fn outward(a: DVec2, b: DVec2, centre: DVec2) -> DVec2 {
+    let n = left_of(a, b);
+    if n.dot((a + b) / 2.0 - centre) < 0.0 {
+        -n
+    } else {
+        n
+    }
+}
+
+/// The label's spot `gap` mm off what it measures, before `annot::place` moves it clear of the badges.
+pub fn anchor_of(look: Look, from: DVec2, to: DVec2, gap: f64) -> DVec2 {
+    match look {
+        Look::Linear { normal } => (from + to) / 2.0 + normal * gap,
+        Look::Diameter => (from + to) / 2.0 + DVec2::Y * gap,
+        Look::Radius => from + (to - from) * 0.6,
+        Look::Angle => from + (to - from) * 0.3,
+    }
+}
+
+const DIAGONAL: DVec2 = DVec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
 
 fn line_name(entities: &[Value], line: &str) -> String {
     match edge(line) {
@@ -93,20 +128,32 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
         let found = match ty.as_str() {
             "distance" => {
                 let line = s(c, "line");
-                if let Some((r, k)) = edge(&line) {
-                    covered.push(format!("{r}.{}", if k % 2 == 0 { "width" } else { "height" }));
+                match edge(&line) {
+                    Some((r, k)) => covered.push(format!("{r}.{}", if k % 2 == 0 { "width" } else { "height" })),
+                    None => covered.push(format!("{line}.length")),
                 }
-                span_of(solved, &line).map(|(a, b)| (of("sketch.dim.length", line_name(entities, &line)), a, b, false))
+                span_of(solved, &line).map(|(a, b)| {
+                    let look = Look::Linear { normal: left_of(a, b) };
+                    (of("sketch.dim.length", line_name(entities, &line)), a, b, look)
+                })
             }
+            // A radius stands beside the circle's own diameter, as FundaCAD 1 shows both.
             "diameter" | "radius" => {
                 let e = if ty == "diameter" { s(c, "circle") } else { s(c, "e") };
-                covered.push(format!("{e}.diameter"));
-                let word = if ty == "diameter" { "sketch.dim.diameter" } else { "sketch.dim.radius" };
-                solved
-                    .iter()
-                    .find(|x| x.id() == e)
-                    .and_then(Entity::as_round)
-                    .map(|(c, r)| (of(word, shape_name(entities, &e)), d2(c.x, c.y), d2(c.x + r, c.y), false))
+                let word = if ty == "diameter" {
+                    covered.push(format!("{e}.diameter"));
+                    "sketch.dim.diameter"
+                } else {
+                    "sketch.dim.radius"
+                };
+                solved.iter().find(|x| x.id() == e).and_then(Entity::as_round).map(|(c, r)| {
+                    let c = d2(c.x, c.y);
+                    let name = of(word, shape_name(entities, &e));
+                    match ty.as_str() {
+                        "diameter" => (name, c - DVec2::X * r, c + DVec2::X * r, Look::Diameter),
+                        _ => (name, c, c + DIAGONAL * r, Look::Radius),
+                    }
+                })
             }
             "angle" => {
                 let (l1, l2) = (s(c, "l1"), s(c, "l2"));
@@ -120,14 +167,15 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                         ),
                         a,
                         b,
-                        true,
+                        Look::Angle,
                     )
                 })
             }
             _ => None,
         };
-        if let Some((label, from, to, angle)) = found {
-            let anchor = if angle { from + (to - from) * 0.3 } else { beside(from, to, gap) };
+        if let Some((label, from, to, look)) = found {
+            let angle = look == Look::Angle;
+            let anchor = anchor_of(look, from, to, gap);
             let key = format!("constraints.{id}.value");
             let diameter = ty == "diameter";
             out.push(Dim {
@@ -142,20 +190,21 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 from,
                 to,
                 anchor,
+                look,
             });
         }
     }
     for e in entities {
         let Some(id) = e.get("id").and_then(Value::as_str) else { continue };
         let Some(r) = solved.iter().find(|x| x.id() == id) else { continue };
-        let mut push = |field: &str, label: String, value: f64, from: DVec2, to: DVec2| {
+        let mut push = |field: &str, label: String, value: f64, from: DVec2, to: DVec2, look: Look| {
             if covered.iter().any(|c| c == &format!("{id}.{field}")) {
                 return;
             }
             let stored = if field == "diameter" { "radius" } else { field };
             let expr = e.get(stored).and_then(Value::as_str).map(str::to_string);
             let key = format!("entities.{id}.{field}");
-            let anchor = beside(from, to, gap);
+            let anchor = anchor_of(look, from, to, gap);
             let diameter = field == "diameter";
             out.push(Dim {
                 key,
@@ -169,18 +218,26 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 from,
                 to,
                 anchor,
+                look,
             });
         };
         match r {
             Entity::Rectangle { x, y, width, height, angle, .. } => {
-                let c = rect_corners(*x, *y, *width, *height, *angle);
-                let name = shape_name(entities, id);
-                push("width", of("sketch.dim.width", name.clone()), *width, d2(c[1].x, c[1].y), d2(c[0].x, c[0].y));
-                push("height", of("sketch.dim.height", name), *height, d2(c[1].x, c[1].y), d2(c[2].x, c[2].y));
+                let c = rect_corners(*x, *y, *width, *height, *angle).map(|p| d2(p.x, p.y));
+                let (centre, name) = (d2(*x, *y), shape_name(entities, id));
+                let side = |a: DVec2, b: DVec2| Look::Linear { normal: outward(a, b, centre) };
+                push("width", of("sketch.dim.width", name.clone()), *width, c[0], c[1], side(c[0], c[1]));
+                push("height", of("sketch.dim.height", name), *height, c[0], c[3], side(c[0], c[3]));
             }
             Entity::Circle { x, y, radius, .. } => {
                 let (a, b) = (d2(x - radius, *y), d2(x + radius, *y));
-                push("diameter", of("sketch.dim.diameter", shape_name(entities, id)), radius * 2.0, a, b);
+                let label = of("sketch.dim.diameter", shape_name(entities, id));
+                push("diameter", label, radius * 2.0, a, b, Look::Diameter);
+            }
+            Entity::Line { x1, y1, x2, y2, .. } if !is_construction(e) => {
+                let (a, b) = (d2(*x1, *y1), d2(*x2, *y2));
+                let label = of("sketch.dim.length", shape_name(entities, id));
+                push("length", label, a.distance(b), a, b, Look::Linear { normal: left_of(a, b) });
             }
             _ => {}
         }
@@ -188,12 +245,21 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
     out
 }
 
-/// The dimensions of a sketch feature as the document holds them, for the inspector's rows.
+fn is_construction(e: &Value) -> bool {
+    e.get("construction").and_then(Value::as_bool) == Some(true)
+}
+
+/// The dimensions of a sketch feature as the document holds them, for the inspector's rows. A line's length is the
+/// canvas's alone, the file keeps the line's ends.
 pub fn feature_dims(f: &Map<String, Value>) -> Vec<Dim> {
     let list = |k: &str| f.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let (es, cs) = (list("entities"), list("constraints"));
     let solved = super::solve::resolve(&es, &Default::default());
-    dims(&es, &cs, &solved, 0.0)
+    dims(&es, &cs, &solved, 0.0).into_iter().filter(|d| !is_line_length(&d.key)).collect()
+}
+
+pub fn is_line_length(key: &str) -> bool {
+    key.starts_with("entities.") && key.ends_with(".length")
 }
 
 /// A circle's `diameter`, which FC1 shows and edits while the file keeps `radius`: the stored radius, a number or a

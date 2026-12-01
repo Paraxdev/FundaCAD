@@ -2,6 +2,7 @@
 //! click writes, in FundaCAD 1's .funda sketch format. The viewport draws it and feeds it the cursor
 //! (viewport/sketching.rs).
 
+pub mod annot;
 pub mod areas;
 pub mod curves;
 pub mod dims;
@@ -751,6 +752,11 @@ impl Editor {
         }
         match field {
             "diameter" if list == "entities" => item["radius"] = json!(value / 2.0),
+            "length" if list == "entities" => {
+                let (a, b) = dims::span_of(&self.solved.entities, id).ok_or_else(|| format!("no line {id}"))?;
+                let to = a + (b - a).normalize_or_zero() * value;
+                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(to.x), json!(to.y));
+            }
             _ => item[field] = json!(value),
         }
         let anchor = self.dims(0.0).into_iter().find(|d| d.key == key).map(|d| d.from);
@@ -947,6 +953,10 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
     Ok(id)
 }
 
+#[cfg(test)]
+mod annot_tests;
+#[cfg(test)]
+mod dims_tests;
 #[cfg(test)]
 mod glyphs_tests;
 #[cfg(test)]
