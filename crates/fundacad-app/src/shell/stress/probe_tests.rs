@@ -47,3 +47,36 @@ fn a_removed_row_has_no_spots_to_place_into() {
     s.remove_load(2);
     assert!(row_spots(&mut s, Target::Load(2)).is_none());
 }
+
+#[test]
+fn the_marks_stand_on_the_analysed_body_only_while_it_is_shown() {
+    let body = |id: &str| std::sync::Arc::new(fundacad_client::Body { id: id.into(), ..Default::default() });
+    let s = Setup::new(Some("b".into()));
+    assert_eq!(analysed(&s, vec![body("a"), body("b")]).map(|b| b.id.clone()), Some("b".into()));
+    assert!(analysed(&s, vec![body("a")]).is_none());
+    assert!(analysed(&Setup::new(None), vec![body("b")]).is_none());
+}
+
+#[test]
+fn the_arrows_are_worked_out_again_when_the_body_is_rebuilt_or_the_setup_edited() {
+    use std::sync::Arc;
+    let tetra = |z: f32| {
+        Arc::new(fundacad_client::Body {
+            id: "b".into(),
+            positions: vec![0., 0., z, 1., 0., z, 0., 1., z, 0., 0., z + 1.],
+            indices: vec![0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2],
+            face_ids: vec![0, 1, 2, 3],
+            ..Default::default()
+        })
+    };
+    let mut s = Setup::new(Some("b".into()));
+    s.gravity.on = true;
+    let mut cache = None;
+    let first = tetra(0.);
+    let at = arrows_of(&mut cache, &s, first.clone())[0].at;
+    assert_eq!(arrows_of(&mut cache, &s, first.clone())[0].at, at);
+    let rebuilt = arrows_of(&mut cache, &s, tetra(10.))[0].at;
+    assert!((rebuilt[2] - at[2] - 10.).abs() < 1e-9, "{rebuilt:?} {at:?}");
+    s.gravity.on = false;
+    assert!(arrows_of(&mut cache, &s, tetra(10.)).is_empty());
+}

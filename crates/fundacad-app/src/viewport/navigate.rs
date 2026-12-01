@@ -65,6 +65,15 @@ pub fn box_entry(o: Vec3, d: Vec3, (min, max): (Vec3, Vec3)) -> Option<f32> {
     (lo <= hi && lo > 0.0).then_some(lo)
 }
 
+/// A drag the right or middle button holds through a view step.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Held {
+    /// An orbit about this pivot.
+    Orbit(Vec3),
+    /// A pan pulling this grabbed point onto this cursor pixel.
+    Pan(Vec3, Vec2),
+}
+
 pub(super) struct NavDrag {
     pub kind: Nav,
     from: Point<Pixels>,
@@ -111,7 +120,27 @@ impl Viewport {
         self.motion.orbiting() || self.nav.as_ref().is_some_and(|d| d.orbited)
     }
 
-    fn view_size(&self) -> Vec2 {
+    /// The drag the right or middle button holds, its pivot or grab taken now if it has not moved yet, as FundaCAD 1's
+    /// beginOrbit and beginPan take theirs at the press.
+    pub(super) fn held_nav(&mut self) -> Option<Held> {
+        let drag = self.nav.as_ref()?;
+        let (last, grab, pivot) = (drag.last, drag.grab, drag.pivot);
+        let held = if grab.is_some() || drag.kind == Nav::Pan {
+            Held::Pan(grab.unwrap_or_else(|| self.pan_grab(last)), self.local(last))
+        } else if self.sketch_locked() {
+            return None;
+        } else {
+            Held::Orbit(pivot.unwrap_or_else(|| self.orbit_pivot(last)))
+        };
+        let drag = self.nav.as_mut()?;
+        match held {
+            Held::Pan(g, _) => drag.grab = Some(g),
+            Held::Orbit(p) => drag.pivot = Some(p),
+        }
+        Some(held)
+    }
+
+    pub(super) fn view_size(&self) -> Vec2 {
         let s = self.bounds.size;
         Vec2::new(s.width.as_f32().max(1.0), s.height.as_f32().max(1.0))
     }
@@ -286,7 +315,7 @@ impl Viewport {
             let from = drag.last;
             let grab = *drag.grab.get_or_insert_with(|| self.pan_grab(from));
             let cursor = self.local(event.position);
-            self.motion.goal(&self.camera).pan_to(grab, cursor, size);
+            self.motion.pan_to(&self.camera, grab, cursor, size);
         } else if !self.sketch_locked() {
             drag.grab = None;
             drag.orbited = true;

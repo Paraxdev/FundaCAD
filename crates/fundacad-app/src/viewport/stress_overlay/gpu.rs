@@ -6,7 +6,10 @@ use std::sync::Arc;
 use gpui_wgpu::wgpu;
 use wgpu::util::DeviceExt;
 
+use glam::Vec3;
+
 use super::{StressDraw, StressMesh};
+use crate::viewport::renderer::body_cap;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -18,6 +21,8 @@ struct StressVertex {
 
 struct Uploaded {
     mesh: Arc<StressMesh>,
+    /// The box of the positions and the box of the displacements, which bound the bent surface at any scale.
+    spans: [(Vec3, Vec3); 2],
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
@@ -27,7 +32,10 @@ pub struct StressGpu {
     pipeline: wgpu::RenderPipeline,
     /// Blended over what is behind it with no depth written, while the bodies show see-through.
     see_through: wgpu::RenderPipeline,
+    count: wgpu::RenderPipeline,
+    cap_pipeline: wgpu::RenderPipeline,
     opacity: f32,
+    cap: [f32; 4],
     scale: wgpu::Buffer,
     group: wgpu::BindGroup,
     uploaded: Option<Uploaded>,
@@ -60,7 +68,7 @@ impl StressGpu {
         });
         let scale = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stress scale"),
-            size: 16,
+            size: 32,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -74,51 +82,99 @@ impl StressGpu {
             bind_group_layouts: &[Some(uniforms), Some(&layout)],
             immediate_size: 0,
         });
-        let make = |write: bool, blend: Option<wgpu::BlendState>| {
+        let depth_state = |write, compare, stencil| wgpu::DepthStencilState {
+            format: depth,
+            depth_write_enabled: Some(write),
+            depth_compare: Some(compare),
+            stencil,
+            bias: Default::default(),
+        };
+        // renderer.rs's parity count and cap, the cap clearing the bit it reads.
+        let parity = |compare, op| {
+            let face = wgpu::StencilFaceState {
+                compare,
+                fail_op: wgpu::StencilOperation::Keep,
+                depth_fail_op: op,
+                pass_op: op,
+            };
+            wgpu::StencilState { front: face, back: face, read_mask: 1, write_mask: 1 }
+        };
+        let vertex_layout = [Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<StressVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
+        })];
+        let make = |vs: &str,
+                    fs: &str,
+                    buffers: &[Option<wgpu::VertexBufferLayout>],
+                    depth_stencil: wgpu::DepthStencilState,
+                    write_mask: wgpu::ColorWrites,
+                    blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("stress"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs"),
+                    entry_point: Some(vs),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<StressVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
-                    })],
+                    buffers,
                 },
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth,
-                    depth_write_enabled: Some(write),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
+                depth_stencil: Some(depth_stencil),
                 multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs"),
+                    entry_point: Some(fs),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask })],
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let pipeline = make(true, None);
-        let see_through = make(false, Some(wgpu::BlendState::ALPHA_BLENDING));
-        Self { pipeline, see_through, opacity: 1., scale, group, uploaded: None }
+        let less = wgpu::CompareFunction::Less;
+        let all = wgpu::ColorWrites::ALL;
+        let pipeline = make("vs", "fs", &vertex_layout, depth_state(true, less, Default::default()), all, None);
+        let see_through = make(
+            "vs",
+            "fs",
+            &vertex_layout,
+            depth_state(false, less, Default::default()),
+            all,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
+        let count = make(
+            "vs",
+            "fs_count",
+            &vertex_layout,
+            depth_state(
+                false,
+                wgpu::CompareFunction::Always,
+                parity(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert),
+            ),
+            wgpu::ColorWrites::empty(),
+            None,
+        );
+        let cap_pipeline = make(
+            "vs_cap",
+            "fs_cap",
+            &[],
+            depth_state(true, less, parity(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Zero)),
+            all,
+            None,
+        );
+        Self { pipeline, see_through, count, cap_pipeline, opacity: 1., cap: [0.; 4], scale, group, uploaded: None }
     }
 
-    /// Uploads a mesh not seen before and writes the frame's scale and `opacity`. False when there is nothing to draw.
+    /// Uploads a mesh not seen before and writes the frame's scale, `opacity` and the cap on the section plane `clip`.
+    /// False when there is nothing to draw.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         draw: Option<&StressDraw>,
         opacity: f32,
+        clip: Option<[f32; 4]>,
     ) -> bool {
         let Some(draw) = draw else {
             self.uploaded = None;
@@ -134,13 +190,17 @@ impl StressGpu {
             };
             self.uploaded = Some(Uploaded {
                 mesh: m.clone(),
+                spans: [span(&m.positions), span(&m.displacement)],
                 vertices: buffer("stress vertices", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
                 indices: buffer("stress indices", bytemuck::cast_slice(&m.indices), wgpu::BufferUsages::INDEX),
                 count: m.indices.len() as u32,
             });
         }
         self.opacity = opacity;
-        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&[draw.scale, opacity, 0., 0.]));
+        let [(lo, hi), (dlo, dhi)] = self.uploaded.as_ref().map_or([(Vec3::ZERO, Vec3::ZERO); 2], |u| u.spans);
+        self.cap = body_cap(clip, bent_box((lo, hi), (dlo, dhi), draw.scale));
+        let [x, y, z, w] = self.cap;
+        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&[draw.scale, opacity, 0., 0., x, y, z, w]));
         true
     }
 
@@ -152,5 +212,29 @@ impl StressGpu {
         pass.set_vertex_buffer(0, u.vertices.slice(..));
         pass.set_index_buffer(u.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..u.count, 0, 0..1);
+        if self.cap[3] > 0. {
+            pass.set_stencil_reference(1);
+            pass.set_pipeline(&self.count);
+            pass.draw_indexed(0..u.count, 0, 0..1);
+            pass.set_pipeline(&self.cap_pipeline);
+            pass.draw(0..6, 0..1);
+        }
     }
 }
+
+fn span(points: &[[f32; 3]]) -> (Vec3, Vec3) {
+    points.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), p| {
+        let p = Vec3::from_array(*p);
+        (lo.min(p), hi.max(p))
+    })
+}
+
+/// A box holding the surface bent `scale` times its displacements, from the boxes of its positions and displacements.
+pub fn bent_box((lo, hi): (Vec3, Vec3), (dlo, dhi): (Vec3, Vec3), scale: f32) -> (Vec3, Vec3) {
+    let (a, b) = (dlo * scale, dhi * scale);
+    (lo + a.min(b), hi + a.max(b))
+}
+
+#[cfg(test)]
+#[path = "gpu_tests.rs"]
+mod tests;
