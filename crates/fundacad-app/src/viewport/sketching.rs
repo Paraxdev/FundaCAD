@@ -168,6 +168,17 @@ impl Viewport {
     }
 
     pub fn finish_sketch(&mut self, cx: &mut Context<Self>) {
+        // FC1's flushOnFinish: a pattern still pending is kept, unless the sketch itself is gone.
+        let live = self
+            .sketch
+            .as_ref()
+            .zip(self.session.as_ref())
+            .is_some_and(|(e, s)| sketch::feature(&s.doc, &e.feature).is_some());
+        if live {
+            if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
+                self.commit_sketch(label, cx);
+            }
+        }
         let was_open = self.sketch.take().is_some();
         self.flat_pending = false;
         self.motion.unlock();
@@ -1268,10 +1279,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
                 if v.sketch.is_none() {
                     v.new_sketch(json!("XY"), cx);
                 }
-                v.sketch_do(cx, |e| {
-                    e.arm_command(tool, keyed);
-                    None
-                });
+                v.sketch_do(cx, |e| e.arm_command(tool, keyed));
             })
         });
     }

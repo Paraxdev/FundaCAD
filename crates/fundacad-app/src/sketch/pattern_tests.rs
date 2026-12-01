@@ -134,6 +134,31 @@ fn esc_restores_an_edited_pattern_and_delete_removes_it() {
 }
 
 #[test]
+fn another_tool_keeps_an_edited_pattern_and_asks_to_save_it() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 3.);
+    assert!(e.arm_command(Tool::Line, true).is_some());
+    assert_eq!(e.tool, Tool::Line);
+    assert!(e.pattern.is_none());
+    assert_eq!(e.patterns.len(), 1);
+    assert_eq!(e.patterns[0]["count"], 3.0);
+}
+
+#[test]
+fn another_tool_keeps_a_fresh_pattern() {
+    let mut e = editor();
+    e.arm(Tool::Pattern("boltCircle"));
+    e.pattern_click(DVec2::new(30., 30.), DVec2::new(30., 30.), 0.5);
+    assert!(e.pattern.is_some());
+    e.set_tool(Tool::Select);
+    assert_eq!(e.patterns.len(), 1);
+    assert_eq!(e.patterns[0]["type"], "boltCircle");
+    assert_eq!(e.arm_command(Tool::Line, false), None);
+}
+
+#[test]
 fn badges_sit_on_the_first_source_or_the_centre() {
     let ents = [json!({"type": "circle", "id": "c", "x": 3, "y": 4, "radius": 1})];
     let rect = json!({"id": "p", "type": "patternRect", "sources": ["gone", "c"], "countX": 2, "countY": 1,
