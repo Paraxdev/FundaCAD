@@ -1,7 +1,7 @@
 use glam::DVec3;
 use serde_json::json;
 
-use super::{settle, shown, sized, typed, Typed};
+use super::{rebases, settle, shown, sized, typed, Typed};
 use crate::viewport::gizmo::Handle;
 
 #[test]
@@ -65,4 +65,17 @@ fn esc_after_an_enter_keeps_that_enter_but_a_snapshot_left_by_an_ended_run_is_ne
     let mut stale = doc();
     assert_eq!(settle(false, false, &mut stale), (false, None));
     assert_eq!(stale, None);
+}
+
+#[test]
+fn a_drag_let_go_starts_the_counts_again_only_when_it_left_the_bodies_moved() {
+    let pressed = crate::tools::Doc::new();
+    let mut moved = pressed.clone();
+    moved.insert("moved".into(), json!(true));
+    assert!(rebases(Handle::Arrow(0), Some(&pressed), Some(&moved)));
+    assert!(rebases(Handle::Ring(1), Some(&pressed), Some(&moved)));
+    assert!(rebases(Handle::Cube(2), Some(&pressed), Some(&moved)));
+    assert!(!rebases(Handle::Arrow(0), Some(&pressed), Some(&pressed.clone())));
+    assert!(!rebases(Handle::Origin, Some(&pressed), Some(&moved)));
+    assert!(!rebases(Handle::Arrow(0), None, Some(&moved)));
 }
