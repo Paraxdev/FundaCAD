@@ -3157,6 +3157,7 @@
   "tool.fillet.paramKind": "{field, select, distance {La distancia} other {El radio}} está controlado por el parámetro \"{name}\", así que aquí no puede convertirse en {kind, select, chamfer {un chaflán} other {un redondeo}}",
   "tool.fillet.pickEdge": "Haga clic en una arista para {kind, select, chamfer {achaflanar} other {redondear}} · Ctrl+clic toma una cadena · Mayús+clic una sola · o elija una cara",
   "tool.fillet.pickEdgeEsc": "Haga clic en una arista · Esc",
+  "tool.fillet.popup": "{kind}, {n, plural, one {# arista} other {# aristas}} · arrastre o escriba {field, select, distance {una distancia} other {un radio}}{profile, select, yes { · perfil {value}} other {}}{param, select, yes { · establece el parámetro \"{name}\"} other {}} · Tab · Intro · Esc",
   "tool.fillet.rebased": "{way, select, undo {Deshacer} other {Rehacer}} quitó {n, plural, one {# arista} other {# aristas}} {kind, select, chamfer {del chaflán} other {del redondeo}}",
   "tool.fillet.refusedThen": "{reason} · {then} · Esc",
   "tool.fillet.rollingBack": "Retrocediendo para editar…",

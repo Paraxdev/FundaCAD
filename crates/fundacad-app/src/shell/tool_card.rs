@@ -107,7 +107,7 @@ fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) 
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
         v.begin_tool(
-            i18n::t(tool.label),
+            i18n::t(tools::treatment::title(tool.id).unwrap_or(tool.label)),
             label,
             id.clone(),
             need,
@@ -247,6 +247,9 @@ impl Shell {
         let v = self.viewport.read(cx);
         if let Some(view) = v.mirror_view() {
             return Some(self.mirror_panel(t, view, cx));
+        }
+        if let Some(m) = v.blend_members() {
+            return (!m.resolved.is_empty()).then(|| self.blend_panel(t, m, cx));
         }
         let s = v.running()?;
         // FundaCAD 1 runs these as a gesture with the value popup at the model, no docked card.

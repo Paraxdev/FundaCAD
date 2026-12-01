@@ -3157,6 +3157,7 @@
   "tool.fillet.paramKind": "The {field, select, distance {distance} other {radius}} is driven by parameter \"{name}\", so it cannot become a {kind, select, chamfer {chamfer} other {fillet}} here",
   "tool.fillet.pickEdge": "Click an edge to {kind, select, chamfer {chamfer} other {fillet}} · Ctrl-click a chain · Shift-click one · or pick a face",
   "tool.fillet.pickEdgeEsc": "Click an edge · Esc",
+  "tool.fillet.popup": "{kind}, {n, plural, one {# edge} other {# edges}} · drag or type {field, select, distance {a distance} other {a radius}}{profile, select, yes { · profile {value}} other {}}{param, select, yes { · sets parameter \"{name}\"} other {}} · Tab · Enter · Esc",
   "tool.fillet.rebased": "{way, select, undo {Undo} other {Redo}} removed {n, plural, one {# edge} other {# edges}} from the {kind, select, chamfer {chamfer} other {fillet}}",
   "tool.fillet.refusedThen": "{reason} · {then} · Esc",
   "tool.fillet.rollingBack": "Rolling back to edit…",
