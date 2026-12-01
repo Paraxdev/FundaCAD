@@ -62,8 +62,7 @@ pub fn of_outlines(sketch: &str, plane: Plane, outlines: &[Vec<DVec2>]) -> Vec<A
     out
 }
 
-/// The sketches before the rollback marker and not suppressed, the hidden ones too when `all`, `open` left out.
-/// The finished sketches `shown` draws, opened.
+/// The sketches before the rollback marker and not suppressed, the hidden ones too when `all`, `open` left out, opened.
 pub fn shown_editors<'a>(
     doc: &'a Map<String, Value>,
     all: bool,
@@ -80,7 +79,7 @@ pub fn shown_editors<'a>(
         .filter_map(|id| Editor::open(doc, id))
 }
 
-/// The finished sketches as `shown_editors` gives them.
+/// The finished sketches `shown_editors` gives, as the view draws them.
 pub fn shown(doc: &Map<String, Value>, all: bool, open: Option<&str>) -> Vec<Shown> {
     shown_editors(doc, all, open)
         .map(|e| {

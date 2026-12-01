@@ -336,8 +336,16 @@ impl Viewport {
             let e = self.sketch.as_mut().expect("checked above");
             if let Some(d) = e.dims(annot::STANDOFF_PX * mm_per_px).into_iter().find(|d| d.key == key) {
                 let base = annot::shown_place(&d, mm_per_px);
-                e.label_drag =
-                    Some(LabelDrag { key, at: d.place_at, start_px: window_px(position), from: p, base, moved: false });
+                let stored = d.place_at.as_ref().and_then(|at| place::read(&e.entities, &e.constraints, at));
+                e.label_drag = Some(LabelDrag {
+                    key,
+                    at: d.place_at,
+                    start_px: window_px(position),
+                    from: p,
+                    base,
+                    stored,
+                    moved: false,
+                });
             }
             return true;
         }
@@ -393,11 +401,11 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
-        if let Some(ld) = self.sketch.as_mut().and_then(|e| e.label_drag.take()) {
-            if ld.moved {
-                self.commit_sketch(i18n::t("sketch.step.placeDim"), cx);
-            } else {
-                self.open_dim(ld.key);
+        if let Some(end) = self.sketch.as_mut().and_then(Editor::label_release) {
+            match end {
+                place::LabelEnd::Placed => self.commit_sketch(i18n::t("sketch.step.placeDim"), cx),
+                place::LabelEnd::Click(key) => self.open_dim(key),
+                place::LabelEnd::Unchanged => {}
             }
             cx.notify();
             return;
@@ -428,6 +436,10 @@ impl Viewport {
             && self.sketch.as_ref().is_some_and(|e| e.label_drag.is_some())
         {
             self.sketch_release(cx);
+        }
+        // A release outside the window never reaches us, so an unpressed move ends a centre drag.
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.sketch.as_mut().map(Editor::pattern_release);
         }
         if event.pressed_button == Some(MouseButton::Left) && self.label_drag_to(event.position, cx) {
             return true;
@@ -684,10 +696,14 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        if self.text_cancel(cx) {
+        if self.text_menu_close(cx) || self.text_cancel(cx) {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };
+        if e.label_cancel() {
+            cx.notify();
+            return true;
+        }
         if let Some(label) = e.pattern_escape() {
             if let Some(label) = label {
                 self.commit_sketch(label, cx);

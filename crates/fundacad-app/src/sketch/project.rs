@@ -200,17 +200,28 @@ impl Editor {
     }
 }
 
-/// projectFlow.ts committedCurveAt: the nearest curve of another shown sketch where the ray from `origin` along `dir`
+/// The other shown sketches, opened once per document and open sketch since opening them solves each.
+#[derive(Default)]
+pub struct Shown {
+    key: Option<(Map<String, Value>, String)>,
+    editors: Vec<Editor>,
+}
+
+impl Shown {
+    pub fn editors(&mut self, doc: &Map<String, Value>, open: &str) -> &[Editor] {
+        if !self.key.as_ref().is_some_and(|(d, o)| o == open && d == doc) {
+            self.editors = super::areas::shown_editors(doc, false, Some(open)).collect();
+            self.key = Some((doc.clone(), open.to_string()));
+        }
+        &self.editors
+    }
+}
+
+/// projectFlow.ts committedCurveAt: the nearest curve of the `shown` sketches where the ray from `origin` along `dir`
 /// meets its plane, within `tol` mm.
-pub fn curve_at(
-    doc: &Map<String, Value>,
-    open: &str,
-    origin: glam::Vec3,
-    dir: glam::Vec3,
-    tol: f64,
-) -> Option<(String, String)> {
+pub fn curve_at(shown: &[Editor], origin: glam::Vec3, dir: glam::Vec3, tol: f64) -> Option<(String, String)> {
     let mut best: Option<(f64, String, String)> = None;
-    for e in super::areas::shown_editors(doc, false, Some(open)) {
+    for e in shown {
         let Some(p) = e.plane.hit(origin, dir) else { continue };
         let Some(hit) = e.nearest(p, tol) else { continue };
         let depth = (e.plane.to_3d(p) - origin.as_dvec3()).length();

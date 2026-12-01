@@ -12,19 +12,21 @@ use serde_json::{Map, Value};
 
 use super::Viewport;
 use crate::i18n::{self, tr};
-use crate::prefs::checkbox;
+use crate::prefs::checkbox_led;
 use crate::shell::value_popup::walk;
 use crate::shell::{menu_row, picker, popup};
 use crate::sketch::text::{self, Placement, Values, ALIGNS};
 use crate::sketch::Tool;
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_MD, R_SM, S_0, S_1, S_2};
-use crate::ui::{icon, solid_card, text};
+use crate::theme::{Rgb, Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_0, S_1, S_2};
+use crate::ui::{icon, text};
 
 /// TextToolPanel.vue's width, gap between rows, number field width and how tall a dropdown grows before it scrolls.
 const WIDTH: f32 = 300.;
 const GAP: f32 = 6.;
 const NUM_W: f32 = 56.;
 const MENU_H: f32 = 320.;
+/// TextToolPanel.vue's plain corner.
+const RADIUS: f32 = 6.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Menu {
@@ -184,6 +186,15 @@ impl Viewport {
     }
 
     /// Drops the open form or a box being drawn, true when there was one.
+    /// Esc with a dropdown open closes only the dropdown.
+    pub(super) fn text_menu_close(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.sketch_text.menu.take().is_some();
+        if had {
+            cx.notify();
+        }
+        had
+    }
+
     pub(super) fn text_cancel(&mut self, cx: &mut Context<Self>) -> bool {
         let had = self.sketch_text.form.take().is_some() || self.sketch_text.start.take().is_some();
         self.sketch_text.end = None;
@@ -400,7 +411,6 @@ impl Viewport {
                 .px(px(S_2 + S_0))
                 .py(px(S_1))
                 .rounded(px(R_MD))
-                .squircle()
                 .bg(bg)
                 .text_color(ink)
                 .cursor_pointer()
@@ -422,12 +432,18 @@ impl Viewport {
                 this.text_cancel(cx);
             }),
         );
-        let panel = solid_card(t)
+        let panel = div()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .border_1()
+            .shadow(t.float_shadow.clone())
+            .occlude()
             .id("text-panel")
             .w(px(WIDTH))
             .p(px(S_2))
             .gap(px(GAP))
-            .rounded(px(FLOAT_CHIP_RADIUS))
+            .rounded(px(RADIUS))
             .bg(t.float_bg_solid)
             .border_color(t.line_strong)
             .text_size(px(FS_SMALL))
@@ -444,8 +460,8 @@ impl Viewport {
             )
             .child(
                 row()
-                    .child(checkbox(t, "text-bold", "B", v.bold).on_click(toggle(|v| v.bold = !v.bold)))
-                    .child(checkbox(t, "text-italic", "I", v.italic).on_click(toggle(|v| v.italic = !v.italic)))
+                    .child(checkbox_led(t, "text-bold", "B", v.bold).on_click(toggle(|v| v.bold = !v.bold)))
+                    .child(checkbox_led(t, "text-italic", "I", v.italic).on_click(toggle(|v| v.italic = !v.italic)))
                     .child(
                         picker(t, "text-align", i18n::t(&format!("textTool.align.{}", v.align)))
                             .flex_1()
@@ -523,9 +539,7 @@ impl Viewport {
                 self.text_commit(cx);
             }
             "escape" => {
-                if self.sketch_text.menu.take().is_some() {
-                    cx.notify();
-                } else {
+                if !self.text_menu_close(cx) {
                     self.text_cancel(cx);
                 }
             }

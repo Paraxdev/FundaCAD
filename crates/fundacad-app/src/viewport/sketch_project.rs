@@ -25,6 +25,7 @@ pub(super) struct ProjectUi {
     /// The viewport's edit count the streak counts from, a person's edit or undo rearms the valve as in FC1.
     since: u64,
     pub(super) filter: project::Filter,
+    shown: std::cell::RefCell<project::Shown>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -71,7 +72,8 @@ impl Viewport {
             let (session, e) = (self.session.as_ref()?, self.sketch.as_ref()?);
             let (o, d) = self.ray_at(position);
             let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
-            let (sketch, entity) = project::curve_at(&session.doc, &e.feature, o, d, tol)?;
+            let mut shown = self.sketch_project.shown.borrow_mut();
+            let (sketch, entity) = project::curve_at(shown.editors(&session.doc, &e.feature), o, d, tol)?;
             return Some((Target::SketchCurve { sketch, entity }, None, None));
         }
         let silhouette = self.sketch_project.filter == project::Filter::Silhouette;
