@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use glam::DVec2;
 use gpui::*;
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::Sizable as _;
 use serde_json::{Map, Value};
 
 use super::Viewport;
@@ -14,15 +15,43 @@ use crate::i18n::{self, tr};
 use crate::shell::value_popup::walk;
 use crate::sketch::text::{self, Placement, Values, ALIGNS};
 use crate::sketch::Tool;
-use crate::ui::field::Check;
+use crate::ui::field::{self, Check, Kind};
 use crate::ui::tokens::{BORDER, FS_11, FS_12, S_1_5, S_3, S_4};
-use crate::ui::{text, Button, Checkbox, Choice, Control as _, Field, IconButton, Popover, Select};
+use crate::ui::{text, Button, Checkbox, Choice, Control as _, Field, IconButton, Popover, Select, Status};
 
 /// TextToolPanel.vue's width and number field width.
 const WIDTH: f32 = 300.;
 const NUM_W: f32 = 56.;
+/// TextToolPanel.vue's `<textarea rows="2">`.
+const ROWS: usize = 2;
 /// How far right of a point the view's right is sampled.
 const PROBE: f32 = 100.;
+
+/// The form's editors: the text, then Size, Angle and Box width.
+struct Inputs {
+    id: String,
+    area: Entity<TextareaState>,
+    nums: Vec<Entity<InputState>>,
+}
+
+impl Inputs {
+    fn handles(&self, cx: &App) -> Vec<FocusHandle> {
+        std::iter::once(self.area.focus_handle(cx)).chain(self.nums.iter().map(|i| i.focus_handle(cx))).collect()
+    }
+
+    fn focus(&self, n: usize, window: &mut Window, cx: &mut App) {
+        match n {
+            0 => self.area.update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+            }),
+            _ => self.nums[n - 1].update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+            }),
+        }
+    }
+}
 
 struct Form {
     place: Placement,
@@ -35,7 +64,7 @@ pub(super) struct TextUi {
     start: Option<(DVec2, Point<Pixels>)>,
     end: Option<DVec2>,
     form: Option<Form>,
-    inputs: Option<(String, Vec<Entity<InputState>>)>,
+    inputs: Option<Inputs>,
     subs: Vec<Subscription>,
     cache: HashMap<String, Vec<Vec<DVec2>>>,
     asked: HashSet<String>,
@@ -158,11 +187,11 @@ impl Viewport {
         cx.notify();
     }
 
-    /// Fills the open form's text, for a shot with no keyboard.
+    /// Fills the open form's text, for a shot with no keyboard, a written `\n` a new line.
     #[cfg(feature = "shot")]
     pub(super) fn text_fill(&mut self, s: &str, cx: &mut Context<Self>) {
         if let Some(f) = self.sketch_text.form.as_mut() {
-            f.values.text = s.to_string();
+            f.values.text = s.replace("\\n", "\n");
             self.sketch_text.inputs = None;
             cx.notify();
         }
@@ -297,15 +326,35 @@ impl Viewport {
             return None;
         };
         let id = f.place.id.clone();
-        if self.sketch_text.inputs.as_ref().is_none_or(|(i, _)| *i != id) {
+        if self.sketch_text.inputs.as_ref().is_none_or(|i| i.id != id) {
             let v = &f.values;
             let boxed = if v.box_width > 0. { field_text(v.box_width) } else { String::new() };
-            let start = [v.text.clone(), field_text(v.height), field_text(v.angle), boxed];
-            let hints = [Some("textTool.placeholder"), None, None, Some("textTool.noBox")];
-            let mut made = Vec::new();
+            let start = [field_text(v.height), field_text(v.angle), boxed];
+            let hints = [None, None, Some("textTool.noBox")];
+            let typed = v.text.clone();
             self.sketch_text.subs.clear();
             self.sketch_text.bad = [false; text::FIELDS];
-            for (n, (s, hint)) in start.into_iter().zip(hints).enumerate() {
+            let area = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .rows(ROWS)
+                    .default_value(typed)
+                    .placeholder(i18n::t("textTool.placeholder"))
+            });
+            let sub = cx.subscribe_in(&area, window, |this, area, ev: &InputEvent, _, cx| match ev {
+                InputEvent::Change => {
+                    let s = area.read(cx).value().to_string();
+                    if let Some(f) = this.sketch_text.form.as_mut() {
+                        let _ = text::set_field(&mut f.values, 0, &s);
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { secondary: true, .. } => this.text_commit(cx),
+                _ => {}
+            });
+            self.sketch_text.subs.push(sub);
+            let mut nums = Vec::new();
+            for (k, (s, hint)) in start.into_iter().zip(hints).enumerate() {
+                let n = k + 1;
                 let input = cx.new(|cx| {
                     let i = InputState::new(window, cx).default_value(s);
                     match hint {
@@ -323,11 +372,16 @@ impl Viewport {
                     cx.notify();
                 });
                 self.sketch_text.subs.push(sub);
-                made.push(input);
+                nums.push(input);
             }
-            let first = made[0].clone();
-            window.defer(cx, move |window, cx| focus_all(&first, window, cx));
-            self.sketch_text.inputs = Some((id, made));
+            let first = area.clone();
+            window.defer(cx, move |window, cx| {
+                first.update(cx, |i, cx| {
+                    i.focus(window, cx);
+                    i.select_all(window, cx);
+                })
+            });
+            self.sketch_text.inputs = Some(Inputs { id, area, nums });
         }
         let body = self.text_panel(window, cx)?;
         let at = self.sketch_text.form.as_ref()?.at;
@@ -337,10 +391,17 @@ impl Viewport {
     fn text_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let t = crate::theme::ActiveTheme::theme(&**cx).clone();
         let f = self.sketch_text.form.as_ref()?;
-        let (_, inputs) = self.sketch_text.inputs.as_ref()?;
+        let inputs = self.sketch_text.inputs.as_ref()?;
         let v = &f.values;
+        let area = {
+            let focus = inputs.area.focus_handle(cx).is_focused(window);
+            let l = field::look(&t, Kind::Text, Check::Fine, Status { focus, ..Status::REST });
+            l.apply(div()).child(
+                Textarea::new(&inputs.area).appearance(false).bordered(false).xsmall().p_0().text_size(px(l.text)),
+            )
+        };
         let field = |n: usize| {
-            let input = &inputs[n];
+            let input = &inputs.nums[n - 1];
             let check = if self.sketch_text.bad[n] { Check::Error } else { Check::Fine };
             Field::new(("text-field", n))
                 .input(input.clone())
@@ -385,7 +446,7 @@ impl Viewport {
             }
         }));
         let problems = (1..text::FIELDS).filter(|n| self.sketch_text.bad[*n]).map(|n| {
-            let typed = inputs[n].read(cx).value().to_string();
+            let typed = inputs.nums[n - 1].read(cx).value().to_string();
             text(&t, FS_11).text_color(t.error).child(tr!("field.problem.invalidNumber", number = typed))
         });
         let add = Button::new("text-add", i18n::t("textTool.add"))
@@ -403,7 +464,7 @@ impl Viewport {
             .w(px(WIDTH - 2. * (S_3 + BORDER)))
             .gap(px(S_1_5))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(field(0))
+            .child(area)
             .child(font)
             .child(
                 row()
@@ -430,17 +491,25 @@ impl Viewport {
             return false;
         }
         let m = ks.modifiers;
+        let in_area = self.sketch_text.inputs.as_ref().is_some_and(|i| i.area.focus_handle(cx).is_focused(window));
+        // TextToolPanel.vue: Enter is a new line in the text, Ctrl or Cmd with Enter adds.
+        if ks.key == "enter" && (m.control || m.platform) && !m.alt {
+            self.text_commit(cx);
+            cx.stop_propagation();
+            return true;
+        }
         if m.control || m.alt || m.platform {
             return false;
         }
         match ks.key.as_str() {
             "tab" => {
-                let Some((_, inputs)) = self.sketch_text.inputs.as_ref() else { return false };
-                let from = inputs.iter().position(|i| i.focus_handle(cx).is_focused(window));
-                let Some(next) = walk(inputs.len(), from, m.shift) else { return false };
-                let input = inputs[next].clone();
-                focus_all(&input, window, cx);
+                let Some(inputs) = self.sketch_text.inputs.as_ref() else { return false };
+                let handles = inputs.handles(cx);
+                let from = handles.iter().position(|h| h.is_focused(window));
+                let Some(next) = walk(handles.len(), from, m.shift) else { return false };
+                inputs.focus(next, window, cx);
             }
+            "enter" if in_area => return false,
             "enter" if !m.shift => self.text_commit(cx),
             "escape" => {
                 self.text_cancel(cx);
@@ -450,11 +519,4 @@ impl Viewport {
         cx.stop_propagation();
         true
     }
-}
-
-fn focus_all(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
-    input.update(cx, |i, cx| {
-        i.focus(window, cx);
-        i.select_all(window, cx);
-    });
 }
