@@ -1,0 +1,140 @@
+//! FC1 components/ui/IconButton.vue, `.icon-btn` and `.icon-btn-badge` in _float.scss with the _glass.scss finish,
+//! and `.float-card-close` / `.float-card-more` as the `card` size.
+
+use gpui::*;
+
+use super::look::*;
+use super::tokens::*;
+use crate::theme::{ActiveTheme, Rgb, Theme};
+
+/// The icon size IconButton.vue passes to Icon when no `size` prop is given.
+pub const ICON: f32 = 18.;
+
+pub fn look(t: &Theme, card: bool, s: Status) -> Look {
+    let hot = s.hot();
+    let mut l = Look::new(t);
+    l.squircle = true;
+    if card {
+        l.w = Some(CARD_BTN);
+        l.h = Some(CARD_BTN);
+        l.radius = FLOAT_TILE_RADIUS;
+        l.fg = lerp(t.text_mute, t.text, hot);
+        l.bg = lerp(Rgb::TRANSPARENT, t.raised, hot);
+    } else {
+        l.w = Some(ICON_BTN);
+        l.h = Some(ICON_BTN);
+        l.radius = FLOAT_RADIUS - S_1;
+        l.fg = lerp(t.text_dim, t.text, hot);
+        l.bg = lerp(Rgb::TRANSPARENT, t.raised, hot);
+        if s.on > 0. && !s.disabled {
+            let lit = t.accent_mix(0.26).over_float(t);
+            l.bg = lerp(l.bg, lit, s.on);
+            l.fg = lerp(l.fg, t.accent_hot, s.on);
+            let mut inset = css_shadow(0., 1., 0., 0., Rgb::WHITE.alpha(0.1));
+            inset.inset = true;
+            l.shadow = vec![
+                inset,
+                css_shadow(0., 0., 0., 1., t.accent_mix(0.18)),
+                css_shadow(0., 0., 16., 1., t.accent_glow().alpha(0.35 * s.on)),
+            ];
+        }
+    }
+    if s.disabled {
+        l.bg = Rgb::TRANSPARENT;
+        l.fg = if card { t.text_mute } else { t.text_dim };
+        l.opacity = if card { DISABLED } else { DISABLED_ICON };
+    }
+    l.focus_ring(t, s.focus)
+}
+
+trait OverFloat {
+    fn over_float(self, t: &Theme) -> Rgb;
+}
+
+impl OverFloat for Rgb {
+    /// The radial accent of `.icon-btn.active`, taken at its middle, laid on --float-bg.
+    fn over_float(self, t: &Theme) -> Rgb {
+        crate::motion::layer(self, t.float_bg)
+    }
+}
+
+/// `<IconButton icon title :active :badge :disabled />`.
+pub struct IconButton {
+    ctl: Ctl,
+    icon: SharedString,
+    title: Option<SharedString>,
+    size: f32,
+    badge: Option<SharedString>,
+    card: bool,
+}
+
+impl IconButton {
+    pub fn new(id: impl Into<ElementId>, icon: impl Into<SharedString>) -> Self {
+        IconButton { ctl: Ctl::new(id), icon: icon.into(), title: None, size: ICON, badge: None, card: false }
+    }
+    pub fn title(mut self, t: impl Into<SharedString>) -> Self {
+        self.title = Some(t.into());
+        self
+    }
+    pub fn size(mut self, s: f32) -> Self {
+        self.size = s;
+        self
+    }
+    pub fn badge(mut self, b: impl Into<SharedString>) -> Self {
+        self.badge = Some(b.into()).filter(|b: &SharedString| !b.is_empty());
+        self
+    }
+    /// The 28px close and more buttons of a `.float-card-head`.
+    pub fn card(mut self) -> Self {
+        self.card = true;
+        self
+    }
+}
+
+impl Control for IconButton {
+    fn ctl(&mut self) -> &mut Ctl {
+        &mut self.ctl
+    }
+}
+
+/// `.icon-btn-badge`, the count in the top right corner.
+pub fn badge(t: &Theme, text: SharedString) -> Div {
+    div()
+        .absolute()
+        .top(px(BADGE_INSET))
+        .right(px(BADGE_INSET))
+        .min_w(px(LH_BADGE))
+        .h(px(LH_BADGE))
+        .px(px(BADGE_INSET))
+        .flex()
+        .justify_center()
+        .rounded(px(R_PILL))
+        .bg(t.error)
+        .text_color(Rgb::WHITE)
+        .text_size(px(FS_9))
+        .line_height(px(LH_BADGE))
+        .font_weight(W_700)
+        .child(text)
+}
+
+impl RenderOnce for IconButton {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let IconButton { ctl, icon, title, size, badge: count, card } = self;
+        let mut el = ctl.root().relative().flex().items_center().justify_center();
+        if let Some(tip) = title {
+            el = el.tooltip(super::tooltip::text(tip));
+        }
+        stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+            let l = look(&t, card, s);
+            l.apply(d).child(super::icon(&icon, size, l.fg)).when_some(count.clone(), |d, c| d.child(badge(&t, c)))
+        })
+    }
+}
+
+impl IntoElement for IconButton {
+    type Element = Component<Self>;
+    fn into_element(self) -> Self::Element {
+        Component::new(self)
+    }
+}

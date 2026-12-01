@@ -1,0 +1,173 @@
+//! FC1 _layout.scss `button`, _modals.scss `.btn` and `.btn-primary` (with the _glass.scss finish), _float.scss
+//! `.pop-wide` and `.pop-wide.ghost` under the _glass.scss finish, and `.ctx-item.danger`'s colours on the `.btn` box.
+
+use gpui::*;
+
+use super::look::*;
+use super::tokens::*;
+use crate::theme::{ActiveTheme, Rgb, Theme};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Variant {
+    /// The bare `button`.
+    #[default]
+    Plain,
+    /// `.btn`.
+    Secondary,
+    /// `.btn-primary`.
+    Primary,
+    /// `.pop-wide.ghost`.
+    Ghost,
+    /// `.btn` in the error colour, as `.ctx-item.danger` paints it.
+    Danger,
+    /// `.pop-wide` and `.section-chip-btn` under the glass finish: a white wash that takes an accent edge on
+    /// hover, and the accent mixed into the panel while `.active`.
+    Accent,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Size {
+    /// `padding: var(--s-3) var(--s-4)`, about 33px tall.
+    #[default]
+    Default,
+    /// `.pref-card .btn`, 30px tall at 13px.
+    Pref,
+}
+
+pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
+    let hot = s.hot();
+    let mut l = Look::new(t);
+    l.edge_w = BORDER;
+    l.radius = R_SM;
+    l.text = FS_12;
+    l.weight = W_500;
+    l.pad = Pad::yx(S_3, S_4);
+    if size == Size::Pref {
+        l.pad = Pad::yx(0., S_4);
+        l.h = Some(PREF_CONTROL);
+        l.text = FS_13;
+    }
+    match v {
+        Variant::Plain => {
+            l.bg = lerp(t.panel_2, t.raised, hot);
+            l.edge = lerp(t.line_strong, t.edge_hover(), hot);
+            if s.on > 0. {
+                l.bg = lerp(l.bg, t.accent_tint, s.on);
+                l.edge = lerp(l.edge, t.accent, s.on);
+                l.fg = lerp(l.fg, t.accent_hot, s.on);
+            }
+        }
+        Variant::Secondary => {
+            l.bg = lerp(t.raised, t.raised_2, hot);
+            l.edge = lerp(t.line_strong, t.edge_hover(), hot);
+        }
+        Variant::Primary => {
+            l.bg = lerp(t.accent, t.accent_hot, hot);
+            l.edge = l.bg;
+            l.fg = t.on_accent;
+            l.weight = W_600;
+            let mut sheen = css_shadow(0., 1., 0., 0., Rgb::WHITE.alpha(0.28));
+            sheen.inset = true;
+            l.shadow = vec![sheen, css_shadow(0., 8., 22., -10., t.accent_glow())];
+        }
+        Variant::Ghost | Variant::Accent => {
+            l.radius = FLOAT_CHIP_RADIUS;
+            l.squircle = true;
+            let (bg, edge) = if v == Variant::Ghost {
+                (Rgb::TRANSPARENT, t.float_line())
+            } else {
+                let mut sheen = css_shadow(0., 1., 0., 0., t.float_line().alpha(0.08));
+                sheen.inset = true;
+                l.shadow = vec![sheen];
+                (t.kbd_bg(), t.kbd_line())
+            };
+            l.bg = lerp(bg, t.kbd_line(), hot);
+            l.edge = lerp(edge, t.accent_mix(0.45), hot);
+            if v == Variant::Accent {
+                l.bg = lerp(l.bg, t.accent.mix(0.2, t.panel), s.on);
+            }
+        }
+        Variant::Danger => {
+            l.bg = lerp(t.raised, t.error_tint, hot);
+            l.edge = t.line_strong;
+            l.fg = lerp(t.error, t.error.mix(0.7, t.text), hot);
+        }
+    }
+    if s.disabled {
+        l.opacity = DISABLED;
+    }
+    l.focus_ring(t, s.focus)
+}
+
+/// A text button, `<button class="btn btn-primary">`.
+pub struct Button {
+    ctl: Ctl,
+    label: SharedString,
+    variant: Variant,
+    size: Size,
+    icon: Option<SharedString>,
+    full: bool,
+}
+
+impl Button {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Button {
+            ctl: Ctl::new(id),
+            label: label.into(),
+            variant: Variant::Plain,
+            size: Size::Default,
+            icon: None,
+            full: false,
+        }
+    }
+    pub fn variant(mut self, v: Variant) -> Self {
+        self.variant = v;
+        self
+    }
+    pub fn primary(self) -> Self {
+        self.variant(Variant::Primary)
+    }
+    pub fn size(mut self, s: Size) -> Self {
+        self.size = s;
+        self
+    }
+    /// A leading icon, as `.pop-wide` lays one out with `gap: var(--s-2)`.
+    pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
+        self.icon = Some(name.into());
+        self
+    }
+    /// `width: 100%`, `.pop-wide`.
+    pub fn full_width(mut self) -> Self {
+        self.full = true;
+        self
+    }
+}
+
+impl Control for Button {
+    fn ctl(&mut self) -> &mut Ctl {
+        &mut self.ctl
+    }
+}
+
+impl RenderOnce for Button {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let mut el = self.ctl.root().flex().flex_none().items_center().justify_center().gap(px(S_2));
+        if self.full {
+            el = el.w_full();
+        }
+        let Button { ctl, label, variant, size, icon, .. } = self;
+        stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+            let l = look(&t, variant, size, s);
+            let d = l.apply(d);
+            d.when_some(icon.clone(), |d, i| d.child(super::icon(&i, S_4, l.fg))).child(label.clone())
+        })
+    }
+}
+
+impl IntoElement for Button {
+    type Element = Component<Self>;
+    fn into_element(self) -> Self::Element {
+        Component::new(self)
+    }
+}
