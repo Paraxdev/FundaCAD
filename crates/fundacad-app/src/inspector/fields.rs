@@ -283,6 +283,9 @@ pub struct Rule {
 }
 
 pub fn value_rule(ty: &str, field: &str) -> Rule {
+    if let Some(k) = crate::plugins::features::kind(ty) {
+        return (k.rule)(field);
+    }
     let positive = matches!(
         (ty, field),
         ("fillet", "radius") | ("chamfer", "distance" | "distance2") | ("scale", "factor" | "sx" | "sy" | "sz")

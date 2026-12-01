@@ -250,7 +250,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
         return Ok(plane_placed(doc, id, value));
     }
     if let Some(k) = crate::plugins::features::kind(ty(doc, id)) {
-        (k.placed)(super::feature_mut(doc, id)?, target.field, &value);
+        (k.placed)(super::feature_mut(doc, id)?, target.field, &value).map_err(t)?;
     }
     match target.kind {
         PickKind::Point => return value.get("point").cloned().ok_or_else(|| t("tool.build.clickFace")),
@@ -372,6 +372,9 @@ pub fn then(doc: &Doc, id: &str, field: &str) -> Option<&'static str> {
 
 /// What OK waits for beyond the needed fields.
 pub fn short(doc: &Doc, id: &str) -> Option<String> {
+    if let Some(k) = crate::plugins::features::kind(ty(doc, id)) {
+        return (k.short)(feature(doc, id)?.as_object()?).map(t);
+    }
     match ty(doc, id) {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),

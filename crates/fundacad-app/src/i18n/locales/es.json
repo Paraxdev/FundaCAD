@@ -3054,6 +3054,8 @@
   "texture.sharp.facet": "Meseta",
   "texture.sharp.round": "Nitidez",
   "texture.status.needBody": "Textura: cree o importe primero un cuerpo",
+  "texture.status.oneBody": "Textura: elija caras de un solo cuerpo",
+  "texture.status.pickTarget": "Textura: elija caras, o un cuerpo para texturizarlo entero",
   "texture.tool.texture": "Textura",
   "time.ago.days": "{n, plural, one {hace # día} other {hace # días}}",
   "time.ago.hours": "hace {n, number} h",

@@ -3054,6 +3054,8 @@
   "texture.sharp.facet": "平顶",
   "texture.sharp.round": "锐利",
   "texture.status.needBody": "纹理：请先创建或导入一个实体",
+  "texture.status.oneBody": "纹理：请选择同一实体上的面",
+  "texture.status.pickTarget": "纹理：请选择面，或选择一个实体以整体添加纹理",
   "texture.tool.texture": "纹理",
   "time.ago.days": "{n, plural, other {# 天前}}",
   "time.ago.hours": "{n, number} 小时前",
