@@ -264,6 +264,12 @@ impl PrefsWindow {
             .child(div().flex().gap(px(S_2)).children(actions))
             .when_some(self.theme_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
             .into_any_element();
+        let pack = super::icons::current();
+        let packs = super::icons::Pack::ALL.into_iter().map(|p| {
+            chip(t_, ("icon-pack", p as usize), t(&format!("prefs.icons.{}", p.id())), p == pack)
+                .on_click(move |_, _, cx| super::icons::set(p, cx))
+                .into_any_element()
+        });
         let unit = units::current();
         let unit_chips = Unit::ALL.into_iter().map(|u| {
             chip(t_, ("unit", u as usize), u.id(), u == unit)
@@ -303,6 +309,7 @@ impl PrefsWindow {
             .into_any_element();
         vec![
             card(t_, t("prefs.theme.title"), None, theme_body),
+            card(t_, t("prefs.icons.title"), None, row(packs)),
             card(t_, t("prefs.homeBackground.title"), None, home_body),
             card(t_, t("prefs.units.title"), Some(t("prefs.units.hint")), row(unit_chips)),
             card(t_, t("prefs.language.title"), Some(t("prefs.language.hint")), row(langs)),

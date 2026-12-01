@@ -1,6 +1,7 @@
 //! Preferences: what FundaCAD 1's PreferencesDialog set that FundaCAD 2 has something behind, kept in the settings
 //! store under FundaCAD 1's names and applied the moment it changes.
 
+pub mod icons;
 pub mod mcp;
 pub mod navigation;
 pub mod radial;
@@ -217,6 +218,7 @@ pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
 pub fn install(cx: &mut App) {
     navigation::apply();
     crate::viewport::dwell::apply_stored();
+    icons::apply_stored();
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);

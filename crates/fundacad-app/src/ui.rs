@@ -44,13 +44,9 @@ pub fn text(t: &Theme, fs: f32) -> Div {
     div().text_size(px(fs)).line_height(line_normal(fs)).text_color(t.text)
 }
 
-/// A bare name is a forge icon, `pack/name` one a plugin ships, as `printing/print`.
+/// A bare name is an icon of the chosen pack, `pack/name` one a plugin ships, as `printing/print`.
 pub fn icon_path(name: &str) -> String {
-    if name.contains('/') {
-        format!("icons/{name}.svg")
-    } else {
-        format!("icons/forge/{name}.svg")
-    }
+    crate::prefs::icons::path_for(name, crate::prefs::icons::current(), crate::assets::ships)
 }
 
 /// An svg does not inherit the text colour, so an icon takes its own.
