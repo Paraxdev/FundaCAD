@@ -302,6 +302,7 @@ impl Viewport {
         self.blend_drop();
         self.hover = None;
         self.tool = None;
+        crate::shell::tool_chrome::clear(cx);
         self.picking = Default::default();
         self.ref_images_state = Default::default();
         self.stress = Default::default();
