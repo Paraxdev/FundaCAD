@@ -366,7 +366,7 @@ impl Loop {
         let (by, error) = (t.denoised_by(), t.denoise_error().map(str::to_string));
         let key = (samples, denoised, t.generation(), self.traced_mark);
         let settled = self.settled(self.tracer.as_ref().expect("opened above"));
-        if let Some(pixels) = out.filter(|_| self.published != Some(key)) {
+        if let Some(pixels) = out.filter(|p| self.published != Some(key) && super::feed::every_pixel_sampled(p, w, h)) {
             self.published = Some(key);
             self.seq += 1;
             let mark = self.traced_mark;

@@ -260,6 +260,14 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   return vec4<f32>(encode((base * (hemi + diffuse) + vec3<f32>(spec + rim)) * u.light.x), alpha);
 }
 
+// Over the trace a body only fills depth, but tints its hovered and selected faces as far as a see through face shows
+// them.
+@fragment
+fn fs_mark(in: Varying) -> @location(0) vec4<f32> {
+  let paint = painted(in.face, in.selected);
+  return vec4<f32>(encode(paint.rgb), paint.a * 0.6);
+}
+
 // selectionGlow.ts: an accent fresnel over the body, with a face hover on it drawn again over that at
 // FACE_OVER_GLOW, since the face's own tint barely reads through.
 @fragment
