@@ -76,15 +76,19 @@ pub fn start_key(kind: &str, cx: &App) -> Option<SharedString> {
 /// move gizmo's line, and Enter and Esc when it waits on neither.
 pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
     let run = v.running()?;
-    let kind = v
-        .doc()
-        .and_then(|d| crate::tools::feature(d, &run.feature))
-        .and_then(|f| f.get("type").and_then(Value::as_str))
-        .unwrap_or_default();
-    let prompt = match (run.arm.as_ref(), v.gizmo_prompt()) {
-        (Some(arm), _) => Prompt::parse(&super::tool_card::prompt(arm)),
-        (None, Some(line)) => Prompt::parse(&line),
-        (None, None) => Prompt::default().key("Enter").key("Esc"),
+    let f = v.doc().and_then(|d| crate::tools::feature(d, &run.feature));
+    let kind = f.and_then(|f| f.get("type").and_then(Value::as_str)).unwrap_or_default();
+    let missing = v.doc().and_then(|d| run.missing(d)).is_some();
+    let own = f.filter(|f| super::value_popup::popup_type(f).is_some()).and_then(|f| match run.arm.as_ref() {
+        Some(arm) if missing => super::value_popup::tools::pick_prompt(f, arm),
+        _ if v.gizmo_prompt().is_some() => None,
+        _ => super::value_popup::tools::value_prompt(f),
+    });
+    let prompt = match (own, run.arm.as_ref(), v.gizmo_prompt()) {
+        (Some(line), _, _) => Prompt::parse(&line),
+        (None, Some(arm), _) => Prompt::parse(&super::tool_card::prompt(arm)),
+        (None, None, Some(line)) => Prompt::parse(&line),
+        (None, None, None) => Prompt::default().key("Enter").key("Esc"),
     };
     Some(ToolChrome::new(run.title.clone()).key(start_key(kind, cx)).prompt(prompt))
 }
