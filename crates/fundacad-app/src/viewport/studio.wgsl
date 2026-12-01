@@ -73,11 +73,6 @@ fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> v
   return d * g * f / max(4.0 * nl * nv, 1e-4);
 }
 
-// The body wears its material (material.rs), unless an analysis colours it.
-fn worn() -> bool {
-  return body.paint.a > 0.5 && dot(u.shade.xyz, u.shade.xyz) == 0.0 && u.light.z < 0.5;
-}
-
 // What a face adds of its own, the material's colour times its Emission as bodyFinish.ts sets three's emissive.
 fn emission() -> vec3<f32> {
   if (!worn()) {

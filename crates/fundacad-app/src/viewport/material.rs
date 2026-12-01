@@ -37,6 +37,21 @@ pub struct Finish {
     pub casts_light: bool,
 }
 
+impl Finish {
+    /// materials.ts FINISH in `color`, what a body painted without a material wears.
+    pub fn plain(color: u32) -> Self {
+        Finish {
+            color,
+            metalness: METALNESS,
+            roughness: ROUGHNESS,
+            opacity: 1.0,
+            emissive: 0.0,
+            clearcoat: 0.0,
+            casts_light: true,
+        }
+    }
+}
+
 /// The fields the Material tab edits, with their default and range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -307,6 +322,8 @@ pub fn glows(rows: &[[f32; 4]; 2]) -> bool {
 struct Cache {
     library: Option<Value>,
     assigned: Option<Value>,
+    slots: Option<Value>,
+    palette: Option<Value>,
     ids: Vec<String>,
     out: Vec<Option<Finish>>,
 }
@@ -315,18 +332,26 @@ thread_local! {
     static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
 }
 
-/// The finish of each body in `ids`, read again only when the library, the assignments or the bodies change.
+/// The finish of each body in `ids` in its [`paint`](super::paint), read again only when the library, the
+/// assignments, the slots or the bodies change.
 pub fn per_body<'a>(doc: Option<&Doc>, ids: impl Iterator<Item = &'a str>) -> Vec<Option<Finish>> {
     let ids: Vec<&str> = ids.collect();
-    let library = doc.and_then(|d| d.get(LIBRARY_KEY));
-    let assigned = doc.and_then(|d| d.get(ASSIGN_KEY));
+    let key = |k: &str| doc.and_then(|d| d.get(k));
+    let (library, assigned) = (key(LIBRARY_KEY), key(ASSIGN_KEY));
+    let (slots, palette) = (key(super::paint::COLORS_KEY), key(super::paint::PALETTE_KEY));
     CACHE.with_borrow_mut(|c| {
-        let same = c.library.as_ref() == library && c.assigned.as_ref() == assigned && c.ids.iter().eq(ids.iter());
+        let same = c.library.as_ref() == library
+            && c.assigned.as_ref() == assigned
+            && c.slots.as_ref() == slots
+            && c.palette.as_ref() == palette
+            && c.ids.iter().eq(ids.iter());
         if !same {
-            let by_body = doc.map(finishes).unwrap_or_default();
-            c.out = ids.iter().map(|id| by_body.get(*id).copied()).collect();
+            let worn = doc.map(finishes).unwrap_or_default();
+            c.out = ids.iter().map(|id| super::paint::shown(doc, &worn, id)).collect();
             c.library = library.cloned();
             c.assigned = assigned.cloned();
+            c.slots = slots.cloned();
+            c.palette = palette.cloned();
             c.ids = ids.iter().map(|s| s.to_string()).collect();
         }
         c.out.clone()

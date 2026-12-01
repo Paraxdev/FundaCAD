@@ -37,6 +37,7 @@ pub mod mirror;
 pub mod motion;
 pub mod navigate;
 mod over_trace;
+pub mod paint;
 mod pick;
 mod pick_scope;
 pub mod placing;

@@ -117,8 +117,24 @@ fn body_hue() -> vec3<f32> {
   return pow(srgb, vec3<f32>(2.2));
 }
 
+// The body wears its paint (paint.rs), unless an analysis colours it.
+fn worn() -> bool {
+  return body.paint.a > 0.5 && dot(u.shade.xyz, u.shade.xyz) == 0.0 && u.light.z < 0.5;
+}
+
+// viewport.ts mountCaps: a cap takes its body's paint or the bodies' grey, never an analysis colour.
+fn cap_tone() -> vec3<f32> {
+  if (body.paint.a > 0.5) {
+    return body.paint.rgb;
+  }
+  return vec3<f32>(0.62, 0.66, 0.72);
+}
+
 fn tone(raw: vec3<f32>) -> vec3<f32> {
   var base = vec3<f32>(0.62, 0.66, 0.72);
+  if (body.paint.a > 0.5) {
+    base = body.paint.rgb;
+  }
   if (u.light.z > 0.5) {
     base = body_hue();
   }
@@ -248,7 +264,11 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
     let gain = 1.7 * u.light.x;
-    let colour = mix(tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base, paint.rgb, paint.a) * gain;
+    var tint = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base;
+    if (worn()) {
+      tint = body.paint.rgb;
+    }
+    let colour = mix(tint, paint.rgb, paint.a) * gain;
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }
@@ -330,7 +350,7 @@ fn vs_cap(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 // FundaCAD 1's section cap, unlit 45 degree stripes at a fixed pixel pitch.
 @fragment
 fn fs_cap(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-  let colour = tone(normalize(u.clip.xyz));
+  let colour = cap_tone();
   let pitch = u.hatch.x;
   let half_width = u.hatch.y * 0.5;
   let t = abs((frag.x + frag.y) % pitch - pitch * 0.5);
