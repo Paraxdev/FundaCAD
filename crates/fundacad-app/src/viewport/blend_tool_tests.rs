@@ -174,9 +174,11 @@ fn the_first_edge_picked_into_an_empty_blend_ends_the_pick_and_later_ones_leave_
 
 #[test]
 fn ghosts_keep_a_members_unrounded_line_once_the_preview_rounds_it_away() {
-    let mut g = Ghosts { lines: vec![(edge_at(1.), line_at(1.))], ..Default::default() };
+    let mut g = Ghosts { lines: vec![(edge_at(1.), line_at(1.), false)], ..Default::default() };
+    assert_eq!(g.rounded(&[edge_at(1.)]), [None]);
     g.rescan(&[edge_at(1.)], &Scene::default(), &[]);
     assert_eq!(g.line(&edge_at(1.)), Some(&line_at(1.)[..]));
+    assert_eq!(g.rounded(&[edge_at(1.), edge_at(2.)]), [Some(&line_at(1.)[..]), None]);
     g.rescan(&[], &Scene::default(), &[]);
     assert_eq!(g.line(&edge_at(1.)), None);
 }
@@ -208,4 +210,13 @@ fn the_first_edge_picked_brings_its_chain_and_still_ends_the_pick() {
     first_edge_picked(&mut r, &mut d, had_none);
     assert_eq!(tools::entries(&d, "f2", "edges"), [sel(1.), sel(2.)]);
     assert_eq!(r.arm, None);
+}
+
+#[test]
+fn selected_edges_of_one_tangent_chain_seed_one_chain() {
+    let found = vec![sel(1.), sel(2.), sel(3.)];
+    let first = seed_chain(&sel(1.), found.clone(), &[]).unwrap();
+    assert_eq!(first, [sel(1.), sel(2.), sel(3.)]);
+    assert_eq!(seed_chain(&sel(3.), found, &[first]), None);
+    assert_eq!(seed_chain(&sel(4.), vec![sel(4.)], &[]), None);
 }
