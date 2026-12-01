@@ -264,6 +264,9 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
 // them.
 @fragment
 fn fs_mark(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
   let paint = painted(in.face, in.selected);
   return vec4<f32>(encode(paint.rgb), paint.a * 0.6);
 }
