@@ -14,6 +14,7 @@ use crate::sketch::annot::{self, Rect};
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
+use crate::sketch::place::{self, LabelDrag};
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
@@ -64,6 +65,8 @@ struct Placed {
     lines: Vec<(DVec2, DVec2)>,
     /// The label pill in the window.
     pill: Rect,
+    /// From a label held inside the view back to where its dimension put it, in the window.
+    leader: Option<(DVec2, DVec2)>,
 }
 
 fn window_px(p: Point<Pixels>) -> DVec2 {
@@ -75,6 +78,9 @@ fn rgb_a(hex: u32, a: f32) -> Hsla {
     c.a = a;
     c
 }
+
+/// patternDrag.ts CENTRE_GRAB_PX.
+const CENTRE_GRAB_PX: f64 = 12.;
 
 impl Viewport {
     /// S: the next click on an origin plane or a flat face starts a sketch there.
@@ -309,6 +315,10 @@ impl Viewport {
             return true;
         }
         let ppm = self.px_per_mm();
+        if self.sketch.as_mut().is_some_and(|e| e.pattern_grab(p, CENTRE_GRAB_PX / ppm)) {
+            cx.notify();
+            return true;
+        }
         if let Some(id) = self.pattern_badge_at(position) {
             if let Some(e) = self.sketch.as_mut().filter(|e| e.pattern.is_none()) {
                 e.pattern_edit(&id);
@@ -322,15 +332,21 @@ impl Viewport {
             return true;
         }
         if let Some(key) = self.dim_at(position) {
-            let unit = crate::prefs::units::current();
-            let dim = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key));
-            // A driven label is measured, it does not open for typing.
-            if dim.as_ref().is_some_and(|d| d.driven) {
-                return true;
+            let mm_per_px = 1. / ppm;
+            let e = self.sketch.as_mut().expect("checked above");
+            if let Some(d) = e.dims(annot::STANDOFF_PX * mm_per_px).into_iter().find(|d| d.key == key) {
+                let base = annot::shown_place(&d, mm_per_px);
+                let stored = d.place_at.as_ref().and_then(|at| place::read(&e.entities, &e.constraints, at));
+                e.label_drag = Some(LabelDrag {
+                    key,
+                    at: d.place_at,
+                    start_px: window_px(position),
+                    from: p,
+                    base,
+                    stored,
+                    moved: false,
+                });
             }
-            let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
-            self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
-            cx.notify();
             return true;
         }
         self.sketch_ui.typing = None;
@@ -351,6 +367,32 @@ impl Viewport {
         true
     }
 
+    /// A click on a label opens its number for typing. A driven label is measured, it does not open.
+    fn open_dim(&mut self, key: String) {
+        let unit = crate::prefs::units::current();
+        let dim = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key));
+        if dim.as_ref().is_some_and(|d| d.driven) {
+            return;
+        }
+        let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
+        self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
+    }
+
+    /// A pressed label follows the pointer once it moves, its placement written live and committed on release.
+    fn label_drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let p = self.sketch_point(position);
+        let mm_per_px = 1. / self.px_per_mm();
+        let Some(e) = self.sketch.as_mut() else { return false };
+        let Some(ld) = e.label_drag.as_mut() else { return false };
+        if let Some(to) = p.and_then(|p| ld.to(window_px(position), p)) {
+            if let Some(at) = ld.at.clone() {
+                place::write(&mut e.entities, &mut e.constraints, &at, place::clamp(to, mm_per_px));
+            }
+            cx.notify();
+        }
+        true
+    }
+
     fn sketch_notice(&mut self, cx: &mut Context<Self>) {
         if let Some(n) = self.sketch.as_mut().and_then(|e| e.notice.take()) {
             self.say(n, cx);
@@ -359,7 +401,20 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        if let Some(end) = self.sketch.as_mut().and_then(Editor::label_release) {
+            match end {
+                place::LabelEnd::Placed => self.commit_sketch(i18n::t("sketch.step.placeDim"), cx),
+                place::LabelEnd::Click(key) => self.open_dim(key),
+                place::LabelEnd::Unchanged => {}
+            }
+            cx.notify();
+            return;
+        }
         if self.text_release(cx) {
+            return;
+        }
+        if self.sketch.as_mut().is_some_and(Editor::pattern_release) {
+            cx.notify();
             return;
         }
         self.sketch_box_end();
@@ -375,6 +430,18 @@ impl Viewport {
             self.sketch_ui.plane_hover =
                 self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
             cx.notify();
+            return true;
+        }
+        if event.pressed_button != Some(MouseButton::Left)
+            && self.sketch.as_ref().is_some_and(|e| e.label_drag.is_some())
+        {
+            self.sketch_release(cx);
+        }
+        // A release outside the window never reaches us, so an unpressed move ends a centre drag.
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.sketch.as_mut().map(Editor::pattern_release);
+        }
+        if event.pressed_button == Some(MouseButton::Left) && self.label_drag_to(event.position, cx) {
             return true;
         }
         if event.pressed_button == Some(MouseButton::Left) && self.text_drag(event.position, cx) {
@@ -519,6 +586,15 @@ impl Viewport {
         self.placed_dims().into_iter().rev().find(|p| p.pill.contains(at)).map(|p| p.dim.key)
     }
 
+    /// Where labels stay, in the window: the view clear of the floating cards beside it and the readouts below, the
+    /// stretch FundaCAD 1's labels kept to.
+    fn label_area(&self) -> (DVec2, DVec2) {
+        let (o, s) = (window_px(self.bounds.origin), window_px(self.bounds.size.into()));
+        use crate::shell::params::place::{LEFT_CLEAR as left, RIGHT_CLEAR as right};
+        let bottom = f32::from(crate::shell::status::reach()) as f64;
+        (o + DVec2::new(left as f64, 0.), o + s - DVec2::new(right as f64, bottom))
+    }
+
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
     /// and the labels placed before it.
     fn placed_dims(&self) -> Vec<Placed> {
@@ -529,6 +605,7 @@ impl Viewport {
         let mut taken: Vec<Rect> =
             self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
         let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
+        let (lo, hi) = self.label_area();
         let mut out = Vec::new();
         for dim in e.dims(annot::STANDOFF_PX * mm_per_px) {
             let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}|"));
@@ -543,13 +620,20 @@ impl Viewport {
             let half = annot::pill_size(&text) / 2.;
             let step = ahead - c;
             let shift = annot::clear_shift(Rect { c, half }, step, &taken);
-            if shift > 0. && step.length() > 1e-9 {
+            if shift > 0. && step.length() > 1e-9 && dim.place.is_none() {
                 drawn = annot::draw(&dim, mm_per_px, shift * mm_per_px / step.length());
                 c = screen(drawn.label).unwrap_or(c);
             }
+            let spot = c;
+            let held = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+            if held != spot {
+                c = annot::line_up(held, half, spot, &taken, annot::LABEL_GAP);
+                c = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+            }
             let pill = Rect { c, half };
             taken.push(pill);
-            out.push(Placed { dim, text, lines: drawn.lines, pill });
+            let leader = annot::leader(c, half, spot);
+            out.push(Placed { dim, text, lines: drawn.lines, pill, leader });
         }
         out
     }
@@ -612,10 +696,14 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        if self.text_cancel(cx) {
+        if self.text_menu_close(cx) || self.text_cancel(cx) {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };
+        if e.label_cancel() {
+            cx.notify();
+            return true;
+        }
         if let Some(label) = e.pattern_escape() {
             if let Some(label) = label {
                 self.commit_sketch(label, cx);
@@ -654,11 +742,12 @@ impl Viewport {
             label
         });
         let Some(gap) = offer else { return };
+        let Some(raised) = self.sketch.as_ref().map(|e| e.feature.clone()) else { return };
         let me = cx.entity().downgrade();
         let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::two_digits(gap.gap_mm));
         let toast = crate::overlay::Toast::info(ask).with_action(i18n::t("sketch.mode.closeGap"), move |_, cx| {
             me.update(cx, |v, cx| {
-                if v.sketch.is_some() {
+                if v.sketch.as_ref().is_some_and(|e| e.feature == raised) {
                     v.tie_loose_ends(Some(gap.reach), cx);
                 }
             })
@@ -1163,6 +1252,19 @@ impl Viewport {
         for p in self.placed_dims() {
             for (a, b) in p.lines {
                 line(&[a, b], &plane, 1.0, rgb(AID).into(), false, window);
+            }
+            if let Some((a, b)) = p.leader {
+                let at = |v: DVec2| point(px(v.x as f32), px(v.y as f32));
+                let mut path = PathBuilder::stroke(px(1.)).dash_array(&[px(3.), px(3.)]);
+                path.move_to(at(a));
+                path.line_to(at(b));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb_a(AID, 0.8));
+                }
+                let dot = size(px(LOOSE_DOT * 0.6), px(LOOSE_DOT * 0.6));
+                window.paint_quad(
+                    gpui::fill(Bounds::centered_at(at(b), dot), rgb(AID)).corner_radii(px(LOOSE_DOT * 0.3)),
+                );
             }
         }
         if let Some(pv) = e.preview() {

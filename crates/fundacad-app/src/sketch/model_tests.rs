@@ -317,3 +317,18 @@ fn a_line_with_a_parameter_end_refuses_a_typed_length() {
     assert!(err.contains('w'), "{err}");
     assert_eq!(e.entities[0]["x2"], json!("w"));
 }
+
+#[test]
+fn a_slots_length_and_width_and_a_polygons_radius_take_a_typed_number() {
+    let mut e = editor();
+    e.entities = vec![
+        json!({"type": "slot", "id": "q", "x1": 0, "y1": 0, "x2": 30, "y2": 0, "width": 8}),
+        json!({"type": "polygon", "id": "p", "x": 50, "y": 0, "radius": 10, "sides": 6, "angle": 0}),
+    ];
+    e.resolve(false);
+    e.set_dim("entities.q.length", 40.0).unwrap();
+    e.set_dim("entities.q.width", 6.0).unwrap();
+    e.set_dim("entities.p.radius", 12.0).unwrap();
+    assert_eq!((e.entities[0]["x2"].as_f64(), e.entities[0]["width"].as_f64()), (Some(40.0), Some(6.0)));
+    assert_eq!(e.entities[1]["radius"].as_f64(), Some(12.0));
+}

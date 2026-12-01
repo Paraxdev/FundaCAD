@@ -62,17 +62,26 @@ pub fn of_outlines(sketch: &str, plane: Plane, outlines: &[Vec<DVec2>]) -> Vec<A
     out
 }
 
-/// The sketches before the rollback marker and not suppressed, the hidden ones too when `all`, `open` left out.
-pub fn shown(doc: &Map<String, Value>, all: bool, open: Option<&str>) -> Vec<Shown> {
+/// The sketches before the rollback marker and not suppressed, the hidden ones too when `all`, `open` left out, opened.
+pub fn shown_editors<'a>(
+    doc: &'a Map<String, Value>,
+    all: bool,
+    open: Option<&'a str>,
+) -> impl Iterator<Item = Editor> + 'a {
     let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let end = doc.get("rollback").and_then(Value::as_u64).map_or(features.len(), |r| (r as usize).min(features.len()));
     features[..end]
         .iter()
         .filter(|f| f.get("type").and_then(Value::as_str) == Some("sketch"))
         .filter_map(|f| f.get("id").and_then(Value::as_str))
-        .filter(|id| Some(*id) != open && !crate::items::suppressed(doc, id))
-        .filter(|id| all || crate::items::sketch_visible(doc, id))
+        .filter(move |id| Some(*id) != open && !crate::items::suppressed(doc, id))
+        .filter(move |id| all || crate::items::sketch_visible(doc, id))
         .filter_map(|id| Editor::open(doc, id))
+}
+
+/// The finished sketches `shown_editors` gives, as the view draws them.
+pub fn shown(doc: &Map<String, Value>, all: bool, open: Option<&str>) -> Vec<Shown> {
+    shown_editors(doc, all, open)
         .map(|e| {
             let lines = e
                 .solved

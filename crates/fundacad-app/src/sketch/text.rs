@@ -225,13 +225,49 @@ pub fn anchor(e: &Value) -> DVec2 {
     DVec2::new(e.get("x").map_or(0., num), e.get("y").map_or(0., num))
 }
 
-/// The font after `now` among `fonts`, the default after the last.
-pub fn next_font(now: Option<&str>, fonts: &[String]) -> Option<String> {
-    match now.and_then(|n| fonts.iter().position(|f| f == n)) {
-        Some(i) => fonts.get(i + 1).cloned(),
-        None if now.is_some() => None,
-        None => fonts.first().cloned(),
+/// The font dropdown's choices, the default font as None first, then `fonts`, then the text's own font when the
+/// engine no longer lists it, so an edit still shows what the text uses.
+pub fn font_menu(now: Option<&str>, fonts: &[String]) -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = std::iter::once(None).chain(fonts.iter().cloned().map(Some)).collect();
+    if let Some(n) = now.filter(|n| !fonts.iter().any(|f| f == n)) {
+        out.push(Some(n.to_string()));
     }
+    out
+}
+
+/// The typed fields in Tab order: the text, Size, Angle and Box width.
+pub const FIELDS: usize = 4;
+
+/// Writes field `n`'s typed `s` into `v`, Err when it does not read as that field's number. An empty number field
+/// falls back to its default as FC1's toTextValues does.
+pub fn set_field(v: &mut Values, n: usize, s: &str) -> Result<(), ()> {
+    if n == 0 {
+        v.text = s.to_string();
+        return Ok(());
+    }
+    use crate::prefs::units::{parse_length, Unit};
+    let t = s.trim();
+    // As FC1's fieldNumber, a written unit is read and a bare number is mm or degrees whatever the display unit.
+    let read = |t: &str| match n {
+        2 => {
+            let a = t.strip_suffix('°').or_else(|| t.strip_suffix("deg")).unwrap_or(t).trim_end();
+            a.ends_with(|c: char| c.is_ascii_digit() || c == '.').then(|| parse_length(a, Unit::Mm)).flatten()
+        }
+        _ => parse_length(t, Unit::Mm),
+    };
+    let x = match t.is_empty() {
+        true => None,
+        false => Some(read(t).ok_or(())?),
+    };
+    match (n, x) {
+        (1, None) => v.height = Values::default().height,
+        (1, Some(x)) if x > 0. => v.height = x,
+        (2, x) => v.angle = x.unwrap_or(0.),
+        (3, None) => v.box_width = 0.,
+        (3, Some(x)) if x >= 0. => v.box_width = x,
+        _ => return Err(()),
+    }
+    Ok(())
 }
 
 impl Editor {
@@ -251,5 +287,32 @@ impl Editor {
         }
         self.resolve(true);
         Some(crate::i18n::t("tool.text"))
+    }
+}
+
+/// Failed engine asks, each key held back twice as long after every failure in a row.
+#[derive(Debug, Default)]
+pub struct Backoff {
+    failed: std::collections::HashMap<String, (u32, std::time::Instant)>,
+}
+
+impl Backoff {
+    const FIRST: std::time::Duration = std::time::Duration::from_millis(500);
+    const MOST: std::time::Duration = std::time::Duration::from_secs(30);
+
+    pub fn ready(&self, key: &str, now: std::time::Instant) -> bool {
+        self.failed.get(key).is_none_or(|(_, at)| now >= *at)
+    }
+
+    /// Records a failure, returns how long until the key may be asked again.
+    pub fn fail(&mut self, key: &str, now: std::time::Instant) -> std::time::Duration {
+        let n = self.failed.get(key).map_or(0, |(n, _)| *n);
+        let wait = (Self::FIRST * 2u32.saturating_pow(n.min(16))).min(Self::MOST);
+        self.failed.insert(key.to_string(), (n + 1, now + wait));
+        wait
+    }
+
+    pub fn ok(&mut self, key: &str) {
+        self.failed.remove(key);
     }
 }

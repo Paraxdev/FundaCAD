@@ -95,3 +95,42 @@ fn the_inspector_lists_a_radius_held_circle_by_its_radius_alone() {
     f.insert("constraints".into(), json!([{"type": "radius", "id": "d3", "e": "k", "value": 2}]));
     assert_eq!(keys(&feature_dims(&f)), ["constraints.d3.value"]);
 }
+
+#[test]
+fn a_label_reads_its_placement_where_fc1_keeps_it() {
+    use super::place::PlaceAt;
+    let ds = all(
+        json!([
+            {"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 10, "y2": 0, "dimPlace": {"length": {"ox": 0, "oy": -4}}},
+            {"type": "line", "id": "m", "x1": 0, "y1": 0, "x2": 0, "y2": 10}
+        ]),
+        json!([
+            {"type": "distance", "id": "d1", "line": "l", "value": 10},
+            {"type": "angle", "id": "d2", "l1": "l", "l2": "m", "value": 90, "place": {"ox": 1, "oy": 2}}
+        ]),
+    );
+    let d1 = ds.iter().find(|d| d.key == "constraints.d1.value").unwrap();
+    assert_eq!(d1.place_at, Some(PlaceAt::Entity { id: "l".into(), field: "length" }));
+    assert_eq!(d1.place, Some(DVec2::new(0., -4.)));
+    let d2 = ds.iter().find(|d| d.key == "constraints.d2.value").unwrap();
+    assert_eq!(d2.place_at, Some(PlaceAt::Constraint { id: "d2".into() }));
+    assert_eq!(d2.place, Some(DVec2::new(1., 2.)));
+}
+
+#[test]
+fn a_polygon_shows_its_radius_and_a_slot_its_length_and_width() {
+    let ds = all(
+        json!([
+            {"type": "polygon", "id": "p", "x": 0, "y": 0, "radius": 10, "sides": 6, "angle": 90},
+            {"type": "slot", "id": "q", "x1": 0, "y1": 0, "x2": 30, "y2": 0, "width": 8}
+        ]),
+        json!([]),
+    );
+    assert_eq!(keys(&ds), ["entities.p.radius", "entities.q.length", "entities.q.width"]);
+    assert_eq!(ds[0].look, Look::Spoke);
+    assert!(ds[0].to.distance(DVec2::new(0., 10.)) < 1e-9);
+    assert_eq!((ds[1].value, ds[2].value), (30., 8.));
+    assert_eq!(ds[1].look, Look::Linear { normal: DVec2::Y });
+    assert_eq!((ds[2].from, ds[2].to), (DVec2::new(0., 4.), DVec2::new(0., -4.)));
+    assert_eq!(ds[2].look, Look::Linear { normal: -DVec2::X });
+}

@@ -15,6 +15,26 @@ use crate::i18n::{t, tr};
 pub enum Target {
     Edge { body: String, point: [f32; 3] },
     Face { body: String, point: [f32; 3] },
+    Silhouette { body: String },
+    SketchCurve { sketch: String, entity: String },
+}
+
+/// projectPanel.ts ProjectFilter, what a Project click takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    Edges,
+    SketchCurves,
+    Silhouette,
+}
+
+impl Filter {
+    /// PROJECT_CHIPS, each with its label key.
+    pub const CHIPS: [(Filter, &'static str); 3] = [
+        (Filter::Edges, "sketch.project.edges"),
+        (Filter::SketchCurves, "sketch.project.sketchCurves"),
+        (Filter::Silhouette, "sketch.project.silhouette"),
+    ];
 }
 
 fn round(v: [f32; 3]) -> [f64; 3] {
@@ -31,6 +51,10 @@ impl Target {
             Target::Face { body, point } => json!({
                 "kind": "faceBoundary", "body": body, "sel": {"kind": "face", "by": "nearest", "point": round(*point)}
             }),
+            Target::Silhouette { body } => json!({"kind": "silhouette", "body": body}),
+            Target::SketchCurve { sketch, entity } => {
+                json!({"kind": "sketchCurve", "sketch": sketch, "entity": entity})
+            }
         }
     }
 }
@@ -152,10 +176,58 @@ impl Editor {
         Some(tr!("sketch.project.step", n = fresh.len()))
     }
 
+    /// projectFlow.ts projectClick's duplicate checks: the notice key when `target` is already in this sketch.
+    pub fn projected_already(&self, target: &Target) -> Option<&'static str> {
+        let has = |f: &dyn Fn(&Value) -> bool| {
+            self.entities.iter().any(|e| e.get("type").and_then(Value::as_str) == Some("projected") && f(&e["source"]))
+        };
+        match target {
+            Target::Silhouette { body } => has(&|s| s["kind"] == "silhouette" && s["body"] == body.as_str())
+                .then_some("sketch.project.silhouetteDup"),
+            Target::SketchCurve { sketch, entity } => {
+                has(&|s| s["kind"] == "sketchCurve" && s["sketch"] == sketch.as_str() && s["entity"] == entity.as_str())
+                    .then_some("sketch.project.curveDup")
+            }
+            _ => None,
+        }
+    }
+
     /// Whether the projected shape `id` lost its source and keeps its last curve.
     pub fn is_stale(&self, id: &str) -> bool {
         self.entities.iter().any(|e| {
             e.get("id").and_then(Value::as_str) == Some(id) && e.get("stale").and_then(Value::as_bool) == Some(true)
         })
     }
+}
+
+/// The other shown sketches, opened once per document and open sketch since opening them solves each.
+#[derive(Default)]
+pub struct Shown {
+    key: Option<(Map<String, Value>, String)>,
+    editors: Vec<Editor>,
+}
+
+impl Shown {
+    pub fn editors(&mut self, doc: &Map<String, Value>, open: &str) -> &[Editor] {
+        if !self.key.as_ref().is_some_and(|(d, o)| o == open && d == doc) {
+            self.editors = super::areas::shown_editors(doc, false, Some(open)).collect();
+            self.key = Some((doc.clone(), open.to_string()));
+        }
+        &self.editors
+    }
+}
+
+/// projectFlow.ts committedCurveAt: the nearest curve of the `shown` sketches where the ray from `origin` along `dir`
+/// meets its plane, within `tol` mm.
+pub fn curve_at(shown: &[Editor], origin: glam::Vec3, dir: glam::Vec3, tol: f64) -> Option<(String, String)> {
+    let mut best: Option<(f64, String, String)> = None;
+    for e in shown {
+        let Some(p) = e.plane.hit(origin, dir) else { continue };
+        let Some(hit) = e.nearest(p, tol) else { continue };
+        let depth = (e.plane.to_3d(p) - origin.as_dvec3()).length();
+        if best.as_ref().is_none_or(|(d, _, _)| depth < *d) {
+            best = Some((depth, e.feature.clone(), super::selection::base(&hit).to_string()));
+        }
+    }
+    best.map(|(_, s, id)| (s, id))
 }

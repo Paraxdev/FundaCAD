@@ -72,11 +72,12 @@ fn curve_json(c: &Curve) -> Option<Value> {
 }
 
 impl Editor {
-    /// Arms a tool from its command. Move and Mirror take the selection with them.
-    pub fn arm(&mut self, tool: Tool) {
+    /// Arms a tool from its command. Move and Mirror take the selection with them. The undo label when it kept a
+    /// pending pattern.
+    pub fn arm(&mut self, tool: Tool) -> Option<String> {
         let pre = self.selected.clone();
         let sel = self.selected_bases();
-        self.set_tool(tool);
+        let kept = self.set_tool(tool);
         match tool {
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
             Tool::Pattern(_) => {
@@ -90,6 +91,7 @@ impl Editor {
             }
             _ => {}
         }
+        kept
     }
 
     /// A tool's command: its key pressed again while Arc is armed toggles the tangent arc, as in FundaCAD 1, a rail
@@ -99,9 +101,7 @@ impl Editor {
             self.toggle_tangent_arc();
             return None;
         }
-        let kept = self.pattern.as_ref().map(super::pattern::Pending::label);
-        self.arm(tool);
-        kept
+        self.arm(tool)
     }
 
     /// FundaCAD 1's prompt for what the tool wants now.
