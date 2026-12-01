@@ -87,9 +87,9 @@ impl Viewport {
         self.nav = Some(super::navigate::NavDrag::new(kind, at, button));
     }
 
-    /// The right button came up: the drag ends, an orbit coasting on when the preference asks for it.
-    pub(super) fn nav_release(&mut self) {
-        if let Some(drag) = self.nav.take() {
+    /// The drag's own button came up: the drag ends, an orbit coasting on when the preference asks for it.
+    pub(super) fn nav_release(&mut self, button: gpui::MouseButton) {
+        if let Some(drag) = self.nav.take_if(|d| d.button == button) {
             self.coast(&drag);
         }
     }

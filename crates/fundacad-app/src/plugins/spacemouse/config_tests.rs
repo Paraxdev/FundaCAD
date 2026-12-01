@@ -55,13 +55,13 @@ fn camera_mode_maps_each_axis_to_its_motion() {
     let n = frame(&Motion { tx: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
     assert!(n.pan.x > 0.0 && n.pan.y == 0.0 && n.zoom == 0.0 && n.turn == Vec2::ZERO);
     let n = frame(&Motion { tz: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
-    assert!(n.pan.y > 0.0 && n.pan.x == 0.0);
+    assert!(n.pan.y < 0.0 && n.pan.x == 0.0, "FundaCAD 1's screen y runs down");
     let n = frame(&Motion { ty: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
     assert!(n.zoom < 0.0, "a positive push zooms in");
     let n = frame(&Motion { rz: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
     assert!(n.turn.x < 0.0, "the twist is inverted by default");
     let n = frame(&Motion { rx: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
-    assert!(n.turn.y > 0.0);
+    assert!(n.turn.y < 0.0, "a positive polar tumble lowers the eye");
 }
 
 #[test]
@@ -101,7 +101,16 @@ fn a_rebound_axis_drives_the_action() {
     let n = frame(&Motion { tz: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
     assert!(n.zoom < 0.0 && n.pan.y == 0.0);
     let n = frame(&Motion { ty: 100.0, ..Default::default() }, 0.0, 10.0, &cfg);
-    assert!(n.pan.y < 0.0 && n.zoom == 0.0);
+    assert!(n.pan.y > 0.0 && n.zoom == 0.0);
+}
+
+#[test]
+fn a_stored_invert_is_read_for_truth_and_keeps_its_source() {
+    let cfg = Config::parse(Some(
+        &json!({ "bind": { "zoom": { "src": "rx", "invert": 1 }, "panY": { "src": "ry", "invert": "" } } }),
+    ));
+    assert_eq!(cfg.binding(Action::Zoom), Binding { src: Axis::Rx, invert: true });
+    assert_eq!(cfg.binding(Action::PanY), Binding { src: Axis::Ry, invert: false });
 }
 
 #[test]

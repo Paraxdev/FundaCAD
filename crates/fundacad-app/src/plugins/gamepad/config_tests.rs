@@ -29,7 +29,7 @@ fn the_left_stick_pans_the_right_orbits_and_the_right_trigger_zooms_in() {
     let n = frame([0.0, 0.0, 1.0, 0.0], [0.0, 0.0], 1.0, &cfg);
     assert!((n.turn.x + 2.4).abs() < 1e-6 && n.turn.y == 0.0);
     let n = frame([0.0, 0.0, 0.0, 1.0], [0.0, 0.0], 1.0, &cfg);
-    assert!((n.turn.y - 2.4).abs() < 1e-6);
+    assert!((n.turn.y + 2.4).abs() < 1e-6, "stick down lowers the eye, as in FundaCAD 1");
     let n = frame([0.0; 4], [0.0, 1.0], 1.0, &cfg);
     assert!((n.zoom + 1.6).abs() < 1e-6, "zoom in is a negative log");
     let n = frame([0.0; 4], [1.0, 1.0], 1.0, &cfg);
