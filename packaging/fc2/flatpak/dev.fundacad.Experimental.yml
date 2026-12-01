@@ -6,6 +6,8 @@ app-id: dev.fundacad.Experimental
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: fundacad-app
 finish-args:
   - --share=ipc
@@ -81,36 +83,10 @@ modules:
         path: ../../../third_party/opencascade-rs/crates/occt-sys/patch
         dest: occt-patch
 
-  # The Rust release CI builds with. rust-stable 26.08 carries 1.98.0, whose
-  # compiler panics on faer in fundacad-geom.
-  - name: rust
-    buildsystem: simple
-    # Stripping libLLVM leaves it unloadable.
-    build-options:
-      no-debuginfo: true
-      strip: false
-    cleanup:
-      - /rust
-    sources:
-      - type: archive
-        url: https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz
-        sha256: e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e
-        dest: rustc
-      - type: archive
-        url: https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-x86_64-unknown-linux-gnu.tar.xz
-        sha256: f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638
-        dest: cargo
-      - type: archive
-        url: https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz
-        sha256: 27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1
-        dest: rust-std
-    build-commands:
-      - for c in rustc cargo rust-std; do $c/install.sh --prefix=/app/rust --disable-ldconfig; done
-
   - name: fundacad
     buildsystem: simple
     build-options:
-      append-path: /app/rust/bin
+      append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/fundacad/cargo
         CARGO_NET_OFFLINE: 'true'
