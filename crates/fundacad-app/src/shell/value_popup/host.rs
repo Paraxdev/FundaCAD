@@ -103,6 +103,8 @@ impl Shell {
     fn popup_chip(&mut self, chip: ChipSpec, cx: &mut Context<Self>) {
         if chip == ChipSpec::Total {
             crate::shell::offset_total::toggle();
+            // The field is a different input once toggled, so the popup shows afresh and focuses it.
+            SHOWN.take();
             return cx.notify();
         }
         let Some(id) = self.tool_feature(cx) else { return };
