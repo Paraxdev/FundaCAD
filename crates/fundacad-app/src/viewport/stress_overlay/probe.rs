@@ -137,6 +137,7 @@ impl Viewport {
     pub fn set_stress_spots(&mut self, spots: Vec<Spot>, cx: &mut Context<Self>) {
         if self.stress.probe.spots != spots {
             self.stress.probe.spots = spots;
+            self.rims_follow_spots();
             cx.notify();
         }
     }

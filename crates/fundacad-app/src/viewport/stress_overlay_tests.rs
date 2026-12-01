@@ -104,3 +104,11 @@ fn the_status_counts_the_stress_surface_in_place_of_its_body() {
     assert_eq!(drawn_triangles(0, Some(&mesh)), 2);
     assert_eq!(drawn_triangles(7, None), 7);
 }
+
+#[test]
+fn the_status_counts_the_refined_triangles_drawn_not_the_engines() {
+    let positions = [0., 0., 0., 10., 0., 0., 10., 10., 0., 0., 10., 0.];
+    let m = StressMesh::refined(&positions, &[0, 1, 2, 0, 2, 3], &[], &[0., 10., 10., 0.], &[], (0., 10.)).unwrap();
+    assert_eq!(m.engine.indices.len() / 3, 2);
+    assert_eq!(drawn_triangles(5, Some(&m)), 5 + 32);
+}
