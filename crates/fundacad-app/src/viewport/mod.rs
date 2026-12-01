@@ -1018,6 +1018,7 @@ impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         self.sync_sketch_chrome(cx);
+        self.project_unlight(cx);
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
         let pattern_popup = self.pattern_popup(window, cx);
