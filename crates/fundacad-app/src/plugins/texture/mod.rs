@@ -153,6 +153,7 @@ pub const KIND: FeatureKind = FeatureKind {
     glyph: "texture/texture",
     name: "texture.tool.texture",
     nums: NUMS,
+    more: |_| Vec::new(),
     choices: CHOICES,
     toggles: TOGGLES,
     files: FILES,

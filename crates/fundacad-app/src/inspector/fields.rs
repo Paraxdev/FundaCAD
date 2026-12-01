@@ -149,6 +149,9 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>) -> Vec<NumField> {
         Some(own) => own.iter().map(spoken).collect(),
         None => raw_num_fields(values),
     };
+    if let Some(k) = crate::plugins::features::kind(ty) {
+        out.extend((k.more)(values).into_iter().map(|(key, label, kind)| NumField::new(key, label, kind)));
+    }
     if ty == "split" && !super::options::modify::split_takes_offset(values) {
         out.retain(|n| n.key != "offset");
     }
@@ -279,6 +282,7 @@ pub struct Rule {
     /// A radius or a scale: only a value above zero means anything.
     pub positive: bool,
     pub at_least: Option<f64>,
+    pub at_most: Option<f64>,
     pub integer: bool,
 }
 
@@ -291,7 +295,7 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
         ("fillet", "radius") | ("chamfer", "distance" | "distance2") | ("scale", "factor" | "sx" | "sy" | "sz")
     );
     let min = int_min(field);
-    Rule { positive, integer: min.is_some(), at_least: min.filter(|m| m.is_finite()) }
+    Rule { positive, integer: min.is_some(), at_least: min.filter(|m| m.is_finite()), at_most: None }
 }
 
 /// Why a value is refused, in the words of `field.problem.*`.
@@ -302,8 +306,9 @@ pub fn value_problem(label: &str, rule: Rule, v: f64) -> Option<String> {
     if rule.positive && !(v > 0.) {
         return Some(tr!("field.problem.positive", label = label));
     }
-    match rule.at_least {
-        Some(min) if v < min => Some(tr!("field.problem.atLeast", label = label, min = min)),
+    match (rule.at_least, rule.at_most) {
+        (Some(min), _) if v < min => Some(tr!("field.problem.atLeast", label = label, min = min)),
+        (_, Some(max)) if v > max => Some(tr!("field.problem.atMost", label = label, max = max)),
         _ => None,
     }
 }
