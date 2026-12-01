@@ -253,3 +253,30 @@ impl Editor {
         Some(crate::i18n::t("tool.text"))
     }
 }
+
+/// Failed engine asks, each key held back twice as long after every failure in a row.
+#[derive(Debug, Default)]
+pub struct Backoff {
+    failed: std::collections::HashMap<String, (u32, std::time::Instant)>,
+}
+
+impl Backoff {
+    const FIRST: std::time::Duration = std::time::Duration::from_millis(500);
+    const MOST: std::time::Duration = std::time::Duration::from_secs(30);
+
+    pub fn ready(&self, key: &str, now: std::time::Instant) -> bool {
+        self.failed.get(key).is_none_or(|(_, at)| now >= *at)
+    }
+
+    /// Records a failure, returns how long until the key may be asked again.
+    pub fn fail(&mut self, key: &str, now: std::time::Instant) -> std::time::Duration {
+        let n = self.failed.get(key).map_or(0, |(n, _)| *n);
+        let wait = (Self::FIRST * 2u32.saturating_pow(n.min(16))).min(Self::MOST);
+        self.failed.insert(key.to_string(), (n + 1, now + wait));
+        wait
+    }
+
+    pub fn ok(&mut self, key: &str) {
+        self.failed.remove(key);
+    }
+}
