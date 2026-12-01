@@ -77,3 +77,11 @@ fn the_inspector_lists_no_line_lengths() {
     );
     assert_eq!(keys(&feature_dims(&f)), ["entities.k.diameter"]);
 }
+
+#[test]
+fn the_inspector_lists_a_radius_held_circle_by_its_radius_alone() {
+    let mut f = Map::new();
+    f.insert("entities".into(), json!([{"type": "circle", "id": "k", "x": 0, "y": 0, "radius": 2}]));
+    f.insert("constraints".into(), json!([{"type": "radius", "id": "d3", "e": "k", "value": 2}]));
+    assert_eq!(keys(&feature_dims(&f)), ["constraints.d3.value"]);
+}
