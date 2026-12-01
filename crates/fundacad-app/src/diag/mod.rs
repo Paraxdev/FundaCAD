@@ -230,6 +230,7 @@ impl Diag {
         Some(report::Input {
             version: format!("{VERSION} (FundaCAD 2)"),
             system: report::system_line(),
+            safe_mode: crate::safe_mode::active().map(|r| r.describe()),
             description: report::redact(&description),
             document: None,
             crash,

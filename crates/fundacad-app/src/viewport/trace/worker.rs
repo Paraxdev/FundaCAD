@@ -179,7 +179,7 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
 }
 
 fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>) {
-    if let Some(dir) = crate::settings::config_dir().map(|d| fundacad_tracer::oidn::dir_in(&d)).filter(|d| d.is_dir()) {
+    if let Some(dir) = crate::settings::user_dir().map(|d| fundacad_tracer::oidn::dir_in(&d)).filter(|d| d.is_dir()) {
         if let Err(e) = fundacad_tracer::oidn::load(&dir) {
             log::warn!("tracer: Open Image Denoise did not load: {e}");
         }

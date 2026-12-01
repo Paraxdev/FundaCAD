@@ -43,7 +43,7 @@ jobs:
         run: |
           bash scripts/ci-apt-update.sh -qq
           sudo timeout -k 10 900 apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev libdbus-1-dev pkg-config
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -96,7 +96,7 @@ jobs:
         run: |
           bash scripts/ci-apt-update.sh -qq
           sudo timeout -k 10 900 apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev libdbus-1-dev pkg-config
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

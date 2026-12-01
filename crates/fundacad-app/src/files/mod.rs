@@ -553,7 +553,7 @@ pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window:
 }
 
 /// Saves, through Save As when the document has no .funda of its own yet. True once it is written.
-async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
+pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
     let Ok((path, name, savable)) = cx.update(|_, cx| {
         let f = files.read(cx);
         (f.path.clone(), f.name(), f.viewport.read(cx).doc().is_some())

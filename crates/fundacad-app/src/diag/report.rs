@@ -75,6 +75,8 @@ pub fn redact(text: &str) -> String {
 pub struct Input {
     pub version: String,
     pub system: String,
+    /// Why this session is safe, None when it is not.
+    pub safe_mode: Option<String>,
     pub description: String,
     pub document: Option<String>,
     pub crash: Option<String>,
@@ -92,6 +94,7 @@ fn assemble(r: &Input, log: Option<(&str, &str)>) -> String {
         "FundaCAD problem report (format 2)".to_string(),
         format!("version: {}", r.version),
         format!("system: {}", r.system),
+        format!("safe mode: {}", r.safe_mode.as_deref().map_or("off".to_string(), |why| format!("on, {why}"))),
     ];
     if let Some(doc) = &r.document {
         lines.push(format!("document: {doc}"));

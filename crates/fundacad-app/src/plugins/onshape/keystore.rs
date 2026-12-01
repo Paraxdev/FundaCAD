@@ -1,0 +1,64 @@
+//! The plugin's keys in the OS credential store (Credential Manager, Keychain, Secret Service), never a file, as
+//! FundaCAD 1's keystore.rs kept them, so keys saved there are found here. Without a store the call fails, it never
+//! falls back to plain text.
+
+#[cfg(test)]
+#[path = "keystore_tests.rs"]
+mod tests;
+
+use keyring::Entry;
+
+use super::client::Keys;
+
+const SERVICE: &str = "FundaCAD";
+const ACCESS: &str = "access-key";
+const SECRET: &str = "secret-key";
+const MAX_LEN: usize = 2048;
+
+fn entry(plugin: &str, name: &str) -> Result<Entry, String> {
+    Entry::new(SERVICE, &format!("{plugin}/{name}")).map_err(store_error)
+}
+
+fn store_error(e: keyring::Error) -> String {
+    crate::i18n::tr!("onshape.keys.storeError", error = e.to_string())
+}
+
+fn get(e: &Entry) -> Result<Option<String>, String> {
+    match e.get_password() {
+        Ok(v) => Ok(Some(v)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(err) => Err(store_error(err)),
+    }
+}
+
+fn delete(e: &Entry) -> Result<(), String> {
+    match e.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(err) => Err(store_error(err)),
+    }
+}
+
+fn set(e: &Entry, value: &str) -> Result<(), String> {
+    if value.is_empty() || value.len() > MAX_LEN {
+        return Err(crate::i18n::t("onshape.keys.length"));
+    }
+    e.set_password(value).map_err(store_error)
+}
+
+pub fn load(plugin: &str) -> Result<Option<Keys>, String> {
+    let access = get(&entry(plugin, ACCESS)?)?;
+    let secret = get(&entry(plugin, SECRET)?)?;
+    Ok(access.zip(secret).map(|(access, secret)| Keys { access, secret }))
+}
+
+pub fn save(plugin: &str, keys: &Keys) -> Result<(), String> {
+    set(&entry(plugin, ACCESS)?, &keys.access)?;
+    set(&entry(plugin, SECRET)?, &keys.secret).inspect_err(|_| {
+        let _ = forget(plugin);
+    })
+}
+
+pub fn forget(plugin: &str) -> Result<(), String> {
+    delete(&entry(plugin, ACCESS)?)?;
+    delete(&entry(plugin, SECRET)?)
+}
