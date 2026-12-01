@@ -251,3 +251,7 @@ pub trait Control: Sized {
 pub fn child_id(id: &ElementId, i: usize) -> ElementId {
     ElementId::NamedChild(std::sync::Arc::new(id.clone()), i.to_string().into())
 }
+
+#[cfg(test)]
+#[path = "look_tests.rs"]
+mod tests;

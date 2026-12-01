@@ -280,7 +280,7 @@ impl ThemeState {
         Self { settings, os, custom, theme }
     }
 
-    fn build(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Theme {
+    pub(crate) fn build(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Theme {
         let id = if s.choice == SYSTEM_ID { os.palette_id() } else { s.choice.as_str() };
         if let Some(sh) = palette::shipped(id) {
             return Theme::resolve(sh.id, sh.mode, sh.palette, s);

@@ -1,50 +1,76 @@
-//! The small building blocks every Funda surface shares, drawn from the theme tokens. Whatever floats over the 3D
-//! view occludes it, so a scroll or click on a card never reaches the camera or the model behind.
-//!
-//! The kit: each component in its own module, its style a pure function of the theme and a [`look::Status`],
-//! built from [`tokens`] only. docs/ui-kit.md lists each one with the FC1 class or Vue component it follows.
+//! Shared building blocks drawn from theme tokens; floating surfaces occlude the 3D view. Each kit component has
+//! its own module, its style a pure function of theme and [`look::Status`], see docs/ui-kit.md.
 
+// The kit ships ahead of its callers, phase 2 of docs/ui-kit.md moves the screens onto it.
+#[allow(dead_code)]
 pub mod button;
+#[allow(dead_code)]
 pub mod card;
+#[allow(dead_code)]
 pub mod chip;
+#[allow(dead_code)]
 pub mod choice_list;
+#[allow(dead_code)]
 pub mod controls;
+#[allow(dead_code)]
 pub mod field;
 #[cfg(feature = "shot")]
 pub mod gallery;
+#[allow(dead_code)]
 pub mod icon_button;
+#[allow(dead_code)]
 pub mod key_chip;
+#[allow(dead_code)]
 pub mod look;
+#[allow(dead_code)]
 pub mod menu;
+#[allow(dead_code)]
 pub mod popover;
+#[allow(dead_code)]
 pub mod prefs_card;
+#[allow(dead_code)]
 pub mod rail_button;
+#[allow(dead_code)]
 pub mod rows;
+#[allow(dead_code)]
 pub mod section;
+#[allow(dead_code)]
 pub mod select;
+#[allow(dead_code)]
 pub mod tabs;
+#[allow(dead_code)]
 pub mod toggle;
+#[allow(dead_code)]
 pub mod tokens;
+#[allow(dead_code)]
 pub mod tooltip;
 
-pub use button::{Button, Variant};
-pub use card::Card;
-pub use chip::{Chip, Tone};
-pub use choice_list::{Choice, ChoiceList, OptRow};
-pub use controls::{Checkbox, Segmented, Slider};
-pub use field::Field;
-pub use icon_button::IconButton;
-pub use key_chip::KeyChip;
-pub use look::{Control, Status};
-pub use menu::{Menu, MenuItem};
-pub use popover::Popover;
-pub use prefs_card::PrefsCard;
-pub use rail_button::RailButton;
-pub use rows::{InspectorRow, ListRow};
-pub use section::SectionHeader;
-pub use select::Select;
-pub use tabs::Tabs;
-pub use toggle::{Switch, Toggle};
+#[cfg(test)]
+#[path = "ratchet_tests.rs"]
+mod ratchet_tests;
+
+// Phase 2 moves the screens onto these, until then only the gallery uses some.
+#[allow(unused_imports)]
+pub use {
+    button::{Button, Variant},
+    card::Card,
+    chip::{Chip, Tone},
+    choice_list::{Choice, ChoiceList, OptRow},
+    controls::{Checkbox, Segmented, Slider},
+    field::Field,
+    icon_button::IconButton,
+    key_chip::KeyChip,
+    look::{Control, Status},
+    menu::{Menu, MenuItem},
+    popover::Popover,
+    prefs_card::PrefsCard,
+    rail_button::RailButton,
+    rows::{InspectorRow, ListRow},
+    section::SectionHeader,
+    select::Select,
+    tabs::Tabs,
+    toggle::{Switch, Toggle},
+};
 
 use std::cell::RefCell;
 

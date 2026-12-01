@@ -8,6 +8,7 @@ use super::card::Kind as CardKind;
 use super::chip::Tone;
 use super::field::{Check, Kind as FieldKind};
 use super::look::*;
+use super::menu::{Menu, MenuItem};
 use super::section::{divider, Divider};
 use super::toggle::SwitchKind;
 use super::tokens::*;

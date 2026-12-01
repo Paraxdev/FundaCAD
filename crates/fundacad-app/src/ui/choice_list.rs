@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
@@ -138,3 +139,7 @@ impl RenderOnce for ChoiceList {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "choice_list_tests.rs"]
+mod tests;

@@ -1,0 +1,25 @@
+use super::*;
+// gpui::* brings its own `test` attribute in through the glob.
+use crate::theme::palette::NOIR_ID;
+use crate::ui::tokens::tests::theme;
+use std::prelude::v1::test;
+
+#[test]
+fn button_states_use_the_tokens() {
+    let t = theme(NOIR_ID);
+    let rest = look(&t, Variant::Secondary, Size::Default, Status::REST);
+    assert_eq!((rest.radius, rest.pad, rest.text, rest.edge_w), (FLOAT_CHIP_RADIUS, Pad::yx(S_3, S_4), FS_12, BORDER));
+    assert_eq!((rest.bg, rest.edge), (t.kbd_bg(), t.kbd_line()));
+    let hover = look(&t, Variant::Secondary, Size::Default, Status::HOVER);
+    assert_eq!((hover.bg, hover.edge), (t.kbd_line(), t.accent_mix(0.45)));
+    assert_eq!(look(&t, Variant::Plain, Size::Default, Status::REST).radius, R_SM);
+    let p = look(&t, Variant::Primary, Size::Default, Status::HOVER);
+    assert_eq!((p.bg, p.fg, p.weight), (t.accent_hot, t.on_accent, W_600));
+    assert_eq!(look(&t, Variant::Primary, Size::Default, Status::DISABLED).opacity, DISABLED);
+    let pref = look(&t, Variant::Secondary, Size::Pref, Status::REST);
+    assert_eq!((pref.h, pref.text), (Some(PREF_CONTROL), FS_13));
+    let on = look(&t, Variant::Plain, Size::Default, Status::ON);
+    assert_eq!((on.bg, on.edge, on.fg), (t.accent_tint, t.accent, t.accent_hot));
+    assert_eq!(look(&t, Variant::Ghost, Size::Default, Status::FOCUS).shadow.len(), 2);
+    assert_eq!(look(&t, Variant::Danger, Size::Default, Status::DISABLED).bg, t.kbd_bg());
+}

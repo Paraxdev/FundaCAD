@@ -1,6 +1,7 @@
 //! FC1 components/ui/Toggle.vue: `.float-toggle`, `.ft-label`, `.ft-state` and `.ft-switch` in _float.scss, and
 //! the inspector's `.param-switch` in _inspector.scss as [`SwitchKind::Param`].
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
@@ -157,3 +158,7 @@ impl RenderOnce for Toggle {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "toggle_tests.rs"]
+mod tests;

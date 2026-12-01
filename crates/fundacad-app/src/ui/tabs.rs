@@ -109,3 +109,7 @@ impl RenderOnce for Tabs {
         div().id(id.clone()).flex().gap(px(S_4)).mx(px(S_1)).mb(px(S_2)).px(px(S_2)).children(tabs)
     }
 }
+
+#[cfg(test)]
+#[path = "tabs_tests.rs"]
+mod tests;

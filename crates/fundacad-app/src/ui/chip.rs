@@ -2,6 +2,7 @@
 //! [`Shape::Badge`] is `.home-badge` in _home.scss, each under the _glass.scss finish. A [`Tone`] recolours the
 //! text and edge for a status, as `.toast-error` and `.toast-warning` do.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;

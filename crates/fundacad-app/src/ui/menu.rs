@@ -1,6 +1,7 @@
 //! FC1 `.context-menu`, `.ctx-item`, `.ctx-label`, `.ctx-key`, `.ctx-caret`, `.ctx-item.danger` and `.ctx-sep` in
 //! _timeline.scss, with the _glass.scss finish on the menu and its rows.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::key_chip::parts;
@@ -155,3 +156,7 @@ impl RenderOnce for Menu {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "menu_tests.rs"]
+mod tests;

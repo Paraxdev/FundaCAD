@@ -1,6 +1,7 @@
 //! FC1 components/ui/IconButton.vue, `.icon-btn` and `.icon-btn-badge` in _float.scss with the _glass.scss finish,
 //! and `.float-card-close` / `.float-card-more` as the `card` size.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
@@ -59,6 +60,7 @@ impl OverFloat for Rgb {
 }
 
 /// `<IconButton icon title :active :badge :disabled />`.
+#[derive(IntoElement)]
 pub struct IconButton {
     ctl: Ctl,
     icon: SharedString,
@@ -132,9 +134,6 @@ impl RenderOnce for IconButton {
     }
 }
 
-impl IntoElement for IconButton {
-    type Element = Component<Self>;
-    fn into_element(self) -> Self::Element {
-        Component::new(self)
-    }
-}
+#[cfg(test)]
+#[path = "icon_button_tests.rs"]
+mod tests;

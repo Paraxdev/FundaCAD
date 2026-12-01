@@ -189,7 +189,7 @@ impl Fc1Colors for Theme {
     }
 }
 
-trait Wash {
+pub trait Wash {
     fn wash(&self, a: f32) -> Rgb;
 }
 
@@ -205,4 +205,4 @@ impl Wash for Theme {
 
 #[cfg(test)]
 #[path = "tokens_tests.rs"]
-mod tests;
+pub(crate) mod tests;
