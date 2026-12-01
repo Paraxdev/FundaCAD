@@ -213,11 +213,13 @@ impl StressMesh {
 pub struct StressDraw {
     pub mesh: Arc<StressMesh>,
     pub scale: f32,
+    /// The cap's colour, linear: the analysed body's [`super::paint::body_paint`], None for the bodies' grey.
+    pub paint: Option<[f32; 3]>,
 }
 
 impl PartialEq for StressDraw {
     fn eq(&self, o: &Self) -> bool {
-        Arc::ptr_eq(&self.mesh, &o.mesh) && self.scale == o.scale
+        Arc::ptr_eq(&self.mesh, &o.mesh) && self.scale == o.scale && self.paint == o.paint
     }
 }
 
@@ -330,6 +332,10 @@ impl Viewport {
     }
 
     pub(super) fn stress_draw(&self) -> Option<StressDraw> {
-        self.stress.shown.as_ref().map(|s| StressDraw { mesh: s.mesh.clone(), scale: s.pose() as f32 })
+        self.stress.shown.as_ref().map(|s| StressDraw {
+            mesh: s.mesh.clone(),
+            scale: s.pose() as f32,
+            paint: super::paint::linear(super::paint::body_paint(self.doc(), &s.body)),
+        })
     }
 }
