@@ -164,7 +164,7 @@ impl Camera {
     pub fn pan_to(&mut self, grab: Vec3, cursor: Vec2, size: Vec2) {
         let Some(at) = self.pixel(grab, size) else { return };
         let d = cursor - at;
-        let depth = if self.ortho_now() { self.distance } else { self.depth(grab) };
+        let depth = self.pan_depth(grab);
         if !(depth.is_finite() && depth > 0.0) {
             return;
         }
@@ -172,6 +172,15 @@ impl Camera {
         let view = self.view();
         let (right, up) = (view.row(0).truncate(), view.row(1).truncate());
         self.target += (-right * d.x + up * d.y) * per_pixel;
+    }
+
+    /// The depth a pan holding `grab` measures its pixels at, the target's in an orthographic view.
+    pub fn pan_depth(&self, grab: Vec3) -> f32 {
+        if self.ortho_now() {
+            self.distance
+        } else {
+            self.depth(grab)
+        }
     }
 
     /// The world size of one logical pixel at the orbit target, for a viewport `height` pixels tall.
