@@ -64,11 +64,6 @@ fn rgb_a(hex: u32, a: f32) -> Hsla {
     c
 }
 
-fn fmt(v: f64) -> String {
-    let s = format!("{:.2}", v);
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
 impl Viewport {
     /// S: the next click on an origin plane or a flat face starts a sketch there.
     pub fn begin_sketch(&mut self, cx: &mut Context<Self>) {
@@ -286,8 +281,12 @@ impl Viewport {
             return true;
         }
         if let Some(key) = self.dim_at(position) {
-            let value =
-                self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key)).map(|d| fmt(d.value));
+            let unit = crate::prefs::units::current();
+            let value = self
+                .sketch
+                .as_ref()
+                .and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
+                .map(|d| annot::typing_text(d.value, d.angle, unit));
             self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
             cx.notify();
             return true;
@@ -386,9 +385,18 @@ impl Viewport {
             "enter" => {
                 let (key, text) = (key.clone(), text.clone());
                 self.sketch_ui.typing = None;
-                let angle = key.contains("angle");
-                let kind = if angle { crate::inspector::Kind::Angle } else { crate::inspector::Kind::Length };
-                let r = crate::inspector::parse(kind, &text)
+                let unit = crate::prefs::units::current();
+                let Some(dim) = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
+                else {
+                    cx.notify();
+                    return;
+                };
+                if text.trim() == annot::typing_text(dim.value, dim.angle, unit) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                let r = annot::typed_value(&text, dim.angle, unit)
                     .and_then(|v| self.sketch.as_mut().ok_or_else(|| "no sketch".to_string())?.set_dim(&key, v));
                 match r {
                     Ok(label) => self.commit_sketch(label, cx),

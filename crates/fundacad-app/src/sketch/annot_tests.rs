@@ -1,6 +1,8 @@
 use glam::DVec2;
 
-use super::annot::{arrow, arrow_size, clear_shift, draw, fmt_dim, is_formula, pill_size, slide, Rect};
+use super::annot::{
+    arrow, arrow_size, clear_shift, draw, fmt_dim, is_formula, pill_size, slide, typed_value, typing_text, Rect,
+};
 use super::dims::{Dim, Look};
 use crate::prefs::units::Unit;
 
@@ -112,4 +114,20 @@ fn a_pill_grows_with_its_text() {
     assert!(pill_size("123 mm").x > pill_size("4 mm").x);
     assert_eq!(pill_size("4 mm").y, pill_size("fx: 40.5 mm").y);
     assert!(Rect { c: d(0., 0.), half: d(2., 2.) }.contains(d(2., -2.)));
+}
+
+#[test]
+fn a_length_typed_on_a_label_reads_in_the_display_unit_and_is_kept_in_mm() {
+    assert_eq!(typing_text(50.8, false, Unit::In), "2");
+    assert!((typed_value("3", false, Unit::In).unwrap() - 76.2).abs() < 1e-9);
+    assert!((typed_value("3 mm", false, Unit::In).unwrap() - 3.).abs() < 1e-9);
+    assert!((typed_value("4", false, Unit::Cm).unwrap() - 40.).abs() < 1e-9);
+}
+
+#[test]
+fn an_angle_typed_on_a_label_stays_in_degrees_whatever_the_unit() {
+    assert_eq!(typing_text(45., true, Unit::In), "45");
+    assert_eq!(typed_value("30", true, Unit::In), Ok(30.));
+    assert_eq!(typed_value("30°", true, Unit::In), Ok(30.));
+    assert!(typed_value("30 mm", true, Unit::In).is_err());
 }
