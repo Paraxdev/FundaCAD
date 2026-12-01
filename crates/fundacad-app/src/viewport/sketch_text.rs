@@ -2,6 +2,7 @@
 //! around it, a drag draws its box, a click on a text edits it, and the form's values preview live.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use glam::DVec2;
 use gpui::*;
@@ -31,7 +32,10 @@ pub(super) struct TextUi {
     asked: HashSet<String>,
     fonts: Vec<String>,
     fonts_asked: bool,
+    backoff: text::Backoff,
 }
+
+const FONTS: &str = "listFonts";
 
 fn field_text(v: f64) -> String {
     super::sketch_pattern::field_text(v)
@@ -171,20 +175,27 @@ impl Viewport {
     }
 
     fn text_fonts(&mut self, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.sketch_text.fonts_asked, true) {
+        if self.sketch_text.fonts_asked || !self.sketch_text.backoff.ready(FONTS, Instant::now()) {
             return;
         }
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
+        self.sketch_text.fonts_asked = true;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("listFonts", Map::new()) }).await;
-            let families: Vec<String> = answer
-                .ok()
-                .and_then(|m| m.get("families").and_then(Value::as_array).cloned())
-                .into_iter()
-                .flatten()
-                .filter_map(|f| f.as_str().map(str::to_string))
-                .collect();
-            let _ = this.update(cx, |v, _| v.sketch_text.fonts = families);
+            let families: Option<Vec<String>> = answer.ok().and_then(|m| {
+                let list = m.get("families")?.as_array()?;
+                Some(list.iter().filter_map(|f| f.as_str().map(str::to_string)).collect())
+            });
+            let _ = this.update(cx, |v, _| match families {
+                Some(families) => {
+                    v.sketch_text.backoff.ok(FONTS);
+                    v.sketch_text.fonts = families;
+                }
+                None => {
+                    v.sketch_text.fonts_asked = false;
+                    v.sketch_text.backoff.fail(FONTS, Instant::now());
+                }
+            });
         })
         .detach();
     }
@@ -212,9 +223,13 @@ impl Viewport {
         let wanted: Vec<Value> =
             e.entities.iter().filter(|x| x["type"] == "text").chain(preview.iter()).cloned().collect();
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
+        let now = Instant::now();
         for x in wanted {
             let key = text::cache_key(&x);
-            if self.sketch_text.cache.contains_key(&key) || !self.sketch_text.asked.insert(key.clone()) {
+            if self.sketch_text.cache.contains_key(&key)
+                || !self.sketch_text.backoff.ready(&key, now)
+                || !self.sketch_text.asked.insert(key.clone())
+            {
                 continue;
             }
             let mut fields = Map::new();
@@ -225,12 +240,23 @@ impl Viewport {
             let client = client.clone();
             cx.spawn(async move |this, cx| {
                 let answer = cx.background_spawn(async move { client.request("tessellateText", fields) }).await;
-                let polys = answer.map(|m| text::outlines(&Value::Object(m))).unwrap_or_default();
-                let _ = this.update(cx, |v, cx| {
+                let polys = answer.map(|m| text::outlines(&Value::Object(m)));
+                let wait = this.update(cx, |v, cx| {
                     v.sketch_text.asked.remove(&key);
-                    v.sketch_text.cache.insert(key, polys);
-                    cx.notify();
+                    match polys {
+                        Ok(polys) => {
+                            v.sketch_text.backoff.ok(&key);
+                            v.sketch_text.cache.insert(key, polys);
+                            cx.notify();
+                            None
+                        }
+                        Err(_) => Some(v.sketch_text.backoff.fail(&key, Instant::now())),
+                    }
                 });
+                if let Ok(Some(wait)) = wait {
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
             })
             .detach();
         }

@@ -122,3 +122,22 @@ fn the_font_chip_walks_the_families_then_back_to_default() {
     assert_eq!(next_font(Some("gone"), &fonts), None);
     assert_eq!(next_font(None, &[]), None);
 }
+
+#[test]
+fn a_failed_ask_waits_longer_each_time_and_clears_on_success() {
+    let mut b = Backoff::default();
+    let t0 = std::time::Instant::now();
+    assert!(b.ready("k", t0));
+    assert_eq!(b.fail("k", t0).as_millis(), 500);
+    assert!(!b.ready("k", t0));
+    assert!(b.ready("other", t0));
+    let t1 = t0 + std::time::Duration::from_millis(500);
+    assert!(b.ready("k", t1));
+    assert_eq!(b.fail("k", t1).as_millis(), 1000);
+    for _ in 0..20 {
+        b.fail("k", t1);
+    }
+    assert_eq!(b.fail("k", t1).as_secs(), 30);
+    b.ok("k");
+    assert!(b.ready("k", t1));
+}
