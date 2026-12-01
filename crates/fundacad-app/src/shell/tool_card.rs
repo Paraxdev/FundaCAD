@@ -252,7 +252,6 @@ impl Shell {
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
-        let gizmo = v.gizmo_prompt().filter(|_| arm.is_none());
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
         let rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, primary: bool| {
@@ -283,22 +282,18 @@ impl Shell {
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.clone()))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("mirror.escCancel")));
         let picking = arm.as_ref().map(|a| {
-            let line = prompt(a);
-            let key = SharedString::from(format!("tool-prompt:{line}"));
-            let head = div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(S_2))
-                .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.accent).child(line))
-                .child(div().flex_none().flex().items_center().gap(px(S_1)).child(self.clear_all(t, has, cx)).when(
+            // The pick's line is in the prompt pill, the card keeps what acts on the picks.
+            let key = SharedString::from(format!("tool-prompt:{}", prompt(a)));
+            let head = div().flex().items_center().justify_end().gap(px(S_2)).child(
+                div().flex_none().flex().items_center().gap(px(S_1)).child(self.clear_all(t, has, cx)).when(
                     a.many,
                     |d| {
                         d.child(button("common.done", false).on_click(cx.listener(|this, _, _, cx| {
                             this.viewport.update(cx, |v, cx| v.set_arm(None, cx));
                         })))
                     },
-                ));
+                ),
+            );
             // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
             let list = listed.map(|rows| {
                 div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
@@ -344,7 +339,6 @@ impl Shell {
             .gap(px(S_2))
             .occlude()
             .child(head)
-            .children(gizmo.map(|line| text(t, FS_SMALL).text_color(t.text_mute).child(line)))
             .children(picking)
             .children(rows)
             .child(foot);
