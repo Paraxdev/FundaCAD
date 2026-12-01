@@ -26,7 +26,7 @@ impl Viewport {
         }
         let does = crate::plugins::navigation::press(button, &e.modifiers);
         match does {
-            Some(Does::Gesture) => self.right.down_gesture(e.position),
+            Some(Does::Gesture) => self.right.down_gesture(e.position, button),
             _ if button == MouseButton::Right => self.right.down(e.position),
             _ => {}
         }
@@ -55,8 +55,8 @@ impl Viewport {
         true
     }
 
-    pub(super) fn gesture_up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        let ended = self.right.gesture_up();
+    pub(super) fn gesture_up(&mut self, button: MouseButton, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let ended = self.right.gesture_up(button);
         if ended {
             cx.emit(CanvasGesture::Release(at));
         }

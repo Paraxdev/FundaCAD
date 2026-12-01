@@ -33,6 +33,9 @@ pub fn run(
         loop {
             if busy {
                 cx.background_executor().timer(FRAME).await;
+            } else if wake.is_closed() {
+                cx.background_executor().timer(IDLE).await;
+                last = Instant::now() - FRAME;
             } else {
                 either(wake.recv(), cx.background_executor().timer(IDLE)).await;
                 last = Instant::now() - FRAME;

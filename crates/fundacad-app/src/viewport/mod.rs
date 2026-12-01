@@ -1165,7 +1165,7 @@ impl Render for Viewport {
                     this.nav_release(MouseButton::Right);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
-                    if !this.gesture_up(e.position, cx) {
+                    if !this.gesture_up(MouseButton::Right, e.position, cx) {
                         this.right_up(e.position, cx);
                     }
                 }),
@@ -1176,7 +1176,9 @@ impl Render for Viewport {
                     this.nav_release(MouseButton::Middle);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
-                    this.gesture_up(e.position, cx);
+                    if !this.gesture_up(MouseButton::Middle, e.position, cx) {
+                        this.right.up(e.position, MouseButton::Middle);
+                    }
                 }),
             )
             .on_mouse_up_out(
