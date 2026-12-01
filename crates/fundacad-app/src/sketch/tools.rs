@@ -87,6 +87,16 @@ impl Editor {
         }
     }
 
+    /// A tool's command: its key pressed again while Arc is armed toggles the tangent arc, as in FundaCAD 1, a rail
+    /// button or palette row only arms.
+    pub fn arm_command(&mut self, tool: Tool, keyed: bool) {
+        if keyed && tool == Tool::Arc && self.tool == Tool::Arc {
+            self.toggle_tangent_arc();
+        } else {
+            self.arm(tool);
+        }
+    }
+
     /// FundaCAD 1's prompt for what the tool wants now.
     pub fn prompt(&self) -> String {
         if self.offset.is_some() {
