@@ -55,6 +55,9 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a draft's pull axis.
 fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) -> bool {
+    if v.mirroring() {
+        return v.mirror_key(key, cx);
+    }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
     let Some(new) = tools::press(&f, key, &v.shown_bodies()) else { return false };
@@ -233,6 +236,9 @@ impl Shell {
 
     pub(super) fn tool_card(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let v = self.viewport.read(cx);
+        if let Some(view) = v.mirror_view() {
+            return Some(self.mirror_panel(t, view, cx));
+        }
         let s = v.running()?;
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));

@@ -318,3 +318,12 @@ fn a_waiting_datum_plane_takes_a_face_a_world_plane_or_a_datum_plane() {
     assert_eq!(last(&now), json!({"type": "datumPlane", "offset": 10.0, "name": "Offset plane", "plane": "YZ"}));
     assert!(r.finish(&mut now, true).unwrap().is_some());
 }
+
+#[test]
+fn a_body_picked_into_a_mirror_names_its_plane() {
+    let mut d = doc(json!({"features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "mirror", "plane": "YZ"}]}));
+    after_pick(&mut d, "f2", "bodies", &Pick::Body { body: "f1".into() });
+    assert_eq!(last(&d)["plane"], json!({"name": "YZ"}));
+    assert_eq!(then(&d, "f2", "plane"), Some("bodies"));
+    assert_eq!(then(&d, "f2", "bodies"), None);
+}

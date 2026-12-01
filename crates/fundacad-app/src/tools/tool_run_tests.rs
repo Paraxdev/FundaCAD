@@ -198,3 +198,19 @@ fn an_offered_pick_ends_on_a_click_and_a_plain_arm_does_not_settle() {
     r.settle(&mut d);
     assert_eq!(r.arm, Some(PLANE));
 }
+
+#[test]
+fn a_mirror_plane_click_is_remembered_and_hands_the_clicks_back_to_objects() {
+    let before = doc(json!({"features": [{"id": "f1", "type": "box"}]}));
+    let mut d = before.clone();
+    crate::tools::insert(&mut d, json!({"id": "f2", "type": "mirror", "plane": {"name": "XY"}, "bodies": ["f1"]}))
+        .unwrap();
+    let mut r =
+        Run::new(before, "Mirror".into(), "Add Mirror 1".into(), "f2".into(), vec![crate::tools::MIRROR_BODIES]);
+    r.offer(&mut d, crate::tools::PLANE_PICK);
+    assert!(r.picked.is_empty());
+    r.pick(&mut d, json!({"name": "YZ"}), None).unwrap();
+    assert_eq!(r.picked, vec!["plane"]);
+    assert_eq!(r.arm, Some(crate::tools::MIRROR_BODIES));
+    assert_eq!(crate::tools::feature(&d, "f2").unwrap()["plane"], json!({"name": "YZ"}));
+}
