@@ -5,6 +5,7 @@
 pub mod areas;
 pub mod curves;
 pub mod dims;
+pub mod draw;
 pub mod escape;
 pub mod glyphs;
 pub mod grid;
@@ -42,6 +43,14 @@ pub enum Tool {
     Circle,
     Arc,
     Polygon,
+    Spline,
+    Bspline,
+    Point,
+    Slot,
+    CenterRectangle,
+    Rectangle3,
+    Circle2,
+    Circle3,
     Dimension,
     /// A constraint pick tool, by its .funda type.
     Constrain(&'static str),
@@ -68,6 +77,14 @@ impl Tool {
             Tool::Circle => "circle",
             Tool::Arc => "arc",
             Tool::Polygon => "polygon",
+            Tool::Spline => "spline",
+            Tool::Bspline => "bspline",
+            Tool::Point => "point",
+            Tool::Slot => "slot",
+            Tool::CenterRectangle => "centerRectangle",
+            Tool::Rectangle3 => "rectangle3",
+            Tool::Circle2 => "circle2",
+            Tool::Circle3 => "circle3",
             Tool::Dimension => "dimension",
             Tool::Constrain(kind) => kind,
             Tool::Trim => "trim",
@@ -129,6 +146,14 @@ impl Tool {
             Tool::Circle => "tool.circle",
             Tool::Arc => "tool.arc",
             Tool::Polygon => "tool.polygon",
+            Tool::Spline => "tool.spline",
+            Tool::Bspline => "tool.bspline",
+            Tool::Point => "tool.point",
+            Tool::Slot => "tool.slot",
+            Tool::CenterRectangle => "tool.centerRectangle",
+            Tool::Rectangle3 => "tool.rectangle3",
+            Tool::Circle2 => "tool.circle2",
+            Tool::Circle3 => "tool.circle3",
             Tool::Dimension => "tool.dimension",
             Tool::Constrain(kind) => return crate::i18n::t(&format!("tool.{kind}")),
             Tool::Trim => "tool.trim",
@@ -176,6 +201,10 @@ pub struct Editor {
     pub selected: Vec<String>,
     pub drag: Option<Drag>,
     pub polygon_sides: u32,
+    /// The Arc tool's tangent mode, A again while it is armed.
+    pub tangent_arc: bool,
+    /// The pick tolerance in mm at the last hover.
+    pub pick_tol: f64,
     /// The palette's Snap switch, which FundaCAD 1 aims at the grid lattice only.
     pub snap_grid: bool,
     /// New dimensions measure instead of drive.
@@ -258,12 +287,17 @@ pub fn add_sketch(doc: &mut Map<String, Value>, mut plane: Value) -> Result<Stri
     Ok(id)
 }
 
-fn polygon_points(e: &Value, params: &HashMap<String, f64>) -> Option<Vec<DVec2>> {
+/// The outline of a polygon or a slot, the closed shapes that never reach the solver.
+pub fn polygon_points(e: &Value, params: &HashMap<String, f64>) -> Option<Vec<DVec2>> {
     let n = |k: &str| match e.get(k)? {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => params.get(s).copied(),
         _ => None,
     };
+    if e.get("type").and_then(Value::as_str) == Some("slot") {
+        let (a, b) = (DVec2::new(n("x1")?, n("y1")?), DVec2::new(n("x2")?, n("y2")?));
+        return Some(draw::slot_outline(a, b, n("width")?));
+    }
     let (x, y, r, sides, angle) = (n("x")?, n("y")?, n("radius")?, n("sides")?, n("angle").unwrap_or(0.0));
     let k = (sides.round() as usize).max(3);
     Some(
@@ -303,6 +337,8 @@ impl Editor {
             selected: Vec::new(),
             drag: None,
             polygon_sides: 6,
+            tangent_arc: false,
+            pick_tol: snap::PIXEL_TOL,
             snap_grid: true,
             reference: false,
             first: None,
@@ -370,7 +406,7 @@ impl Editor {
     pub fn polygons(&self) -> Vec<(String, Vec<DVec2>)> {
         self.entities
             .iter()
-            .filter(|e| e.get("type").and_then(Value::as_str) == Some("polygon"))
+            .filter(|e| matches!(e.get("type").and_then(Value::as_str), Some("polygon" | "slot")))
             .filter_map(|e| Some((e.get("id")?.as_str()?.to_string(), polygon_points(e, &self.params)?)))
             .collect()
     }
@@ -389,6 +425,9 @@ impl Editor {
     }
 
     pub fn set_tool(&mut self, tool: Tool) {
+        if tool != self.tool {
+            self.tangent_arc = false;
+        }
         self.tool = tool;
         self.clicks.clear();
         self.first = None;
@@ -439,6 +478,7 @@ impl Editor {
     }
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
+        self.pick_tol = snap::PIXEL_TOL / px_per_mm;
         self.cursor = Some(
             if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
                 || (self.tool.modifies() && !self.tool.transforms())
@@ -480,6 +520,9 @@ impl Editor {
     pub fn preview(&self) -> Option<Value> {
         let end = self.cursor.as_ref()?.p;
         let a = self.clicks.first()?.p;
+        if let Some(pv) = self.draw_preview(a, end) {
+            return pv;
+        }
         Some(match (self.tool, self.clicks.len()) {
             (Tool::Line, _) => {
                 let b = snap::axis_of(a, end).map_or(end, |(_, b)| b);
@@ -513,6 +556,9 @@ impl Editor {
     pub fn click_with(&mut self, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
         self.hover(raw, px_per_mm);
         let at = self.cursor.clone()?;
+        if let Some(r) = self.draw_click(at.clone()) {
+            return r;
+        }
         match self.tool {
             Tool::Select => {
                 let hit = self.nearest(raw, snap::PIXEL_TOL / px_per_mm);
@@ -638,6 +684,7 @@ impl Editor {
                 self.relate(&id, 1, &b);
                 self.finish(&id)
             }
+            _ => None,
         }
     }
 

@@ -1,0 +1,286 @@
+use glam::DVec2;
+use serde_json::{json, Value};
+
+use super::*;
+use crate::sketch::{add_sketch, Editor, Tool};
+
+const PPM: f64 = 10.0;
+
+fn editor(shapes: Value) -> Editor {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    add_sketch(&mut d, json!("XY")).unwrap();
+    let mut e = Editor::open(&d, "sketch1").unwrap();
+    e.entities = shapes.as_array().unwrap().clone();
+    e.resolve(false);
+    e.snap_grid = false;
+    e
+}
+
+fn norm(v: &Value) -> Value {
+    match v {
+        Value::Number(n) => json!(n.as_f64().unwrap()),
+        Value::Array(a) => Value::Array(a.iter().map(norm).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), norm(v))).collect()),
+        _ => v.clone(),
+    }
+}
+
+fn shapes(e: &Editor) -> Value {
+    norm(&json!(e.entities))
+}
+
+fn p(x: f64, y: f64) -> DVec2 {
+    DVec2::new(x, y)
+}
+
+fn near(a: DVec2, b: DVec2) -> bool {
+    a.distance(b) < 1e-9
+}
+
+fn drawn(tool: Tool, clicks: &[(f64, f64)]) -> Editor {
+    let mut e = editor(json!([]));
+    e.arm(tool);
+    for (i, &(x, y)) in clicks.iter().enumerate() {
+        let label = e.click(p(x, y), PPM);
+        assert_eq!(label.is_some(), i + 1 == clicks.len(), "click {i} of {tool:?}");
+    }
+    e
+}
+
+#[test]
+fn a_centre_rectangle_is_twice_the_centre_to_corner_span() {
+    assert_eq!(center_rect(p(1.0, 2.0), p(4.0, -2.0)), p(6.0, 8.0));
+}
+
+#[test]
+fn a_three_point_rectangle_stands_on_its_first_edge_towards_the_third_click() {
+    let (c, w, h, ang) = rect3(p(0.0, 0.0), p(0.0, 10.0), p(-4.0, 3.0)).unwrap();
+    assert!(near(c, p(-2.0, 5.0)));
+    assert_eq!((w, h, ang), (10.0, 4.0, 90.0));
+    assert!(rect3(p(0.0, 0.0), p(10.0, 0.0), p(5.0, 0.0)).is_none());
+    assert!(rect3(p(1.0, 1.0), p(1.0, 1.0), p(5.0, 3.0)).is_none());
+}
+
+#[test]
+fn the_two_and_three_point_circles_pass_through_their_clicks() {
+    assert_eq!(circle2(p(0.0, 0.0), p(10.0, 0.0)), (p(5.0, 0.0), 5.0));
+    let (c, r) = circle3(p(-5.0, 0.0), p(5.0, 0.0), p(0.0, 5.0)).unwrap();
+    assert!(near(c, p(0.0, 0.0)) && (r - 5.0).abs() < 1e-9);
+    assert!(circle3(p(0.0, 0.0), p(1.0, 1.0), p(2.0, 2.0)).is_none());
+}
+
+#[test]
+fn a_slot_is_as_wide_as_twice_the_cursor_off_its_axis_and_at_least_a_millimetre() {
+    assert_eq!(slot_half(p(0.0, 0.0), p(10.0, 0.0), p(3.0, -2.0)), 2.0);
+    assert_eq!(slot_half(p(0.0, 0.0), p(10.0, 0.0), p(3.0, 0.1)), 0.5);
+    let o = slot_outline(p(0.0, 0.0), p(10.0, 0.0), 4.0);
+    assert!(near(o[0], p(10.0, -2.0)) && near(*o.last().unwrap(), p(0.0, -2.0)));
+    assert!(o.iter().all(|q| q.x >= -2.0 - 1e-9 && q.x <= 12.0 + 1e-9 && q.y.abs() <= 2.0 + 1e-9));
+}
+
+#[test]
+fn a_spline_passes_through_its_fit_points() {
+    let pts = [p(0.0, 0.0), p(5.0, 5.0), p(10.0, 0.0)];
+    let line = spline_polyline(&pts);
+    assert!(pts.iter().all(|q| line.iter().any(|l| near(*l, *q))));
+    assert_eq!(spline_polyline(&pts[..2]), pts[..2].to_vec());
+}
+
+#[test]
+fn a_tangent_arc_leaves_its_start_along_the_direction_given() {
+    let m = tangent_arc_mid(p(0.0, 0.0), p(1.0, 0.0), p(10.0, 10.0)).unwrap();
+    assert!(near(m, p(10.0 * std::f64::consts::FRAC_1_SQRT_2, 10.0 - 10.0 * std::f64::consts::FRAC_1_SQRT_2)));
+    assert!(tangent_arc_mid(p(0.0, 0.0), p(1.0, 0.0), p(10.0, 0.0)).is_none());
+}
+
+#[test]
+fn a_line_and_an_arc_are_left_into_the_curve() {
+    let l = Entity::Line { id: "l".into(), x1: 0.0, y1: 0.0, x2: 10.0, y2: 0.0 };
+    assert_eq!(leave_direction(&l, 1), Some(p(-1.0, 0.0)));
+    let a = Entity::Arc {
+        id: "a".into(),
+        x1: 10.0,
+        y1: 0.0,
+        x2: 0.0,
+        y2: 10.0,
+        mx: 7.0710678118654755,
+        my: 7.0710678118654755,
+    };
+    assert!(near(leave_direction(&a, 0).unwrap(), p(0.0, 1.0)));
+    assert!(near(leave_direction(&a, 1).unwrap(), p(1.0, 0.0)));
+}
+
+#[test]
+fn the_rectangle_variants_write_one_rectangle() {
+    let e = drawn(Tool::CenterRectangle, &[(10.0, 10.0), (13.0, 12.0)]);
+    assert_eq!(
+        shapes(&e),
+        json!([json!({"id": "rect1", "type": "rectangle", "x": 10.0, "y": 10.0, "width": 6.0, "height": 4.0})])
+    );
+    let e = drawn(Tool::Rectangle3, &[(0.0, 0.0), (10.0, 0.0), (3.0, 4.0)]);
+    assert_eq!(
+        shapes(&e),
+        json!([json!({"id": "rect1", "type": "rectangle", "x": 5.0, "y": 2.0, "width": 10.0, "height": 4.0})])
+    );
+    let e = drawn(Tool::Rectangle3, &[(0.0, 0.0), (0.0, 10.0), (-4.0, 3.0)]);
+    assert_eq!(e.entities[0]["angle"].as_f64(), Some(90.0));
+    assert!(e.constraints.is_empty());
+}
+
+#[test]
+fn the_circle_variants_write_one_circle() {
+    let e = drawn(Tool::Circle2, &[(0.0, 0.0), (10.0, 0.0)]);
+    assert_eq!(shapes(&e), json!([json!({"id": "circle1", "type": "circle", "x": 5.0, "y": 0.0, "radius": 5.0})]));
+    let e = drawn(Tool::Circle3, &[(-5.0, 0.0), (5.0, 0.0), (0.0, 5.0)]);
+    assert_eq!(shapes(&e), json!([json!({"id": "circle1", "type": "circle", "x": 0.0, "y": 0.0, "radius": 5.0})]));
+}
+
+#[test]
+fn three_points_in_line_make_no_circle() {
+    let mut e = editor(json!([]));
+    e.arm(Tool::Circle3);
+    for x in [0.0, 5.0, 10.0] {
+        assert_eq!(e.click(p(x, 0.0), PPM), None);
+    }
+    assert!(e.entities.is_empty() && e.clicks.is_empty());
+}
+
+#[test]
+fn a_point_is_one_click() {
+    let e = drawn(Tool::Point, &[(3.0, 4.0)]);
+    assert_eq!(shapes(&e), json!([json!({"id": "point1", "type": "point", "x": 3.0, "y": 4.0})]));
+}
+
+#[test]
+fn a_slot_is_two_centres_and_a_width() {
+    let e = drawn(Tool::Slot, &[(0.0, 0.0), (20.0, 0.0), (5.0, 3.0)]);
+    assert_eq!(
+        shapes(&e),
+        json!([json!({"id": "slot1", "type": "slot", "x1": 0.0, "y1": 0.0, "x2": 20.0, "y2": 0.0, "width": 6.0})])
+    );
+    assert_eq!(e.polygons()[0].0, "slot1");
+}
+
+#[test]
+fn the_slot_previews_its_axis_then_itself() {
+    let mut e = editor(json!([]));
+    e.arm(Tool::Slot);
+    e.click(p(0.0, 0.0), PPM);
+    e.hover(p(10.0, 0.0), PPM);
+    assert_eq!(e.preview().unwrap()["type"], "line");
+    e.click(p(10.0, 0.0), PPM);
+    e.hover(p(5.0, 2.0), PPM);
+    assert_eq!(e.preview().unwrap()["width"], json!(4.0));
+}
+
+#[test]
+fn a_spline_takes_fit_points_until_the_last_is_clicked_again() {
+    let e = drawn(Tool::Spline, &[(0.0, 0.0), (10.0, 5.0), (20.0, 0.0), (20.0, 0.0)]);
+    assert_eq!(
+        shapes(&e),
+        json!([
+            json!({"id": "spline1", "type": "spline", "points": [{"x": 0.0, "y": 0.0}, {"x": 10.0, "y": 5.0}, {"x": 20.0, "y": 0.0}]})
+        ])
+    );
+}
+
+#[test]
+fn enter_ends_a_spline_and_one_point_is_not_one() {
+    let mut e = editor(json!([]));
+    e.arm(Tool::Spline);
+    e.click(p(0.0, 0.0), PPM);
+    assert_eq!(e.finish_curve(false), None);
+    assert!(e.entities.is_empty());
+    e.click(p(0.0, 0.0), PPM);
+    e.click(p(9.0, 3.0), PPM);
+    assert!(e.finish_curve(false).is_some());
+    assert_eq!(e.entities[0]["points"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_control_point_spline_closes_on_its_first_pole_and_is_left_selected() {
+    let e = drawn(Tool::Bspline, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.2, 0.1)]);
+    assert_eq!(e.entities[0]["type"], "bspline");
+    assert_eq!(e.entities[0]["closed"], json!(true));
+    assert_eq!(e.entities[0]["poles"].as_array().unwrap().len(), 3);
+    assert_eq!(e.selected, ["bspline1"]);
+    let e = drawn(Tool::Bspline, &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (10.0, 10.0)]);
+    assert_eq!(e.entities[0].get("closed"), None);
+}
+
+#[test]
+fn the_control_point_preview_shuts_when_the_cursor_is_on_the_first_pole() {
+    let mut e = editor(json!([]));
+    e.arm(Tool::Bspline);
+    for q in [p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0)] {
+        e.click(q, PPM);
+    }
+    e.hover(p(0.1, 0.0), PPM);
+    let pv = e.preview().unwrap();
+    assert_eq!((pv["closed"].clone(), pv["poles"].as_array().unwrap().len()), (json!(true), 3));
+}
+
+fn line_to_ten() -> Value {
+    json!([{"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0}])
+}
+
+#[test]
+fn a_tangent_arc_from_a_line_end_carries_on_tangent_and_coincident() {
+    let mut e = editor(line_to_ten());
+    e.arm(Tool::Arc);
+    e.toggle_tangent_arc();
+    assert_eq!(e.prompt(), crate::i18n::t("sketch.mode.tangentArc"));
+    assert_eq!(e.click(p(10.0, 0.0), PPM), None);
+    e.hover(p(20.0, 10.0), PPM);
+    assert_eq!(e.preview().unwrap()["type"], "arc");
+    assert!(e.click(p(20.0, 10.0), PPM).is_some());
+    let arc = &e.entities[1];
+    assert_eq!((arc["x2"].as_f64(), arc["y2"].as_f64()), (Some(20.0), Some(10.0)));
+    let m = p(arc["mx"].as_f64().unwrap(), arc["my"].as_f64().unwrap());
+    assert!(m.distance(p(10.0, 10.0)) - 10.0 < 1e-3);
+    assert!(e.constraints.iter().any(|c| c["type"] == "tangent2" && c["a"] == "arc1" && c["b"] == "l1"));
+    assert!(e.constraints.iter().any(|c| c["type"] == "coincident" && c["e1"] == "arc1" && c["e2"] == "l1"));
+}
+
+#[test]
+fn a_tangent_arc_straight_ahead_is_refused_and_one_off_a_line_is_a_plain_arc() {
+    let mut e = editor(line_to_ten());
+    e.arm(Tool::Arc);
+    e.toggle_tangent_arc();
+    e.click(p(10.0, 0.0), PPM);
+    assert_eq!(e.click(p(20.0, 0.0), PPM), None);
+    assert!(e.notice.is_some() && e.entities.len() == 1 && e.clicks.len() == 1);
+    let mut e = editor(line_to_ten());
+    e.arm(Tool::Arc);
+    e.toggle_tangent_arc();
+    e.click(p(30.0, 30.0), PPM);
+    assert_eq!(e.click(p(40.0, 30.0), PPM), None);
+    assert_eq!(e.clicks.len(), 2);
+}
+
+#[test]
+fn another_tool_turns_the_tangent_arc_off() {
+    let mut e = editor(json!([]));
+    e.arm(Tool::Arc);
+    e.toggle_tangent_arc();
+    e.arm(Tool::Line);
+    e.arm(Tool::Arc);
+    assert!(!e.tangent_arc);
+}
+
+#[test]
+fn every_new_tool_has_its_rail_action_and_fundacad_1_prompt() {
+    for (tool, action) in [
+        (Tool::Spline, "spline"),
+        (Tool::Bspline, "bspline"),
+        (Tool::Point, "point"),
+        (Tool::Slot, "slot"),
+        (Tool::CenterRectangle, "centerRectangle"),
+        (Tool::Rectangle3, "rectangle3"),
+        (Tool::Circle2, "circle2"),
+        (Tool::Circle3, "circle3"),
+    ] {
+        assert_eq!(tool.action(), Some(action));
+        assert_ne!(tool.prompt(), format!("sketch.hint.{action}"));
+    }
+}

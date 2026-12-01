@@ -356,6 +356,8 @@ impl Viewport {
                 e.entry_key(k, event.keystroke.key_char.as_deref())
             } else if e.tool == Tool::Mirror && matches!(k, "enter" | "tab") {
                 e.mirror_key(k)
+            } else if matches!(e.tool, Tool::Spline | Tool::Bspline) && k == "enter" && !e.clicks.is_empty() {
+                e.finish_curve(false)
             } else {
                 return;
             };
@@ -895,6 +897,11 @@ impl Viewport {
             if let Some(pts) = closed_or_path(x) {
                 line(&pts, &plane, 2.0, rgb(color_of(id)).into(), e.is_construction(id), window);
             }
+            if let fundacad_sketch::Entity::Point { x, y, .. } = x {
+                if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
+                    window.paint_quad(gpui::fill(Bounds::centered_at(c, size(px(6.), px(6.))), rgb(color_of(id))));
+                }
+            }
         }
         for (id, mut pts) in e.polygons() {
             pts.push(pts[0]);
@@ -939,9 +946,21 @@ fn closed_or_path(x: &fundacad_sketch::Entity) -> Option<Vec<DVec2>> {
             o
         })
         .or_else(|| crate::sketch::regions::path(x))
+        .or_else(|| match x {
+            fundacad_sketch::Entity::Spline { points, .. } => Some(crate::sketch::draw::spline_polyline(
+                &points.iter().map(|p| DVec2::new(p.x, p.y)).collect::<Vec<_>>(),
+            )),
+            fundacad_sketch::Entity::Bspline { .. } => crate::sketch::curves::pick_path(x),
+            _ => None,
+        })
 }
 
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
+    if pv["type"] == "slot" {
+        let mut pts = crate::sketch::polygon_points(&pv, params)?;
+        pts.push(pts[0]);
+        return Some(pts);
+    }
     if pv["type"] == "polygon" {
         let n = pv["sides"].as_u64().unwrap_or(6) as usize;
         let (c, r, a) =
@@ -973,6 +992,14 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("circle", "tool.circle", Tool::Circle),
         ("arc", "tool.arc", Tool::Arc),
         ("polygon", "tool.polygon", Tool::Polygon),
+        ("spline", "tool.spline", Tool::Spline),
+        ("bspline", "tool.bspline", Tool::Bspline),
+        ("point", "tool.point", Tool::Point),
+        ("slot", "tool.slot", Tool::Slot),
+        ("centerRectangle", "tool.centerRectangle", Tool::CenterRectangle),
+        ("rectangle3", "tool.rectangle3", Tool::Rectangle3),
+        ("circle2", "tool.circle2", Tool::Circle2),
+        ("circle3", "tool.circle3", Tool::Circle3),
         ("dimension", "tool.dimension", Tool::Dimension),
         ("trim", "tool.trim", Tool::Trim),
         ("offset", "tool.offset", Tool::Offset),
@@ -994,7 +1021,11 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
                     v.new_sketch(json!("XY"), cx);
                 }
                 v.sketch_do(cx, |e| {
-                    e.arm(tool);
+                    if tool == Tool::Arc && e.tool == Tool::Arc {
+                        e.toggle_tangent_arc();
+                    } else {
+                        e.arm(tool);
+                    }
                     None
                 });
             })
