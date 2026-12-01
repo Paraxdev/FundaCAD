@@ -86,6 +86,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
         item(cx, "export").label_more(),
         item(cx, "check-links"),
     ];
+    file.extend(plugin_rows(cx, &["import-onshape"]));
     file.extend(plugin_rows(cx, &["open-in-slicer", "send-to-printer", "printer-camera"]));
     let mut edit = vec![
         item(cx, "undo"),

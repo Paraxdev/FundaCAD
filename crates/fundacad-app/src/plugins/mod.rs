@@ -8,6 +8,7 @@ pub mod gamepad;
 pub mod manager;
 pub mod manifest;
 pub mod navigation;
+mod onshape;
 mod printing;
 mod screws;
 pub mod spacemouse;
@@ -54,6 +55,7 @@ pub struct Native {
 
 const NATIVES: &[Native] = &[
     extra_params::NATIVE,
+    onshape::NATIVE,
     printing::NATIVE,
     screws::NATIVE,
     texture::NATIVE,
@@ -248,12 +250,16 @@ pub struct MenuRow {
 /// What a body is made of, by the features that own its faces, to the rows a plugin offers for it.
 type BodyMenu = Rc<dyn Fn(&Doc, &[String], &mut App) -> Vec<MenuRow>>;
 
+/// What a plugin shows under its row in Preferences, Plugins, as FundaCAD 1's contributed settings.
+type Settings = Rc<dyn Fn(&crate::theme::Theme, &mut App) -> AnyElement>;
+
 #[derive(Default)]
 struct Host {
     found: Vec<Found>,
     off: BTreeSet<String>,
     views: Vec<AnyView>,
     body_menus: Vec<(&'static str, BodyMenu)>,
+    settings: Vec<(&'static str, Settings)>,
 }
 
 impl Global for Host {}
@@ -325,6 +331,20 @@ pub fn add_body_menu(
     cx.default_global::<Host>().body_menus.push((plugin, Rc::new(f)));
 }
 
+pub fn add_settings(
+    cx: &mut App,
+    plugin: &'static str,
+    f: impl Fn(&crate::theme::Theme, &mut App) -> AnyElement + 'static,
+) {
+    cx.default_global::<Host>().settings.push((plugin, Rc::new(f)));
+}
+
+/// The settings `plugin` adds under its row, while it is on.
+pub fn settings(cx: &mut App, plugin: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
+    let f = cx.try_global::<Host>()?.settings.iter().find(|(p, _)| manifest::same_id(p, plugin))?.1.clone();
+    enabled(cx, plugin).then(|| f(t, cx))
+}
+
 /// The rows the running plugins add to the menu of a body whose faces `owners` made.
 #[allow(dead_code, reason = "the items menu of fc2/commands calls it")]
 pub fn body_menu(cx: &mut App, doc: &Doc, owners: &[String]) -> Vec<MenuRow> {
@@ -337,6 +357,13 @@ pub fn body_menu(cx: &mut App, doc: &Doc, owners: &[String]) -> Vec<MenuRow> {
 /// Finds the plugins, settles what is on, tells the engine and installs every native one.
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let natives: Vec<&str> = NATIVES.iter().map(|n| n.manifest).collect();
+    if crate::safe_mode::active().is_some() {
+        // Off rather than missing, so the rail tools and commands they would add stay hidden.
+        let off = discover(&[], &natives).into_iter().map(|f| f.manifest.id).collect();
+        cx.set_global(Host { off, ..Default::default() });
+        manager::install(window, cx);
+        return;
+    }
     let found = discover(&roots(), &natives);
     let disabled: Vec<String> = crate::settings::get(cx, DISABLED_KEY).unwrap_or_default();
     let seen: Vec<String> = crate::settings::get(cx, SEEN_KEY).unwrap_or_default();
@@ -363,6 +390,10 @@ pub fn views(cx: &App) -> Vec<AnyView> {
 
 /// Points a release engine at the user's plugins when nothing else names a folder, as the debug one reads the checkout.
 pub fn worker(cmd: WorkerCommand) -> WorkerCommand {
+    if crate::safe_mode::active().is_some() {
+        // Empty rather than unset: one inherited from the shell would load them.
+        return cmd.env(PLUGIN_DIR_ENV, "");
+    }
     if std::env::var_os(PLUGIN_DIR_ENV).is_some_and(|d| !d.is_empty()) {
         return cmd;
     }

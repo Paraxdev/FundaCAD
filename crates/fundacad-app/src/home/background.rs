@@ -98,7 +98,7 @@ impl StoreError {
 
 /// Copies the picture into the settings folder, see `store_image_in`.
 pub fn store_image(src: &Path) -> Result<PathBuf, StoreError> {
-    let dir = crate::settings::config_dir().ok_or(StoreError::NotSaved)?;
+    let dir = crate::settings::user_dir().ok_or(StoreError::NotSaved)?;
     store_image_in(&dir, src, now())
 }
 
@@ -142,7 +142,7 @@ fn copy_capped(head: &[u8], rest: &mut std::fs::File, to: &Path) -> Result<(), S
 
 /// The stored picture, None when there is none.
 pub fn image_path() -> Option<PathBuf> {
-    image_path_in(&crate::settings::config_dir()?)
+    image_path_in(&crate::settings::user_dir()?)
 }
 
 pub fn image_path_in(dir: &Path) -> Option<PathBuf> {

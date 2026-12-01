@@ -25,6 +25,11 @@ pub fn config_dir() -> Option<PathBuf> {
     dir_from(std::env::var_os(DIR_ENV), os_config_dir())
 }
 
+/// The folder of the person's own files, languages, palettes, thumbnails and the start page picture, None in safe mode.
+pub fn user_dir() -> Option<PathBuf> {
+    crate::safe_mode::active().is_none().then(config_dir).flatten()
+}
+
 #[cfg(not(test))]
 fn os_config_dir() -> Option<PathBuf> {
     dirs::config_dir()
@@ -74,6 +79,19 @@ impl Store {
         Self { path: Some(path), values }
     }
 
+    /// Safe mode's store: never written, holding only a plain language setting from the file, never an own file's code.
+    pub fn safe(dir: Option<&Path>) -> Self {
+        let mut values = Map::new();
+        let read = dir.and_then(|d| std::fs::read_to_string(d.join(FILE)).ok());
+        let saved = read.and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok());
+        if let Some(Value::String(lang)) = saved.as_ref().and_then(|v| v.get(crate::i18n::SETTING)) {
+            if plain_language(lang) {
+                values.insert(crate::i18n::SETTING.to_string(), Value::String(lang.clone()));
+            }
+        }
+        Self { path: None, values }
+    }
+
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         serde_json::from_value(self.values.get(key)?.clone()).ok()
     }
@@ -97,6 +115,20 @@ impl Store {
     }
 }
 
+/// `system`, or a code such as `de`, `fil`, `pt-BR` or `es-419`.
+pub(crate) fn plain_language(s: &str) -> bool {
+    if s == crate::i18n::SYSTEM {
+        return true;
+    }
+    let (lang, region) = s.split_once('-').map_or((s, None), |(l, r)| (l, Some(r)));
+    let lang_ok = (2..=3).contains(&lang.len()) && lang.bytes().all(|b| b.is_ascii_lowercase());
+    let region_ok = region.is_none_or(|r| {
+        r.len() == 2 && r.bytes().all(|b| b.is_ascii_uppercase())
+            || r.len() == 3 && r.bytes().all(|b| b.is_ascii_digit())
+    });
+    lang_ok && region_ok
+}
+
 /// A static rather than a GPUI global, so code off the `App`, such as the transfer dialogs' memory, reads and writes it.
 #[cfg(not(test))]
 static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
@@ -118,7 +150,9 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 }
 
 pub fn init(_cx: &mut App) {
-    let loaded = Store::load(config_dir().as_deref());
+    let dir = config_dir();
+    let loaded =
+        if crate::safe_mode::active().is_some() { Store::safe(dir.as_deref()) } else { Store::load(dir.as_deref()) };
     with_store(|s| *s = loaded);
 }
 

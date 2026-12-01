@@ -250,7 +250,7 @@ pub fn decimal_mark() -> char {
 
 /// The folder the person's own language files live in.
 pub fn languages_dir() -> Option<PathBuf> {
-    crate::settings::config_dir().map(|d| d.join("languages"))
+    crate::settings::user_dir().map(|d| d.join("languages"))
 }
 
 fn pseudo_offered() -> bool {

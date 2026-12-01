@@ -143,7 +143,7 @@ pub fn read_stored(id: &str, text: &str) -> Option<Custom> {
 }
 
 pub fn dir() -> Option<PathBuf> {
-    crate::settings::config_dir().map(|d| d.join(DIR))
+    crate::settings::user_dir().map(|d| d.join(DIR))
 }
 
 /// Every stored palette in `dir`, by file name.

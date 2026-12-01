@@ -22,6 +22,7 @@ mod prefs;
 mod recovery;
 mod refimage;
 mod ribbon;
+mod safe_mode;
 mod selection;
 mod settings;
 mod shell;
@@ -39,7 +40,8 @@ use gpui::*;
 
 fn main() {
     diag::start();
-    let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    safe_mode::start();
+    let path = safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
 
     gpui_kit::application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
@@ -84,6 +86,7 @@ fn main() {
         }
         let (_window, _) = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
+            window.on_next_frame(|_, _| safe_mode::mounted());
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         })

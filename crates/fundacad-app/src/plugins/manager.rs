@@ -32,10 +32,13 @@ pub fn switch(t: &Theme, id: impl Into<ElementId>, on: bool) -> Transition<State
     })
 }
 
-fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
+fn row(t: &Theme, f: &super::Found, last: bool, cx: &mut App) -> AnyElement {
     let m = &f.manifest;
     let on = super::enabled(cx, &m.id);
-    let settings = on.then(|| super::settings_of(&m.id)).flatten().map(|draw| draw(t, cx));
+    let settings = match on.then(|| super::settings_of(&m.id)).flatten() {
+        Some(draw) => Some(draw(t, cx)),
+        None => super::settings(cx, &m.id, t),
+    };
     let id = m.id.clone();
     let origin = if f.native { i18n::t("plugins.origin.bundled") } else { i18n::t("plugins.origin.installed") };
     let mut info = vec![format!("{origin} \u{b7} {} \u{b7} v{}", m.kind, m.version)];
@@ -74,7 +77,7 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
 }
 
 /// The list of plugins, or the line saying there are none.
-pub fn list(t: &Theme, cx: &App) -> AnyElement {
+pub fn list(t: &Theme, cx: &mut App) -> AnyElement {
     let found = super::found(cx);
     if found.is_empty() {
         return text(t, FS_SMALL).text_color(t.text_dim).child(i18n::t("plugins.none")).into_any_element();
@@ -83,6 +86,6 @@ pub fn list(t: &Theme, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .children(found.iter().enumerate().map(|(i, f)| row(t, f, i + 1 == n, cx)))
+        .children(found.iter().enumerate().map(|(i, f)| row(t, f, i + 1 == n, cx)).collect::<Vec<_>>())
         .into_any_element()
 }

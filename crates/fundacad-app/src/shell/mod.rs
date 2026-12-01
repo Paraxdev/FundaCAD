@@ -25,6 +25,7 @@ mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
 pub(crate) mod render_dock;
+mod safe_banner;
 mod sketch;
 pub(crate) mod status;
 mod stress;
@@ -446,6 +447,7 @@ impl Render for Shell {
                             .child(self.params.clone())
                             .children(stress::view(cx))
                             .children(crate::plugins::views(cx))
+                            .children(safe_banner::view(t))
                             .children(crate::home::view(t, window, cx)),
                     )
                     .children(dock),
