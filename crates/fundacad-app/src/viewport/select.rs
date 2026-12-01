@@ -3,6 +3,7 @@
 use glam::{Vec2, Vec3};
 use gpui::*;
 
+use super::blend_tool::EdgeHit;
 use super::edges;
 use super::renderer::Selected;
 use super::resolve::resolve;
@@ -128,6 +129,12 @@ impl Viewport {
 
     /// The face and the edge under `position`, an edge hidden behind the face hit left out.
     pub(super) fn picks_at(&self, position: Point<Pixels>) -> (Option<Pick>, Option<(usize, usize, Pick)>) {
+        let (face, edge) = self.picks_ranked(position);
+        (face, edge.map(|(bi, ei, pick, _)| (bi, ei, pick)))
+    }
+
+    /// `picks_at` with the edge's rank, FundaCAD 1's rankPx, its screen distance pushed back for a smooth edge.
+    pub(super) fn picks_ranked(&self, position: Point<Pixels>) -> (Option<Pick>, Option<EdgeHit>) {
         let (origin, dir) = self.ray_at(position);
         let hit = self.pick_ray(origin, dir);
         let face = hit.map(|h| {
@@ -152,7 +159,7 @@ impl Viewport {
                 }
             }
         }
-        let edge = best.and_then(|(bi, n, _)| Some((bi, n.edge, self.edge_pick(bi, n.edge)?)));
+        let edge = best.and_then(|(bi, n, rank)| Some((bi, n.edge, self.edge_pick(bi, n.edge)?, rank)));
         (face, edge)
     }
 
@@ -185,10 +192,12 @@ impl Viewport {
     }
 
     pub(super) fn hover_edge_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let took = match self.picking.filter {
+        let hit = match self.picking.filter {
             Filter::Bodies => None,
-            _ => self.picks_at(position).1.map(|(b, e, _)| (b, e)),
+            _ => self.picks_ranked(position).1,
         };
+        let on_member = self.blend_hover(position, hit.as_ref(), cx);
+        let took = hit.map(|(b, e, ..)| (b, e)).filter(|_| !on_member);
         let took = took.filter(|_| self.arm().is_none_or(|a| a.kind == PickKind::Edge));
         if took != self.picking.hover_edge {
             self.picking.hover_edge = took;
@@ -202,7 +211,8 @@ impl Viewport {
         if self.stress_click(position, mods, cx) {
             return;
         }
-        let (face, hit) = self.picks_at(position);
+        let (face, ranked) = self.picks_ranked(position);
+        let hit = ranked.as_ref().map(|(bi, ei, p, _)| (*bi, *ei, p.clone()));
         if self.inspect_takes_click() {
             return self.inspect_click(face, hit, cx);
         }
@@ -226,7 +236,7 @@ impl Viewport {
                 PickKind::Sketch => None,
             };
             match pick {
-                Some(pick) => self.pick_target(pick, cx),
+                Some(pick) => self.pick_target(pick, mods.shift, cx),
                 None if arm.kind == PickKind::Area => {
                     self.popup_click(false, cx);
                 }
@@ -234,7 +244,7 @@ impl Viewport {
             }
             return;
         }
-        if self.blend_click(position, hit.as_ref(), cx) {
+        if self.blend_click(position, ranked.as_ref(), mods.shift, cx) {
             return;
         }
         if self.popup_click(face.is_some() || edge.is_some(), cx) {
@@ -302,6 +312,6 @@ impl Viewport {
         if let Some((bi, ei)) = self.picking.lit_edge {
             draw(bi, ei, hover, 4.0);
         }
-        self.paint_blend_ghosts(bounds, picked, window);
+        self.paint_blend_ghosts(bounds, picked, hover, window);
     }
 }

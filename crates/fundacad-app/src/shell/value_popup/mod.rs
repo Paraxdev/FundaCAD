@@ -222,10 +222,12 @@ impl ValuePopup {
                 cx.stop_propagation();
                 cancel(window, cx)
             });
+        let (at, cap) = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
         let row = div()
             .id(ElementId::Name(format!("value-popup:{}", self.id).into()))
             .flex()
             .gap(px(S_1))
+            .when_some(cap, |d, w| d.flex_wrap().max_w(px(w)))
             .occlude()
             .children(fields)
             .children(chips)
@@ -246,8 +248,8 @@ impl ValuePopup {
                 .child(why)
         });
         let measure = canvas(
-            |bounds, window, _| {
-                if room::set_width(bounds.size.width.as_f32()) {
+            move |bounds, window, _| {
+                if room::set_size(bounds.size.width.as_f32(), bounds.size.height.as_f32(), cap.is_some()) {
                     window.refresh();
                 }
             },
@@ -257,7 +259,6 @@ impl ValuePopup {
         .size_full();
         let row = div().relative().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
         let row = row.child(measure);
-        let at = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
         deferred(anchored().position(at).snap_to_window_with_margin(px(S_3)).child(row)).into_any_element()
     }
 }

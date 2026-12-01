@@ -12,6 +12,8 @@ mod tests;
 
 #[path = "gizmo_datum.rs"]
 pub mod datum;
+#[path = "gizmo_edge_on.rs"]
+mod edge_on;
 #[path = "gizmo_feel.rs"]
 pub mod feel;
 #[path = "gizmo_paint.rs"]
@@ -101,8 +103,10 @@ pub struct Gizmo {
     lever_axis: Option<String>,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
     turns: [Vec3; 3],
-    /// The document as a body move's last Enter left it.
+    /// The document as a body move's last Enter or drag left it.
     entered: Option<crate::tools::Doc>,
+    /// Counts each time `entered` is taken, so the shell shows MOVE and ANGLE again from 0.
+    based: u64,
 }
 
 struct Drag {
@@ -122,6 +126,10 @@ struct Drag {
     /// The step the drag snaps to, as the prompt words it.
     step: Option<String>,
     resize: Option<Resize>,
+    /// A body move's document at the press, so a release knows whether the drag left anything changed.
+    pressed: Option<crate::tools::Doc>,
+    /// A ring grabbed nearly edge on, read along its screen tangent.
+    edge_on: Option<edge_on::EdgeOn>,
 }
 
 /// A cube drag's scale feature: its id, factors and centre at the press, and the bodies' extent before any resize.
@@ -701,7 +709,20 @@ impl Viewport {
             }
         }
         let at = anchor(kind, &f, self.gizmo.pivot);
-        let first = self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0);
+        let axis = match handle {
+            Handle::Ring(k) if kind == Kind::Datum => self.gizmo.turns[k],
+            Handle::Ring(k) => AXES[k],
+            _ => Vec3::ZERO,
+        };
+        let ring_px = if kind == Kind::Datum { datum::RING_PX } else { feel::RING };
+        let edge_on = match handle {
+            Handle::Ring(_) => self.ring_edge_on(at, axis, ring_px, position),
+            _ => None,
+        };
+        let first = match edge_on {
+            Some((_, grab)) => grab,
+            None => self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0),
+        };
         let point = match handle {
             Handle::Plane(n) => self.plane_point(at, AXES[n], position).unwrap_or(at),
             _ => at,
@@ -711,11 +732,6 @@ impl Viewport {
         if kind == Kind::Move && handle != Handle::Origin {
             self.gizmo.last = Some(handle);
         }
-        let axis = match handle {
-            Handle::Ring(k) if kind == Kind::Datum => self.gizmo.turns[k],
-            Handle::Ring(k) => AXES[k],
-            _ => Vec3::ZERO,
-        };
         self.gizmo.drag = Some(Drag {
             handle,
             start: f,
@@ -728,6 +744,8 @@ impl Viewport {
             axis,
             step,
             resize,
+            pressed: if kind == Kind::Move { self.doc().cloned() } else { None },
+            edge_on: edge_on.map(|(e, _)| e),
         });
         cx.notify();
         true
@@ -741,10 +759,7 @@ impl Viewport {
     pub(super) fn gizmo_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         // A drag outlives its tool when a key ends the tool or swaps the document under a held button, and its next
         // write would land on a document that no longer runs it.
-        let stale = self.gizmo.drag.as_ref().is_some_and(|d| {
-            let id = d.start.get("id").and_then(Value::as_str);
-            self.tool.as_ref().is_none_or(|t| t.arm.is_some() || Some(t.feature.as_str()) != id)
-        });
+        let stale = self.gizmo.drag.as_ref().is_some_and(|d| self.drag_stale(d));
         if stale {
             self.gizmo.drag = None;
             cx.notify();
@@ -794,10 +809,15 @@ impl Viewport {
             }
             _ => {}
         }
-        let Some(reading) = self.gizmo_reading(kind, handle, at, e.position) else { return true };
+        let cursor = Vec2::new(e.position.x.as_f32(), e.position.y.as_f32());
+        let reading = match self.gizmo.drag.as_ref().and_then(|d| d.edge_on.map(|edge| (edge, d.first))) {
+            Some((edge, first)) => edge.degrees(cursor).map(|d| first + d),
+            None => self.gizmo_reading(kind, handle, at, e.position),
+        };
+        let Some(reading) = reading else { return true };
         let Some(drag) = &mut self.gizmo.drag else { return true };
         let angular = matches!(handle, Handle::Ring(_)) || kind == Kind::Circular;
-        drag.travel = if angular { drag.travel + wrap(reading - drag.last) } else { drag.travel + reading - drag.last };
+        drag.travel = edge_on::advance(drag.travel, reading, drag.last, angular && drag.edge_on.is_none());
         drag.last = reading;
         if matches!(handle, Handle::Ring(_)) {
             drag.turned = snap(drag.travel, if fine { 1.0 } else { TURN_STEP });
@@ -946,10 +966,17 @@ impl Viewport {
         cx.notify();
     }
 
+    fn drag_stale(&self, d: &Drag) -> bool {
+        let id = d.start.get("id").and_then(Value::as_str);
+        self.tool.as_ref().is_none_or(|t| t.arm.is_some() || Some(t.feature.as_str()) != id)
+    }
+
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
-        if self.gizmo.drag.take().is_some() {
-            cx.notify();
+        let Some(drag) = self.gizmo.drag.take() else { return };
+        if !self.drag_stale(&drag) && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
+            self.move_released();
         }
+        cx.notify();
     }
 
     /// The tool card's line for the gizmo: the step a drag snaps to, or what Move's handles do.
