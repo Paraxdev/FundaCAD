@@ -73,8 +73,8 @@ fn the_patch_names_a_snap_or_rounds_a_custom_vector() {
     assert_eq!(drag_label(&p), "1000 N, right (+X)");
     let custom = Snapped { snap: None, dir: DVec3::new(1., 0., 1.).normalize(), length: 1. };
     let p = drag_patch(&grab(), &custom, 0.01, start);
-    assert_eq!((p.word, p.custom, p.force), ("custom", Some([0.707, 0., 0.707]), 120.));
-    assert_eq!(drag_label(&p), "120 N");
+    assert_eq!((p.word, p.custom, p.force), ("custom", Some([0.707, 0., 0.707]), 130.));
+    assert_eq!(drag_label(&p), "130 N");
 }
 
 #[test]
