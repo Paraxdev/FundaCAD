@@ -48,8 +48,6 @@ struct Shown(Option<ToolChrome>);
 
 impl Global for Shown {}
 
-// Note: the sketch tools are its first callers, in another branch.
-#[allow(dead_code)]
 /// Puts up a tool's chrome over whatever a running feature tool shows, until `clear` or another document opens.
 pub fn show(cx: &mut App, chrome: ToolChrome) {
     if shown(cx) != Some(&chrome) {
@@ -80,6 +78,8 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
     let run = v.running()?;
     let f = v.doc().and_then(|d| crate::tools::feature(d, &run.feature));
     let kind = f.and_then(|f| f.get("type").and_then(Value::as_str)).unwrap_or_default();
+    // One command starts both treatments in FundaCAD 1, its key stays F across a Tab to chamfer.
+    let kind = if kind == "chamfer" { "fillet" } else { kind };
     let missing = v.doc().and_then(|d| run.missing(d)).is_some();
     let own = f.filter(|f| super::value_popup::popup_type(f).is_some()).and_then(|f| match run.arm.as_ref() {
         Some(arm) if missing => super::value_popup::tools::pick_prompt(f, arm),

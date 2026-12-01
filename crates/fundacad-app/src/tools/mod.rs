@@ -7,6 +7,7 @@ mod starters;
 #[cfg(test)]
 #[path = "feature_starters_tests.rs"]
 mod tests;
+pub mod treatment;
 
 use serde_json::{json, Map, Value};
 

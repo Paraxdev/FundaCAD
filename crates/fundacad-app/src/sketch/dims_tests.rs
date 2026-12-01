@@ -48,6 +48,16 @@ fn a_circle_with_a_radius_shows_both_its_diameter_and_the_radius() {
     assert_eq!((ds[0].look, ds[1].look), (Look::Radius, Look::Diameter));
     assert!((ds[0].from.distance(ds[0].to) - 6.).abs() < 1e-9);
     assert!((ds[1].value - 12.).abs() < 1e-9);
+    assert!(!ds[0].driven && ds[1].driven, "the radius drives, the diameter beside it is measured");
+}
+
+#[test]
+fn a_driven_radius_leaves_the_diameter_editable() {
+    let ds = all(
+        json!([{"type": "circle", "id": "k", "x": 0, "y": 0, "radius": 6}]),
+        json!([{"type": "radius", "id": "d3", "e": "k", "value": 6, "driven": true}]),
+    );
+    assert!(ds[0].driven && !ds[1].driven);
 }
 
 #[test]

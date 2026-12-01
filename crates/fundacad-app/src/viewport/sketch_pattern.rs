@@ -1,0 +1,117 @@
+//! The pending sketch pattern's floating value popup, FundaCAD 1's DimInput for patternFlow.ts: its counts, diameter
+//! or angle by the pattern's centre, Tab walks them, Enter or a click commits, Esc keeps a fresh pattern or restores an
+//! edited one.
+
+use gpui::*;
+use gpui_kit::component::input::{InputEvent, InputState};
+
+use super::Viewport;
+use crate::i18n;
+use crate::shell::value_popup::{self, Field, ValuePopup};
+use crate::sketch::pattern::{fields, Unit};
+
+/// A value as the field shows it, whole numbers without a point.
+pub fn field_text(v: f64) -> String {
+    let r = (v * 1e3).round() / 1e3;
+    if r.fract() == 0. {
+        format!("{r:.0}")
+    } else {
+        format!("{r}")
+    }
+}
+
+impl Viewport {
+    /// The popup for the pattern being placed or edited, its fields made the first frame it shows.
+    pub(super) fn pattern_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(q) = self.sketch.as_ref().and_then(|e| e.pattern.clone()) else {
+            if self.sketch_ui.pattern_fields.take().is_some() {
+                self.sketch_ui.pattern_subs.clear();
+                let focus = self.sketch_focus(cx);
+                window.focus(&focus, cx);
+            }
+            return None;
+        };
+        if self.sketch_ui.pattern_fields.as_ref().is_none_or(|(id, _)| id != q.id()) {
+            let mut made = Vec::new();
+            self.sketch_ui.pattern_subs.clear();
+            for def in fields(q.kind()) {
+                let name = def.name;
+                let text = q.value(name).map(field_text).unwrap_or_default();
+                let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+                let sub = cx.subscribe_in(&input, window, move |this, input, ev: &InputEvent, _, cx| {
+                    if !matches!(ev, InputEvent::Change) {
+                        return;
+                    }
+                    let Ok(v) = input.read(cx).value().trim().parse::<f64>() else { return };
+                    if let Some(p) = this.sketch.as_mut().and_then(|e| e.pattern.as_mut()) {
+                        if p.value(name).is_some_and(|now| (now - v).abs() > 1e-9) && p.set(name, v) {
+                            cx.notify();
+                        }
+                    }
+                });
+                self.sketch_ui.pattern_subs.push(sub);
+                made.push((name, input));
+            }
+            if let Some((_, first)) = made.first() {
+                let first = first.clone();
+                window.defer(cx, move |window, cx| {
+                    first.update(cx, |i, cx| {
+                        i.focus(window, cx);
+                        i.select_all(window, cx);
+                    })
+                });
+            }
+            self.sketch_ui.pattern_fields = Some((q.id().to_string(), made));
+        }
+        let (_, inputs) = self.sketch_ui.pattern_fields.clone()?;
+        for (name, input) in &inputs {
+            let focused = input.focus_handle(cx).is_focused(window);
+            let want = q.value(name).map(field_text).unwrap_or_default();
+            if !focused && !q.typed.iter().any(|t| t == name) && input.read(cx).value() != want.as_str() {
+                input.update(cx, |i, cx| i.set_value(want, window, cx));
+            }
+        }
+        let plane = self.sketch.as_ref()?.plane;
+        let at = self.to_screen(plane.to_3d(q.centre).as_vec3()).map(|s| point(s.x + px(16.), s.y + px(16.)));
+        let mut popup = ValuePopup::new(format!("pattern:{}", q.id())).at(at);
+        for (def, (_, input)) in fields(q.kind()).iter().zip(&inputs) {
+            let unit = match def.unit {
+                Unit::Count(_) => "",
+                Unit::Length => "mm",
+                Unit::Angle => "°",
+            };
+            popup = popup.field(Field::new(i18n::t(def.label), unit).icon(def.icon).input(input.clone()));
+        }
+        let t = crate::theme::ActiveTheme::theme(&**cx).clone();
+        let (ok, cancel) = (cx.entity().downgrade(), cx.entity().downgrade());
+        Some(popup.render(
+            &t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.sketch_do(cx, |e| e.pattern_commit()));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| {
+                    v.escape_local(cx);
+                });
+            },
+        ))
+    }
+
+    /// Tab and Shift-Tab between the pending pattern's fields, true when it took the key.
+    pub(super) fn pattern_tab(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((_, inputs)) = &self.sketch_ui.pattern_fields else { return false };
+        if ks.key != "tab" || self.sketch.as_ref().is_none_or(|e| e.pattern.is_none()) {
+            return false;
+        }
+        let at = inputs.iter().position(|(_, i)| i.focus_handle(cx).is_focused(window));
+        let Some(next) = value_popup::walk(inputs.len(), at, ks.modifiers.shift) else { return false };
+        inputs[next].1.update(cx, |i, cx| {
+            i.focus(window, cx);
+            i.select_all(window, cx);
+        });
+        cx.stop_propagation();
+        true
+    }
+}

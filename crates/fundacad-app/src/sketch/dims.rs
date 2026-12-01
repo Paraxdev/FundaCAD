@@ -118,6 +118,7 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
     let mut out = Vec::new();
     let s = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let mut covered: Vec<String> = Vec::new();
+    let mut held: Vec<String> = Vec::new();
     for (i, c) in constraints.iter().enumerate() {
         let (Some(id), Some(value)) = (c.get("id").and_then(Value::as_str), c.get("value").and_then(Value::as_f64))
         else {
@@ -137,13 +138,16 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                     (of("sketch.dim.length", line_name(entities, &line)), a, b, look)
                 })
             }
-            // A radius stands beside the circle's own diameter, as FundaCAD 1 shows both.
+            // A radius stands beside the circle's own diameter, as FundaCAD 1 shows both, the diameter then driven.
             "diameter" | "radius" => {
                 let e = if ty == "diameter" { s(c, "circle") } else { s(c, "e") };
                 let word = if ty == "diameter" {
                     covered.push(format!("{e}.diameter"));
                     "sketch.dim.diameter"
                 } else {
+                    if !driven {
+                        held.push(format!("{e}.diameter"));
+                    }
                     "sketch.dim.radius"
                 };
                 solved.iter().find(|x| x.id() == e).and_then(Entity::as_round).map(|(c, r)| {
@@ -206,6 +210,7 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             let key = format!("entities.{id}.{field}");
             let anchor = anchor_of(look, from, to, gap);
             let diameter = field == "diameter";
+            let driven = held.iter().any(|h| h == &format!("{id}.{field}"));
             out.push(Dim {
                 key,
                 label,
@@ -214,7 +219,7 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 diameter,
                 expr,
                 constraint: None,
-                driven: false,
+                driven,
                 from,
                 to,
                 anchor,
