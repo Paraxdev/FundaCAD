@@ -46,10 +46,13 @@ impl ViewMode {
         }
     }
 
-    /// Why the mode cannot be chosen. FundaCAD 2 has no GPU tracer yet, so Path traced reads
-    /// FundaCAD 1's block for a system without one.
-    pub fn block(self) -> Option<&'static str> {
-        (self == ViewMode::Pathtraced).then_some("Path tracing needs a GPU tracer, which this system does not have")
+    /// Why the mode cannot be chosen: Path traced while the probe is out or this machine cannot trace.
+    pub fn block(self) -> Option<String> {
+        if self == ViewMode::Pathtraced {
+            super::trace::block()
+        } else {
+            None
+        }
     }
 
     /// The next mode that can be chosen, skipping blocked ones.
@@ -249,6 +252,7 @@ pub struct Display {
     pub sketch: Palette,
     pub workspace: Workspace,
     pub studio: Studio,
+    pub trace: super::trace::TracePrefs,
     /// FundaCAD 1's surface analysis, not saved: zebra stripes, a colour per body and curvature combs on the edges.
     pub zebra: bool,
     pub body_colors: bool,
@@ -265,7 +269,7 @@ const SKETCH_KEY: &str = "sketchPalette";
 impl Display {
     pub fn load() -> Self {
         Self {
-            view_mode: settings::read(VIEW_MODE_KEY).filter(|m: &ViewMode| m.block().is_none()).unwrap_or_default(),
+            view_mode: settings::read(VIEW_MODE_KEY).unwrap_or_default(),
             matcap: settings::read(MATCAP_KEY).unwrap_or_default(),
             matcap_tint: settings::read(TINT_KEY).unwrap_or(true),
             overlays: settings::read(OVERLAYS_KEY).unwrap_or_default(),
@@ -275,6 +279,7 @@ impl Display {
             sketch: settings::read(SKETCH_KEY).unwrap_or_default(),
             workspace: Workspace::Model,
             studio: Studio::load(),
+            trace: super::trace::TracePrefs::load(),
             zebra: false,
             body_colors: false,
             combs: false,
@@ -289,6 +294,7 @@ impl Display {
         settings::write(PROJECTION_KEY, &self.projection);
         settings::write(SKETCH_KEY, &self.sketch);
         self.studio.save();
+        self.trace.save();
     }
 
     /// Whether an overlay draws: its own switch under the master one.
@@ -329,7 +335,11 @@ pub(super) fn set_sketch_flat(on: bool) {
 
 impl Viewport {
     pub(super) fn load_display() -> Display {
-        let d = Display::load();
+        let mut d = Display::load();
+        if d.view_mode == ViewMode::Pathtraced && super::trace::avail::died_starting() {
+            d.view_mode = ViewMode::Realtime;
+            super::trace::avail::note_boot_fallback();
+        }
         publish(d.projection);
         d
     }

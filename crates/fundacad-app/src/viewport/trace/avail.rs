@@ -1,0 +1,110 @@
+//! Whether this machine can path trace, which greys the mode with FundaCAD 1's reasons, and the guard that opens
+//! the next start in Realtime when the app died while the tracer was starting.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Avail {
+    Probing,
+    Ready,
+    /// `class` is noadapter, cpu, limits or selfcheck, None for a device that failed or took too long.
+    Refused {
+        class: Option<&'static str>,
+        storage: Option<u32>,
+        text: String,
+    },
+    /// A second GPU fault this session.
+    Fault,
+}
+
+static AVAIL: Mutex<Avail> = Mutex::new(Avail::Probing);
+
+pub fn get() -> Avail {
+    AVAIL.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+pub(super) fn set(a: Avail) {
+    *AVAIL.lock().unwrap_or_else(|p| p.into_inner()) = a;
+}
+
+pub(super) fn fault(count: u32) {
+    if count >= 2 {
+        set(Avail::Fault);
+    }
+}
+
+/// The i18n key and its `n` for why Path traced is greyed, None when it can be chosen.
+pub fn block_of(a: &Avail) -> Option<(&'static str, Option<u32>)> {
+    match a {
+        Avail::Ready => None,
+        Avail::Probing => Some(("viewMode.blocked.probing", None)),
+        Avail::Fault => Some(("viewMode.blocked.fault", None)),
+        Avail::Refused { class, storage, .. } => Some(match *class {
+            Some("noadapter") => ("viewMode.blocked.noAdapter", None),
+            Some("cpu") => ("viewMode.blocked.cpu", None),
+            Some("limits") => ("viewMode.blocked.limits", Some(storage.unwrap_or(0))),
+            Some("selfcheck") => ("viewMode.blocked.selfCheck", None),
+            _ => ("viewMode.blocked.noGpu", None),
+        }),
+    }
+}
+
+pub fn block_text() -> Option<String> {
+    let (key, n) = block_of(&get())?;
+    Some(match n {
+        Some(n) => crate::i18n::t_with(key, &[("n", (n as f64).into())]),
+        None => crate::i18n::t(key),
+    })
+}
+
+fn guard_path() -> Option<PathBuf> {
+    crate::settings::config_dir().map(|d| d.join("trace-starting"))
+}
+
+/// Set before the tracer starts tracing, cleared at its first sample.
+pub fn arm() {
+    if let Some(p) = guard_path() {
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+        // Note: a GPU hang can take the whole OS down, so the guard is flushed before the tracer starts.
+        if let Ok(mut f) = std::fs::File::create(&p) {
+            use std::io::Write;
+            let _ = f.write_all(b"1").and_then(|_| f.sync_all());
+        }
+    }
+}
+
+pub fn disarm() {
+    if let Some(p) = guard_path().filter(|p| p.exists()) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// True once when the last run died with the guard set, which it clears.
+pub fn died_starting() -> bool {
+    let had = guard_path().is_some_and(|p| p.exists());
+    disarm();
+    had
+}
+
+static BOOT_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn note_boot_fallback() {
+    BOOT_FALLBACK.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True once after the start fell back to Realtime, for its notice.
+pub fn take_boot_fallback() -> bool {
+    BOOT_FALLBACK.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A message for a toast, after FundaCAD 1's onTraceFault and onRefuse.
+pub(super) fn notice(text: String) {
+    NOTICES.lock().unwrap_or_else(|p| p.into_inner()).push(text);
+}
+
+pub fn take_notices() -> Vec<String> {
+    std::mem::take(&mut *NOTICES.lock().unwrap_or_else(|p| p.into_inner()))
+}
