@@ -58,12 +58,12 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 /// A field being typed in, or a dialog, menu or palette on top, keeps its keys from the running tool.
-fn typed_elsewhere(stack: &[KeyContext]) -> bool {
+pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
     stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
 }
 
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a draft's pull axis.
-fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) -> bool {
+pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) -> bool {
     if v.mirroring() {
         return v.mirror_key(key, cx);
     }
@@ -249,6 +249,10 @@ impl Shell {
             return Some(self.mirror_panel(t, view, cx));
         }
         let s = v.running()?;
+        // FundaCAD 1 runs these as a gesture with the value popup at the model, no docked card.
+        if v.doc().and_then(|d| tools::feature(d, &s.feature)).and_then(super::value_popup::popup_type).is_some() {
+            return None;
+        }
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
