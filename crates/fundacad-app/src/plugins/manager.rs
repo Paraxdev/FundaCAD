@@ -32,7 +32,7 @@ pub fn switch(t: &Theme, id: impl Into<ElementId>, on: bool) -> Transition<State
     })
 }
 
-fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
+fn row(t: &Theme, f: &super::Found, last: bool, cx: &mut App) -> AnyElement {
     let m = &f.manifest;
     let on = super::enabled(cx, &m.id);
     let id = m.id.clone();
@@ -42,6 +42,7 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
         info.push(tr!("plugins.mayUse", grants = m.grants.join(", ")));
     }
     info.extend(f.engine_part());
+    let settings = super::settings(cx, &m.id, t);
     div()
         .flex()
         .gap(px(S_3))
@@ -57,7 +58,8 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
                 .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(m.name.clone()))
                 .child(text(t, FS_MICRO).text_color(t.text_dim).child(m.summary.clone()))
                 .children(info.into_iter().map(|l| text(t, FS_MICRO).text_color(t.text_mute).child(l)))
-                .children(f.problem.clone().map(|p| text(t, FS_MICRO).text_color(t.warn).child(p))),
+                .children(f.problem.clone().map(|p| text(t, FS_MICRO).text_color(t.warn).child(p)))
+                .children(settings),
         )
         .child(
             switch(t, SharedString::from(format!("plugin-{}", m.id)), on)
@@ -67,7 +69,7 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
 }
 
 /// The list of plugins, or the line saying there are none.
-pub fn list(t: &Theme, cx: &App) -> AnyElement {
+pub fn list(t: &Theme, cx: &mut App) -> AnyElement {
     let found = super::found(cx);
     if found.is_empty() {
         return text(t, FS_SMALL).text_color(t.text_dim).child(i18n::t("plugins.none")).into_any_element();
@@ -76,6 +78,6 @@ pub fn list(t: &Theme, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .children(found.iter().enumerate().map(|(i, f)| row(t, f, i + 1 == n, cx)))
+        .children(found.iter().enumerate().map(|(i, f)| row(t, f, i + 1 == n, cx)).collect::<Vec<_>>())
         .into_any_element()
 }
