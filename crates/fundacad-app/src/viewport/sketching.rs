@@ -30,6 +30,9 @@ const ACCENT: u32 = 0x4bf9bc;
 const LOOSE_OPEN: u32 = 0xe5484d;
 const LOOSE_UNTIED: u32 = 0xf5a524;
 const LOOSE_DOT: f32 = 11.;
+/// FundaCAD 1's linked projected geometry, overlay.ts PROJECTED_COLOR and PROJECTED_STALE_COLOR.
+const PROJECTED: u32 = 0xb07fe8;
+const PROJECTED_STALE: u32 = 0xd9a24d;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
@@ -287,6 +290,9 @@ impl Viewport {
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
+        if self.project_press(position, cx) {
+            return true;
+        }
         let Some(p) = self.sketch_point(position) else { return true };
         let ppm = self.px_per_mm();
         if let Some(id) = self.pattern_badge_at(position) {
@@ -358,6 +364,7 @@ impl Viewport {
             return true;
         }
         self.hover_glyph(event.position, cx);
+        self.project_hover(event.position, cx);
         let Some(p) = self.sketch_point(event.position) else { return self.sketch.is_some() };
         let ppm = self.px_per_mm();
         let Some(e) = self.sketch.as_mut() else { return false };
@@ -1075,8 +1082,19 @@ impl Viewport {
         };
         for x in &e.solved.entities {
             let id = x.id();
-            if let Some(pts) = crate::sketch::loose::polyline(x) {
-                line(&pts, &plane, 2.0, rgb(color_of(id)).into(), e.is_construction(id), window);
+            let projected = matches!(x, fundacad_sketch::Entity::Projected { .. });
+            if let Some(pts) = crate::sketch::loose::polyline(x).or_else(|| crate::sketch::curves::pick_path(x)) {
+                let c = match color_of(id) {
+                    CURVE | CONSTRUCTION if projected => {
+                        if e.is_stale(id) {
+                            PROJECTED_STALE
+                        } else {
+                            PROJECTED
+                        }
+                    }
+                    c => c,
+                };
+                line(&pts, &plane, 2.0, rgb(c).into(), e.is_construction(id) && !projected, window);
             }
             if let fundacad_sketch::Entity::Point { x, y, .. } = x {
                 if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
@@ -1218,6 +1236,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("hexHoles", "tool.hexHoles", Tool::Pattern("hexHoles")),
         ("honeycomb", "tool.honeycomb", Tool::Pattern("honeycomb")),
         ("gridHoles", "tool.gridHoles", Tool::Pattern("gridHoles")),
+        ("project", "tool.project", Tool::Project),
     ];
     for (id, label, tool) in tools {
         let v = viewport.clone();

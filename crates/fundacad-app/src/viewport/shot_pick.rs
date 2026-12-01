@@ -22,7 +22,30 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
 
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
-        if let Some(e) = self.sketch.as_mut() {
+        // While Project is armed, `select:` with `e<body>.<edge>` or `f<body>.<face>` is a Project click on that edge
+        // or face, and `light:` lights it as a hover does.
+        if self.projecting() && !light {
+            for token in spec.split(',').map(str::trim) {
+                let (kind, rest) = token.split_at(token.len().min(1));
+                let mut n = rest.split('.').map(|v| v.parse::<usize>().ok());
+                let Some(bi) = n.next().flatten().filter(|b| *b < self.scene.bodies.len()) else { continue };
+                let i = n.next().flatten().unwrap_or(0);
+                let scene = &self.scene.bodies[bi];
+                let body = scene.source.id.clone();
+                let point = match kind {
+                    "f" => super::popup_spot::face_centre(scene, i as u32).map(|(at, _)| at),
+                    "e" => self.picking.lines().get(bi).and_then(|l| l.get(i)).and_then(|l| super::edges::midpoint(l)),
+                    _ => None,
+                };
+                let Some(point) = point.map(|p| p.to_array()) else { continue };
+                use crate::sketch::project::Target;
+                let target = if kind == "f" { Target::Face { body, point } } else { Target::Edge { body, point } };
+                self.project_request(target, cx);
+            }
+            return;
+        }
+        let lit_model = light && self.projecting();
+        if let Some(e) = self.sketch.as_mut().filter(|_| !lit_model) {
             // `s<shape id>` picks a sketch shape while sketching.
             e.selected = spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect();
             return cx.notify();
