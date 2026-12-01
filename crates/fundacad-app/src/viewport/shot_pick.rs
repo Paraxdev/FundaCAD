@@ -1,5 +1,5 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
-//! and `e<body>.<edge>`, comma separated.
+//! and `e<body>.<edge>`, comma separated, or `s<shape id>` for a sketch shape while sketching.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -22,6 +22,11 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
 
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
+        if let Some(e) = self.sketch.as_mut() {
+            // `s<shape id>` picks a sketch shape while sketching.
+            e.selected = spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect();
+            return cx.notify();
+        }
         let mut picks = Vec::new();
         for token in spec.split(',').map(str::trim).filter(|t| !t.is_empty()) {
             let (kind, rest) = token.split_at(1);

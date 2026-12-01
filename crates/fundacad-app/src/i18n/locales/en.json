@@ -3638,5 +3638,9 @@
   "viewport.status.selected": "{what} selected",
   "viewport.status.triangles": "{n, plural, one {# triangle} other {# triangles}}",
   "whatsNew.open": "What's new",
-  "whatsNew.updated": "FundaCAD was updated."
+  "whatsNew.updated": "FundaCAD was updated.",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "Click the curves or profile to pattern · Esc",
+  "sketch.pattern.picked": "{n} picked · click more to add · click where the pattern starts · Esc",
+  "sketch.pattern.pickedCentre": "{n} picked · click more to add · click the centre · Esc"
 }

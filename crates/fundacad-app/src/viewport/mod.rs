@@ -41,6 +41,7 @@ mod session;
 #[cfg(feature = "shot")]
 pub mod shot_pick;
 mod sketch_box;
+mod sketch_pattern;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
@@ -1005,18 +1006,19 @@ impl Viewport {
 }
 
 impl Render for Viewport {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         self.sync_sketch_chrome(cx);
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
+        let pattern_popup = self.pattern_popup(window, cx);
         div()
             .id("viewport")
             .size_full()
             .track_focus(&focus)
             .when(self.sketch_typing() || self.blend_typing(), |d| d.key_context("Input"))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if !this.area_key(e, cx) && !this.blend_key(e, cx) {
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
+                if !this.area_key(e, cx) && !this.blend_key(e, cx) && !this.pattern_tab(&e.keystroke, w, cx) {
                     this.sketch_key(e, cx)
                 }
             }))
@@ -1148,6 +1150,7 @@ impl Render for Viewport {
                 .size_full(),
             )
             .children(layer)
+            .children(pattern_popup)
             .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())

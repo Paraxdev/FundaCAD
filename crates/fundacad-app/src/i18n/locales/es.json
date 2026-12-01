@@ -3638,5 +3638,9 @@
   "viewport.status.selected": "{what} seleccionado",
   "viewport.status.triangles": "{n, plural, one {# triángulo} other {# triángulos}}",
   "whatsNew.open": "Novedades",
-  "whatsNew.updated": "FundaCAD se ha actualizado."
+  "whatsNew.updated": "FundaCAD se ha actualizado.",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "Haz clic en las curvas o el perfil que repetir · Esc",
+  "sketch.pattern.picked": "{n} elegidos · haz clic en más · haz clic donde empieza el patrón · Esc",
+  "sketch.pattern.pickedCentre": "{n} elegidos · haz clic en más · haz clic en el centro · Esc"
 }

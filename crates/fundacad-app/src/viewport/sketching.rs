@@ -49,6 +49,9 @@ pub(super) struct Ui {
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
     pub(super) boxing: Option<super::sketch_box::SketchBox>,
+    /// The pending pattern's popup fields, by the pattern's id.
+    pub(super) pattern_fields: Option<(String, Vec<(&'static str, Entity<gpui_kit::component::input::InputState>)>)>,
+    pub(super) pattern_subs: Vec<Subscription>,
 }
 
 /// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
@@ -189,8 +192,13 @@ impl Viewport {
 
     fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
         let Some(e) = &self.sketch else { return };
-        let (id, es, cs) = (e.feature.clone(), e.entities.clone(), e.constraints.clone());
-        let r = self.edit_step(None, Some(label), move |d| sketch::write(d, &id, &es, &cs), cx);
+        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
+        let r = self.edit_step(
+            None,
+            Some(label),
+            move |d| sketch::write(d, &id, &es, &cs).and_then(|_| sketch::write_patterns(d, &id, &ps)),
+            cx,
+        );
         if let Err(e) = r {
             self.say(e, cx);
         }
@@ -281,6 +289,13 @@ impl Viewport {
         }
         let Some(p) = self.sketch_point(position) else { return true };
         let ppm = self.px_per_mm();
+        if let Some(id) = self.pattern_badge_at(position) {
+            if let Some(e) = self.sketch.as_mut().filter(|e| e.pattern.is_none()) {
+                e.pattern_edit(&id);
+                cx.notify();
+                return true;
+            }
+        }
         if let Some(i) = self.glyph_at(position) {
             self.sketch_ui.glyph_hover = None;
             self.delete_sketch_constraint(i, cx);
@@ -372,6 +387,15 @@ impl Viewport {
         if self.sketch_ui.typing.is_none() {
             let Some(e) = self.sketch.as_mut() else { return };
             let k = event.keystroke.key.as_str();
+            if e.pattern.is_some() && k == "enter" {
+                let label = e.pattern_commit();
+                if let Some(label) = label {
+                    self.commit_sketch(label, cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             let label = if e.entry.is_some() {
                 e.entry_key(k, event.keystroke.key_char.as_deref())
             } else if e.tool == Tool::Mirror && matches!(k, "enter" | "tab") {
@@ -562,6 +586,13 @@ impl Viewport {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };
+        if let Some(label) = e.pattern_escape() {
+            if let Some(label) = label {
+                self.commit_sketch(label, cx);
+            }
+            cx.notify();
+            return true;
+        }
         if self.sketch_ui.typing.take().is_none() && !e.escape() {
             self.finish_sketch(cx);
         }
@@ -895,7 +926,49 @@ impl Viewport {
                     }),
             );
         }
+        for (n, (_, s, icon)) in self.pattern_badges_on_screen().into_iter().enumerate() {
+            let tip = SharedString::from(i18n::t("sketch.pattern.editTip"));
+            layer = layer.child(
+                div()
+                    .id(("sketch-pattern", n))
+                    .absolute()
+                    .left(s.x - origin.x - px(GLYPH.0 / 2.))
+                    .top(s.y - origin.y - px(GLYPH.1 / 2.))
+                    .w(px(GLYPH.0))
+                    .h(px(GLYPH.1))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(accent)
+                    .shadow(shadow.clone())
+                    .cursor_pointer()
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .child(crate::ui::icon(icon, 12., hot))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    }),
+            );
+        }
         Some(layer.into_any_element())
+    }
+
+    /// The pattern badges with their place in the window, glyphs.ts patternGlyphs.
+    fn pattern_badges_on_screen(&self) -> Vec<(String, Point<Pixels>, &'static str)> {
+        let Some(e) = self.sketch.as_ref().filter(|_| self.display.sketch.constraints) else { return Vec::new() };
+        e.pattern_badges()
+            .into_iter()
+            .filter_map(|(id, at, icon)| Some((id, self.to_screen(e.plane.to_3d(at).as_vec3())?, icon)))
+            .collect()
+    }
+
+    fn pattern_badge_at(&self, position: Point<Pixels>) -> Option<String> {
+        let (x, y) = (f32::from(position.x), f32::from(position.y));
+        self.pattern_badges_on_screen().into_iter().find_map(|(id, s, _)| {
+            ((f32::from(s.x) - x).abs() <= GLYPH.0 / 2. && (f32::from(s.y) - y).abs() <= GLYPH.1 / 2.).then_some(id)
+        })
     }
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
@@ -1009,6 +1082,20 @@ impl Viewport {
                 if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
                     window.paint_quad(gpui::fill(Bounds::centered_at(c, size(px(6.), px(6.))), rgb(color_of(id))));
                 }
+            }
+        }
+        for d in e.derived() {
+            let id = d["id"].as_str().unwrap_or("").split('#').next().unwrap_or("").to_string();
+            let color = if e.pattern.as_ref().is_some_and(|q| q.id() == id) { PREVIEW } else { CURVE };
+            if let Some(pts) = preview_points(d, &e.params) {
+                line(&pts, &plane, 1.5, rgb_a(color, 0.85), false, window);
+            }
+        }
+        if let Some(c) = e.pattern.as_ref().filter(|q| q.kind() == "patternCircular").map(|q| q.centre) {
+            if let Some(s) = self.to_screen(plane.to_3d(c).as_vec3()) {
+                window.paint_quad(
+                    gpui::fill(Bounds::centered_at(s, size(px(9.), px(9.))), rgb(ACCENT)).corner_radii(px(4.5)),
+                );
             }
         }
         for (id, mut pts) in e.polygons() {
@@ -1125,6 +1212,12 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("copy-sketch", "tool.copy", Tool::Copy),
         ("rotate-sketch", "tool.rotate", Tool::Rotate),
         ("scale-sketch", "tool.scale", Tool::Scale),
+        ("patternRect", "tool.rectPattern", Tool::Pattern("patternRect")),
+        ("patternCircular", "tool.circularPattern", Tool::Pattern("patternCircular")),
+        ("boltCircle", "tool.boltCircle", Tool::Pattern("boltCircle")),
+        ("hexHoles", "tool.hexHoles", Tool::Pattern("hexHoles")),
+        ("honeycomb", "tool.honeycomb", Tool::Pattern("honeycomb")),
+        ("gridHoles", "tool.gridHoles", Tool::Pattern("gridHoles")),
     ];
     for (id, label, tool) in tools {
         let v = viewport.clone();

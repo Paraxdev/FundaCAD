@@ -79,6 +79,11 @@ impl Editor {
         self.set_tool(tool);
         match tool {
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
+            Tool::Pattern(_) => {
+                let keep: Vec<String> = sel.into_iter().filter(|s| !self.guard(s)).collect();
+                self.selected = keep;
+                self.pattern_begin();
+            }
             Tool::Mirror => {
                 let objects = sel.into_iter().filter(|s| !self.guard(s)).collect();
                 self.mirror = Some(Mirror { objects, pre, ..Mirror::default() });
@@ -99,6 +104,9 @@ impl Editor {
 
     /// FundaCAD 1's prompt for what the tool wants now.
     pub fn prompt(&self) -> String {
+        if let Some(p) = self.pattern_prompt() {
+            return p;
+        }
         if self.offset.is_some() {
             return format!("{} · C {}", t("sketch.offset.pickSide"), t("sketch.offset.chain"));
         }

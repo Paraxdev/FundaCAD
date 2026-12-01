@@ -3638,5 +3638,9 @@
   "viewport.status.selected": "已选择{what}",
   "viewport.status.triangles": "{n, plural, one {# 个三角形} other {# 个三角形}}",
   "whatsNew.open": "新功能",
-  "whatsNew.updated": "FundaCAD 已更新。"
+  "whatsNew.updated": "FundaCAD 已更新。",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "单击要阵列的曲线或轮廓 · Esc",
+  "sketch.pattern.picked": "已选 {n} 个 · 单击添加更多 · 单击阵列起点 · Esc",
+  "sketch.pattern.pickedCentre": "已选 {n} 个 · 单击添加更多 · 单击中心 · Esc"
 }

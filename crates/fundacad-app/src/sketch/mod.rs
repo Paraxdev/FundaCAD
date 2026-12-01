@@ -15,6 +15,7 @@ pub mod loose;
 pub mod menu;
 pub mod modify;
 pub mod palette;
+pub mod pattern;
 pub mod picks;
 pub mod plane;
 pub mod regions;
@@ -67,6 +68,8 @@ pub enum Tool {
     Copy,
     Rotate,
     Scale,
+    /// A sketch pattern tool, by its .funda type.
+    Pattern(&'static str),
 }
 
 impl Tool {
@@ -100,6 +103,7 @@ impl Tool {
             Tool::Copy => "copy-sketch",
             Tool::Rotate => "rotate-sketch",
             Tool::Scale => "scale-sketch",
+            Tool::Pattern(kind) => kind,
         })
     }
 
@@ -158,6 +162,7 @@ impl Tool {
             Tool::Circle3 => "tool.circle3",
             Tool::Dimension => "tool.dimension",
             Tool::Constrain(kind) => return crate::i18n::t(&format!("tool.{kind}")),
+            Tool::Pattern(kind) => pattern::label_key(kind),
             Tool::Trim => "tool.trim",
             Tool::Offset => "tool.offset",
             Tool::Extend => "tool.extend",
@@ -227,6 +232,9 @@ pub struct Editor {
     pub hot: Option<String>,
     /// A line for the status bar the viewport says once.
     pub notice: Option<String>,
+    /// The sketch's pattern definitions, the one being placed or edited apart.
+    pub patterns: Vec<Value>,
+    pub pattern: Option<pattern::Pending>,
 }
 
 pub type Feature = Map<String, Value>;
@@ -254,6 +262,17 @@ fn list(f: &Feature, k: &str) -> Vec<Value> {
 /// An id not yet in `taken`, `<prefix><n>`.
 pub fn fresh_id(prefix: &str, taken: &[&str]) -> String {
     (1..).map(|n| format!("{prefix}{n}")).find(|id| !taken.contains(&id.as_str())).expect("an unused id")
+}
+
+/// Writes a sketch's patterns into its feature.
+pub fn write_patterns(doc: &mut Map<String, Value>, id: &str, patterns: &[Value]) -> Result<(), String> {
+    let f = feature_mut(doc, id).ok_or("the sketch is gone")?;
+    if patterns.is_empty() {
+        f.remove("patterns");
+    } else {
+        f.insert("patterns".into(), Value::Array(patterns.to_vec()));
+    }
+    Ok(())
 }
 
 /// Writes a sketch's entities and constraints into its feature.
@@ -352,6 +371,8 @@ impl Editor {
             mirror: None,
             hot: None,
             notice: None,
+            patterns: list(f, "patterns"),
+            pattern: None,
         };
         e.resolve(false);
         Some(e)
@@ -365,6 +386,10 @@ impl Editor {
         let Some(f) = feature(doc, &self.feature) else { return false };
         let (es, cs) = (list(f, "entities"), with_ids(list(f, "constraints")));
         let params = solve::params(doc);
+        let ps = list(f, "patterns");
+        if self.pattern.is_none() && ps != self.patterns {
+            self.patterns = ps;
+        }
         if es != self.entities || cs != self.constraints || params != self.params {
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
@@ -438,6 +463,7 @@ impl Editor {
         self.hot = None;
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
+        self.pattern = None;
     }
 
     pub fn escape_state(&self) -> escape::State {
@@ -447,6 +473,7 @@ impl Editor {
                 || self.first.is_some()
                 || !self.points.is_empty()
                 || self.entry.is_some()
+                || self.pattern.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
             selection: !self.selected.is_empty(),
             armed: self.tool != Tool::Select,
@@ -495,6 +522,9 @@ impl Editor {
                 .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
                 .flatten();
             self.offset_follow(raw);
+        }
+        if let Some(p) = self.cursor.as_ref().map(|c| c.p).filter(|_| self.pattern.is_some()) {
+            self.pattern_follow(p);
         }
     }
 
@@ -571,6 +601,7 @@ impl Editor {
                 let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
                 self.dimension(&id)
             }
+            Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
                 self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm)
             }
@@ -889,6 +920,9 @@ impl Editor {
 
     /// Deletes the selected shapes and every constraint naming them.
     pub fn delete_selected(&mut self) -> Option<String> {
+        if self.pattern.is_some() {
+            return self.pattern_delete();
+        }
         let ids = self.selected_bases();
         self.selected.clear();
         let label = match ids.as_slice() {
