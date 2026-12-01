@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::{head, hint, row, slider, Shell, DISABLED};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_PILL, S_0, S_1, S_2, S_4, S_6};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, S_4, S_6};
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Field, Finish};
@@ -149,8 +149,8 @@ impl Shell {
                     .bg(if on { t.accent_tint_2 } else { t.panel_2 })
                     .cursor_pointer()
                     .child(ball(f.color, S_6))
-                    .child(text(t, 10.).truncate().text_color(t.text_mute).child(words))
-                    .child(text(t, 11.).w_full().text_center().truncate().child(name))
+                    .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(words))
+                    .child(text(t, FS_MICRO).w_full().text_center().truncate().child(name))
                     .when(is_worn, |d| d.child(icon("check", S_2 + S_1, t.accent_hot)))
                     .on_click(move |e, _, cx| {
                         cx.set_global(Picked(Some(id.clone())));
@@ -217,7 +217,7 @@ impl Shell {
             .items_center()
             .gap(px(S_2))
             .child(ball(f.color, S_4))
-            .child(text(t, 11.).text_color(t.text_mute).child(format!("#{:06x}", f.color)));
+            .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.color)));
         let field_row = |field: Field, label: &str, slider_id: &'static str| {
             let vp = self.viewport.clone();
             let id = id.clone();
