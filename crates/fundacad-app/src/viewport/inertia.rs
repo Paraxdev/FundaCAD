@@ -95,6 +95,7 @@ impl Viewport {
     }
 
     pub(super) fn coast(&mut self, drag: &super::navigate::NavDrag) {
+        self.motion.let_go();
         let Some(pivot) = drag.pivot.filter(|_| on() && drag.orbited) else { return };
         let d = drag.flick.coast_at(Instant::now());
         if d == Vec2::ZERO || self.motion.locked() || self.sketch_locked() {
