@@ -840,6 +840,7 @@ impl Editor {
             c["driven"] = json!(true);
         }
         self.constraints.push(c);
+        self.dim_round = None;
         self.resolve(true);
         Some(tr!("sketch.step.dimension", name = dims::shape_name(&self.entities, base)))
     }
