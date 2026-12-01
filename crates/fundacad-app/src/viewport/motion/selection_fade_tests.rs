@@ -38,3 +38,11 @@ fn settled_faces_do_not_pile_up() {
     }
     assert!(b.from.bodies[&0].1.len() <= 2);
 }
+
+#[test]
+fn a_cleared_blend_selects_nothing_and_matches_an_empty_selection() {
+    let b = Blend::default();
+    assert_eq!(b.to, Levels::of(&[]), "a stale rewrite from it retargets nothing");
+    assert_eq!(b.pair(0, 4), [0.0, 0.0]);
+    assert_eq!(b.whole(0), [0.0, 0.0]);
+}
