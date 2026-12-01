@@ -2075,7 +2075,7 @@
   "render.behind.group": "Panorama detrás del modelo",
   "render.behind.shown": "Visible detrás del modelo",
   "render.brightness.hint": "Con cuánta intensidad se ilumina el modelo en las vistas sombreadas.",
-  "render.bloom.hint": "Luz que se desborda de los brillos más intensos, cuando la cantidad es lo bastante alta para que superen el umbral.",
+  "render.bloom.hint": "Luz que se desborda de las caras con la emisión subida. En la vista trazada por rutas también se desbordan los brillos intensos.",
   "render.camera.aperture": "Apertura",
   "render.camera.apertureReason": "Suba el desenfoque por encima de cero para elegir una apertura",
   "render.camera.blur": "Desenfoque",

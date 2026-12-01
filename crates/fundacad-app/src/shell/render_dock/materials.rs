@@ -1,0 +1,251 @@
+//! RenderMaterials.vue: the library's tiles, the picked material's fields and Apply for the selected bodies.
+
+#[cfg(test)]
+#[path = "materials_tests.rs"]
+mod tests;
+
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::Value;
+
+use super::{head, hint, row, slider, Shell, DISABLED};
+use crate::i18n::{t as t_, t_with};
+use crate::selection::Pick;
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_PILL, S_0, S_1, S_2, S_4, S_6};
+use crate::ui::look::Control as _;
+use crate::ui::{button::Button, icon, text};
+use crate::viewport::material::{self, Field, Finish};
+use crate::viewport::Viewport;
+
+#[derive(Default)]
+struct Picked(Option<String>);
+
+impl Global for Picked {}
+
+fn picked(cx: &App) -> Option<String> {
+    cx.try_global::<Picked>().and_then(|p| p.0.clone())
+}
+
+/// The whole bodies the selection holds, as FundaCAD 1's browser.selectedBodyIds.
+pub fn selected_bodies(picks: &[Pick]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in picks {
+        if let Pick::Body { body } = p {
+            if !out.contains(body) {
+                out.push(body.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The material every selected body wears, None when they differ or wear none.
+pub fn worn_by(doc: Option<&material::Doc>, bodies: &[String]) -> Option<String> {
+    let doc = doc?;
+    let first = material::body_material(doc, bodies.first()?)?;
+    bodies.iter().all(|b| material::body_material(doc, b).as_deref() == Some(first.as_str())).then_some(first)
+}
+
+pub fn finish_words(f: &Finish) -> String {
+    let (gloss, kind) = material::finish_label(f);
+    let gloss = t_(&format!("render.mat.finish.{gloss}"));
+    match kind {
+        Some(k) => t_with(
+            "render.mat.finish.pair",
+            &[("gloss", gloss.into()), ("kind", t_(&format!("render.mat.finish.{k}")).into())],
+        ),
+        None => gloss,
+    }
+}
+
+fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, cx: &mut App) {
+    if bodies.is_empty() {
+        return;
+    }
+    viewport.update(cx, |v, cx| {
+        let edited = v.edit_step(
+            None,
+            Some(t_("render.tab.material")),
+            move |d| {
+                material::assign(d, &bodies, id.as_deref());
+                Ok(())
+            },
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: not applied: {e}");
+        }
+    });
+}
+
+fn set_field(viewport: &Entity<Viewport>, id: String, field: Field, value: f32, cx: &mut App) {
+    viewport.update(cx, |v, cx| {
+        let key = format!("material:{id}:{}", field.key());
+        let edited = v.edit_step(
+            Some(key),
+            Some(t_("render.tab.material")),
+            move |d| material::set_field(d, &id, field, value),
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: {} not set: {e}", field.key());
+        }
+    });
+}
+
+fn ball(color: u32, size: f32) -> Div {
+    div().size(px(size)).flex_none().rounded(px(R_PILL)).bg(rgb(color))
+}
+
+impl Shell {
+    pub(super) fn material_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
+        let v = self.viewport.read(cx);
+        let doc = v.doc();
+        let library = material::library(doc);
+        let bodies = selected_bodies(&v.selection().picks);
+        let worn = worn_by(doc, &bodies);
+        let bloom_on = v.display().trace.bloom > 0.0;
+        let picked = picked(cx)
+            .filter(|id| library.iter().any(|m| material::id_of(m) == Some(id.as_str())))
+            .or_else(|| worn.clone());
+
+        let search = div()
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .px(px(S_2))
+            .py(px(S_1))
+            .border_1()
+            .border_color(t.line)
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
+            .bg(t.panel_2)
+            .opacity(DISABLED)
+            .child(icon("search", S_4, t.text_mute))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
+
+        let tiles = library.iter().filter_map(|m| {
+            let id = material::id_of(m)?.to_string();
+            let f = material::finish_of(m)?;
+            let name = material::name_of(m).to_string();
+            let words = finish_words(&f);
+            let on = picked.as_deref() == Some(id.as_str());
+            let is_worn = worn.as_deref() == Some(id.as_str());
+            let (vp, apply_to) = (self.viewport.clone(), bodies.clone());
+            Some(
+                div()
+                    .id(SharedString::from(format!("rd-mat-{id}")))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(S_0))
+                    .p(px(S_1))
+                    .border_1()
+                    .rounded(px(FLOAT_TILE_RADIUS))
+                    .squircle()
+                    .border_color(if on { t.accent } else { t.line })
+                    .bg(if on { t.accent_tint_2 } else { t.panel_2 })
+                    .cursor_pointer()
+                    .child(ball(f.color, S_6))
+                    .child(text(t, 10.).truncate().text_color(t.text_mute).child(words))
+                    .child(text(t, 11.).w_full().text_center().truncate().child(name))
+                    .when(is_worn, |d| d.child(icon("check", S_2 + S_1, t.accent_hot)))
+                    .on_click(move |e, _, cx| {
+                        cx.set_global(Picked(Some(id.clone())));
+                        if e.click_count() >= 2 {
+                            apply(&vp, apply_to.clone(), Some(id.clone()), cx);
+                        }
+                        cx.refresh_windows();
+                    }),
+            )
+        });
+        let grid = div().grid().grid_cols(3).gap(px(S_1)).children(tiles);
+        let lib_head = head(t, format!("{} {}", t_("render.mat.library"), library.len()));
+        let mut out = vec![
+            search.into_any_element(),
+            div().flex().flex_col().child(lib_head).child(grid).into_any_element(),
+            hint(t, t_("render.mat.howto")).into_any_element(),
+        ];
+
+        if let Some((m, f)) = picked.as_ref().and_then(|id| {
+            let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
+            Some((m, material::finish_of(m)?))
+        }) {
+            out.push(self.material_fields(t, m, &f, bloom_on).into_any_element());
+        }
+
+        let n = bodies.len();
+        let vp = self.viewport.clone();
+        let target = picked.clone();
+        let apply_to = bodies.clone();
+        let mut apply_button =
+            Button::new("rd-mat-apply", t_with("render.mat.applyTo", &[("what", "body".into()), ("n", n.into())]))
+                .primary()
+                .full_width();
+        apply_button = if n > 0 && target.is_some() {
+            apply_button.on_click(move |_, _, cx| apply(&vp, apply_to.clone(), target.clone(), cx))
+        } else {
+            apply_button.disabled(true)
+        };
+        let vp = self.viewport.clone();
+        let clear_from = bodies.clone();
+        let mut clear = Button::new("rd-mat-clear", t_("render.mat.clearSelection"));
+        clear = if worn.is_some() || bodies.iter().any(|b| doc.is_some_and(|d| material::body_material(d, b).is_some()))
+        {
+            clear.on_click(move |_, _, cx| apply(&vp, clear_from.clone(), None, cx))
+        } else {
+            clear.disabled(true)
+        };
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_1))
+                .child(div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear))
+                .when(n == 0, |d| d.child(hint(t, t_("render.mat.applyReason"))))
+                .into_any_element(),
+        );
+        out
+    }
+
+    fn material_fields(&self, t: &Theme, m: &Value, f: &Finish, bloom_on: bool) -> Div {
+        let id = material::id_of(m).unwrap_or_default().to_string();
+        let colour = div()
+            .flex()
+            .items_center()
+            .gap(px(S_2))
+            .child(ball(f.color, S_4))
+            .child(text(t, 11.).text_color(t.text_mute).child(format!("#{:06x}", f.color)));
+        let field_row = |field: Field, label: &str, slider_id: &'static str| {
+            let vp = self.viewport.clone();
+            let id = id.clone();
+            let now = field.of(f);
+            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
+                let v = (frac * 100.).round() / 100.;
+                if (v - now).abs() > 1e-4 {
+                    set_field(&vp, id.clone(), field, v, cx);
+                }
+            });
+            row(t, t_(label), slider(t, slider_id, now, Some(set)), Some(format!("{now:.2}")))
+        };
+        let transmission = 1.0 - f.opacity;
+        div()
+            .flex()
+            .flex_col()
+            .child(head(t, material::name_of(m).to_string()))
+            .child(row(t, t_("render.mat.colour"), colour, None))
+            .child(field_row(Field::Metalness, "render.mat.metalness", "rd-mat-metalness"))
+            .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
+            .child(row(
+                t,
+                t_("render.mat.transmission"),
+                slider(t, "rd-mat-transmission", transmission, None),
+                Some(format!("{transmission:.2}")),
+            ))
+            .child(field_row(Field::Emissive, "render.mat.emission", "rd-mat-emission"))
+            .when(f.emissive > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
+            .child(field_row(Field::Clearcoat, "render.mat.clearcoat", "rd-mat-clearcoat"))
+    }
+}

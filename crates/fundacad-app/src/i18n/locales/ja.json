@@ -2075,7 +2075,7 @@
   "render.behind.group": "モデルの背後のパノラマ",
   "render.behind.shown": "モデルの背後に表示中",
   "render.brightness.hint": "シェーディング表示でモデルを照らす強さです。",
-  "render.bloom.hint": "最も明るいハイライトから光がにじみ出ます。量がしきい値を超えるほど高いときに表示されます。",
+  "render.bloom.hint": "発光を上げた面から光がにじみ出ます。パストレース表示では明るいハイライトもにじみます。",
   "render.camera.aperture": "絞り",
   "render.camera.apertureReason": "絞りを選ぶには、ぼかしを 0 より大きくしてください",
   "render.camera.blur": "ぼかし",

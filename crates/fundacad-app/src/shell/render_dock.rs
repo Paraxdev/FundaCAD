@@ -1,6 +1,7 @@
 //! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
+mod materials;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
@@ -393,7 +394,7 @@ impl Shell {
             .on(on)
         });
         let body = match now {
-            Tab::Material => self.material_tab(t),
+            Tab::Material => self.material_tab(t, cx),
             Tab::Environment => self.environment_tab(t, cx),
             Tab::Camera => self.camera_tab(t, cx),
         };
@@ -424,24 +425,6 @@ impl Shell {
                 )
                 .into_any_element(),
         )
-    }
-
-    fn material_tab(&self, t: &Theme) -> Vec<AnyElement> {
-        let search = div()
-            .flex()
-            .items_center()
-            .gap(px(S_1))
-            .px(px(S_2))
-            .py(px(S_1))
-            .border_1()
-            .border_color(t.line)
-            .rounded(px(FLOAT_CHIP_RADIUS))
-            .squircle()
-            .bg(t.panel_2)
-            .opacity(DISABLED)
-            .child(icon("search", 14., t.text_mute))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
-        vec![search.into_any_element(), hint(t, t_("render.mat.notYet")).into_any_element()]
     }
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
