@@ -651,41 +651,111 @@ impl Renderer {
         if self.targets.as_ref().is_some_and(|t| t.size == size) {
             return;
         }
-        let extent = wgpu::Extent3d {
-            width: size.width.0.max(1) as u32,
-            height: size.height.0.max(1) as u32,
-            depth_or_array_layers: 1,
-        };
-        let make = |label, format, samples, usage| {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let resolve = self.texture("viewport resolve", size, usage).create_view(&Default::default());
+        let targets = self.targets_around(size, resolve);
+        self.texture_generation += 1;
+        gpui_wgpu::register_external_texture(self.texture_index, targets.resolve.clone(), self.texture_generation);
+        self.targets = Some(targets);
+    }
+
+    fn texture(&self, label: &str, size: Size<DevicePixels>, usage: wgpu::TextureUsages) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: extent(size),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    fn targets_around(&self, size: Size<DevicePixels>, resolve: wgpu::TextureView) -> Targets {
+        let make = |label, format| {
             self.device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
-                    size: extent,
+                    size: extent(size),
                     mip_level_count: 1,
-                    sample_count: samples,
+                    sample_count: SAMPLES,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 })
                 .create_view(&Default::default())
         };
-        let resolve = make(
-            "viewport resolve",
-            self.format,
-            1,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
-        let targets = Targets {
+        Targets {
             size,
             blur: self.blur.chain(&self.device, self.format, size, &resolve),
-            msaa: make("viewport msaa", self.format, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT),
-            depth: make("viewport depth", DEPTH, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT),
+            msaa: make("viewport msaa", self.format),
+            depth: make("viewport depth", DEPTH),
             resolve,
-        };
-        self.texture_generation += 1;
-        gpui_wgpu::register_external_texture(self.texture_index, targets.resolve.clone(), self.texture_generation);
-        self.targets = Some(targets);
+        }
+    }
+
+    /// Draws the scene into a texture of its own at `size` and queues its copy out, leaving the live frame and the
+    /// texture GPUI paints as they were. `Picture::read` waits for the copy, off the UI thread.
+    pub fn picture(&mut self, scene: &Scene, camera: &Camera, overlay: &Overlay, size: Size<DevicePixels>) -> Picture {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
+        let texture = self.texture("picture", size, usage);
+        let own = self.targets_around(size, texture.create_view(&Default::default()));
+        let kept = self.targets.replace(own);
+        let frost = std::mem::take(&mut self.frost);
+        let scale = std::mem::replace(&mut self.scale, 1.0);
+        // The bodies' selection buffers hold the live fade's `from` levels, which show at a fade of 0, so the picture
+        // writes them from no selection and the live frame writes them back after.
+        let selection = std::mem::take(&mut self.selection);
+        self.selected_stale = true;
+        let overlay = Overlay { selection_revision: self.selected_revision, ..overlay.clone() };
+        self.drawn = None;
+        self.render(scene, camera, &overlay, None, &[], size);
+        self.targets = kept;
+        self.frost = frost;
+        self.scale = scale;
+        self.selection = selection;
+        self.drawn = None;
+        self.selected_stale = true;
+
+        let extent = extent(size);
+        let row = super::thumbnail::padded_row(extent.width);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("picture readback"),
+            size: u64::from(row) * u64::from(extent.height),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(extent.height),
+                },
+            },
+            extent,
+        );
+        self.queue.submit(Some(encoder.finish()));
+        Picture {
+            device: self.device.clone(),
+            buffer,
+            width: extent.width,
+            height: extent.height,
+            row,
+            bgra: matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb),
+        }
     }
 
     /// Draws a frame if anything changed since the last one and returns the texture index to paint.
@@ -969,5 +1039,36 @@ impl Renderer {
         self.queue.submit(Some(encoder.finish()));
         self.drawn = Some(drawn);
         self.texture_index
+    }
+}
+
+fn extent(size: Size<DevicePixels>) -> wgpu::Extent3d {
+    wgpu::Extent3d { width: size.width.0.max(1) as u32, height: size.height.0.max(1) as u32, depth_or_array_layers: 1 }
+}
+
+/// A picture queued on the GPU, read back on any thread.
+pub struct Picture {
+    device: Arc<wgpu::Device>,
+    buffer: wgpu::Buffer,
+    pub width: u32,
+    pub height: u32,
+    row: u32,
+    bgra: bool,
+}
+
+impl Picture {
+    /// Waits for the GPU and returns the picture as RGBA rows, None when the device failed.
+    pub fn read(self) -> Option<Vec<u8>> {
+        let slice = self.buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        rx.recv().ok()?.ok()?;
+        let rgba =
+            super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
+        self.buffer.unmap();
+        Some(rgba)
     }
 }
