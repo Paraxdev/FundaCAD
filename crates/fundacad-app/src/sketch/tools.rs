@@ -79,6 +79,7 @@ impl Editor {
         let sel = self.selected_bases();
         let kept = self.set_tool(tool);
         match tool {
+            Tool::Dimension => return self.seed_dimension(&pre).or(kept),
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
             Tool::Pattern(_) => {
                 let keep: Vec<String> = sel.into_iter().filter(|s| !self.guard(s)).collect();

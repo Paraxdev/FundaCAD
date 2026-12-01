@@ -5,6 +5,7 @@
 pub mod annot;
 pub mod areas;
 pub mod curves;
+pub mod dim_seed;
 pub mod dims;
 pub mod draw;
 pub mod escape;
