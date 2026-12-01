@@ -190,7 +190,7 @@ mod app {
     use super::super::{adopt, give_up, install_in, store, Current};
     use super::{doc, envelope, temp};
     use crate::files::Files;
-    use crate::overlay::{asking, press, test_window, toasts};
+    use crate::overlay::{asking, notice, press, test_window, toasts};
     use crate::viewport::Viewport;
 
     fn start(cx: &mut VisualTestContext, dir: &Path) {
@@ -296,10 +296,10 @@ mod app {
         assert_eq!(cx.update(|_, cx| asking(cx)), question(saved_at));
         cx.update(|window, cx| press(window, cx, "enter"));
         cx.run_until_parked();
-        let toasts = cx.update(|_, cx| toasts(cx));
-        assert_eq!(toasts.len(), 1, "{toasts:?}");
-        assert!(toasts[0].starts_with("Could not recover the unsaved work: "), "{toasts:?}");
-        assert!(toasts[0].ends_with("62-8.funda is not a document"), "{toasts:?}");
+        let (why, count) = cx.update(|_, cx| notice(cx)).expect("an error notice");
+        assert_eq!(count, 1);
+        assert!(why.starts_with("Could not recover the unsaved work: "), "{why}");
+        assert!(why.ends_with("62-8.funda is not a document"), "{why}");
         let a = autosave(cx);
         assert_eq!(cx.update(|_, cx| a.read(cx).clock.adopted.clone()), None);
         assert_eq!(store::leftovers(&dir, None).into_iter().map(|l| l.id).collect::<Vec<_>>(), ["62-8"]);
@@ -364,9 +364,8 @@ mod app {
         let a = autosave(cx);
         for n in 1..=4 {
             a.update(cx, |a, cx| a.wrote(n, Err("denied".into()), cx));
-            let want: &[&str] =
-                if n < 3 { &[] } else { &["Autosave keeps failing, unsaved work may not be recoverable"] };
-            assert_eq!(cx.update(|_, cx| toasts(cx)), want, "after {n}");
+            let want = (n >= 3).then(|| ("Autosave keeps failing, unsaved work may not be recoverable".into(), 1));
+            assert_eq!(cx.update(|_, cx| notice(cx)), want, "after {n}");
         }
         cx.update(|_, cx| give_up(cx));
         let _ = std::fs::remove_dir_all(&dir);

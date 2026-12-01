@@ -59,8 +59,7 @@ impl Shell {
         let related = if fc { timeline::related(source, &seeds) } else { None };
         let marks = if fc { chips::marks(source, self.viewport.read(cx).feature_issues()) } else { Vec::new() };
         let names: Vec<SharedString> = if fc {
-            let all = steps::features(source);
-            all.iter().map(|f| labels::numbered(f, &all).into()).collect()
+            steps::features(source).iter().map(|f| labels::row_name(f).into()).collect()
         } else {
             doc.features.iter().map(|f| f.name.clone()).collect()
         };

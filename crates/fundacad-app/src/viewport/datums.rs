@@ -18,7 +18,7 @@ use geom::Mark;
 const PLANE: u32 = 0x7fb2ff;
 const AXIS: u32 = 0xf5a524;
 const POINT: u32 = 0xe5e7eb;
-const LIT: u32 = 0x9a9ff0;
+const LIT: u32 = 0x4bf9bc;
 
 #[derive(Default)]
 pub struct Datums {
