@@ -206,6 +206,61 @@ impl Rect {
     }
 }
 
+/// The room a label keeps from the view's edges and the floating cards, in px.
+pub const LABEL_GAP: f64 = 6.;
+/// A leader shorter than this, in px, is left out.
+const LEADER_MIN_PX: f64 = 6.;
+
+/// clampLabel: where a label centred at `c` is drawn, inside the box `lo` to `hi` with `gap` to spare. When the box
+/// is narrower than the label, the left and top edges win.
+pub fn clamp_label(c: DVec2, half: DVec2, lo: DVec2, hi: DVec2, gap: f64) -> DVec2 {
+    let (a, b) = (lo + half + gap, hi - half - gap);
+    DVec2::new(c.x.min(b.x).max(a.x), c.y.min(b.y).max(a.y))
+}
+
+/// Where a label held at `held` on an edge goes, short of `spot` where its dimension put it: clear of `taken` along
+/// the edge, else in a further line inward, as layoutLabels wraps them.
+pub fn line_up(held: DVec2, half: DVec2, spot: DVec2, taken: &[Rect], gap: f64) -> DVec2 {
+    let out = spot - held;
+    let (along, inward) = if out.x != 0. {
+        (DVec2::Y, DVec2::new(-out.x.signum(), 0.))
+    } else {
+        (DVec2::X, DVec2::new(0., -out.y.signum()))
+    };
+    let step = 2. * half.dot(inward.abs()) + gap;
+    let toward = if out.dot(along) < 0. { -along } else { along };
+    let free = |c: DVec2| !taken.iter().any(|o| Rect { c, half }.overlaps(o));
+    for line in 0..4 {
+        let base = held + inward * step * line as f64;
+        let mut t = 0.;
+        while t <= SLIDE_MAX_PX {
+            for c in [base + toward * t, base - toward * t] {
+                if free(c) {
+                    return c;
+                }
+            }
+            t += SLIDE_STEP_PX;
+        }
+    }
+    held
+}
+
+/// labelLeader: the line from a moved label at `c` back to its spot `p`, starting on the label's border facing `p`.
+/// None when the label is on or near its spot.
+pub fn leader(c: DVec2, half: DVec2, p: DVec2) -> Option<(DVec2, DVec2)> {
+    let d = p - c;
+    let t = (if d.x != 0. { half.x / d.x.abs() } else { f64::INFINITY }).min(if d.y != 0. {
+        half.y / d.y.abs()
+    } else {
+        f64::INFINITY
+    });
+    if !(t < 1.) {
+        return None;
+    }
+    let start = c + d * t;
+    (start.distance(p) >= LEADER_MIN_PX).then_some((start, p))
+}
+
 /// How far in px `label` slides along the screen direction `dir` to clear every box in `taken`. Zero when it is clear
 /// where it is, or when no spot within reach is.
 pub fn clear_shift(label: Rect, dir: DVec2, taken: &[Rect]) -> f64 {

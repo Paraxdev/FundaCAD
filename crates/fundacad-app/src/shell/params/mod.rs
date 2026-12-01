@@ -1,7 +1,7 @@
 //! The Parameters panel, ParamsDialog.vue: user and model parameters with their expressions, values and what they
 //! drive. Every change is one edit of the viewport's document, so one undo step, and the model rebuilds.
 
-pub(super) mod place;
+pub(crate) mod place;
 mod rows;
 mod state;
 

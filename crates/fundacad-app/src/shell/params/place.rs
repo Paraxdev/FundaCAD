@@ -7,9 +7,9 @@ use std::cell::Cell;
 use crate::theme::FLOAT_GAP;
 
 /// Past the Items card and the rail with its labels.
-pub(in crate::shell) const LEFT_CLEAR: f32 = 468.;
+pub(crate) const LEFT_CLEAR: f32 = 468.;
 /// Clear of the History card and the view controls.
-pub(in crate::shell) const RIGHT_CLEAR: f32 = 372.;
+pub(crate) const RIGHT_CLEAR: f32 = 372.;
 const MIN_W: f32 = 560.;
 const MAX_W: f32 = 720.;
 /// The least the panel shrinks to, its body scrolls sideways under its rows' width.

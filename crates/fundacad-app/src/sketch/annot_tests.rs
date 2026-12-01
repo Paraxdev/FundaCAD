@@ -1,7 +1,8 @@
 use glam::DVec2;
 
 use super::annot::{
-    arrow, arrow_size, clear_shift, draw, fmt_dim, is_formula, pill_size, slide, typed_value, typing_text, Rect,
+    arrow, arrow_size, clamp_label, clear_shift, draw, fmt_dim, is_formula, leader, line_up, pill_size, slide,
+    typed_value, typing_text, Rect,
 };
 use super::dims::{Dim, Look};
 use crate::prefs::units::Unit;
@@ -158,4 +159,32 @@ fn the_rays_pick_the_wedge_and_a_short_line_gets_an_extension() {
     let lines = super::annot::angle_arc(s1, s2, None, d(3., 4.), 0.1);
     assert!(lines.iter().any(|&(a, b)| near(a, d(1., 0.)) && near(b, d(5., 0.))));
     assert!(super::annot::crossing(s1, [d(0., 1.), d(1., 1.)]).is_none());
+}
+
+#[test]
+fn a_label_off_the_view_is_clamped_inside_with_a_leader_back_to_its_spot() {
+    let half = d(20., 10.);
+    let (lo, hi) = (d(0., 0.), d(400., 300.));
+    assert_eq!(clamp_label(d(200., 150.), half, lo, hi, 6.), d(200., 150.));
+    let c = clamp_label(d(-50., 320.), half, lo, hi, 6.);
+    assert_eq!(c, d(26., 284.));
+    let (from, to) = leader(c, half, d(-50., 320.)).expect("a leader");
+    assert_eq!(to, d(-50., 320.));
+    assert!((from.x - 6.).abs() < 1e-9);
+    assert_eq!(leader(c, half, c + d(5., 0.)), None);
+    assert_eq!(clamp_label(d(0., 0.), half, lo, d(30., 300.), 6.).x, 26.);
+}
+
+#[test]
+fn held_labels_line_up_along_their_edge_then_wrap_inward() {
+    let half = d(20., 10.);
+    let held = d(380., 100.);
+    let spot = d(450., 100.);
+    assert_eq!(line_up(held, half, spot, &[], 6.), held);
+    let one = Rect { c: held, half };
+    let c = line_up(held, half, spot, &[one], 6.);
+    assert_eq!(c.x, 380.);
+    assert!((c.y - 100.).abs() >= 20.);
+    let column: Vec<Rect> = (0..20).map(|k| Rect { c: d(380., k as f64 * 20.), half }).collect();
+    assert_eq!(line_up(held, half, spot, &column, 6.), d(334., 100.));
 }
