@@ -99,6 +99,7 @@ impl Viewport {
         let (tool, session) = (self.tool.as_mut()?, self.session.as_mut()?);
         let mut doc = session.doc.clone();
         let out = f(tool, &mut doc);
+        super::mirror::preview(tool, &mut doc);
         if doc != session.doc {
             match session.edit(move |d| {
                 d.clone_from(&doc);

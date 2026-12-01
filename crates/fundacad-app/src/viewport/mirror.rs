@@ -8,10 +8,12 @@ mod tests;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::datums::geom::Mark;
 use super::Viewport;
 use crate::i18n::{self, tr};
 use crate::items;
 use crate::selection::Pick;
+use crate::sketch::Plane;
 use crate::tools::{self, Doc, Target, MIRROR_BODIES, PLANE_PICK};
 
 pub const BASE_PLANES: [&str; 3] = ["XY", "XZ", "YZ"];
@@ -49,9 +51,45 @@ pub fn plane_name(f: &Value) -> Option<&str> {
     p.as_str().or_else(|| p.get("name").and_then(Value::as_str))
 }
 
-/// A plane was set when this run picked one, or when the feature holds other than the starter's XY.
-pub fn plane_set(f: &Value, picked: &[&str]) -> bool {
-    picked.contains(&"plane") || plane_name(f).is_some_and(|n| n != "XY")
+/// A plane was set when this run picked one, when the feature holds other than the starter's XY, or when the run
+/// edits a mirror the document already had, whose XY was chosen.
+pub fn plane_set(f: &Value, picked: &[&str], fresh: bool) -> bool {
+    !fresh || picked.contains(&"plane") || plane_name(f).is_some_and(|n| n != "XY")
+}
+
+/// Mirror can apply: both lists hold something, or the run edits a saved mirror, which without bodies still mirrors
+/// the active body.
+pub fn ready(f: &Value, picked: &[&str], fresh: bool) -> bool {
+    let objects = f.get("bodies").and_then(Value::as_array).is_some_and(|b| !b.is_empty());
+    plane_set(f, picked, fresh) && (objects || !fresh)
+}
+
+/// The run added its mirror, it is not one the document had before.
+pub fn fresh(run: &tools::run::Run) -> bool {
+    tools::feature(&run.before, &run.feature).is_none()
+}
+
+/// FundaCAD 1's ghost preview: once Mirror can apply and the clicks go to Objects, the build runs past the mirror.
+/// The plane list rolls it back again, so a face click lands on the model the mirror reflects.
+pub fn preview(run: &mut tools::run::Run, doc: &mut Doc) {
+    let Some(f) = tools::feature(doc, &run.feature) else { return };
+    if f.get("type").and_then(Value::as_str) != Some("mirror") {
+        return;
+    }
+    let on = run.arm.is_some_and(|a| a.field == "bodies") && ready(f, &run.picked, fresh(run));
+    run.show_through(doc, on);
+}
+
+/// FundaCAD 1's showAllPlanes: the three Origin planes join the marks while the plane list takes the clicks or a
+/// world plane is picked, whatever their eye says.
+pub fn with_origin_planes(mut marks: Vec<Mark>) -> Vec<Mark> {
+    for (i, id) in BASE_PLANES.into_iter().enumerate() {
+        if !marks.iter().any(|m| m.id() == id) {
+            let Some(plane) = Plane::named(id) else { continue };
+            marks.insert(i.min(marks.len()), Mark::Plane { id: id.into(), plane });
+        }
+    }
+    marks
 }
 
 /// FundaCAD 1's planeLabel: "XY plane", "Flat face" for a datum a face click made, else the datum's name.
@@ -95,13 +133,13 @@ impl Viewport {
             .filter_map(Value::as_str)
             .map(|id| names.get(id).cloned().unwrap_or_else(|| id.to_string()))
             .collect();
-        let set = plane_set(f, &run.picked);
-        let name = plane_name(f).filter(|_| set);
+        let fresh = fresh(run);
+        let name = plane_name(f).filter(|_| plane_set(f, &run.picked, fresh));
         Some(MirrorView {
             plane: name.map(|n| plane_label(doc, n)),
             base: name.filter(|n| BASE_PLANES.contains(n)).map(str::to_string),
             on_plane: run.arm.is_some_and(|a| a.field == "plane"),
-            ready: !objects.is_empty() && set,
+            ready: ready(f, &run.picked, fresh),
             objects,
         })
     }
@@ -180,15 +218,29 @@ impl Viewport {
     pub fn mirror_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(view) = self.mirror_view() else { return false };
         match key {
-            "enter" => match enter_step(view.objects.len(), view.plane.is_some()) {
-                Step::Apply => self.finish(true, cx),
-                Step::Objects => self.mirror_activate(false, cx),
-                Step::Plane => self.mirror_activate(true, cx),
-            },
+            "enter" => {
+                match if view.ready { Step::Apply } else { enter_step(view.objects.len(), view.plane.is_some()) } {
+                    Step::Apply => self.finish(true, cx),
+                    Step::Objects => self.mirror_activate(false, cx),
+                    Step::Plane => self.mirror_activate(true, cx),
+                }
+            }
             "tab" => self.mirror_activate(!view.on_plane, cx),
             _ => return false,
         }
         true
+    }
+
+    pub(super) fn mirror_shows_all_planes(&self) -> bool {
+        let Some((run, _)) = self.mirror_feature() else { return false };
+        run.arm.is_some_and(|a| a.field == "plane")
+            || self.mirror_picked_plane().is_some_and(|n| BASE_PLANES.contains(&n))
+    }
+
+    /// The plane the Mirror plane list holds, lit as FundaCAD 1's hoverPlane and highlightDatum light it.
+    pub(super) fn mirror_picked_plane(&self) -> Option<&str> {
+        let (run, f) = self.mirror_feature()?;
+        plane_name(f).filter(|_| plane_set(f, &run.picked, fresh(run)))
     }
 
     /// Whether a click with Shift or Ctrl held goes to Objects while the plane list takes the clicks.

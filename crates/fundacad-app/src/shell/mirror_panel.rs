@@ -51,7 +51,9 @@ impl Shell {
             (false, true) => Some("line"),
             (false, false) => None,
         };
-        let waiting = missing.map(|k| SharedString::from(tr!("mirror.waiting", missing = k, what = "plane")));
+        let waiting = missing
+            .filter(|_| !m.ready)
+            .map(|k| SharedString::from(tr!("mirror.waiting", missing = k, what = "plane")));
         let ready = m.ready;
         let button = |id: &'static str, label: String, primary: bool, tip: Option<SharedString>| {
             let (rest, lit) = match primary {
