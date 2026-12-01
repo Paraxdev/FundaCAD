@@ -26,6 +26,8 @@ struct Press {
     grab: Grab,
     shift: bool,
     dragging: bool,
+    /// A press on empty space went past DRAG_PX, so its release places nothing.
+    travelled: bool,
 }
 
 /// What a click asks of the feature.
@@ -86,7 +88,7 @@ impl Session {
             (_, Some(n)) => Grab::Node(n),
             (None, None) => Grab::Empty,
         };
-        self.press = Some(Press { at, grab, shift, dragging: false });
+        self.press = Some(Press { at, grab, shift, dragging: false, travelled: false });
     }
 
     pub fn moved(&mut self, at: Vec2) -> Option<Drag> {
@@ -94,7 +96,11 @@ impl Session {
         if p.dragging {
             return Some(Drag::To(at));
         }
-        if p.grab == Grab::Empty || at.distance(p.at) <= DRAG_PX {
+        if at.distance(p.at) <= DRAG_PX {
+            return None;
+        }
+        if p.grab == Grab::Empty {
+            p.travelled = true;
             return None;
         }
         p.dragging = true;
@@ -104,7 +110,7 @@ impl Session {
     /// Ends a press. A click when it never became a drag.
     pub fn release(&mut self) -> Option<Click> {
         let p = self.press.take()?;
-        if p.dragging {
+        if p.dragging || p.travelled {
             return None;
         }
         Some(match p.grab {

@@ -34,9 +34,14 @@ pub static TOOL: Tool = Tool { id: "node-body", label: "organic.tool.nodeBody", 
 fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
     let hook = std::rc::Rc::new(view::Nodes::default());
     viewport.update(cx, |v, _| v.add_hook(hook.clone()));
-    let v = viewport.clone();
+    let (v, h) = (viewport.clone(), hook.clone());
     super::command(cx, ID, TOOL.id, TOOL.label, CmdGroup::Tools, move |_, cx| {
+        let before = v.read(cx).running().map(|r| r.feature.clone());
         crate::shell::start_tool(&v, &TOOL, cx);
+        let now = v.read(cx).running().map(|r| r.feature.clone());
+        if now != before {
+            h.started(now);
+        }
     });
     let v = viewport.clone();
     cx.new(|cx| view::Panel::new(v, hook, cx)).into()
@@ -107,19 +112,9 @@ fn leaf(field: &str) -> &str {
     field.rsplit('.').next().unwrap_or(field)
 }
 
-/// The geometry's own defaults: a node left without a size is 5 round, unturned at the origin.
+/// Only the blend: a node's values are always written, as FC1 does, since a missing `sy` or `sz` follows `sx`.
 pub fn absent(field: &str) -> Option<f64> {
-    if field == "blend" {
-        return Some(0.);
-    }
-    if !field.starts_with("nodes.") {
-        return None;
-    }
-    match leaf(field) {
-        "sx" | "sy" | "sz" => Some(5.),
-        "x" | "y" | "z" | "rx" | "ry" | "rz" => Some(0.),
-        _ => None,
-    }
+    (field == "blend").then_some(0.)
 }
 
 /// setValue's checks: a radius above zero, a blend of zero or more.
