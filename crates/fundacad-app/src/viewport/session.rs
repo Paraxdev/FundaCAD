@@ -197,6 +197,7 @@ impl Viewport {
 
     /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
+        let ok = self.move_keep_entered(ok);
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),

@@ -1,7 +1,7 @@
 use glam::Vec3;
 use serde_json::json;
 
-use super::{click_commits, click_passes_through, model_point};
+use super::{click_commits, click_passes_through, fit_x, model_point};
 
 #[test]
 fn a_datum_plane_hangs_its_popup_beside_its_placed_origin() {
@@ -22,4 +22,12 @@ fn a_click_off_the_handles_commits_move_split_and_the_datum_plane_and_a_move_sti
     }
     assert!(click_passes_through("move") && click_passes_through("duplicate"));
     assert!(!click_passes_through("split") && !click_passes_through("datumPlane"));
+}
+
+#[test]
+fn a_popup_that_would_run_under_the_view_controls_flips_left_of_the_gizmo_or_is_held_clear() {
+    assert_eq!(fit_x(500., 113., 300., 12., 1060.), 613.);
+    assert_eq!(fit_x(900., 113., 300., 12., 1060.), 487.);
+    assert_eq!(fit_x(300., 113., 300., 12., 500.), 200.);
+    assert_eq!(fit_x(100., 113., 900., 12., 500.), 12.);
 }

@@ -327,6 +327,11 @@ impl Render for Shell {
                     .relative()
                     .child(self.view_controls(t, cx))
                     .child(
+                        canvas(|b, _, _| value_popup::room::set_rail_left(b.origin.x.as_f32()), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
+                    .child(
                         div()
                             .absolute()
                             .top(px(view_cube::MARGIN - FLOAT_GAP))
