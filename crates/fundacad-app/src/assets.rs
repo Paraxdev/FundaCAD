@@ -1,6 +1,8 @@
-//! The app's own assets, served ahead of the kit's: the forge icon pack and the brand mark.
+//! The app's own assets, served ahead of the kit's: the forge and anvil icon packs and the brand mark.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use gpui::{AssetSource, Result, SharedString};
 
@@ -11,6 +13,12 @@ use gpui::{AssetSource, Result, SharedString};
 struct Own;
 
 pub struct Assets;
+
+/// Whether the app ships this file, listed once since every icon asks on every frame.
+pub fn ships(path: &str) -> bool {
+    static NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| Own::iter().map(Cow::into_owned).collect());
+    NAMES.contains(path)
+}
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
@@ -36,5 +44,7 @@ mod tests {
         assert!(Assets.load("icons/forge/extrude.svg").unwrap().is_some());
         assert!(Assets.load("brand/fundacad-mark.svg").unwrap().is_some());
         assert!(!Assets.list("icons/forge/").unwrap().is_empty());
+        assert!(ships("icons/anvil/visible.svg"));
+        assert!(!ships("icons/anvil/extrude.svg"));
     }
 }
