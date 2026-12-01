@@ -13,6 +13,8 @@ struct Stress {
   deform: vec4<f32>,
   // xyz: the middle of the section cap on the plane, w: half its side. Off when w is zero.
   cap: vec4<f32>,
+  // rgb: the analysed body's paint, linear, which the cap takes.
+  paint: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -61,27 +63,13 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   return vec4<f32>(rgb, s.deform.y);
 }
 
-// shader.wgsl's section count and cap, so the overlay gets the bodies' hatched cap where the plane cuts it.
+// shader.wgsl's section count and cap, so the overlay gets the bodies' hatched cap where the plane cuts it, in the
+// analysed body's paint as FundaCAD 1 caps it.
 @fragment
 fn fs_count(in: Varying) {
   if (cut(in.world)) {
     discard;
   }
-}
-
-fn tone(raw: vec3<f32>) -> vec3<f32> {
-  var base = vec3<f32>(0.62, 0.66, 0.72);
-  if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
-    let c = dot(raw, u.shade.xyz);
-    if (c > 0.02) {
-      base = vec3<f32>(0.22, 0.62, 0.3);
-    } else if (c < -0.02 && degrees(acos(min(-c, 1.0))) < u.shade.w) {
-      base = vec3<f32>(0.8, 0.16, 0.1);
-    } else {
-      base = vec3<f32>(0.18, 0.44, 0.8);
-    }
-  }
-  return base;
 }
 
 @vertex
@@ -103,7 +91,7 @@ fn vs_cap(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs_cap(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-  let colour = tone(normalize(u.clip.xyz));
+  let colour = s.paint.rgb;
   let pitch = u.hatch.x;
   let half_width = u.hatch.y * 0.5;
   let t = abs((frag.x + frag.y) % pitch - pitch * 0.5);

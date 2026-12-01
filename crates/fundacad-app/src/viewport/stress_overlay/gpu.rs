@@ -6,9 +6,12 @@ use std::sync::Arc;
 use gpui_wgpu::wgpu;
 use wgpu::util::DeviceExt;
 
+use fundacad_client::Body;
 use glam::Vec3;
+use serde_json::Value;
 
 use super::{StressDraw, StressMesh};
+use crate::viewport::look::linear;
 use crate::viewport::renderer::body_cap;
 
 #[repr(C)]
@@ -68,7 +71,7 @@ impl StressGpu {
         });
         let scale = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stress scale"),
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -200,7 +203,9 @@ impl StressGpu {
         let [(lo, hi), (dlo, dhi)] = self.uploaded.as_ref().map_or([(Vec3::ZERO, Vec3::ZERO); 2], |u| u.spans);
         self.cap = body_cap(clip, bent_box((lo, hi), (dlo, dhi), draw.scale));
         let [x, y, z, w] = self.cap;
-        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&[draw.scale, opacity, 0., 0., x, y, z, w]));
+        let [r, g, b] = draw.paint;
+        let data = [draw.scale, opacity, 0., 0., x, y, z, w, r, g, b, 0.];
+        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&data));
         true
     }
 
@@ -220,6 +225,20 @@ impl StressGpu {
             pass.draw(0..6, 0..1);
         }
     }
+}
+
+/// The bodies' grey when unpainted, as shader.wgsl `tone` has it with no shading on.
+const UNPAINTED: [f32; 3] = [0.62, 0.66, 0.72];
+
+/// The paint a body's section cap takes, as FundaCAD 1 caps a body in its paint: its `partColor` when it has one, else
+/// the bodies' grey, never the overhang shading's colours.
+pub fn cap_paint(body: Option<&Body>) -> [f32; 3] {
+    let hex = body.and_then(|b| b.fields.get("partColor")).and_then(Value::as_str).map(|h| h.trim_start_matches('#'));
+    let Some(v) = hex.filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()) else {
+        return UNPAINTED;
+    };
+    let [r, g, b, _] = linear(v, 1.);
+    [r, g, b]
 }
 
 fn span(points: &[[f32; 3]]) -> (Vec3, Vec3) {

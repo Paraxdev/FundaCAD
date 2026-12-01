@@ -1,6 +1,6 @@
 //! FundaCAD 1's load arrows from panels.ts `glyphModel`: a force's on the area centre of its faces when it has any,
 //! else on its first spot, a pressure's spread over its faces and on each spot with a normal, and own weight's on the
-//! body's centre of mass.
+//! body's centre of mass, or the area centre of its surface when it holds no volume.
 
 use std::collections::BTreeMap;
 
@@ -166,7 +166,7 @@ pub fn faces_of(b: &Body, shapes: &BTreeMap<u32, FaceShape>, selector: &Value) -
 }
 
 /// The faces a row's selectors name, each once, first named first as panels.ts keeps `faceIds`.
-fn faces_named(b: &Body, shapes: &BTreeMap<u32, FaceShape>, selectors: &[Value]) -> Vec<u32> {
+pub(super) fn faces_named(b: &Body, shapes: &BTreeMap<u32, FaceShape>, selectors: &[Value]) -> Vec<u32> {
     let mut out = Vec::new();
     for f in selectors.iter().flat_map(|sel| faces_of(b, shapes, sel)) {
         if !out.contains(&f) {
@@ -177,7 +177,7 @@ fn faces_named(b: &Body, shapes: &BTreeMap<u32, FaceShape>, selectors: &[Value])
 }
 
 /// The triangles of `faces` in their order, each face's in the mesh's order, as panels.ts `trianglesOf`.
-fn triangles_of(b: &Body, faces: &[u32]) -> Vec<[DVec3; 3]> {
+pub(super) fn triangles_of(b: &Body, faces: &[u32]) -> Vec<[DVec3; 3]> {
     let mut out = Vec::new();
     for f in faces {
         for t in 0..b.indices.len() / 3 {
@@ -266,7 +266,9 @@ pub fn load_arrows(s: &Setup, body: Option<&Body>) -> Vec<LoadArrow> {
         out.push(arrow(at, DVec3::from_array(dir) * sign, force_to_arrow_px(force), false, LOAD_COLOR));
     }
     if s.gravity.on {
-        if let Some(at) = centre_of_mass(b) {
+        // FundaCAD 1 leaves the moment undivided when the volume is nil, which lands the arrow near the origin.
+        let surface = || area_centre(&(0..b.indices.len() / 3).filter_map(|t| triangle(b, t)).collect::<Vec<_>>());
+        if let Some(at) = centre_of_mass(b).or_else(surface) {
             out.push(arrow(at, DVec3::from_array(s.gravity.direction.vec()), GRAVITY_PX, false, GRAVITY_COLOR));
         }
     }

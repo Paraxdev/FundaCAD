@@ -198,3 +198,21 @@ fn no_arrow_without_a_place_a_direction_or_a_shown_body() {
     l.kind = LoadKind::Pressure;
     assert!(load_arrows(&setup(l), Some(&body())).is_empty());
 }
+
+#[test]
+fn own_weight_on_a_surface_without_volume_hangs_from_its_area_centre() {
+    let flat = Body {
+        id: "b".into(),
+        positions: vec![0., 0., 0., 10., 0., 0., 10., 4., 0., 0., 4., 0.],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        face_ids: vec![0, 0],
+        ..Default::default()
+    };
+    assert_eq!(centre_of_mass(&flat), None);
+    let mut s = Setup::new(Some("b".into()));
+    s.gravity.on = true;
+    let a = load_arrows(&s, Some(&flat));
+    assert_eq!(a.len(), 1);
+    assert!(DVec3::from_array(a[0].at).distance(DVec3::new(5., 2., 0.)) < 1e-9, "{:?}", a[0].at);
+    assert!(load_arrows(&s, Some(&Body::default())).is_empty());
+}
