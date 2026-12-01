@@ -511,7 +511,6 @@ impl PrefsWindow {
             Some(t("prefs.classic.hint")),
             off(checkbox(t_, "prefs-classic-camera", t("prefs.classic.title"), false)),
         ));
-        cards.extend(radial_cards(t_));
         cards
     }
 
@@ -850,30 +849,7 @@ impl Render for PrefsWindow {
     }
 }
 
-/// FundaCAD 1's Navigation settings for the ring: the switch, and its mouse trigger while it is on.
-fn radial_cards(t_: &Theme) -> Vec<AnyElement> {
-    use super::radial::{self, Drag};
-    let on = radial::on();
-    let mut cards = vec![card(
-        t_,
-        None::<String>,
-        Some(radial::HINT.to_string()),
-        checkbox(t_, "radial", "Radial menu", on).on_click(move |_, _, cx| radial::set_on(!on, cx)).into_any_element(),
-    )];
-    if on {
-        let now = radial::drag();
-        let chips = Drag::ALL.into_iter().map(|d| {
-            chip(t_, ("radial-drag", d as usize), d.label(), d == now)
-                .on_click(move |_, _, cx| radial::set_drag(d, cx))
-                .into_any_element()
-        });
-        let problem = radial::mouse_trigger(true, now).err();
-        cards.push(card(t_, Some("Mouse trigger".to_string()), problem, row(chips)));
-    }
-    cards
-}
-
-fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
+pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
     div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
 }
 
@@ -975,7 +951,12 @@ fn card_body(t_: &Theme, title: impl Into<Option<String>>, hint_: Option<String>
         .into_any_element()
 }
 
-fn chip(t_: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Transition<Stateful<Div>> {
+pub(crate) fn chip(
+    t_: &Theme,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Transition<Stateful<Div>> {
     let (hover, edge, accent, wash, hot, dim) =
         (t_.hover_wash, t_.control_edge, t_.accent, t_.accent_wash, t_.accent_hot, t_.text_dim);
     let id = id.into();
@@ -1000,7 +981,12 @@ fn chip(t_: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, on
 }
 
 /// A themed checkbox with its label, the whole row toggling it.
-fn checkbox(t_: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+pub(crate) fn checkbox(
+    t_: &Theme,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
     let id = id.into();
     let (edge, accent, ink) = (t_.control_edge, t_.accent, t_.on_accent);
     let mark = div().size(px(16.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();

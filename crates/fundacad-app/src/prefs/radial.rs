@@ -1,11 +1,11 @@
 //! The radial menu's settings, FundaCAD 1's FundaCAD.Navigation plugin: off by default, on its key (W) and a mouse
-//! trigger, and the commands each context shows.
+//! trigger, and the commands each context shows. The trigger's place in the mouse table is the plugin's.
 
 #[cfg(test)]
 #[path = "radial_tests.rs"]
 mod tests;
 
-use gpui::{App, Modifiers};
+use gpui::App;
 use serde::Deserialize;
 
 use crate::settings;
@@ -14,62 +14,11 @@ const ON_KEY: &str = "radialMenu";
 const DRAG_KEY: &str = "radialDrag";
 const ITEMS_KEY: &str = "radialItems";
 
-pub const HINT: &str =
-    "A ring of commands at the cursor, chosen by what you are doing. Hold the trigger, move towards \
-                        a command and let go, or tap the key and click. Its key is W unless you move it in Shortcuts.";
+pub use crate::plugins::navigation::table::RadialDrag as Drag;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Drag {
-    AltRight,
-    Right,
-    Middle,
-    None,
-}
-
-impl Drag {
-    pub const ALL: [Drag; 4] = [Drag::AltRight, Drag::Right, Drag::Middle, Drag::None];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Drag::AltRight => "alt-right",
-            Drag::Right => "right",
-            Drag::Middle => "middle",
-            Drag::None => "none",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Drag::AltRight => "Alt+right drag",
-            Drag::Right => "Right drag",
-            Drag::Middle => "Middle drag",
-            Drag::None => "No mouse trigger, the key only",
-        }
-    }
-
-    pub fn parse(v: Option<&str>) -> Drag {
-        Self::ALL.into_iter().find(|d| Some(d.id()) == v).unwrap_or(Drag::AltRight)
-    }
-}
-
-/// FundaCAD 1's tableFor: a trigger on a button whose plain drag already does something stays on the key only. FundaCAD
-/// 2's buttons are fixed, right orbits and middle pans, so only Alt+right is free. Err is why the trigger is off.
-pub fn mouse_trigger(on: bool, drag: Drag) -> Result<Option<Drag>, String> {
-    match (on, drag) {
-        (false, _) | (_, Drag::None) => Ok(None),
-        (true, Drag::AltRight) => Ok(Some(Drag::AltRight)),
-        (true, Drag::Right) => Err("Right drag already does orbit, so the radial menu is on its key only".into()),
-        (true, Drag::Middle) => Err("Middle drag already does pan, so the radial menu is on its key only".into()),
-    }
-}
-
-/// Whether a right press with `mods` held opens the ring once it travels.
-pub fn gesture_press(on: bool, drag: Drag, mods: &Modifiers) -> bool {
-    mods.alt && mouse_trigger(on, drag) == Ok(Some(Drag::AltRight))
-}
-
+/// Off with the Mouse and keys plugin, as the ring is its own.
 pub fn on() -> bool {
-    settings::read(ON_KEY).unwrap_or(false)
+    crate::plugins::on_now(crate::plugins::navigation::ID) && settings::read(ON_KEY).unwrap_or(false)
 }
 
 pub fn drag() -> Drag {
@@ -84,11 +33,6 @@ pub fn set_on(on: bool, cx: &mut App) {
 pub fn set_drag(d: Drag, cx: &mut App) {
     settings::write(DRAG_KEY, &d.id());
     cx.refresh_windows();
-}
-
-/// For the viewport's right press.
-pub fn gesture_now(mods: &Modifiers) -> bool {
-    gesture_press(on(), drag(), mods)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -22,7 +22,7 @@ pub const ID: &str = "FundaCAD.Texture";
 pub const TYPE: &str = "texture";
 
 pub const NATIVE: Native =
-    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Texture/manifest.json"), install };
+    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Texture/manifest.json"), install, settings: None };
 
 pub static TOOL: Tool = Tool { id: "texture", label: "texture.tool.texture", start };
 

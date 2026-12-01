@@ -1,25 +1,4 @@
-use gpui::Modifiers;
-
-use super::{context_of, defaults, gesture_press, items_from, mouse_trigger, Drag, Situation};
-
-#[test]
-fn only_alt_right_is_free_for_the_mouse() {
-    assert_eq!(mouse_trigger(true, Drag::AltRight), Ok(Some(Drag::AltRight)));
-    assert_eq!(mouse_trigger(true, Drag::None), Ok(None));
-    assert_eq!(mouse_trigger(false, Drag::AltRight), Ok(None));
-    assert!(mouse_trigger(true, Drag::Right).unwrap_err().contains("orbit"));
-    assert!(mouse_trigger(true, Drag::Middle).unwrap_err().contains("pan"));
-}
-
-#[test]
-fn a_right_press_opens_the_ring_only_with_alt_and_the_menu_on() {
-    let alt = Modifiers { alt: true, ..Default::default() };
-    assert!(gesture_press(true, Drag::AltRight, &alt));
-    assert!(!gesture_press(true, Drag::AltRight, &Modifiers::default()));
-    assert!(!gesture_press(false, Drag::AltRight, &alt));
-    assert!(!gesture_press(true, Drag::Right, &alt));
-    assert!(!gesture_press(true, Drag::None, &alt));
-}
+use super::{context_of, defaults, items_from, Drag, Situation};
 
 #[test]
 fn a_stored_trigger_that_is_not_known_is_the_default() {

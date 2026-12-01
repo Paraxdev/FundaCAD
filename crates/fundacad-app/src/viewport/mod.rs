@@ -9,6 +9,7 @@ mod combs;
 mod context;
 mod datums;
 mod demo;
+pub mod device;
 mod display;
 mod drag;
 pub(crate) mod dwell;
@@ -105,6 +106,7 @@ const MAIN_TEXTURE: u32 = gpui_wgpu::EXTERNAL_TEXTURE_BASE;
 enum Nav {
     Orbit,
     Pan,
+    Zoom,
 }
 
 /// A face being pushed: its feature's value follows the cursor, the cap is stretched on the GPU between engine meshes.
@@ -1087,6 +1089,9 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
+                    if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
+                        return;
+                    }
                     if !this.rim_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
@@ -1100,6 +1105,12 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, w, cx| {
+                    if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
+                        this.nav_release(MouseButton::Left);
+                        display::set_orbiting(this.orbiting());
+                        cx.notify();
+                        return;
+                    }
                     if this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx) {
                         return;
                     }
@@ -1116,20 +1127,19 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    if !this.right_down(e) {
-                        let kind = if e.modifiers.shift { Nav::Pan } else { Nav::Orbit };
-                        this.nav_press(kind, e.position);
-                    }
+                    this.nav_down(MouseButton::Right, e);
                 }),
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(|this, e: &MouseDownEvent, _, _| this.nav_press(Nav::Pan, e.position)),
+                cx.listener(|this, e: &MouseDownEvent, _, _| {
+                    this.nav_down(MouseButton::Middle, e);
+                }),
             )
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    this.nav_release();
+                    this.nav_release(MouseButton::Right);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
                     if !this.gesture_up(e.position, cx) {
@@ -1137,7 +1147,15 @@ impl Render for Viewport {
                     }
                 }),
             )
-            .on_mouse_up(MouseButton::Middle, cx.listener(|this, _: &MouseUpEvent, _, _| this.nav = None))
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    this.nav_release(MouseButton::Middle);
+                    display::set_orbiting(this.orbiting());
+                    cx.notify();
+                    this.gesture_up(e.position, cx);
+                }),
+            )
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {

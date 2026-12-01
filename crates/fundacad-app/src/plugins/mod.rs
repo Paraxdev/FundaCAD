@@ -4,10 +4,13 @@
 
 pub(crate) mod extra_params;
 pub mod features;
+pub mod gamepad;
 pub mod manager;
 pub mod manifest;
+pub mod navigation;
 mod printing;
 mod screws;
+pub mod spacemouse;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
@@ -45,12 +48,30 @@ pub struct Root {
 pub struct Native {
     pub manifest: &'static str,
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
+    /// Drawn under its row in Preferences, Plugins, while it is on.
+    pub settings: Option<fn(&crate::theme::Theme, &App) -> AnyElement>,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE];
+const NATIVES: &[Native] = &[
+    extra_params::NATIVE,
+    printing::NATIVE,
+    screws::NATIVE,
+    texture::NATIVE,
+    spacemouse::NATIVE,
+    gamepad::NATIVE,
+    navigation::NATIVE,
+];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] = &["texture"];
+
+/// The settings a native plugin draws under its row.
+pub fn settings_of(id: &str) -> Option<fn(&crate::theme::Theme, &App) -> AnyElement> {
+    NATIVES
+        .iter()
+        .find(|n| Manifest::parse(n.manifest).is_ok_and(|m| manifest::same_id(&m.id, id)))
+        .and_then(|n| n.settings)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -237,6 +258,18 @@ struct Host {
 
 impl Global for Host {}
 
+/// The switches for code that runs without the app at hand, the viewport's input and the settings readers.
+static OFF: std::sync::RwLock<BTreeSet<String>> = std::sync::RwLock::new(BTreeSet::new());
+
+fn mirror(off: &BTreeSet<String>) {
+    *OFF.write().unwrap_or_else(std::sync::PoisonError::into_inner) = off.clone();
+}
+
+/// `enabled` without the app, every plugin on until the host is installed.
+pub fn on_now(id: &str) -> bool {
+    !OFF.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|o| manifest::same_id(o, id))
+}
+
 pub fn enabled(cx: &App, id: &str) -> bool {
     cx.try_global::<Host>().is_none_or(|h| !h.off.iter().any(|o| manifest::same_id(o, id)))
 }
@@ -253,6 +286,7 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
         host.off.insert(id.to_owned());
     }
     let off = host.off.clone();
+    mirror(&off);
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
     cx.refresh_windows();
@@ -312,6 +346,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
         crate::settings::set(cx, DISABLED_KEY, &off);
     }
     tell_engine(&off);
+    mirror(&off);
     cx.set_global(Host { found, off, ..Default::default() });
     manager::install(window, cx);
     let mut views = Vec::new();
