@@ -21,7 +21,7 @@ mod move_scale;
 pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
-mod rail;
+pub(crate) mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
 pub(crate) mod render_dock;

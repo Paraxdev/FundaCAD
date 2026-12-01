@@ -76,6 +76,7 @@ pub const MODEL: &[Group] = &[
                     tool("sweep", "tool.sweep", "sweep"),
                 ],
             },
+            one("node-body", "organic.tool.nodeBody", "organic/nodeBody"),
         ],
     },
     Group {
@@ -191,6 +192,18 @@ pub const MODEL: &[Group] = &[
             one("compute-all", "tool.computeAll", "computeAll"),
         ],
     },
+];
+
+/// FundaCAD.PrintToolbox's tools, FC1's PRINT group, on the rail's Print tile ahead of FundaCAD.Printing's commands.
+pub const PRINT: &[ToolItem] = &[
+    tool("print-teardrop", "toolbox.tool.teardrop", "toolbox/teardrop"),
+    tool("print-roof-bridge", "toolbox.tool.roofBridge", "toolbox/roofBridge"),
+    tool("print-counterbore-bridge", "toolbox.tool.counterboreBridge", "toolbox/counterboreBridge"),
+    tool("print-sacrificial-layer", "toolbox.tool.sacrificialLayer", "toolbox/sacrificialLayer"),
+    tool("print-thread-ribs", "toolbox.tool.threadRibs", "toolbox/threadRibs"),
+    tool("print-zip-tie-channel", "toolbox.tool.zipTieChannel", "toolbox/zipTieChannel"),
+    tool("print-elephant-foot-chamfer", "toolbox.tool.elephantFootChamfer", "toolbox/elephantFootChamfer"),
+    tool("print-vertical-fillet", "toolbox.tool.verticalFillet", "toolbox/verticalFillet"),
 ];
 
 #[cfg(test)]

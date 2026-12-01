@@ -9,6 +9,7 @@ pub mod manager;
 pub mod manifest;
 pub mod navigation;
 mod onshape;
+mod organic;
 mod printing;
 mod screws;
 pub mod spacemouse;
@@ -16,6 +17,7 @@ pub mod spacemouse;
 #[path = "host_tests.rs"]
 mod tests;
 mod texture;
+mod toolbox;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -56,16 +58,18 @@ pub struct Native {
 const NATIVES: &[Native] = &[
     extra_params::NATIVE,
     onshape::NATIVE,
+    organic::NATIVE,
     printing::NATIVE,
     screws::NATIVE,
     texture::NATIVE,
+    toolbox::NATIVE,
     spacemouse::NATIVE,
     gamepad::NATIVE,
     navigation::NATIVE,
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture"];
+pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 
 /// The settings a native plugin draws under its row.
 pub fn settings_of(id: &str) -> Option<fn(&crate::theme::Theme, &App) -> AnyElement> {
