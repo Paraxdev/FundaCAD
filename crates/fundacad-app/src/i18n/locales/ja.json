@@ -2254,7 +2254,6 @@
   "render.mat.newTitle": "新しい材料",
   "render.mat.noMatch": "一致するものはありません。",
   "render.mat.none": "このドキュメントには材料がありません。",
-  "render.mat.notYet": "材料はまだ FundaCAD 2 にありません。すべてのボディは各自の色で描画されます。",
   "render.mat.picked": "{n, plural, other {# 個の材料を選択中}}",
   "render.mat.roughness": "粗さ",
   "render.mat.scatter": "散乱（mm）",

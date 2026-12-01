@@ -2254,7 +2254,6 @@
   "render.mat.newTitle": "Nuevo material",
   "render.mat.noMatch": "Aquí no hay nada que coincida.",
   "render.mat.none": "Este documento no tiene materiales.",
-  "render.mat.notYet": "Los materiales aún no están en FundaCAD 2, cada cuerpo se dibuja en su propio color.",
   "render.mat.picked": "{n, plural, one {# material seleccionado} other {# materiales seleccionados}}",
   "render.mat.roughness": "Rugosidad",
   "render.mat.scatter": "Difusión (mm)",

@@ -2254,7 +2254,6 @@
   "render.mat.newTitle": "新建材料",
   "render.mat.noMatch": "没有匹配的项。",
   "render.mat.none": "此文档没有材料。",
-  "render.mat.notYet": "FundaCAD 2 暂不支持材料，每个实体都以自己的颜色绘制。",
   "render.mat.picked": "{n, plural, other {已选择 # 个材料}}",
   "render.mat.roughness": "粗糙度",
   "render.mat.scatter": "散射（mm）",
