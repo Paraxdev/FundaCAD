@@ -20,8 +20,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
 </p>
 
 > [!NOTE]
-> FundaCAD is in the middle of a major rewrite. Until it lands, updates to the beta may stall,
-> the development build gets the new work first.
+> FundaCAD is in the middle of a major rewrite. Until it lands, updates to the beta may stall.
 
 ## Download
 
