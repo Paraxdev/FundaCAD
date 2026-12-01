@@ -460,7 +460,7 @@ impl Viewport {
         };
         let construction =
             if e.construction { format!(", {}", i18n::t("sketch.name.construction")) } else { String::new() };
-        Some(format!("{}: {}, {}{}, {}", e.name, e.tool.label(), state, construction, e.prompt()))
+        Some(format!("{}: {}, {}, {}{}", e.name, e.tool.label(), e.prompt(), state, construction))
     }
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
@@ -913,6 +913,18 @@ impl Viewport {
             }
         }
         if let Some(pv) = e.preview() {
+            if let Some(ring) = crate::sketch::draw::control_polygon(&pv) {
+                line(&ring, &plane, 1.0, rgb_a(AID, 0.8), true, window);
+                for q in &ring {
+                    if let Some(c) = self.to_screen(plane.to_3d(*q).as_vec3()) {
+                        window.paint_quad(outline(
+                            Bounds::centered_at(c, size(px(7.), px(7.))),
+                            rgb_a(AID, 0.9),
+                            BorderStyle::default(),
+                        ));
+                    }
+                }
+            }
             if let Some(pts) = preview_points(pv, &e.params) {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
             }
