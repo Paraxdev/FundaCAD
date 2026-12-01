@@ -12,14 +12,13 @@ use crate::theme::{ActiveTheme, Rgb, Theme};
 pub fn list_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(S_2, S_3);
-    l.radius = R_MD;
+    l.radius = FLOAT_CHIP_RADIUS;
+    l.squircle = true;
     l.text = FS_12;
     l.bg = lerp(Rgb::TRANSPARENT, t.accent_tint, s.hot() * (1. - s.on));
     if s.on > 0. {
-        l.radius = FLOAT_CHIP_RADIUS;
-        l.squircle = true;
+        // `.home-nav-row.active` keeps --text, the accent reads too faint on light themes.
         l.bg = lerp(l.bg, t.accent_mix(0.14), s.on);
-        l.fg = lerp(l.fg, t.accent_hot, s.on);
         let mut edge = css_shadow(0., 0., 0., BORDER, t.accent_mix(0.26 * s.on));
         edge.inset = true;
         l.shadow.push(edge);

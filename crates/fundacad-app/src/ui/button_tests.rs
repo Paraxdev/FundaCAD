@@ -20,6 +20,7 @@ fn button_states_use_the_tokens() {
     assert_eq!((pref.h, pref.text), (Some(PREF_CONTROL), FS_13));
     let on = look(&t, Variant::Plain, Size::Default, Status::ON);
     assert_eq!((on.bg, on.edge, on.fg), (t.accent_tint, t.accent, t.accent_hot));
-    assert_eq!(look(&t, Variant::Ghost, Size::Default, Status::FOCUS).shadow.len(), 2);
+    assert_eq!(look(&t, Variant::Primary, Size::Default, Status::FOCUS).shadow.len(), 2);
+    assert_eq!(look(&t, Variant::Ghost, Size::Default, Status::HOVER).bg, Rgb::TRANSPARENT);
     assert_eq!(look(&t, Variant::Danger, Size::Default, Status::DISABLED).bg, t.kbd_bg());
 }

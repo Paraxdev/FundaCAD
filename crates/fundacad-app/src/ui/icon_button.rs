@@ -9,7 +9,7 @@ use super::tokens::*;
 use crate::theme::{ActiveTheme, Rgb, Theme};
 
 /// The icon size IconButton.vue passes to Icon when no `size` prop is given.
-pub const ICON: f32 = 18.;
+pub const ICON: f32 = 20.;
 
 pub fn look(t: &Theme, card: bool, s: Status) -> Look {
     let hot = s.hot();
@@ -31,13 +31,11 @@ pub fn look(t: &Theme, card: bool, s: Status) -> Look {
             let lit = t.accent_mix(0.26).over_float(t);
             l.bg = lerp(l.bg, lit, s.on);
             l.fg = lerp(l.fg, t.accent_hot, s.on);
-            let mut inset = css_shadow(0., 1., 0., 0., Rgb::WHITE.alpha(0.1));
-            inset.inset = true;
-            l.shadow = vec![
-                inset,
+            l.shadow = glass_inset();
+            l.shadow.extend([
                 css_shadow(0., 0., 0., 1., t.accent_mix(0.18)),
                 css_shadow(0., 0., 16., 1., t.accent_glow().alpha(0.35 * s.on)),
-            ];
+            ]);
         }
     }
     if s.disabled {

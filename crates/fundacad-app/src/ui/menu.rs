@@ -6,9 +6,7 @@ use gpui::*;
 
 use super::key_chip::parts;
 use super::look::*;
-use super::rail_button::glass_inset;
 use super::tokens::*;
-use crate::motion::layer;
 use crate::theme::{ActiveTheme, Rgb, Theme};
 
 /// `.context-menu { padding: 5px }` under the glass finish.
@@ -16,10 +14,10 @@ pub const MENU_PAD: f32 = 5.;
 
 pub fn menu_look(t: &Theme) -> Look {
     let mut l = Look::new(t);
-    l.bg = layer(t.glass_sheen().alpha(0.035), t.float_bg_solid);
+    l.bg = glass_solid(t);
     l.edge = t.float_line();
     l.edge_w = BORDER;
-    l.radius = R_MD;
+    l.radius = FLOAT_TILE_RADIUS;
     l.squircle = true;
     l.pad = Pad::yx(MENU_PAD, MENU_PAD);
     l.min_w = Some(MENU_MIN_W);
@@ -40,7 +38,7 @@ pub fn item_look(t: &Theme, danger: bool, s: Status) -> Look {
         l.bg = lerp(Rgb::TRANSPARENT, t.error_tint, hot);
     } else {
         l.fg = lerp(t.text, t.accent_hot, hot);
-        l.bg = lerp(Rgb::TRANSPARENT, t.accent_tint, hot);
+        l.bg = lerp(Rgb::TRANSPARENT, t.accent_mix(0.16), hot);
     }
     if s.disabled {
         l.opacity = DISABLED;

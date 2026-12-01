@@ -11,13 +11,6 @@ use crate::motion::layer;
 use crate::theme::{ActiveTheme, Rgb, Theme};
 
 /// `--glass-inset`, `inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.22)`.
-pub fn glass_inset() -> Vec<BoxShadow> {
-    let mut top = css_shadow(0., 1., 0., 0., Rgb::WHITE.alpha(0.1));
-    let mut bottom = css_shadow(0., -1., 0., 0., Rgb::BLACK.alpha(0.22));
-    top.inset = true;
-    bottom.inset = true;
-    vec![top, bottom]
-}
 
 /// The lit glass of `.rail-btn.active .rail-tile` and `.icon-btn.active`: the radial accent read at its middle on
 /// --float-bg, a 55% accent edge, the inset and an even halo.
@@ -55,7 +48,7 @@ pub fn pill_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.min_h = Some(RAIL_PILL_MIN_H);
     l.pad = Pad::yx(RAIL_PILL_PAD.0, RAIL_PILL_PAD.1);
-    l.radius = R_6;
+    l.radius = FLOAT_CHIP_RADIUS;
     l.squircle = true;
     l.bg = t.float_bg;
     l.edge_w = BORDER;
@@ -163,7 +156,7 @@ impl RenderOnce for RailButton {
                     )
                 },
             );
-            d.child(pill.child(super::frost(R_6, BORDER)))
+            d.child(pill.child(super::frost(FLOAT_CHIP_RADIUS, BORDER)))
         })
     }
 }

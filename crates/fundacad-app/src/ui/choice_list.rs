@@ -16,6 +16,7 @@ pub fn row_look(t: &Theme, s: Status) -> Look {
     l.radius = FLOAT_CHIP_RADIUS;
     l.squircle = true;
     l.text = FS_12_5;
+    l.weight = W_500;
     l.bg = lerp(Rgb::TRANSPARENT, t.row_hover(), s.hot() * (1. - s.on));
     if s.on > 0. {
         l.bg = lerp(l.bg, t.accent_mix(0.14), s.on);

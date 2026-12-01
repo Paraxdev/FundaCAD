@@ -25,6 +25,9 @@ pub fn look(t: &Theme, pref: bool, s: Status) -> Look {
     l.edge = lerp(lerp(t.line_strong, t.edge_hover(), s.hot()), t.accent, s.on.max(if s.focus { 1. } else { 0. }));
     l.pad = Pad(S_2, CARET_PAD, S_2, S_3);
     super::field::glass_input(t, &mut l, s);
+    // A `<button>`: _layout.scss `button:hover` outranks the glass wash, and gives it weight 500.
+    l.bg = lerp(l.bg, t.raised, s.hot());
+    l.weight = W_500;
     if s.on > 0. {
         l.edge = lerp(l.edge, t.accent, s.on);
     }
