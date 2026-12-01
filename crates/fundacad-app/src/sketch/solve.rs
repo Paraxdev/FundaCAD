@@ -89,7 +89,9 @@ pub fn solve(
             let Some(s) = pass.entities.iter().find(|s| s.id() == id) else { return e.clone() };
             let mut written = serde_json::to_value(write_back(&doc, s)).unwrap_or_else(|_| e.clone());
             if let (Some(w), Some(o)) = (written.as_object_mut(), e.as_object()) {
-                for (k, val) in o.iter().filter(|(k, val)| val.is_string() && *k != "id" && *k != "type") {
+                for (k, val) in
+                    o.iter().filter(|(k, val)| (val.is_string() || *k == "dimPlace") && *k != "id" && *k != "type")
+                {
                     w.insert(k.clone(), val.clone());
                 }
             }

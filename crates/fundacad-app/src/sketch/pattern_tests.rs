@@ -82,6 +82,8 @@ fn a_typed_count_is_rounded_and_held_at_its_floor() {
         original: None,
         sweep: None,
         typed: Vec::new(),
+        slot: None,
+        centre_drag: false,
     };
     assert!(q.set("rings", -2.4));
     assert_eq!(q.value("rings"), Some(0.));
@@ -159,6 +161,18 @@ fn another_tool_keeps_a_fresh_pattern() {
 }
 
 #[test]
+fn a_constraint_key_that_keeps_a_pending_pattern_makes_its_undo_step() {
+    for key in ["horizontal", "coincident"] {
+        let mut e = editor();
+        e.arm(Tool::Pattern("boltCircle"));
+        e.pattern_click(DVec2::new(30., 30.), DVec2::new(30., 30.), 0.5);
+        let label = if key == "horizontal" { e.rule_key(key) } else { e.pick_key(key) };
+        assert!(label.is_some(), "{key}");
+        assert_eq!(e.patterns.len(), 1, "{key}");
+    }
+}
+
+#[test]
 fn badges_sit_on_the_first_source_or_the_centre() {
     let ents = [json!({"type": "circle", "id": "c", "x": 3, "y": 4, "radius": 1})];
     let rect = json!({"id": "p", "type": "patternRect", "sources": ["gone", "c"], "countX": 2, "countY": 1,
@@ -166,4 +180,97 @@ fn badges_sit_on_the_first_source_or_the_centre() {
     assert_eq!(badge(&rect, &ents, &none()), Some((DVec2::new(3., 4.), "patternRect")));
     let bolt: Value = defaults("boltCircle", "b", DVec2::new(1., 2.), &[]);
     assert_eq!(badge(&bolt, &ents, &none()), Some((DVec2::new(1., 2.), "patternCircular")));
+}
+
+fn square() -> Editor {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let id = add_sketch(&mut d, json!("XY")).unwrap();
+    let f = crate::sketch::feature_mut(&mut d, &id).unwrap();
+    let line = |id: &str, a: [f64; 2], b: [f64; 2]| json!({"type": "line", "id": id, "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]});
+    f.insert(
+        "entities".into(),
+        json!([line("a", [0., 0.], [10., 0.]), line("b", [10., 0.], [10., 10.]), line("c", [10., 10.], [0., 10.]),
+               line("d", [0., 10.], [0., 0.]), {"type": "circle", "id": "o", "x": 40, "y": 0, "radius": 2}]),
+    );
+    Editor::open(&d, &id).unwrap()
+}
+
+#[test]
+fn a_click_inside_a_profile_with_nothing_picked_takes_its_curves() {
+    let mut e = square();
+    e.arm(Tool::Pattern("patternRect"));
+    assert_eq!(e.pattern_click(DVec2::new(5., 5.), DVec2::new(5., 5.), 0.5), None);
+    let mut got = e.selected.clone();
+    got.sort();
+    assert_eq!(got, ["a", "b", "c", "d"]);
+    assert!(e.pattern.is_none());
+    e.pattern_click(DVec2::new(5., 5.), DVec2::new(5., 5.), 0.5);
+    assert!(e.pattern.is_some());
+}
+
+#[test]
+fn a_click_inside_a_profile_with_a_pick_starts_the_pattern() {
+    let mut e = square();
+    e.arm(Tool::Pattern("patternCircular"));
+    e.pattern_click(DVec2::new(40., 2.), DVec2::new(40., 2.), 0.5);
+    assert_eq!(e.selected, ["o"]);
+    e.pattern_click(DVec2::new(5., 5.), DVec2::new(5., 5.), 0.5);
+    assert!(e.pattern.is_some());
+    assert_eq!(e.selected, ["o"]);
+}
+
+#[test]
+fn a_click_inside_a_rectangle_takes_the_rectangle() {
+    let mut e = editor();
+    e.arm(Tool::Pattern("patternCircular"));
+    e.pattern_click(DVec2::new(1., 0.5), DVec2::new(1., 0.5), 0.2);
+    assert_eq!(e.selected, ["r"]);
+}
+
+#[test]
+fn an_edited_pattern_commits_as_an_edit_at_its_place() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.patterns.push(defaults("gridHoles", "pattern2", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 3.);
+    assert_eq!(e.pattern_commit(), Some(tr!("step.label.editStep", step = t("tool.boltCircle"))));
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+    assert_eq!(e.patterns[0]["count"], 3.0);
+}
+
+#[test]
+fn an_edit_that_changed_nothing_makes_no_step_and_keeps_its_place() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.patterns.push(defaults("gridHoles", "pattern2", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 6.);
+    assert_eq!(e.pattern_commit(), None);
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+    e.pattern_edit("pattern1");
+    assert_eq!(e.arm_command(Tool::Line, true), None);
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+    e.pattern_edit("pattern1");
+    assert_eq!(e.pattern_escape(), Some(None));
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+}
+
+#[test]
+fn the_circular_centre_dot_drags_the_centre_and_restarts_the_sweep() {
+    let mut e = editor();
+    e.selected = vec!["c".into()];
+    e.arm(Tool::Pattern("patternCircular"));
+    e.pattern_follow(DVec2::new(10., 10.));
+    assert!(!e.pattern_grab(DVec2::new(3., 0.), 1.));
+    assert!(e.pattern_grab(DVec2::new(10.5, 0.), 1.));
+    e.pattern_follow(DVec2::new(0., 0.));
+    let q = e.pattern.as_ref().unwrap();
+    assert_eq!(q.centre, DVec2::ZERO);
+    assert_eq!((q.pat["cx"].as_f64(), q.pat["cy"].as_f64()), (Some(0.), Some(0.)));
+    assert_eq!(q.sweep, None);
+    assert!(e.pattern_release());
+    assert!(!e.pattern_release());
+    e.pattern_follow(DVec2::new(5., 5.));
+    assert_eq!(e.pattern.as_ref().unwrap().centre, DVec2::ZERO);
 }

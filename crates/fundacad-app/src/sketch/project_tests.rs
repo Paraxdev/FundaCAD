@@ -88,3 +88,35 @@ fn the_projection_reads_only_the_features_before_the_sketch() {
     assert_eq!(p["features"], json!([{"id": "a"}]));
     assert!(p.get("rollback").is_none());
 }
+
+#[test]
+fn a_silhouette_and_a_sketch_curve_take_fc1s_sources_and_refuse_a_repeat() {
+    let mut e = editor();
+    let body = Target::Silhouette { body: "b1".into() };
+    let curve = Target::SketchCurve { sketch: "sketch1".into(), entity: "line1".into() };
+    assert_eq!(body.source(), json!({"kind": "silhouette", "body": "b1"}));
+    assert_eq!(curve.source(), json!({"kind": "sketchCurve", "sketch": "sketch1", "entity": "line1"}));
+    assert_eq!(e.projected_already(&body), None);
+    e.add_projected(&body.source(), &[json!({"curve": {"type": "line", "x1": 0, "y1": 0, "x2": 1, "y2": 0}})]);
+    e.add_projected(&curve.source(), &[json!({"curve": {"type": "line", "x1": 0, "y1": 1, "x2": 1, "y2": 1}})]);
+    assert_eq!(e.projected_already(&body), Some("sketch.project.silhouetteDup"));
+    assert_eq!(e.projected_already(&curve), Some("sketch.project.curveDup"));
+    assert_eq!(e.projected_already(&Target::Silhouette { body: "b2".into() }), None);
+}
+
+#[test]
+fn the_shown_sketches_open_once_per_document() {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let a = add_sketch(&mut d, json!("XY")).unwrap();
+    let b = add_sketch(&mut d, json!("XZ")).unwrap();
+    let seen: serde_json::Map<String, Value> =
+        [(a.clone(), json!(true)), (b.clone(), json!(true))].into_iter().collect();
+    d.insert("sketchVisibility".into(), Value::Object(seen));
+    let mut shown = Shown::default();
+    let first = shown.editors(&d, &b).as_ptr();
+    assert_eq!(shown.editors(&d, &b).len(), 1);
+    assert_eq!(shown.editors(&d, &b).as_ptr(), first);
+    assert_eq!(shown.editors(&d, &a)[0].feature, b);
+    d.insert("suppressed".into(), json!([b.clone()]));
+    assert!(shown.editors(&d, &a).is_empty());
+}

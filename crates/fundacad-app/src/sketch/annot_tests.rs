@@ -1,7 +1,8 @@
 use glam::DVec2;
 
 use super::annot::{
-    arrow, arrow_size, clear_shift, draw, fmt_dim, is_formula, pill_size, slide, typed_value, typing_text, Rect,
+    arrow, arrow_size, clamp_label, clear_shift, draw, fmt_dim, is_formula, leader, line_up, pill_size, slide,
+    typed_value, typing_text, Rect,
 };
 use super::dims::{Dim, Look};
 use crate::prefs::units::Unit;
@@ -15,7 +16,7 @@ fn dim(from: DVec2, to: DVec2, look: Look) -> Dim {
         key: "k".into(),
         label: String::new(),
         value: from.distance(to),
-        angle: look == Look::Angle,
+        angle: matches!(look, Look::Angle { .. }),
         diameter: look == Look::Diameter,
         expr: None,
         constraint: None,
@@ -24,6 +25,8 @@ fn dim(from: DVec2, to: DVec2, look: Look) -> Dim {
         to,
         anchor: from,
         look,
+        place: None,
+        place_at: None,
     }
 }
 
@@ -130,4 +133,106 @@ fn an_angle_typed_on_a_label_stays_in_degrees_whatever_the_unit() {
     assert_eq!(typed_value("30", true, Unit::In), Ok(30.));
     assert_eq!(typed_value("30°", true, Unit::In), Ok(30.));
     assert!(typed_value("30 mm", true, Unit::In).is_err());
+}
+
+#[test]
+fn an_angle_draws_fc1s_arc_with_arrowheads_between_the_lines() {
+    let s1 = [d(0., 0.), d(10., 0.)];
+    let s2 = [d(0., 0.), d(0., 10.)];
+    let look = Look::Angle { s1, s2, rays: None };
+    let drawn = draw(&dim(d(0., 0.), d(0., 0.), look), 0.1, 0.);
+    assert!(near(drawn.label, d(2.5, 2.5)));
+    let r = drawn.label.length();
+    let arc: Vec<_> =
+        drawn.lines.iter().filter(|(a, b)| (a.length() - r).abs() < 1e-9 && (b.length() - r).abs() < 1e-9).collect();
+    assert!(arc.len() >= 2);
+    assert!(near(arc[0].0, d(r, 0.)));
+    assert!(near(arc.last().unwrap().1, d(0., r)));
+    assert_eq!(drawn.lines.len(), arc.len() + 4);
+}
+
+#[test]
+fn the_rays_pick_the_wedge_and_a_short_line_gets_an_extension() {
+    let s1 = [d(0., 0.), d(1., 0.)];
+    let s2 = [d(0., 0.), d(0., 1.)];
+    let (from, sweep) = super::annot::wedge_rays(s1, s2, Some([-1, 1]));
+    assert!(near(from, d(-1., 0.)));
+    assert!((sweep - 1.5 * std::f64::consts::PI).abs() < 1e-9);
+    let lines = super::annot::angle_arc(s1, s2, None, d(3., 4.), 0.1);
+    assert!(lines.iter().any(|&(a, b)| near(a, d(1., 0.)) && near(b, d(5., 0.))));
+    assert!(super::annot::crossing(s1, [d(0., 1.), d(1., 1.)]).is_none());
+}
+
+#[test]
+fn a_label_off_the_view_is_clamped_inside_with_a_leader_back_to_its_spot() {
+    let half = d(20., 10.);
+    let (lo, hi) = (d(0., 0.), d(400., 300.));
+    assert_eq!(clamp_label(d(200., 150.), half, lo, hi, 6.), d(200., 150.));
+    let c = clamp_label(d(-50., 320.), half, lo, hi, 6.);
+    assert_eq!(c, d(26., 284.));
+    let (from, to) = leader(c, half, d(-50., 320.)).expect("a leader");
+    assert_eq!(to, d(-50., 320.));
+    assert!((from.x - 6.).abs() < 1e-9);
+    assert_eq!(leader(c, half, c + d(5., 0.)), None);
+    assert_eq!(clamp_label(d(0., 0.), half, lo, d(30., 300.), 6.).x, 26.);
+}
+
+#[test]
+fn held_labels_line_up_along_their_edge_then_wrap_inward() {
+    let half = d(20., 10.);
+    let held = d(380., 100.);
+    let spot = d(450., 100.);
+    assert_eq!(line_up(held, half, spot, &[], 6.), held);
+    let one = Rect { c: held, half };
+    let c = line_up(held, half, spot, &[one], 6.);
+    assert_eq!(c.x, 380.);
+    assert!((c.y - 100.).abs() >= 20.);
+    let column: Vec<Rect> = (0..20).map(|k| Rect { c: d(380., k as f64 * 20.), half }).collect();
+    assert_eq!(line_up(held, half, spot, &column, 6.), d(334., 100.));
+    let corner = d(380., 284.);
+    let row: Vec<Rect> = (0..20).map(|k| Rect { c: d(k as f64 * 40., 284.), half }).collect();
+    assert_eq!(line_up(corner, half, d(450., 330.), &row, 6.), d(380., 258.));
+}
+
+#[test]
+fn a_stored_placement_moves_the_label_as_fc1_reads_it() {
+    let mut x = dim(d(0., 0.), d(40., 0.), Look::Linear { normal: d(0., 1.) });
+    x.place = Some(d(7., -5.));
+    let drawn = draw(&x, 0.1, 0.);
+    assert!(near(drawn.label, d(20., -5.)));
+    assert!(near(super::annot::shown_place(&x, 0.1), d(0., -5.)));
+    x.place = Some(d(0., 0.5));
+    assert!(near(draw(&x, 0.1, 0.).label, d(20., 1.8)));
+    let mut r = dim(d(0., 0.), d(3., 4.), Look::Radius);
+    r.place = Some(d(0., 8.));
+    let drawn = draw(&r, 0.1, 0.);
+    assert!(near(drawn.label, d(0., 8.)));
+    assert!(near(drawn.lines[0].1, d(0., 8.)));
+    let mut dia = dim(d(-5., 0.), d(5., 0.), Look::Diameter);
+    dia.place = Some(d(0., 3.));
+    let drawn = draw(&dia, 0.1, 0.);
+    assert!(near(drawn.label, d(0., 3.)));
+    assert!(near(drawn.lines[0].0, d(0., -5.)));
+    let unplaced = dim(d(-5., 0.), d(5., 0.), Look::Diameter);
+    assert!(near(super::annot::shown_place(&unplaced, 0.1), d(0., 2.)));
+}
+
+#[test]
+fn a_polygon_radius_runs_to_its_vertex_without_an_arrowhead() {
+    let mut p = dim(d(0., 0.), d(10., 0.), Look::Spoke);
+    let drawn = draw(&p, 0.1, 0.);
+    assert_eq!(drawn.lines, vec![(d(0., 0.), d(10., 0.))]);
+    assert!(near(drawn.label, d(6., 0.)));
+    p.place = Some(d(14., 3.));
+    let drawn = draw(&p, 0.1, 0.);
+    assert!(near(drawn.label, d(14., 0.)));
+    assert_eq!(drawn.lines, vec![(d(0., 0.), d(14., 0.))]);
+}
+
+#[test]
+fn an_angle_on_a_collapsed_line_draws_no_arc() {
+    let s1 = [d(0., 0.), d(10., 0.)];
+    let dot = [d(5., 5.), d(5., 5.)];
+    assert!(super::annot::crossing(s1, dot).is_none());
+    assert!(super::annot::angle_arc(s1, dot, None, d(3., 3.), 0.1).is_empty());
 }

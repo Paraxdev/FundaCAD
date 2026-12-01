@@ -17,6 +17,7 @@ pub mod modify;
 pub mod palette;
 pub mod pattern;
 pub mod picks;
+pub mod place;
 pub mod plane;
 pub mod project;
 pub mod regions;
@@ -215,6 +216,7 @@ pub struct Editor {
     /// The selected shapes, a rectangle side as `rect~k`.
     pub selected: Vec<String>,
     pub drag: Option<Drag>,
+    pub label_drag: Option<place::LabelDrag>,
     pub polygon_sides: u32,
     /// The Arc tool's tangent mode, A again while it is armed.
     pub tangent_arc: bool,
@@ -381,6 +383,7 @@ impl Editor {
             notice: None,
             patterns: list(f, "patterns"),
             pattern: None,
+            label_drag: None,
         };
         e.resolve(false);
         Some(e)
@@ -388,7 +391,7 @@ impl Editor {
 
     /// Reads the document again after an undo or a panel edit, unless a drag is in flight.
     pub fn reload(&mut self, doc: &Map<String, Value>) -> bool {
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.label_drag.is_some() {
             return true;
         }
         let Some(f) = feature(doc, &self.feature) else { return false };
@@ -459,7 +462,8 @@ impl Editor {
         regions::fill_points(&self.regions()).into_iter().map(|p| self.plane.to_3d(p).to_array()).collect()
     }
 
-    pub fn set_tool(&mut self, tool: Tool) {
+    /// The undo label when a pending pattern was kept.
+    pub fn set_tool(&mut self, tool: Tool) -> Option<String> {
         if tool != self.tool {
             self.tangent_arc = false;
         }
@@ -472,9 +476,7 @@ impl Editor {
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
         // FC1's flushPending: a pattern still being placed or edited is kept, an edited one is out of the list.
-        if let Some(q) = self.pattern.take() {
-            self.patterns.push(q.pat);
-        }
+        self.pattern.take().and_then(|q| q.place(&mut self.patterns))
     }
 
     pub fn escape_state(&self) -> escape::State {
@@ -511,7 +513,7 @@ impl Editor {
                 self.cancel_modify();
             }
             escape::Action::ClearSelection => self.selected.clear(),
-            escape::Action::ArmSelect => self.set_tool(Tool::Select),
+            escape::Action::ArmSelect => drop(self.set_tool(Tool::Select)),
             escape::Action::Close => return false,
         }
         true
@@ -847,7 +849,12 @@ impl Editor {
                 if let Some(name) = ["x1", "y1", "x2", "y2"].iter().find_map(|k| item.get(*k).and_then(Value::as_str)) {
                     return Err(tr!("sketch.problem.boundParameter", name = name));
                 }
-                let (a, b) = dims::span_of(&self.solved.entities, id).ok_or_else(|| format!("no line {id}"))?;
+                let end = |k: [&str; 2]| Some(DVec2::new(item.get(k[0])?.as_f64()?, item.get(k[1])?.as_f64()?));
+                let slot = (item.get("type").and_then(Value::as_str) == Some("slot"))
+                    .then(|| end(["x1", "y1"]).zip(end(["x2", "y2"])))
+                    .flatten();
+                let (a, b) =
+                    slot.or_else(|| dims::span_of(&self.solved.entities, id)).ok_or_else(|| format!("no line {id}"))?;
                 let to = a + (b - a).try_normalize().unwrap_or(DVec2::X) * value;
                 (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(to.x), json!(to.y));
             }
@@ -858,7 +865,11 @@ impl Editor {
         if !solved.ok || !solved.conflicts.is_empty() {
             return Err(t("sketch.problem.conflicts"));
         }
+        let slot = es.iter().any(|e| {
+            e.get("id").and_then(Value::as_str) == Some(id) && e.get("type").and_then(Value::as_str) == Some("slot")
+        });
         if field == "length"
+            && !slot
             && dims::span_of(&solved.entities, id).is_none_or(|(a, b)| (a.distance(b) - value).abs() > 1e-6)
         {
             return Err(t("sketch.problem.conflicts"));
@@ -1065,6 +1076,8 @@ mod glyphs_tests;
 mod grid_tests;
 #[cfg(test)]
 mod palette_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod relations_tests;
 #[cfg(test)]

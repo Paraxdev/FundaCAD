@@ -320,6 +320,18 @@ pub fn badge(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) -> 
     Some((at, icon))
 }
 
+/// Equal values, a number compared by its value so `6` and `6.0` match.
+pub fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 /// A pattern being placed or edited.
 #[derive(Clone, Debug)]
 pub struct Pending {
@@ -332,6 +344,10 @@ pub struct Pending {
     pub sweep: Option<f64>,
     /// Fields typed in, the cursor leaves them alone.
     pub typed: Vec<String>,
+    /// When editing, where the pattern sat in the list.
+    pub slot: Option<usize>,
+    /// The circular pattern's centre dot is being dragged.
+    pub centre_drag: bool,
 }
 
 impl Pending {
@@ -340,7 +356,26 @@ impl Pending {
     }
 
     pub fn label(&self) -> String {
-        tr!("step.label.add", step = t(label_key(self.kind())))
+        let step = t(label_key(self.kind()));
+        match self.original {
+            Some(_) => tr!("step.label.editStep", step = step),
+            None => tr!("step.label.add", step = step),
+        }
+    }
+
+    /// The undo label, none for an edit that changed nothing.
+    pub fn undo_label(&self) -> Option<String> {
+        (!self.original.as_ref().is_some_and(|o| same(o, &self.pat))).then(|| self.label())
+    }
+
+    /// Back into the list, an edited pattern at its old place.
+    pub fn place(self, patterns: &mut Vec<Value>) -> Option<String> {
+        let label = self.undo_label();
+        match self.slot {
+            Some(i) => patterns.insert(i.min(patterns.len()), self.pat),
+            None => patterns.push(self.pat),
+        }
+        label
     }
 
     pub fn id(&self) -> &str {
@@ -353,6 +388,13 @@ impl Pending {
 
     /// patternFlow.ts move: the cursor's offset from the centre sizes the spatial value.
     pub fn follow(&mut self, p: DVec2, source: Option<DVec2>) {
+        if self.centre_drag && self.kind() == "patternCircular" {
+            self.pat["cx"] = json!(p.x);
+            self.pat["cy"] = json!(p.y);
+            self.centre = p;
+            self.sweep = None;
+            return;
+        }
         let d = p - self.centre;
         let r = d.length();
         let kind = self.kind().to_string();
@@ -450,7 +492,15 @@ impl Editor {
         taken.extend(pids.iter().map(String::as_str));
         let id = fresh_id("pattern", &taken);
         let pat = defaults(kind, &id, c, &self.selected_bases());
-        self.pattern = Some(Pending { pat, centre: c, original: None, sweep: None, typed: Vec::new() });
+        self.pattern = Some(Pending {
+            pat,
+            centre: c,
+            original: None,
+            sweep: None,
+            typed: Vec::new(),
+            slot: None,
+            centre_drag: false,
+        });
     }
 
     /// A click with a pattern tool: picks shapes for an entity pattern, places the pattern, then commits it.
@@ -471,6 +521,10 @@ impl Editor {
                 return None;
             }
             if self.selected.is_empty() {
+                let ids = self.loop_ids_at(raw, tol);
+                if !ids.is_empty() {
+                    self.selected = ids.into_iter().filter(|id| !self.is_projected(id)).collect();
+                }
                 return None;
             }
         }
@@ -478,8 +532,46 @@ impl Editor {
         None
     }
 
+    /// sketchMode.ts entitiesAlongLoop: the shapes the smallest closed profile around `p` runs along.
+    pub fn loop_ids_at(&self, p: DVec2, tol: f64) -> Vec<String> {
+        let area =
+            |o: &[DVec2]| o.iter().zip(o.iter().cycle().skip(1)).map(|(a, b)| a.perp_dot(*b)).sum::<f64>().abs() / 2.;
+        let regions = self.regions();
+        let Some(ring) = regions
+            .iter()
+            .filter(|o| o.len() > 2 && super::regions::contains(o, p))
+            .min_by(|a, b| area(a).total_cmp(&area(b)))
+        else {
+            return Vec::new();
+        };
+        // Midpoints, since a corner is as near the one side as the other.
+        let step = (ring.len() / 24).max(1);
+        let mut ids: Vec<String> = Vec::new();
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)).step_by(step) {
+            if let Some(hit) = self.nearest((*a + *b) / 2., tol) {
+                let base = selection::base(&hit).to_string();
+                if !ids.contains(&base) {
+                    ids.push(base);
+                }
+            }
+        }
+        ids
+    }
+
     fn is_projected(&self, id: &str) -> bool {
         self.entities.iter().any(|e| e["id"] == id && e["type"] == "projected")
+    }
+
+    /// patternFlow.ts grabCentre: a press within `tol` of a circular pattern's centre dot drags the centre.
+    pub fn pattern_grab(&mut self, p: DVec2, tol: f64) -> bool {
+        let Some(q) = self.pattern.as_mut().filter(|q| q.kind() == "patternCircular") else { return false };
+        q.centre_drag = q.centre.distance(p) <= tol;
+        q.centre_drag
+    }
+
+    /// Ends a centre drag, true when one was in flight.
+    pub fn pattern_release(&mut self) -> bool {
+        self.pattern.as_mut().is_some_and(|q| std::mem::take(&mut q.centre_drag))
     }
 
     pub fn pattern_follow(&mut self, p: DVec2) {
@@ -493,11 +585,10 @@ impl Editor {
     /// The pending pattern into the sketch, one undo step, and back to Select as FC1's one pattern per invocation.
     pub fn pattern_commit(&mut self) -> Option<String> {
         let q = self.pattern.take()?;
-        let label = q.label();
-        self.patterns.push(q.pat);
+        let label = q.place(&mut self.patterns);
         self.selected.clear();
         self.set_tool(Tool::Select);
-        Some(label)
+        label
     }
 
     /// Esc while a pattern is pending: an edit goes back as it was, a fresh one stays at its current values. None when
@@ -505,8 +596,9 @@ impl Editor {
     pub fn pattern_escape(&mut self) -> Option<Option<String>> {
         let q = self.pattern.as_ref()?;
         if let Some(original) = q.original.clone() {
+            let slot = q.slot.unwrap_or(self.patterns.len()).min(self.patterns.len());
             self.pattern = None;
-            self.patterns.push(original);
+            self.patterns.insert(slot, original);
             self.set_tool(Tool::Select);
             return Some(None);
         }
@@ -532,7 +624,15 @@ impl Editor {
         self.set_tool(Tool::Pattern(kind));
         let n = |k: &str| num(pat.get(k), &self.params).unwrap_or(0.);
         let centre = DVec2::new(n("cx"), n("cy"));
-        self.pattern = Some(Pending { pat: pat.clone(), centre, original: Some(pat), sweep: None, typed: Vec::new() });
+        self.pattern = Some(Pending {
+            pat: pat.clone(),
+            centre,
+            original: Some(pat),
+            sweep: None,
+            typed: Vec::new(),
+            slot: Some(i),
+            centre_drag: false,
+        });
     }
 
     /// Every pattern's derived shapes, the pending one included, for the view.

@@ -24,6 +24,8 @@ pub(super) struct ProjectUi {
     streak: u32,
     /// The viewport's edit count the streak counts from, a person's edit or undo rearms the valve as in FC1.
     since: u64,
+    pub(super) filter: project::Filter,
+    shown: std::cell::RefCell<project::Shown>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -66,13 +68,28 @@ impl Viewport {
         &self,
         position: Point<Pixels>,
     ) -> Option<(Target, Option<(usize, usize)>, Option<(String, u32)>)> {
+        if self.sketch_project.filter == project::Filter::SketchCurves {
+            let (session, e) = (self.session.as_ref()?, self.sketch.as_ref()?);
+            let (o, d) = self.ray_at(position);
+            let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+            let mut shown = self.sketch_project.shown.borrow_mut();
+            let (sketch, entity) = project::curve_at(shown.editors(&session.doc, &e.feature), o, d, tol)?;
+            return Some((Target::SketchCurve { sketch, entity }, None, None));
+        }
+        let silhouette = self.sketch_project.filter == project::Filter::Silhouette;
         let (face, edge) = self.picks_at(position);
         if let Some((bi, ei, Pick::Edge { body, mid, .. })) = edge {
-            return Some((Target::Edge { body, point: mid }, Some((bi, ei)), None));
+            let t = if silhouette { Target::Silhouette { body } } else { Target::Edge { body, point: mid } };
+            return Some((t, Some((bi, ei)), None));
         }
         match face? {
             Pick::Face { body, face, point, .. } => {
-                Some((Target::Face { body: body.clone(), point }, None, Some((body, face))))
+                let t = if silhouette {
+                    Target::Silhouette { body: body.clone() }
+                } else {
+                    Target::Face { body: body.clone(), point }
+                };
+                Some((t, None, Some((body, face))))
             }
             _ => None,
         }
@@ -123,10 +140,59 @@ impl Viewport {
         if self.sketch_project.busy {
             return true;
         }
-        if let Some((target, _, _)) = self.project_target(position) {
-            self.project_request(target, cx);
+        match self.project_target(position) {
+            Some((target, _, _)) => match self.sketch.as_ref().and_then(|e| e.projected_already(&target)) {
+                Some(key) => self.say(i18n::t(key), cx),
+                None => self.project_request(target, cx),
+            },
+            None if self.sketch_project.filter == project::Filter::SketchCurves => {
+                let own = self
+                    .sketch_point(position)
+                    .zip(self.sketch.as_ref())
+                    .is_some_and(|(p, e)| e.nearest(p, crate::sketch::snap::PIXEL_TOL / self.px_per_mm()).is_some());
+                if own {
+                    self.say(i18n::t("sketch.project.ownCurves"), cx);
+                }
+            }
+            None => {}
         }
         true
+    }
+
+    /// projectPanel.ts's filter chips, ProjectFilterBar.vue as a value popup at the top of the view.
+    pub(super) fn project_chips(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.projecting() {
+            return None;
+        }
+        let b = self.bounds;
+        let at = point(b.origin.x + b.size.width / 2. - px(170.), b.origin.y + px(10.));
+        let mut popup = crate::shell::value_popup::ValuePopup::new("project-filter").at(Some(at));
+        for (filter, key) in project::Filter::CHIPS {
+            let me = cx.entity().downgrade();
+            popup = popup.chip(i18n::t(key), self.sketch_project.filter == filter, move |_, cx| {
+                let _ = me.update(cx, |v, cx| {
+                    v.sketch_project.filter = filter;
+                    cx.notify();
+                });
+            });
+        }
+        let t = crate::theme::ActiveTheme::theme(&**cx).clone();
+        let (ok, cancel) = (cx.entity().downgrade(), cx.entity().downgrade());
+        Some(popup.render(
+            &t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| {
+                    v.escape_local(cx);
+                });
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| {
+                    v.escape_local(cx);
+                });
+            },
+        ))
     }
 
     /// Asks the engine to project `target` onto the open sketch's plane.

@@ -18,7 +18,7 @@ mod mirror_card;
 mod mirror_panel;
 pub mod modal;
 mod move_scale;
-mod params;
+pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
 mod rail;
@@ -48,6 +48,7 @@ use crate::document::{self, Document, Target};
 use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
+pub(crate) use items::{menu_row, picker, popup};
 pub use params::OpenParameters;
 
 /// A History value being typed, keyed by its `Target::key`.

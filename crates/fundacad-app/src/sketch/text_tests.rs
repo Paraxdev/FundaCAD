@@ -114,11 +114,58 @@ fn commit_adds_then_replaces_and_refuses_blank_text() {
 }
 
 #[test]
-fn the_font_chip_walks_the_families_then_back_to_default() {
+fn the_font_menu_leads_with_the_default_and_keeps_a_font_no_longer_listed() {
     let fonts = ["A".to_string(), "B".to_string()];
-    assert_eq!(next_font(None, &fonts).as_deref(), Some("A"));
-    assert_eq!(next_font(Some("A"), &fonts).as_deref(), Some("B"));
-    assert_eq!(next_font(Some("B"), &fonts), None);
-    assert_eq!(next_font(Some("gone"), &fonts), None);
-    assert_eq!(next_font(None, &[]), None);
+    assert_eq!(font_menu(None, &fonts), vec![None, Some("A".into()), Some("B".into())]);
+    assert_eq!(font_menu(Some("B"), &fonts).len(), 3);
+    assert_eq!(font_menu(Some("gone"), &fonts).last(), Some(&Some("gone".to_string())));
+    assert_eq!(font_menu(None, &[]), vec![None]);
+}
+
+#[test]
+fn a_typed_field_sets_its_value_or_is_refused() {
+    let mut v = Values::default();
+    assert!(set_field(&mut v, 0, " Hi ").is_ok());
+    assert_eq!(v.text, " Hi ");
+    assert!(set_field(&mut v, 1, "4.5").is_ok());
+    assert_eq!(v.height, 4.5);
+    assert!(set_field(&mut v, 1, "0").is_err());
+    assert!(set_field(&mut v, 1, "x").is_err());
+    assert_eq!(v.height, 4.5);
+    assert!(set_field(&mut v, 1, "").is_ok());
+    assert_eq!(v.height, 10.);
+    assert!(set_field(&mut v, 2, "-30").is_ok());
+    assert_eq!(v.angle, -30.);
+    assert!(set_field(&mut v, 3, "25").is_ok());
+    assert_eq!(v.box_width, 25.);
+    assert!(set_field(&mut v, 3, "").is_ok());
+    assert_eq!(v.box_width, 0.);
+    assert!(set_field(&mut v, 3, "-1").is_err());
+    assert!(set_field(&mut v, 2, "inf").is_err());
+    assert!(set_field(&mut v, 1, "1 in").is_ok());
+    assert!((v.height - 25.4).abs() < 1e-9);
+    assert!(set_field(&mut v, 1, "2,5").is_ok());
+    assert_eq!(v.height, 2.5);
+    assert!(set_field(&mut v, 2, "45°").is_ok());
+    assert_eq!(v.angle, 45.);
+    assert!(set_field(&mut v, 2, "45mm").is_err());
+}
+
+#[test]
+fn a_failed_ask_waits_longer_each_time_and_clears_on_success() {
+    let mut b = Backoff::default();
+    let t0 = std::time::Instant::now();
+    assert!(b.ready("k", t0));
+    assert_eq!(b.fail("k", t0).as_millis(), 500);
+    assert!(!b.ready("k", t0));
+    assert!(b.ready("other", t0));
+    let t1 = t0 + std::time::Duration::from_millis(500);
+    assert!(b.ready("k", t1));
+    assert_eq!(b.fail("k", t1).as_millis(), 1000);
+    for _ in 0..20 {
+        b.fail("k", t1);
+    }
+    assert_eq!(b.fail("k", t1).as_secs(), 30);
+    b.ok("k");
+    assert!(b.ready("k", t1));
 }
