@@ -15,7 +15,7 @@ fn dim(from: DVec2, to: DVec2, look: Look) -> Dim {
         key: "k".into(),
         label: String::new(),
         value: from.distance(to),
-        angle: look == Look::Angle,
+        angle: matches!(look, Look::Angle { .. }),
         diameter: look == Look::Diameter,
         expr: None,
         constraint: None,
@@ -130,4 +130,32 @@ fn an_angle_typed_on_a_label_stays_in_degrees_whatever_the_unit() {
     assert_eq!(typed_value("30", true, Unit::In), Ok(30.));
     assert_eq!(typed_value("30°", true, Unit::In), Ok(30.));
     assert!(typed_value("30 mm", true, Unit::In).is_err());
+}
+
+#[test]
+fn an_angle_draws_fc1s_arc_with_arrowheads_between_the_lines() {
+    let s1 = [d(0., 0.), d(10., 0.)];
+    let s2 = [d(0., 0.), d(0., 10.)];
+    let look = Look::Angle { s1, s2, rays: None };
+    let drawn = draw(&dim(d(0., 0.), d(0., 0.), look), 0.1, 0.);
+    assert!(near(drawn.label, d(2.5, 2.5)));
+    let r = drawn.label.length();
+    let arc: Vec<_> =
+        drawn.lines.iter().filter(|(a, b)| (a.length() - r).abs() < 1e-9 && (b.length() - r).abs() < 1e-9).collect();
+    assert!(arc.len() >= 2);
+    assert!(near(arc[0].0, d(r, 0.)));
+    assert!(near(arc.last().unwrap().1, d(0., r)));
+    assert_eq!(drawn.lines.len(), arc.len() + 4);
+}
+
+#[test]
+fn the_rays_pick_the_wedge_and_a_short_line_gets_an_extension() {
+    let s1 = [d(0., 0.), d(1., 0.)];
+    let s2 = [d(0., 0.), d(0., 1.)];
+    let (from, sweep) = super::annot::wedge_rays(s1, s2, Some([-1, 1]));
+    assert!(near(from, d(-1., 0.)));
+    assert!((sweep - 1.5 * std::f64::consts::PI).abs() < 1e-9);
+    let lines = super::annot::angle_arc(s1, s2, None, d(3., 4.), 0.1);
+    assert!(lines.iter().any(|&(a, b)| near(a, d(1., 0.)) && near(b, d(5., 0.))));
+    assert!(super::annot::crossing(s1, [d(0., 1.), d(1., 1.)]).is_none());
 }

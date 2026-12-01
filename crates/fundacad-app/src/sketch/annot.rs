@@ -70,7 +70,7 @@ pub fn slide(d: &Dim) -> DVec2 {
     match d.look {
         Look::Linear { normal } => normal,
         Look::Diameter => DVec2::Y,
-        Look::Radius | Look::Angle => (d.to - d.from).normalize_or_zero(),
+        Look::Radius | Look::Angle { .. } => (d.to - d.from).normalize_or_zero(),
     }
 }
 
@@ -103,9 +103,85 @@ pub fn draw(d: &Dim, mm_per_px: f64, extra: f64) -> Drawn {
             lines.extend(arrow(b, u, arrow_size(r, mm_per_px)));
             a + u * dist
         }
-        Look::Angle => a + (b - a) * 0.3 + u * extra,
+        Look::Angle { s1, s2, rays } => {
+            let label = super::dims::anchor_of(d.look, a, b, 0.) + u * extra;
+            lines.extend(angle_arc(s1, s2, rays, label, mm_per_px));
+            label
+        }
     };
     Drawn { lines, label }
+}
+
+const ARC_SEGS: f64 = 48.;
+
+fn arc_polyline(c: DVec2, r: f64, from: f64, sweep: f64) -> Vec<(DVec2, DVec2)> {
+    let n = ((ARC_SEGS * sweep.abs()) / std::f64::consts::TAU).ceil().max(2.) as usize;
+    let at = |t: f64| c + DVec2::from_angle(t) * r;
+    (0..n).map(|k| (at(from + sweep * k as f64 / n as f64), at(from + sweep * (k + 1) as f64 / n as f64))).collect()
+}
+
+fn signed(a: DVec2, b: DVec2) -> f64 {
+    a.perp_dot(b).atan2(a.dot(b))
+}
+
+fn unit(s: [DVec2; 2]) -> DVec2 {
+    (s[1] - s[0]).normalize_or_zero()
+}
+
+/// Where the two infinite lines cross, None when they are parallel.
+pub fn crossing(s1: [DVec2; 2], s2: [DVec2; 2]) -> Option<DVec2> {
+    let (d1, d2) = (s1[1] - s1[0], s2[1] - s2[0]);
+    let den = d1.perp_dot(d2);
+    if den.abs() < 1e-12 * d1.length() * d2.length() {
+        return None;
+    }
+    Some(s1[0] + d1 * ((s2[0] - s1[0]).perp_dot(d2) / den))
+}
+
+/// The ray the sweep starts on, as a unit vector out of the crossing, and the counterclockwise sweep in radians.
+/// Without `rays` it is the sweep of the signed angle from l1 to l2, as wedgeRays.
+pub fn wedge_rays(s1: [DVec2; 2], s2: [DVec2; 2], rays: Option<[i8; 2]>) -> (DVec2, f64) {
+    let (u1, u2) = (unit(s1), unit(s2));
+    if let Some([r1, r2]) = rays {
+        let (a, b) = (u1 * r1 as f64, u2 * r2 as f64);
+        return (a, signed(a, b).rem_euclid(std::f64::consts::TAU));
+    }
+    let a = signed(u1, u2);
+    if a >= 0. {
+        (u1, a)
+    } else {
+        (u2, -a)
+    }
+}
+
+/// angleArc: the arc between the two rays at the label's distance from the crossing, arrowheads at both ends, and
+/// extension lines where the arc ends beyond either segment.
+pub fn angle_arc(
+    s1: [DVec2; 2],
+    s2: [DVec2; 2],
+    rays: Option<[i8; 2]>,
+    label: DVec2,
+    mm_per_px: f64,
+) -> Vec<(DVec2, DVec2)> {
+    let Some(x) = crossing(s1, s2) else { return Vec::new() };
+    let (from, sweep) = wedge_rays(s1, s2, rays);
+    let r = label.distance(x).max(STANDOFF_PX * mm_per_px);
+    let a0 = from.y.atan2(from.x);
+    let mut lines = arc_polyline(x, r, a0, sweep);
+    let size = arrow_size(r * sweep, mm_per_px);
+    let (t0, t1) = (DVec2::from_angle(a0), DVec2::from_angle(a0 + sweep));
+    lines.extend(arrow(x + t0 * r, -t0.perp(), size));
+    lines.extend(arrow(x + t1 * r, t1.perp(), size));
+    for u in [t0, t1] {
+        let cross = |s: [DVec2; 2]| u.perp_dot(unit(s)).abs();
+        let s = if cross(s1) <= cross(s2) { s1 } else { s2 };
+        let (p, q) = ((s[0] - x).dot(u), (s[1] - x).dot(u));
+        let t = r.max(p.min(q)).min(p.max(q));
+        if (t - r).abs() > 1e-9 {
+            lines.push((x + u * t, x + u * r));
+        }
+    }
+    lines
 }
 
 /// A label pill's size in screen px: 11px tabular figures in 2px by 7px padding and a 1px border.

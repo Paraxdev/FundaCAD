@@ -38,7 +38,12 @@ pub enum Look {
     /// A chord through the centre with the label above it.
     Diameter,
     Radius,
-    Angle,
+    /// An arc between the two lines round their crossing, `rays` picking the wedge as FundaCAD 1's angleWedge.ts.
+    Angle {
+        s1: [DVec2; 2],
+        s2: [DVec2; 2],
+        rays: Option<[i8; 2]>,
+    },
 }
 
 fn d2(x: f64, y: f64) -> DVec2 {
@@ -101,7 +106,7 @@ pub fn anchor_of(look: Look, from: DVec2, to: DVec2, gap: f64) -> DVec2 {
         Look::Linear { normal } => (from + to) / 2.0 + normal * gap,
         Look::Diameter => (from + to) / 2.0 + DVec2::Y * gap,
         Look::Radius => from + (to - from) * 0.6,
-        Look::Angle => from + (to - from) * 0.3,
+        Look::Angle { s1, s2, .. } => ((s1[0] + s1[1]) / 2.0 + (s2[0] + s2[1]) / 2.0) / 2.0,
     }
 }
 
@@ -161,7 +166,11 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             }
             "angle" => {
                 let (l1, l2) = (s(c, "l1"), s(c, "l2"));
-                span_of(solved, &l1).zip(span_of(solved, &l2)).map(|((a, _), (b, _))| {
+                let rays = c.get("rays").and_then(Value::as_array).and_then(|r| {
+                    let k = |i: usize| r.get(i).and_then(Value::as_i64).map(|v| if v < 0 { -1 } else { 1 });
+                    Some([k(0)?, k(1)?])
+                });
+                span_of(solved, &l1).zip(span_of(solved, &l2)).map(|((a, a2), (b, b2))| {
                     (
                         tr!(
                             "sketch.name.between",
@@ -171,14 +180,14 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                         ),
                         a,
                         b,
-                        Look::Angle,
+                        Look::Angle { s1: [a, a2], s2: [b, b2], rays },
                     )
                 })
             }
             _ => None,
         };
         if let Some((label, from, to, look)) = found {
-            let angle = look == Look::Angle;
+            let angle = matches!(look, Look::Angle { .. });
             let anchor = anchor_of(look, from, to, gap);
             let key = format!("constraints.{id}.value");
             let diameter = ty == "diameter";
