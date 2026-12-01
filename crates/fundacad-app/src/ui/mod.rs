@@ -1,5 +1,50 @@
 //! The small building blocks every Funda surface shares, drawn from the theme tokens. Whatever floats over the 3D
 //! view occludes it, so a scroll or click on a card never reaches the camera or the model behind.
+//!
+//! The kit: each component in its own module, its style a pure function of the theme and a [`look::Status`],
+//! built from [`tokens`] only. docs/ui-kit.md lists each one with the FC1 class or Vue component it follows.
+
+pub mod button;
+pub mod card;
+pub mod chip;
+pub mod choice_list;
+pub mod controls;
+pub mod field;
+#[cfg(feature = "shot")]
+pub mod gallery;
+pub mod icon_button;
+pub mod key_chip;
+pub mod look;
+pub mod menu;
+pub mod popover;
+pub mod prefs_card;
+pub mod rail_button;
+pub mod rows;
+pub mod section;
+pub mod select;
+pub mod tabs;
+pub mod toggle;
+pub mod tokens;
+pub mod tooltip;
+
+pub use button::{Button, Variant};
+pub use card::Card;
+pub use chip::{Chip, Tone};
+pub use choice_list::{Choice, ChoiceList, OptRow};
+pub use controls::{Checkbox, Segmented, Slider};
+pub use field::Field;
+pub use icon_button::IconButton;
+pub use key_chip::KeyChip;
+pub use look::{Control, Status};
+pub use menu::{Menu, MenuItem};
+pub use popover::Popover;
+pub use prefs_card::PrefsCard;
+pub use rail_button::RailButton;
+pub use rows::{InspectorRow, ListRow};
+pub use section::SectionHeader;
+pub use select::Select;
+pub use tabs::Tabs;
+pub use toggle::{Switch, Toggle};
 
 use std::cell::RefCell;
 
@@ -32,6 +77,19 @@ pub fn frost_flush(viewport: Entity<Viewport>) -> Canvas<()> {
         move |_, _, cx| {
             let frosts = FROSTS.with_borrow_mut(std::mem::take);
             viewport.update(cx, |v, cx| v.set_frosted(frosts, cx));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
+/// Drops the glass surfaces reported this frame, for a window with no viewport to blur them, the kit gallery.
+#[allow(dead_code)]
+pub fn frost_drop() -> Canvas<()> {
+    canvas(
+        |_, _, _| {
+            FROSTS.with_borrow_mut(Vec::clear);
         },
         |_, _, _, _| {},
     )
