@@ -152,12 +152,23 @@ pub struct Files {
     title: String,
     /// The viewport's change count `dirty` was worked out at, None when it must be worked out again.
     checked: Option<u64>,
+    /// A file opened with no Home picture, which gets one once its first build is on screen, still unchanged.
+    unpictured: Option<PathBuf>,
 }
 
 impl Files {
     pub fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| this.refresh(window, cx)).detach();
-        Self { viewport, path: None, saved: None, dirty: false, closing: false, title: String::new(), checked: None }
+        Self {
+            viewport,
+            path: None,
+            saved: None,
+            dirty: false,
+            closing: false,
+            title: String::new(),
+            checked: None,
+            unpictured: None,
+        }
     }
 
     pub fn name(&self) -> SharedString {
@@ -188,6 +199,28 @@ impl Files {
             self.title = title;
             cx.notify();
         }
+        if self.unpictured.is_some() && (dirty || self.path != self.unpictured) {
+            self.unpictured = None;
+        }
+        if self.unpictured.is_some() && self.viewport.read(cx).shows_model() {
+            let path = self.unpictured.take().expect("checked above");
+            if crate::home::thumbs::dir().is_some_and(|d| !crate::home::thumbs::has(&d, &path)) {
+                self.take_picture(path, cx);
+            }
+        }
+    }
+
+    /// Draws Home's picture of what is shown for the file at `path`, read back and stored off the UI thread.
+    fn take_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
+        cx.spawn(async move |_, cx| {
+            let at = path.clone();
+            match cx.background_spawn(async move { crate::home::thumbs::store(&at, picture) }).await {
+                Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
+                Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
+            }
+        })
+        .detach();
     }
 
     /// The document shown now is the one on disk at `path`.
@@ -195,6 +228,7 @@ impl Files {
         self.saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
         self.path = path;
         self.checked = None;
+        self.unpictured = None;
         self.refresh(window, cx);
     }
 
@@ -203,6 +237,7 @@ impl Files {
             Ok(()) => {
                 recent::note(cx, path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
+                self.unpictured = Some(path.to_path_buf());
                 true
             }
             Err(e) => {
@@ -256,6 +291,7 @@ impl Files {
         match write(&path, &doc, viewport.blob_dir()) {
             Ok(()) => {
                 recent::note(cx, &path);
+                self.take_picture(path.clone(), cx);
                 self.mark_saved(Some(path), window, cx);
                 true
             }

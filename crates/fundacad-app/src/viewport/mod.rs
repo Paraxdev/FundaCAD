@@ -37,6 +37,7 @@ mod sketch_box;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+pub mod thumbnail;
 mod undo;
 mod view_step;
 mod views;
@@ -65,6 +66,7 @@ pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
 pub use refimages::Calibrating;
+pub use renderer::Picture;
 use renderer::{Overlay, Renderer};
 use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]

@@ -1,0 +1,74 @@
+//! Home's card picture of the open document, drawn offscreen by the viewport's renderer as FundaCAD 1's
+//! renderThumbnail: the whole model from the home corner, framed to the picture, edges on and no overlays.
+
+#[cfg(test)]
+#[path = "thumbnail_tests.rs"]
+mod tests;
+
+use glam::Vec3;
+use gpui::{size, DevicePixels, Size};
+
+use super::camera::Camera;
+use super::renderer::{Overlay, Picture};
+use super::Viewport;
+
+/// FundaCAD 1's 480 by 300, the cards' 8 by 5.
+pub const WIDTH: u32 = 480;
+pub const HEIGHT: u32 = 300;
+
+/// The camera of the home view framing the box `min` to `max` in a picture of WIDTH by HEIGHT, None for an empty box.
+pub fn camera((min, max): (Vec3, Vec3)) -> Option<Camera> {
+    if !(min.is_finite() && max.is_finite() && min.cmple(max).all()) {
+        return None;
+    }
+    let mut cam = Camera::default();
+    if !cam.fit_box(min, max, WIDTH as f32 / HEIGHT as f32) {
+        cam.fit((min + max) * 0.5, (max - min).length() * 0.5);
+    }
+    Some(cam)
+}
+
+/// A row of `width` RGBA pixels padded to the 256 bytes a texture copy needs.
+pub fn padded_row(width: u32) -> u32 {
+    let align = gpui_wgpu::wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    (width * 4).div_ceil(align) * align
+}
+
+/// The tightly packed RGBA pixels of `height` rows `row` bytes apart, swapped from BGRA when `bgra`, opaque.
+pub fn unpad(data: &[u8], row: u32, width: u32, height: u32, bgra: bool) -> Vec<u8> {
+    let (row, line) = (row as usize, width as usize * 4);
+    let mut out = Vec::with_capacity(line * height as usize);
+    for y in 0..height as usize {
+        let Some(src) = data.get(y * row..y * row + line) else { break };
+        for px in src.chunks_exact(4) {
+            let (r, b) = if bgra { (px[2], px[0]) } else { (px[0], px[2]) };
+            out.extend_from_slice(&[r, px[1], b, 255]);
+        }
+    }
+    out
+}
+
+impl Viewport {
+    /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
+    pub fn thumbnail(&mut self) -> Option<Picture> {
+        let cam = camera(self.scene.aabb()?)?;
+        let overlay = Overlay {
+            look: super::look::Look::of(&self.display),
+            edges: true,
+            // The live selection's revision, so the renderer does not fade it in again on the next frame.
+            selection_revision: self.overlay(0).selection_revision,
+            ..Default::default()
+        };
+        let background = self.background;
+        self.renderer()?;
+        let renderer = self.renderer.as_mut()?;
+        renderer.set_background(background);
+        let px: Size<DevicePixels> = size(DevicePixels(WIDTH as i32), DevicePixels(HEIGHT as i32));
+        Some(renderer.picture(&self.scene, &cam, &overlay, px))
+    }
+
+    /// The first build of the open document is on screen.
+    pub fn shows_model(&self) -> bool {
+        self.fitted && self.scene.aabb().is_some()
+    }
+}

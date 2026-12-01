@@ -10,15 +10,19 @@ mod list_tests;
 #[path = "recent_examples_tests.rs"]
 mod tests;
 #[cfg(test)]
+mod thumbs_tests;
+#[cfg(test)]
 mod welcome_tests;
 
 pub mod background;
 pub mod folders;
 pub mod list;
+pub mod thumbs;
 pub mod welcome;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use fundacad_client::Doc;
 use gpui::prelude::FluentBuilder as _;
@@ -103,6 +107,9 @@ struct State {
     /// The What's new card is up this run.
     news: bool,
     news_timer: Option<Task<()>>,
+    /// Each card's picture by the document's edit time it was read at, None for a document with none.
+    pictures: HashMap<PathBuf, (Option<u64>, Option<Arc<Image>>)>,
+    reading: HashSet<PathBuf>,
 }
 
 impl Global for State {}
@@ -127,6 +134,8 @@ pub fn init(cx: &mut App, shown: bool) {
         welcome_hidden: welcome::closed(),
         news: news == welcome::News::Show,
         news_timer: None,
+        pictures: HashMap::new(),
+        reading: HashSet::new(),
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([
@@ -243,6 +252,62 @@ fn remove_folder(cx: &mut App, dir: &Path) {
         s.folder = None;
     }
     cx.refresh_windows();
+}
+
+/// Whether a card's picture must be read again: none was read, or it was read before the document's last edit.
+pub fn stale_picture(read_at: Option<Option<u64>>, edited_at: Option<u64>) -> bool {
+    read_at != Some(edited_at)
+}
+
+/// A picture was stored for `path`, its card reads it again.
+pub fn picture_stored(cx: &mut App, path: &Path) {
+    if cx.has_global::<State>() {
+        cx.global_mut::<State>().pictures.remove(path);
+        cx.refresh_windows();
+    }
+}
+
+/// The cards' pictures as far as they are read, reading the missing ones off the UI thread.
+fn pictures(entries: &[Entry], cx: &mut App) -> Vec<Option<Arc<Image>>> {
+    let s = cx.global_mut::<State>();
+    let mut wanted = Vec::new();
+    let shown = entries
+        .iter()
+        .map(|e| {
+            let had = s.pictures.get(&e.path);
+            if !e.missing && stale_picture(had.map(|h| h.0), e.edited_at) && s.reading.insert(e.path.clone()) {
+                wanted.push((e.path.clone(), e.edited_at));
+            }
+            had.and_then(|h| h.1.clone())
+        })
+        .collect();
+    if !wanted.is_empty() {
+        cx.spawn(async move |cx| {
+            let read = cx
+                .background_spawn(async move {
+                    let dir = thumbs::dir();
+                    wanted
+                        .into_iter()
+                        .map(|(path, at)| {
+                            let jpeg = dir.as_deref().and_then(|d| thumbs::get(d, &path));
+                            let pic = jpeg.map(|b| Arc::new(Image::from_bytes(ImageFormat::Jpeg, b)));
+                            (path, at, pic)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            cx.update(|cx| {
+                let s = cx.global_mut::<State>();
+                for (path, at, pic) in read {
+                    s.reading.remove(&path);
+                    s.pictures.insert(path, (at, pic));
+                }
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
+    shown
 }
 
 /// A start from a double clicked file closes Home within a moment, which does not count as reading the card.
@@ -382,7 +447,9 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         }
     } else {
         if !entries.is_empty() {
-            let cards = entries.iter().enumerate().map(|(i, e)| doc_card(t, i, e, now, in_folder));
+            let pics = pictures(&entries, cx);
+            let cards =
+                entries.iter().zip(pics).enumerate().map(|(i, (e, pic))| doc_card(t, i, e, pic, now, in_folder));
             scroll = scroll.child(grid().children(cards));
         } else if has_docs {
             if shown_examples.is_empty() {
@@ -779,6 +846,7 @@ fn card(t: &Theme, id: impl Into<ElementId>) -> Transition<Stateful<Div>> {
         .gap(px(S_0))
         .overflow_hidden()
         .rounded(px(FLOAT_TILE_RADIUS))
+        .squircle()
         .shadow(t.float_shadow.clone())
         .cursor_pointer();
     hover_bg(id, el, t.float_bg_solid, t.raised)
@@ -795,6 +863,15 @@ fn picture(t: &Theme, glyph: &str) -> Div {
         .child(icon(glyph, 36., t.text_dim))
 }
 
+/// A document's picture, or FundaCAD 1's placeholder: the body glyph on the 3D view's colour the picture is drawn over.
+fn doc_picture(t: &Theme, pic: Option<Arc<Image>>) -> Div {
+    let d = div().h(px(CARD_W * 5. / 8.)).mb(px(S_2)).flex().items_center().justify_center().bg(t.viewport_bg);
+    match pic {
+        Some(pic) => d.child(img(pic).size_full().object_fit(ObjectFit::Cover)),
+        None => d.child(icon("body", 36., t.text_dim)),
+    }
+}
+
 fn card_line(t: &Theme, fs: f32) -> Div {
     let d = text(t, fs).px(px(S_3)).min_w_0().truncate();
     if fs == FS_BODY {
@@ -804,7 +881,14 @@ fn card_line(t: &Theme, fs: f32) -> Div {
     }
 }
 
-fn doc_card(t: &Theme, i: usize, e: &Entry, now: u64, in_folder: bool) -> Transition<Stateful<Div>> {
+fn doc_card(
+    t: &Theme,
+    i: usize,
+    e: &Entry,
+    pic: Option<Arc<Image>>,
+    now: u64,
+    in_folder: bool,
+) -> Transition<Stateful<Div>> {
     let missing = e.missing;
     let path = e.path.clone();
     let menu_path = e.path.clone();
@@ -822,7 +906,7 @@ fn doc_card(t: &Theme, i: usize, e: &Entry, now: u64, in_folder: bool) -> Transi
         .w(px(CARD_W))
         .when(missing, |d| d.opacity(0.55))
         .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
-        .child(picture(t, "body"))
+        .child(doc_picture(t, pic))
         .child(card_line(t, FS_BODY).child(e.name.clone()))
         .child(card_line(t, FS_MICRO).child(e.folder.clone()))
         .child(card_line(t, FS_MICRO).child(when))
