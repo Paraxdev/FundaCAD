@@ -74,6 +74,7 @@ pub use gesture::CanvasGesture;
 pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
+pub use popup_spot::PopupCommit;
 pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};

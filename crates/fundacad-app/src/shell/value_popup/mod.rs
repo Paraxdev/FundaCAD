@@ -5,6 +5,7 @@
 //! window's key presses to `key` first so Tab, Enter and Esc reach the popup wherever focus is.
 
 mod host;
+pub(super) use host::install;
 pub use host::popup_type;
 pub mod tools;
 
