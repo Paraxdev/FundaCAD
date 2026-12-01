@@ -2353,6 +2353,8 @@
   "selectionTarget.upToFace2": "Hasta la cara 2",
   "shell.context.sketch": "BOCETO",
   "shell.context.solid": "SÓLIDO",
+  "shell.wip.label": "SIN TERMINAR",
+  "shell.wip.tip": "FundaCAD 2 está sin terminar y en desarrollo. Faltan funciones o fallan, guarda copias de tus piezas.",
   "shell.drop.nothing": "nada aquí",
   "shell.drop.scope": "{scope, select, body {todo el cuerpo} other {esta cara}}",
   "shell.error.dismiss": "Cerrar",

@@ -2353,6 +2353,8 @@
   "selectionTarget.upToFace2": "到面 2",
   "shell.context.sketch": "草图",
   "shell.context.solid": "实体",
+  "shell.wip.label": "未完成",
+  "shell.wip.tip": "FundaCAD 2 仍是未完成的开发版。部分功能缺失或有问题，请备份你的零件。",
   "shell.drop.nothing": "此处没有对象",
   "shell.drop.scope": "{scope, select, body {整个实体} other {此面}}",
   "shell.error.dismiss": "关闭",
