@@ -1,7 +1,7 @@
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use crate::sketch::{add_sketch, escape, Editor, Tool};
+use crate::sketch::{add_sketch, escape, modify, Editor, Tool};
 
 const PPM: f64 = 10.0;
 
@@ -446,4 +446,42 @@ fn transform_previews_leave_projected_shapes_where_they_are() {
     e.click(p(0.0, 0.0), PPM);
     e.hover(p(3.0, 0.0), PPM);
     assert!(e.modify_preview().iter().all(|s| s["type"] == "line"));
+}
+
+fn gizmo_circle() -> Editor {
+    let mut e = editor(json!([{"id": "c1", "type": "circle", "x": 5, "y": 0, "radius": "r", "construction": true}]));
+    e.params.insert("r".into(), 2.0);
+    e.resolve(false);
+    e.selected = vec!["c1".into()];
+    e.arm(Tool::Rotate);
+    e
+}
+
+#[test]
+fn a_gizmo_turn_keeps_a_size_held_by_a_parameter() {
+    let mut e = gizmo_circle();
+    let s = modify::Similarity { angle: 90.0, ..modify::Similarity::identity(p(0.0, 0.0)) };
+    assert!(e.gizmo_apply(s, false).is_some());
+    assert_eq!(e.entities.len(), 1);
+    assert_eq!(e.entities[0]["radius"], "r");
+    assert!(e.entities[0]["y"].as_f64().is_some_and(|y| (y - 5.0).abs() < 1e-9));
+}
+
+#[test]
+fn a_ctrl_gizmo_drag_adds_moved_copies_and_selects_them() {
+    let mut e = gizmo_circle();
+    let s = modify::Similarity { t: p(10.0, 0.0), ..modify::Similarity::identity(p(5.0, 0.0)) };
+    assert_eq!(e.gizmo_apply(s, true), Some(Tool::Copy.label()));
+    assert_eq!(e.entities.len(), 2);
+    assert_eq!(e.entities[0]["x"], 5, "the original stays");
+    assert_eq!(e.entities[1]["x"].as_f64(), Some(15.0));
+    assert_eq!(e.entities[1]["construction"], true);
+    assert_eq!(e.selected, [e.entities[1]["id"].as_str().unwrap()]);
+}
+
+#[test]
+fn the_gizmo_prompt_is_fundacad_1s() {
+    let e = gizmo_circle();
+    assert!(e.gizmo_shows());
+    assert_eq!(e.prompt(), crate::i18n::tr!("tool.move.idle", resize = true));
 }

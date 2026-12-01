@@ -308,7 +308,8 @@ impl Viewport {
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
-        if self.project_press(position, cx) || self.sketch_gizmo_press(position, cx) {
+        let m = window.modifiers();
+        if self.project_press(position, cx) || self.sketch_gizmo_press(position, m.control || m.platform, cx) {
             return true;
         }
         let Some(p) = self.sketch_point(position) else { return true };

@@ -119,6 +119,9 @@ impl Editor {
         if self.tangent_arc && self.tool == Tool::Arc {
             return t("sketch.mode.tangentArc");
         }
+        if self.gizmo.is_some() || self.gizmo_shows() {
+            return tr!("tool.move.idle", resize = true);
+        }
         if !self.clicks.is_empty() {
             match self.tool {
                 Tool::Move | Tool::Copy => return t("sketch.modify.clickDestination"),
@@ -478,13 +481,28 @@ impl Editor {
         Some(pts.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
     }
 
-    /// The gizmo's drag let go: one undo step, or none when it left everything where it was.
-    pub fn gizmo_apply(&mut self, s: modify::Similarity) -> Option<String> {
+    /// The gizmo's drag let go: one undo step, or none when it left everything where it was. With `copy` the moved
+    /// shapes are new ones beside the originals and end up selected, FundaCAD 1's applyTransform.
+    pub fn gizmo_apply(&mut self, s: modify::Similarity, copy: bool) -> Option<String> {
         self.gizmo = None;
         if s.is_identity() {
             return None;
         }
         let ids = self.movable();
+        if copy {
+            let mut copies = Vec::new();
+            for id in &ids {
+                let Some(shape) = self.shape(id) else { continue };
+                let c = self.doc_construction(id);
+                copies.push(self.push_shape(s.apply(&shape), c));
+            }
+            if copies.is_empty() {
+                return None;
+            }
+            self.selected = copies;
+            self.resolve(true);
+            return Some(Tool::Copy.label());
+        }
         let keys = s.keys();
         let out: Vec<(String, Value)> =
             ids.iter().filter_map(|id| Some((id.clone(), only_keys(&s.apply(&self.shape(id)?), &keys)))).collect();

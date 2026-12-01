@@ -68,11 +68,13 @@ pub struct Drag {
     pub mm_per_px: f64,
     last: Option<f64>,
     turned: f64,
+    /// Ctrl held at the press: letting go adds moved copies, the originals left where they are.
+    pub copy: bool,
 }
 
 impl Drag {
     pub fn new(handle: Handle, pivot: DVec2, press: DVec2, extent: DVec2, mm_per_px: f64) -> Self {
-        Drag { handle, pivot, press, extent, mm_per_px, last: bearing(press - pivot), turned: 0.0 }
+        Drag { handle, pivot, press, extent, mm_per_px, last: bearing(press - pivot), turned: 0.0, copy: false }
     }
 
     /// The pose with the pointer at `now`: slides snap to the move step, turns to 15 degrees and resizes to whole
@@ -147,7 +149,12 @@ impl Viewport {
     }
 
     /// A press on one of the gizmo's handles takes hold of it.
-    pub(in crate::viewport) fn sketch_gizmo_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(in crate::viewport) fn sketch_gizmo_press(
+        &mut self,
+        position: Point<Pixels>,
+        copy: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(h) = self.sketch_gizmo_shapes().and_then(|s| super::hit(&s, flat(position), 1.0)) else {
             return false;
         };
@@ -156,7 +163,7 @@ impl Viewport {
         let Some((lo, hi)) = e.movable_box() else { return false };
         let pivot = (lo + hi) / 2.0;
         e.gizmo = Some(Similarity::identity(pivot));
-        self.sketch_ui.gizmo = Some(Drag::new(h, pivot, p, hi - lo, mm_per_px));
+        self.sketch_ui.gizmo = Some(Drag { copy, ..Drag::new(h, pivot, p, hi - lo, mm_per_px) });
         cx.notify();
         true
     }
@@ -187,10 +194,8 @@ impl Viewport {
 
     /// Letting go applies the pose as one undo step.
     pub(in crate::viewport) fn sketch_gizmo_release(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.sketch_ui.gizmo.take().is_none() {
-            return false;
-        }
-        let label = self.sketch.as_mut().and_then(|e| e.gizmo.take().and_then(|s| e.gizmo_apply(s)));
+        let Some(drag) = self.sketch_ui.gizmo.take() else { return false };
+        let label = self.sketch.as_mut().and_then(|e| e.gizmo.take().and_then(|s| e.gizmo_apply(s, drag.copy)));
         self.sketch_notice(cx);
         if let Some(label) = label {
             self.commit_sketch(label, cx);
