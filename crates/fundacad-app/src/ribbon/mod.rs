@@ -76,6 +76,7 @@ pub const MODEL: &[Group] = &[
                     tool("sweep", "tool.sweep", "sweep"),
                 ],
             },
+            one("node-body", "organic.tool.nodeBody", "organic/nodeBody"),
         ],
     },
     Group {

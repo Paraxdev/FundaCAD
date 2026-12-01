@@ -38,7 +38,7 @@ pub struct FeatureKind {
     pub short: fn(&Map<String, Value>) -> Option<&'static str>,
 }
 
-const KINDS: &[&FeatureKind] = &[&super::texture::KIND];
+const KINDS: &[&FeatureKind] = &[&super::texture::KIND, &super::organic::KIND];
 
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {
     KINDS.iter().copied().chain(&super::toolbox::KINDS).find(|k| k.ty == ty)

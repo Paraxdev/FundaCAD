@@ -1,0 +1,81 @@
+//! A plugin's own hand in the view: its presses, moves and releases ahead of the view's, what it paints over the
+//! model and the labels it lays on top, with what it needs of the camera in window pixels.
+
+use std::rc::Rc;
+
+use glam::Vec3;
+use gpui::{AnyElement, Context, Pixels, Point, Window};
+
+use super::Viewport;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    Down { shift: bool, alt: bool },
+    Move,
+    Up,
+}
+
+pub trait ViewHook {
+    /// True when the left button's press, move or release is the hook's, which keeps it from the view.
+    fn pointer(&self, e: Pointer, at: Point<Pixels>, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool;
+    fn paint(&self, v: &Viewport, window: &mut Window);
+    /// Elements over the view, placed in the view's own pixels.
+    fn layer(&self, v: &Viewport) -> Option<AnyElement>;
+}
+
+impl Viewport {
+    pub fn add_hook(&mut self, hook: Rc<dyn ViewHook>) {
+        self.hooks.push(hook);
+    }
+
+    pub(super) fn hook_pointer(&mut self, e: Pointer, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let hooks = self.hooks.clone();
+        hooks.iter().any(|h| h.pointer(e, at, self, cx))
+    }
+
+    pub(super) fn paint_hooks(&self, window: &mut Window) {
+        for h in &self.hooks {
+            h.paint(self, window);
+        }
+    }
+
+    pub(super) fn hook_layers(&self, _cx: &Context<Self>) -> Vec<AnyElement> {
+        self.hooks.iter().filter_map(|h| h.layer(self)).collect()
+    }
+
+    pub fn ray_through(&self, at: Point<Pixels>) -> (Vec3, Vec3) {
+        self.ray_at(at)
+    }
+
+    /// The nearest point of a shown body under `at`.
+    pub fn surface_point(&self, at: Point<Pixels>) -> Option<Vec3> {
+        let (origin, dir) = self.ray_at(at);
+        self.pick_ray(origin, dir).map(|h| h.point)
+    }
+
+    pub fn window_point(&self, p: Vec3) -> Option<Point<Pixels>> {
+        self.to_screen(p)
+    }
+
+    pub fn view_origin(&self) -> Point<Pixels> {
+        self.bounds.origin
+    }
+
+    /// World length of one pixel at the depth of `p`, in either projection.
+    pub fn world_per_px_at(&self, p: Vec3) -> f32 {
+        let right = self.camera.view().row(0).truncate();
+        let s = self.screen();
+        match (s(p), s(p + right)) {
+            (Some(a), Some(b)) if a.distance(b) > 1e-6 => 1. / a.distance(b),
+            _ => self.camera.per_pixel(self.bounds.size.height.as_f32()),
+        }
+    }
+
+    pub fn look_dir(&self) -> Vec3 {
+        (self.camera.target - self.camera.eye()).normalize_or_zero()
+    }
+
+    pub fn orbit_target(&self) -> Vec3 {
+        self.camera.target
+    }
+}
