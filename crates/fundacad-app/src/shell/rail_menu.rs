@@ -104,9 +104,10 @@ impl Shell {
         let hint = |a: &str| crate::commands::hint(cx, a);
         match mode {
             Mode::Model => {
-                let mut out = model::model_rail(&hint);
                 let built: Vec<(&str, SharedString)> =
                     crate::commands::available(cx).into_iter().map(|c| (c.id, c.label)).collect();
+                let off = |a: &str| crate::plugins::RAIL_TOOLS.contains(&a) && !built.iter().any(|(b, _)| *b == a);
+                let mut out = model::without(model::model_rail(&hint), &off);
                 out.extend(model::print_family(&built, t("rail.print").into(), &hint).map(Entry::Family));
                 out
             }

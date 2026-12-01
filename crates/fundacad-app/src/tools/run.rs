@@ -187,6 +187,9 @@ impl Run {
     /// What OK still waits for, as the words to show.
     pub fn missing(&self, doc: &Doc) -> Option<String> {
         let f = feature(doc, &self.feature)?;
+        if crate::plugins::features::kind(f["type"].as_str().unwrap_or_default()).is_some() {
+            return super::build::short(doc, &self.feature);
+        }
         let Some(t) = self.need.iter().find(|t| empty(f, t.field)) else {
             return super::build::short(doc, &self.feature);
         };
