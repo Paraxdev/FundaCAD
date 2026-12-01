@@ -161,7 +161,17 @@ impl Shell {
         true
     }
 
-    fn apply_option(&mut self, id: String, field: &'static str, value: Value, cx: &mut Context<Self>) {
+    /// What the field `key` shows for the open step or running tool, None when neither has that row.
+    pub(super) fn inspector_text(&self, key: &str, cx: &App) -> Option<String> {
+        self.open_number(key, cx).map(|n| shown(&n))
+    }
+
+    /// Why what was typed into the field `key` was refused.
+    pub(super) fn inspector_problem(&self, key: &str) -> Option<String> {
+        self.inspector.problems.get(key).cloned()
+    }
+
+    pub(super) fn apply_option(&mut self, id: String, field: &'static str, value: Value, cx: &mut Context<Self>) {
         let edited = self.viewport.update(cx, |v, cx| v.edit(move |d| model::set_option(d, &id, field, &value), cx));
         if let Err(why) = edited {
             log::info!("the change was not applied: {why}");
