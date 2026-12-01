@@ -1,7 +1,7 @@
 use glam::DVec3;
 use serde_json::json;
 
-use super::{shown, sized, typed, Typed};
+use super::{settle, shown, sized, typed, Typed};
 use crate::viewport::gizmo::Handle;
 
 #[test]
@@ -52,4 +52,17 @@ fn after_an_enter_move_and_angle_count_from_it() {
     let (_, before) = crate::viewport::gizmo::decompose(&base, pivot);
     let (_, after) = crate::viewport::gizmo::decompose(&turned, pivot);
     assert!(before.distance(after) < 1e-3);
+}
+
+#[test]
+fn esc_after_an_enter_keeps_that_enter_but_a_snapshot_left_by_an_ended_run_is_never_restored() {
+    let doc = || json!({"features": [{"type": "move", "dx": 5}]}).as_object().cloned();
+    let mut entered = doc();
+    assert_eq!(settle(true, true, &mut entered), (true, None));
+    assert_eq!(settle(false, true, &mut entered), (true, doc()));
+    assert_eq!(entered, None);
+    assert_eq!(settle(false, true, &mut entered), (false, None));
+    let mut stale = doc();
+    assert_eq!(settle(false, false, &mut stale), (false, None));
+    assert_eq!(stale, None);
 }

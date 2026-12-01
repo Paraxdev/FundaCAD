@@ -92,6 +92,18 @@ pub fn sized(factors: [f64; 3], last: Option<Handle>, v: f64) -> Result<[f64; 3]
     Ok(s)
 }
 
+/// How finish ends a move: OK stays OK, a cancel after an Enter becomes OK with the entered document to put back.
+/// A snapshot is dropped unused when no tool runs, it belongs to a run that already ended.
+pub fn settle(ok: bool, running: bool, entered: &mut Option<Doc>) -> (bool, Option<Doc>) {
+    if ok {
+        return (true, None);
+    }
+    match (running, entered.take()) {
+        (true, Some(doc)) => (true, Some(doc)),
+        _ => (false, None),
+    }
+}
+
 impl Viewport {
     /// MOVE, ANGLE and SCALE for the running body move, None for any other tool.
     pub fn move_typed(&self) -> Option<[f64; 3]> {
@@ -118,10 +130,8 @@ impl Viewport {
     /// Esc after an Enter puts the move back as that Enter left it and keeps it, as moveTool.ts cancels only the
     /// session it reopened. False when nothing was entered.
     pub(in crate::viewport) fn move_keep_entered(&mut self, ok: bool) -> bool {
-        if ok {
-            return true;
-        }
-        let Some(doc) = self.gizmo.entered.take() else { return false };
+        let (ok, back) = settle(ok, self.tool.is_some(), &mut self.gizmo.entered);
+        let Some(doc) = back else { return ok };
         let Some(session) = self.session.as_mut() else { return false };
         match session.edit(move |d| {
             d.clone_from(&doc);
@@ -132,6 +142,11 @@ impl Viewport {
             Err(e) => self.message = Some(e),
         }
         true
+    }
+
+    /// The tool is over or undone whole, so the next MOVE and ANGLE count from the start and no Esc restores it.
+    pub(in crate::viewport) fn move_forget_entered(&mut self) {
+        self.gizmo.entered = None;
     }
 
     /// A value typed into the move's popup, written as the handle it runs along would write it.

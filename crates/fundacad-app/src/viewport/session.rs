@@ -205,6 +205,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         self.tool = None;
+        self.move_forget_entered();
         self.hover = None;
         self.drop_held(cx);
         self.show_built();
