@@ -17,17 +17,17 @@ fn blend_run(edges: Vec<Value>) -> (Run, tools::Doc) {
 #[test]
 fn removing_an_edge_keeps_the_others_and_leaves_the_pick_alone() {
     let (mut r, mut d) = blend_run(vec![edge_at(1.), edge_at(2.), edge_at(3.)]);
-    drop_edge(&mut r, &mut d, 1).unwrap();
+    drop_entries(&mut r, &mut d, &[edge_at(2.)]).unwrap();
     assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.), edge_at(3.)]);
     assert_eq!(r.arm, None);
-    drop_edge(&mut r, &mut d, 7).unwrap();
+    drop_entries(&mut r, &mut d, &[edge_at(7.)]).unwrap();
     assert_eq!(tools::entries(&d, "f2", "edges").len(), 2);
 }
 
 #[test]
 fn removing_the_last_edge_arms_the_edge_pick_and_ok_waits_for_one() {
     let (mut r, mut d) = blend_run(vec![edge_at(1.)]);
-    drop_edge(&mut r, &mut d, 0).unwrap();
+    drop_entries(&mut r, &mut d, &[edge_at(1.)]).unwrap();
     assert!(tools::entries(&d, "f2", "edges").is_empty());
     assert_eq!(r.arm, Some(EDGES));
     assert!(r.missing(&d).is_some());
@@ -80,24 +80,23 @@ fn a_click_on_an_edge_not_held_adds_it_and_one_on_a_held_edge_drops_it() {
     let (pick, line) = (edge_pick(3.), line_at(3.));
     let t = toggle(&entries, &[None, None], Some(Clicked { pick: &pick, line: &line, px: 2. }), None);
     assert_eq!(t, Toggle::Add(sel(3.)));
-    apply(&mut r, &mut d, t).unwrap();
+    Change::Add(vec![sel(3.)]).apply(&mut r, &mut d).unwrap();
     assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.), edge_at(2.), sel(3.)]);
     let entries = tools::entries(&d, "f2", "edges");
     let (pick, line) = (edge_pick(2.), line_at(2.));
     let t = toggle(&entries, &[None, None, None], Some(Clicked { pick: &pick, line: &line, px: 2. }), None);
     assert_eq!(t, Toggle::Drop(1));
-    apply(&mut r, &mut d, t).unwrap();
+    Change::Drop(vec![entries[1].clone()]).apply(&mut r, &mut d).unwrap();
     assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.), sel(3.)]);
     assert_eq!(r.arm, None);
 }
 
 #[test]
 fn a_click_off_every_edge_keeps_the_tool_and_its_members() {
-    let (mut r, mut d) = blend_run(vec![edge_at(1.)]);
+    let (r, d) = blend_run(vec![edge_at(1.)]);
     let entries = tools::entries(&d, "f2", "edges");
     let t = toggle(&entries, &[Some(40.)], None, None);
     assert_eq!(t, Toggle::Keep);
-    apply(&mut r, &mut d, t).unwrap();
     assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.)]);
     assert!(r.missing(&d).is_none());
 }
@@ -116,7 +115,7 @@ fn a_members_line_in_reach_drops_it_unless_a_model_edge_is_clearly_nearer() {
 #[test]
 fn the_last_member_toggled_off_arms_the_edge_pick() {
     let (mut r, mut d) = blend_run(vec![edge_at(1.)]);
-    apply(&mut r, &mut d, Toggle::Drop(0)).unwrap();
+    Change::Drop(vec![edge_at(1.)]).apply(&mut r, &mut d).unwrap();
     assert!(tools::entries(&d, "f2", "edges").is_empty());
     assert_eq!(r.arm, Some(EDGES));
 }
@@ -175,9 +174,38 @@ fn the_first_edge_picked_into_an_empty_blend_ends_the_pick_and_later_ones_leave_
 
 #[test]
 fn ghosts_keep_a_members_unrounded_line_once_the_preview_rounds_it_away() {
-    let mut g = Ghosts(vec![(edge_at(1.), line_at(1.))]);
+    let mut g = Ghosts { lines: vec![(edge_at(1.), line_at(1.))], ..Default::default() };
     g.rescan(&[edge_at(1.)], &Scene::default(), &[]);
     assert_eq!(g.line(&edge_at(1.)), Some(&line_at(1.)[..]));
     g.rescan(&[], &Scene::default(), &[]);
     assert_eq!(g.line(&edge_at(1.)), None);
+}
+
+#[test]
+fn a_click_on_a_chain_member_drops_the_whole_chain_and_a_saved_member_drops_alone() {
+    let (mut r, mut d) = blend_run(vec![edge_at(1.)]);
+    let mut g = Ghosts::default();
+    let added = Change::Add(joined(sel(2.), vec![sel(2.), sel(3.), edge_at(1.)], &tools::entries(&d, "f2", "edges")));
+    assert_eq!(added, Change::Add(vec![sel(2.), sel(3.)]));
+    added.apply(&mut r, &mut d).unwrap();
+    g.note(&added);
+    let entries = tools::entries(&d, "f2", "edges");
+    assert_eq!(entries, [edge_at(1.), sel(2.), sel(3.)]);
+    assert_eq!(g.chains.mates(&entries, 2), [sel(2.), sel(3.)]);
+    assert_eq!(g.chains.mates(&entries, 0), [edge_at(1.)]);
+    Change::Drop(g.chains.mates(&entries, 2)).apply(&mut r, &mut d).unwrap();
+    assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.)]);
+    assert_eq!(r.arm, None);
+}
+
+#[test]
+fn the_first_edge_picked_brings_its_chain_and_still_ends_the_pick() {
+    let (mut r, mut d) = blend_run(vec![]);
+    r.set_arm(&mut d, Some(EDGES));
+    let had_none = no_edges(&r, &d);
+    r.pick(&mut d, sel(1.), None).unwrap();
+    Change::Add(vec![sel(1.), sel(2.)]).apply(&mut r, &mut d).unwrap();
+    first_edge_picked(&mut r, &mut d, had_none);
+    assert_eq!(tools::entries(&d, "f2", "edges"), [sel(1.), sel(2.)]);
+    assert_eq!(r.arm, None);
 }
