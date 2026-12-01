@@ -88,7 +88,7 @@ pub enum Act {
 pub struct ValuePopup {
     id: SharedString,
     at: Option<Point<Pixels>>,
-    beside: Option<(f32, f32)>,
+    beside: Option<(f32, f32, f32)>,
     pub fields: Vec<Field>,
     pub chips: Vec<Chip>,
     problem: Option<SharedString>,
@@ -111,7 +111,7 @@ impl ValuePopup {
     }
 
     /// The model point's window x and the box's offset right of it, so the box can flip left of it.
-    pub fn beside(mut self, beside: Option<(f32, f32)>) -> Self {
+    pub fn beside(mut self, beside: Option<(f32, f32, f32)>) -> Self {
         self.beside = beside;
         self
     }
