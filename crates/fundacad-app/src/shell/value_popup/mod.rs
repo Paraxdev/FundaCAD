@@ -22,6 +22,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 
 use crate::theme::{Theme, R_SM, R_XS, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{icon, text};
@@ -77,6 +78,7 @@ impl Field {
 pub struct Chip {
     pub label: SharedString,
     pub on: bool,
+    pub tip: Option<SharedString>,
     click: Handler,
     /// Takes the styled chip in place of the click, for one that handles its own presses.
     wrap: Option<Rc<dyn Fn(Stateful<Div>) -> AnyElement>>,
@@ -134,7 +136,7 @@ impl ValuePopup {
         on: bool,
         click: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        self.chips.push(Chip { label: label.into(), on, click: Rc::new(click), wrap: None });
+        self.chips.push(Chip { label: label.into(), on, tip: None, click: Rc::new(click), wrap: None });
         self
     }
 
@@ -146,7 +148,15 @@ impl ValuePopup {
         wrap: impl Fn(Stateful<Div>) -> AnyElement + 'static,
     ) -> Self {
         let click: Handler = Rc::new(|_, _| {});
-        self.chips.push(Chip { label: label.into(), on, click, wrap: Some(Rc::new(wrap)) });
+        self.chips.push(Chip { label: label.into(), on, tip: None, click, wrap: Some(Rc::new(wrap)) });
+        self
+    }
+
+    /// A tooltip on the switch added last, as a `.dim-toggle`'s title.
+    pub fn tip(mut self, tip: impl Into<SharedString>) -> Self {
+        if let Some(c) = self.chips.last_mut() {
+            c.tip = Some(tip.into());
+        }
         self
     }
 
@@ -212,7 +222,10 @@ impl ValuePopup {
                     true => d.text_color(t.accent_hot).border_color(t.accent).bg(t.accent_tint),
                     false => d.text_color(t.text_dim).hover(|s| s.text_color(t.text)),
                 })
-                .child(c.label.clone());
+                .child(c.label.clone())
+                .when_some(c.tip.clone(), |d, tip| {
+                    d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                });
             match &c.wrap {
                 Some(wrap) => wrap(chip),
                 None => chip

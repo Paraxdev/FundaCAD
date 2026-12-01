@@ -49,6 +49,7 @@ pub(super) struct RowField {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Act {
+    Edit,
     Rename,
     ResetName,
     Suppress(bool),
@@ -89,14 +90,19 @@ pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
     match targets {
         [] => Vec::new(),
         [id] => {
-            let named = steps::features(doc).into_iter().find(|f| steps::id_of(f) == id).and_then(labels::own_name);
+            let step = steps::features(doc).into_iter().find(|f| steps::id_of(f) == id);
+            let named = step.and_then(labels::own_name);
             let note = ops::note(doc, id);
-            let mut out = vec![Entry::Item {
+            let mut out = Vec::new();
+            if step.and_then(|f| f.get("type")?.as_str()).is_some_and(crate::plugins::reopens) {
+                out.push(item(Act::Edit, t("history.menu.edit")));
+            }
+            out.push(Entry::Item {
                 act: Some(Act::Rename),
                 label: t("history.menu.rename"),
                 keys: "F2",
                 danger: false,
-            }];
+            });
             if named.is_some() {
                 out.push(item(Act::ResetName, t("history.menu.resetName")));
             }
@@ -220,6 +226,7 @@ impl Shell {
             self.viewport.update(cx, |v, cx| {
                 v.open_sketch_step(&id, cx);
                 v.open_blend_step(&id, window, cx);
+                v.open_hook_step(&id, cx);
             });
         }
         cx.notify();
@@ -250,6 +257,9 @@ impl Shell {
         let Some(first) = targets.first().cloned() else { return };
         let at = steps::ids(&doc).iter().position(|id| *id == first).unwrap_or(0);
         match act {
+            Act::Edit => {
+                self.viewport.update(cx, |v, cx| v.open_hook_step(&first, cx));
+            }
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),
             Act::ResetName => {

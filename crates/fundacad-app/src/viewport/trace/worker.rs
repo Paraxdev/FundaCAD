@@ -41,6 +41,7 @@ pub enum Cmd {
     Run(Run),
     /// Tags the frames traced after the commands before it.
     Mark(u64),
+    All(Vec<Cmd>),
 }
 
 pub struct Frame {
@@ -218,8 +219,9 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         let mut cmds = Vec::new();
         match rx.recv_timeout(wait) {
             Ok(c) => {
-                cmds.push(c);
-                cmds.extend(rx.try_iter());
+                for c in std::iter::once(c).chain(rx.try_iter()) {
+                    flatten(c, &mut cmds);
+                }
             }
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
@@ -238,6 +240,13 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         if let Err(p) = stepped {
             l.fault(panic_text(p.as_ref()));
         }
+    }
+}
+
+fn flatten(c: Cmd, into: &mut Vec<Cmd>) {
+    match c {
+        Cmd::All(cs) => cs.into_iter().for_each(|c| flatten(c, into)),
+        c => into.push(c),
     }
 }
 
@@ -309,6 +318,7 @@ impl Loop {
                 }
             }
             Cmd::Mark(m) => self.mark = m,
+            Cmd::All(cs) => cs.into_iter().for_each(|c| self.take(c)),
         }
     }
 

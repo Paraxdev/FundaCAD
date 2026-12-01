@@ -11,6 +11,8 @@ pub mod worker;
 #[cfg(test)]
 mod avail_tests;
 #[cfg(test)]
+mod cameras_tests;
+#[cfg(test)]
 mod feed_tests;
 #[cfg(test)]
 mod rooms_tests;
@@ -28,6 +30,8 @@ use worker::{worker, Cmd, Frame, Run};
 
 /// How long a Denoise or Bloom change keeps asking for frames while its picture comes.
 const AWAIT_MS: f64 = 3000.0;
+/// Marks whose camera is kept for drawing the overlays over a frame traced from it, as FundaCAD 1's FrameCameras.
+const KEEP_CAMERAS: usize = 64;
 
 pub use prefs::TracePrefs;
 
@@ -90,6 +94,11 @@ pub struct Host {
     context_generation: u64,
     texture_generation: u64,
     first_index: u32,
+    /// The view camera each mark was sent with, oldest first.
+    cameras: std::collections::VecDeque<(u64, ViewCamera)>,
+    hold: bool,
+    /// The frame `frame_camera` answered for, which the next paint shows.
+    latched: Option<Arc<Frame>>,
 }
 
 impl Host {
@@ -116,6 +125,9 @@ impl Host {
             context_generation: 0,
             texture_generation: 0,
             first_index,
+            cameras: Default::default(),
+            hold: false,
+            latched: None,
         }
     }
 
@@ -192,6 +204,7 @@ impl Host {
             self.edited_at = now;
         }
         let hold = !v.prefs.realtime_while_moving;
+        self.hold = hold;
         let frame = self.current();
         let still_ms = now - self.moved_at;
         let inputs = Inputs {
@@ -243,39 +256,40 @@ impl Host {
 
     fn sync(&mut self, v: &View, camera: fundacad_tracer::Camera, size: (u32, u32), now: f64) {
         let w = worker();
+        let mut out = Vec::new();
         let mut changed = false;
         if self.sent.revision != Some(v.scene.revision) {
             self.sent.revision = Some(v.scene.revision);
-            w.send(Cmd::Bodies(v.scene.bodies.iter().map(|b| b.source.clone()).collect()));
+            out.push(Cmd::Bodies(v.scene.bodies.iter().map(|b| b.source.clone()).collect()));
             changed = true;
         }
         if self.sent.size != Some(size) {
             self.sent.size = Some(size);
-            w.send(Cmd::Size(size.0, size.1));
+            out.push(Cmd::Size(size.0, size.1));
             changed = true;
         }
         if self.sent.camera != Some(camera) {
             self.sent.camera = Some(camera);
-            w.send(Cmd::Camera(camera));
+            out.push(Cmd::Camera(camera));
             changed = true;
         }
         let background = feed::background_of(v.background);
         let look = feed::look_of(v.brightness, background);
         if self.sent.look != Some(look) {
             self.sent.look = Some(look);
-            w.send(Cmd::Look(look));
+            out.push(Cmd::Look(look));
             changed = true;
         }
         if self.sent.room != Some(v.prefs.room) {
             self.sent.room = Some(v.prefs.room);
-            w.send(Cmd::Room(v.prefs.room));
+            out.push(Cmd::Room(v.prefs.room));
             changed = true;
         }
         // Denoise and bloom keep the samples, so they keep the mark and the picture up.
         let mut kept = false;
         if self.sent.denoise != Some(v.prefs.denoise) {
             self.sent.denoise = Some(v.prefs.denoise);
-            w.send(Cmd::Denoise(v.prefs.denoise.quality()));
+            out.push(Cmd::Denoise(v.prefs.denoise.quality()));
             kept = true;
         }
         // FundaCAD 1 sizes the bloom from its canvas, which is at most one pixel per CSS pixel.
@@ -284,7 +298,7 @@ impl Host {
         let bloom = feed::bloom_of(v.prefs.bloom, background, bw.max(1), bh.max(1));
         if self.sent.bloom != Some(bloom) {
             self.sent.bloom = Some(bloom);
-            w.send(Cmd::Bloom(bloom));
+            out.push(Cmd::Bloom(bloom));
             kept = true;
         }
         if kept && !changed {
@@ -292,13 +306,33 @@ impl Host {
         }
         if changed {
             self.mark += 1;
-            w.send(Cmd::Mark(self.mark));
+            out.push(Cmd::Mark(self.mark));
+            self.cameras.push_back((self.mark, v.camera.clone()));
+            trim_cameras(&mut self.cameras, KEEP_CAMERAS, w.frame().map(|f| f.mark));
+        }
+        // One send, so the worker never traces a new camera under the old mark.
+        if !out.is_empty() {
+            w.send(Cmd::All(out));
         }
     }
 
     /// Whether the traced picture is up or fading.
     pub fn shown(&self) -> bool {
         self.shown.on
+    }
+
+    /// With Realtime while moving off, the picture held on screen can be from an older camera than the live one, so
+    /// the overlays are drawn from where it was traced, as FundaCAD 1's frameView. The frame asked about is the one
+    /// the next `paint` shows.
+    pub fn frame_camera(&mut self) -> Option<ViewCamera> {
+        self.latched = None;
+        if !self.shown.on || !self.hold {
+            return None;
+        }
+        let frame = worker().frame()?;
+        let camera = camera_of_mark(&self.cameras, frame.mark);
+        self.latched = Some(frame);
+        camera
     }
 
     /// Paints the traced picture over the Realtime one while it is up, returning the opacity it was painted at.
@@ -314,7 +348,7 @@ impl Host {
             self.context_generation = generation;
             self.slots = [None, None];
         }
-        let frame = worker().frame();
+        let frame = self.latched.take().or_else(|| worker().frame());
         if let Some(f) = frame.filter(|f| self.slots[self.front].as_ref().is_none_or(|s| s.seq != f.seq)) {
             let into_back = f.denoised && self.slots[self.front].as_ref().is_some_and(|s| !s.denoised);
             if into_back {
@@ -393,6 +427,22 @@ impl Host {
         slot.seq = f.seq;
         slot.denoised = f.denoised;
     }
+}
+
+/// Keeps the camera of the frame on screen however long the next one takes, as FundaCAD 1's FrameCameras.
+fn trim_cameras<C>(cameras: &mut std::collections::VecDeque<(u64, C)>, keep: usize, shown: Option<u64>) {
+    let mut i = 0;
+    while cameras.len() > keep && i < cameras.len() {
+        if Some(cameras[i].0) == shown {
+            i += 1;
+        } else {
+            cameras.remove(i);
+        }
+    }
+}
+
+fn camera_of_mark(cameras: &std::collections::VecDeque<(u64, ViewCamera)>, mark: u64) -> Option<ViewCamera> {
+    cameras.iter().rev().find(|(m, _)| *m == mark).map(|(_, c)| c.clone())
 }
 
 /// The reason Path traced cannot be chosen, starting the probe on first ask.

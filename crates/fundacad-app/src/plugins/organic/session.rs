@@ -1,6 +1,10 @@
 //! nodeTool.ts's input: what a press, a move and a release mean while the Node Body tool runs, and where a new node
 //! lands. Pure, so the state machine is tested without a window; the view feeds it screen points and hits.
 
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;
+
 use glam::{DVec3, Vec2};
 
 /// How near a node's dot a press has to land, in pixels.
@@ -18,6 +22,18 @@ pub enum Grab {
     Pull(String),
     /// One of the picked node's gizmo arrows, 0 to 2: a drag slides it along that axis.
     Axis(usize),
+    /// The ring about one of the picked node's own axes: a drag turns it about that axis.
+    Ring(usize),
+    /// The cube past one of the picked node's arrows: a drag stretches its radius along that axis.
+    Cube(usize),
+}
+
+/// A handle of the picked node's gizmo under a press, by the node axis it acts along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Handle {
+    Arrow(usize),
+    Ring(usize),
+    Cube(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,11 +96,13 @@ impl Session {
         self.press.as_ref().map(|p| p.at)
     }
 
-    /// `node` is the dot under the press, `axis` the gizmo arrow under it.
-    pub fn press(&mut self, at: Vec2, node: Option<String>, axis: Option<usize>, shift: bool, alt: bool) {
-        let grab = match (axis, node) {
+    /// `node` is the dot under the press, `handle` the gizmo handle under it.
+    pub fn press(&mut self, at: Vec2, node: Option<String>, handle: Option<Handle>, shift: bool, alt: bool) {
+        let grab = match (handle, node) {
             (_, Some(n)) if alt => Grab::Pull(n),
-            (Some(a), None) => Grab::Axis(a),
+            (Some(Handle::Arrow(a)), None) => Grab::Axis(a),
+            (Some(Handle::Ring(a)), None) => Grab::Ring(a),
+            (Some(Handle::Cube(a)), None) => Grab::Cube(a),
             (_, Some(n)) => Grab::Node(n),
             (None, None) => Grab::Empty,
         };
@@ -118,7 +136,7 @@ impl Session {
                 Some(s) if p.shift && s != n => Click::Link(s, n),
                 _ => Click::Select(n),
             },
-            Grab::Axis(_) => return None,
+            Grab::Axis(_) | Grab::Ring(_) | Grab::Cube(_) => return None,
             Grab::Empty => {
                 let from = self.selected.clone().filter(|_| self.link_new);
                 Click::Place { like: self.selected.clone(), from }
@@ -181,4 +199,59 @@ pub fn place_plane(view: DVec3, picked: Option<DVec3>, target: DVec3) -> (DVec3,
         return (DVec3::Z, DVec3::ZERO);
     }
     (view, target)
+}
+
+/// How often a handle's drag rebuilds the body at most. FC1 waits 120 ms after the last change; a drag here
+/// rebuilds while it goes on as well, at this pace, and once more on release.
+pub const REBUILD_GAP_MS: u64 = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Flush {
+    Now,
+    /// Hold the change, and send it this many ms on unless another flush comes first.
+    After(u64),
+    /// Held already, a flush is on its way.
+    Held,
+}
+
+/// A drag's rebuilds coalesced: the times, in ms, of the last change sent and of the flush waiting.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Throttle {
+    sent: Option<u64>,
+    due: Option<u64>,
+}
+
+impl Throttle {
+    /// A change at `now`: send it, or hold it for the flush the gap allows.
+    pub fn change(&mut self, now: u64) -> Flush {
+        if self.due.is_some() {
+            return Flush::Held;
+        }
+        match self.sent {
+            Some(t) if now < t + REBUILD_GAP_MS => {
+                let wait = t + REBUILD_GAP_MS - now;
+                self.due = Some(now + wait);
+                Flush::After(wait)
+            }
+            _ => {
+                self.sent = Some(now);
+                Flush::Now
+            }
+        }
+    }
+
+    /// The held change went out at `now`, by its timer or a release.
+    pub fn flushed(&mut self, now: u64) {
+        self.sent = Some(now);
+        self.due = None;
+    }
+
+    #[cfg(test)]
+    pub fn holding(&self) -> bool {
+        self.due.is_some()
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 }

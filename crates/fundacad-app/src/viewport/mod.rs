@@ -97,7 +97,7 @@ use renderer::{Overlay, Renderer};
 use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use session::ToolRun;
-use undo::UndoStack;
+pub(crate) use undo::UndoStack;
 pub use view_step::StepDir;
 
 use crate::engine::{self, Opened, Session};
@@ -807,12 +807,14 @@ impl Viewport {
         }
         let mask = self.push.as_ref().filter(|p| !p.lost).map(|p| p.mask.as_slice());
         let tint = if self.display.shows(OverlayKind::Highlight) { self.tint() } else { Vec::new() };
+        let held = self.trace.frame_camera();
+        let camera = held.as_ref().unwrap_or(&self.camera);
         let renderer = self.renderer.as_mut().expect("made above");
         renderer.set_background(self.background);
         let panels = self.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect();
         renderer.set_frost(panels, scale);
         renderer.set_traced(self.trace.shown());
-        let index = renderer.render(&self.scene, &self.camera, &overlay, mask, &tint, size);
+        let index = renderer.render(&self.scene, camera, &overlay, mask, &tint, size);
         let over_trace = renderer.over_trace_index();
         window.paint_external_texture(bounds, Corners::all(px(10.)), index, size);
         self.trace_scale = scale;
@@ -1167,7 +1169,7 @@ impl Render for Viewport {
                     this.nav_release(MouseButton::Right);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
-                    if !this.gesture_up(e.position, cx) {
+                    if !this.gesture_up(MouseButton::Right, e.position, cx) {
                         this.right_up(e.position, cx);
                     }
                 }),
@@ -1178,7 +1180,9 @@ impl Render for Viewport {
                     this.nav_release(MouseButton::Middle);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
-                    this.gesture_up(e.position, cx);
+                    if !this.gesture_up(MouseButton::Middle, e.position, cx) {
+                        this.right.up(e.position, MouseButton::Middle);
+                    }
                 }),
             )
             .on_mouse_up_out(

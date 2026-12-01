@@ -9,7 +9,7 @@ mod reader;
 mod config_tests;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::*;
 
@@ -24,7 +24,6 @@ use config::{Config, Run, BINDABLE, KEY_CHOICES, LT, RT};
 
 pub const ID: &str = "FundaCAD.Gamepad";
 const SETTINGS_KEY: &str = "gamepad";
-const FRAME: Duration = Duration::from_millis(16);
 
 pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.Gamepad/manifest.json"),
@@ -36,6 +35,7 @@ struct State {
     cfg: Config,
     shared: reader::Handle,
     running: bool,
+    wake: super::device_tick::Wake,
     prev: [bool; config::BUTTONS],
     name: Option<String>,
 }
@@ -58,24 +58,17 @@ fn set_config(cx: &mut App, f: impl FnOnce(&mut Config)) {
 
 fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
     let stored: Option<serde_json::Value> = crate::settings::get(cx, SETTINGS_KEY);
+    let (wake, woken) = super::device_tick::wake_pair();
     cx.set_global(State {
         cfg: Config::parse(stored.as_ref()),
         shared: Arc::default(),
         running: false,
+        wake,
         prev: [false; config::BUTTONS],
         name: None,
     });
     let vp = viewport.downgrade();
-    cx.spawn(async move |cx| {
-        let mut last = Instant::now();
-        loop {
-            cx.background_executor().timer(FRAME).await;
-            if !cx.update(|cx| tick(&vp, &mut last, cx)) {
-                break;
-            }
-        }
-    })
-    .detach();
+    super::device_tick::run(cx, woken, move |last, cx| tick(&vp, last, cx));
     cx.new(|_| Empty).into()
 }
 
@@ -87,47 +80,54 @@ impl Render for Empty {
     }
 }
 
-/// False once the view is gone.
-fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> bool {
+/// Whether the sticks or triggers are moving the view, None once the view is gone.
+fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> Option<bool> {
     let now = Instant::now();
     let dt = now.duration_since(*last).as_secs_f32().min(0.05);
     *last = now;
     let on = super::enabled(cx, ID);
     if !cx.has_global::<State>() {
-        return true;
+        return Some(false);
     }
     let state = cx.global_mut::<State>();
     if on != state.running {
         state.running = on;
         if on {
-            reader::start(state.shared.clone());
+            reader::start(state.shared.clone(), state.wake.clone());
         } else {
             reader::stop();
             *reader::lock(&state.shared) = Default::default();
         }
     }
-    let pad = if on { reader::lock(&state.shared).clone() } else { Default::default() };
+    let pad = if on {
+        let mut shared = reader::lock(&state.shared);
+        let pad = shared.clone();
+        shared.tapped = Default::default();
+        pad
+    } else {
+        Default::default()
+    };
     let renamed = pad.name != state.name;
     state.name.clone_from(&pad.name);
     let presses: Vec<usize> =
-        config::pressed(&state.prev, &pad.down).into_iter().filter(|&i| i != LT && i != RT).collect();
+        config::taps(&state.prev, &pad.down, &pad.tapped).into_iter().filter(|&i| i != LT && i != RT).collect();
     state.prev = pad.down;
     let nudge = config::frame(pad.axes, pad.triggers, dt, &state.cfg);
     let runs: Vec<String> = presses.iter().map(|&i| state.cfg.binding(i).to_string()).collect();
     if renamed {
         cx.refresh_windows();
     }
-    let Some(vp) = vp.upgrade() else { return false };
+    let Some(vp) = vp.upgrade() else { return None };
     // gilrs hears the pad while another app has focus, FundaCAD 1's webview did not.
     let focused = cx.active_window().and_then(|w| w.update(cx, |_, w, _| w.is_window_active()).ok()).unwrap_or(false);
     if pad.name.is_none() || !focused {
-        return true;
+        return Some(false);
     }
     vp.update(cx, |v, cx| v.device_nudge(nudge, cx));
     for b in runs {
         run(&b, cx);
     }
-    true
+    Some(!nudge.is_zero())
 }
 
 fn run(binding: &str, cx: &mut App) {

@@ -47,9 +47,9 @@ fn inverting_flips_only_the_chosen_orbit_axis() {
 
 #[test]
 fn a_held_button_runs_once() {
-    assert_eq!(pressed(&[false, true], &[true, true]), vec![0]);
-    assert_eq!(pressed(&[], &[false, true]), vec![1]);
-    assert!(pressed(&[true], &[true]).is_empty());
+    assert_eq!(taps(&[false, true], &[true, true], &[]), vec![0]);
+    assert_eq!(taps(&[], &[false, true], &[]), vec![1]);
+    assert!(taps(&[true], &[true], &[]).is_empty());
 }
 
 #[test]
@@ -85,4 +85,12 @@ fn a_3d_mouse_is_not_taken_for_a_pad() {
     assert!(is_three_d_mouse("Logitech", Some(0x046d), Some(0xc626)));
     assert!(!is_three_d_mouse("Logitech Gamepad F310", Some(0x046d), Some(0xc21d)));
     assert!(!is_three_d_mouse("Xbox Wireless Controller", Some(0x045e), Some(0x0b13)));
+}
+
+#[test]
+fn a_tap_between_frames_still_presses() {
+    assert_eq!(taps(&[false, false], &[false, false], &[false, true]), vec![1]);
+    assert_eq!(taps(&[true], &[true], &[true]), vec![0]);
+    assert_eq!(taps(&[false], &[true], &[false]), vec![0]);
+    assert!(taps(&[true], &[true], &[false]).is_empty());
 }

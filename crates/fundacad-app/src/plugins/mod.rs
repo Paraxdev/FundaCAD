@@ -2,6 +2,7 @@
 //! in the engine as before; its window side, Vue in FundaCAD 1, is a native module here behind the same manifest, so
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
+mod device_tick;
 pub(crate) mod extra_params;
 pub mod features;
 pub mod gamepad;
@@ -278,6 +279,17 @@ fn mirror(off: &BTreeSet<String>) {
 /// `enabled` without the app, every plugin on until the host is installed.
 pub fn on_now(id: &str) -> bool {
     !OFF.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|o| manifest::same_id(o, id))
+}
+
+/// Whether a History step of type `ty` reopens in a plugin's own tool, for its Edit item.
+pub fn reopens(ty: &str) -> bool {
+    ty == organic::TYPE && on_now(organic::ID)
+}
+
+/// Whether a step is a plugin tool's body still waiting for its first input, whose build error History leaves
+/// unmarked while that tool runs.
+pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
+    organic::waiting(f)
 }
 
 pub fn enabled(cx: &App, id: &str) -> bool {

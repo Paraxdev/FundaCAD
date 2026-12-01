@@ -14,6 +14,7 @@ use crate::timeline::chips::{self, Marks};
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels};
 use crate::ui::{icon, icon_button, text};
+use crate::viewport::FeatureIssue;
 
 pub(super) const WIDTH: f32 = 288.;
 const ROW: f32 = 34.;
@@ -57,7 +58,7 @@ impl Shell {
         let seeds = self.related_seeds();
         let shown = if fc { timeline::shown(source, &seeds, self.timeline.related_off) } else { ids.clone() };
         let related = if fc { timeline::related(source, &seeds) } else { None };
-        let marks = if fc { chips::marks(source, self.viewport.read(cx).feature_issues()) } else { Vec::new() };
+        let marks = if fc { self.marks(source, cx) } else { Vec::new() };
         let names: Vec<SharedString> = if fc {
             steps::features(source).iter().map(|f| labels::row_name(f).into()).collect()
         } else {
@@ -267,10 +268,23 @@ impl Shell {
         self.row_ids().iter().position(|r| r == id)
     }
 
+    /// The steps' marks, less the build error of the running tool's body that has no input yet.
+    fn marks(&self, doc: &serde_json::Map<String, serde_json::Value>, cx: &App) -> Vec<Marks> {
+        let v = self.viewport.read(cx);
+        let running = v.running().map(|r| r.feature.as_str());
+        let waiting = |id: &str| {
+            Some(id) == running
+                && steps::features(doc).into_iter().find(|f| steps::id_of(f) == id).is_some_and(crate::plugins::waiting)
+        };
+        let issues: Vec<FeatureIssue> =
+            v.feature_issues().iter().filter(|i| !waiting(&i.feature_id)).cloned().collect();
+        chips::marks(doc, &issues)
+    }
+
     /// Picks the next failed step in turn, as jumpToNextError.
     fn next_failed(&mut self, cx: &mut Context<Self>) {
         let doc = self.timeline.doc.clone();
-        let marks = chips::marks(&doc, self.viewport.read(cx).feature_issues());
+        let marks = self.marks(&doc, cx);
         let failed: Vec<String> =
             steps::ids(&doc).into_iter().zip(marks).filter(|(_, m)| m.failed.is_some()).map(|(id, _)| id).collect();
         if failed.is_empty() {

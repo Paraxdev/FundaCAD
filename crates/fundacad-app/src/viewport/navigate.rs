@@ -297,7 +297,9 @@ impl Viewport {
             self.nav = Some(drag);
             return true;
         }
-        if event.pressed_button != Some(drag.button) {
+        // gpui reports one held button, Left before Right before Middle, so a second button would hide this one. Its
+        // own release ends the drag, this only catches a release that never reached the window.
+        if event.pressed_button.is_none() {
             self.coast(&drag);
             cx.notify();
             return true;

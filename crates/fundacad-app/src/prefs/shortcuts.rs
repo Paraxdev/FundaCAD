@@ -3,19 +3,21 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 
-use super::view::button;
+use super::view::{foot, frame, nav_column};
 use crate::commands::keymap::{self, Clash, Problem};
 use crate::commands::keys::{Combo, Ctx, Shortcut};
 use crate::commands::{self, MODAL};
 use crate::i18n::{t, tr};
-use crate::motion::{self, hover_bg, mix};
-use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FS_MICRO, FS_SMALL, R_LG, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_MEDIUM, W_SEMIBOLD,
-};
-use crate::ui::{icon, solid_card, text};
+use crate::theme::{ActiveTheme as _, Theme};
+use crate::ui::button::{Button, Size, Variant};
+use crate::ui::key_chip::{sc_kbd, sc_key_look};
+use crate::ui::look::stateful;
+use crate::ui::prefs_card::{self, NavButton};
+use crate::ui::tokens::*;
+use crate::ui::{text, Control as _, Field, PrefsCard, Status};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -254,36 +256,21 @@ impl ShortcutsWindow {
 
     fn row(&self, t_: &Theme, g: usize, i: usize, r: &Row, mine: bool, cx: &mut Context<Self>) -> AnyElement {
         let capturing = r.id.is_some() && self.capturing == r.id;
-        let tag = |key: &str| text(t_, FS_MICRO).text_color(t_.accent).child(t(key));
-        let kbd = |s: String| {
-            text(t_, FS_SMALL)
-                .min_w(px(64.))
-                .px(px(S_2))
-                .py(px(S_0))
-                .flex()
-                .justify_center()
-                .rounded(px(R_SM))
-                .border_1()
-                .border_b_2()
-                .border_color(t_.line_strong)
-                .bg(t_.bg)
-                .text_color(t_.accent_hot)
-                .child(s)
-        };
+        let tag = |key: &str| text(t_, FS_11).text_color(t_.accent).child(t(key));
         let mut row = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap_x(px(S_3))
             .gap_y(px(S_2))
-            .min_h(px(30.))
-            .child(text(t_, FS_SMALL).flex_1().min_w_0().text_color(t_.text_dim).child(r.label.clone()))
+            .min_h(px(PREF_CONTROL))
+            .child(text(t_, FS_13).flex_1().min_w_0().text_color(t_.text_dim).child(r.label.clone()))
             .when(r.changed, |d| d.child(tag("shortcuts.changed")));
         match &r.id {
             None => {
                 row = row
-                    .child(kbd(r.key.clone()))
-                    .child(text(t_, FS_MICRO).text_color(t_.text_mute).child(t("shortcuts.fixed")));
+                    .child(sc_kbd(t_, r.key.clone()))
+                    .child(text(t_, FS_11).text_color(t_.text_mute).child(t("shortcuts.fixed")));
             }
             Some(id) => {
                 let (shown, unset) = match (capturing, r.key.is_empty()) {
@@ -291,49 +278,40 @@ impl ShortcutsWindow {
                     (false, true) => (t("shortcuts.notSet"), true),
                     (false, false) => (r.key.clone(), false),
                 };
-                let (line, accent, tint) = (t_.line_strong, t_.accent, t_.accent_tint);
                 let key_id = SharedString::from(format!("sc-key:{id}"));
-                let el = text(t_, FS_SMALL)
-                    .id(key_id)
-                    .min_w(px(64.))
-                    .h(px(t_.hit(26.)))
-                    .px(px(S_2))
+                let pick = id.clone();
+                let tip = t(if capturing { "shortcuts.captureTip" } else { "shortcuts.changeTip" });
+                let el = div()
+                    .id(key_id.clone())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(R_SM))
-                    .border_1()
-                    .border_b_2()
                     .cursor_pointer()
-                    .text_color(if unset { t_.text_mute } else { t_.accent_hot })
-                    .child(shown);
-                let bg = t_.bg;
-                let pick = id.clone();
-                let tip = t(if capturing { "shortcuts.captureTip" } else { "shortcuts.changeTip" });
-                let el = el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)).on_click(
-                    cx.listener(move |this, _, window, cx| {
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         (this.capturing, this.pending) = (Some(pick.clone()), None);
                         window.focus(&this.focus, cx);
                         cx.notify();
-                    }),
-                );
-                row = row.child(
-                    motion::hover(SharedString::from(format!("sc-key-bg:{id}")), el, move |d, m| {
-                        d.bg(mix(bg, tint, m.on)).border_color(mix(mix(line, accent, m.hover), accent, m.on))
-                    })
-                    .on(capturing),
-                );
+                    }));
+                let tk = t_.clone();
+                row = row.child(stateful(
+                    ElementId::from(key_id),
+                    el,
+                    Status::REST.with_on(capturing),
+                    None,
+                    move |d, s| sc_key_look(&tk, unset, s).apply(d).border_b(px(BAR)).child(shown.clone()),
+                ));
                 if capturing {
                     let clear = id.clone();
                     row = row.child(
-                        link(t_, ("sc-clear", g * 1000 + i), t("shortcuts.clear"))
+                        link(("sc-clear", g * 1000 + i), t("shortcuts.clear"))
                             .on_click(cx.listener(move |this, _, _, cx| this.commit(&clear, None, None, cx))),
                     );
                 }
                 if mine {
                     let reset = id.clone();
                     row = row.child(
-                        link(t_, ("sc-reset", g * 1000 + i), t("shortcuts.reset"))
+                        link(("sc-reset", g * 1000 + i), t("shortcuts.reset"))
                             .on_click(cx.listener(move |this, _, _, cx| this.reset(std::slice::from_ref(&reset), cx))),
                     );
                 }
@@ -349,11 +327,11 @@ impl ShortcutsWindow {
                     .gap(px(S_2))
                     .px(px(S_3))
                     .py(px(S_1))
-                    .border_l_2()
+                    .border_l(px(BAR))
                     .border_color(t_.accent)
-                    .child(text(t_, FS_SMALL).flex_1().child(p.words.clone()))
+                    .child(text(t_, FS_13).flex_1().text_color(t_.text).child(p.words.clone()))
                     .when(replace, |d| {
-                        d.child(button(t_, "sc-replace", t("shortcuts.replace"), true).on_click(cx.listener(
+                        d.child(button("sc-replace", t("shortcuts.replace")).primary().on_click(cx.listener(
                             |this, _, _, cx| {
                                 if let Some(Pending { id, replace: Some((combo, other)), .. }) = this.pending.take() {
                                     this.commit(&id, Some(&combo), Some(&other), cx);
@@ -361,23 +339,24 @@ impl ShortcutsWindow {
                             },
                         )))
                     })
-                    .child(button(t_, "sc-cancel", t("shortcuts.cancel"), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.pending = None;
-                            cx.notify();
-                        },
-                    ))),
+                    .child(button("sc-cancel", t("shortcuts.cancel")).on_click(cx.listener(|this, _, _, cx| {
+                        this.pending = None;
+                        cx.notify();
+                    }))),
             );
         }
         row.into_any_element()
     }
 }
 
-fn link(t_: &Theme, id: impl Into<ElementId>, label: String) -> motion::Transition<Stateful<Div>> {
-    let id = id.into();
-    let (dim, lit) = (t_.text_dim, t_.text);
-    let el = text(t_, 12.).id(id.clone()).underline().cursor_pointer().child(label);
-    motion::hover(id, el, move |d, m| d.text_color(mix(dim, lit, m.hover)))
+/// `.sc-reset`.
+fn link(id: impl Into<ElementId>, label: String) -> Button {
+    Button::new(id, label).variant(Variant::Link)
+}
+
+/// `.sc-head .btn` and `.sc-problem .btn`.
+fn button(id: impl Into<ElementId>, label: String) -> Button {
+    Button::new(id, label).variant(Variant::Secondary).size(Size::Pref)
 }
 
 impl Render for ShortcutsWindow {
@@ -396,30 +375,12 @@ impl Render for ShortcutsWindow {
         let searching = !query.trim().is_empty();
         let mine = |r: &Row| r.id.as_ref().is_some_and(|id| user.iter().any(|u| &u.id == id));
 
-        let nav = {
-            let on = !searching;
-            let el = text(t_, 14.)
-                .id("sc-page-general")
-                .px(px(S_3))
-                .py(px(S_2))
-                .rounded(px(R_LG))
-                .border_1()
-                .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
-                .cursor_pointer()
-                .child(t("shortcuts.page.general"));
-            let (wash, tint, tint2, dim, hot) =
-                (t_.hover_wash, t_.accent_tint, t_.accent_tint_2, t_.text_dim, t_.accent_hot);
-            motion::hover("sc-page-general-bg", el, move |d, m| {
-                d.bg(mix(mix(Rgb::TRANSPARENT, wash, m.hover), tint, m.on))
-                    .border_color(mix(Rgb::TRANSPARENT, tint2, m.on))
-                    .text_color(mix(dim, hot, m.on))
-            })
-            .on(on)
-            .on_click(cx.listener(|this, _, window, cx| {
+        let nav = NavButton::new("sc-page-general", t("shortcuts.page.general")).selected(!searching).on_click(
+            cx.listener(|this, _, window, cx| {
                 this.search.update(cx, |s, cx| s.set_value("", window, cx));
                 cx.notify();
-            }))
-        };
+            }),
+        );
 
         let cards = shown
             .iter()
@@ -429,23 +390,8 @@ impl Render for ShortcutsWindow {
                     g.rows.iter().enumerate().map(|(i, r)| self.row(t_, gi, i, r, mine(r), cx)).collect();
                 div()
                     .when(g.wide(), |d| d.w_full())
-                    .when(!g.wide(), |d| d.flex_1().min_w(px(290.)))
-                    .flex()
-                    .flex_col()
-                    .gap(px(S_2))
-                    .p(px(S_4))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(t_.line)
-                    .bg(t_.panel_2)
-                    .child(
-                        div()
-                            .min_h(px(30.))
-                            .flex()
-                            .items_center()
-                            .child(text(t_, 14.).font_weight(W_SEMIBOLD).child(t(g.name))),
-                    )
-                    .children(rows)
+                    .when(!g.wide(), |d| d.flex_1().min_w(px(prefs_card::CARD_MIN_W)))
+                    .child(PrefsCard::new(("sc-group", gi), t(g.name)).children(rows))
             })
             .collect::<Vec<_>>();
         let head = div()
@@ -454,10 +400,10 @@ impl Render for ShortcutsWindow {
             .justify_between()
             .gap(px(S_3))
             .mb(px(S_3))
-            .child(text(t_, 18.).font_weight(W_SEMIBOLD).child(t("shortcuts.page.general")))
+            .child(prefs_card::pane_title(t_, t("shortcuts.page.general")))
             .when(!searching && !resettable.is_empty(), |d| {
                 d.child(
-                    button(t_, "sc-reset-all", t("shortcuts.resetAll"), false)
+                    button("sc-reset-all", t("shortcuts.resetAll"))
                         .on_click(cx.listener(move |this, _, _, cx| this.reset(&resettable, cx))),
                 )
             });
@@ -467,10 +413,8 @@ impl Render for ShortcutsWindow {
             .min_w_0()
             .overflow_y_scroll()
             .p(px(S_5))
-            .child(div().my(px(S_2)).rounded(px(6.)).border_1().border_color(t_.line).bg(t_.panel_2).child(
-                Input::new(&self.search).appearance(false).bordered(false).focus_bordered(false).text_size(px(12.)),
-            ))
-            .when(shown.is_empty(), |d| d.child(text(t_, 12.5).text_color(t_.text_mute).child(t("shortcuts.empty"))))
+            .child(div().my(px(S_2)).child(Field::new("sc-search").input(self.search.clone())))
+            .when(shown.is_empty(), |d| d.child(text(t_, FS_12_5).text_color(t_.text_mute).child(t("shortcuts.empty"))))
             .when(!shown.is_empty(), |d| d.child(head).child(div().flex().flex_wrap().gap(px(S_3)).children(cards)));
 
         div()
@@ -484,65 +428,19 @@ impl Render for ShortcutsWindow {
             .id("sc-scrim")
             .on_click(|_, w, cx| close(w, cx))
             .child(
-                solid_card(t_)
-                    .id("shortcuts")
+                frame(t_, "shortcuts", t("shortcuts.title"), |w, cx| close(w, cx))
                     .track_focus(&self.focus)
                     .key_context(context)
                     .on_key_down(cx.listener(Self::on_key))
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .w(px(960.))
-                    .h(px(680.))
-                    .max_w(relative(0.94))
-                    .max_h(relative(0.88))
-                    .bg(t_.panel)
-                    .flex()
-                    .flex_col()
+                    .child(div().flex().flex_1().min_h_0().child(nav_column("sc-nav", t_).child(nav)).child(pane))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .px(px(S_4))
-                            .pt(px(S_4))
-                            .pb(px(S_2))
-                            .child(text(t_, 16.).flex_1().font_weight(W_SEMIBOLD).child(t("shortcuts.title")))
-                            .child(
-                                hover_bg(
-                                    "sc-close",
-                                    div().id("sc-close").p(px(S_1)).rounded(px(R_SM)).cursor_pointer(),
-                                    Rgb::TRANSPARENT,
-                                    t_.raised_2,
-                                )
-                                .child(icon("close", 16., t_.text_dim))
+                        foot(t_).child(
+                            Button::new("sc-done", t("shortcuts.done"))
+                                .primary()
+                                .size(Size::Pref)
                                 .on_click(|_, w, cx| close(w, cx)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .child(
-                                div()
-                                    .w(px(190.))
-                                    .flex_none()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(S_1))
-                                    .px(px(S_3))
-                                    .py(px(S_4))
-                                    .border_r_1()
-                                    .border_color(t_.line)
-                                    .child(nav),
-                            )
-                            .child(pane),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .px(px(S_4))
-                            .py(px(S_3))
-                            .child(button(t_, "sc-done", t("shortcuts.done"), true).on_click(|_, w, cx| close(w, cx))),
+                        ),
                     ),
             )
     }

@@ -1,6 +1,10 @@
 //! nodeForm.ts: a node body's values and the edits the tool makes to them. Rows address a node by its id
 //! (`nodes.n3.sx`), never its place in the list, so a binding follows the node through a reorder or a delete.
 
+#[cfg(test)]
+#[path = "form_tests.rs"]
+mod tests;
+
 use glam::DVec3;
 use serde_json::{json, Map, Value};
 
@@ -245,4 +249,127 @@ pub fn node_rows(f: &Map<String, Value>) -> Vec<(String, String, &'static str, G
         .filter_map(id_of)
         .flat_map(|id| NODE_FIELDS.iter().map(move |&(k, axis, g)| (format!("nodes.{id}.{k}"), id.to_owned(), axis, g)))
         .collect()
+}
+
+/// rotation_matrix's inverse: the turn about X, then Y, then Z in degrees that gives `m`. With the middle turn at
+/// a right angle X and Z turn about the same line, so all of it goes to Z.
+pub fn euler_degrees(m: [[f64; 3]; 3]) -> [f64; 3] {
+    let ry = (-m[2][0]).clamp(-1., 1.).asin();
+    if ry.cos().abs() < 1e-9 {
+        return [0., ry.to_degrees(), (-m[0][1]).atan2(m[1][1]).to_degrees()];
+    }
+    [m[2][1].atan2(m[2][2]).to_degrees(), ry.to_degrees(), m[1][0].atan2(m[0][0]).to_degrees()]
+}
+
+fn mul(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut out = [[0.; 3]; 3];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    out
+}
+
+/// A turn of `rad` about the node's own axis `axis`, 0 to 2.
+fn own_turn(axis: usize, rad: f64) -> [[f64; 3]; 3] {
+    let (s, c) = rad.sin_cos();
+    match axis {
+        0 => [[1., 0., 0.], [0., c, -s], [0., s, c]],
+        1 => [[c, 0., s], [0., 1., 0.], [-s, 0., c]],
+        _ => [[c, -s, 0.], [s, c, 0.], [0., 0., 1.]],
+    }
+}
+
+fn node_mut<'a>(f: &'a mut Map<String, Value>, id: &str) -> Option<&'a mut Value> {
+    f.get_mut("nodes").and_then(Value::as_array_mut).and_then(|l| l.iter_mut().find(|n| id_of(n) == Some(id)))
+}
+
+/// A parameter drives a field written as its expression, which a handle leaves alone.
+fn bound(n: &Value, k: &str) -> bool {
+    n.get(k).is_some_and(Value::is_string)
+}
+
+/// The node as `start` had it, turned `rad` about its own axis `axis`, the ring's drag.
+pub fn turn_node(f: &mut Map<String, Value>, id: &str, start: &Value, axis: usize, rad: f64) {
+    let r0 = rotation_matrix(num_of(start.get("rx"), 0.), num_of(start.get("ry"), 0.), num_of(start.get("rz"), 0.));
+    let e = euler_degrees(mul(r0, own_turn(axis, rad)));
+    let Some(n) = node_mut(f, id) else { return };
+    for (k, v) in [("rx", e[0]), ("ry", e[1]), ("rz", e[2])] {
+        if !bound(start, k) {
+            n[k] = json!(r6(v));
+        }
+    }
+}
+
+/// The smallest radius a cube drag leaves, so a drag through the centre never writes a radius the geometry refuses.
+pub const MIN_RADIUS: f64 = 0.01;
+
+/// The node as `start` had it with its radius along its own axis `axis` times `factor`, the cube's drag.
+pub fn scale_node(f: &mut Map<String, Value>, id: &str, start: &Value, axis: usize, factor: f64) {
+    let mut r = radii(start);
+    r[axis] = r6((r[axis] * factor).max(MIN_RADIUS));
+    let Some(n) = node_mut(f, id) else { return };
+    for (j, k) in ["sx", "sy", "sz"].into_iter().enumerate() {
+        if !bound(start, k) {
+            n[k] = json!(r[j]);
+        }
+    }
+}
+
+/// Where the ray meets the plane of the ring about `axis` of the node's own `axes`, as an angle from the next axis
+/// round. None when the ring is seen nearly edge on, where a pixel is any angle.
+pub fn ring_angle(origin: DVec3, dir: DVec3, centre: DVec3, axes: [DVec3; 3], axis: usize) -> Option<f64> {
+    let n = axes[axis];
+    if dir.normalize_or_zero().dot(n).abs() < 0.05 {
+        return None;
+    }
+    let d = dir.dot(n);
+    let t = (centre - origin).dot(n) / d;
+    let p = origin + dir * t - centre;
+    let (u, v) = (axes[(axis + 1) % 3], axes[(axis + 2) % 3]);
+    Some(p.dot(v).atan2(p.dot(u)))
+}
+
+/// The step from angle `a` to `b`, the short way round, so a drag past the half turn keeps counting.
+pub fn angle_step(a: f64, b: f64) -> f64 {
+    let tau = std::f64::consts::TAU;
+    let d = (b - a).rem_euclid(tau);
+    if d > std::f64::consts::PI {
+        d - tau
+    } else {
+        d
+    }
+}
+
+/// A cube's drag as a factor: how far along its axis the cursor is now over how far it was at the grab.
+pub fn scale_factor(grab: f64, now: f64) -> Option<f64> {
+    (grab.abs() > 1e-9).then(|| (now / grab).max(0.))
+}
+
+/// What keeps the body from being built, the locale key to show: no node, or a radius of zero or less.
+pub fn problem(f: &Map<String, Value>) -> Option<&'static str> {
+    let list = nodes(f);
+    if list.is_empty() {
+        return Some("organic.error.noNodes");
+    }
+    let flat =
+        |n: &Value| ["sx", "sy", "sz"].into_iter().any(|k| n.get(k).and_then(Value::as_f64).is_some_and(|r| r <= 0.));
+    list.iter().any(flat).then_some("organic.error.radius")
+}
+
+/// The geometry's own words for a failed node body, in the reader's language when it is one this plugin knows.
+pub fn issue_text(message: &str) -> String {
+    let m = message.to_ascii_lowercase();
+    let key = if m.contains("add at least one node") {
+        Some("organic.error.noNodes")
+    } else if m.contains("must be greater than 0") {
+        Some("organic.error.radius")
+    } else {
+        None
+    };
+    match key {
+        Some(k) => crate::i18n::t(k),
+        None => crate::i18n::tr!("organic.error.engine", message = message),
+    }
 }

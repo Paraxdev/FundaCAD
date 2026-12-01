@@ -151,6 +151,11 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
     }
 }
 
+/// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total.
+pub fn chip_tip(chip: ChipSpec) -> Option<String> {
+    (chip == ChipSpec::Total).then(|| i18n::t("field.total.tip"))
+}
+
 /// The option field a press of the switch sets and its new value, None for the profile, whose chip takes its own
 /// presses, see `profile_chip`, and for Total, which the host toggles.
 pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {

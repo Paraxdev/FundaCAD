@@ -171,9 +171,10 @@ pub fn frame(axes: [f32; 4], triggers: [f32; 2], dt: f32, cfg: &Config) -> Nudge
     }
 }
 
-/// The buttons that went down this frame and were up the last, so holding one runs its binding once.
-pub fn pressed(prev: &[bool], now: &[bool]) -> Vec<usize> {
-    (0..now.len()).filter(|&i| now[i] && !prev.get(i).copied().unwrap_or(false)).collect()
+/// The presses of a frame: buttons down that were up, and any pressed again since the last frame, up or held now.
+pub fn taps(prev: &[bool], now: &[bool], tapped: &[bool]) -> Vec<usize> {
+    let was = |i: usize| prev.get(i).copied().unwrap_or(false);
+    (0..now.len()).filter(|&i| tapped.get(i).copied().unwrap_or(false) || (now[i] && !was(i))).collect()
 }
 
 #[derive(Debug, PartialEq, Eq)]

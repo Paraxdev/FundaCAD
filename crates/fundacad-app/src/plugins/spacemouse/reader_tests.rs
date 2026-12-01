@@ -158,3 +158,13 @@ fn report_3_is_the_button_mask() {
     assert_eq!(decode(&[3, 0b10, 1], &mut t, &mut r), Some(Err(0b1_0000_0010)));
     assert_eq!(decode(&[9, 1, 2], &mut t, &mut r), None);
 }
+
+#[test]
+fn a_button_tapped_between_frames_stays_latched_until_taken() {
+    let h: Handle = Default::default();
+    set_buttons(&h, 1);
+    set_buttons(&h, 0);
+    set_buttons(&h, 2);
+    let s = lock(&h);
+    assert_eq!((s.mask, s.pressed), (2, 3));
+}

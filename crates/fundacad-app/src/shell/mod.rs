@@ -33,7 +33,9 @@ mod stress;
 mod timeline;
 mod titlebar;
 mod tool_card;
-pub(crate) use tool_card::start as start_tool;
+#[cfg(test)]
+pub(crate) use tool_card::done_at_once as tool_card_done_at_once;
+pub(crate) use tool_card::{start as start_tool, start_at_once as start_tool_at_once};
 pub(crate) mod tool_chrome;
 mod transfer;
 pub(crate) mod value_popup;
@@ -188,6 +190,7 @@ impl Shell {
             self.timeline.rows = Default::default();
             cx.defer_in(window, |this, window, cx| this.check_links(true, window, cx));
         }
+        self.select_committed(cx);
         let viewport = self.viewport.read(cx);
         // An STL has no steps, so History empties instead of keeping the last document's.
         let empty = Doc::new();

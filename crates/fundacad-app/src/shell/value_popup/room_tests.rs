@@ -87,3 +87,13 @@ fn with_no_room_beside_the_rail_foot_the_popup_goes_above_it() {
     let s = place(300., 16., 640., (200., 30.), 200., Room { foot: Some(foot), ..room(None) }, M);
     assert_eq!(s.y, 558.);
 }
+
+#[test]
+fn dropped_below_the_inspect_card_under_the_view_cube_the_popup_has_the_full_width_again() {
+    let cube = Card { left: 520., top: 14., bottom: 148. };
+    let card = Card { left: 330., top: 40., bottom: 300. };
+    let r = Room { left: 287., right: 628., card: Some(card), cube: Some(cube), foot: None };
+    let s = place(500., 113., 60., (367., 30.), 367., r, M);
+    assert_eq!(s.y, 312.);
+    assert_eq!(s.cap, Some(341.), "{s:?}");
+}

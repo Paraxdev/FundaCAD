@@ -131,3 +131,47 @@ fn a_selection_offers_the_toolbox_by_what_it_consumes() {
     let bodies = offers(Counts { body: 1, ..Default::default() });
     assert!(bodies.contains(&"print-elephant-foot-chamfer") && !bodies.contains(&"print-zip-tie-channel"));
 }
+
+#[test]
+fn a_tool_with_its_target_picked_is_added_as_one_step_and_each_later_edit_is_another() {
+    use crate::document::Target;
+    use crate::tools::run::Run;
+    use crate::viewport::UndoStack;
+
+    let doc = obj(json!({"features": [{"id": "box1", "type": "box"}]}));
+    let sel = Selection { picks: vec![face("b1", 1.)] };
+    let (id, s) = crate::tools::started(&TOOLS[0], &doc, &sel).unwrap();
+    assert!(crate::shell::tool_card_done_at_once(false, true, &s), "added at once, no OK to press");
+    let mut now = doc.clone();
+    crate::tools::insert(&mut now, s.feature.clone()).unwrap();
+    let mut run = Run::new(doc.clone(), "Teardrop".into(), "Add Teardrop 1".into(), id.clone(), s.need.clone());
+    let mut undo = UndoStack::default();
+    let (before, label) = run.finish(&mut now, true).unwrap().unwrap();
+    undo.record(before, None, Some(label));
+    assert!(crate::tools::feature(&now, &id).is_some());
+
+    let angle = Target::Field { feature: id.clone(), key: "angle".into() };
+    for v in [30., 60.] {
+        let before = now.clone();
+        crate::inspector::set_number(&mut now, &angle, v).unwrap();
+        undo.record(before, None, None);
+    }
+    assert_eq!(crate::tools::feature(&now, &id).unwrap()["angle"], json!(60));
+    let back = undo.undo(now.clone()).unwrap();
+    assert_eq!(crate::tools::feature(&back, &id).unwrap()["angle"], json!(30));
+    let back = undo.undo(back).unwrap();
+    assert_eq!(crate::tools::feature(&back, &id).unwrap()["angle"], json!(45));
+    let back = undo.undo(back).unwrap();
+    assert_eq!(back, doc, "the add itself is the first step");
+    assert!(!undo.can_undo());
+}
+
+#[test]
+fn a_face_tool_with_nothing_picked_still_waits_for_its_faces() {
+    let doc = obj(json!({"features": []}));
+    let (_, s) = crate::tools::started(&TOOLS[0], &doc, &Selection::default()).unwrap();
+    assert!(!crate::shell::tool_card_done_at_once(false, true, &s));
+    let (_, body) = crate::tools::started(&TOOLS[6], &doc, &Selection::default()).unwrap();
+    assert!(crate::shell::tool_card_done_at_once(false, true, &body), "a body tool takes the active body");
+    assert!(!crate::shell::tool_card_done_at_once(false, false, &body), "other tools keep their card");
+}

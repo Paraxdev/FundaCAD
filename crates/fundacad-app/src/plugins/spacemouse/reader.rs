@@ -130,6 +130,10 @@ pub struct Shared {
     pub motion: Motion,
     pub at: Option<Instant>,
     pub mask: u32,
+    /// Buttons that went down since the UI last took them, so a tap between two of its frames still counts.
+    pub pressed: u32,
+    /// Wakes the UI's frame loop when input comes.
+    pub wake: Option<super::super::device_tick::Wake>,
     /// The device that is streaming.
     pub device: Option<String>,
     /// Taken by the UI, which says it once.
@@ -384,10 +388,14 @@ fn set_motion(shared: &Handle, t: [f32; 3], r: [f32; 3]) {
     let mut s = lock(shared);
     s.motion = Motion { tx: t[0], ty: t[1], tz: t[2], rx: r[0], ry: r[1], rz: r[2] };
     s.at = Some(Instant::now());
+    s.wake.as_ref().map(super::super::device_tick::wake);
 }
 
-fn set_buttons(shared: &Handle, mask: u32) {
-    lock(shared).mask = mask;
+pub(super) fn set_buttons(shared: &Handle, mask: u32) {
+    let mut s = lock(shared);
+    s.pressed |= mask & !s.mask;
+    s.mask = mask;
+    s.wake.as_ref().map(super::super::device_tick::wake);
 }
 
 fn read_device(shared: &Handle, opened: Opened, first: Option<Vec<u8>>) -> Result<(), Blocked> {
