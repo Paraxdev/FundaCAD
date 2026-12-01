@@ -499,7 +499,16 @@ impl Shell {
                             .gap(px(gap))
                             .children(list),
                     )
-                    .child(div().flex_none().flex().flex_col().gap(px(gap)).children(foot)),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(px(gap))
+                            .children(foot)
+                            .child(super::value_popup::room::measure(super::value_popup::room::set_foot)),
+                    ),
             )
             .child(div().absolute().inset_0().on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
                 let list = &this.rail.list;

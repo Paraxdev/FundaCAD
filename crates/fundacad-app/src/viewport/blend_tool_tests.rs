@@ -220,3 +220,93 @@ fn selected_edges_of_one_tangent_chain_seed_one_chain() {
     assert_eq!(seed_chain(&sel(3.), found, &[first]), None);
     assert_eq!(seed_chain(&sel(4.), vec![sel(4.)], &[]), None);
 }
+
+mod viewport {
+    use std::sync::Arc;
+
+    use glam::Vec3;
+    use gpui::{point, px, size, AppContext as _, Bounds, TestAppContext};
+    use serde_json::json;
+
+    use crate::viewport::scene::tests::block;
+    use crate::viewport::{Camera, Viewport};
+
+    /// A block whose top carries two edges in one straight line and a third leaving their end at a corner, seen from
+    /// `distance` above.
+    fn lined(v: &mut Viewport, distance: f32) {
+        let mut b = block(Vec3::ZERO, Vec3::new(10.0, 10.0, 5.0), "ex1");
+        b.edges.points = vec![0., 5., 5., 5., 5., 5., 5., 5., 5., 10., 5., 5., 10., 5., 5., 10., 0., 5.];
+        b.edges.counts = vec![2, 2, 2];
+        v.show(&[Arc::new(b)]);
+        v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+        v.camera = Camera { target: Vec3::new(2.5, 5.0, 5.0), yaw: 0.0, pitch: 1.55, distance };
+    }
+
+    fn first_edge(v: &Viewport) -> serde_json::Value {
+        v.edge_pick(0, 0).and_then(|p| p.selector()).unwrap()
+    }
+
+    #[test]
+    fn a_handle_drag_takes_the_pressed_edges_tangent_chain_and_shift_the_one_edge() {
+        let app = TestAppContext::single();
+        let v = app.update(|cx| cx.new(|_| Viewport::new()));
+        app.update(|cx| {
+            v.update(cx, |v, _| {
+                lined(v, 60.0);
+                let e = first_edge(v);
+                let chain = v.with_chains(&[e.clone()], false);
+                assert_eq!(chain.len(), 2, "{chain:?}");
+                assert_eq!(chain[0], e);
+                assert_eq!(v.with_chains(&[e.clone()], true), [e.clone()]);
+                assert_eq!(v.with_chains(&[e.clone(), chain[1].clone()], false).len(), 2, "no edge twice");
+            })
+        });
+    }
+
+    #[test]
+    fn a_saved_blends_tangent_members_stay_one_chain_each_so_they_drop_singly() {
+        let app = TestAppContext::single();
+        let v = app.update(|cx| cx.new(|_| Viewport::new()));
+        app.update(|cx| {
+            v.update(cx, |v, _| {
+                lined(v, 60.0);
+                let saved = v.with_chains(&[first_edge(v)], false);
+                assert_eq!(saved.len(), 2);
+                let mut g = super::Ghosts::default();
+                g.rescan(&saved, &v.scene, v.picking.lines());
+                g.rescan(&saved, &v.scene, v.picking.lines());
+                assert_eq!(g.chains.mates(&saved, 0), [saved[0].clone()]);
+                assert_eq!(g.chains.mates(&saved, 1), [saved[1].clone()]);
+            })
+        });
+    }
+
+    #[test]
+    fn zoomed_in_on_an_edge_a_pick_takes_that_edge_alone() {
+        let app = TestAppContext::single();
+        let v = app.update(|cx| cx.new(|_| Viewport::new()));
+        app.update(|cx| {
+            v.update(cx, |v, _| {
+                lined(v, 60.0);
+                assert!(!v.zoomed_on_edge(0, 0));
+                lined(v, 2.0);
+                assert!(v.zoomed_on_edge(0, 0));
+                let e = first_edge(v);
+                assert_eq!(v.with_chains(&[e.clone()], false), [e]);
+            })
+        });
+    }
+
+    #[test]
+    fn members_lit_by_hover_go_dark_when_the_cursor_leaves_the_view() {
+        let app = TestAppContext::single();
+        let v = app.update(|cx| cx.new(|_| Viewport::new()));
+        app.update(|cx| {
+            v.update(cx, |v, cx| {
+                v.picking.ghosts.hover = vec![json!({"kind": "edge"})];
+                v.blend_left(cx);
+                assert!(v.picking.ghosts.hover.is_empty());
+            })
+        });
+    }
+}

@@ -27,6 +27,8 @@ pub struct MirrorView {
     pub base: Option<String>,
     pub on_plane: bool,
     pub ready: bool,
+    /// A saved mirror naming no bodies, which mirrors the active body, as the Objects list then says.
+    pub active_body: bool,
 }
 
 /// What Enter does, FundaCAD 1's enterStep: apply once both lists hold something, else move to the list still empty.
@@ -35,6 +37,15 @@ pub enum Step {
     Apply,
     Objects,
     Plane,
+}
+
+/// Enter on the panel: apply when ready, else the list still empty, where a saved mirror naming no bodies has its
+/// objects in the active body.
+pub fn enter_on(view: &MirrorView) -> Step {
+    match view.ready {
+        true => Step::Apply,
+        false => enter_step(view.objects.len().max(usize::from(view.active_body)), view.plane.is_some()),
+    }
 }
 
 pub fn enter_step(objects: usize, plane_set: bool) -> Step {
@@ -64,6 +75,36 @@ pub fn ready(f: &Value, picked: &[&str], fresh: bool) -> bool {
     plane_set(f, picked, fresh) && (objects || !fresh)
 }
 
+/// Whether the plane `name` is there to mirror about: a world plane, or a datum the document still has.
+pub fn plane_exists(doc: &Doc, name: &str) -> bool {
+    BASE_PLANES.contains(&name) || tools::feature(doc, name).is_some()
+}
+
+/// Takes out the "Mirror plane" datums this run put in for a face that the mirror no longer names, as FundaCAD 1 only
+/// added the datum with the mirror itself, so a face picked and then replaced leaves none behind.
+pub fn prune_datums(run: &tools::run::Run, doc: &mut Doc) {
+    let Some(f) = tools::feature(doc, &run.feature) else { return };
+    if f.get("type").and_then(Value::as_str) != Some("mirror") {
+        return;
+    }
+    let keep = plane_name(f);
+    let Some(list) = doc.get("features").and_then(Value::as_array) else { return };
+    let mut stray: Vec<String> = list
+        .iter()
+        .filter(|d| d.get("type").and_then(Value::as_str) == Some("datumPlane") && d.get("face").is_some())
+        .filter_map(|d| d.get("id").and_then(Value::as_str))
+        .filter(|&id| Some(id) != keep && tools::feature(&run.before, id).is_none())
+        .map(str::to_string)
+        .collect();
+    if stray.is_empty() {
+        return;
+    }
+    let users = crate::timeline::deps::uses(doc);
+    stray.retain(|id| !users.iter().any(|u| u.contains(id)));
+    let Some(list) = doc.get_mut("features").and_then(Value::as_array_mut) else { return };
+    list.retain(|d| d.get("id").and_then(Value::as_str).is_none_or(|id| !stray.iter().any(|s| s == id)));
+}
+
 /// The run added its mirror, it is not one the document had before.
 pub fn fresh(run: &tools::run::Run) -> bool {
     tools::feature(&run.before, &run.feature).is_none()
@@ -76,7 +117,10 @@ pub fn preview(run: &mut tools::run::Run, doc: &mut Doc) {
     if f.get("type").and_then(Value::as_str) != Some("mirror") {
         return;
     }
-    let on = run.arm.is_some_and(|a| a.field == "bodies") && ready(f, &run.picked, fresh(run));
+    let on = run.arm.is_some_and(|a| a.field == "bodies")
+        && ready(f, &run.picked, fresh(run))
+        && plane_name(f).is_some_and(|n| plane_exists(doc, n));
+    prune_datums(run, doc);
     run.show_through(doc, on);
 }
 
@@ -134,12 +178,14 @@ impl Viewport {
             .map(|id| names.get(id).cloned().unwrap_or_else(|| id.to_string()))
             .collect();
         let fresh = fresh(run);
-        let name = plane_name(f).filter(|_| plane_set(f, &run.picked, fresh));
+        // A datum deleted since the mirror was saved reads as no plane, so Mirror waits for one.
+        let name = plane_name(f).filter(|n| plane_set(f, &run.picked, fresh) && plane_exists(doc, n));
         Some(MirrorView {
             plane: name.map(|n| plane_label(doc, n)),
             base: name.filter(|n| BASE_PLANES.contains(n)).map(str::to_string),
             on_plane: run.arm.is_some_and(|a| a.field == "plane"),
-            ready: ready(f, &run.picked, fresh),
+            ready: name.is_some() && ready(f, &run.picked, fresh),
+            active_body: objects.is_empty() && !fresh,
             objects,
         })
     }
@@ -218,13 +264,11 @@ impl Viewport {
     pub fn mirror_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(view) = self.mirror_view() else { return false };
         match key {
-            "enter" => {
-                match if view.ready { Step::Apply } else { enter_step(view.objects.len(), view.plane.is_some()) } {
-                    Step::Apply => self.finish(true, cx),
-                    Step::Objects => self.mirror_activate(false, cx),
-                    Step::Plane => self.mirror_activate(true, cx),
-                }
-            }
+            "enter" => match enter_on(&view) {
+                Step::Apply => self.finish(true, cx),
+                Step::Objects => self.mirror_activate(false, cx),
+                Step::Plane => self.mirror_activate(true, cx),
+            },
             "tab" => self.mirror_activate(!view.on_plane, cx),
             _ => return false,
         }
@@ -240,7 +284,8 @@ impl Viewport {
     /// The plane the Mirror plane list holds, lit as FundaCAD 1's hoverPlane and highlightDatum light it.
     pub(super) fn mirror_picked_plane(&self) -> Option<&str> {
         let (run, f) = self.mirror_feature()?;
-        plane_name(f).filter(|_| plane_set(f, &run.picked, fresh(run)))
+        let doc = self.doc()?;
+        plane_name(f).filter(|n| plane_set(f, &run.picked, fresh(run)) && plane_exists(doc, n))
     }
 
     /// Whether a click with Shift or Ctrl held goes to Objects while the plane list takes the clicks.

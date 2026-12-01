@@ -18,6 +18,7 @@ mod mirror_card;
 mod mirror_panel;
 pub mod modal;
 mod move_scale;
+pub(crate) mod offset_total;
 pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
@@ -201,6 +202,7 @@ impl Shell {
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
         texts.extend(self.param_texts(cx));
+        texts.extend(self.total_texts(cx));
         let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
@@ -353,7 +355,8 @@ impl Render for Shell {
                             .top(px(view_cube::MARGIN - FLOAT_GAP))
                             .right(relative(1.))
                             .pr(px(view_cube::MARGIN))
-                            .child(self.view_cube(t, cx)),
+                            .child(self.view_cube(t, cx))
+                            .child(value_popup::room::measure(value_popup::room::set_cube)),
                     )
                     .children(card.map(|c| {
                         let w = params::place::card_w(stage_w(window));

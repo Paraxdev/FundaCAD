@@ -112,7 +112,7 @@ pub fn face_centre(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
 /// keeps the box clear of both, else against `left` while it still ends short of the point, else pushed in against
 /// `right`. Never left of `left`.
 pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
-    let x = anchor + dx;
+    let x = (anchor + dx).max(left);
     if x + w <= right {
         return x;
     }

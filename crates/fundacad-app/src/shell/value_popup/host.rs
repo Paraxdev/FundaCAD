@@ -2,6 +2,7 @@
 //! the same check and undo step as the History inspector, and its switch sets the same option.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use gpui::*;
 use serde_json::Value;
@@ -75,9 +76,22 @@ impl Shell {
             }
             popup = popup.field(field);
         }
-        for chip in chip.into_iter().chain(spec::more_chips(ty).iter().copied()) {
+        let measured = v.offset_thickness().is_some();
+        let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
+        for chip in chips.filter(|c| *c != ChipSpec::Total || measured) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
+            if chip == ChipSpec::Profile {
+                let (target, popup_id) = (id.clone(), SharedString::from(format!("tool:{id}")));
+                let set: super::profile_chip::SetProfile = Rc::new(move |p, _, cx| {
+                    let target = target.clone();
+                    let _ =
+                        shell.update(cx, |s, cx| s.apply_option(target, "profile", super::blend::profile_value(p), cx));
+                });
+                popup =
+                    popup.chip_wrapped(label, on, super::profile_chip::wrap(popup_id, super::blend::profile(&f), set));
+                continue;
+            }
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
@@ -87,11 +101,17 @@ impl Shell {
     }
 
     fn popup_chip(&mut self, chip: ChipSpec, cx: &mut Context<Self>) {
+        if chip == ChipSpec::Total {
+            crate::shell::offset_total::toggle();
+            // The field is a different input once toggled, so the popup shows afresh and focuses it.
+            SHOWN.take();
+            return cx.notify();
+        }
         let Some(id) = self.tool_feature(cx) else { return };
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;
         };
-        let (field, value) = spec::chip_press(chip, &f);
+        let Some((field, value)) = spec::chip_press(chip, &f) else { return };
         self.apply_option(id, field, value, cx);
     }
 
@@ -103,6 +123,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Some((popup, keys)) = self.popup_parts(cx) else {
+            super::profile_chip::forget();
             if let Some((_, keys)) = SHOWN.take() {
                 cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
             }
@@ -110,6 +131,7 @@ impl Shell {
         };
         let was = SHOWN.replace(Some((popup.id().clone(), keys)));
         if was.is_none_or(|(id, _)| &id != popup.id()) {
+            super::profile_chip::forget();
             let first = popup.clone();
             window.defer(cx, move |window, cx| {
                 if keys_reach(false, &window.context_stack()) {
@@ -243,6 +265,10 @@ impl Shell {
             Some(Act::Walked) => true,
             Some(Act::Commit) => {
                 self.popup_commit(true, window, cx);
+                true
+            }
+            Some(Act::Cancel) if super::profile_chip::close() => {
+                cx.notify();
                 true
             }
             Some(Act::Cancel) => {
