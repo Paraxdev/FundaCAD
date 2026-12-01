@@ -53,10 +53,14 @@ pub fn continuity_face(f: &Value) -> (String, bool) {
     (c.to_string(), c != "G1")
 }
 
+/// The next continuity, G1 written as none, as FC1's buildFeature only writes G2.
 pub fn continuity_press(f: &Value) -> Value {
     let c = f.get("continuity").and_then(Value::as_str).unwrap_or("G1");
     let at = CONTINUITY.iter().position(|x| *x == c).unwrap_or(0);
-    json!(CONTINUITY[(at + 1) % CONTINUITY.len()])
+    match CONTINUITY[(at + 1) % CONTINUITY.len()] {
+        "G1" => Value::Null,
+        next => json!(next),
+    }
 }
 
 /// The profile as the prompt names it, None on the circular fillet, which FC1 leaves out.
