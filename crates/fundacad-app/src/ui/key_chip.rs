@@ -1,4 +1,5 @@
-//! FC1 components/ui/KeyChip.vue, `.key-chip` and `.key-chip kbd` in _float.scss with the _glass.scss finish.
+//! FC1 components/ui/KeyChip.vue, `.key-chip` and `.key-chip kbd` in _float.scss with the _glass.scss finish, and
+//! _prefs.scss `.sc-row kbd` and `.sc-key` of the shortcuts page.
 
 use gpui::*;
 
@@ -34,6 +35,42 @@ pub fn kbd(t: &Theme, key: impl Into<SharedString>) -> Div {
 }
 
 /// `<KeyChip keys="Ctrl+K" />`.
+/// `.sc-row kbd, .sc-key { min-width: 64px }` and `.sc-key { height: 26px }`.
+pub const SC_KEY_MIN_W: f32 = 64.;
+pub const SC_KEY_H: f32 = 26.;
+
+/// `.sc-row kbd`, a fixed shortcut, and the frame `.sc-key` shares.
+pub fn sc_kbd_look(t: &Theme) -> Look {
+    let mut l = Look::new(t);
+    l.min_w = Some(SC_KEY_MIN_W);
+    l.pad = Pad::yx(S_0, S_2);
+    l.edge_w = BORDER;
+    l.edge = t.line_strong;
+    l.radius = R_SM;
+    l.bg = t.bg;
+    l.fg = t.accent_hot;
+    l.text = FS_12;
+    l
+}
+
+/// `.sc-key`, a shortcut to press and rebind: `.unset` mutes it, on is `.capturing`.
+pub fn sc_key_look(t: &Theme, unset: bool, s: Status) -> Look {
+    let mut l = sc_kbd_look(t);
+    l.h = Some(SC_KEY_H);
+    l.pad = Pad::yx(0., S_2);
+    l.edge = lerp(lerp(t.line_strong, t.accent, s.hot()), t.accent, s.on);
+    l.bg = lerp(t.bg, t.accent_tint, s.on);
+    if unset && s.on < 0.5 {
+        l.fg = t.text_mute;
+    }
+    l.focus_ring(t, s.focus)
+}
+
+/// `.sc-row kbd`, its bottom edge twice as thick.
+pub fn sc_kbd(t: &Theme, key: impl Into<SharedString>) -> Div {
+    sc_kbd_look(t).apply(div()).border_b(px(BAR)).flex().justify_center().child(key.into())
+}
+
 #[derive(IntoElement)]
 pub struct KeyChip(SharedString);
 
@@ -49,3 +86,7 @@ impl RenderOnce for KeyChip {
         div().flex().flex_none().gap(px(S_0)).children(parts(&self.0).into_iter().map(|k| kbd(&t, k)))
     }
 }
+
+#[cfg(test)]
+#[path = "key_chip_tests.rs"]
+mod tests;

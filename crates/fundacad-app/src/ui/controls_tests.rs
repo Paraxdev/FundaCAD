@@ -19,3 +19,11 @@ fn control_states_use_the_tokens() {
     assert_eq!((on.bg, on.fg, on.weight), (t.accent_tint_2, t.accent_hot, W_600));
     assert_eq!(seg_look(&t, Status::HOVER).bg, t.raised);
 }
+
+#[test]
+fn a_segment_can_be_disabled() {
+    let seg = Segmented::new("s", "a").option("a", "A").option("b", "B").disable_last(true);
+    assert_eq!(seg.off, vec![false, true]);
+    assert_eq!(seg.disabled(true).off, vec![true, true]);
+    assert_eq!(seg_look(&theme(NOIR_ID), Status::DISABLED).opacity, DISABLED);
+}

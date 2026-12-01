@@ -175,9 +175,10 @@ impl RenderOnce for Field {
             let l = look(&tf, kind, check, s);
             let d = l.apply(d);
             match &input {
-                Some(i) => {
-                    d.child(Input::new(i).appearance(false).bordered(false).focus_bordered(false).text_size(px(l.text)))
-                }
+                // The input pads itself, the field's own padding would double it.
+                Some(i) => d
+                    .p_0()
+                    .child(Input::new(i).appearance(false).bordered(false).focus_bordered(false).text_size(px(l.text))),
                 None => d
                     .whitespace_nowrap()
                     .text_color(if placeholder { tf.text_mute } else { tf.text })

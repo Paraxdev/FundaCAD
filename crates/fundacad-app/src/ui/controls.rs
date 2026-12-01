@@ -155,16 +155,30 @@ pub struct Segmented {
     options: Vec<(SharedString, SharedString)>,
     value: SharedString,
     forced: Vec<Option<Status>>,
+    off: Vec<bool>,
     pick: Option<Pick>,
 }
 
 impl Segmented {
     pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Self {
-        Segmented { id: id.into(), options: vec![], value: value.into(), forced: vec![], pick: None }
+        Segmented { id: id.into(), options: vec![], value: value.into(), forced: vec![], off: vec![], pick: None }
     }
     pub fn option(mut self, value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         self.options.push((value.into(), label.into()));
         self.forced.push(None);
+        self.off.push(false);
+        self
+    }
+    /// The last added segment as `:disabled`.
+    pub fn disable_last(mut self, v: bool) -> Self {
+        if let Some(o) = self.off.last_mut() {
+            *o = v;
+        }
+        self
+    }
+    /// Every segment as `:disabled`.
+    pub fn disabled(mut self, v: bool) -> Self {
+        self.off.iter_mut().for_each(|o| *o = v);
         self
     }
     /// Draws the last added segment in a fixed state, for the gallery.
@@ -183,11 +197,12 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, value, forced, pick } = self;
+        let Segmented { id, options, value, forced, off, pick } = self;
         let n = options.len();
-        let segs = options.into_iter().zip(forced).enumerate().map(|(i, ((v, label), f))| {
+        let segs = options.into_iter().zip(forced).zip(off).enumerate().map(|(i, (((v, label), f), off))| {
             let mut ctl = Ctl::new(child_id(&id, i));
             ctl.status = ctl.status.with_on(v == value);
+            ctl.status.disabled = off;
             ctl.forced = f.map(|s| s.with_on(v == value || s.on > 0.));
             if let Some(p) = pick.clone() {
                 ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));

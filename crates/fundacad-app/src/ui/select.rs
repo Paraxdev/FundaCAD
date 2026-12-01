@@ -117,6 +117,16 @@ impl RenderOnce for Select {
                     }
                 });
                 let pop = Popover::new(child_id(&ctl.id, 2)).kind(Kind::Select).child(list);
+                let shut = open.clone();
+                // A press anywhere else only closes the list, as the native picker does, so it neither reopens
+                // it from the trigger nor reaches what is under it.
+                let pop = div().child(pop).on_mouse_down_out(move |_, _, cx| {
+                    cx.stop_propagation();
+                    shut.update(cx, |o, cx| {
+                        *o = false;
+                        cx.notify();
+                    })
+                });
                 div().absolute().top_full().left_0().mt(px(S_1)).child(
                     deferred(anchored().snap_to_window_with_margin(px(S_2)).child(pop)).with_priority(Z_MODAL + 1),
                 )

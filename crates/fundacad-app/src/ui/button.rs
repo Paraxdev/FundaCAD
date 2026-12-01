@@ -24,6 +24,8 @@ pub enum Variant {
     /// `.pop-wide` under the glass finish: a white wash that takes an accent edge on
     /// hover, and the accent mixed into the panel while `.active`.
     Accent,
+    /// `.sc-reset`: bare underlined text that brightens on hover.
+    Link,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +100,14 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
             if v == Variant::Accent {
                 l.bg = lerp(l.bg, t.accent.mix(0.2, t.panel), s.on);
             }
+        }
+        Variant::Link => {
+            l.edge_w = 0.;
+            l.pad = Pad::ZERO;
+            l.h = None;
+            l.text = FS_12;
+            l.weight = W_REGULAR;
+            l.fg = lerp(t.text_dim, t.text, hot);
         }
         Variant::Danger => {
             glass_box(t, &mut l);
@@ -177,7 +187,7 @@ impl RenderOnce for Button {
         let Button { ctl, label, variant, size, icon, .. } = self;
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&t, variant, size, s);
-            let d = l.apply(d);
+            let d = l.apply(d).when(variant == Variant::Link, |d| d.underline());
             d.when_some(icon.clone(), |d, i| d.child(super::icon(&i, S_4, l.fg))).child(label.clone())
         })
     }
