@@ -48,15 +48,17 @@ pub(super) struct RightPress {
     moved: bool,
     /// The radial menu's mouse trigger: travel opens the ring instead of orbiting, a click is still the menu.
     gesture: bool,
+    /// Only this button's release ends the press, a second button's comes and goes.
+    button: Option<MouseButton>,
 }
 
 impl RightPress {
     pub(super) fn down(&mut self, at: Point<Pixels>) {
-        *self = Self { from: Some(at), moved: false, gesture: false };
+        *self = Self { from: Some(at), moved: false, gesture: false, button: Some(MouseButton::Right) };
     }
 
-    pub(super) fn down_gesture(&mut self, at: Point<Pixels>) {
-        *self = Self { from: Some(at), moved: false, gesture: true };
+    pub(super) fn down_gesture(&mut self, at: Point<Pixels>, button: MouseButton) {
+        *self = Self { from: Some(at), moved: false, gesture: true, button: Some(button) };
     }
 
     pub(super) fn gesture_held(&self) -> bool {
@@ -71,8 +73,8 @@ impl RightPress {
     }
 
     /// Whether this release ends a gesture that opened the ring, which then picks.
-    pub(super) fn gesture_up(&mut self) -> bool {
-        let ended = self.gesture_held() && self.moved;
+    pub(super) fn gesture_up(&mut self, button: MouseButton) -> bool {
+        let ended = self.button == Some(button) && self.gesture_held() && self.moved;
         if ended {
             self.from = None;
         }
@@ -87,7 +89,10 @@ impl RightPress {
     }
 
     /// Where the click was, None when the press dragged or never started here.
-    pub(super) fn up(&mut self, at: Point<Pixels>) -> Option<Point<Pixels>> {
+    pub(super) fn up(&mut self, at: Point<Pixels>, button: MouseButton) -> Option<Point<Pixels>> {
+        if self.button != Some(button) {
+            return None;
+        }
         let from = self.from.take()?;
         (!self.moved && !Viewport::dragged(from, at)).then_some(at)
     }
@@ -106,7 +111,7 @@ pub fn target_of(plane: Option<Pick>, picked: Option<Pick>) -> CanvasTarget {
 
 impl Viewport {
     pub(super) fn right_up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(at) = self.right.up(at) else { return };
+        let Some(at) = self.right.up(at, MouseButton::Right) else { return };
         if self.sketch.is_some() && !self.sketch_ui.picking {
             self.sketch_menu(at, cx);
             return;

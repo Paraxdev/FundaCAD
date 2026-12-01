@@ -1,0 +1,73 @@
+use super::*;
+use naga::back::hlsl;
+use std::path::PathBuf;
+
+/// The HLSL wgpu's DX12 backend hands its compiler, with wgpu's options.
+fn to_hlsl(src: &str, model: hlsl::ShaderModel) -> String {
+    let module = naga::front::wgsl::parse_str(src).expect("the kernel parses");
+    let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+        .validate(&module)
+        .expect("the kernel validates");
+    let options = hlsl::Options { shader_model: model, ..Default::default() };
+    let mut out = String::new();
+    hlsl::Writer::new(&mut out, &options, &hlsl::PipelineOptions::default())
+        .write(&module, &info, None)
+        .expect("naga writes HLSL");
+    out
+}
+
+/// FXC from the Windows SDK, the compiler DX12 falls back to without DXC.
+fn fxc() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("FXC") {
+        return Some(PathBuf::from(p));
+    }
+    let root = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let mut kits: Vec<_> =
+        std::fs::read_dir(&root).ok()?.flatten().map(|e| e.path().join("x64").join("fxc.exe")).collect();
+    kits.sort();
+    kits.into_iter().rev().find(|p| p.is_file())
+}
+
+fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
+    let Some(fxc) = fxc() else {
+        eprintln!("no fxc.exe, {name} checked by naga only");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("fundacad-fxc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{name}.hlsl"));
+    std::fs::write(&file, hlsl).unwrap();
+    let out = std::process::Command::new(&fxc)
+        .args(["/nologo", "/T", "cs_5_1", "/E", entry, "/Ges", "/Fo"])
+        .arg(dir.join(format!("{name}.cso")))
+        .arg(&file)
+        .output()
+        .expect("fxc runs");
+    if std::env::var_os("KEEP_HLSL").is_none() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(
+        out.status.success(),
+        "fxc rejects {name}:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn the_software_kernels_compile_for_dx12_fxc() {
+    let resolve = include_str!("../resolve.wgsl");
+    let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
+    for (name, src, entry) in [
+        ("trace", trace_source(Path::Software), "main"),
+        ("resolve", resolve.to_string(), "main"),
+        ("glow", glow, "main_bloom"),
+    ] {
+        fxc_compiles(&to_hlsl(&src, hlsl::ShaderModel::V5_1), entry, name);
+    }
+}
+
+#[test]
+fn the_ray_query_kernel_writes_hlsl() {
+    assert!(to_hlsl(&trace_source(Path::RayQuery), hlsl::ShaderModel::V6_5).contains("RayQuery"));
+}
