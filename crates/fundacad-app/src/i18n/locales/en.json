@@ -2726,6 +2726,7 @@
   "step.label.edit": "Edit",
   "step.label.editMany": "{n, plural, one {Edit # step} other {Edit # steps}}",
   "step.label.editOf": "edit of {step}",
+  "step.label.editStep": "Edit {step}",
   "step.label.material": "Material",
   "step.label.move": "Move {step}",
   "step.label.moveMany": "{n, plural, one {Move # step} other {Move # steps}}",
