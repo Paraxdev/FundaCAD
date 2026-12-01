@@ -36,6 +36,7 @@ pub fn set_build_dir(dir: &'static str) {
 
 /// What sets one tool apart, printForm.ts's PrintTool less its rows.
 pub struct Spec {
+    #[cfg_attr(not(test), allow(dead_code, reason = "the tests tie each spec to its tool"))]
     pub id: &'static str,
     pub ty: &'static str,
     pub bodies: bool,
