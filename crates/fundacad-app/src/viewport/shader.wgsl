@@ -28,6 +28,8 @@ struct Body {
   cap: vec4<f32>,
   selected: vec4<f32>,
   glow: vec4<f32>,
+  paint: vec4<f32>,
+  finish: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

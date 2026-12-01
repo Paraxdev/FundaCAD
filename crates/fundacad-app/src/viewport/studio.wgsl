@@ -73,8 +73,21 @@ fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> v
   return d * g * f / max(4.0 * nl * nv, 1e-4);
 }
 
-// materials.ts FINISH, metalness 0.1 and roughness 0.55, lit by lightRig.ts's key and fill and the room's diffuse
-// light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
+// The body wears its material (material.rs), unless an analysis colours it.
+fn worn() -> bool {
+  return body.paint.a > 0.5 && dot(u.shade.xyz, u.shade.xyz) == 0.0 && u.light.z < 0.5;
+}
+
+// What a face adds of its own, the material's colour times its Emission as bodyFinish.ts sets three's emissive.
+fn emission() -> vec3<f32> {
+  if (!worn()) {
+    return vec3<f32>(0.0);
+  }
+  return body.paint.rgb * body.finish.z;
+}
+
+// materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
+// and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
 fn studio_light(in: Varying) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
@@ -83,9 +96,18 @@ fn studio_light(in: Varying) -> vec3<f32> {
     n = -n;
   }
   let paint = painted(in.face, in.selected);
-  let albedo = mix(tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564), paint.rgb, paint.a);
-  let metal = 0.1;
-  let rough = 0.55;
+  var base = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
+  var metal = 0.1;
+  var rough = 0.55;
+  var coat = 0.0;
+  if (worn()) {
+    base = body.paint.rgb;
+    metal = body.finish.x;
+    // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
+    rough = max(body.finish.y, 0.0525);
+    coat = body.finish.w;
+  }
+  let albedo = mix(base, paint.rgb, paint.a);
   let diffuse = albedo * (1.0 - metal);
   let f0 = mix(vec3<f32>(0.04), albedo, metal);
   let key = studio.key.xyz;
@@ -99,7 +121,14 @@ fn studio_light(in: Varying) -> vec3<f32> {
   let nv = max(dot(n, v), 0.0);
   let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
   c += sh_light(reflect(-v, n)) * f_env;
-  return c * u.light.x;
+  if (coat > 0.0) {
+    // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
+    let cc = vec3<f32>(0.04);
+    let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in + sh_light(reflect(-v, n)) * fc;
+    c = c * (1.0 - coat * fc) + top * coat;
+  }
+  return c * u.light.x + emission();
 }
 
 @fragment
@@ -111,7 +140,7 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
-// threshold in catcher.z.
+// threshold in catcher.z, masked to the glowing bodies.
 @fragment
 fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
@@ -119,6 +148,11 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   }
   // Through a cut the inside faces sit under the section cap, which is not lit, so they hold depth but do not glow.
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, u.eye.xyz - in.world) < 0.0) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  // realtimePipeline.ts GlowMask: only a face with Emission reaches the high pass, a lit white face as bright as
+  // a glowing one stays out.
+  if (body.finish.z <= 0.0 || !worn()) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   let c = studio_light(in);

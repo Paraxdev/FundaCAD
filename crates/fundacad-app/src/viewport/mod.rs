@@ -31,6 +31,7 @@ pub mod inertia;
 pub mod inspecting;
 mod issues;
 pub mod look;
+pub mod material;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;
@@ -715,6 +716,7 @@ impl Viewport {
             ref_images: self.ref_quads(accent),
             stress: self.stress_draw(),
             accent,
+            materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
         }
     }
 
@@ -777,6 +779,7 @@ impl Viewport {
                 DevicePixels((b.size.height.as_f32() * scale).round() as i32),
             ),
             scale,
+            materials: self.body_finishes(),
         };
         let more = self.trace.update(&view);
         if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {

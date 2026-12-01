@@ -2,6 +2,7 @@
 
 use super::rooms::{self, linear};
 use crate::viewport::camera::Camera as ViewCamera;
+use crate::viewport::material::{Finish, MAX_EMISSIVE_INTENSITY};
 use crate::viewport::scene::Body;
 use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
 
@@ -32,22 +33,36 @@ pub fn mesh_key(b: &Body) -> String {
     format!("{}@{}", b.id, b.etag)
 }
 
-pub fn body_desc(b: &Body) -> BodyDesc {
+pub fn body_desc(b: &Body, finish: Option<&Finish>) -> BodyDesc {
     let mut matrix = [0.0; 16];
     for i in 0..4 {
         matrix[i * 5] = 1.0;
     }
-    BodyDesc {
-        id: b.id.clone(),
-        key: mesh_key(b),
-        matrix,
-        visible: true,
-        materials: vec![PageMaterial {
+    BodyDesc { id: b.id.clone(), key: mesh_key(b), matrix, visible: true, materials: vec![page_material(finish)] }
+}
+
+/// pathtrace/materials.ts traceMaterialFrom over the finish bodyFinish.ts gives the body's three material.
+pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
+    let Some(f) = finish else {
+        return PageMaterial {
             color: Some(linear(BODY_COLOR)),
             metalness: Some(METALNESS),
             roughness: Some(ROUGHNESS),
             ..Default::default()
-        }],
+        };
+    };
+    let color = linear(f.color);
+    let glow = f.emissive > 0.0;
+    PageMaterial {
+        color: Some(color),
+        metalness: Some(f.metalness),
+        roughness: Some(f.roughness),
+        clearcoat: (f.clearcoat > 0.0).then_some(f.clearcoat),
+        opacity: (f.opacity < 1.0).then_some(f.opacity),
+        emissive: glow.then_some(color),
+        emissive_intensity: glow.then_some(f.emissive * MAX_EMISSIVE_INTENSITY),
+        no_light: glow && !f.casts_light,
+        ..Default::default()
     }
 }
 
@@ -147,19 +162,29 @@ pub fn look_of(brightness: f32, background: [f32; 3]) -> Look {
 
 pub const DEFAULT_BLOOM: f32 = 0.4;
 
-/// FundaCAD 1's tracePost.ts: the bloom at `amount`, None when it would show nothing. Bodies carry no emissive
-/// material in FundaCAD 2, so only a threshold under 1 blooms, and never the background.
-pub fn bloom_of(amount: f32, background: [f32; 3], width: u32, height: u32) -> Option<Bloom> {
+/// FundaCAD 1's tracePost.ts: the bloom at `amount`, None when it would show nothing. renderPrefs.ts bloomWanted
+/// runs it under its threshold only while a body is `bloomable` (materials.ts isShiny), and never on the background.
+pub fn bloom_of(amount: f32, background: [f32; 3], width: u32, height: u32, bloomable: bool) -> Option<Bloom> {
+    let b = settings(amount, background, width, height)?;
+    (bloomable || 2.0 - 1.2 * amount.clamp(0.0, 1.0) < 1.0).then_some(b)
+}
+
+/// scene.ts maskBloom: the realtime bloom reads only faces with Emission, so it runs whenever one is drawn.
+pub fn realtime_bloom_of(amount: f32, background: [f32; 3], width: u32, height: u32, glows: bool) -> Option<Bloom> {
+    settings(amount, background, width, height).filter(|_| glows)
+}
+
+/// renderPrefs.ts bloomSettings, its threshold held over the background as composerColor.ts thresholdAboveGround.
+fn settings(amount: f32, background: [f32; 3], width: u32, height: u32) -> Option<Bloom> {
     let a = amount.clamp(0.0, 1.0);
-    let threshold = 2.0 - 1.2 * a;
-    if a <= 0.0 || threshold >= 1.0 {
+    if a <= 0.0 {
         return None;
     }
     let luma = 0.2126729 * background[0] + 0.7151522 * background[1] + 0.072175 * background[2];
     Some(Bloom {
         strength: 0.7 * a * a,
         radius: 0.3 + 0.3 * a,
-        threshold: threshold.max(luma + 0.05),
+        threshold: (2.0 - 1.2 * a).max(luma + 0.05),
         side: (width.max(height) as f32 / 2.0).round().clamp(1.0, 1920.0) as u32,
     })
 }

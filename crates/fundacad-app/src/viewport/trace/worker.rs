@@ -5,6 +5,7 @@ use super::avail::{self, Avail};
 use super::feed;
 use super::rooms::Room;
 use super::state::{CAP, FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
+use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
 use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions};
 use std::collections::HashMap;
@@ -31,7 +32,7 @@ pub enum Run {
 }
 
 pub enum Cmd {
-    Bodies(Vec<Arc<Body>>),
+    Bodies(Vec<(Arc<Body>, Option<Finish>)>),
     Camera(Camera),
     Look(Look),
     Room(Room),
@@ -142,7 +143,7 @@ fn refused(r: &Refusal) -> Avail {
 
 #[derive(Default)]
 struct Wanted {
-    bodies: Vec<Arc<Body>>,
+    bodies: Vec<(Arc<Body>, Option<Finish>)>,
     camera: Option<Camera>,
     look: Option<Look>,
     room: Room,
@@ -463,12 +464,12 @@ impl Loop {
     }
 }
 
-fn send_bodies(t: &mut Tracer, bodies: &[Arc<Body>]) {
-    let missing = t.set_bodies(bodies.iter().map(|b| feed::body_desc(b)).collect());
+fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>)]) {
+    let missing = t.set_bodies(bodies.iter().map(|(b, f)| feed::body_desc(b, f.as_ref())).collect());
     if missing.is_empty() {
         return;
     }
-    let by_key: HashMap<String, &Arc<Body>> = bodies.iter().map(|b| (feed::mesh_key(b), b)).collect();
+    let by_key: HashMap<String, &Arc<Body>> = bodies.iter().map(|(b, _)| (feed::mesh_key(b), b)).collect();
     for key in missing {
         if let Some(b) = by_key.get(&key) {
             t.add_mesh(&key, feed::mesh_of(b));

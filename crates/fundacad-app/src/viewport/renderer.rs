@@ -123,6 +123,9 @@ struct BodyUniforms {
     selected: [f32; 4],
     /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero.
     glow: [f32; 4],
+    /// The body's material, [`super::material::gpu`].
+    paint: [f32; 4],
+    finish: [f32; 4],
 }
 
 /// What one frame shows beyond the scene.
@@ -157,6 +160,8 @@ pub struct Overlay {
     pub stress: Option<super::stress_overlay::StressDraw>,
     /// The body glow's accent, sRGB.
     pub accent: u32,
+    /// Each body's material rows by scene index, [`super::material::gpu`].
+    pub materials: Vec<[[f32; 4]; 2]>,
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -923,7 +928,9 @@ impl Renderer {
             let (w, h) = super::bloom::css_size(device, self.scale);
             let [r, g, b] = self.background;
             let [r, g, b, _] = look::linear(u32::from_be_bytes([0, r, g, b]), 1.0);
-            super::trace::feed::bloom_of(l.bloom, [r, g, b], w, h).map(|b| (b, device, (w, h)))
+            let glows =
+                overlay.materials.iter().zip(&self.bodies).any(|(m, b)| b.index_count > 0 && super::material::glows(m));
+            super::trace::feed::realtime_bloom_of(l.bloom, [r, g, b], w, h, glows).map(|b| (b, device, (w, h)))
         });
         if let Some(look) = overlay.look.studio {
             let bounds = self.model_bounds();
@@ -989,7 +996,9 @@ impl Renderer {
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
                 let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
-                let u = BodyUniforms { offset: moved.extend(i as f32).into(), hover, fade, cap, selected, glow };
+                let [paint, finish] = overlay.materials.get(i).copied().unwrap_or_default();
+                let offset = moved.extend(i as f32).into();
+                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }
