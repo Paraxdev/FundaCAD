@@ -143,6 +143,13 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
 
 /// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc.
 pub fn value_prompt(f: &Value) -> Option<String> {
+    value_line(f).map(|s| {
+        let mut c = s.chars();
+        c.next().map_or(String::new(), |h| h.to_uppercase().chain(c).collect())
+    })
+}
+
+fn value_line(f: &Value) -> Option<String> {
     let faces = count(f, "faces");
     let many = if faces > 1 { "yes" } else { "no" };
     Some(match ty(f) {
