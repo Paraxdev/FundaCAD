@@ -57,7 +57,7 @@ fn plugin_rows(cx: &App, ids: &[&str]) -> Vec<MenuRow> {
     let rows: Vec<MenuRow> = ids
         .iter()
         .filter(|id| crate::commands::registered(cx, id) && crate::commands::enabled(cx, id))
-        .map(|id| item(cx, id))
+        .map(|id| item(cx, id).label_more())
         .collect();
     if rows.is_empty() {
         return rows;

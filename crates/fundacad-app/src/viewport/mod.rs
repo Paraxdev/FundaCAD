@@ -171,6 +171,9 @@ pub struct Viewport {
     said: Option<String>,
     rebuild_ms: Option<f64>,
     pub fps: fps::FpsMeter,
+    /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
+    /// blink too, and only a frame showing something new counts, as FundaCAD 1 renders on demand.
+    fps_drew: Option<(camera::Camera, u64)>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     highlight: Option<(String, u32)>,
@@ -245,6 +248,7 @@ impl Viewport {
             said: None,
             rebuild_ms: None,
             fps: fps::FpsMeter::default(),
+            fps_drew: None,
             built: Vec::new(),
             highlight: None,
             sketch: None,
@@ -734,7 +738,11 @@ impl Viewport {
         renderer.set_frost(panels, scale);
         let index = renderer.render(&self.scene, &self.camera, &overlay, mask, &tint, size);
         window.paint_external_texture(bounds, Corners::all(px(10.)), index, size);
-        self.fps.frame(std::time::Instant::now());
+        let drew = Some((self.camera.clone(), self.scene.revision));
+        if self.fps_drew != drew {
+            self.fps_drew = drew;
+            self.fps.frame(std::time::Instant::now());
+        }
         if self.display.shows(OverlayKind::Sketches) {
             self.paint_profiles(window);
         }

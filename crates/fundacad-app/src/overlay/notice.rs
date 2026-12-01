@@ -25,6 +25,8 @@ pub struct Notice {
 pub struct Slot {
     pub current: Option<Notice>,
     seq: u64,
+    /// The pointer is on the notice: its time runs out only once it leaves, as ErrorNotice.vue pauses the hold.
+    pub held: bool,
 }
 
 impl Slot {
@@ -36,7 +38,7 @@ impl Slot {
     }
 
     pub fn expire(&mut self, seq: u64) -> bool {
-        if self.current.as_ref().is_some_and(|n| n.seq == seq) {
+        if !self.held && self.current.as_ref().is_some_and(|n| n.seq == seq) {
             self.current = None;
             return true;
         }
@@ -56,6 +58,11 @@ impl super::Overlay {
         cx: &mut gpui::Context<Self>,
     ) {
         let seq = self.notice.show(message, action);
+        self.time_notice(seq, cx);
+        cx.notify();
+    }
+
+    fn time_notice(&mut self, seq: u64, cx: &mut gpui::Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(HOLD).await;
             let _ = this.update(cx, |o, cx| {
@@ -65,95 +72,88 @@ impl super::Overlay {
             });
         })
         .detach();
-        cx.notify();
     }
+}
 
-    /// `.notice-slot`: centred in the title bar, a red chip with the text and a count, the action beside it.
-    pub(super) fn render_notice(
-        &mut self,
-        t: &crate::theme::Theme,
-        cx: &mut gpui::Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        use crate::theme::{FS_SMALL, S_1, S_2, S_3, W_MEDIUM};
-        use gpui::prelude::FluentBuilder as _;
-        use gpui::*;
-        let n = self.notice.current.clone()?;
-        let edge = t.error.alpha(0.38);
-        let chip = div()
-            .id("error-notice")
-            .occlude()
+/// `.notice-slot`: the title bar's free middle, `flex: 1; min-width: 0`, the notice centred in it when there is one.
+pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
+    use crate::theme::{FS_SMALL, S_1, S_2, S_3, W_MEDIUM};
+    use gpui::prelude::FluentBuilder as _;
+    use gpui::*;
+    let slot = div().flex_1().min_w_0().h_full().flex().items_center().justify_center();
+    let Some(overlay) = super::handle(cx) else { return slot };
+    let Some(n) = overlay.read(cx).notice.current.clone() else { return slot };
+    let (hover, click, act) = (overlay.downgrade(), overlay.downgrade(), overlay.downgrade());
+    let chip = div()
+        .id("error-notice")
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .h(px(26.))
+        .min_w_0()
+        .px(px(S_3))
+        .rounded(px(13.))
+        .bg(t.error_tint)
+        .border_1()
+        .border_color(t.error.alpha(0.38))
+        .text_size(px(12.))
+        .font_weight(W_MEDIUM)
+        .text_color(t.error)
+        .cursor_pointer()
+        .on_hover(move |over: &bool, _, cx| {
+            let over = *over;
+            let _ = hover.update(cx, |o, cx| {
+                o.notice.held = over;
+                if let (false, Some(seq)) = (over, o.notice.current.as_ref().map(|n| n.seq)) {
+                    o.time_notice(seq, cx);
+                }
+            });
+        })
+        .child(div().min_w_0().truncate().child(n.message.clone()))
+        .when(n.count > 1, |d| {
+            d.child(
+                crate::ui::text(t, FS_SMALL)
+                    .flex_none()
+                    .px(px(S_1 + 2.))
+                    .rounded(px(8.))
+                    .bg(t.error.alpha(0.22))
+                    .text_color(t.error)
+                    .child(n.count.to_string()),
+            )
+        })
+        .on_click(move |_, window, cx| {
+            let _ = click.update(cx, |o, cx| {
+                o.notice.held = false;
+                o.notice.dismiss();
+                cx.notify();
+            });
+            window.defer(cx, |_, cx| crate::diag::open_console(cx));
+        });
+    let action = n.action.clone().map(|a| {
+        div()
+            .id("error-notice-action")
+            .flex_none()
+            .px(px(S_2))
+            .h(px(26.))
             .flex()
             .items_center()
-            .gap(px(S_2))
-            .h(px(26.))
-            .min_w_0()
-            .px(px(S_3))
             .rounded(px(13.))
-            .bg(t.error_tint)
-            .border_1()
-            .border_color(edge)
             .text_size(px(12.))
             .font_weight(W_MEDIUM)
-            .text_color(t.error)
+            .text_color(t.text)
+            .bg(t.panel_2)
             .cursor_pointer()
-            .child(div().min_w_0().truncate().child(n.message.clone()))
-            .when(n.count > 1, |d| {
-                d.child(
-                    crate::ui::text(t, FS_SMALL)
-                        .flex_none()
-                        .px(px(S_1 + 2.))
-                        .rounded(px(8.))
-                        .bg(t.error.alpha(0.22))
-                        .text_color(t.error)
-                        .child(n.count.to_string()),
-                )
-            })
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.notice.dismiss();
-                cx.notify();
-                window.defer(cx, |_, cx| crate::diag::open_console(cx));
-            }));
-        let action = n.action.clone().map(|a| {
-            div()
-                .id("error-notice-action")
-                .occlude()
-                .flex_none()
-                .px(px(S_2))
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .rounded(px(13.))
-                .text_size(px(12.))
-                .font_weight(W_MEDIUM)
-                .text_color(t.text)
-                .bg(t.panel_2)
-                .cursor_pointer()
-                .child(a.label.clone())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.notice.dismiss();
+            .child(a.label.clone())
+            .on_click(move |_, window, cx| {
+                let _ = act.update(cx, |o, cx| {
+                    o.notice.held = false;
+                    o.notice.dismiss();
                     cx.notify();
-                    let run = a.run.clone();
-                    window.defer(cx, move |window, cx| run(window, cx));
-                }))
-        });
-        let row = div()
-            .flex()
-            .items_center()
-            .gap(px(S_2))
-            .max_w(relative(0.4))
-            .min_w_0()
-            .child(chip)
-            .when_some(action, |d, a| d.child(a));
-        let slot = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(crate::shell::TITLE_H))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(row);
-        Some(crate::motion::pop_in(("error-notice-in", n.first), slot).into_any_element())
-    }
+                });
+                let run = a.run.clone();
+                window.defer(cx, move |window, cx| run(window, cx));
+            })
+    });
+    let row = div().flex().items_center().gap(px(S_2)).min_w_0().child(chip).when_some(action, |d, a| d.child(a));
+    slot.child(crate::motion::pop_in(("error-notice-in", n.first), row))
 }

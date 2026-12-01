@@ -23,6 +23,7 @@ use gpui::*;
 pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
 pub use menubar::menubar;
+pub use notice::notice_slot;
 pub use toast::Toast;
 
 use crate::commands::MODAL;
@@ -76,7 +77,11 @@ fn handle(cx: &App) -> Option<Entity<Overlay>> {
 
 /// Shows a toast. Before the shell is up it is only logged.
 pub fn toast(cx: &mut App, toast: Toast) {
-    log::info!("toast: {}", toast.message);
+    if toast.kind == toast::Kind::Error {
+        log::error!("toast: {}", toast.message);
+    } else {
+        log::info!("toast: {}", toast.message);
+    }
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| o.push_toast(toast, cx));
 }
@@ -265,7 +270,6 @@ impl Render for Overlay {
                     .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| this.radial_key_up(e, window, cx)))
             })
             .child(self.render_toasts(t, window, cx))
-            .when_some(self.render_notice(t, cx), |d, n| d.child(n))
             .when_some(self.render_point_menu(t, window, cx), |d, m| d.child(m))
             .when_some(self.render_radial(t, cx), |d, r| d.child(r))
             .when_some(self.render_palette(t, window, cx), |d, p| d.child(p))

@@ -18,7 +18,8 @@ const ROW: f32 = 33.;
 
 /// Where the section goes among the Items rows: after the Origin folder and its planes, as FundaCAD 1 lists it.
 pub(super) fn insert_at(nodes: &[items::Node]) -> usize {
-    nodes.iter().position(|n| n.depth == 0 && n.k != "f:Origin").unwrap_or(nodes.len())
+    const BEFORE: [&str; 3] = ["f:Origin", "f:Planes", "f:Datums"];
+    nodes.iter().position(|n| n.depth == 0 && !BEFORE.contains(&n.k.as_str())).unwrap_or(nodes.len())
 }
 
 /// The fx row's figure: four places at most, trailing zeros dropped, as `Number(v.toFixed(4))`.
@@ -33,7 +34,7 @@ pub(super) fn fx_text(value: f64, unit: &str) -> String {
 
 impl Shell {
     pub(super) fn param_section(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if !crate::plugins::enabled(cx, extra_params::ID) || self.items.filter != items::Filter::All {
+        if !crate::plugins::enabled(cx, extra_params::ID) {
             return Vec::new();
         }
         let Some(doc) = self.source.clone() else { return Vec::new() };
@@ -84,8 +85,10 @@ impl Shell {
     }
 
     fn param_head(&self, t: &Theme, collapsed: bool, warn: bool, count: usize, cx: &mut Context<Self>) -> AnyElement {
-        let setup = icon_button(t, "params-setup", "properties", 22., 14., t.text_mute)
-            .on_click(|_, window, cx| crate::commands::run("parameter-setup", window, cx));
+        let setup = icon_button(t, "params-setup", "properties", 22., 14., t.text_mute).on_click(|_, window, cx| {
+            cx.stop_propagation();
+            crate::commands::run("parameter-setup", window, cx);
+        });
         div()
             .id("row-f:Parameters")
             .flex_none()
@@ -215,6 +218,20 @@ impl Shell {
         }
     }
 
+    /// The boxes' texts, so a document change keeps them rather than dropping them as stale.
+    pub(super) fn param_texts(&self, cx: &App) -> Vec<(String, String)> {
+        if !crate::plugins::enabled(cx, extra_params::ID) {
+            return Vec::new();
+        }
+        let Some(doc) = self.source.as_ref() else { return Vec::new() };
+        model::tune_groups(doc)
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .filter(|r| r.editable && r.control != model::Control::Toggle)
+            .map(|r| (format!("{FIELD}{}", r.name), model::spell(r.value)))
+            .collect()
+    }
+
     /// Sets what was typed in a parameter's box, or puts the value back when it is not a number.
     pub(super) fn param_commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(name) = key.strip_prefix(FIELD) else { return false };
@@ -226,12 +243,16 @@ impl Shell {
         };
         match crate::document::parse_value(&typed) {
             Some(v) if v != row.value => self.param_set(name.to_owned(), v, cx),
-            _ => {
-                let shown = model::spell(row.value);
-                if let Some(f) = self.fields.get(key) {
-                    f.input.update(cx, |i, cx| i.set_value(shown, window, cx));
-                }
-            }
+            _ => {}
+        }
+        let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
+        let now = model::tune_groups(&doc)
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .find(|r| r.name == name)
+            .map_or(row.value, |r| r.value);
+        if let Some(f) = self.fields.get(key) {
+            f.input.update(cx, |i, cx| i.set_value(model::spell(now), window, cx));
         }
         true
     }
