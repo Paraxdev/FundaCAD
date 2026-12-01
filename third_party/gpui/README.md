@@ -8,6 +8,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 |---|---|---|
 | gpui-pre | src/window.rs | `Window::paint_external_texture` paints an app rendered texture as a polychrome sprite, with clip, corner radii and opacity; drop shadows pass the casting element's bounds and corner radii so the shader paints them only outside it |
 | gpui-pre | src/window.rs | `Window::set_ui_zoom` scales the UI as a browser's page zoom: the scale factor is multiplied and the viewport, mouse position, mouse, scroll, pinch and file drop events and the IME position are divided or multiplied to match; touch gestures are not scaled |
+| gpui-pre | src/window.rs | `Window::with_element_opacity` is public, so the app fades an external texture it paints |
 | gpui-pre | src/scene.rs | `Shadow` carries `caster_bounds`, the element that casts the shadow |
 | gpui-pre | src/scene.rs, src/window.rs, src/style.rs, src/styled.rs | `CornerShape` (`Auto`, `Squircle`): `Style::corner_shape`, set by `Styled::squircle()`, goes through `Window::paint_shaped_quad` (`PaintQuad` is unchanged, gpui-base builds it) to `Quad` in the second byte of the border style word (`BorderStyle` is a byte now, `Quad` keeps its size) and to `Shadow` in its last word; `paint_drop_shadows` and `paint_inset_shadows` take it |
 | gpui-pre | src/debug_overlay.rs | its quads carry `CornerShape::Auto` |

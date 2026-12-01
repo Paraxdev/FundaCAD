@@ -265,7 +265,7 @@ impl Shell {
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
         let modes = ViewMode::ALL.map(|m| match m.block() {
-            Some(why) => blocked_button(t, m.icon(), why),
+            Some(why) => blocked_button(t, m.icon(), SharedString::from(why)),
             None => column_button(t, m.icon(), m.label(), mode == m)
                 .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))),
         });
@@ -407,13 +407,26 @@ impl Shell {
         let d = self.viewport.read(cx).display().clone();
         let mut rows = vec![section(t, "Shading")];
         rows.extend(ViewMode::ALL.map(|m| {
-            let el = choice(t, m.icon(), m.label(), m.block(), m == d.view_mode, m.block().is_none());
-            if m.block().is_some() {
+            let block = m.block();
+            let el = choice(t, m.icon(), m.label(), block.as_deref(), m == d.view_mode, block.is_none());
+            if block.is_some() {
                 el.into_any_element()
             } else {
                 el.on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))).into_any_element()
             }
         }));
+        if d.view_mode == ViewMode::Pathtraced {
+            let on = d.trace.realtime_while_moving;
+            let tip = crate::i18n::t("viewControls.display.realtimeMovingTip");
+            rows.push(
+                toggle(t, "realtime-moving", crate::i18n::t("viewControls.display.realtimeMoving"), on, true)
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.display(cx, |d| d.trace.realtime_while_moving = !on)),
+                    )
+                    .into_any_element(),
+            );
+        }
         if d.view_mode == ViewMode::Matcap {
             let balls = Matcap::ALL.map(|m| {
                 let id: &'static str = match m {
@@ -510,7 +523,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) ->
 }
 
 /// A column button greyed out with the reason in its tooltip, as FundaCAD 1 shows a blocked Path traced.
-fn blocked_button(t: &Theme, glyph: &'static str, why: &'static str) -> Stateful<Div> {
+fn blocked_button(t: &Theme, glyph: &'static str, why: SharedString) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("vc-{glyph}")))
         .size(px(40.))
@@ -519,7 +532,7 @@ fn blocked_button(t: &Theme, glyph: &'static str, why: &'static str) -> Stateful
         .justify_center()
         .opacity(0.45)
         .child(icon(glyph, 18., t.text_dim))
-        .tooltip(move |window, cx| Tooltip::new(why).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
 }
 
 fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> motion::Transition<Stateful<Div>> {
