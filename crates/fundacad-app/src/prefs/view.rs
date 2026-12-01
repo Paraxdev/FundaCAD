@@ -21,6 +21,7 @@ use crate::theme::{
 };
 use crate::theme::{W_MEDIUM, W_SEMIBOLD};
 use crate::ui::{icon, icon_button, solid_card, text};
+use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 
 /// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
@@ -64,6 +65,9 @@ impl Page {
 
 /// The Smoothing steps, seconds, FundaCAD 1's slider from 0 to 0.3 at its default and a few stops either side.
 const SMOOTHING: [f32; 6] = [0., 0.05, 0.1, 0.125, 0.2, navigation::MAX_SMOOTH];
+
+/// The Hover delay steps, milliseconds, FundaCAD 1's slider from 0.2 to 2 s at its default and a few stops either side.
+const DWELLS: [u64; 6] = [dwell::MIN_DWELL_MS, 400, 600, 800, 1200, dwell::MAX_DWELL_MS];
 
 #[cfg(test)]
 #[path = "view_tests.rs"]
@@ -260,6 +264,12 @@ impl PrefsWindow {
             .child(div().flex().gap(px(S_2)).children(actions))
             .when_some(self.theme_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
             .into_any_element();
+        let pack = super::icons::current();
+        let packs = super::icons::Pack::ALL.into_iter().map(|p| {
+            chip(t_, ("icon-pack", p as usize), t(&format!("prefs.icons.{}", p.id())), p == pack)
+                .on_click(move |_, _, cx| super::icons::set(p, cx))
+                .into_any_element()
+        });
         let unit = units::current();
         let unit_chips = Unit::ALL.into_iter().map(|u| {
             chip(t_, ("unit", u as usize), u.id(), u == unit)
@@ -299,6 +309,7 @@ impl PrefsWindow {
             .into_any_element();
         vec![
             card(t_, t("prefs.theme.title"), None, theme_body),
+            card(t_, t("prefs.icons.title"), None, row(packs)),
             card(t_, t("prefs.homeBackground.title"), None, home_body),
             card(t_, t("prefs.units.title"), Some(t("prefs.units.hint")), row(unit_chips)),
             card(t_, t("prefs.language.title"), Some(t("prefs.language.hint")), row(langs)),
@@ -395,9 +406,24 @@ impl PrefsWindow {
         });
         let targets = s.large_targets;
         let single = commands::single_keys(cx);
+        let wait = dwell::hover_dwell().as_millis() as u64;
+        let dwells = DWELLS.into_iter().map(|ms| {
+            chip(t_, ("dwell", ms as usize), format!("{:.2} s", ms as f32 / 1000.), ms == wait)
+                .on_click(move |_, _, cx| {
+                    dwell::set_dwell_ms(ms);
+                    cx.refresh_windows();
+                })
+                .into_any_element()
+        });
         vec![
             card(t_, t("prefs.contrast.title"), None, row(contrasts)),
             card(t_, t("prefs.animations.title"), None, row(motion)),
+            card(
+                t_,
+                format!("{}  {:.2} s", t("prefs.hover.title"), wait as f32 / 1000.),
+                Some(t("prefs.hover.hint")),
+                row(dwells),
+            ),
             card(
                 t_,
                 None::<String>,

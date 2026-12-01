@@ -5,6 +5,7 @@
 #[path = "dwell_tests.rs"]
 mod tests;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::*;
@@ -14,6 +15,41 @@ use crate::selection::Pick;
 
 /// FundaCAD 1's default hover delay, 800 ms.
 pub const HOVER_DWELL: Duration = Duration::from_millis(800);
+pub const MIN_DWELL_MS: u64 = 200;
+pub const MAX_DWELL_MS: u64 = 2000;
+/// FundaCAD 1's `fundacad.hoverDwellMs`.
+pub const DWELL_KEY: &str = "hoverDwellMs";
+
+static DWELL_MS: AtomicU64 = AtomicU64::new(800);
+
+/// FundaCAD 1's asDwellMs: a number or a numeric string, rounded into the slider's range, None for anything else.
+pub fn as_dwell_ms(v: &serde_json::Value) -> Option<u64> {
+    let n = match v {
+        serde_json::Value::Number(n) => n.as_f64()?,
+        serde_json::Value::String(s) if !s.trim().is_empty() => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    n.is_finite().then(|| n.clamp(MIN_DWELL_MS as f64, MAX_DWELL_MS as f64).round() as u64)
+}
+
+/// The hover delay the person chose.
+pub fn hover_dwell() -> Duration {
+    Duration::from_millis(DWELL_MS.load(Ordering::Relaxed))
+}
+
+/// Puts the stored hover delay on the view, at startup.
+pub fn apply_stored() {
+    let stored = crate::settings::read::<serde_json::Value>(DWELL_KEY);
+    let ms = stored.as_ref().and_then(as_dwell_ms).unwrap_or(HOVER_DWELL.as_millis() as u64);
+    DWELL_MS.store(ms, Ordering::Relaxed);
+}
+
+/// Stores a new hover delay, kept in range.
+pub fn set_dwell_ms(ms: u64) {
+    let ms = ms.clamp(MIN_DWELL_MS, MAX_DWELL_MS);
+    DWELL_MS.store(ms, Ordering::Relaxed);
+    crate::settings::write(DWELL_KEY, &ms);
+}
 /// The timer fires a little after the delay so the repaint finds it elapsed.
 const SLACK: Duration = Duration::from_millis(20);
 
@@ -55,7 +91,7 @@ impl Viewport {
         let id = body.and_then(|b| self.scene.bodies.get(b)).map(|b| b.source.id.clone());
         if self.dwell.hover(id.as_deref(), Instant::now()) {
             self.dwell_timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(HOVER_DWELL + SLACK).await;
+                cx.background_executor().timer(hover_dwell() + SLACK).await;
                 let _ = this.update(cx, |v, cx| {
                     if id.as_deref().is_some_and(|id| v.dwell.is_on(id)) {
                         cx.notify();
@@ -73,7 +109,7 @@ impl Viewport {
     }
 
     pub(super) fn dwelt_on(&self, body: &str) -> bool {
-        self.dwell.dwelt(body, Instant::now(), HOVER_DWELL)
+        self.dwell.dwelt(body, Instant::now(), hover_dwell())
     }
 
     /// Whether the cursor has rested on the body of the face a click would hit.
