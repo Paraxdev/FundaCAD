@@ -36,6 +36,10 @@ rust-embed = "8.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # Plain HTTP to printers on the local network, no TLS and no proxy.
 ureq = { version = "3.4", default-features = false }
+# The 3D mouse, read off the UI thread. The native backends need no C toolchain or libudev headers.
+hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
+# Game controllers, off the UI thread. On Linux it links libudev, so the build needs libudev-dev.
+gilrs = "0.11"
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
@@ -43,6 +47,9 @@ gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] 
 [features]
 # FUNDA_SHOT=<file.png> saves the window as GPUI rendered it, then quits.
 shot = ["gpui/test-support", "gpui_windows/test-support"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fundacad-spnav = { path = "../fundacad-spnav" }
 
 [target.'cfg(windows)'.dependencies]
 socket2 = "0.6"

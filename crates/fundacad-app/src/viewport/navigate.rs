@@ -74,8 +74,12 @@ pub(super) enum Held {
     Pan(Vec3, Vec2),
 }
 
+/// FundaCAD 1's ZOOM_PER_DRAG_PX: a zoom drag pixel counts as this many wheel pixels.
+const ZOOM_PER_DRAG_PX: f32 = 3.0;
+
 pub(super) struct NavDrag {
     pub kind: Nav,
+    pub button: MouseButton,
     from: Point<Pixels>,
     last: Point<Pixels>,
     /// An orbit waits for the press to travel, a press that does not is the right click menu.
@@ -87,9 +91,10 @@ pub(super) struct NavDrag {
 }
 
 impl NavDrag {
-    pub fn new(kind: Nav, at: Point<Pixels>) -> Self {
+    pub fn new(kind: Nav, at: Point<Pixels>, button: MouseButton) -> Self {
         Self {
             kind,
+            button,
             from: at,
             last: at,
             started: false,
@@ -125,7 +130,9 @@ impl Viewport {
     pub(super) fn held_nav(&mut self) -> Option<Held> {
         let drag = self.nav.as_ref()?;
         let (last, grab, pivot) = (drag.last, drag.grab, drag.pivot);
-        let held = if grab.is_some() || drag.kind == Nav::Pan {
+        let held = if drag.kind == Nav::Zoom {
+            return None;
+        } else if grab.is_some() || drag.kind == Nav::Pan {
             Held::Pan(grab.unwrap_or_else(|| self.pan_grab(last)), self.local(last))
         } else if self.sketch_locked() {
             return None;
@@ -290,18 +297,25 @@ impl Viewport {
             self.nav = Some(drag);
             return true;
         }
-        let held = match drag.kind {
-            Nav::Orbit => event.pressed_button == Some(MouseButton::Right),
-            Nav::Pan => matches!(event.pressed_button, Some(MouseButton::Right | MouseButton::Middle)),
-        };
-        if !held {
+        if event.pressed_button != Some(drag.button) {
             self.coast(&drag);
             cx.notify();
             return true;
         }
         let dt = drag.flick.tick(std::time::Instant::now());
         self.right.moved(event.position);
-        let pan = drag.kind == Nav::Pan || event.modifiers.shift;
+        if drag.kind == Nav::Zoom {
+            let dy = event.position.y.as_f32() - drag.last.y.as_f32();
+            drag.started = true;
+            drag.last = event.position;
+            let from = drag.from;
+            self.nav = Some(drag);
+            self.zoom_by(super::motion::zoom_log(-ZOOM_PER_DRAG_PX * dy), from, cx);
+            return true;
+        }
+        // Shift turns a right orbit into a pan mid drag, as the default preset's Shift right pans.
+        let shifted = event.modifiers.shift && drag.button == MouseButton::Right && drag.kind == Nav::Orbit;
+        let pan = drag.kind == Nav::Pan || shifted;
         if !pan && !drag.started && !Self::dragged(drag.from, event.position) {
             self.nav = Some(drag);
             return true;

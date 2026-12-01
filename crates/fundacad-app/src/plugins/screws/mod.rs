@@ -25,7 +25,7 @@ pub const ID: &str = "FundaCAD.Screws";
 const GENERATOR: &str = "fastener";
 
 pub const NATIVE: Native =
-    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Screws/manifest.json"), install };
+    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Screws/manifest.json"), install, settings: None };
 
 pub struct Library {
     viewport: Entity<Viewport>,

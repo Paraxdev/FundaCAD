@@ -51,7 +51,7 @@ pub fn fov_y() -> f32 {
     FOV_DEG.get().to_radians()
 }
 
-fn half_tan() -> f32 {
+pub(super) fn half_tan() -> f32 {
     (fov_y() * 0.5).tan()
 }
 

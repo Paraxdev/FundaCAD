@@ -35,6 +35,7 @@ pub fn switch(t: &Theme, id: impl Into<ElementId>, on: bool) -> Transition<State
 fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
     let m = &f.manifest;
     let on = super::enabled(cx, &m.id);
+    let settings = on.then(|| super::settings_of(&m.id)).flatten().map(|draw| draw(t, cx));
     let id = m.id.clone();
     let origin = if f.native { i18n::t("plugins.origin.bundled") } else { i18n::t("plugins.origin.installed") };
     let mut info = vec![format!("{origin} \u{b7} {} \u{b7} v{}", m.kind, m.version)];
@@ -42,11 +43,9 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
         info.push(tr!("plugins.mayUse", grants = m.grants.join(", ")));
     }
     info.extend(f.engine_part());
-    div()
+    let head = div()
         .flex()
         .gap(px(S_3))
-        .py(px(S_2))
-        .when(!last, |d| d.border_b_1().border_color(t.line))
         .child(
             div()
                 .flex()
@@ -62,7 +61,15 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &App) -> AnyElement {
         .child(
             switch(t, SharedString::from(format!("plugin-{}", m.id)), on)
                 .on_click(move |_, _, cx| super::set_enabled(cx, &id, !on)),
-        )
+        );
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(S_3))
+        .py(px(S_2))
+        .when(!last, |d| d.border_b_1().border_color(t.line))
+        .child(head)
+        .children(settings)
         .into_any_element()
 }
 
