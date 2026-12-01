@@ -347,13 +347,24 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
                 set(doc, id, "axis", axis);
             }
         }
+        // A mirror naming bodies keeps its plane as `{name}`, a bare name older builds read as the active body's.
+        (_, "mirror", "bodies") => {
+            if let Some(Value::String(name)) = feature(doc, id).and_then(|f| f.get("plane")).cloned() {
+                set(doc, id, "plane", json!({"name": name}));
+            }
+        }
         _ => {}
     }
 }
 
 /// The field a click arms next after `field` was picked, when it is not the next empty one.
 pub fn then(doc: &Doc, id: &str, field: &str) -> Option<&'static str> {
-    (ty(doc, id) == "hole" && field == "face").then_some("points")
+    match (ty(doc, id), field) {
+        ("hole", "face") => Some("points"),
+        // FundaCAD 1's pickLine hands the clicks back to Objects.
+        ("mirror", "plane") => Some("bodies"),
+        _ => None,
+    }
 }
 
 /// What OK waits for beyond the needed fields.
