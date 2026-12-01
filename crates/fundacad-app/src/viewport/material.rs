@@ -207,11 +207,14 @@ pub fn name_of(m: &Value) -> &str {
     m.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).or_else(|| id_of(m)).unwrap_or("")
 }
 
-/// The document's library, the starter set while the document holds none.
+/// The document's library, the starter set while the document holds none, as store.ts reads an empty list.
 pub fn library(doc: Option<&Doc>) -> Vec<Value> {
-    match doc.and_then(|d| d.get(LIBRARY_KEY)).and_then(Value::as_array) {
-        Some(list) => list.iter().filter(|m| id_of(m).is_some()).cloned().collect(),
-        None => starter_json(),
+    let held = doc.and_then(|d| d.get(LIBRARY_KEY)).and_then(Value::as_array);
+    let list: Vec<Value> = held.into_iter().flatten().filter(|m| id_of(m).is_some()).cloned().collect();
+    if list.is_empty() {
+        starter_json()
+    } else {
+        list
     }
 }
 
@@ -242,7 +245,8 @@ fn settle_library(doc: &mut Doc) {
 }
 
 fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
-    if !doc.get(LIBRARY_KEY).is_some_and(Value::is_array) {
+    let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
+    if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
     }
     doc.get_mut(LIBRARY_KEY).and_then(Value::as_array_mut).expect("just written")

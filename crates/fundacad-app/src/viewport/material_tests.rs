@@ -141,3 +141,14 @@ fn the_finish_words_follow_fundacad_1s_ranking() {
     assert_eq!(label(18), ("satin", Some("lit")));
     assert_eq!(label(11), ("matte", None));
 }
+
+#[test]
+fn an_empty_library_reads_as_the_starter_set() {
+    let mut d = json!({"materials": []}).as_object().unwrap().clone();
+    assert_eq!(library(Some(&d)).len(), STARTER.len());
+    assign(&mut d, &["b1".to_string()], Some("m-steel"));
+    assert_eq!(d["materials"], Value::Array(starter_json()));
+    assert_eq!(body_material(&d, "b1").as_deref(), Some("m-steel"));
+    assign(&mut d, &["b1".to_string()], None);
+    assert!(d.is_empty());
+}
