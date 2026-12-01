@@ -117,6 +117,10 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
+  // Through a cut the inside faces sit under the section cap, which is not lit, so they hold depth but do not glow.
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, u.eye.xyz - in.world) < 0.0) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
   let c = studio_light(in);
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
