@@ -42,8 +42,13 @@ pub fn dir() -> Option<PathBuf> {
     crate::settings::config_dir().map(|d| d.join("thumbs"))
 }
 
+/// The path as the recent files store it, so `C:/a.funda` and `C:\a.funda` share one picture.
+pub fn spelled(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 pub fn key(path: &Path) -> String {
-    fundacad_format::container::hash_bytes(path.to_string_lossy().as_bytes())
+    fundacad_format::container::hash_bytes(spelled(path).to_string_lossy().as_bytes())
 }
 
 /// The picture as a JPEG at FundaCAD 1's quality.
@@ -66,8 +71,12 @@ pub fn put(dir: &Path, path: &Path, jpeg: &[u8]) -> Result<(), String> {
     let st = stamp(path).ok_or("the document is not on disk")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let k = key(path);
-    let side =
-        Sidecar { path: path.to_string_lossy().into_owned(), mtime_ms: st.mtime_ms, size: st.size, mime: MIME.into() };
+    let side = Sidecar {
+        path: spelled(path).to_string_lossy().into_owned(),
+        mtime_ms: st.mtime_ms,
+        size: st.size,
+        mime: MIME.into(),
+    };
     write_atomic(&dir.join(format!("{k}.img")), jpeg)?;
     write_atomic(&dir.join(format!("{k}.json")), serde_json::to_string(&side).map_err(|e| e.to_string())?.as_bytes())?;
     prune(dir, KEEP);
@@ -98,8 +107,9 @@ fn sidecar(dir: &Path, path: &Path) -> Option<Sidecar> {
 
 /// Whether the stored picture was taken of the document as it is now.
 fn fresh(side: &Sidecar, path: &Path) -> bool {
-    stamp(path)
-        .is_some_and(|st| side.path == path.to_string_lossy() && side.mtime_ms == st.mtime_ms && side.size == st.size)
+    stamp(path).is_some_and(|st| {
+        side.path == spelled(path).to_string_lossy() && side.mtime_ms == st.mtime_ms && side.size == st.size
+    })
 }
 
 pub fn has(dir: &Path, path: &Path) -> bool {
