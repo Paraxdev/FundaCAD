@@ -14,7 +14,7 @@ use crate::i18n::{self, tr, Label};
 use crate::inspector as model;
 use crate::motion::{hover_bg, pop_in, prompt_in};
 use crate::overlay::{self, Toast};
-use crate::selection::{Filter, Pick, PickKind};
+use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, text};
@@ -80,6 +80,16 @@ fn toast(cx: &mut App, words: String) {
     overlay::toast(cx, Toast::info(words));
 }
 
+/// A plane only follows a flat face, a curved one leaves it stranded with a tilted face warning, so FundaCAD 1's
+/// selectedFaceSketchPlane skips it and the tool asks for a pick.
+fn plane_picks(id: &str, sel: &Selection, flat: impl Fn(&Pick) -> bool) -> Selection {
+    let mut sel = sel.clone();
+    if matches!(id, "offset-plane" | "datum-plane") {
+        sel.picks.retain(|p| !matches!(p, Pick::Face { .. }) || flat(p));
+    }
+    sel
+}
+
 fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
     if viewport.read(cx).sketching() {
         match tool.id {
@@ -94,16 +104,17 @@ fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) 
     if boolean && v.body_count() < 2 {
         return toast(cx, tr!("tool.boolean.needTwo", tool = i18n::t(tool.label)));
     }
-    let (id, start) = match tools::started(tool, doc, v.selection()) {
+    let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
+    let (id, start) = match tools::started(tool, doc, &sel) {
         Ok(s) => s,
         Err(why) => return toast(cx, why),
     };
-    let tools::Fitted { start, before } = tools::fit(tool.id, start, doc, v.selection(), &v.shown_bodies());
+    let tools::Fitted { start, before } = tools::fit(tool.id, start, doc, &sel, &v.shown_bodies());
     let mut shown = doc.clone();
     let _ = tools::insert(&mut shown, start.feature.clone());
     let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
     let feature = start.feature.clone();
-    let offered = tools::offer(tool.id, v.selection());
+    let offered = tools::offer(tool.id, &sel);
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
         v.begin_tool(
