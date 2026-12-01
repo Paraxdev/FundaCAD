@@ -9,6 +9,8 @@ use crate::prefs::units::{display_round, Unit};
 /// The dimension line's stand-off from what it measures and the arrowhead's length, constant on screen.
 pub const STANDOFF_PX: f64 = 20.;
 pub const ARROW_PX: f64 = 7.;
+/// About a label's height: a placed linear dimension stays this far off what it measures.
+const LABEL_CLEAR_PX: f64 = 18.;
 /// Past about a third each, two arrowheads meet in the middle and leave no dimension line.
 const ARROW_SHARE: f64 = 0.3;
 const SLIDE_STEP_PX: f64 = 2.;
@@ -74,15 +76,34 @@ pub fn slide(d: &Dim) -> DVec2 {
     }
 }
 
-/// The dimension's lines and its label, `extra` mm past the default spot along `slide`.
+/// The spot a placement is measured from: the span's middle, a round's centre, the middle of an angle's lines.
+pub fn origin(d: &Dim) -> DVec2 {
+    match d.look {
+        Look::Linear { .. } | Look::Diameter => (d.from + d.to) / 2.,
+        Look::Radius => d.from,
+        Look::Angle { .. } => super::dims::anchor_of(d.look, d.from, d.to, 0.),
+    }
+}
+
+/// The dimension's lines and its label, `extra` mm past its spot along `slide`. A stored placement sets the spot as
+/// FundaCAD 1's entityDims.ts reads it: a linear dimension takes only its part across the span and stays
+/// `LABEL_CLEAR_PX` off, a round's turns its line.
 pub fn draw(d: &Dim, mm_per_px: f64, extra: f64) -> Drawn {
     let (a, b) = (d.from, d.to);
     let u = (b - a).normalize_or_zero();
+    let place = d.place.filter(|p| p.length() > 1e-9);
     let mut lines = Vec::new();
     let label = match d.look {
         Look::Linear { normal } => {
-            let off = STANDOFF_PX * mm_per_px + extra;
-            let (da, db) = (a + normal * off, b + normal * off);
+            let (n, off) = match place {
+                Some(p) => {
+                    let s = p.dot(normal);
+                    (if s < 0. { -normal } else { normal }, s.abs().max(LABEL_CLEAR_PX * mm_per_px))
+                }
+                None => (normal, STANDOFF_PX * mm_per_px),
+            };
+            let off = off + extra;
+            let (da, db) = (a + n * off, b + n * off);
             let size = arrow_size(da.distance(db), mm_per_px);
             lines.extend([(a, da), (b, db), (da, db)]);
             lines.extend(arrow(da, -u, size));
@@ -90,26 +111,41 @@ pub fn draw(d: &Dim, mm_per_px: f64, extra: f64) -> Drawn {
             (da + db) / 2.
         }
         Look::Diameter => {
-            let size = arrow_size(a.distance(b), mm_per_px);
-            lines.push((a, b));
-            lines.extend(arrow(a, -u, size));
-            lines.extend(arrow(b, u, size));
-            (a + b) / 2. + DVec2::Y * (STANDOFF_PX * mm_per_px + extra)
+            let (c, r) = ((a + b) / 2., a.distance(b) / 2.);
+            let (u, off) = match place {
+                Some(p) => (p.normalize(), p),
+                None => (DVec2::X, DVec2::Y * STANDOFF_PX * mm_per_px),
+            };
+            let size = arrow_size(2. * r, mm_per_px);
+            let (tail, tip) = (c - u * r, c + u * r);
+            let far = c + u * r.max(if place.is_some() { off.length() } else { 0. });
+            lines.push((tail, far));
+            lines.extend(arrow(tail, -u, size));
+            lines.extend(arrow(tip, u, size));
+            c + off + DVec2::Y * extra
         }
         Look::Radius => {
             let r = a.distance(b);
-            let dist = r * 0.6 + extra;
+            let (u, dist) = match place {
+                Some(p) => (p.normalize(), p.length()),
+                None => (u, r * 0.6 + extra),
+            };
             lines.push((a, a + u * r.max(dist)));
-            lines.extend(arrow(b, u, arrow_size(r, mm_per_px)));
+            lines.extend(arrow(a + u * r, u, arrow_size(r, mm_per_px)));
             a + u * dist
         }
         Look::Angle { s1, s2, rays } => {
-            let label = super::dims::anchor_of(d.look, a, b, 0.) + u * extra;
+            let label = origin(d) + place.unwrap_or(DVec2::ZERO) + u * extra;
             lines.extend(angle_arc(s1, s2, rays, label, mm_per_px));
             label
         }
     };
     Drawn { lines, label }
+}
+
+/// The placement a label shows now, stored or its default, the base a drag adds to.
+pub fn shown_place(d: &Dim, mm_per_px: f64) -> DVec2 {
+    draw(d, mm_per_px, 0.).label - origin(d)
 }
 
 const ARC_SEGS: f64 = 48.;

@@ -17,6 +17,7 @@ pub mod modify;
 pub mod palette;
 pub mod pattern;
 pub mod picks;
+pub mod place;
 pub mod plane;
 pub mod project;
 pub mod regions;
@@ -215,6 +216,7 @@ pub struct Editor {
     /// The selected shapes, a rectangle side as `rect~k`.
     pub selected: Vec<String>,
     pub drag: Option<Drag>,
+    pub label_drag: Option<place::LabelDrag>,
     pub polygon_sides: u32,
     /// The Arc tool's tangent mode, A again while it is armed.
     pub tangent_arc: bool,
@@ -381,6 +383,7 @@ impl Editor {
             notice: None,
             patterns: list(f, "patterns"),
             pattern: None,
+            label_drag: None,
         };
         e.resolve(false);
         Some(e)
@@ -388,7 +391,7 @@ impl Editor {
 
     /// Reads the document again after an undo or a panel edit, unless a drag is in flight.
     pub fn reload(&mut self, doc: &Map<String, Value>) -> bool {
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.label_drag.is_some() {
             return true;
         }
         let Some(f) = feature(doc, &self.feature) else { return false };
@@ -1065,6 +1068,8 @@ mod glyphs_tests;
 mod grid_tests;
 #[cfg(test)]
 mod palette_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod relations_tests;
 #[cfg(test)]

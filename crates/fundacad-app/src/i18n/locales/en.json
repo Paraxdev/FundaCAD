@@ -2672,6 +2672,7 @@
   "sketch.step.construction": "{on, select, yes {Construction {name}} other {Normal {name}}}",
   "sketch.step.dimension": "Dimension {name}",
   "sketch.step.drag": "Drag sketch point",
+  "sketch.step.placeDim": "Move dimension label",
   "sketch.step.set": "Set {what}",
   "sketchPalette.dim.empty": "No dimensions yet.",
   "sketchPalette.dim.notEditable": "Not editable",

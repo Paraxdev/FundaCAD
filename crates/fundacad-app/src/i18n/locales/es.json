@@ -2672,6 +2672,7 @@
   "sketch.step.construction": "{on, select, yes {{name} de construcción} other {{name} normal}}",
   "sketch.step.dimension": "Acotar {name}",
   "sketch.step.drag": "Arrastrar punto del boceto",
+  "sketch.step.placeDim": "Mover etiqueta de cota",
   "sketch.step.set": "Establecer {what}",
   "sketchPalette.dim.empty": "Aún no hay cotas.",
   "sketchPalette.dim.notEditable": "No editable",
