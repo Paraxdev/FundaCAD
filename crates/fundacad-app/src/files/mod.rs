@@ -86,6 +86,11 @@ pub fn saves_in_place(path: Option<&Path>) -> bool {
 }
 
 /// `name` with the .funda extension, kept when it has it already.
+/// Where Save As opens: the document's own folder, else the Home folder it was started from.
+pub fn save_dir(path: Option<&Path>, folder: Option<&Path>) -> Option<PathBuf> {
+    path.and_then(Path::parent).filter(|d| !d.as_os_str().is_empty()).or(folder).map(Path::to_path_buf)
+}
+
 pub fn with_doc_ext(path: PathBuf) -> PathBuf {
     if saves_in_place(Some(&path)) {
         path
@@ -154,6 +159,8 @@ pub struct Files {
     checked: Option<u64>,
     /// A file opened with no Home picture, which gets one once its first build is on screen, still unchanged.
     unpictured: Option<PathBuf>,
+    /// The Home folder a new document was started from, where its first Save As opens.
+    save_folder: Option<PathBuf>,
 }
 
 impl Files {
@@ -168,6 +175,7 @@ impl Files {
             title: String::new(),
             checked: None,
             unpictured: None,
+            save_folder: None,
         }
     }
 
@@ -229,6 +237,7 @@ impl Files {
         self.path = path;
         self.checked = None;
         self.unpictured = None;
+        self.save_folder = None;
         self.refresh(window, cx);
     }
 
@@ -255,6 +264,7 @@ impl Files {
                 self.saved = None;
                 self.path = None;
                 self.checked = None;
+                self.save_folder = None;
                 self.refresh(window, cx);
                 true
             }
@@ -265,14 +275,15 @@ impl Files {
         }
     }
 
-    fn new_now(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.new_with(new_document(), window, cx)
+    fn new_now(&mut self, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.new_with(new_document(), folder, window, cx)
     }
 
-    fn new_with(&mut self, doc: Doc, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn new_with(&mut self, doc: Doc, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.viewport.update(cx, |v, cx| v.open_doc(doc, cx)) {
             Ok(()) => {
                 self.mark_saved(None, window, cx);
+                self.save_folder = folder;
                 true
             }
             Err(e) => {
@@ -309,7 +320,7 @@ pub fn start(files: &Entity<Files>, window: &mut Window, cx: &mut App) {
     files.update(cx, |f, cx| {
         let opened = path.is_some_and(|p| f.open_now(&p, window, cx));
         if !opened {
-            f.new_now(window, cx);
+            f.new_now(None, window, cx);
         }
     });
 }
@@ -340,10 +351,11 @@ pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWin
 }
 
 pub fn new(files: Entity<Files>, window: &mut Window, cx: &mut App) {
+    let folder = crate::home::shown_folder(cx);
     window
         .spawn(cx, async move |cx| {
             if may_discard(&files, t("document.discard.newDocument"), cx).await {
-                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_now(window, cx)), cx));
+                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_now(folder, window, cx)), cx));
             }
         })
         .detach();
@@ -351,10 +363,12 @@ pub fn new(files: Entity<Files>, window: &mut Window, cx: &mut App) {
 
 /// New, starting from `doc` instead of an empty document, as Home's examples do.
 pub fn new_from(files: Entity<Files>, doc: Doc, window: &mut Window, cx: &mut App) {
+    let folder = crate::home::shown_folder(cx);
     window
         .spawn(cx, async move |cx| {
             if may_discard(&files, t("document.discard.newDocument"), cx).await {
-                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_with(doc, window, cx)), cx));
+                let _ =
+                    cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_with(doc, folder, window, cx)), cx));
             }
         })
         .detach();
@@ -422,7 +436,10 @@ async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindow
                 .add_filter(t("files.filter.document"), &[DOC_EXT])
                 .set_file_name(format!("{name}.{DOC_EXT}"));
             if let Some(dir) = cx
-                .update(|_, cx| files.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+                .update(|_, cx| {
+                    let f = files.read(cx);
+                    save_dir(f.path.as_deref(), f.save_folder.as_deref())
+                })
                 .ok()
                 .flatten()
             {
