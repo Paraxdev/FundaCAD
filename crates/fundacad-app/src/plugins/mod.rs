@@ -2,6 +2,7 @@
 //! in the engine as before; its window side, Vue in FundaCAD 1, is a native module here behind the same manifest, so
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
+mod device_tick;
 pub(crate) mod extra_params;
 pub mod features;
 pub mod gamepad;
