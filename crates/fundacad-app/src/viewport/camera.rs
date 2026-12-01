@@ -193,6 +193,7 @@ impl Camera {
         2.0 * self.distance * half_tan() / height.max(1.0)
     }
 
+    #[cfg(test)]
     /// Pan so the point under the cursor follows it, for a viewport `height` logical pixels tall.
     pub fn pan(&mut self, delta: Vec2, height: f32) {
         let per_pixel = self.per_pixel(height);

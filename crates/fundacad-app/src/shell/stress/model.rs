@@ -150,6 +150,17 @@ impl Axis {
         }
     }
 
+    pub fn opposite(self) -> Axis {
+        match self {
+            Axis::NegZ => Axis::PosZ,
+            Axis::PosZ => Axis::NegZ,
+            Axis::PosX => Axis::NegX,
+            Axis::NegX => Axis::PosX,
+            Axis::PosY => Axis::NegY,
+            Axis::NegY => Axis::PosY,
+        }
+    }
+
     fn of(word: &str) -> Option<Axis> {
         Self::ALL.into_iter().find(|a| a.word() == word)
     }
@@ -183,7 +194,7 @@ impl Direction {
         }
     }
 
-    fn of(word: &str) -> Direction {
+    pub(super) fn of(word: &str) -> Direction {
         match word {
             "custom" => Direction::Custom,
             w => Axis::of(w).map_or(Direction::Into, Direction::Axis),

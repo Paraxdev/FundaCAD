@@ -19,7 +19,8 @@ impl Motion {
 
     /// Reseats `cam` onto the depth of a model `anchor`, as FundaCAD 1 does whatever is moving: a soft flight stops
     /// where it is, and an eased orbit or pan has its goal shifted by the same step along its own view axis, so
-    /// every frame left of it shows what it would have shown.
+    /// every frame left of it shows what it would have shown. A held orbit's resume pose shifts with it, as FundaCAD
+    /// 1's orbit channel turns on from the reseated pose, so its next frame does not undo the reseat.
     pub fn reseat_on(&mut self, cam: &mut Camera, anchor: Vec3) -> bool {
         self.adopt(cam);
         if self.locked() {
@@ -32,15 +33,21 @@ impl Motion {
         }
         let step = (to.target - cam.target).dot((cam.target - cam.eye()).normalize_or_zero());
         let grow = to.distance - cam.distance;
-        if let Some(goal) = &mut self.goal {
-            let fwd = (goal.target - goal.eye()).normalize_or_zero();
-            let distance = (goal.distance + grow).max(MIN_DISTANCE);
-            let step = if grow == 0.0 { step } else { step + (distance - goal.distance - grow) };
-            goal.target += fwd * step;
-            goal.distance = distance;
+        for pose in [&mut self.goal, &mut self.resume].into_iter().flatten() {
+            shift_seat(pose, step, grow);
         }
         *cam = to;
         self.shown = Some(cam.clone());
         true
     }
+}
+
+/// Moves `pose`'s target `step` along its own view axis and its distance by `grow`, the eye kept, as the reseat
+/// moved the camera's. A distance clamped at its least takes the rest of the step.
+pub fn shift_seat(pose: &mut Camera, step: f32, grow: f32) {
+    let fwd = (pose.target - pose.eye()).normalize_or_zero();
+    let distance = (pose.distance + grow).max(MIN_DISTANCE);
+    let step = if grow == 0.0 { step } else { step + (distance - pose.distance - grow) };
+    pose.target += fwd * step;
+    pose.distance = distance;
 }

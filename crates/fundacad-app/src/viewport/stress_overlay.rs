@@ -1,6 +1,7 @@
 //! FundaCAD 1's stress overlay: the analysed body's surface coloured by von Mises stress in its place, the body hidden
 //! meanwhile, drawn bent by `scale` times its displacement and swung between still and bent while it plays.
 
+pub mod arrow_drag;
 pub mod arrows;
 pub mod gpu;
 pub mod pick;
@@ -15,7 +16,7 @@ mod tests;
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::Context;
+use gpui::{Context, DispatchPhase, Entity, Hitbox, MouseButton, MouseMoveEvent, MouseUpEvent, Window};
 
 use super::Viewport;
 
@@ -261,6 +262,7 @@ pub struct StressView {
     arrows: Vec<arrows::LoadArrow>,
     pins: Vec<pins::PinAxis>,
     pub(super) rims: rim::Rims,
+    drags: arrow_drag::ArrowDrags,
 }
 
 impl StressView {
@@ -331,5 +333,34 @@ impl Viewport {
 
     pub(super) fn stress_draw(&self) -> Option<StressDraw> {
         self.stress.shown.as_ref().map(|s| StressDraw { mesh: s.mesh.clone(), scale: s.pose() as f32 })
+    }
+}
+
+/// A rim or arrow drag keeps on while the pointer is off the view, over a panel or out of the window, as FundaCAD 1's
+/// pointer capture, and ends on a release there. On the view its own handlers have it.
+pub(super) fn capture_drag(view: Entity<Viewport>, hitbox: Hitbox, window: &mut Window) {
+    let moved = (view.clone(), hitbox.clone());
+    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+        let (view, hitbox) = &moved;
+        if phase == DispatchPhase::Capture && !hitbox.is_hovered(window) {
+            view.update(cx, |v, cx| {
+                v.rim_drag_to(e, false, cx);
+                v.arrow_drag_to(e, false, cx);
+            });
+        }
+    });
+    window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+        if phase == DispatchPhase::Capture && e.button == MouseButton::Left && !hitbox.is_hovered(window) {
+            view.update(cx, |v, cx| {
+                v.rim_release(cx);
+                v.arrow_release(cx);
+            });
+        }
+    });
+}
+
+impl Viewport {
+    pub(super) fn stress_drag_held(&self) -> bool {
+        self.stress_rim_dragging() || self.stress_arrow_dragging()
     }
 }

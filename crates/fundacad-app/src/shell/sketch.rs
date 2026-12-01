@@ -122,7 +122,8 @@ impl Shell {
             };
         }
         let card = motion::glass_in("sketch-palette-in", card);
-        Some(div().flex_none().child(card).into_any_element())
+        let measure = super::value_popup::room::measure_box("palette", super::value_popup::room::Side::Right);
+        Some(div().flex_none().relative().child(card).child(measure).into_any_element())
     }
 }
 

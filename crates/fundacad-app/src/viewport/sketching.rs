@@ -36,6 +36,7 @@ const PROJECTED: u32 = 0xb07fe8;
 const PROJECTED_STALE: u32 = 0xd9a24d;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
+const PROJECT_HOVER: u32 = 0x33aaff;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
 
@@ -78,9 +79,6 @@ fn rgb_a(hex: u32, a: f32) -> Hsla {
     c.a = a;
     c
 }
-
-/// patternDrag.ts CENTRE_GRAB_PX.
-const CENTRE_GRAB_PX: f64 = 12.;
 
 impl Viewport {
     /// S: the next click on an origin plane or a flat face starts a sketch there.
@@ -315,7 +313,7 @@ impl Viewport {
             return true;
         }
         let ppm = self.px_per_mm();
-        if self.sketch.as_mut().is_some_and(|e| e.pattern_grab(p, CENTRE_GRAB_PX / ppm)) {
+        if self.sketch.as_mut().is_some_and(|e| e.pattern_grab(p, sketch::pattern::CENTRE_GRAB_PX / ppm)) {
             cx.notify();
             return true;
         }
@@ -588,11 +586,15 @@ impl Viewport {
 
     /// Where labels stay, in the window: the view clear of the floating cards beside it and the readouts below, the
     /// stretch FundaCAD 1's labels kept to.
-    fn label_area(&self) -> (DVec2, DVec2) {
+    fn label_area(&self) -> (DVec2, DVec2, annot::Cards) {
+        use crate::shell::value_popup::room::{boxes, Side};
         let (o, s) = (window_px(self.bounds.origin), window_px(self.bounds.size.into()));
-        use crate::shell::params::place::{LEFT_CLEAR as left, RIGHT_CLEAR as right};
         let bottom = f32::from(crate::shell::status::reach()) as f64;
-        (o + DVec2::new(left as f64, 0.), o + s - DVec2::new(right as f64, bottom))
+        let corners = |side| {
+            boxes(side).into_iter().map(|b| (window_px(b.origin), window_px(b.bottom_right()))).collect::<Vec<_>>()
+        };
+        let cards = annot::Cards { left: corners(Side::Left), right: corners(Side::Right) };
+        (o, o + s - DVec2::new(0., bottom), cards)
     }
 
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
@@ -605,7 +607,7 @@ impl Viewport {
         let mut taken: Vec<Rect> =
             self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
         let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
-        let (lo, hi) = self.label_area();
+        let (lo, hi, cards) = self.label_area();
         let mut out = Vec::new();
         for dim in e.dims(annot::STANDOFF_PX * mm_per_px) {
             let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}|"));
@@ -625,10 +627,10 @@ impl Viewport {
                 c = screen(drawn.label).unwrap_or(c);
             }
             let spot = c;
-            let held = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+            let held = annot::clamp_label(c, half, lo, hi, &cards, annot::LABEL_GAP);
             if held != spot {
                 c = annot::line_up(held, half, spot, &taken, annot::LABEL_GAP);
-                c = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+                c = annot::clamp_label(c, half, lo, hi, &cards, annot::LABEL_GAP);
             }
             let pill = Rect { c, half };
             taken.push(pill);
@@ -696,7 +698,7 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        if self.text_menu_close(cx) || self.text_cancel(cx) {
+        if self.text_form_open() && crate::ui::select::close_open(cx) || self.text_cancel(cx) {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };
@@ -901,6 +903,7 @@ impl Viewport {
 
     pub fn delete_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
         self.sketch_ui.lit.clear();
+        self.sketch_ui.glyph_hover = None;
         self.sketch_do(cx, |e| e.delete_constraint(i));
     }
 
@@ -1013,8 +1016,12 @@ impl Viewport {
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
         let shadow = t.float_shadow.clone();
+        let mut seen: Vec<usize> = Vec::new();
         for (g, s) in self.glyphs_on_screen() {
             let hovered = self.sketch_ui.glyph_hover == Some(g.index);
+            let nth = seen.iter().filter(|i| **i == g.index).count();
+            seen.push(g.index);
+            let id = glyphs::key(self.sketch.as_ref().and_then(|e| e.constraints.get(g.index)), g.index, nth);
             let (line, ink) = match g.state {
                 Some(relations::State::Conflict) => (error, error.mix(0.6, text)),
                 Some(relations::State::Over) => (warn, warn.mix(0.6, text)),
@@ -1023,7 +1030,7 @@ impl Viewport {
             let tip = SharedString::from(glyphs::title(g.state));
             layer = layer.child(
                 div()
-                    .id(("sketch-glyph", g.index))
+                    .id(ElementId::Name(id.into()))
                     .absolute()
                     .left(s.x - origin.x - px(GLYPH.0 / 2.))
                     .top(s.y - origin.y - px(GLYPH.1 / 2.))
@@ -1232,6 +1239,11 @@ impl Viewport {
             let color = if live { rgb(PREVIEW).into() } else { rgb(color_of(&id)).into() };
             for pts in polys {
                 line(&pts, &plane, 1.5, color, e.is_construction(&id), window);
+            }
+        }
+        if let Some((on, lines)) = self.project_hover_lines() {
+            for pts in lines {
+                line(&pts, &on, 3.0, rgb(PROJECT_HOVER).into(), false, window);
             }
         }
         if let Some(pts) = self.text_drag_rect() {

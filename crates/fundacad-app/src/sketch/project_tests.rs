@@ -120,3 +120,18 @@ fn the_shown_sketches_open_once_per_document() {
     d.insert("suppressed".into(), json!([b.clone()]));
     assert!(shown.editors(&d, &a).is_empty());
 }
+
+#[test]
+fn a_hovered_sketch_curve_draws_whole_and_closed() {
+    let mut e = editor();
+    e.entities.push(json!({"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0}));
+    e.entities.push(json!({"id": "r1", "type": "rectangle", "x": 50, "y": 0, "width": 10, "height": 4, "angle": 0}));
+    e.entities.push(json!({"type": "polygon", "id": "p", "x": 0, "y": 50, "radius": 10, "sides": 6, "angle": 0}));
+    e.resolve(true);
+    assert_eq!(e.shape_lines("l1"), vec![vec![glam::DVec2::ZERO, glam::DVec2::new(20., 0.)]]);
+    let rect = e.shape_lines("r1");
+    assert_eq!(rect[0].len(), 5);
+    assert_eq!(rect[0].first(), rect[0].last());
+    assert_eq!(e.shape_lines("p")[0].len(), 7);
+    assert!(e.shape_lines("gone").is_empty());
+}

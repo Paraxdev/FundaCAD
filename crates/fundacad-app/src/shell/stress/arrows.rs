@@ -8,7 +8,8 @@ use fundacad_client::Body;
 use glam::DVec3;
 use serde_json::Value;
 
-use super::model::{force_direction, LoadKind, Setup, GRAVITY_COLOR, LOAD_COLOR};
+use super::model::{force_direction, Axis, Direction, Load, LoadKind, Setup, GRAVITY_COLOR, LOAD_COLOR};
+use crate::viewport::stress_overlay::arrow_drag::{ArrowGrab, Snap};
 use crate::viewport::stress_overlay::arrows::{force_to_arrow_px, LoadArrow};
 
 // stressGlyphs.ts.
@@ -234,7 +235,33 @@ pub fn centre_of_mass(b: &Body) -> Option<DVec3> {
 }
 
 fn arrow(at: DVec3, dir: DVec3, px: f64, tip_at_root: bool, color: u32) -> LoadArrow {
-    LoadArrow { at: at.to_array(), dir: (dir + DVec3::ZERO).to_array(), px, tip_at_root, color }
+    LoadArrow { at: at.to_array(), dir: (dir + DVec3::ZERO).to_array(), px, tip_at_root, color, grab: None }
+}
+
+/// What a drag of a force's arrow snaps to, as stressGlyphs.ts: its own direction first, so a drag along the arrow only
+/// resizes it, then into the face, then the axes. A negative force's own direction is the way its arrow points, as
+/// panels.ts oppositeDirection names it.
+pub fn force_grab(l: &Load) -> Option<ArrowGrab> {
+    let snap = |d: Direction, dir: [f64; 3]| Snap { word: d.word(), dir };
+    let own = force_direction(l).ok()?;
+    let (direction, own) = if l.force < 0. {
+        let flipped = match l.direction {
+            Direction::Axis(a) => Direction::Axis(a.opposite()),
+            _ => Direction::Custom,
+        };
+        (flipped, own.map(|c| -c + 0.))
+    } else {
+        (l.direction, own)
+    };
+    let mut snaps = vec![snap(direction, own)];
+    if direction != Direction::Into {
+        let into = Load { direction: Direction::Into, ..l.clone() };
+        snaps.extend(force_direction(&into).ok().map(|d| snap(Direction::Into, d)));
+    }
+    let axes = Axis::ALL.into_iter().filter(|a| direction != Direction::Axis(*a));
+    snaps.extend(axes.map(|a| snap(Direction::Axis(a), a.vec())));
+    let force = if l.force.is_finite() { l.force.abs() } else { 0. };
+    Some(ArrowGrab { load: l.id, force, snaps })
 }
 
 /// The arrows of the study's loads and own weight on `body`, the analysed body as shown, none when it is hidden or
@@ -263,7 +290,11 @@ pub fn load_arrows(s: &Setup, body: Option<&Body>) -> Vec<LoadArrow> {
         let force = if l.force.is_finite() { l.force } else { 0. };
         // The sign is part of the direction, so the arrow points the way the load really pushes.
         let sign = if force < 0. { -1. } else { 1. };
-        out.push(arrow(at, DVec3::from_array(dir) * sign, force_to_arrow_px(force), false, LOAD_COLOR));
+        let grab = force_grab(l);
+        out.push(LoadArrow {
+            grab,
+            ..arrow(at, DVec3::from_array(dir) * sign, force_to_arrow_px(force), false, LOAD_COLOR)
+        });
     }
     if s.gravity.on {
         // FundaCAD 1 leaves the moment undivided when the volume is nil, which lands the arrow near the origin.

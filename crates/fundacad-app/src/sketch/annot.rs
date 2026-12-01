@@ -256,11 +256,21 @@ pub const LABEL_GAP: f64 = 6.;
 /// A leader shorter than this, in px, is left out.
 const LEADER_MIN_PX: f64 = 6.;
 
-/// clampLabel: where a label centred at `c` is drawn, inside the box `lo` to `hi` with `gap` to spare. When the box
-/// is narrower than the label, the left and top edges win.
-pub fn clamp_label(c: DVec2, half: DVec2, lo: DVec2, hi: DVec2, gap: f64) -> DVec2 {
-    let (a, b) = (lo + half + gap, hi - half - gap);
-    DVec2::new(c.x.min(b.x).max(a.x), c.y.min(b.y).max(a.y))
+/// The floating cards beside the view, each as its top left and bottom right corner in window px.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cards {
+    pub left: Vec<(DVec2, DVec2)>,
+    pub right: Vec<(DVec2, DVec2)>,
+}
+
+/// clampLabel: where a label centred at `c` is drawn, inside the box `lo` to `hi` and clear of the `cards` in its row,
+/// with `gap` to spare. When the room is narrower than the label, the left and top edges win.
+pub fn clamp_label(c: DVec2, half: DVec2, lo: DVec2, hi: DVec2, cards: &Cards, gap: f64) -> DVec2 {
+    let y = c.y.min(hi.y - half.y - gap).max(lo.y + half.y + gap);
+    let in_row = |(a, b): &&(DVec2, DVec2)| b.x > a.x && b.y > a.y && b.y > y - half.y && a.y < y + half.y;
+    let left = cards.left.iter().filter(in_row).fold(lo.x + gap, |l, (_, b)| l.max(b.x + gap));
+    let right = cards.right.iter().filter(in_row).fold(hi.x - gap, |r, (a, _)| r.min(a.x - gap));
+    DVec2::new(c.x.min(right - half.x).max(left + half.x), y)
 }
 
 /// layoutLabels' JOIN: a label held less than this far, in px, from its spot is not on an edge.
