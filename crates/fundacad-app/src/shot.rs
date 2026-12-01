@@ -1,5 +1,6 @@
 //! FUNDA_SHOT=<file.png> saves the window after FUNDA_SHOT_AFTER_MS (3000 by default), then quits. FUNDA_SHOT_RUN
 //! runs steps halfway there, split by `;`, see `run_step` for the step forms. FUNDA_SHOT_SIZE sets the window size.
+//! FUNDA_KIT=<page> opens the UI kit gallery (ui/gallery.rs) as the window in place of the app.
 
 use std::time::Duration;
 

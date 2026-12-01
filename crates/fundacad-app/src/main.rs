@@ -75,6 +75,13 @@ fn main() {
             focus: !shot::active(),
             ..Default::default()
         };
+        #[cfg(feature = "shot")]
+        if let Some(page) = ui::gallery::page() {
+            let (window, _) =
+                gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| ui::gallery::Gallery { page }))
+                    .expect("open the kit gallery");
+            return shot::arm(window, cx);
+        }
         let (_window, _) = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
             let viewport = cx.new(|_| viewport::Viewport::new());
