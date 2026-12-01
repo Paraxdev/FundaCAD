@@ -18,6 +18,7 @@ members = [
     "crates/fundacad-format",
     "crates/fundacad-protocol",
     "crates/fundacad-sketch",
+    "crates/fundacad-spnav",
 ]
 exclude = ["third_party/opencascade-rs", "crates/fundacad-app", "third_party/gpui"]
 

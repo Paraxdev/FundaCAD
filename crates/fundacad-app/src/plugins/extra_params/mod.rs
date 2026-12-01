@@ -22,8 +22,11 @@ use model::{Control, Row};
 
 pub const ID: &str = "FundaCAD.ExtraParameters";
 
-pub const NATIVE: Native =
-    Native { manifest: include_str!("../../../../../plugins/FundaCAD.ExtraParameters/manifest.json"), install };
+pub const NATIVE: Native = Native {
+    manifest: include_str!("../../../../../plugins/FundaCAD.ExtraParameters/manifest.json"),
+    install,
+    settings: None,
+};
 
 pub struct Tune {
     viewport: Entity<Viewport>,

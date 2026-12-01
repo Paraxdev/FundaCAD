@@ -1,10 +1,11 @@
 //! The radial menu's mouse trigger, FundaCAD 1's "gesture" pointer binding: a right press with the trigger's
 //! modifiers held that travels opens the ring at the press point, and the release picks. A still press stays the
-//! right click menu, a right drag without the modifiers stays an orbit.
+//! right click menu, a right drag without the modifiers stays an orbit. The middle button can hold it too.
 
 use gpui::*;
 
-use super::Viewport;
+use super::{Nav, Viewport};
+use crate::plugins::navigation::table::Does;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CanvasGesture {
@@ -16,14 +17,23 @@ pub enum CanvasGesture {
 impl EventEmitter<CanvasGesture> for Viewport {}
 
 impl Viewport {
-    /// A right press, true when it is the radial trigger's and must not orbit.
-    pub(super) fn right_down(&mut self, e: &MouseDownEvent) -> bool {
-        let gesture = crate::prefs::radial::gesture_now(&e.modifiers);
-        match gesture {
-            true => self.right.down_gesture(e.position),
-            false => self.right.down(e.position),
+    /// A right, middle or Alt left press, as the Mouse and keys table reads it. True when it took the press, an
+    /// orbit, pan, zoom or the radial trigger, so the left button must not also pick.
+    pub(super) fn nav_down(&mut self, button: MouseButton, e: &MouseDownEvent) -> bool {
+        let does = crate::plugins::navigation::press(button, &e.modifiers);
+        match does {
+            Some(Does::Gesture) => self.right.down_gesture(e.position),
+            _ if button == MouseButton::Right => self.right.down(e.position),
+            _ => {}
         }
-        gesture
+        let kind = match does {
+            None | Some(Does::Gesture) => return does.is_some(),
+            Some(Does::Orbit) => Nav::Orbit,
+            Some(Does::Pan) => Nav::Pan,
+            Some(Does::Zoom) => Nav::Zoom,
+        };
+        self.nav_press(kind, e.position, button);
+        true
     }
 
     /// Takes the move while a trigger press is held.
@@ -31,7 +41,7 @@ impl Viewport {
         if !self.right.gesture_held() {
             return false;
         }
-        if e.pressed_button != Some(MouseButton::Right) {
+        if !matches!(e.pressed_button, Some(MouseButton::Right | MouseButton::Middle)) {
             self.right = Default::default();
             return false;
         }
