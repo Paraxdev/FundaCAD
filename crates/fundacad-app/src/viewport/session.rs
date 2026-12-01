@@ -86,6 +86,7 @@ impl Viewport {
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
         self.gizmo_reset();
         self.hover = None;
+        self.blend_ghosts_rescan();
         cx.notify();
         Ok(())
     }
@@ -111,6 +112,7 @@ impl Viewport {
             }
         }
         self.picking.revision += 1;
+        self.blend_ghosts_rescan();
         cx.notify();
         Some(out)
     }
@@ -274,7 +276,7 @@ impl Viewport {
         self.light_target(self.picking.held_target, cx);
     }
 
-    fn drop_held(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn drop_held(&mut self, cx: &mut Context<Self>) {
         self.picking.held_target = None;
         self.light(None, cx);
     }

@@ -633,6 +633,7 @@
   "files.unreadable.versionDamaged": "die Formatversion ist beschädigt",
   "files.writeFailed": "{path} konnte nicht geschrieben werden: {error}",
   "fillet.addEdge": "Kante hinzufügen",
+  "fillet.addPrompt": "Klicken Sie auf eine Kante in der Ansicht, um sie {kind, select, chamfer {der Fase} other {der Verrundung}} hinzuzufügen",
   "fillet.includeTangent": "Tangentiale Kanten einbeziehen",
   "fillet.profile.chipTip": "{name}. Zum Ändern seitlich ziehen oder scrollen, Klick für Vorgaben",
   "fillet.profile.endChord": "Sehne",

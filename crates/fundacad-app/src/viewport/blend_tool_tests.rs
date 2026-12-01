@@ -60,3 +60,72 @@ fn a_flip_of_a_saved_blend_keeps_the_edit_label() {
     assert_eq!(r.label, "edges of Fillet 1");
     assert_eq!(tools::feature(&d, "f2").unwrap()["type"], "chamfer");
 }
+
+fn edge_pick(x: f32) -> Pick {
+    Pick::Edge { body: "f1".into(), edge: 0, mid: [x, 0., 10.], dir: Some([0., 1., 0.]) }
+}
+
+fn sel(x: f32) -> Value {
+    edge_pick(x).selector().unwrap()
+}
+
+fn line_at(x: f32) -> Vec<Vec3> {
+    vec![Vec3::new(x, -5., 10.), Vec3::new(x, 5., 10.)]
+}
+
+#[test]
+fn a_click_on_an_edge_not_held_adds_it_and_one_on_a_held_edge_drops_it() {
+    let (mut r, mut d) = blend_run(vec![edge_at(1.), edge_at(2.)]);
+    let entries = tools::entries(&d, "f2", "edges");
+    let (pick, line) = (edge_pick(3.), line_at(3.));
+    let t = toggle(&entries, &[None, None], Some(Clicked { pick: &pick, line: &line, px: 2. }));
+    assert_eq!(t, Toggle::Add(sel(3.)));
+    apply(&mut r, &mut d, t).unwrap();
+    assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.), edge_at(2.), sel(3.)]);
+    let entries = tools::entries(&d, "f2", "edges");
+    let (pick, line) = (edge_pick(2.), line_at(2.));
+    let t = toggle(&entries, &[None, None, None], Some(Clicked { pick: &pick, line: &line, px: 2. }));
+    assert_eq!(t, Toggle::Drop(1));
+    apply(&mut r, &mut d, t).unwrap();
+    assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.), sel(3.)]);
+    assert_eq!(r.arm, None);
+}
+
+#[test]
+fn a_click_off_every_edge_keeps_the_tool_and_its_members() {
+    let (mut r, mut d) = blend_run(vec![edge_at(1.)]);
+    let entries = tools::entries(&d, "f2", "edges");
+    let t = toggle(&entries, &[Some(40.)], None);
+    assert_eq!(t, Toggle::Keep);
+    apply(&mut r, &mut d, t).unwrap();
+    assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.)]);
+    assert!(r.missing(&d).is_none());
+}
+
+#[test]
+fn a_members_line_in_reach_drops_it_unless_a_model_edge_is_clearly_nearer() {
+    let entries = vec![edge_at(1.), edge_at(2.)];
+    let (pick, line) = (edge_pick(7.), line_at(7.));
+    let near = |px| Some(Clicked { pick: &pick, line: &line, px });
+    assert_eq!(toggle(&entries, &[Some(9.), Some(4.)], None), Toggle::Drop(1));
+    assert_eq!(toggle(&entries, &[Some(15.), Some(14.)], None), Toggle::Keep);
+    assert_eq!(toggle(&entries, &[Some(8.), None], near(3.)), Toggle::Drop(0));
+    assert_eq!(toggle(&entries, &[Some(10.), None], near(3.)), Toggle::Add(sel(7.)));
+}
+
+#[test]
+fn the_last_member_toggled_off_arms_the_edge_pick() {
+    let (mut r, mut d) = blend_run(vec![edge_at(1.)]);
+    apply(&mut r, &mut d, Toggle::Drop(0)).unwrap();
+    assert!(tools::entries(&d, "f2", "edges").is_empty());
+    assert_eq!(r.arm, Some(EDGES));
+}
+
+#[test]
+fn the_screen_distance_runs_to_the_nearest_segment_and_skips_points_behind_the_camera() {
+    let flat = |p: Vec3| (p.z >= 0.).then(|| Vec2::new(p.x, p.y));
+    let line = [Vec3::new(0., 0., 0.), Vec3::new(10., 0., 0.), Vec3::new(10., 10., -1.)];
+    assert_eq!(screen_distance(&line, flat, Vec2::new(5., 3.)), 3.);
+    assert_eq!(screen_distance(&line, flat, Vec2::new(13., 4.)), 5.);
+    assert_eq!(screen_distance(&line[2..], flat, Vec2::ZERO), f32::INFINITY);
+}
