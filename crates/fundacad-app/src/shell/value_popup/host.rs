@@ -25,7 +25,8 @@ thread_local! {
 
 /// A click on the view that commits the popup tool enters what its fields hold first, as the tick does.
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
-    cx.subscribe_in(viewport, window, |this, _, _: &PopupCommit, window, cx| this.popup_commit(window, cx)).detach();
+    cx.subscribe_in(viewport, window, |this, _, _: &PopupCommit, window, cx| this.popup_commit(false, window, cx))
+        .detach();
 }
 
 /// The running feature's type when it takes the popup.
@@ -52,9 +53,9 @@ impl Shell {
             return None;
         }
         let id = run.feature.clone();
-        let at = v.popup_spot();
+        let (at, beside) = (v.popup_spot(), v.popup_beside());
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &id, cx)).unwrap_or_default();
-        let mut popup = ValuePopup::new(format!("tool:{id}")).at(at);
+        let mut popup = ValuePopup::new(format!("tool:{id}")).at(at).beside(beside);
         let mut keys = Vec::new();
         for s in fields {
             let Some(n) = rows.iter().find_map(|r| match r {
@@ -122,7 +123,7 @@ impl Shell {
             window,
             cx,
             move |window, cx| {
-                let _ = ok.update(cx, |s, cx| s.popup_commit(window, cx));
+                let _ = ok.update(cx, |s, cx| s.popup_commit(true, window, cx));
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |s, cx| s.popup_cancel(cx));
@@ -130,13 +131,22 @@ impl Shell {
         ))
     }
 
-    /// Commits what each field holds, then the tool, unless a value was refused.
-    fn popup_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Commits what each field holds, then the tool, unless a value was refused. An Enter or the tick that gave a
+    /// body move a value keeps it running, as moveTool.ts settleTyped reopens.
+    fn popup_commit(&mut self, step: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, keys)) = self.popup_parts(cx) else { return };
+        let before = self.viewport.read(cx).doc().cloned();
         for key in &keys {
             self.commit(key, window, cx);
         }
         if keys.iter().any(|k| self.inspector_problem(k).is_some()) {
+            return cx.notify();
+        }
+        if step && self.viewport.update(cx, |v, _| v.move_entered(before.as_ref())) {
+            self.sync(window, cx);
+            for key in &keys {
+                self.popup_reset(key, window, cx);
+            }
             return cx.notify();
         }
         self.viewport.update(cx, |v, cx| v.finish(true, cx));
@@ -207,7 +217,7 @@ impl Shell {
         match popup.key(ks, window, cx) {
             Some(Act::Walked) => true,
             Some(Act::Commit) => {
-                self.popup_commit(window, cx);
+                self.popup_commit(true, window, cx);
                 true
             }
             Some(Act::Cancel) => {
