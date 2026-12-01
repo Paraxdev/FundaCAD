@@ -1,15 +1,19 @@
 //! FundaCAD 1's probe and placing in panels.ts: "Read a point" and its pins on the coloured body, the weakest spot's
 //! pin, and spots placed on the body by a click for supports and loads.
 
+use std::sync::Arc;
+
+use fundacad_client::Body;
 use serde_json::{json, Value};
 
-use super::arrows::force_arrows;
+use super::arrows::load_arrows;
 use super::model::{defaults, Setup, LOAD_COLOR};
 use super::verdict::{probe_label, weak_spot_label};
 use super::view::Colours;
 use super::{StressPanel, Target};
 use crate::shell::view_controls::units::unit;
 use crate::viewport::scene::bodies_box;
+use crate::viewport::stress_overlay::arrows::LoadArrow;
 use crate::viewport::stress_overlay::pick::{reading, Reading, SurfacePoint};
 use crate::viewport::stress_overlay::probe::{Event, Mark, Mode, Spot};
 use crate::viewport::stress_overlay::round_sig;
@@ -91,6 +95,26 @@ pub fn spot_owners(s: &Setup) -> Vec<(Target, usize)> {
     placed(s).into_iter().map(|p| (p.0, p.1)).collect()
 }
 
+/// The analysed body among the bodies `shown`, which the spots, their rims and the arrows stand on. None while it is
+/// hidden or gone, which hides them all as panels.ts glyphModel does.
+pub fn analysed(s: &Setup, shown: Vec<Arc<Body>>) -> Option<Arc<Body>> {
+    let id = s.body.as_deref()?;
+    shown.into_iter().find(|b| b.id == id)
+}
+
+/// The load arrows on `body` as the model last built it, worked out again only when the setup or the body changes, as
+/// the view's every redraw asks for them.
+pub fn arrows_of(cache: &mut Option<(Setup, Arc<Body>, Vec<LoadArrow>)>, s: &Setup, body: Arc<Body>) -> Vec<LoadArrow> {
+    if let Some((setup, on, arrows)) = cache {
+        if setup == s && Arc::ptr_eq(on, &body) {
+            return arrows.clone();
+        }
+    }
+    let arrows = load_arrows(s, Some(&body));
+    *cache = Some((s.clone(), body, arrows.clone()));
+    arrows
+}
+
 impl StressPanel {
     /// Whether the weakest spot's pin is in the view, which the verdict then points at.
     pub(super) fn weak_marked(&self) -> bool {
@@ -119,11 +143,10 @@ impl StressPanel {
                 marks.push(Mark { at, label: weak_spot_label(sf), weak: true });
             }
         }
-        let spots = setup.filter(|_| self.open).map(spot_rings).unwrap_or_default();
-        let arrows = setup.filter(|_| self.open).map_or_else(Vec::new, |s| {
-            let shown = self.viewport.read(cx).shown_bodies();
-            force_arrows(s, s.body.as_deref().and_then(|id| shown.iter().find(|b| b.id == id)).map(|b| &**b))
-        });
+        let shown =
+            setup.filter(|_| self.open).and_then(|s| Some((s, analysed(s, self.viewport.read(cx).shown_bodies())?)));
+        let spots = shown.as_ref().map(|(s, _)| spot_rings(s)).unwrap_or_default();
+        let arrows = shown.map_or_else(Vec::new, |(s, body)| arrows_of(&mut self.arrows_for, s, body));
         self.viewport.update(cx, |v, cx| {
             v.set_stress_mode(mode, label, cx);
             v.set_stress_marks(marks, cx);
