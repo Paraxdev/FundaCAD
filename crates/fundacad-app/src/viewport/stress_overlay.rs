@@ -4,6 +4,7 @@
 pub mod arrows;
 pub mod gpu;
 pub mod pick;
+pub mod pins;
 pub mod probe;
 pub mod refine;
 pub mod rim;
@@ -258,6 +259,7 @@ pub struct StressView {
     shown: Option<Shown>,
     pub(super) probe: probe::Probing,
     arrows: Vec<arrows::LoadArrow>,
+    pins: Vec<pins::PinAxis>,
     pub(super) rims: rim::Rims,
 }
 
