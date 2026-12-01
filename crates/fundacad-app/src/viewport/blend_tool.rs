@@ -34,26 +34,13 @@ impl Viewport {
 
     /// Tab: the running blend becomes the other treatment, and the step OK records is named for it.
     pub fn flip_treatment(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let (tool, doc) = (self.tool.as_ref().ok_or("no tool runs")?, self.doc().ok_or("no document")?);
-        let id = tool.feature.clone();
-        let f = tools::feature(doc, &id).ok_or("the tool's feature is gone")?;
-        let (next, aside) = treatment::flip(f, tool.aside.as_ref())?;
-        let edit = move |r: &mut tools::run::Run, d: &mut tools::Doc| {
-            tools::replace(d, &id, next)?;
-            r.aside = Some(aside);
-            r.label = tr!("step.label.add", step = crate::timeline::labels::name_of(d, &id));
-            Ok(())
-        };
-        self.run_edit(edit, cx).unwrap_or(Ok(()))
+        self.tool.as_ref().ok_or("no tool runs")?;
+        self.run_edit(flip_run, cx).unwrap_or(Ok(()))
     }
 
     /// The card's remove button on edge `i`.
     pub fn drop_blend_edge(&mut self, i: usize, cx: &mut Context<Self>) {
-        let edit = |r: &mut tools::run::Run, d: &mut tools::Doc| {
-            let Some(entry) = tools::entries(d, &r.feature, "edges").into_iter().nth(i) else { return Ok(()) };
-            tools::set_target(d, &r.feature, "edges", entry, true, true)
-        };
-        if let Some(Err(why)) = self.run_edit(edit, cx) {
+        if let Some(Err(why)) = self.run_edit(|r, d| drop_edge(r, d, i), cx) {
             self.say(why, cx);
         }
     }
@@ -63,3 +50,30 @@ impl Viewport {
         self.offer_arm(EDGES, cx);
     }
 }
+
+/// The run's blend as the other treatment. A new one's step is named for it, an existing one's keeps its edit label.
+fn flip_run(r: &mut tools::run::Run, d: &mut tools::Doc) -> Result<(), String> {
+    let f = tools::feature(d, &r.feature).ok_or("the tool's feature is gone")?;
+    let (next, aside) = treatment::flip(f, r.aside.as_ref())?;
+    tools::replace(d, &r.feature, next)?;
+    r.aside = Some(aside);
+    if tools::feature(&r.before, &r.feature).is_none() {
+        r.label = tr!("step.label.add", step = crate::timeline::labels::name_of(d, &r.feature));
+    }
+    Ok(())
+}
+
+/// Drops edge `i`. The last one gone, clicks on the model pick edges again, as FC1's tool with no members says
+/// "Click an edge" and takes the next click, since the card that holds Add edge hides with no edges.
+fn drop_edge(r: &mut tools::run::Run, d: &mut tools::Doc, i: usize) -> Result<(), String> {
+    let Some(entry) = tools::entries(d, &r.feature, "edges").into_iter().nth(i) else { return Ok(()) };
+    tools::set_target(d, &r.feature, "edges", entry, true, true)?;
+    if tools::entries(d, &r.feature, "edges").is_empty() {
+        r.set_arm(d, Some(EDGES));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "blend_tool_tests.rs"]
+mod tests;
