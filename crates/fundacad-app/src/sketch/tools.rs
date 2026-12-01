@@ -447,13 +447,19 @@ impl Editor {
 
     /// The selected shapes a transform moves: projected ones stay, a fixed reference, with FundaCAD 1's notice.
     fn movable(&mut self) -> Vec<String> {
-        let ids = self.selected_bases();
-        let projected: Vec<bool> =
-            ids.iter().map(|id| matches!(self.solved_of(id), Some(Entity::Projected { .. }))).collect();
-        if projected.contains(&true) {
+        let ids = self.movable_ids();
+        if ids.len() < self.selected_bases().len() {
             self.notice = Some(t("sketch.projectedFixed"));
         }
-        ids.into_iter().zip(projected).filter(|(_, p)| !p).map(|(id, _)| id).collect()
+        ids
+    }
+
+    /// The selected shapes a transform moves or previews, without the projected ones.
+    pub fn movable_ids(&self) -> Vec<String> {
+        self.selected_bases()
+            .into_iter()
+            .filter(|id| !matches!(self.solved_of(id), Some(Entity::Projected { .. })))
+            .collect()
     }
 
     /// The live offset side and distance under the cursor, unless a typed value owns them.
@@ -783,7 +789,7 @@ impl Editor {
         }
         if matches!(self.tool, Tool::Rotate | Tool::Scale) {
             return self
-                .selected_bases()
+                .movable_ids()
                 .iter()
                 .filter_map(|id| self.shape(id))
                 .filter_map(|s| self.transformed(&s))
@@ -795,7 +801,7 @@ impl Editor {
             };
             let d = to.p - from.p;
             return self
-                .selected_bases()
+                .movable_ids()
                 .iter()
                 .filter_map(|id| self.shape(id))
                 .map(|s| modify::translate(&s, d))

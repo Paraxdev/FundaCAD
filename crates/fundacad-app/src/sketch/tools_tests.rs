@@ -424,3 +424,26 @@ fn scale_reads_a_polygon_radius_parameter_instead_of_dropping_it() {
     assert!(e.entry_key("enter", None).is_some());
     assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["radius"].as_f64()), (Some(4.0), Some(3.0)));
 }
+
+#[test]
+fn transform_previews_leave_projected_shapes_where_they_are() {
+    let mut e = editor(json!([
+        {"id": "p1", "type": "projected", "source": {"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 0, 0]}},
+            "curve": {"kind": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0}},
+        {"id": "l2", "type": "line", "x1": 5, "y1": -5, "x2": 5, "y2": 5}
+    ]));
+    e.selected = vec!["p1".into(), "l2".into()];
+    e.arm(Tool::Rotate);
+    e.click(p(0.0, 0.0), PPM);
+    for c in ["9", "0"] {
+        e.entry_key(c, Some(c));
+    }
+    let shown = e.modify_preview();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["type"], "line");
+    e.entry_key("escape", None);
+    e.arm(Tool::Move);
+    e.click(p(0.0, 0.0), PPM);
+    e.hover(p(3.0, 0.0), PPM);
+    assert!(e.modify_preview().iter().all(|s| s["type"] == "line"));
+}
