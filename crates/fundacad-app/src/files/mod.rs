@@ -162,6 +162,8 @@ pub struct Files {
     unpictured: Option<(PathBuf, Option<crate::home::thumbs::Stamp>)>,
     /// The Home folder a new document was started from, where its first Save As opens.
     save_folder: Option<PathBuf>,
+    /// The name a copy opened at a version goes by until it is saved.
+    copy_name: Option<SharedString>,
 }
 
 impl Files {
@@ -177,11 +179,26 @@ impl Files {
             checked: None,
             unpictured: None,
             save_folder: None,
+            copy_name: None,
         }
     }
 
     pub fn name(&self) -> SharedString {
-        shown_name(self.path.as_deref())
+        match (&self.path, &self.copy_name) {
+            (None, Some(name)) => name.clone(),
+            _ => shown_name(self.path.as_deref()),
+        }
+    }
+
+    /// The open document is the file at `path`, however its slashes are spelled.
+    pub fn is_at(&self, path: &Path) -> bool {
+        use crate::home::thumbs::spelled;
+        self.path.as_deref().is_some_and(|p| spelled(p) == spelled(path))
+    }
+
+    /// The open document's versions, read live since it may hold ones its file does not, None for another file.
+    pub fn live_versions(&self, path: &Path, cx: &App) -> Option<crate::home::versions::Summary> {
+        self.is_at(path).then(|| self.viewport.read(cx).doc().map(crate::home::versions::live_summary)).flatten()
     }
 
     pub fn dirty(&self) -> bool {
@@ -242,6 +259,7 @@ impl Files {
         self.checked = None;
         self.unpictured = None;
         self.save_folder = None;
+        self.copy_name = None;
         self.refresh(window, cx);
     }
 
@@ -269,11 +287,64 @@ impl Files {
                 self.path = None;
                 self.checked = None;
                 self.save_folder = None;
+                self.copy_name = None;
                 self.refresh(window, cx);
                 true
             }
             Err(e) => {
                 overlay::toast(cx, Toast::error(tr!("files.recoverFailed", error = e)));
+                false
+            }
+        }
+    }
+
+    /// Brings version `id` back into the open document as one undo step, the file unchanged until Save. A copy also
+    /// drops the path, so Save asks where and the original stays as it is.
+    fn restore_version(&mut self, id: &str, copy: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use crate::home::versions;
+        let message = self.viewport.read(cx).doc().map(|d| versions::message_of(d, id)).unwrap_or_default();
+        let shown = if message.trim().is_empty() { t("home.versions.untitled") } else { message.clone() };
+        let label = tr!("home.versions.restoreLabel", version = &shown);
+        let at = id.to_string();
+        match self.viewport.update(cx, |v, cx| v.edit_step(None, Some(label), move |d| versions::restore(d, &at), cx)) {
+            Ok(_) => {
+                if copy {
+                    let name = self.path.as_deref().map(|p| versions::copy_name(p, &message));
+                    self.save_folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+                    self.path = None;
+                    self.saved = None;
+                    self.checked = None;
+                    self.unpictured = None;
+                    self.copy_name = name.map(Into::into);
+                    self.refresh(window, cx);
+                }
+                true
+            }
+            Err(e) => {
+                overlay::toast(cx, Toast::error(tr!("versions.toast.restoreFailed", name = &shown, detail = e)));
+                false
+            }
+        }
+    }
+
+    /// Moves the open document onto branch `name`, kept as it is when it is on that branch already, since what it
+    /// holds may be newer than the branch's last version.
+    fn switch_branch(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        use crate::home::versions;
+        let Some(doc) = self.viewport.read(cx).doc() else { return false };
+        if versions::current_branch(doc) == name {
+            return true;
+        }
+        let label = tr!("versions.toast.onBranch", name = name);
+        let to = name.to_string();
+        match self
+            .viewport
+            .update(cx, |v, cx| v.edit_step(None, Some(label), move |d| versions::switch_branch(d, &to), cx))
+        {
+            Ok(_) => true,
+            Err(e) => {
+                log::warn!("could not switch to branch {name}: {e}");
+                overlay::toast(cx, Toast::error(t("versions.toast.branchFailed")));
                 false
             }
         }
@@ -415,6 +486,53 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
         .spawn(cx, async move |cx| {
             if may_discard(&files, tr!("document.discard.open", name = &name), cx).await {
                 let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.open_now(&path, window, cx)), cx));
+            }
+        })
+        .detach();
+}
+
+/// The document at `path` on screen for a version to come back into: the open one as it is, unsaved versions and
+/// all, or opened from disk after the usual question. A sketch or tool at work on the open one holds it back.
+async fn reach(files: &Entity<Files>, path: &Path, copy: bool, cx: &mut AsyncWindowContext) -> bool {
+    let Ok((here, busy)) = cx.update(|_, cx| {
+        let f = files.read(cx);
+        (f.is_at(path), f.viewport.read(cx).busy())
+    }) else {
+        return false;
+    };
+    if here && busy {
+        let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(t("document.version.finishFirst"))));
+        return false;
+    }
+    if here {
+        return !copy || may_discard(files, t("document.discard.openCopy"), cx).await;
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if !may_discard(files, tr!("document.discard.open", name = &name), cx).await {
+        return false;
+    }
+    cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(path, window, cx))).unwrap_or(false)
+}
+
+/// Home's Restore and Open copy, FundaCAD 1's `openAtVersion`.
+pub fn open_at_version(files: Entity<Files>, path: PathBuf, id: String, copy: bool, window: &mut Window, cx: &mut App) {
+    window
+        .spawn(cx, async move |cx| {
+            if reach(&files, &path, copy, cx).await {
+                let _ = cx.update(|window, cx| {
+                    opened(files.update(cx, |f, cx| f.restore_version(&id, copy, window, cx)), cx)
+                });
+            }
+        })
+        .detach();
+}
+
+/// Home's Open on a branch, FundaCAD 1's `openOnBranch`.
+pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window: &mut Window, cx: &mut App) {
+    window
+        .spawn(cx, async move |cx| {
+            if reach(&files, &path, false, cx).await {
+                let _ = cx.update(|_, cx| opened(files.update(cx, |f, cx| f.switch_branch(&name, cx)), cx));
             }
         })
         .detach();
