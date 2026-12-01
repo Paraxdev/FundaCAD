@@ -3151,6 +3151,7 @@
   "tool.fillet.paramKind": "{field, select, distance {距離} other {半径}}はパラメーター \"{name}\" で駆動されているため、ここで{kind, select, chamfer {面取り} other {フィレット}}に変えることはできません",
   "tool.fillet.pickEdge": "エッジをクリックして{kind, select, chamfer {面取り} other {フィレット}}を作成 · Ctrl+クリックでチェーン · Shift+クリックで1本だけ · または面を選択",
   "tool.fillet.pickEdgeEsc": "エッジをクリック · Esc",
+  "tool.fillet.popup": "{kind}、{n, plural, =1 {1 本} other {# 本}}のエッジ · ドラッグするか{field, select, distance {距離} other {半径}}を入力{profile, select, yes { · プロファイル {value}} other {}}{param, select, yes { · パラメーター \"{name}\" を設定} other {}} · Tab · Enter · Esc",
   "tool.fillet.rebased": "{way, select, undo {元に戻す} other {やり直す}}により、{kind, select, chamfer {面取り} other {フィレット}}から{n, plural, =1 {1 本} other {# 本}}のエッジが外れました",
   "tool.fillet.refusedThen": "{reason} · {then} · Esc",
   "tool.fillet.rollingBack": "編集のためロールバックしています…",

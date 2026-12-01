@@ -1,5 +1,6 @@
 mod area;
 mod blend;
+pub mod blend_tool;
 mod blur;
 mod camera;
 mod choice;

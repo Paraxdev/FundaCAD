@@ -3151,6 +3151,7 @@
   "tool.fillet.paramKind": "{field, select, distance {Der Abstand} other {Der Radius}} wird vom Parameter \"{name}\" gesteuert, daher kann er hier keine {kind, select, chamfer {Fase} other {Verrundung}} werden",
   "tool.fillet.pickEdge": "Klicken Sie auf eine Kante zum {kind, select, chamfer {Anfasen} other {Verrunden}} · Ctrl+Klick wählt eine Kette · Shift+Klick eine einzelne · oder wählen Sie eine Fläche",
   "tool.fillet.pickEdgeEsc": "Klicken Sie auf eine Kante · Esc",
+  "tool.fillet.popup": "{kind}, {n, plural, one {# Kante} other {# Kanten}} · ziehen oder {field, select, distance {einen Abstand} other {einen Radius}} eingeben{profile, select, yes { · Profil {value}} other {}}{param, select, yes { · setzt den Parameter \"{name}\"} other {}} · Tab · Enter · Esc",
   "tool.fillet.rebased": "{way, select, undo {Rückgängig} other {Wiederholen}} hat {n, plural, one {# Kante} other {# Kanten}} aus {kind, select, chamfer {der Fase} other {der Verrundung}} entfernt",
   "tool.fillet.refusedThen": "{reason} · {then} · Esc",
   "tool.fillet.rollingBack": "Zum Bearbeiten wird zurückgerollt …",

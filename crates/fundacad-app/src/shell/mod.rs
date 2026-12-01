@@ -1,5 +1,6 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
+mod blend_panel;
 mod canvas_menu;
 mod geometry;
 mod history;
@@ -134,6 +135,7 @@ impl Shell {
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
         tool_card::install(&viewport, cx);
+        blend_panel::install(cx);
         view_controls::install(&viewport, cx);
         render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);
