@@ -4,7 +4,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::json;
 
-use super::glyphs::{constraint_glyphs, hit, title};
+use super::glyphs::{constraint_glyphs, hit, key, title};
 use super::relations::State;
 
 fn line(id: &str, x1: f64, y1: f64, x2: f64, y2: f64) -> Entity {
@@ -86,4 +86,14 @@ fn the_badge_is_wider_than_tall_and_centred_on_its_point() {
     assert_eq!(hit(&screen, 109.0, 100.0, (10.0, 8.0)), Some(0));
     assert_eq!(hit(&screen, 91.0, 100.0, (10.0, 8.0)), Some(0));
     assert_eq!(hit(&screen, 100.0, 109.0, (10.0, 8.0)), None);
+}
+
+#[test]
+fn a_glyph_is_keyed_by_its_constraint_not_its_place_in_the_list() {
+    let a = json!({"type": "horizontal", "id": "k7", "a": "l1"});
+    assert_eq!(key(Some(&a), 0, 0), key(Some(&a), 3, 0));
+    assert_ne!(key(Some(&a), 0, 0), key(Some(&a), 0, 1));
+    let b = json!({"type": "horizontal", "id": "k8", "a": "l1"});
+    assert_ne!(key(Some(&a), 2, 0), key(Some(&b), 2, 0));
+    assert_ne!(key(None, 1, 0), key(None, 2, 0));
 }

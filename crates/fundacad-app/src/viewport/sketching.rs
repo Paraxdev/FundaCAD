@@ -903,6 +903,7 @@ impl Viewport {
 
     pub fn delete_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
         self.sketch_ui.lit.clear();
+        self.sketch_ui.glyph_hover = None;
         self.sketch_do(cx, |e| e.delete_constraint(i));
     }
 
@@ -1015,8 +1016,12 @@ impl Viewport {
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
         let shadow = t.float_shadow.clone();
+        let mut seen: Vec<usize> = Vec::new();
         for (g, s) in self.glyphs_on_screen() {
             let hovered = self.sketch_ui.glyph_hover == Some(g.index);
+            let nth = seen.iter().filter(|i| **i == g.index).count();
+            seen.push(g.index);
+            let id = glyphs::key(self.sketch.as_ref().and_then(|e| e.constraints.get(g.index)), g.index, nth);
             let (line, ink) = match g.state {
                 Some(relations::State::Conflict) => (error, error.mix(0.6, text)),
                 Some(relations::State::Over) => (warn, warn.mix(0.6, text)),
@@ -1025,7 +1030,7 @@ impl Viewport {
             let tip = SharedString::from(glyphs::title(g.state));
             layer = layer.child(
                 div()
-                    .id(("sketch-glyph", g.index))
+                    .id(ElementId::Name(id.into()))
                     .absolute()
                     .left(s.x - origin.x - px(GLYPH.0 / 2.))
                     .top(s.y - origin.y - px(GLYPH.1 / 2.))

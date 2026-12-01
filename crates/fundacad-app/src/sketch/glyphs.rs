@@ -90,6 +90,15 @@ pub fn constraint_glyphs(
 }
 
 /// The badge's hover line, annotationFormat.ts's glyphTitle.
+/// A glyph's element key, from its constraint's id so a deleted constraint's hover and tooltip do not pass to the
+/// one that takes its index. `nth` tells apart the glyphs of one constraint.
+pub fn key(constraint: Option<&Value>, index: usize, nth: usize) -> String {
+    match constraint.and_then(|c| c.get("id")).and_then(Value::as_str) {
+        Some(id) => format!("sketch-glyph-{id}-{nth}"),
+        None => format!("sketch-glyph-#{index}-{nth}"),
+    }
+}
+
 pub fn title(state: Option<State>) -> String {
     t(match state {
         Some(State::Conflict) => "sketch.glyph.conflictDelete",
