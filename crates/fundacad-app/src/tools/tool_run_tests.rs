@@ -214,3 +214,21 @@ fn a_mirror_plane_click_is_remembered_and_hands_the_clicks_back_to_objects() {
     assert_eq!(r.arm, Some(crate::tools::MIRROR_BODIES));
     assert_eq!(crate::tools::feature(&d, "f2").unwrap()["plane"], json!({"name": "YZ"}));
 }
+
+#[test]
+fn showing_through_lifts_the_rollback_and_puts_the_users_marker_back_after() {
+    let before = doc(json!({"features": [{"id": "f1", "type": "box"}, {"id": "f3", "type": "box"}], "rollback": 2}));
+    let mut d = before.clone();
+    let mut r = Run::new(before, "Mirror".into(), "Add Mirror 1".into(), "f2".into(), vec![]);
+    r.show_through(&mut d, true);
+    assert_eq!(d.get("rollback"), Some(&json!(2)));
+    crate::tools::insert(&mut d, json!({"id": "f2", "type": "mirror"})).unwrap();
+    r.set_arm(&mut d, Some(crate::tools::PLANE_PICK));
+    assert_eq!(d.get("rollback"), Some(&json!(2)));
+    r.show_through(&mut d, true);
+    assert_eq!(d.get("rollback"), Some(&json!(3)));
+    r.show_through(&mut d, false);
+    assert_eq!(d.get("rollback"), Some(&json!(2)));
+    r.set_arm(&mut d, None);
+    assert_eq!(d.get("rollback"), Some(&json!(3)));
+}
