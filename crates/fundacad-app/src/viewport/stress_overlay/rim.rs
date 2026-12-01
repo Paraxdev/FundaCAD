@@ -183,6 +183,7 @@ impl Viewport {
     pub(in crate::viewport) fn stress_left(&mut self, cx: &mut Context<Self>) {
         let rims = &mut self.stress.rims;
         let had = rims.hover.take().is_some() | rims.drag.as_mut().is_some_and(|d| d.label.take().is_some());
+        let had = self.arrow_left() | had;
         if self.stress_readout_off() || had {
             cx.notify();
         }

@@ -1110,7 +1110,8 @@ impl Render for Viewport {
                     if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
                         return;
                     }
-                    if !this.rim_press(e.position, cx)
+                    if !this.arrow_press(e.position, cx)
+                        && !this.rim_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, cx)
@@ -1132,7 +1133,8 @@ impl Render for Viewport {
                         cx.notify();
                         return;
                     }
-                    if this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx) {
+                    if this.arrow_release(cx) || this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx)
+                    {
                         return;
                     }
                     this.sketch_release(cx);
@@ -1181,6 +1183,7 @@ impl Render for Viewport {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
+                    this.arrow_release(cx);
                     this.rim_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1188,6 +1191,7 @@ impl Render for Viewport {
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.hook_pointer(plugin_view::Pointer::Move, e.position, cx)
+                    || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
@@ -1211,6 +1215,7 @@ impl Render for Viewport {
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
+            .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
@@ -1265,6 +1270,7 @@ impl Render for Viewport {
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
             .children(self.stress_rim_layer())
+            .children(self.stress_arrow_layer())
             .children(self.hook_layers(cx))
     }
 }

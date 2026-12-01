@@ -10,10 +10,10 @@ use super::StressPanel;
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 
 impl StressPanel {
-    /// Through a drag of a spot's rim the study waits, to be saved once as the drag ends.
+    /// Through a drag of a spot's rim or a force's arrow the study waits, to be saved once as the drag ends.
     pub(super) fn schedule_save(&mut self, cx: &mut Context<Self>) {
         self.dirty = true;
-        if self.rim.is_some() {
+        if self.rim.is_some() || self.arrow.is_some() {
             self.save_task = None;
             return;
         }

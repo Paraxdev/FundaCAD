@@ -183,7 +183,7 @@ impl Direction {
         }
     }
 
-    fn of(word: &str) -> Direction {
+    pub(super) fn of(word: &str) -> Direction {
         match word {
             "custom" => Direction::Custom,
             w => Axis::of(w).map_or(Direction::Into, Direction::Axis),

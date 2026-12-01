@@ -216,3 +216,30 @@ fn own_weight_on_a_surface_without_volume_hangs_from_its_area_centre() {
     assert!(DVec3::from_array(a[0].at).distance(DVec3::new(5., 2., 0.)) < 1e-9, "{:?}", a[0].at);
     assert!(load_arrows(&s, Some(&Body::default())).is_empty());
 }
+
+#[test]
+fn a_forces_arrow_snaps_to_its_own_direction_first_then_into_the_face_then_the_other_axes() {
+    let mut l = new_load(1);
+    l.direction = Direction::Axis(Axis::PosX);
+    l.force = -50.;
+    l.faces = on_faces(&[[3., 7., 0.]]);
+    l.faces.facings = vec![Some(([0., 0., 1.], 1.))];
+    let g = force_grab(&l).unwrap();
+    assert_eq!((g.load, g.force), (1, 50.));
+    let words: Vec<_> = g.snaps.iter().map(|s| s.word).collect();
+    assert_eq!(words, ["+X", "into", "-Z", "+Z", "-X", "+Y", "-Y"]);
+    assert_eq!(g.snaps[0].dir, [1., 0., 0.]);
+    let a = load_arrows(&setup(l), Some(&body()));
+    assert_eq!(a[0].grab, Some(g));
+}
+
+#[test]
+fn a_force_with_no_direction_cannot_be_dragged_and_a_pressure_never_can() {
+    let mut l = new_load(1);
+    l.direction = Direction::Custom;
+    l.custom = [0., 0., 0.];
+    assert_eq!(force_grab(&l), None);
+    l.kind = LoadKind::Pressure;
+    l.spots = vec![json!({"at": [1., 2., 3.], "radius": 1., "normal": [0., 0., 1.]})];
+    assert!(load_arrows(&setup(l), Some(&body())).iter().all(|a| a.grab.is_none()));
+}

@@ -1,6 +1,7 @@
 //! FundaCAD 1's stress overlay: the analysed body's surface coloured by von Mises stress in its place, the body hidden
 //! meanwhile, drawn bent by `scale` times its displacement and swung between still and bent while it plays.
 
+pub mod arrow_drag;
 pub mod arrows;
 pub mod gpu;
 pub mod pick;
@@ -261,6 +262,7 @@ pub struct StressView {
     arrows: Vec<arrows::LoadArrow>,
     pins: Vec<pins::PinAxis>,
     pub(super) rims: rim::Rims,
+    drags: arrow_drag::ArrowDrags,
 }
 
 impl StressView {
