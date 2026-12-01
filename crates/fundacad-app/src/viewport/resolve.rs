@@ -49,7 +49,7 @@ pub fn resolve(scene: &Scene, lines: &[Vec<Vec<Vec3>>], entry: &Value) -> Option
     }
 }
 
-fn line_distance(line: &[Vec3], at: Vec3) -> f32 {
+pub(super) fn line_distance(line: &[Vec3], at: Vec3) -> f32 {
     line.windows(2)
         .map(|s| {
             let d = s[1] - s[0];

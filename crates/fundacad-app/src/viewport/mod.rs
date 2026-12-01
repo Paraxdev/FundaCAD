@@ -50,6 +50,7 @@ mod sketching;
 pub mod stress_overlay;
 pub mod studio;
 pub mod thumbnail;
+pub mod trace;
 mod undo;
 mod view_step;
 mod views;
@@ -73,12 +74,17 @@ pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
+
+/// True once after the start fell back to Realtime because the last run died starting the tracer.
+pub fn trace_boot_fallback() -> bool {
+    trace::avail::take_boot_fallback()
+}
 pub use gesture::CanvasGesture;
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
 pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
-pub use popup_spot::PopupCommit;
+pub use popup_spot::{fit_x, PopupCommit};
 pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};
@@ -209,6 +215,9 @@ pub struct Viewport {
     carry: placing::Carry,
     right: context::RightPress,
     display: Display,
+    trace: trace::Host,
+    /// The window's scale factor at the last paint, which sizes the traced picture.
+    trace_scale: f32,
     _wake: Option<Task<()>>,
     _demo: Option<Task<()>>,
 }
@@ -286,6 +295,8 @@ impl Viewport {
             carry: Default::default(),
             right: Default::default(),
             display: Self::load_display(),
+            trace: trace::Host::new(MAIN_TEXTURE + 1),
+            trace_scale: 1.0,
             _wake: None,
             _demo: None,
         }
@@ -327,6 +338,7 @@ impl Viewport {
         self.blend_drop();
         self.hover = None;
         self.tool = None;
+        self.move_forget_entered();
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;
         self.picking = Default::default();
@@ -487,6 +499,7 @@ impl Viewport {
         // Undo during a tool cancels it, redo has nothing to bring back yet.
         if self.tool.is_some() {
             if undo {
+                self.move_forget_entered();
                 self.finish(false, cx);
             }
             return;
@@ -569,6 +582,7 @@ impl Viewport {
         }
         self.picking.rescan(&self.scene);
         self.area_rescan();
+        self.blend_ghosts_rescan();
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
@@ -722,7 +736,37 @@ impl Viewport {
         }
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
-        self.hover_fade.step(now) | moving | selecting | self.stress.playing()
+        let tracing = self.trace_update();
+        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | tracing
+    }
+
+    fn trace_update(&mut self) -> bool {
+        let b = self.bounds;
+        let scale = self.trace_scale;
+        let view = trace::View {
+            pathtraced: self.display.view_mode == ViewMode::Pathtraced,
+            scene: &self.scene,
+            camera: &self.camera,
+            prefs: self.display.trace,
+            brightness: self.display.studio.brightness,
+            background: self.background,
+            sectioned: self.clip_plane().is_some(),
+            xray: self.display.xray,
+            wireframe: self.display.wireframe,
+            sketch_open: self.sketch.is_some(),
+            dragging: self.nav.is_some() || self.push.is_some() || self.gizmo_dragging(),
+            size: size(
+                DevicePixels((b.size.width.as_f32() * scale).round() as i32),
+                DevicePixels((b.size.height.as_f32() * scale).round() as i32),
+            ),
+            scale,
+        };
+        let more = self.trace.update(&view);
+        if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {
+            self.display.view_mode = ViewMode::Realtime;
+            self.display.save();
+        }
+        more
     }
 
     /// Makes or remakes the renderer whenever GPUI has a new device.
@@ -760,6 +804,8 @@ impl Viewport {
         renderer.set_frost(panels, scale);
         let index = renderer.render(&self.scene, &self.camera, &overlay, mask, &tint, size);
         window.paint_external_texture(bounds, Corners::all(px(10.)), index, size);
+        self.trace_scale = scale;
+        self.trace.paint(bounds, window);
         let drew = Some((self.camera.clone(), self.scene.revision));
         if self.fps_drew != drew {
             self.fps_drew = drew;

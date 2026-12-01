@@ -122,6 +122,7 @@ pub const MODEL: &[Group] = &[
                 ],
             },
             one("parameters", "tool.parameters", "parameters"),
+            one("texture", "texture.tool.texture", "texture/texture"),
         ],
     },
     Group {
