@@ -5,7 +5,7 @@ use glam::Vec3;
 use gpui::Context;
 
 use super::camera::{Camera, PITCH_LIMIT};
-use super::navigate::PivotPref;
+use super::navigate::{Held, PivotPref};
 use super::Viewport;
 
 #[cfg(test)]
@@ -49,7 +49,8 @@ pub fn stepped(cam: &Camera, pivot: Vec3, dir: StepDir, fine: bool) -> Camera {
 impl Viewport {
     /// The arrow keys turn the view and nothing else: a sketch stays open and its view lock does not hold them, as
     /// orbitBy skips it, while a tool at work outside a sketch keeps them, and an edge choice open keeps them for its
-    /// menu.
+    /// menu. A drag held through the step goes on: an orbit turns back to its own angles on its next frame, a pan
+    /// pulls its grabbed point back under the cursor.
     pub fn step_view(&mut self, dir: StepDir, fine: bool, cx: &mut Context<Self>) {
         let busy = self.tool.is_some() || self.push.is_some();
         if (self.sketch.is_none() && busy) || self.picking.choice.is_some() || !self.nav_input_open() {
@@ -60,9 +61,18 @@ impl Viewport {
             PivotPref::Selection => self.selection_centre().unwrap_or(self.camera.target),
             PivotPref::Auto => self.camera.target,
         };
+        let held = self.held_nav();
         let from = self.camera.clone();
         self.camera = stepped(&from, pivot, dir, fine);
-        self.motion.turned(&from, &self.camera);
+        let orbit = match held {
+            Some(Held::Orbit(p)) => Some(p),
+            _ => None,
+        };
+        self.motion.turned(&from, &self.camera, orbit);
+        if let Some(Held::Pan(grab, cursor)) = held {
+            let size = self.view_size();
+            self.motion.pan_to(&self.camera, grab, cursor, size);
+        }
         cx.notify();
     }
 }
