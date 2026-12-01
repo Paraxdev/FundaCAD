@@ -691,6 +691,11 @@ impl Viewport {
         ed::swipe_offset_px(o, edge, along(b.axis), self.local(position)) as f64 * mm
     }
 
+    /// A push or an edge drag is under way, which edit_step refuses other edits through.
+    pub fn edits_held(&self) -> bool {
+        self.push.as_ref().is_some_and(|p| !p.released) || self.blend.as_ref().is_some_and(|b| !b.released)
+    }
+
     pub(super) fn blend_held(&self) -> bool {
         self.blend.as_ref().is_some_and(|b| b.grab.is_some())
     }

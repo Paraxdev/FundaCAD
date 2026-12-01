@@ -68,3 +68,47 @@ fn a_mesh_needs_a_whole_triangle() {
     let positions = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
     assert!(StressMesh::new(&positions, &[0, 1], &[0., 1., 2.], &[], (0., 2.)).is_none());
 }
+
+#[test]
+fn the_overlay_shows_through_as_the_bodies_do() {
+    use super::super::look::{Faces, Look, XRAY_OPACITY};
+    let look = |faces| Look { faces, ..Look::default() };
+    assert_eq!(opacity(look(Faces::Solid)), 1.);
+    assert_eq!(opacity(look(Faces::SeeThrough(0.35))), 0.35);
+    assert_eq!(opacity(look(Faces::Hidden)), XRAY_OPACITY);
+}
+
+#[test]
+fn a_refined_mesh_colours_its_drawn_vertices_and_keeps_the_engines() {
+    let positions = [0., 0., 0., 10., 0., 0., 10., 10., 0., 0., 10., 0.];
+    let m = StressMesh::refined(&positions, &[0, 1, 2, 0, 2, 3], &[], &[0., 10., 10., 0.], &[], (0., 10.)).unwrap();
+    assert_eq!(m.indices.len() / 3, 32);
+    assert_eq!(m.positions.len(), m.colors.len());
+    assert_eq!(m.positions.len(), m.displacement.len());
+    assert_eq!(m.engine.positions.len(), 4);
+    assert_eq!(m.engine.values, vec![0., 10., 10., 0.]);
+    assert!(!m.moves);
+}
+
+#[test]
+fn the_status_counts_the_stress_surface_in_place_of_its_body() {
+    let mesh = StressMesh::new(
+        &[0., 0., 0., 1., 0., 0., 0., 1., 0., 1., 1., 0.],
+        &[0, 1, 2, 1, 3, 2],
+        &[1.; 4],
+        &[],
+        (0., 1.),
+    )
+    .unwrap();
+    assert_eq!(drawn_triangles(10, Some(&mesh)), 12);
+    assert_eq!(drawn_triangles(0, Some(&mesh)), 2);
+    assert_eq!(drawn_triangles(7, None), 7);
+}
+
+#[test]
+fn the_status_counts_the_refined_triangles_drawn_not_the_engines() {
+    let positions = [0., 0., 0., 10., 0., 0., 10., 10., 0., 0., 10., 0.];
+    let m = StressMesh::refined(&positions, &[0, 1, 2, 0, 2, 3], &[], &[0., 10., 10., 0.], &[], (0., 10.)).unwrap();
+    assert_eq!(m.engine.indices.len() / 3, 2);
+    assert_eq!(drawn_triangles(5, Some(&m)), 5 + 32);
+}
