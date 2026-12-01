@@ -902,7 +902,12 @@ impl Renderer {
             })
         };
         let pictures = self.ref_images.prepare(&self.device, &self.queue, &overlay.ref_images);
-        let stress = self.stress.prepare(&self.device, &self.queue, overlay.stress.as_ref());
+        let stress = self.stress.prepare(
+            &self.device,
+            &self.queue,
+            overlay.stress.as_ref(),
+            super::stress_overlay::opacity(overlay.look),
+        );
         let datums = triangles(&overlay.datums);
         let sketch_grid = triangles(&overlay.sketch_grid);
         let triad = overlay.triad.each_ref().map(|v| triangles(v));
