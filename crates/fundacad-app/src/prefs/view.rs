@@ -967,7 +967,12 @@ fn chip(t_: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, on
 }
 
 /// A themed checkbox with its label, the whole row toggling it.
-fn checkbox(t_: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+pub(crate) fn checkbox(
+    t_: &Theme,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
     let id = id.into();
     let (edge, accent, ink) = (t_.control_edge, t_.accent, t_.on_accent);
     let mark = div().size(px(16.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();

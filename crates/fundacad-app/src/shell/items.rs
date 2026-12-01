@@ -129,7 +129,7 @@ fn flat_ids(eye: &Eye) -> Vec<String> {
 }
 
 /// A floating menu at `pos`, closed by a press anywhere else.
-pub(super) fn popup(
+pub(crate) fn popup(
     t: &Theme,
     pos: Point<Pixels>,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
@@ -142,7 +142,7 @@ pub(super) fn popup(
     .with_priority(1)
 }
 
-pub(super) fn menu_row(
+pub(crate) fn menu_row(
     t: &Theme,
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -164,7 +164,7 @@ pub(super) fn menu_row(
 }
 
 /// A field-like chip that opens a dropdown, used by the filter and the Geometry pickers.
-pub(super) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     text(t, FS_MICRO)
         .id(id)
         .font_weight(W_SEMIBOLD)

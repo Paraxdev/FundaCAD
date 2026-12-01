@@ -225,13 +225,40 @@ pub fn anchor(e: &Value) -> DVec2 {
     DVec2::new(e.get("x").map_or(0., num), e.get("y").map_or(0., num))
 }
 
-/// The font after `now` among `fonts`, the default after the last.
-pub fn next_font(now: Option<&str>, fonts: &[String]) -> Option<String> {
-    match now.and_then(|n| fonts.iter().position(|f| f == n)) {
-        Some(i) => fonts.get(i + 1).cloned(),
-        None if now.is_some() => None,
-        None => fonts.first().cloned(),
+/// The font dropdown's choices, the default font as None first, then `fonts`, then the text's own font when the
+/// engine no longer lists it, so an edit still shows what the text uses.
+pub fn font_menu(now: Option<&str>, fonts: &[String]) -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = std::iter::once(None).chain(fonts.iter().cloned().map(Some)).collect();
+    if let Some(n) = now.filter(|n| !fonts.iter().any(|f| f == n)) {
+        out.push(Some(n.to_string()));
     }
+    out
+}
+
+/// The typed fields in Tab order: the text, Size, Angle and Box width.
+pub const FIELDS: usize = 4;
+
+/// Writes field `n`'s typed `s` into `v`, Err when it does not read as that field's number. An empty number field
+/// falls back to its default as FC1's toTextValues does.
+pub fn set_field(v: &mut Values, n: usize, s: &str) -> Result<(), ()> {
+    if n == 0 {
+        v.text = s.to_string();
+        return Ok(());
+    }
+    let t = s.trim();
+    let x = match t.is_empty() {
+        true => None,
+        false => Some(t.parse::<f64>().ok().filter(|x| x.is_finite()).ok_or(())?),
+    };
+    match (n, x) {
+        (1, None) => v.height = Values::default().height,
+        (1, Some(x)) if x > 0. => v.height = x,
+        (2, x) => v.angle = x.unwrap_or(0.),
+        (3, None) => v.box_width = 0.,
+        (3, Some(x)) if x >= 0. => v.box_width = x,
+        _ => return Err(()),
+    }
+    Ok(())
 }
 
 impl Editor {
