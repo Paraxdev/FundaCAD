@@ -43,6 +43,9 @@ mod session;
 #[cfg(feature = "shot")]
 pub mod shot_pick;
 mod sketch_box;
+mod sketch_pattern;
+mod sketch_project;
+mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
@@ -186,6 +189,10 @@ pub struct Viewport {
     highlight: Option<(String, u32)>,
     sketch: Option<crate::sketch::Editor>,
     sketch_ui: sketching::Ui,
+    sketch_project: sketch_project::ProjectUi,
+    sketch_text: sketch_text::TextUi,
+    /// Whether the armed sketch tool's chrome is the one up, so only that is taken down.
+    sketch_chrome: bool,
     profiles: profiles::Profiles,
     datums: datums::Datums,
     ref_images_state: refimages::RefImages,
@@ -260,6 +267,9 @@ impl Viewport {
             highlight: None,
             sketch: None,
             sketch_ui: Default::default(),
+            sketch_project: Default::default(),
+            sketch_text: Default::default(),
+            sketch_chrome: false,
             profiles: Default::default(),
             datums: Default::default(),
             ref_images_state: Default::default(),
@@ -318,6 +328,7 @@ impl Viewport {
         self.hover = None;
         self.tool = None;
         crate::shell::tool_chrome::clear(cx);
+        self.sketch_chrome = false;
         self.picking = Default::default();
         self.ref_images_state = Default::default();
         self.stress = Default::default();
@@ -528,7 +539,6 @@ impl Viewport {
         }
         parts.extend(self.area_status());
         parts.extend(self.blend_status());
-        // The line truncates at its width, so the sketch prompt leads it, as FundaCAD 1's prompt banner did.
         if let Some(s) = self.sketch_status() {
             parts.insert(0, s);
         }
@@ -606,6 +616,7 @@ impl Viewport {
             self.show_built();
             self.retarget(mesh.revision);
             self.blend_reply(mesh.revision, Some(&mesh.result), cx);
+            self.apply_projection_updates(&mesh.result, cx);
         }
         cx.notify();
     }
@@ -1005,17 +1016,26 @@ impl Viewport {
 }
 
 impl Render for Viewport {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
+        self.sync_sketch_chrome(cx);
+        self.project_unlight(cx);
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
+        let pattern_popup = self.pattern_popup(window, cx);
+        self.text_warm(cx);
+        let text_popup = self.text_popup(window, cx);
         div()
             .id("viewport")
             .size_full()
             .track_focus(&focus)
-            .when(self.sketch_typing() || self.blend_typing(), |d| d.key_context("Input"))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if !this.area_key(e, cx) && !this.blend_key(e, cx) {
+            .when(self.sketch_typing() || self.blend_typing() || self.text_form_open(), |d| d.key_context("Input"))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
+                if !this.area_key(e, cx)
+                    && !this.blend_key(e, cx)
+                    && !this.pattern_tab(&e.keystroke, w, cx)
+                    && !this.text_key(&e.keystroke, w, cx)
+                {
                     this.sketch_key(e, cx)
                 }
             }))
@@ -1147,6 +1167,8 @@ impl Render for Viewport {
                 .size_full(),
             )
             .children(layer)
+            .children(pattern_popup)
+            .children(text_popup)
             .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
