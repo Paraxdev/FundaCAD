@@ -27,13 +27,12 @@ use serde_json::{json, Value};
 
 use super::inspect::button;
 use super::params::place::RIGHT_CLEAR;
-use super::view_controls::widgets;
 use crate::commands::{register, Group};
 use crate::i18n::{self, Label};
 use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
-use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
@@ -618,6 +617,30 @@ impl StressPanel {
     }
 }
 
+/// FundaCAD 1's `.float-tab`: plain text, the open one underlined in the accent.
+fn float_tab(t: &Theme, id: &'static str, label: &'static str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .px(px(S_2))
+        .pt(px(S_1))
+        .pb(px(6.))
+        .cursor_pointer()
+        .child(text(t, 12.5).font_weight(W_SEMIBOLD).text_color(if on { t.text } else { t.text_dim }).child(label))
+        .when(on, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left(relative(0.25))
+                    .right(relative(0.25))
+                    .h(px(2.))
+                    .rounded(px(R_PILL))
+                    .bg(t.accent),
+            )
+        })
+}
+
 /// A caption over a list, with its count.
 fn caption(t: &Theme, label: &str, count: Option<usize>) -> Div {
     div()
@@ -640,25 +663,30 @@ impl Render for StressPanel {
         let width = PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
         let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
         let size = window.viewport_size();
-        let room = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.) - 2. * FLOAT_GAP;
+        // Below the view cube, as FundaCAD 1's panel sits under its cube.
+        let top = super::view_cube::MARGIN + super::view_cube::SIZE + FLOAT_GAP;
+        let room = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.) - top - FLOAT_GAP;
 
         let head = div()
             .flex()
             .items_center()
             .justify_between()
-            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child("Stress"))
+            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child("Stress"))
             .child(
                 icon_button(t, "stress-close", "close", 24., 14., t.text_mute)
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             );
         let has_result = self.result.is_some();
-        let tabs = widgets::tab_bar(t)
+        let tabs = div()
+            .flex()
+            .gap(px(S_4))
+            .px(px(S_1))
             .child(
-                widgets::tab(t, "stress-tab-setup", "Set up", self.step == Step::Setup)
+                float_tab(t, "stress-tab-setup", "Set up", self.step == Step::Setup)
                     .on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Setup, cx))),
             )
             .child(
-                widgets::tab(t, "stress-tab-results", "Results", self.step == Step::Results)
+                float_tab(t, "stress-tab-results", "Results", self.step == Step::Results)
                     .when(!has_result, |d| d.opacity(0.45).cursor_default())
                     .when(has_result, |d| d.on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Results, cx)))),
             );
@@ -667,13 +695,19 @@ impl Render for StressPanel {
             _ => self.setup_step(t, window, cx).into_any_element(),
         };
         let foot = (self.step == Step::Setup).then(|| {
-            let row = div().flex().items_center().justify_end().gap(px(S_2)).pt(px(S_1));
+            let row = div().flex().items_center().gap(px(S_2)).pt(px(S_2)).border_t_1().border_color(t.line);
             if self.running {
-                row.child(text(t, FS_SMALL).text_color(t.text_dim).child("Analysing\u{2026}")).child(
+                row.child(text(t, FS_SMALL).flex_1().text_color(t.text_dim).child("Analysing\u{2026}")).child(
                     button(t, "stress-cancel", "Cancel", false).on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                 )
             } else {
-                row.child(button(t, "stress-run", "Run", true).on_click(cx.listener(|this, _, _, cx| this.run(cx))))
+                row.child(
+                    button(t, "stress-run", "Run", true)
+                        .flex_1()
+                        .justify_center()
+                        .h(px(32.))
+                        .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
+                )
             }
         });
         let card = solid_card(t)
@@ -687,6 +721,6 @@ impl Render for StressPanel {
             .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
             .children(foot);
-        div().absolute().top(px(FLOAT_GAP)).right(px(right)).child(glass_in("stress-in", card)).into_any_element()
+        div().absolute().top(px(top)).right(px(right)).child(glass_in("stress-in", card)).into_any_element()
     }
 }

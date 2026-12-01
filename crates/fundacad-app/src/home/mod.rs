@@ -26,7 +26,7 @@ pub mod thumbs;
 pub mod versions;
 pub mod welcome;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -51,6 +51,7 @@ use crate::ui::{icon, icon_button, solid_card, text};
 const SIDE_W: f32 = 220.;
 const CARD_W: f32 = 200.;
 const NEW_W: f32 = 90.;
+const NEW_H: f32 = 108.;
 const LOGO_H: f32 = 30.;
 /// The lockup's viewBox is 640 by 124.
 const LOGO_W: f32 = 640. * LOGO_H / 124.;
@@ -115,6 +116,8 @@ struct State {
     news_timer: Option<Task<()>>,
     pictures: thumbs::Shown<Arc<Image>>,
     drawer: Option<drawer::Drawer>,
+    /// Files that failed to open this run, badged on their cards.
+    unreadable: HashSet<PathBuf>,
 }
 
 impl Global for State {}
@@ -141,6 +144,7 @@ pub fn init(cx: &mut App, shown: bool) {
         news_timer: None,
         pictures: Default::default(),
         drawer: None,
+        unreadable: HashSet::new(),
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([
@@ -161,6 +165,48 @@ pub fn is_shown(cx: &App) -> bool {
 /// The folder Home shows, None while Home is closed or shows the recent files.
 pub fn shown_folder(cx: &App) -> Option<PathBuf> {
     cx.try_global::<State>().filter(|s| s.shown).and_then(|s| s.folder.clone())
+}
+
+/// Marks a file that failed to open, or clears the mark once it opens.
+pub fn mark_unreadable(cx: &mut App, path: &Path, unreadable: bool) {
+    if !cx.has_global::<State>() {
+        return;
+    }
+    let state = cx.global_mut::<State>();
+    if unreadable {
+        state.unreadable.insert(path.to_path_buf());
+    } else {
+        state.unreadable.remove(path);
+    }
+}
+
+/// FundaCAD 1's card badge: the document on screen, a file gone from disk, or one that failed to open.
+pub fn badge(open: bool, missing: bool, unreadable: bool) -> Option<&'static str> {
+    if open {
+        Some("home.card.open")
+    } else if missing {
+        Some("home.card.missing")
+    } else if unreadable {
+        Some("home.card.unreadable")
+    } else {
+        None
+    }
+}
+
+/// The card's time line, the last save first as FundaCAD 1 shows it.
+pub fn card_when(now: u64, opened_at: Option<u64>, edited_at: Option<u64>) -> String {
+    match (edited_at, opened_at) {
+        (Some(at), _) => edited_line(now, at),
+        (None, Some(at)) => opened_line(now, at),
+        (None, None) => String::new(),
+    }
+}
+
+/// Home with the versions drawer of the document at `path`, the viewport's Versions button.
+pub fn show_versions(cx: &mut App, path: PathBuf) {
+    set(cx, true);
+    let name = list::display_name(&path);
+    drawer::show(cx, path, name);
 }
 
 pub fn set(cx: &mut App, shown: bool) {
@@ -451,8 +497,12 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     } else {
         if !entries.is_empty() {
             let pics = pictures(&entries, cx);
-            let cards =
-                entries.iter().zip(pics).enumerate().map(|(i, (e, pic))| doc_card(t, i, e, pic, now, in_folder));
+            let here = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
+            let unreadable = cx.global::<State>().unreadable.clone();
+            let cards = entries.iter().zip(pics).enumerate().map(|(i, (e, pic))| {
+                let b = badge(here.as_deref() == Some(e.path.as_path()), e.missing, unreadable.contains(&e.path));
+                doc_card(t, i, e, pic, now, in_folder, b)
+            });
             scroll = scroll.child(grid().children(cards));
         } else if has_docs {
             if shown_examples.is_empty() {
@@ -802,21 +852,30 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
         )
 }
 
+/// FundaCAD 1's `.home-new-card`: the glyph over its name, centred, with no picture well.
 fn new_strip(t: &Theme) -> Div {
     let tile = |id: &'static str, glyph: &'static str, name: String, line: Option<String>| {
+        let pic_w = NEW_W - 2. * S_3;
         card(t, id)
             .w(px(NEW_W))
+            .min_h(px(NEW_H))
+            .items_center()
+            .px(px(S_3))
+            .py(px(S_2))
+            .gap(px(S_2))
             .child(
                 div()
-                    .h(px(64.))
+                    .w(px(pic_w))
+                    .h(px(pic_w * 5. / 8.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(t.panel_2)
                     .child(icon(glyph, 24., t.text_dim)),
             )
-            .child(text(t, FS_SMALL).px(px(S_2)).pt(px(S_2)).font_weight(W_SEMIBOLD).child(name))
-            .children(line.map(|l| text(t, FS_MICRO).px(px(S_2)).text_color(t.text_dim).child(l)))
+            .child(text(t, 12.).child(name))
+            .children(line.map(|l| {
+                text(t, 10.).mt(px(-S_1)).text_center().line_height(rems(1.3)).text_color(t.text_dim).child(l)
+            }))
     };
     div()
         .flex()
@@ -898,26 +957,32 @@ fn doc_card(
     pic: Option<Arc<Image>>,
     now: u64,
     in_folder: bool,
+    badge: Option<&'static str>,
 ) -> Transition<Stateful<Div>> {
     let missing = e.missing;
     let path = e.path.clone();
     let menu_path = e.path.clone();
     let (drawer_path, drawer_name, menu_name) = (e.path.clone(), e.name.clone(), e.name.clone());
     let tip = e.path.display().to_string();
-    let when = if missing {
-        i18n::t("home.card.missing")
-    } else {
-        match (e.opened_at, e.edited_at) {
-            (Some(at), _) => opened_line(now, at),
-            (None, Some(at)) => edited_line(now, at),
-            (None, None) => String::new(),
-        }
-    };
+    let when = card_when(now, e.opened_at, e.edited_at);
     card(t, ("home-doc", i))
         .w(px(CARD_W))
         .when(missing, |d| d.opacity(0.55))
         .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
         .child(doc_picture(t, pic))
+        .when_some(badge, |d, key| {
+            d.relative().child(
+                div()
+                    .absolute()
+                    .top(px(S_2))
+                    .left(px(S_2))
+                    .px(px(S_2))
+                    .py(px(S_0))
+                    .rounded(px(R_PILL))
+                    .bg(t.float_bg_solid)
+                    .child(text(t, FS_MICRO).font_weight(W_SEMIBOLD).child(i18n::t(key))),
+            )
+        })
         .child(card_line(t, FS_BODY).child(e.name.clone()))
         .child(card_line(t, FS_MICRO).child(e.folder.clone()))
         .child(card_line(t, FS_MICRO).child(when))

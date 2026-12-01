@@ -1,6 +1,8 @@
 //! The Preferences window, FundaCAD 1's PreferencesDialog: categories down the left, the open one's cards on the
 //! right. It holds the keyboard while open; Esc, Done, the close button and a click on the scrim close it.
 
+use std::rc::Rc;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::tooltip::Tooltip;
@@ -14,6 +16,7 @@ use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, hover_bg, mix, Transition};
 use crate::overlay::{self, Choice, Toast};
+use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::Rgb;
 use crate::theme::{
     self, custom, ActiveTheme as _, Contrast, Theme, FS_BODY, FS_DISPLAY, FS_SMALL, FS_TITLE, MONO_FONT, R_LG, R_MD,
@@ -23,6 +26,7 @@ use crate::theme::{W_MEDIUM, W_SEMIBOLD};
 use crate::ui::{icon, icon_button, solid_card, text};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
+use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
 
 /// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,7 +68,18 @@ impl Page {
 }
 
 /// The Smoothing steps, seconds, FundaCAD 1's slider from 0 to 0.3 at its default and a few stops either side.
-const SMOOTHING: [f32; 6] = [0., 0.05, 0.1, 0.125, 0.2, navigation::MAX_SMOOTH];
+const SMOOTH_STEP: f32 = 0.005;
+/// FundaCAD 1's Experimental limits and their defaults, shown inert until the path tracer reads them.
+const LIMITS: [(&str, &str, bool); 7] = [
+    ("envWidth", "2048", false),
+    ("sampleCap", "256", true),
+    ("batterySampleCap", "64", true),
+    ("bounces", "6", true),
+    ("firefly", "10", true),
+    ("traceScale", "Auto", true),
+    ("pictureMegapixels", "8.3", true),
+];
+const TRIANGLES: (&str, &str) = ("triangleBudget", "3");
 
 /// The Hover delay steps, milliseconds, FundaCAD 1's slider from 0.2 to 2 s at its default and a few stops either side.
 const DWELLS: [u64; 6] = [dwell::MIN_DWELL_MS, 400, 600, 800, 1200, dwell::MAX_DWELL_MS];
@@ -237,12 +252,30 @@ impl PrefsWindow {
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
         let active_custom = state.custom().iter().any(|c| c.id == choice);
-        let themes = state.entries().into_iter().enumerate().map(|(i, e)| {
-            let label: SharedString = if e.id == theme::SYSTEM_ID { t("prefs.theme.system").into() } else { e.label };
-            let id = e.id.to_string();
-            chip(t_, ("theme", i), label, id == choice)
-                .on_click(move |_, _, cx| super::set_theme(cx, |s| s.choice = id.clone()))
-                .into_any_element()
+        let themes: Vec<(String, SharedString)> = state
+            .entries()
+            .into_iter()
+            .map(|e| {
+                let label = if e.id == theme::SYSTEM_ID { t("prefs.theme.system").into() } else { e.label };
+                (e.id.to_string(), label)
+            })
+            .collect();
+        let shown = themes.iter().find(|(id, _)| *id == choice).map(|(_, l)| l.clone()).unwrap_or_default();
+        let current = choice.clone();
+        let theme_select = select(t_, "prefs-theme", shown).on_click(move |e, window, cx| {
+            let rows = themes
+                .iter()
+                .map(|(id, label)| {
+                    let pick = id.clone();
+                    let mut item = overlay::MenuItem::call(label.clone(), move |_, cx| {
+                        let pick = pick.clone();
+                        super::set_theme(cx, |s| s.choice = pick)
+                    });
+                    item.checked = Some(*id == current);
+                    overlay::MenuRow::Item(item)
+                })
+                .collect();
+            overlay::open_menu(window, cx, e.position(), rows);
         });
         let mut actions = vec![button(t_, "theme-upload", t("prefs.theme.upload"), false)
             .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
@@ -259,7 +292,6 @@ impl PrefsWindow {
             .flex()
             .flex_col()
             .gap(px(S_2))
-            .child(row(themes))
             .child(hint(t_, format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint"))))
             .child(div().flex().gap(px(S_2)).children(actions))
             .when_some(self.theme_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
@@ -308,16 +340,16 @@ impl PrefsWindow {
             .when_some(self.home_image_error.clone(), |d, e| d.child(text(t_, FS_SMALL).text_color(t_.error).child(e)))
             .into_any_element();
         vec![
-            card(t_, t("prefs.theme.title"), None, theme_body),
+            wide(head_card(t_, t("prefs.theme.title"), theme_select.into_any_element(), theme_body)),
             card(t_, t("prefs.icons.title"), None, row(packs)),
-            card(t_, t("prefs.homeBackground.title"), None, home_body),
+            wide(card_body(t_, t("prefs.homeBackground.title"), None, home_body)),
             card(t_, t("prefs.units.title"), Some(t("prefs.units.hint")), row(unit_chips)),
             card(t_, t("prefs.language.title"), Some(t("prefs.language.hint")), row(langs)),
             card(t_, t("prefs.size.title"), Some(tr!("prefs.size.hint", keys = t("prefs.size.keys"))), row(sizes)),
         ]
     }
 
-    fn viewport(&self, t_: &Theme) -> Vec<AnyElement> {
+    fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let now = super::background();
         let chips = Background::ALL.into_iter().map(|b| {
             chip(t_, ("bg", b as usize), t(&format!("prefs.background.{}", b.id())), b == now)
@@ -339,20 +371,72 @@ impl PrefsWindow {
                 })
                 .into_any_element()
         });
+        let brightness = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()).map(|v| {
+            let now = v.read(cx).display().studio.brightness;
+            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+                let b = slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, f);
+                v.update(cx, |v, cx| {
+                    if v.display().studio.brightness != b {
+                        let mut d = v.display().clone();
+                        d.studio.brightness = b;
+                        v.set_display(d, cx);
+                    }
+                });
+            });
+            (now, slider(t_, "prefs-brightness", slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, now), Some(set)))
+        });
+        let (bright_now, bright) = match brightness {
+            Some((now, s)) => (now, s),
+            None => (1., slider(t_, "prefs-brightness", slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, 1.), None)),
+        };
+        let tracers = ["auto", "native", "webgpu"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, k)| chip(t_, ("tracer", i), t(&format!("prefs.tracer.{k}")), i == 0).into_any_element());
         vec![
-            card(t_, t("prefs.background.title"), None, row(chips)),
+            head_hint_card(
+                t_,
+                t("prefs.reflections.title"),
+                off(select(t_, "prefs-environment", t("prefs.env.studio"))),
+                t("prefs.reflections.hint"),
+            ),
+            head_hint_card(t_, t("prefs.background.title"), row(chips), None),
+            card(
+                t_,
+                format!("{}  {}", t("prefs.brightness.title"), crate::shell::render_dock::brightness_text(bright_now)),
+                Some(t("prefs.brightness.hint")),
+                bright.into_any_element(),
+            ),
+            head_hint_card(t_, t("prefs.tangent.title"), row(tangents), t("prefs.tangent.hint")),
+            card(t_, t("prefs.bloom.title"), Some(t("prefs.bloom.hint")), off(slider(t_, "prefs-bloom", 0., None))),
+            head_hint_card(t_, t("prefs.tracer.title"), off(row(tracers)), t("prefs.tracer.hint")),
+            card(
+                t_,
+                None::<String>,
+                None,
+                off(div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S_2))
+                    .child(checkbox(t_, "prefs-performance", t("prefs.performance.title"), false))
+                    .child(hint(t_, t("prefs.performance.hint")))
+                    .child(checkbox(t_, "prefs-potato", t("prefs.potato.title"), false))
+                    .child(hint(t_, t("prefs.potato.hint")))),
+            ),
             card(t_, t("render.camera.fov"), None, row(lenses)),
-            card(t_, t("prefs.tangent.title"), Some(t("prefs.tangent.hint")), row(tangents)),
         ]
     }
 
     fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
         let nav = navigation::current();
-        let smooth = SMOOTHING.into_iter().enumerate().map(|(i, s)| {
-            chip(t_, ("smooth", i), format!("{s} s"), (s - nav.smooth_time).abs() < 1e-4)
-                .on_click(move |_, _, cx| navigation::set(cx, |n| n.smooth_time = s))
-                .into_any_element()
+        let set_smooth: Rc<dyn Fn(f32, &mut App)> = Rc::new(|f, cx| {
+            let s = slider_value(0., navigation::MAX_SMOOTH, SMOOTH_STEP, f);
+            if (s - navigation::current().smooth_time).abs() > 1e-6 {
+                navigation::set(cx, |n| n.smooth_time = s);
+            }
         });
+        let smooth =
+            slider(t_, "prefs-smoothing", slider_frac(0., navigation::MAX_SMOOTH, nav.smooth_time), Some(set_smooth));
         let wheels = Wheel::ALL.into_iter().map(|w| {
             chip(t_, ("wheel", w as usize), t(&format!("prefs.scrolling.{}", w.id())), w == nav.wheel)
                 .on_click(move |_, _, cx| navigation::set(cx, |n| n.wheel = w))
@@ -374,7 +458,7 @@ impl PrefsWindow {
                 t_,
                 format!("{}  {readout}", t("prefs.smoothing.title")),
                 Some(t("prefs.smoothing.hint")),
-                row(smooth),
+                smooth.into_any_element(),
             ),
             card(t_, t("prefs.orbitPivot.title"), Some(t("prefs.orbitPivot.hintDrag")), row(pivots)),
             card(
@@ -388,6 +472,12 @@ impl PrefsWindow {
             card(t_, t("prefs.scrolling.title"), Some(tr!("prefs.scrolling.hint", seen = "other")), row(wheels)),
             card(t_, t("prefs.twoFinger.title"), Some(t("prefs.twoFinger.hint")), row(fingers)),
         ];
+        cards.push(card(
+            t_,
+            None::<String>,
+            Some(t("prefs.classic.hint")),
+            off(checkbox(t_, "prefs-classic-camera", t("prefs.classic.title"), false)),
+        ));
         cards.extend(radial_cards(t_));
         cards
     }
@@ -507,7 +597,7 @@ impl PrefsWindow {
         vec![
             card(t_, t("prefs.mcp.live"), None, live_body),
             card(t_, t("prefs.mcp.status"), None, status),
-            card(t_, t("prefs.mcp.how"), None, connect),
+            wide(card_body(t_, t("prefs.mcp.how"), None, connect)),
         ]
     }
 
@@ -520,7 +610,7 @@ impl PrefsWindow {
             .child(crate::plugins::manager::list(t_, cx))
             .child(hint(t_, t("plugins.offKeepsData")))
             .into_any_element();
-        vec![card(t_, None::<String>, None, body)]
+        vec![wide(card_body(t_, None::<String>, None, body))]
     }
 
     fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
@@ -529,9 +619,44 @@ impl PrefsWindow {
             .flex_col()
             .gap(px(S_2))
             .child(text(t_, FS_SMALL).text_color(t_.warn).child(t("prefs.experimental.warning")))
-            .child(hint(t_, t("prefs.experimental.none")))
             .into_any_element();
-        vec![card(t_, None::<String>, None, body)]
+        let mut cards = vec![wide(card_body(t_, None::<String>, None, body))];
+        for (key, value, unit) in LIMITS.into_iter().chain([(TRIANGLES.0, TRIANGLES.1, true)]) {
+            let field = div()
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .child(
+                    text(t_, FS_SMALL)
+                        .w(px(96.))
+                        .h(px(28.))
+                        .px(px(S_2))
+                        .flex()
+                        .items_center()
+                        .rounded(px(R_SM))
+                        .border_1()
+                        .border_color(t_.control_edge)
+                        .bg(t_.field_bg)
+                        .child(value.to_string()),
+                )
+                .when(unit, |d| {
+                    d.child(
+                        text(t_, FS_SMALL).text_color(t_.text_mute).child(t(&format!("prefs.experimental.{key}.unit"))),
+                    )
+                });
+            let mut h = t(&format!("prefs.experimental.{key}.hint"));
+            if key != "envWidth" {
+                h = format!("{h} {}", tr!("prefs.experimental.default", value = value));
+            }
+            cards.push(card(t_, t(&format!("prefs.experimental.{key}.title")), Some(h), off(field)));
+        }
+        cards.push(wide(off(div().flex().child(button(
+            t_,
+            "prefs-experimental-reset",
+            t("prefs.experimental.reset"),
+            false,
+        )))));
+        cards
     }
 }
 
@@ -543,7 +668,7 @@ impl Render for PrefsWindow {
         context.add(MODAL);
         let cards = match self.page {
             Page::Appearance => self.appearance(t_, cx),
-            Page::Viewport => self.viewport(t_),
+            Page::Viewport => self.viewport(t_, cx),
             Page::Navigation => self.navigation(t_),
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
@@ -642,7 +767,7 @@ impl Render for PrefsWindow {
                             .flex_col()
                             .gap(px(S_3))
                             .child(text(t_, FS_DISPLAY).font_weight(W_SEMIBOLD).child(self.page.label()))
-                            .children(cards),
+                            .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
                     ),
             )
             .child(
@@ -705,9 +830,81 @@ fn off(el: impl IntoElement) -> AnyElement {
     div().opacity(0.45).child(el).into_any_element()
 }
 
+/// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
+fn cell() -> Div {
+    div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0()
+}
+
+/// `.pref-card.wide`: the whole row.
+fn wide(el: AnyElement) -> AnyElement {
+    div().w_full().flex_basis(relative(1.)).child(el).into_any_element()
+}
+
+/// `.pref-select`: the chosen value with a caret, opening its list.
+fn select(t_: &Theme, id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
+    text(t_, FS_SMALL)
+        .id(id)
+        .h(px(t_.hit(28.)))
+        .min_w(px(160.))
+        .px(px(S_3))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(S_2))
+        .rounded(px(R_SM))
+        .border_1()
+        .border_color(t_.control_edge)
+        .bg(t_.field_bg)
+        .cursor_pointer()
+        .child(div().min_w_0().truncate().child(label.into()))
+        .child(icon("caretDown", 10., t_.text_dim))
+}
+
+/// `.pref-head`: the title with its control beside it, then the body.
+fn head_card(t_: &Theme, title: String, control: AnyElement, body: AnyElement) -> AnyElement {
+    card_shell(t_)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(S_3))
+                .child(text(t_, FS_BODY).font_weight(W_SEMIBOLD).child(title))
+                .child(control),
+        )
+        .child(body)
+        .into_any_element()
+}
+
+fn head_hint_card(t_: &Theme, title: String, control: AnyElement, hint_: impl Into<Option<String>>) -> AnyElement {
+    let body = match hint_.into() {
+        Some(h) => hint(t_, h),
+        None => div().into_any_element(),
+    };
+    cell().child(head_card(t_, title, control, body)).into_any_element()
+}
+
+fn card_shell(t_: &Theme) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap(px(S_2))
+        .p(px(S_4))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(t_.line)
+        .bg(t_.panel_2)
+}
+
 /// `.pref-card`.
 fn card(t_: &Theme, title: impl Into<Option<String>>, hint_: Option<String>, control: AnyElement) -> AnyElement {
+    cell().child(card_body(t_, title, hint_, control)).into_any_element()
+}
+
+fn card_body(t_: &Theme, title: impl Into<Option<String>>, hint_: Option<String>, control: AnyElement) -> AnyElement {
     div()
+        .size_full()
         .flex()
         .flex_col()
         .gap(px(S_2))
