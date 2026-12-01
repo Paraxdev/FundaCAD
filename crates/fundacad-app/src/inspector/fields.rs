@@ -254,6 +254,12 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
 }
 
+/// Whether a value equal to `absent_value` is still written: datumPlaneEdit.ts writeDatumPose keeps an offset of 0
+/// and leaves out only the turns and shifts.
+pub fn written_at_absent(ty: &str, field: &str) -> bool {
+    ty == "datumPlane" && field == "offset"
+}
+
 /// `INT_FIELDS`: whole-number fields and their minimum.
 fn int_min(field: &str) -> Option<f64> {
     Some(match field {
