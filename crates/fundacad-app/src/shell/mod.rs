@@ -25,6 +25,7 @@ mod stress;
 mod timeline;
 mod titlebar;
 mod tool_card;
+pub(crate) mod tool_chrome;
 mod transfer;
 mod view_controls;
 
@@ -305,6 +306,8 @@ impl Render for Shell {
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
         let status = status::status(t, self.viewport.read(cx).status(), window);
+        let prompt =
+            tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {
@@ -346,6 +349,7 @@ impl Render for Shell {
                             .child(left)
                             .child(right)
                             .child(status)
+                            .children(prompt)
                             .child(self.params.clone())
                             .children(stress::view(cx))
                             .children(crate::plugins::views(cx))
