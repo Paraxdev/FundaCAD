@@ -266,7 +266,10 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let gain = 1.7 * u.light.x;
     var tint = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base;
     if (worn()) {
-      tint = body.paint.rgb;
+      tint = vec3<f32>(1.0);
+      if (u.look.z > 0.5) {
+        tint = body.paint.rgb;
+      }
     }
     let colour = mix(tint, paint.rgb, paint.a) * gain;
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
