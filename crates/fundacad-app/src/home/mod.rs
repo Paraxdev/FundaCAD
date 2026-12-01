@@ -472,6 +472,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
     }
     let truncated = matches!(&listing, Some(Some(Ok(l))) if l.truncated);
 
+    // The drawer covers Home's close, and with no blur behind it a second X would show through beside its own.
+    let drawer_open = cx.global::<State>().drawer.is_some();
     let main = div()
         .flex_1()
         .min_w_0()
@@ -488,7 +490,11 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
                 .pb(px(S_3))
                 .child(new_strip(t))
                 .child(div().flex_1())
-                .child(icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false))),
+                .when(!drawer_open, |d| {
+                    d.child(
+                        icon_button(t, "home-close", "close", 28., 15., t.text_dim).on_click(|_, _, cx| set(cx, false)),
+                    )
+                }),
         )
         .when(searchable, |d| d.child(tools(t, &search, shown_sort, in_folder)))
         .when(truncated, |d| d.child(empty_line(t, tr!("home.folder.truncated", n = folders::MAX_LISTED)).py(px(S_1))))

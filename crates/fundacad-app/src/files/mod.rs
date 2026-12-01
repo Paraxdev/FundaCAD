@@ -298,8 +298,7 @@ impl Files {
         }
     }
 
-    /// Brings version `id` back into the open document as one undo step, the file unchanged until Save. A copy also
-    /// drops the path, so Save asks where and the original stays as it is.
+    /// Brings version `id` back into the open document as one undo step, the file unchanged until Save.
     fn restore_version(&mut self, id: &str, copy: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use crate::home::versions;
         let message = self.viewport.read(cx).doc().map(|d| versions::message_of(d, id)).unwrap_or_default();
@@ -310,13 +309,8 @@ impl Files {
             Ok(_) => {
                 if copy {
                     let name = self.path.as_deref().map(|p| versions::copy_name(p, &message));
-                    self.save_folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-                    self.path = None;
-                    self.saved = None;
-                    self.checked = None;
-                    self.unpictured = None;
-                    self.copy_name = name.map(Into::into);
-                    self.refresh(window, cx);
+                    let shown = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
+                    self.become_copy(name, shown, window, cx);
                 }
                 true
             }
@@ -325,6 +319,18 @@ impl Files {
                 false
             }
         }
+    }
+
+    /// What is shown becomes an unsaved copy called `name`, as clean as a fresh template, so Save asks where and
+    /// the original stays as it is.
+    fn become_copy(&mut self, name: Option<String>, shown: Option<Doc>, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        self.path = None;
+        self.saved = shown;
+        self.checked = None;
+        self.unpictured = None;
+        self.copy_name = name.map(Into::into);
+        self.refresh(window, cx);
     }
 
     /// Moves the open document onto branch `name`, kept as it is when it is on that branch already, since what it
