@@ -286,11 +286,16 @@ impl Viewport {
 
     /// Millimetres per screen pixel at `p`.
     fn mm_per_px(&self, p: Vec3) -> f64 {
+        self.px_size(p).unwrap_or(1.0)
+    }
+
+    /// Millimetres per screen pixel at `p`, None where `p` does not project.
+    pub(super) fn px_size(&self, p: Vec3) -> Option<f64> {
         let step = self.radius.max(1e-3) * 0.01;
         let right = self.camera.view().row(0).truncate().normalize_or_zero();
         match (self.project(p), self.project(p + right * step)) {
-            (Some(a), Some(b)) if a.distance(b) > 1e-6 => (step / a.distance(b)) as f64,
-            _ => 1.0,
+            (Some(a), Some(b)) if a.distance(b) > 1e-6 => Some((step / a.distance(b)) as f64),
+            _ => None,
         }
     }
 
@@ -378,8 +383,9 @@ impl Viewport {
         self.blend_target().and_then(|t| self.knob_at(&t)).is_some_and(|k| k.distance(at) <= GRAB_PX)
     }
 
-    /// A press that starts a blend: on the knob, on an edge, or on a fillet or chamfer face. True when it took it.
-    pub(super) fn blend_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    /// A press that starts a blend: on the knob, on an edge, or on a fillet or chamfer face. True when it took it. The
+    /// edges take their tangent chains along unless `single`, Shift, or zoomed in on them.
+    pub(super) fn blend_press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) -> bool {
         if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() {
             return false;
         }
@@ -426,6 +432,7 @@ impl Viewport {
             }
             Some(t)
         });
+        let target = target.map(|t| Target { edges: self.with_chains(&t.edges, single), ..t });
         let Some(session) = self.session.as_ref() else { return false };
         let before = session.doc.clone();
         let blend = match target {

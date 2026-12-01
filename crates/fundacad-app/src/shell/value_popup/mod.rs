@@ -6,6 +6,7 @@
 
 mod blend;
 mod host;
+pub mod profile_chip;
 pub mod room;
 pub(super) use host::install;
 pub use host::popup_type;
@@ -77,6 +78,8 @@ pub struct Chip {
     pub label: SharedString,
     pub on: bool,
     click: Handler,
+    /// Takes the styled chip in place of the click, for one that handles its own presses.
+    wrap: Option<Rc<dyn Fn(Stateful<Div>) -> AnyElement>>,
 }
 
 /// What a key did to the popup, for the host to act on.
@@ -131,7 +134,19 @@ impl ValuePopup {
         on: bool,
         click: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        self.chips.push(Chip { label: label.into(), on, click: Rc::new(click) });
+        self.chips.push(Chip { label: label.into(), on, click: Rc::new(click), wrap: None });
+        self
+    }
+
+    /// A switch that handles its own presses, see `profile_chip`.
+    pub fn chip_wrapped(
+        mut self,
+        label: impl Into<SharedString>,
+        on: bool,
+        wrap: impl Fn(Stateful<Div>) -> AnyElement + 'static,
+    ) -> Self {
+        let click: Handler = Rc::new(|_, _| {});
+        self.chips.push(Chip { label: label.into(), on, click, wrap: Some(Rc::new(wrap)) });
         self
     }
 
@@ -189,7 +204,7 @@ impl ValuePopup {
         let fields: Vec<Div> = self.fields.iter().map(|f| field(t, f, window, cx)).collect();
         let chips = self.chips.iter().enumerate().map(|(n, c)| {
             let click = c.click.clone();
-            button(t, ElementId::Name(format!("{}:chip:{n}", self.id).into()))
+            let chip = button(t, ElementId::Name(format!("{}:chip:{n}", self.id).into()))
                 .px(px(S_3))
                 .text_size(px(11.))
                 .font_weight(W_SEMIBOLD)
@@ -197,11 +212,16 @@ impl ValuePopup {
                     true => d.text_color(t.accent_hot).border_color(t.accent).bg(t.accent_tint),
                     false => d.text_color(t.text_dim).hover(|s| s.text_color(t.text)),
                 })
-                .child(c.label.clone())
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    cx.stop_propagation();
-                    click(window, cx)
-                })
+                .child(c.label.clone());
+            match &c.wrap {
+                Some(wrap) => wrap(chip),
+                None => chip
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        cx.stop_propagation();
+                        click(window, cx)
+                    })
+                    .into_any_element(),
+            }
         });
         let tick = button(t, ElementId::Name(format!("{}:ok", self.id).into()))
             .w(px(BTN_W))

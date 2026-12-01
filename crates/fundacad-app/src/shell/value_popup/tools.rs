@@ -147,19 +147,20 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
     }
 }
 
-/// The option field a press of the switch sets and its new value.
-pub fn chip_press(chip: ChipSpec, f: &Value) -> (&'static str, Value) {
-    match chip {
+/// The option field a press of the switch sets and its new value, None for the profile, whose chip takes its own
+/// presses, see `profile_chip`.
+pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
+    Some(match chip {
         ChipSpec::Symmetric => ("symmetric", json!(f.get("symmetric").and_then(Value::as_bool) != Some(true))),
         ChipSpec::Mode => {
             let mode = f.get("mode").and_then(Value::as_str).unwrap_or("auto");
             let at = MODES.iter().position(|m| *m == mode).unwrap_or(0);
             ("mode", json!(MODES[(at + 1) % MODES.len()]))
         }
-        ChipSpec::Profile => ("profile", blend::profile_press(f)),
+        ChipSpec::Profile => return None,
         ChipSpec::Continuity => ("continuity", blend::continuity_press(f)),
         ChipSpec::Copy => ("copy", json!(ty(f) != "duplicate")),
-    }
+    })
 }
 
 fn count(f: &Value, field: &str) -> usize {
