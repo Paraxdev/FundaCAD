@@ -1,6 +1,6 @@
 use serde_json::{json, Map, Value};
 
-use super::{applies, label, placed, start};
+use super::{applies, label, placed, rule, short, start};
 use crate::inspector::{self, Row};
 use crate::selection::{Pick, Selection};
 
@@ -71,8 +71,33 @@ fn nothing_picked_asks_for_faces() {
 #[test]
 fn a_picked_face_names_its_body() {
     let mut f = Map::new();
-    placed(&mut f, "faces", &json!({"kind": "face", "point": [0, 0, 0], "body": "b7"}));
+    placed(&mut f, "faces", &json!({"kind": "face", "point": [0, 0, 0], "body": "b7"})).unwrap();
     assert_eq!(f["body"], json!("b7"));
+}
+
+#[test]
+fn faces_stay_on_one_body() {
+    let mut f = obj(json!({"body": "b1", "faces": [{"kind": "face", "body": "b1"}]}));
+    assert_eq!(placed(&mut f, "faces", &json!({"kind": "face", "body": "b2"})), Err("texture.status.oneBody"));
+    assert!(placed(&mut f, "faces", &json!({"kind": "face", "body": "b1"})).is_ok());
+    placed(&mut f, "body", &json!("b2")).unwrap();
+    assert!(f.get("faces").is_none());
+}
+
+#[test]
+fn a_body_alone_is_enough_to_finish() {
+    assert_eq!(short(&Map::new()), Some("texture.status.pickTarget"));
+    assert_eq!(short(&obj(json!({"body": "b1"}))), None);
+    assert_eq!(short(&obj(json!({"faces": [{"kind": "face"}]}))), None);
+}
+
+#[test]
+fn values_the_engine_refuses_are_refused() {
+    assert!(rule("depth").positive && rule("scale").positive);
+    assert!(rule("triBudget").integer && rule("grime").at_least == Some(0.));
+    let doc = obj(json!({"features": [{"id": "f1", "type": "texture", "kind": "knurl"}]}));
+    let rows = inspector::rows(&doc, "f1", &[]);
+    assert!(rows.iter().any(|r| matches!(r, Row::Number(n) if n.field == "depth" && n.rule.positive)));
 }
 
 #[test]

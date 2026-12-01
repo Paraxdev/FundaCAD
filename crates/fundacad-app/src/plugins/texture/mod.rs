@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use super::features::{FeatureKind, FileField};
 use super::Native;
 use crate::commands::Group;
-use crate::inspector::{ChoiceField, Kind, Opt, TargetField, TargetKind, ToggleField};
+use crate::inspector::{ChoiceField, Kind, Opt, Rule, TargetField, TargetKind, ToggleField};
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind, Selection};
 use crate::tools::{Doc, Start, Target, Tool};
@@ -161,6 +161,8 @@ pub const KIND: FeatureKind = FeatureKind {
     label,
     placed,
     absent,
+    rule,
+    short,
 };
 
 fn text<'a>(v: &'a Map<String, Value>, key: &str, default: &'a str) -> &'a str {
@@ -192,11 +194,43 @@ fn label(field: &str, v: &Map<String, Value>) -> Option<&'static str> {
     })
 }
 
-/// A picked face carries its body, the one the texture is built on.
-fn placed(f: &mut Map<String, Value>, field: &str, value: &Value) {
-    if let (Some(body), "faces") = (value.get("body"), field) {
-        f.insert("body".into(), body.clone());
+fn blank(f: &Map<String, Value>, key: &str) -> bool {
+    f.get(key).is_none_or(|v| v.is_null() || v == "" || v.as_array().is_some_and(Vec::is_empty))
+}
+
+/// A picked face carries its body, the one the texture is built on, so faces of a second body are refused, as
+/// FC1's buildFeature dropped them. Another body picked whole lets go of the faces on the first.
+fn placed(f: &mut Map<String, Value>, field: &str, value: &Value) -> Result<(), &'static str> {
+    match field {
+        "faces" => {
+            let Some(body) = value.get("body") else { return Ok(()) };
+            if !blank(f, "faces") && f.get("body").is_some_and(|b| b != body) {
+                return Err("texture.status.oneBody");
+            }
+            f.insert("body".into(), body.clone());
+        }
+        "body" if f.get("body") != Some(value) => {
+            f.remove("faces");
+        }
+        _ => {}
     }
+    Ok(())
+}
+
+/// toTextureValues' clamps, which the engine refuses past.
+fn rule(field: &str) -> Rule {
+    match field {
+        "depth" | "scale" => Rule { positive: true, ..Rule::default() },
+        "triBudget" => Rule { integer: true, at_least: Some(0.), ..Rule::default() },
+        "seed" => Rule { integer: true, ..Rule::default() },
+        "grime" | "smooth" | "seamBlend" | "seamBand" | "amplitude" | "slopeMin" | "slopeMax" | "targetEdge"
+        | "boundaryInset" => Rule { at_least: Some(0.), ..Rule::default() },
+        _ => Rule::default(),
+    }
+}
+
+fn short(f: &Map<String, Value>) -> Option<&'static str> {
+    (blank(f, "faces") && blank(f, "body")).then_some("texture.status.pickTarget")
 }
 
 /// The defaults the engine reads for a field left out (spec.rs).
@@ -205,6 +239,8 @@ fn absent(field: &str) -> Option<f64> {
         "angle" | "offset" | "boundaryInset" | "grime" | "smooth" | "slopeMin" | "targetEdge" | "triBudget" => 0.,
         "sharpness" | "seamBlend" | "seamBand" => 0.5,
         "amplitude" => 1.,
+        "depth" => 0.4,
+        "scale" => 2.,
         "slopeMax" => 180.,
         _ => return None,
     })

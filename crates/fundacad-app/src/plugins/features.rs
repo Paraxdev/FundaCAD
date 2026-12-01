@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::inspector::{ChoiceField, Kind, TargetField, ToggleField};
+use crate::inspector::{ChoiceField, Kind, Rule, TargetField, ToggleField};
 
 /// A row that holds a file path, chosen with the system's file dialog.
 pub struct FileField {
@@ -27,10 +27,13 @@ pub struct FeatureKind {
     pub applies: fn(&str, &Map<String, Value>) -> bool,
     /// The key of a row's label when it changes with another field.
     pub label: fn(&str, &Map<String, Value>) -> Option<&'static str>,
-    /// Called with a picked entry before it lands in `field`, to fill what goes with it.
-    pub placed: fn(&mut Map<String, Value>, &str, &Value),
+    /// Called with a picked entry before it lands in `field`, to fill what goes with it or refuse it.
+    pub placed: fn(&mut Map<String, Value>, &str, &Value) -> Result<(), &'static str>,
     /// The value a number means while the feature leaves it out, the builder's default.
     pub absent: fn(&str) -> Option<f64>,
+    pub rule: fn(&str) -> Rule,
+    /// The key of why OK must wait, when the feature still lacks what it is built on.
+    pub short: fn(&Map<String, Value>) -> Option<&'static str>,
 }
 
 const KINDS: &[&FeatureKind] = &[&super::texture::KIND];

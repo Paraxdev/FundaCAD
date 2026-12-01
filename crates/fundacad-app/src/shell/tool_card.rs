@@ -155,7 +155,16 @@ fn target_of(field: &'static str, kind: model::TargetKind) -> Target {
     };
     let single = matches!(
         field,
-        "face" | "profile" | "upTo" | "target" | "ground" | "startFace" | "upToFace" | "upToFace2" | "axisEdge"
+        "face"
+            | "body"
+            | "profile"
+            | "upTo"
+            | "target"
+            | "ground"
+            | "startFace"
+            | "upToFace"
+            | "upToFace2"
+            | "axisEdge"
     );
     Target { field, kind, many: !single }
 }

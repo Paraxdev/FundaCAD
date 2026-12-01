@@ -3054,6 +3054,8 @@
   "texture.sharp.facet": "Land",
   "texture.sharp.round": "Sharp",
   "texture.status.needBody": "Texture: create or import a body first",
+  "texture.status.oneBody": "Texture: pick faces on one body",
+  "texture.status.pickTarget": "Texture: pick faces, or a body to texture whole",
   "texture.tool.texture": "Texture",
   "time.ago.days": "{n, plural, one {# day ago} other {# days ago}}",
   "time.ago.hours": "{n, number} h ago",
