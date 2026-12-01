@@ -87,6 +87,7 @@ impl Viewport {
         self.gizmo_reset();
         self.hover = None;
         self.blend_ghosts_rescan();
+        self.blend_seed_chains(cx);
         cx.notify();
         Ok(())
     }
@@ -153,7 +154,9 @@ impl Viewport {
         }
     }
 
-    pub(super) fn pick_target(&mut self, pick: Pick, cx: &mut Context<Self>) {
+    /// Takes `pick` into the armed target, or out again when held. `single` keeps a blend's edge pick from taking
+    /// the edge's tangent chain along.
+    pub(super) fn pick_target(&mut self, pick: Pick, single: bool, cx: &mut Context<Self>) {
         self.drop_held(cx);
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
@@ -172,6 +175,7 @@ impl Viewport {
                     || self.holds_area(&tool.feature, e, &pick)
             })
         });
+        let chain = self.blend_pick_chain(&pick, had.as_ref(), single);
         let field = arm.field;
         let picked = pick.clone();
         let edit = |r: &mut ToolRun, d: &mut tools::Doc| {
@@ -180,15 +184,24 @@ impl Viewport {
                 tools::build::fits(d, &feature, field, &picked)?;
             }
             let had_none = super::blend_tool::no_edges(r, d);
-            r.pick(d, value, had.clone()).map(|_| {
-                if had.is_none() {
-                    tools::build::after_pick(d, &feature, field, &picked)
-                }
-                super::blend_tool::first_edge_picked(r, d, had_none);
-            })
+            r.pick(d, value.clone(), had.clone())?;
+            if had.is_none() {
+                tools::build::after_pick(d, &feature, field, &picked)
+            }
+            if let Some(c) = &chain {
+                c.apply(r, d)?;
+            }
+            super::blend_tool::first_edge_picked(r, d, had_none);
+            Ok(())
         };
-        if let Some(Err(why)) = self.run_edit(edit, cx) {
-            self.say(why, cx);
+        match self.run_edit(edit, cx) {
+            Some(Err(why)) => self.say(why, cx),
+            Some(Ok(())) => {
+                if let Some(c) = &chain {
+                    self.picking.ghosts.note(c);
+                }
+            }
+            None => {}
         }
     }
 
