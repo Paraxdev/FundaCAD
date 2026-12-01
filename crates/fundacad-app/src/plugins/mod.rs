@@ -3,6 +3,7 @@
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
 pub(crate) mod extra_params;
+pub mod features;
 pub mod manager;
 pub mod manifest;
 mod onshape;
@@ -11,6 +12,7 @@ mod screws;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
+mod texture;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -46,7 +48,10 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, onshape::NATIVE, printing::NATIVE, screws::NATIVE];
+const NATIVES: &[Native] = &[extra_params::NATIVE, onshape::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE];
+
+/// The rail tools plugins add to the application's groups, hidden while their plugin is off.
+pub const RAIL_TOOLS: &[&str] = &["texture"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -316,12 +321,14 @@ pub fn body_menu(cx: &mut App, doc: &Doc, owners: &[String]) -> Vec<MenuRow> {
 
 /// Finds the plugins, settles what is on, tells the engine and installs every native one.
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    let natives: Vec<&str> = NATIVES.iter().map(|n| n.manifest).collect();
     if crate::safe_mode::active().is_some() {
-        cx.set_global(Host::default());
+        // Off rather than missing, so the rail tools and commands they would add stay hidden.
+        let off = discover(&[], &natives).into_iter().map(|f| f.manifest.id).collect();
+        cx.set_global(Host { off, ..Default::default() });
         manager::install(window, cx);
         return;
     }
-    let natives: Vec<&str> = NATIVES.iter().map(|n| n.manifest).collect();
     let found = discover(&roots(), &natives);
     let disabled: Vec<String> = crate::settings::get(cx, DISABLED_KEY).unwrap_or_default();
     let seen: Vec<String> = crate::settings::get(cx, SEEN_KEY).unwrap_or_default();

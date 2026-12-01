@@ -246,6 +246,37 @@ impl Shell {
                 line(t, &i18n::t(label), switch).into_any_element()
             }
             Row::Number(n) => self.number(t, n, window, cx).into_any_element(),
+            Row::File { field, label, path, filter } => {
+                let shown = path.as_deref().map(file_name).unwrap_or_else(|| i18n::t("field.noFile"));
+                let (id, field, filter) = (id.to_string(), *field, *filter);
+                let button = text(t, FS_SMALL)
+                    .id(ElementId::Name(format!("file:{id}:{field}").into()))
+                    .w(px(120.))
+                    .h(px(32.))
+                    .flex_none()
+                    .px(px(S_3))
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .bg(t.field_bg)
+                    .border_1()
+                    .border_color(t.control_edge)
+                    .cursor_pointer()
+                    .text_color(if path.is_some() { t.text } else { t.text_mute })
+                    .child(div().truncate().child(shown))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let dialog = rfd::AsyncFileDialog::new().add_filter(i18n::t(filter.0), filter.1);
+                        let id = id.clone();
+                        cx.spawn(async move |this, cx| {
+                            let Some(picked) = dialog.pick_file().await else { return };
+                            let path = Value::String(picked.path().to_string_lossy().into_owned());
+                            let _ = this.update(cx, |this, cx| this.apply_option(id, field, path, cx));
+                        })
+                        .detach();
+                    }));
+                line(t, &i18n::t(label), button).into_any_element()
+            }
         }
     }
 
@@ -395,4 +426,8 @@ fn switch(t: &Theme, id: ElementId, on: bool) -> Transition<Stateful<Div>> {
                 .bg(mix(knob_off, knob_on, m.on)),
         )
     })
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
 }

@@ -679,6 +679,10 @@ impl Viewport {
         Some(Resize { id, from, about, extent })
     }
 
+    pub(super) fn gizmo_dragging(&self) -> bool {
+        self.gizmo.drag.is_some()
+    }
+
     pub(super) fn gizmo_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some((kind, mut f, at)) = self.gizmo_target() else { return false };
         let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };

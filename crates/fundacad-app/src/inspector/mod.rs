@@ -11,9 +11,9 @@ mod targets;
 use serde_json::{Map, Value};
 
 pub use fields::{num_fields, value_problem, Kind, Rule};
-pub use options::Choice;
+pub use options::{Choice, ChoiceField, Opt, ToggleField};
 pub use parse::{parse, parse_in};
-pub use targets::TargetKind;
+pub use targets::{TargetField, TargetKind};
 
 use crate::document::Target;
 use crate::viewport::FeatureIssue;
@@ -42,6 +42,13 @@ pub enum Row {
         on: bool,
     },
     Number(NumRow),
+    /// A file a plugin's feature reads, by its path.
+    File {
+        field: &'static str,
+        label: &'static str,
+        path: Option<String>,
+        filter: (&'static str, &'static [&'static str]),
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,6 +151,11 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
     }
     for t in options::toggle_fields(ty).iter().filter(|t| options::field_applies(ty, t.field, f)) {
         out.push(Row::Toggle { field: t.field, label: t.label, on: options::toggle_value(f, t) });
+    }
+    let files = crate::plugins::features::kind(ty).map_or(&[][..], |k| k.files);
+    for file in files.iter().filter(|x| options::field_applies(ty, x.field, f)) {
+        let path = f.get(file.field).and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned);
+        out.push(Row::File { field: file.field, label: file.label, path, filter: file.filter });
     }
     for n in num_fields(ty, f).into_iter().filter(|n| options::field_applies(ty, &n.key, f)) {
         out.push(Row::Number(num_row(doc, f, ty, n)));

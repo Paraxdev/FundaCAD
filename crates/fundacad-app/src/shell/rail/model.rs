@@ -111,6 +111,21 @@ pub fn print_family(built: &[(&str, SharedString)], label: SharedString, hint: H
     })
 }
 
+/// The rail less the tools `off` names, and any family left empty.
+pub fn without(entries: Vec<Entry>, off: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    entries
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Tool(t) if off(&t.action) => None,
+            Entry::Tool(t) => Some(Entry::Tool(t)),
+            Entry::Family(f) => {
+                let items = without(f.items, off);
+                (!items.is_empty()).then_some(Entry::Family(Family { items, ..f }))
+            }
+        })
+        .collect()
+}
+
 pub fn model_rail(hint: Hint) -> Vec<Entry> {
     let mut out = Vec::new();
     for g in ribbon::MODEL {
@@ -346,6 +361,7 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("draft", &[Kind::Face], 1),
     ("offset-face", &[Kind::Face], 1),
     ("hole", &[Kind::Face], 1),
+    ("texture", &[Kind::Face, Kind::Body], 1),
 ];
 
 /// The tools the selection's winning kind feeds and has enough of. A body selection also offers Fillet and Chamfer,

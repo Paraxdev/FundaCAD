@@ -86,6 +86,30 @@ pub fn init(cx: &mut App) {
         })
         .detach();
     }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_secs(2)).await;
+        if crate::viewport::trace_boot_fallback() {
+            let _ = cx.update(|cx| overlay::toast(cx, Toast::warning(i18n::t("render.trace.bootFallback"))));
+        }
+        // The tracer answers on its own thread: its probe, faults and refusals reach the windows from here.
+        let mut seen = crate::viewport::trace::avail::get();
+        loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let now = crate::viewport::trace::avail::get();
+            let notices = crate::viewport::trace::avail::take_notices();
+            if now == seen && notices.is_empty() {
+                continue;
+            }
+            seen = now;
+            cx.update(|cx| {
+                for n in notices {
+                    overlay::toast(cx, Toast::error(n));
+                }
+                cx.refresh_windows();
+            });
+        }
+    })
+    .detach();
     if crash.is_some() {
         cx.spawn(async move |cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;

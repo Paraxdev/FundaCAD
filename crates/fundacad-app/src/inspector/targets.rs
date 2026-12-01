@@ -107,7 +107,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
-        _ => const { &[] },
+        _ => crate::plugins::features::kind(ty).map_or(&[], |k| k.targets),
     }
 }
 
