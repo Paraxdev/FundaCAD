@@ -304,10 +304,12 @@ impl Render for Shell {
                     )
                     .children(card.map(|c| {
                         let w = params::place::card_w(stage_w(window));
-                        div().absolute().top_0().right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
+                        // Under the view cube, as FundaCAD 1's floating panels sit.
+                        let top = view_cube::MARGIN + view_cube::SIZE + FLOAT_GAP;
+                        div().absolute().top(px(top)).right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
                             canvas(
-                                |bounds, window, _| {
-                                    if params::place::set_card_h(Some(bounds.size.height / px(1.))) {
+                                move |bounds, window, _| {
+                                    if params::place::set_card_h(Some(top + bounds.size.height / px(1.))) {
                                         window.refresh();
                                     }
                                 },

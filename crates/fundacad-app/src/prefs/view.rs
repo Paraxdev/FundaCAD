@@ -621,7 +621,20 @@ impl PrefsWindow {
             .child(text(t_, FS_SMALL).text_color(t_.warn).child(t("prefs.experimental.warning")))
             .into_any_element();
         let mut cards = vec![wide(card_body(t_, None::<String>, None, body))];
+        let widths = ["2048", "4096", "8192", "16384", "GPU maximum"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, w)| chip(t_, ("env-width", i), w.to_string(), i == 0).into_any_element());
+        cards.push(wide(off(head_hint_card(
+            t_,
+            t("prefs.experimental.envWidth.title"),
+            div().flex().flex_wrap().gap(px(S_1)).children(widths).into_any_element(),
+            t("prefs.experimental.envWidth.hint"),
+        ))));
         for (key, value, unit) in LIMITS.into_iter().chain([(TRIANGLES.0, TRIANGLES.1, true)]) {
+            if key == "envWidth" {
+                continue;
+            }
             let field = div()
                 .flex()
                 .items_center()
@@ -639,16 +652,26 @@ impl PrefsWindow {
                         .bg(t_.field_bg)
                         .child(value.to_string()),
                 )
-                .when(unit, |d| {
+                .when(unit && value != "Auto", |d| {
                     d.child(
                         text(t_, FS_SMALL).text_color(t_.text_mute).child(t(&format!("prefs.experimental.{key}.unit"))),
                     )
                 });
-            let mut h = t(&format!("prefs.experimental.{key}.hint"));
-            if key != "envWidth" {
-                h = format!("{h} {}", tr!("prefs.experimental.default", value = value));
-            }
-            cards.push(card(t_, t(&format!("prefs.experimental.{key}.title")), Some(h), off(field)));
+            let h = format!(
+                "{} {}",
+                t(&format!("prefs.experimental.{key}.hint")),
+                tr!("prefs.experimental.default", value = value)
+            );
+            cards.push(
+                cell()
+                    .child(off(head_hint_card(
+                        t_,
+                        t(&format!("prefs.experimental.{key}.title")),
+                        field.into_any_element(),
+                        h,
+                    )))
+                    .into_any_element(),
+            );
         }
         cards.push(wide(off(div().flex().child(button(
             t_,

@@ -265,7 +265,7 @@ const SKETCH_KEY: &str = "sketchPalette";
 impl Display {
     pub fn load() -> Self {
         Self {
-            view_mode: settings::read(VIEW_MODE_KEY).unwrap_or_default(),
+            view_mode: settings::read(VIEW_MODE_KEY).filter(|m: &ViewMode| m.block().is_none()).unwrap_or_default(),
             matcap: settings::read(MATCAP_KEY).unwrap_or_default(),
             matcap_tint: settings::read(TINT_KEY).unwrap_or(true),
             overlays: settings::read(OVERLAYS_KEY).unwrap_or_default(),
