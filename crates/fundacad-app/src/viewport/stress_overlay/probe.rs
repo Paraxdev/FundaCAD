@@ -158,7 +158,7 @@ impl Viewport {
     fn stress_point(&self, position: Point<Pixels>) -> Option<SurfacePoint> {
         let (mesh, scale) = self.stress_shown()?;
         let (origin, dir) = self.ray_at(position);
-        pick::pick_surface_kept(mesh, scale, origin, dir, |q| !self.clipped(q)).map(|(_, p)| p)
+        pick::pick_surface(mesh, scale, origin, dir, |q| !self.clipped(q)).map(|(_, p)| p)
     }
 
     /// Updates the readout or the spot preview under the cursor, false when neither is wanted.
