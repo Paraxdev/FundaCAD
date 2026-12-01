@@ -30,6 +30,7 @@ pub mod mesh;
 pub mod mirror;
 pub mod motion;
 pub mod navigate;
+mod over_trace;
 mod pick;
 pub mod placing;
 mod popup_spot;
@@ -802,10 +803,16 @@ impl Viewport {
         renderer.set_background(self.background);
         let panels = self.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect();
         renderer.set_frost(panels, scale);
+        renderer.set_traced(self.trace.shown());
         let index = renderer.render(&self.scene, &self.camera, &overlay, mask, &tint, size);
+        let over_trace = renderer.over_trace_index();
         window.paint_external_texture(bounds, Corners::all(px(10.)), index, size);
         self.trace_scale = scale;
-        self.trace.paint(bounds, window);
+        if let (Some(opacity), Some(index)) = (self.trace.paint(bounds, window), over_trace) {
+            window.with_element_opacity(Some(opacity), |window| {
+                window.paint_external_texture(bounds, Corners::all(px(10.)), index, size)
+            });
+        }
         let drew = Some((self.camera.clone(), self.scene.revision));
         if self.fps_drew != drew {
             self.fps_drew = drew;

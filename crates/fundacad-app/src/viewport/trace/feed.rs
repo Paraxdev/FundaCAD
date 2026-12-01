@@ -167,3 +167,16 @@ pub fn bloom_of(amount: f32, background: [f32; 3], width: u32, height: u32) -> O
 pub fn environment_of(room: rooms::Room) -> fundacad_tracer::Environment {
     rooms::environment(room)
 }
+
+/// Bands are whole rows, so a coarse grid that takes in the last row and column finds them.
+const ALPHA_GRID: u32 = 8;
+
+/// FundaCAD 1's everyPixelSampled: the tracer writes alpha 0 where no sample landed, so a frame holding any is
+/// dropped rather than shown with black bands.
+pub fn every_pixel_sampled(pixels: &[u8], width: u32, height: u32) -> bool {
+    let at = |k: u32, n: u32| ((k * n.saturating_sub(1)) as f32 / (ALPHA_GRID - 1) as f32).round() as u32;
+    (0..ALPHA_GRID).all(|j| {
+        let row = at(j, height);
+        (0..ALPHA_GRID).all(|i| pixels.get(((row * width + at(i, width)) * 4 + 3) as usize).is_some_and(|a| *a != 0))
+    })
+}

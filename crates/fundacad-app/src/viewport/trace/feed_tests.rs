@@ -76,3 +76,23 @@ fn bloom_only_shows_once_its_threshold_is_under_one() {
     assert_eq!(b.side, 400);
     assert!(bloom_of(1.0, [1.0; 3], 800, 600).unwrap().threshold > 1.0, "the ground never blooms");
 }
+
+#[test]
+fn a_frame_with_an_unsampled_band_is_held_back() {
+    let (w, h) = (40u32, 30u32);
+    let mut px = vec![255u8; (w * h * 4) as usize];
+    assert!(every_pixel_sampled(&px, w, h));
+    for x in 0..w {
+        px[(((h - 1) * w + x) * 4 + 3) as usize] = 0;
+    }
+    assert!(!every_pixel_sampled(&px, w, h), "the last row is not sampled yet");
+    px.iter_mut().skip(3).step_by(4).for_each(|a| *a = 128);
+    assert!(every_pixel_sampled(&px, w, h), "a coarse picture's marker alpha counts as sampled");
+    assert!(!every_pixel_sampled(&px[..8], w, h), "a short buffer is not a whole frame");
+}
+
+#[test]
+fn a_one_pixel_frame_is_checked_at_that_pixel() {
+    assert!(every_pixel_sampled(&[9, 9, 9, 255], 1, 1));
+    assert!(!every_pixel_sampled(&[9, 9, 9, 0], 1, 1));
+}
