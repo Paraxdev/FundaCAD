@@ -225,3 +225,11 @@ fn a_polygon_radius_runs_to_its_vertex_without_an_arrowhead() {
     assert!(near(drawn.label, d(14., 0.)));
     assert_eq!(drawn.lines, vec![(d(0., 0.), d(14., 0.))]);
 }
+
+#[test]
+fn an_angle_on_a_collapsed_line_draws_no_arc() {
+    let s1 = [d(0., 0.), d(10., 0.)];
+    let dot = [d(5., 5.), d(5., 5.)];
+    assert!(super::annot::crossing(s1, dot).is_none());
+    assert!(super::annot::angle_arc(s1, dot, None, d(3., 3.), 0.1).is_empty());
+}

@@ -36,6 +36,9 @@ pub fn read(entities: &[Value], constraints: &[Value], at: &PlaceAt) -> Option<D
 /// clampPlace: rounded to 1e-4 mm, held to the most, and None when too near to be a placement.
 pub fn clamp(p: DVec2, mm_per_px: f64) -> Option<DVec2> {
     let r4 = |x: f64| (x * 1e4).round() / 1e4;
+    if !(mm_per_px > 0.) {
+        return Some(DVec2::new(r4(p.x), r4(p.y)));
+    }
     let len = p.length();
     if len < MIN_PLACE_PX * mm_per_px {
         return None;
@@ -85,7 +88,20 @@ pub struct LabelDrag {
     pub from: DVec2,
     /// The label's placement when pressed, stored or default.
     pub base: DVec2,
+    /// The stored placement when pressed.
+    pub stored: Option<DVec2>,
     pub moved: bool,
+}
+
+/// How a label press ended.
+#[derive(Debug, PartialEq)]
+pub enum LabelEnd {
+    /// It never moved, its number opens.
+    Click(String),
+    /// Its placement changed, one undo step.
+    Placed,
+    /// It moved and came back, nothing to record.
+    Unchanged,
 }
 
 impl LabelDrag {
@@ -96,5 +112,25 @@ impl LabelDrag {
         }
         self.moved = true;
         Some(self.base + p - self.from)
+    }
+}
+
+impl super::Editor {
+    pub fn label_release(&mut self) -> Option<LabelEnd> {
+        let ld = self.label_drag.take()?;
+        if !ld.moved {
+            return Some(LabelEnd::Click(ld.key));
+        }
+        let now = ld.at.as_ref().and_then(|at| read(&self.entities, &self.constraints, at));
+        Some(if now == ld.stored { LabelEnd::Unchanged } else { LabelEnd::Placed })
+    }
+
+    /// Esc mid drag: the label goes back where it was, true when a press was in flight.
+    pub fn label_cancel(&mut self) -> bool {
+        let Some(ld) = self.label_drag.take() else { return false };
+        if let Some(at) = ld.at.filter(|_| ld.moved) {
+            write(&mut self.entities, &mut self.constraints, &at, ld.stored);
+        }
+        true
     }
 }

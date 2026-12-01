@@ -177,7 +177,7 @@ fn unit(s: [DVec2; 2]) -> DVec2 {
 pub fn crossing(s1: [DVec2; 2], s2: [DVec2; 2]) -> Option<DVec2> {
     let (d1, d2) = (s1[1] - s1[0], s2[1] - s2[0]);
     let den = d1.perp_dot(d2);
-    if den.abs() < 1e-12 * d1.length() * d2.length() {
+    if !(den.abs() > 1e-12 * d1.length() * d2.length()) {
         return None;
     }
     Some(s1[0] + d1 * ((s2[0] - s1[0]).perp_dot(d2) / den))

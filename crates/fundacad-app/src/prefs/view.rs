@@ -1006,7 +1006,20 @@ pub(crate) fn checkbox(
     label: impl Into<SharedString>,
     on: bool,
 ) -> Stateful<Div> {
-    let id = id.into();
+    checkbox_with(t_, id.into(), label.into(), on, false)
+}
+
+/// A checkbox with its label before the box.
+pub(crate) fn checkbox_led(
+    t_: &Theme,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
+    checkbox_with(t_, id.into(), label.into(), on, true)
+}
+
+fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool, led: bool) -> Stateful<Div> {
     let (edge, accent, ink) = (t_.control_edge, t_.accent, t_.on_accent);
     let mark = div().size(px(16.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();
     // `.ui-checkbox-mark`: the fill on --t-fast, the tick fading in from 0.6 of its size.
@@ -1023,8 +1036,9 @@ pub(crate) fn checkbox(
         .min_h(px(t_.hit(24.)))
         .cursor_pointer()
         .font_weight(W_MEDIUM)
+        .when(led, |d| d.child(label.clone()))
         .child(mark)
-        .child(label.into())
+        .when(!led, |d| d.child(label))
 }
 
 pub(super) fn button(
