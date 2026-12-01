@@ -18,6 +18,7 @@ pub mod palette;
 pub mod pattern;
 pub mod picks;
 pub mod plane;
+pub mod project;
 pub mod regions;
 pub mod relations;
 pub mod rules;
@@ -70,6 +71,7 @@ pub enum Tool {
     Scale,
     /// A sketch pattern tool, by its .funda type.
     Pattern(&'static str),
+    Project,
 }
 
 impl Tool {
@@ -104,6 +106,7 @@ impl Tool {
             Tool::Rotate => "rotate-sketch",
             Tool::Scale => "scale-sketch",
             Tool::Pattern(kind) => kind,
+            Tool::Project => "project",
         })
     }
 
@@ -174,6 +177,7 @@ impl Tool {
             Tool::Copy => "tool.copy",
             Tool::Rotate => "tool.rotate",
             Tool::Scale => "tool.scale",
+            Tool::Project => "tool.project",
         })
     }
 
@@ -602,6 +606,7 @@ impl Editor {
                 self.dimension(&id)
             }
             Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
+            Tool::Project => None,
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
                 self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm)
             }

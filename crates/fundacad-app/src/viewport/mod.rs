@@ -42,6 +42,7 @@ mod session;
 pub mod shot_pick;
 mod sketch_box;
 mod sketch_pattern;
+mod sketch_project;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
@@ -185,6 +186,7 @@ pub struct Viewport {
     highlight: Option<(String, u32)>,
     sketch: Option<crate::sketch::Editor>,
     sketch_ui: sketching::Ui,
+    sketch_project: sketch_project::ProjectUi,
     /// Whether the armed sketch tool's chrome is the one up, so only that is taken down.
     sketch_chrome: bool,
     profiles: profiles::Profiles,
@@ -261,6 +263,7 @@ impl Viewport {
             highlight: None,
             sketch: None,
             sketch_ui: Default::default(),
+            sketch_project: Default::default(),
             sketch_chrome: false,
             profiles: Default::default(),
             datums: Default::default(),
@@ -607,6 +610,7 @@ impl Viewport {
             self.show_built();
             self.retarget(mesh.revision);
             self.blend_reply(mesh.revision, Some(&mesh.result), cx);
+            self.apply_projection_updates(&mesh.result, cx);
         }
         cx.notify();
     }
