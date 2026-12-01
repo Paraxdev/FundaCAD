@@ -221,3 +221,33 @@ fn save_as_opens_in_the_documents_folder_then_the_home_folder_it_came_from() {
     assert_eq!(save_dir(Some(Path::new("Lid.funda")), home), Some(PathBuf::from("D:/projects/lids")));
     assert_eq!(save_dir(None, None), None);
 }
+
+#[test]
+fn a_copy_opened_at_a_version_is_clean_and_saves_beside_the_original() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::Files;
+    use crate::viewport::Viewport;
+
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let files = cx.update(|window, cx| {
+        let viewport = cx.new(|_| Viewport::new());
+        cx.new(|cx| Files::new(viewport, window, cx))
+    });
+    let shown = new_document();
+    cx.update(|window, cx| {
+        files.update(cx, |f, cx| {
+            f.path = Some(PathBuf::from("D:/parts/Lid.funda"));
+            f.become_copy(Some("Lid (Wider)".into()), Some(shown.clone()), window, cx);
+        })
+    });
+    cx.update(|_, cx| {
+        let f = files.read(cx);
+        assert_eq!(f.path(), None);
+        assert_eq!(f.name().as_ref(), "Lid (Wider)");
+        assert_eq!(f.saved.as_ref(), Some(&shown), "FundaCAD 1's copy starts clean, as a template does");
+        assert_eq!(f.save_folder.as_deref(), Some(Path::new("D:/parts")));
+        assert!(!f.dirty());
+    });
+}

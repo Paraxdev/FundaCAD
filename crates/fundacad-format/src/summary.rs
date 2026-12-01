@@ -154,6 +154,12 @@ fn summarise(format: &'static str, head: Head) -> Summary {
     Summary { format, versions, branches, current }
 }
 
+/// The summary of a document already in memory from its `versions` value, as the open one's is read.
+pub fn summary_of_repo(repo: Option<&serde_json::Value>) -> Summary {
+    let versions = repo.and_then(|v| Lenient::<RawRepo>::deserialize(v).ok()).unwrap_or_default();
+    summarise("funda", Head { versions })
+}
+
 fn damaged(e: impl std::fmt::Display) -> String {
     format!("the document could not be read: {e}")
 }

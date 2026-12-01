@@ -140,3 +140,18 @@ mod viewport {
         });
     }
 }
+
+#[test]
+fn a_stored_hover_delay_is_read_as_fundacad_1_reads_it() {
+    use super::as_dwell_ms;
+    use serde_json::json;
+    assert_eq!(as_dwell_ms(&json!(800)), Some(800));
+    assert_eq!(as_dwell_ms(&json!(1234.6)), Some(1235));
+    assert_eq!(as_dwell_ms(&json!("650")), Some(650));
+    assert_eq!(as_dwell_ms(&json!(50)), Some(200));
+    assert_eq!(as_dwell_ms(&json!(9000)), Some(2000));
+    assert_eq!(as_dwell_ms(&json!("")), None);
+    assert_eq!(as_dwell_ms(&json!("soon")), None);
+    assert_eq!(as_dwell_ms(&json!(null)), None);
+    assert_eq!(as_dwell_ms(&json!(true)), None);
+}

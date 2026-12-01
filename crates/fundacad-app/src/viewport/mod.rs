@@ -9,7 +9,7 @@ mod datums;
 mod demo;
 mod display;
 mod drag;
-mod dwell;
+pub(crate) mod dwell;
 mod edges;
 mod gesture;
 mod gizmo;
@@ -357,6 +357,11 @@ impl Viewport {
     /// The open document as the app sees it, edits included before the engine has built them.
     pub fn doc(&self) -> Option<&Doc> {
         self.session.as_ref().map(|s| &s.doc)
+    }
+
+    /// A sketch or a tool is at work, which a version brought back would end without asking.
+    pub fn busy(&self) -> bool {
+        self.tool.is_some() || self.sketching()
     }
 
     /// The engine link of the open document, with `path` its file, for requests that run beside the view.
