@@ -22,7 +22,8 @@ fn fxc() -> Option<PathBuf> {
         return Some(PathBuf::from(p));
     }
     let root = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
-    let mut kits: Vec<_> = std::fs::read_dir(&root).ok()?.flatten().map(|e| e.path().join("x64").join("fxc.exe")).collect();
+    let mut kits: Vec<_> =
+        std::fs::read_dir(&root).ok()?.flatten().map(|e| e.path().join("x64").join("fxc.exe")).collect();
     kits.sort();
     kits.into_iter().rev().find(|p| p.is_file())
 }
