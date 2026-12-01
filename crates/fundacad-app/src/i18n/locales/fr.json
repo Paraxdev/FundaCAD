@@ -2247,6 +2247,8 @@
   "selectionTarget.upToFace2": "Jusqu'à la face 2",
   "shell.context.sketch": "ESQUISSE",
   "shell.context.solid": "SOLIDE",
+  "shell.wip.label": "INACHEVÉ",
+  "shell.wip.tip": "FundaCAD 2 est inachevé et en cours de développement. Des fonctions manquent ou sont cassées, sauvegardez vos pièces.",
   "shell.drop.nothing": "rien ici",
   "shell.drop.scope": "{scope, select, body {tout le corps} other {cette face}}",
   "shell.error.dismiss": "Fermer",
