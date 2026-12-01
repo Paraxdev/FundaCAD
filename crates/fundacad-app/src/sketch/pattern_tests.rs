@@ -167,3 +167,48 @@ fn badges_sit_on_the_first_source_or_the_centre() {
     let bolt: Value = defaults("boltCircle", "b", DVec2::new(1., 2.), &[]);
     assert_eq!(badge(&bolt, &ents, &none()), Some((DVec2::new(1., 2.), "patternCircular")));
 }
+
+fn square() -> Editor {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let id = add_sketch(&mut d, json!("XY")).unwrap();
+    let f = crate::sketch::feature_mut(&mut d, &id).unwrap();
+    let line = |id: &str, a: [f64; 2], b: [f64; 2]| json!({"type": "line", "id": id, "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]});
+    f.insert(
+        "entities".into(),
+        json!([line("a", [0., 0.], [10., 0.]), line("b", [10., 0.], [10., 10.]), line("c", [10., 10.], [0., 10.]),
+               line("d", [0., 10.], [0., 0.]), {"type": "circle", "id": "o", "x": 40, "y": 0, "radius": 2}]),
+    );
+    Editor::open(&d, &id).unwrap()
+}
+
+#[test]
+fn a_click_inside_a_profile_with_nothing_picked_takes_its_curves() {
+    let mut e = square();
+    e.arm(Tool::Pattern("patternRect"));
+    assert_eq!(e.pattern_click(DVec2::new(5., 5.), DVec2::new(5., 5.), 0.5), None);
+    let mut got = e.selected.clone();
+    got.sort();
+    assert_eq!(got, ["a", "b", "c", "d"]);
+    assert!(e.pattern.is_none());
+    e.pattern_click(DVec2::new(5., 5.), DVec2::new(5., 5.), 0.5);
+    assert!(e.pattern.is_some());
+}
+
+#[test]
+fn a_click_inside_a_profile_with_a_pick_starts_the_pattern() {
+    let mut e = square();
+    e.arm(Tool::Pattern("patternCircular"));
+    e.pattern_click(DVec2::new(40., 2.), DVec2::new(40., 2.), 0.5);
+    assert_eq!(e.selected, ["o"]);
+    e.pattern_click(DVec2::new(5., 5.), DVec2::new(5., 5.), 0.5);
+    assert!(e.pattern.is_some());
+    assert_eq!(e.selected, ["o"]);
+}
+
+#[test]
+fn a_click_inside_a_rectangle_takes_the_rectangle() {
+    let mut e = editor();
+    e.arm(Tool::Pattern("patternCircular"));
+    e.pattern_click(DVec2::new(1., 0.5), DVec2::new(1., 0.5), 0.2);
+    assert_eq!(e.selected, ["r"]);
+}
