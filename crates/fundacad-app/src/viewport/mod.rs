@@ -97,7 +97,7 @@ use renderer::{Overlay, Renderer};
 use scene::Scene;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use session::ToolRun;
-use undo::UndoStack;
+pub(crate) use undo::UndoStack;
 pub use view_step::StepDir;
 
 use crate::engine::{self, Opened, Session};

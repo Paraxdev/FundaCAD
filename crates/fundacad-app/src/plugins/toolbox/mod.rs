@@ -131,7 +131,7 @@ fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> A
             }
             let up = v.read(cx).inspecting().shade.up;
             set_build_dir(crate::inspect::overhang::DIRECTIONS[up.min(5)]);
-            crate::shell::start_tool(&v, tool, cx);
+            crate::shell::start_tool_at_once(&v, tool, cx);
         });
     }
     cx.new(|_| Empty).into()
