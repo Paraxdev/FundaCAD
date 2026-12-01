@@ -11,6 +11,8 @@ pub mod worker;
 #[cfg(test)]
 mod avail_tests;
 #[cfg(test)]
+mod cameras_tests;
+#[cfg(test)]
 mod feed_tests;
 #[cfg(test)]
 mod rooms_tests;
@@ -254,39 +256,40 @@ impl Host {
 
     fn sync(&mut self, v: &View, camera: fundacad_tracer::Camera, size: (u32, u32), now: f64) {
         let w = worker();
+        let mut out = Vec::new();
         let mut changed = false;
         if self.sent.revision != Some(v.scene.revision) {
             self.sent.revision = Some(v.scene.revision);
-            w.send(Cmd::Bodies(v.scene.bodies.iter().map(|b| b.source.clone()).collect()));
+            out.push(Cmd::Bodies(v.scene.bodies.iter().map(|b| b.source.clone()).collect()));
             changed = true;
         }
         if self.sent.size != Some(size) {
             self.sent.size = Some(size);
-            w.send(Cmd::Size(size.0, size.1));
+            out.push(Cmd::Size(size.0, size.1));
             changed = true;
         }
         if self.sent.camera != Some(camera) {
             self.sent.camera = Some(camera);
-            w.send(Cmd::Camera(camera));
+            out.push(Cmd::Camera(camera));
             changed = true;
         }
         let background = feed::background_of(v.background);
         let look = feed::look_of(v.brightness, background);
         if self.sent.look != Some(look) {
             self.sent.look = Some(look);
-            w.send(Cmd::Look(look));
+            out.push(Cmd::Look(look));
             changed = true;
         }
         if self.sent.room != Some(v.prefs.room) {
             self.sent.room = Some(v.prefs.room);
-            w.send(Cmd::Room(v.prefs.room));
+            out.push(Cmd::Room(v.prefs.room));
             changed = true;
         }
         // Denoise and bloom keep the samples, so they keep the mark and the picture up.
         let mut kept = false;
         if self.sent.denoise != Some(v.prefs.denoise) {
             self.sent.denoise = Some(v.prefs.denoise);
-            w.send(Cmd::Denoise(v.prefs.denoise.quality()));
+            out.push(Cmd::Denoise(v.prefs.denoise.quality()));
             kept = true;
         }
         // FundaCAD 1 sizes the bloom from its canvas, which is at most one pixel per CSS pixel.
@@ -295,7 +298,7 @@ impl Host {
         let bloom = feed::bloom_of(v.prefs.bloom, background, bw.max(1), bh.max(1));
         if self.sent.bloom != Some(bloom) {
             self.sent.bloom = Some(bloom);
-            w.send(Cmd::Bloom(bloom));
+            out.push(Cmd::Bloom(bloom));
             kept = true;
         }
         if kept && !changed {
@@ -303,11 +306,13 @@ impl Host {
         }
         if changed {
             self.mark += 1;
-            w.send(Cmd::Mark(self.mark));
+            out.push(Cmd::Mark(self.mark));
             self.cameras.push_back((self.mark, v.camera.clone()));
-            if self.cameras.len() > KEEP_CAMERAS {
-                self.cameras.pop_front();
-            }
+            trim_cameras(&mut self.cameras, KEEP_CAMERAS, w.frame().map(|f| f.mark));
+        }
+        // One send, so the worker never traces a new camera under the old mark.
+        if !out.is_empty() {
+            w.send(Cmd::All(out));
         }
     }
 
@@ -421,6 +426,18 @@ impl Host {
         );
         slot.seq = f.seq;
         slot.denoised = f.denoised;
+    }
+}
+
+/// Keeps the camera of the frame on screen however long the next one takes, as FundaCAD 1's FrameCameras.
+fn trim_cameras<C>(cameras: &mut std::collections::VecDeque<(u64, C)>, keep: usize, shown: Option<u64>) {
+    let mut i = 0;
+    while cameras.len() > keep && i < cameras.len() {
+        if Some(cameras[i].0) == shown {
+            i += 1;
+        } else {
+            cameras.remove(i);
+        }
     }
 }
 
