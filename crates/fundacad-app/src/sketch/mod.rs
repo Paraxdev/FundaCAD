@@ -319,12 +319,17 @@ pub fn add_sketch(doc: &mut Map<String, Value>, mut plane: Value) -> Result<Stri
 }
 
 /// The outline of a polygon or a slot, the closed shapes that never reach the solver.
-pub fn polygon_points(e: &Value, params: &HashMap<String, f64>) -> Option<Vec<DVec2>> {
-    let n = |k: &str| match e.get(k)? {
+/// The number field `k` of `e` as FundaCAD 1's resolveRealEntities reads it, a parameter name by its value.
+pub fn field(e: &Value, k: &str, params: &HashMap<String, f64>) -> Option<f64> {
+    match e.get(k)? {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => params.get(s).copied(),
         _ => None,
-    };
+    }
+}
+
+pub fn polygon_points(e: &Value, params: &HashMap<String, f64>) -> Option<Vec<DVec2>> {
+    let n = |k: &str| field(e, k, params);
     if e.get("type").and_then(Value::as_str) == Some("slot") {
         let (a, b) = (DVec2::new(n("x1")?, n("y1")?), DVec2::new(n("x2")?, n("y2")?));
         return Some(draw::slot_outline(a, b, n("width")?));
@@ -821,7 +826,7 @@ impl Editor {
     }
 
     pub fn dims(&self, gap: f64) -> Vec<dims::Dim> {
-        dims::dims(&self.entities, &self.constraints, &self.solved.entities, gap)
+        dims::dims(&self.entities, &self.constraints, &self.solved.entities, &self.params, gap)
     }
 
     /// Sets the number at `key` (a `Dim::key`) and solves with drawn axes held. Refused when the sketch cannot take it.

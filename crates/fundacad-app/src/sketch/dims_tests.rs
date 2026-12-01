@@ -6,7 +6,7 @@ use super::solve::resolve;
 
 fn all(entities: Value, constraints: Value) -> Vec<Dim> {
     let (es, cs) = (entities.as_array().unwrap().clone(), constraints.as_array().unwrap().clone());
-    dims(&es, &cs, &resolve(&es, &Default::default()), 0.)
+    dims(&es, &cs, &resolve(&es, &Default::default()), &Default::default(), 0.)
 }
 
 fn keys(ds: &[Dim]) -> Vec<&str> {
@@ -133,4 +133,19 @@ fn a_polygon_shows_its_radius_and_a_slot_its_length_and_width() {
     assert_eq!(ds[1].look, Look::Linear { normal: DVec2::Y });
     assert_eq!((ds[2].from, ds[2].to), (DVec2::new(0., 4.), DVec2::new(0., -4.)));
     assert_eq!(ds[2].look, Look::Linear { normal: -DVec2::X });
+}
+
+#[test]
+fn a_polygon_and_a_slot_on_parameters_show_their_resolved_dims() {
+    let es = json!([
+        {"type": "polygon", "id": "p", "x": 0, "y": 0, "radius": "r", "sides": 6, "angle": 0},
+        {"type": "slot", "id": "q", "x1": 0, "y1": 0, "x2": "len", "y2": 0, "width": "w"}
+    ]);
+    let es = es.as_array().unwrap().clone();
+    let params = [("r".to_string(), 12.), ("len".to_string(), 40.), ("w".to_string(), 6.)].into_iter().collect();
+    let ds = dims(&es, &[], &resolve(&es, &params), &params, 0.);
+    assert_eq!(keys(&ds), ["entities.p.radius", "entities.q.length", "entities.q.width"]);
+    assert_eq!((ds[0].value, ds[1].value, ds[2].value), (12., 40., 6.));
+    assert_eq!((ds[0].expr.as_deref(), ds[2].expr.as_deref()), (Some("r"), Some("w")));
+    assert!(dims(&es, &[], &resolve(&es, &Default::default()), &Default::default(), 0.).is_empty());
 }
