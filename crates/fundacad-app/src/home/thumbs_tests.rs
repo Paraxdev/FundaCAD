@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::stale_picture;
-use super::thumbs::{encode, get, has, key, prune, put, stamp, tmp_path, KEEP, MAX_BYTES};
+use super::thumbs::{encode, get, has, key, prune, put, stale_picture, stamp, tmp_path, Shown, Stamp, KEEP, MAX_BYTES};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fc2-home-thumbs-{name}-{}", std::process::id()));
@@ -58,13 +57,13 @@ fn a_stored_picture_is_served_until_the_document_changes() {
     assert!(get(&thumbs, &doc).is_none());
 
     let jpeg = encode(&checker(16, 10), 16, 10).unwrap();
-    put(&thumbs, &doc, &jpeg).unwrap();
+    put(&thumbs, &doc, &jpeg, stamp(&doc).unwrap()).unwrap();
     assert!(has(&thumbs, &doc));
     assert_eq!(get(&thumbs, &doc).as_deref(), Some(jpeg.as_slice()));
 
     set_mtime(&doc, SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000));
     assert!(get(&thumbs, &doc).is_none(), "an edit time change shows the placeholder");
-    put(&thumbs, &doc, &jpeg).unwrap();
+    put(&thumbs, &doc, &jpeg, stamp(&doc).unwrap()).unwrap();
     std::fs::write(&doc, "{ }").unwrap();
     set_mtime(&doc, SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000));
     assert!(get(&thumbs, &doc).is_none(), "a size change shows the placeholder");
@@ -76,7 +75,8 @@ fn a_document_not_on_disk_stores_no_picture() {
     let dir = temp("gone");
     let doc = dir.join("gone.funda");
     assert!(stamp(&doc).is_none());
-    assert!(put(&dir.join("thumbs"), &doc, &[0xFF, 0xD8]).is_err());
+    let was = Stamp { mtime_ms: Some(1), size: Some(2) };
+    assert!(put(&dir.join("thumbs"), &doc, &[0xFF, 0xD8], was).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -85,7 +85,7 @@ fn an_oversized_picture_is_refused() {
     let dir = temp("big");
     let doc = dir.join("big.funda");
     std::fs::write(&doc, "{}").unwrap();
-    assert!(put(&dir.join("thumbs"), &doc, &vec![0; MAX_BYTES + 1]).is_err());
+    assert!(put(&dir.join("thumbs"), &doc, &vec![0; MAX_BYTES + 1], stamp(&doc).unwrap()).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -132,9 +132,62 @@ fn a_picture_stored_under_forward_slashes_is_found_under_the_recent_files_backsl
     std::fs::write(&doc, b"doc").unwrap();
     let forward = PathBuf::from(doc.to_string_lossy().replace('\\', "/"));
     let jpeg = encode(&checker(16, 16), 16, 16).unwrap();
-    put(&dir.join("thumbs"), &forward, &jpeg).unwrap();
+    put(&dir.join("thumbs"), &forward, &jpeg, stamp(&doc).unwrap()).unwrap();
     assert_eq!(key(&forward), key(&doc));
     assert!(has(&dir.join("thumbs"), &doc));
     assert_eq!(get(&dir.join("thumbs"), &doc), Some(jpeg));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_late_picture_of_an_earlier_save_is_not_stored_under_a_later_one() {
+    let dir = temp("late");
+    let doc = dir.join("part.funda");
+    std::fs::write(&doc, "{}").unwrap();
+    set_mtime(&doc, SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000));
+    let first = stamp(&doc).unwrap();
+    std::fs::write(&doc, "{ }").unwrap();
+    set_mtime(&doc, SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000));
+    let thumbs = dir.join("thumbs");
+    let jpeg = encode(&checker(16, 10), 16, 10).unwrap();
+    assert!(put(&thumbs, &doc, &jpeg, first).is_err());
+    assert!(!has(&thumbs, &doc));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_read_started_before_a_picture_was_stored_does_not_land() {
+    let doc = std::env::temp_dir().join("bracket.funda");
+    let mut shown = Shown::<u8>::default();
+    let (pics, wanted, generation) = shown.want([(doc.as_path(), Some(5), false)]);
+    assert_eq!((pics, wanted.len()), (vec![None], 1));
+    assert!(shown.want([(doc.as_path(), Some(5), false)]).1.is_empty(), "one read at a time");
+
+    shown.stored(&doc);
+    shown.landed(generation, vec![(doc.clone(), Some(5), None)]);
+    let (pics, wanted, generation) = shown.want([(doc.as_path(), Some(5), false)]);
+    assert_eq!((pics, wanted.len()), (vec![None], 1), "the empty read is dropped and the card reads again");
+
+    shown.landed(generation, vec![(doc.clone(), Some(5), Some(7))]);
+    let (pics, wanted, _) = shown.want([(doc.as_path(), Some(5), false)]);
+    assert_eq!((pics, wanted.len()), (vec![Some(7)], 0));
+}
+
+#[test]
+fn a_stored_picture_refreshes_the_card_under_any_spelling() {
+    let doc = std::env::temp_dir().join("lid.funda");
+    let other = PathBuf::from(doc.to_string_lossy().replace('\\', "/"));
+    let mut shown = Shown::<u8>::default();
+    let (_, _, generation) = shown.want([(doc.as_path(), Some(5), false)]);
+    shown.landed(generation, vec![(doc.clone(), Some(5), Some(1))]);
+    shown.stored(&other);
+    let (pics, wanted, _) = shown.want([(doc.as_path(), Some(5), false)]);
+    assert_eq!((pics, wanted.len()), (vec![None], 1));
+}
+
+#[test]
+fn a_missing_document_reads_no_picture() {
+    let doc = std::env::temp_dir().join("gone.funda");
+    let mut shown = Shown::<u8>::default();
+    assert!(shown.want([(doc.as_path(), None, true)]).1.is_empty());
 }

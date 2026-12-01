@@ -85,12 +85,12 @@ pub fn saves_in_place(path: Option<&Path>) -> bool {
     path.and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT))
 }
 
-/// `name` with the .funda extension, kept when it has it already.
 /// Where Save As opens: the document's own folder, else the Home folder it was started from.
 pub fn save_dir(path: Option<&Path>, folder: Option<&Path>) -> Option<PathBuf> {
     path.and_then(Path::parent).filter(|d| !d.as_os_str().is_empty()).or(folder).map(Path::to_path_buf)
 }
 
+/// `name` with the .funda extension, kept when it has it already.
 pub fn with_doc_ext(path: PathBuf) -> PathBuf {
     if saves_in_place(Some(&path)) {
         path
@@ -157,8 +157,9 @@ pub struct Files {
     title: String,
     /// The viewport's change count `dirty` was worked out at, None when it must be worked out again.
     checked: Option<u64>,
-    /// A file opened with no Home picture, which gets one once its first build is on screen, still unchanged.
-    unpictured: Option<PathBuf>,
+    /// A file opened with no Home picture, which gets one once its first build is on screen, still unchanged, with
+    /// the stamp it had on disk when it was opened.
+    unpictured: Option<(PathBuf, Option<crate::home::thumbs::Stamp>)>,
     /// The Home folder a new document was started from, where its first Save As opens.
     save_folder: Option<PathBuf>,
 }
@@ -207,24 +208,26 @@ impl Files {
             self.title = title;
             cx.notify();
         }
-        if self.unpictured.is_some() && (dirty || self.path != self.unpictured) {
+        if self.unpictured.as_ref().is_some_and(|(p, _)| dirty || self.path.as_ref() != Some(p)) {
             self.unpictured = None;
         }
         if self.unpictured.is_some() && self.viewport.read(cx).shows_model() {
-            let path = self.unpictured.take().expect("checked above");
+            let (path, taken) = self.unpictured.take().expect("checked above");
             if crate::home::thumbs::dir().is_some_and(|d| !crate::home::thumbs::has(&d, &path)) {
-                self.take_picture(path, cx);
+                self.take_picture(path, taken, cx);
             }
         }
     }
 
-    /// Draws Home's picture of what is shown for the file at `path`, read back and stored off the UI thread.
-    fn take_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Draws Home's picture of what is shown for the file at `path` as it was on disk at `taken`, read back and
+    /// stored off the UI thread.
+    fn take_picture(&mut self, path: PathBuf, taken: Option<crate::home::thumbs::Stamp>, cx: &mut Context<Self>) {
+        let Some(taken) = taken else { return };
         let path = crate::home::thumbs::spelled(&path);
         let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            match cx.background_spawn(async move { crate::home::thumbs::store(&at, picture) }).await {
+            match cx.background_spawn(async move { crate::home::thumbs::store(&at, taken, picture) }).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
             }
@@ -247,7 +250,7 @@ impl Files {
             Ok(()) => {
                 recent::note(cx, path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
-                self.unpictured = Some(path.to_path_buf());
+                self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
                 true
             }
             Err(e) => {
@@ -303,7 +306,7 @@ impl Files {
         match write(&path, &doc, viewport.blob_dir()) {
             Ok(()) => {
                 recent::note(cx, &path);
-                self.take_picture(path.clone(), cx);
+                self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
                 self.mark_saved(Some(path), window, cx);
                 true
             }
