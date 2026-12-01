@@ -39,8 +39,7 @@ pub fn shape_freedom(entities: &[Entity], constraints: &[Constraint]) -> Option<
         }
         probed += 1;
         let round = matches!(e, Entity::Circle { .. } | Entity::Arc { .. });
-        let axes: &[ProbeAxis] =
-            if round { &[ProbeAxis::X, ProbeAxis::Y, ProbeAxis::Size] } else { &[ProbeAxis::X, ProbeAxis::Y] };
+        let axes: &[ProbeAxis] = if round { &[ProbeAxis::X, ProbeAxis::Y, ProbeAxis::Size] } else { &[ProbeAxis::X, ProbeAxis::Y] };
         for &axis in axes {
             let opts = SolveOpts { probe: Some(Probe { entity: e.id().to_string(), axis }), ..Default::default() };
             let held = compile_and_solve(entities, constraints, None, &opts).ok()?;

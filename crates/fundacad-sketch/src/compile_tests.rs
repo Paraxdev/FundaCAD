@@ -3,9 +3,7 @@
 
 use serde_json::json;
 
-use crate::compile::{
-    compile_and_solve, constraint_index_of, solve_keeping_axes, DragRefused, DragReq, SolveOpts, SolvePass,
-};
+use crate::compile::{compile_and_solve, constraint_index_of, solve_keeping_axes, DragRefused, DragReq, SolveOpts, SolvePass};
 use crate::geom::{rect_corners, v};
 use crate::model::{resolve_entities, write_back, Entity};
 use crate::test_fixtures::*;
@@ -77,10 +75,7 @@ fn user_line_follows_a_slanted_projection_that_moves_off_origin() {
 
 fn conflicting_dim_on(l: L, value: f64) {
     let ents = [pl("pl", l.0, l.1, l.2, l.3)];
-    let r = solve(
-        &ents,
-        &cons(json!([{ "type": "p2pDistance", "e1": "pl", "p1": 0, "e2": "pl", "p2": 1, "value": value }])),
-    );
+    let r = solve(&ents, &cons(json!([{ "type": "p2pDistance", "e1": "pl", "p1": 0, "e2": "pl", "p2": 1, "value": value }])));
     assert_eq!(projected_of(&r.entities), ents.to_vec());
     assert!(flagged(&r).contains(&0), "{r:?}");
 }
@@ -97,10 +92,7 @@ fn a_slanted_projected_line_never_changes_under_a_conflicting_dim() {
 
 fn fixed_pair_dim(a: L, b: L, value: f64) {
     let ents = [pl("pa", a.0, a.1, a.2, a.3), pl("pb", b.0, b.1, b.2, b.3)];
-    let r = solve(
-        &ents,
-        &cons(json!([{ "type": "p2pDistance", "e1": "pa", "p1": 0, "e2": "pb", "p2": 0, "value": value }])),
-    );
+    let r = solve(&ents, &cons(json!([{ "type": "p2pDistance", "e1": "pa", "p1": 0, "e2": "pb", "p2": 0, "value": value }])));
     assert!(r.ok);
     assert!(r.conflicts.is_empty());
     assert!(r.over_defined.iter().filter_map(|i| constraint_index_of(i)).any(|i| i == 0), "{r:?}");
@@ -516,8 +508,7 @@ fn an_axis_aligned_rectangle_stays_exactly_as_it_was() {
 #[test]
 fn no_angle_is_written_into_a_plain_rectangle_document_entity() {
     let doc: fundacad_core::schema::sketch::SketchEntity =
-        serde_json::from_value(json!({ "type": "rectangle", "id": "r1", "x": -7, "y": 2, "width": 10, "height": 4 }))
-            .unwrap();
+        serde_json::from_value(json!({ "type": "rectangle", "id": "r1", "x": -7, "y": 2, "width": 10, "height": 4 })).unwrap();
     let ents = resolve_entities(std::slice::from_ref(&doc), &|_| None);
     let solved = solve(&ents, &[]);
     let out = serde_json::to_value(write_back(&doc, &solved.entities[0])).unwrap();
@@ -620,8 +611,7 @@ fn a_point_is_pulled_onto_the_centre_of_an_off_origin_three_quarter_arc() {
 // A corner pinned to the origin stays put under an unrelated dim.
 
 fn origin_pinned_rect(ox: f64, oy: f64) {
-    let ents =
-        [pt("o", ox, oy), rect("r1", ox + 25.0, oy + 10.0, 50.0, 20.0, 0.0), circle("c1", ox + 12.0, oy + 6.0, 3.0)];
+    let ents = [pt("o", ox, oy), rect("r1", ox + 25.0, oy + 10.0, 50.0, 20.0, 0.0), circle("c1", ox + 12.0, oy + 6.0, 3.0)];
     let cs = cons(json!([
         { "type": "fix", "e": "o", "p": 0 },
         { "type": "distance", "line": "r1~0", "value": 50 },
@@ -676,9 +666,7 @@ fn the_corner_merges_with_a_fixed_point_off_origin() {
 fn typed_width_and_height(ox: f64, oy: f64) {
     let ents = [rect("r1", ox + 10.0, oy + 10.0, 20.0, 20.0, 0.0), pt("o", ox, oy)];
     let fix = json!({ "type": "fix", "e": "o", "p": 0 });
-    let cs = cons(
-        json!([fix, { "type": "distance", "line": "r1~0", "value": 42 }, { "type": "distance", "line": "r1~1", "value": 42 }]),
-    );
+    let cs = cons(json!([fix, { "type": "distance", "line": "r1~0", "value": 42 }, { "type": "distance", "line": "r1~1", "value": 42 }]));
     assert_eq!(solve(&ents, &cons(json!([fix]))).dof, 2);
     let r = solve(&ents, &cs);
     assert!(r.ok);
@@ -822,10 +810,9 @@ fn the_held_solve_falls_back_for_slanted_off_origin_lines_that_have_to_turn() {
 
 #[test]
 fn a_closed_sketchs_rotated_rectangle_keeps_its_angle_through_the_headless_solve() {
-    let doc: fundacad_core::schema::sketch::SketchEntity = serde_json::from_value(
-        json!({ "type": "rectangle", "id": "r1", "width": 10, "height": 4, "x": 3, "y": -2, "angle": 30 }),
-    )
-    .unwrap();
+    let doc: fundacad_core::schema::sketch::SketchEntity =
+        serde_json::from_value(json!({ "type": "rectangle", "id": "r1", "width": 10, "height": 4, "x": 3, "y": -2, "angle": 30 }))
+            .unwrap();
     let ents = resolve_entities(std::slice::from_ref(&doc), &|_| None);
     let r = solve_keeping_axes(&ents, &[], None).unwrap();
     assert!(r.ok && r.conflicts.is_empty());
