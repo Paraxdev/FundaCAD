@@ -1,0 +1,99 @@
+//! FundaCAD 1's chrome of a running tool: the prompt pill at the bottom middle of the view (PromptBanner.vue) and
+//! the chip at the head of the rail with the tool's name, its start key and Esc. A feature tool gets it from its
+//! run, any other tool, as the sketch tools, sets its own with `show` and takes it down with `clear`.
+
+pub mod chip;
+pub mod pill;
+mod prompt;
+
+use gpui::{App, Global, SharedString};
+use serde_json::Value;
+
+pub use prompt::{Prompt, Segment};
+
+use crate::viewport::Viewport;
+
+/// What the chip and the pill show for the tool that holds the view.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolChrome {
+    /// "Extrude", bold in the pill and the chip's label.
+    pub name: SharedString,
+    /// The key that starts the tool, "E", as a cap beside the name.
+    pub key: Option<SharedString>,
+    pub prompt: Prompt,
+}
+
+impl ToolChrome {
+    pub fn new(name: impl Into<SharedString>) -> Self {
+        ToolChrome { name: name.into(), ..Default::default() }
+    }
+
+    pub fn key(mut self, key: Option<impl Into<SharedString>>) -> Self {
+        self.key = key.map(Into::into);
+        self
+    }
+
+    /// A `Prompt` or an FC1 style line, "Click a profile · Enter".
+    pub fn prompt(mut self, prompt: impl Into<Prompt>) -> Self {
+        self.prompt = prompt.into();
+        self
+    }
+}
+
+#[derive(Default)]
+struct Shown(Option<ToolChrome>);
+
+impl Global for Shown {}
+
+// Note: the sketch tools are its first callers, in another branch.
+#[allow(dead_code)]
+/// Puts up a tool's chrome over whatever a running feature tool shows, until `clear`.
+pub fn show(cx: &mut App, chrome: ToolChrome) {
+    if shown(cx) != Some(&chrome) {
+        cx.set_global(Shown(Some(chrome)));
+        cx.refresh_windows();
+    }
+}
+
+#[allow(dead_code)]
+pub fn clear(cx: &mut App) {
+    if shown(cx).is_some() {
+        cx.set_global(Shown(None));
+        cx.refresh_windows();
+    }
+}
+
+pub fn shown(cx: &App) -> Option<&ToolChrome> {
+    cx.try_global::<Shown>().and_then(|s| s.0.as_ref())
+}
+
+/// The key that starts the tool which makes a feature of this type, as the key table has it now.
+pub fn start_key(kind: &str, cx: &App) -> Option<SharedString> {
+    super::rail::model::ribbon_tool(kind).and_then(|t| crate::commands::hint(cx, t.action))
+}
+
+/// The chrome of the running feature tool: its name and start key, and what it wants next, the armed target or the
+/// move gizmo's line, and Enter and Esc when it waits on neither.
+pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
+    let run = v.running()?;
+    let kind = v
+        .doc()
+        .and_then(|d| crate::tools::feature(d, &run.feature))
+        .and_then(|f| f.get("type").and_then(Value::as_str))
+        .unwrap_or_default();
+    let prompt = match (run.arm.as_ref(), v.gizmo_prompt()) {
+        (Some(arm), _) => Prompt::parse(&super::tool_card::prompt(arm)),
+        (None, Some(line)) => Prompt::parse(&line),
+        (None, None) => Prompt::default().key("Enter").key("Esc"),
+    };
+    Some(ToolChrome::new(run.title.clone()).key(start_key(kind, cx)).prompt(prompt))
+}
+
+/// The chrome on screen: one a tool put up, else the running feature tool's.
+pub fn current(v: &Viewport, cx: &App) -> Option<ToolChrome> {
+    shown(cx).cloned().or_else(|| of_run(v, cx))
+}
+
+#[cfg(test)]
+#[path = "chrome_tests.rs"]
+mod tests;
