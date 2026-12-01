@@ -617,7 +617,7 @@ impl Editor {
         }
         match self.tool {
             Tool::Select => {
-                let hit = self.nearest(raw, snap::PIXEL_TOL / px_per_mm);
+                let hit = self.pick_at(raw, snap::PIXEL_TOL / px_per_mm);
                 self.select_click(hit, shift);
                 None
             }

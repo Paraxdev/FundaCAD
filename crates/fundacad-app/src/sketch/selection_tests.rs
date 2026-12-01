@@ -169,3 +169,20 @@ fn an_undo_that_removes_selected_shapes_drops_them_from_the_selection() {
     assert!(e.reload(&d));
     assert_eq!(e.selected, ["c1"]);
 }
+
+#[test]
+fn a_point_is_picked_by_a_click_before_a_line_through_it() {
+    let mut e = editor(json!([
+        {"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0},
+        {"id": "p1", "type": "point", "x": 10, "y": 0},
+        {"id": "p2", "type": "point", "x": 5, "y": 8}
+    ]));
+    e.click(DVec2::new(10.05, 0.0), PPM);
+    assert_eq!(e.selected, ["p1"]);
+    e.click_with(DVec2::new(5.0, 8.1), PPM, true);
+    assert_eq!(e.selected, ["p1", "p2"]);
+    e.click(DVec2::new(15.0, 0.05), PPM);
+    assert_eq!(e.selected, ["l1"]);
+    e.menu(Some(DVec2::new(5.0, 8.05)), 0.5);
+    assert_eq!(e.selected, ["p2"]);
+}

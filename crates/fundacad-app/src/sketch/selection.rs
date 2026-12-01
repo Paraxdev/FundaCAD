@@ -1,6 +1,9 @@
 //! FundaCAD 1's sketch selection, sketchMode.ts `selected`: a set of shapes. A click picks one, Shift+click toggles
 //! one in or out, a click on empty space clears it unless Shift is held, and Esc clears it.
 
+use fundacad_sketch::Entity;
+use glam::DVec2;
+
 use super::Editor;
 
 /// The shape id without a rectangle side's `~k`.
@@ -31,6 +34,22 @@ impl Editor {
 
     pub fn is_selected(&self, id: &str) -> bool {
         self.selected.iter().any(|s| base(s) == base(id))
+    }
+
+    /// The shape a Select click or right click at `p` takes: a point entity within `tol` first, as it has no extent
+    /// a curve through it could otherwise always win, else the nearest curve.
+    pub fn pick_at(&self, p: DVec2, tol: f64) -> Option<String> {
+        let point = self
+            .solved
+            .entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Point { id, x, y, .. } => Some((id, DVec2::new(*x, *y).distance(p))),
+                _ => None,
+            })
+            .filter(|(_, d)| *d <= tol)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        point.map(|(id, _)| id.clone()).or_else(|| self.nearest(p, tol))
     }
 
     /// A Select click on `hit`, the shape under the cursor if any.

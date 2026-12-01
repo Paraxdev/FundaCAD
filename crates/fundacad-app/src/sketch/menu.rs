@@ -130,7 +130,7 @@ impl Editor {
     }
 
     fn select_menu(&mut self, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
-        if let Some(hit) = at.and_then(|p| self.nearest(p, tol)) {
+        if let Some(hit) = at.and_then(|p| self.pick_at(p, tol)) {
             if !self.is_selected(&hit) {
                 self.selected = vec![hit];
             }
