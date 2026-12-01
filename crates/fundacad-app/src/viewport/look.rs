@@ -45,11 +45,15 @@ pub struct Look {
     pub faces: Faces,
     /// renderPrefs.ts brightness, what the shading is scaled by.
     pub brightness: f32,
+    /// overlays.ts makeZebraMaterial in place of the shading.
+    pub zebra: bool,
+    /// viewport.ts applyAnalysis "component": each body in its own hue.
+    pub body_colors: bool,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { shading: Shading::default(), faces: Faces::default(), brightness: 1.0 }
+        Self { shading: Shading::default(), faces: Faces::default(), brightness: 1.0, zebra: false, body_colors: false }
     }
 }
 
@@ -67,7 +71,7 @@ impl Look {
         } else {
             Faces::Solid
         };
-        Self { shading, faces, brightness: d.studio.brightness }
+        Self { shading, faces, brightness: d.studio.brightness, zebra: d.zebra, body_colors: d.body_colors }
     }
 
     /// Whether the faces blend over what is behind them instead of hiding it.
@@ -96,9 +100,10 @@ impl Look {
         }
     }
 
-    /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too.
+    /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too,
+    /// y 1 for zebra stripes, z 1 to colour each body.
     pub fn light(self) -> [f32; 4] {
-        [self.brightness, 0.0, 0.0, 0.0]
+        [self.brightness, f32::from(u8::from(self.zebra)), f32::from(u8::from(self.body_colors)), 0.0]
     }
 }
 
