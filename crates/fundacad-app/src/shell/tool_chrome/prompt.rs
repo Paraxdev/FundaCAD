@@ -1,6 +1,7 @@
 use gpui::SharedString;
 
-/// One piece of a prompt line: words, a key cap, or the " · " between clauses.
+/// One piece of a prompt line: words, a key named in it, or the " · " between clauses. FundaCAD 1 writes the whole
+/// line plain, its only cap is the tool's start key beside the name, so a `Key` is shown as its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Segment {
     Text(SharedString),
@@ -15,17 +16,9 @@ pub struct Prompt {
 }
 
 impl Prompt {
-    /// FundaCAD 1's prompt line, "Click a profile · Ctrl-click adds areas · Enter": its clauses split on " · ", and a
-    /// clause that is only a key or a combo, "Enter", "Esc", "Ctrl+Z", becomes a key cap.
+    /// FundaCAD 1's prompt line, "Click a profile · Ctrl-click adds areas · Enter", its clauses split on " · ".
     pub fn parse(line: &str) -> Self {
-        let mut p = Prompt::default();
-        for clause in line.split(" · ").map(str::trim).filter(|c| !c.is_empty()) {
-            p = match is_key(clause) {
-                true => p.key(clause.to_owned()),
-                false => p.text(clause.to_owned()),
-            };
-        }
-        p
+        line.split(" · ").map(str::trim).filter(|c| !c.is_empty()).fold(Prompt::default(), |p, c| p.text(c.to_owned()))
     }
 
     pub fn text(self, words: impl Into<SharedString>) -> Self {
@@ -36,6 +29,7 @@ impl Prompt {
         self.push(Segment::Key(key.into()))
     }
 
+    // Note: the sketch tools are its first callers, in another branch.
     #[allow(dead_code)]
     /// The " · " is put in by `text` and `key` themselves, this only forces one.
     pub fn sep(mut self) -> Self {
@@ -55,24 +49,16 @@ impl Prompt {
         self
     }
 
-    /// Runs of words with their separators folded into one string, so a long line wraps as text.
-    pub fn runs(&self) -> Vec<Segment> {
-        let mut out: Vec<Segment> = Vec::new();
-        for s in &self.segments {
-            let piece = match s {
-                Segment::Key(_) => {
-                    out.push(s.clone());
-                    continue;
-                }
-                Segment::Text(w) => w.to_string(),
-                Segment::Sep => " · ".to_owned(),
-            };
-            match out.last_mut() {
-                Some(Segment::Text(w)) => *w = format!("{w}{piece}").into(),
-                _ => out.push(Segment::Text(piece.into())),
-            }
-        }
-        out
+    /// The line as the pill writes it, `.prompt-text`.
+    pub fn line(&self) -> SharedString {
+        self.segments
+            .iter()
+            .map(|s| match s {
+                Segment::Text(w) | Segment::Key(w) => w.as_ref(),
+                Segment::Sep => " · ",
+            })
+            .collect::<String>()
+            .into()
     }
 }
 
@@ -86,38 +72,6 @@ impl From<String> for Prompt {
     fn from(line: String) -> Self {
         Prompt::parse(&line)
     }
-}
-
-const NAMES: &[&str] = &[
-    "Enter",
-    "Esc",
-    "Tab",
-    "Space",
-    "Shift",
-    "Ctrl",
-    "Alt",
-    "Cmd",
-    "Delete",
-    "Del",
-    "Backspace",
-    "Home",
-    "End",
-    "Up",
-    "Down",
-    "Left",
-    "Right",
-    "PgUp",
-    "PgDn",
-];
-
-/// A key name or a "+" combo of them, "Enter", "E", "Ctrl+Shift+Z", "F2".
-pub fn is_key(clause: &str) -> bool {
-    let single = |k: &str| {
-        NAMES.contains(&k)
-            || (k.chars().count() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()))
-            || k.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n))
-    };
-    !clause.is_empty() && clause.split('+').all(single)
 }
 
 #[cfg(test)]

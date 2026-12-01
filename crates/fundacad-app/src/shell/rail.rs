@@ -82,11 +82,10 @@ pub(super) struct Button {
     pub keep_sub: bool,
 }
 
-/// FundaCAD 1's KeyChip: a cap for each key, split on "+" and spaces, "Ctrl+F" and the chip's "E Esc".
 pub(super) fn key_chips(t: &Theme, keys: &str) -> Div {
     let parts: Vec<String> = match keys {
         "+" => vec!["+".into()],
-        k => k.split(['+', ' ']).filter(|p| !p.is_empty()).map(str::to_owned).collect(),
+        k => k.split('+').filter(|p| !p.is_empty()).map(str::to_owned).collect(),
     };
     div().flex().gap(px(3.)).children(parts.into_iter().map(|k| {
         div()

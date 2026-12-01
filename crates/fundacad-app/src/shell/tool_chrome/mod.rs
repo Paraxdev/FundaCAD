@@ -1,5 +1,5 @@
 //! FundaCAD 1's chrome of a running tool: the prompt pill at the bottom middle of the view (PromptBanner.vue) and
-//! the chip at the head of the rail with the tool's name, its start key and Esc. A feature tool gets it from its
+//! the chip at the head of the rail with the tool's name and Esc. A feature tool gets it from its
 //! run, any other tool, as the sketch tools, sets its own with `show` and takes it down with `clear`.
 
 pub mod chip;
@@ -9,7 +9,10 @@ mod prompt;
 use gpui::{App, Global, SharedString};
 use serde_json::Value;
 
-pub use prompt::{Prompt, Segment};
+pub use prompt::Prompt;
+// Note: Prompt::segments is public, so a tool that builds or reads one can name its pieces.
+#[allow(unused_imports)]
+pub use prompt::Segment;
 
 use crate::viewport::Viewport;
 
@@ -47,7 +50,7 @@ impl Global for Shown {}
 
 // Note: the sketch tools are its first callers, in another branch.
 #[allow(dead_code)]
-/// Puts up a tool's chrome over whatever a running feature tool shows, until `clear`.
+/// Puts up a tool's chrome over whatever a running feature tool shows, until `clear` or another document opens.
 pub fn show(cx: &mut App, chrome: ToolChrome) {
     if shown(cx) != Some(&chrome) {
         cx.set_global(Shown(Some(chrome)));
@@ -55,7 +58,6 @@ pub fn show(cx: &mut App, chrome: ToolChrome) {
     }
 }
 
-#[allow(dead_code)]
 pub fn clear(cx: &mut App) {
     if shown(cx).is_some() {
         cx.set_global(Shown(None));

@@ -1,9 +1,11 @@
+use std::cell::Cell;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{Segment, ToolChrome};
+use super::ToolChrome;
 use crate::shell::status;
-use crate::theme::{Theme, FS_SMALL, MONO_FONT, R_PILL, R_SM, S_1, S_2, S_3, S_5, W_MEDIUM, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_GAP, FS_SMALL, MONO_FONT, R_PILL, R_SM, S_1, S_2, S_3, S_5, W_MEDIUM, W_SEMIBOLD};
 use crate::ui::{frost, text};
 
 const MAX_W: f32 = 720.;
@@ -25,8 +27,9 @@ pub fn key_cap(t: &Theme, key: SharedString) -> Div {
         .child(key)
 }
 
-/// FundaCAD 1's `#viewport .prompt`: the accent dot, the tool's name and key, and its line, a glass pill centred in
-/// the stretch of the bottom row the cards leave free, just above the status line.
+/// FundaCAD 1's `#viewport .prompt`: the accent dot, the tool's name and key, and its line in plain words, a glass
+/// pill centred in the stretch of the bottom row the cards leave free, just above the status line. As `.prompt.titled`
+/// it wraps, a line too long to sit beside the name takes the row under it.
 pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
     let (left, right) = status::span(stage_w);
     let dot = div().flex_none().size(px(DOT)).rounded_full().bg(t.accent).shadow(vec![BoxShadow {
@@ -44,21 +47,16 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .font_weight(W_SEMIBOLD)
         .child(c.name.clone())
         .children(c.key.clone().map(|k| key_cap(t, k)));
-    let line = div().min_w_0().flex().flex_wrap().items_center().gap_x(px(S_1)).children(
-        c.prompt.runs().into_iter().map(|s| match s {
-            Segment::Key(k) => key_cap(t, k),
-            Segment::Text(w) => div().min_w_0().child(SharedString::from(w.trim().to_owned())),
-            Segment::Sep => div(),
-        }),
-    );
     let body = text(t, FS_SMALL)
         .id("tool-prompt")
         .relative()
         .min_w_0()
         .max_w(px(MAX_W))
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(px(S_3))
+        .gap_x(px(S_3))
+        .gap_y(px(S_1))
         .px(px(S_5))
         .py(px(S_3))
         .rounded(px(R_PILL))
@@ -70,6 +68,37 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .child(frost(R_PILL, 0.))
         .child(dot)
         .child(title)
-        .when(!c.prompt.is_empty(), |d| d.child(line));
+        .when(!c.prompt.is_empty(), |d| d.child(div().min_w_0().child(c.prompt.line())))
+        .child(
+            canvas(
+                |bounds, window, _| {
+                    if set_top(Some(bounds.top() / px(1.))) {
+                        window.on_next_frame(|window, _| window.refresh());
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        );
     div().absolute().left(px(left)).right(px(right)).bottom(status::reach()).flex().justify_center().child(body)
 }
+
+thread_local! {
+    static TOP: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+/// Where the pill's top was last painted, None while none is up. Returns whether it changed.
+pub(in crate::shell) fn set_top(top: Option<f32>) -> bool {
+    TOP.with(|c| c.replace(top) != top)
+}
+
+/// `--prompt-clear`: how far the toasts rise from the bottom of a window `window_h` tall to stand a float gap above
+/// the pill, 0 while none is up.
+pub fn prompt_clear(window_h: f32) -> f32 {
+    TOP.with(Cell::get).map_or(0., |top| (window_h - top + FLOAT_GAP).max(0.).round())
+}
+
+#[cfg(test)]
+#[path = "pill_tests.rs"]
+mod tests;

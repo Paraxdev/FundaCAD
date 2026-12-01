@@ -308,6 +308,9 @@ impl Render for Shell {
         let status = status::status(t, self.viewport.read(cx).status(), window);
         let prompt =
             tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
+        if prompt.is_none() {
+            tool_chrome::pill::set_top(None);
+        }
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {

@@ -1,53 +1,43 @@
-use super::{is_key, Prompt, Segment};
+use super::{Prompt, Segment};
 
 fn text(w: &str) -> Segment {
     Segment::Text(w.to_owned().into())
 }
 
-fn key(k: &str) -> Segment {
-    Segment::Key(k.to_owned().into())
-}
-
 #[test]
-fn a_clause_that_is_only_a_key_becomes_a_cap() {
-    let p = Prompt::parse("Click a profile · Ctrl-click adds areas · Enter");
+fn every_clause_stays_words_as_fundacad_1_writes_the_line_plain() {
+    let p = Prompt::parse("Click a profile · Ctrl-click adds areas · Enter · Esc");
     assert_eq!(
         p.segments,
-        vec![text("Click a profile"), Segment::Sep, text("Ctrl-click adds areas"), Segment::Sep, key("Enter")]
+        vec![
+            text("Click a profile"),
+            Segment::Sep,
+            text("Ctrl-click adds areas"),
+            Segment::Sep,
+            text("Enter"),
+            Segment::Sep,
+            text("Esc")
+        ]
     );
+    assert_eq!(p.line(), "Click a profile · Ctrl-click adds areas · Enter · Esc");
 }
 
 #[test]
-fn runs_fold_the_words_and_separators_and_keep_the_caps() {
-    let p = Prompt::parse("Drag an arrow · Enter · Esc");
-    assert_eq!(p.runs(), vec![text("Drag an arrow · "), key("Enter"), text(" · "), key("Esc")]);
+fn a_built_key_is_written_as_its_name() {
+    let built = Prompt::default().text("Click an edge").key("Enter").key("Esc");
+    assert_eq!(built.line(), "Click an edge · Enter · Esc");
+    assert_eq!(built.line(), Prompt::parse("Click an edge · Enter · Esc").line());
 }
 
 #[test]
-fn the_builder_puts_the_separators_in() {
-    let built = Prompt::default().text("Click an edge").key("Esc");
-    assert_eq!(built, Prompt::parse("Click an edge · Esc"));
-    assert_eq!(Prompt::default().key("Enter").key("Esc").runs(), vec![key("Enter"), text(" · "), key("Esc")]);
-}
-
-#[test]
-fn words_that_name_a_key_inside_a_clause_stay_words() {
-    let p = Prompt::parse("Step 5 · Shift for finer");
-    assert_eq!(p.segments, vec![text("Step 5"), Segment::Sep, text("Shift for finer")]);
-}
-
-#[test]
-fn keys_and_combos_are_recognised() {
-    for k in ["Enter", "Esc", "Tab", "E", "Ctrl+Z", "Ctrl+Shift+Z", "F2", "Up"] {
-        assert!(is_key(k), "{k}");
-    }
-    for w in ["", "Enter to commit", "F13", "click", "Ctrl+", "[ ]"] {
-        assert!(!is_key(w), "{w}");
-    }
+fn a_forced_separator_is_not_doubled() {
+    let p = Prompt::default().text("Pick").sep().text("Esc");
+    assert_eq!(p.line(), "Pick · Esc");
 }
 
 #[test]
 fn an_empty_line_is_an_empty_prompt() {
     assert!(Prompt::parse("").is_empty());
     assert!(Prompt::parse(" · ").is_empty());
+    assert_eq!(Prompt::default().line(), "");
 }
