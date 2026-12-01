@@ -220,6 +220,27 @@ fn the_control_point_preview_shuts_when_the_cursor_is_on_the_first_pole() {
     assert_eq!((pv["closed"].clone(), pv["poles"].as_array().unwrap().len()), (json!(true), 3));
 }
 
+#[test]
+fn only_the_arc_key_again_toggles_the_tangent_arc_a_rail_click_just_arms() {
+    let mut e = editor(line_to_ten());
+    e.arm_command(Tool::Arc, false);
+    e.arm_command(Tool::Arc, false);
+    assert_eq!((e.tool, e.tangent_arc), (Tool::Arc, false));
+    e.arm_command(Tool::Arc, true);
+    assert!(e.tangent_arc);
+    e.arm_command(Tool::Arc, true);
+    assert!(!e.tangent_arc);
+    e.arm_command(Tool::Line, true);
+    assert_eq!(e.tool, Tool::Line);
+}
+
+#[test]
+fn a_key_command_reads_as_keyed_only_while_it_runs() {
+    assert!(!crate::commands::keyed());
+    assert!(crate::commands::as_keyed(crate::commands::keyed));
+    assert!(!crate::commands::keyed());
+}
+
 fn line_to_ten() -> Value {
     json!([{"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0}])
 }

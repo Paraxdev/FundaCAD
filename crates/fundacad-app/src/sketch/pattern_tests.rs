@@ -1,0 +1,169 @@
+use std::collections::HashMap;
+
+use glam::DVec2;
+use serde_json::{json, Value};
+
+use super::*;
+use crate::sketch::{add_sketch, Editor, Tool};
+
+fn editor() -> Editor {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let id = add_sketch(&mut d, json!("XY")).unwrap();
+    let f = crate::sketch::feature_mut(&mut d, &id).unwrap();
+    f.insert(
+        "entities".into(),
+        json!([{"type": "circle", "id": "c", "x": 10, "y": 0, "radius": 2},
+               {"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 4, "height": 2}]),
+    );
+    Editor::open(&d, &id).unwrap()
+}
+
+fn none() -> HashMap<String, f64> {
+    HashMap::new()
+}
+
+#[test]
+fn the_presets_lay_out_fc1s_hole_counts() {
+    let c = DVec2::ZERO;
+    let n = |kind: &str| expand(&defaults(kind, "p", c, &[]), &[], &none()).len();
+    assert_eq!(n("boltCircle"), 6);
+    assert_eq!(n("gridHoles"), 9);
+    assert_eq!(n("hexHoles"), 19);
+    assert_eq!(n("honeycomb"), 19 * 6);
+}
+
+#[test]
+fn a_bolt_circle_puts_its_holes_on_the_bolt_diameter() {
+    let pat = json!({"id": "p", "type": "boltCircle", "cx": 5, "cy": 0, "bcd": 40, "count": 4, "diameter": 6});
+    let out = expand(&pat, &[], &none());
+    assert_eq!(out[0]["id"], "p#0");
+    assert!((out[0]["x"].as_f64().unwrap() - 25.).abs() < 1e-9);
+    assert!((out[1]["y"].as_f64().unwrap() - 20.).abs() < 1e-9);
+    assert_eq!(out[0]["radius"], 3.0);
+}
+
+#[test]
+fn a_rect_pattern_copies_its_sources_and_skips_the_original() {
+    let ents = [json!({"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 1})];
+    let pat = json!({"id": "p", "type": "patternRect", "sources": ["c"], "countX": 3, "countY": 2, "spacingX": 10,
+        "spacingY": "s"});
+    let params = HashMap::from([("s".to_string(), 5.)]);
+    let out = expand(&pat, &ents, &params);
+    assert_eq!(out.len(), 5);
+    assert!(out.iter().any(|e| e["x"] == 20.0 && e["y"] == 5.0));
+}
+
+#[test]
+fn a_circular_pattern_turns_a_rectangle_into_lines() {
+    let ents = [json!({"type": "rectangle", "id": "r", "x": 10, "y": 0, "width": 4, "height": 2})];
+    let pat =
+        json!({"id": "p", "type": "patternCircular", "sources": ["r"], "cx": 0, "cy": 0, "count": 4, "angle": 360});
+    let out = expand(&pat, &ents, &none());
+    assert_eq!(out.len(), 12);
+    assert_eq!(out[0]["type"], "line");
+    assert_eq!(out[0]["id"], "p#0.0");
+}
+
+#[test]
+fn the_sweep_snaps_to_steps_and_to_a_full_turn() {
+    let c = DVec2::ZERO;
+    let src = DVec2::new(10., 0.);
+    assert_eq!(sweep(c, src, DVec2::new(0., 10.), None), Some(90.));
+    assert_eq!(sweep(c, src, DVec2::from_angle(47f64.to_radians()) * 10., None), Some(45.));
+    assert_eq!(sweep(c, src, DVec2::from_angle(-3f64.to_radians()) * 10., Some(350.)), Some(360.));
+    assert_eq!(sweep(c, c, DVec2::X, None), None);
+}
+
+#[test]
+fn a_typed_count_is_rounded_and_held_at_its_floor() {
+    let mut q = Pending {
+        pat: defaults("hexHoles", "p", DVec2::ZERO, &[]),
+        centre: DVec2::ZERO,
+        original: None,
+        sweep: None,
+        typed: Vec::new(),
+    };
+    assert!(q.set("rings", -2.4));
+    assert_eq!(q.value("rings"), Some(0.));
+    assert!(!q.set("diameter", 0.));
+    q.follow(DVec2::new(20., 0.), None);
+    assert_eq!(q.value("spacing"), Some(10.));
+}
+
+#[test]
+fn an_entity_pattern_picks_shapes_then_places_and_commits() {
+    let mut e = editor();
+    e.arm(Tool::Pattern("patternRect"));
+    assert_eq!(e.pattern_click(DVec2::new(12., 0.), DVec2::new(12., 0.), 0.5), None);
+    assert_eq!(e.selected, ["c"]);
+    assert!(e.pattern_prompt().unwrap().contains('1'));
+    e.pattern_click(DVec2::new(50., 50.), DVec2::new(50., 50.), 0.5);
+    assert!(e.pattern.is_some());
+    e.pattern_follow(DVec2::new(50., 70.));
+    let label = e.pattern_click(DVec2::new(50., 70.), DVec2::new(50., 70.), 0.5);
+    assert!(label.is_some());
+    assert_eq!(e.tool, Tool::Select);
+    assert_eq!(e.patterns.len(), 1);
+    assert_eq!(e.patterns[0]["sources"], json!(["c"]));
+    assert_eq!(e.patterns[0]["angle"], 90.0);
+    assert_eq!(e.derived().len(), 2);
+}
+
+#[test]
+fn circular_pattern_armed_with_a_selection_starts_about_its_centre() {
+    let mut e = editor();
+    e.selected = vec!["c".into(), "r".into()];
+    e.arm(Tool::Pattern("patternCircular"));
+    let q = e.pattern.as_ref().unwrap();
+    assert_eq!(q.centre, DVec2::new(5., 0.));
+    assert_eq!(q.pat["count"], 6);
+}
+
+#[test]
+fn esc_restores_an_edited_pattern_and_delete_removes_it() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    assert!(e.patterns.is_empty());
+    e.pattern.as_mut().unwrap().set("count", 3.);
+    assert_eq!(e.pattern_escape(), Some(None));
+    assert_eq!(e.patterns[0]["count"], 6);
+    e.pattern_edit("pattern1");
+    assert!(e.delete_selected().is_some());
+    assert!(e.patterns.is_empty());
+}
+
+#[test]
+fn another_tool_keeps_an_edited_pattern_and_asks_to_save_it() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 3.);
+    assert!(e.arm_command(Tool::Line, true).is_some());
+    assert_eq!(e.tool, Tool::Line);
+    assert!(e.pattern.is_none());
+    assert_eq!(e.patterns.len(), 1);
+    assert_eq!(e.patterns[0]["count"], 3.0);
+}
+
+#[test]
+fn another_tool_keeps_a_fresh_pattern() {
+    let mut e = editor();
+    e.arm(Tool::Pattern("boltCircle"));
+    e.pattern_click(DVec2::new(30., 30.), DVec2::new(30., 30.), 0.5);
+    assert!(e.pattern.is_some());
+    e.set_tool(Tool::Select);
+    assert_eq!(e.patterns.len(), 1);
+    assert_eq!(e.patterns[0]["type"], "boltCircle");
+    assert_eq!(e.arm_command(Tool::Line, false), None);
+}
+
+#[test]
+fn badges_sit_on_the_first_source_or_the_centre() {
+    let ents = [json!({"type": "circle", "id": "c", "x": 3, "y": 4, "radius": 1})];
+    let rect = json!({"id": "p", "type": "patternRect", "sources": ["gone", "c"], "countX": 2, "countY": 1,
+        "spacingX": 1, "spacingY": 1});
+    assert_eq!(badge(&rect, &ents, &none()), Some((DVec2::new(3., 4.), "patternRect")));
+    let bolt: Value = defaults("boltCircle", "b", DVec2::new(1., 2.), &[]);
+    assert_eq!(badge(&bolt, &ents, &none()), Some((DVec2::new(1., 2.), "patternCircular")));
+}

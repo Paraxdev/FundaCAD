@@ -1,0 +1,215 @@
+//! The Project tool in the view, FundaCAD 1's ProjectFlow: the model edge or face under the cursor lights, a click
+//! asks the engine to project it onto the sketch plane, and each rebuild's projection refresh patches the curves.
+
+use gpui::*;
+use serde_json::{json, Map, Value};
+
+use super::Viewport;
+use crate::i18n::{self, tr};
+use crate::selection::Pick;
+use crate::sketch::project::{self, Target};
+use crate::sketch::Tool;
+
+/// FC1's valve: refreshes that change the document this many rebuilds running stop until the model is edited.
+const STREAK: u32 = 5;
+
+#[derive(Default)]
+pub(super) struct ProjectUi {
+    /// The face lit under the cursor.
+    lit: Option<(String, u32)>,
+    /// The model edge lit under the cursor.
+    edge: Option<(usize, usize)>,
+    /// A projection request is out, a second click would race it.
+    busy: bool,
+    streak: u32,
+    /// The viewport's edit count the streak counts from, a person's edit or undo rearms the valve as in FC1.
+    since: u64,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Valve {
+    Apply,
+    Skip,
+    /// Skip, and say once that the refresh paused.
+    Paused,
+}
+
+impl ProjectUi {
+    /// FC1's projection valve: `STREAK` document changing refreshes in a row pause it, a rebuild with nothing to
+    /// refresh or a person's edit, undo or open (`changes` moving on) rearms it.
+    pub(super) fn valve(&mut self, changes: u64, any: bool) -> Valve {
+        if self.since != changes {
+            self.since = changes;
+            self.streak = 0;
+        }
+        if !any {
+            self.streak = 0;
+            return Valve::Skip;
+        }
+        if self.streak < STREAK {
+            return Valve::Apply;
+        }
+        if self.streak == STREAK {
+            self.streak += 1;
+            return Valve::Paused;
+        }
+        Valve::Skip
+    }
+}
+
+impl Viewport {
+    pub(super) fn projecting(&self) -> bool {
+        self.sketch.as_ref().is_some_and(|e| e.tool == Tool::Project)
+    }
+
+    fn project_target(
+        &self,
+        position: Point<Pixels>,
+    ) -> Option<(Target, Option<(usize, usize)>, Option<(String, u32)>)> {
+        let (face, edge) = self.picks_at(position);
+        if let Some((bi, ei, Pick::Edge { body, mid, .. })) = edge {
+            return Some((Target::Edge { body, point: mid }, Some((bi, ei)), None));
+        }
+        match face? {
+            Pick::Face { body, face, point, .. } => {
+                Some((Target::Face { body: body.clone(), point }, None, Some((body, face))))
+            }
+            _ => None,
+        }
+    }
+
+    /// Lights what a Project click would take.
+    pub(super) fn project_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.projecting() {
+            return self.project_unlight(cx);
+        }
+        let (edge, face) = self.project_target(position).map_or((None, None), |(_, e, f)| (e, f));
+        if edge != self.sketch_project.edge {
+            self.sketch_project.edge = edge;
+            self.picking.hover_edge = edge;
+            cx.notify();
+        }
+        if face != self.sketch_project.lit {
+            if let Some(old) = std::mem::replace(&mut self.sketch_project.lit, face.clone()) {
+                self.clear_highlight(&old, cx);
+            }
+            if face.is_some() {
+                self.set_highlight(face, cx);
+            }
+        }
+    }
+
+    /// Drops the light Project put up once the tool or the sketch is gone, leaving any other tool's light alone.
+    pub(super) fn project_unlight(&mut self, cx: &mut Context<Self>) {
+        if self.projecting() {
+            return;
+        }
+        if let Some(old) = self.sketch_project.lit.take() {
+            self.clear_highlight(&old, cx);
+        }
+        if let Some(edge) = self.sketch_project.edge.take() {
+            if self.picking.hover_edge == Some(edge) {
+                self.picking.hover_edge = None;
+                cx.notify();
+            }
+        }
+    }
+
+    /// A press with Project armed, true when it took it.
+    pub(super) fn project_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        if !self.projecting() {
+            return false;
+        }
+        if self.sketch_project.busy {
+            return true;
+        }
+        if let Some((target, _, _)) = self.project_target(position) {
+            self.project_request(target, cx);
+        }
+        true
+    }
+
+    /// Asks the engine to project `target` onto the open sketch's plane.
+    pub(super) fn project_request(&mut self, target: Target, cx: &mut Context<Self>) {
+        let (Some(session), Some(e)) = (self.session.as_ref(), self.sketch.as_ref()) else { return };
+        let doc = project::prefix_doc(&session.doc, &e.feature);
+        let plane = crate::sketch::feature(&session.doc, &e.feature)
+            .and_then(|f| f.get("plane").cloned())
+            .unwrap_or_else(|| e.plane.spec());
+        let source = target.source();
+        let mut fields = Map::new();
+        fields.insert("document".into(), Value::Object(doc));
+        fields.insert("plane".into(), plane);
+        fields.insert("sources".into(), json!([source.clone()]));
+        let client = session.client.clone();
+        let sketch = e.feature.clone();
+        self.sketch_project.busy = true;
+        cx.spawn(async move |this, cx| {
+            let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
+            let _ = this.update(cx, |v, cx| {
+                v.sketch_project.busy = false;
+                // A reply that lands after the sketch closed or the tool changed is dropped, as FC1 does.
+                if !v.sketch.as_ref().is_some_and(|e| e.feature == sketch && e.tool == Tool::Project) {
+                    return;
+                }
+                let r = match answer {
+                    Ok(m) => m
+                        .get("results")
+                        .and_then(|r| r.get(0))
+                        .cloned()
+                        .ok_or_else(|| m.get("error").map_or_else(|| i18n::t("sketch.project.failed"), error_text)),
+                    Err(r) => Err(r.message),
+                };
+                let r = r.and_then(|r| match r.get("ok").and_then(Value::as_bool) {
+                    Some(true) => Ok(r["curves"].as_array().cloned().unwrap_or_default()),
+                    _ => Err(r.get("error").map_or_else(|| i18n::t("sketch.project.failed"), error_text)),
+                });
+                match r {
+                    Ok(curves) => v.sketch_do(cx, |e| e.add_projected(&source, &curves)),
+                    Err(m) => v.say(m, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Patches projected curves from a rebuild's `projectionUpdates`, out of undo as FC1's derived commit is.
+    pub(super) fn apply_projection_updates(&mut self, result: &Map<String, Value>, cx: &mut Context<Self>) {
+        let updates = result.get("projectionUpdates").and_then(Value::as_array).cloned().unwrap_or_default();
+        match self.sketch_project.valve(self.changes, !updates.is_empty()) {
+            Valve::Apply => {}
+            Valve::Skip => return,
+            Valve::Paused => return self.say(i18n::t("sketch.project.paused"), cx),
+        }
+        let Some(session) = self.session.as_mut() else { return };
+        for sid in project::went_stale(&updates) {
+            let name = crate::sketch::feature(&session.doc, &sid)
+                .and_then(|f| f.get("name").and_then(Value::as_str))
+                .unwrap_or(&sid)
+                .to_string();
+            self.said = Some(tr!("sketch.project.lostSource", sketch = name));
+        }
+        let edited = session.edit(move |d| {
+            let Some(fs) = d.get_mut("features").and_then(Value::as_array_mut) else { return Ok(()) };
+            for f in fs.iter_mut() {
+                let Some(id) = f.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
+                if let Some(es) = f.get_mut("entities").and_then(Value::as_array_mut) {
+                    project::apply_updates(es, &id, &updates);
+                }
+            }
+            Ok(())
+        });
+        if let Ok(Some(_)) = edited {
+            self.sketch_project.streak += 1;
+            self.sketch_sync(cx);
+        }
+    }
+}
+
+fn error_text(e: &Value) -> String {
+    e.get("message").and_then(Value::as_str).or(e.as_str()).map_or_else(|| e.to_string(), str::to_string)
+}
+
+#[cfg(test)]
+#[path = "sketch_project_tests.rs"]
+mod tests;

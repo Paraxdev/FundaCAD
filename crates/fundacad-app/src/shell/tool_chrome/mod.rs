@@ -48,8 +48,6 @@ struct Shown(Option<ToolChrome>);
 
 impl Global for Shown {}
 
-// Note: the sketch tools are its first callers, in another branch.
-#[allow(dead_code)]
 /// Puts up a tool's chrome over whatever a running feature tool shows, until `clear` or another document opens.
 pub fn show(cx: &mut App, chrome: ToolChrome) {
     if shown(cx) != Some(&chrome) {
