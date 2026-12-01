@@ -124,16 +124,14 @@ pub fn place(anchor: f32, dx: f32, y: f32, size: (f32, f32), natural: f32, room:
     let level = |y: f32, top: f32, bottom: f32| y < bottom + margin && y + h > top - margin;
     let mut cards: Vec<Card> = room.cube.into_iter().chain(room.card).collect();
     cards.sort_by(|a, b| a.top.total_cmp(&b.top));
-    for c in cards {
-        if !level(y, c.top, c.bottom) {
-            continue;
-        }
-        let beside = c.left - margin;
-        if beside - left >= need {
-            right = right.min(beside);
-        } else {
+    for c in &cards {
+        if level(y, c.top, c.bottom) && c.left - margin - left < need {
             y = c.bottom + margin;
         }
+    }
+    // Narrowed only by the boxes still level once it dropped, a box it went below gives its width back.
+    for c in cards.iter().filter(|c| level(y, c.top, c.bottom)) {
+        right = right.min(c.left - margin);
     }
     if let Some(f) = room.foot.filter(|f| level(y, f.top, f.bottom)) {
         let past = f.right + margin;

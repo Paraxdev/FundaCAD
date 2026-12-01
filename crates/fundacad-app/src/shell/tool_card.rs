@@ -5,6 +5,8 @@
 #[path = "tool_card_tests.rs"]
 mod tests;
 
+use std::cell::RefCell;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
@@ -90,7 +92,28 @@ fn plane_picks(id: &str, sel: &Selection, flat: impl Fn(&Pick) -> bool) -> Selec
     sel
 }
 
+thread_local! {
+    /// The feature of a tool added at once, selected in History once its run is over, as FundaCAD 1's
+    /// selectFeature after a print toolbox tool commits. Kept off the Shell, which `start` cannot reach.
+    static COMMITTING: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
 pub(crate) fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
+    begin(viewport, tool, false, cx);
+}
+
+/// `start` for FundaCAD 1's print toolbox: added to the document at once when the selection already gave it what it
+/// takes, and the new step selected so its values are edited in place, each edit its own undo step.
+pub(crate) fn start_at_once(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
+    begin(viewport, tool, true, cx);
+}
+
+/// Whether the tool is done the moment it starts, with nothing left to pick.
+pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -> bool {
+    (boolean || at_once) && start.arm().is_none()
+}
+
+fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
     if viewport.read(cx).sketching() {
         match tool.id {
             "extrude" => return viewport.update(cx, |v, cx| v.sketch_extrude(false, cx)),
@@ -129,9 +152,12 @@ pub(crate) fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx:
             cx,
         )?;
         v.clear_selection(cx);
+        if at_once {
+            COMMITTING.set(Some(id.clone()));
+        }
         match start.arm() {
             // A boolean with its bodies picked is done at once, as in FundaCAD 1.
-            None if boolean => v.finish(true, cx),
+            _ if done_at_once(boolean, at_once, &start) => v.finish(true, cx),
             None => match offered {
                 Some(t) => v.offer_arm(t, cx),
                 None => v.set_arm(None, cx),
@@ -174,6 +200,20 @@ pub(super) fn prompt(arm: &Target) -> String {
 }
 
 impl Shell {
+    /// Selects the step a toolbox tool added once its run is over, and forgets a cancelled one.
+    pub(super) fn select_committed(&mut self, cx: &App) {
+        let Some(id) = COMMITTING.with_borrow(Clone::clone) else { return };
+        let v = self.viewport.read(cx);
+        if v.running().is_some_and(|r| r.feature == id) {
+            return;
+        }
+        COMMITTING.set(None);
+        if v.doc().is_some_and(|d| tools::feature(d, &id).is_some()) {
+            self.timeline.rows = crate::timeline::rows::Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+            self.timeline.reveal.set(Some(id));
+        }
+    }
+
     pub(super) fn tool_feature(&self, cx: &App) -> Option<String> {
         self.viewport.read(cx).running().map(|s| s.feature.clone())
     }

@@ -122,3 +122,11 @@ fn a_field_left_as_it_was_writes_nothing() {
     assert_eq!(typed_edit(&d, FieldKind::Note, "hole", ""), None);
     assert_eq!(typed_edit(&d, FieldKind::Note, "hole", "XZ"), Some("XZ".into()));
 }
+
+#[test]
+fn a_node_body_step_offers_edit_first() {
+    let d = json!({"features": [{"id": "nb", "type": "organic", "nodes": [], "chains": []}]});
+    let m = menu(d.as_object().unwrap(), &strings(&["nb"]));
+    assert_eq!(m[0], on(Act::Edit, "Edit"));
+    assert!(!menu(&doc(), &strings(&["bore"])).contains(&on(Act::Edit, "Edit")));
+}
