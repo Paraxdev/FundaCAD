@@ -240,6 +240,7 @@ impl Viewport {
                 window,
             );
         }
+        self.paint_stress_pins(bounds, window);
         self.paint_stress_arrows(bounds, window);
         let Some((mesh, scale)) = self.stress_shown() else { return };
         let dot = |c: Point<Pixels>, r: f32, color: Hsla, window: &mut Window| {

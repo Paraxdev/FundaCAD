@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use super::arrows::load_arrows;
 use super::model::{defaults, Setup, LOAD_COLOR};
+use super::pins::pin_axes;
 use super::verdict::{probe_label, weak_spot_label};
 use super::view::Colours;
 use super::{StressPanel, Target};
@@ -15,6 +16,7 @@ use crate::shell::view_controls::units::unit;
 use crate::viewport::scene::bodies_box;
 use crate::viewport::stress_overlay::arrows::LoadArrow;
 use crate::viewport::stress_overlay::pick::{reading, Reading, SurfacePoint};
+use crate::viewport::stress_overlay::pins::PinAxis;
 use crate::viewport::stress_overlay::probe::{Event, Mark, Mode, Spot};
 use crate::viewport::stress_overlay::round_sig;
 use gpui::Context;
@@ -102,17 +104,24 @@ pub fn analysed(s: &Setup, shown: Vec<Arc<Body>>) -> Option<Arc<Body>> {
     shown.into_iter().find(|b| b.id == id)
 }
 
-/// The load arrows on `body` as the model last built it, worked out again only when the setup or the body changes, as
-/// the view's every redraw asks for them.
-pub fn arrows_of(cache: &mut Option<(Setup, Arc<Body>, Vec<LoadArrow>)>, s: &Setup, body: Arc<Body>) -> Vec<LoadArrow> {
-    if let Some((setup, on, arrows)) = cache {
+/// What the view draws for the setup on the analysed body.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Glyphs {
+    pub arrows: Vec<LoadArrow>,
+    pub pins: Vec<PinAxis>,
+}
+
+/// The load arrows and pinned axes on `body` as the model last built it, worked out again only when the setup or the
+/// body changes, as the view's every redraw asks for them.
+pub fn glyphs_of(cache: &mut Option<(Setup, Arc<Body>, Glyphs)>, s: &Setup, body: Arc<Body>) -> Glyphs {
+    if let Some((setup, on, glyphs)) = cache {
         if setup == s && Arc::ptr_eq(on, &body) {
-            return arrows.clone();
+            return glyphs.clone();
         }
     }
-    let arrows = load_arrows(s, Some(&body));
-    *cache = Some((s.clone(), body, arrows.clone()));
-    arrows
+    let glyphs = Glyphs { arrows: load_arrows(s, Some(&body)), pins: pin_axes(s, Some(&body)) };
+    *cache = Some((s.clone(), body, glyphs.clone()));
+    glyphs
 }
 
 impl StressPanel {
@@ -146,12 +155,13 @@ impl StressPanel {
         let shown =
             setup.filter(|_| self.open).and_then(|s| Some((s, analysed(s, self.viewport.read(cx).shown_bodies())?)));
         let spots = shown.as_ref().map(|(s, _)| spot_rings(s)).unwrap_or_default();
-        let arrows = shown.map_or_else(Vec::new, |(s, body)| arrows_of(&mut self.arrows_for, s, body));
+        let glyphs = shown.map_or_else(Glyphs::default, |(s, body)| glyphs_of(&mut self.glyphs_for, s, body));
         self.viewport.update(cx, |v, cx| {
             v.set_stress_mode(mode, label, cx);
             v.set_stress_marks(marks, cx);
             v.set_stress_spots(spots, cx);
-            v.set_stress_arrows(arrows, cx);
+            v.set_stress_arrows(glyphs.arrows, cx);
+            v.set_stress_pins(glyphs.pins, cx);
         });
     }
 

@@ -68,7 +68,7 @@ impl StressGpu {
         });
         let scale = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("stress scale"),
-            size: 32,
+            size: std::mem::size_of::<[f32; 12]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -199,8 +199,8 @@ impl StressGpu {
         self.opacity = opacity;
         let [(lo, hi), (dlo, dhi)] = self.uploaded.as_ref().map_or([(Vec3::ZERO, Vec3::ZERO); 2], |u| u.spans);
         self.cap = body_cap(clip, bent_box((lo, hi), (dlo, dhi), draw.scale));
-        let [x, y, z, w] = self.cap;
-        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&[draw.scale, opacity, 0., 0., x, y, z, w]));
+        let data = uniform(draw.scale, opacity, self.cap);
+        queue.write_buffer(&self.scale, 0, bytemuck::cast_slice::<f32, u8>(&data));
         true
     }
 
@@ -220,6 +220,16 @@ impl StressGpu {
             pass.draw(0..6, 0..1);
         }
     }
+}
+
+/// The bodies' grey, as shader.wgsl `tone` has it with no shading on. FundaCAD 1 caps a body in its material's paint
+/// or this grey, never in an imported `partColor`, and FundaCAD 2 has no material paint yet.
+const UNPAINTED: [f32; 3] = [0.62, 0.66, 0.72];
+
+/// stress.wgsl `Stress`, three vec4s: `deform`, `cap`, then `paint`.
+fn uniform(scale: f32, opacity: f32, [x, y, z, w]: [f32; 4]) -> [f32; 12] {
+    let [r, g, b] = UNPAINTED;
+    [scale, opacity, 0., 0., x, y, z, w, r, g, b, 0.]
 }
 
 fn span(points: &[[f32; 3]]) -> (Vec3, Vec3) {

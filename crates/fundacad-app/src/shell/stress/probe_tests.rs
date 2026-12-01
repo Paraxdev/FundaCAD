@@ -73,10 +73,10 @@ fn the_arrows_are_worked_out_again_when_the_body_is_rebuilt_or_the_setup_edited(
     s.gravity.on = true;
     let mut cache = None;
     let first = tetra(0.);
-    let at = arrows_of(&mut cache, &s, first.clone())[0].at;
-    assert_eq!(arrows_of(&mut cache, &s, first.clone())[0].at, at);
-    let rebuilt = arrows_of(&mut cache, &s, tetra(10.))[0].at;
+    let at = glyphs_of(&mut cache, &s, first.clone()).arrows[0].at;
+    assert_eq!(glyphs_of(&mut cache, &s, first.clone()).arrows[0].at, at);
+    let rebuilt = glyphs_of(&mut cache, &s, tetra(10.)).arrows[0].at;
     assert!((rebuilt[2] - at[2] - 10.).abs() < 1e-9, "{rebuilt:?} {at:?}");
     s.gravity.on = false;
-    assert!(arrows_of(&mut cache, &s, tetra(10.)).is_empty());
+    assert!(glyphs_of(&mut cache, &s, tetra(10.)).arrows.is_empty());
 }
