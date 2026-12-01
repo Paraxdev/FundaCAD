@@ -85,6 +85,11 @@ pub fn saves_in_place(path: Option<&Path>) -> bool {
     path.and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT))
 }
 
+/// Where Save As opens: the document's own folder, else the Home folder it was started from.
+pub fn save_dir(path: Option<&Path>, folder: Option<&Path>) -> Option<PathBuf> {
+    path.and_then(Path::parent).filter(|d| !d.as_os_str().is_empty()).or(folder).map(Path::to_path_buf)
+}
+
 /// `name` with the .funda extension, kept when it has it already.
 pub fn with_doc_ext(path: PathBuf) -> PathBuf {
     if saves_in_place(Some(&path)) {
@@ -152,12 +157,27 @@ pub struct Files {
     title: String,
     /// The viewport's change count `dirty` was worked out at, None when it must be worked out again.
     checked: Option<u64>,
+    /// A file opened with no Home picture, which gets one once its first build is on screen, still unchanged, with
+    /// the stamp it had on disk when it was opened.
+    unpictured: Option<(PathBuf, Option<crate::home::thumbs::Stamp>)>,
+    /// The Home folder a new document was started from, where its first Save As opens.
+    save_folder: Option<PathBuf>,
 }
 
 impl Files {
     pub fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| this.refresh(window, cx)).detach();
-        Self { viewport, path: None, saved: None, dirty: false, closing: false, title: String::new(), checked: None }
+        Self {
+            viewport,
+            path: None,
+            saved: None,
+            dirty: false,
+            closing: false,
+            title: String::new(),
+            checked: None,
+            unpictured: None,
+            save_folder: None,
+        }
     }
 
     pub fn name(&self) -> SharedString {
@@ -188,6 +208,31 @@ impl Files {
             self.title = title;
             cx.notify();
         }
+        if self.unpictured.as_ref().is_some_and(|(p, _)| dirty || self.path.as_ref() != Some(p)) {
+            self.unpictured = None;
+        }
+        if self.unpictured.is_some() && self.viewport.read(cx).shows_model() {
+            let (path, taken) = self.unpictured.take().expect("checked above");
+            if crate::home::thumbs::dir().is_some_and(|d| !crate::home::thumbs::has(&d, &path)) {
+                self.take_picture(path, taken, cx);
+            }
+        }
+    }
+
+    /// Draws Home's picture of what is shown for the file at `path` as it was on disk at `taken`, read back and
+    /// stored off the UI thread.
+    fn take_picture(&mut self, path: PathBuf, taken: Option<crate::home::thumbs::Stamp>, cx: &mut Context<Self>) {
+        let Some(taken) = taken else { return };
+        let path = crate::home::thumbs::spelled(&path);
+        let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
+        cx.spawn(async move |_, cx| {
+            let at = path.clone();
+            match cx.background_spawn(async move { crate::home::thumbs::store(&at, taken, picture) }).await {
+                Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
+                Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
+            }
+        })
+        .detach();
     }
 
     /// The document shown now is the one on disk at `path`.
@@ -195,6 +240,8 @@ impl Files {
         self.saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
         self.path = path;
         self.checked = None;
+        self.unpictured = None;
+        self.save_folder = None;
         self.refresh(window, cx);
     }
 
@@ -203,6 +250,7 @@ impl Files {
             Ok(()) => {
                 recent::note(cx, path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
+                self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
                 true
             }
             Err(e) => {
@@ -220,6 +268,7 @@ impl Files {
                 self.saved = None;
                 self.path = None;
                 self.checked = None;
+                self.save_folder = None;
                 self.refresh(window, cx);
                 true
             }
@@ -230,14 +279,15 @@ impl Files {
         }
     }
 
-    fn new_now(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.new_with(new_document(), window, cx)
+    fn new_now(&mut self, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.new_with(new_document(), folder, window, cx)
     }
 
-    fn new_with(&mut self, doc: Doc, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn new_with(&mut self, doc: Doc, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.viewport.update(cx, |v, cx| v.open_doc(doc, cx)) {
             Ok(()) => {
                 self.mark_saved(None, window, cx);
+                self.save_folder = folder;
                 true
             }
             Err(e) => {
@@ -256,6 +306,7 @@ impl Files {
         match write(&path, &doc, viewport.blob_dir()) {
             Ok(()) => {
                 recent::note(cx, &path);
+                self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
                 self.mark_saved(Some(path), window, cx);
                 true
             }
@@ -273,7 +324,7 @@ pub fn start(files: &Entity<Files>, window: &mut Window, cx: &mut App) {
     files.update(cx, |f, cx| {
         let opened = path.is_some_and(|p| f.open_now(&p, window, cx));
         if !opened {
-            f.new_now(window, cx);
+            f.new_now(None, window, cx);
         }
     });
 }
@@ -304,10 +355,11 @@ pub(crate) async fn ask_discard(dirty: bool, question: String, cx: &mut AsyncWin
 }
 
 pub fn new(files: Entity<Files>, window: &mut Window, cx: &mut App) {
+    let folder = crate::home::shown_folder(cx);
     window
         .spawn(cx, async move |cx| {
             if may_discard(&files, t("document.discard.newDocument"), cx).await {
-                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_now(window, cx)), cx));
+                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_now(folder, window, cx)), cx));
             }
         })
         .detach();
@@ -315,10 +367,12 @@ pub fn new(files: Entity<Files>, window: &mut Window, cx: &mut App) {
 
 /// New, starting from `doc` instead of an empty document, as Home's examples do.
 pub fn new_from(files: Entity<Files>, doc: Doc, window: &mut Window, cx: &mut App) {
+    let folder = crate::home::shown_folder(cx);
     window
         .spawn(cx, async move |cx| {
             if may_discard(&files, t("document.discard.newDocument"), cx).await {
-                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_with(doc, window, cx)), cx));
+                let _ =
+                    cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_with(doc, folder, window, cx)), cx));
             }
         })
         .detach();
@@ -386,7 +440,10 @@ async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindow
                 .add_filter(t("files.filter.document"), &[DOC_EXT])
                 .set_file_name(format!("{name}.{DOC_EXT}"));
             if let Some(dir) = cx
-                .update(|_, cx| files.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+                .update(|_, cx| {
+                    let f = files.read(cx);
+                    save_dir(f.path.as_deref(), f.save_folder.as_deref())
+                })
                 .ok()
                 .flatten()
             {
