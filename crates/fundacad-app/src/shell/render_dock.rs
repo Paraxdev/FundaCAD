@@ -5,6 +5,7 @@
 #[path = "render_dock_tests.rs"]
 mod tests;
 
+use crate::viewport::trace::{prefs::Denoise, rooms::Room};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -305,7 +306,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
 }
 
 /// `.rd-tile` with its `.rd-ball`.
-fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> AnyElement {
+fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Stateful<Div> {
     let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
     div()
         .id(SharedString::from(format!("rd-env-{id}")))
@@ -318,11 +319,10 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
         .squircle()
         .border_color(if selected { t.accent } else { t.line })
         .bg(t.panel_2)
-        .opacity(DISABLED)
+        .cursor_pointer()
         .child(div().w_full().aspect_square().rounded(px(R_SM)).bg(fill))
         .child(text(t, 11.5).truncate().child(t_(&format!("prefs.env.{id}"))))
         .child(text(t, 10.).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))))
-        .into_any_element()
 }
 
 impl Shell {
@@ -429,7 +429,23 @@ impl Shell {
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let studio = self.viewport.read(cx).display().studio;
-        let tiles = ENVIRONMENTS.map(|e| tile(t, e, e.0 == "studio"));
+        let trace = self.viewport.read(cx).display().trace;
+        let tiles = ENVIRONMENTS.into_iter().zip(Room::ALL).map(|(e, r)| {
+            let v = self.viewport.clone();
+            tile(t, e, r == trace.room).on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.room = r))
+        });
+        let v = self.viewport.clone();
+        let set_bloom: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+            let b = (f * 20.).round() / 20.;
+            if v.read(cx).display().trace.bloom != b {
+                edit(&v, cx, |d| d.trace.bloom = b);
+            }
+        });
+        let denoise = Denoise::ALL.map(|q| {
+            let v = self.viewport.clone();
+            chip(t, SharedString::from(format!("rd-denoise-{q:?}")), t_(q.key()), q == trace.denoise, true)
+                .on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.denoise = q))
+        });
         let v = self.viewport.clone();
         let set_brightness: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
             let b = slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, f);
@@ -449,10 +465,7 @@ impl Shell {
             section(
                 t,
                 "render.studio.title",
-                vec![
-                    div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element(),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
-                ],
+                vec![div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element()],
             ),
             section(
                 t,
@@ -509,9 +522,19 @@ impl Shell {
                 t,
                 "prefs.bloom.title",
                 vec![
-                    row(t, t_("render.amount"), slider(t, "rd-bloom", 0.4, None), None),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
+                    row(
+                        t,
+                        t_("render.amount"),
+                        slider(t, "rd-bloom", trace.bloom, Some(set_bloom)),
+                        Some(format!("{}%", (trace.bloom * 100.).round())),
+                    ),
+                    hint(t, t_("prefs.bloom.hint")).into_any_element(),
                 ],
+            ),
+            section(
+                t,
+                "render.denoise.title",
+                vec![chips(denoise).into_any_element(), hint(t, t_("render.denoise.hint")).into_any_element()],
             ),
             section(
                 t,
