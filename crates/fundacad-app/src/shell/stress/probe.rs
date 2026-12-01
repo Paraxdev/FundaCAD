@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 
+use super::arrows::force_arrows;
 use super::model::{defaults, Setup, LOAD_COLOR};
 use super::verdict::{probe_label, weak_spot_label};
 use super::view::Colours;
@@ -60,22 +61,34 @@ fn v3(v: Option<&Value>) -> Option<[f64; 3]> {
     (n.len() == 3).then(|| [n[0], n[1], n[2]])
 }
 
-/// Every spot of the setup as the view rings it, a spot without a normal facing up.
-pub fn spot_rings(s: &Setup) -> Vec<Spot> {
-    let rows =
-        s.supports.iter().map(|x| (x.kind.color(), &x.spots)).chain(s.loads.iter().map(|l| (LOAD_COLOR, &l.spots)));
+/// Every spot of the setup as the view rings it, a spot without a normal facing up, with its row and place there.
+fn placed(s: &Setup) -> Vec<(Target, usize, Spot)> {
+    let rows = s
+        .supports
+        .iter()
+        .map(|x| (Target::Support(x.id), x.kind.color(), &x.spots))
+        .chain(s.loads.iter().map(|l| (Target::Load(l.id), LOAD_COLOR, &l.spots)));
     let mut out = Vec::new();
-    for (color, spots) in rows {
-        for v in spots {
+    for (target, color, spots) in rows {
+        for (i, v) in spots.iter().enumerate() {
             let (Some(at), Some(radius)) = (v3(v.get("at")), v.get("radius").and_then(Value::as_f64)) else {
                 continue;
             };
             if radius.is_finite() && radius > 0. {
-                out.push(Spot { at, normal: v3(v.get("normal")).unwrap_or([0., 0., 1.]), radius, color });
+                out.push((target, i, Spot { at, normal: v3(v.get("normal")).unwrap_or([0., 0., 1.]), radius, color }));
             }
         }
     }
     out
+}
+
+pub fn spot_rings(s: &Setup) -> Vec<Spot> {
+    placed(s).into_iter().map(|p| p.2).collect()
+}
+
+/// Whose each of `spot_rings` is, in the same order.
+pub fn spot_owners(s: &Setup) -> Vec<(Target, usize)> {
+    placed(s).into_iter().map(|p| (p.0, p.1)).collect()
 }
 
 impl StressPanel {
@@ -107,10 +120,15 @@ impl StressPanel {
             }
         }
         let spots = setup.filter(|_| self.open).map(spot_rings).unwrap_or_default();
+        let arrows = setup.filter(|_| self.open).map_or_else(Vec::new, |s| {
+            let shown = self.viewport.read(cx).shown_bodies();
+            force_arrows(s, s.body.as_deref().and_then(|id| shown.iter().find(|b| b.id == id)).map(|b| &**b))
+        });
         self.viewport.update(cx, |v, cx| {
             v.set_stress_mode(mode, label, cx);
             v.set_stress_marks(marks, cx);
             v.set_stress_spots(spots, cx);
+            v.set_stress_arrows(arrows, cx);
         });
     }
 

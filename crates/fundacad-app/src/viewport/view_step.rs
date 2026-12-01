@@ -48,10 +48,11 @@ pub fn stepped(cam: &Camera, pivot: Vec3, dir: StepDir, fine: bool) -> Camera {
 
 impl Viewport {
     /// The arrow keys turn the view and nothing else: a sketch stays open and its view lock does not hold them, as
-    /// orbitBy skips it, while a tool at work outside a sketch keeps them.
+    /// orbitBy skips it, while a tool at work outside a sketch keeps them, and an edge choice open keeps them for its
+    /// menu.
     pub fn step_view(&mut self, dir: StepDir, fine: bool, cx: &mut Context<Self>) {
         let busy = self.tool.is_some() || self.push.is_some();
-        if (self.sketch.is_none() && busy) || !self.nav_input_open() {
+        if (self.sketch.is_none() && busy) || self.picking.choice.is_some() || !self.nav_input_open() {
             return;
         }
         let pivot = match crate::prefs::navigation::current().pivot {
@@ -59,8 +60,9 @@ impl Viewport {
             PivotPref::Selection => self.selection_centre().unwrap_or(self.camera.target),
             PivotPref::Auto => self.camera.target,
         };
-        self.camera = stepped(&self.camera, pivot, dir, fine);
-        self.motion.stop(&self.camera);
+        let from = self.camera.clone();
+        self.camera = stepped(&from, pivot, dir, fine);
+        self.motion.turned(&from, &self.camera);
         cx.notify();
     }
 }
