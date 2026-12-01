@@ -1,0 +1,411 @@
+//! Path traced: FundaCAD 1's native tracer fed the viewport's scene on its own thread, its frames faded in over
+//! the Realtime picture while the view rests, after FundaCAD 1's pathtrace host.
+
+pub mod avail;
+pub mod feed;
+pub mod prefs;
+pub mod rooms;
+pub mod state;
+pub mod worker;
+
+#[cfg(test)]
+mod avail_tests;
+#[cfg(test)]
+mod feed_tests;
+#[cfg(test)]
+mod rooms_tests;
+#[cfg(test)]
+mod state_tests;
+
+use super::camera::Camera as ViewCamera;
+use super::scene::Scene;
+use gpui::{px, size, Bounds, Corners, DevicePixels, Pixels, Size, Window};
+use gpui_wgpu::wgpu;
+use state::{Inputs, Shown, TraceState, CAP, STILL_MS};
+use std::sync::Arc;
+use std::time::Instant;
+use worker::{worker, Cmd, Frame, Run};
+
+/// How long a Denoise or Bloom change keeps asking for frames while its picture comes.
+const AWAIT_MS: f64 = 3000.0;
+
+pub use prefs::TracePrefs;
+
+/// What the viewport tells the host each frame.
+pub struct View<'a> {
+    pub pathtraced: bool,
+    pub scene: &'a Scene,
+    pub camera: &'a ViewCamera,
+    pub prefs: TracePrefs,
+    pub brightness: f32,
+    pub background: [u8; 3],
+    pub sectioned: bool,
+    pub xray: bool,
+    pub wireframe: bool,
+    pub sketch_open: bool,
+    pub dragging: bool,
+    /// Device pixels.
+    pub size: Size<DevicePixels>,
+    pub scale: f32,
+}
+
+struct Slot {
+    texture: wgpu::Texture,
+    view_size: (u32, u32),
+    index: u32,
+    seq: u64,
+    denoised: bool,
+}
+
+#[derive(Default)]
+struct Sent {
+    revision: Option<u64>,
+    camera: Option<fundacad_tracer::Camera>,
+    look: Option<fundacad_tracer::Look>,
+    room: Option<rooms::Room>,
+    denoise: Option<prefs::Denoise>,
+    bloom: Option<Option<fundacad_tracer::Bloom>>,
+    size: Option<(u32, u32)>,
+}
+
+pub struct Host {
+    epoch: Instant,
+    shown: Shown,
+    seen_camera: Option<fundacad_tracer::Camera>,
+    moved_at: f64,
+    seen_revision: Option<u64>,
+    edited_at: f64,
+    sent: Sent,
+    mark: u64,
+    run: Option<Run>,
+    armed: bool,
+    /// When a change that keeps the mark was sent, and the newest frame then.
+    awaiting: Option<(f64, Option<u64>)>,
+    seen_faults: u32,
+    was_ready: bool,
+    dropped: bool,
+    slots: [Option<Slot>; 2],
+    front: usize,
+    swapped_at: f64,
+    context_generation: u64,
+    texture_generation: u64,
+    first_index: u32,
+}
+
+impl Host {
+    /// `first_index` and the one after it are the external textures the frames paint from.
+    pub fn new(first_index: u32) -> Self {
+        Host {
+            epoch: Instant::now(),
+            shown: Shown::default(),
+            seen_camera: None,
+            moved_at: f64::NEG_INFINITY,
+            seen_revision: None,
+            edited_at: f64::NEG_INFINITY,
+            sent: Sent::default(),
+            mark: 0,
+            run: None,
+            armed: false,
+            awaiting: None,
+            seen_faults: 0,
+            was_ready: false,
+            dropped: false,
+            slots: [None, None],
+            front: 0,
+            swapped_at: f64::NEG_INFINITY,
+            context_generation: 0,
+            texture_generation: 0,
+            first_index,
+        }
+    }
+
+    fn now(&self) -> f64 {
+        self.epoch.elapsed().as_secs_f64() * 1e3
+    }
+
+    /// The traced picture's size in pixels for a view `size` device pixels big.
+    fn trace_size(v: &View) -> (u32, u32) {
+        let k = state::render_scale(v.scale, v.size.height.0 as f32 / v.scale.max(0.1));
+        let w = (v.size.width.0.max(1) as f32 * k).round().max(1.0) as u32;
+        let h = (v.size.height.0.max(1) as f32 * k).round().max(1.0) as u32;
+        (w, h)
+    }
+
+    fn current(&self) -> Option<Arc<Frame>> {
+        worker().frame().filter(|f| f.mark == self.mark)
+    }
+
+    fn send_run(&mut self, r: Run) {
+        if self.run != Some(r) {
+            worker().send(Cmd::Run(r));
+            self.run = Some(r);
+        }
+    }
+
+    fn disarm(&mut self) {
+        if self.armed {
+            avail::disarm();
+            self.armed = false;
+        }
+    }
+
+    fn stop(&mut self, now: f64, s: TraceState) {
+        if self.run.is_some() {
+            self.send_run(if s == TraceState::Off { Run::Off } else { Run::Pause });
+        }
+        self.disarm();
+        self.shown.set(now, false, s == TraceState::Moving);
+    }
+
+    /// True once after Path traced dropped to Realtime on a fault or a refusal, as FundaCAD 1's dropTrace does.
+    pub fn take_dropped(&mut self) -> bool {
+        std::mem::take(&mut self.dropped)
+    }
+
+    fn watch_faults(&mut self, pathtraced: bool) {
+        let ready = avail::get() == avail::Avail::Ready;
+        let faults = worker().status().faults;
+        let refused = self.was_ready && !ready;
+        if pathtraced && (faults > self.seen_faults || refused) {
+            self.dropped = true;
+        }
+        self.seen_faults = faults;
+        self.was_ready = ready;
+    }
+
+    /// Steps the trace by a frame; true while it has more to show.
+    pub fn update(&mut self, v: &View) -> bool {
+        let now = self.now();
+        self.watch_faults(v.pathtraced);
+        if !v.pathtraced && self.run != Some(Run::Trace) && !self.shown.on {
+            self.seen_camera = None;
+            return false;
+        }
+        let (w, h) = Self::trace_size(v);
+        let camera = feed::camera_of(v.camera, w as f32 / h as f32);
+        if self.seen_camera != Some(camera) {
+            self.seen_camera = Some(camera);
+            self.moved_at = now;
+        }
+        if self.seen_revision != Some(v.scene.revision) {
+            self.seen_revision = Some(v.scene.revision);
+            self.edited_at = now;
+        }
+        let hold = !v.prefs.realtime_while_moving;
+        let frame = self.current();
+        let still_ms = now - self.moved_at;
+        let inputs = Inputs {
+            pathtraced: v.pathtraced && avail::get() == avail::Avail::Ready,
+            visible: true,
+            sectioned: v.sectioned,
+            xray: v.xray,
+            wireframe: v.wireframe,
+            sketch_open: v.sketch_open,
+            realtime_while_moving: v.prefs.realtime_while_moving,
+            still_ms,
+            dragging: v.dragging,
+            editing: now - self.edited_at < STILL_MS,
+            samples: frame.as_ref().map_or(0, |f| f.samples),
+            cap: CAP,
+        };
+        let s = state::trace_state(&inputs);
+        if !matches!(s, TraceState::Trace | TraceState::Done) {
+            self.stop(now, s);
+            return s == TraceState::Moving;
+        }
+        self.sync(v, camera, (w, h), now);
+        let latest = worker().frame();
+        let sampled = latest.as_ref().is_some_and(|f| f.samples > 0);
+        // The worker drops its frame with its tracer, so no sampled frame means a tracer is about to start.
+        if self.run != Some(Run::Trace) && !sampled && !self.armed {
+            avail::arm();
+            self.armed = true;
+        }
+        self.send_run(Run::Trace);
+        if sampled {
+            self.disarm();
+        }
+        // A resized picture is blank, as in FundaCAD 1's syncCanvas.
+        let held = latest.as_ref().filter(|f| hold && (f.width, f.height) == (w, h));
+        let up = frame.as_ref().is_some_and(|f| f.samples > 0) || (self.shown.on && held.is_some());
+        self.shown.tracing(now, up, hold, still_ms);
+        let fading = self.shown.opacity(now) < 1.0 || now - self.swapped_at < state::CROSSFADE_MS;
+        let finished = frame.as_ref().is_some_and(|f| f.settled) && s == TraceState::Done;
+        let front = self.slots[self.front].as_ref().map(|s| s.seq);
+        let unpainted = self.shown.on && latest.as_ref().is_some_and(|f| Some(f.seq) != front);
+        let seq = latest.as_ref().map(|f| f.seq);
+        let awaiting = self.awaiting.is_some_and(|(at, was)| was == seq && now - at < AWAIT_MS);
+        if !awaiting {
+            self.awaiting = None;
+        }
+        fading || !finished || !self.shown.on || unpainted || awaiting
+    }
+
+    fn sync(&mut self, v: &View, camera: fundacad_tracer::Camera, size: (u32, u32), now: f64) {
+        let w = worker();
+        let mut changed = false;
+        if self.sent.revision != Some(v.scene.revision) {
+            self.sent.revision = Some(v.scene.revision);
+            w.send(Cmd::Bodies(v.scene.bodies.iter().map(|b| b.source.clone()).collect()));
+            changed = true;
+        }
+        if self.sent.size != Some(size) {
+            self.sent.size = Some(size);
+            w.send(Cmd::Size(size.0, size.1));
+            changed = true;
+        }
+        if self.sent.camera != Some(camera) {
+            self.sent.camera = Some(camera);
+            w.send(Cmd::Camera(camera));
+            changed = true;
+        }
+        let background = feed::background_of(v.background);
+        let look = feed::look_of(v.brightness, background);
+        if self.sent.look != Some(look) {
+            self.sent.look = Some(look);
+            w.send(Cmd::Look(look));
+            changed = true;
+        }
+        if self.sent.room != Some(v.prefs.room) {
+            self.sent.room = Some(v.prefs.room);
+            w.send(Cmd::Room(v.prefs.room));
+            changed = true;
+        }
+        // Denoise and bloom keep the samples, so they keep the mark and the picture up.
+        let mut kept = false;
+        if self.sent.denoise != Some(v.prefs.denoise) {
+            self.sent.denoise = Some(v.prefs.denoise);
+            w.send(Cmd::Denoise(v.prefs.denoise.quality()));
+            kept = true;
+        }
+        // FundaCAD 1 sizes the bloom from its canvas, which is at most one pixel per CSS pixel.
+        let per_css = 1.0 / v.scale.max(1.0);
+        let (bw, bh) = ((v.size.width.0 as f32 * per_css) as u32, (v.size.height.0 as f32 * per_css) as u32);
+        let bloom = feed::bloom_of(v.prefs.bloom, background, bw.max(1), bh.max(1));
+        if self.sent.bloom != Some(bloom) {
+            self.sent.bloom = Some(bloom);
+            w.send(Cmd::Bloom(bloom));
+            kept = true;
+        }
+        if kept && !changed {
+            self.awaiting = Some((now, w.frame().map(|f| f.seq)));
+        }
+        if changed {
+            self.mark += 1;
+            w.send(Cmd::Mark(self.mark));
+        }
+    }
+
+    /// Paints the traced picture over the Realtime one while it is up.
+    pub fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
+        let now = self.now();
+        let opacity = self.shown.opacity(now);
+        if !self.shown.on {
+            return;
+        }
+        let Some(context) = gpui_wgpu::shared_context() else { return };
+        let generation = gpui_wgpu::shared_context_generation();
+        if generation != self.context_generation {
+            self.context_generation = generation;
+            self.slots = [None, None];
+        }
+        let frame = worker().frame();
+        if let Some(f) = frame.filter(|f| self.slots[self.front].as_ref().is_none_or(|s| s.seq != f.seq)) {
+            let into_back = f.denoised && self.slots[self.front].as_ref().is_some_and(|s| !s.denoised);
+            if into_back {
+                self.front = 1 - self.front;
+                self.swapped_at = now;
+            }
+            self.upload(&context, self.front, &f);
+        }
+        let paint = |slot: &Slot, a: f32, window: &mut Window| {
+            let size = size(DevicePixels(slot.view_size.0 as i32), DevicePixels(slot.view_size.1 as i32));
+            window.with_element_opacity(Some(a), |window| {
+                window.paint_external_texture(bounds, Corners::all(px(10.)), slot.index, size)
+            });
+        };
+        let mix = state::crossfade(now - self.swapped_at);
+        if mix < 1.0 {
+            if let Some(back) = &self.slots[1 - self.front] {
+                paint(back, opacity, window);
+            }
+        }
+        if let Some(front) = &self.slots[self.front] {
+            paint(front, opacity * if mix < 1.0 { mix } else { 1.0 }, window);
+        }
+    }
+
+    fn upload(&mut self, context: &gpui_wgpu::WgpuContext, at: usize, f: &Frame) {
+        let format = if context.color_texture_format().is_srgb() {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
+        let extent = wgpu::Extent3d { width: f.width, height: f.height, depth_or_array_layers: 1 };
+        if f.pixels.len() < (f.width * f.height * 4) as usize {
+            return;
+        }
+        if self.slots[at].as_ref().is_none_or(|s| s.view_size != (f.width, f.height)) {
+            let texture = context.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("traced frame"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let index = self.first_index + at as u32;
+            self.texture_generation += 1;
+            gpui_wgpu::register_external_texture(
+                index,
+                texture.create_view(&Default::default()),
+                self.texture_generation,
+            );
+            self.slots[at] = Some(Slot { texture, view_size: (f.width, f.height), index, seq: 0, denoised: false });
+        }
+        let slot = self.slots[at].as_mut().expect("made above");
+        // A coarse picture carries a marker alpha; the fade sets the opacity.
+        let opaque;
+        let pixels = if f.pixels.get(3).is_some_and(|a| *a != 255) {
+            opaque = f.pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2], 255]).collect::<Vec<u8>>();
+            &opaque
+        } else {
+            &f.pixels
+        };
+        context.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &slot.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &pixels[..(f.width * f.height * 4) as usize],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(f.width * 4), rows_per_image: Some(f.height) },
+            extent,
+        );
+        slot.seq = f.seq;
+        slot.denoised = f.denoised;
+    }
+}
+
+/// The reason Path traced cannot be chosen, starting the probe on first ask.
+pub fn block() -> Option<String> {
+    worker();
+    avail::block_text()
+}
+
+/// FundaCAD 1's DenoiserRow line: what cleans the finished picture, None until the probe answers.
+pub fn denoiser_line() -> Option<String> {
+    worker();
+    if avail::get() != avail::Avail::Ready {
+        return None;
+    }
+    Some(match worker().status().denoiser.unwrap_or_else(fundacad_tracer::denoise::active) {
+        fundacad_tracer::Denoiser::Oidn => {
+            crate::i18n::t_with("render.denoiser.oidn", &[("version", fundacad_tracer::oidn::VERSION.into())])
+        }
+        fundacad_tracer::Denoiser::Filter => crate::i18n::t("render.denoiser.filter"),
+    })
+}

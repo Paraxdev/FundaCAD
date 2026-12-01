@@ -19,7 +19,7 @@ members = [
     "crates/fundacad-protocol",
     "crates/fundacad-sketch",
 ]
-exclude = ["third_party/opencascade-rs", "crates/fundacad-app", "third_party/gpui"]
+exclude = ["third_party/opencascade-rs", "crates/fundacad-app", "crates/fundacad-tracer", "third_party/gpui"]
 
 [workspace.package]
 version = "0.2.0"

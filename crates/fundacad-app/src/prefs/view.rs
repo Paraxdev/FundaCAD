@@ -27,6 +27,8 @@ use crate::ui::{icon, icon_button, solid_card, text};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
+use crate::viewport::trace::prefs::{TracePrefs, TracerPref};
+use crate::viewport::trace::rooms::Room;
 
 /// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -389,17 +391,32 @@ impl PrefsWindow {
             Some((now, s)) => (now, s),
             None => (1., slider(t_, "prefs-brightness", slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, 1.), None)),
         };
-        let tracers = ["auto", "native", "webgpu"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, k)| chip(t_, ("tracer", i), t(&format!("prefs.tracer.{k}")), i == 0).into_any_element());
+        let trace =
+            crate::files::current(cx).map(|f| f.read(cx).viewport().read(cx).display().trace).unwrap_or_default();
+        let rooms = Room::ALL.into_iter().enumerate().map(|(i, r)| {
+            chip(t_, ("room", i), t(r.label_key()), r == trace.room)
+                .on_click(move |_, _, cx| edit_trace(cx, |p| p.room = r))
+                .into_any_element()
+        });
+        let set_bloom: Rc<dyn Fn(f32, &mut App)> =
+            Rc::new(|f, cx| edit_trace(cx, |p| p.bloom = (f * 20.).round() / 20.));
+        let tracers =
+            [TracerPref::Auto, TracerPref::Native, TracerPref::Webgpu].into_iter().enumerate().map(|(i, k)| {
+                let id = match k {
+                    TracerPref::Auto => "auto",
+                    TracerPref::Native => "native",
+                    TracerPref::Webgpu => "webgpu",
+                };
+                let el = chip(t_, ("tracer", i), t(&format!("prefs.tracer.{id}")), k == trace.tracer);
+                if k == TracerPref::Webgpu {
+                    off(el).into_any_element()
+                } else {
+                    el.on_click(move |_, _, cx| edit_trace(cx, |p| p.tracer = k)).into_any_element()
+                }
+            });
+        let denoiser = crate::viewport::trace::denoiser_line();
         vec![
-            head_hint_card(
-                t_,
-                t("prefs.reflections.title"),
-                off(select(t_, "prefs-environment", t("prefs.env.studio"))),
-                t("prefs.reflections.hint"),
-            ),
+            head_hint_card(t_, t("prefs.reflections.title"), row(rooms), t("prefs.reflections.hint")),
             head_hint_card(t_, t("prefs.background.title"), row(chips), None),
             card(
                 t_,
@@ -408,8 +425,24 @@ impl PrefsWindow {
                 bright.into_any_element(),
             ),
             head_hint_card(t_, t("prefs.tangent.title"), row(tangents), t("prefs.tangent.hint")),
-            card(t_, t("prefs.bloom.title"), Some(t("prefs.bloom.hint")), off(slider(t_, "prefs-bloom", 0., None))),
-            head_hint_card(t_, t("prefs.tracer.title"), off(row(tracers)), t("prefs.tracer.hint")),
+            card(
+                t_,
+                format!("{}  {}%", t("prefs.bloom.title"), (trace.bloom * 100.).round()),
+                Some(t("prefs.bloom.hint")),
+                slider(t_, "prefs-bloom", trace.bloom, Some(set_bloom)).into_any_element(),
+            ),
+            head_hint_card(
+                t_,
+                t("prefs.tracer.title"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S_2))
+                    .child(row(tracers))
+                    .children(denoiser.map(|d| hint(t_, d)))
+                    .into_any_element(),
+                t("prefs.tracer.hint"),
+            ),
             card(
                 t_,
                 None::<String>,
@@ -1009,4 +1042,14 @@ pub(super) fn button(
         .when(primary, |d| d.text_color(t_.on_accent))
         .child(label.into());
     hover_bg(id, el, rest, hover)
+}
+
+/// Changes the render preferences the tracer backs on the open viewport, which saves them.
+fn edit_trace(cx: &mut App, f: impl FnOnce(&mut TracePrefs)) {
+    let Some(v) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) else { return };
+    v.update(cx, |v, cx| {
+        let mut d = v.display().clone();
+        f(&mut d.trace);
+        v.set_display(d, cx);
+    });
 }
