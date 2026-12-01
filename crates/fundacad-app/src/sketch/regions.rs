@@ -54,11 +54,35 @@ pub fn outline(e: &Entity) -> Option<Vec<DVec2>> {
     }
 }
 
+fn pts(ps: &[fundacad_sketch::geom::V]) -> Vec<DVec2> {
+    ps.iter().map(|p| d2(p.x, p.y)).collect()
+}
+
+/// A closed control point spline as an outline, which the engine fills like any closed shape.
+fn curve_loop(e: &Entity) -> Option<Vec<DVec2>> {
+    let Entity::Bspline { poles, closed: true, .. } = e else { return None };
+    let mut o = super::curves::bspline(&pts(poles), true);
+    if o.len() > 1 && o[0].distance(o[o.len() - 1]) < 1e-9 {
+        o.pop();
+    }
+    (o.len() >= 3).then_some(o)
+}
+
+/// A fit spline or an open control point spline, which chains into a loop with lines and arcs.
+fn curve_path(e: &Entity) -> Option<Vec<DVec2>> {
+    match e {
+        Entity::Spline { points, .. } => Some(super::draw::spline_polyline(&pts(points))),
+        Entity::Bspline { poles, closed: false, .. } => Some(super::curves::bspline(&pts(poles), false)),
+        _ => None,
+    }
+}
+
 /// Every closed outline among `entities`, skipping the ids in `construction`.
 pub fn regions(entities: &[Entity], construction: &[String]) -> Vec<Vec<DVec2>> {
     let live: Vec<&Entity> = entities.iter().filter(|e| !construction.iter().any(|c| c == e.id())).collect();
-    let mut out: Vec<Vec<DVec2>> = live.iter().filter_map(|e| outline(e)).collect();
-    let paths: Vec<Vec<DVec2>> = live.iter().filter_map(|e| path(e)).filter(|p| p.len() >= 2).collect();
+    let mut out: Vec<Vec<DVec2>> = live.iter().filter_map(|e| outline(e).or_else(|| curve_loop(e))).collect();
+    let paths: Vec<Vec<DVec2>> =
+        live.iter().filter_map(|e| path(e).or_else(|| curve_path(e))).filter(|p| p.len() >= 2).collect();
     let key = |p: DVec2| coinc_key(p.x, p.y);
     let mut at: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in paths.iter().enumerate() {
