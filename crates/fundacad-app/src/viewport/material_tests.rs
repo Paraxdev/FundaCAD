@@ -152,3 +152,16 @@ fn an_empty_library_reads_as_the_starter_set() {
     assign(&mut d, &["b1".to_string()], None);
     assert!(d.is_empty());
 }
+
+#[test]
+fn material_edits_are_render_only_so_the_engine_is_not_asked_to_rebuild() {
+    let before = doc();
+    let mut d = before.clone();
+    assign(&mut d, &["b1".into()], Some("m-carpaint"));
+    set_field(&mut d, "m-carpaint", Field::Roughness, 0.2).unwrap();
+    d.insert(super::super::paint::COLORS_KEY.into(), json!({"b1": 1}));
+    assert_ne!(d, before);
+    assert!(fundacad_client::builds_same(&before, &d));
+    d.insert("features".into(), json!([{"id": "f1", "type": "box"}]));
+    assert!(!fundacad_client::builds_same(&before, &d));
+}

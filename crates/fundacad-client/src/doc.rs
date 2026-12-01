@@ -51,8 +51,10 @@ impl Held {
     }
 }
 
-/// Top level keys the engine never reads, so an edit of only these has nothing to build.
-const UNBUILT_KEYS: [&str; 1] = ["referenceImages"];
+/// Top level keys the engine never reads, so an edit of only these has nothing to build. The materials and body paint
+/// are render only, as in FundaCAD 1, and an export reads them from the document it is sent.
+const UNBUILT_KEYS: [&str; 6] =
+    ["referenceImages", "materials", "bodyMaterial", "faceMaterials", "bodyColors", "palette"];
 
 /// True when `a` and `b` differ only in keys the engine never reads.
 pub fn builds_same(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
@@ -143,6 +145,13 @@ mod tests {
         assert!(builds_same(&b, &a));
         b.insert("features".into(), json!([]));
         assert!(!builds_same(&a, &b));
+        let mut m = a.clone();
+        m.insert("materials".into(), json!([{"id": "m1", "color": "#ff0000", "metalness": 0.4}]));
+        m.insert("bodyMaterial".into(), json!({"b1": "m1"}));
+        m.insert("faceMaterials".into(), json!({"b1": {"0": "m1"}}));
+        m.insert("bodyColors".into(), json!({"b1": 2}));
+        m.insert("palette".into(), json!([{"name": "Red", "color": "#d23b30"}]));
+        assert!(builds_same(&a, &m));
         let mut c = a.clone();
         c.remove("parameters");
         assert!(!builds_same(&a, &c));
