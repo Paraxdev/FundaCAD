@@ -45,6 +45,7 @@ pub mod shot_pick;
 mod sketch_box;
 mod sketch_pattern;
 mod sketch_project;
+mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
@@ -189,6 +190,7 @@ pub struct Viewport {
     sketch: Option<crate::sketch::Editor>,
     sketch_ui: sketching::Ui,
     sketch_project: sketch_project::ProjectUi,
+    sketch_text: sketch_text::TextUi,
     /// Whether the armed sketch tool's chrome is the one up, so only that is taken down.
     sketch_chrome: bool,
     profiles: profiles::Profiles,
@@ -266,6 +268,7 @@ impl Viewport {
             sketch: None,
             sketch_ui: Default::default(),
             sketch_project: Default::default(),
+            sketch_text: Default::default(),
             sketch_chrome: false,
             profiles: Default::default(),
             datums: Default::default(),
@@ -1018,13 +1021,19 @@ impl Render for Viewport {
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
         let pattern_popup = self.pattern_popup(window, cx);
+        self.text_warm(cx);
+        let text_popup = self.text_popup(window, cx);
         div()
             .id("viewport")
             .size_full()
             .track_focus(&focus)
-            .when(self.sketch_typing() || self.blend_typing(), |d| d.key_context("Input"))
+            .when(self.sketch_typing() || self.blend_typing() || self.text_form_open(), |d| d.key_context("Input"))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
-                if !this.area_key(e, cx) && !this.blend_key(e, cx) && !this.pattern_tab(&e.keystroke, w, cx) {
+                if !this.area_key(e, cx)
+                    && !this.blend_key(e, cx)
+                    && !this.pattern_tab(&e.keystroke, w, cx)
+                    && !this.text_key(&e.keystroke, w, cx)
+                {
                     this.sketch_key(e, cx)
                 }
             }))
@@ -1157,6 +1166,7 @@ impl Render for Viewport {
             )
             .children(layer)
             .children(pattern_popup)
+            .children(text_popup)
             .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())

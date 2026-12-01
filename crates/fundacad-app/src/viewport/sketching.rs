@@ -294,6 +294,9 @@ impl Viewport {
             return true;
         }
         let Some(p) = self.sketch_point(position) else { return true };
+        if self.text_press(position, p, cx) {
+            return true;
+        }
         let ppm = self.px_per_mm();
         if let Some(id) = self.pattern_badge_at(position) {
             if let Some(e) = self.sketch.as_mut().filter(|e| e.pattern.is_none()) {
@@ -345,6 +348,9 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        if self.text_release(cx) {
+            return;
+        }
         self.sketch_box_end();
         if let Some(label) = self.sketch.as_mut().and_then(Editor::drag_end) {
             self.commit_sketch(label, cx);
@@ -358,6 +364,9 @@ impl Viewport {
             self.sketch_ui.plane_hover =
                 self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
             cx.notify();
+            return true;
+        }
+        if event.pressed_button == Some(MouseButton::Left) && self.text_drag(event.position, cx) {
             return true;
         }
         if event.pressed_button == Some(MouseButton::Left) && self.sketch_box_to(event.position, cx) {
@@ -590,6 +599,9 @@ impl Viewport {
         if self.sketch_ui.picking {
             self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
             cx.notify();
+            return true;
+        }
+        if self.text_cancel(cx) {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };
@@ -1116,6 +1128,15 @@ impl Viewport {
                 );
             }
         }
+        for (id, live, polys) in self.text_shapes() {
+            let color = if live { rgb(PREVIEW).into() } else { rgb(color_of(&id)).into() };
+            for pts in polys {
+                line(&pts, &plane, 1.5, color, e.is_construction(&id), window);
+            }
+        }
+        if let Some(pts) = self.text_drag_rect() {
+            line(&pts, &plane, 1.0, rgb(CONSTRUCTION).into(), true, window);
+        }
         for (id, mut pts) in e.polygons() {
             pts.push(pts[0]);
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
@@ -1237,6 +1258,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("honeycomb", "tool.honeycomb", Tool::Pattern("honeycomb")),
         ("gridHoles", "tool.gridHoles", Tool::Pattern("gridHoles")),
         ("project", "tool.project", Tool::Project),
+        ("text", "tool.text", Tool::Text),
     ];
     for (id, label, tool) in tools {
         let v = viewport.clone();
