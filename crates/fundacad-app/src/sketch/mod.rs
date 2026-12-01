@@ -14,6 +14,7 @@ pub mod links;
 pub mod loose;
 pub mod menu;
 pub mod modify;
+pub mod pairs;
 pub mod palette;
 pub mod pattern;
 pub mod picks;

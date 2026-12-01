@@ -26,6 +26,8 @@ pub enum Entry {
         label: &'static str,
     },
     Radius,
+    /// A pair constraint on a multi-selection.
+    Pair(super::pairs::Pair),
     Construction(bool),
     Delete(usize),
     Driven(bool),
@@ -52,6 +54,7 @@ impl Entry {
             Entry::Rule(kind) => t(super::rules::label(kind)),
             Entry::Fix { label, .. } => t(&format!("sketch.constraint.{label}")),
             Entry::Radius => t("sketch.menu.radius"),
+            Entry::Pair(p) => t(&format!("sketch.constraint.{}", p.label)),
             Entry::Construction(_) => t("sketchPalette.toggle.construction"),
             Entry::Delete(n) => tr!("sketch.menu.delete", n = *n),
             Entry::Driven(_) => t("sketch.menu.driven"),
@@ -69,6 +72,7 @@ impl Entry {
             Entry::Exit => "finish-sketch",
             Entry::BreakLink(_) => "break-link",
             Entry::Rule(kind) => kind,
+            Entry::Pair(p) => p.tool,
             Entry::Fix { label: "fixCentre" | "fix", .. } => "fix",
             Entry::Construction(_) => "construction",
             Entry::Delete(_) => "delete",
@@ -146,7 +150,10 @@ impl Editor {
             });
             out.push(Entry::Separator);
         }
-        let rules = self.single().map(|sel| self.single_options(&sel, at, tol)).unwrap_or_default();
+        let rules = match self.single() {
+            Some(sel) => self.single_options(&sel, at, tol),
+            None => self.pair_options(at, tol).into_iter().map(Entry::Pair).collect(),
+        };
         if !rules.is_empty() {
             out.extend(rules);
             out.push(Entry::Separator);
@@ -229,6 +236,7 @@ impl Editor {
                 Some(entry.label())
             }
             Entry::Rule(kind) => self.constrain(kind),
+            Entry::Pair(p) => Some(self.apply_pair(p)),
             Entry::Fix { p, .. } => Some(self.add_pick(json!({"type": "fix", "e": base(sel.as_deref()?), "p": p}))),
             Entry::Radius => {
                 let id = sel?;

@@ -173,6 +173,9 @@ impl Editor {
     /// applySelectedConstraint applies it at once, which for one shape is only Fix on a circle, arc or point. Else the
     /// tool is armed, a fitting selection kept as its first pick.
     pub fn pick_key(&mut self, kind: &'static str) -> Option<String> {
+        if let Some(done) = self.apply_pair_key(kind) {
+            return Some(done);
+        }
         let sel = self.single();
         if self.tool == Tool::Select && kind == "fix" {
             let at = sel
