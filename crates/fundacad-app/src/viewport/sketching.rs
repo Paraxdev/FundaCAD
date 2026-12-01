@@ -589,11 +589,15 @@ impl Viewport {
 
     /// Where labels stay, in the window: the view clear of the floating cards beside it and the readouts below, the
     /// stretch FundaCAD 1's labels kept to.
-    fn label_area(&self) -> (DVec2, DVec2) {
+    fn label_area(&self) -> (DVec2, DVec2, annot::Cards) {
+        use crate::shell::value_popup::room::{boxes, Side};
         let (o, s) = (window_px(self.bounds.origin), window_px(self.bounds.size.into()));
-        use crate::shell::params::place::{LEFT_CLEAR as left, RIGHT_CLEAR as right};
         let bottom = f32::from(crate::shell::status::reach()) as f64;
-        (o + DVec2::new(left as f64, 0.), o + s - DVec2::new(right as f64, bottom))
+        let corners = |side| {
+            boxes(side).into_iter().map(|b| (window_px(b.origin), window_px(b.bottom_right()))).collect::<Vec<_>>()
+        };
+        let cards = annot::Cards { left: corners(Side::Left), right: corners(Side::Right) };
+        (o, o + s - DVec2::new(0., bottom), cards)
     }
 
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
@@ -606,7 +610,7 @@ impl Viewport {
         let mut taken: Vec<Rect> =
             self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
         let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
-        let (lo, hi) = self.label_area();
+        let (lo, hi, cards) = self.label_area();
         let mut out = Vec::new();
         for dim in e.dims(annot::STANDOFF_PX * mm_per_px) {
             let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}|"));
@@ -626,10 +630,10 @@ impl Viewport {
                 c = screen(drawn.label).unwrap_or(c);
             }
             let spot = c;
-            let held = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+            let held = annot::clamp_label(c, half, lo, hi, &cards, annot::LABEL_GAP);
             if held != spot {
                 c = annot::line_up(held, half, spot, &taken, annot::LABEL_GAP);
-                c = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+                c = annot::clamp_label(c, half, lo, hi, &cards, annot::LABEL_GAP);
             }
             let pill = Rect { c, half };
             taken.push(pill);

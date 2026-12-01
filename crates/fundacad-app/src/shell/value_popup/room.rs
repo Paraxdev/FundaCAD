@@ -6,7 +6,7 @@
 #[path = "room_tests.rs"]
 mod tests;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use gpui::{canvas, px, Bounds, Canvas, Pixels, Point, Styled as _};
 
@@ -22,6 +22,56 @@ thread_local! {
     static SIZE: Cell<(f32, f32)> = const { Cell::new((0., 0.)) };
     /// The width the popup takes on one row, kept from the last frame it laid out uncapped.
     static NATURAL: Cell<f32> = const { Cell::new(0.) };
+    static BOXES: RefCell<Vec<(&'static str, Side, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Which side of the view a floating box stands on, so a sketch label keeps right of it or left of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// Records the floating box `key` as last laid out, or drops it once it closed. True when it changed.
+pub fn set_box(key: &'static str, side: Side, b: Option<Bounds<Pixels>>) -> bool {
+    BOXES.with_borrow_mut(|boxes| {
+        let at = boxes.iter().position(|(k, _, _)| *k == key);
+        match (at, b) {
+            (Some(i), Some(b)) if boxes[i].1 == side && boxes[i].2 == b => false,
+            (Some(i), Some(b)) => {
+                boxes[i] = (key, side, b);
+                true
+            }
+            (None, Some(b)) => {
+                boxes.push((key, side, b));
+                true
+            }
+            (Some(i), None) => {
+                boxes.remove(i);
+                true
+            }
+            (None, None) => false,
+        }
+    })
+}
+
+/// The floating boxes on `side`, as FundaCAD 1's SketchDimLayer read its cards.
+pub fn boxes(side: Side) -> Vec<Bounds<Pixels>> {
+    BOXES.with_borrow(|boxes| boxes.iter().filter(|(_, s, _)| *s == side).map(|(_, _, b)| *b).collect())
+}
+
+/// A cover over its parent that records it as the floating box `key` each frame.
+pub fn measure_box(key: &'static str, side: Side) -> Canvas<()> {
+    canvas(
+        move |b, window, _| {
+            if set_box(key, side, Some(b)) {
+                window.refresh();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The left edge, top and bottom of a box at the right of the stage, the inspect card or the view cube.
@@ -55,19 +105,22 @@ fn card_of(b: Option<Bounds<Pixels>>) -> Option<Card> {
 /// True when the card moved, so the popup is placed again.
 pub fn set_card(b: Option<Bounds<Pixels>>) -> bool {
     let card = card_of(b);
-    CARD.replace(card) != card
+    let moved = set_box("card", Side::Right, b);
+    CARD.replace(card) != card || moved
 }
 
 /// True when the view cube moved, so the popup is placed again.
 pub fn set_cube(b: Bounds<Pixels>) -> bool {
     let cube = card_of(Some(b));
-    CUBE.replace(cube) != cube
+    let moved = set_box("cube", Side::Right, Some(b));
+    CUBE.replace(cube) != cube || moved
 }
 
 /// True when the rail's foot moved, so the popup is placed again.
 pub fn set_foot(b: Bounds<Pixels>) -> bool {
     let foot = Some(Foot { right: b.right().as_f32(), top: b.top().as_f32(), bottom: b.bottom().as_f32() });
-    FOOT.replace(foot) != foot
+    let moved = set_box("foot", Side::Left, Some(b));
+    FOOT.replace(foot) != foot || moved
 }
 
 /// True when the size changed, so the popup is placed again with it. A `capped` row may have wrapped, so only an
