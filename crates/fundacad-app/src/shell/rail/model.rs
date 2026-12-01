@@ -95,9 +95,11 @@ pub const PRINT_TOOLS: [(&str, &str); 4] = [
 
 /// The Print tile, holding the printing commands that `built` has, or none while the plugin is off.
 pub fn print_family(built: &[(&str, SharedString)], label: SharedString, hint: Hint) -> Option<Family> {
-    let items: Vec<Entry> = PRINT_TOOLS
+    let items: Vec<Entry> = ribbon::PRINT
         .iter()
-        .filter_map(|&(id, glyph)| {
+        .map(|t| (t.action, t.glyph))
+        .chain(PRINT_TOOLS)
+        .filter_map(|(id, glyph)| {
             let (_, text) = built.iter().find(|(b, _)| *b == id)?;
             Some(Entry::Tool(Tool { action: id.into(), label: text.clone(), glyph: glyph.into(), keys: hint(id) }))
         })
@@ -362,6 +364,14 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("offset-face", &[Kind::Face], 1),
     ("hole", &[Kind::Face], 1),
     ("texture", &[Kind::Face, Kind::Body], 1),
+    ("print-teardrop", &[Kind::Face], 1),
+    ("print-roof-bridge", &[Kind::Face], 1),
+    ("print-counterbore-bridge", &[Kind::Face], 1),
+    ("print-sacrificial-layer", &[Kind::Face], 1),
+    ("print-thread-ribs", &[Kind::Face], 1),
+    ("print-zip-tie-channel", &[Kind::Face], 1),
+    ("print-elephant-foot-chamfer", &[Kind::Body], 1),
+    ("print-vertical-fillet", &[Kind::Body], 1),
 ];
 
 /// The tools the selection's winning kind feeds and has enough of. A body selection also offers Fillet and Chamfer,
@@ -390,5 +400,9 @@ pub fn summary(c: Counts) -> Option<String> {
 
 /// A ribbon tool by command id, for an offer's name and icon.
 pub fn ribbon_tool(action: &str) -> Option<ToolItem> {
-    ribbon::MODEL.iter().flat_map(|g| ribbon::leaves(g)).find(|t| t.action == action)
+    ribbon::MODEL
+        .iter()
+        .flat_map(|g| ribbon::leaves(g))
+        .chain(ribbon::PRINT.iter().copied())
+        .find(|t| t.action == action)
 }
