@@ -25,6 +25,7 @@ pub mod rules;
 pub mod selection;
 pub mod snap;
 pub mod solve;
+pub mod text;
 pub mod tools;
 
 use std::collections::HashMap;
@@ -72,6 +73,7 @@ pub enum Tool {
     /// A sketch pattern tool, by its .funda type.
     Pattern(&'static str),
     Project,
+    Text,
 }
 
 impl Tool {
@@ -107,6 +109,7 @@ impl Tool {
             Tool::Scale => "scale-sketch",
             Tool::Pattern(kind) => kind,
             Tool::Project => "project",
+            Tool::Text => "text",
         })
     }
 
@@ -178,6 +181,7 @@ impl Tool {
             Tool::Rotate => "tool.rotate",
             Tool::Scale => "tool.scale",
             Tool::Project => "tool.project",
+            Tool::Text => "tool.text",
         })
     }
 
@@ -606,7 +610,7 @@ impl Editor {
                 self.dimension(&id)
             }
             Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
-            Tool::Project => None,
+            Tool::Project | Tool::Text => None,
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
                 self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm)
             }
