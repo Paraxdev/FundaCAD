@@ -21,6 +21,10 @@ pub trait ViewHook {
     fn paint(&self, v: &Viewport, window: &mut Window);
     /// Elements over the view, placed in the view's own pixels.
     fn layer(&self, v: &Viewport) -> Option<AnyElement>;
+    /// Reopens the History step `id` in the hook's tool, true when the step was the hook's to open.
+    fn open_step(&self, _id: &str, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
+        false
+    }
 }
 
 impl Viewport {
@@ -31,6 +35,12 @@ impl Viewport {
     pub(super) fn hook_pointer(&mut self, e: Pointer, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let hooks = self.hooks.clone();
         hooks.iter().any(|h| h.pointer(e, at, self, cx))
+    }
+
+    /// A double click or Edit on a History step a plugin's tool edits, true when one opened it.
+    pub fn open_hook_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let hooks = self.hooks.clone();
+        hooks.iter().any(|h| h.open_step(id, self, cx))
     }
 
     pub(super) fn paint_hooks(&self, window: &mut Window) {

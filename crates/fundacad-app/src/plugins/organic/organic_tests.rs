@@ -155,13 +155,13 @@ fn a_press_that_travels_becomes_a_drag_and_no_click() {
 #[test]
 fn alt_pulls_a_copy_an_arrow_slides_and_empty_space_never_drags() {
     let mut s = Session::new();
-    s.press(Vec2::ZERO, Some("n1".into()), Some(0), false, true);
+    s.press(Vec2::ZERO, Some("n1".into()), Some(Handle::Arrow(0)), false, true);
     assert_eq!(s.moved(Vec2::new(9., 0.)), Some(Drag::Begin(Grab::Pull("n1".into()))));
     s.cancel_press();
-    s.press(Vec2::ZERO, None, Some(2), false, false);
+    s.press(Vec2::ZERO, None, Some(Handle::Arrow(2)), false, false);
     assert_eq!(s.moved(Vec2::new(9., 0.)), Some(Drag::Begin(Grab::Axis(2))));
     s.cancel_press();
-    s.press(Vec2::ZERO, None, Some(1), false, false);
+    s.press(Vec2::ZERO, None, Some(Handle::Arrow(1)), false, false);
     assert_eq!(s.release(), None);
     s.press(Vec2::ZERO, None, None, false, false);
     assert_eq!(s.moved(Vec2::new(50., 0.)), None);
@@ -205,7 +205,7 @@ fn the_tool_starts_an_empty_body_and_waits_for_its_first_node() {
     assert_eq!(s.feature["operation"], json!("new"));
     let k = kind("organic").unwrap();
     let f = s.feature.as_object().unwrap();
-    assert_eq!((k.short)(f), Some("organic.panel.placeFirst"));
+    assert_eq!((k.short)(f), Some("organic.error.noNodes"));
     assert_eq!((k.short)(&three()), None);
     let item = crate::shell::rail::model::ribbon_tool("node-body").unwrap();
     assert_eq!(item.glyph, k.glyph);
@@ -251,4 +251,65 @@ fn a_long_press_on_empty_space_places_nothing() {
     assert_eq!(s.moved(Vec2::new(50., 0.)), None);
     assert_eq!(s.moved(Vec2::ZERO), None);
     assert_eq!(s.release(), None);
+}
+
+#[test]
+fn a_ring_or_cube_is_hit_near_its_line_or_square() {
+    use super::view::{cube_at, ring_at};
+    let ring: Vec<Vec2> = (0..=16)
+        .map(|i| {
+            let t = i as f32 / 16. * std::f32::consts::TAU;
+            Vec2::new(40. * t.cos(), 40. * t.sin())
+        })
+        .collect();
+    let rings = vec![ring.clone(), ring.iter().map(|p| *p * 2.).collect()];
+    assert_eq!(ring_at(&rings, Vec2::new(41., 0.)), Some(0));
+    assert_eq!(ring_at(&rings, Vec2::new(0., -79.)), Some(1));
+    assert_eq!(ring_at(&rings, Vec2::new(60., 0.)), None);
+    let cubes = [Vec2::new(70., 0.), Vec2::new(0., -70.)];
+    assert_eq!(cube_at(&cubes, Vec2::new(73., 2.)), Some(0));
+    assert_eq!(cube_at(&cubes, Vec2::new(40., 40.)), None);
+}
+
+#[test]
+fn a_reopened_body_writes_back_to_the_same_step_once() {
+    use crate::tools;
+    let doc = obj(json!({"features": [
+        {"id": "f1", "type": "box"},
+        {"id": "f2", "type": "organic", "nodes": three()["nodes"], "chains": three()["chains"], "blend": 1,
+         "operation": "join"},
+        {"id": "f3", "type": "fillet"},
+    ]}));
+    assert!(super::edit_run(&doc, "f1").is_none());
+    assert!(super::edit_run(&doc, "f9").is_none());
+
+    let mut run = super::edit_run(&doc, "f2").unwrap();
+    assert_eq!(run.feature, "f2");
+    assert!(run.need.is_empty());
+    let mut now = doc.clone();
+    let mut f = tools::feature(&now, "f2").unwrap().as_object().cloned().unwrap();
+    let start = node(&f, "n2").cloned().unwrap();
+    scale_node(&mut f, "n2", &start, 0, 2.);
+    turn_node(&mut f, "n2", &start, 2, std::f64::consts::FRAC_PI_2);
+    tools::replace(&mut now, "f2", Value::Object(f)).unwrap();
+    let (before, label) = run.finish(&mut now, true).unwrap().unwrap();
+    assert_eq!(before, doc);
+    assert!(label.contains(&crate::timeline::labels::name_of(&doc, "f2")));
+    let ids: Vec<_> = crate::timeline::ids(&now);
+    assert_eq!(ids, ["f1", "f2", "f3"]);
+    let saved = now["features"][1].clone();
+    assert_eq!(saved["operation"], json!("join"));
+    assert_eq!(saved["nodes"][1]["sx"], json!(6.0));
+    assert_eq!(saved["nodes"][1]["rz"], json!(90.0));
+
+    let mut again = super::edit_run(&now, "f2").unwrap();
+    let mut emptied = now.clone();
+    let mut f = tools::feature(&emptied, "f2").unwrap().as_object().cloned().unwrap();
+    for id in ["n1", "n2", "n3"] {
+        remove_node(&mut f, id);
+    }
+    tools::replace(&mut emptied, "f2", Value::Object(f)).unwrap();
+    assert_eq!(again.finish(&mut emptied, true), Err(crate::i18n::t("organic.error.noNodes")));
+    assert_eq!(again.finish(&mut emptied, false), Ok(None));
+    assert_eq!(emptied, now, "Cancel puts the saved body back as it was");
 }

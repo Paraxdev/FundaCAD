@@ -2,6 +2,9 @@
 //! spines, the dashed frame, the picked node's rings, arrows and size, and the panel of nodes and chains.
 
 use std::cell::RefCell;
+use std::rc::Weak;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use glam::{DVec3, Vec2, Vec3};
 use gpui::prelude::FluentBuilder as _;
@@ -9,7 +12,7 @@ use gpui::*;
 use serde_json::{Map, Value};
 
 use super::form;
-use super::session::{self, Click, Drag, Grab, Session};
+use super::session::{self, Click, Drag, Flush, Grab, Handle, Session, Throttle};
 use crate::i18n;
 use crate::theme::{ActiveTheme as _, FS_MICRO, FS_SMALL, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::tools;
@@ -20,6 +23,12 @@ use crate::viewport::Viewport;
 const DOT_PX: f32 = 6.;
 const ARROW_PX: f32 = 56.;
 const ARROW_HIT_PX: f32 = 6.;
+const RING_PX: f32 = 40.;
+const RING_HIT_PX: f32 = 5.;
+/// Past the arrowhead, as FC1's SCALE_AT, so a cube and an arrow never share a pixel.
+const CUBE_PX: f32 = ARROW_PX + 14.;
+const CUBE_HALF_PX: f32 = 4.5;
+const CUBE_HIT_PX: f32 = 8.;
 const NODE_COLOR: u32 = 0x3fb6a8;
 const PICKED_COLOR: u32 = 0xffb347;
 const FRAME_COLOR: u32 = 0x8a93a6;
@@ -70,6 +79,67 @@ fn arrows(v: &Viewport, n: &Value) -> Vec<(Vec2, Vec2)> {
     form::axes(n).iter().filter_map(|dir| Some((v2(a), v2(v.window_point((c + *dir * k).as_vec3())?)))).collect()
 }
 
+/// The picked node's rings, one about each of its own axes, as screen polylines.
+fn rings(v: &Viewport, n: &Value) -> Vec<Vec<Vec2>> {
+    let c = form::centre(n);
+    let k = f64::from(v.world_per_px_at(c.as_vec3()) * RING_PX);
+    let ax = form::axes(n);
+    (0..3)
+        .map(|a| {
+            let (u, w) = (ax[(a + 1) % 3], ax[(a + 2) % 3]);
+            (0..=48)
+                .filter_map(|i| {
+                    let t = f64::from(i) / 48. * std::f64::consts::TAU;
+                    Some(v2(v.window_point((c + (u * t.cos() + w * t.sin()) * k).as_vec3())?))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The picked node's cubes past its arrows' tips, as screen points.
+fn cubes(v: &Viewport, n: &Value) -> Vec<Vec2> {
+    let c = form::centre(n);
+    let k = f64::from(v.world_per_px_at(c.as_vec3()) * CUBE_PX);
+    form::axes(n).iter().filter_map(|dir| Some(v2(v.window_point((c + *dir * k).as_vec3())?))).collect()
+}
+
+fn segment_distance(a: Vec2, b: Vec2, at: Vec2) -> f32 {
+    let ab = b - a;
+    let t = ((at - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0., 1.);
+    at.distance(a + ab * t)
+}
+
+pub(super) fn ring_at(rings: &[Vec<Vec2>], at: Vec2) -> Option<usize> {
+    rings
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            let d = r.windows(2).map(|w| segment_distance(w[0], w[1], at)).min_by(f32::total_cmp)?;
+            (d <= RING_HIT_PX).then_some((i, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+pub(super) fn cube_at(cubes: &[Vec2], at: Vec2) -> Option<usize> {
+    cubes
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (i, p.distance(at)))
+        .filter(|(_, d)| *d <= CUBE_HIT_PX)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// The picked node's handle under `at`: a cube, then an arrow, then a ring, the outermost first.
+fn handle_at(v: &Viewport, n: &Value, at: Vec2) -> Option<Handle> {
+    cube_at(&cubes(v, n), at)
+        .map(Handle::Cube)
+        .or_else(|| arrow_at(&arrows(v, n), at).map(Handle::Arrow))
+        .or_else(|| ring_at(&rings(v, n), at).map(Handle::Ring))
+}
+
 pub(super) fn arrow_at(arrows: &[(Vec2, Vec2)], at: Vec2) -> Option<usize> {
     arrows
         .iter()
@@ -98,6 +168,24 @@ enum Moving {
         from: DVec3,
         t0: f64,
     },
+    Turn {
+        id: String,
+        start: Value,
+        axis: usize,
+        last: f64,
+        total: f64,
+    },
+    Stretch {
+        id: String,
+        start: Value,
+        axis: usize,
+        t0: f64,
+    },
+}
+
+fn now_ms() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 #[derive(Default)]
@@ -106,18 +194,67 @@ pub struct Nodes {
     moving: RefCell<Option<Moving>>,
     /// The feature this tool's own run works on, so a run another route starts on a node body is left alone.
     run: RefCell<Option<String>>,
+    /// A drag's latest values, drawn at once and sent to the engine at the throttle's pace.
+    pending: RefCell<Option<(String, Map<String, Value>)>>,
+    throttle: RefCell<Throttle>,
+    /// The run reopened a saved body from History.
+    editing: std::cell::Cell<bool>,
+    me: Weak<Nodes>,
 }
 
 impl Nodes {
     /// A fresh run of the tool on `id`, picking nothing.
+    pub fn new() -> std::rc::Rc<Self> {
+        std::rc::Rc::new_cyclic(|me| Nodes { me: me.clone(), ..Default::default() })
+    }
+
     pub fn started(&self, id: Option<String>) {
         *self.run.borrow_mut() = id;
+        self.editing.set(false);
+        self.pending.borrow_mut().take();
+        self.throttle.borrow_mut().reset();
         self.reset();
+    }
+
+    /// Holds a drag's edit, sending it now or once the gap since the last one has passed.
+    fn stage(&self, fid: String, f: Map<String, Value>, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        *self.pending.borrow_mut() = Some((fid, f));
+        let flush = self.throttle.borrow_mut().change(now_ms());
+        match flush {
+            Flush::Now => self.flush(v, cx),
+            Flush::After(ms) => {
+                let me = self.me.clone();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_millis(ms)).await;
+                    let _ = this.update(cx, |v, cx| {
+                        if let Some(me) = me.upgrade() {
+                            me.flush(v, cx);
+                        }
+                    });
+                })
+                .detach();
+            }
+            Flush::Held => {}
+        }
+        cx.notify();
+    }
+
+    /// Sends the held edit, when the run it was made in is still going.
+    fn flush(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        let Some((fid, f)) = self.pending.borrow_mut().take() else { return };
+        self.throttle.borrow_mut().flushed(now_ms());
+        let live = running(v).is_some_and(|(id, _)| id == fid) && self.run.borrow().as_deref() == Some(fid.as_str());
+        if live {
+            put(v, fid, f, cx);
+        }
     }
 
     /// The running tool's node body, as its id and values, its pick dropped when that node is gone.
     pub fn running(&self, v: &Viewport) -> Option<(String, Map<String, Value>)> {
-        let (fid, f) = running(v).filter(|(fid, _)| self.run.borrow().as_deref() == Some(fid.as_str()))?;
+        let (fid, mut f) = running(v).filter(|(fid, _)| self.run.borrow().as_deref() == Some(fid.as_str()))?;
+        if let Some((_, held)) = self.pending.borrow().as_ref().filter(|(id, _)| *id == fid) {
+            f = held.clone();
+        }
         let mut s = self.session.borrow_mut();
         if s.selected.as_deref().is_some_and(|id| form::node(&f, id).is_none()) {
             s.selected = None;
@@ -145,7 +282,7 @@ impl Nodes {
                 put(v, fid.to_owned(), f.clone(), cx);
                 id
             }
-            Grab::Axis(_) => match self.session.borrow().selected.clone() {
+            Grab::Axis(_) | Grab::Ring(_) | Grab::Cube(_) => match self.session.borrow().selected.clone() {
                 Some(id) => id,
                 None => return,
             },
@@ -160,6 +297,14 @@ impl Nodes {
                 let Some(t0) = session::axis_param(o, d, c, dir) else { return };
                 Moving::Axis { id, dir, from: c, t0 }
             }
+            Grab::Ring(axis) => {
+                let Some(a) = form::ring_angle(o, d, c, form::axes(n), axis) else { return };
+                Moving::Turn { id, start: n.clone(), axis, last: a, total: 0. }
+            }
+            Grab::Cube(axis) => {
+                let Some(t0) = session::axis_param(o, d, c, form::axes(n)[axis]) else { return };
+                Moving::Stretch { id, start: n.clone(), axis, t0 }
+            }
             _ => {
                 let normal = d3(v.look_dir());
                 let grabbed = session::plane_hit(o, d, normal, c).unwrap_or(c);
@@ -171,6 +316,27 @@ impl Nodes {
 
     fn drag_to(&self, at: Vec2, v: &mut Viewport, fid: &str, mut f: Map<String, Value>, cx: &mut Context<Viewport>) {
         let (o, d) = ray(v, at);
+        let handled = match &mut *self.moving.borrow_mut() {
+            Some(Moving::Turn { id, start, axis, last, total }) => {
+                let c = form::centre(start);
+                let Some(now) = form::ring_angle(o, d, c, form::axes(start), *axis) else { return };
+                *total += form::angle_step(*last, now);
+                *last = now;
+                form::turn_node(&mut f, id, start, *axis, *total);
+                true
+            }
+            Some(Moving::Stretch { id, start, axis, t0 }) => {
+                let dir = form::axes(start)[*axis];
+                let Some(t) = session::axis_param(o, d, form::centre(start), dir) else { return };
+                let Some(k) = form::scale_factor(*t0, t) else { return };
+                form::scale_node(&mut f, id, start, *axis, k);
+                true
+            }
+            _ => false,
+        };
+        if handled {
+            return self.stage(fid.to_owned(), f, v, cx);
+        }
         let (id, to) = match &*self.moving.borrow() {
             Some(Moving::Plane { id, normal, offset, through }) => {
                 let Some(hit) = session::plane_hit(o, d, *normal, *through) else { return };
@@ -180,11 +346,11 @@ impl Nodes {
                 let Some(t) = session::axis_param(o, d, *from, *dir) else { return };
                 (id.clone(), *from + dir.normalize_or_zero() * (t - t0))
             }
-            None => return,
+            _ => return,
         };
         let Some(n) = form::node(&f, &id).cloned() else { return };
         form::move_node(&mut f, &id, to, &|k| n.get(k).is_some_and(Value::is_string));
-        put(v, fid.to_owned(), f, cx);
+        self.stage(fid.to_owned(), f, v, cx);
     }
 
     /// placeAt: the body under the cursor, else the plane session::place_plane picks.
@@ -254,8 +420,8 @@ impl ViewHook for Nodes {
             Pointer::Down { shift, alt } => {
                 let node = session::node_at(&dots(v, &f), at);
                 let selected = self.session.borrow().selected.clone();
-                let axis = selected.and_then(|id| form::node(&f, &id).map(|n| arrow_at(&arrows(v, n), at))).flatten();
-                self.session.borrow_mut().press(at, node, axis, shift, alt);
+                let handle = selected.and_then(|id| form::node(&f, &id).and_then(|n| handle_at(v, n, at)));
+                self.session.borrow_mut().press(at, node, handle, shift, alt);
                 true
             }
             Pointer::Move => {
@@ -277,6 +443,8 @@ impl ViewHook for Nodes {
                     return false;
                 }
                 self.moving.borrow_mut().take();
+                self.flush(v, cx);
+                self.throttle.borrow_mut().reset();
                 let click = self.session.borrow_mut().release();
                 if let Some(c) = click {
                     self.click(c, at, v, &fid, f, cx);
@@ -339,6 +507,13 @@ impl ViewHook for Nodes {
                     .collect();
                 line(&pts, 1.5, false, ring, window);
             }
+            for (pts, color) in rings(v, n).into_iter().zip(AXIS_COLORS) {
+                let pts: Vec<_> = pts.into_iter().map(|p| point(px(p.x), px(p.y))).collect();
+                line(&pts, 1.5, false, Hsla::from(rgb(color)).opacity(0.85), window);
+            }
+            for (p, color) in cubes(v, n).into_iter().zip(AXIS_COLORS) {
+                square(window, point(px(p.x), px(p.y)), CUBE_HALF_PX, rgb(color).into());
+            }
             for ((a, b), color) in arrows(v, n).into_iter().zip(AXIS_COLORS) {
                 let (a, b) = (point(px(a.x), px(a.y)), point(px(b.x), px(b.y)));
                 line(&[a, b], 2.5, false, rgb(color).into(), window);
@@ -351,6 +526,21 @@ impl ViewHook for Nodes {
             let picked = form::id_of(n).is_some() && form::id_of(n) == selected.as_deref();
             dot(window, p, DOT_PX, rgb(if picked { PICKED_COLOR } else { NODE_COLOR }).into());
         }
+    }
+
+    fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        let Some(run) = v.doc().and_then(|d| super::edit_run(d, id)) else { return false };
+        let begun = v.begin_tool(run.title, run.label, run.feature, run.need, |_| Ok(()), cx);
+        if let Err(why) = begun {
+            v.say(why, cx);
+            return true;
+        }
+        v.clear_selection(cx);
+        v.set_arm(None, cx);
+        self.started(Some(id.to_owned()));
+        self.editing.set(true);
+        cx.notify();
+        true
     }
 
     fn layer(&self, v: &Viewport) -> Option<AnyElement> {
@@ -372,6 +562,18 @@ impl ViewHook for Nodes {
                 .child(form::size_text(n))
                 .into_any_element(),
         )
+    }
+}
+
+fn square(window: &mut Window, c: Point<Pixels>, h: f32, color: Hsla) {
+    let mut path = PathBuilder::fill();
+    path.move_to(point(c.x - px(h), c.y - px(h)));
+    path.line_to(point(c.x + px(h), c.y - px(h)));
+    path.line_to(point(c.x + px(h), c.y + px(h)));
+    path.line_to(point(c.x - px(h), c.y + px(h)));
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
     }
 }
 
@@ -411,7 +613,14 @@ impl Render for Panel {
         if !crate::plugins::enabled(cx, super::ID) {
             return div().into_any_element();
         }
-        let Some((_, f)) = self.nodes.running(self.viewport.read(cx)) else { return div().into_any_element() };
+        let Some((fid, f)) = self.nodes.running(self.viewport.read(cx)) else { return div().into_any_element() };
+        // With no node yet the hint to place one says it, not the geometry's error.
+        let issue = self.viewport.read(cx).feature_issues().iter().find(|i| i.feature_id == fid && !i.warning);
+        let error = match form::nodes(&f).is_empty() {
+            true => None,
+            false => issue.map(|i| form::issue_text(&i.message)).or_else(|| form::problem(&f).map(i18n::t)),
+        };
+        let title = if self.nodes.editing.get() { "organic.panel.titleEdit" } else { "organic.panel.title" };
         let t = cx.theme().clone();
         let t = &t;
         let selected = self.nodes.session.borrow().selected.clone();
@@ -425,6 +634,9 @@ impl Render for Panel {
             body = body.child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("organic.panel.placeFirst")));
         } else {
             body = body.child(section(&i18n::t("organic.panel.nodes")));
+        }
+        if let Some(e) = error {
+            body = body.child(text(t, FS_SMALL).text_color(t.error).child(e));
         }
         for n in nodes {
             let Some(id) = form::id_of(n).map(str::to_owned) else { continue };
@@ -537,12 +749,7 @@ impl Render for Panel {
                     .min_h_0()
                     .p(px(S_4))
                     .gap(px(S_1))
-                    .child(
-                        text(t, FS_SMALL)
-                            .font_weight(W_SEMIBOLD)
-                            .text_color(t.accent_hot)
-                            .child(i18n::t("organic.panel.title")),
-                    )
+                    .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(i18n::t(title)))
                     .child(body),
             )
             .into_any_element()

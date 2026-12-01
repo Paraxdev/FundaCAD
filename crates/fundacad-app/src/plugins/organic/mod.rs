@@ -32,7 +32,7 @@ pub const NATIVE: Native =
 pub static TOOL: Tool = Tool { id: "node-body", label: "organic.tool.nodeBody", start };
 
 fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
-    let hook = std::rc::Rc::new(view::Nodes::default());
+    let hook = view::Nodes::new();
     viewport.update(cx, |v, _| v.add_hook(hook.clone()));
     let (v, h) = (viewport.clone(), hook.clone());
     super::command(cx, ID, TOOL.id, TOOL.label, CmdGroup::Tools, move |_, cx| {
@@ -128,7 +128,23 @@ pub fn rule(field: &str) -> Rule {
     }
 }
 
-/// FC1 cancels a body with no node on OK, here OK waits for the first one.
+/// FC1 cancels a body with no node on OK, here OK says what keeps it from being a solid and writes nothing.
 fn short(f: &Map<String, Value>) -> Option<&'static str> {
-    form::nodes(f).is_empty().then_some("organic.panel.placeFirst")
+    form::problem(f)
+}
+
+/// nodeTool.ts startEdit: the tool reopened on the saved body `id`, whose OK writes back to it as one undo step.
+pub fn edit_run(doc: &Doc, id: &str) -> Option<crate::tools::run::Run> {
+    let f = crate::tools::feature(doc, id)?;
+    if f.get("type").and_then(Value::as_str) != Some(TYPE) {
+        return None;
+    }
+    let label = tr!("step.label.editStep", step = crate::timeline::labels::name_of(doc, id));
+    Some(crate::tools::run::Run::new(
+        doc.clone(),
+        crate::i18n::t("organic.panel.titleEdit"),
+        label,
+        id.to_owned(),
+        Vec::new(),
+    ))
 }
