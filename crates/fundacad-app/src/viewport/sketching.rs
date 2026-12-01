@@ -64,6 +64,8 @@ struct Placed {
     lines: Vec<(DVec2, DVec2)>,
     /// The label pill in the window.
     pill: Rect,
+    /// From a label held inside the view back to where its dimension put it, in the window.
+    leader: Option<(DVec2, DVec2)>,
 }
 
 fn window_px(p: Point<Pixels>) -> DVec2 {
@@ -530,6 +532,15 @@ impl Viewport {
         self.placed_dims().into_iter().rev().find(|p| p.pill.contains(at)).map(|p| p.dim.key)
     }
 
+    /// Where labels stay, in the window: the view clear of the floating cards beside it and the readouts below, the
+    /// stretch FundaCAD 1's labels kept to.
+    fn label_area(&self) -> (DVec2, DVec2) {
+        let (o, s) = (window_px(self.bounds.origin), window_px(self.bounds.size.into()));
+        use crate::shell::params::place::{LEFT_CLEAR as left, RIGHT_CLEAR as right};
+        let bottom = f32::from(crate::shell::status::reach()) as f64;
+        (o + DVec2::new(left as f64, 0.), o + s - DVec2::new(right as f64, bottom))
+    }
+
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
     /// and the labels placed before it.
     fn placed_dims(&self) -> Vec<Placed> {
@@ -540,6 +551,7 @@ impl Viewport {
         let mut taken: Vec<Rect> =
             self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
         let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
+        let (lo, hi) = self.label_area();
         let mut out = Vec::new();
         for dim in e.dims(annot::STANDOFF_PX * mm_per_px) {
             let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}|"));
@@ -558,9 +570,16 @@ impl Viewport {
                 drawn = annot::draw(&dim, mm_per_px, shift * mm_per_px / step.length());
                 c = screen(drawn.label).unwrap_or(c);
             }
+            let spot = c;
+            let held = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+            if held != spot {
+                c = annot::line_up(held, half, spot, &taken, annot::LABEL_GAP);
+                c = annot::clamp_label(c, half, lo, hi, annot::LABEL_GAP);
+            }
             let pill = Rect { c, half };
             taken.push(pill);
-            out.push(Placed { dim, text, lines: drawn.lines, pill });
+            let leader = annot::leader(c, half, spot);
+            out.push(Placed { dim, text, lines: drawn.lines, pill, leader });
         }
         out
     }
@@ -1175,6 +1194,19 @@ impl Viewport {
         for p in self.placed_dims() {
             for (a, b) in p.lines {
                 line(&[a, b], &plane, 1.0, rgb(AID).into(), false, window);
+            }
+            if let Some((a, b)) = p.leader {
+                let at = |v: DVec2| point(px(v.x as f32), px(v.y as f32));
+                let mut path = PathBuilder::stroke(px(1.)).dash_array(&[px(3.), px(3.)]);
+                path.move_to(at(a));
+                path.line_to(at(b));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb_a(AID, 0.8));
+                }
+                let dot = size(px(LOOSE_DOT * 0.6), px(LOOSE_DOT * 0.6));
+                window.paint_quad(
+                    gpui::fill(Bounds::centered_at(at(b), dot), rgb(AID)).corner_radii(px(LOOSE_DOT * 0.3)),
+                );
             }
         }
         if let Some(pv) = e.preview() {

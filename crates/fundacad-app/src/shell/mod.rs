@@ -18,7 +18,7 @@ mod mirror_card;
 mod mirror_panel;
 pub mod modal;
 mod move_scale;
-mod params;
+pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
 mod rail;
