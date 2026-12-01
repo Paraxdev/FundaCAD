@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3};
 use gpui::{point, px, Bounds, Context, Hsla, PathBuilder, Pixels, Window};
 use serde_json::Value;
 
+use super::blend_chain::{join_tol, tangent_chain, Chains};
 use super::resolve::{line_distance, resolve};
 use super::scene::Scene;
 use super::Viewport;
@@ -33,17 +34,22 @@ pub struct Members {
 /// FundaCAD 1's ghost lines: each member's edge as a build without the blend drew it, by its saved entry. The
 /// preview rounds a member away, so its line is kept from the last scene that still had it.
 #[derive(Default)]
-pub struct Ghosts(Vec<(Value, Vec<Vec3>)>);
+pub struct Ghosts {
+    lines: Vec<(Value, Vec<Vec3>)>,
+    pub chains: Chains,
+    /// The members a click would drop, drawn in the hover colour.
+    hover: Vec<Value>,
+}
 
 impl Ghosts {
     fn line(&self, entry: &Value) -> Option<&[Vec3]> {
-        self.0.iter().find(|(e, _)| e == entry).map(|(_, l)| l.as_slice())
+        self.lines.iter().find(|(e, _)| e == entry).map(|(_, l)| l.as_slice())
     }
 
     /// Keeps a line for each of `entries`, the one `scene` has where it still holds the edge, else the one kept.
     fn rescan(&mut self, entries: &[Value], scene: &Scene, lines: &[Vec<Vec<Vec3>>]) {
-        let kept = std::mem::take(&mut self.0);
-        self.0 = entries
+        let kept = std::mem::take(&mut self.lines);
+        self.lines = entries
             .iter()
             .filter_map(|e| {
                 let line = exact_line(scene, lines, e)
@@ -94,7 +100,8 @@ pub(super) enum Toggle {
     Keep,
 }
 
-/// The clicked edge, its line on the model and its screen distance from the cursor.
+/// The clicked edge, its line on the model and its rank, its screen distance from the cursor pushed back for a smooth
+/// edge as `picks_ranked` orders edges.
 pub(super) struct Clicked<'a> {
     pub pick: &'a Pick,
     pub line: &'a [Vec3],
@@ -168,9 +175,11 @@ impl Viewport {
         self.run_edit(flip_run, cx).unwrap_or(Ok(()))
     }
 
-    /// The card's remove button on edge `i`.
+    /// The card's remove button on edge `i`, which takes its tangent chain along as a click does.
     pub fn drop_blend_edge(&mut self, i: usize, cx: &mut Context<Self>) {
-        if let Some(Err(why)) = self.run_edit(|r, d| drop_edge(r, d, i), cx) {
+        let Some(entries) = self.blend_entries() else { return };
+        let chain = self.picking.ghosts.chains.mates(&entries, i);
+        if let Some(Err(why)) = self.run_edit(|r, d| drop_entries(r, d, &chain), cx) {
             self.say(why, cx);
         }
     }
@@ -199,56 +208,160 @@ impl Viewport {
         self.picking.ghosts = ghosts;
     }
 
-    /// A click on the view while a fillet or chamfer runs with no pick armed, see `toggle`. False with no blend, true
-    /// when the click goes no further, as a miss neither selects nor commits.
+    /// Edge `ei` of scene body `bi` and, unless `single`, its tangent chain, as selectors. Edges that are a member's
+    /// rounding are left out, their selectors would find the member again.
+    fn chain_selectors(&self, bi: usize, ei: usize, single: bool) -> Vec<Value> {
+        let Some(lines) = self.picking.lines().get(bi) else { return Vec::new() };
+        let picked = match single {
+            true => vec![ei],
+            false => tangent_chain(lines, ei, join_tol(self.scene.aabb())),
+        };
+        let entries = self.blend_entries().unwrap_or_default();
+        let ghosts: Vec<_> = entries.iter().map(|e| self.picking.ghosts.line(e)).collect();
+        let reach = self.blend_reach();
+        picked
+            .into_iter()
+            .filter(|&e| e == ei || reach.is_none_or(|r| rounding_of(&lines[e], &ghosts, r).is_none()))
+            .filter_map(|e| self.edge_pick(bi, e)?.selector())
+            .collect()
+    }
+
+    /// FC1's beginDrag: a new blend started on selected edges takes each one's tangent chain along, the edge and its
+    /// mates one chain. A saved blend opened for edit keeps the edges it has.
+    pub(super) fn blend_seed_chains(&mut self, cx: &mut Context<Self>) {
+        let Some(entries) = self.blend_entries() else { return };
+        let Some(tool) = self.tool.as_ref() else { return };
+        if tools::feature(&tool.before, &tool.feature).is_some() {
+            return;
+        }
+        let mut held = entries.clone();
+        let mut chains = Vec::new();
+        for e in &entries {
+            let Some(Pick::Edge { body, edge, .. }) = resolve(&self.scene, self.picking.lines(), e) else { continue };
+            let Some(bi) = self.scene.body_index(&body) else { continue };
+            let mates: Vec<Value> =
+                self.chain_selectors(bi, edge as usize, false).into_iter().filter(|c| !held.contains(c)).collect();
+            if !mates.is_empty() {
+                held.extend(mates.iter().cloned());
+                chains.push([vec![e.clone()], mates].concat());
+            }
+        }
+        if chains.is_empty() {
+            return;
+        }
+        let added: Vec<Value> = chains.iter().flat_map(|c| c[1..].iter().cloned()).collect();
+        if let Some(Ok(())) = self.run_edit(|r, d| Change::Add(added).apply(r, d), cx) {
+            for c in &chains {
+                self.picking.ghosts.chains.join(c);
+            }
+        }
+    }
+
+    /// What an armed edge pick into the running blend takes along beside the picked edge: on adding, its tangent
+    /// chain unless `single`, on dropping the held entry's chain mates. None while no blend runs.
+    pub(super) fn blend_pick_chain(&self, pick: &Pick, had: Option<&Value>, single: bool) -> Option<Change> {
+        let entries = self.blend_entries()?;
+        if self.tool.as_ref()?.arm != Some(EDGES) {
+            return None;
+        }
+        if let Some(had) = had {
+            let i = entries.iter().position(|e| e == had)?;
+            return Some(Change::Drop(self.picking.ghosts.chains.mates(&entries, i)));
+        }
+        let Pick::Edge { body, edge, .. } = pick else { return None };
+        let bi = self.scene.body_index(body)?;
+        let fresh = self.chain_selectors(bi, *edge as usize, single).into_iter().filter(|v| !entries.contains(v));
+        Some(Change::Add(fresh.collect()))
+    }
+
+    /// See `toggle`, with the entries it ran on. None while no blend runs or a pick is armed.
+    fn blend_toggle(&self, position: gpui::Point<Pixels>, edge: Option<&EdgeHit>) -> Option<(Vec<Value>, Toggle)> {
+        if self.arm().is_some() {
+            return None;
+        }
+        let entries = self.blend_entries()?;
+        let cursor = self.local(position);
+        let project = self.screen();
+        let member_px: Vec<Option<f32>> = entries
+            .iter()
+            .map(|e| match self.picking.ghosts.line(e) {
+                Some(l) => Some(screen_distance(l, &project, cursor)),
+                // No scene has shown it unrounded, as a saved blend opened for edit, so its point stands in.
+                None => entry_point(e).map(|(_, at)| screen_distance(&[at], &project, cursor)),
+            })
+            .collect();
+        let clicked = edge.and_then(|(bi, ei, pick, rank)| {
+            let line = self.picking.lines().get(*bi)?.get(*ei)?;
+            Some(Clicked { pick, line, px: *rank })
+        });
+        let rounding = clicked.as_ref().zip(self.blend_reach()).and_then(|(c, reach)| {
+            let ghosts: Vec<_> = entries.iter().map(|e| self.picking.ghosts.line(e)).collect();
+            rounding_of(c.line, &ghosts, reach)
+        });
+        let t = toggle(&entries, &member_px, clicked, rounding);
+        Some((entries, t))
+    }
+
+    /// A click on the view while a fillet or chamfer runs with no pick armed, see `toggle`. A member drops with its
+    /// tangent chain, an edge joins with its own unless `single`. False with no blend, true when the click goes no
+    /// further, as a miss neither selects nor commits.
     pub(super) fn blend_click(
         &mut self,
         position: gpui::Point<Pixels>,
-        edge: Option<&(usize, usize, Pick)>,
+        edge: Option<&EdgeHit>,
+        single: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(entries) = self.blend_entries() else { return false };
-        let cursor = self.local(position);
-        let t = {
-            let project = self.screen();
-            let member_px: Vec<Option<f32>> = entries
-                .iter()
-                .map(|e| match self.picking.ghosts.line(e) {
-                    Some(l) => Some(screen_distance(l, &project, cursor)),
-                    // No scene has shown it unrounded, as a saved blend opened for edit, so its point stands in.
-                    None => entry_point(e).map(|(_, at)| screen_distance(&[at], &project, cursor)),
-                })
-                .collect();
-            let clicked = edge.and_then(|(bi, ei, pick)| {
-                let line = self.picking.lines().get(*bi)?.get(*ei)?;
-                Some(Clicked { pick, line, px: screen_distance(line, &project, cursor) })
-            });
-            let rounding = clicked.as_ref().zip(self.blend_reach()).and_then(|(c, reach)| {
-                let ghosts: Vec<_> = entries.iter().map(|e| self.picking.ghosts.line(e)).collect();
-                rounding_of(c.line, &ghosts, reach)
-            });
-            toggle(&entries, &member_px, clicked, rounding)
+        let Some((entries, t)) = self.blend_toggle(position, edge) else { return false };
+        let change = match t {
+            Toggle::Keep => {
+                let kind = self.blend_members().map(|m| m.kind).unwrap_or_default();
+                self.say(tr!("tool.fillet.miss", n = entries.len(), kind = kind), cx);
+                return true;
+            }
+            Toggle::Drop(i) => Change::Drop(self.picking.ghosts.chains.mates(&entries, i)),
+            Toggle::Add(v) => {
+                let chain = edge.map(|(bi, ei, ..)| self.chain_selectors(*bi, *ei, single)).unwrap_or_default();
+                Change::Add(joined(v, chain, &entries))
+            }
         };
-        if t == Toggle::Keep {
-            let kind = self.blend_members().map(|m| m.kind).unwrap_or_default();
-            self.say(tr!("tool.fillet.miss", n = entries.len(), kind = kind), cx);
-            return true;
-        }
         self.drop_held(cx);
-        if let Some(Err(why)) = self.run_edit(|r, d| apply(r, d, t), cx) {
-            self.say(why, cx);
+        match self.run_edit(|r, d| change.apply(r, d), cx) {
+            Some(Err(why)) => self.say(why, cx),
+            Some(Ok(())) => self.picking.ghosts.note(&change),
+            None => {}
         }
         true
     }
 
+    /// FC1's hoverGhost: the members a click would drop take the hover colour, and then the model edge under them is
+    /// not lit. True while members are lit so.
+    pub(super) fn blend_hover(
+        &mut self,
+        position: gpui::Point<Pixels>,
+        edge: Option<&EdgeHit>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let hover = match self.blend_toggle(position, edge) {
+            Some((entries, Toggle::Drop(i))) => self.picking.ghosts.chains.mates(&entries, i),
+            _ => Vec::new(),
+        };
+        let lit = !hover.is_empty();
+        if hover != self.picking.ghosts.hover {
+            self.picking.ghosts.hover = hover;
+            cx.notify();
+        }
+        lit
+    }
+
     /// The members' lines over the model while no pick is armed, as FC1 draws its ghosts through the part. An armed
     /// pick's rolled back build lights them itself.
-    pub(super) fn paint_blend_ghosts(&self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+    pub(super) fn paint_blend_ghosts(&self, bounds: Bounds<Pixels>, color: Hsla, hover: Hsla, window: &mut Window) {
         if self.arm().is_some() || self.blend_entries().is_none() {
             return;
         }
         let project = self.screen();
-        for (_, line) in &self.picking.ghosts.0 {
+        for (entry, line) in &self.picking.ghosts.lines {
             let pts: Vec<_> = line
                 .iter()
                 .filter_map(|p| project(*p))
@@ -261,17 +374,50 @@ impl Viewport {
                 path.line_to(*p);
             }
             if let Ok(path) = path.build() {
-                window.paint_path(path, color);
+                window.paint_path(path, if self.picking.ghosts.hover.contains(entry) { hover } else { color });
             }
         }
     }
 }
 
-fn apply(r: &mut tools::run::Run, d: &mut tools::Doc, t: Toggle) -> Result<(), String> {
-    match t {
-        Toggle::Drop(i) => drop_edge(r, d, i),
-        Toggle::Add(v) => tools::set_target(d, &r.feature, "edges", v, true, false),
-        Toggle::Keep => Ok(()),
+/// The scene body and edge a pick took, the pick, and its rank, see `Clicked`.
+pub(super) type EdgeHit = (usize, usize, Pick, f32);
+
+/// `first` and then the members of its `chain` the blend does not hold yet.
+fn joined(first: Value, chain: Vec<Value>, entries: &[Value]) -> Vec<Value> {
+    let mut add = vec![first];
+    for c in chain {
+        if !add.contains(&c) && !entries.contains(&c) {
+            add.push(c);
+        }
+    }
+    add
+}
+
+/// What a toggle or an armed pick does to the members once their tangent chains are taken along.
+#[derive(Debug, PartialEq)]
+pub(super) enum Change {
+    Drop(Vec<Value>),
+    Add(Vec<Value>),
+}
+
+impl Change {
+    pub(super) fn apply(&self, r: &mut tools::run::Run, d: &mut tools::Doc) -> Result<(), String> {
+        match self {
+            Change::Drop(gone) => drop_entries(r, d, gone),
+            Change::Add(new) => {
+                new.iter().try_for_each(|v| tools::set_target(d, &r.feature, "edges", v.clone(), true, false))
+            }
+        }
+    }
+}
+
+impl Ghosts {
+    /// A gesture's added members become one chain.
+    pub(super) fn note(&mut self, change: &Change) {
+        if let Change::Add(new) = change {
+            self.chains.join(new);
+        }
     }
 }
 
@@ -301,11 +447,15 @@ pub(super) fn no_edges(r: &tools::run::Run, d: &tools::Doc) -> bool {
     tools::entries(d, &r.feature, "edges").is_empty()
 }
 
-/// Drops edge `i`. The last one gone, clicks on the model pick edges again, as FC1's tool with no members says
-/// "Click an edge" and takes the next click, since the card that holds Add edge hides with no edges.
-fn drop_edge(r: &mut tools::run::Run, d: &mut tools::Doc, i: usize) -> Result<(), String> {
-    let Some(entry) = tools::entries(d, &r.feature, "edges").into_iter().nth(i) else { return Ok(()) };
-    tools::set_target(d, &r.feature, "edges", entry, true, true)?;
+/// Drops the entries `gone`. The last one gone, clicks on the model pick edges again, as FC1's tool with no members
+/// says "Click an edge" and takes the next click, since the card that holds Add edge hides with no edges.
+fn drop_entries(r: &mut tools::run::Run, d: &mut tools::Doc, gone: &[Value]) -> Result<(), String> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    for entry in gone {
+        tools::set_target(d, &r.feature, "edges", entry.clone(), true, true)?;
+    }
     if tools::entries(d, &r.feature, "edges").is_empty() {
         r.set_arm(d, Some(EDGES));
     }
