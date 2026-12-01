@@ -106,7 +106,7 @@ impl RenderOnce for Tabs {
             }
             tab
         });
-        div().id(id.clone()).flex().gap(px(S_4)).mx(px(S_1)).mb(px(S_2)).px(px(S_2)).children(tabs)
+        div().id(id.clone()).flex().gap(px(S_4)).mx(px(S_1)).mb(px(S_2)).children(tabs)
     }
 }
 

@@ -21,7 +21,7 @@ pub enum Variant {
     Ghost,
     /// `.btn` in the error colour, as `.ctx-item.danger` paints it.
     Danger,
-    /// `.pop-wide` and `.section-chip-btn` under the glass finish: a white wash that takes an accent edge on
+    /// `.pop-wide` under the glass finish: a white wash that takes an accent edge on
     /// hover, and the accent mixed into the panel while `.active`.
     Accent,
 }
@@ -93,7 +93,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
                 l.shadow = vec![sheen];
                 (t.kbd_bg(), t.kbd_line())
             };
-            l.bg = lerp(bg, t.kbd_line(), hot);
+            l.bg = if v == Variant::Ghost { bg } else { lerp(bg, t.kbd_line(), hot) };
             l.edge = lerp(edge, t.accent_mix(0.45), hot);
             if v == Variant::Accent {
                 l.bg = lerp(l.bg, t.accent.mix(0.2, t.panel), s.on);
@@ -108,6 +108,10 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     }
     if s.disabled {
         l.opacity = DISABLED;
+    }
+    // _glass.scss `.btn:focus-visible` and `.pop-wide:focus-visible` replace the sheen and glow with the ring.
+    if s.focus && v != Variant::Plain {
+        l.shadow.clear();
     }
     l.focus_ring(t, s.focus)
 }

@@ -12,7 +12,8 @@ fn select_states_use_the_tokens() {
         (rest.bg, rest.edge, rest.text, rest.radius),
         (t.toggle_hover(), t.kbd_line(), FS_11, FLOAT_CHIP_RADIUS)
     );
-    assert_eq!(look(&t, false, Status::HOVER).edge, t.edge_hover());
+    let hover = look(&t, false, Status::HOVER);
+    assert_eq!((hover.edge, hover.bg, hover.weight), (t.edge_hover(), t.raised, W_500));
     assert_eq!(look(&t, false, Status::FOCUS).edge, t.accent_mix(0.6));
     assert_eq!(look(&t, false, Status::ON).edge, t.accent);
     assert_eq!(look(&t, false, Status::DISABLED).opacity, DISABLED_SELECT);

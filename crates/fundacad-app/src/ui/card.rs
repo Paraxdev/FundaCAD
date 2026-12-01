@@ -4,9 +4,7 @@
 use gpui::*;
 
 use super::look::*;
-use super::rail_button::glass_inset;
 use super::tokens::*;
-use crate::motion::layer;
 use crate::theme::{ActiveTheme, Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +31,7 @@ pub fn look(t: &Theme, kind: Kind) -> Look {
             l.shadow.extend(t.float_shadow.iter().cloned());
         }
         Kind::Glass => {
-            l.bg = layer(t.glass_sheen().alpha(0.035), t.float_bg_solid);
+            l.bg = glass_solid(t);
             l.edge = t.float_line();
             l.radius = FLOAT_RADIUS;
             l.shadow.extend(t.shadow_3.iter().cloned());

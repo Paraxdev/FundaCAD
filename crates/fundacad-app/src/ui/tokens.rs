@@ -203,6 +203,20 @@ impl Wash for Theme {
     }
 }
 
+/// `--glass-inset`: a light top edge and a dark bottom one, inside the box.
+pub fn glass_inset() -> Vec<BoxShadow> {
+    let mut top = css_shadow(0., 1., 0., 0., Rgb::WHITE.alpha(0.1));
+    let mut bottom = css_shadow(0., -1., 0., 0., Rgb::BLACK.alpha(0.22));
+    top.inset = true;
+    bottom.inset = true;
+    vec![top, bottom]
+}
+
+/// `var(--glass-sheen), var(--float-bg-solid)` with the sheen averaged over the surface.
+pub fn glass_solid(t: &Theme) -> Rgb {
+    crate::motion::layer(t.glass_sheen().alpha(0.035), t.float_bg_solid)
+}
+
 #[cfg(test)]
 #[path = "tokens_tests.rs"]
 pub(crate) mod tests;

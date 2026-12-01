@@ -6,7 +6,6 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
-use super::rail_button::glass_inset;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Theme};
 
@@ -47,13 +46,14 @@ pub fn look(t: &Theme, shape: Shape, tone: Tone) -> Look {
             l.pad = Pad::yx(RAIL_PILL_PAD.0, RAIL_PILL_PAD.1);
             l.min_h = Some(RAIL_PILL_MIN_H);
             l.text = FS_12_5;
-            l.radius = R_6;
+            l.radius = FLOAT_CHIP_RADIUS;
         }
         Shape::Badge => {
             l.pad = Pad::yx(S_0, S_2);
             l.text = FS_10;
-            l.radius = R_PILL;
+            l.radius = FLOAT_CHIP_RADIUS;
             l.shadow = glass_inset();
+            l.shadow.extend(t.float_shadow.iter().cloned());
         }
     }
     let ink = match tone {
