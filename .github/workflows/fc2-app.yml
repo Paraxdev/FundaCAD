@@ -69,8 +69,9 @@ jobs:
         shell: bash
         run: cargo test --locked --manifest-path crates/fundacad-app/Cargo.toml
 
-  # Every green push to dev republishes the rolling `v2-preview` pre-release,
-  # apart from FundaCAD 1's beta and development releases, which it never touches.
+  # Every green push to dev republishes `v2-experimental`, a temporary pre-release
+  # until FundaCAD 2 can take over `development`. It carries no latest.json and is
+  # never the latest release, so no FundaCAD 1 install updates to it.
   fc2-package:
     needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
@@ -79,9 +80,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            pkg: fundacad-2-preview-windows-x64.zip
+            pkg: fundacad-2-experimental-windows-x64.zip
           - os: ubuntu-22.04
-            pkg: fundacad-2-preview-linux-x64.tar.gz
+            pkg: fundacad-2-experimental-linux-x64.tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
@@ -122,11 +123,11 @@ jobs:
         shell: bash
         run: |
           x=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
-          mkdir -p pkg/FundaCAD-2-preview
+          mkdir -p pkg/FundaCAD-2-experimental
           cp "target-fc2/release/fundacad-app$x" "target/release/fundacad-engine$x" "target/release/fundacad-mcp$x" \
-            LICENSE pkg/FundaCAD-2-preview/
-          cat > pkg/FundaCAD-2-preview/README.txt <<'TXT'
-          FundaCAD 2 preview, UNFINISHED WORK IN PROGRESS.
+            LICENSE pkg/FundaCAD-2-experimental/
+          cat > pkg/FundaCAD-2-experimental/README.txt <<'TXT'
+          FundaCAD 2 EXPERIMENTAL, UNFINISHED WORK IN PROGRESS.
 
           Features are missing or broken and files may not open in later builds.
           Keep backups of your parts. FundaCAD 1 stays the supported release.
@@ -135,9 +136,9 @@ jobs:
           TXT
           cd pkg
           if [ "$RUNNER_OS" = Windows ]; then
-            7z a -tzip "${{ matrix.pkg }}" FundaCAD-2-preview >/dev/null
+            7z a -tzip "${{ matrix.pkg }}" FundaCAD-2-experimental >/dev/null
           else
-            tar czf "${{ matrix.pkg }}" FundaCAD-2-preview
+            tar czf "${{ matrix.pkg }}" FundaCAD-2-experimental
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,19 +147,19 @@ jobs:
           path: pkg/${{ matrix.pkg }}
           if-no-files-found: error
 
-  fc2-preview:
+  fc2-experimental:
     needs: fc2-package
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
       contents: write
     concurrency:
-      group: fc2-preview-release
+      group: fc2-experimental-release
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       R: ${{ github.repository }}
-      TAG: v2-preview
+      TAG: v2-experimental
       SHA: ${{ github.sha }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -166,15 +167,15 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publish the rolling v2 preview
+      - name: Publish the v2 experimental build
         shell: bash
         run: |
           cd dist
-          sha256sum fundacad-2-preview-* > SHA256SUMS.txt
+          sha256sum fundacad-2-experimental-* > SHA256SUMS.txt
           {
             printf '> [!CAUTION]\n'
-            printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
-            printf 'FundaCAD 2 preview, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
+            printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. This build never updates itself or a FundaCAD 1 install, and it is replaced by the `development` release once FundaCAD 2 is ready. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
+            printf 'FundaCAD 2 experimental build, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
             printf 'Unzip and start `fundacad-app`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so Windows SmartScreen may warn on first start.\n'
           } > notes.md
 
@@ -186,10 +187,10 @@ jobs:
                    && echo "::warning::the $TAG tag could not move to $SHA (a workflow file changed), the files are still this build"; } \
             || { echo "::error::the $TAG tag is missing and could not be created. Push it once by hand: git push origin $SHA:refs/tags/$TAG"; exit 1; }
 
-          TITLE='FundaCAD 2 preview, UNFINISHED (rolling)'
+          TITLE='FundaCAD 2 experimental, UNFINISHED WIP (temporary, rolling)'
           if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$R" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
           else
             gh release create "$TAG" --repo "$R" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
           fi
-          gh release upload "$TAG" --repo "$R" --clobber fundacad-2-preview-* SHA256SUMS.txt
+          gh release upload "$TAG" --repo "$R" --clobber fundacad-2-experimental-* SHA256SUMS.txt
