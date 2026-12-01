@@ -25,6 +25,8 @@ fn dim(from: DVec2, to: DVec2, look: Look) -> Dim {
         to,
         anchor: from,
         look,
+        place: None,
+        place_at: None,
     }
 }
 
@@ -187,4 +189,27 @@ fn held_labels_line_up_along_their_edge_then_wrap_inward() {
     assert!((c.y - 100.).abs() >= 20.);
     let column: Vec<Rect> = (0..20).map(|k| Rect { c: d(380., k as f64 * 20.), half }).collect();
     assert_eq!(line_up(held, half, spot, &column, 6.), d(334., 100.));
+}
+
+#[test]
+fn a_stored_placement_moves_the_label_as_fc1_reads_it() {
+    let mut x = dim(d(0., 0.), d(40., 0.), Look::Linear { normal: d(0., 1.) });
+    x.place = Some(d(7., -5.));
+    let drawn = draw(&x, 0.1, 0.);
+    assert!(near(drawn.label, d(20., -5.)));
+    assert!(near(super::annot::shown_place(&x, 0.1), d(0., -5.)));
+    x.place = Some(d(0., 0.5));
+    assert!(near(draw(&x, 0.1, 0.).label, d(20., 1.8)));
+    let mut r = dim(d(0., 0.), d(3., 4.), Look::Radius);
+    r.place = Some(d(0., 8.));
+    let drawn = draw(&r, 0.1, 0.);
+    assert!(near(drawn.label, d(0., 8.)));
+    assert!(near(drawn.lines[0].1, d(0., 8.)));
+    let mut dia = dim(d(-5., 0.), d(5., 0.), Look::Diameter);
+    dia.place = Some(d(0., 3.));
+    let drawn = draw(&dia, 0.1, 0.);
+    assert!(near(drawn.label, d(0., 3.)));
+    assert!(near(drawn.lines[0].0, d(0., -5.)));
+    let unplaced = dim(d(-5., 0.), d(5., 0.), Look::Diameter);
+    assert!(near(super::annot::shown_place(&unplaced, 0.1), d(0., 2.)));
 }

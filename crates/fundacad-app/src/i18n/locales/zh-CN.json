@@ -2672,6 +2672,7 @@
   "sketch.step.construction": "{on, select, yes {构造 {name}} other {常规 {name}}}",
   "sketch.step.dimension": "标注 {name}",
   "sketch.step.drag": "拖动草图点",
+  "sketch.step.placeDim": "移动尺寸标签",
   "sketch.step.set": "设置 {what}",
   "sketchPalette.dim.empty": "还没有尺寸。",
   "sketchPalette.dim.notEditable": "无法编辑",

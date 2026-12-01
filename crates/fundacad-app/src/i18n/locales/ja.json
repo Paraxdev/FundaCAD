@@ -2672,6 +2672,7 @@
   "sketch.step.construction": "{on, select, yes {{name} を補助線に} other {{name} を通常線に}}",
   "sketch.step.dimension": "{name} の寸法",
   "sketch.step.drag": "スケッチの点をドラッグ",
+  "sketch.step.placeDim": "寸法ラベルを移動",
   "sketch.step.set": "{what} を設定",
   "sketchPalette.dim.empty": "寸法はまだありません。",
   "sketchPalette.dim.notEditable": "編集できません",

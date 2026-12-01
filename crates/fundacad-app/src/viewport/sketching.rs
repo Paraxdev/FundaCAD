@@ -14,6 +14,7 @@ use crate::sketch::annot::{self, Rect};
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
+use crate::sketch::place::{self, LabelDrag};
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
@@ -331,15 +332,13 @@ impl Viewport {
             return true;
         }
         if let Some(key) = self.dim_at(position) {
-            let unit = crate::prefs::units::current();
-            let dim = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key));
-            // A driven label is measured, it does not open for typing.
-            if dim.as_ref().is_some_and(|d| d.driven) {
-                return true;
+            let mm_per_px = 1. / ppm;
+            let e = self.sketch.as_mut().expect("checked above");
+            if let Some(d) = e.dims(annot::STANDOFF_PX * mm_per_px).into_iter().find(|d| d.key == key) {
+                let base = annot::shown_place(&d, mm_per_px);
+                e.label_drag =
+                    Some(LabelDrag { key, at: d.place_at, start_px: window_px(position), from: p, base, moved: false });
             }
-            let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
-            self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
-            cx.notify();
             return true;
         }
         self.sketch_ui.typing = None;
@@ -360,6 +359,32 @@ impl Viewport {
         true
     }
 
+    /// A click on a label opens its number for typing. A driven label is measured, it does not open.
+    fn open_dim(&mut self, key: String) {
+        let unit = crate::prefs::units::current();
+        let dim = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key));
+        if dim.as_ref().is_some_and(|d| d.driven) {
+            return;
+        }
+        let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
+        self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
+    }
+
+    /// A pressed label follows the pointer once it moves, its placement written live and committed on release.
+    fn label_drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let p = self.sketch_point(position);
+        let mm_per_px = 1. / self.px_per_mm();
+        let Some(e) = self.sketch.as_mut() else { return false };
+        let Some(ld) = e.label_drag.as_mut() else { return false };
+        if let Some(to) = p.and_then(|p| ld.to(window_px(position), p)) {
+            if let Some(at) = ld.at.clone() {
+                place::write(&mut e.entities, &mut e.constraints, &at, place::clamp(to, mm_per_px));
+            }
+            cx.notify();
+        }
+        true
+    }
+
     fn sketch_notice(&mut self, cx: &mut Context<Self>) {
         if let Some(n) = self.sketch.as_mut().and_then(|e| e.notice.take()) {
             self.say(n, cx);
@@ -368,6 +393,15 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        if let Some(ld) = self.sketch.as_mut().and_then(|e| e.label_drag.take()) {
+            if ld.moved {
+                self.commit_sketch(i18n::t("sketch.step.placeDim"), cx);
+            } else {
+                self.open_dim(ld.key);
+            }
+            cx.notify();
+            return;
+        }
         if self.text_release(cx) {
             return;
         }
@@ -388,6 +422,14 @@ impl Viewport {
             self.sketch_ui.plane_hover =
                 self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
             cx.notify();
+            return true;
+        }
+        if event.pressed_button != Some(MouseButton::Left)
+            && self.sketch.as_ref().is_some_and(|e| e.label_drag.is_some())
+        {
+            self.sketch_release(cx);
+        }
+        if event.pressed_button == Some(MouseButton::Left) && self.label_drag_to(event.position, cx) {
             return true;
         }
         if event.pressed_button == Some(MouseButton::Left) && self.text_drag(event.position, cx) {
@@ -566,7 +608,7 @@ impl Viewport {
             let half = annot::pill_size(&text) / 2.;
             let step = ahead - c;
             let shift = annot::clear_shift(Rect { c, half }, step, &taken);
-            if shift > 0. && step.length() > 1e-9 {
+            if shift > 0. && step.length() > 1e-9 && dim.place.is_none() {
                 drawn = annot::draw(&dim, mm_per_px, shift * mm_per_px / step.length());
                 c = screen(drawn.label).unwrap_or(c);
             }

@@ -6,6 +6,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{Map, Value};
 
+use super::place::{self, PlaceAt};
 use crate::i18n::{t, tr};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +27,9 @@ pub struct Dim {
     pub to: DVec2,
     pub anchor: DVec2,
     pub look: Look,
+    /// The label's stored offset from its natural spot, sketch mm, and where the document keeps it.
+    pub place: Option<DVec2>,
+    pub place_at: Option<PlaceAt>,
 }
 
 /// How a dimension is drawn, FundaCAD 1's entityDims.ts shapes.
@@ -131,13 +135,20 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
         };
         let driven = c.get("driven").and_then(Value::as_bool).unwrap_or(false);
         let ty = s(c, "type");
+        let mut place_at = None;
         let found = match ty.as_str() {
             "distance" => {
                 let line = s(c, "line");
-                match edge(&line) {
-                    Some((r, k)) => covered.push(format!("{r}.{}", if k % 2 == 0 { "width" } else { "height" })),
-                    None => covered.push(format!("{line}.length")),
+                let at = match edge(&line) {
+                    Some((r, k)) => {
+                        PlaceAt::Entity { id: r.into(), field: if k % 2 == 0 { "width" } else { "height" } }
+                    }
+                    None => PlaceAt::Entity { id: line.clone(), field: "length" },
+                };
+                if let PlaceAt::Entity { id, field } = &at {
+                    covered.push(format!("{id}.{field}"));
                 }
+                place_at = Some(at);
                 span_of(solved, &line).map(|(a, b)| {
                     let look = Look::Linear { normal: left_of(a, b) };
                     (of("sketch.dim.length", line_name(entities, &line)), a, b, look)
@@ -146,6 +157,10 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             // A radius stands beside the circle's own diameter, as FundaCAD 1 shows both, the diameter then driven.
             "diameter" | "radius" => {
                 let e = if ty == "diameter" { s(c, "circle") } else { s(c, "e") };
+                place_at = Some(match ty.as_str() {
+                    "diameter" => PlaceAt::Entity { id: e.clone(), field: "diameter" },
+                    _ => PlaceAt::Constraint { id: id.into() },
+                });
                 let word = if ty == "diameter" {
                     covered.push(format!("{e}.diameter"));
                     "sketch.dim.diameter"
@@ -165,6 +180,7 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 })
             }
             "angle" => {
+                place_at = Some(PlaceAt::Constraint { id: id.into() });
                 let (l1, l2) = (s(c, "l1"), s(c, "l2"));
                 let rays = c.get("rays").and_then(Value::as_array).and_then(|r| {
                     let k = |i: usize| r.get(i).and_then(Value::as_i64).map(|v| if v < 0 { -1 } else { 1 });
@@ -191,6 +207,7 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             let anchor = anchor_of(look, from, to, gap);
             let key = format!("constraints.{id}.value");
             let diameter = ty == "diameter";
+            let place = place_at.as_ref().and_then(|at| place::read(entities, constraints, at));
             out.push(Dim {
                 key,
                 label,
@@ -204,13 +221,15 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 to,
                 anchor,
                 look,
+                place,
+                place_at,
             });
         }
     }
     for e in entities {
         let Some(id) = e.get("id").and_then(Value::as_str) else { continue };
         let Some(r) = solved.iter().find(|x| x.id() == id) else { continue };
-        let mut push = |field: &str, label: String, value: f64, from: DVec2, to: DVec2, look: Look| {
+        let mut push = |field: &'static str, label: String, value: f64, from: DVec2, to: DVec2, look: Look| {
             if covered.iter().any(|c| c == &format!("{id}.{field}")) {
                 return;
             }
@@ -220,6 +239,8 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
             let anchor = anchor_of(look, from, to, gap);
             let diameter = field == "diameter";
             let driven = held.iter().any(|h| h == &format!("{id}.{field}"));
+            let place_at = PlaceAt::Entity { id: id.into(), field };
+            let place = place::read(entities, constraints, &place_at);
             out.push(Dim {
                 key,
                 label,
@@ -233,6 +254,8 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 to,
                 anchor,
                 look,
+                place,
+                place_at: Some(place_at),
             });
         };
         match r {

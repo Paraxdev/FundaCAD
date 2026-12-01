@@ -2672,6 +2672,7 @@
   "sketch.step.construction": "{on, select, yes {{name} de construction} other {{name} normal}}",
   "sketch.step.dimension": "Coter {name}",
   "sketch.step.drag": "Faire glisser un point de l'esquisse",
+  "sketch.step.placeDim": "Déplacer l'étiquette de cote",
   "sketch.step.set": "Définir {what}",
   "sketchPalette.dim.empty": "Aucune cote pour l'instant.",
   "sketchPalette.dim.notEditable": "Non modifiable",
