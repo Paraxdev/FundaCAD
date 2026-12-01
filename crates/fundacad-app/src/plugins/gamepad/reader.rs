@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use gilrs::{Axis, Button, Gilrs};
+use gilrs::{Axis, Button, GamepadId, Gilrs};
 
+use super::super::device_tick::Wake;
 use super::config::{is_three_d_mouse, BUTTONS};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -15,6 +16,8 @@ pub struct Pad {
     pub axes: [f32; 4],
     pub triggers: [f32; 2],
     pub down: [bool; BUTTONS],
+    /// Buttons pressed since the UI last took them, so a tap between two of its frames still counts.
+    pub tapped: [bool; BUTTONS],
 }
 
 pub type Handle = Arc<Mutex<Pad>>;
@@ -26,8 +29,7 @@ pub fn lock(h: &Handle) -> MutexGuard<'_, Pad> {
 static WANTED: AtomicBool = AtomicBool::new(false);
 static ALIVE: Mutex<bool> = Mutex::new(false);
 
-const POLL: Duration = Duration::from_millis(8);
-/// With no pad there is nothing to be quick for.
+/// The longest wait for an event, so a stop is felt.
 const IDLE: Duration = Duration::from_millis(250);
 
 fn alive() -> MutexGuard<'static, bool> {
@@ -55,7 +57,7 @@ const ORDER: [Button; BUTTONS] = [
     Button::Mode,
 ];
 
-pub fn start(h: Handle) {
+pub fn start(h: Handle, wake: Wake) {
     WANTED.store(true, Ordering::SeqCst);
     let mut is_alive = alive();
     if *is_alive {
@@ -64,7 +66,7 @@ pub fn start(h: Handle) {
     *is_alive = true;
     drop(is_alive);
     let spawned = std::thread::Builder::new().name("gamepad".into()).spawn(move || loop {
-        run(&h);
+        run(&h, &wake);
         *lock(&h) = Pad::default();
         // Checked again under the lock, or a start arriving while this thread winds down would leave nothing reading.
         let mut is_alive = alive();
@@ -83,10 +85,11 @@ pub fn stop() {
     WANTED.store(false, Ordering::SeqCst);
 }
 
-fn run(h: &Handle) {
-    let mut g = match Gilrs::new() {
-        Ok(g) => g,
-        Err(gilrs::Error::NotImplemented(g)) => g,
+fn run(h: &Handle, wake: &Wake) {
+    let (mut g, blocks) = match Gilrs::new() {
+        Ok(g) => (g, true),
+        // The stand in answers a blocking wait at once.
+        Err(gilrs::Error::NotImplemented(g)) => (g, false),
         Err(e) => {
             log::warn!("[gamepad] no controller backend: {e}");
             while WANTED.load(Ordering::SeqCst) {
@@ -96,29 +99,54 @@ fn run(h: &Handle) {
         }
     };
     while WANTED.load(Ordering::SeqCst) {
-        while let Some(ev) = g.next_event() {
-            if let gilrs::EventType::Connected = ev.event {
-                let p = g.gamepad(ev.id);
-                log::info!("[gamepad] connected: {} ({:?}:{:?})", p.name(), p.vendor_id(), p.product_id());
+        let mut next = if blocks {
+            g.next_event_blocking(Some(IDLE))
+        } else {
+            std::thread::sleep(IDLE);
+            g.next_event()
+        };
+        let came = next.is_some();
+        let mut taps = Vec::new();
+        while let Some(ev) = next {
+            match ev.event {
+                gilrs::EventType::Connected => {
+                    let p = g.gamepad(ev.id);
+                    log::info!("[gamepad] connected: {} ({:?}:{:?})", p.name(), p.vendor_id(), p.product_id());
+                }
+                gilrs::EventType::ButtonPressed(b, _) => {
+                    if let Some(i) = ORDER.iter().position(|o| *o == b) {
+                        taps.push((ev.id, i));
+                    }
+                }
+                _ => {}
             }
+            next = g.next_event();
         }
-        let pad = pick(&g);
-        let wait = if pad.name.is_some() { POLL } else { IDLE };
-        *lock(h) = pad;
-        std::thread::sleep(wait);
+        let (id, mut pad) = pick(&g);
+        {
+            let mut shared = lock(h);
+            pad.tapped = shared.tapped;
+            for (_, i) in taps.into_iter().filter(|t| Some(t.0) == id) {
+                pad.tapped[i] = true;
+            }
+            *shared = pad;
+        }
+        if came {
+            super::super::device_tick::wake(wake);
+        }
     }
 }
 
-fn pick(g: &Gilrs) -> Pad {
+fn pick(g: &Gilrs) -> (Option<GamepadId>, Pad) {
     let chosen = g
         .gamepads()
         .filter(|(_, p)| p.is_connected() && !is_three_d_mouse(p.name(), p.vendor_id(), p.product_id()))
         .min_by_key(|(_, p)| {
             !matches!(p.mapping_source(), gilrs::MappingSource::SdlMappings | gilrs::MappingSource::Driver)
         });
-    let Some((_, p)) = chosen else { return Pad::default() };
+    let Some((id, p)) = chosen else { return (None, Pad::default()) };
     let value = |b: Button| p.button_data(b).map_or(0.0, |d| d.value());
-    Pad {
+    let pad = Pad {
         name: Some(p.name().to_string()),
         axes: [
             p.value(Axis::LeftStickX),
@@ -128,5 +156,7 @@ fn pick(g: &Gilrs) -> Pad {
         ],
         triggers: [value(Button::LeftTrigger2), value(Button::RightTrigger2)],
         down: ORDER.map(|b| p.is_pressed(b)),
-    }
+        tapped: [false; BUTTONS],
+    };
+    (Some(id), pad)
 }

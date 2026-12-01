@@ -13,7 +13,7 @@ mod reader_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::*;
 
@@ -28,7 +28,6 @@ use config::{Action, Axis, Binding, Config, Mode, Press};
 
 pub const ID: &str = "FundaCAD.SpaceMouse";
 const SETTINGS_KEY: &str = "spacemouse";
-const FRAME: Duration = Duration::from_millis(16);
 
 pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.SpaceMouse/manifest.json"),
@@ -40,7 +39,6 @@ struct State {
     cfg: Config,
     shared: reader::Handle,
     running: bool,
-    mask: u32,
     shown_motion: config::Motion,
 }
 
@@ -69,11 +67,13 @@ pub fn mode(cx: &App) -> Mode {
 
 fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
     let stored: Option<serde_json::Value> = crate::settings::get(cx, SETTINGS_KEY);
+    let (wake, woken) = super::device_tick::wake_pair();
+    let shared: reader::Handle = Arc::default();
+    reader::lock(&shared).wake = Some(wake);
     cx.set_global(State {
         cfg: Config::parse(stored.as_ref()),
-        shared: Arc::default(),
+        shared,
         running: false,
-        mask: 0,
         shown_motion: Default::default(),
     });
     super::command(cx, ID, "spacemouse-object-mode", "spacemouse.menu.view.objectMode", Group::View, |_, cx| {
@@ -86,16 +86,7 @@ fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> A
         crate::prefs::open_at(crate::prefs::Page::Plugins, w, cx)
     });
     let vp = viewport.downgrade();
-    cx.spawn(async move |cx| {
-        let mut last = Instant::now();
-        loop {
-            cx.background_executor().timer(FRAME).await;
-            if !cx.update(|cx| tick(&vp, &mut last, cx)) {
-                break;
-            }
-        }
-    })
-    .detach();
+    super::device_tick::run(cx, woken, move |last, cx| tick(&vp, last, cx));
     cx.new(|_| Empty).into()
 }
 
@@ -107,14 +98,14 @@ impl Render for Empty {
     }
 }
 
-/// False once the view is gone.
-fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> bool {
+/// Whether the device is moving the view, None once the view is gone.
+fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> Option<bool> {
     let now = Instant::now();
     let dt = now.duration_since(*last).as_secs_f32() * 1000.0;
     *last = now;
     let on = super::enabled(cx, ID);
     if !cx.has_global::<State>() {
-        return true;
+        return Some(false);
     }
     let state = cx.global_mut::<State>();
     if on != state.running {
@@ -124,27 +115,26 @@ fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> bool {
         } else {
             reader::stop();
             let mut s = reader::lock(&state.shared);
-            (s.motion, s.at, s.mask) = (Default::default(), None, 0);
+            (s.motion, s.at, s.mask, s.pressed) = (Default::default(), None, 0, 0);
         }
     }
     if !on {
-        return vp.upgrade().is_some();
+        return vp.upgrade().map(|_| false);
     }
-    let (motion, at, mask, blocked) = {
+    let (motion, at, pressed, blocked) = {
         let mut s = reader::lock(&state.shared);
-        (s.motion, s.at, s.mask, s.blocked.take())
+        (s.motion, s.at, std::mem::take(&mut s.pressed), s.blocked.take())
     };
     let age = at.map_or(f32::INFINITY, |a| now.duration_since(a).as_secs_f32() * 1000.0);
     let nudge = config::frame(&motion, age, dt, &state.cfg);
-    let pressed = config::press(state.mask, mask);
-    state.mask = mask;
+    let pressed = config::press(0, pressed);
     let live = if age > config::STALE_MS { Default::default() } else { motion };
     let redraw = SHOWN.swap(false, Ordering::Relaxed) && live != state.shown_motion;
     state.shown_motion = live;
     if let Some(b) = blocked {
         overlay::toast(cx, Toast::error(blocked_text(&b)));
     }
-    let Some(vp) = vp.upgrade() else { return false };
+    let Some(vp) = vp.upgrade() else { return None };
     vp.update(cx, |v, cx| {
         v.device_nudge(nudge, cx);
         match pressed {
@@ -156,7 +146,7 @@ fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> bool {
     if redraw {
         cx.refresh_windows();
     }
-    true
+    Some(age <= config::STALE_MS || !nudge.is_zero())
 }
 
 fn hint_text(h: reader::Hint) -> String {

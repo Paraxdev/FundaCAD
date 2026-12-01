@@ -534,9 +534,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (m.coat.z > 0.0) {
         if (channel == 3u) {
           channel = min(u32(rnd() * 3.0), 2u);
-          var one = vec3f(0.0);
-          one[channel] = 3.0;
-          thr *= one;
+          // FXC rejects a vector component written through a runtime index.
+          thr *= select(vec3f(0.0), vec3f(3.0), vec3u(channel) == vec3u(0u, 1u, 2u));
         }
         let half = (ior - 1.0) * 0.025 * m.coat.z;
         ior += (f32(channel) - 1.0) * half;

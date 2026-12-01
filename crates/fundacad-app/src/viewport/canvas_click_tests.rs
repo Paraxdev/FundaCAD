@@ -1,4 +1,4 @@
-use gpui::{point, px};
+use gpui::{point, px, MouseButton};
 
 use super::{target_of, CanvasTarget, RightPress};
 use crate::selection::Pick;
@@ -12,7 +12,7 @@ fn a_still_press_is_a_click() {
     let mut r = RightPress::default();
     r.down(point(px(10.), px(10.)));
     r.moved(point(px(11.), px(10.)));
-    assert_eq!(r.up(point(px(11.), px(11.))), Some(point(px(11.), px(11.))));
+    assert_eq!(r.up(point(px(11.), px(11.)), MouseButton::Right), Some(point(px(11.), px(11.))));
 }
 
 #[test]
@@ -20,13 +20,13 @@ fn a_drag_is_no_click_even_when_it_comes_back() {
     let mut r = RightPress::default();
     r.down(point(px(10.), px(10.)));
     r.moved(point(px(60.), px(10.)));
-    assert_eq!(r.up(point(px(10.), px(10.))), None);
+    assert_eq!(r.up(point(px(10.), px(10.)), MouseButton::Right), None);
 }
 
 #[test]
 fn a_release_without_a_press_here_is_no_click() {
     let mut r = RightPress::default();
-    assert_eq!(r.up(point(px(10.), px(10.))), None);
+    assert_eq!(r.up(point(px(10.), px(10.)), MouseButton::Right), None);
 }
 
 #[test]
@@ -45,21 +45,21 @@ fn the_target_follows_the_pick() {
 #[test]
 fn a_gesture_press_starts_once_at_the_press_point() {
     let mut r = RightPress::default();
-    r.down_gesture(point(px(10.), px(10.)));
+    r.down_gesture(point(px(10.), px(10.)), MouseButton::Right);
     assert!(r.gesture_held());
     assert_eq!(r.gesture_start(point(px(11.), px(10.))), None);
     assert_eq!(r.gesture_start(point(px(60.), px(10.))), Some(point(px(10.), px(10.))));
     assert_eq!(r.gesture_start(point(px(90.), px(10.))), None);
-    assert!(r.gesture_up());
+    assert!(r.gesture_up(MouseButton::Right));
     assert!(!r.gesture_held());
 }
 
 #[test]
 fn a_still_gesture_press_is_still_the_menu_click() {
     let mut r = RightPress::default();
-    r.down_gesture(point(px(10.), px(10.)));
-    assert!(!r.gesture_up());
-    assert_eq!(r.up(point(px(10.), px(10.))), Some(point(px(10.), px(10.))));
+    r.down_gesture(point(px(10.), px(10.)), MouseButton::Right);
+    assert!(!r.gesture_up(MouseButton::Right));
+    assert_eq!(r.up(point(px(10.), px(10.)), MouseButton::Right), Some(point(px(10.), px(10.))));
 }
 
 #[test]
@@ -68,4 +68,15 @@ fn a_plain_press_is_no_gesture() {
     r.down(point(px(10.), px(10.)));
     assert!(!r.gesture_held());
     assert_eq!(r.gesture_start(point(px(60.), px(10.))), None);
+}
+
+#[test]
+fn a_second_button_released_leaves_the_first_press_alone() {
+    let mut r = RightPress::default();
+    r.down_gesture(point(px(10.), px(10.)), MouseButton::Middle);
+    r.gesture_start(point(px(60.), px(10.)));
+    assert!(!r.gesture_up(MouseButton::Right));
+    assert_eq!(r.up(point(px(60.), px(10.)), MouseButton::Right), None);
+    assert!(r.gesture_held());
+    assert!(r.gesture_up(MouseButton::Middle));
 }

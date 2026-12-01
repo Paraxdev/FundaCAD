@@ -1,6 +1,7 @@
 //! FC1 components/ui/Select.vue: the `.sm-select.select-trigger` button in _modals.scss (and `.pref-card
 //! .sm-select` in _prefs.scss as the `pref` size), opening a `.select-pop` Popover with a ChoiceList.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::*;
@@ -33,7 +34,7 @@ pub fn look(t: &Theme, pref: bool, s: Status) -> Look {
     }
     l.text = FS_11;
     if pref {
-        l.h = Some(PREF_CONTROL);
+        l.h = Some(t.hit(PREF_CONTROL));
         l.min_w = Some(PREF_MIN_W);
         l.text = FS_13;
         l.pad = Pad(0., CARET_PAD, 0., S_3);
@@ -45,6 +46,22 @@ pub fn look(t: &Theme, pref: bool, s: Status) -> Look {
 }
 
 type Pick = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
+
+thread_local! {
+    static OPEN: RefCell<Option<WeakEntity<bool>>> = const { RefCell::new(None) };
+}
+
+/// Closes the open list, if any, so a window's Esc can shut it before closing itself. The list holds no focus,
+/// so its own key handler would never see the key.
+pub fn close_open(cx: &mut App) -> bool {
+    let Some(open) = OPEN.with(|o| o.borrow_mut().take()).and_then(|w| w.upgrade()) else { return false };
+    let was = *open.read(cx);
+    open.update(cx, |o, cx| {
+        *o = false;
+        cx.notify();
+    });
+    was
+}
 
 /// `<Select v-model :options :disabled />`. The open state is kept per id.
 #[derive(IntoElement)]
@@ -106,6 +123,7 @@ impl RenderOnce for Select {
         });
         let list =
             really_open.then(|| {
+                OPEN.with(|o| *o.borrow_mut() = Some(open.downgrade()));
                 let close = open.clone();
                 let list = ChoiceList::new(child_id(&ctl.id, 1), options, value).on_change(move |v, w, cx| {
                     close.update(cx, |o, cx| {
@@ -117,6 +135,16 @@ impl RenderOnce for Select {
                     }
                 });
                 let pop = Popover::new(child_id(&ctl.id, 2)).kind(Kind::Select).child(list);
+                let shut = open.clone();
+                // A press anywhere else only closes the list, as the native picker does, so it neither reopens
+                // it from the trigger nor reaches what is under it.
+                let pop = div().child(pop).on_mouse_down_out(move |_, _, cx| {
+                    cx.stop_propagation();
+                    shut.update(cx, |o, cx| {
+                        *o = false;
+                        cx.notify();
+                    })
+                });
                 div().absolute().top_full().left_0().mt(px(S_1)).child(
                     deferred(anchored().snap_to_window_with_margin(px(S_2)).child(pop)).with_priority(Z_MODAL + 1),
                 )

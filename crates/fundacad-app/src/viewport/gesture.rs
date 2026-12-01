@@ -18,11 +18,15 @@ impl EventEmitter<CanvasGesture> for Viewport {}
 
 impl Viewport {
     /// A right, middle or Alt left press, as the Mouse and keys table reads it. True when it took the press, an
-    /// orbit, pan, zoom or the radial trigger, so the left button must not also pick.
+    /// orbit, pan, zoom or the radial trigger, so the left button must not also pick. A second button during a drag
+    /// changes nothing, as in FundaCAD 1.
     pub(super) fn nav_down(&mut self, button: MouseButton, e: &MouseDownEvent) -> bool {
+        if self.nav.is_some() || self.right.gesture_held() {
+            return button != MouseButton::Left;
+        }
         let does = crate::plugins::navigation::press(button, &e.modifiers);
         match does {
-            Some(Does::Gesture) => self.right.down_gesture(e.position),
+            Some(Does::Gesture) => self.right.down_gesture(e.position, button),
             _ if button == MouseButton::Right => self.right.down(e.position),
             _ => {}
         }
@@ -51,8 +55,8 @@ impl Viewport {
         true
     }
 
-    pub(super) fn gesture_up(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        let ended = self.right.gesture_up();
+    pub(super) fn gesture_up(&mut self, button: MouseButton, at: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let ended = self.right.gesture_up(button);
         if ended {
             cx.emit(CanvasGesture::Release(at));
         }
