@@ -22,10 +22,10 @@ fn move_split_and_the_datum_plane_show_fc1s_fields() {
 fn copy_lights_on_a_duplicate_and_a_press_flips_it() {
     let f = json!({"type": "move"});
     assert!(!chip_face(ChipSpec::Copy, &f).1);
-    assert_eq!(chip_press(ChipSpec::Copy, &f), ("copy", json!(true)));
+    assert_eq!(chip_press(ChipSpec::Copy, &f), Some(("copy", json!(true))));
     let d = json!({"type": "duplicate"});
     assert!(chip_face(ChipSpec::Copy, &d).1);
-    assert_eq!(chip_press(ChipSpec::Copy, &d), ("copy", json!(false)));
+    assert_eq!(chip_press(ChipSpec::Copy, &d), Some(("copy", json!(false))));
 }
 
 #[test]

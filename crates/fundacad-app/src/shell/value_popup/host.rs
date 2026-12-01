@@ -103,7 +103,7 @@ impl Shell {
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;
         };
-        let (field, value) = spec::chip_press(chip, &f);
+        let Some((field, value)) = spec::chip_press(chip, &f) else { return };
         self.apply_option(id, field, value, cx);
     }
 
@@ -115,6 +115,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Some((popup, keys)) = self.popup_parts(cx) else {
+            super::profile_chip::forget();
             if let Some((_, keys)) = SHOWN.take() {
                 cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
             }
@@ -122,6 +123,7 @@ impl Shell {
         };
         let was = SHOWN.replace(Some((popup.id().clone(), keys)));
         if was.is_none_or(|(id, _)| &id != popup.id()) {
+            super::profile_chip::forget();
             let first = popup.clone();
             window.defer(cx, move |window, cx| {
                 if keys_reach(false, &window.context_stack()) {

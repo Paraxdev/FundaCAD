@@ -10,8 +10,6 @@ use serde_json::{json, Value};
 
 use crate::i18n;
 
-/// profileChip.ts PRESETS in the order a click walks them, from the plain round.
-const PRESETS: [f64; 5] = [0.0, 0.5, 0.9, -0.9, -0.5];
 const CONTINUITY: [&str; 3] = ["G1", "G2", "G3"];
 
 /// profileArcMath.ts PROFILE_MAX, PROFILE_MIN and PROFILE_DETENT, the band around zero that snaps to the round.
@@ -113,18 +111,6 @@ pub fn profile_face(f: &Value) -> (String, bool) {
     match p.abs() < 1e-6 {
         true => (i18n::t("fillet.profile.round"), false),
         false => (format_profile(p), true),
-    }
-}
-
-/// The next preset, the plain round written as no profile, as FC1 keeps a plain fillet plain in the document.
-pub fn profile_press(f: &Value) -> Value {
-    let p = profile(f);
-    let at = PRESETS.iter().position(|x| (x - p).abs() < 1e-6);
-    let next = at.map_or(0.0, |i| PRESETS[(i + 1) % PRESETS.len()]);
-    if next == 0.0 {
-        Value::Null
-    } else {
-        json!(next)
     }
 }
 

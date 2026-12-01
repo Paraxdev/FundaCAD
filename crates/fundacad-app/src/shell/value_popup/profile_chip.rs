@@ -11,7 +11,9 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::blend::{describe_profile, format_profile, fraction_from, profile_from, scrub_fraction, PANEL};
+use super::blend::{
+    describe_profile, format_profile, fraction_from, profile_from, scrub_fraction, snap_profile, PANEL,
+};
 use crate::i18n::{self, tr};
 use crate::theme::{ActiveTheme, S_1, S_2};
 use crate::ui::button::{Button, Variant};
@@ -25,21 +27,24 @@ const CLICK_SLOP_PX: f32 = 3.0;
 
 pub type SetProfile = Rc<dyn Fn(f64, &mut Window, &mut App)>;
 
-/// A scrub under way: the range fraction it stands at, the last x and whether it has moved past the slop.
+/// A scrub under way: the range fraction it stands at, the last x, whether it has moved past the slop and the
+/// profile last written.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Scrub {
     x0: f32,
     last: f32,
     f: f64,
     moved: bool,
+    sent: f64,
 }
 
 impl Scrub {
     pub(super) fn new(x: f32, profile: f64) -> Self {
-        Scrub { x0: x, last: x, f: fraction_from(profile), moved: false }
+        Scrub { x0: x, last: x, f: fraction_from(profile), moved: false, sent: snap_profile(profile) }
     }
 
-    /// The pointer at `x`: the new profile once the press has moved past the slop, None before.
+    /// The pointer at `x`: the new profile once the press has moved past the slop, None before and while the
+    /// profile stays as last written, so a move inside the detent or past an end writes no edit.
     pub(super) fn to(&mut self, x: f32, fine: bool) -> Option<f64> {
         if !self.moved && (x - self.x0).abs() < CLICK_SLOP_PX {
             return None;
@@ -47,7 +52,12 @@ impl Scrub {
         self.moved = true;
         self.f = scrub_fraction(self.f, x - self.last, fine);
         self.last = x;
-        Some(profile_from(self.f))
+        let p = snap_profile(profile_from(self.f));
+        if p == self.sent {
+            return None;
+        }
+        self.sent = p;
+        Some(p)
     }
 }
 
@@ -66,6 +76,11 @@ thread_local! {
 /// Closes an open panel, true when one was open, so Esc closes it before it cancels the tool.
 pub fn close() -> bool {
     STATE.with_borrow_mut(|s| s.open.take().is_some())
+}
+
+/// Drops the panel and any scrub, for a popup that went away or gave way to another.
+pub fn forget() {
+    STATE.with_borrow_mut(|s| (s.open, s.scrub) = (None, None));
 }
 
 /// The chip `d` with the scrub and the panel, for the popup `id` on a fillet whose profile is `profile`.

@@ -1,4 +1,4 @@
-use super::{close, Scrub, STATE};
+use super::{close, forget, Scrub, STATE};
 
 #[test]
 fn a_press_that_stays_inside_the_slop_is_a_click_and_moves_nothing() {
@@ -21,5 +21,25 @@ fn a_drag_sideways_scrubs_from_the_press_and_shift_scrubs_finer() {
 fn esc_closes_an_open_panel_once() {
     STATE.with_borrow_mut(|s| s.open = Some("tool:f1".into()));
     assert!(close());
+    assert!(!close());
+}
+
+#[test]
+fn a_scrub_writes_nothing_while_the_profile_stays_in_the_detent_or_held_at_an_end() {
+    let mut s = Scrub::new(100.0, 0.0);
+    assert_eq!(s.to(104.0, true), None, "inside the detent the round stands");
+    assert!(s.to(400.0, false).is_some());
+    assert_eq!(s.to(450.0, false), None, "held at the top end");
+    assert_eq!(s.to(500.0, false), None);
+}
+
+#[test]
+fn a_popup_going_away_drops_its_panel_and_scrub_so_a_later_esc_cancels_as_usual() {
+    STATE.with_borrow_mut(|s| {
+        s.open = Some("tool:f1".into());
+        s.scrub = Some(Scrub::new(0.0, 0.0));
+    });
+    forget();
+    assert!(STATE.with_borrow(|s| s.scrub.is_none()));
     assert!(!close());
 }
