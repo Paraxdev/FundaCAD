@@ -272,3 +272,48 @@ fn a_revolve_keeps_its_areas_as_fc1_wrote_them() {
         add_revolve(&mut d, "sketch1", json!({"origin": [0, 0, 0], "dir": [0, 1, 0]}), &[[5.0, 1.0, 0.0]]).unwrap();
     assert_eq!(feature(&d, &id).unwrap()["regions"], json!([[5.0, 1.0, 0.0]]));
 }
+
+#[test]
+fn typing_a_line_length_moves_its_far_end_along_it() {
+    let mut e = editor();
+    e.entities = vec![json!({"type": "line", "id": "l1", "x1": 1, "y1": 1, "x2": 4, "y2": 5})];
+    e.resolve(false);
+    e.set_dim("entities.l1.length", 10.0).unwrap();
+    let (a, b) = e.solved.entities[0].as_line_seg().unwrap();
+    assert!((a.x - 1.0).abs() < 1e-6 && (b.x - 7.0).abs() < 1e-6 && (b.y - 9.0).abs() < 1e-6, "{a:?} {b:?}");
+}
+
+#[test]
+fn a_line_held_to_another_length_refuses_a_typed_one_rather_than_keeping_its_old_one() {
+    let mut e = editor();
+    e.entities = vec![
+        json!({"type": "line", "id": "l1", "x1": 0, "y1": 0, "x2": 3, "y2": 4}),
+        json!({"type": "line", "id": "l2", "x1": 0, "y1": 10, "x2": 5, "y2": 10}),
+    ];
+    e.constraints =
+        vec![json!({"type": "fix", "id": "f", "e": "l2"}), json!({"type": "equal", "id": "q", "l1": "l1", "l2": "l2"})];
+    e.resolve(false);
+    assert!(e.set_dim("entities.l1.length", 10.0).is_err());
+    assert_eq!(e.entities[0]["x2"].as_f64(), Some(3.0));
+}
+
+#[test]
+fn a_zero_length_line_takes_a_typed_length_along_x() {
+    let mut e = editor();
+    e.entities = vec![json!({"type": "line", "id": "l1", "x1": 2, "y1": 1, "x2": 2, "y2": 1})];
+    e.resolve(false);
+    e.set_dim("entities.l1.length", 5.0).unwrap();
+    let (a, b) = e.solved.entities[0].as_line_seg().unwrap();
+    assert!(((b.x - a.x).hypot(b.y - a.y) - 5.0).abs() < 1e-6, "{a:?} {b:?}");
+}
+
+#[test]
+fn a_line_with_a_parameter_end_refuses_a_typed_length() {
+    let mut e = editor();
+    e.params.insert("w".into(), 4.0);
+    e.entities = vec![json!({"type": "line", "id": "l1", "x1": 0, "y1": 0, "x2": "w", "y2": 0})];
+    e.resolve(false);
+    let err = e.set_dim("entities.l1.length", 10.0).unwrap_err();
+    assert!(err.contains('w'), "{err}");
+    assert_eq!(e.entities[0]["x2"], json!("w"));
+}

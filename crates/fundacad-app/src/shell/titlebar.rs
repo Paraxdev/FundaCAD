@@ -50,17 +50,7 @@ impl Shell {
                     .when(!can_redo, |d| d.opacity(0.5))
                     .on_click(|_, window, cx| crate::commands::run("redo", window, cx)),
             )
-            .child(
-                text(t, FS_MICRO)
-                    .font_weight(W_BOLD)
-                    // GPUI has no letter-spacing, the CSS .8px across five letters goes into the padding.
-                    .px(px(S_3 + 2.))
-                    .py(px(S_1))
-                    .rounded(px(R_SM))
-                    .bg(t.panel_2)
-                    .text_color(t.text_dim)
-                    .child(crate::i18n::t("shell.context.solid")),
-            )
+            .child(context_chip(t, crate::commands::mode(cx) == crate::commands::Mode::Sketch))
             .child(
                 text(t, FS_SMALL)
                     .id("doc-name")
@@ -76,6 +66,33 @@ impl Shell {
             )
             .child(div().flex_1())
             .children(self.workspace_segments(t, cx))
+    }
+}
+
+/// FundaCAD 1's context tab, "SKETCH" in the accent while a sketch is open and "SOLID" otherwise.
+fn context_chip(t: &Theme, sketching: bool) -> Stateful<Div> {
+    let chip = text(t, FS_MICRO)
+        .id("context-tab")
+        .font_weight(W_BOLD)
+        // GPUI has no letter-spacing, the CSS .8px across five letters goes into the padding.
+        .px(px(S_3 + 2.))
+        .py(px(S_1))
+        .rounded(px(R_SM))
+        .border_1();
+    if sketching {
+        chip.bg(t.accent_tint)
+            .border_color(t.accent)
+            .text_color(t.accent_hot)
+            .shadow(vec![BoxShadow {
+                color: t.accent_tint_2.into(),
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(1.),
+                inset: false,
+            }])
+            .child(crate::i18n::t("shell.context.sketch"))
+    } else {
+        chip.bg(t.panel_2).border_color(t.line).text_color(t.text_dim).child(crate::i18n::t("shell.context.solid"))
     }
 }
 
