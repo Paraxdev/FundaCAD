@@ -3638,5 +3638,9 @@
   "viewport.status.selected": "{what} gewählt",
   "viewport.status.triangles": "{n, plural, one {# Dreieck} other {# Dreiecke}}",
   "whatsNew.open": "Neuigkeiten",
-  "whatsNew.updated": "FundaCAD wurde aktualisiert."
+  "whatsNew.updated": "FundaCAD wurde aktualisiert.",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "Kurven oder Profil zum Mustern anklicken · Esc",
+  "sketch.pattern.picked": "{n} gewählt · weitere anklicken · dann den Startpunkt des Musters · Esc",
+  "sketch.pattern.pickedCentre": "{n} gewählt · weitere anklicken · dann den Mittelpunkt · Esc"
 }

@@ -3638,5 +3638,9 @@
   "viewport.status.selected": "{what} を選択中",
   "viewport.status.triangles": "{n, plural, other {# 個の三角形}}",
   "whatsNew.open": "新機能",
-  "whatsNew.updated": "FundaCAD を更新しました。"
+  "whatsNew.updated": "FundaCAD を更新しました。",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "パターン化する曲線またはプロファイルをクリック · Esc",
+  "sketch.pattern.picked": "{n} 個選択 · クリックで追加 · パターンの開始位置をクリック · Esc",
+  "sketch.pattern.pickedCentre": "{n} 個選択 · クリックで追加 · 中心をクリック · Esc"
 }
