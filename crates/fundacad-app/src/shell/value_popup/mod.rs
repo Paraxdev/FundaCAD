@@ -4,10 +4,12 @@
 //! A tool builds a `ValuePopup` each frame from its state, renders it with what OK and Cancel do, and passes its
 //! window's key presses to `key` first so Tab, Enter and Esc reach the popup wherever focus is.
 
+mod blend;
 mod host;
 pub mod room;
 pub(super) use host::install;
 pub use host::popup_type;
+pub(in crate::shell) use host::{keys_reach, popup_blend};
 pub mod tools;
 
 #[cfg(test)]

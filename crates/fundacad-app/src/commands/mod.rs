@@ -166,9 +166,26 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// For the window root's `on_action`.
+thread_local! {
+    static KEYED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the command running now came from its key, not a button, menu or palette row.
+pub fn keyed() -> bool {
+    KEYED.with(std::cell::Cell::get)
+}
+
+/// Runs `f` as a key's command, so `keyed` reads true inside it.
+pub fn as_keyed<R>(f: impl FnOnce() -> R) -> R {
+    let was = KEYED.with(|k| k.replace(true));
+    let out = f();
+    KEYED.with(|k| k.set(was));
+    out
+}
+
+/// For the window root's `on_action`, which only the key bindings dispatch.
 pub fn on_run(action: &Run, window: &mut Window, cx: &mut App) {
-    run(&action.0, window, cx);
+    as_keyed(|| run(&action.0, window, cx));
 }
 
 pub fn mode(cx: &App) -> Mode {

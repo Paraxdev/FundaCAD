@@ -200,7 +200,7 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     let f = features(doc).into_iter().find(|f| id_of(f) == id)?;
     let ty = type_of(f);
     let s = value.as_str().unwrap_or_default();
-    let mut patch: options::Patch = vec![(field.to_string(), Some(value.clone()))];
+    let mut patch: options::Patch = vec![(field.to_string(), (!value.is_null()).then(|| value.clone()))];
     if ty == "patternCircular" && field == "axis" {
         patch = options::pattern_axis_patch(s)?;
     }

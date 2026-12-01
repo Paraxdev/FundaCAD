@@ -24,6 +24,8 @@ pub struct Run {
     pub arm: Option<Target>,
     /// The fields a click or a panel filled during this run, as a mirror's plane that its default does not count for.
     pub picked: Vec<&'static str>,
+    /// What a Tab flip of a fillet or chamfer set aside, see `treatment::flip`.
+    pub aside: Option<Value>,
     /// The rollback marker arming found, put back when it disarms.
     held: Option<Option<Value>>,
     /// The feature as it stood when `offer` armed a pick it does not need, any other edit to it ends the pick.
@@ -63,7 +65,18 @@ fn restore(doc: &mut Doc, was: Option<Value>) {
 
 impl Run {
     pub fn new(before: Doc, title: String, label: String, feature: String, need: Vec<Target>) -> Self {
-        Run { before, title, label, feature, need, arm: None, picked: Vec::new(), held: None, offered: None }
+        Run {
+            before,
+            title,
+            label,
+            feature,
+            need,
+            arm: None,
+            picked: Vec::new(),
+            aside: None,
+            held: None,
+            offered: None,
+        }
     }
 
     pub fn set_arm(&mut self, doc: &mut Doc, arm: Option<Target>) {

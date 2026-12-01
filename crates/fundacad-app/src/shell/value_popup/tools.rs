@@ -7,6 +7,7 @@ mod gizmo_tests;
 
 use serde_json::{json, Value};
 
+use super::blend;
 use crate::i18n::{self, tr};
 use crate::selection::PickKind;
 use crate::tools::Target;
@@ -42,6 +43,10 @@ pub enum ChipSpec {
     Symmetric,
     /// Push/Pull's operation, FC1's MODES cycled by each press.
     Mode,
+    /// A fillet's section shape, FC1's profile chip.
+    Profile,
+    /// A fillet's continuity, FC1's G1 and G2 toggle with FundaCAD 2's G3.
+    Continuity,
     /// Move's Copy, on while the move leaves the originals in place.
     Copy,
 }
@@ -72,6 +77,8 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "patternCircular" => {
             (const { &[f("angle", Key("field.angle"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
         }
+        "fillet" => (const { &[f("radius", Letter("R"), None)] }, Some(ChipSpec::Profile)),
+        "chamfer" => (const { &[f("distance", Letter("D"), None)] }, None),
         // moveTool.ts: Move, Angle and Scale along the handle last grabbed, the Copy switch. Scale opens the same.
         "move" | "duplicate" => (
             const {
@@ -101,6 +108,14 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
     })
 }
 
+/// The switches after `spec`'s own, in order.
+pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
+    match ty {
+        "fillet" => &[ChipSpec::Continuity],
+        _ => &[],
+    }
+}
+
 fn ty(f: &Value) -> &str {
     f.get("type").and_then(Value::as_str).unwrap_or_default()
 }
@@ -126,6 +141,8 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             let mode = f.get("mode").and_then(Value::as_str).unwrap_or("auto");
             (mode_word(mode), mode != "auto")
         }
+        ChipSpec::Profile => blend::profile_face(f),
+        ChipSpec::Continuity => blend::continuity_face(f),
         ChipSpec::Copy => (i18n::t("field.copy"), ty(f) == "duplicate"),
     }
 }
@@ -139,6 +156,8 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> (&'static str, Value) {
             let at = MODES.iter().position(|m| *m == mode).unwrap_or(0);
             ("mode", json!(MODES[(at + 1) % MODES.len()]))
         }
+        ChipSpec::Profile => ("profile", blend::profile_press(f)),
+        ChipSpec::Continuity => ("continuity", blend::continuity_press(f)),
         ChipSpec::Copy => ("copy", json!(ty(f) != "duplicate")),
     }
 }
@@ -170,6 +189,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
+        ("fillet" | "chamfer", PickKind::Edge) => i18n::t("tool.fillet.pickEdgeEsc"),
         ("datumPlane", _) if f.get("offset").and_then(Value::as_f64).is_some_and(|o| o != 0.0) => {
             i18n::t("tool.datum.offsetFrom")
         }
@@ -238,6 +258,19 @@ fn value_line(f: &Value) -> Option<String> {
                 ("keys", "single".into()),
             ];
             i18n::t_with("tool.pattern.promptCircular", &args)
+        }
+        kind @ ("fillet" | "chamfer") => {
+            let profile = blend::prompt_profile(f);
+            let args: [(&str, i18n::Arg); 7] = [
+                ("kind", i18n::t(if kind == "fillet" { "tool.fillet" } else { "tool.chamfer" }).into()),
+                ("n", crate::tools::treatment::edge_count(f).into()),
+                ("field", crate::tools::treatment::size_field(kind).into()),
+                ("profile", if profile.is_some() { "yes" } else { "no" }.into()),
+                ("value", profile.unwrap_or_default().into()),
+                ("param", "no".into()),
+                ("name", "".into()),
+            ];
+            i18n::t_with("tool.fillet.popup", &args)
         }
         _ => return None,
     })
