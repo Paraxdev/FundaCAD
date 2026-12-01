@@ -27,3 +27,15 @@ fn a_segment_can_be_disabled() {
     assert_eq!(seg.disabled(true).off, vec![true, true]);
     assert_eq!(seg_look(&theme(NOIR_ID), Status::DISABLED).opacity, DISABLED);
 }
+
+#[test]
+fn larger_click_targets_grow_the_pref_controls() {
+    let mut t = theme(NOIR_ID);
+    t.hit_min = HIT_MIN_LARGE;
+    assert_eq!(seg_look(&t, Status::REST).h, Some(HIT_MIN_LARGE));
+    assert_eq!(crate::ui::select::look(&t, true, Status::REST).h, Some(HIT_MIN_LARGE));
+    let b =
+        crate::ui::button::look(&t, crate::ui::button::Variant::Secondary, crate::ui::button::Size::Pref, Status::REST);
+    assert_eq!(b.h, Some(HIT_MIN_LARGE));
+    assert_eq!(crate::ui::key_chip::sc_key_look(&t, false, Status::REST).h, Some(HIT_MIN_LARGE));
+}

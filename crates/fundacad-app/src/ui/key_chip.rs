@@ -56,7 +56,7 @@ pub fn sc_kbd_look(t: &Theme) -> Look {
 /// `.sc-key`, a shortcut to press and rebind: `.unset` mutes it, on is `.capturing`.
 pub fn sc_key_look(t: &Theme, unset: bool, s: Status) -> Look {
     let mut l = sc_kbd_look(t);
-    l.h = Some(SC_KEY_H);
+    l.h = Some(t.hit(SC_KEY_H));
     l.pad = Pad::yx(0., S_2);
     l.edge = lerp(lerp(t.line_strong, t.accent, s.hot()), t.accent, s.on);
     l.bg = lerp(t.bg, t.accent_tint, s.on);

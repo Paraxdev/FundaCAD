@@ -57,7 +57,7 @@ pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     };
     if kind == Kind::Pref {
         l.w = Some(PREF_NUMBER_W);
-        l.h = Some(PREF_CONTROL);
+        l.h = Some(t.hit(PREF_CONTROL));
         l.pad = Pad::yx(0., S_3);
     }
     let focus = if s.focus { 1. } else { 0. };

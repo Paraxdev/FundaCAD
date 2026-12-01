@@ -56,7 +56,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     l.pad = Pad::yx(S_3, S_4);
     if size == Size::Pref {
         l.pad = Pad::yx(0., S_4);
-        l.h = Some(PREF_CONTROL);
+        l.h = Some(t.hit(PREF_CONTROL));
         l.text = FS_13;
     }
     match v {

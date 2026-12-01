@@ -127,7 +127,7 @@ impl RenderOnce for Checkbox {
 pub fn seg_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.min_w = Some(SEG_MIN_W);
-    l.h = Some(PREF_CONTROL);
+    l.h = Some(t.hit(PREF_CONTROL));
     l.pad = Pad::yx(0., S_3);
     l.text = FS_13;
     l.bg = lerp(lerp(Rgb::TRANSPARENT, t.raised, s.hot()), t.accent_tint_2, s.on);

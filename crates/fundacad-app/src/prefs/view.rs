@@ -175,7 +175,9 @@ impl PrefsWindow {
         let m = k.modifiers;
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
-            close(window, cx);
+            if !crate::ui::select::close_open(cx) {
+                close(window, cx);
+            }
         }
     }
 
