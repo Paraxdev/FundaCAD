@@ -633,6 +633,7 @@
   "files.unreadable.versionDamaged": "su versión de formato está dañada",
   "files.writeFailed": "No se pudo escribir {path}: {error}",
   "fillet.addEdge": "Añadir arista",
+  "fillet.addPrompt": "Haga clic en una arista de la vista para añadirla al {kind, select, chamfer {chaflán} other {redondeo}}",
   "fillet.includeTangent": "Incluir aristas tangentes",
   "fillet.profile.chipTip": "{name}. Arrastre hacia los lados o desplácese para cambiar, haga clic para ver los ajustes predefinidos",
   "fillet.profile.endChord": "cuerda",

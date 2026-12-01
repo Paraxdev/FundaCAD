@@ -78,7 +78,7 @@ pub use gesture::CanvasGesture;
 pub use issues::FeatureIssue;
 use motion::ease;
 use pick::Hit;
-pub use popup_spot::PopupCommit;
+pub use popup_spot::{fit_x, PopupCommit};
 pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};
@@ -327,6 +327,7 @@ impl Viewport {
         self.blend_drop();
         self.hover = None;
         self.tool = None;
+        self.move_forget_entered();
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;
         self.picking = Default::default();
@@ -487,6 +488,7 @@ impl Viewport {
         // Undo during a tool cancels it, redo has nothing to bring back yet.
         if self.tool.is_some() {
             if undo {
+                self.move_forget_entered();
                 self.finish(false, cx);
             }
             return;
@@ -569,6 +571,7 @@ impl Viewport {
         }
         self.picking.rescan(&self.scene);
         self.area_rescan();
+        self.blend_ghosts_rescan();
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {

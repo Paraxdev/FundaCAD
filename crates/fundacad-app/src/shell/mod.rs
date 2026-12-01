@@ -300,10 +300,16 @@ impl Render for Shell {
             .gap(gap)
             .child(
                 div()
+                    .relative()
                     .h_full()
                     .flex()
                     .flex_col()
                     .gap(gap)
+                    .child(
+                        canvas(|b, _, _| value_popup::room::set_panel_right(b.right().as_f32()), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
                     .child(self.items_card(t, window, cx))
                     .children(self.tool_card(t, window, cx))
                     .children(self.mirror_card(t, cx))
@@ -328,6 +334,11 @@ impl Render for Shell {
                 div()
                     .relative()
                     .child(self.view_controls(t, cx))
+                    .child(
+                        canvas(|b, _, _| value_popup::room::set_rail_left(b.origin.x.as_f32()), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
                     .child(
                         div()
                             .absolute()

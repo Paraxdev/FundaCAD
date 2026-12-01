@@ -108,6 +108,24 @@ pub fn face_centre(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
         .map(|(_, at, n)| (at, n))
 }
 
+/// The popup's left edge: `dx` right of the model point, else as far to its left, so a gizmo near the view controls
+/// keeps the box clear of both, else against `left` while it still ends short of the point, else pushed in against
+/// `right`. Never left of `left`.
+pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
+    let x = anchor + dx;
+    if x + w <= right {
+        return x;
+    }
+    let flipped = anchor - dx - w;
+    if flipped >= left {
+        flipped
+    } else if left + w <= anchor {
+        left
+    } else {
+        (right - w).max(left)
+    }
+}
+
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
 const CLICK_COMMITS: [&str; 11] = [
@@ -157,12 +175,21 @@ impl Viewport {
 
     /// The window point the running tool's popup puts its top left at, None when the tool has no model point yet.
     pub fn popup_spot(&self) -> Option<Point<Pixels>> {
+        let (s, [dx, dy]) = self.popup_anchor()?;
+        Some(point(s.x + px(dx), s.y + px(dy)))
+    }
+
+    /// The model point's window x and how far right of it the popup starts, for the shell to flip it left of the
+    /// point when the view controls are in the way.
+    pub fn popup_beside(&self) -> Option<(f32, f32, f32)> {
+        self.popup_anchor().map(|(s, [dx, _])| (s.x.as_f32(), dx, self.bounds.origin.x.as_f32()))
+    }
+
+    fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {
         let run = self.running()?;
         let f = tools::feature(self.doc()?, &run.feature)?;
         let shown = self.shown_bodies();
-        let (at, [dx, dy]) =
-            model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
-        let s = self.to_screen(at)?;
-        Some(point(s.x + px(dx), s.y + px(dy)))
+        let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
+        Some((self.to_screen(at)?, offset))
     }
 }

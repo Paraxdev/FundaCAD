@@ -6,7 +6,7 @@ use gpui::{
     div, point, px, rgb, AnyElement, App, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder, Styled, Window,
 };
 
-use super::{feel, parts, Handle, AXES};
+use super::{feel, parts, Handle};
 use crate::viewport::Viewport;
 
 const WHITE: u32 = 0xffffff;
@@ -72,6 +72,14 @@ impl Viewport {
             Handle::Push(_) => 5,
         };
         shapes.sort_by_key(|(h, _)| order(h));
+        if kind == super::Kind::Datum && grabbed.is_none() {
+            if let Some(c) = self.to_screen(at).map(|s| Vec2::new(s.x.as_f32(), s.y.as_f32())) {
+                let rim: Vec<Vec2> = (0..=128)
+                    .map(|i| c + Vec2::from_angle(i as f32 / 128.0 * std::f32::consts::TAU) * super::datum::RIM_PX)
+                    .collect();
+                shape(window, &rim, Some((1.0, 0.0)), Hsla::from(rgb(WHITE)).opacity(super::datum::RIM_OPACITY));
+            }
+        }
         for (h, line) in &shapes {
             let on = lit == Some(*h);
             match (*h, line.as_slice()) {
@@ -147,7 +155,7 @@ impl Viewport {
         let Some(d) = &self.gizmo.drag else { return };
         let Handle::Ring(k) = d.handle else { return };
         let Some(wpp) = self.world_per_px(d.at) else { return };
-        let (u, v) = dial_frame(AXES[k]);
+        let (u, v) = dial_frame(d.axis);
         let r = feel::DIAL_RADIUS * wpp;
         let at_deg = |deg: f64, out: f32| {
             let a = deg.to_radians() as f32;
@@ -183,9 +191,9 @@ impl Viewport {
     pub(in crate::viewport) fn gizmo_layer(&self, cx: &App) -> Option<AnyElement> {
         use crate::theme::ActiveTheme;
         let d = self.gizmo.drag.as_ref()?;
-        let Handle::Ring(k) = d.handle else { return None };
+        let Handle::Ring(_) = d.handle else { return None };
         let wpp = self.world_per_px(d.at)?;
-        let (u, v) = dial_frame(AXES[k]);
+        let (u, v) = dial_frame(d.axis);
         let a = (d.first + d.turned).to_radians() as f32;
         let p =
             self.to_screen(d.at + (u * a.cos() + v * a.sin()) * (feel::DIAL_RADIUS + feel::DIAL_LABEL_OUT) * wpp)?;
