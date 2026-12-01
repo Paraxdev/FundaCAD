@@ -45,12 +45,13 @@ pub struct Popover {
     kind: Kind,
     at: Option<Point<Pixels>>,
     min_w: Option<f32>,
+    solid: bool,
     children: Vec<AnyElement>,
 }
 
 impl Popover {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Popover { id: id.into(), kind: Kind::Plain, at: None, min_w: None, children: vec![] }
+        Popover { id: id.into(), kind: Kind::Plain, at: None, min_w: None, solid: false, children: vec![] }
     }
     pub fn kind(mut self, k: Kind) -> Self {
         self.kind = k;
@@ -58,6 +59,11 @@ impl Popover {
     }
     pub fn at(mut self, p: Point<Pixels>) -> Self {
         self.at = Some(p);
+        self
+    }
+    /// Fully opaque, for a form that has to hide the floating cards under it as FC1's fixed tool panels do.
+    pub fn solid(mut self) -> Self {
+        self.solid = true;
         self
     }
     /// `minWidth`, a Select passes its trigger's width.
@@ -79,6 +85,9 @@ impl RenderOnce for Popover {
         let mut l = look(&t, self.kind);
         if let Some(w) = self.min_w {
             l.min_w = Some(l.min_w.unwrap_or(0.).max(w));
+        }
+        if self.solid {
+            l.bg = crate::motion::layer(l.bg, t.panel);
         }
         let mut card = l.apply(div().id(self.id.clone()));
         if self.kind == Kind::Select {

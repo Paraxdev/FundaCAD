@@ -385,7 +385,7 @@ impl Viewport {
         }
         let body = self.text_panel(window, cx)?;
         let at = self.sketch_text.form.as_ref()?.at;
-        Some(Popover::new("text-panel").at(at).child(body).into_any_element())
+        Some(Popover::new("text-panel").at(at).solid().child(body).into_any_element())
     }
 
     fn text_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
