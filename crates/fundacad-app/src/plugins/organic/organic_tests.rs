@@ -223,8 +223,10 @@ fn every_node_gets_nine_rows_with_the_geometrys_rules() {
     assert!(value_problem("R", (k.rule)("nodes.n2.sy"), 0.).is_some());
     assert!(value_problem("X", (k.rule)("nodes.n2.y"), -3.).is_none());
     assert!(value_problem("B", (k.rule)("blend"), -1.).is_some());
-    assert_eq!((k.absent)("nodes.n9.sz"), Some(5.));
-    assert_eq!((k.absent)("nodes.n9.rx"), Some(0.));
+    assert_eq!((k.absent)("nodes.n9.sz"), None);
+    assert_eq!((k.absent)("blend"), Some(0.));
+    assert_eq!(radii(&json!({"sx": 8})), [8.; 3]);
+    assert_eq!(radii(&json!({})), [5.; 3]);
 }
 
 #[test]
@@ -240,4 +242,13 @@ fn an_arrow_is_hit_along_its_shaft_but_not_at_the_dot() {
 #[test]
 fn new_nodes_link_on_by_default() {
     assert!(Session::default().link_new);
+}
+
+#[test]
+fn a_long_press_on_empty_space_places_nothing() {
+    let mut s = Session::new();
+    s.press(Vec2::ZERO, None, None, false, false);
+    assert_eq!(s.moved(Vec2::new(50., 0.)), None);
+    assert_eq!(s.moved(Vec2::ZERO), None);
+    assert_eq!(s.release(), None);
 }

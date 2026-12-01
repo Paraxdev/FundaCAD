@@ -104,16 +104,33 @@ enum Moving {
 pub struct Nodes {
     pub session: RefCell<Session>,
     moving: RefCell<Option<Moving>>,
+    /// The feature this tool's own run works on, so a run another route starts on a node body is left alone.
+    run: RefCell<Option<String>>,
 }
 
 impl Nodes {
+    /// A fresh run of the tool on `id`, picking nothing.
+    pub fn started(&self, id: Option<String>) {
+        *self.run.borrow_mut() = id;
+        self.reset();
+    }
+
+    /// The running tool's node body, as its id and values, its pick dropped when that node is gone.
+    pub fn running(&self, v: &Viewport) -> Option<(String, Map<String, Value>)> {
+        let (fid, f) = running(v).filter(|(fid, _)| self.run.borrow().as_deref() == Some(fid.as_str()))?;
+        let mut s = self.session.borrow_mut();
+        if s.selected.as_deref().is_some_and(|id| form::node(&f, id).is_none()) {
+            s.selected = None;
+        }
+        Some((fid, f))
+    }
+
     fn reset(&self) {
         let mut s = self.session.borrow_mut();
-        if s.selected.is_some() || s.pressed_at().is_some() {
-            let link_new = s.link_new;
-            *s = Session::new();
-            s.link_new = link_new;
-        }
+        let link_new = s.link_new;
+        *s = Session::new();
+        s.link_new = link_new;
+        drop(s);
         self.moving.borrow_mut().take();
     }
 
@@ -178,10 +195,7 @@ impl Nodes {
         let (o, d) = ray(v, at);
         let view = d3(v.look_dir());
         let (normal, through) = session::place_plane(view, picked, d3(v.orbit_target()));
-        session::plane_hit(o, d, normal, through).or_else(|| {
-            let (normal, through) = session::place_plane(view, None, d3(v.orbit_target()));
-            session::plane_hit(o, d, normal, through)
-        })
+        session::plane_hit(o, d, normal, through).or_else(|| session::plane_hit(o, d, view, d3(v.orbit_target())))
     }
 
     fn click(
@@ -193,27 +207,27 @@ impl Nodes {
         mut f: Map<String, Value>,
         cx: &mut Context<Viewport>,
     ) {
-        let mut s = self.session.borrow_mut();
-        match click {
-            Click::Select(id) => s.selected = Some(id),
+        let picked = match click {
+            Click::Select(id) => id,
             Click::Link(from, to) => {
                 form::link_nodes(&mut f, &from, &to);
-                s.selected = Some(to);
                 put(v, fid.to_owned(), f, cx);
+                to
             }
             Click::Place { like, from } => {
                 let picked = like.as_deref().and_then(|l| form::node(&f, l)).map(form::centre);
                 let Some(p) = Self::place_point(v, at, picked) else { return };
                 let size = form::round_size(f64::from(v.world_per_px_at(p.as_vec3())) * 30.);
                 let id = form::add_node(&mut f, p, like.as_deref(), size, from.as_deref());
-                s.selected = Some(id);
                 put(v, fid.to_owned(), f, cx);
+                id
             }
-        }
+        };
+        self.session.borrow_mut().selected = Some(picked);
     }
 
     pub fn remove_node(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) {
-        let Some((fid, mut f)) = running(v) else { return };
+        let Some((fid, mut f)) = self.running(v) else { return };
         form::remove_node(&mut f, id);
         let mut s = self.session.borrow_mut();
         if s.selected.as_deref() == Some(id) {
@@ -224,7 +238,7 @@ impl Nodes {
     }
 
     pub fn remove_chain(&self, index: usize, v: &mut Viewport, cx: &mut Context<Viewport>) {
-        let Some((fid, mut f)) = running(v) else { return };
+        let Some((fid, mut f)) = self.running(v) else { return };
         form::remove_chain(&mut f, index);
         put(v, fid, f, cx);
     }
@@ -232,8 +246,7 @@ impl Nodes {
 
 impl ViewHook for Nodes {
     fn pointer(&self, e: Pointer, at: Point<Pixels>, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
-        let Some((fid, f)) = running(v) else {
-            self.reset();
+        let Some((fid, f)) = self.running(v) else {
             return false;
         };
         let at = v2(at);
@@ -250,7 +263,7 @@ impl ViewHook for Nodes {
                 match drag {
                     Some(Drag::Begin(g)) => {
                         self.begin(g, v, &fid, f, cx);
-                        if let Some((fid, f)) = running(v) {
+                        if let Some((fid, f)) = self.running(v) {
                             self.drag_to(at, v, &fid, f, cx);
                         }
                     }
@@ -275,7 +288,7 @@ impl ViewHook for Nodes {
     }
 
     fn paint(&self, v: &Viewport, window: &mut Window) {
-        let Some((_, f)) = running(v) else { return };
+        let Some((_, f)) = self.running(v) else { return };
         let selected = self.session.borrow().selected.clone();
         let at = |p: DVec3| v.window_point(p.as_vec3());
         let line = |pts: &[Point<Pixels>], w: f32, dash: bool, color: Hsla, window: &mut Window| {
@@ -341,7 +354,7 @@ impl ViewHook for Nodes {
     }
 
     fn layer(&self, v: &Viewport) -> Option<AnyElement> {
-        let (_, f) = running(v)?;
+        let (_, f) = self.running(v)?;
         let id = self.session.borrow().selected.clone()?;
         let n = form::node(&f, &id)?;
         let p = v.window_point(form::centre(n).as_vec3())? - v.view_origin();
@@ -398,7 +411,7 @@ impl Render for Panel {
         if !crate::plugins::enabled(cx, super::ID) {
             return div().into_any_element();
         }
-        let Some((_, f)) = running(self.viewport.read(cx)) else { return div().into_any_element() };
+        let Some((_, f)) = self.nodes.running(self.viewport.read(cx)) else { return div().into_any_element() };
         let t = cx.theme().clone();
         let t = &t;
         let selected = self.nodes.session.borrow().selected.clone();
@@ -495,8 +508,8 @@ impl Render for Panel {
                 .gap(px(S_2))
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
-                    let mut s = toggle.session.borrow_mut();
-                    s.link_new = !s.link_new;
+                    let on = !toggle.session.borrow().link_new;
+                    toggle.session.borrow_mut().link_new = on;
                     vt.update(cx, |_, cx| cx.notify());
                 })
                 .child(

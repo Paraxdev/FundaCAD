@@ -61,7 +61,8 @@ pub fn centre(n: &Value) -> DVec3 {
 }
 
 pub fn radii(n: &Value) -> [f64; 3] {
-    ["sx", "sy", "sz"].map(|k| num_of(n.get(k), 5.))
+    let sx = num_of(n.get("sx"), 5.);
+    [sx, num_of(n.get("sy"), sx), num_of(n.get("sz"), sx)]
 }
 
 /// The first `n<k>` id no node has.
