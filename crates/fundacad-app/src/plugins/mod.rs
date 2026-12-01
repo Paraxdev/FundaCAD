@@ -316,6 +316,11 @@ pub fn body_menu(cx: &mut App, doc: &Doc, owners: &[String]) -> Vec<MenuRow> {
 
 /// Finds the plugins, settles what is on, tells the engine and installs every native one.
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    if crate::safe_mode::active().is_some() {
+        cx.set_global(Host::default());
+        manager::install(window, cx);
+        return;
+    }
     let natives: Vec<&str> = NATIVES.iter().map(|n| n.manifest).collect();
     let found = discover(&roots(), &natives);
     let disabled: Vec<String> = crate::settings::get(cx, DISABLED_KEY).unwrap_or_default();
@@ -342,6 +347,10 @@ pub fn views(cx: &App) -> Vec<AnyView> {
 
 /// Points a release engine at the user's plugins when nothing else names a folder, as the debug one reads the checkout.
 pub fn worker(cmd: WorkerCommand) -> WorkerCommand {
+    if crate::safe_mode::active().is_some() {
+        // Empty rather than unset: one inherited from the shell would load them.
+        return cmd.env(PLUGIN_DIR_ENV, "");
+    }
     if std::env::var_os(PLUGIN_DIR_ENV).is_some_and(|d| !d.is_empty()) {
         return cmd;
     }

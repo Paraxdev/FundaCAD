@@ -23,7 +23,7 @@ impl std::fmt::Debug for Keys {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct WebRequest {
     pub method: String,
     pub url: String,
@@ -32,6 +32,25 @@ pub struct WebRequest {
     /// Stream the reply into this plugin's downloads under this name.
     pub save_as: Option<String>,
     pub timeout_ms: u64,
+}
+
+/// The Authorization header holds the access key and a signature, so it never prints.
+impl std::fmt::Debug for WebRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let headers: Vec<(&str, &str)> = self
+            .headers
+            .iter()
+            .map(|(k, v)| (k.as_str(), if k.eq_ignore_ascii_case("authorization") { "(hidden)" } else { v.as_str() }))
+            .collect();
+        f.debug_struct("WebRequest")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &headers)
+            .field("body", &self.body)
+            .field("save_as", &self.save_as)
+            .field("timeout_ms", &self.timeout_ms)
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

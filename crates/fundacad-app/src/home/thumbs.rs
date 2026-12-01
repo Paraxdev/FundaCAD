@@ -40,7 +40,7 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
 }
 
 pub fn dir() -> Option<PathBuf> {
-    crate::settings::config_dir().map(|d| d.join("thumbs"))
+    crate::settings::user_dir().map(|d| d.join("thumbs"))
 }
 
 /// The path as the recent files store it, so `C:/a.funda` and `C:\a.funda` share one picture.

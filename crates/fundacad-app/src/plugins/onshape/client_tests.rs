@@ -112,3 +112,15 @@ fn locations_join_as_a_browser_joins_them() {
     assert_eq!(join_location(base, "//evil.example/p"), "https://evil.example/p");
     assert_eq!(host_of("https://cad.onshape.com/api"), "cad.onshape.com");
 }
+
+#[test]
+fn a_request_never_prints_its_authorization() {
+    let req = WebRequest {
+        url: "https://cad.onshape.com/api/x".into(),
+        headers: vec![("Authorization".into(), "On not-a-real-key:HmacSHA256:sig".into())],
+        ..Default::default()
+    };
+    let shown = format!("{req:?}");
+    assert!(!shown.contains("not-a-real-key"), "{shown}");
+    assert!(shown.contains("cad.onshape.com"));
+}

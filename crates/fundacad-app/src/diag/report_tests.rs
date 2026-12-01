@@ -33,7 +33,7 @@ fn a_report_holds_the_description_and_the_whole_log() {
     let r = build(&input(Some("one\ntwo\n")), REPORT_CAP);
     assert!(!r.log_cut);
     assert!(r.text.starts_with(
-        "FundaCAD problem report (format 2)\nversion: 2.0.0\nsystem: windows x86_64\n\nThe fillet failed"
+        "FundaCAD problem report (format 2)\nversion: 2.0.0\nsystem: windows x86_64\nsafe mode: off\n\nThe fillet failed"
     ));
     assert!(r.text.ends_with("app log (the end, user names hidden):\none\ntwo"), "{}", r.text);
 }
