@@ -10,7 +10,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
 <p align="center">
   <a href="https://github.com/Paraxdev/fundacad/releases/tag/beta"><img alt="Download the beta" src="https://img.shields.io/badge/download-beta-2f6fed"></a>
   <a href="https://github.com/Paraxdev/fundacad/releases/tag/development"><img alt="Download the development build" src="https://img.shields.io/badge/bleeding%20edge-development-8a8a8a"></a>
-  <a href="https://github.com/Paraxdev/fundacad/releases/tag/v2-preview"><img alt="FundaCAD 2 preview, unfinished" src="https://img.shields.io/badge/FundaCAD%202%20preview-unfinished%20WIP-d62d20"></a>
+  <a href="https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental"><img alt="FundaCAD 2 experimental, unfinished" src="https://img.shields.io/badge/FundaCAD%202%20experimental-unfinished%20WIP-d62d20"></a>
   <a href="https://fundacad.dev/"><img alt="Read the manual" src="https://img.shields.io/badge/docs-manual-2f6fed"></a>
   <a href="LICENSE"><img alt="Licence AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
   <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
@@ -24,7 +24,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
 > FundaCAD is in the middle of a major rewrite. Until it lands, updates to the beta may stall.
 
 > [!CAUTION]
-> **FundaCAD 2 is unfinished work in progress.** Its [rolling preview](https://github.com/Paraxdev/fundacad/releases/tag/v2-preview) is rebuilt from `dev` and has missing or broken features, and parts saved in it may not open in later builds. Keep backups, FundaCAD 1 stays the supported release.
+> **FundaCAD 2 is unfinished work in progress.** Its temporary [experimental build](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental) is rebuilt from `dev` and has missing or broken features, and parts saved in it may not open in later builds. Keep backups, FundaCAD 1 stays the supported release.
 
 ## Download
 
