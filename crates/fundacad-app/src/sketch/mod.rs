@@ -237,6 +237,8 @@ pub struct Editor {
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
+    /// The Dimension menu's Radius or Diameter choice for the circles and arcs it dimensions next.
+    pub dim_round: Option<&'static str>,
     /// Fillet's two lines, waiting for the radius.
     pub fillet: Option<(String, String)>,
     pub mirror: Option<tools::Mirror>,
@@ -384,6 +386,7 @@ impl Editor {
             entry: None,
             offset: None,
             offset_chain: true,
+            dim_round: None,
             fillet: None,
             mirror: None,
             hot: None,
@@ -473,6 +476,7 @@ impl Editor {
     pub fn set_tool(&mut self, tool: Tool) -> Option<String> {
         if tool != self.tool {
             self.tangent_arc = false;
+            self.dim_round = None;
         }
         self.tool = tool;
         self.clicks.clear();
@@ -797,6 +801,13 @@ impl Editor {
         let e = self.solved.entities.iter().find(|e| e.id() == base)?.clone();
         let dim_id = fresh_id("d", &self.taken());
         let mut c = match &e {
+            Entity::Circle { .. } | Entity::Arc { .. } if self.dim_round.is_some() => {
+                let r = e.as_round()?.1;
+                match self.dim_round {
+                    Some("radius") => json!({"type": "radius", "id": dim_id, "e": id, "value": r3(r)}),
+                    _ => json!({"type": "diameter", "id": dim_id, "circle": id, "value": r3(r * 2.0)}),
+                }
+            }
             Entity::Circle { radius, .. } => {
                 json!({"type": "diameter", "id": dim_id, "circle": id, "value": r3(radius * 2.0)})
             }

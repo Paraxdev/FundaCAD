@@ -159,9 +159,31 @@ fn other_tools_give_no_menu_and_dimension_offers_driven() {
     e.arm(Tool::Line);
     assert!(e.menu(Some(p(10.0, 0.0)), TOL).is_empty());
     e.arm(Tool::Dimension);
-    assert_eq!(e.menu(None, TOL), [Entry::Driven(false)]);
+    let rows = |on: bool| {
+        [Entry::DimRound("radius", false), Entry::DimRound("diameter", false), Entry::Separator, Entry::Driven(on)]
+    };
+    assert_eq!(e.menu(None, TOL), rows(false));
     e.reference = true;
-    assert_eq!(e.menu(None, TOL), [Entry::Driven(true)]);
+    assert_eq!(e.menu(None, TOL), rows(true));
+}
+
+#[test]
+fn the_dimension_menu_picks_radius_or_diameter_for_the_next_round() {
+    let mut e = editor(shapes());
+    e.arm(Tool::Dimension);
+    e.menu_run(&Entry::DimRound("radius", false));
+    assert_eq!(e.menu(None, TOL)[0], Entry::DimRound("radius", true));
+    e.click(p(45.0, 0.0), 1.0);
+    assert_eq!(e.constraints.last().unwrap()["type"], "radius");
+    e.menu_run(&Entry::DimRound("diameter", false));
+    e.click(p(85.0, 5.0), 1.0);
+    let last = e.constraints.last().unwrap();
+    assert_eq!((last["type"].as_str(), last["circle"].as_str()), (Some("diameter"), Some("a1")));
+    e.menu_run(&Entry::DimRound("diameter", true));
+    assert_eq!(e.dim_round, None);
+    e.arm(Tool::Select);
+    e.arm(Tool::Dimension);
+    assert_eq!(e.dim_round, None);
 }
 
 #[test]

@@ -26,6 +26,8 @@ pub enum Entry {
         label: &'static str,
     },
     Radius,
+    /// The Dimension tool's Radius or Diameter choice, checked when chosen.
+    DimRound(&'static str, bool),
     /// A pair constraint on a multi-selection.
     Pair(super::pairs::Pair),
     Construction(bool),
@@ -54,6 +56,7 @@ impl Entry {
             Entry::Rule(kind) => t(super::rules::label(kind)),
             Entry::Fix { label, .. } => t(&format!("sketch.constraint.{label}")),
             Entry::Radius => t("sketch.menu.radius"),
+            Entry::DimRound(kind, _) => t(&format!("sketch.constraint.{kind}")),
             Entry::Pair(p) => t(&format!("sketch.constraint.{}", p.label)),
             Entry::Construction(_) => t("sketchPalette.toggle.construction"),
             Entry::Delete(n) => tr!("sketch.menu.delete", n = *n),
@@ -82,7 +85,7 @@ impl Entry {
 
     pub fn checked(&self) -> Option<bool> {
         match self {
-            Entry::Construction(on) | Entry::Driven(on) | Entry::Chain(on) => Some(*on),
+            Entry::Construction(on) | Entry::Driven(on) | Entry::Chain(on) | Entry::DimRound(_, on) => Some(*on),
             _ => None,
         }
     }
@@ -104,7 +107,12 @@ impl Editor {
     pub fn menu(&mut self, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
         match self.tool {
             Tool::Offset => self.offset_menu(),
-            Tool::Dimension => vec![Entry::Driven(self.reference)],
+            Tool::Dimension => vec![
+                Entry::DimRound("radius", self.dim_round == Some("radius")),
+                Entry::DimRound("diameter", self.dim_round == Some("diameter")),
+                Entry::Separator,
+                Entry::Driven(self.reference),
+            ],
             Tool::Select => self.select_menu(at, tol),
             _ => Vec::new(),
         }
@@ -237,6 +245,10 @@ impl Editor {
             }
             Entry::Rule(kind) => self.constrain(kind),
             Entry::Pair(p) => Some(self.apply_pair(p)),
+            Entry::DimRound(kind, on) => {
+                self.dim_round = (!on).then_some(*kind);
+                None
+            }
             Entry::Fix { p, .. } => Some(self.add_pick(json!({"type": "fix", "e": base(sel.as_deref()?), "p": p}))),
             Entry::Radius => {
                 let id = sel?;
