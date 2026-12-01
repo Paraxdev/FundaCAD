@@ -38,7 +38,7 @@ fn the_continuity_toggle_walks_g1_g2_and_g3_lit_off_g1() {
     assert_eq!(chip_face(ChipSpec::Continuity, &f), ("G1".to_string(), false));
     assert_eq!(chip_press(ChipSpec::Continuity, &f), ("continuity", json!("G2")));
     assert_eq!(chip_press(ChipSpec::Continuity, &json!({"continuity": "G2"})).1, json!("G3"));
-    assert_eq!(chip_press(ChipSpec::Continuity, &json!({"continuity": "G3"})).1, json!("G1"));
+    assert_eq!(chip_press(ChipSpec::Continuity, &json!({"continuity": "G3"})).1, json!(null));
     assert_eq!(chip_face(ChipSpec::Continuity, &json!({"continuity": "G3"})), ("G3".to_string(), true));
 }
 
