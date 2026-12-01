@@ -118,3 +118,30 @@ fn a_depth_behind_the_eye_is_refused() {
     assert!(!Motion::default().reseat_on(&mut c, behind));
     assert_eq!(c, before);
 }
+
+#[test]
+fn a_reseat_under_a_held_orbit_a_view_step_turned_keeps_every_frame_of_it() {
+    let c = cam();
+    let pivot = Vec3::new(3.0, -1.0, 0.0);
+    let turned = Camera { yaw: c.yaw + 0.6, pitch: c.pitch - 0.2, ..c.clone() };
+    let held = |m: &mut Motion| {
+        m.orbit_about(&c, pivot, Vec2::new(60.0, 25.0), 600.0);
+        m.turned(&c, &turned, Some(pivot));
+    };
+    let (mut with, mut without) = (Motion::default(), Motion::default());
+    held(&mut with);
+    held(&mut without);
+    eases_alike(with, without, &turned);
+}
+
+#[test]
+fn a_shifted_seat_keeps_the_eye_and_a_clamped_distance_takes_the_rest_of_the_step() {
+    let mut c = cam();
+    let eye = c.eye();
+    super::super::reseat::shift_seat(&mut c, -30.0, -30.0);
+    assert!(c.eye().abs_diff_eq(eye, 1e-3) && (c.distance - 50.0).abs() < 1e-4);
+    let mut c = cam();
+    super::super::reseat::shift_seat(&mut c, -200.0, -200.0);
+    assert!(c.eye().abs_diff_eq(eye, 1e-2), "{} vs {eye}", c.eye());
+    assert!(c.distance > 0.0 && c.distance < 1.0);
+}
