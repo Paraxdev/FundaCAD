@@ -36,7 +36,6 @@ pub fn popup_type(f: &Value) -> Option<&str> {
 
 impl Shell {
     /// The running tool's popup, None while it still waits for what it acts on or takes the docked card.
-    #[allow(dead_code, reason = "fc2/gizmo-popup and fc2/fillet-tool build on it")]
     pub(in crate::shell) fn tool_popup(&self, cx: &mut Context<Self>) -> Option<ValuePopup> {
         self.popup_parts(cx).map(|(p, _)| p)
     }
@@ -253,7 +252,7 @@ pub(in crate::shell) fn popup_blend(s: &Shell, cx: &App) -> bool {
 
 /// Whether a key reaches the popup: always from its own field, else only while no dialog, menu or other field is
 /// typed in, those keep their own Tab, Enter and Esc.
-pub(super) fn keys_reach(held: bool, stack: &[KeyContext]) -> bool {
+pub(in crate::shell) fn keys_reach(held: bool, stack: &[KeyContext]) -> bool {
     held || !crate::shell::tool_card::typed_elsewhere(stack)
 }
 
