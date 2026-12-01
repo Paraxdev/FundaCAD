@@ -1,0 +1,79 @@
+use glam::DVec2;
+use serde_json::{json, Map, Value};
+
+use super::dims::{dims, feature_dims, Dim, Look};
+use super::solve::resolve;
+
+fn all(entities: Value, constraints: Value) -> Vec<Dim> {
+    let (es, cs) = (entities.as_array().unwrap().clone(), constraints.as_array().unwrap().clone());
+    dims(&es, &cs, &resolve(&es, &Default::default()), 0.)
+}
+
+fn keys(ds: &[Dim]) -> Vec<&str> {
+    ds.iter().map(|d| d.key.as_str()).collect()
+}
+
+#[test]
+fn a_free_line_shows_its_length_beside_it() {
+    let ds = all(json!([{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 30, "y2": 40}]), json!([]));
+    assert_eq!(keys(&ds), ["entities.l.length"]);
+    assert!((ds[0].value - 50.).abs() < 1e-9);
+    let Look::Linear { normal } = ds[0].look else { panic!("{:?}", ds[0].look) };
+    assert!(normal.distance(DVec2::new(-0.8, 0.6)) < 1e-12);
+}
+
+#[test]
+fn a_construction_line_shows_no_length() {
+    let ds =
+        all(json!([{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 5, "y2": 0, "construction": true}]), json!([]));
+    assert!(ds.is_empty());
+}
+
+#[test]
+fn a_distance_on_a_line_stands_in_for_its_length() {
+    let ds = all(
+        json!([{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 40, "y2": 0}]),
+        json!([{"type": "distance", "id": "d1", "line": "l", "value": 40}]),
+    );
+    assert_eq!(keys(&ds), ["constraints.d1.value"]);
+}
+
+#[test]
+fn a_circle_with_a_radius_shows_both_its_diameter_and_the_radius() {
+    let ds = all(
+        json!([{"type": "circle", "id": "k", "x": 20, "y": 12, "radius": 6}]),
+        json!([{"type": "radius", "id": "d3", "e": "k", "value": 6}]),
+    );
+    assert_eq!(keys(&ds), ["constraints.d3.value", "entities.k.diameter"]);
+    assert_eq!((ds[0].look, ds[1].look), (Look::Radius, Look::Diameter));
+    assert!((ds[0].from.distance(ds[0].to) - 6.).abs() < 1e-9);
+    assert!((ds[1].value - 12.).abs() < 1e-9);
+}
+
+#[test]
+fn a_diameter_constraint_stands_in_for_the_circle_diameter() {
+    let ds = all(
+        json!([{"type": "circle", "id": "k", "x": 0, "y": 0, "radius": 6}]),
+        json!([{"type": "diameter", "id": "d", "circle": "k", "value": 12}]),
+    );
+    assert_eq!(keys(&ds), ["constraints.d.value"]);
+}
+
+#[test]
+fn a_rectangle_dimensions_its_bottom_and_left_sides_outward() {
+    let ds = all(json!([{"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 40, "height": 20}]), json!([]));
+    assert_eq!(keys(&ds), ["entities.r.width", "entities.r.height"]);
+    assert_eq!(ds[0].look, Look::Linear { normal: DVec2::new(0., -1.) });
+    assert_eq!(ds[1].look, Look::Linear { normal: DVec2::new(-1., 0.) });
+}
+
+#[test]
+fn the_inspector_lists_no_line_lengths() {
+    let mut f = Map::new();
+    f.insert(
+        "entities".into(),
+        json!([{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 5, "y2": 0},
+               {"type": "circle", "id": "k", "x": 0, "y": 0, "radius": 2}]),
+    );
+    assert_eq!(keys(&feature_dims(&f)), ["entities.k.diameter"]);
+}
