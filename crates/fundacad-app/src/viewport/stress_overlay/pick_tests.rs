@@ -13,19 +13,19 @@ fn square(moves: bool) -> StressMesh {
 #[test]
 fn a_ray_lands_on_the_triangle_it_crosses_with_weights_of_its_corners() {
     let m = square(true);
-    let (t, p) = pick_surface(&m, 0., Vec3::new(7.5, 2.5, 5.), Vec3::NEG_Z).unwrap();
+    let (t, p) = pick_surface(&m, 0., Vec3::new(7.5, 2.5, 5.), Vec3::NEG_Z, |_| true).unwrap();
     assert!((t - 5.).abs() < 1e-5);
     assert_eq!(p.tri, 0);
     assert!((p.weights.iter().sum::<f32>() - 1.).abs() < 1e-5);
     let at = point_at(&m, 0., p).unwrap();
     assert!(at.distance(Vec3::new(7.5, 2.5, 0.)) < 1e-4);
-    assert!(pick_surface(&m, 0., Vec3::new(20., 2.5, 5.), Vec3::NEG_Z).is_none());
+    assert!(pick_surface(&m, 0., Vec3::new(20., 2.5, 5.), Vec3::NEG_Z, |_| true).is_none());
 }
 
 #[test]
 fn the_ray_meets_the_surface_where_it_is_drawn_bent() {
     let m = square(true);
-    let (t, p) = pick_surface(&m, 3., Vec3::new(2.5, 7.5, 5.), Vec3::NEG_Z).unwrap();
+    let (t, p) = pick_surface(&m, 3., Vec3::new(2.5, 7.5, 5.), Vec3::NEG_Z, |_| true).unwrap();
     assert!((t - 2.).abs() < 1e-5, "{t}");
     assert_eq!(p.tri, 1);
     assert!((point_at(&m, 3., p).unwrap().z - 3.).abs() < 1e-5);
@@ -60,7 +60,7 @@ fn a_reading_on_the_refined_surface_is_the_engines_at_the_same_place() {
         StressMesh::with_level(&positions, &[0, 1, 2, 0, 2, 3], &[], &[0., 10., 10., 0.], &displacement, (0., 10.), 2)
             .unwrap();
     assert_eq!(m.indices.len() / 3, 32);
-    let (_, p) = pick_surface(&m, 0., Vec3::new(7.5, 2.5, 5.), Vec3::NEG_Z).unwrap();
+    let (_, p) = pick_surface(&m, 0., Vec3::new(7.5, 2.5, 5.), Vec3::NEG_Z, |_| true).unwrap();
     let e = engine_point(&m, p).unwrap();
     assert_eq!(e.tri, 0);
     let r = reading(&m, p).unwrap();
@@ -75,6 +75,6 @@ fn a_reading_on_the_refined_surface_is_the_engines_at_the_same_place() {
 fn a_ray_goes_on_through_what_a_section_cuts_away() {
     let m = square(true);
     let keep_left = |q: Vec3| q.x < 5.;
-    assert!(pick_surface_kept(&m, 0., Vec3::new(7.5, 2.5, 5.), Vec3::NEG_Z, keep_left).is_none());
-    assert!(pick_surface_kept(&m, 0., Vec3::new(2.5, 7.5, 5.), Vec3::NEG_Z, keep_left).is_some());
+    assert!(pick_surface(&m, 0., Vec3::new(7.5, 2.5, 5.), Vec3::NEG_Z, keep_left).is_none());
+    assert!(pick_surface(&m, 0., Vec3::new(2.5, 7.5, 5.), Vec3::NEG_Z, keep_left).is_some());
 }

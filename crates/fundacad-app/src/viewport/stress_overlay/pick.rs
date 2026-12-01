@@ -38,13 +38,9 @@ pub fn point_at(mesh: &StressMesh, scale: f32, p: SurfacePoint) -> Option<Vec3> 
     Some((0..3).map(|k| vertex(mesh, c[k], scale) * p.weights[k]).sum())
 }
 
-/// The nearest triangle the ray crosses, from either side, on the surface bent `scale` times.
-pub fn pick_surface(mesh: &StressMesh, scale: f32, origin: Vec3, dir: Vec3) -> Option<(f32, SurfacePoint)> {
-    pick_surface_kept(mesh, scale, origin, dir, |_| true)
-}
-
-/// As [`pick_surface`], over only the points `keep` passes, so a ray goes on through what a section cuts away.
-pub fn pick_surface_kept(
+/// The nearest triangle the ray crosses, from either side, on the surface bent `scale` times, over only the points
+/// `keep` passes, so a ray goes on through what a section cuts away.
+pub fn pick_surface(
     mesh: &StressMesh,
     scale: f32,
     origin: Vec3,

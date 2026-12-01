@@ -135,6 +135,7 @@ pub struct StressMesh {
 impl StressMesh {
     /// The engine's surface as it is. None unless there is a value per vertex, a whole triangle and every index is in
     /// range.
+    #[cfg(test)]
     pub fn new(
         positions: &[f64],
         indices: &[u32],
