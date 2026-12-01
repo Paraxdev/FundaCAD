@@ -245,10 +245,19 @@ pub fn set_field(v: &mut Values, n: usize, s: &str) -> Result<(), ()> {
         v.text = s.to_string();
         return Ok(());
     }
+    use crate::prefs::units::{parse_length, Unit};
     let t = s.trim();
+    // As FC1's fieldNumber, a written unit is read and a bare number is mm or degrees whatever the display unit.
+    let read = |t: &str| match n {
+        2 => {
+            let a = t.strip_suffix('°').or_else(|| t.strip_suffix("deg")).unwrap_or(t).trim_end();
+            a.ends_with(|c: char| c.is_ascii_digit() || c == '.').then(|| parse_length(a, Unit::Mm)).flatten()
+        }
+        _ => parse_length(t, Unit::Mm),
+    };
     let x = match t.is_empty() {
         true => None,
-        false => Some(t.parse::<f64>().ok().filter(|x| x.is_finite()).ok_or(())?),
+        false => Some(read(t).ok_or(())?),
     };
     match (n, x) {
         (1, None) => v.height = Values::default().height,

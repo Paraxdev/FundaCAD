@@ -263,14 +263,19 @@ pub fn clamp_label(c: DVec2, half: DVec2, lo: DVec2, hi: DVec2, gap: f64) -> DVe
     DVec2::new(c.x.min(b.x).max(a.x), c.y.min(b.y).max(a.y))
 }
 
+/// layoutLabels' JOIN: a label held less than this far, in px, from its spot is not on an edge.
+const JOIN_PX: f64 = 1.;
+
 /// Where a label held at `held` on an edge goes, short of `spot` where its dimension put it: clear of `taken` along
-/// the edge, else in a further line inward, as layoutLabels wraps them.
+/// the edge, else in a further line inward, as layoutLabels wraps them. In a corner the top or bottom edge wins.
 pub fn line_up(held: DVec2, half: DVec2, spot: DVec2, taken: &[Rect], gap: f64) -> DVec2 {
     let out = spot - held;
-    let (along, inward) = if out.x != 0. {
+    let (along, inward) = if out.y.abs() > JOIN_PX {
+        (DVec2::X, DVec2::new(0., -out.y.signum()))
+    } else if out.x.abs() > JOIN_PX {
         (DVec2::Y, DVec2::new(-out.x.signum(), 0.))
     } else {
-        (DVec2::X, DVec2::new(0., -out.y.signum()))
+        return held;
     };
     let step = 2. * half.dot(inward.abs()) + gap;
     let toward = if out.dot(along) < 0. { -along } else { along };

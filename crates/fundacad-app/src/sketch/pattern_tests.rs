@@ -161,6 +161,18 @@ fn another_tool_keeps_a_fresh_pattern() {
 }
 
 #[test]
+fn a_constraint_key_that_keeps_a_pending_pattern_makes_its_undo_step() {
+    for key in ["horizontal", "coincident"] {
+        let mut e = editor();
+        e.arm(Tool::Pattern("boltCircle"));
+        e.pattern_click(DVec2::new(30., 30.), DVec2::new(30., 30.), 0.5);
+        let label = if key == "horizontal" { e.rule_key(key) } else { e.pick_key(key) };
+        assert!(label.is_some(), "{key}");
+        assert_eq!(e.patterns.len(), 1, "{key}");
+    }
+}
+
+#[test]
 fn badges_sit_on_the_first_source_or_the_centre() {
     let ents = [json!({"type": "circle", "id": "c", "x": 3, "y": 4, "radius": 1})];
     let rect = json!({"id": "p", "type": "patternRect", "sources": ["gone", "c"], "countX": 2, "countY": 1,
