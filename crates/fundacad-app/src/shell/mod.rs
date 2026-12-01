@@ -370,7 +370,8 @@ impl Render for Shell {
                 }
                 .into(),
                 selection: v.selection_readout(),
-                prompt: if prompt.is_some() { None } else { v.prompt() },
+                // The sketch's line leaves the armed tool's prompt to the pill, so it stays beside it.
+                prompt: if prompt.is_some() && v.sketch_rail().is_none() { None } else { v.prompt() },
             };
             status::readouts(t, readouts, window)
         };

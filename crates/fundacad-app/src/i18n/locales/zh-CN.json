@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "单击两条直线，输入半径 · Enter · Esc",
   "sketch.hint.fix": "单击一个点或圆心将其锁定 · Esc",
   "sketch.hint.gridHoles": "单击网格的中心，设置数量，再次单击放置 · Esc",
-  "sketch.hint.hexHoles": "单击交错孔的中心，设置圈数，再次单击放置 · Esc",
+  "sketch.hint.hexHoles": "单击六角孔的中心，设置圈数，再次单击放置 · Esc",
   "sketch.hint.honeycomb": "单击蜂窝的中心，设置圈数，再次单击放置 · Esc",
   "sketch.hint.horizontal": "单击一条直线 · Esc",
   "sketch.hint.line": "单击各点 · 长度 Tab 角度 · Enter · Esc",

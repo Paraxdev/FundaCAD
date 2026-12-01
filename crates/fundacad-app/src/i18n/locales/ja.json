@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "2本の線をクリックして半径を入力 · Enter · Esc",
   "sketch.hint.fix": "点または円の中心をクリックして固定 · Esc",
   "sketch.hint.gridHoles": "格子の中心をクリックし、個数を設定して、もう一度クリックで配置 · Esc",
-  "sketch.hint.hexHoles": "千鳥配置の穴の中心をクリックし、リング数を設定して、もう一度クリックで配置 · Esc",
+  "sketch.hint.hexHoles": "六角穴の中心をクリックし、リング数を設定して、もう一度クリックで配置 · Esc",
   "sketch.hint.honeycomb": "ハニカムの中心をクリックし、リング数を設定して、もう一度クリックで配置 · Esc",
   "sketch.hint.horizontal": "線をクリック · Esc",
   "sketch.hint.line": "点をクリック · 長さ Tab 角度 · Enter · Esc",

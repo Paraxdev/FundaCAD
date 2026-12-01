@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "Cliquez sur deux lignes, saisissez un rayon · Entrée · Esc",
   "sketch.hint.fix": "Cliquez sur un point ou un centre de cercle pour le bloquer · Esc",
   "sketch.hint.gridHoles": "Cliquez sur le centre de la grille, réglez les nombres, cliquez à nouveau pour placer · Esc",
-  "sketch.hint.hexHoles": "Cliquez sur le centre des trous en quinconce, réglez les anneaux, cliquez à nouveau pour placer · Esc",
+  "sketch.hint.hexHoles": "Cliquez sur le centre des trous hexagonaux, réglez les anneaux, cliquez à nouveau pour placer · Esc",
   "sketch.hint.honeycomb": "Cliquez sur le centre du nid d'abeille, réglez les anneaux, cliquez à nouveau pour placer · Esc",
   "sketch.hint.horizontal": "Cliquez sur une ligne · Esc",
   "sketch.hint.line": "Cliquez sur des points · longueur Tab angle · Entrée · Esc",

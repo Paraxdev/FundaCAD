@@ -182,6 +182,8 @@ pub struct Viewport {
     highlight: Option<(String, u32)>,
     sketch: Option<crate::sketch::Editor>,
     sketch_ui: sketching::Ui,
+    /// Whether the armed sketch tool's chrome is the one up, so only that is taken down.
+    sketch_chrome: bool,
     profiles: profiles::Profiles,
     datums: datums::Datums,
     ref_images_state: refimages::RefImages,
@@ -256,6 +258,7 @@ impl Viewport {
             highlight: None,
             sketch: None,
             sketch_ui: Default::default(),
+            sketch_chrome: false,
             profiles: Default::default(),
             datums: Default::default(),
             ref_images_state: Default::default(),
@@ -314,6 +317,7 @@ impl Viewport {
         self.hover = None;
         self.tool = None;
         crate::shell::tool_chrome::clear(cx);
+        self.sketch_chrome = false;
         self.picking = Default::default();
         self.ref_images_state = Default::default();
         self.stress = Default::default();
@@ -524,7 +528,6 @@ impl Viewport {
         }
         parts.extend(self.area_status());
         parts.extend(self.blend_status());
-        // The line truncates at its width, so the sketch prompt leads it, as FundaCAD 1's prompt banner did.
         if let Some(s) = self.sketch_status() {
             parts.insert(0, s);
         }
@@ -1002,6 +1005,7 @@ impl Viewport {
 impl Render for Viewport {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
+        self.sync_sketch_chrome(cx);
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
         div()
