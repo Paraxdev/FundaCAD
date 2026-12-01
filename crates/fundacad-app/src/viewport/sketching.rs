@@ -1129,16 +1129,13 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     for (id, label, tool) in tools {
         let v = viewport.clone();
         commands::register(cx, id, Label::Key(label), Group::Sketch, move |_, cx| {
+            let keyed = commands::keyed();
             v.update(cx, |v, cx| {
                 if v.sketch.is_none() {
                     v.new_sketch(json!("XY"), cx);
                 }
                 v.sketch_do(cx, |e| {
-                    if tool == Tool::Arc && e.tool == Tool::Arc {
-                        e.toggle_tangent_arc();
-                    } else {
-                        e.arm(tool);
-                    }
+                    e.arm_command(tool, keyed);
                     None
                 });
             })
