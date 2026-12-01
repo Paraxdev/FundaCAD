@@ -55,23 +55,7 @@ pub fn set_unit(u: Unit) {
     settings::write(KEY, &u);
 }
 
-/// FundaCAD 1's roundForDisplay: a thousandth when that is exact, else two decimals, more below one.
-pub fn display_round(v: f64) -> f64 {
-    if !v.is_finite() {
-        return v;
-    }
-    let chosen = (v * 1e3).round() / 1e3;
-    if (v - chosen).abs() <= 1e-9 * v.abs().max(1.) {
-        return chosen;
-    }
-    let a = v.abs();
-    if a >= 1. {
-        return (v * 100.).round() / 100.;
-    }
-    let dp = (2. + (-a.log10()).ceil()).min(6.);
-    let f = 10f64.powf(dp);
-    (v * f).round() / f
-}
+pub use crate::prefs::units::display_round;
 
 /// A length in millimetres as `40 mm`, `4 cm` or `1.57 in`.
 pub fn fmt_length(mm: f64, u: Unit) -> String {
