@@ -17,23 +17,14 @@ pub enum Reading {
 #[derive(Default)]
 pub struct FpsMeter {
     stamps: VecDeque<Instant>,
-    /// The readout's own repaint draws a frame too, which must not count or it would never read idle.
-    skip_next: bool,
 }
 
 impl FpsMeter {
     pub fn frame(&mut self, now: Instant) {
-        if std::mem::take(&mut self.skip_next) {
-            return;
-        }
         self.stamps.push_back(now);
         while self.stamps.front().is_some_and(|s| now.duration_since(*s) > WINDOW) {
             self.stamps.pop_front();
         }
-    }
-
-    pub fn skip_next(&mut self) {
-        self.skip_next = true;
     }
 
     /// None while too few frames came in to say, so the readout keeps what it shows.

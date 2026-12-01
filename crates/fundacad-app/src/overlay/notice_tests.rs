@@ -18,6 +18,16 @@ fn a_burst_of_errors_is_one_notice_counting_them() {
 }
 
 #[test]
+fn a_notice_under_the_pointer_stays() {
+    let mut s = Slot::default();
+    let seq = s.show("a".into(), None);
+    s.held = true;
+    assert!(!s.expire(seq));
+    s.held = false;
+    assert!(s.expire(seq));
+}
+
+#[test]
 fn an_error_goes_to_the_title_bar_not_the_toasts() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = test_window(&mut app);

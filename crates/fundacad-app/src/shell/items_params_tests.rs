@@ -17,11 +17,20 @@ fn node(k: &str, depth: usize) -> Node {
 }
 
 #[test]
-fn the_section_follows_origin_and_its_planes() {
-    let nodes = [node("f:Origin", 0), node("o:XY", 1), node("o:XZ", 1), node("f:Bodies", 0), node("b:1", 1)];
-    assert_eq!(insert_at(&nodes), 3);
-    assert_eq!(insert_at(&nodes[..3]), 3);
-    assert_eq!(insert_at(&nodes[3..]), 0);
+fn the_section_follows_origin_planes_and_datums() {
+    let nodes = [
+        node("f:Origin", 0),
+        node("o:XY", 1),
+        node("f:Planes", 0),
+        node("p:dp", 1),
+        node("f:Datums", 0),
+        node("d:ax", 1),
+        node("f:Bodies", 0),
+        node("b:1", 1),
+    ];
+    assert_eq!(insert_at(&nodes), 6);
+    assert_eq!(insert_at(&nodes[..6]), 6);
+    assert_eq!(insert_at(&nodes[6..]), 0);
 }
 
 #[test]

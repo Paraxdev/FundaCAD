@@ -32,8 +32,6 @@ mod tool_card;
 mod transfer;
 mod view_controls;
 
-pub const TITLE_H: f32 = titlebar::HEIGHT;
-
 use std::collections::HashMap;
 
 use fundacad_client::Doc;
@@ -72,6 +70,8 @@ pub struct Shell {
     view_ctl: view_controls::State,
     ref_ui: ref_image::RefUi,
     render_readout: SharedString,
+    /// Edit > Suppress reads this, not the Shell, since commands are checked while the Shell renders.
+    suppressible: std::rc::Rc<std::cell::Cell<bool>>,
     _system: Subscription,
 }
 
@@ -124,10 +124,9 @@ impl Shell {
                 let _ = me.update(cx, |s, cx| s.suppress_picked(window, cx));
             },
         );
-        let me = cx.weak_entity();
-        crate::commands::set_enabled(cx, "suppress", move |cx| {
-            me.upgrade().is_some_and(|s| !s.read(cx).timeline.rows.keys.is_empty())
-        });
+        let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
+        let on = suppressible.clone();
+        crate::commands::set_enabled(cx, "suppress", move |_| on.get());
         tool_card::install(&viewport, cx);
         view_controls::install(&viewport, cx);
         render_dock::install(&viewport, cx);
@@ -155,6 +154,7 @@ impl Shell {
             view_ctl: Default::default(),
             ref_ui: Default::default(),
             render_readout: crate::i18n::t("viewport.status.renderIdle").into(),
+            suppressible,
             _system: theme::follow_system(window, cx),
         };
         shell.sync(window, cx);
@@ -182,6 +182,7 @@ impl Shell {
         self.timeline_synced(doc);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
+        texts.extend(self.param_texts(cx));
         let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
@@ -275,6 +276,7 @@ impl Render for Shell {
         let t = &t;
         let gap = px(FLOAT_GAP);
         self.ensure_fields(window, cx);
+        self.suppressible.set(!self.timeline.rows.keys.is_empty());
         self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));
         let dock = self.render_dock(t, cx);
 

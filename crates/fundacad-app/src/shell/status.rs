@@ -26,7 +26,7 @@ static PROMPTING: AtomicBool = AtomicBool::new(false);
 /// How far up from the bottom of the window the readouts reach, or the prompt over them when one shows, with a gap
 /// above. The toast stack starts no lower, as FundaCAD 1's did over its prompt (--prompt-clear).
 pub fn reach() -> Pixels {
-    let readout = px(FLOAT_GAP) + line_normal(READOUT_FS) + px(2. * S_0 + 2. + FLOAT_GAP);
+    let readout = px(S_4) + line_normal(READOUT_FS) + px(2. * S_0 + 2. + FLOAT_GAP);
     if PROMPTING.load(Ordering::Relaxed) {
         return readout.max(px(FLOAT_GAP + PROMPT_LIFT) + line_normal(PROMPT_FS) + px(2. * S_3 + 2. + FLOAT_GAP));
     }
@@ -77,23 +77,10 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     div()
         .absolute()
         .inset_0()
-        .child(
-            div()
-                .absolute()
-                .left(px(left))
-                .right(px(right))
-                .bottom(px(FLOAT_GAP))
-                .flex()
-                .justify_center()
-                .child(render),
-        )
+        .child(div().absolute().left(px(left)).right(px(right)).bottom(px(S_4)).flex().justify_center().child(render))
         .child(div().absolute().right(px(S_4)).bottom(px(S_4 + REBUILD_LIFT)).child(pill(t, dim, r.rebuild)))
         .when_some(r.selection, |d, s| {
-            d.child(div().absolute().left(px(middle + SEL_OFFSET)).bottom(px(FLOAT_GAP)).child(pill(
-                t,
-                t.text.into(),
-                s,
-            )))
+            d.child(div().absolute().left(px(middle + SEL_OFFSET)).bottom(px(S_4)).child(pill(t, t.text.into(), s)))
         })
         .when_some(r.prompt, |d, p| {
             d.child(
@@ -125,7 +112,6 @@ pub fn watch_render(cx: &mut Context<super::Shell>) {
             };
             if line != shell.render_readout {
                 shell.render_readout = line;
-                shell.viewport.update(cx, |v, _| v.fps.skip_next());
                 cx.notify();
             }
         });

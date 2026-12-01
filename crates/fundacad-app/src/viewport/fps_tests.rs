@@ -24,13 +24,11 @@ fn no_frames_reads_idle_and_steady_frames_read_their_rate() {
 }
 
 #[test]
-fn frames_past_the_window_drop_and_a_skipped_frame_is_not_counted() {
+fn frames_past_the_window_drop() {
     let t0 = Instant::now();
     let mut m = FpsMeter::default();
     m.frame(t0);
     m.frame(t0 + ms(100));
     m.frame(t0 + ms(1500));
-    m.skip_next();
-    m.frame(t0 + ms(1510));
     assert_eq!(m.reading(t0 + ms(1520)), None, "only the 1500 ms frame is left");
 }
