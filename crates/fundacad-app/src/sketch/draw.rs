@@ -136,6 +136,21 @@ pub fn tangent_arc_mid(a: DVec2, dir: DVec2, b: DVec2) -> Option<DVec2> {
     Some(c + DVec2::from_angle(ta + sweep / 2.0) * k.abs())
 }
 
+/// A control point spline's control polygon, FundaCAD 1's controlPolygonObjects: its poles in order, back to the
+/// first when it is closed.
+pub fn control_polygon(e: &Value) -> Option<Vec<DVec2>> {
+    let mut ring: Vec<DVec2> = e
+        .get("poles")?
+        .as_array()?
+        .iter()
+        .map(|q| Some(DVec2::new(q.get("x")?.as_f64()?, q.get("y")?.as_f64()?)))
+        .collect::<Option<_>>()?;
+    if ring.len() > 2 && e.get("closed").and_then(Value::as_bool) == Some(true) {
+        ring.push(ring[0]);
+    }
+    (!ring.is_empty()).then_some(ring)
+}
+
 impl Editor {
     /// The tangent arc's way out of the start click: the direction and the line or arc it leaves.
     pub fn tangent_from(&self) -> Option<(DVec2, String)> {

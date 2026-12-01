@@ -237,7 +237,7 @@ fn a_tangent_arc_from_a_line_end_carries_on_tangent_and_coincident() {
     let arc = &e.entities[1];
     assert_eq!((arc["x2"].as_f64(), arc["y2"].as_f64()), (Some(20.0), Some(10.0)));
     let m = p(arc["mx"].as_f64().unwrap(), arc["my"].as_f64().unwrap());
-    assert!(m.distance(p(10.0, 10.0)) - 10.0 < 1e-3);
+    assert!((m.distance(p(10.0, 10.0)) - 10.0).abs() < 1e-3);
     assert!(e.constraints.iter().any(|c| c["type"] == "tangent2" && c["a"] == "arc1" && c["b"] == "l1"));
     assert!(e.constraints.iter().any(|c| c["type"] == "coincident" && c["e1"] == "arc1" && c["e2"] == "l1"));
 }
@@ -283,4 +283,41 @@ fn every_new_tool_has_its_rail_action_and_fundacad_1_prompt() {
         assert_eq!(tool.action(), Some(action));
         assert_ne!(tool.prompt(), format!("sketch.hint.{action}"));
     }
+}
+
+#[test]
+fn a_closed_control_point_spline_is_an_area_to_extrude() {
+    let e = drawn(Tool::Bspline, &[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0), (0.0, 0.0)]);
+    let regions = e.regions();
+    assert_eq!(regions.len(), 1);
+    assert!(crate::sketch::regions::contains(&regions[0], p(10.0, 10.0)));
+    assert_eq!(e.fill_points().len(), 1);
+}
+
+#[test]
+fn a_spline_closed_by_a_line_is_an_area_and_an_open_one_is_not() {
+    let mut e = drawn(Tool::Spline, &[(0.0, 0.0), (10.0, 8.0), (20.0, 0.0), (20.0, 0.0)]);
+    assert!(e.regions().is_empty());
+    e.entities.push(json!({"id": "l1", "type": "line", "x1": 20, "y1": 0, "x2": 0, "y2": 0}));
+    e.resolve(false);
+    assert_eq!(e.regions().len(), 1);
+    let mut e = drawn(Tool::Bspline, &[(0.0, 0.0), (10.0, 8.0), (20.0, 0.0), (20.0, 0.0)]);
+    e.entities.push(json!({"id": "l1", "type": "line", "x1": 20, "y1": 0, "x2": 0, "y2": 0}));
+    e.resolve(false);
+    assert_eq!(e.regions().len(), 1);
+}
+
+#[test]
+fn the_control_point_preview_carries_its_control_polygon() {
+    let mut e = editor(json!([]));
+    e.arm(Tool::Bspline);
+    for q in [p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0)] {
+        e.click(q, PPM);
+    }
+    e.hover(p(0.0, 10.0), PPM);
+    let ring = control_polygon(&e.preview().unwrap()).unwrap();
+    assert_eq!(ring, vec![p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 10.0)]);
+    e.hover(p(0.1, 0.0), PPM);
+    let ring = control_polygon(&e.preview().unwrap()).unwrap();
+    assert_eq!(ring, vec![p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 0.0)]);
 }
