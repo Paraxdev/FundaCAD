@@ -13,28 +13,43 @@ pub(super) fn join_tol(aabb: Option<(Vec3, Vec3)>) -> f32 {
     (1e-5 * diag).max(1e-4)
 }
 
+/// Each end's point and the unit tangent leaving it into the line, taken to the first point apart from the end so a
+/// repeated end point does not zero it.
 fn ends(line: &[Vec3]) -> Option<[(Vec3, Vec3); 2]> {
-    let [first, second, ..] = line else { return None };
-    let [.., prev, last] = line else { return None };
-    Some([(*first, (*second - *first).normalize_or_zero()), (*last, (*last - *prev).normalize_or_zero())])
+    let (first, last) = (*line.first()?, *line.last()?);
+    let head = line.iter().map(|p| (*p - first).normalize_or_zero()).find(|t| *t != Vec3::ZERO)?;
+    let tail = line.iter().rev().map(|p| (last - *p).normalize_or_zero()).find(|t| *t != Vec3::ZERO)?;
+    Some([(first, head), (last, tail)])
 }
 
 /// The edges of one body's `lines` reached from `start` across shared endpoints whose end tangents line up, breadth
-/// first, `start` first.
-pub(super) fn tangent_chain(lines: &[Vec<Vec3>], start: usize, tol: f32) -> Vec<usize> {
+/// first, `start` first. The `smooth` edges, where tangent faces meet, are not walked into from a sharp start, the
+/// engine refuses a blend that holds one.
+pub(super) fn tangent_chain(lines: &[Vec<Vec3>], start: usize, tol: f32, smooth: &[u32]) -> Vec<usize> {
     let g1 = G1_DEGREES.to_radians().cos();
+    let mut blocked = vec![false; lines.len()];
+    for &e in smooth {
+        if let Some(b) = blocked.get_mut(e as usize) {
+            *b = true;
+        }
+    }
+    let walk_smooth = blocked.get(start) == Some(&true);
+    let all_ends: Vec<_> = lines.iter().map(|l| ends(l)).collect();
+    let mut taken = vec![false; lines.len()];
+    let Some(seen) = taken.get_mut(start) else { return vec![start] };
+    *seen = true;
     let mut chain = vec![start];
     let mut queue = vec![start];
     while let Some(cur) = queue.pop() {
-        let Some(cur_ends) = lines.get(cur).and_then(|l| ends(l)) else { continue };
+        let Some(cur_ends) = all_ends[cur] else { continue };
         for (p, t) in cur_ends {
-            for (cand, line) in lines.iter().enumerate() {
-                if chain.contains(&cand) {
+            for (cand, oe) in all_ends.iter().enumerate() {
+                if taken[cand] || (!walk_smooth && blocked[cand]) {
                     continue;
                 }
-                let joins =
-                    ends(line).is_some_and(|oe| oe.iter().any(|(q, u)| p.distance(*q) <= tol && t.dot(*u).abs() >= g1));
+                let joins = oe.is_some_and(|oe| oe.iter().any(|(q, u)| p.distance(*q) <= tol && t.dot(*u).abs() >= g1));
                 if joins {
+                    taken[cand] = true;
                     chain.push(cand);
                     queue.push(cand);
                 }

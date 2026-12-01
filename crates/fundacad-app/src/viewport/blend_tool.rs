@@ -35,7 +35,8 @@ pub struct Members {
 /// preview rounds a member away, so its line is kept from the last scene that still had it.
 #[derive(Default)]
 pub struct Ghosts {
-    lines: Vec<(Value, Vec<Vec3>)>,
+    /// Each member's line, and whether the scene shown has rounded it away.
+    lines: Vec<(Value, Vec<Vec3>, bool)>,
     pub chains: Chains,
     /// The members a click would drop, drawn in the hover colour.
     hover: Vec<Value>,
@@ -43,7 +44,16 @@ pub struct Ghosts {
 
 impl Ghosts {
     fn line(&self, entry: &Value) -> Option<&[Vec3]> {
-        self.lines.iter().find(|(e, _)| e == entry).map(|(_, l)| l.as_slice())
+        self.lines.iter().find(|(e, ..)| e == entry).map(|(_, l, _)| l.as_slice())
+    }
+
+    /// Each of `entries`' lines where the scene shown has rounded it away, the only members a model edge can be the
+    /// rounding of, see `rounding_of`.
+    fn rounded(&self, entries: &[Value]) -> Vec<Option<&[Vec3]>> {
+        entries
+            .iter()
+            .map(|e| self.lines.iter().find(|(k, _, gone)| *gone && k == e).map(|(_, l, _)| l.as_slice()))
+            .collect()
     }
 
     /// Keeps a line for each of `entries`, the one `scene` has where it still holds the edge, else the one kept.
@@ -52,9 +62,11 @@ impl Ghosts {
         self.lines = entries
             .iter()
             .filter_map(|e| {
-                let line = exact_line(scene, lines, e)
-                    .or_else(|| kept.iter().find(|(k, _)| k == e).map(|(_, l)| l.clone()))?;
-                Some((e.clone(), line))
+                if let Some(line) = exact_line(scene, lines, e) {
+                    return Some((e.clone(), line, false));
+                }
+                let line = kept.iter().find(|(k, ..)| k == e).map(|(_, l, _)| l.clone())?;
+                Some((e.clone(), line, true))
             })
             .collect();
     }
@@ -214,10 +226,13 @@ impl Viewport {
         let Some(lines) = self.picking.lines().get(bi) else { return Vec::new() };
         let picked = match single {
             true => vec![ei],
-            false => tangent_chain(lines, ei, join_tol(self.scene.aabb())),
+            false => {
+                let smooth = self.scene.bodies.get(bi).map_or(&[][..], |b| &b.source.edges.smooth[..]);
+                tangent_chain(lines, ei, join_tol(self.scene.aabb()), smooth)
+            }
         };
         let entries = self.blend_entries().unwrap_or_default();
-        let ghosts: Vec<_> = entries.iter().map(|e| self.picking.ghosts.line(e)).collect();
+        let ghosts = self.picking.ghosts.rounded(&entries);
         let reach = self.blend_reach();
         picked
             .into_iter()
@@ -234,22 +249,22 @@ impl Viewport {
         if tools::feature(&tool.before, &tool.feature).is_some() {
             return;
         }
-        let mut held = entries.clone();
-        let mut chains = Vec::new();
+        let mut chains: Vec<Vec<Value>> = Vec::new();
         for e in &entries {
+            if chains.iter().any(|c| c.contains(e)) {
+                continue;
+            }
             let Some(Pick::Edge { body, edge, .. }) = resolve(&self.scene, self.picking.lines(), e) else { continue };
             let Some(bi) = self.scene.body_index(&body) else { continue };
-            let mates: Vec<Value> =
-                self.chain_selectors(bi, edge as usize, false).into_iter().filter(|c| !held.contains(c)).collect();
-            if !mates.is_empty() {
-                held.extend(mates.iter().cloned());
-                chains.push([vec![e.clone()], mates].concat());
+            let found = self.chain_selectors(bi, edge as usize, false);
+            if let Some(chain) = seed_chain(e, found, &chains) {
+                chains.push(chain);
             }
         }
+        let added: Vec<Value> = chains.iter().flatten().filter(|v| !entries.contains(v)).cloned().collect();
         if chains.is_empty() {
             return;
         }
-        let added: Vec<Value> = chains.iter().flat_map(|c| c[1..].iter().cloned()).collect();
         if let Some(Ok(())) = self.run_edit(|r, d| Change::Add(added).apply(r, d), cx) {
             for c in &chains {
                 self.picking.ghosts.chains.join(c);
@@ -294,10 +309,10 @@ impl Viewport {
             let line = self.picking.lines().get(*bi)?.get(*ei)?;
             Some(Clicked { pick, line, px: *rank })
         });
-        let rounding = clicked.as_ref().zip(self.blend_reach()).and_then(|(c, reach)| {
-            let ghosts: Vec<_> = entries.iter().map(|e| self.picking.ghosts.line(e)).collect();
-            rounding_of(c.line, &ghosts, reach)
-        });
+        let rounding = clicked
+            .as_ref()
+            .zip(self.blend_reach())
+            .and_then(|(c, reach)| rounding_of(c.line, &self.picking.ghosts.rounded(&entries), reach));
         let t = toggle(&entries, &member_px, clicked, rounding);
         Some((entries, t))
     }
@@ -361,7 +376,7 @@ impl Viewport {
             return;
         }
         let project = self.screen();
-        for (entry, line) in &self.picking.ghosts.lines {
+        for (entry, line, _) in &self.picking.ghosts.lines {
             let pts: Vec<_> = line
                 .iter()
                 .filter_map(|p| project(*p))
@@ -382,6 +397,18 @@ impl Viewport {
 
 /// The scene body and edge a pick took, the pick, and its rank, see `Clicked`.
 pub(super) type EdgeHit = (usize, usize, Pick, f32);
+
+/// Seed `e` with the selected edges and new edges of its tangent chain `found` no earlier seed's chain took, None when
+/// it runs on into nothing new.
+fn seed_chain(e: &Value, found: Vec<Value>, earlier: &[Vec<Value>]) -> Option<Vec<Value>> {
+    let mut chain = vec![e.clone()];
+    for v in found {
+        if !chain.contains(&v) && !earlier.iter().any(|c| c.contains(&v)) {
+            chain.push(v);
+        }
+    }
+    (chain.len() > 1).then_some(chain)
+}
 
 /// `first` and then the members of its `chain` the blend does not hold yet.
 fn joined(first: Value, chain: Vec<Value>, entries: &[Value]) -> Vec<Value> {
