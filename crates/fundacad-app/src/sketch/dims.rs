@@ -125,7 +125,13 @@ fn line_name(entities: &[Value], line: &str) -> String {
     }
 }
 
-pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f64) -> Vec<Dim> {
+pub fn dims(
+    entities: &[Value],
+    constraints: &[Value],
+    solved: &[Entity],
+    params: &std::collections::HashMap<String, f64>,
+    gap: f64,
+) -> Vec<Dim> {
     let mut out = Vec::new();
     let s = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let mut covered: Vec<String> = Vec::new();
@@ -260,12 +266,12 @@ pub fn dims(entities: &[Value], constraints: &[Value], solved: &[Entity], gap: f
                 place_at: Some(place_at),
             });
         };
-        let num = |k: &str| e.get(k).and_then(Value::as_f64);
+        let num = |k: &str| super::field(e, k, params);
         let ty = e.get("type").and_then(Value::as_str);
         let other = Entity::Other { id: id.into() };
         let r = r.unwrap_or(&other);
         match r {
-            // Polygons and slots never reach the solver, their numbers are read as the file holds them.
+            // Polygons and slots never reach the solver, their numbers are read from the file, parameters resolved.
             Entity::Other { .. } if ty == Some("polygon") => {
                 let (Some(x), Some(y), Some(rr)) = (num("x"), num("y"), num("radius")) else { continue };
                 let c = d2(x, y);
@@ -319,7 +325,8 @@ fn is_construction(e: &Value) -> bool {
 pub fn feature_dims(f: &Map<String, Value>) -> Vec<Dim> {
     let list = |k: &str| f.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let (es, cs) = (list("entities"), list("constraints"));
-    let solved = super::solve::resolve(&es, &Default::default());
+    let params = Default::default();
+    let solved = super::solve::resolve(&es, &params);
     let radius_held = |key: &str| {
         let e = key.strip_prefix("entities.").and_then(|k| k.strip_suffix(".diameter"));
         e.is_some_and(|e| {
@@ -330,7 +337,10 @@ pub fn feature_dims(f: &Map<String, Value>) -> Vec<Dim> {
             })
         })
     };
-    dims(&es, &cs, &solved, 0.0).into_iter().filter(|d| !is_line_length(&d.key) && !radius_held(&d.key)).collect()
+    dims(&es, &cs, &solved, &params, 0.0)
+        .into_iter()
+        .filter(|d| !is_line_length(&d.key) && !radius_held(&d.key))
+        .collect()
 }
 
 pub fn is_line_length(key: &str) -> bool {

@@ -7,6 +7,7 @@ use gpui::*;
 
 use super::probe::{pill, Mode, Spot};
 use super::round_sig;
+use crate::i18n::tr;
 use crate::viewport::Viewport;
 
 /// The ball drawn on the rim, px.
@@ -78,7 +79,7 @@ pub fn still_held(spots: &[Spot], spot: usize, at: Vec3) -> bool {
 }
 
 pub fn radius_label(radius: f64) -> String {
-    format!("radius {radius} mm")
+    tr!("stress.drag.radius", radius = radius.to_string())
 }
 
 impl Viewport {
@@ -106,23 +107,7 @@ impl Viewport {
     /// Moves a drag, or marks the rim under the cursor. True when the move was the rim's, so nothing under it hovers.
     pub(in crate::viewport) fn rim_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         if self.stress.rims.drag.is_some() {
-            if e.pressed_button != Some(MouseButton::Left) {
-                self.rim_release(cx);
-                return true;
-            }
-            let cursor = self.local(e.position);
-            let (origin, dir) = self.ray_at(e.position);
-            let view = (self.camera.target - self.camera.eye()).normalize_or_zero();
-            let Some(d) = self.stress.rims.drag.as_mut() else { return true };
-            if !d.moved && cursor.distance(d.from) <= DRAG_SLOP_PX {
-                return true;
-            }
-            d.moved = true;
-            if let Some(radius) = radius_at(d.at, view, origin, dir) {
-                d.label = Some((cursor, radius_label(radius)));
-                self.stress.rims.events.push(RimEvent::Radius { spot: d.spot, radius });
-                cx.notify();
-            }
+            self.rim_drag_to(e, true, cx);
             return true;
         }
         if e.pressed_button.is_some() || self.nav.is_some() {
@@ -138,6 +123,27 @@ impl Viewport {
             self.hover = None;
         }
         hover.is_some()
+    }
+
+    /// The drag follows the pointer, with its readout only while the pointer is `inside` the view.
+    pub(in crate::viewport) fn rim_drag_to(&mut self, e: &MouseMoveEvent, inside: bool, cx: &mut Context<Self>) {
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.rim_release(cx);
+            return;
+        }
+        let cursor = self.local(e.position);
+        let (origin, dir) = self.ray_at(e.position);
+        let view = (self.camera.target - self.camera.eye()).normalize_or_zero();
+        let Some(d) = self.stress.rims.drag.as_mut() else { return };
+        if !d.moved && cursor.distance(d.from) <= DRAG_SLOP_PX {
+            return;
+        }
+        d.moved = true;
+        if let Some(radius) = radius_at(d.at, view, origin, dir) {
+            d.label = inside.then(|| (cursor, radius_label(radius)));
+            self.stress.rims.events.push(RimEvent::Radius { spot: d.spot, radius });
+            cx.notify();
+        }
     }
 
     /// Ends a drag where it is. True when there was one.
@@ -183,6 +189,7 @@ impl Viewport {
     pub(in crate::viewport) fn stress_left(&mut self, cx: &mut Context<Self>) {
         let rims = &mut self.stress.rims;
         let had = rims.hover.take().is_some() | rims.drag.as_mut().is_some_and(|d| d.label.take().is_some());
+        let had = self.arrow_left() | had;
         if self.stress_readout_off() || had {
             cx.notify();
         }

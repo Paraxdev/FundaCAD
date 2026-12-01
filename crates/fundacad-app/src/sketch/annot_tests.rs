@@ -2,7 +2,7 @@ use glam::DVec2;
 
 use super::annot::{
     arrow, arrow_size, clamp_label, clear_shift, draw, fmt_dim, is_formula, leader, line_up, pill_size, slide,
-    typed_value, typing_text, Rect,
+    typed_value, typing_text, Cards, Rect,
 };
 use super::dims::{Dim, Look};
 use crate::prefs::units::Unit;
@@ -167,14 +167,15 @@ fn the_rays_pick_the_wedge_and_a_short_line_gets_an_extension() {
 fn a_label_off_the_view_is_clamped_inside_with_a_leader_back_to_its_spot() {
     let half = d(20., 10.);
     let (lo, hi) = (d(0., 0.), d(400., 300.));
-    assert_eq!(clamp_label(d(200., 150.), half, lo, hi, 6.), d(200., 150.));
-    let c = clamp_label(d(-50., 320.), half, lo, hi, 6.);
+    let none = Cards::default();
+    assert_eq!(clamp_label(d(200., 150.), half, lo, hi, &none, 6.), d(200., 150.));
+    let c = clamp_label(d(-50., 320.), half, lo, hi, &none, 6.);
     assert_eq!(c, d(26., 284.));
     let (from, to) = leader(c, half, d(-50., 320.)).expect("a leader");
     assert_eq!(to, d(-50., 320.));
     assert!((from.x - 6.).abs() < 1e-9);
     assert_eq!(leader(c, half, c + d(5., 0.)), None);
-    assert_eq!(clamp_label(d(0., 0.), half, lo, d(30., 300.), 6.).x, 26.);
+    assert_eq!(clamp_label(d(0., 0.), half, lo, d(30., 300.), &none, 6.).x, 26.);
 }
 
 #[test]
@@ -235,4 +236,15 @@ fn an_angle_on_a_collapsed_line_draws_no_arc() {
     let dot = [d(5., 5.), d(5., 5.)];
     assert!(super::annot::crossing(s1, dot).is_none());
     assert!(super::annot::angle_arc(s1, dot, None, d(3., 3.), 0.1).is_empty());
+}
+
+#[test]
+fn a_label_keeps_clear_of_the_cards_in_its_row_only() {
+    let half = d(20., 10.);
+    let (lo, hi) = (d(0., 0.), d(800., 600.));
+    let cards = Cards { left: vec![(d(10., 10.), d(300., 200.))], right: vec![(d(600., 10.), d(790., 100.))] };
+    assert_eq!(clamp_label(d(100., 150.), half, lo, hi, &cards, 6.), d(326., 150.));
+    assert_eq!(clamp_label(d(100., 400.), half, lo, hi, &cards, 6.), d(100., 400.));
+    assert_eq!(clamp_label(d(700., 50.), half, lo, hi, &cards, 6.), d(574., 50.));
+    assert_eq!(clamp_label(d(700., 300.), half, lo, hi, &cards, 6.), d(700., 300.));
 }

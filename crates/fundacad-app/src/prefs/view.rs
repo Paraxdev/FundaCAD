@@ -848,20 +848,10 @@ pub(crate) fn checkbox(
     label: impl Into<SharedString>,
     on: bool,
 ) -> Stateful<Div> {
-    checkbox_with(t_, id.into(), label.into(), on, false)
+    checkbox_with(t_, id.into(), label.into(), on)
 }
 
-/// A checkbox with its label before the box.
-pub(crate) fn checkbox_led(
-    t_: &Theme,
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    on: bool,
-) -> Stateful<Div> {
-    checkbox_with(t_, id.into(), label.into(), on, true)
-}
-
-fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool, led: bool) -> Stateful<Div> {
+fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> Stateful<Div> {
     let (edge, accent, ink) = (t_.control_edge, t_.accent, t_.on_accent);
     let mark = div().size(px(16.)).flex_none().flex().items_center().justify_center().rounded(px(R_SM)).border_1();
     // `.ui-checkbox-mark`: the fill on --t-fast, the tick fading in from 0.6 of its size.
@@ -878,9 +868,8 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool, led: 
         .min_h(px(t_.hit(24.)))
         .cursor_pointer()
         .font_weight(W_MEDIUM)
-        .when(led, |d| d.child(label.clone()))
         .child(mark)
-        .when(!led, |d| d.child(label))
+        .child(label)
 }
 
 /// Changes the render preferences the tracer backs on the open viewport, which saves them.

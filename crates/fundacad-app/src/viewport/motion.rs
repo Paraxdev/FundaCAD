@@ -220,6 +220,8 @@ pub struct Motion {
     resume: Option<Camera>,
     /// A drag pan's grabbed point, the cursor pixel it is pulled to and the view's size.
     pan: Option<(Vec3, glam::Vec2, glam::Vec2)>,
+    /// The pan is a two-finger scroll's, which its next scroll pulls on.
+    scrolling: bool,
     last: Option<Instant>,
     /// Frames drawn in the current motion and their intervals, for the frame time log.
     frames: Vec<f32>,
@@ -328,6 +330,30 @@ impl Motion {
     pub fn pan_to(&mut self, cam: &Camera, grab: Vec3, cursor: glam::Vec2, size: glam::Vec2) {
         self.goal(cam).pan_to(grab, cursor, size);
         self.pan = Some((grab, cursor, size));
+        self.scrolling = false;
+    }
+
+    /// Whether a two-finger scroll pan is still pulling on its grabbed point, so the next scroll needs none.
+    pub fn scroll_held(&self, cam: &Camera) -> bool {
+        self.scrolling && self.pan.is_some() && self.shown.as_ref() == Some(cam)
+    }
+
+    /// A two-finger scroll pan of `delta` pixels, FundaCAD 1's scrollPan: a swipe's first scroll grabs `fresh`, the
+    /// point under `at`, and each one after pulls that point on by its delta, so it stays under the fingers whatever
+    /// its depth, as a drag pan's does.
+    pub fn scroll_pan(
+        &mut self,
+        cam: &Camera,
+        at: glam::Vec2,
+        delta: glam::Vec2,
+        size: glam::Vec2,
+        fresh: Option<Vec3>,
+    ) {
+        self.adopt(cam);
+        let held = self.pan.filter(|_| self.scrolling).map(|(g, c, _)| (g, c));
+        let Some((grab, cursor)) = held.or(fresh.map(|g| (g, at))) else { return };
+        self.pan_to(cam, grab, cursor + delta, size);
+        self.scrolling = true;
     }
 
     /// The orbit drag was let go: a step's turn under it stays unless the orbit eases or coasts on, as FundaCAD 1

@@ -88,7 +88,7 @@ fn a_typed_count_is_rounded_and_held_at_its_floor() {
     assert!(q.set("rings", -2.4));
     assert_eq!(q.value("rings"), Some(0.));
     assert!(!q.set("diameter", 0.));
-    q.follow(DVec2::new(20., 0.), None);
+    q.follow(DVec2::new(20., 0.), None, 0.);
     assert_eq!(q.value("spacing"), Some(10.));
 }
 
@@ -101,7 +101,7 @@ fn an_entity_pattern_picks_shapes_then_places_and_commits() {
     assert!(e.pattern_prompt().unwrap().contains('1'));
     e.pattern_click(DVec2::new(50., 50.), DVec2::new(50., 50.), 0.5);
     assert!(e.pattern.is_some());
-    e.pattern_follow(DVec2::new(50., 70.));
+    e.pattern_follow(DVec2::new(50., 70.), 0.);
     let label = e.pattern_click(DVec2::new(50., 70.), DVec2::new(50., 70.), 0.5);
     assert!(label.is_some());
     assert_eq!(e.tool, Tool::Select);
@@ -261,16 +261,33 @@ fn the_circular_centre_dot_drags_the_centre_and_restarts_the_sweep() {
     let mut e = editor();
     e.selected = vec!["c".into()];
     e.arm(Tool::Pattern("patternCircular"));
-    e.pattern_follow(DVec2::new(10., 10.));
+    e.pattern_follow(DVec2::new(10., 10.), 0.);
     assert!(!e.pattern_grab(DVec2::new(3., 0.), 1.));
     assert!(e.pattern_grab(DVec2::new(10.5, 0.), 1.));
-    e.pattern_follow(DVec2::new(0., 0.));
+    e.pattern_follow(DVec2::new(0., 0.), 0.);
     let q = e.pattern.as_ref().unwrap();
     assert_eq!(q.centre, DVec2::ZERO);
     assert_eq!((q.pat["cx"].as_f64(), q.pat["cy"].as_f64()), (Some(0.), Some(0.)));
-    assert_eq!(q.sweep, None);
+    assert_eq!(q.sweep, q.value("angle"));
     assert!(e.pattern_release());
     assert!(!e.pattern_release());
-    e.pattern_follow(DVec2::new(5., 5.));
+    e.pattern_follow(DVec2::new(5., 5.), 0.);
     assert_eq!(e.pattern.as_ref().unwrap().centre, DVec2::ZERO);
+}
+
+#[test]
+fn a_centre_drag_keeps_the_sweep_and_the_dot_reads_none() {
+    let mut e = editor();
+    e.selected = vec!["c".into()];
+    e.arm(Tool::Pattern("patternCircular"));
+    assert!(e.pattern_grab(DVec2::new(10., 0.), 1.));
+    e.pattern_follow(DVec2::ZERO, 1.);
+    e.pattern.as_mut().unwrap().pat["angle"] = json!(360.);
+    e.pattern_follow(DVec2::ZERO, 1.);
+    assert!(e.pattern_release());
+    e.pattern_follow(DVec2::new(0.3, -0.4), 1.);
+    assert_eq!(e.pattern.as_ref().unwrap().value("angle"), Some(360.));
+    let away = DVec2::from_angle(-75f64.to_radians()) * 10.;
+    e.pattern_follow(away, 1.);
+    assert_eq!(e.pattern.as_ref().unwrap().value("angle"), Some(285.));
 }

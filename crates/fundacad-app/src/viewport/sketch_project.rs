@@ -19,6 +19,8 @@ pub(super) struct ProjectUi {
     lit: Option<(String, u32)>,
     /// The model edge lit under the cursor.
     edge: Option<(usize, usize)>,
+    /// The other shown sketch's curve under the cursor, by sketch and shape.
+    curve: Option<(String, String)>,
     /// A projection request is out, a second click would race it.
     busy: bool,
     streak: u32,
@@ -100,7 +102,16 @@ impl Viewport {
         if !self.projecting() {
             return self.project_unlight(cx);
         }
-        let (edge, face) = self.project_target(position).map_or((None, None), |(_, e, f)| (e, f));
+        let target = self.project_target(position);
+        let curve = match &target {
+            Some((Target::SketchCurve { sketch, entity }, _, _)) => Some((sketch.clone(), entity.clone())),
+            _ => None,
+        };
+        if curve != self.sketch_project.curve {
+            self.sketch_project.curve = curve;
+            cx.notify();
+        }
+        let (edge, face) = target.map_or((None, None), |(_, e, f)| (e, f));
         if edge != self.sketch_project.edge {
             self.sketch_project.edge = edge;
             self.picking.hover_edge = edge;
@@ -124,12 +135,24 @@ impl Viewport {
         if let Some(old) = self.sketch_project.lit.take() {
             self.clear_highlight(&old, cx);
         }
+        if self.sketch_project.curve.take().is_some() {
+            cx.notify();
+        }
         if let Some(edge) = self.sketch_project.edge.take() {
             if self.picking.hover_edge == Some(edge) {
                 self.picking.hover_edge = None;
                 cx.notify();
             }
         }
+    }
+
+    /// projectFlow.ts projectHover's preview: the hovered curve of another shown sketch, on its own plane.
+    pub(super) fn project_hover_lines(&self) -> Option<(crate::sketch::Plane, Vec<Vec<glam::DVec2>>)> {
+        let (sketch, entity) = self.sketch_project.curve.as_ref().filter(|_| self.projecting())?;
+        let (session, open) = (self.session.as_ref()?, self.sketch.as_ref()?);
+        let mut shown = self.sketch_project.shown.borrow_mut();
+        let e = shown.editors(&session.doc, &open.feature).iter().find(|e| e.feature == *sketch)?;
+        Some((e.plane, e.shape_lines(entity)))
     }
 
     /// A press with Project armed, true when it took it.
@@ -159,13 +182,12 @@ impl Viewport {
         true
     }
 
-    /// projectPanel.ts's filter chips, ProjectFilterBar.vue as a value popup at the top of the view.
+    /// projectPanel.ts's filter chips, ProjectFilterBar.vue as a value popup centred at the top of the view.
     pub(super) fn project_chips(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.projecting() {
             return None;
         }
-        let b = self.bounds;
-        let at = point(b.origin.x + b.size.width / 2. - px(170.), b.origin.y + px(10.));
+        let at = chips_at(self.bounds, crate::shell::value_popup::room::size().0);
         let mut popup = crate::shell::value_popup::ValuePopup::new("project-filter").at(Some(at));
         for (filter, key) in project::Filter::CHIPS {
             let me = cx.entity().downgrade();
@@ -270,6 +292,11 @@ impl Viewport {
             self.sketch_sync(cx);
         }
     }
+}
+
+/// ProjectFilterBar.vue's place: 10 px under the view's top, centred on it by the bar's laid out width `w`.
+pub(super) fn chips_at(view: Bounds<Pixels>, w: f32) -> Point<Pixels> {
+    point(view.center().x - px(w / 2.), view.origin.y + px(10.))
 }
 
 fn error_text(e: &Value) -> String {

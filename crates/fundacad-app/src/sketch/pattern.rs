@@ -101,6 +101,9 @@ fn r1(v: f64) -> f64 {
     (v * 10.).round() / 10.
 }
 
+/// patternDrag.ts CENTRE_GRAB_PX, how far from the centre dot a press still grabs it.
+pub const CENTRE_GRAB_PX: f64 = 12.;
+
 /// patternDrag.ts snapAngleDeg, 15° steps.
 pub fn snap_angle(deg: f64) -> f64 {
     let v = (deg / 15.).round() * 15.;
@@ -386,13 +389,15 @@ impl Pending {
         self.pat.get(name).and_then(Value::as_f64)
     }
 
-    /// patternFlow.ts move: the cursor's offset from the centre sizes the spatial value.
-    pub fn follow(&mut self, p: DVec2, source: Option<DVec2>) {
+    /// patternFlow.ts move: the cursor's offset from the centre sizes the spatial value. Within `dot` of a circular
+    /// pattern's centre the cursor reads no sweep, the turn there is only jitter.
+    pub fn follow(&mut self, p: DVec2, source: Option<DVec2>, dot: f64) {
         if self.centre_drag && self.kind() == "patternCircular" {
             self.pat["cx"] = json!(p.x);
             self.pat["cy"] = json!(p.y);
             self.centre = p;
-            self.sweep = None;
+            // The next reading takes the turn nearest the kept angle, so leaving the dot does not flip its sign.
+            self.sweep = self.value("angle");
             return;
         }
         let d = p - self.centre;
@@ -420,7 +425,7 @@ impl Pending {
                     pat["spacingY"] = json!(r1(d.y));
                 }
             }
-            "patternCircular" if !self.typed.iter().any(|t| t == "angle") => {
+            "patternCircular" if r > dot && !self.typed.iter().any(|t| t == "angle") => {
                 if let Some(a) = source.and_then(|s| sweep(self.centre, s, p, self.sweep)) {
                     self.sweep = Some(a);
                     pat["angle"] = json!(a);
@@ -574,11 +579,11 @@ impl Editor {
         self.pattern.as_mut().is_some_and(|q| std::mem::take(&mut q.centre_drag))
     }
 
-    pub fn pattern_follow(&mut self, p: DVec2) {
+    pub fn pattern_follow(&mut self, p: DVec2, dot: f64) {
         let src =
             self.pattern.as_ref().map(|q| Self::pattern_sources(&q.pat)).and_then(|s| self.pattern_source_point(&s));
         if let Some(q) = &mut self.pattern {
-            q.follow(p, src);
+            q.follow(p, src, dot);
         }
     }
 

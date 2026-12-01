@@ -10,11 +10,13 @@ on:
     paths:
       - "crates/**"
       - "third_party/gpui/**"
+      - "packaging/fc2/**"
       - ".github/workflows/fc2-app.yml"
   pull_request:
     paths:
       - "crates/**"
       - "third_party/gpui/**"
+      - "packaging/fc2/**"
       - ".github/workflows/fc2-app.yml"
   workflow_dispatch:
 
@@ -141,14 +143,143 @@ jobs:
             tar czf "${{ matrix.pkg }}" FundaCAD-2-experimental
           fi
 
+      - name: AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TOOLS: ${{ runner.temp }}/appimage-tools
+        run: |
+          bash packaging/fc2/build-appimage.sh target-fc2/release/fundacad-app target/release/fundacad-engine \
+            target/release/fundacad-mcp pkg/FundaCAD-2-experimental-x86_64.AppImage
+          ls -lh pkg/FundaCAD-2-experimental-x86_64.AppImage
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.pkg }}
           path: pkg/${{ matrix.pkg }}
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: FundaCAD-2-experimental-x86_64.AppImage
+          path: pkg/FundaCAD-2-experimental-x86_64.AppImage
+          if-no-files-found: error
+
+  # Built from source in the sandbox with no network, the crates come from
+  # cargo-sources-*.json, generated from both Cargo.lock files first.
+  fc2-flatpak:
+    needs: fc2-app
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    env:
+      BUILDER_TOOLS_COMMIT: 9d86d336a39b9af38b86f114b6ce5820fe260f91
+      DIR: packaging/fc2/flatpak
+      MANIFEST: packaging/fc2/flatpak/dev.fundacad.Experimental.yml
+      APP_ID: dev.fundacad.Experimental
+      BUNDLE: FundaCAD-2-experimental-x86_64.flatpak
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install flatpak-builder
+        shell: bash
+        run: |
+          set -euo pipefail
+          # --device=input needs Flatpak 1.15.6, Ubuntu 24.04 ships 1.14, whose build-finish refuses it.
+          sudo add-apt-repository -y -n ppa:flatpak/stable
+          bash scripts/ci-apt-update.sh -qq
+          sudo timeout -k 10 900 apt-get install -y -qq flatpak flatpak-builder appstream desktop-file-utils
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --version
+          appstreamcli validate --no-net --explain "packaging/fc2/$APP_ID.metainfo.xml"
+          desktop-file-validate "packaging/fc2/$APP_ID.desktop"
+
+      - name: Generate the cargo sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/flatpak-builder-tools"
+          git init -q "$tools"
+          git -C "$tools" fetch -q --depth 1 https://github.com/flatpak/flatpak-builder-tools "$BUILDER_TOOLS_COMMIT"
+          git -C "$tools" checkout -q FETCH_HEAD
+          python3.12 -m venv "$RUNNER_TEMP/gen"
+          "$RUNNER_TEMP/gen/bin/pip" install -q --require-hashes -r "$DIR/generator-requirements.txt"
+          py="$RUNNER_TEMP/gen/bin/python"
+          "$py" "$tools/cargo/flatpak-cargo-generator.py" crates/fundacad-app/Cargo.lock -o "$DIR/cargo-sources-app.json"
+          "$py" "$tools/cargo/flatpak-cargo-generator.py" Cargo.lock -o "$DIR/cargo-sources-root.json"
+
+      # Only the downloads and the compiler cache are kept, the build itself starts from nothing.
+      - name: Restore the Flatpak cache
+        id: fbcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/fb-state/downloads
+            ${{ runner.temp }}/fb-state/ccache
+          key: fc2-flatpak-${{ hashFiles('Cargo.lock', 'crates/fundacad-app/Cargo.lock', 'packaging/fc2/flatpak/dev.fundacad.Experimental.yml') }}
+          restore-keys: fc2-flatpak-
+
+      # The state and build dirs stay outside the checkout, which the app
+      # module copies in whole as a dir source.
+      - name: Build from source with no network
+        shell: bash
+        run: |
+          set -euo pipefail
+          st="$RUNNER_TEMP/fb-state"
+          flatpak-builder --user --install-deps-from=flathub --install-deps-only --state-dir="$st" "$RUNNER_TEMP/fb-build" "$MANIFEST"
+          flatpak-builder --user --install --ccache --disable-rofiles-fuse --force-clean --jobs=4 \
+            --state-dir="$st" --repo="$RUNNER_TEMP/repo" "$RUNNER_TEMP/fb-build" "$MANIFEST" \
+            2>&1 | tee "$RUNNER_TEMP/flatpak-builder.log"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            "$RUNNER_TEMP/repo" "$BUNDLE" "$APP_ID"
+          ls -lh "$BUNDLE"
+          df -h /
+
+      - name: Save the Flatpak cache
+        if: steps.fbcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/fb-state/downloads
+            ${{ runner.temp }}/fb-state/ccache
+          key: ${{ steps.fbcache.outputs.cache-primary-key }}
+
+      - name: Check the installed Flatpak
+        shell: bash
+        run: |
+          set -euo pipefail
+          for b in fundacad-app fundacad-engine fundacad-mcp; do
+            flatpak run --command=ldd "$APP_ID" "/app/bin/$b" > "$RUNNER_TEMP/ldd-$b.txt"
+            if grep 'not found' "$RUNNER_TEMP/ldd-$b.txt"; then
+              echo "::error::the runtime lacks a library $b needs"; exit 1
+            fi
+          done
+          flatpak run --command=fundacad-engine "$APP_ID" --help
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.BUNDLE }}
+          path: ${{ env.BUNDLE }}
+          if-no-files-found: error
+
+      - name: Upload the flatpak-builder log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fc2-flatpak-log
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/flatpak-builder.log
+            ${{ runner.temp }}/ldd-*.txt
+
   fc2-experimental:
-    needs: fc2-package
+    needs: [fc2-package, fc2-flatpak]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -171,12 +302,16 @@ jobs:
         shell: bash
         run: |
           cd dist
-          sha256sum fundacad-2-experimental-* > SHA256SUMS.txt
+          sha256sum fundacad-2-experimental-* FundaCAD-2-experimental-* > SHA256SUMS.txt
           {
             printf '> [!CAUTION]\n'
             printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. This build never updates itself or a FundaCAD 1 install, and it is replaced by the `development` release once FundaCAD 2 is ready. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
             printf 'FundaCAD 2 experimental build, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
-            printf 'Unzip and start `fundacad-app`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so Windows SmartScreen may warn on first start.\n'
+            printf -- '- **Windows**: unzip `fundacad-2-experimental-windows-x64.zip` and start `fundacad-app.exe`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so SmartScreen may warn on first start.\n'
+            printf -- '- **Linux Flatpak**: `flatpak install --user FundaCAD-2-experimental-x86_64.flatpak`, built from source. It installs beside FundaCAD 1 as `dev.fundacad.Experimental` and takes its runtime from Flathub.\n'
+            printf -- '- **Linux AppImage**: `chmod +x FundaCAD-2-experimental-x86_64.AppImage` and run it.\n'
+            printf -- '- **Linux tar.gz**: unpack `fundacad-2-experimental-linux-x64.tar.gz` and start `fundacad-app`, with the other two programs left beside it.\n\n'
+            printf 'Check a download against `SHA256SUMS.txt`.\n'
           } > notes.md
 
           # GitHub refuses this token a tag move across a commit that changes a
@@ -193,4 +328,4 @@ jobs:
           else
             gh release create "$TAG" --repo "$R" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
           fi
-          gh release upload "$TAG" --repo "$R" --clobber fundacad-2-experimental-* SHA256SUMS.txt
+          gh release upload "$TAG" --repo "$R" --clobber fundacad-2-experimental-* FundaCAD-2-experimental-* SHA256SUMS.txt

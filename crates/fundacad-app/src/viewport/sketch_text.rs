@@ -6,32 +6,51 @@ use std::time::Instant;
 
 use glam::DVec2;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use serde_json::{Map, Value};
 
 use super::Viewport;
 use crate::i18n::{self, tr};
-use crate::prefs::checkbox_led;
 use crate::shell::value_popup::walk;
-use crate::shell::{menu_row, picker, popup};
 use crate::sketch::text::{self, Placement, Values, ALIGNS};
 use crate::sketch::Tool;
-use crate::theme::{Rgb, Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_0, S_1, S_2};
-use crate::ui::{icon, text};
+use crate::ui::field::{self, Check, Kind};
+use crate::ui::tokens::{BORDER, FS_11, FS_12, S_1_5, S_3};
+use crate::ui::{text, Button, Checkbox, Choice, Control as _, Field, IconButton, Popover, Select, Status};
 
-/// TextToolPanel.vue's width, gap between rows, number field width and how tall a dropdown grows before it scrolls.
+/// TextToolPanel.vue's width and number field width.
 const WIDTH: f32 = 300.;
-const GAP: f32 = 6.;
 const NUM_W: f32 = 56.;
-const MENU_H: f32 = 320.;
-/// TextToolPanel.vue's plain corner.
-const RADIUS: f32 = 6.;
+/// TextToolPanel.vue's `<textarea rows="2">`.
+const ROWS: usize = 2;
+/// How far right of a point the view's right is sampled.
+const PROBE: f32 = 100.;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Menu {
-    Font,
-    Align,
+/// The form's editors: the text, then Size, Angle and Box width.
+struct Inputs {
+    id: String,
+    area: Entity<TextareaState>,
+    nums: Vec<Entity<InputState>>,
+}
+
+impl Inputs {
+    fn handles(&self, cx: &App) -> Vec<FocusHandle> {
+        std::iter::once(self.area.focus_handle(cx)).chain(self.nums.iter().map(|i| i.focus_handle(cx))).collect()
+    }
+
+    fn focus(&self, n: usize, window: &mut Window, cx: &mut App) {
+        match n {
+            0 => self.area.update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+            }),
+            _ => self.nums[n - 1].update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+            }),
+        }
+    }
 }
 
 struct Form {
@@ -45,14 +64,13 @@ pub(super) struct TextUi {
     start: Option<(DVec2, Point<Pixels>)>,
     end: Option<DVec2>,
     form: Option<Form>,
-    inputs: Option<(String, Vec<Entity<InputState>>)>,
+    inputs: Option<Inputs>,
     subs: Vec<Subscription>,
     cache: HashMap<String, Vec<Vec<DVec2>>>,
     asked: HashSet<String>,
     fonts: Vec<String>,
     fonts_asked: bool,
     backoff: text::Backoff,
-    menu: Option<(Menu, Point<Pixels>)>,
     bad: [bool; text::FIELDS],
 }
 
@@ -73,7 +91,7 @@ impl Viewport {
 
     /// The plane angle of screen-right, so text follows a turned view.
     fn view_right_angle(&self, at: Point<Pixels>) -> f64 {
-        let (Some(a), Some(b)) = (self.sketch_point(at), self.sketch_point(point(at.x + px(100.), at.y))) else {
+        let (Some(a), Some(b)) = (self.sketch_point(at), self.sketch_point(point(at.x + px(PROBE), at.y))) else {
             return 0.;
         };
         let d = b - a;
@@ -111,7 +129,7 @@ impl Viewport {
         if let Some(found) = self.text_at(p) {
             let phi = self.view_right_angle(position).to_degrees();
             if let Some((place, values)) = Placement::edit(&found, phi) {
-                self.text_open(place, values, point(position.x + px(16.), position.y + px(16.)), cx);
+                self.text_open(place, values, position, cx);
             }
             return true;
         }
@@ -144,7 +162,8 @@ impl Viewport {
         true
     }
 
-    /// Opens the form for a new text at `p`, in `dragged` or else in the smallest rectangle holding `p`.
+    /// Opens the form for a new text at `p`, in `dragged` or else in the smallest rectangle holding `p`, at the press
+    /// `screen` as TextToolPanel does.
     pub(super) fn text_place(
         &mut self,
         p: DVec2,
@@ -156,11 +175,7 @@ impl Viewport {
         let Some(e) = self.sketch.as_ref() else { return };
         let rect = dragged.or_else(|| text::rect_containing(&e.solved.entities, p, phi));
         let (place, values) = Placement::new(e.text_id(), p, rect, e.construction, phi.to_degrees());
-        let at = match rect {
-            Some(_) => self.to_screen(e.plane.to_3d(place.anchor).as_vec3()).unwrap_or(screen),
-            None => point(screen.x + px(16.), screen.y + px(16.)),
-        };
-        self.text_open(place, values, at, cx);
+        self.text_open(place, values, screen, cx);
     }
 
     fn text_open(&mut self, place: Placement, values: Values, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -169,11 +184,11 @@ impl Viewport {
         cx.notify();
     }
 
-    /// Fills the open form's text, for a shot with no keyboard.
+    /// Fills the open form's text, for a shot with no keyboard, a written `\n` a new line.
     #[cfg(feature = "shot")]
     pub(super) fn text_fill(&mut self, s: &str, cx: &mut Context<Self>) {
         if let Some(f) = self.sketch_text.form.as_mut() {
-            f.values.text = s.to_string();
+            f.values.text = s.replace("\\n", "\n");
             self.sketch_text.inputs = None;
             cx.notify();
         }
@@ -186,15 +201,6 @@ impl Viewport {
     }
 
     /// Drops the open form or a box being drawn, true when there was one.
-    /// Esc with a dropdown open closes only the dropdown.
-    pub(super) fn text_menu_close(&mut self, cx: &mut Context<Self>) -> bool {
-        let had = self.sketch_text.menu.take().is_some();
-        if had {
-            cx.notify();
-        }
-        had
-    }
-
     pub(super) fn text_cancel(&mut self, cx: &mut Context<Self>) -> bool {
         let had = self.sketch_text.form.take().is_some() || self.sketch_text.start.take().is_some();
         self.sketch_text.end = None;
@@ -309,7 +315,6 @@ impl Viewport {
             self.sketch_text.form = None;
         }
         let Some(f) = self.sketch_text.form.as_ref() else {
-            self.sketch_text.menu = None;
             if self.sketch_text.inputs.take().is_some() {
                 self.sketch_text.subs.clear();
                 let focus = self.sketch_focus(cx);
@@ -318,16 +323,35 @@ impl Viewport {
             return None;
         };
         let id = f.place.id.clone();
-        if self.sketch_text.inputs.as_ref().is_none_or(|(i, _)| *i != id) {
+        if self.sketch_text.inputs.as_ref().is_none_or(|i| i.id != id) {
             let v = &f.values;
             let boxed = if v.box_width > 0. { field_text(v.box_width) } else { String::new() };
-            let start = [v.text.clone(), field_text(v.height), field_text(v.angle), boxed];
-            let hints = [Some("textTool.placeholder"), None, None, Some("textTool.noBox")];
-            let mut made = Vec::new();
+            let start = [field_text(v.height), field_text(v.angle), boxed];
+            let hints = [None, None, Some("textTool.noBox")];
+            let typed = v.text.clone();
             self.sketch_text.subs.clear();
             self.sketch_text.bad = [false; text::FIELDS];
-            self.sketch_text.menu = None;
-            for (n, (s, hint)) in start.into_iter().zip(hints).enumerate() {
+            let area = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .rows(ROWS)
+                    .default_value(typed)
+                    .placeholder(i18n::t("textTool.placeholder"))
+            });
+            let sub = cx.subscribe_in(&area, window, |this, area, ev: &InputEvent, _, cx| match ev {
+                InputEvent::Change => {
+                    let s = area.read(cx).value().to_string();
+                    if let Some(f) = this.sketch_text.form.as_mut() {
+                        let _ = text::set_field(&mut f.values, 0, &s);
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { secondary: true, .. } => this.text_commit(cx),
+                _ => {}
+            });
+            self.sketch_text.subs.push(sub);
+            let mut nums = Vec::new();
+            for (k, (s, hint)) in start.into_iter().zip(hints).enumerate() {
+                let n = k + 1;
                 let input = cx.new(|cx| {
                     let i = InputState::new(window, cx).default_value(s);
                     match hint {
@@ -345,59 +369,55 @@ impl Viewport {
                     cx.notify();
                 });
                 self.sketch_text.subs.push(sub);
-                made.push(input);
+                nums.push(input);
             }
-            let first = made[0].clone();
-            window.defer(cx, move |window, cx| focus_all(&first, window, cx));
-            self.sketch_text.inputs = Some((id, made));
+            let first = area.clone();
+            window.defer(cx, move |window, cx| {
+                first.update(cx, |i, cx| {
+                    i.focus(window, cx);
+                    i.select_all(window, cx);
+                })
+            });
+            self.sketch_text.inputs = Some(Inputs { id, area, nums });
         }
-        let t = crate::theme::ActiveTheme::theme(&**cx).clone();
-        let panel = self.text_panel(&t, window, cx)?;
+        let body = self.text_panel(window, cx)?;
         let at = self.sketch_text.form.as_ref()?.at;
-        let menu = self.text_menu(&t, cx);
-        let panel = deferred(anchored().position(at).snap_to_window_with_margin(px(S_2)).child(panel));
-        Some(div().child(panel).children(menu).into_any_element())
+        Some(Popover::new("text-panel").at(at).solid().child(body).into_any_element())
     }
 
-    fn text_panel(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    fn text_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let t = crate::theme::ActiveTheme::theme(&**cx).clone();
         let f = self.sketch_text.form.as_ref()?;
-        let (_, inputs) = self.sketch_text.inputs.as_ref()?;
+        let inputs = self.sketch_text.inputs.as_ref()?;
         let v = &f.values;
+        let area = {
+            let focus = inputs.area.focus_handle(cx).is_focused(window);
+            let l = field::look(&t, Kind::Text, Check::Fine, Status { focus, ..Status::REST });
+            l.apply(div()).child(
+                Textarea::new(&inputs.area).appearance(false).bordered(false).xsmall().p_0().text_size(px(l.text)),
+            )
+        };
         let field = |n: usize| {
-            let input = &inputs[n];
-            let edge = match (self.sketch_text.bad[n], input.focus_handle(cx).is_focused(window)) {
-                (true, _) => t.error,
-                (false, true) => t.accent,
-                (false, false) => t.control_edge,
-            };
-            div()
-                .min_w_0()
-                .px(px(S_1))
-                .py(px(S_0))
-                .rounded(px(R_SM))
-                .bg(t.field_bg)
-                .border_1()
-                .border_color(edge)
-                .child(
-                    Input::new(input)
-                        .appearance(false)
-                        .bordered(false)
-                        .focus_bordered(false)
-                        .xsmall()
-                        .text_size(px(FS_SMALL))
-                        .p_0(),
-                )
+            let input = &inputs.nums[n - 1];
+            let check = if self.sketch_text.bad[n] { Check::Error } else { Check::Fine };
+            Field::new(("text-field", n))
+                .input(input.clone())
+                .check(check)
+                .focused(input.focus_handle(cx).is_focused(window))
         };
         let label = |key: &str| div().flex_none().whitespace_nowrap().child(i18n::t(key));
-        let row = || div().flex().items_center().gap(px(GAP));
-        let open = |which: Menu| {
-            cx.listener(move |this: &mut Self, ev: &ClickEvent, _, cx| {
-                this.sketch_text.menu = match this.sketch_text.menu {
-                    Some((m, _)) if m == which => None,
-                    _ => Some((which, ev.position())),
-                };
-                cx.notify();
-            })
+        let row = || div().flex().items_center().gap(px(S_1_5));
+        let this = cx.entity().downgrade();
+        let set = move |apply: fn(&mut Values, &SharedString)| {
+            let this = this.clone();
+            move |picked: &SharedString, _: &mut Window, cx: &mut App| {
+                let _ = this.update(cx, |vp, cx| {
+                    if let Some(f) = vp.sketch_text.form.as_mut() {
+                        apply(&mut f.values, picked);
+                        cx.notify();
+                    }
+                });
+            }
         };
         let toggle = |flip: fn(&mut Values)| {
             cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
@@ -407,124 +427,59 @@ impl Viewport {
                 }
             })
         };
-        let font = v.font.clone().unwrap_or_else(|| i18n::t("textTool.defaultFont"));
+        let fonts = text::font_menu(v.font.as_deref(), &self.sketch_text.fonts)
+            .into_iter()
+            .map(|font| match font {
+                Some(f) => Choice::new(f.clone(), f),
+                None => Choice::new("", i18n::t("textTool.defaultFont")),
+            })
+            .collect();
+        let font = Select::new("text-font", fonts, v.font.clone().unwrap_or_default())
+            .on_change(set(|v, picked| v.font = (!picked.is_empty()).then(|| picked.to_string())));
+        let aligns = ALIGNS.iter().map(|a| Choice::new(*a, i18n::t(&format!("textTool.align.{a}")))).collect();
+        let align = Select::new("text-align", aligns, v.align).on_change(set(|v, picked| {
+            if let Some(a) = ALIGNS.iter().find(|a| **a == picked.as_ref()) {
+                v.align = a;
+            }
+        }));
         let problems = (1..text::FIELDS).filter(|n| self.sketch_text.bad[*n]).map(|n| {
-            let typed = inputs[n].read(cx).value().to_string();
-            text(t, FS_MICRO).text_color(t.error).child(tr!("field.problem.invalidNumber", number = typed))
+            let typed = inputs.nums[n - 1].read(cx).value().to_string();
+            text(&t, FS_11).text_color(t.error).child(tr!("field.problem.invalidNumber", number = typed))
         });
-        let button = |id: &'static str, bg: Rgb, ink: Rgb| {
-            text(t, FS_SMALL)
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(S_1))
-                .px(px(S_2 + S_0))
-                .py(px(S_1))
-                .rounded(px(R_MD))
-                .bg(bg)
-                .text_color(ink)
-                .cursor_pointer()
-        };
-        let add = button("text-add", t.ok, t.on_accent)
-            .child(icon("check", 13., t.on_accent))
-            .child(i18n::t("textTool.add"))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.text_commit(cx);
-                }),
-            );
-        let cancel = button("text-cancel", t.raised_2, t.text).child(icon("close", 13., t.text)).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
+        let add = Button::new("text-add", i18n::t("textTool.add"))
+            .primary()
+            .icon("check")
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.text_commit(cx)));
+        let cancel = IconButton::new("text-cancel", "close").card().title(i18n::t("common.cancel")).on_click(
+            cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.text_cancel(cx);
             }),
         );
-        let panel = div()
+        let panel = text(&t, FS_12)
             .flex()
             .flex_col()
-            .overflow_hidden()
-            .border_1()
-            .shadow(t.float_shadow.clone())
-            .occlude()
-            .id("text-panel")
-            .w(px(WIDTH))
-            .p(px(S_2))
-            .gap(px(GAP))
-            .rounded(px(RADIUS))
-            .bg(t.float_bg_solid)
-            .border_color(t.line_strong)
-            .text_size(px(FS_SMALL))
-            .text_color(t.text)
+            .w(px(WIDTH - 2. * (S_3 + BORDER)))
+            .gap(px(S_1_5))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(field(0).w_full().py(px(S_1)))
-            .child(picker(t, "text-font", font).w_full().on_click(open(Menu::Font)))
+            .child(area)
+            .child(font)
             .child(
                 row()
                     .child(label("textTool.size"))
-                    .child(field(1).w(px(NUM_W)))
+                    .child(div().w(px(NUM_W)).child(field(1)))
                     .child(label("textTool.angle"))
-                    .child(field(2).w(px(NUM_W))),
+                    .child(div().w(px(NUM_W)).child(field(2))),
             )
             .child(
                 row()
-                    .child(checkbox_led(t, "text-bold", "B", v.bold).on_click(toggle(|v| v.bold = !v.bold)))
-                    .child(checkbox_led(t, "text-italic", "I", v.italic).on_click(toggle(|v| v.italic = !v.italic)))
-                    .child(
-                        picker(t, "text-align", i18n::t(&format!("textTool.align.{}", v.align)))
-                            .flex_1()
-                            .on_click(open(Menu::Align)),
-                    ),
+                    .child(Checkbox::new("text-bold", v.bold).label("B").on_click(toggle(|v| v.bold = !v.bold)))
+                    .child(Checkbox::new("text-italic", v.italic).label("I").on_click(toggle(|v| v.italic = !v.italic)))
+                    .child(div().flex_1().child(align)),
             )
-            .child(row().child(label("textTool.boxWidth")).child(field(3).flex_1()))
+            .child(row().child(label("textTool.boxWidth")).child(field(3)))
             .children(problems)
             .child(row().justify_end().child(add).child(cancel));
         Some(panel)
-    }
-
-    /// The open font or align dropdown under its picker.
-    fn text_menu(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (which, pos) = self.sketch_text.menu?;
-        let v = &self.sketch_text.form.as_ref()?.values;
-        let pick = |set: Box<dyn Fn(&mut Values)>| {
-            cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
-                this.sketch_text.menu = None;
-                if let Some(f) = this.sketch_text.form.as_mut() {
-                    set(&mut f.values);
-                }
-                cx.notify();
-            })
-        };
-        let rows: Vec<AnyElement> = match which {
-            Menu::Font => text::font_menu(v.font.as_deref(), &self.sketch_text.fonts)
-                .into_iter()
-                .enumerate()
-                .map(|(i, font)| {
-                    let label = font.clone().unwrap_or_else(|| i18n::t("textTool.defaultFont"));
-                    let on = font == v.font;
-                    menu_row(t, ("text-font-menu", i), label, on)
-                        .on_click(pick(Box::new(move |v| v.font = font.clone())))
-                        .into_any_element()
-                })
-                .collect(),
-            Menu::Align => ALIGNS
-                .iter()
-                .enumerate()
-                .map(|(i, a)| {
-                    menu_row(t, ("text-align-menu", i), i18n::t(&format!("textTool.align.{a}")), v.align == *a)
-                        .on_click(pick(Box::new(move |v| v.align = ALIGNS[i])))
-                        .into_any_element()
-                })
-                .collect(),
-        };
-        let list = div().id("text-menu").flex().flex_col().max_h(px(MENU_H)).overflow_y_scroll().children(rows);
-        let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
-            this.sketch_text.menu = None;
-            cx.notify();
-        });
-        Some(popup(t, pos, close, vec![list.into_any_element()]).into_any_element())
     }
 
     /// Tab, Enter and Esc for the open form, true when it took the key.
@@ -533,23 +488,28 @@ impl Viewport {
             return false;
         }
         let m = ks.modifiers;
+        let in_area = self.sketch_text.inputs.as_ref().is_some_and(|i| i.area.focus_handle(cx).is_focused(window));
+        // TextToolPanel.vue: Enter is a new line in the text, Ctrl or Cmd with Enter adds.
+        if ks.key == "enter" && (m.control || m.platform) && !m.alt {
+            self.text_commit(cx);
+            cx.stop_propagation();
+            return true;
+        }
         if m.control || m.alt || m.platform {
             return false;
         }
         match ks.key.as_str() {
             "tab" => {
-                let Some((_, inputs)) = self.sketch_text.inputs.as_ref() else { return false };
-                let from = inputs.iter().position(|i| i.focus_handle(cx).is_focused(window));
-                let Some(next) = walk(inputs.len(), from, m.shift) else { return false };
-                let input = inputs[next].clone();
-                focus_all(&input, window, cx);
+                let Some(inputs) = self.sketch_text.inputs.as_ref() else { return false };
+                let handles = inputs.handles(cx);
+                let from = handles.iter().position(|h| h.is_focused(window));
+                let Some(next) = walk(handles.len(), from, m.shift) else { return false };
+                inputs.focus(next, window, cx);
             }
-            "enter" if !m.shift => {
-                self.sketch_text.menu = None;
-                self.text_commit(cx);
-            }
+            "enter" if in_area => return false,
+            "enter" if !m.shift => self.text_commit(cx),
             "escape" => {
-                if !self.text_menu_close(cx) {
+                if !crate::ui::select::close_open(cx) {
                     self.text_cancel(cx);
                 }
             }
@@ -558,11 +518,4 @@ impl Viewport {
         cx.stop_propagation();
         true
     }
-}
-
-fn focus_all(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
-    input.update(cx, |i, cx| {
-        i.focus(window, cx);
-        i.select_all(window, cx);
-    });
 }

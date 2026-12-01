@@ -52,8 +52,8 @@ use crate::document::{self, Document, Target};
 use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
-pub(crate) use items::{menu_row, picker, popup};
 pub use params::OpenParameters;
+use value_popup::room::Side;
 
 /// A History value being typed, keyed by its `Target::key`.
 struct Field {
@@ -318,9 +318,17 @@ impl Render for Shell {
                     .flex_col()
                     .gap(gap)
                     .child(
-                        canvas(|b, _, _| value_popup::room::set_panel_right(b.right().as_f32()), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
+                        canvas(
+                            |b, window, _| {
+                                value_popup::room::set_panel_right(b.right().as_f32());
+                                if value_popup::room::set_box("panel", Side::Left, Some(b)) {
+                                    window.refresh();
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
                     )
                     .child(self.items_card(t, window, cx))
                     .children(self.tool_card(t, window, cx))
@@ -329,6 +337,12 @@ impl Render for Shell {
             )
             .child(self.tool_rail(t, window, cx));
         let palette = self.sketch_palette(t, cx);
+        if palette.is_some() || self.view_ctl.history_hidden {
+            value_popup::room::set_box("history", Side::Right, None);
+        }
+        if palette.is_none() {
+            value_popup::room::set_box("palette", Side::Right, None);
+        }
         let card = if palette.is_some() { None } else { self.inspect_card(t, cx) };
         if card.is_none() {
             params::place::set_card_h(None);
@@ -348,9 +362,17 @@ impl Render for Shell {
                     .relative()
                     .child(self.view_controls(t, cx))
                     .child(
-                        canvas(|b, _, _| value_popup::room::set_rail_left(b.origin.x.as_f32()), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
+                        canvas(
+                            |b, window, _| {
+                                value_popup::room::set_rail_left(b.origin.x.as_f32());
+                                if value_popup::room::set_box("controls", Side::Right, Some(b)) {
+                                    window.refresh();
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
                     )
                     .child(
                         div()
@@ -382,7 +404,11 @@ impl Render for Shell {
             )
             .children(match palette {
                 Some(p) => Some(p),
-                None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
+                None => (!self.view_ctl.history_hidden).then(|| {
+                    self.history_card(t, window, cx)
+                        .child(value_popup::room::measure_box("history", Side::Right))
+                        .into_any_element()
+                }),
             });
         let popup = self.popup_card(t, window, cx);
         let prompt =

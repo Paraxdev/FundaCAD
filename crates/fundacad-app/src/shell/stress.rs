@@ -3,6 +3,7 @@
 //! as it is edited, see save.rs.
 
 mod arrows;
+mod drag;
 mod model;
 mod pins;
 mod probe;
@@ -110,6 +111,8 @@ pub struct StressPanel {
     /// The view refused the last save as a drag held its edits, to be tried again once it is over.
     save_refused: bool,
     rim: Option<rim::Held>,
+    /// The load an arrow drag is on as it was before it.
+    arrow: Option<model::Load>,
     /// The setup and the body the load arrows were last worked out for, and the arrows.
     glyphs_for: Option<(Setup, Arc<Body>, probe::Glyphs)>,
     _escape: Subscription,
@@ -229,6 +232,7 @@ impl StressPanel {
         cx.observe_in(&viewport, window, |this, _, _, cx| {
             this.take_events(cx);
             this.take_rim_events(cx);
+            this.take_arrow_events(cx);
             this.retry_save(cx);
             if this.open {
                 this.load(cx);
@@ -243,6 +247,8 @@ impl StressPanel {
                 let _ = panel.update(cx, |p, cx| {
                     if p.viewport.read(cx).stress_rim_dragging() {
                         p.viewport.update(cx, |v, cx| v.stress_rim_cancel(cx));
+                    } else if p.viewport.read(cx).stress_arrow_dragging() {
+                        p.viewport.update(cx, |v, cx| v.stress_arrow_cancel(cx));
                     } else if p.probe {
                         p.set_probe(false, cx);
                     } else if p.placing.is_some() {
@@ -278,6 +284,7 @@ impl StressPanel {
             save_task: None,
             save_refused: false,
             rim: None,
+            arrow: None,
             _escape: escape,
         }
     }
@@ -300,6 +307,7 @@ impl StressPanel {
     /// The setup, the last result and its pins stay for the next opening.
     fn close(&mut self, cx: &mut Context<Self>) {
         self.rim = None;
+        self.arrow = None;
         self.save_now(false, cx);
         self.open = false;
         self.probe = false;
@@ -338,6 +346,7 @@ impl StressPanel {
         self.save_task = None;
         self.save_refused = false;
         self.rim = None;
+        self.arrow = None;
         self.placing = None;
         if other_doc {
             self.pins.clear();

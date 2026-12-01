@@ -169,3 +169,21 @@ fn a_failed_ask_waits_longer_each_time_and_clears_on_success() {
     b.ok("k");
     assert!(b.ready("k", t1));
 }
+
+#[test]
+fn a_two_line_text_reaches_the_entity_and_the_outline_request_whole() {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let sid = add_sketch(&mut d, json!("XY")).unwrap();
+    let mut e = Editor::open(&d, &sid).unwrap();
+    let (p, mut v) = Placement::new(e.text_id(), DVec2::ZERO, None, false, 0.);
+    set_field(&mut v, 0, "Line one\nLine two").unwrap();
+    let built = p.build(&v);
+    assert_eq!(built["text"], "Line one\nLine two");
+    assert_eq!(at_origin(&built)["text"], "Line one\nLine two");
+    let mut flat = built.clone();
+    flat["text"] = json!("Line one Line two");
+    assert_ne!(cache_key(&built), cache_key(&flat));
+    assert!(e.text_commit(built).is_some());
+    let stored = e.entities.iter().find(|x| x["type"] == "text").unwrap();
+    assert_eq!(stored["text"], "Line one\nLine two");
+}

@@ -1050,7 +1050,9 @@ impl Viewport {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.bounds.size.height.as_f32();
             if nav.pans(event.modifiers.shift) {
-                self.motion.goal(&self.camera).pan(d, height);
+                let (at, size) = (self.local(event.position), self.view_size());
+                let fresh = (!self.motion.scroll_held(&self.camera)).then(|| self.pan_grab(event.position));
+                self.motion.scroll_pan(&self.camera, at, d, size, fresh);
             } else if !self.sketch_locked() {
                 let pivot = self.orbit_pivot(event.position);
                 self.motion.orbit_about(&self.camera, pivot, d, height);
@@ -1126,7 +1128,8 @@ impl Render for Viewport {
                     if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
                         return;
                     }
-                    if !this.rim_press(e.position, cx)
+                    if !this.arrow_press(e.position, cx)
+                        && !this.rim_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, cx)
@@ -1148,7 +1151,8 @@ impl Render for Viewport {
                         cx.notify();
                         return;
                     }
-                    if this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx) {
+                    if this.arrow_release(cx) || this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx)
+                    {
                         return;
                     }
                     this.sketch_release(cx);
@@ -1199,6 +1203,7 @@ impl Render for Viewport {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
+                    this.arrow_release(cx);
                     this.rim_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1206,6 +1211,7 @@ impl Render for Viewport {
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
+                    || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
@@ -1229,6 +1235,7 @@ impl Render for Viewport {
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
+            .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),
@@ -1239,8 +1246,8 @@ impl Render for Viewport {
             )
             .child(
                 canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| {
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |bounds, hitbox, window, cx| {
                         let t = crate::theme::ActiveTheme::theme(cx);
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
@@ -1271,6 +1278,9 @@ impl Render for Viewport {
                             this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
                         });
+                        if entity.read(cx).stress_drag_held() {
+                            stress_overlay::capture_drag(entity.clone(), hitbox, window);
+                        }
                     },
                 )
                 .size_full(),
@@ -1283,6 +1293,7 @@ impl Render for Viewport {
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
             .children(self.stress_rim_layer())
+            .children(self.stress_arrow_layer())
             .children(self.hook_layers(cx))
             .children(hook_popups)
     }

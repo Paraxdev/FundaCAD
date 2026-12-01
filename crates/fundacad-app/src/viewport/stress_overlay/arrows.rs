@@ -4,6 +4,7 @@
 use glam::{Vec2, Vec3};
 use gpui::*;
 
+use super::arrow_drag::ArrowGrab;
 use crate::viewport::Viewport;
 
 // stress.ts: the length goes with the cube root of the force.
@@ -30,6 +31,8 @@ pub struct LoadArrow {
     /// Whether it ends at `at` rather than starting there, as a pushing pressure's does.
     pub tip_at_root: bool,
     pub color: u32,
+    /// A force's, which a drag of its head can change.
+    pub grab: Option<ArrowGrab>,
 }
 
 /// stress.ts forceToArrowPx.
@@ -101,12 +104,13 @@ impl Viewport {
     pub fn set_stress_arrows(&mut self, arrows: Vec<LoadArrow>, cx: &mut Context<Self>) {
         if self.stress.arrows != arrows {
             self.stress.arrows = arrows;
+            self.drags_follow_arrows();
             cx.notify();
         }
     }
 
     /// World length of one view pixel at `at`, across the view.
-    fn stress_world_per_px(&self, at: Vec3) -> Option<f32> {
+    pub(super) fn stress_world_per_px(&self, at: Vec3) -> Option<f32> {
         let project = self.screen();
         let right = self.camera.view().row(0).truncate().normalize_or_zero();
         let d = project(at + right)?.distance(project(at)?);

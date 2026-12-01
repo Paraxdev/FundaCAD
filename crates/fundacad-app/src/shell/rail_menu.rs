@@ -497,7 +497,8 @@ impl Shell {
                             .flex()
                             .flex_col()
                             .gap(px(gap))
-                            .children(list),
+                            .children(list)
+                            .child(super::value_popup::room::measure_box("rail", super::value_popup::room::Side::Left)),
                     )
                     .child(
                         div()
