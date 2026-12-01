@@ -48,7 +48,7 @@ fn camera(replies: Vec<(u16, &'static str, Vec<u8>)>) -> PrinterConfig {
 fn a_snapshot_is_fetched_and_decoded() {
     let cfg = camera(vec![(200, "image/jpeg", jpeg()), (200, "application/octet-stream", jpeg()), (200, "", jpeg())]);
     for _ in 0..3 {
-        let frame = grab(LOOPBACK, &cfg).unwrap();
+        let frame = grab(LOOPBACK, &cfg, false).unwrap();
         assert_eq!((frame.size(0).width.0, frame.size(0).height.0), (4, 3));
     }
 }
@@ -61,17 +61,17 @@ fn a_failed_snapshot_carries_its_real_reason() {
         (200, "application/json", b"{}".to_vec()),
         (200, "image/jpeg", b"\xff\xd8 not really".to_vec()),
     ]);
-    assert_eq!(grab(LOOPBACK, &cfg).unwrap_err(), "HTTP 503");
-    assert_eq!(grab(LOOPBACK, &cfg).unwrap_err(), "reply was not an image (text/html)");
-    assert_eq!(grab(LOOPBACK, &cfg).unwrap_err(), "reply was not an image (application/json)");
-    assert!(grab(LOOPBACK, &cfg).unwrap_err().starts_with("image could not be decoded"));
+    assert_eq!(grab(LOOPBACK, &cfg, false).unwrap_err(), "HTTP 503");
+    assert_eq!(grab(LOOPBACK, &cfg, false).unwrap_err(), "reply was not an image (text/html)");
+    assert_eq!(grab(LOOPBACK, &cfg, false).unwrap_err(), "reply was not an image (application/json)");
+    assert!(grab(LOOPBACK, &cfg, false).unwrap_err().starts_with("image could not be decoded"));
 }
 
 #[test]
 fn a_camera_off_the_local_network_is_refused_with_why() {
     let mut cfg = camera(vec![]);
     cfg.host = "8.8.8.8".into();
-    let why = grab(Link::LOCAL, &cfg).unwrap_err();
+    let why = grab(Link::LOCAL, &cfg, true).unwrap_err();
     assert!(!why.is_empty() && why != "reply was not an image", "{why}");
 }
 
@@ -151,4 +151,25 @@ fn hostile_bytes_are_an_error_not_a_panic() {
     }
     let _ = decode(&flipped);
     let _ = decode(&[0xff, 0xd8, 0xff, 0xc0, 0, 0x11, 8, 0xff, 0xff, 0xff, 0xff, 3]);
+}
+
+#[test]
+fn only_a_snapshot_of_unknown_reachability_probes() {
+    let mut p = Poller::default();
+    let run = p.start("u1");
+    assert!(p.probe(), "the first connect to a host");
+    assert_eq!(p.record(run, Ok(())), Step::Frame);
+    assert!(!p.probe());
+    assert_eq!(p.record(run, Ok(())), Step::Frame);
+    assert!(!p.probe(), "a reachable camera stays unprobed");
+    assert_eq!(p.record(run, Err("timed out")), Step::Wait);
+    assert!(p.probe(), "a failure makes reachability unknown again");
+    assert_eq!(p.record(run, Ok(())), Step::Frame);
+    assert!(!p.probe());
+    let again = p.start("u2");
+    assert!(p.probe(), "a new run starts unknown");
+    assert_eq!(p.record(run, Err("x")), Step::Stale);
+    assert_eq!(p.record(again, Ok(())), Step::Frame);
+    assert_eq!(p.record(run, Err("x")), Step::Stale);
+    assert!(!p.probe(), "a stale result does not touch it");
 }

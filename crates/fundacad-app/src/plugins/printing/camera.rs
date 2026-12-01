@@ -27,6 +27,7 @@ pub struct Poller {
     run: u64,
     printer: Option<String>,
     fails: u32,
+    reached: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +45,7 @@ impl Poller {
         self.run += 1;
         self.printer = Some(printer.to_owned());
         self.fails = 0;
+        self.reached = false;
         self.run
     }
 
@@ -61,10 +63,16 @@ impl Poller {
         self.run == run && self.printer.is_some()
     }
 
+    /// Whether the next snapshot probes first: reachability is unknown on a new run and after a failure.
+    pub fn probe(&self) -> bool {
+        !self.reached
+    }
+
     pub fn record(&mut self, run: u64, got: Result<(), &str>) -> Step {
         if !self.live(run) {
             return Step::Stale;
         }
+        self.reached = got.is_ok();
         match got {
             Ok(()) => {
                 self.fails = 0;
@@ -87,8 +95,8 @@ pub fn url(cfg: &PrinterConfig) -> String {
 }
 
 /// One snapshot, ready to draw, or why there is none.
-pub fn grab(link: Link, cfg: &PrinterConfig) -> Result<Arc<RenderImage>, String> {
-    let r = link.send(&client::snapshot(cfg)).map_err(|e| e.message)?;
+pub fn grab(link: Link, cfg: &PrinterConfig, probe: bool) -> Result<Arc<RenderImage>, String> {
+    let r = link.send_probed(&client::snapshot(cfg), probe).map_err(|e| e.message)?;
     let bytes = client::image_of(&r)?;
     decode(bytes).map(|f| Arc::new(RenderImage::new(vec![f])))
 }

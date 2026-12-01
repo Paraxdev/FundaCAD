@@ -8,6 +8,7 @@ mod tests;
 
 use std::io::Read as _;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::time::Duration;
 
 use ureq::config::Config;
 use ureq::http::Uri;
@@ -77,22 +78,26 @@ pub fn explain_connect_error(chain: &str, macos: bool) -> String {
 }
 
 /// One request under the address rule `allowed`, so a test can reach a server on loopback.
-pub fn send_to(req: &Request, allowed: fn(IpAddr) -> bool) -> Result<Response, PrinterError> {
-    let out = exchange(req, allowed);
+pub fn send_to(req: &Request, allowed: fn(IpAddr) -> bool, probe: bool) -> Result<Response, PrinterError> {
+    let out = exchange(req, allowed, probe);
     if let Err(e) = &out {
         log::warn!("printer request {} {}: {}", req.method, req.url(), e.message);
     }
     out
 }
 
-fn exchange(req: &Request, allowed: fn(IpAddr) -> bool) -> Result<Response, PrinterError> {
+fn exchange(req: &Request, allowed: fn(IpAddr) -> bool, probe: bool) -> Result<Response, PrinterError> {
     if !valid_host(&req.host) {
         return Err(fail(Code::Config, format!("invalid host {:?} (bare IP/hostname only)", req.host)));
     }
     if req.port == 0 {
         return Err(fail(Code::Config, "the port must be between 1 and 65535"));
     }
-    let addrs = resolve_with(&req.host, req.port, allowed).map_err(|e| fail(Code::Config, e))?;
+    let mut addrs = resolve_with(&req.host, req.port, allowed).map_err(|e| fail(Code::Config, e))?;
+    if probe {
+        addrs = reachable(addrs, req.timeout)
+            .map_err(|e| fail(Code::Unreachable, explain_connect_error(&error_chain(&e), cfg!(target_os = "macos"))))?;
+    }
     let url = format!("http://{}:{}{}", req.host, req.port, req.path);
 
     let config = ureq::Agent::config_builder()
@@ -156,6 +161,92 @@ impl Resolver for Pinned {
     }
 }
 
+/// The addresses from the first one that takes a TCP connect on, so ureq skips those that refuse. Windows retransmits a
+/// refused SYN for about 2 s per address, the probe turns that off. The probes share `timeout` between them.
+#[cfg(windows)]
+pub fn reachable(mut addrs: Vec<SocketAddr>, timeout: Duration) -> std::io::Result<Vec<SocketAddr>> {
+    addrs.truncate(16);
+    let deadline = std::time::Instant::now() + timeout;
+    let mut last = None;
+    for (i, a) in addrs.iter().enumerate() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        match fast_fail::connect(*a, left) {
+            Ok(()) => return Ok(addrs.split_off(i)),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::ErrorKind::AddrNotAvailable.into()))
+}
+
+#[cfg(not(windows))]
+pub fn reachable(addrs: Vec<SocketAddr>, _: Duration) -> std::io::Result<Vec<SocketAddr>> {
+    Ok(addrs)
+}
+
+#[cfg(windows)]
+mod fast_fail {
+    use std::ffi::c_void;
+    use std::io;
+    use std::net::SocketAddr;
+    use std::os::windows::io::AsRawSocket as _;
+    use std::time::Duration;
+
+    use socket2::{Domain, Protocol, Socket, Type};
+
+    // mstcpip.h: _WSAIOW(IOC_VENDOR, 17), TCP_INITIAL_RTO_UNSPECIFIED_RTT and TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS.
+    const SIO_TCP_INITIAL_RTO: u32 = 0x9800_0011;
+    const UNSPECIFIED_RTT: u16 = u16::MAX;
+    const NO_SYN_RETRANSMISSIONS: u8 = 0xFE;
+
+    #[repr(C)]
+    struct InitialRto {
+        rtt: u16,
+        max_syn_retransmissions: u8,
+    }
+
+    #[link(name = "ws2_32")]
+    extern "system" {
+        fn WSAIoctl(
+            s: usize,
+            code: u32,
+            in_buf: *const c_void,
+            in_len: u32,
+            out_buf: *mut c_void,
+            out_len: u32,
+            returned: *mut u32,
+            overlapped: *mut c_void,
+            completion: *const c_void,
+        ) -> i32;
+    }
+
+    pub fn connect(addr: SocketAddr, timeout: Duration) -> io::Result<()> {
+        let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
+        let rto = InitialRto { rtt: UNSPECIFIED_RTT, max_syn_retransmissions: NO_SYN_RETRANSMISSIONS };
+        let mut returned = 0u32;
+        // SAFETY: a live socket, an input buffer of the size given and no output, overlap or completion routine.
+        let rc = unsafe {
+            WSAIoctl(
+                socket.as_raw_socket() as usize,
+                SIO_TCP_INITIAL_RTO,
+                (&rto as *const InitialRto).cast(),
+                size_of::<InitialRto>() as u32,
+                std::ptr::null_mut(),
+                0,
+                &mut returned,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        if rc != 0 {
+            log::debug!("printing: SIO_TCP_INITIAL_RTO failed: {}", io::Error::last_os_error());
+        }
+        socket.connect_timeout(&addr.into(), timeout)
+    }
+}
+
 fn boundary_seed() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
 }
@@ -168,7 +259,12 @@ impl Link {
     pub const LOCAL: Link = Link(is_local);
 
     pub fn send(self, req: &Request) -> Result<Response, PrinterError> {
-        send_to(req, self.0)
+        send_to(req, self.0, false)
+    }
+
+    /// `send` after a fast connect probe on Windows, for a host whose reachability is unknown.
+    pub fn send_probed(self, req: &Request, probe: bool) -> Result<Response, PrinterError> {
+        send_to(req, self.0, probe)
     }
 
     fn query(self, req: &Request) -> Result<serde_json::Map<String, serde_json::Value>, PrinterError> {
