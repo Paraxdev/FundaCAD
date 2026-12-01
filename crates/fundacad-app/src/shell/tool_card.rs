@@ -58,7 +58,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 /// A field being typed in, or a dialog, menu or palette on top, keeps its keys from the running tool.
-fn typed_elsewhere(stack: &[KeyContext]) -> bool {
+pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
     stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
 }
 

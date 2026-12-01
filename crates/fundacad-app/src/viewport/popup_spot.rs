@@ -8,11 +8,11 @@ mod tests;
 use std::sync::Arc;
 
 use glam::Vec3;
-use gpui::{point, px, Context, Pixels, Point};
+use gpui::{point, px, Context, EventEmitter, Pixels, Point};
 use serde_json::Value;
 
 use super::gizmo;
-use super::scene::Body;
+use super::scene::{Body, SceneBody};
 use super::Viewport;
 use crate::tools;
 
@@ -52,6 +52,38 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
     }
 }
 
+/// Where a tool whose targets keep no point hangs its popup: the middle of the body its first face names, else of the
+/// shown bodies, so it is by the part and never at the world origin.
+pub fn body_centre(f: &Value, shown: &[Arc<Body>]) -> Option<Vec3> {
+    let named = ["face", "faces"].iter().find_map(|field| {
+        let v = f.get(*field)?;
+        let v = v.as_array().map_or(Some(v), |a| a.first())?;
+        v.get("body").and_then(Value::as_str)
+    });
+    let bodies: Vec<&Body> = match named.and_then(|id| shown.iter().find(|b| b.id == id)) {
+        Some(b) => vec![b],
+        None => shown.iter().map(|b| &**b).collect(),
+    };
+    let mut points = bodies.iter().flat_map(|b| b.positions.chunks_exact(3)).map(Vec3::from_slice);
+    let first = points.next()?;
+    let (lo, hi) = points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    Some((lo + hi) * 0.5)
+}
+
+/// A point on `face` and its normal: the middle of its largest triangle, which lies on the face also when the face
+/// wraps around a hole.
+pub fn face_centre(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
+    body.indices
+        .chunks_exact(3)
+        .filter(|t| body.vertices[t[0] as usize].face == face)
+        .map(|t| {
+            let [p, q, r] = [0, 1, 2].map(|k| body.vertices[t[k] as usize].position());
+            ((q - p).cross(r - p).length(), (p + q + r) / 3., body.vertices[t[0] as usize].normal())
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, at, n)| (at, n))
+}
+
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply".
 const CLICK_COMMITS: [&str; 7] =
     ["extrude", "press-pull", "shell", "draft", "offsetFace", "patternLinear", "patternCircular"];
@@ -62,15 +94,21 @@ pub fn click_commits(ty: &str, on_model: bool) -> bool {
     CLICK_COMMITS.contains(&ty) && !(ty == "patternCircular" && on_model)
 }
 
+/// A click that commits the running popup tool, for the shell to enter what its fields hold first, as FundaCAD 1's
+/// closeOpenEdit enters a typed value before the tool closes.
+pub struct PopupCommit;
+
+impl EventEmitter<PopupCommit> for Viewport {}
+
 impl Viewport {
-    /// Commits the running popup tool on a click that picks nothing for it, true when it did.
+    /// Asks for the running popup tool's commit on a click that picks nothing for it, true when it did.
     pub(super) fn popup_click(&mut self, on_model: bool, cx: &mut Context<Self>) -> bool {
         let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return false };
         let ty = tools::feature(doc, &run.feature).and_then(|f| f.get("type")).and_then(Value::as_str);
         if run.missing(doc).is_some() || !ty.is_some_and(|ty| click_commits(ty, on_model)) {
             return false;
         }
-        self.finish(true, cx);
+        cx.emit(PopupCommit);
         true
     }
 
@@ -78,7 +116,9 @@ impl Viewport {
     pub fn popup_spot(&self) -> Option<Point<Pixels>> {
         let run = self.running()?;
         let f = tools::feature(self.doc()?, &run.feature)?;
-        let (at, [dx, dy]) = model_point(f, &self.shown_bodies())?;
+        let shown = self.shown_bodies();
+        let (at, [dx, dy]) =
+            model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
         let s = self.to_screen(at)?;
         Some(point(s.x + px(dx), s.y + px(dy)))
     }

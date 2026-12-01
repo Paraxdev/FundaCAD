@@ -161,6 +161,11 @@ impl Shell {
         true
     }
 
+    /// What the field `key` shows for the open step or running tool, None when neither has that row.
+    pub(super) fn inspector_text(&self, key: &str, cx: &App) -> Option<String> {
+        self.open_number(key, cx).map(|n| shown(&n))
+    }
+
     /// Why what was typed into the field `key` was refused.
     pub(super) fn inspector_problem(&self, key: &str) -> Option<String> {
         self.inspector.problems.get(key).cloned()
