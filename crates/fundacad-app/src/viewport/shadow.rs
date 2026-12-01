@@ -1,0 +1,433 @@
+//! The GPU side of the Render workspace's studio light (studio_look.rs): the lit body pipeline, the key light's
+//! shadow map, the contact bake and the shadow catcher floor. Built the first time Render lights a frame, and the
+//! bakes run again only when the model, the key or the switches change.
+
+use glam::Vec3;
+use gpui_wgpu::wgpu;
+
+use super::scene::Vertex;
+use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP};
+
+const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const CONTACT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+
+/// A body the bakes draw.
+pub struct Caster<'a> {
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
+    pub count: u32,
+}
+
+/// The main pass's attachments, which the body and floor pipelines draw into.
+pub struct Targets {
+    pub format: wgpu::TextureFormat,
+    pub depth: wgpu::TextureFormat,
+    pub samples: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Bake {
+    view_proj: [[f32; 4]; 4],
+    floor: [f32; 4],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Baked {
+    scene_revision: u64,
+    key: [u32; 3],
+    shadows: bool,
+    floor: bool,
+}
+
+pub struct StudioGpu {
+    layout: wgpu::BindGroupLayout,
+    uniforms: wgpu::Buffer,
+    key_bake: (wgpu::Buffer, wgpu::BindGroup),
+    contact_bake: (wgpu::Buffer, wgpu::BindGroup),
+    key_pipeline: wgpu::RenderPipeline,
+    contact_pipeline: wgpu::RenderPipeline,
+    body: wgpu::RenderPipeline,
+    floor: wgpu::RenderPipeline,
+    /// The 2048 key map, made only once shadows are first asked for.
+    key_map: Option<wgpu::TextureView>,
+    contact: wgpu::TextureView,
+    contact_depth: wgpu::TextureView,
+    compare: wgpu::Sampler,
+    linear: wgpu::Sampler,
+    bind_group: wgpu::BindGroup,
+    written: Option<StudioUniforms>,
+    baked: Option<Baked>,
+}
+
+fn square(
+    device: &wgpu::Device,
+    label: &str,
+    side: u32,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+
+fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty, count: None }
+}
+
+fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+impl StudioGpu {
+    pub fn new(
+        device: &wgpu::Device,
+        main: &wgpu::BindGroupLayout,
+        body: &wgpu::BindGroupLayout,
+        targets: Targets,
+    ) -> Self {
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("studio"),
+            entries: &[
+                entry(0, uniform),
+                entry(
+                    1,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
+                entry(
+                    3,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(4, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+            ],
+        });
+        let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("studio bake"),
+            entries: &[entry(0, uniform)],
+        });
+        let bake = |label| {
+            let buffer = uniform_buffer(device, label, std::mem::size_of::<Bake>());
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &bake_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+            });
+            (buffer, group)
+        };
+        let key_bake = bake("studio key bake");
+        let contact_bake = bake("studio contact bake");
+
+        let bake_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("studio bake"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
+        });
+        let bake_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("studio bake"),
+            bind_group_layouts: &[Some(&bake_layout)],
+            immediate_size: 0,
+        });
+        let positions = [Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+        })];
+        let bake_pipeline = |label, fragment: Option<&str>, bias| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&bake_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &bake_module,
+                    entry_point: Some("vs_bake"),
+                    compilation_options: Default::default(),
+                    buffers: &positions,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: MAP_DEPTH,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias,
+                }),
+                multisample: Default::default(),
+                fragment: fragment.map(|fs| wgpu::FragmentState {
+                    module: &bake_module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: CONTACT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let key_pipeline =
+            bake_pipeline("studio key bake", None, wgpu::DepthBiasState { constant: 0, slope_scale: 1.5, clamp: 0.0 });
+        let contact_pipeline = bake_pipeline("studio contact bake", Some("fs_contact"), Default::default());
+
+        let source = format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl"));
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("studio"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("studio"),
+            bind_group_layouts: &[Some(main), Some(body), Some(&layout)],
+            immediate_size: 0,
+        });
+        let body_buffers = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 4,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![3 => Float32],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 8,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![4 => Float32x2],
+            }),
+        ];
+        let lit = |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout>], write, bias, blend| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: targets.depth,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(if write {
+                        wgpu::CompareFunction::Less
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
+                    stencil: Default::default(),
+                    bias,
+                }),
+                multisample: wgpu::MultisampleState { count: targets.samples, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: targets.format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let body_pipeline = lit("studio bodies", "vs", "fs_studio", &body_buffers, true, Default::default(), None);
+        // contactShadow.ts polygonOffset: the catcher gives way to faces lying on the floor.
+        let floor = lit(
+            "studio floor",
+            "vs_floor",
+            "fs_floor",
+            &[],
+            false,
+            wgpu::DepthBiasState { constant: 2, slope_scale: 1.0, clamp: 0.0 },
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
+
+        let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let no_map = square(device, "studio no key map", 1, MAP_DEPTH, wgpu::TextureUsages::TEXTURE_BINDING);
+        let contact = square(device, "studio contact", CONTACT_MAP, CONTACT, sampled);
+        let contact_depth =
+            square(device, "studio contact depth", CONTACT_MAP, MAP_DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let clamp = wgpu::AddressMode::ClampToEdge;
+        let compare = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("studio key"),
+            address_mode_u: clamp,
+            address_mode_v: clamp,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let linear = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("studio contact"),
+            address_mode_u: clamp,
+            address_mode_v: clamp,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let uniforms = uniform_buffer(device, "studio", std::mem::size_of::<StudioUniforms>());
+        let bind_group = Self::group(device, &layout, &uniforms, &no_map, &compare, &contact, &linear);
+        Self {
+            layout,
+            uniforms,
+            key_bake,
+            contact_bake,
+            key_pipeline,
+            contact_pipeline,
+            body: body_pipeline,
+            floor,
+            key_map: None,
+            contact,
+            contact_depth,
+            compare,
+            linear,
+            bind_group,
+            written: None,
+            baked: None,
+        }
+    }
+
+    fn group(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        uniforms: &wgpu::Buffer,
+        key: &wgpu::TextureView,
+        compare: &wgpu::Sampler,
+        contact: &wgpu::TextureView,
+        linear: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("studio"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(key) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(compare) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(contact) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(linear) },
+            ],
+        })
+    }
+
+    /// Writes the light and bakes the maps again when what they show changed, ahead of the frame on the same queue.
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        look: StudioLook,
+        bounds: Option<(Vec3, Vec3)>,
+        scene_revision: u64,
+        casters: &[Caster<'_>],
+    ) {
+        if look.shadows && self.key_map.is_none() {
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let map = square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage);
+            self.bind_group =
+                Self::group(device, &self.layout, &self.uniforms, &map, &self.compare, &self.contact, &self.linear);
+            self.key_map = Some(map);
+            self.baked = None;
+        }
+        let u = studio_look::uniforms(look, bounds);
+        if self.written != Some(u) {
+            queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
+            self.written = Some(u);
+        }
+        let baked = Baked { scene_revision, key: look.key.map(f32::to_bits), shadows: look.shadows, floor: look.floor };
+        if self.baked == Some(baked) {
+            return;
+        }
+        self.baked = Some(baked);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let draw = |pass: &mut wgpu::RenderPass<'_>| {
+            for c in casters.iter().filter(|c| c.count > 0) {
+                pass.set_vertex_buffer(0, c.vertices.slice(..));
+                pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..c.count, 0, 0..1);
+            }
+        };
+        let depth = |view| wgpu::RenderPassDepthStencilAttachment {
+            view,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        };
+        if let Some(map) = self.key_map.as_ref().filter(|_| look.shadows) {
+            let b = Bake { view_proj: u.key_view_proj, floor: [0.0; 4] };
+            queue.write_buffer(&self.key_bake.0, 0, bytemuck::bytes_of(&b));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio key bake"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(depth(map)),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.key_pipeline);
+            pass.set_bind_group(0, &self.key_bake.1, &[]);
+            draw(&mut pass);
+        }
+        if look.floor {
+            let b = Bake { view_proj: u.contact_view_proj, floor: [u.floor[2], u.params[3], 0.0, 0.0] };
+            queue.write_buffer(&self.contact_bake.0, 0, bytemuck::bytes_of(&b));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio contact bake"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.contact,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(depth(&self.contact_depth)),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.contact_pipeline);
+            pass.set_bind_group(0, &self.contact_bake.1, &[]);
+            draw(&mut pass);
+        }
+        queue.submit(Some(encoder.finish()));
+    }
+
+    /// The lit bodies' pipeline, with the light bound at group 2.
+    pub fn bodies<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>) -> &'a wgpu::RenderPipeline {
+        pass.set_bind_group(2, &self.bind_group, &[]);
+        &self.body
+    }
+
+    /// The catcher, drawn after the solid bodies with group 0 and a body group 1 still bound.
+    pub fn draw_floor(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.floor);
+        pass.set_bind_group(2, &self.bind_group, &[]);
+        pass.draw(0..6, 0..1);
+    }
+}

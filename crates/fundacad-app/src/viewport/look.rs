@@ -49,11 +49,20 @@ pub struct Look {
     pub zebra: bool,
     /// viewport.ts applyAnalysis "component": each body in its own hue.
     pub body_colors: bool,
+    /// The Render workspace's room light, cast shadows and floor, on solid lit bodies only.
+    pub studio: Option<super::studio_look::StudioLook>,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { shading: Shading::default(), faces: Faces::default(), brightness: 1.0, zebra: false, body_colors: false }
+        Self {
+            shading: Shading::default(),
+            faces: Faces::default(),
+            brightness: 1.0,
+            zebra: false,
+            body_colors: false,
+            studio: None,
+        }
     }
 }
 
@@ -71,7 +80,17 @@ impl Look {
         } else {
             Faces::Solid
         };
-        Self { shading, faces, brightness: d.studio.brightness, zebra: d.zebra, body_colors: d.body_colors }
+        let studio = (d.workspace == super::studio::Workspace::Render
+            && shading == Shading::Lit
+            && faces == Faces::Solid
+            && !d.zebra)
+            .then(|| super::studio_look::StudioLook {
+                room: d.trace.room,
+                key: d.studio.key(),
+                shadows: d.studio.shadows,
+                floor: d.studio.ground == super::studio::Ground::Shadow,
+            });
+        Self { shading, faces, brightness: d.studio.brightness, zebra: d.zebra, body_colors: d.body_colors, studio }
     }
 
     /// Whether the faces blend over what is behind them instead of hiding it.

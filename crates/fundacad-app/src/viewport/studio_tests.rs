@@ -13,7 +13,9 @@ fn a_stored_brightness_is_held_to_fundacad_1s_range() {
 
 #[test]
 fn the_studio_starts_as_built() {
-    assert_eq!(Studio::default(), Studio { brightness: 1.0 });
+    assert_eq!(Studio::default().brightness, 1.0);
+    assert!(!Studio::default().shadows);
+    assert_eq!(Studio::default().ground, Ground::None);
     assert_eq!(Display::default().workspace, Workspace::Model);
 }
 
@@ -43,4 +45,38 @@ fn brightness_reaches_the_lit_shading_and_the_matcap_alike() {
 #[test]
 fn workspaces_keep_fundacad_1s_ids() {
     assert_eq!([Workspace::Model, Workspace::Render].map(Workspace::id), ["model", "render"]);
+}
+
+/// keyLight.ts keyAngles: azimuth round Z from +X and elevation, in degrees.
+fn key_angles(d: [f32; 3]) -> (f32, f32) {
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(f32::MIN_POSITIVE);
+    let flat = d[0].hypot(d[1]);
+    let azimuth = if flat < 1e-12 { 0.0 } else { d[1].atan2(d[0]).to_degrees() };
+    (azimuth, (d[2] / len).clamp(-1.0, 1.0).asin().to_degrees())
+}
+
+#[test]
+fn the_default_key_is_fundacad_1s_over_the_right_shoulder() {
+    let (a, e) = key_angles([40.0, -60.0, 80.0]);
+    assert!((a - DEFAULT_KEY_AZIMUTH).abs() < 1e-3);
+    assert!((e - DEFAULT_KEY_ELEVATION).abs() < 1e-3);
+    let d = key_direction(a, e);
+    let n = (40f32 * 40. + 3600. + 6400.).sqrt();
+    for (got, want) in d.iter().zip([40.0 / n, -60.0 / n, 80.0 / n]) {
+        assert!((got - want).abs() < 1e-5);
+    }
+    assert!(Studio::default().key_is_default());
+}
+
+#[test]
+fn stored_key_angles_fall_back_together() {
+    assert_eq!(as_key(None, Some(10.0)), (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION));
+    assert_eq!(as_key(Some(f64::NAN), Some(10.0)), (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION));
+    assert_eq!(as_key(Some(30.0), Some(120.0)), (30.0, 90.0));
+}
+
+#[test]
+fn grounds_keep_fundacad_1s_ids() {
+    assert_eq!(Ground::ALL.map(Ground::id), ["none", "shadow"]);
+    assert_eq!(serde_json::to_string(&Ground::Shadow).unwrap(), "\"shadow\"");
 }

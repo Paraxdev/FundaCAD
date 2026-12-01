@@ -274,6 +274,8 @@ pub struct Renderer {
     scale: f32,
     traced: bool,
     over_trace: Option<super::over_trace::OverTrace>,
+    layout: wgpu::BindGroupLayout,
+    studio: Option<super::shadow::StudioGpu>,
 }
 
 impl Renderer {
@@ -562,6 +564,8 @@ impl Renderer {
             scale: 1.0,
             traced: false,
             over_trace: None,
+            layout,
+            studio: None,
         }
     }
 
@@ -843,6 +847,11 @@ impl Renderer {
         }
     }
 
+    fn model_bounds(&self) -> Option<(Vec3, Vec3)> {
+        let drawn = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds);
+        drawn.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
+    }
+
     pub fn render(
         &mut self,
         scene: &Scene,
@@ -907,6 +916,19 @@ impl Renderer {
             glow_view: camera.view().row(2).truncate().extend(f32::from(projection.w_axis.w == 1.0)).into(),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
+        if let Some(look) = overlay.look.studio {
+            let bounds = self.model_bounds();
+            let casters: Vec<_> = self
+                .bodies
+                .iter()
+                .map(|b| super::shadow::Caster { vertices: &b.vertices, indices: &b.indices, count: b.index_count })
+                .collect();
+            let targets = super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES };
+            let studio = self.studio.get_or_insert_with(|| {
+                super::shadow::StudioGpu::new(&self.device, &self.layout, &self.body_layout, targets)
+            });
+            studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters);
+        }
         let mut capped = vec![false; self.bodies.len()];
         let mut glowing = vec![false; self.bodies.len()];
         if let Some((buffer, _, _)) = &self.body_uniforms {
@@ -1033,7 +1055,12 @@ impl Renderer {
             pass.draw(0..f.planes, 0..1);
         }
         if let Some((_, group, _)) = &self.body_uniforms {
-            let shaded = if overlay.look.blended() { &self.see_through_pipeline } else { &self.pipeline };
+            let studio = self.studio.as_ref().filter(|_| overlay.look.studio.is_some() && !over_trace);
+            let shaded = match studio {
+                Some(s) => s.bodies(pass),
+                None if overlay.look.blended() => &self.see_through_pipeline,
+                None => &self.pipeline,
+            };
             let stretched = overlay.stretch.map(|(b, _)| b);
             pass.set_bind_group(0, &self.bind_group, &[]);
             for &i in &f.order {
@@ -1074,6 +1101,11 @@ impl Renderer {
                     pass.set_pipeline(&self.cap_pipeline);
                     pass.draw(0..6, 0..1);
                 }
+            }
+            let floor = overlay.look.studio.is_some_and(|l| l.floor) && self.bodies.iter().any(|b| b.index_count > 0);
+            if let Some(s) = studio.filter(|_| floor) {
+                pass.set_bind_group(1, group, &[0]);
+                s.draw_floor(pass);
             }
         }
         if f.stress && !over_trace {

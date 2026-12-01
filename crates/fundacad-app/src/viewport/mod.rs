@@ -47,6 +47,10 @@ mod resolve;
 pub mod scene;
 mod select;
 mod session;
+mod shadow;
+#[cfg(test)]
+#[path = "shadow_tests.rs"]
+mod shadow_tests;
 #[cfg(feature = "shot")]
 pub mod shot_pick;
 mod sketch_box;
@@ -56,6 +60,7 @@ mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+pub mod studio_look;
 mod thickness;
 pub mod thumbnail;
 pub mod trace;

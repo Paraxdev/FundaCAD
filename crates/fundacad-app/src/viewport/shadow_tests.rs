@@ -1,0 +1,43 @@
+use gpui_wgpu::wgpu::naga;
+
+fn validated(source: &str) -> naga::Module {
+    let module = naga::front::wgsl::parse_str(source).expect("parses");
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+        .validate(&module)
+        .expect("validates");
+    module
+}
+
+#[test]
+fn the_bake_and_the_studio_shaders_validate() {
+    validated(include_str!("shadow.wgsl"));
+    validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+}
+
+#[test]
+fn the_studio_uniform_matches_the_shader_field_for_field() {
+    use super::studio_look::StudioUniforms;
+    use std::mem::offset_of;
+    let module = validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+    let (members, span) = module
+        .types
+        .iter()
+        .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
+            (Some(n), naga::TypeInner::Struct { members, span }) if n == "Studio" => Some((members.clone(), *span)),
+            _ => None,
+        })
+        .expect("studio.wgsl has Studio");
+    let rust = [
+        ("key_view_proj", offset_of!(StudioUniforms, key_view_proj)),
+        ("contact_view_proj", offset_of!(StudioUniforms, contact_view_proj)),
+        ("sh", offset_of!(StudioUniforms, sh)),
+        ("key", offset_of!(StudioUniforms, key)),
+        ("fill", offset_of!(StudioUniforms, fill)),
+        ("floor", offset_of!(StudioUniforms, floor)),
+        ("params", offset_of!(StudioUniforms, params)),
+        ("catcher", offset_of!(StudioUniforms, catcher)),
+    ];
+    let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
+    assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
+    assert_eq!(span as usize, std::mem::size_of::<StudioUniforms>());
+}

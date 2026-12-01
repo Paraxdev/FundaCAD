@@ -1,0 +1,101 @@
+use super::*;
+
+fn close(a: f32, b: f32, eps: f32) -> bool {
+    (a - b).abs() <= eps
+}
+
+#[test]
+fn the_floor_sits_at_the_model_bottom_under_its_footprint() {
+    let f = floor_of(Vec3::new(-10.0, 0.0, 5.0), Vec3::new(30.0, 20.0, 40.0)).unwrap();
+    assert_eq!(f.z, 5.0);
+    assert_eq!(f.centre, [10.0, 10.0]);
+    assert!(close(f.extent, 40.0 * EXTENT_SCALE, 1e-4));
+    assert!(close(f.reach(), f.extent * REACH, 1e-4));
+}
+
+#[test]
+fn a_tiny_or_missing_model_gets_fundacad_1s_floor_or_none() {
+    let f = floor_of(Vec3::ZERO, Vec3::splat(0.1)).unwrap();
+    assert_eq!(f.extent, MIN_EXTENT);
+    assert_eq!(floor_of(Vec3::INFINITY, Vec3::NEG_INFINITY), None);
+}
+
+#[test]
+fn the_key_view_holds_the_model_and_the_floor() {
+    let (lo, hi) = (Vec3::new(-5.0, -2.0, 0.0), Vec3::new(15.0, 8.0, 30.0));
+    let floor = floor_of(lo, hi);
+    for toward in [Vec3::new(40.0, -60.0, 80.0), Vec3::Z, Vec3::new(1.0, 0.0, 0.05)] {
+        let (m, texel) = key_fit(lo, hi, floor, toward);
+        assert!(texel > 0.0);
+        let f = floor.unwrap();
+        let h = f.extent * 0.5;
+        let mut points = corners(lo, hi).to_vec();
+        points.push(Vec3::new(f.centre[0] - h, f.centre[1] - h, f.z));
+        points.push(Vec3::new(f.centre[0] + h, f.centre[1] + h, f.z));
+        for p in points {
+            let c = m.project_point3(p);
+            assert!(c.x.abs() <= 1.0 && c.y.abs() <= 1.0, "{p} lands at {c}");
+            assert!((0.0..=1.0).contains(&c.z), "{p} depth {}", c.z);
+        }
+    }
+}
+
+#[test]
+fn nearer_the_key_reads_shallower_in_its_map() {
+    let (m, _) = key_fit(Vec3::ZERO, Vec3::splat(10.0), None, Vec3::Z);
+    assert!(m.project_point3(Vec3::new(5.0, 5.0, 10.0)).z < m.project_point3(Vec3::new(5.0, 5.0, 0.0)).z);
+}
+
+#[test]
+fn the_contact_view_looks_up_from_the_floor_to_its_reach() {
+    let f = Floor { centre: [3.0, 4.0], z: 2.0, extent: 10.0 };
+    let m = contact_fit(f);
+    let on = m.project_point3(Vec3::new(3.0, 4.0, 2.0));
+    let top = m.project_point3(Vec3::new(3.0, 4.0, 2.0 + f.reach()));
+    assert!(on.z >= 0.0 && on.z < 0.01);
+    assert!(top.z > 0.99 && top.z <= 1.0);
+    let corner = m.project_point3(Vec3::new(8.0, 9.0, 2.5));
+    assert!(close(corner.x.abs(), 1.0, 1e-4) && close(corner.y.abs(), 1.0, 1e-4));
+}
+
+#[test]
+fn a_constant_sky_lights_every_normal_alike() {
+    let sh = irradiance_sh(|_| [0.5, 1.0, 2.0]);
+    for d in [Vec3::Z, -Vec3::Z, Vec3::X, Vec3::new(1.0, -1.0, 0.5).normalize()] {
+        let e = eval_sh(&sh, d);
+        assert!(close(e[0], 0.5, 0.01) && close(e[1], 1.0, 0.01) && close(e[2], 2.0, 0.02), "{d}: {e:?}");
+    }
+}
+
+#[test]
+fn light_from_above_reaches_up_facing_normals_most() {
+    let sh = irradiance_sh(|d| [d.z.max(0.0); 3]);
+    let (up, side, down) = (eval_sh(&sh, Vec3::Z)[0], eval_sh(&sh, Vec3::X)[0], eval_sh(&sh, -Vec3::Z)[0]);
+    // The exact means are 2/3, 1/4 and 0; nine coefficients ring a little.
+    assert!(close(up, 2.0 / 3.0, 0.05) && close(side, 0.25, 0.05) && down.abs() < 0.05, "{up} {side} {down}");
+}
+
+#[test]
+fn every_room_lights_and_the_flat_one_keeps_fundacad_1s_y_up_hemisphere() {
+    for room in Room::ALL {
+        let e = eval_sh(room_sh(room), Vec3::Z);
+        assert!(e.iter().all(|v| v.is_finite() && *v > 0.0), "{room:?}: {e:?}");
+    }
+    let flat = room_sh(Room::None);
+    assert!(eval_sh(flat, Vec3::Y)[2] > eval_sh(flat, -Vec3::Y)[2]);
+    assert!(eval_sh(room_sh(Room::Bright), Vec3::Z)[1] > eval_sh(room_sh(Room::Dusk), Vec3::Z)[1]);
+}
+
+#[test]
+fn the_uniform_carries_the_switches_and_lights() {
+    let look = StudioLook { room: Room::Studio, key: [0.0, 0.0, 2.0], shadows: true, floor: true };
+    let u = uniforms(look, Some((Vec3::ZERO, Vec3::splat(10.0))));
+    assert_eq!(u.key, [0.0, 0.0, 1.0, KEY_INTENSITY]);
+    assert_eq!(u.params[0], 1.0);
+    assert!(u.params[1] > 0.0);
+    assert_eq!(u.floor[2], 0.0);
+    assert!(close(u.floor[3], 8.0, 1e-4));
+    let off = uniforms(StudioLook { shadows: false, ..look }, None);
+    assert_eq!(off.params[0], 0.0);
+    assert_eq!(off.floor[3], 0.0);
+}
