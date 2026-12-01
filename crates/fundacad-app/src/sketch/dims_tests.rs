@@ -116,3 +116,21 @@ fn a_label_reads_its_placement_where_fc1_keeps_it() {
     assert_eq!(d2.place_at, Some(PlaceAt::Constraint { id: "d2".into() }));
     assert_eq!(d2.place, Some(DVec2::new(1., 2.)));
 }
+
+#[test]
+fn a_polygon_shows_its_radius_and_a_slot_its_length_and_width() {
+    let ds = all(
+        json!([
+            {"type": "polygon", "id": "p", "x": 0, "y": 0, "radius": 10, "sides": 6, "angle": 90},
+            {"type": "slot", "id": "q", "x1": 0, "y1": 0, "x2": 30, "y2": 0, "width": 8}
+        ]),
+        json!([]),
+    );
+    assert_eq!(keys(&ds), ["entities.p.radius", "entities.q.length", "entities.q.width"]);
+    assert_eq!(ds[0].look, Look::Spoke);
+    assert!(ds[0].to.distance(DVec2::new(0., 10.)) < 1e-9);
+    assert_eq!((ds[1].value, ds[2].value), (30., 8.));
+    assert_eq!(ds[1].look, Look::Linear { normal: DVec2::Y });
+    assert_eq!((ds[2].from, ds[2].to), (DVec2::new(0., 4.), DVec2::new(0., -4.)));
+    assert_eq!(ds[2].look, Look::Linear { normal: -DVec2::X });
+}

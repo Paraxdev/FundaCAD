@@ -850,7 +850,12 @@ impl Editor {
                 if let Some(name) = ["x1", "y1", "x2", "y2"].iter().find_map(|k| item.get(*k).and_then(Value::as_str)) {
                     return Err(tr!("sketch.problem.boundParameter", name = name));
                 }
-                let (a, b) = dims::span_of(&self.solved.entities, id).ok_or_else(|| format!("no line {id}"))?;
+                let end = |k: [&str; 2]| Some(DVec2::new(item.get(k[0])?.as_f64()?, item.get(k[1])?.as_f64()?));
+                let slot = (item.get("type").and_then(Value::as_str) == Some("slot"))
+                    .then(|| end(["x1", "y1"]).zip(end(["x2", "y2"])))
+                    .flatten();
+                let (a, b) =
+                    slot.or_else(|| dims::span_of(&self.solved.entities, id)).ok_or_else(|| format!("no line {id}"))?;
                 let to = a + (b - a).try_normalize().unwrap_or(DVec2::X) * value;
                 (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(to.x), json!(to.y));
             }
@@ -861,7 +866,11 @@ impl Editor {
         if !solved.ok || !solved.conflicts.is_empty() {
             return Err(t("sketch.problem.conflicts"));
         }
+        let slot = es.iter().any(|e| {
+            e.get("id").and_then(Value::as_str) == Some(id) && e.get("type").and_then(Value::as_str) == Some("slot")
+        });
         if field == "length"
+            && !slot
             && dims::span_of(&solved.entities, id).is_none_or(|(a, b)| (a.distance(b) - value).abs() > 1e-6)
         {
             return Err(t("sketch.problem.conflicts"));
