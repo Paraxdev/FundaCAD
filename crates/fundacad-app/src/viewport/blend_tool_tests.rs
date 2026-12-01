@@ -264,6 +264,24 @@ mod viewport {
     }
 
     #[test]
+    fn a_saved_blends_tangent_members_stay_one_chain_each_so_they_drop_singly() {
+        let app = TestAppContext::single();
+        let v = app.update(|cx| cx.new(|_| Viewport::new()));
+        app.update(|cx| {
+            v.update(cx, |v, _| {
+                lined(v, 60.0);
+                let saved = v.with_chains(&[first_edge(v)], false);
+                assert_eq!(saved.len(), 2);
+                let mut g = super::Ghosts::default();
+                g.rescan(&saved, &v.scene, v.picking.lines());
+                g.rescan(&saved, &v.scene, v.picking.lines());
+                assert_eq!(g.chains.mates(&saved, 0), [saved[0].clone()]);
+                assert_eq!(g.chains.mates(&saved, 1), [saved[1].clone()]);
+            })
+        });
+    }
+
+    #[test]
     fn zoomed_in_on_an_edge_a_pick_takes_that_edge_alone() {
         let app = TestAppContext::single();
         let v = app.update(|cx| cx.new(|_| Viewport::new()));

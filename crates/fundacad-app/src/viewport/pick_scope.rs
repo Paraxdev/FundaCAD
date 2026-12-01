@@ -49,7 +49,7 @@ impl Viewport {
         let Some(line) = self.picking.lines().get(bi).and_then(|l| l.get(ei)) else { return false };
         let size = self.bounds.size;
         let view_px = size.width.as_f32().min(size.height.as_f32()).max(1.0);
-        let per_px = super::edges::midpoint(line).map(|m| self.mm_per_px(m) as f32);
+        let per_px = super::edges::midpoint(line).and_then(|m| self.px_size(m)).map(|p| p as f32);
         let diag = self.scene.aabb().map(|(lo, hi)| lo.distance(hi));
         zoomed_in(screen_extent(line, self.screen()), view_px, per_px, diag)
     }

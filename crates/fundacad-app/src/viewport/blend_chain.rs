@@ -86,8 +86,7 @@ pub(super) fn tangent_chain(lines: &[Vec<Vec3>], start: usize, tol: f32, smooth:
 }
 
 /// Each member's chain id, recorded when its gesture added it, since the preview rounds the chain away and it could
-/// not be found again on the model shown. Members with none, as a saved blend opened for edit or entries a rebuild
-/// wrote anew, are chained again from their kept lines by `regroup`, one with no line is its own chain.
+/// not be found again on the model shown. A member with none, as a saved blend opened for edit, is its own chain.
 #[derive(Default)]
 pub struct Chains {
     ids: Vec<(Value, u32)>,
@@ -104,27 +103,6 @@ impl Chains {
         self.next += 1;
         self.ids.retain(|(e, _)| !added.contains(e));
         self.ids.extend(added.iter().map(|e| (e.clone(), self.next)));
-    }
-
-    /// The `members` with no chain id whose lines run on into each other tangentially become one chain each. Members
-    /// with an id keep it, a Shift pick of one edge of a chain stays alone.
-    pub fn regroup(&mut self, members: &[(Value, Vec<Vec3>)], tol: f32) {
-        let orphans: Vec<&(Value, Vec<Vec3>)> = members.iter().filter(|(e, _)| self.of(e).is_none()).collect();
-        let lines: Vec<Vec<Vec3>> = orphans.iter().map(|(_, l)| l.clone()).collect();
-        let mut grouped = vec![false; orphans.len()];
-        for i in 0..orphans.len() {
-            if grouped[i] {
-                continue;
-            }
-            let chain = tangent_chain(&lines, i, tol, &[]);
-            for &k in &chain {
-                grouped[k] = true;
-            }
-            if chain.len() > 1 {
-                let added: Vec<Value> = chain.iter().map(|&k| orphans[k].0.clone()).collect();
-                self.join(&added);
-            }
-        }
     }
 
     /// Entry `i` and the other entries of its chain.

@@ -69,8 +69,6 @@ impl Ghosts {
                 Some((e.clone(), line, true))
             })
             .collect();
-        let members: Vec<(Value, Vec<Vec3>)> = self.lines.iter().map(|(e, l, _)| (e.clone(), l.clone())).collect();
-        self.chains.regroup(&members, join_tol(scene.aabb()));
     }
 }
 

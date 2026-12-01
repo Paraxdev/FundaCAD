@@ -135,19 +135,26 @@ fn a_coarse_arc_meeting_a_line_or_another_arc_at_a_corner_does_not_join() {
 }
 
 #[test]
-fn members_with_no_chain_id_chain_again_from_their_lines_and_ones_with_an_id_keep_it() {
-    let e = |x: i32| json!({"kind": "edge", "point": [x, 0, 0]});
-    let members = vec![
-        (e(1), vec![v(0., 0.), v(10., 0.)]),
-        (e(2), vec![v(10., 0.), v(20., 0.)]),
-        (e(3), vec![v(20., 0.), v(20., 10.)]),
-        (e(4), vec![v(20., 10.), v(20., 20.)]),
-    ];
-    let entries: Vec<_> = members.iter().map(|(e, _)| e.clone()).collect();
-    let mut chains = Chains::default();
-    chains.join(&[e(4)]);
-    chains.regroup(&members, 1e-4);
-    assert_eq!(chains.mates(&entries, 0), [e(1), e(2)]);
-    assert_eq!(chains.mates(&entries, 2), [e(3)], "its tangent mate was picked alone, so it stays alone");
-    assert_eq!(chains.mates(&entries, 3), [e(4)]);
+fn a_straight_or_folded_start_keeps_its_chord_and_a_fit_past_sixty_degrees_falls_back_to_it() {
+    let straight = end_tangent([v(0., 0.), v(1., 0.), v(5., 0.)].into_iter()).unwrap();
+    assert!((straight - v(1., 0.)).length() < 1e-6, "{straight}");
+    let back = end_tangent([v(0., 0.), v(1., 0.), v(0., 0.)].into_iter()).unwrap();
+    assert!((back - v(1., 0.)).length() < 1e-6, "{back}");
+    let folded = end_tangent([v(0., 0.), v(4., 0.), v(2., 0.)].into_iter()).unwrap();
+    assert!((folded - v(1., 0.)).length() < 1e-6, "{folded}");
+    let on_unit = |deg: f32| v(deg.to_radians().cos(), deg.to_radians().sin());
+    let fit = end_tangent([on_unit(0.), on_unit(40.), on_unit(80.)].into_iter()).unwrap();
+    assert!((fit - v(0., 1.)).length() < 1e-5, "{fit}");
+    let wide = end_tangent([on_unit(0.), on_unit(130.), on_unit(260.)].into_iter()).unwrap();
+    assert!((wide - (on_unit(130.) - on_unit(0.)).normalize()).length() < 1e-6, "{wide}");
+}
+
+#[test]
+fn coarse_arcs_meeting_eleven_degrees_off_tangent_do_not_join() {
+    let turned = |deg: f32| -> Vec<Vec3> {
+        let (s, c) = deg.to_radians().sin_cos();
+        coarse_arc(0., 44., 4).iter().map(|p| v(10. + (p.x - 10.) * c - p.y * s, (p.x - 10.) * s + p.y * c)).collect()
+    };
+    assert_eq!(tangent_chain(&[coarse_arc(0., 44., 4), turned(191.)], 0, 1e-4, &[]), [0]);
+    assert_eq!(tangent_chain(&[coarse_arc(0., 44., 4), turned(189.)], 0, 1e-4, &[]).len(), 2);
 }

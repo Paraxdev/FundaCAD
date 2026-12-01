@@ -285,12 +285,17 @@ impl Viewport {
     }
 
     /// Millimetres per screen pixel at `p`.
-    pub(super) fn mm_per_px(&self, p: Vec3) -> f64 {
+    fn mm_per_px(&self, p: Vec3) -> f64 {
+        self.px_size(p).unwrap_or(1.0)
+    }
+
+    /// Millimetres per screen pixel at `p`, None where `p` does not project.
+    pub(super) fn px_size(&self, p: Vec3) -> Option<f64> {
         let step = self.radius.max(1e-3) * 0.01;
         let right = self.camera.view().row(0).truncate().normalize_or_zero();
         match (self.project(p), self.project(p + right * step)) {
-            (Some(a), Some(b)) if a.distance(b) > 1e-6 => (step / a.distance(b)) as f64,
-            _ => 1.0,
+            (Some(a), Some(b)) if a.distance(b) > 1e-6 => Some((step / a.distance(b)) as f64),
+            _ => None,
         }
     }
 
