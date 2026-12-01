@@ -6,6 +6,7 @@ pub(crate) mod extra_params;
 pub mod features;
 pub mod manager;
 pub mod manifest;
+mod organic;
 mod printing;
 mod screws;
 #[cfg(test)]
@@ -48,10 +49,11 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE, toolbox::NATIVE];
+const NATIVES: &[Native] =
+    &[extra_params::NATIVE, organic::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE, toolbox::NATIVE];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture"];
+pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {

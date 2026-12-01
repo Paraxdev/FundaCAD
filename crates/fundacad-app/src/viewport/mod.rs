@@ -32,6 +32,7 @@ pub mod motion;
 pub mod navigate;
 mod pick;
 pub mod placing;
+pub mod plugin_view;
 mod popup_spot;
 mod profiles;
 pub mod refimages;
@@ -154,6 +155,7 @@ impl Push {
 
 pub struct Viewport {
     camera: Camera,
+    hooks: Vec<std::rc::Rc<dyn plugin_view::ViewHook>>,
     motion: motion::Motion,
     hover_fade: motion::Fade<(usize, u32, bool)>,
     select_fade: motion::Ramp,
@@ -243,6 +245,7 @@ impl Viewport {
         camera::set_fov(stored_fov());
         Self {
             camera: Camera::default(),
+            hooks: Vec::new(),
             motion: Default::default(),
             hover_fade: Default::default(),
             select_fade: Default::default(),
@@ -1087,7 +1090,9 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
-                    if !this.rim_press(e.position, cx)
+                    let down = plugin_view::Pointer::Down { shift: e.modifiers.shift, alt: e.modifiers.alt };
+                    if !this.hook_pointer(down, e.position, cx)
+                        && !this.rim_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, cx)
@@ -1099,7 +1104,10 @@ impl Render for Viewport {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, w, cx| {
+                cx.listener(|this, e: &MouseUpEvent, w, cx| {
+                    if this.hook_pointer(plugin_view::Pointer::Up, e.position, cx) {
+                        return;
+                    }
                     if this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx) {
                         return;
                     }
@@ -1140,14 +1148,19 @@ impl Render for Viewport {
             .on_mouse_up(MouseButton::Middle, cx.listener(|this, _: &MouseUpEvent, _, _| this.nav = None))
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.rim_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
-                if this.rim_move(e, cx) || this.ref_drag_move(e, cx) || this.gesture_move(e, cx) {
+                if this.hook_pointer(plugin_view::Pointer::Move, e.position, cx)
+                    || this.rim_move(e, cx)
+                    || this.ref_drag_move(e, cx)
+                    || this.gesture_move(e, cx)
+                {
                     return;
                 }
                 if this.nav.is_some() || !(this.sketch_move(e, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))
@@ -1205,6 +1218,7 @@ impl Render for Viewport {
                             this.paint_blend(bounds, picked, window);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
+                            this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
                         });
                     },
@@ -1218,5 +1232,6 @@ impl Render for Viewport {
             .children(self.gizmo_layer(cx))
             .children(self.stress_layer())
             .children(self.stress_rim_layer())
+            .children(self.hook_layers(cx))
     }
 }
