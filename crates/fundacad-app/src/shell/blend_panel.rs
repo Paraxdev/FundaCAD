@@ -1,0 +1,162 @@
+//! FundaCAD 1's FilletMembers.vue, docked in place of the tool card while Fillet / Chamfer runs: the treatment and its
+//! edge count, an "Edge 1" row per saved edge with its remove button, and Add edge. Hidden with no edges, as FC1's.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use gpui_kit::component::tooltip::Tooltip;
+
+use super::Shell;
+use crate::i18n::{self, tr};
+use crate::motion::hover_bg;
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::{chip, icon, text};
+use crate::viewport::blend_tool::Members;
+
+/// FilletMembers.vue's rows: "Edge n" numbered over the resolved edges, "Unresolved edge" for the rest.
+pub fn row_labels(resolved: &[bool]) -> Vec<String> {
+    let mut n = 0;
+    resolved
+        .iter()
+        .map(|&ok| match ok {
+            true => {
+                n += 1;
+                format!("{} {n}", i18n::t("viewport.edgeFallback"))
+            }
+            false => i18n::t("fillet.unresolvedEdge"),
+        })
+        .collect()
+}
+
+/// Tab flips a running fillet or chamfer. It is caught before dispatch, as the root binds Tab to walk focus and a
+/// field's own binding passes it on there, so the shell's key hook never sees it.
+pub(super) fn install(cx: &mut Context<Shell>) {
+    let shell = cx.entity().downgrade();
+    cx.intercept_keystrokes(move |e, window, cx| {
+        if e.keystroke.key != "tab" || e.keystroke.modifiers.modified() {
+            return;
+        }
+        let stack = window.context_stack();
+        let flipped = shell.update(cx, |s, cx| {
+            let held = s.tool_popup(cx).is_some_and(|p| p.focused(window, cx).is_some());
+            let reach = held || !super::tool_card::typed_elsewhere(&stack);
+            let flip = reach && super::value_popup::popup_blend(s, cx);
+            if flip {
+                s.popup_flip(window, cx);
+            }
+            flip
+        });
+        if flipped.unwrap_or(false) {
+            cx.stop_propagation();
+        }
+    })
+    .detach();
+}
+
+impl Shell {
+    pub(super) fn blend_panel(&self, t: &Theme, m: Members, cx: &mut Context<Self>) -> AnyElement {
+        let resolved = m.resolved.iter().filter(|r| **r).count();
+        let unresolved = m.resolved.len() - resolved;
+        let title = i18n::t(if m.kind == "chamfer" { "tool.chamfer" } else { "tool.fillet" });
+        let head = div()
+            .flex()
+            .items_baseline()
+            .gap(px(S_2))
+            .px(px(S_3))
+            .pt(px(S_3))
+            .pb(px(S_1))
+            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(title))
+            .child(text(t, FS_MICRO).text_color(t.text_dim).child(tr!("rail.count.edge", n = resolved)))
+            .when(unresolved > 0, |d| {
+                d.child(
+                    text(t, FS_MICRO)
+                        .ml_auto()
+                        .font_weight(W_SEMIBOLD)
+                        .text_color(t.warn)
+                        .child(tr!("fillet.unresolved", n = unresolved)),
+                )
+            });
+        let rows =
+            row_labels(&m.resolved).into_iter().zip(m.resolved.iter().copied()).enumerate().map(|(i, (label, ok))| {
+                let tip = SharedString::from(tr!("fillet.remove", label = label.clone()));
+                let remove = div()
+                    .id(ElementId::Name(format!("blend-remove:{i}").into()))
+                    .size(px(22.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(R_SM))
+                    .cursor_pointer()
+                    .text_color(t.text_mute)
+                    .hover(|s| s.bg(t.error_tint))
+                    .child(icon("close", 13., t.text_mute))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.viewport.update(cx, |v, cx| v.drop_blend_edge(i, cx));
+                        }),
+                    );
+                let mark = if ok { t.accent } else { t.warn };
+                text(t, 12.)
+                    .id(ElementId::Name(format!("blend-edge:{i}").into()))
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .p(px(S_1))
+                    .rounded(px(R_SM))
+                    .hover(|s| s.bg(t.raised))
+                    .child(icon(if ok { "edge" } else { "warning" }, 15., mark))
+                    .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
+                    .child(remove)
+            });
+        let list = div()
+            .id("blend-edges")
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px(px(S_2))
+            .py(px(2.))
+            .max_h(px(280.))
+            .overflow_y_scroll()
+            .children(rows);
+        let add = text(t, 12.)
+            .id("blend-add")
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(6.))
+            .p(px(6.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if m.adding { t.accent } else { t.line })
+            .when(m.adding, |d| d.text_color(t.accent_hot))
+            .cursor_pointer()
+            .child(icon("plus", 14., if m.adding { t.accent_hot } else { t.text }))
+            .child(i18n::t("fillet.addEdge"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.viewport.update(cx, |v, cx| v.add_blend_edge(cx));
+                }),
+            );
+        let add = hover_bg("blend-add-bg", add, t.raised, crate::motion::layer(t.hover_wash, t.raised));
+        let card = chip(t)
+            .id("blend-card")
+            .w(px(super::items::WIDTH))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .occlude()
+            .child(head)
+            .child(list)
+            .child(div().px(px(S_2)).pt(px(6.)).pb(px(S_2)).child(add));
+        crate::motion::pop_in("blend-card-in", card).into_any_element()
+    }
+}
+
+#[cfg(test)]
+#[path = "blend_panel_tests.rs"]
+mod tests;

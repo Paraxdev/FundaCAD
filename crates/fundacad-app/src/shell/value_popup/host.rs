@@ -35,7 +35,8 @@ impl Shell {
         let run = v.running()?;
         let doc = v.doc()?;
         let f = crate::tools::feature(doc, &run.feature)?.clone();
-        let (fields, chip) = spec::spec(popup_type(&f)?)?;
+        let ty = popup_type(&f)?;
+        let (fields, chip) = spec::spec(ty)?;
         if run.missing(doc).is_some() {
             return None;
         }
@@ -62,7 +63,7 @@ impl Shell {
             }
             popup = popup.field(field);
         }
-        if let Some(chip) = chip {
+        for chip in chip.into_iter().chain(spec::more_chips(ty).iter().copied()) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
             popup = popup.chip(label, on, move |_, cx| {
@@ -124,6 +125,25 @@ impl Shell {
         self.viewport.update(cx, |v, cx| v.finish(true, cx));
     }
 
+    /// Tab on a fillet or chamfer, FC1's flipKind: what the field holds is taken first and a refused value flips
+    /// nothing, then the treatment flips and its field takes focus.
+    pub(in crate::shell) fn popup_flip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, keys)) = self.popup_parts(cx) else { return };
+        for key in &keys {
+            self.commit(key, window, cx);
+        }
+        if keys.iter().any(|k| self.inspector_problem(k).is_some()) {
+            return cx.notify();
+        }
+        self.viewport.update(cx, |v, cx| {
+            if let Err(why) = v.flip_treatment(cx) {
+                v.say(why, cx);
+            }
+        });
+        FOCUSED.with(|f| f.borrow_mut().take());
+        cx.notify();
+    }
+
     fn popup_cancel(&mut self, cx: &mut Context<Self>) {
         self.viewport.update(cx, |v, cx| {
             if !v.escape_local(cx) {
@@ -136,6 +156,10 @@ impl Shell {
     /// running tool answers that a focused field would otherwise take as typing.
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(popup) = self.tool_popup(cx) else { return false };
+        // The flip ran in the shell's interceptor, before the root's Tab binding walks focus away.
+        if ks.key == "tab" && popup_blend(self, cx) {
+            return true;
+        }
         if ks.modifiers.alt && ks.key == "s" {
             if popup_chip_of(self, cx) == Some(ChipSpec::Symmetric) {
                 self.popup_chip(ChipSpec::Symmetric, cx);
@@ -159,6 +183,12 @@ impl Shell {
             None => false,
         }
     }
+}
+
+pub(in crate::shell) fn popup_blend(s: &Shell, cx: &App) -> bool {
+    let v = s.viewport.read(cx);
+    let ty = v.running().and_then(|r| crate::tools::feature(v.doc()?, &r.feature)?.get("type")?.as_str());
+    ty.is_some_and(crate::tools::treatment::is_blend)
 }
 
 fn popup_chip_of(s: &Shell, cx: &App) -> Option<ChipSpec> {

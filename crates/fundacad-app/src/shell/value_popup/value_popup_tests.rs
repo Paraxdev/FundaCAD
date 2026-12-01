@@ -26,7 +26,7 @@ fn each_tool_shows_fc1s_fields() {
     assert_eq!(names("shell"), Some(vec!["thickness"]));
     assert_eq!(names("patternLinear"), Some(vec!["spacing", "count"]));
     assert_eq!(names("patternCircular"), Some(vec!["angle", "count"]));
-    assert_eq!(names("fillet"), None);
+    assert_eq!(names("mirror"), None);
     let (shell, _) = spec("shell").unwrap();
     assert_eq!(shell[0].label, Label::Letter("T"));
 }

@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 
+use super::blend;
 use crate::i18n::{self, tr};
 use crate::selection::PickKind;
 use crate::tools::Target;
@@ -38,6 +39,10 @@ pub enum ChipSpec {
     Symmetric,
     /// Push/Pull's operation, FC1's MODES cycled by each press.
     Mode,
+    /// A fillet's section shape, FC1's profile chip.
+    Profile,
+    /// A fillet's continuity, FC1's G1 and G2 toggle with FundaCAD 2's G3.
+    Continuity,
 }
 
 const fn f(field: &'static str, label: Label, icon: Option<&'static str>) -> FieldSpec {
@@ -66,8 +71,18 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "patternCircular" => {
             (const { &[f("angle", Key("field.angle"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
         }
+        "fillet" => (const { &[f("radius", Letter("R"), None)] }, Some(ChipSpec::Profile)),
+        "chamfer" => (const { &[f("distance", Letter("D"), None)] }, None),
         _ => return None,
     })
+}
+
+/// The switches after `spec`'s own, in order.
+pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
+    match ty {
+        "fillet" => &[ChipSpec::Continuity],
+        _ => &[],
+    }
 }
 
 fn ty(f: &Value) -> &str {
@@ -95,6 +110,8 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             let mode = f.get("mode").and_then(Value::as_str).unwrap_or("auto");
             (mode_word(mode), mode != "auto")
         }
+        ChipSpec::Profile => blend::profile_face(f),
+        ChipSpec::Continuity => blend::continuity_face(f),
     }
 }
 
@@ -107,6 +124,8 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> (&'static str, Value) {
             let at = MODES.iter().position(|m| *m == mode).unwrap_or(0);
             ("mode", json!(MODES[(at + 1) % MODES.len()]))
         }
+        ChipSpec::Profile => ("profile", blend::profile_press(f)),
+        ChipSpec::Continuity => ("continuity", blend::continuity_press(f)),
     }
 }
 
@@ -137,6 +156,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
+        ("fillet" | "chamfer", PickKind::Edge) => i18n::t("tool.fillet.pickEdgeEsc"),
         _ => return None,
     })
 }
@@ -197,6 +217,19 @@ fn value_line(f: &Value) -> Option<String> {
                 ("keys", "single".into()),
             ];
             i18n::t_with("tool.pattern.promptCircular", &args)
+        }
+        kind @ ("fillet" | "chamfer") => {
+            let profile = blend::prompt_profile(f);
+            let args: [(&str, i18n::Arg); 7] = [
+                ("kind", i18n::t(if kind == "fillet" { "tool.fillet" } else { "tool.chamfer" }).into()),
+                ("n", crate::tools::treatment::edge_count(f).into()),
+                ("field", crate::tools::treatment::size_field(kind).into()),
+                ("profile", if profile.is_some() { "yes" } else { "no" }.into()),
+                ("value", profile.unwrap_or_default().into()),
+                ("param", "no".into()),
+                ("name", "".into()),
+            ];
+            i18n::t_with("tool.fillet.popup", &args)
         }
         _ => return None,
     })
