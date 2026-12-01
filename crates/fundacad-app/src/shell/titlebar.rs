@@ -64,7 +64,7 @@ impl Shell {
                     .child(div().min_w_0().truncate().child(doc.name.clone()))
                     .when(doc.dirty, |d| d.child(div().flex_none().text_color(t.accent).child("*"))),
             )
-            .child(div().flex_1())
+            .child(crate::overlay::notice_slot(t, cx))
             .children(self.workspace_segments(t, cx))
     }
 }
