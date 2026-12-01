@@ -109,7 +109,7 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct BodyUniforms {
-    /// xyz: how far the masked vertices move.
+    /// xyz: how far the masked vertices move, w: the body's index, for its analysis hue.
     offset: [f32; 4],
     /// x: the hovered face, -1 for none or -2 for the whole body, y: 1 when that face can be pushed, z and w: the same
     /// for the face it fades out of.
@@ -887,7 +887,7 @@ impl Renderer {
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
                 let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
-                let u = BodyUniforms { offset: moved.extend(0.0).into(), hover, fade, cap, selected, glow };
+                let u = BodyUniforms { offset: moved.extend(i as f32).into(), hover, fade, cap, selected, glow };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }

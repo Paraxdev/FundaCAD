@@ -167,6 +167,10 @@ pub struct Files {
 }
 
 impl Files {
+    pub fn viewport(&self) -> &Entity<Viewport> {
+        &self.viewport
+    }
+
     pub fn new(viewport: Entity<Viewport>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| this.refresh(window, cx)).detach();
         Self {
@@ -491,7 +495,11 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
     window
         .spawn(cx, async move |cx| {
             if may_discard(&files, tr!("document.discard.open", name = &name), cx).await {
-                let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.open_now(&path, window, cx)), cx));
+                let _ = cx.update(|window, cx| {
+                    let ok = files.update(cx, |f, cx| f.open_now(&path, window, cx));
+                    crate::home::mark_unreadable(cx, &path, !ok);
+                    opened(ok, cx)
+                });
             }
         })
         .detach();
