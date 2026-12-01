@@ -2,12 +2,14 @@
 //! tools, the shapes, dimensions and regions drawn over the model, and each finished shape one undo step.
 
 use glam::{DVec2, Vec2, Vec3};
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::sketch::annot::{self, Rect};
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
@@ -24,6 +26,13 @@ const AID: u32 = 0x8fa4bd;
 const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
 const ACCENT: u32 = 0x4bf9bc;
+/// FundaCAD 1's loose end dots, overlay.ts LOOSE_OPEN_COLOR and LOOSE_UNTIED_COLOR, POINT_DOT_PX + 2 across.
+const LOOSE_OPEN: u32 = 0xe5484d;
+const LOOSE_UNTIED: u32 = 0xf5a524;
+const LOOSE_DOT: f32 = 11.;
+/// FundaCAD 1's linked projected geometry, overlay.ts PROJECTED_COLOR and PROJECTED_STALE_COLOR.
+const PROJECTED: u32 = 0xb07fe8;
+const PROJECTED_STALE: u32 = 0xd9a24d;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
@@ -43,6 +52,9 @@ pub(super) struct Ui {
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
     pub(super) boxing: Option<super::sketch_box::SketchBox>,
+    /// The pending pattern's popup fields, by the pattern's id.
+    pub(super) pattern_fields: Option<(String, Vec<(&'static str, Entity<gpui_kit::component::input::InputState>)>)>,
+    pub(super) pattern_subs: Vec<Subscription>,
 }
 
 /// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
@@ -156,6 +168,17 @@ impl Viewport {
     }
 
     pub fn finish_sketch(&mut self, cx: &mut Context<Self>) {
+        // FC1's flushOnFinish: a pattern still pending is kept, unless the sketch itself is gone.
+        let live = self
+            .sketch
+            .as_ref()
+            .zip(self.session.as_ref())
+            .is_some_and(|(e, s)| sketch::feature(&s.doc, &e.feature).is_some());
+        if live {
+            if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
+                self.commit_sketch(label, cx);
+            }
+        }
         let was_open = self.sketch.take().is_some();
         self.flat_pending = false;
         self.motion.unlock();
@@ -183,8 +206,13 @@ impl Viewport {
 
     fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
         let Some(e) = &self.sketch else { return };
-        let (id, es, cs) = (e.feature.clone(), e.entities.clone(), e.constraints.clone());
-        let r = self.edit_step(None, Some(label), move |d| sketch::write(d, &id, &es, &cs), cx);
+        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
+        let r = self.edit_step(
+            None,
+            Some(label),
+            move |d| sketch::write(d, &id, &es, &cs).and_then(|_| sketch::write_patterns(d, &id, &ps)),
+            cx,
+        );
         if let Err(e) = r {
             self.say(e, cx);
         }
@@ -273,8 +301,21 @@ impl Viewport {
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
+        if self.project_press(position, cx) {
+            return true;
+        }
         let Some(p) = self.sketch_point(position) else { return true };
+        if self.text_press(position, p, cx) {
+            return true;
+        }
         let ppm = self.px_per_mm();
+        if let Some(id) = self.pattern_badge_at(position) {
+            if let Some(e) = self.sketch.as_mut().filter(|e| e.pattern.is_none()) {
+                e.pattern_edit(&id);
+                cx.notify();
+                return true;
+            }
+        }
         if let Some(i) = self.glyph_at(position) {
             self.sketch_ui.glyph_hover = None;
             self.delete_sketch_constraint(i, cx);
@@ -282,11 +323,12 @@ impl Viewport {
         }
         if let Some(key) = self.dim_at(position) {
             let unit = crate::prefs::units::current();
-            let value = self
-                .sketch
-                .as_ref()
-                .and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
-                .map(|d| annot::typing_text(d.value, d.angle, unit));
+            let dim = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key));
+            // A driven label is measured, it does not open for typing.
+            if dim.as_ref().is_some_and(|d| d.driven) {
+                return true;
+            }
+            let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
             self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
             cx.notify();
             return true;
@@ -317,6 +359,9 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        if self.text_release(cx) {
+            return;
+        }
         self.sketch_box_end();
         if let Some(label) = self.sketch.as_mut().and_then(Editor::drag_end) {
             self.commit_sketch(label, cx);
@@ -332,10 +377,14 @@ impl Viewport {
             cx.notify();
             return true;
         }
+        if event.pressed_button == Some(MouseButton::Left) && self.text_drag(event.position, cx) {
+            return true;
+        }
         if event.pressed_button == Some(MouseButton::Left) && self.sketch_box_to(event.position, cx) {
             return true;
         }
         self.hover_glyph(event.position, cx);
+        self.project_hover(event.position, cx);
         let Some(p) = self.sketch_point(event.position) else { return self.sketch.is_some() };
         let ppm = self.px_per_mm();
         let Some(e) = self.sketch.as_mut() else { return false };
@@ -365,6 +414,15 @@ impl Viewport {
         if self.sketch_ui.typing.is_none() {
             let Some(e) = self.sketch.as_mut() else { return };
             let k = event.keystroke.key.as_str();
+            if e.pattern.is_some() && k == "enter" {
+                let label = e.pattern_commit();
+                if let Some(label) = label {
+                    self.commit_sketch(label, cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             let label = if e.entry.is_some() {
                 e.entry_key(k, event.keystroke.key_char.as_deref())
             } else if e.tool == Tool::Mirror && matches!(k, "enter" | "tab") {
@@ -513,7 +571,34 @@ impl Viewport {
         };
         let construction =
             if e.construction { format!(", {}", i18n::t("sketch.name.construction")) } else { String::new() };
-        Some(format!("{}: {}, {}, {}{}", e.name, e.tool.label(), e.prompt(), state, construction))
+        // An armed tool's name and prompt are in the pill, only Select's stay here.
+        let tool = match e.tool {
+            Tool::Select => format!("{}, {}, ", e.tool.label(), e.prompt()),
+            _ => String::new(),
+        };
+        Some(format!("{}: {tool}{state}{construction}", e.name))
+    }
+
+    /// The pill and chip of the armed sketch tool, FundaCAD 1's titled prompt banner, None for Select.
+    pub fn sketch_chrome(&self, cx: &App) -> Option<ToolChrome> {
+        let e = self.sketch.as_ref().filter(|e| e.tool != Tool::Select)?;
+        let key = e.tool.action().and_then(|a| commands::hint(cx, a));
+        Some(ToolChrome::new(e.tool.label()).key(key).prompt(e.prompt().as_str()))
+    }
+
+    /// Puts up or takes down the armed sketch tool's chrome, leaving one another tool put up alone.
+    pub(super) fn sync_sketch_chrome(&mut self, cx: &mut App) {
+        match self.sketch_chrome(cx) {
+            Some(c) => {
+                tool_chrome::show(cx, c);
+                self.sketch_chrome = true;
+            }
+            None if self.sketch_chrome => {
+                tool_chrome::clear(cx);
+                self.sketch_chrome = false;
+            }
+            None => {}
+        }
     }
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
@@ -527,7 +612,17 @@ impl Viewport {
             cx.notify();
             return true;
         }
+        if self.text_cancel(cx) {
+            return true;
+        }
         let Some(e) = &mut self.sketch else { return false };
+        if let Some(label) = e.pattern_escape() {
+            if let Some(label) = label {
+                self.commit_sketch(label, cx);
+            }
+            cx.notify();
+            return true;
+        }
         if self.sketch_ui.typing.take().is_none() && !e.escape() {
             self.finish_sketch(cx);
         }
@@ -543,6 +638,33 @@ impl Viewport {
             self.commit_sketch(label, cx);
         }
         cx.notify();
+    }
+
+    /// FundaCAD 1's Tie Loose Ends at the snap's reach, or `wide` once the person closed a gap from its toast.
+    pub fn tie_loose_ends(&mut self, wide: Option<f64>, cx: &mut Context<Self>) {
+        if self.sketch.is_none() {
+            self.say(i18n::t("sketch.looseEnds.needSketch"), cx);
+            return;
+        }
+        let snap = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let mut offer = None;
+        self.sketch_do(cx, |e| {
+            let (label, gap) = e.tie_loose_ends(snap, wide);
+            offer = gap;
+            label
+        });
+        let Some(gap) = offer else { return };
+        let me = cx.entity().downgrade();
+        let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::two_digits(gap.gap_mm));
+        let toast = crate::overlay::Toast::info(ask).with_action(i18n::t("sketch.mode.closeGap"), move |_, cx| {
+            me.update(cx, |v, cx| {
+                if v.sketch.is_some() {
+                    v.tie_loose_ends(Some(gap.reach), cx);
+                }
+            })
+            .ok();
+        });
+        crate::overlay::toast(cx, toast);
     }
 
     pub fn sketch_mirror(&self) -> Option<crate::sketch::tools::MirrorView> {
@@ -768,7 +890,7 @@ impl Viewport {
                     .border_1()
                     .border_color(line)
                     .shadow(t.float_shadow.clone())
-                    .cursor_pointer()
+                    .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .text_size(px(11.))
                     .font_weight(FontWeight(550.))
@@ -834,7 +956,49 @@ impl Viewport {
                     }),
             );
         }
+        for (n, (_, s, icon)) in self.pattern_badges_on_screen().into_iter().enumerate() {
+            let tip = SharedString::from(i18n::t("sketch.pattern.editTip"));
+            layer = layer.child(
+                div()
+                    .id(("sketch-pattern", n))
+                    .absolute()
+                    .left(s.x - origin.x - px(GLYPH.0 / 2.))
+                    .top(s.y - origin.y - px(GLYPH.1 / 2.))
+                    .w(px(GLYPH.0))
+                    .h(px(GLYPH.1))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(accent)
+                    .shadow(shadow.clone())
+                    .cursor_pointer()
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .child(crate::ui::icon(icon, 12., hot))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    }),
+            );
+        }
         Some(layer.into_any_element())
+    }
+
+    /// The pattern badges with their place in the window, glyphs.ts patternGlyphs.
+    fn pattern_badges_on_screen(&self) -> Vec<(String, Point<Pixels>, &'static str)> {
+        let Some(e) = self.sketch.as_ref().filter(|_| self.display.sketch.constraints) else { return Vec::new() };
+        e.pattern_badges()
+            .into_iter()
+            .filter_map(|(id, at, icon)| Some((id, self.to_screen(e.plane.to_3d(at).as_vec3())?, icon)))
+            .collect()
+    }
+
+    fn pattern_badge_at(&self, position: Point<Pixels>) -> Option<String> {
+        let (x, y) = (f32::from(position.x), f32::from(position.y));
+        self.pattern_badges_on_screen().into_iter().find_map(|(id, s, _)| {
+            ((f32::from(s.x) - x).abs() <= GLYPH.0 / 2. && (f32::from(s.y) - y).abs() <= GLYPH.1 / 2.).then_some(id)
+        })
     }
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
@@ -941,8 +1105,19 @@ impl Viewport {
         };
         for x in &e.solved.entities {
             let id = x.id();
-            if let Some(pts) = closed_or_path(x) {
-                line(&pts, &plane, 2.0, rgb(color_of(id)).into(), e.is_construction(id), window);
+            let projected = matches!(x, fundacad_sketch::Entity::Projected { .. });
+            if let Some(pts) = crate::sketch::loose::polyline(x).or_else(|| crate::sketch::curves::pick_path(x)) {
+                let c = match color_of(id) {
+                    CURVE | CONSTRUCTION if projected => {
+                        if e.is_stale(id) {
+                            PROJECTED_STALE
+                        } else {
+                            PROJECTED
+                        }
+                    }
+                    c => c,
+                };
+                line(&pts, &plane, 2.0, rgb(c).into(), e.is_construction(id) && !projected, window);
             }
             if let fundacad_sketch::Entity::Point { x, y, .. } = x {
                 if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
@@ -950,9 +1125,40 @@ impl Viewport {
                 }
             }
         }
+        for d in e.derived() {
+            let id = d["id"].as_str().unwrap_or("").split('#').next().unwrap_or("").to_string();
+            let color = if e.pattern.as_ref().is_some_and(|q| q.id() == id) { PREVIEW } else { CURVE };
+            if let Some(pts) = preview_points(d, &e.params) {
+                line(&pts, &plane, 1.5, rgb_a(color, 0.85), false, window);
+            }
+        }
+        if let Some(c) = e.pattern.as_ref().filter(|q| q.kind() == "patternCircular").map(|q| q.centre) {
+            if let Some(s) = self.to_screen(plane.to_3d(c).as_vec3()) {
+                window.paint_quad(
+                    gpui::fill(Bounds::centered_at(s, size(px(9.), px(9.))), rgb(ACCENT)).corner_radii(px(4.5)),
+                );
+            }
+        }
+        for (id, live, polys) in self.text_shapes() {
+            let color = if live { rgb(PREVIEW).into() } else { rgb(color_of(&id)).into() };
+            for pts in polys {
+                line(&pts, &plane, 1.5, color, e.is_construction(&id), window);
+            }
+        }
+        if let Some(pts) = self.text_drag_rect() {
+            line(&pts, &plane, 1.0, rgb(CONSTRUCTION).into(), true, window);
+        }
         for (id, mut pts) in e.polygons() {
             pts.push(pts[0]);
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
+        }
+        let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
+        let open = loose.open.iter().map(|o| (o.at, LOOSE_OPEN));
+        for (at, color) in open.chain(loose.untied.iter().map(|u| (u.end.at, LOOSE_UNTIED))) {
+            if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
+                let dot = size(px(LOOSE_DOT), px(LOOSE_DOT));
+                window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), rgb(color)).corner_radii(px(LOOSE_DOT / 2.)));
+            }
         }
         for p in self.placed_dims() {
             for (a, b) in p.lines {
@@ -998,22 +1204,6 @@ impl Viewport {
     }
 }
 
-fn closed_or_path(x: &fundacad_sketch::Entity) -> Option<Vec<DVec2>> {
-    crate::sketch::regions::outline(x)
-        .map(|mut o| {
-            o.push(o[0]);
-            o
-        })
-        .or_else(|| crate::sketch::regions::path(x))
-        .or_else(|| match x {
-            fundacad_sketch::Entity::Spline { points, .. } => Some(crate::sketch::draw::spline_polyline(
-                &points.iter().map(|p| DVec2::new(p.x, p.y)).collect::<Vec<_>>(),
-            )),
-            fundacad_sketch::Entity::Bspline { .. } => crate::sketch::curves::pick_path(x),
-            _ => None,
-        })
-}
-
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
     if pv["type"] == "slot" {
         let mut pts = crate::sketch::polygon_points(&pv, params)?;
@@ -1028,7 +1218,7 @@ fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>
         return Some((0..=n).map(|k| c + DVec2::from_angle(a.to_radians() + k as f64 / n as f64 * tau) * r).collect());
     }
     pv["id"] = json!("_preview");
-    closed_or_path(crate::sketch::solve::resolve(&[pv], params).first()?)
+    crate::sketch::loose::polyline(crate::sketch::solve::resolve(&[pv], params).first()?)
 }
 
 /// The sketch commands, in the Sketch group.
@@ -1043,6 +1233,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("sketch-yz", Label::With("sketch.command.on", &[("plane", "YZ")]), |v, cx| v.new_sketch(json!("YZ"), cx), cx);
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
+    on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
     on("sketch-extrude", Label::Key("sketch.command.finishExtrude"), |v, cx| v.sketch_extrude(false, cx), cx);
     on("sketch-revolve", Label::Key("sketch.command.finishRevolve"), |v, cx| v.sketch_extrude(true, cx), cx);
     let tools = [
@@ -1071,22 +1262,24 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("copy-sketch", "tool.copy", Tool::Copy),
         ("rotate-sketch", "tool.rotate", Tool::Rotate),
         ("scale-sketch", "tool.scale", Tool::Scale),
+        ("patternRect", "tool.rectPattern", Tool::Pattern("patternRect")),
+        ("patternCircular", "tool.circularPattern", Tool::Pattern("patternCircular")),
+        ("boltCircle", "tool.boltCircle", Tool::Pattern("boltCircle")),
+        ("hexHoles", "tool.hexHoles", Tool::Pattern("hexHoles")),
+        ("honeycomb", "tool.honeycomb", Tool::Pattern("honeycomb")),
+        ("gridHoles", "tool.gridHoles", Tool::Pattern("gridHoles")),
+        ("project", "tool.project", Tool::Project),
+        ("text", "tool.text", Tool::Text),
     ];
     for (id, label, tool) in tools {
         let v = viewport.clone();
         commands::register(cx, id, Label::Key(label), Group::Sketch, move |_, cx| {
+            let keyed = commands::keyed();
             v.update(cx, |v, cx| {
                 if v.sketch.is_none() {
                     v.new_sketch(json!("XY"), cx);
                 }
-                v.sketch_do(cx, |e| {
-                    if tool == Tool::Arc && e.tool == Tool::Arc {
-                        e.toggle_tangent_arc();
-                    } else {
-                        e.arm(tool);
-                    }
-                    None
-                });
+                v.sketch_do(cx, |e| e.arm_command(tool, keyed));
             })
         });
     }

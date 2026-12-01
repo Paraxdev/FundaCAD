@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "Zwei Linien anklicken, einen Radius eingeben · Enter · Esc",
   "sketch.hint.fix": "Einen Punkt oder Kreismittelpunkt anklicken, um ihn zu fixieren · Esc",
   "sketch.hint.gridHoles": "Mittelpunkt des Rasters anklicken, Anzahlen festlegen, zum Platzieren erneut klicken · Esc",
-  "sketch.hint.hexHoles": "Mittelpunkt der versetzten Löcher anklicken, Ringe festlegen, zum Platzieren erneut klicken · Esc",
+  "sketch.hint.hexHoles": "Mittelpunkt der Sechskantlöcher anklicken, Ringe festlegen, zum Platzieren erneut klicken · Esc",
   "sketch.hint.honeycomb": "Mittelpunkt des Wabenmusters anklicken, Ringe festlegen, zum Platzieren erneut klicken · Esc",
   "sketch.hint.horizontal": "Eine Linie anklicken · Esc",
   "sketch.hint.line": "Punkte anklicken · Länge Tab Winkel · Enter · Esc",
@@ -2632,6 +2632,12 @@
   "sketch.project.skipped": "{n, plural, one {# bereits projizierte Kante übersprungen} other {# bereits projizierte Kanten übersprungen}}",
   "sketch.project.unavailable": "Projizieren ist gerade nicht verfügbar. Versuchen Sie es gleich noch einmal.",
   "sketch.projectedFixed": "Projizierte Geometrie ist fixiert, mit „Verknüpfung lösen“ wird sie bearbeitbar",
+  "sketch.project.already": "Diese Kante ist bereits in diese Skizze projiziert",
+  "sketch.project.failed": "Die Projektion ist fehlgeschlagen",
+  "sketch.project.lostSource": "Projizierte Geometrie in {sketch} hat ihre Quelle verloren, die letzte Form bleibt",
+  "sketch.project.paused": "Projizierte Geometrie ändert sich bei jedem Neuaufbau, die automatische Aktualisierung ist pausiert (das Modell bearbeiten, um es erneut zu versuchen)",
+  "sketch.project.skipped": "{n, plural, one {# bereits projizierte Kante übersprungen} other {# bereits projizierte Kanten übersprungen}}",
+  "sketch.project.step": "{n, plural, one {# Kante projizieren} other {# Kanten projizieren}}",
   "sketch.relations.and": "und",
   "sketch.relations.conflicting": "Widersprüchliche Abhängigkeiten",
   "sketch.relations.dof": "{n, plural, one {# Freiheitsgrad} other {# Freiheitsgrade}}",
@@ -3639,5 +3645,9 @@
   "viewport.status.selected": "{what} gewählt",
   "viewport.status.triangles": "{n, plural, one {# Dreieck} other {# Dreiecke}}",
   "whatsNew.open": "Neuigkeiten",
-  "whatsNew.updated": "FundaCAD wurde aktualisiert."
+  "whatsNew.updated": "FundaCAD wurde aktualisiert.",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "Kurven oder Profil zum Mustern anklicken · Esc",
+  "sketch.pattern.picked": "{n} gewählt · weitere anklicken · dann den Startpunkt des Musters · Esc",
+  "sketch.pattern.pickedCentre": "{n} gewählt · weitere anklicken · dann den Mittelpunkt · Esc"
 }

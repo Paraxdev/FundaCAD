@@ -1,5 +1,6 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
-//! and `e<body>.<edge>`, comma separated.
+//! and `e<body>.<edge>`, comma separated, `s<shape id>` for a sketch shape while sketching, or `t<x>:<y>:<text>` to
+//! place text while Text is armed.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -22,6 +23,50 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
 
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
+        // While Text is armed, `select:t<x>:<y>:<text>` clicks at sketch point x, y, fills the form and adds the text,
+        // `light:` leaves the form open on it.
+        if let Some(rest) = spec.strip_prefix('t').filter(|_| self.texting()) {
+            let mut it = rest.splitn(3, ':');
+            let n = |v: Option<&str>| v.and_then(|v| v.trim().parse::<f64>().ok());
+            let (Some(x), Some(y), Some(s)) = (n(it.next()), n(it.next()), it.next()) else { return };
+            let p = glam::DVec2::new(x, y);
+            let Some(plane) = self.sketch.as_ref().map(|e| e.plane) else { return };
+            let screen = self.to_screen(plane.to_3d(p).as_vec3()).unwrap_or_default();
+            self.text_place(p, None, screen, 0., cx);
+            self.text_fill(s, cx);
+            if !light {
+                self.text_commit(cx);
+            }
+            return;
+        }
+        // While Project is armed, `select:` with `e<body>.<edge>` or `f<body>.<face>` is a Project click on that edge
+        // or face, and `light:` lights it as a hover does.
+        if self.projecting() && !light {
+            for token in spec.split(',').map(str::trim) {
+                let (kind, rest) = token.split_at(token.len().min(1));
+                let mut n = rest.split('.').map(|v| v.parse::<usize>().ok());
+                let Some(bi) = n.next().flatten().filter(|b| *b < self.scene.bodies.len()) else { continue };
+                let i = n.next().flatten().unwrap_or(0);
+                let scene = &self.scene.bodies[bi];
+                let body = scene.source.id.clone();
+                let point = match kind {
+                    "f" => super::popup_spot::face_centre(scene, i as u32).map(|(at, _)| at),
+                    "e" => self.picking.lines().get(bi).and_then(|l| l.get(i)).and_then(|l| super::edges::midpoint(l)),
+                    _ => None,
+                };
+                let Some(point) = point.map(|p| p.to_array()) else { continue };
+                use crate::sketch::project::Target;
+                let target = if kind == "f" { Target::Face { body, point } } else { Target::Edge { body, point } };
+                self.project_request(target, cx);
+            }
+            return;
+        }
+        let lit_model = light && self.projecting();
+        if let Some(e) = self.sketch.as_mut().filter(|_| !lit_model) {
+            // `s<shape id>` picks a sketch shape while sketching.
+            e.selected = spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect();
+            return cx.notify();
+        }
         let mut picks = Vec::new();
         for token in spec.split(',').map(str::trim).filter(|t| !t.is_empty()) {
             let (kind, rest) = token.split_at(1);

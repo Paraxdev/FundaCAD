@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "单击两条直线，输入半径 · Enter · Esc",
   "sketch.hint.fix": "单击一个点或圆心将其锁定 · Esc",
   "sketch.hint.gridHoles": "单击网格的中心，设置数量，再次单击放置 · Esc",
-  "sketch.hint.hexHoles": "单击交错孔的中心，设置圈数，再次单击放置 · Esc",
+  "sketch.hint.hexHoles": "单击六角孔的中心，设置圈数，再次单击放置 · Esc",
   "sketch.hint.honeycomb": "单击蜂窝的中心，设置圈数，再次单击放置 · Esc",
   "sketch.hint.horizontal": "单击一条直线 · Esc",
   "sketch.hint.line": "单击各点 · 长度 Tab 角度 · Enter · Esc",
@@ -2632,6 +2632,12 @@
   "sketch.project.skipped": "{n, plural, other {已跳过 # 条已投影的边}}",
   "sketch.project.unavailable": "暂时无法投影，请稍后重试。",
   "sketch.projectedFixed": "投影几何是固定的，使用“断开链接”后才能编辑",
+  "sketch.project.already": "该边已投影到此草图中",
+  "sketch.project.failed": "投影失败",
+  "sketch.project.lostSource": "{sketch} 中的投影几何丢失了来源，保留最后的形状",
+  "sketch.project.paused": "投影几何在每次重建时都在变化，已暂停自动刷新（编辑模型以重试）",
+  "sketch.project.skipped": "已跳过 {n} 条已投影的边",
+  "sketch.project.step": "投影 {n} 条边",
   "sketch.relations.and": "和",
   "sketch.relations.conflicting": "约束冲突",
   "sketch.relations.dof": "{n, plural, other {# 个自由度}}",
@@ -3639,5 +3645,9 @@
   "viewport.status.selected": "已选择{what}",
   "viewport.status.triangles": "{n, plural, one {# 个三角形} other {# 个三角形}}",
   "whatsNew.open": "新功能",
-  "whatsNew.updated": "FundaCAD 已更新。"
+  "whatsNew.updated": "FundaCAD 已更新。",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "单击要阵列的曲线或轮廓 · Esc",
+  "sketch.pattern.picked": "已选 {n} 个 · 单击添加更多 · 单击阵列起点 · Esc",
+  "sketch.pattern.pickedCentre": "已选 {n} 个 · 单击添加更多 · 单击中心 · Esc"
 }

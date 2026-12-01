@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "2本の線をクリックして半径を入力 · Enter · Esc",
   "sketch.hint.fix": "点または円の中心をクリックして固定 · Esc",
   "sketch.hint.gridHoles": "格子の中心をクリックし、個数を設定して、もう一度クリックで配置 · Esc",
-  "sketch.hint.hexHoles": "千鳥配置の穴の中心をクリックし、リング数を設定して、もう一度クリックで配置 · Esc",
+  "sketch.hint.hexHoles": "六角穴の中心をクリックし、リング数を設定して、もう一度クリックで配置 · Esc",
   "sketch.hint.honeycomb": "ハニカムの中心をクリックし、リング数を設定して、もう一度クリックで配置 · Esc",
   "sketch.hint.horizontal": "線をクリック · Esc",
   "sketch.hint.line": "点をクリック · 長さ Tab 角度 · Enter · Esc",
@@ -2632,6 +2632,12 @@
   "sketch.project.skipped": "{n, plural, other {投影済みのエッジ # 本をスキップしました}}",
   "sketch.project.unavailable": "現在、投影は使用できません。しばらくしてからもう一度お試しください。",
   "sketch.projectedFixed": "投影ジオメトリは固定されています。編集するには「リンクを解除」を使います",
+  "sketch.project.already": "そのエッジはすでにこのスケッチに投影されています",
+  "sketch.project.failed": "投影に失敗しました",
+  "sketch.project.lostSource": "{sketch} の投影ジオメトリが参照元を失いました。最後の形状を保持します",
+  "sketch.project.paused": "投影ジオメトリが再構築のたびに変化するため、自動更新を一時停止しました（モデルを編集すると再試行します）",
+  "sketch.project.skipped": "すでに投影済みのエッジ {n} 本をスキップしました",
+  "sketch.project.step": "エッジ {n} 本を投影",
   "sketch.relations.and": "と",
   "sketch.relations.conflicting": "拘束が競合しています",
   "sketch.relations.dof": "{n, plural, other {自由度 #}}",
@@ -3639,5 +3645,9 @@
   "viewport.status.selected": "{what} を選択中",
   "viewport.status.triangles": "{n, plural, other {# 個の三角形}}",
   "whatsNew.open": "新機能",
-  "whatsNew.updated": "FundaCAD を更新しました。"
+  "whatsNew.updated": "FundaCAD を更新しました。",
+  "sketch.pattern.count": "N",
+  "sketch.pattern.pick": "パターン化する曲線またはプロファイルをクリック · Esc",
+  "sketch.pattern.picked": "{n} 個選択 · クリックで追加 · パターンの開始位置をクリック · Esc",
+  "sketch.pattern.pickedCentre": "{n} 個選択 · クリックで追加 · 中心をクリック · Esc"
 }
