@@ -280,6 +280,11 @@ pub fn on_now(id: &str) -> bool {
     !OFF.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|o| manifest::same_id(o, id))
 }
 
+/// Whether a History step of type `ty` reopens in a plugin's own tool, for its Edit item.
+pub fn reopens(ty: &str) -> bool {
+    ty == organic::TYPE && on_now(organic::ID)
+}
+
 pub fn enabled(cx: &App, id: &str) -> bool {
     cx.try_global::<Host>().is_none_or(|h| !h.off.iter().any(|o| manifest::same_id(o, id)))
 }
