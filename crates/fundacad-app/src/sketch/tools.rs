@@ -93,13 +93,15 @@ impl Editor {
     }
 
     /// A tool's command: its key pressed again while Arc is armed toggles the tangent arc, as in FundaCAD 1, a rail
-    /// button or palette row only arms.
-    pub fn arm_command(&mut self, tool: Tool, keyed: bool) {
+    /// button or palette row only arms. The undo label when it kept a pending pattern.
+    pub fn arm_command(&mut self, tool: Tool, keyed: bool) -> Option<String> {
         if keyed && tool == Tool::Arc && self.tool == Tool::Arc {
             self.toggle_tangent_arc();
-        } else {
-            self.arm(tool);
+            return None;
         }
+        let kept = self.pattern.as_ref().map(super::pattern::Pending::label);
+        self.arm(tool);
+        kept
     }
 
     /// FundaCAD 1's prompt for what the tool wants now.

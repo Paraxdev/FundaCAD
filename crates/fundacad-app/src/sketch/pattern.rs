@@ -339,6 +339,10 @@ impl Pending {
         self.pat.get("type").and_then(Value::as_str).unwrap_or("patternRect")
     }
 
+    pub fn label(&self) -> String {
+        tr!("step.label.add", step = t(label_key(self.kind())))
+    }
+
     pub fn id(&self) -> &str {
         self.pat.get("id").and_then(Value::as_str).unwrap_or("")
     }
@@ -489,7 +493,7 @@ impl Editor {
     /// The pending pattern into the sketch, one undo step, and back to Select as FC1's one pattern per invocation.
     pub fn pattern_commit(&mut self) -> Option<String> {
         let q = self.pattern.take()?;
-        let label = tr!("step.label.add", step = t(label_key(q.kind())));
+        let label = q.label();
         self.patterns.push(q.pat);
         self.selected.clear();
         self.set_tool(Tool::Select);

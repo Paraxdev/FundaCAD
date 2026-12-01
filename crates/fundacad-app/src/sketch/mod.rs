@@ -471,7 +471,10 @@ impl Editor {
         self.hot = None;
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
-        self.pattern = None;
+        // FC1's flushPending: a pattern still being placed or edited is kept, an edited one is out of the list.
+        if let Some(q) = self.pattern.take() {
+            self.patterns.push(q.pat);
+        }
     }
 
     pub fn escape_state(&self) -> escape::State {
