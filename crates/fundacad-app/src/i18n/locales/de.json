@@ -1374,6 +1374,7 @@
   "openNotice.needsPlugin": "{n, plural, one {# Feature braucht ein Plug-in, das hier nicht läuft: {names}. Es bleibt erhalten und wird mit der Datei gespeichert. Nachfolgende Körper können abweichen.} other {# Features brauchen ein Plug-in, das hier nicht läuft: {names}. Sie bleiben erhalten und werden mit der Datei gespeichert. Nachfolgende Körper können abweichen.}}",
   "openNotice.newerKnown": "Eine Datei aus einer neueren Version von FundaCAD wurde geöffnet. Alles, was diese Version nicht kennt, bleibt erhalten und wird mit der Datei gespeichert.",
   "openNotice.newerUnknown": "Eine Datei aus einer neueren Version von FundaCAD wurde geöffnet. {n, plural, one {# Feature wurde nicht übernommen, weil diese Version es nicht kennt: {names}. Es bleibt erhalten und wird mit der Datei gespeichert. Nachfolgende Körper können abweichen. Aktualisieren Sie FundaCAD, um es zu erstellen.} other {# Features wurden nicht übernommen, weil diese Version sie nicht kennt: {names}. Sie bleiben erhalten und werden mit der Datei gespeichert. Nachfolgende Körper können abweichen. Aktualisieren Sie FundaCAD, um sie zu erstellen.}}",
+  "organic.error.drivenTurn": "Ein gesteuerter Winkel dieses Knotens lässt sich nicht auswerten, daher kann er nicht gedreht werden",
   "organic.error.engine": "Fehler: {message}",
   "organic.error.noNodes": "Fügen Sie mindestens einen Knoten hinzu",
   "organic.error.radius": "Ein Radius muss größer als 0 sein",

@@ -21,6 +21,8 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+pub use gizmo::feel::move_step;
+pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod ground;
 mod highlight;
@@ -1085,6 +1087,7 @@ impl Render for Viewport {
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
         let pattern_popup = self.pattern_popup(window, cx);
+        let hook_popups = self.hook_popups(window, cx);
         self.text_warm(cx);
         let text_popup = self.text_popup(window, cx);
         let project_chips = self.project_chips(window, cx);
@@ -1097,6 +1100,7 @@ impl Render for Viewport {
                 if !this.area_key(e, cx)
                     && !this.blend_key(e, cx)
                     && !this.pattern_tab(&e.keystroke, w, cx)
+                    && !this.hook_key(&e.keystroke, w, cx)
                     && !this.text_key(&e.keystroke, w, cx)
                 {
                     this.sketch_key(e, cx)
@@ -1191,7 +1195,7 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
-                if this.hook_pointer(plugin_view::Pointer::Move, e.position, cx)
+                if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.rim_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
@@ -1270,5 +1274,6 @@ impl Render for Viewport {
             .children(self.stress_layer())
             .children(self.stress_rim_layer())
             .children(self.hook_layers(cx))
+            .children(hook_popups)
     }
 }

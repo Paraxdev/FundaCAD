@@ -5,8 +5,12 @@
 #[path = "form_tests.rs"]
 mod tests;
 
+use std::collections::HashMap;
+
 use glam::DVec3;
 use serde_json::{json, Map, Value};
+
+use super::session::Handle;
 
 pub const TYPE: &str = "organic";
 
@@ -290,22 +294,54 @@ fn bound(n: &Value, k: &str) -> bool {
     n.get(k).is_some_and(Value::is_string)
 }
 
-/// The node as `start` had it, turned `rad` about its own axis `axis`, the ring's drag.
-pub fn turn_node(f: &mut Map<String, Value>, id: &str, start: &Value, axis: usize, rad: f64) {
-    let r0 = rotation_matrix(num_of(start.get("rx"), 0.), num_of(start.get("ry"), 0.), num_of(start.get("rz"), 0.));
-    let e = euler_degrees(mul(r0, own_turn(axis, rad)));
-    let Some(n) = node_mut(f, id) else { return };
+/// A field's number with a parameter expression evaluated against the document's `params`, None when it will not.
+pub fn resolved(v: Option<&Value>, fallback: f64, params: &HashMap<String, f64>) -> Option<f64> {
+    match v {
+        Some(Value::String(s)) if !s.trim().is_empty() && s.trim().parse::<f64>().is_err() => {
+            fundacad_core::params::eval_expr(s, params).ok().filter(|n| n.is_finite())
+        }
+        _ => Some(num_of(v, fallback)),
+    }
+}
+
+/// The node with every driven field it can evaluate written as its value, for where the handles stand.
+pub fn resolve_node(n: &Value, params: &HashMap<String, f64>) -> Value {
+    let mut out = n.clone();
+    for (k, ..) in NODE_FIELDS {
+        if let Some(v) = bound(n, k).then(|| resolved(n.get(k), 0., params)).flatten() {
+            out[k] = json!(v);
+        }
+    }
+    out
+}
+
+/// The node as `start` had it, turned `rad` about its own axis `axis`, the ring's drag. False, and nothing written,
+/// when a driven angle of `start` will not evaluate, so the angles left to write cannot be known.
+pub fn turn_node(
+    f: &mut Map<String, Value>,
+    id: &str,
+    start: &Value,
+    axis: usize,
+    rad: f64,
+    params: &HashMap<String, f64>,
+) -> bool {
+    let angle = |k: &str| resolved(start.get(k), 0., params);
+    let (Some(rx), Some(ry), Some(rz)) = (angle("rx"), angle("ry"), angle("rz")) else { return false };
+    let e = euler_degrees(mul(rotation_matrix(rx, ry, rz), own_turn(axis, rad)));
+    let Some(n) = node_mut(f, id) else { return false };
     for (k, v) in [("rx", e[0]), ("ry", e[1]), ("rz", e[2])] {
         if !bound(start, k) {
             n[k] = json!(r6(v));
         }
     }
+    true
 }
 
 /// The smallest radius a cube drag leaves, so a drag through the centre never writes a radius the geometry refuses.
 pub const MIN_RADIUS: f64 = 0.01;
 
-/// The node as `start` had it with its radius along its own axis `axis` times `factor`, the cube's drag.
+/// The node as `start` had it with its radius along its own axis `axis` times `factor`, the cube's drag. `start` has
+/// its driven fields resolved, see `resolve_node`.
 pub fn scale_node(f: &mut Map<String, Value>, id: &str, start: &Value, axis: usize, factor: f64) {
     let mut r = radii(start);
     r[axis] = r6((r[axis] * factor).max(MIN_RADIUS));
@@ -372,4 +408,96 @@ pub fn issue_text(message: &str) -> String {
         Some(k) => crate::i18n::t(k),
         None => crate::i18n::tr!("organic.error.engine", message = message),
     }
+}
+
+/// gizmoStep.ts ROTATE_STEP_DEG and ROTATE_FINE_DEG: a ring turns in 15 degree steps, 1 with Shift.
+pub fn turn_step(fine: bool) -> f64 {
+    if fine {
+        1.
+    } else {
+        15.
+    }
+}
+
+/// `v` on the nearest whole `step`.
+pub fn snap(v: f64, step: f64) -> f64 {
+    if !(step > 0.) || !v.is_finite() {
+        return v;
+    }
+    r6((v / step).round() * step)
+}
+
+/// A popup field of the node's handles, as moveTool.ts's MOVE, ANGLE and SCALE.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Move,
+    Turn,
+    Size,
+}
+
+/// MOVE, ANGLE and SCALE since `start`: the slide along the arrow `last` grabbed in mm, `turned` degrees about its
+/// ring, the factor along its cube; 0, 0 and 1 for the kinds not grabbed. `start` and `now` have their driven fields
+/// resolved.
+pub fn shown(now: &Value, start: &Value, last: Handle, turned: f64) -> [f64; 3] {
+    let frame = axes(start);
+    let slide = match last {
+        Handle::Arrow(k) => (centre(now) - centre(start)).dot(frame[k]),
+        _ => 0.,
+    };
+    let size = match last {
+        Handle::Cube(k) => radii(now)[k] / radii(start)[k].max(MIN_RADIUS),
+        _ => 1.,
+    };
+    let turn = if matches!(last, Handle::Ring(_)) { turned } else { 0. };
+    [r6(slide), r6(turn), r6(size)]
+}
+
+/// The node `start` with `v` typed into `which` along the handle `last` grabbed, or the locale key of why a value
+/// means nothing there. `start` is the node as written, driven fields and all.
+pub fn apply_typed(
+    f: &mut Map<String, Value>,
+    id: &str,
+    start: &Value,
+    last: Handle,
+    which: Typed,
+    v: f64,
+    params: &HashMap<String, f64>,
+) -> Result<(), &'static str> {
+    let at = resolve_node(start, params);
+    match (which, last) {
+        (Typed::Move, Handle::Arrow(k)) => {
+            move_node(f, id, centre(&at) + axes(&at)[k] * v, &|key| bound(start, key));
+            Ok(())
+        }
+        (Typed::Move, Handle::Cube(_)) => Err("tool.move.needScale"),
+        (Typed::Move, _) => Err("tool.move.needArrow"),
+        (Typed::Turn, Handle::Ring(k)) => match turn_node(f, id, start, k, v.to_radians(), params) {
+            true => Ok(()),
+            false => Err("organic.error.drivenTurn"),
+        },
+        (Typed::Turn, _) => Err("tool.move.needRing"),
+        (Typed::Size, Handle::Cube(k)) => {
+            scale_node(f, id, &at, k, v.max(0.));
+            restore_bound(f, id, start);
+            Ok(())
+        }
+        (Typed::Size, _) => Err("tool.move.needCube"),
+    }
+}
+
+/// Puts back every field `start` has driven, which a write from its resolved twin overwrote.
+pub fn restore_bound(f: &mut Map<String, Value>, id: &str, start: &Value) {
+    let Some(n) = node_mut(f, id) else { return };
+    for (k, ..) in NODE_FIELDS {
+        if bound(start, k) {
+            n[k] = start[k].clone();
+        }
+    }
+}
+
+/// A value as a popup field shows it, at most three decimals and no trailing zeros.
+pub fn field_text(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0" } else { s }.to_owned()
 }

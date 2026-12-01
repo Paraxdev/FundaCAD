@@ -1374,6 +1374,7 @@
   "openNotice.needsPlugin": "{n, plural, one {# fonction nécessite une extension qui ne tourne pas ici : {names}. Elle est conservée et enregistrée avec le fichier. Les corps qui suivent peuvent différer.} other {# fonctions nécessitent une extension qui ne tourne pas ici : {names}. Elles sont conservées et enregistrées avec le fichier. Les corps qui suivent peuvent différer.}}",
   "openNotice.newerKnown": "Fichier d'une version plus récente de FundaCAD ouvert. Tout ce que cette version ne connaît pas est conservé et enregistré avec le fichier.",
   "openNotice.newerUnknown": "Fichier d'une version plus récente de FundaCAD ouvert. {n, plural, one {# fonction n'a pas été incluse car cette version ne la connaît pas : {names}. Elle est conservée et enregistrée avec le fichier. Les corps qui suivent peuvent différer. Mettez FundaCAD à jour pour la construire.} other {# fonctions n'ont pas été incluses car cette version ne les connaît pas : {names}. Elles sont conservées et enregistrées avec le fichier. Les corps qui suivent peuvent différer. Mettez FundaCAD à jour pour les construire.}}",
+  "organic.error.drivenTurn": "Un angle piloté de ce nœud ne peut pas être évalué, il ne peut donc pas tourner",
   "organic.error.engine": "Erreur : {message}",
   "organic.error.noNodes": "Ajoutez au moins un nœud",
   "organic.error.radius": "Un rayon doit être supérieur à 0",

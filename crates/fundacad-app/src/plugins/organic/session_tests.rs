@@ -44,3 +44,14 @@ fn a_ring_or_cube_press_grabs_that_handle_and_never_clicks() {
     s.press(Vec2::ZERO, Some("n1".into()), Some(Handle::Ring(0)), false, false);
     assert_eq!(s.release(), Some(Click::Select("n1".into())));
 }
+
+#[test]
+fn an_axis_pointing_at_the_eye_cannot_be_aimed_along_and_an_edge_on_ring_cannot_turn() {
+    use glam::DVec3;
+    let axes = [DVec3::X, DVec3::Y, DVec3::Z];
+    assert_eq!(aimable(axes, -DVec3::Z), [true, true, false]);
+    assert_eq!(aimable(axes, DVec3::new(0.2, 0., -1.)), [true, true, false], "within FC1's 0.95 of the sight line");
+    assert_eq!(aimable(axes, DVec3::new(1., 1., -1.)), [true; 3]);
+    assert_eq!(turnable(axes, -DVec3::Z), [false, false, true]);
+    assert_eq!(turnable(axes, DVec3::new(1., 1., -1.)), [true; 3]);
+}

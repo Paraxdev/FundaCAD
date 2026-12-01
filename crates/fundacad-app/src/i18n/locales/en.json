@@ -1374,6 +1374,7 @@
   "openNotice.needsPlugin": "{n, plural, one {# feature needs a plugin that is not running here: {names}. It is kept and saved with the file. Bodies after it may differ.} other {# features need a plugin that is not running here: {names}. They are kept and saved with the file. Bodies after them may differ.}}",
   "openNotice.newerKnown": "Opened a file from a newer version of FundaCAD. Anything this version does not know is kept and saved with the file.",
   "openNotice.newerUnknown": "Opened a file from a newer version of FundaCAD. {n, plural, one {# feature was not included because this version does not know it: {names}. It is kept and saved with the file. Bodies after it may differ. Update FundaCAD to build it.} other {# features were not included because this version does not know them: {names}. They are kept and saved with the file. Bodies after them may differ. Update FundaCAD to build them.}}",
+  "organic.error.drivenTurn": "A driven angle of this node does not evaluate, so it cannot turn",
   "organic.error.engine": "Error: {message}",
   "organic.error.noNodes": "Add at least one node",
   "organic.error.radius": "A radius must be greater than 0",

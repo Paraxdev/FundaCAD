@@ -2,6 +2,7 @@
 //! spines, the dashed frame, the picked node's rings, arrows and size, and the panel of nodes and chains.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Weak;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -9,11 +10,14 @@ use std::time::{Duration, Instant};
 use glam::{DVec3, Vec2, Vec3};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::{InputEvent, InputState};
 use serde_json::{Map, Value};
 
 use super::form;
 use super::session::{self, Click, Drag, Flush, Grab, Handle, Session, Throttle};
 use crate::i18n;
+use crate::inspector::{Kind, Rule};
+use crate::shell::value_popup::{self, Field, ValuePopup};
 use crate::theme::{ActiveTheme as _, FS_MICRO, FS_SMALL, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::tools;
 use crate::ui::{icon_button, solid_card, text};
@@ -71,12 +75,19 @@ fn dots(v: &Viewport, f: &Map<String, Value>) -> Vec<(String, Vec2)> {
         .collect()
 }
 
-/// The picked node's arrows along its own axes, as screen segments.
-fn arrows(v: &Viewport, n: &Value) -> Vec<(Vec2, Vec2)> {
+/// The line of sight through the node's centre.
+fn sight(v: &Viewport, c: DVec3) -> DVec3 {
+    v.window_point(c.as_vec3()).map_or_else(|| d3(v.look_dir()), |p| ray(v, v2(p)).1)
+}
+
+/// The picked node's arrows along its own axes, as screen segments, None for one pointing at the eye.
+fn arrows(v: &Viewport, n: &Value) -> Vec<Option<(Vec2, Vec2)>> {
     let c = form::centre(n);
     let k = f64::from(v.world_per_px_at(c.as_vec3()) * ARROW_PX);
-    let Some(a) = v.window_point(c.as_vec3()) else { return Vec::new() };
-    form::axes(n).iter().filter_map(|dir| Some((v2(a), v2(v.window_point((c + *dir * k).as_vec3())?)))).collect()
+    let a = v.window_point(c.as_vec3());
+    let ax = form::axes(n);
+    let aim = session::aimable(ax, sight(v, c));
+    (0..3).map(|i| Some((v2(a?), v2(v.window_point((c + ax[i] * k).as_vec3())?))).filter(|_| aim[i])).collect()
 }
 
 /// The picked node's rings, one about each of its own axes, as screen polylines.
@@ -97,11 +108,13 @@ fn rings(v: &Viewport, n: &Value) -> Vec<Vec<Vec2>> {
         .collect()
 }
 
-/// The picked node's cubes past its arrows' tips, as screen points.
-fn cubes(v: &Viewport, n: &Value) -> Vec<Vec2> {
+/// The picked node's cubes past its arrows' tips, as screen points, None for one whose axis points at the eye.
+fn cubes(v: &Viewport, n: &Value) -> Vec<Option<Vec2>> {
     let c = form::centre(n);
     let k = f64::from(v.world_per_px_at(c.as_vec3()) * CUBE_PX);
-    form::axes(n).iter().filter_map(|dir| Some(v2(v.window_point((c + *dir * k).as_vec3())?))).collect()
+    let ax = form::axes(n);
+    let aim = session::aimable(ax, sight(v, c));
+    (0..3).map(|i| Some(v2(v.window_point((c + ax[i] * k).as_vec3())?)).filter(|_| aim[i])).collect()
 }
 
 fn segment_distance(a: Vec2, b: Vec2, at: Vec2) -> f32 {
@@ -122,32 +135,47 @@ pub(super) fn ring_at(rings: &[Vec<Vec2>], at: Vec2) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-pub(super) fn cube_at(cubes: &[Vec2], at: Vec2) -> Option<usize> {
+pub(super) fn cube_at(cubes: &[Option<Vec2>], at: Vec2) -> Option<usize> {
     cubes
         .iter()
         .enumerate()
-        .map(|(i, p)| (i, p.distance(at)))
+        .filter_map(|(i, p)| Some((i, p.as_ref()?.distance(at))))
         .filter(|(_, d)| *d <= CUBE_HIT_PX)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
 }
 
-/// The picked node's handle under `at`: a cube, then an arrow, then a ring, the outermost first.
-fn handle_at(v: &Viewport, n: &Value, at: Vec2) -> Option<Handle> {
-    cube_at(&cubes(v, n), at)
+/// The handle under `at`: a cube, then an arrow, then a ring, the outermost first. An arrow or cube left out, its
+/// axis pointing at the eye, takes no press, so one collapsed onto the centre never covers the others' bases.
+pub(super) fn handle_in(
+    cubes: &[Option<Vec2>],
+    arrows: &[Option<(Vec2, Vec2)>],
+    rings: &[Vec<Vec2>],
+    at: Vec2,
+) -> Option<Handle> {
+    cube_at(cubes, at)
         .map(Handle::Cube)
-        .or_else(|| arrow_at(&arrows(v, n), at).map(Handle::Arrow))
-        .or_else(|| ring_at(&rings(v, n), at).map(Handle::Ring))
+        .or_else(|| arrow_at(arrows, at).map(Handle::Arrow))
+        .or_else(|| ring_at(rings, at).map(Handle::Ring))
 }
 
-pub(super) fn arrow_at(arrows: &[(Vec2, Vec2)], at: Vec2) -> Option<usize> {
+/// The picked node's handle under `at`, rings seen edge on left out as well.
+fn handle_at(v: &Viewport, n: &Value, at: Vec2) -> Option<Handle> {
+    let turn = session::turnable(form::axes(n), sight(v, form::centre(n)));
+    let rings: Vec<Vec<Vec2>> =
+        rings(v, n).into_iter().zip(turn).map(|(r, ok)| if ok { r } else { Vec::new() }).collect();
+    handle_in(&cubes(v, n), &arrows(v, n), &rings, at)
+}
+
+pub(super) fn arrow_at(arrows: &[Option<(Vec2, Vec2)>], at: Vec2) -> Option<usize> {
     arrows
         .iter()
         .enumerate()
-        .map(|(i, (a, b))| {
-            let ab = *b - *a;
-            let t = ((at - *a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0., 1.);
-            (i, at.distance(*a + ab * t), t)
+        .filter_map(|(i, s)| {
+            let (a, b) = (*s)?;
+            let ab = b - a;
+            let t = ((at - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0., 1.);
+            Some((i, at.distance(a + ab * t), t))
         })
         .filter(|(_, d, t)| *d <= ARROW_HIT_PX && *t > 0.15)
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -171,16 +199,67 @@ enum Moving {
     Turn {
         id: String,
         start: Value,
+        axes: [DVec3; 3],
+        centre: DVec3,
         axis: usize,
         last: f64,
         total: f64,
     },
+    /// `start` as written, `at` with its driven fields resolved.
     Stretch {
         id: String,
         start: Value,
+        at: Value,
         axis: usize,
         t0: f64,
     },
+}
+
+/// The last handle dragged on the picked node, what its popup's values count from.
+struct Last {
+    node: String,
+    handle: Handle,
+    /// The node as written when the drag began, or when the last typed value went in.
+    start: Value,
+    /// The ring's turn since `start`, in degrees.
+    turned: f64,
+}
+
+/// The popup of MOVE, ANGLE and SCALE by the picked node, moveTool.ts's typed values.
+#[derive(Default)]
+struct Typing {
+    last: Option<Last>,
+    fields: Option<[Entity<InputState>; 3]>,
+    subs: Vec<Subscription>,
+    problem: Option<String>,
+    /// Puts focus in the field of the last handle on the next frame.
+    focus: bool,
+    /// Rewrites even a focused field on the next frame, after a value went in.
+    rewrite: bool,
+    /// A field held focus last frame.
+    held: bool,
+}
+
+/// The document's parameter values, what a driven node field evaluates against.
+fn params(v: &Viewport) -> HashMap<String, f64> {
+    v.doc().map(crate::sketch::solve::params).unwrap_or_default()
+}
+
+/// The picked node with its driven fields evaluated, where its handles stand.
+fn picked(v: &Viewport, f: &Map<String, Value>, id: &str) -> Option<Value> {
+    form::node(f, id).map(|n| form::resolve_node(n, &params(v)))
+}
+
+const TYPED: [form::Typed; 3] = [form::Typed::Move, form::Typed::Turn, form::Typed::Size];
+const LABELS: [&str; 3] = ["tool.move", "field.angle", "tool.scale"];
+const UNITS: [&str; 3] = ["mm", "\u{b0}", ""];
+
+fn field_of(h: Handle) -> usize {
+    match h {
+        Handle::Arrow(_) => 0,
+        Handle::Ring(_) => 1,
+        Handle::Cube(_) => 2,
+    }
 }
 
 fn now_ms() -> u64 {
@@ -199,6 +278,7 @@ pub struct Nodes {
     throttle: RefCell<Throttle>,
     /// The run reopened a saved body from History.
     editing: std::cell::Cell<bool>,
+    typing: RefCell<Typing>,
     me: Weak<Nodes>,
 }
 
@@ -269,6 +349,7 @@ impl Nodes {
         s.link_new = link_new;
         drop(s);
         self.moving.borrow_mut().take();
+        self.close_typing();
     }
 
     fn begin(&self, grab: Grab, v: &mut Viewport, fid: &str, mut f: Map<String, Value>, cx: &mut Context<Viewport>) {
@@ -288,48 +369,78 @@ impl Nodes {
             },
             Grab::Empty => return,
         };
-        let Some(n) = form::node(&f, &id) else { return };
-        let c = form::centre(n);
+        let Some(raw) = form::node(&f, &id).cloned() else { return };
+        let n = form::resolve_node(&raw, &params(v));
+        let c = form::centre(&n);
         self.session.borrow_mut().selected = Some(id.clone());
+        let handle = match grab {
+            Grab::Axis(a) => Some(Handle::Arrow(a)),
+            Grab::Ring(a) => Some(Handle::Ring(a)),
+            Grab::Cube(a) => Some(Handle::Cube(a)),
+            _ => None,
+        };
         let moving = match grab {
             Grab::Axis(a) => {
-                let dir = form::axes(n)[a];
+                let dir = form::axes(&n)[a];
                 let Some(t0) = session::axis_param(o, d, c, dir) else { return };
-                Moving::Axis { id, dir, from: c, t0 }
+                Moving::Axis { id: id.clone(), dir, from: c, t0 }
             }
             Grab::Ring(axis) => {
-                let Some(a) = form::ring_angle(o, d, c, form::axes(n), axis) else { return };
-                Moving::Turn { id, start: n.clone(), axis, last: a, total: 0. }
+                let axes = form::axes(&n);
+                let Some(a) = form::ring_angle(o, d, c, axes, axis) else { return };
+                Moving::Turn { id: id.clone(), start: raw.clone(), axes, centre: c, axis, last: a, total: 0. }
             }
             Grab::Cube(axis) => {
-                let Some(t0) = session::axis_param(o, d, c, form::axes(n)[axis]) else { return };
-                Moving::Stretch { id, start: n.clone(), axis, t0 }
+                let Some(t0) = session::axis_param(o, d, c, form::axes(&n)[axis]) else { return };
+                Moving::Stretch { id: id.clone(), start: raw.clone(), at: n.clone(), axis, t0 }
             }
             _ => {
                 let normal = d3(v.look_dir());
                 let grabbed = session::plane_hit(o, d, normal, c).unwrap_or(c);
-                Moving::Plane { id, normal, offset: c - grabbed, through: c }
+                Moving::Plane { id: id.clone(), normal, offset: c - grabbed, through: c }
             }
         };
         *self.moving.borrow_mut() = Some(moving);
+        let mut typing = self.typing.borrow_mut();
+        typing.problem = None;
+        typing.last = handle.map(|handle| Last { node: id, handle, start: raw, turned: 0. });
     }
 
-    fn drag_to(&self, at: Vec2, v: &mut Viewport, fid: &str, mut f: Map<String, Value>, cx: &mut Context<Viewport>) {
+    /// `fine` is Shift: the handles snap to a tenth of their step, a ring to single degrees.
+    fn drag_to(
+        &self,
+        at: Vec2,
+        fine: bool,
+        v: &mut Viewport,
+        fid: &str,
+        mut f: Map<String, Value>,
+        cx: &mut Context<Viewport>,
+    ) {
         let (o, d) = ray(v, at);
+        let params = params(v);
         let handled = match &mut *self.moving.borrow_mut() {
-            Some(Moving::Turn { id, start, axis, last, total }) => {
-                let c = form::centre(start);
-                let Some(now) = form::ring_angle(o, d, c, form::axes(start), *axis) else { return };
+            Some(Moving::Turn { id, start, axes, centre, axis, last, total }) => {
+                let Some(now) = form::ring_angle(o, d, *centre, *axes, *axis) else { return };
                 *total += form::angle_step(*last, now);
                 *last = now;
-                form::turn_node(&mut f, id, start, *axis, *total);
+                let deg = form::snap(total.to_degrees(), form::turn_step(fine));
+                if !form::turn_node(&mut f, id, start, *axis, deg.to_radians(), &params) {
+                    return;
+                }
+                if let Some(l) = self.typing.borrow_mut().last.as_mut() {
+                    l.turned = deg;
+                }
                 true
             }
-            Some(Moving::Stretch { id, start, axis, t0 }) => {
-                let dir = form::axes(start)[*axis];
-                let Some(t) = session::axis_param(o, d, form::centre(start), dir) else { return };
+            Some(Moving::Stretch { id, start, at, axis, t0 }) => {
+                let c = form::centre(at);
+                let dir = form::axes(at)[*axis];
+                let Some(t) = session::axis_param(o, d, c, dir) else { return };
                 let Some(k) = form::scale_factor(*t0, t) else { return };
-                form::scale_node(&mut f, id, start, *axis, k);
+                let step = crate::viewport::move_step(v.world_per_px_at(c.as_vec3()), fine);
+                let k = crate::viewport::snap_scale_factor(k, 2. * form::radii(at)[*axis], step);
+                form::scale_node(&mut f, id, at, *axis, k);
+                form::restore_bound(&mut f, id, start);
                 true
             }
             _ => false,
@@ -344,13 +455,107 @@ impl Nodes {
             }
             Some(Moving::Axis { id, dir, from, t0 }) => {
                 let Some(t) = session::axis_param(o, d, *from, *dir) else { return };
-                (id.clone(), *from + dir.normalize_or_zero() * (t - t0))
+                let step = crate::viewport::move_step(v.world_per_px_at(from.as_vec3()), fine);
+                (id.clone(), *from + dir.normalize_or_zero() * form::snap(t - t0, step))
             }
             _ => return,
         };
         let Some(n) = form::node(&f, &id).cloned() else { return };
         form::move_node(&mut f, &id, to, &|k| n.get(k).is_some_and(Value::is_string));
         self.stage(fid.to_owned(), f, v, cx);
+    }
+
+    fn close_typing(&self) {
+        let mut t = self.typing.borrow_mut();
+        t.last = None;
+        t.problem = None;
+    }
+
+    /// What the popup field `i` holds goes in along the last handle, and the values count from there, as
+    /// moveTool.ts settleTyped commits and reopens. False when it was refused.
+    fn enter(&self, i: usize, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        let Some(input) = self.typing.borrow().fields.as_ref().map(|f| f[i].clone()) else { return false };
+        let text = input.read(cx).value().to_string();
+        let kind = [Kind::Length, Kind::Angle, Kind::Count][i];
+        let label = i18n::t(LABELS[i]);
+        let rule = Rule { positive: i == 2, ..Rule::default() };
+        let value = crate::inspector::parse(kind, &text)
+            .and_then(|x| crate::inspector::value_problem(&label, rule, x).map_or(Ok(x), Err));
+        let refuse = |why: String, cx: &mut Context<Viewport>| {
+            self.typing.borrow_mut().problem = Some(why);
+            cx.notify();
+            false
+        };
+        let x = match value {
+            Ok(x) => x,
+            Err(why) => return refuse(why, cx),
+        };
+        self.flush(v, cx);
+        let Some((fid, mut f)) = self.running(v) else { return false };
+        let Some((node, handle, start)) =
+            self.typing.borrow().last.as_ref().map(|l| (l.node.clone(), l.handle, l.start.clone()))
+        else {
+            return false;
+        };
+        if let Err(key) = form::apply_typed(&mut f, &node, &start, handle, TYPED[i], x, &params(v)) {
+            return refuse(i18n::t(key), cx);
+        }
+        let now = form::node(&f, &node).cloned();
+        put(v, fid, f, cx);
+        let mut t = self.typing.borrow_mut();
+        if let (Some(l), Some(now)) = (t.last.as_mut(), now) {
+            l.start = now;
+            l.turned = 0.;
+        }
+        t.problem = None;
+        t.rewrite = true;
+        cx.notify();
+        true
+    }
+
+    /// The tick: each field whose text differs from what it shows goes in, the first refusal stops it.
+    fn enter_all(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        let Some(shown) = self.typed_values(v) else { return };
+        let Some(fields) = self.typing.borrow().fields.clone() else { return };
+        for (i, input) in fields.iter().enumerate() {
+            if input.read(cx).value().trim() != shown[i] && !self.enter(i, v, cx) {
+                return;
+            }
+        }
+    }
+
+    /// The popup's texts for the picked node, None while no handle of it was dragged.
+    fn typed_values(&self, v: &Viewport) -> Option<[String; 3]> {
+        let (_, f) = self.running(v)?;
+        let t = self.typing.borrow();
+        let l = t.last.as_ref()?;
+        let selected = self.session.borrow().selected.clone();
+        (selected.as_deref() == Some(l.node.as_str())).then_some(())?;
+        let p = params(v);
+        let now = form::resolve_node(form::node(&f, &l.node)?, &p);
+        let start = form::resolve_node(&l.start, &p);
+        let mark = i18n::decimal_mark();
+        Some(form::shown(&now, &start, l.handle, l.turned).map(|x| i18n::show_stored(&form::field_text(x), mark)))
+    }
+
+    fn popup_fields(&self, window: &mut Window, cx: &mut Context<Viewport>) -> [Entity<InputState>; 3] {
+        if let Some(f) = self.typing.borrow().fields.clone() {
+            return f;
+        }
+        let fields: [Entity<InputState>; 3] = std::array::from_fn(|_| cx.new(|cx| InputState::new(window, cx)));
+        let mut subs = Vec::new();
+        for (i, input) in fields.iter().enumerate() {
+            let me = self.me.clone();
+            subs.push(cx.subscribe_in(input, window, move |v, _, ev: &InputEvent, _, cx| {
+                if let (InputEvent::PressEnter { .. }, Some(me)) = (ev, me.upgrade()) {
+                    me.enter(i, v, cx);
+                }
+            }));
+        }
+        let mut t = self.typing.borrow_mut();
+        t.subs = subs;
+        t.fields = Some(fields.clone());
+        fields
     }
 
     /// placeAt: the body under the cursor, else the plane session::place_plane picks.
@@ -420,20 +625,20 @@ impl ViewHook for Nodes {
             Pointer::Down { shift, alt } => {
                 let node = session::node_at(&dots(v, &f), at);
                 let selected = self.session.borrow().selected.clone();
-                let handle = selected.and_then(|id| form::node(&f, &id).and_then(|n| handle_at(v, n, at)));
+                let handle = selected.and_then(|id| picked(v, &f, &id).and_then(|n| handle_at(v, &n, at)));
                 self.session.borrow_mut().press(at, node, handle, shift, alt);
                 true
             }
-            Pointer::Move => {
+            Pointer::Move { shift } => {
                 let drag = self.session.borrow_mut().moved(at);
                 match drag {
                     Some(Drag::Begin(g)) => {
                         self.begin(g, v, &fid, f, cx);
                         if let Some((fid, f)) = self.running(v) {
-                            self.drag_to(at, v, &fid, f, cx);
+                            self.drag_to(at, shift, v, &fid, f, cx);
                         }
                     }
-                    Some(Drag::To(p)) => self.drag_to(p, v, &fid, f, cx),
+                    Some(Drag::To(p)) => self.drag_to(p, shift, v, &fid, f, cx),
                     None => return self.session.borrow().pressed_at().is_some(),
                 }
                 true
@@ -442,7 +647,8 @@ impl ViewHook for Nodes {
                 if self.session.borrow().pressed_at().is_none() {
                     return false;
                 }
-                self.moving.borrow_mut().take();
+                let handled = !matches!(self.moving.borrow_mut().take(), None | Some(Moving::Plane { .. }));
+                self.typing.borrow_mut().focus |= handled;
                 self.flush(v, cx);
                 self.throttle.borrow_mut().reset();
                 let click = self.session.borrow_mut().release();
@@ -495,7 +701,8 @@ impl ViewHook for Nodes {
             line(&pts, 2., false, spine, window);
         }
 
-        if let Some(n) = selected.as_deref().and_then(|id| form::node(&f, id)) {
+        if let Some(n) = selected.as_deref().and_then(|id| picked(v, &f, id)) {
+            let n = &n;
             let (c, ax, r) = (form::centre(n), form::axes(n), form::radii(n));
             let ring = Hsla::from(rgb(PICKED_COLOR)).opacity(0.9);
             for (a, b) in [(0, 1), (1, 2), (2, 0)] {
@@ -511,10 +718,10 @@ impl ViewHook for Nodes {
                 let pts: Vec<_> = pts.into_iter().map(|p| point(px(p.x), px(p.y))).collect();
                 line(&pts, 1.5, false, Hsla::from(rgb(color)).opacity(0.85), window);
             }
-            for (p, color) in cubes(v, n).into_iter().zip(AXIS_COLORS) {
+            for (p, color) in cubes(v, n).into_iter().zip(AXIS_COLORS).filter_map(|(p, c)| Some((p?, c))) {
                 square(window, point(px(p.x), px(p.y)), CUBE_HALF_PX, rgb(color).into());
             }
-            for ((a, b), color) in arrows(v, n).into_iter().zip(AXIS_COLORS) {
+            for ((a, b), color) in arrows(v, n).into_iter().zip(AXIS_COLORS).filter_map(|(s, c)| Some((s?, c))) {
                 let (a, b) = (point(px(a.x), px(a.y)), point(px(b.x), px(b.y)));
                 line(&[a, b], 2.5, false, rgb(color).into(), window);
                 dot(window, b, 3.5, rgb(color).into());
@@ -565,6 +772,90 @@ impl ViewHook for Nodes {
                 .child(form::size_text(n))
                 .into_any_element(),
         )
+    }
+
+    fn popup(&self, v: &mut Viewport, window: &mut Window, cx: &mut Context<Viewport>) -> Option<AnyElement> {
+        let Some(shown) = self.typed_values(v) else {
+            let held = std::mem::take(&mut self.typing.borrow_mut().held);
+            let fields = self.typing.borrow().fields.clone();
+            if held && fields.is_some_and(|f| f.iter().any(|i| i.focus_handle(cx).is_focused(window))) {
+                window.blur(cx);
+            }
+            return None;
+        };
+        let fields = self.popup_fields(window, cx);
+        let dragging = self.moving.borrow().is_some();
+        let (rewrite, focus, problem, last) = {
+            let mut t = self.typing.borrow_mut();
+            let last = t.last.as_ref().map(|l| l.handle);
+            (std::mem::take(&mut t.rewrite), std::mem::take(&mut t.focus), t.problem.clone(), last)
+        };
+        for (input, text) in fields.iter().zip(&shown) {
+            let held = input.focus_handle(cx).is_focused(window);
+            if (!held || dragging || rewrite) && input.read(cx).value() != text.as_str() {
+                input.update(cx, |i, cx| i.set_value(text.clone(), window, cx));
+            }
+        }
+        if let Some(i) = last.map(field_of).filter(|_| focus || rewrite) {
+            let input = fields[i].clone();
+            window.defer(cx, move |window, cx| {
+                input.update(cx, |i, cx| {
+                    i.focus(window, cx);
+                    i.select_all(window, cx);
+                })
+            });
+        }
+        self.typing.borrow_mut().held = fields.iter().any(|i| i.focus_handle(cx).is_focused(window));
+        let (_, f) = self.running(v)?;
+        let id = self.session.borrow().selected.clone()?;
+        let c = v.window_point(form::centre(&picked(v, &f, &id)?).as_vec3())?;
+        let mut popup =
+            ValuePopup::new(format!("organic:{id}")).at(Some(point(c.x + px(CUBE_PX + S_4), c.y - px(S_4))));
+        for (i, input) in fields.iter().enumerate() {
+            popup = popup.field(Field::new(i18n::t(LABELS[i]), UNITS[i]).input(input.clone()));
+        }
+        let t = cx.theme().clone();
+        let (ok, cancel) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let (me_ok, me_cancel) = (self.me.clone(), self.me.clone());
+        Some(popup.problem(problem.map(SharedString::from)).render(
+            &t,
+            window,
+            cx,
+            move |_, cx| {
+                let Some(me) = me_ok.upgrade() else { return };
+                let _ = ok.update(cx, |v, cx| me.enter_all(v, cx));
+            },
+            move |_, cx| {
+                let Some(me) = me_cancel.upgrade() else { return };
+                me.close_typing();
+                let _ = cancel.update(cx, |_, cx| cx.notify());
+            },
+        ))
+    }
+
+    fn key(&self, ks: &Keystroke, _: &mut Viewport, window: &mut Window, cx: &mut Context<Viewport>) -> bool {
+        let Some(fields) = self.typing.borrow().fields.clone() else { return false };
+        let at = fields.iter().position(|i| i.focus_handle(cx).is_focused(window));
+        let m = ks.modifiers;
+        if at.is_none() || ks.key != "tab" || m.control || m.alt || m.platform {
+            return false;
+        }
+        let Some(next) = value_popup::walk(fields.len(), at, m.shift) else { return false };
+        fields[next].update(cx, |i, cx| {
+            i.focus(window, cx);
+            i.select_all(window, cx);
+        });
+        cx.stop_propagation();
+        true
+    }
+
+    fn escape(&self, _: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        if self.typing.borrow().last.is_none() {
+            return false;
+        }
+        self.close_typing();
+        cx.notify();
+        true
     }
 }
 

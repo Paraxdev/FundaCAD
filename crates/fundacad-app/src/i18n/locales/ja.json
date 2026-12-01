@@ -1374,6 +1374,7 @@
   "openNotice.needsPlugin": "{n, plural, other {# 個のフィーチャには、ここで実行されていないプラグインが必要です：{names}。保持され、ファイルと一緒に保存されます。その後のボディは異なる場合があります。}}",
   "openNotice.newerKnown": "新しいバージョンの FundaCAD のファイルを開きました。このバージョンが認識できないものは保持され、ファイルと一緒に保存されます。",
   "openNotice.newerUnknown": "新しいバージョンの FundaCAD のファイルを開きました。{n, plural, other {このバージョンが認識できないため、# 個のフィーチャを含めていません：{names}。保持され、ファイルと一緒に保存されます。その後のボディは異なる場合があります。作成するには FundaCAD を更新してください。}}",
+  "organic.error.drivenTurn": "このノードのパラメーター駆動の角度を評価できないため、回転できません",
   "organic.error.engine": "エラー: {message}",
   "organic.error.noNodes": "少なくとも 1 つのノードを追加してください",
   "organic.error.radius": "半径は 0 より大きくしてください",

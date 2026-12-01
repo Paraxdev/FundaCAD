@@ -4,14 +4,14 @@
 use std::rc::Rc;
 
 use glam::Vec3;
-use gpui::{AnyElement, Context, Pixels, Point, Window};
+use gpui::{AnyElement, Context, Keystroke, Pixels, Point, Window};
 
 use super::Viewport;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointer {
     Down { shift: bool, alt: bool },
-    Move,
+    Move { shift: bool },
     Up,
 }
 
@@ -23,6 +23,18 @@ pub trait ViewHook {
     fn layer(&self, v: &Viewport) -> Option<AnyElement>;
     /// Reopens the History step `id` in the hook's tool, true when the step was the hook's to open.
     fn open_step(&self, _id: &str, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
+        false
+    }
+    /// A floating element of the hook's that takes typing, made with the window its fields focus in.
+    fn popup(&self, _v: &mut Viewport, _window: &mut Window, _cx: &mut Context<Viewport>) -> Option<AnyElement> {
+        None
+    }
+    /// A key the view sees, true when it was the hook's.
+    fn key(&self, _ks: &Keystroke, _v: &mut Viewport, _window: &mut Window, _cx: &mut Context<Viewport>) -> bool {
+        false
+    }
+    /// Esc, true when the hook had something of its own to cancel.
+    fn escape(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
         false
     }
 }
@@ -41,6 +53,21 @@ impl Viewport {
     pub fn open_hook_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let hooks = self.hooks.clone();
         hooks.iter().any(|h| h.open_step(id, self, cx))
+    }
+
+    pub(super) fn hook_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let hooks = self.hooks.clone();
+        hooks.iter().filter_map(|h| h.popup(self, window, cx)).collect()
+    }
+
+    pub(super) fn hook_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let hooks = self.hooks.clone();
+        hooks.iter().any(|h| h.key(ks, self, window, cx))
+    }
+
+    pub(super) fn hook_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let hooks = self.hooks.clone();
+        hooks.iter().any(|h| h.escape(self, cx))
     }
 
     pub(super) fn paint_hooks(&self, window: &mut Window) {
