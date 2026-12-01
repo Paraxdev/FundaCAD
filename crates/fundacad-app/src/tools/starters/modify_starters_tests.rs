@@ -165,13 +165,13 @@ fn mirror_names_its_plane_by_ref_once_it_names_bodies() {
 }
 
 #[test]
-fn move_and_scale_open_the_move_on_the_selected_bodies_or_the_active_one() {
+fn move_and_scale_act_on_the_selected_bodies_or_the_active_one() {
     let s = run("move", vec![]).unwrap();
     assert_eq!((s.feature, s.need), (json!({"id": "f2", "type": "move"}), vec![]));
     let s = run("move", vec![body("f1"), edge("f3", 1, [0.5, 0.5, 0.5])]).unwrap();
     assert_eq!(s.feature, json!({"id": "f2", "type": "move", "bodies": ["f1", "f3"]}));
     let s = run("scale", vec![]).unwrap();
-    assert_eq!(s.feature, json!({"id": "f2", "type": "move"}));
+    assert_eq!(s.feature, json!({"id": "f2", "type": "scale", "factor": 1}));
     let s = run("scale", vec![body("f1")]).unwrap();
-    assert_eq!(s.feature, json!({"id": "f2", "type": "move", "bodies": ["f1"]}));
+    assert_eq!(s.feature, json!({"id": "f2", "type": "scale", "factor": 1, "bodies": ["f1"]}));
 }
