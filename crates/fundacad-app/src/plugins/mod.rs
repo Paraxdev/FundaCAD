@@ -285,6 +285,12 @@ pub fn reopens(ty: &str) -> bool {
     ty == organic::TYPE && on_now(organic::ID)
 }
 
+/// Whether a step is a plugin tool's body still waiting for its first input, whose build error History leaves
+/// unmarked while that tool runs.
+pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
+    organic::waiting(f)
+}
+
 pub fn enabled(cx: &App, id: &str) -> bool {
     cx.try_global::<Host>().is_none_or(|h| !h.off.iter().any(|o| manifest::same_id(o, id)))
 }

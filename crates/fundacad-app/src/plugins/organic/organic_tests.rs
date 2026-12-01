@@ -313,3 +313,10 @@ fn a_reopened_body_writes_back_to_the_same_step_once() {
     assert_eq!(again.finish(&mut emptied, false), Ok(None));
     assert_eq!(emptied, now, "Cancel puts the saved body back as it was");
 }
+
+#[test]
+fn only_a_node_body_with_no_node_waits_for_its_first_input() {
+    assert!(super::waiting(&obj(json!({"type": super::TYPE, "nodes": []}))));
+    assert!(!super::waiting(&three()));
+    assert!(!super::waiting(&obj(json!({"type": "extrude"}))));
+}
