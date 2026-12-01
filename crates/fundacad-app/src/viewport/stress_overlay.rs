@@ -61,12 +61,20 @@ pub fn opacity(look: super::look::Look) -> f32 {
     }
 }
 
-/// Round to `digits` significant figures.
+/// Round to `digits` significant figures as JS `toPrecision` does, a tie of the double's exact value away from zero.
 pub fn round_sig(v: f64, digits: usize) -> f64 {
     if !v.is_finite() || v == 0. {
         return if v.is_finite() { 0. } else { v };
     }
-    format!("{v:.*e}", digits.saturating_sub(1)).parse::<f64>().unwrap_or(v) + 0.
+    let digits = digits.clamp(1, 30);
+    // 800 places hold every digit of a double exactly, so the formatter's own rounding never acts.
+    let exact = format!("{:.800e}", v.abs());
+    let Some((mantissa, exp)) = exact.split_once('e') else { return v };
+    let ds: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let kept: u128 = std::str::from_utf8(&ds[..digits]).ok().and_then(|k| k.parse().ok()).unwrap_or(0);
+    let n = kept + u128::from(ds[digits] >= b'5');
+    let exp = exp.parse::<i32>().unwrap_or(0) - (digits as i32 - 1);
+    format!("{n}e{exp}").parse::<f64>().map_or(v, |r| r.copysign(v)) + 0.
 }
 
 /// The scale that draws the largest deflection at `share` of the body's bounding box diagonal, to two significant

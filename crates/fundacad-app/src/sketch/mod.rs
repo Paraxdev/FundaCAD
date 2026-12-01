@@ -5,6 +5,7 @@
 pub mod annot;
 pub mod areas;
 pub mod curves;
+pub mod dim_seed;
 pub mod dims;
 pub mod draw;
 pub mod escape;
@@ -14,6 +15,7 @@ pub mod links;
 pub mod loose;
 pub mod menu;
 pub mod modify;
+pub mod pairs;
 pub mod palette;
 pub mod pattern;
 pub mod picks;
@@ -235,6 +237,8 @@ pub struct Editor {
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
+    /// The Dimension menu's Radius or Diameter choice for the circles and arcs it dimensions next.
+    pub dim_round: Option<&'static str>,
     /// Fillet's two lines, waiting for the radius.
     pub fillet: Option<(String, String)>,
     pub mirror: Option<tools::Mirror>,
@@ -245,6 +249,8 @@ pub struct Editor {
     /// The sketch's pattern definitions, the one being placed or edited apart.
     pub patterns: Vec<Value>,
     pub pattern: Option<pattern::Pending>,
+    /// The on-canvas gizmo's pose while one of its handles is held.
+    pub gizmo: Option<modify::Similarity>,
 }
 
 pub type Feature = Map<String, Value>;
@@ -382,6 +388,7 @@ impl Editor {
             entry: None,
             offset: None,
             offset_chain: true,
+            dim_round: None,
             fillet: None,
             mirror: None,
             hot: None,
@@ -389,6 +396,7 @@ impl Editor {
             patterns: list(f, "patterns"),
             pattern: None,
             label_drag: None,
+            gizmo: None,
         };
         e.resolve(false);
         Some(e)
@@ -471,6 +479,7 @@ impl Editor {
     pub fn set_tool(&mut self, tool: Tool) -> Option<String> {
         if tool != self.tool {
             self.tangent_arc = false;
+            self.dim_round = None;
         }
         self.tool = tool;
         self.clicks.clear();
@@ -535,6 +544,9 @@ impl Editor {
                 snap::snap(raw, &snap::candidates(&self.solved.entities), px_per_mm, self.snap_grid)
             },
         );
+        if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
+            self.cursor = Some(c);
+        }
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
                 .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
@@ -611,7 +623,7 @@ impl Editor {
         }
         match self.tool {
             Tool::Select => {
-                let hit = self.nearest(raw, snap::PIXEL_TOL / px_per_mm);
+                let hit = self.pick_at(raw, snap::PIXEL_TOL / px_per_mm);
                 self.select_click(hit, shift);
                 None
             }
@@ -795,6 +807,13 @@ impl Editor {
         let e = self.solved.entities.iter().find(|e| e.id() == base)?.clone();
         let dim_id = fresh_id("d", &self.taken());
         let mut c = match &e {
+            Entity::Circle { .. } | Entity::Arc { .. } if self.dim_round.is_some() => {
+                let r = e.as_round()?.1;
+                match self.dim_round {
+                    Some("radius") => json!({"type": "radius", "id": dim_id, "e": id, "value": r3(r)}),
+                    _ => json!({"type": "diameter", "id": dim_id, "circle": id, "value": r3(r * 2.0)}),
+                }
+            }
             Entity::Circle { radius, .. } => {
                 json!({"type": "diameter", "id": dim_id, "circle": id, "value": r3(radius * 2.0)})
             }
@@ -821,6 +840,7 @@ impl Editor {
             c["driven"] = json!(true);
         }
         self.constraints.push(c);
+        self.dim_round = None;
         self.resolve(true);
         Some(tr!("sketch.step.dimension", name = dims::shape_name(&self.entities, base)))
     }

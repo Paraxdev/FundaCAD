@@ -3,7 +3,8 @@
 
 use glam::{Vec2, Vec3};
 use gpui::{
-    div, point, px, rgb, AnyElement, App, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder, Styled, Window,
+    div, point, px, rgb, AnyElement, App, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point,
+    Styled, Window,
 };
 
 use super::{feel, parts, Handle};
@@ -13,7 +14,7 @@ const WHITE: u32 = 0xffffff;
 const DIAL_STEPS: usize = 120;
 const DISC_STEPS: usize = 20;
 
-fn shape(window: &mut Window, pts: &[Vec2], stroke: Option<(f32, f32)>, color: Hsla) {
+pub(super) fn shape(window: &mut Window, pts: &[Vec2], stroke: Option<(f32, f32)>, color: Hsla) {
     if pts.len() < 2 {
         return;
     }
@@ -34,7 +35,7 @@ fn shape(window: &mut Window, pts: &[Vec2], stroke: Option<(f32, f32)>, color: H
     }
 }
 
-fn disc(c: Vec2, r: f32) -> Vec<Vec2> {
+pub(super) fn disc(c: Vec2, r: f32) -> Vec<Vec2> {
     (0..DISC_STEPS).map(|i| c + Vec2::from_angle(i as f32 / DISC_STEPS as f32 * std::f32::consts::TAU) * r).collect()
 }
 
@@ -189,7 +190,6 @@ impl Viewport {
 
     /// The held ring's readout, past the dial's leading edge.
     pub(in crate::viewport) fn gizmo_layer(&self, cx: &App) -> Option<AnyElement> {
-        use crate::theme::ActiveTheme;
         let d = self.gizmo.drag.as_ref()?;
         let Handle::Ring(_) = d.handle else { return None };
         let wpp = self.world_per_px(d.at)?;
@@ -197,33 +197,36 @@ impl Viewport {
         let a = (d.first + d.turned).to_radians() as f32;
         let p =
             self.to_screen(d.at + (u * a.cos() + v * a.sin()) * (feel::DIAL_RADIUS + feel::DIAL_LABEL_OUT) * wpp)?;
-        let o = self.bounds.origin;
-        let t = cx.theme();
-        let (w, h) = (96.0, 24.0);
-        Some(
-            div()
-                .absolute()
-                .left(p.x - o.x - px(w / 2.0))
-                .top(p.y - o.y - px(h / 2.0))
-                .w(px(w))
-                .h(px(h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .px(px(7.))
-                        .py(px(1.))
-                        .rounded_full()
-                        .bg(Hsla::from(t.panel))
-                        .border_1()
-                        .border_color(Hsla::from(t.accent))
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(Hsla::from(t.text))
-                        .child(feel::format_turn(d.turned)),
-                )
-                .into_any_element(),
-        )
+        Some(readout(p - self.bounds.origin, feel::format_turn(d.turned), cx))
     }
+}
+
+/// A gizmo drag's value in a pill centred on `at`, relative to the viewport.
+pub(super) fn readout(at: Point<Pixels>, text: String, cx: &App) -> AnyElement {
+    use crate::theme::ActiveTheme;
+    let t = cx.theme();
+    let (w, h) = (96.0, 24.0);
+    div()
+        .absolute()
+        .left(at.x - px(w / 2.0))
+        .top(at.y - px(h / 2.0))
+        .w(px(w))
+        .h(px(h))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .px(px(7.))
+                .py(px(1.))
+                .rounded_full()
+                .bg(Hsla::from(t.panel))
+                .border_1()
+                .border_color(Hsla::from(t.accent))
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(Hsla::from(t.text))
+                .child(text),
+        )
+        .into_any_element()
 }

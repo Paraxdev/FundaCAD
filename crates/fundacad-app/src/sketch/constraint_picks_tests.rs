@@ -224,3 +224,28 @@ fn the_click_path_routes_the_point_tools() {
     assert!(e.click(p(0.0, 10.0), 10.0).is_some());
     assert_eq!(last(&e)["type"], json!("coincident"));
 }
+
+#[test]
+fn a_pending_point_pick_marks_the_point_under_the_cursor() {
+    let mut e = editor();
+    e.arm(Tool::Constrain("coincident"));
+    e.hover(p(19.6, 0.3), 10.0);
+    let c = e.cursor.clone().unwrap();
+    assert_eq!((c.p, c.kind), (p(20.0, 0.0), crate::sketch::snap::Kind::Endpoint));
+    e.hover(p(40.2, 0.0), 10.0);
+    assert_eq!(e.cursor.clone().unwrap().kind, crate::sketch::snap::Kind::Center);
+    e.hover(p(10.0, 5.0), 10.0);
+    assert_eq!(e.cursor.clone().unwrap().kind, crate::sketch::snap::Kind::Free);
+}
+
+#[test]
+fn midpoint_marks_no_point_once_it_waits_for_the_line() {
+    let mut e = editor();
+    e.arm(Tool::Constrain("midpoint"));
+    e.click(p(30.0, 30.0), 10.0);
+    e.hover(p(20.0, 0.0), 10.0);
+    assert_eq!(e.cursor.clone().unwrap().kind, crate::sketch::snap::Kind::Free);
+    e.arm(Tool::Constrain("parallel"));
+    e.hover(p(20.0, 0.0), 10.0);
+    assert_eq!(e.cursor.clone().unwrap().kind, crate::sketch::snap::Kind::Free);
+}

@@ -222,7 +222,7 @@ fn a_circle_shows_and_takes_its_diameter_as_fc1_did() {
     let mut d = doc();
     let f = feature_mut(&mut d, "sketch1").unwrap();
     f.insert("entities".into(), json!([{"type": "circle", "id": "c1", "x": 0, "y": 0, "radius": 5}]));
-    let dim = dims::feature_dims(feature(&d, "sketch1").unwrap()).remove(0);
+    let dim = dims::feature_dims(feature(&d, "sketch1").unwrap(), &Default::default()).remove(0);
     assert_eq!(
         (dim.key.as_str(), dim.label.as_str(), dim.value),
         ("entities.c1.diameter", "Diameter of Circle 1", 10.0)

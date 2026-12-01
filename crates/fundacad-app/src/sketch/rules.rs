@@ -60,6 +60,9 @@ impl Editor {
     /// The shortcut or rail button for `kind`: applied to the selected line when it fits and Select is the tool, as
     /// FundaCAD 1's applySelectedConstraint, else the tool armed with a selected line as its first pick.
     pub fn rule_key(&mut self, kind: &'static str) -> Option<String> {
+        if let Some(done) = self.apply_pair_key(kind) {
+            return Some(done);
+        }
         let sel = self.single();
         if self.tool == Tool::Select && ONE_LINE.contains(&kind) && sel.as_deref().is_some_and(|s| self.plain_line(s)) {
             return self.constrain(kind);

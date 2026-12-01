@@ -832,6 +832,7 @@ impl Viewport {
             self.paint_profiles(window);
         }
         self.paint_sketch(window);
+        self.paint_sketch_gizmo(window);
         had_backend != self.backend
     }
 
@@ -1277,6 +1278,7 @@ impl Render for Viewport {
             .children(project_chips)
             .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
+            .children(self.sketch_gizmo_layer(cx))
             .children(self.stress_layer())
             .children(self.stress_rim_layer())
             .children(self.stress_arrow_layer())

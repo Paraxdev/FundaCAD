@@ -157,7 +157,8 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
         let path = f.get(file.field).and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned);
         out.push(Row::File { field: file.field, label: file.label, path, filter: file.filter });
     }
-    for n in num_fields(ty, f).into_iter().filter(|n| options::field_applies(ty, &n.key, f)) {
+    let params = crate::sketch::solve::params(doc);
+    for n in num_fields(ty, f, &params).into_iter().filter(|n| options::field_applies(ty, &n.key, f)) {
         out.push(Row::Number(num_row(doc, f, ty, n)));
     }
     out
@@ -274,9 +275,10 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     if !value.is_finite() {
         return Err(format!("{value} is not a finite number"));
     }
+    let params = crate::sketch::solve::params(doc);
     let f = feature_mut(doc, feature)?;
     let ty = type_of(f).to_string();
-    if !num_fields(&ty, f).iter().any(|n| &n.key == key) {
+    if !num_fields(&ty, f, &params).iter().any(|n| &n.key == key) {
         return Err(format!("{key} is no number of {feature}"));
     }
     let mut v = fields::coerce(key, value);

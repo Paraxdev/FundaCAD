@@ -1,5 +1,7 @@
 //! The numeric rows of a feature and the rules their values follow, as src/document/numFields.ts.
 
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 
 use crate::i18n::{t, tr};
@@ -136,10 +138,10 @@ impl NumField {
 
 /// `featureNumFields`. A type the app does not describe lists its raw numeric fields by name, so a plugin's values stay
 /// editable and bound parameters keep resolving while the plugin is not running. A sketch's numbers are its entities'.
-pub fn num_fields(ty: &str, values: &Map<String, Value>) -> Vec<NumField> {
+pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String, f64>) -> Vec<NumField> {
     if ty == "sketch" {
         let kind = |angle: bool| if angle { Kind::Angle } else { Kind::Length };
-        return crate::sketch::dims::feature_dims(values)
+        return crate::sketch::dims::feature_dims(values, params)
             .into_iter()
             .map(|d| NumField::new(d.key, d.label, kind(d.angle)))
             .collect();

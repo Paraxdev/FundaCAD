@@ -29,6 +29,7 @@ fn the_radius_is_the_distance_in_the_plane_facing_the_camera_to_two_figures() {
     let view = Vec3::new(0., 0., -1.);
     let r = radius_at(Vec3::ZERO, view, Vec3::new(3.456, 0., 10.), view).unwrap();
     assert_eq!(r, 3.5);
+    assert_eq!(radius_at(Vec3::ZERO, view, Vec3::new(2.25, 0., 10.), view), Some(2.3), "a tie rounds up as FundaCAD 1");
     let slanted = radius_at(Vec3::ZERO, view, Vec3::new(0., 0., 10.), Vec3::new(0.3, 0., -1.)).unwrap();
     assert_eq!(slanted, 3.);
     assert_eq!(radius_at(Vec3::ZERO, view, Vec3::new(0.01, 0., 10.), view), Some(SPOT_MIN), "never under the floor");

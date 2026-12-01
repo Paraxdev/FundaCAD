@@ -79,6 +79,7 @@ impl Editor {
         let sel = self.selected_bases();
         let kept = self.set_tool(tool);
         match tool {
+            Tool::Dimension => return self.seed_dimension(&pre).or(kept),
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
             Tool::Pattern(_) => {
                 let keep: Vec<String> = sel.into_iter().filter(|s| !self.guard(s)).collect();
@@ -117,6 +118,9 @@ impl Editor {
         }
         if self.tangent_arc && self.tool == Tool::Arc {
             return t("sketch.mode.tangentArc");
+        }
+        if self.gizmo.is_some() || self.gizmo_shows() {
+            return tr!("tool.move.idle", resize = true);
         }
         if !self.clicks.is_empty() {
             match self.tool {
@@ -446,13 +450,78 @@ impl Editor {
 
     /// The selected shapes a transform moves: projected ones stay, a fixed reference, with FundaCAD 1's notice.
     fn movable(&mut self) -> Vec<String> {
-        let ids = self.selected_bases();
-        let projected: Vec<bool> =
-            ids.iter().map(|id| matches!(self.solved_of(id), Some(Entity::Projected { .. }))).collect();
-        if projected.contains(&true) {
+        let ids = self.movable_ids();
+        if ids.len() < self.selected_bases().len() {
             self.notice = Some(t("sketch.projectedFixed"));
         }
-        ids.into_iter().zip(projected).filter(|(_, p)| !p).map(|(id, _)| id).collect()
+        ids
+    }
+
+    /// FundaCAD 1 puts its gizmo on the selection when Move, Rotate or Scale is armed, before a click flow starts.
+    pub fn gizmo_shows(&self) -> bool {
+        matches!(self.tool, Tool::Move | Tool::Rotate | Tool::Scale)
+            && self.clicks.is_empty()
+            && self.entry.is_none()
+            && self.drag.is_none()
+            && !self.movable_ids().is_empty()
+    }
+
+    /// The box round the shapes the gizmo moves, its centre the gizmo's pivot.
+    pub fn movable_box(&self) -> Option<(DVec2, DVec2)> {
+        let ids = self.movable_ids();
+        let pts: Vec<DVec2> = self
+            .solved
+            .entities
+            .iter()
+            .filter(|e| ids.iter().any(|id| id == base(e.id())))
+            .filter_map(crate::sketch::loose::polyline)
+            .flatten()
+            .collect();
+        let first = *pts.first()?;
+        Some(pts.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
+    }
+
+    /// The gizmo's drag let go: one undo step, or none when it left everything where it was. With `copy` the moved
+    /// shapes are new ones beside the originals and end up selected, FundaCAD 1's applyTransform.
+    pub fn gizmo_apply(&mut self, s: modify::Similarity, copy: bool) -> Option<String> {
+        self.gizmo = None;
+        if s.is_identity() {
+            return None;
+        }
+        let ids = self.movable();
+        if copy {
+            let mut copies = Vec::new();
+            for id in &ids {
+                let Some(shape) = self.shape(id) else { continue };
+                let c = self.doc_construction(id);
+                copies.push(self.push_shape(s.apply(&shape), c));
+            }
+            if copies.is_empty() {
+                return None;
+            }
+            self.selected = copies;
+            self.resolve(true);
+            return Some(Tool::Copy.label());
+        }
+        let keys = s.keys();
+        let out: Vec<(String, Value)> =
+            ids.iter().filter_map(|id| Some((id.clone(), only_keys(&s.apply(&self.shape(id)?), &keys)))).collect();
+        if out.is_empty() {
+            return None;
+        }
+        for (id, shape) in &out {
+            self.set_shape(id, shape);
+        }
+        self.drop_separated_joins(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+        self.done()
+    }
+
+    /// The selected shapes a transform moves or previews, without the projected ones.
+    pub fn movable_ids(&self) -> Vec<String> {
+        self.selected_bases()
+            .into_iter()
+            .filter(|id| !matches!(self.solved_of(id), Some(Entity::Projected { .. })))
+            .collect()
     }
 
     /// The live offset side and distance under the cursor, unless a typed value owns them.
@@ -765,6 +834,9 @@ impl Editor {
 
     /// What the modify tool would add or change, as document JSON.
     pub fn modify_preview(&self) -> Vec<Value> {
+        if let Some(g) = &self.gizmo {
+            return self.movable_ids().iter().filter_map(|id| self.shape(id)).map(|s| g.apply(&s)).collect();
+        }
         if let Some(o) = &self.offset {
             return self
                 .offset_copies(&o.id, o.side * o.mag)
@@ -782,7 +854,7 @@ impl Editor {
         }
         if matches!(self.tool, Tool::Rotate | Tool::Scale) {
             return self
-                .selected_bases()
+                .movable_ids()
                 .iter()
                 .filter_map(|id| self.shape(id))
                 .filter_map(|s| self.transformed(&s))
@@ -794,7 +866,7 @@ impl Editor {
             };
             let d = to.p - from.p;
             return self
-                .selected_bases()
+                .movable_ids()
                 .iter()
                 .filter_map(|id| self.shape(id))
                 .map(|s| modify::translate(&s, d))

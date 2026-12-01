@@ -21,6 +21,13 @@ fn rounds_to_significant_figures() {
     assert_eq!(round_sig(123.456, 2), 120.);
     assert_eq!(round_sig(0.0012345, 2), 0.0012);
     assert_eq!(round_sig(0., 2), 0.);
+    assert_eq!(
+        (round_sig(125., 2), round_sig(-125., 2), round_sig(0.125, 2)),
+        (130., -130., 0.13),
+        "a tie goes away from zero"
+    );
+    assert_eq!(round_sig(1.005, 3), 1., "1.005 is a hair under the tie, as toPrecision reads it");
+    assert_eq!(round_sig(1e6, 2), 1e6);
     assert_eq!(deform_label(0.), "0x");
     assert_eq!(deform_label(42.37), "42x");
 }

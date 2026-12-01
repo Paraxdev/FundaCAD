@@ -442,6 +442,23 @@ fn a_circle_diameter_held_by_a_parameter_reads_its_name_and_stays_read_only() {
 }
 
 #[test]
+fn a_polygon_and_a_slot_on_parameters_list_their_dimensions_but_a_slot_length() {
+    let mut d = doc(json!([{"id": "s1", "type": "sketch", "plane": "XY",
+        "entities": [{"type": "polygon", "id": "p", "x": 0, "y": 0, "radius": "r", "sides": 6, "angle": 0},
+                     {"type": "slot", "id": "q", "x1": 0, "y1": 0, "x2": "len", "y2": 0, "width": "w"}]}]));
+    d.insert("parameters".into(), json!({"r": 12, "len": 40, "w": 6}));
+    let nums: Vec<(String, Option<f64>)> = rows(&d, "s1", &[])
+        .into_iter()
+        .filter_map(|r| match r {
+            Row::Number(n) => Some((n.field, n.value)),
+            _ => None,
+        })
+        .collect();
+    let want = [("entities.p.radius", 12.), ("entities.q.width", 6.)];
+    assert_eq!(nums, want.map(|(k, v)| (k.to_string(), Some(v))));
+}
+
+#[test]
 fn a_draft_angle_is_held_to_sixty_degrees_either_way() {
     let field = |key: &str| Target::Field { feature: "f2".into(), key: key.into() };
     let mut d =
