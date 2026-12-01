@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use options::Choice;
-pub use parse::parse;
+pub use parse::{parse, parse_in};
 pub use targets::TargetKind;
 
 use crate::document::Target;
