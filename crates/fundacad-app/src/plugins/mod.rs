@@ -5,6 +5,7 @@
 pub(crate) mod extra_params;
 pub mod manager;
 pub mod manifest;
+mod onshape;
 mod printing;
 mod screws;
 #[cfg(test)]
@@ -45,7 +46,7 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE];
+const NATIVES: &[Native] = &[extra_params::NATIVE, onshape::NATIVE, printing::NATIVE, screws::NATIVE];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -222,12 +223,16 @@ pub struct MenuRow {
 /// What a body is made of, by the features that own its faces, to the rows a plugin offers for it.
 type BodyMenu = Rc<dyn Fn(&Doc, &[String], &mut App) -> Vec<MenuRow>>;
 
+/// What a plugin shows under its row in Preferences, Plugins, as FundaCAD 1's contributed settings.
+type Settings = Rc<dyn Fn(&crate::theme::Theme, &mut App) -> AnyElement>;
+
 #[derive(Default)]
 struct Host {
     found: Vec<Found>,
     off: BTreeSet<String>,
     views: Vec<AnyView>,
     body_menus: Vec<(&'static str, BodyMenu)>,
+    settings: Vec<(&'static str, Settings)>,
 }
 
 impl Global for Host {}
@@ -284,6 +289,20 @@ pub fn add_body_menu(
     f: impl Fn(&Doc, &[String], &mut App) -> Vec<MenuRow> + 'static,
 ) {
     cx.default_global::<Host>().body_menus.push((plugin, Rc::new(f)));
+}
+
+pub fn add_settings(
+    cx: &mut App,
+    plugin: &'static str,
+    f: impl Fn(&crate::theme::Theme, &mut App) -> AnyElement + 'static,
+) {
+    cx.default_global::<Host>().settings.push((plugin, Rc::new(f)));
+}
+
+/// The settings `plugin` adds under its row, while it is on.
+pub fn settings(cx: &mut App, plugin: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
+    let f = cx.try_global::<Host>()?.settings.iter().find(|(p, _)| manifest::same_id(p, plugin))?.1.clone();
+    enabled(cx, plugin).then(|| f(t, cx))
 }
 
 /// The rows the running plugins add to the menu of a body whose faces `owners` made.

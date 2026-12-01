@@ -33,8 +33,15 @@ rfd = "0.17"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 rust-embed = "8.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-# Plain HTTP to printers on the local network, no TLS and no proxy.
-ureq = { version = "3.4", default-features = false }
+# Plain HTTP to printers on the local network, and HTTPS to the hosts a plugin's manifest names (Onshape), no proxy.
+ureq = { version = "3.4", default-features = false, features = ["rustls"] }
+# Onshape: its request signature, and its keys in the system's credential store as FundaCAD 1 kept them.
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+httpdate = "1"
+getrandom = "0.3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
