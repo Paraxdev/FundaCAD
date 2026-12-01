@@ -18,6 +18,7 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+pub use gizmo::typed::Typed;
 mod ground;
 mod highlight;
 pub mod inertia;

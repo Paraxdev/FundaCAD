@@ -144,6 +144,7 @@ pub fn separate(_: &Doc, s: &Selection) -> Result<Start, String> {
     start(json!({"type": "separate", "bodies": bodies(s)}), need)
 }
 
-pub fn scale(_: &Doc, s: &Selection) -> Result<Start, String> {
-    start(with_bodies(json!({"type": "scale", "factor": 1}), bodies(s)), Vec::new())
+/// FundaCAD 1's Scale opens Move's gizmo, its cubes and SCALE field write the scale just before the move.
+pub fn scale(d: &Doc, s: &Selection) -> Result<Start, String> {
+    move_bodies(d, s)
 }
