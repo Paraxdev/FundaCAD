@@ -20,6 +20,8 @@ finish-args:
   - --share=network
   # Onshape keys live in the Secret Service, as FundaCAD 1 kept them.
   - --talk-name=org.freedesktop.secrets
+  # fundacad-mcp works in Documents/FundaCAD and asks through the app window for any other path.
+  - --filesystem=xdg-documents/FundaCAD:create
 modules:
   # The static kernel opencascade-sys links, built the way occt-sys builds it
   # (src/lib.rs of occt-sys 0.6.0), then found through FUNDACAD_OCCT_ROOT.
@@ -83,6 +85,10 @@ modules:
   # compiler panics on faer in fundacad-geom.
   - name: rust
     buildsystem: simple
+    # Stripping libLLVM leaves it unloadable.
+    build-options:
+      no-debuginfo: true
+      strip: false
     cleanup:
       - /rust
     sources:
