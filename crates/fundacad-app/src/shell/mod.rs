@@ -10,6 +10,7 @@ mod inspector;
 mod inspector_tests;
 mod items;
 mod mirror_card;
+mod mirror_panel;
 pub mod modal;
 mod move_scale;
 mod params;

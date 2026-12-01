@@ -115,3 +115,14 @@ fn the_fallback_line_runs_along_a_straight_edge_and_through_the_middle_of_a_roun
     let bump = face([0.5, 0.5, 9.0], [0.0, 1.0, 0.0]);
     assert_eq!(axis_line(&bump, None), ([0.5, 0.5, 9.0], [0.0, 1.0, 0.0]));
 }
+
+#[test]
+fn a_mirror_takes_a_clicked_plane_by_name() {
+    let plane = Pick::Plane { id: "YZ".into() };
+    let mut d = doc(json!([{"id": "f1", "type": "box"}, {"id": "f2", "type": "mirror", "plane": "XY"}]));
+    assert_eq!(place(&mut d, "f2", "plane", &plane, None), Ok(json!("YZ")));
+    let mut d =
+        doc(json!([{"id": "f1", "type": "box"}, {"id": "f2", "type": "mirror", "plane": "XY", "bodies": ["f1"]}]));
+    assert_eq!(place(&mut d, "f2", "plane", &Pick::Plane { id: "f5".into() }, None), Ok(json!({"name": "f5"})));
+    assert_eq!(features(&d).len(), 2);
+}
