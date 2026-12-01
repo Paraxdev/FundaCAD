@@ -92,6 +92,9 @@ impl Editor {
         if self.offset.is_some() {
             return format!("{} · C {}", t("sketch.offset.pickSide"), t("sketch.offset.chain"));
         }
+        if self.tangent_arc && self.tool == Tool::Arc {
+            return t("sketch.mode.tangentArc");
+        }
         if !self.clicks.is_empty() {
             match self.tool {
                 Tool::Move | Tool::Copy => return t("sketch.modify.clickDestination"),

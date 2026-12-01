@@ -1,7 +1,7 @@
 //! FundaCAD.ExtraParameters: sliders, toggles and choices for parameters, groups, named configurations and checks.
 //! The data is the document's, so turning this off hides the panel and changes nothing about how a design builds.
 
-mod model;
+pub(crate) mod model;
 
 use std::cell::Cell;
 use std::rc::Rc;

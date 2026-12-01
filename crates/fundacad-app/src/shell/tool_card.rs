@@ -1,6 +1,10 @@
 //! The card of a running tool, FundaCAD 1's tool panel in the inspector's style: the feature's rows, the target being
 //! picked, OK and Cancel. Also the tool commands, the selection filter keys, and repicking a feature's targets.
 
+#[cfg(test)]
+#[path = "tool_card_tests.rs"]
+mod tests;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
@@ -34,7 +38,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         // Shift = types + on most layouts.
         let key = if m.shift && (k.key == "=" || k.key_char.as_deref() == Some("+")) { "+" } else { k.key.as_str() };
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
-        if held || window.context_stack().iter().any(|c| c.contains("Input")) {
+        if held || typed_elsewhere(&window.context_stack()) {
             return;
         }
         if v.update(cx, |v, cx| tool_key(v, key, cx)) {
@@ -53,8 +57,16 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     });
 }
 
+/// A field being typed in, or a dialog, menu or palette on top, keeps its keys from the running tool.
+fn typed_elsewhere(stack: &[KeyContext]) -> bool {
+    stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
+}
+
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a draft's pull axis.
 pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) -> bool {
+    if v.mirroring() {
+        return v.mirror_key(key, cx);
+    }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
     let Some(new) = tools::press(&f, key, &v.shown_bodies()) else { return false };
@@ -233,6 +245,9 @@ impl Shell {
 
     pub(super) fn tool_card(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let v = self.viewport.read(cx);
+        if let Some(view) = v.mirror_view() {
+            return Some(self.mirror_panel(t, view, cx));
+        }
         let s = v.running()?;
         // FundaCAD 1 runs these as a gesture with the value popup at the model, no docked card.
         if v.doc().and_then(|d| tools::feature(d, &s.feature)).and_then(super::value_popup::popup_type).is_some() {

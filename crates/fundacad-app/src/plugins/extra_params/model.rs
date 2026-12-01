@@ -146,7 +146,7 @@ pub fn clamp_to_control(control: Option<&Control>, value: f64) -> f64 {
     }
 }
 
-fn spell(v: f64) -> String {
+pub fn spell(v: f64) -> String {
     let s = format!("{v}");
     s.strip_suffix(".0").map(str::to_owned).unwrap_or(s)
 }
