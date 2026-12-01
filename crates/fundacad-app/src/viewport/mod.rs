@@ -1226,8 +1226,8 @@ impl Render for Viewport {
             )
             .child(
                 canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| {
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |bounds, hitbox, window, cx| {
                         let t = crate::theme::ActiveTheme::theme(cx);
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
@@ -1258,6 +1258,9 @@ impl Render for Viewport {
                             this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
                         });
+                        if entity.read(cx).stress_drag_held() {
+                            stress_overlay::capture_drag(entity.clone(), hitbox, window);
+                        }
                     },
                 )
                 .size_full(),
