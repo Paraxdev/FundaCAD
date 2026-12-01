@@ -524,7 +524,10 @@ impl Viewport {
         }
         parts.extend(self.area_status());
         parts.extend(self.blend_status());
-        parts.extend(self.sketch_status());
+        // The line truncates at its width, so the sketch prompt leads it, as FundaCAD 1's prompt banner did.
+        if let Some(s) = self.sketch_status() {
+            parts.insert(0, s);
+        }
         parts.extend(self.ref_status());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
