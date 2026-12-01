@@ -38,6 +38,9 @@ mod workbench;
 
 use gpui::*;
 
+/// The Flatpak app id, and the Wayland app id and X11 class the .desktop files match.
+pub const APP_ID: &str = "dev.fundacad.Experimental";
+
 fn main() {
     diag::start();
     safe_mode::start();
@@ -73,6 +76,7 @@ fn main() {
             // Below this the left and right float clusters overlap.
             window_min_size: Some(size(px(1000.), px(640.))),
             titlebar: Some(TitlebarOptions { title: Some(title.clone()), ..Default::default() }),
+            app_id: Some(APP_ID.into()),
             #[cfg(feature = "shot")]
             focus: !shot::active(),
             ..Default::default()

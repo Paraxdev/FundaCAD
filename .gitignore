@@ -103,6 +103,8 @@ src-tauri/binaries/
 # Flatpak build (packaging/flatpak), the .deb it repackages and its output
 packaging/flatpak/fundacad.deb
 packaging/flatpak/source-check/*-sources*.json
+packaging/fc2/flatpak/cargo-sources-*.json
+*.AppImage
 .flatpak-builder/
 /build/
 /repo/
