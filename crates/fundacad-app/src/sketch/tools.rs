@@ -99,7 +99,7 @@ impl Editor {
             self.toggle_tangent_arc();
             return None;
         }
-        let kept = self.pattern.as_ref().map(super::pattern::Pending::label);
+        let kept = self.pattern.as_ref().and_then(super::pattern::Pending::undo_label);
         self.arm(tool);
         kept
     }

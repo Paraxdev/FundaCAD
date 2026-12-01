@@ -320,6 +320,18 @@ pub fn badge(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) -> 
     Some((at, icon))
 }
 
+/// Equal values, a number compared by its value so `6` and `6.0` match.
+pub fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 /// A pattern being placed or edited.
 #[derive(Clone, Debug)]
 pub struct Pending {
@@ -332,6 +344,8 @@ pub struct Pending {
     pub sweep: Option<f64>,
     /// Fields typed in, the cursor leaves them alone.
     pub typed: Vec<String>,
+    /// When editing, where the pattern sat in the list.
+    pub slot: Option<usize>,
 }
 
 impl Pending {
@@ -340,7 +354,26 @@ impl Pending {
     }
 
     pub fn label(&self) -> String {
-        tr!("step.label.add", step = t(label_key(self.kind())))
+        let step = t(label_key(self.kind()));
+        match self.original {
+            Some(_) => tr!("step.label.editStep", step = step),
+            None => tr!("step.label.add", step = step),
+        }
+    }
+
+    /// The undo label, none for an edit that changed nothing.
+    pub fn undo_label(&self) -> Option<String> {
+        (!self.original.as_ref().is_some_and(|o| same(o, &self.pat))).then(|| self.label())
+    }
+
+    /// Back into the list, an edited pattern at its old place.
+    pub fn place(self, patterns: &mut Vec<Value>) -> Option<String> {
+        let label = self.undo_label();
+        match self.slot {
+            Some(i) => patterns.insert(i.min(patterns.len()), self.pat),
+            None => patterns.push(self.pat),
+        }
+        label
     }
 
     pub fn id(&self) -> &str {
@@ -450,7 +483,7 @@ impl Editor {
         taken.extend(pids.iter().map(String::as_str));
         let id = fresh_id("pattern", &taken);
         let pat = defaults(kind, &id, c, &self.selected_bases());
-        self.pattern = Some(Pending { pat, centre: c, original: None, sweep: None, typed: Vec::new() });
+        self.pattern = Some(Pending { pat, centre: c, original: None, sweep: None, typed: Vec::new(), slot: None });
     }
 
     /// A click with a pattern tool: picks shapes for an entity pattern, places the pattern, then commits it.
@@ -523,11 +556,10 @@ impl Editor {
     /// The pending pattern into the sketch, one undo step, and back to Select as FC1's one pattern per invocation.
     pub fn pattern_commit(&mut self) -> Option<String> {
         let q = self.pattern.take()?;
-        let label = q.label();
-        self.patterns.push(q.pat);
+        let label = q.place(&mut self.patterns);
         self.selected.clear();
         self.set_tool(Tool::Select);
-        Some(label)
+        label
     }
 
     /// Esc while a pattern is pending: an edit goes back as it was, a fresh one stays at its current values. None when
@@ -535,8 +567,9 @@ impl Editor {
     pub fn pattern_escape(&mut self) -> Option<Option<String>> {
         let q = self.pattern.as_ref()?;
         if let Some(original) = q.original.clone() {
+            let slot = q.slot.unwrap_or(self.patterns.len()).min(self.patterns.len());
             self.pattern = None;
-            self.patterns.push(original);
+            self.patterns.insert(slot, original);
             self.set_tool(Tool::Select);
             return Some(None);
         }
@@ -562,7 +595,14 @@ impl Editor {
         self.set_tool(Tool::Pattern(kind));
         let n = |k: &str| num(pat.get(k), &self.params).unwrap_or(0.);
         let centre = DVec2::new(n("cx"), n("cy"));
-        self.pattern = Some(Pending { pat: pat.clone(), centre, original: Some(pat), sweep: None, typed: Vec::new() });
+        self.pattern = Some(Pending {
+            pat: pat.clone(),
+            centre,
+            original: Some(pat),
+            sweep: None,
+            typed: Vec::new(),
+            slot: Some(i),
+        });
     }
 
     /// Every pattern's derived shapes, the pending one included, for the view.

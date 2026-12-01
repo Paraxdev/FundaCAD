@@ -2726,6 +2726,7 @@
   "step.label.edit": "编辑",
   "step.label.editMany": "{n, plural, other {编辑 {n} 个步骤}}",
   "step.label.editOf": "{step}的编辑",
+  "step.label.editStep": "编辑{step}",
   "step.label.material": "材料",
   "step.label.move": "移动{step}",
   "step.label.moveMany": "{n, plural, other {移动 {n} 个步骤}}",

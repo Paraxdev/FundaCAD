@@ -2726,6 +2726,7 @@
   "step.label.edit": "Bearbeiten",
   "step.label.editMany": "{n, plural, one {# Schritt bearbeiten} other {# Schritte bearbeiten}}",
   "step.label.editOf": "Bearbeitung von {step}",
+  "step.label.editStep": "{step} bearbeiten",
   "step.label.material": "Material",
   "step.label.move": "{step} verschieben",
   "step.label.moveMany": "{n, plural, one {# Schritt verschieben} other {# Schritte verschieben}}",

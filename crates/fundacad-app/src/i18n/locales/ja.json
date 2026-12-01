@@ -2726,6 +2726,7 @@
   "step.label.edit": "編集",
   "step.label.editMany": "{n, plural, other {ステップ{n}個の編集}}",
   "step.label.editOf": "{step}の編集",
+  "step.label.editStep": "{step}の編集",
   "step.label.material": "材料",
   "step.label.move": "{step}の移動",
   "step.label.moveMany": "{n, plural, other {ステップ{n}個の移動}}",

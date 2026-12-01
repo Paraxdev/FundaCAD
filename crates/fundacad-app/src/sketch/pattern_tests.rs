@@ -82,6 +82,7 @@ fn a_typed_count_is_rounded_and_held_at_its_floor() {
         original: None,
         sweep: None,
         typed: Vec::new(),
+        slot: None,
     };
     assert!(q.set("rings", -2.4));
     assert_eq!(q.value("rings"), Some(0.));
@@ -211,4 +212,33 @@ fn a_click_inside_a_rectangle_takes_the_rectangle() {
     e.arm(Tool::Pattern("patternCircular"));
     e.pattern_click(DVec2::new(1., 0.5), DVec2::new(1., 0.5), 0.2);
     assert_eq!(e.selected, ["r"]);
+}
+
+#[test]
+fn an_edited_pattern_commits_as_an_edit_at_its_place() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.patterns.push(defaults("gridHoles", "pattern2", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 3.);
+    assert_eq!(e.pattern_commit(), Some(tr!("step.label.editStep", step = t("tool.boltCircle"))));
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+    assert_eq!(e.patterns[0]["count"], 3.0);
+}
+
+#[test]
+fn an_edit_that_changed_nothing_makes_no_step_and_keeps_its_place() {
+    let mut e = editor();
+    e.patterns.push(defaults("boltCircle", "pattern1", DVec2::ZERO, &[]));
+    e.patterns.push(defaults("gridHoles", "pattern2", DVec2::ZERO, &[]));
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 6.);
+    assert_eq!(e.pattern_commit(), None);
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+    e.pattern_edit("pattern1");
+    assert_eq!(e.arm_command(Tool::Line, true), None);
+    assert_eq!(e.patterns[0]["id"], "pattern1");
+    e.pattern_edit("pattern1");
+    assert_eq!(e.pattern_escape(), Some(None));
+    assert_eq!(e.patterns[0]["id"], "pattern1");
 }
