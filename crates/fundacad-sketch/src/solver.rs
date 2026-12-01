@@ -48,138 +48,40 @@ pub enum Axis {
 /// A round operand names a circle or an arc, planegcs's Arc derives from Circle.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SConstraint {
-    Coincident {
-        a: String,
-        b: String,
-    },
-    Horizontal {
-        line: String,
-    },
-    Vertical {
-        line: String,
-    },
-    Parallel {
-        l1: String,
-        l2: String,
-    },
-    Perpendicular {
-        l1: String,
-        l2: String,
-    },
-    Equal {
-        l1: String,
-        l2: String,
-    },
-    Distance {
-        a: String,
-        b: String,
-        value: f64,
-    },
+    Coincident { a: String, b: String },
+    Horizontal { line: String },
+    Vertical { line: String },
+    Parallel { l1: String, l2: String },
+    Perpendicular { l1: String, l2: String },
+    Equal { l1: String, l2: String },
+    Distance { a: String, b: String, value: f64 },
     /// `b.axis - a.axis = value`, signed.
-    AxisDistance {
-        a: String,
-        b: String,
-        axis: Axis,
-        value: f64,
-    },
-    P2lDistance {
-        p: String,
-        line: String,
-        value: f64,
-    },
-    Diameter {
-        circle: String,
-        value: f64,
-    },
-    TangentLC {
-        line: String,
-        circle: String,
-    },
-    TangentLA {
-        line: String,
-        arc: String,
-    },
-    TangentCC {
-        c1: String,
-        c2: String,
-    },
-    TangentCA {
-        circle: String,
-        arc: String,
-    },
-    TangentAA {
-        a1: String,
-        a2: String,
-    },
+    AxisDistance { a: String, b: String, axis: Axis, value: f64 },
+    P2lDistance { p: String, line: String, value: f64 },
+    Diameter { circle: String, value: f64 },
+    TangentLC { line: String, circle: String },
+    TangentLA { line: String, arc: String },
+    TangentCC { c1: String, c2: String },
+    TangentCA { circle: String, arc: String },
+    TangentAA { a1: String, a2: String },
     /// Radians.
-    AngleLL {
-        l1: String,
-        l2: String,
-        value: f64,
-    },
-    CircleRadius {
-        circle: String,
-        value: f64,
-    },
-    ArcRadius {
-        arc: String,
-        value: f64,
-    },
-    EqualRadiusCC {
-        c1: String,
-        c2: String,
-    },
-    EqualRadiusCA {
-        circle: String,
-        arc: String,
-    },
-    EqualRadiusAA {
-        a1: String,
-        a2: String,
-    },
-    PointOnLine {
-        p: String,
-        line: String,
-    },
-    PointOnPerpBisector {
-        p: String,
-        line: String,
-    },
-    PointOnCircle {
-        p: String,
-        circle: String,
-    },
-    PointOnArc {
-        p: String,
-        arc: String,
-    },
-    Symmetric {
-        a: String,
-        b: String,
-        line: String,
-    },
-    RimGap {
-        round1: String,
-        round2: String,
-        value: f64,
-    },
-    RimLine {
-        round: String,
-        line: String,
-        value: f64,
-    },
-    RimPoint {
-        p: String,
-        round: String,
-        value: f64,
-    },
+    AngleLL { l1: String, l2: String, value: f64 },
+    CircleRadius { circle: String, value: f64 },
+    ArcRadius { arc: String, value: f64 },
+    EqualRadiusCC { c1: String, c2: String },
+    EqualRadiusCA { circle: String, arc: String },
+    EqualRadiusAA { a1: String, a2: String },
+    PointOnLine { p: String, line: String },
+    PointOnPerpBisector { p: String, line: String },
+    PointOnCircle { p: String, circle: String },
+    PointOnArc { p: String, arc: String },
+    Symmetric { a: String, b: String, line: String },
+    RimGap { round1: String, round2: String, value: f64 },
+    RimLine { round: String, line: String, value: f64 },
+    RimPoint { p: String, round: String, value: f64 },
     /// `outer.radius - inner.radius = value`, signed. c2cdistance's nested branch is unsigned and converges to an
     /// inverted annulus, so wall thickness must use this.
-    RadiusDifference {
-        inner: String,
-        outer: String,
-        value: f64,
-    },
+    RadiusDifference { inner: String, outer: String, value: f64 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -579,12 +481,7 @@ impl Builder {
         let tag = self.ids.len() as i32 + 1;
         let zero = self.push_param(0.0, true);
         let v = self.push_param(value, true);
-        self.pending.push(PendingConstraint {
-            op: op::DIFFERENCE,
-            idx: vec![zero as i32, param as i32, v as i32],
-            flags: 0,
-            tag,
-        });
+        self.pending.push(PendingConstraint { op: op::DIFFERENCE, idx: vec![zero as i32, param as i32, v as i32], flags: 0, tag });
         self.register(id, None)
     }
 }

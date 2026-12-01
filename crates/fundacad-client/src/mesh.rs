@@ -242,21 +242,13 @@ fn read_body(f: &Map<String, Value>, bufs: &[Buf], id: String, name: String, eta
         Some(Value::Array(list)) => read_inline_edges(list),
         _ => Edges::default(),
     };
-    let fields =
-        f.iter().filter(|(k, _)| !MESH_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let fields = f.iter().filter(|(k, _)| !MESH_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     Ok(Body { id, name, etag, positions, normals, indices, face_ids, face_owners, edges, fields })
 }
 
 fn read_packed_edges(packed: &Value, bufs: &[Buf]) -> Edges {
     let idx = |k: &str| -> Vec<u32> {
-        packed
-            .get(k)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_u64)
-            .map(|i| i as u32)
-            .collect()
+        packed.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).map(|i| i as u32).collect()
     };
     let curvature = packed
         .get("curvature")
@@ -334,11 +326,7 @@ mod tests {
         b.fields.insert("faceCount".into(), json!(1));
         b.edges = vec![
             Edge { points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], smooth: false, curvature: None },
-            Edge {
-                points: vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]],
-                smooth: true,
-                curvature: Some([0.5, 0.25]),
-            },
+            Edge { points: vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]], smooth: true, curvature: Some([0.5, 0.25]) },
         ];
         WireBody::Full(b)
     }

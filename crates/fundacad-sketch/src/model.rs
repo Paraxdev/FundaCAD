@@ -17,60 +17,18 @@ pub enum Curve {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entity {
-    Line {
-        id: String,
-        x1: f64,
-        y1: f64,
-        x2: f64,
-        y2: f64,
-    },
-    Circle {
-        id: String,
-        x: f64,
-        y: f64,
-        radius: f64,
-    },
+    Line { id: String, x1: f64, y1: f64, x2: f64, y2: f64 },
+    Circle { id: String, x: f64, y: f64, radius: f64 },
     /// `angle` in degrees about the centre, 0 when the document has none.
-    Rectangle {
-        id: String,
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-        angle: f64,
-    },
+    Rectangle { id: String, x: f64, y: f64, width: f64, height: f64, angle: f64 },
     /// Start, end and a point the arc passes through.
-    Arc {
-        id: String,
-        x1: f64,
-        y1: f64,
-        x2: f64,
-        y2: f64,
-        mx: f64,
-        my: f64,
-    },
-    Spline {
-        id: String,
-        points: Vec<V>,
-    },
-    Bspline {
-        id: String,
-        poles: Vec<V>,
-        closed: bool,
-    },
-    Point {
-        id: String,
-        x: f64,
-        y: f64,
-    },
-    Projected {
-        id: String,
-        curve: Curve,
-    },
+    Arc { id: String, x1: f64, y1: f64, x2: f64, y2: f64, mx: f64, my: f64 },
+    Spline { id: String, points: Vec<V> },
+    Bspline { id: String, poles: Vec<V>, closed: bool },
+    Point { id: String, x: f64, y: f64 },
+    Projected { id: String, curve: Curve },
     /// Ellipses, polygons, slots and text never reach the solver.
-    Other {
-        id: String,
-    },
+    Other { id: String },
 }
 
 impl Entity {
@@ -126,11 +84,9 @@ impl Entity {
             }
             Entity::Circle { x, y, .. } | Entity::Point { x, y, .. } => vec![(0, v(*x, *y))],
             Entity::Projected { curve: Curve::Circle { x, y, .. }, .. } => vec![(0, v(*x, *y))],
-            Entity::Rectangle { x, y, width, height, angle, .. } => rect_corners(*x, *y, *width, *height, *angle)
-                .into_iter()
-                .enumerate()
-                .map(|(k, q)| (k as i64, q))
-                .collect(),
+            Entity::Rectangle { x, y, width, height, angle, .. } => {
+                rect_corners(*x, *y, *width, *height, *angle).into_iter().enumerate().map(|(k, q)| (k as i64, q)).collect()
+            }
             Entity::Spline { points, .. } => {
                 let mut out = Vec::new();
                 if let Some(a) = points.first() {
@@ -180,181 +136,37 @@ pub struct OffsetPair {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Constraint {
-    Horizontal {
-        line: String,
-    },
-    Vertical {
-        line: String,
-    },
-    Parallel {
-        l1: String,
-        l2: String,
-    },
-    Perpendicular {
-        l1: String,
-        l2: String,
-    },
-    Equal {
-        l1: String,
-        l2: String,
-    },
-    Distance {
-        line: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    Diameter {
-        circle: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    P2pDistance {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    HDistance {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    VDistance {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    P2lDistance {
-        e: String,
-        p: f64,
-        line: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    RadialGap {
-        inner: String,
-        outer: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    C2cDistance {
-        c1: String,
-        c2: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    C2lDistance {
-        circle: String,
-        line: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    P2cDistance {
-        e: String,
-        p: f64,
-        circle: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    Tangent {
-        line: String,
-        circle: String,
-    },
-    Coincident {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-    },
-    Concentric {
-        c1: String,
-        c2: String,
-    },
-    HorizontalPoints {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-    },
-    VerticalPoints {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-    },
-    Midpoint {
-        e: String,
-        p: f64,
-        line: String,
-    },
-    PointOnCurve {
-        e: String,
-        p: f64,
-        curve: String,
-    },
-    Symmetric {
-        e1: String,
-        p1: f64,
-        e2: String,
-        p2: f64,
-        line: String,
-    },
+    Horizontal { line: String },
+    Vertical { line: String },
+    Parallel { l1: String, l2: String },
+    Perpendicular { l1: String, l2: String },
+    Equal { l1: String, l2: String },
+    Distance { line: String, value: f64, #[serde(default)] driven: bool },
+    Diameter { circle: String, value: f64, #[serde(default)] driven: bool },
+    P2pDistance { e1: String, p1: f64, e2: String, p2: f64, value: f64, #[serde(default)] driven: bool },
+    HDistance { e1: String, p1: f64, e2: String, p2: f64, value: f64, #[serde(default)] driven: bool },
+    VDistance { e1: String, p1: f64, e2: String, p2: f64, value: f64, #[serde(default)] driven: bool },
+    P2lDistance { e: String, p: f64, line: String, value: f64, #[serde(default)] driven: bool },
+    RadialGap { inner: String, outer: String, value: f64, #[serde(default)] driven: bool },
+    C2cDistance { c1: String, c2: String, value: f64, #[serde(default)] driven: bool },
+    C2lDistance { circle: String, line: String, value: f64, #[serde(default)] driven: bool },
+    P2cDistance { e: String, p: f64, circle: String, value: f64, #[serde(default)] driven: bool },
+    Tangent { line: String, circle: String },
+    Coincident { e1: String, p1: f64, e2: String, p2: f64 },
+    Concentric { c1: String, c2: String },
+    HorizontalPoints { e1: String, p1: f64, e2: String, p2: f64 },
+    VerticalPoints { e1: String, p1: f64, e2: String, p2: f64 },
+    Midpoint { e: String, p: f64, line: String },
+    PointOnCurve { e: String, p: f64, curve: String },
+    Symmetric { e1: String, p1: f64, e2: String, p2: f64, line: String },
     /// Degrees. Without `rays` the signed angle from l1 to l2, with them l1 and l2 times rays[0] and rays[1] bound it.
-    Angle {
-        l1: String,
-        l2: String,
-        value: f64,
-        #[serde(default)]
-        rays: Option<[i8; 2]>,
-        #[serde(default)]
-        driven: bool,
-    },
-    Radius {
-        e: String,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
-    Fix {
-        e: String,
-        p: f64,
-    },
-    Collinear {
-        l1: String,
-        l2: String,
-    },
-    EqualRadius {
-        a: String,
-        b: String,
-    },
-    Tangent2 {
-        a: String,
-        b: String,
-    },
-    Offset {
-        pairs: Vec<OffsetPair>,
-        value: f64,
-        #[serde(default)]
-        driven: bool,
-    },
+    Angle { l1: String, l2: String, value: f64, #[serde(default)] rays: Option<[i8; 2]>, #[serde(default)] driven: bool },
+    Radius { e: String, value: f64, #[serde(default)] driven: bool },
+    Fix { e: String, p: f64 },
+    Collinear { l1: String, l2: String },
+    EqualRadius { a: String, b: String },
+    Tangent2 { a: String, b: String },
+    Offset { pairs: Vec<OffsetPair>, value: f64, #[serde(default)] driven: bool },
     /// Kept so the constraint indices, and with them the `k<i>` ids, stay those of the document.
     #[serde(other)]
     Unknown,
@@ -441,7 +253,10 @@ pub(crate) fn resolve_num(n: &Num, params: &dyn Fn(&str) -> Option<f64>) -> f64 
 
 /// Resolves every number, the counterpart of FundaCAD 1's resolveRealEntities. An entity without an id gets `_e<n>`.
 /// A name that is no parameter falls back to its leading number, then 0, as FundaCAD 1's resolveNum did.
-pub fn resolve_entities(entities: &[SketchEntity], params: &dyn Fn(&str) -> Option<f64>) -> Vec<Entity> {
+pub fn resolve_entities(
+    entities: &[SketchEntity],
+    params: &dyn Fn(&str) -> Option<f64>,
+) -> Vec<Entity> {
     let r = |n: &Num| resolve_num(n, params);
     let opt = |n: &Option<Num>| n.as_ref().map_or(0.0, |n| resolve_num(n, params));
     let pts = |ps: &[fundacad_core::schema::sketch::SplinePoint]| -> Vec<V> {
@@ -491,9 +306,7 @@ pub fn resolve_entities(entities: &[SketchEntity], params: &dyn Fn(&str) -> Opti
                             mx: a.mx.get(),
                             my: a.my.get(),
                         },
-                        ProjectedCurve::Poly(p) => {
-                            Curve::Poly(p.pts.iter().map(|[x, y]| v(x.get(), y.get())).collect())
-                        }
+                        ProjectedCurve::Poly(p) => Curve::Poly(p.pts.iter().map(|[x, y]| v(x.get(), y.get())).collect()),
                         _ => return Entity::Other { id },
                     };
                     Entity::Projected { id, curve }
