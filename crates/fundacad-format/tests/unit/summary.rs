@@ -167,3 +167,13 @@ fn a_json_document_past_one_gib_is_not_summarised() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(got.as_deref(), Some("This document is larger than 1024 MiB and was refused."));
 }
+
+#[test]
+fn an_open_document_gives_the_rows_its_file_would() {
+    let doc: serde_json::Value = serde_json::from_str(DOC).unwrap();
+    assert_eq!(summary_of_repo(doc.get("versions")), want("funda"));
+    let none = summary_of_repo(None);
+    assert!(none.versions.is_empty() && none.branches.is_empty());
+    assert_eq!(none.current, "main");
+    assert!(summary_of_repo(Some(&serde_json::json!(5))).versions.is_empty());
+}

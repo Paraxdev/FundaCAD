@@ -14,10 +14,16 @@ mod thumbs_tests;
 #[cfg(test)]
 mod welcome_tests;
 
+#[cfg(test)]
+#[path = "versions_tests.rs"]
+mod versions_tests;
+
 pub mod background;
+mod drawer;
 pub mod folders;
 pub mod list;
 pub mod thumbs;
+pub mod versions;
 pub mod welcome;
 
 use std::collections::HashMap;
@@ -108,6 +114,7 @@ struct State {
     news: bool,
     news_timer: Option<Task<()>>,
     pictures: thumbs::Shown<Arc<Image>>,
+    drawer: Option<drawer::Drawer>,
 }
 
 impl Global for State {}
@@ -133,6 +140,7 @@ pub fn init(cx: &mut App, shown: bool) {
         news: news == welcome::News::Show,
         news_timer: None,
         pictures: Default::default(),
+        drawer: None,
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([
@@ -142,6 +150,8 @@ pub fn init(cx: &mut App, shown: bool) {
     crate::commands::register(cx, "home", Label::Key("home.title"), crate::commands::Group::View, |_, cx| {
         set(cx, !is_shown(cx))
     });
+    #[cfg(feature = "shot")]
+    drawer::register_shots(cx);
 }
 
 pub fn is_shown(cx: &App) -> bool {
@@ -162,6 +172,7 @@ pub fn set(cx: &mut App, shown: bool) {
             s.search = None;
             s.folder = None;
             s.news_timer = None;
+            s.drawer = None;
         }
     }
     cx.refresh_windows();
@@ -199,6 +210,9 @@ fn focus_search(window: &mut Window, cx: &mut App) {
 
 /// Escape clears the search first, a second press closes Home.
 fn back(window: &mut Window, cx: &mut App) {
+    if cx.global::<State>().drawer.is_some() {
+        return drawer::close(cx);
+    }
     let input = cx.global::<State>().search.as_ref().map(|(i, _)| i.clone());
     match input {
         Some(input) if !input.read(cx).value().is_empty() => {
@@ -327,6 +341,11 @@ pub fn opened_line(now: u64, at: u64) -> String {
 pub fn edited_line(now: u64, at: u64) -> String {
     let (kind, when) = ago(now, at);
     tr!("home.card.edited", kind = kind, when = when)
+}
+
+/// How long ago, or the date once it is a week back.
+fn when(now: u64, at: u64) -> String {
+    ago(now, at).1
 }
 
 fn ago(now: u64, at: u64) -> (&'static str, String) {
@@ -491,7 +510,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             .flex()
             .child(backdrop(t))
             .child(side(t, &saved, folder.as_deref()))
-            .child(main),
+            .child(main)
+            .children(drawer::view(t, cx, now)),
     )
 }
 
@@ -876,6 +896,7 @@ fn doc_card(
     let missing = e.missing;
     let path = e.path.clone();
     let menu_path = e.path.clone();
+    let (drawer_path, drawer_name, menu_name) = (e.path.clone(), e.name.clone(), e.name.clone());
     let tip = e.path.display().to_string();
     let when = if missing {
         i18n::t("home.card.missing")
@@ -896,21 +917,57 @@ fn doc_card(
         .child(card_line(t, FS_MICRO).child(when))
         .on_click(move |_, window, cx| open_path(path.clone(), window, cx))
         .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-            crate::overlay::open_menu(window, cx, e.position, doc_menu(menu_path.clone(), in_folder));
+            crate::overlay::open_menu(
+                window,
+                cx,
+                e.position,
+                doc_menu(menu_path.clone(), &menu_name, missing, in_folder),
+            );
             cx.stop_propagation();
         })
+        .when(!missing, |d| {
+            d.relative().group(CARD_GROUP).child(
+                div()
+                    .absolute()
+                    .top(px(S_2))
+                    .right(px(S_2))
+                    .opacity(0.5)
+                    .group_hover(CARD_GROUP, |s| s.opacity(1.))
+                    .child(
+                        icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
+                            .bg(t.float_bg_solid)
+                            .rounded(px(R_MD))
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(i18n::t("home.card.versions"))
+                                    .build(window, cx)
+                            })
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                drawer::show(cx, drawer_path.clone(), drawer_name.clone());
+                            }),
+                    ),
+            )
+        })
 }
+
+const CARD_GROUP: &str = "home-card";
 
 fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     crate::files::open_recent_path(path, window, cx);
 }
 
-fn doc_menu(path: PathBuf, in_folder: bool) -> Vec<crate::overlay::MenuRow> {
+fn doc_menu(path: PathBuf, name: &str, missing: bool, in_folder: bool) -> Vec<crate::overlay::MenuRow> {
     use crate::overlay::{MenuItem, MenuRow};
-    let (open, gone, copied) = (path.clone(), path.clone(), path);
+    let (open, gone, versions, copied) = (path.clone(), path.clone(), path.clone(), path);
     let mut rows = vec![MenuRow::Item(MenuItem::call(i18n::t("home.menu.open"), move |window, cx| {
         open_path(open.clone(), window, cx)
     }))];
+    if !missing {
+        let name = name.to_string();
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("home.menu.versions"), move |_, cx| {
+            drawer::show(cx, versions.clone(), name.clone())
+        })));
+    }
     if !in_folder {
         rows.push(MenuRow::Item(MenuItem::call(i18n::t("home.menu.remove"), move |_, cx| {
             recent::forget(cx, &gone);
