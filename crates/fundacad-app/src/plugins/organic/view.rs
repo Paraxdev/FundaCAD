@@ -776,6 +776,7 @@ impl ViewHook for Nodes {
 
     fn popup(&self, v: &mut Viewport, window: &mut Window, cx: &mut Context<Viewport>) -> Option<AnyElement> {
         let Some(shown) = self.typed_values(v) else {
+            self.typing.borrow_mut().last = None;
             let held = std::mem::take(&mut self.typing.borrow_mut().held);
             let fields = self.typing.borrow().fields.clone();
             if held && fields.is_some_and(|f| f.iter().any(|i| i.focus_handle(cx).is_focused(window))) {
@@ -849,8 +850,8 @@ impl ViewHook for Nodes {
         true
     }
 
-    fn escape(&self, _: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
-        if self.typing.borrow().last.is_none() {
+    fn escape(&self, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        if self.typed_values(v).is_none() {
             return false;
         }
         self.close_typing();
