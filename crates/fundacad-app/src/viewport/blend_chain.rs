@@ -13,12 +13,38 @@ pub(super) fn join_tol(aabb: Option<(Vec3, Vec3)>) -> f32 {
     (1e-5 * diag).max(1e-4)
 }
 
-/// Each end's point and the unit tangent leaving it into the line, taken to the first point apart from the end so a
-/// repeated end point does not zero it.
+/// A tangent off the first chord this far is no arc's, the chord stands.
+const FIT_COS: f32 = 0.5;
+
+/// The unit tangent at the first of `pts` into the line, the tangent of the circle through its first three distinct
+/// points, so a coarsely drawn arc's end is not off by half a segment's turn as its first chord is.
+fn end_tangent(mut pts: impl Iterator<Item = Vec3>) -> Option<Vec3> {
+    let a = pts.next()?;
+    let mut kept: Vec<Vec3> = Vec::with_capacity(2);
+    for p in pts {
+        if p != kept.last().copied().unwrap_or(a) {
+            kept.push(p);
+            if kept.len() == 2 {
+                break;
+            }
+        }
+    }
+    let b = *kept.first()?;
+    let chord = (b - a).normalize_or_zero();
+    let Some(&c) = kept.get(1) else { return Some(chord).filter(|t| *t != Vec3::ZERO) };
+    // The inversion about `a` takes the circle through a, b and c to the line through b' and c', which runs along
+    // the circle's tangent at `a`.
+    let (ab, ac) = (b - a, c - a);
+    let fit = (ab / ab.length_squared() - ac / ac.length_squared()).normalize_or_zero();
+    let t = if fit.is_finite() && fit.dot(chord) >= FIT_COS { fit } else { chord };
+    Some(t).filter(|t| *t != Vec3::ZERO)
+}
+
+/// Each end's point and the unit tangent leaving it into the line, see `end_tangent`.
 fn ends(line: &[Vec3]) -> Option<[(Vec3, Vec3); 2]> {
     let (first, last) = (*line.first()?, *line.last()?);
-    let head = line.iter().map(|p| (*p - first).normalize_or_zero()).find(|t| *t != Vec3::ZERO)?;
-    let tail = line.iter().rev().map(|p| (last - *p).normalize_or_zero()).find(|t| *t != Vec3::ZERO)?;
+    let head = end_tangent(line.iter().copied())?;
+    let tail = -end_tangent(line.iter().rev().copied())?;
     Some([(first, head), (last, tail)])
 }
 
@@ -60,7 +86,8 @@ pub(super) fn tangent_chain(lines: &[Vec<Vec3>], start: usize, tol: f32, smooth:
 }
 
 /// Each member's chain id, recorded when its gesture added it, since the preview rounds the chain away and it could
-/// not be found again on the model shown. A member with none, as a saved blend opened for edit, is its own chain.
+/// not be found again on the model shown. Members with none, as a saved blend opened for edit or entries a rebuild
+/// wrote anew, are chained again from their kept lines by `regroup`, one with no line is its own chain.
 #[derive(Default)]
 pub struct Chains {
     ids: Vec<(Value, u32)>,
@@ -77,6 +104,27 @@ impl Chains {
         self.next += 1;
         self.ids.retain(|(e, _)| !added.contains(e));
         self.ids.extend(added.iter().map(|e| (e.clone(), self.next)));
+    }
+
+    /// The `members` with no chain id whose lines run on into each other tangentially become one chain each. Members
+    /// with an id keep it, a Shift pick of one edge of a chain stays alone.
+    pub fn regroup(&mut self, members: &[(Value, Vec<Vec3>)], tol: f32) {
+        let orphans: Vec<&(Value, Vec<Vec3>)> = members.iter().filter(|(e, _)| self.of(e).is_none()).collect();
+        let lines: Vec<Vec<Vec3>> = orphans.iter().map(|(_, l)| l.clone()).collect();
+        let mut grouped = vec![false; orphans.len()];
+        for i in 0..orphans.len() {
+            if grouped[i] {
+                continue;
+            }
+            let chain = tangent_chain(&lines, i, tol, &[]);
+            for &k in &chain {
+                grouped[k] = true;
+            }
+            if chain.len() > 1 {
+                let added: Vec<Value> = chain.iter().map(|&k| orphans[k].0.clone()).collect();
+                self.join(&added);
+            }
+        }
     }
 
     /// Entry `i` and the other entries of its chain.

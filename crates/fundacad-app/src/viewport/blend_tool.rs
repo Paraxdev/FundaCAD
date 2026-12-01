@@ -69,6 +69,8 @@ impl Ghosts {
                 Some((e.clone(), line, true))
             })
             .collect();
+        let members: Vec<(Value, Vec<Vec3>)> = self.lines.iter().map(|(e, l, _)| (e.clone(), l.clone())).collect();
+        self.chains.regroup(&members, join_tol(scene.aabb()));
     }
 }
 
@@ -220,11 +222,11 @@ impl Viewport {
         self.picking.ghosts = ghosts;
     }
 
-    /// Edge `ei` of scene body `bi` and, unless `single`, its tangent chain, as selectors. Edges that are a member's
-    /// rounding are left out, their selectors would find the member again.
+    /// Edge `ei` of scene body `bi` and, unless `single` or zoomed in on it, its tangent chain, as selectors. Edges
+    /// that are a member's rounding are left out, their selectors would find the member again.
     fn chain_selectors(&self, bi: usize, ei: usize, single: bool) -> Vec<Value> {
         let Some(lines) = self.picking.lines().get(bi) else { return Vec::new() };
-        let picked = match single {
+        let picked = match single || self.zoomed_on_edge(bi, ei) {
             true => vec![ei],
             false => {
                 let smooth = self.scene.bodies.get(bi).map_or(&[][..], |b| &b.source.edges.smooth[..]);
@@ -239,6 +241,36 @@ impl Viewport {
             .filter(|&e| e == ei || reach.is_none_or(|r| rounding_of(&lines[e], &ghosts, r).is_none()))
             .filter_map(|e| self.edge_pick(bi, e)?.selector())
             .collect()
+    }
+
+    /// FC1's beginDrag with its chainSource: `edges` with each one's tangent chain, unless `single` or zoomed in on
+    /// it, for a blend the edge handle starts.
+    pub(super) fn with_chains(&self, edges: &[Value], single: bool) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::new();
+        for e in edges {
+            let found = match resolve(&self.scene, self.picking.lines(), e) {
+                Some(Pick::Edge { body, edge, .. }) => self
+                    .scene
+                    .body_index(&body)
+                    .map(|bi| self.chain_selectors(bi, edge as usize, single))
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            for v in std::iter::once(e.clone()).chain(found) {
+                if !out.contains(&v) {
+                    out.push(v);
+                }
+            }
+        }
+        out
+    }
+
+    /// The cursor left the view, the members it lit go back to their own colour.
+    pub(super) fn blend_left(&mut self, cx: &mut Context<Self>) {
+        if !self.picking.ghosts.hover.is_empty() {
+            self.picking.ghosts.hover.clear();
+            cx.notify();
+        }
     }
 
     /// FC1's beginDrag: a new blend started on selected edges takes each one's tangent chain along, the edge and its

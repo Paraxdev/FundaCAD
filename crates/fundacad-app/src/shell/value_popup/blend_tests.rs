@@ -57,3 +57,24 @@ fn the_prompt_is_fc1s_line_with_the_count_the_field_and_an_off_round_profile() {
     assert_eq!(pick_prompt(&json!({"type": "chamfer"}), &arm).unwrap(), "Click an edge · Esc");
     assert_eq!(prompt_profile(&json!({"type": "chamfer", "profile": 0.5})), None);
 }
+
+#[test]
+fn a_scrub_moves_the_profile_across_its_range_in_260_pixels_shift_four_times_finer() {
+    assert_eq!(fraction_from(0.0), 0.5);
+    assert!((profile_from(1.0) - 0.95).abs() < 1e-9 && (profile_from(0.0) + 0.99).abs() < 1e-9);
+    assert!((profile_from(fraction_from(-0.4)) + 0.4).abs() < 1e-9);
+    assert!((scrub_fraction(0.5, 130.0, false) - 1.0).abs() < 1e-9);
+    assert!((scrub_fraction(0.5, 130.0, true) - 0.625).abs() < 1e-9);
+    assert_eq!(scrub_fraction(0.9, -1000.0, false), 0.0);
+}
+
+#[test]
+fn a_profile_inside_the_detent_snaps_to_the_round_written_as_none() {
+    assert_eq!(profile_value(0.01), Value::Null);
+    assert_eq!(profile_value(-0.5), json!(-0.5));
+    assert_eq!(profile_value(3.0), json!(0.95));
+    assert_eq!(snap_profile(f64::NAN), 0.0);
+    assert_eq!(describe_profile(0.0), "circular");
+    assert_eq!(describe_profile(0.95), "nearly sharp");
+    assert_eq!(describe_profile(-0.5), "flatter");
+}

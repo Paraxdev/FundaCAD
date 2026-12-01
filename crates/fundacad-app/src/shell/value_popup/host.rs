@@ -2,6 +2,7 @@
 //! the same check and undo step as the History inspector, and its switch sets the same option.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use gpui::*;
 use serde_json::Value;
@@ -78,6 +79,17 @@ impl Shell {
         for chip in chip.into_iter().chain(spec::more_chips(ty).iter().copied()) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
+            if chip == ChipSpec::Profile {
+                let (target, popup_id) = (id.clone(), SharedString::from(format!("tool:{id}")));
+                let set: super::profile_chip::SetProfile = Rc::new(move |p, _, cx| {
+                    let target = target.clone();
+                    let _ =
+                        shell.update(cx, |s, cx| s.apply_option(target, "profile", super::blend::profile_value(p), cx));
+                });
+                popup =
+                    popup.chip_wrapped(label, on, super::profile_chip::wrap(popup_id, super::blend::profile(&f), set));
+                continue;
+            }
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
@@ -243,6 +255,10 @@ impl Shell {
             Some(Act::Walked) => true,
             Some(Act::Commit) => {
                 self.popup_commit(true, window, cx);
+                true
+            }
+            Some(Act::Cancel) if super::profile_chip::close() => {
+                cx.notify();
                 true
             }
             Some(Act::Cancel) => {

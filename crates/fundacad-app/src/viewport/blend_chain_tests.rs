@@ -98,3 +98,56 @@ fn a_repeated_end_point_still_gives_its_tangent_and_a_one_point_line_joins_nothi
     assert_eq!(tangent_chain(&lines, 2, 1e-4, &[]), [2]);
     assert_eq!(tangent_chain(&lines, 9, 1e-4, &[]), [9]);
 }
+
+/// An arc of `from` to `to` degrees about the origin, radius 10, drawn in `n` chords.
+fn coarse_arc(from: f32, to: f32, n: usize) -> Vec<Vec3> {
+    (0..=n)
+        .map(|k| (from + (to - from) * k as f32 / n as f32).to_radians())
+        .map(|a| v(10. * a.cos(), 10. * a.sin()))
+        .collect()
+}
+
+#[test]
+fn two_edges_of_a_coarsely_drawn_arc_join_where_their_first_chords_turn_past_ten_degrees() {
+    let lines = vec![coarse_arc(0., 44., 4), coarse_arc(44., 88., 4)];
+    let mut chain = tangent_chain(&lines, 0, 1e-4, &[]);
+    chain.sort();
+    assert_eq!(chain, [0, 1]);
+    let into_line = vec![coarse_arc(0., 44., 4), vec![v(10., 0.), v(10., -20.)]];
+    assert_eq!(tangent_chain(&into_line, 0, 1e-4, &[]).len(), 2, "an arc runs on into its tangent line");
+}
+
+#[test]
+fn a_coarse_arc_meeting_a_line_or_another_arc_at_a_corner_does_not_join() {
+    let tilt = 12f32.to_radians();
+    let line = vec![v(10., 0.), v(10. + 20. * tilt.sin(), -20. * tilt.cos())];
+    assert_eq!(tangent_chain(&[coarse_arc(0., 44., 4), line], 0, 1e-4, &[]), [0]);
+    let turned = |deg: f32| -> Vec<Vec3> {
+        let (s, c) = deg.to_radians().sin_cos();
+        coarse_arc(0., 44., 4).iter().map(|p| v(10. + (p.x - 10.) * c - p.y * s, (p.x - 10.) * s + p.y * c)).collect()
+    };
+    let mut s_curve = tangent_chain(&[coarse_arc(0., 44., 4), turned(180.)], 0, 1e-4, &[]);
+    s_curve.sort();
+    assert_eq!(s_curve, [0, 1]);
+    assert_eq!(tangent_chain(&[coarse_arc(0., 44., 4), turned(195.)], 0, 1e-4, &[]), [0]);
+    let corner = vec![vec![v(0., 0.), v(10., 0.)], vec![v(10., 0.), v(20., 15f32.to_radians().tan() * 10.)]];
+    assert_eq!(tangent_chain(&corner, 0, 1e-4, &[]), [0]);
+}
+
+#[test]
+fn members_with_no_chain_id_chain_again_from_their_lines_and_ones_with_an_id_keep_it() {
+    let e = |x: i32| json!({"kind": "edge", "point": [x, 0, 0]});
+    let members = vec![
+        (e(1), vec![v(0., 0.), v(10., 0.)]),
+        (e(2), vec![v(10., 0.), v(20., 0.)]),
+        (e(3), vec![v(20., 0.), v(20., 10.)]),
+        (e(4), vec![v(20., 10.), v(20., 20.)]),
+    ];
+    let entries: Vec<_> = members.iter().map(|(e, _)| e.clone()).collect();
+    let mut chains = Chains::default();
+    chains.join(&[e(4)]);
+    chains.regroup(&members, 1e-4);
+    assert_eq!(chains.mates(&entries, 0), [e(1), e(2)]);
+    assert_eq!(chains.mates(&entries, 2), [e(3)], "its tangent mate was picked alone, so it stays alone");
+    assert_eq!(chains.mates(&entries, 3), [e(4)]);
+}
