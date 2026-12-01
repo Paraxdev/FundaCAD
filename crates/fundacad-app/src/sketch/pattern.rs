@@ -471,11 +471,41 @@ impl Editor {
                 return None;
             }
             if self.selected.is_empty() {
+                let ids = self.loop_ids_at(raw, tol);
+                if !ids.is_empty() {
+                    self.selected = ids.into_iter().filter(|id| !self.is_projected(id)).collect();
+                }
                 return None;
             }
         }
         self.pattern_start(kind, at);
         None
+    }
+
+    /// sketchMode.ts entitiesAlongLoop: the shapes the smallest closed profile around `p` runs along.
+    pub fn loop_ids_at(&self, p: DVec2, tol: f64) -> Vec<String> {
+        let area =
+            |o: &[DVec2]| o.iter().zip(o.iter().cycle().skip(1)).map(|(a, b)| a.perp_dot(*b)).sum::<f64>().abs() / 2.;
+        let regions = self.regions();
+        let Some(ring) = regions
+            .iter()
+            .filter(|o| o.len() > 2 && super::regions::contains(o, p))
+            .min_by(|a, b| area(a).total_cmp(&area(b)))
+        else {
+            return Vec::new();
+        };
+        // Midpoints, since a corner is as near the one side as the other.
+        let step = (ring.len() / 24).max(1);
+        let mut ids: Vec<String> = Vec::new();
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)).step_by(step) {
+            if let Some(hit) = self.nearest((*a + *b) / 2., tol) {
+                let base = selection::base(&hit).to_string();
+                if !ids.contains(&base) {
+                    ids.push(base);
+                }
+            }
+        }
+        ids
     }
 
     fn is_projected(&self, id: &str) -> bool {
