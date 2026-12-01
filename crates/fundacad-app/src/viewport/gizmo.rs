@@ -4,6 +4,9 @@
 //! plane or face normal for the offset, the angle and the distance.
 
 #[cfg(test)]
+#[path = "gizmo_datum_tests.rs"]
+mod datum_tests;
+#[cfg(test)]
 #[path = "gizmo_tests.rs"]
 mod tests;
 
@@ -13,6 +16,8 @@ pub mod feel;
 mod paint;
 #[path = "gizmo_parts.rs"]
 pub mod parts;
+#[path = "gizmo_typed.rs"]
+pub mod typed;
 
 use glam::{DQuat, DVec3, EulerRot, Vec2, Vec3};
 use gpui::{Context, MouseMoveEvent, Pixels, Point};
@@ -37,11 +42,13 @@ pub enum Kind {
     Split,
     Draft,
     OffsetFace,
+    /// A datum plane's offset along the normal of the plane it is taken from, datumPoseTool.ts's arrow.
+    Datum,
 }
 
 impl Kind {
     pub fn along_normal(self) -> bool {
-        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace)
+        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Datum)
     }
 }
 
@@ -128,6 +135,10 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => (Kind::Split, &["offset"]),
         "draft" => (Kind::Draft, &["angle"]),
         "offsetFace" => (Kind::OffsetFace, &["distance"]),
+        // Only the forms that lay the plane off a reference plane, a datum through edges or points has no offset.
+        "datumPlane" if f.get("through").is_none() && crate::sketch::Plane::from_spec(f.get("plane")?).is_some() => {
+            (Kind::Datum, &["offset"])
+        }
         _ => return None,
     };
     let bound = keys.iter().any(|k| f.get(*k).is_some_and(|v| !v.is_null() && !v.is_number()));
@@ -401,7 +412,7 @@ pub fn draft_angle(delta: f64, lever: f32) -> f64 {
 /// How far along the normal the arrow stands for the feature's value.
 pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
     match kind {
-        Kind::Split => num(f, "offset"),
+        Kind::Split | Kind::Datum => num(f, "offset"),
         Kind::OffsetFace => num(f, "distance"),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
         _ => 0.0,
@@ -422,6 +433,7 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
             }
         }
         Kind::OffsetFace => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
+        Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
         Kind::Draft if lever > 1e-3 => {
             let raw = draft_angle(draft_delta(num(start, "angle"), lever) + travel, lever);
             let by = if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP };
@@ -438,6 +450,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
     let get = |k: &str| f.get(k).unwrap_or(&Value::Null).to_string();
     match kind {
         Kind::Split => format!("{} {} {}", get("plane"), get("bodies"), get("body")),
+        Kind::Datum => get("plane"),
         _ => first_face(f).map_or_else(String::new, Value::to_string),
     }
 }
@@ -445,6 +458,12 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
 fn first_face(f: &Value) -> Option<&Value> {
     let faces = f.get("faces")?;
     faces.as_array().map_or(Some(faces), |a| a.first())
+}
+
+/// A datum plane's reference plane, the arrow's root and its normal.
+pub fn datum_frame(f: &Value) -> Option<(Vec3, Vec3)> {
+    let p = crate::sketch::Plane::from_spec(f.get("plane")?)?;
+    Some((p.origin.as_vec3(), p.n.as_vec3().try_normalize()?))
 }
 
 /// The bodies a split cuts, in the engine's order: `bodies`, then `body`, then the last body.
@@ -527,6 +546,9 @@ impl Viewport {
 
     /// Where a normal arrow starts at the value 0 and which way it points.
     fn normal_frame(&self, kind: Kind, f: &Value) -> Option<(Vec3, Vec3)> {
+        if kind == Kind::Datum {
+            return datum_frame(f);
+        }
         if kind == Kind::Split {
             let (o, n) = split_plane(f)?;
             let (lo, hi) = tools::sources_extent(&split_sources(f), &self.shown_bodies())?;
@@ -782,13 +804,18 @@ impl Viewport {
     /// A factor typed into the card, written as a cube drag writes it: into the scale just before the move, taken out
     /// again once every factor is 1.
     pub fn set_move_factor(&mut self, k: usize, v: f64, cx: &mut Context<Self>) -> Result<(), String> {
+        let mut s = self.move_factors().ok_or("no body move is running")?;
+        s[k] = v.max(parts::MIN_SCALE);
+        self.set_move_factors(s, cx)
+    }
+
+    /// All three factors in one edit, so they undo as one step.
+    pub fn set_move_factors(&mut self, s: [f64; 3], cx: &mut Context<Self>) -> Result<(), String> {
         let from = self.move_factors().ok_or("no body move is running")?;
         let tool = self.tool.as_ref().ok_or("no tool is running")?;
         let doc = self.doc().ok_or("no document is open")?;
         let f = tools::feature(doc, &tool.feature).ok_or("the move is gone")?.clone();
         let r = self.resize_start(&f).ok_or("the move has no bodies to resize")?;
-        let mut s = from;
-        s[k] = v.max(parts::MIN_SCALE);
         if s == from {
             return Ok(());
         }
