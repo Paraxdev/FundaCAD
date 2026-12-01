@@ -216,6 +216,7 @@ pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
 /// The Preferences command and the interface size keys, which FundaCAD 1 held outside the key table.
 pub fn install(cx: &mut App) {
     navigation::apply();
+    crate::viewport::dwell::apply_stored();
     tangent().set();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(cx, "shortcut-help", Label::Command("command.shortcutHelp"), Group::Help, shortcuts::toggle);

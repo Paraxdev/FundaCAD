@@ -9,7 +9,7 @@ mod datums;
 mod demo;
 mod display;
 mod drag;
-mod dwell;
+pub(crate) mod dwell;
 mod edges;
 mod gesture;
 mod gizmo;
