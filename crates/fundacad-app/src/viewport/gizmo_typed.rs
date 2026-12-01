@@ -93,9 +93,10 @@ pub fn sized(factors: [f64; 3], last: Option<Handle>, v: f64) -> Result<[f64; 3]
 }
 
 /// Whether letting go of a drag of `handle` starts MOVE and ANGLE again, as moveTool.ts commits and reopens only a
-/// drag that `wrote` something. The origin only moves the pivot.
-pub fn rebases(handle: Handle, wrote: bool) -> bool {
-    wrote && handle != Handle::Origin
+/// drag that left the document `now` other than it was `pressed`, so one dragged out and back stays cancellable. The
+/// origin only moves the pivot.
+pub fn rebases(handle: Handle, pressed: Option<&Doc>, now: Option<&Doc>) -> bool {
+    pressed.is_some() && pressed != now && handle != Handle::Origin
 }
 
 /// How finish ends a move: OK stays OK, a cancel after an Enter becomes OK with the entered document to put back.

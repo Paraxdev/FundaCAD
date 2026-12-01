@@ -126,8 +126,8 @@ struct Drag {
     /// The step the drag snaps to, as the prompt words it.
     step: Option<String>,
     resize: Option<Resize>,
-    /// The viewport's edit count at the press, so a release knows whether the drag wrote anything.
-    changes: u64,
+    /// A body move's document at the press, so a release knows whether the drag left anything changed.
+    pressed: Option<crate::tools::Doc>,
     /// A ring grabbed nearly edge on, read along its screen tangent.
     edge_on: Option<edge_on::EdgeOn>,
 }
@@ -740,7 +740,7 @@ impl Viewport {
             axis,
             step,
             resize,
-            changes: self.changes,
+            pressed: if kind == Kind::Move { self.doc().cloned() } else { None },
             edge_on: edge_on.map(|(e, _)| e),
         });
         cx.notify();
@@ -755,10 +755,7 @@ impl Viewport {
     pub(super) fn gizmo_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         // A drag outlives its tool when a key ends the tool or swaps the document under a held button, and its next
         // write would land on a document that no longer runs it.
-        let stale = self.gizmo.drag.as_ref().is_some_and(|d| {
-            let id = d.start.get("id").and_then(Value::as_str);
-            self.tool.as_ref().is_none_or(|t| t.arm.is_some() || Some(t.feature.as_str()) != id)
-        });
+        let stale = self.gizmo.drag.as_ref().is_some_and(|d| self.drag_stale(d));
         if stale {
             self.gizmo.drag = None;
             cx.notify();
@@ -816,7 +813,7 @@ impl Viewport {
         let Some(reading) = reading else { return true };
         let Some(drag) = &mut self.gizmo.drag else { return true };
         let angular = matches!(handle, Handle::Ring(_)) || kind == Kind::Circular;
-        drag.travel = if angular { drag.travel + wrap(reading - drag.last) } else { drag.travel + reading - drag.last };
+        drag.travel = edge_on::advance(drag.travel, reading, drag.last, angular && drag.edge_on.is_none());
         drag.last = reading;
         if matches!(handle, Handle::Ring(_)) {
             drag.turned = snap(drag.travel, if fine { 1.0 } else { TURN_STEP });
@@ -965,9 +962,14 @@ impl Viewport {
         cx.notify();
     }
 
+    fn drag_stale(&self, d: &Drag) -> bool {
+        let id = d.start.get("id").and_then(Value::as_str);
+        self.tool.as_ref().is_none_or(|t| t.arm.is_some() || Some(t.feature.as_str()) != id)
+    }
+
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.gizmo.drag.take() else { return };
-        if typed::rebases(drag.handle, drag.changes != self.changes) {
+        if !self.drag_stale(&drag) && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
             self.move_released();
         }
         cx.notify();

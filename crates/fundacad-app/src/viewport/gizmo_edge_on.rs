@@ -39,6 +39,16 @@ pub fn tangent(pivot: Vec2, grab: Vec2, ahead: Vec2, toward_viewer: bool) -> Vec
     }
 }
 
+/// The drag's travel after a `reading`. An angle `wraps` the shortest way round, an edge-on reading runs on past half a
+/// turn, so a fast flick along the tangent must not wrap the wrong way.
+pub fn advance(travel: f64, reading: f64, last: f64, wraps: bool) -> f64 {
+    if wraps {
+        travel + super::wrap(reading - last)
+    } else {
+        travel + reading - last
+    }
+}
+
 impl EdgeOn {
     /// Degrees turned since the press, the drag along the tangent over the ring's radius.
     pub fn degrees(&self, cursor: Vec2) -> Option<f64> {

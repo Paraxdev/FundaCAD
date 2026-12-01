@@ -1,6 +1,6 @@
 use glam::Vec2;
 
-use super::{tangent, EdgeOn};
+use super::{advance, tangent, EdgeOn};
 
 #[test]
 fn a_drag_along_the_tangent_turns_a_radian_per_ring_radius() {
@@ -29,4 +29,10 @@ fn a_tangent_at_the_viewer_reads_a_drag_toward_the_pivot_as_toward_the_viewer() 
 fn a_tangent_of_no_length_reads_nothing() {
     let e = EdgeOn { press: Vec2::ZERO, tangent: Vec2::ZERO, radius_px: 62.0 };
     assert_eq!(e.degrees(Vec2::new(10.0, 0.0)), None);
+}
+
+#[test]
+fn an_edge_on_flick_past_half_a_turn_keeps_its_way_round() {
+    assert_eq!(advance(10.0, 250.0, 20.0, false), 240.0);
+    assert_eq!(advance(10.0, 250.0, 20.0, true), -120.0);
 }
