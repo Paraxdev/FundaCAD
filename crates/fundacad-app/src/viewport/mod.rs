@@ -327,6 +327,7 @@ impl Viewport {
         self.blend_drop();
         self.hover = None;
         self.tool = None;
+        self.move_forget_entered();
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;
         self.picking = Default::default();
@@ -487,6 +488,7 @@ impl Viewport {
         // Undo during a tool cancels it, redo has nothing to bring back yet.
         if self.tool.is_some() {
             if undo {
+                self.move_forget_entered();
                 self.finish(false, cx);
             }
             return;
