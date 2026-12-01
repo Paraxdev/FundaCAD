@@ -44,11 +44,14 @@ pub struct Floor {
     pub centre: [f32; 2],
     pub z: f32,
     pub extent: f32,
+    /// The model's height above the floor.
+    pub height: f32,
 }
 
 impl Floor {
+    /// contactShadow.ts: no further up than the model reaches, so a flat part's top face does not darken its own floor.
     pub fn reach(self) -> f32 {
-        self.extent * REACH
+        self.height.min(self.extent * REACH).max(1e-3)
     }
 }
 
@@ -62,6 +65,7 @@ pub fn floor_of(lo: Vec3, hi: Vec3) -> Option<Floor> {
         centre: [(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5],
         z: lo.z,
         extent: (side * EXTENT_SCALE).max(MIN_EXTENT),
+        height: (hi.z - lo.z).max(0.0),
     })
 }
 
@@ -198,7 +202,7 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
     let floor = bounds.and_then(|(lo, hi)| floor_of(lo, hi));
     let (key_view_proj, texel) = bounds.map_or((Mat4::IDENTITY, 0.0), |(lo, hi)| key_fit(lo, hi, floor, key));
     let contact = floor.map_or(Mat4::IDENTITY, contact_fit);
-    let f = floor.unwrap_or(Floor { centre: [0.0; 2], z: 0.0, extent: 0.0 });
+    let f = floor.unwrap_or(Floor { centre: [0.0; 2], z: 0.0, extent: 0.0, height: 0.0 });
     StudioUniforms {
         key_view_proj: key_view_proj.to_cols_array_2d(),
         contact_view_proj: contact.to_cols_array_2d(),

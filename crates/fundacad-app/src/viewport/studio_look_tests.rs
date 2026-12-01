@@ -14,6 +14,17 @@ fn the_floor_sits_at_the_model_bottom_under_its_footprint() {
 }
 
 #[test]
+fn the_contact_reach_stops_at_the_model_top_as_fundacad_1s_does() {
+    let flat = floor_of(Vec3::new(0.0, 0.0, 1.0), Vec3::new(100.0, 50.0, 3.0)).unwrap();
+    assert_eq!(flat.height, 2.0);
+    assert!(close(flat.reach(), 2.0, 1e-5));
+    let tall = floor_of(Vec3::ZERO, Vec3::new(10.0, 10.0, 100.0)).unwrap();
+    assert!(close(tall.reach(), tall.extent * REACH, 1e-4));
+    let sheet = floor_of(Vec3::ZERO, Vec3::new(10.0, 10.0, 0.0)).unwrap();
+    assert_eq!(sheet.reach(), 1e-3);
+}
+
+#[test]
 fn a_tiny_or_missing_model_gets_fundacad_1s_floor_or_none() {
     let f = floor_of(Vec3::ZERO, Vec3::splat(0.1)).unwrap();
     assert_eq!(f.extent, MIN_EXTENT);
@@ -48,7 +59,7 @@ fn nearer_the_key_reads_shallower_in_its_map() {
 
 #[test]
 fn the_contact_view_looks_up_from_the_floor_to_its_reach() {
-    let f = Floor { centre: [3.0, 4.0], z: 2.0, extent: 10.0 };
+    let f = Floor { centre: [3.0, 4.0], z: 2.0, extent: 10.0, height: 5.0 };
     let m = contact_fit(f);
     let on = m.project_point3(Vec3::new(3.0, 4.0, 2.0));
     let top = m.project_point3(Vec3::new(3.0, 4.0, 2.0 + f.reach()));
