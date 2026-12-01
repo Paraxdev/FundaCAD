@@ -2,6 +2,7 @@
 //! tools, the shapes, dimensions and regions drawn over the model, and each finished shape one undo step.
 
 use glam::{DVec2, Vec2, Vec3};
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
@@ -283,11 +284,12 @@ impl Viewport {
         }
         if let Some(key) = self.dim_at(position) {
             let unit = crate::prefs::units::current();
-            let value = self
-                .sketch
-                .as_ref()
-                .and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
-                .map(|d| annot::typing_text(d.value, d.angle, unit));
+            let dim = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key));
+            // A driven label is measured, it does not open for typing.
+            if dim.as_ref().is_some_and(|d| d.driven) {
+                return true;
+            }
+            let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
             self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
             cx.notify();
             return true;
@@ -796,7 +798,7 @@ impl Viewport {
                     .border_1()
                     .border_color(line)
                     .shadow(t.float_shadow.clone())
-                    .cursor_pointer()
+                    .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .text_size(px(11.))
                     .font_weight(FontWeight(550.))
