@@ -559,6 +559,7 @@
   "field.tip.wallSide": "Innen ist die umschlossene Seite, bei einer offenen Kette die Seite, zu der sie sich krümmt, bei einer Geraden ihre linke Seite wie gezeichnet; bei zwei Seiten liegt Dicke innen und Dicke 2 außen",
   "field.tolerance": "Toleranz",
   "field.topRadius": "Oberer Radius",
+  "field.total": "Gesamt",
   "field.tubeRadius": "Röhrenradius",
   "field.twoSided": "Zweiseitig",
   "field.type": "Typ",

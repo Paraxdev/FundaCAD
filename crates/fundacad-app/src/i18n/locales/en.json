@@ -559,6 +559,7 @@
   "field.tip.wallSide": "Inside is the enclosed side, of an open chain the side it bends toward, of a straight line its left as drawn; two sides puts Thickness inside and Thickness 2 outside",
   "field.tolerance": "Tolerance",
   "field.topRadius": "Top radius",
+  "field.total": "Total",
   "field.tubeRadius": "Tube radius",
   "field.twoSided": "Two sided",
   "field.type": "Type",

@@ -49,6 +49,8 @@ pub enum ChipSpec {
     Continuity,
     /// Move's Copy, on while the move leaves the originals in place.
     Copy,
+    /// Offset Face's Total, a setting of the session the feature never holds.
+    Total,
 }
 
 const fn f(field: &'static str, label: Label, icon: Option<&'static str>) -> FieldSpec {
@@ -112,6 +114,7 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
 pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
     match ty {
         "fillet" => &[ChipSpec::Continuity],
+        "offsetFace" => &[ChipSpec::Total],
         _ => &[],
     }
 }
@@ -144,10 +147,11 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
         ChipSpec::Profile => blend::profile_face(f),
         ChipSpec::Continuity => blend::continuity_face(f),
         ChipSpec::Copy => (i18n::t("field.copy"), ty(f) == "duplicate"),
+        ChipSpec::Total => (i18n::t("field.total"), crate::shell::offset_total::on()),
     }
 }
 
-/// The option field a press of the switch sets and its new value.
+/// The option field a press of the switch sets and its new value. Total sets no field, the host toggles it.
 pub fn chip_press(chip: ChipSpec, f: &Value) -> (&'static str, Value) {
     match chip {
         ChipSpec::Symmetric => ("symmetric", json!(f.get("symmetric").and_then(Value::as_bool) != Some(true))),
@@ -159,6 +163,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> (&'static str, Value) {
         ChipSpec::Profile => ("profile", blend::profile_press(f)),
         ChipSpec::Continuity => ("continuity", blend::continuity_press(f)),
         ChipSpec::Copy => ("copy", json!(ty(f) != "duplicate")),
+        ChipSpec::Total => ("", Value::Null),
     }
 }
 

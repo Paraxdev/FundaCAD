@@ -589,6 +589,12 @@ impl Viewport {
         Some(draft_lever(self.gizmo.pivot, Vec3::from(lo), axis))
     }
 
+    /// The running `feature`'s push arrow root and normal, as taken before its preview built.
+    pub(super) fn push_frame(&self, feature: &str) -> Option<(Vec3, Vec3)> {
+        let ours = self.gizmo.key.strip_prefix(feature).is_some_and(|k| k.starts_with(' '));
+        ours.then_some((self.gizmo.pivot, self.gizmo.normal)).filter(|(_, n)| n.length_squared() > 0.5)
+    }
+
     /// Drops the cached pivot and takes it again from the bodies as they stand, before the tool's feature builds.
     pub(super) fn gizmo_reset(&mut self) {
         self.gizmo = Gizmo::default();

@@ -53,6 +53,7 @@ mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+mod thickness;
 pub mod thumbnail;
 pub mod trace;
 mod undo;

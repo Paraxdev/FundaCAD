@@ -75,7 +75,9 @@ impl Shell {
             }
             popup = popup.field(field);
         }
-        for chip in chip.into_iter().chain(spec::more_chips(ty).iter().copied()) {
+        let measured = v.offset_thickness().is_some();
+        let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
+        for chip in chips.filter(|c| *c != ChipSpec::Total || measured) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
             popup = popup.chip(label, on, move |_, cx| {
@@ -87,6 +89,10 @@ impl Shell {
     }
 
     fn popup_chip(&mut self, chip: ChipSpec, cx: &mut Context<Self>) {
+        if chip == ChipSpec::Total {
+            crate::shell::offset_total::toggle();
+            return cx.notify();
+        }
         let Some(id) = self.tool_feature(cx) else { return };
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;

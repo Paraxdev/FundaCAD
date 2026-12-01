@@ -15,6 +15,8 @@ const IDEA_URL: &str = "https://github.com/Paraxdev/fundacad/issues/new?template
 pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App) {
     #[cfg(feature = "shot")]
     crate::viewport::shot_pick::hold(viewport);
+    #[cfg(feature = "shot")]
+    crate::shell::offset_total::install_shot(cx);
     let f = files.clone();
     register(cx, "new", Label::Command("command.new"), Group::File, move |w, cx| files::new(f.clone(), w, cx));
     let f = files.clone();
