@@ -24,6 +24,7 @@ pub mod motion;
 pub mod navigate;
 mod pick;
 pub mod placing;
+mod popup_spot;
 mod profiles;
 pub mod refimages;
 mod renderer;

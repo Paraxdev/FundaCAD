@@ -27,6 +27,7 @@ mod titlebar;
 mod tool_card;
 pub(crate) mod tool_chrome;
 mod transfer;
+pub(crate) mod value_popup;
 mod view_controls;
 
 use std::collections::HashMap;
@@ -306,6 +307,7 @@ impl Render for Shell {
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
         let status = status::status(t, self.viewport.read(cx).status(), window);
+        let popup = self.popup_card(t, window, cx);
         let prompt =
             tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
         if prompt.is_none() {
@@ -325,8 +327,8 @@ impl Render for Shell {
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                if ev.keystroke.key == "escape" && this.rail_escape(cx) {
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "escape" && this.rail_escape(cx) || this.popup_key(&ev.keystroke, window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -353,6 +355,7 @@ impl Render for Shell {
                             .child(right)
                             .child(status)
                             .children(prompt)
+                            .children(popup)
                             .child(self.params.clone())
                             .children(stress::view(cx))
                             .children(crate::plugins::views(cx))
