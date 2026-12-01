@@ -2,6 +2,9 @@
 //! acts on, offset so the box sits beside it and not over the handle.
 
 #[cfg(test)]
+#[path = "popup_spot_gizmo_tests.rs"]
+mod gizmo_tests;
+#[cfg(test)]
 #[path = "popup_spot_tests.rs"]
 mod tests;
 
@@ -48,13 +51,33 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre));
             Some((at, [24. + CURSOR, 84. + CURSOR]))
         }
+        // moveTool.ts FIELDS_OFFSET_PX, right of the scale cubes so the fields never cover a handle.
+        "move" | "duplicate" => {
+            let kind = gizmo::kind(f)?;
+            let (lo, hi) = tools::sources_extent(f, shown)?;
+            let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+            Some((gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre)), [97. + CURSOR, CURSOR]))
+        }
+        // planeOffsetTool.ts: at the arrow's root, where the plane meets the middle of the bodies it cuts.
+        "split" => {
+            let (o, n) = gizmo::split_plane(f)?;
+            let (lo, hi) = tools::sources_extent(&gizmo::split_sources(f), shown)?;
+            let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+            Some((centre - n * n.dot(centre - o), [CURSOR, CURSOR]))
+        }
+        // datumPoseTool.ts: beside the placed origin, past the rings' reach (DatumRings fieldsAt).
+        "datumPlane" => {
+            let (o, n) = gizmo::datum_frame(f)?;
+            let offset = f.get("offset").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            Some((o + n * offset, [92. + CURSOR, CURSOR]))
+        }
         _ => None,
     }
 }
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply".
-const CLICK_COMMITS: [&str; 7] =
-    ["extrude", "press-pull", "shell", "draft", "offsetFace", "patternLinear", "patternCircular"];
+const CLICK_COMMITS: [&str; 8] =
+    ["extrude", "press-pull", "shell", "draft", "offsetFace", "patternLinear", "patternCircular", "split"];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
 /// for its axis, FC1's "click an edge or face to turn about it".

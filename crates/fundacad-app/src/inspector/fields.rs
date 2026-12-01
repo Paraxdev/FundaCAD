@@ -248,9 +248,10 @@ pub fn write_field(root: &mut Map<String, Value>, path: &str, value: Option<Valu
 }
 
 /// The value a field means while it is left out: a fillet's profile is the plain Round, 0, and the Fillet tool leaves
-/// it out.
+/// it out, as a datum plane leaves out a pose it does not take.
 pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
-    ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset")).then_some(0.)
+    let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
+    ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
 }
 
 /// `INT_FIELDS`: whole-number fields and their minimum.
@@ -302,3 +303,7 @@ pub fn coerce(field: &str, v: f64) -> f64 {
         None => v,
     }
 }
+
+#[cfg(test)]
+#[path = "fields_pose_tests.rs"]
+mod pose_tests;
