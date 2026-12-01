@@ -43,6 +43,7 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
         }
         "press-pull" => first("face").map(|p| (p, [CURSOR, CURSOR])),
         "shell" | "draft" | "offsetFace" => first("faces").map(|p| (p, [CURSOR, CURSOR])),
+        "fillet" | "chamfer" => first("edges").map(|p| (p, [CURSOR, CURSOR])),
         // patternTool.ts: below and right of the gizmo, the arrows are the control.
         "patternLinear" | "patternCircular" => {
             let kind = gizmo::kind(f)?;

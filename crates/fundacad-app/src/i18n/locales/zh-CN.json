@@ -3151,6 +3151,7 @@
   "tool.fillet.paramKind": "{field, select, distance {距离} other {半径}}由参数\"{name}\"驱动，因此在这里无法改为{kind, select, chamfer {倒角} other {圆角}}",
   "tool.fillet.pickEdge": "点击一条边进行{kind, select, chamfer {倒角} other {圆角}} · Ctrl+点击选取整条链 · Shift+点击只选一条 · 或选择一个面",
   "tool.fillet.pickEdgeEsc": "点击一条边 · Esc",
+  "tool.fillet.popup": "{kind}，{n, plural, =1 {1 条边} other {# 条边}} · 拖动或输入{field, select, distance {距离} other {半径}}{profile, select, yes { · 轮廓 {value}} other {}}{param, select, yes { · 设置参数\"{name}\"} other {}} · Tab · Enter · Esc",
   "tool.fillet.rebased": "{way, select, undo {撤销} other {重做}}已从{kind, select, chamfer {倒角} other {圆角}}中移除 {n, plural, =1 {1 条边} other {# 条边}}",
   "tool.fillet.refusedThen": "{reason} · {then} · Esc",
   "tool.fillet.rollingBack": "正在回滚以便编辑…",
