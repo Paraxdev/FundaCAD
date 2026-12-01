@@ -213,13 +213,11 @@ impl StressMesh {
 pub struct StressDraw {
     pub mesh: Arc<StressMesh>,
     pub scale: f32,
-    /// The analysed body's paint, linear, which its section cap takes.
-    pub paint: [f32; 3],
 }
 
 impl PartialEq for StressDraw {
     fn eq(&self, o: &Self) -> bool {
-        Arc::ptr_eq(&self.mesh, &o.mesh) && self.scale == o.scale && self.paint == o.paint
+        Arc::ptr_eq(&self.mesh, &o.mesh) && self.scale == o.scale
     }
 }
 
@@ -332,12 +330,6 @@ impl Viewport {
     }
 
     pub(super) fn stress_draw(&self) -> Option<StressDraw> {
-        let s = self.stress.shown.as_ref()?;
-        let body = self.built.iter().find(|b| b.id == s.body);
-        Some(StressDraw {
-            mesh: s.mesh.clone(),
-            scale: s.pose() as f32,
-            paint: gpu::cap_paint(body.map(|b| b.as_ref())),
-        })
+        self.stress.shown.as_ref().map(|s| StressDraw { mesh: s.mesh.clone(), scale: s.pose() as f32 })
     }
 }

@@ -20,15 +20,10 @@ fn the_overlay_is_capped_only_where_the_plane_runs_through_it() {
 }
 
 #[test]
-fn the_cap_takes_the_bodys_paint_or_the_bodies_grey() {
-    let painted = |c: serde_json::Value| Body {
-        fields: [("partColor".to_string(), c)].into_iter().collect(),
-        ..Default::default()
-    };
-    assert_eq!(cap_paint(None), UNPAINTED);
-    assert_eq!(cap_paint(Some(&Body::default())), UNPAINTED);
-    assert_eq!(cap_paint(Some(&painted("not a colour".into()))), UNPAINTED);
-    let red = cap_paint(Some(&painted("#ff0000".into())));
-    assert_eq!(red, [1., 0., 0.]);
-    assert_eq!(cap_paint(Some(&painted("00ff00".into()))), [0., 1., 0.]);
+fn the_uniform_lays_out_deform_cap_and_the_bodies_grey_as_stress_wgsl_reads_them() {
+    let data = uniform(3., 0.5, [1., 2., 3., 4.]);
+    assert_eq!(std::mem::size_of_val(&data), 48);
+    assert_eq!(&data[..2], &[3., 0.5]);
+    assert_eq!(&data[4..8], &[1., 2., 3., 4.]);
+    assert_eq!(&data[8..11], &UNPAINTED);
 }
