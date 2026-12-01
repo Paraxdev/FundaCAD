@@ -707,11 +707,17 @@ impl Renderer {
         let kept = self.targets.replace(own);
         let frost = std::mem::take(&mut self.frost);
         let scale = std::mem::replace(&mut self.scale, 1.0);
+        // The bodies' selection buffers hold the live fade's `from` levels, which show at a fade of 0, so the picture
+        // writes them from no selection and the live frame writes them back after.
+        let selection = std::mem::take(&mut self.selection);
+        self.selected_stale = true;
+        let overlay = Overlay { selection_revision: self.selected_revision, ..overlay.clone() };
         self.drawn = None;
-        self.render(scene, camera, overlay, None, &[], size);
+        self.render(scene, camera, &overlay, None, &[], size);
         self.targets = kept;
         self.frost = frost;
         self.scale = scale;
+        self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
 

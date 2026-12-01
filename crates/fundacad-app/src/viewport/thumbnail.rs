@@ -52,13 +52,7 @@ impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
-        let overlay = Overlay {
-            look: super::look::Look::of(&self.display),
-            edges: true,
-            // The live selection's revision, so the renderer does not fade it in again on the next frame.
-            selection_revision: self.overlay(0).selection_revision,
-            ..Default::default()
-        };
+        let overlay = Overlay { look: super::look::Look::of(&self.display), edges: true, ..Default::default() };
         let background = self.background;
         self.renderer()?;
         let renderer = self.renderer.as_mut()?;

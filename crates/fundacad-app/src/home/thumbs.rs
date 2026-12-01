@@ -2,6 +2,7 @@
 //! keyed by its path's hash. A picture is served only while the document keeps the edit time and size it had when the
 //! picture was stored, so an outside edit shows the placeholder.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -64,11 +65,16 @@ pub fn encode(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-pub fn put(dir: &Path, path: &Path, jpeg: &[u8]) -> Result<(), String> {
+/// Stores `jpeg` for the document at `path` as it was at `taken`, refused once the document changed since, so a
+/// late picture of an earlier save never lands under a later one's stamp.
+pub fn put(dir: &Path, path: &Path, jpeg: &[u8], taken: Stamp) -> Result<(), String> {
     if jpeg.len() > MAX_BYTES {
         return Err("the preview is too large".into());
     }
     let st = stamp(path).ok_or("the document is not on disk")?;
+    if st != taken {
+        return Err("the document changed after its picture was taken".into());
+    }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let k = key(path);
     let side = Sidecar {
@@ -142,9 +148,67 @@ pub fn prune(dir: &Path, keep: usize) {
 }
 
 /// Reads the picture back from the GPU, encodes and stores it for `path`. Blocks, so it runs off the UI thread.
-pub fn store(path: &Path, picture: Picture) -> Result<(), String> {
+pub fn store(path: &Path, taken: Stamp, picture: Picture) -> Result<(), String> {
     let dir = dir().ok_or("no config folder")?;
     let (w, h) = (picture.width, picture.height);
     let rgba = picture.read().ok_or("the GPU did not return the picture")?;
-    put(&dir, path, &encode(&rgba, w, h)?)
+    put(&dir, path, &encode(&rgba, w, h)?, taken)
+}
+
+/// Whether a card's picture must be read again: none was read, or it was read before the document's last edit.
+pub fn stale_picture(read_at: Option<Option<u64>>, edited_at: Option<u64>) -> bool {
+    read_at != Some(edited_at)
+}
+
+/// The cards' pictures read from the cache, each with the document's edit time it was read at.
+pub struct Shown<P> {
+    read: HashMap<PathBuf, (Option<u64>, Option<P>)>,
+    reading: HashSet<PathBuf>,
+    /// Bumped by each stored picture, a read started before it lands nothing, its result may predate the picture.
+    generation: u64,
+}
+
+impl<P> Default for Shown<P> {
+    fn default() -> Self {
+        Self { read: HashMap::new(), reading: HashSet::new(), generation: 0 }
+    }
+}
+
+impl<P: Clone> Shown<P> {
+    /// The picture each of `docs` (path, edit time, missing) shows now, and the reads to start, to land at the
+    /// returned generation.
+    #[allow(clippy::type_complexity)]
+    pub fn want<'a>(
+        &mut self,
+        docs: impl IntoIterator<Item = (&'a Path, Option<u64>, bool)>,
+    ) -> (Vec<Option<P>>, Vec<(PathBuf, Option<u64>)>, u64) {
+        let mut wanted = Vec::new();
+        let shown = docs
+            .into_iter()
+            .map(|(path, edited_at, missing)| {
+                let had = self.read.get(path);
+                if !missing && stale_picture(had.map(|h| h.0), edited_at) && self.reading.insert(path.to_path_buf()) {
+                    wanted.push((path.to_path_buf(), edited_at));
+                }
+                had.and_then(|h| h.1.clone())
+            })
+            .collect();
+        (shown, wanted, self.generation)
+    }
+
+    pub fn landed(&mut self, generation: u64, read: Vec<(PathBuf, Option<u64>, Option<P>)>) {
+        for (path, at, pic) in read {
+            self.reading.remove(&path);
+            if generation == self.generation {
+                self.read.insert(path, (at, pic));
+            }
+        }
+    }
+
+    /// A picture was stored for `path`, whatever spelling its card has.
+    pub fn stored(&mut self, path: &Path) {
+        let path = spelled(path);
+        self.read.retain(|k, _| spelled(k) != path);
+        self.generation += 1;
+    }
 }

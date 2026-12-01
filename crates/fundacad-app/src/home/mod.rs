@@ -20,7 +20,7 @@ pub mod list;
 pub mod thumbs;
 pub mod welcome;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -107,9 +107,7 @@ struct State {
     /// The What's new card is up this run.
     news: bool,
     news_timer: Option<Task<()>>,
-    /// Each card's picture by the document's edit time it was read at, None for a document with none.
-    pictures: HashMap<PathBuf, (Option<u64>, Option<Arc<Image>>)>,
-    reading: HashSet<PathBuf>,
+    pictures: thumbs::Shown<Arc<Image>>,
 }
 
 impl Global for State {}
@@ -134,8 +132,7 @@ pub fn init(cx: &mut App, shown: bool) {
         welcome_hidden: welcome::closed(),
         news: news == welcome::News::Show,
         news_timer: None,
-        pictures: HashMap::new(),
-        reading: HashSet::new(),
+        pictures: Default::default(),
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([
@@ -259,15 +256,10 @@ fn remove_folder(cx: &mut App, dir: &Path) {
     cx.refresh_windows();
 }
 
-/// Whether a card's picture must be read again: none was read, or it was read before the document's last edit.
-pub fn stale_picture(read_at: Option<Option<u64>>, edited_at: Option<u64>) -> bool {
-    read_at != Some(edited_at)
-}
-
 /// A picture was stored for `path`, its card reads it again.
 pub fn picture_stored(cx: &mut App, path: &Path) {
     if cx.has_global::<State>() {
-        cx.global_mut::<State>().pictures.remove(path);
+        cx.global_mut::<State>().pictures.stored(path);
         cx.refresh_windows();
     }
 }
@@ -275,17 +267,8 @@ pub fn picture_stored(cx: &mut App, path: &Path) {
 /// The cards' pictures as far as they are read, reading the missing ones off the UI thread.
 fn pictures(entries: &[Entry], cx: &mut App) -> Vec<Option<Arc<Image>>> {
     let s = cx.global_mut::<State>();
-    let mut wanted = Vec::new();
-    let shown = entries
-        .iter()
-        .map(|e| {
-            let had = s.pictures.get(&e.path);
-            if !e.missing && stale_picture(had.map(|h| h.0), e.edited_at) && s.reading.insert(e.path.clone()) {
-                wanted.push((e.path.clone(), e.edited_at));
-            }
-            had.and_then(|h| h.1.clone())
-        })
-        .collect();
+    let (shown, wanted, generation) =
+        s.pictures.want(entries.iter().map(|e| (e.path.as_path(), e.edited_at, e.missing)));
     if !wanted.is_empty() {
         cx.spawn(async move |cx| {
             let read = cx
@@ -302,11 +285,7 @@ fn pictures(entries: &[Entry], cx: &mut App) -> Vec<Option<Arc<Image>>> {
                 })
                 .await;
             cx.update(|cx| {
-                let s = cx.global_mut::<State>();
-                for (path, at, pic) in read {
-                    s.reading.remove(&path);
-                    s.pictures.insert(path, (at, pic));
-                }
+                cx.global_mut::<State>().pictures.landed(generation, read);
                 cx.refresh_windows();
             });
         })
