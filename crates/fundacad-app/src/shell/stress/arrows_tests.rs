@@ -91,6 +91,17 @@ fn a_curved_faces_fingerprint_takes_that_face_not_the_one_nearest_its_centroid()
 }
 
 #[test]
+fn a_fingerprint_weighs_its_normal_and_area_by_the_body_size_not_its_distance_from_the_origin() {
+    let mut b = body();
+    for p in b.positions.chunks_exact_mut(3) {
+        p[0] += 1000.;
+    }
+    // Face 1's centre, its area since grown to face 0's: the centre still names face 1 however far out the body is.
+    let fp = json!({"by": "match", "fp": {"centroid": [1002., 2., 5.], "normal": [0., 0., 1.], "area": 100.}});
+    assert_eq!(faces(&b, fp), [1]);
+}
+
+#[test]
 fn the_area_centre_weighs_each_triangle_by_its_area() {
     let b = body();
     let tris = |f: &[u32]| triangles_of(&b, f);

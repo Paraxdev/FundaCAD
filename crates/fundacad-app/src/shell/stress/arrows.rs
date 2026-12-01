@@ -100,6 +100,19 @@ pub fn face_shapes(b: &Body) -> BTreeMap<u32, FaceShape> {
     out
 }
 
+/// The diagonal of the box around the body's vertices, the size the engine's selector tolerances scale with.
+fn diagonal(b: &Body) -> f64 {
+    let (lo, hi) = b.positions.chunks_exact(3).fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {
+        let p = DVec3::new(p[0].into(), p[1].into(), p[2].into());
+        (lo.min(p), hi.max(p))
+    });
+    if lo.cmple(hi).all() {
+        lo.distance(hi)
+    } else {
+        0.
+    }
+}
+
 fn nearest_face(b: &Body, p: DVec3) -> Option<u32> {
     let near = (0..b.indices.len() / 3)
         .filter_map(|t| Some((t, closest_on_triangle(p, triangle(b, t)?).distance_squared(p))))
@@ -132,7 +145,7 @@ pub fn faces_of(b: &Body, shapes: &BTreeMap<u32, FaceShape>, selector: &Value) -
     };
     let normal = v3(fp.and_then(|f| f.get("normal"))).map(DVec3::normalize_or_zero);
     let area = fp.and_then(|f| f.get("area")).and_then(Value::as_f64).filter(|a| a.is_finite() && *a > 0.);
-    let size = shapes.values().map(|s| s.centre.length()).fold(1., f64::max);
+    let size = diagonal(b).max(1.);
     let cost = |s: &FaceShape| {
         let mut cost = s.centre.distance(c);
         if let Some(n) = normal.filter(|_| s.normal.length() > 0.5 * s.area) {
