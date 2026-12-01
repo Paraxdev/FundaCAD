@@ -128,12 +128,15 @@ impl Shell {
             FORMATS.iter().map(|info| {
                 let format = info.format;
                 let enabled = has_sources || !format.is_flat();
-                choice(t, ("export-format", format as usize), info.value.to_uppercase(), s.format == format, enabled)
-                    .when(enabled, |c| {
-                        c.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.edit_export(cx, |d| d.settings.format = format)
-                        }))
-                    })
+                let label = match format {
+                    ExportFormat::ThreeMfProject => tr!("export.format3mfProject"),
+                    _ => info.value.to_uppercase(),
+                };
+                choice(t, ("export-format", format as usize), label, s.format == format, enabled).when(enabled, |c| {
+                    c.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.edit_export(cx, |d| d.settings.format = format)
+                    }))
+                })
             });
         let mut body = div().flex().flex_col().gap(px(8.)).child(row(
             t,
@@ -230,10 +233,10 @@ impl Shell {
         let flat = d.flat().cloned().filter(|_| settings.format.is_flat());
         let path = self.bench.files.read(cx).path().map(Path::to_path_buf);
         let Some(link) = self.viewport.read(cx).session_link(path.as_deref()) else { return };
-        let colors: Option<(Value, Value)> = (settings.format == ExportFormat::Glb)
-            .then(|| self.viewport.read(cx).doc())
-            .flatten()
-            .and_then(|doc| Some((doc.get("palette")?.clone(), doc.get("bodyColors").cloned().unwrap_or(json!({})))));
+        let colors: Option<(Value, Value)> =
+            settings.format.takes_colors().then(|| self.viewport.read(cx).doc()).flatten().and_then(|doc| {
+                Some((doc.get("palette")?.clone(), doc.get("bodyColors").cloned().unwrap_or(json!({}))))
+            });
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
         let name = export_file_name(base, settings.format.ext(), stamp_now());
         let base_name = name.clone();

@@ -79,6 +79,18 @@ pub fn stored_program(text: Option<&str>) -> Option<PathBuf> {
     v.get("slicer_path").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
+/// OrcaSlicer's data folder `slicer.json` names.
+pub fn stored_datadir(text: Option<&str>) -> Option<PathBuf> {
+    let v: Value = serde_json::from_str(text?).ok()?;
+    v.get("orca_datadir").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
+/// Where OrcaSlicer keeps its presets: the stored folder, else OrcaSlicer in the per-user settings folder.
+pub fn datadir(plugin_dir: Option<&Path>, config: Option<&Path>) -> Option<PathBuf> {
+    let text = plugin_dir.and_then(|d| std::fs::read_to_string(d.join(SETTINGS)).ok());
+    stored_datadir(text.as_deref()).or_else(|| config.map(|c| c.join("OrcaSlicer")))
+}
+
 /// The programs to try: the stored one alone, else the install places.
 pub fn programs(plugin_dir: Option<&Path>, dirs: &SystemDirs) -> Vec<PathBuf> {
     let text = plugin_dir.and_then(|d| std::fs::read_to_string(d.join(SETTINGS)).ok());
