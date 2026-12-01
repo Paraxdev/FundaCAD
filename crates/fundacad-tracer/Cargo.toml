@@ -1,0 +1,29 @@
+[package]
+name = "fundacad-tracer"
+version = "0.1.0"
+description = "Native progressive path tracer for the viewport's Path traced mode"
+edition = "2021"
+rust-version = "1.89"
+license = "AGPL-3.0-only"
+publish = false
+
+# wgpu is pinned to the version gpui_wgpu uses in fundacad-app.
+[dependencies]
+wgpu = "=30.0.1"
+futures-executor = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Open Image Denoise is loaded at runtime from a checked download (src/oidn.rs).
+libloading = "0.8"
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1"
+tar = "0.4"
+png = "0.17"
+
+[dev-dependencies]
+# The binding and layout tests read the kernels as wgpu compiles them.
+naga = { version = "=30.0.1", features = ["wgsl-in"] }
+
+# Its own workspace, like fundacad-app, so the engine jobs skip wgpu.
+[workspace]
