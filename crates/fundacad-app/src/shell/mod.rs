@@ -137,6 +137,7 @@ impl Shell {
         view_controls::install(&viewport, cx);
         render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);
+        value_popup::install(&viewport, window, cx);
         radial::install(&viewport, window, cx);
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
