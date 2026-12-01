@@ -143,8 +143,13 @@ impl Camera {
         (self.yaw, self.pitch) = (yaw, pitch);
     }
 
-    fn ortho_now(&self) -> bool {
+    pub(crate) fn ortho_now(&self) -> bool {
         super::display::projection().ortho_for(self)
+    }
+
+    /// World units from the view centre to the top edge when orthographic.
+    pub(crate) fn half_height(&self) -> f32 {
+        self.distance * half_tan()
     }
 
     /// Where `p` lands in a view `size` logical pixels big, None behind the eye.

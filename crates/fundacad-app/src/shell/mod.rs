@@ -32,6 +32,7 @@ mod stress;
 mod timeline;
 mod titlebar;
 mod tool_card;
+pub(crate) use tool_card::start as start_tool;
 pub(crate) mod tool_chrome;
 mod transfer;
 pub(crate) mod value_popup;

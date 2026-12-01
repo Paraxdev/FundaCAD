@@ -1,0 +1,169 @@
+//! FundaCAD 2's scene, camera and look as the tracer takes them, after FundaCAD 1's nativeScene.ts.
+
+use super::rooms::{self, linear};
+use crate::viewport::camera::Camera as ViewCamera;
+use crate::viewport::scene::Body;
+use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
+
+/// FundaCAD 1's render.ts BASE_COLOR and FINISH, the plain body's material.
+pub const BODY_COLOR: u32 = 0x9aa7b4;
+pub const METALNESS: f32 = 0.1;
+pub const ROUGHNESS: f32 = 0.55;
+
+pub const KEY_INTENSITY: f32 = 2.0;
+pub const FILL_INTENSITY: f32 = 0.6;
+pub const SUN_ANGULAR_RADIUS: f32 = 1.0;
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12);
+    v.map(|x| x / n)
+}
+
+pub fn key_direction() -> [f32; 3] {
+    unit([40.0, -60.0, 80.0])
+}
+
+pub fn fill_direction() -> [f32; 3] {
+    unit([-50.0, 40.0, 20.0])
+}
+
+/// A mesh is built once per key, so a body's etag is in it.
+pub fn mesh_key(b: &Body) -> String {
+    format!("{}@{}", b.id, b.etag)
+}
+
+pub fn body_desc(b: &Body) -> BodyDesc {
+    let mut matrix = [0.0; 16];
+    for i in 0..4 {
+        matrix[i * 5] = 1.0;
+    }
+    BodyDesc {
+        id: b.id.clone(),
+        key: mesh_key(b),
+        matrix,
+        visible: true,
+        materials: vec![PageMaterial {
+            color: Some(linear(BODY_COLOR)),
+            metalness: Some(METALNESS),
+            roughness: Some(ROUGHNESS),
+            ..Default::default()
+        }],
+    }
+}
+
+/// The body's triangles, split per triangle with its flat normal where the mesh sent none, as the viewport draws it.
+pub fn mesh_of(b: &Body) -> Mesh {
+    let tris = b.indices.len() / 3;
+    let group = vec![Group { start: 0, count: tris as u32 * 3, slot: 0 }];
+    let at = |v: u32| {
+        let i = v as usize * 3;
+        [b.positions[i], b.positions[i + 1], b.positions[i + 2]]
+    };
+    if let Some(n) = b.normals.as_ref().filter(|n| n.len() == b.positions.len()) {
+        return Mesh {
+            positions: b.positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(),
+            normals: n.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(),
+            indices: b.indices[..tris * 3].to_vec(),
+            groups: group,
+            colors: None,
+        };
+    }
+    let mut positions = Vec::with_capacity(tris * 3);
+    let mut normals = Vec::with_capacity(tris * 3);
+    for tri in b.indices.chunks_exact(3) {
+        let [a, p, q] = [at(tri[0]), at(tri[1]), at(tri[2])];
+        let e1 = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+        let e2 = [q[0] - a[0], q[1] - a[1], q[2] - a[2]];
+        let n = unit([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]);
+        positions.extend([a, p, q]);
+        normals.extend([n; 3]);
+    }
+    Mesh { indices: (0..positions.len() as u32).collect(), positions, normals, groups: group, colors: None }
+}
+
+/// The view as the tracer frames it. An orthographic view starts its rays as far behind the eye as the viewport
+/// draws, so content behind the eye is not cut off.
+pub fn camera_of(cam: &ViewCamera, aspect: f32) -> Camera {
+    let view = cam.view();
+    let up = view.row(1).truncate();
+    let fwd = -view.row(2).truncate();
+    let mut eye = cam.eye();
+    let ortho = cam.ortho_now().then(|| {
+        eye -= fwd * crate::viewport::clip::ortho_ray_back(cam, aspect);
+        Ortho { half_height: cam.half_height() }
+    });
+    Camera {
+        eye: eye.into(),
+        target: (eye + fwd * cam.distance.max(1e-6)).into(),
+        up: up.into(),
+        fov: crate::viewport::camera::fov_y().to_degrees(),
+        ortho,
+        lens: None,
+    }
+}
+
+const START: f32 = 0.8 - 0.04;
+const DESATURATION: f32 = 0.15;
+
+/// FundaCAD 1's composerColor.ts inverseNeutral: the linear colour the Neutral tone map shows as `y`.
+pub fn inverse_neutral(y: [f32; 3]) -> [f32; 3] {
+    let mut pre = y.map(|v| v.max(0.0));
+    let new_peak = pre[0].max(pre[1]).max(pre[2]).min(0.999);
+    if new_peak >= START {
+        let d = 1.0 - START;
+        let peak = d * d / (1.0 - new_peak) - d + START;
+        let g = 1.0 - 1.0 / (DESATURATION * (peak - new_peak) + 1.0);
+        pre = pre.map(|v| (((v.min(new_peak) - new_peak * g) / (1.0 - g)) * peak / new_peak).max(0.0));
+    }
+    let m = pre[0].min(pre[1]).min(pre[2]);
+    let xm = if m < 0.04 { (m / 6.25).sqrt() } else { m + 0.04 };
+    pre.map(|v| v + (xm - m))
+}
+
+/// The viewport background, sRGB, as the linear colour traced misses show.
+pub fn background_of(srgb: [u8; 3]) -> [f32; 3] {
+    inverse_neutral(linear(u32::from_be_bytes([0, srgb[0], srgb[1], srgb[2]])))
+}
+
+/// FundaCAD 1's light rig at `brightness`: key and fill, the hemisphere folded into the environment.
+pub fn look_of(brightness: f32, background: [f32; 3]) -> Look {
+    let light =
+        |direction, k: f32| LightDesc { direction, color: [k * brightness; 3], angular_radius: SUN_ANGULAR_RADIUS };
+    let key = light(key_direction(), KEY_INTENSITY);
+    Look {
+        sky_top: background,
+        sky_bottom: background,
+        env_intensity: brightness,
+        sun_dir: key.direction,
+        sun_color: key.color,
+        exposure: 1.0,
+        lights: Some(Lights::new(&[key, light(fill_direction(), FILL_INTENSITY)])),
+        background: Some(background),
+        environment_behind: false,
+        ground: None,
+        ..Look::default()
+    }
+}
+
+pub const DEFAULT_BLOOM: f32 = 0.4;
+
+/// FundaCAD 1's tracePost.ts: the bloom at `amount`, None when it would show nothing. Bodies carry no emissive
+/// material in FundaCAD 2, so only a threshold under 1 blooms, and never the background.
+pub fn bloom_of(amount: f32, background: [f32; 3], width: u32, height: u32) -> Option<Bloom> {
+    let a = amount.clamp(0.0, 1.0);
+    let threshold = 2.0 - 1.2 * a;
+    if a <= 0.0 || threshold >= 1.0 {
+        return None;
+    }
+    let luma = 0.2126729 * background[0] + 0.7151522 * background[1] + 0.072175 * background[2];
+    Some(Bloom {
+        strength: 0.7 * a * a,
+        radius: 0.3 + 0.3 * a,
+        threshold: threshold.max(luma + 0.05),
+        side: (width.max(height) as f32 / 2.0).round().clamp(1.0, 1920.0) as u32,
+    })
+}
+
+pub fn environment_of(room: rooms::Room) -> fundacad_tracer::Environment {
+    rooms::environment(room)
+}
