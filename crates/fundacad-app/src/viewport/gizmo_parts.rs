@@ -105,13 +105,13 @@ pub fn slid(start: &Value, pivot: Vec3, n: usize, delta: DVec3, step: f64) -> Va
 /// offset and a draft both (faceOffsetTool.ts, draftTool.ts), a split's plane offset only turns (planeOffsetTool.ts).
 pub fn push_tone(kind: Kind, f: &Value) -> (bool, bool) {
     let key = match kind {
-        Kind::Split => "offset",
+        Kind::Split | Kind::Datum => "offset",
         Kind::OffsetFace => "distance",
         Kind::Draft => "angle",
         _ => return (false, false),
     };
     let flip = f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
-    (flip, flip && kind != Kind::Split)
+    (flip, flip && !matches!(kind, Kind::Split | Kind::Datum))
 }
 
 /// gizmoStep.ts snapScaleFactor: the dragged extent lands on whole slide steps, never under one.

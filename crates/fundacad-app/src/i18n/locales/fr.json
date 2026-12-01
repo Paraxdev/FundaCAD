@@ -3157,6 +3157,7 @@
   "tool.fillet.paramKind": "{field, select, distance {La distance} other {Le rayon}} est piloté{field, select, distance {e} other {}} par le paramètre \"{name}\", elle ne peut donc pas devenir {kind, select, chamfer {un chanfrein} other {un congé}} ici",
   "tool.fillet.pickEdge": "Cliquez sur une arête pour {kind, select, chamfer {créer un chanfrein} other {créer un congé}} · Ctrl+clic prend une chaîne · Maj+clic une seule · ou choisissez une face",
   "tool.fillet.pickEdgeEsc": "Cliquez sur une arête · Échap",
+  "tool.fillet.popup": "{kind}, {n, plural, one {# arête} other {# arêtes}} · faites glisser ou saisissez {field, select, distance {une distance} other {un rayon}}{profile, select, yes { · profil {value}} other {}}{param, select, yes { · définit le paramètre \"{name}\"} other {}} · Tab · Entrée · Échap",
   "tool.fillet.rebased": "{way, select, undo {Annuler} other {Rétablir}} a retiré {n, plural, one {# arête} other {# arêtes}} {kind, select, chamfer {du chanfrein} other {du congé}}",
   "tool.fillet.refusedThen": "{reason} · {then} · Échap",
   "tool.fillet.rollingBack": "Retour arrière pour modifier…",

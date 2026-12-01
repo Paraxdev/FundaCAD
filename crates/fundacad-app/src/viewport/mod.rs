@@ -1,5 +1,6 @@
 mod area;
 mod blend;
+pub mod blend_tool;
 mod blur;
 mod camera;
 mod choice;
@@ -18,6 +19,7 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+pub use gizmo::typed::Typed;
 mod ground;
 mod highlight;
 pub mod inertia;
