@@ -39,6 +39,12 @@ mod fundacad {
             .insert(index, WgpuTextureInfo { view, generation });
     }
 
+    pub fn unregister_external_texture(index: u32) {
+        if let Some(map) = TEXTURES.lock().as_mut() {
+            map.remove(&index);
+        }
+    }
+
     pub(crate) fn external_texture(id: AtlasTextureId) -> Option<WgpuTextureInfo> {
         if id.kind != AtlasTextureKind::Polychrome || id.index < EXTERNAL_TEXTURE_BASE {
             return None;
@@ -64,6 +70,6 @@ mod fundacad {
     }
 }
 pub use fundacad::{
-    register_external_texture, shared_context, shared_context_generation, EXTERNAL_TEXTURE_BASE,
+    register_external_texture, shared_context, unregister_external_texture, shared_context_generation, EXTERNAL_TEXTURE_BASE,
 };
 pub(crate) use fundacad::{external_texture, publish_context};

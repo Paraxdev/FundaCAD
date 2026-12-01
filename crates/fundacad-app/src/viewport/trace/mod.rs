@@ -296,14 +296,19 @@ impl Host {
         }
     }
 
-    /// Paints the traced picture over the Realtime one while it is up.
-    pub fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
+    /// Whether the traced picture is up or fading.
+    pub fn shown(&self) -> bool {
+        self.shown.on
+    }
+
+    /// Paints the traced picture over the Realtime one while it is up, returning the opacity it was painted at.
+    pub fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window) -> Option<f32> {
         let now = self.now();
         let opacity = self.shown.opacity(now);
         if !self.shown.on {
-            return;
+            return None;
         }
-        let Some(context) = gpui_wgpu::shared_context() else { return };
+        let context = gpui_wgpu::shared_context()?;
         let generation = gpui_wgpu::shared_context_generation();
         if generation != self.context_generation {
             self.context_generation = generation;
@@ -330,9 +335,9 @@ impl Host {
                 paint(back, opacity, window);
             }
         }
-        if let Some(front) = &self.slots[self.front] {
-            paint(front, opacity * if mix < 1.0 { mix } else { 1.0 }, window);
-        }
+        let front = self.slots[self.front].as_ref()?;
+        paint(front, opacity * if mix < 1.0 { mix } else { 1.0 }, window);
+        Some(opacity)
     }
 
     fn upload(&mut self, context: &gpui_wgpu::WgpuContext, at: usize, f: &Frame) {

@@ -167,6 +167,24 @@ pub struct DatumVertex {
     pub color: [f32; 4],
 }
 
+/// The overlays over the trace sit this far after the main texture index, past the trace's two frames.
+pub const OVER_TRACE: u32 = 3;
+
+/// What one frame's draws read, made once and recorded into each pass.
+struct Prepared {
+    datums: Option<wgpu::Buffer>,
+    sketch_grid: Option<wgpu::Buffer>,
+    triad: [Option<wgpu::Buffer>; 2],
+    pictures: Option<super::refimages::gpu::Prepared>,
+    stress: bool,
+    grid_first: bool,
+    planes_first: bool,
+    planes: u32,
+    order: Vec<usize>,
+    capped: Vec<bool>,
+    glowing: Vec<bool>,
+}
+
 /// Stands for every face of the body in a hover's face slot.
 pub const WHOLE: u32 = u32::MAX;
 
@@ -209,6 +227,7 @@ struct Drawn {
     frost: Vec<Panel>,
     scale: f32,
     tangent: look::Tangent,
+    traced: bool,
 }
 
 /// Draws the scene into a texture on GPUI's device, which GPUI then composites like any element.
@@ -220,6 +239,8 @@ pub struct Renderer {
     /// The bodies blended over what is behind them with no depth written, for x-ray and wireframe.
     see_through_pipeline: wgpu::RenderPipeline,
     glow_pipeline: wgpu::RenderPipeline,
+    /// Bodies filling depth, pushed back, and tinting their highlighted faces, for the overlays over the trace.
+    mark_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     grid_pipeline: wgpu::RenderPipeline,
     count_pipeline: wgpu::RenderPipeline,
@@ -251,6 +272,8 @@ pub struct Renderer {
     blur: Blur,
     frost: Vec<Panel>,
     scale: f32,
+    traced: bool,
+    over_trace: Option<super::over_trace::OverTrace>,
 }
 
 impl Renderer {
@@ -378,6 +401,18 @@ impl Renderer {
             wgpu::ColorWrites::ALL,
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
+        let mark_pipeline = make(
+            "viewport mark",
+            "vs",
+            "fs_mark",
+            &buffers,
+            wgpu::DepthStencilState {
+                bias: wgpu::DepthBiasState { constant: 1, slope_scale: 1.0, clamp: 0.0 },
+                ..depth(true, wgpu::CompareFunction::Less, Default::default())
+            },
+            wgpu::ColorWrites::ALL,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
         // Each clipped triangle over a sample flips its low bit, so the bit ends set where the plane runs inside the
         // body, however many shells it has.
         let count_pipeline = make(
@@ -496,6 +531,7 @@ impl Renderer {
             pipeline,
             see_through_pipeline,
             glow_pipeline,
+            mark_pipeline,
             line_pipeline,
             grid_pipeline,
             count_pipeline,
@@ -524,6 +560,8 @@ impl Renderer {
             blur: Blur::new(&context.device, context.queue.clone(), format),
             frost: Vec::new(),
             scale: 1.0,
+            traced: false,
+            over_trace: None,
         }
     }
 
@@ -707,6 +745,7 @@ impl Renderer {
         let kept = self.targets.replace(own);
         let frost = std::mem::take(&mut self.frost);
         let scale = std::mem::replace(&mut self.scale, 1.0);
+        let traced = std::mem::replace(&mut self.traced, false);
         // The bodies' selection buffers hold the live fade's `from` levels, which show at a fade of 0, so the picture
         // writes them from no selection and the live frame writes them back after.
         let selection = std::mem::take(&mut self.selection);
@@ -717,6 +756,7 @@ impl Renderer {
         self.targets = kept;
         self.frost = frost;
         self.scale = scale;
+        self.traced = traced;
         self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
@@ -763,6 +803,14 @@ impl Renderer {
     /// The colour behind the model, as sRGB bytes.
     pub fn set_background(&mut self, rgb: [u8; 3]) {
         self.background = rgb;
+    }
+
+    /// Whether a traced picture is up, so the overlays are drawn on their own as well for painting over it.
+    pub fn set_traced(&mut self, on: bool) {
+        self.traced = on;
+        if let Some(over) = self.over_trace.as_mut().filter(|_| !on) {
+            over.release();
+        }
     }
 
     /// The panels floating over the view in device pixels from its origin, and the scale they were measured at.
@@ -819,6 +867,7 @@ impl Renderer {
             frost: self.frost.clone(),
             scale: self.scale,
             tangent: look::Tangent::now(),
+            traced: self.traced,
         };
         if self.drawn.as_ref() == Some(&drawn) {
             return self.texture_index;
@@ -921,6 +970,19 @@ impl Renderer {
         } else {
             (0..self.bodies.len()).collect()
         };
+        let frame = Prepared {
+            datums,
+            sketch_grid,
+            triad,
+            pictures,
+            stress,
+            grid_first,
+            planes_first,
+            planes,
+            order,
+            capped,
+            glowing,
+        };
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -940,26 +1002,57 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            if overlay.grid.is_some() && grid_first {
-                pass.set_pipeline(&self.grid_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.draw(0..6, 0..1);
+            self.record(&mut pass, overlay, &frame, false);
+        }
+        if self.traced {
+            self.over_trace(&mut encoder, overlay, &frame, size);
+        }
+        let targets = self.targets.as_ref().expect("targets were just ensured");
+        self.blur.run(&mut encoder, &targets.blur, &targets.resolve, size, &self.frost, self.scale);
+        self.queue.submit(Some(encoder.finish()));
+        self.drawn = Some(drawn);
+        self.texture_index
+    }
+
+    /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
+    /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool) {
+        // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
+        let grid_first = f.grid_first && !over_trace;
+        let planes_first = f.planes_first && !over_trace;
+        if overlay.grid.is_some() && grid_first {
+            pass.set_pipeline(&self.grid_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.draw(0..6, 0..1);
+        }
+        let datum_pipeline = &self.datum_pipelines[usize::from(overlay.datums_on_top)];
+        if let Some(buffer) = f.datums.as_ref().filter(|_| planes_first && f.planes > 0) {
+            pass.set_pipeline(datum_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..f.planes, 0..1);
+        }
+        if let Some((_, group, _)) = &self.body_uniforms {
+            let shaded = if overlay.look.blended() { &self.see_through_pipeline } else { &self.pipeline };
+            let stretched = overlay.stretch.map(|(b, _)| b);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            for &i in &f.order {
+                let body = &self.bodies[i];
+                if body.index_count == 0 {
+                    continue;
+                }
+                pass.set_pipeline(if over_trace && stretched != Some(i) { &self.mark_pipeline } else { shaded });
+                pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
+                pass.set_vertex_buffer(0, body.vertices.slice(..));
+                pass.set_vertex_buffer(1, body.mask.slice(..));
+                pass.set_vertex_buffer(2, body.selected.slice(..));
+                pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..body.index_count, 0, 0..1);
             }
-            let datum_pipeline = &self.datum_pipelines[usize::from(overlay.datums_on_top)];
-            if let Some(buffer) = datums.as_ref().filter(|_| planes_first && planes > 0) {
-                pass.set_pipeline(datum_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..planes, 0..1);
-            }
-            if let Some((_, group, _)) = &self.body_uniforms {
-                pass.set_pipeline(if overlay.look.blended() { &self.see_through_pipeline } else { &self.pipeline });
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                for &i in &order {
+            if f.glowing.contains(&true) {
+                pass.set_pipeline(&self.glow_pipeline);
+                for &i in f.order.iter().filter(|&&i| f.glowing[i]) {
                     let body = &self.bodies[i];
-                    if body.index_count == 0 {
-                        continue;
-                    }
                     pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                     pass.set_vertex_buffer(0, body.vertices.slice(..));
                     pass.set_vertex_buffer(1, body.mask.slice(..));
@@ -967,78 +1060,104 @@ impl Renderer {
                     pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..body.index_count, 0, 0..1);
                 }
-                if glowing.contains(&true) {
-                    pass.set_pipeline(&self.glow_pipeline);
-                    for &i in order.iter().filter(|&&i| glowing[i]) {
-                        let body = &self.bodies[i];
-                        pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-                        pass.set_vertex_buffer(0, body.vertices.slice(..));
-                        pass.set_vertex_buffer(1, body.mask.slice(..));
-                        pass.set_vertex_buffer(2, body.selected.slice(..));
-                        pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..body.index_count, 0, 0..1);
-                    }
+            }
+            if f.capped.contains(&true) && !over_trace {
+                pass.set_stencil_reference(1);
+                for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| f.capped[*i] && b.index_count > 0) {
+                    pass.set_pipeline(&self.count_pipeline);
+                    pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
+                    pass.set_vertex_buffer(0, body.vertices.slice(..));
+                    pass.set_vertex_buffer(1, body.mask.slice(..));
+                    pass.set_vertex_buffer(2, body.selected.slice(..));
+                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..body.index_count, 0, 0..1);
+                    pass.set_pipeline(&self.cap_pipeline);
+                    pass.draw(0..6, 0..1);
                 }
-                if capped.contains(&true) {
-                    pass.set_stencil_reference(1);
-                    for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| capped[*i] && b.index_count > 0) {
-                        pass.set_pipeline(&self.count_pipeline);
-                        pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-                        pass.set_vertex_buffer(0, body.vertices.slice(..));
-                        pass.set_vertex_buffer(1, body.mask.slice(..));
-                        pass.set_vertex_buffer(2, body.selected.slice(..));
-                        pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..body.index_count, 0, 0..1);
-                        pass.set_pipeline(&self.cap_pipeline);
-                        pass.draw(0..6, 0..1);
-                    }
-                }
-            }
-            if stress {
-                self.stress.draw(&mut pass, &self.bind_group);
-            }
-            if overlay.grid.is_some() && !grid_first {
-                pass.set_pipeline(&self.grid_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.draw(0..6, 0..1);
-            }
-            // After the grid, as quads.ts renderOrder -1 over the grid's -2, so an image on XY covers the grid.
-            if let Some(p) = &pictures {
-                self.ref_images.draw(&mut pass, &self.bind_group, p);
-            }
-            if let Some(buffer) = &sketch_grid {
-                pass.set_pipeline(&self.additive_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..overlay.sketch_grid.len() as u32, 0..1);
-            }
-            if overlay.look.wire() || overlay.edges {
-                pass.set_pipeline(&self.line_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                for body in self.bodies.iter().filter(|b| b.edge_count > 0) {
-                    pass.set_vertex_buffer(0, body.edges.slice(..));
-                    pass.draw(0..6, 0..body.edge_count);
-                }
-            }
-            let skip = if planes_first { planes } else { 0 };
-            if let Some(buffer) = datums.as_ref().filter(|_| overlay.datums.len() as u32 > skip) {
-                pass.set_pipeline(datum_pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(skip..overlay.datums.len() as u32, 0..1);
-            }
-            for (i, buffer) in triad.iter().enumerate() {
-                let Some(buffer) = buffer else { continue };
-                pass.set_pipeline(&self.datum_pipelines[1 - i]);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..overlay.triad[i].len() as u32, 0..1);
             }
         }
-        self.blur.run(&mut encoder, &targets.blur, &targets.resolve, size, &self.frost, self.scale);
-        self.queue.submit(Some(encoder.finish()));
-        self.drawn = Some(drawn);
-        self.texture_index
+        if f.stress && !over_trace {
+            self.stress.draw(pass, &self.bind_group);
+        }
+        if overlay.grid.is_some() && !grid_first {
+            pass.set_pipeline(&self.grid_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.draw(0..6, 0..1);
+        }
+        // After the grid, as quads.ts renderOrder -1 over the grid's -2, so an image on XY covers the grid.
+        if let Some(p) = &f.pictures {
+            self.ref_images.draw(pass, &self.bind_group, p);
+        }
+        if let Some(buffer) = f.sketch_grid.as_ref().filter(|_| !over_trace) {
+            pass.set_pipeline(&self.additive_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..overlay.sketch_grid.len() as u32, 0..1);
+        }
+        if overlay.look.wire() || overlay.edges {
+            pass.set_pipeline(&self.line_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            for body in self.bodies.iter().filter(|b| b.edge_count > 0) {
+                pass.set_vertex_buffer(0, body.edges.slice(..));
+                pass.draw(0..6, 0..body.edge_count);
+            }
+        }
+        let skip = if planes_first { f.planes } else { 0 };
+        if let Some(buffer) = f.datums.as_ref().filter(|_| overlay.datums.len() as u32 > skip) {
+            pass.set_pipeline(datum_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(skip..overlay.datums.len() as u32, 0..1);
+        }
+        for (i, buffer) in f.triad.iter().enumerate() {
+            let Some(buffer) = buffer else { continue };
+            pass.set_pipeline(&self.datum_pipelines[1 - i]);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..overlay.triad[i].len() as u32, 0..1);
+        }
+    }
+
+    fn over_trace(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        overlay: &Overlay,
+        f: &Prepared,
+        size: Size<DevicePixels>,
+    ) {
+        let over = self.over_trace.get_or_insert_with(|| super::over_trace::OverTrace::new(&self.device, self.format));
+        let layer =
+            over.targets(&self.device, self.format, SAMPLES, size, self.texture_index + OVER_TRACE).layer.clone();
+        let targets = self.targets.as_ref().expect("targets were just ensured");
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewport over trace"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &layer,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+                }),
+                ..Default::default()
+            });
+            self.record(&mut pass, overlay, f, true);
+        }
+        if let Some(over) = &self.over_trace {
+            over.resolve(encoder);
+        }
+    }
+
+    /// The texture index of the overlays drawn for painting over the trace, while there is a trace.
+    pub fn over_trace_index(&self) -> Option<u32> {
+        self.traced.then_some(self.texture_index + OVER_TRACE)
     }
 }
 

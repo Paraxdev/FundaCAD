@@ -8,6 +8,7 @@ mod pipelines;
 mod upload;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -343,12 +344,39 @@ struct Job {
     rx: mpsc::Receiver<Result<Denoised, String>>,
 }
 
+/// Every adapter of `backends`, from one instance at a time. Note: two
+/// threads making Vulkan instances at once on Windows sometimes get none
+/// back, and the tracer then lands on DX12, whose FXC compiler refuses the
+/// trace kernel. A missing Vulkan is asked for once more for the same reason,
+/// since the app's own renderer makes instances outside this lock.
+fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let once = || {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = backends;
+        let instance = wgpu::Instance::new(desc);
+        futures_executor::block_on(instance.enumerate_adapters(backends))
+    };
+    let vulkan = |a: &[wgpu::Adapter]| a.iter().any(|a| a.get_info().backend == wgpu::Backend::Vulkan);
+    // Set once two tries in a row found no Vulkan, so a machine without it pays for the second instance once.
+    static ABSENT: AtomicBool = AtomicBool::new(false);
+    let adapters = once();
+    if !backends.contains(wgpu::Backends::VULKAN) || ABSENT.load(Ordering::Relaxed) || vulkan(&adapters) {
+        return adapters;
+    }
+    let again = once();
+    if vulkan(&again) {
+        again
+    } else {
+        ABSENT.store(true, Ordering::Relaxed);
+        adapters
+    }
+}
+
 impl Tracer {
     pub fn new(opts: TracerOptions) -> Result<Tracer, Refusal> {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = opts.backends;
-        let instance = wgpu::Instance::new(desc);
-        let mut adapters = futures_executor::block_on(instance.enumerate_adapters(opts.backends));
+        let mut adapters = enumerate(opts.backends);
         let allow_cpu = std::env::var_os("FUNDACAD_TRACER_ALLOW_CPU").is_some();
         let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
         let adapter = adapters.swap_remove(choose(&found, allow_cpu)?);
