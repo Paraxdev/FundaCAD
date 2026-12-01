@@ -10,7 +10,14 @@ fn display(f: impl FnOnce(&mut Display)) -> Look {
 fn realtime_and_path_traced_draw_lit_and_solid() {
     assert_eq!(
         display(|_| {}),
-        Look { shading: Shading::Lit, faces: Faces::Solid, brightness: 1.0, zebra: false, body_colors: false }
+        Look {
+            shading: Shading::Lit,
+            faces: Faces::Solid,
+            brightness: 1.0,
+            zebra: false,
+            body_colors: false,
+            studio: None
+        }
     );
     assert_eq!(display(|d| d.view_mode = ViewMode::Pathtraced).shading, Shading::Lit);
     assert_eq!(display(|_| {}).uniform(), [0.0, 0.0, 0.0, 1.0]);
@@ -77,4 +84,27 @@ fn a_faint_edge_is_its_colour_most_of_the_way_to_grey() {
         assert!(f[i] > idle[i] && f[i] < grey[i]);
     }
     assert_eq!(f[3], 1.0);
+}
+
+#[test]
+fn only_solid_lit_bodies_in_render_take_the_studio_light() {
+    use crate::viewport::studio::{Ground, Workspace};
+    let mut d = Display::default();
+    assert_eq!(Look::of(&d).studio, None);
+    d.workspace = Workspace::Render;
+    d.studio.shadows = true;
+    d.studio.ground = Ground::Shadow;
+    let s = Look::of(&d).studio.expect("render lights the bodies");
+    assert!(s.shadows && s.floor);
+    assert_eq!(s.room, d.trace.room);
+    for off in [
+        |d: &mut Display| d.xray = true,
+        |d: &mut Display| d.wireframe = true,
+        |d: &mut Display| d.zebra = true,
+        |d: &mut Display| d.view_mode = crate::viewport::display::ViewMode::Matcap,
+    ] {
+        let mut e = d.clone();
+        off(&mut e);
+        assert_eq!(Look::of(&e).studio, None);
+    }
 }

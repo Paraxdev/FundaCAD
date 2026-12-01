@@ -17,7 +17,7 @@ fn triangle(normals: bool) -> Body {
 #[test]
 fn a_mesh_is_keyed_by_body_and_etag() {
     let b = triangle(true);
-    let d = body_desc(&b);
+    let d = body_desc(&b, None);
     assert_eq!(d.key, "b1@e7");
     assert_eq!(d.id, "b1");
     assert_eq!(d.xf(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
@@ -68,13 +68,41 @@ fn the_rig_is_key_and_fill_at_the_brightness() {
 }
 
 #[test]
-fn bloom_only_shows_once_its_threshold_is_under_one() {
-    assert!(bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600).is_none());
-    let b = bloom_of(1.0, [0.0; 3], 800, 600).unwrap();
+fn traced_bloom_shows_under_its_threshold_or_on_a_shiny_model() {
+    assert!(bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, false).is_none());
+    assert!(bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, true).is_some(), "bloomWanted takes a bloomable model");
+    assert!(bloom_of(0.0, [0.0; 3], 800, 600, true).is_none());
+    let b = bloom_of(1.0, [0.0; 3], 800, 600, false).unwrap();
     assert!((b.strength - 0.7).abs() < 1e-6);
     assert!((b.threshold - 0.8).abs() < 1e-6);
     assert_eq!(b.side, 400);
-    assert!(bloom_of(1.0, [1.0; 3], 800, 600).unwrap().threshold > 1.0, "the ground never blooms");
+    assert!(bloom_of(1.0, [1.0; 3], 800, 600, false).unwrap().threshold > 1.0, "the ground never blooms");
+}
+
+#[test]
+fn realtime_bloom_runs_at_any_amount_but_only_with_a_glowing_face() {
+    assert!(realtime_bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, false).is_none());
+    assert!(realtime_bloom_of(1.0, [0.0; 3], 800, 600, false).is_none(), "a lit face never blooms on its own");
+    assert!(realtime_bloom_of(0.0, [0.0; 3], 800, 600, true).is_none());
+    let b = realtime_bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, true).unwrap();
+    assert!((b.threshold - (2.0 - 1.2 * DEFAULT_BLOOM)).abs() < 1e-6);
+    assert_eq!(Some(b), bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, true), "both read bloomSettings");
+}
+
+#[test]
+fn a_material_reaches_the_tracer_as_three_would_copy_it() {
+    use crate::viewport::material::{finish_of, STARTER};
+    let lit = finish_of(&STARTER[18].to_json()).unwrap();
+    let m = page_material(Some(&lit));
+    assert_eq!(m.emissive, m.color);
+    assert!((m.emissive_intensity.unwrap() - 0.8 * 4.0).abs() < 1e-6);
+    assert!(!m.no_light);
+    let paint = finish_of(&STARTER[7].to_json()).unwrap();
+    let m = page_material(Some(&paint));
+    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.55), Some(0.38), Some(1.0)));
+    assert_eq!((m.emissive, m.opacity), (None, None));
+    let glass = page_material(finish_of(&STARTER[13].to_json()).as_ref());
+    assert_eq!(glass.opacity, Some(0.25));
 }
 
 #[test]

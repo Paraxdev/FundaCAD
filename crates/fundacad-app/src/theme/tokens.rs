@@ -77,6 +77,9 @@ pub const FLOAT_GAP: f32 = 12.;
 #[allow(dead_code)]
 pub const RAIL_TILE: f32 = 40.;
 
+/// The render dock's row label column, wide enough for "Transmission" on one line.
+pub const DOCK_LABEL_W: f32 = 84.;
+
 /// The smallest hit area of a control (WCAG 2.5.8), and with Settings, Accessibility, Larger click targets.
 pub const HIT_MIN: f32 = 24.;
 pub const HIT_MIN_LARGE: f32 = 32.;

@@ -30,31 +30,105 @@ pub const MIN_BRIGHTNESS: f32 = 0.4;
 pub const MAX_BRIGHTNESS: f32 = 2.0;
 pub const BRIGHTNESS_STEP: f32 = 0.05;
 
+/// renderPrefs.ts Ground: what the model stands on in Render, nothing or a shadow catcher.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ground {
+    #[default]
+    None,
+    Shadow,
+}
+
+impl Ground {
+    pub const ALL: [Ground; 2] = [Ground::None, Ground::Shadow];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Ground::None => "none",
+            Ground::Shadow => "shadow",
+        }
+    }
+}
+
+/// keyLight.ts DEFAULT_KEY, keyAngles([40, -60, 80]): over the viewer's right shoulder.
+pub const DEFAULT_KEY_AZIMUTH: f32 = -56.309933;
+pub const DEFAULT_KEY_ELEVATION: f32 = 47.969_67;
+
+/// keyLight.ts keyDirection: the unit vector from the model toward the light, Z up.
+pub fn key_direction(azimuth: f32, elevation: f32) -> [f32; 3] {
+    let (a, e) = (azimuth.to_radians(), elevation.to_radians());
+    [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Studio {
     /// How strongly the environment lights the model, 1 as built.
     pub brightness: f32,
+    /// Real cast shadows from the key light, off as FundaCAD 1 ships.
+    pub shadows: bool,
+    /// renderPrefs.ts groundRender.
+    pub ground: Ground,
+    pub key_azimuth: f32,
+    pub key_elevation: f32,
 }
 
 impl Default for Studio {
     fn default() -> Self {
-        Self { brightness: 1.0 }
+        Self {
+            brightness: 1.0,
+            shadows: false,
+            ground: Ground::None,
+            key_azimuth: DEFAULT_KEY_AZIMUTH,
+            key_elevation: DEFAULT_KEY_ELEVATION,
+        }
     }
 }
 
 const BRIGHTNESS_KEY: &str = "brightness";
+const SHADOWS_KEY: &str = "shadows";
+const GROUND_KEY: &str = "groundRender";
+const AZIMUTH_KEY: &str = "keyAzimuth";
+const ELEVATION_KEY: &str = "keyElevation";
 
 /// A stored brightness held to the range, the default when it is not a number.
 pub fn as_brightness(v: Option<f64>) -> f32 {
     v.filter(|v| v.is_finite()).map_or(1.0, |v| (v as f32).clamp(MIN_BRIGHTNESS, MAX_BRIGHTNESS))
 }
 
+/// Stored key angles, the default pair when either is not a number.
+pub fn as_key(azimuth: Option<f64>, elevation: Option<f64>) -> (f32, f32) {
+    match (azimuth.filter(|v| v.is_finite()), elevation.filter(|v| v.is_finite())) {
+        (Some(a), Some(e)) => (a as f32, (e as f32).clamp(-90.0, 90.0)),
+        _ => (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION),
+    }
+}
+
 impl Studio {
     pub fn load() -> Self {
-        Self { brightness: as_brightness(settings::read(BRIGHTNESS_KEY)) }
+        let (key_azimuth, key_elevation) = as_key(settings::read(AZIMUTH_KEY), settings::read(ELEVATION_KEY));
+        Self {
+            brightness: as_brightness(settings::read(BRIGHTNESS_KEY)),
+            shadows: settings::read(SHADOWS_KEY).unwrap_or(false),
+            ground: settings::read(GROUND_KEY).unwrap_or_default(),
+            key_azimuth,
+            key_elevation,
+        }
     }
 
     pub fn save(&self) {
         settings::write(BRIGHTNESS_KEY, &self.brightness);
+        settings::write(SHADOWS_KEY, &self.shadows);
+        settings::write(GROUND_KEY, &self.ground);
+        settings::write(AZIMUTH_KEY, &self.key_azimuth);
+        settings::write(ELEVATION_KEY, &self.key_elevation);
+    }
+
+    pub fn key(&self) -> [f32; 3] {
+        key_direction(self.key_azimuth, self.key_elevation)
+    }
+
+    pub fn key_is_default(&self) -> bool {
+        (self.key_azimuth - DEFAULT_KEY_AZIMUTH).abs() < 1e-3
+            && (self.key_elevation - DEFAULT_KEY_ELEVATION).abs() < 1e-3
     }
 }

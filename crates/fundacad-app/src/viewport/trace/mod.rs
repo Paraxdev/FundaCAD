@@ -51,6 +51,8 @@ pub struct View<'a> {
     /// Device pixels.
     pub size: Size<DevicePixels>,
     pub scale: f32,
+    /// Each scene body's finish, in scene order.
+    pub materials: Vec<Option<crate::viewport::material::Finish>>,
 }
 
 struct Slot {
@@ -64,6 +66,7 @@ struct Slot {
 #[derive(Default)]
 struct Sent {
     revision: Option<u64>,
+    materials: Option<Vec<Option<crate::viewport::material::Finish>>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
     room: Option<rooms::Room>,
@@ -258,9 +261,13 @@ impl Host {
         let w = worker();
         let mut out = Vec::new();
         let mut changed = false;
-        if self.sent.revision != Some(v.scene.revision) {
+        if self.sent.revision != Some(v.scene.revision) || self.sent.materials.as_ref() != Some(&v.materials) {
             self.sent.revision = Some(v.scene.revision);
-            out.push(Cmd::Bodies(v.scene.bodies.iter().map(|b| b.source.clone()).collect()));
+            self.sent.materials = Some(v.materials.clone());
+            let finish = |i: usize| v.materials.get(i).copied().flatten();
+            out.push(Cmd::Bodies(
+                v.scene.bodies.iter().enumerate().map(|(i, b)| (b.source.clone(), finish(i))).collect(),
+            ));
             changed = true;
         }
         if self.sent.size != Some(size) {
@@ -295,7 +302,8 @@ impl Host {
         // FundaCAD 1 sizes the bloom from its canvas, which is at most one pixel per CSS pixel.
         let per_css = 1.0 / v.scale.max(1.0);
         let (bw, bh) = ((v.size.width.0 as f32 * per_css) as u32, (v.size.height.0 as f32 * per_css) as u32);
-        let bloom = feed::bloom_of(v.prefs.bloom, background, bw.max(1), bh.max(1));
+        let bloomable = v.materials.iter().flatten().any(crate::viewport::material::is_shiny);
+        let bloom = feed::bloom_of(v.prefs.bloom, background, bw.max(1), bh.max(1), bloomable);
         if self.sent.bloom != Some(bloom) {
             self.sent.bloom = Some(bloom);
             out.push(Cmd::Bloom(bloom));

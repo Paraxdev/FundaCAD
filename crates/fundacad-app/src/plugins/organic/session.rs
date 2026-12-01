@@ -181,6 +181,25 @@ pub fn axis_param(origin: DVec3, dir: DVec3, p: DVec3, axis: DVec3) -> Option<f6
     Some((ab * w.dot(b) - w.dot(a)) / den)
 }
 
+/// manipulator.ts axisDragDistance's limit: an axis nearer the line of sight than this has too little screen length
+/// to aim along, its arrow and cube collapse onto the centre.
+pub const FACING_DOT: f64 = 0.95;
+/// ring_angle's limit: a ring seen nearer edge on than this turns by any angle a pixel.
+pub const EDGE_ON_DOT: f64 = 0.05;
+
+/// Which of the node's `axes` an arrow and a cube can be grabbed along, seen along `sight`: not those pointing at
+/// the eye.
+pub fn aimable(axes: [DVec3; 3], sight: DVec3) -> [bool; 3] {
+    let s = sight.normalize_or_zero();
+    axes.map(|a| a.normalize_or_zero().dot(s).abs() <= FACING_DOT)
+}
+
+/// Which of the rings about the node's `axes` can be grabbed, seen along `sight`: not those seen edge on.
+pub fn turnable(axes: [DVec3; 3], sight: DVec3) -> [bool; 3] {
+    let s = sight.normalize_or_zero();
+    axes.map(|a| a.normalize_or_zero().dot(s).abs() >= EDGE_ON_DOT)
+}
+
 /// FC1's placeAt past a surface: the picked node's level when the view looks down on it at all, else the upright
 /// plane facing the view through it; with none picked the ground when the view sees it, else the plane facing the
 /// view through its target. As (normal, point).

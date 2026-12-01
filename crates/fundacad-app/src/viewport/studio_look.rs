@@ -1,0 +1,218 @@
+//! The Render workspace's realtime light, after FundaCAD 1's lightRig.ts and contactShadow.ts: the chosen room's
+//! light on the bodies, the key light's cast shadow and the shadow catcher floor under the model.
+
+#[cfg(test)]
+#[path = "studio_look_tests.rs"]
+mod tests;
+
+use glam::{Mat4, Vec3};
+use std::sync::OnceLock;
+
+use super::trace::rooms::{self, Room};
+
+/// lightRig.ts KEY_INTENSITY and FILL_INTENSITY at brightness 1, white as FundaCAD 1 has them in every room.
+pub const KEY_INTENSITY: f32 = 2.0;
+pub const FILL_INTENSITY: f32 = 0.6;
+/// lightRig.ts FILL_DIRECTION before it is made a unit vector.
+pub const FILL_DIRECTION: [f32; 3] = [-50.0, 40.0, 20.0];
+/// scene.ts key.shadow.mapSize.
+pub const KEY_MAP: u32 = 2048;
+/// The contact bake's side; FundaCAD 1 bakes 512 and blurs it, the floor's wide taps stand in for the blur.
+pub const CONTACT_MAP: u32 = 256;
+/// contactShadow.ts EXTENT_SCALE, MIN_EXTENT, REACH, DARKNESS and KEY_SHADOW_OPACITY.
+pub const EXTENT_SCALE: f32 = 1.6;
+pub const MIN_EXTENT: f32 = 1.0;
+pub const REACH: f32 = 0.3;
+pub const DARKNESS: f32 = 0.65;
+pub const KEY_SHADOW_OPACITY: f32 = 0.3;
+/// How far the floor's contact taps reach, in contact texels.
+const CONTACT_BLUR_TEXELS: f32 = 8.0;
+
+/// What the Render workspace's lit look adds to a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StudioLook {
+    pub room: Room,
+    /// Toward the key light.
+    pub key: [f32; 3],
+    pub shadows: bool,
+    pub floor: bool,
+    /// renderPrefs.ts bloom, the slider's 0 to 1.
+    pub bloom: f32,
+}
+
+/// contactShadow.ts CatcherPlane: a square under the model's footprint, on its lowest point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Floor {
+    pub centre: [f32; 2],
+    pub z: f32,
+    pub extent: f32,
+    /// The model's height above the floor.
+    pub height: f32,
+}
+
+impl Floor {
+    /// contactShadow.ts: no further up than the model reaches, so a flat part's top face does not darken its own floor.
+    pub fn reach(self) -> f32 {
+        self.height.min(self.extent * REACH).max(1e-3)
+    }
+}
+
+/// contactShadow.ts catcherPlane for the model box `lo` to `hi`, None with no model.
+pub fn floor_of(lo: Vec3, hi: Vec3) -> Option<Floor> {
+    if !(lo.is_finite() && hi.is_finite()) || lo.cmpgt(hi).any() {
+        return None;
+    }
+    let side = (hi.x - lo.x).max(hi.y - lo.y);
+    Some(Floor {
+        centre: [(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5],
+        z: lo.z,
+        extent: (side * EXTENT_SCALE).max(MIN_EXTENT),
+        height: (hi.z - lo.z).max(0.0),
+    })
+}
+
+fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
+    std::array::from_fn(|i| {
+        Vec3::new(
+            if i & 1 == 0 { lo.x } else { hi.x },
+            if i & 2 == 0 { lo.y } else { hi.y },
+            if i & 4 == 0 { lo.z } else { hi.z },
+        )
+    })
+}
+
+/// The key light's orthographic view, fitted round the model box and the floor so neither is clipped and a small
+/// part still gets a crisp shadow, as scene.ts frameKeyShadow. Also the world size of one shadow texel.
+pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32) {
+    let dir = toward.try_normalize().unwrap_or(Vec3::Z);
+    let mut points = corners(lo, hi).to_vec();
+    if let Some(f) = floor {
+        let h = f.extent * 0.5;
+        let (lo, hi) =
+            (Vec3::new(f.centre[0] - h, f.centre[1] - h, f.z), Vec3::new(f.centre[0] + h, f.centre[1] + h, f.z));
+        points.extend_from_slice(&corners(lo, hi)[..4]);
+    }
+    let centre = (lo + hi) * 0.5;
+    let radius = points.iter().map(|p| p.distance(centre)).fold(1e-3, f32::max);
+    let up = if dir.z.abs() > 0.99 { Vec3::Y } else { Vec3::Z };
+    let view = Mat4::look_at_rh(centre + dir * radius * 2.0, centre, up);
+    let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for p in &points {
+        let v = view.transform_point3(*p);
+        min = min.min(v);
+        max = max.max(v);
+    }
+    let pad = radius * 0.02;
+    let (near, far) = (-max.z - pad * 2.0, -min.z + pad * 2.0);
+    let projection = Mat4::orthographic_rh(min.x - pad, max.x + pad, min.y - pad, max.y + pad, near, far);
+    let side = (max.x - min.x).max(max.y - min.y) + pad * 2.0;
+    (projection * view, side / KEY_MAP as f32)
+}
+
+/// The contact bake's view: from the floor looking up, as far as the reach.
+pub fn contact_fit(f: Floor) -> Mat4 {
+    let h = f.extent * 0.5;
+    let lift = f.extent * 1e-3;
+    let eye = Vec3::new(f.centre[0], f.centre[1], f.z - lift);
+    let view = Mat4::look_at_rh(eye, eye + Vec3::Z, Vec3::Y);
+    Mat4::orthographic_rh(-h, h, -h, h, 0.0, f.reach() + lift) * view
+}
+
+/// The nine real spherical harmonic basis functions at a unit direction.
+pub fn sh_basis(d: Vec3) -> [f32; 9] {
+    let (x, y, z) = (d.x, d.y, d.z);
+    [
+        0.282_095,
+        0.488_603 * y,
+        0.488_603 * z,
+        0.488_603 * x,
+        1.092_548 * x * y,
+        1.092_548 * y * z,
+        0.315_392 * (3.0 * z * z - 1.0),
+        1.092_548 * x * z,
+        0.546_274 * (x * x - y * y),
+    ]
+}
+
+/// The mean radiance over the hemisphere round a normal, cosine weighted, as nine coefficients: three's diffuse
+/// image light, irradiance times the Lambert 1/pi, for a radiance given along each world direction.
+pub fn irradiance_sh(radiance: impl Fn(Vec3) -> [f32; 3]) -> [[f32; 3]; 9] {
+    const COLS: usize = 64;
+    const ROWS: usize = 32;
+    let mut sh = [[0.0f32; 3]; 9];
+    let (dt, dp) = (std::f32::consts::PI / ROWS as f32, std::f32::consts::TAU / COLS as f32);
+    for r in 0..ROWS {
+        let theta = (r as f32 + 0.5) * dt;
+        let weight = theta.sin() * dt * dp;
+        for c in 0..COLS {
+            let phi = (c as f32 + 0.5) * dp;
+            let d = Vec3::new(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos());
+            let l = radiance(d);
+            for (k, y) in sh_basis(d).into_iter().enumerate() {
+                for i in 0..3 {
+                    sh[k][i] += l[i] * y * weight;
+                }
+            }
+        }
+    }
+    // The cosine lobe's bands, pi, 2pi/3 and pi/4, over pi.
+    let band = [1.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 0.25, 0.25, 0.25, 0.25, 0.25];
+    for (k, b) in band.into_iter().enumerate() {
+        sh[k] = sh[k].map(|v| v * b);
+    }
+    sh
+}
+
+#[cfg(test)]
+pub fn eval_sh(sh: &[[f32; 3]; 9], d: Vec3) -> [f32; 3] {
+    let y = sh_basis(d);
+    [0, 1, 2].map(|i| (0..9).map(|k| sh[k][i] * y[k]).sum())
+}
+
+/// A room's diffuse light, the same radiance the tracer reflects, worked out once per room.
+pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
+    static ROOMS: OnceLock<Vec<[[f32; 3]; 9]>> = OnceLock::new();
+    let all =
+        ROOMS.get_or_init(|| Room::ALL.iter().map(|r| irradiance_sh(|d| rooms::radiance(*r, d.into()))).collect());
+    let at = Room::ALL.iter().position(|r| *r == room).unwrap_or(0);
+    &all[at]
+}
+
+/// studio.wgsl's Studio uniform.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct StudioUniforms {
+    pub key_view_proj: [[f32; 4]; 4],
+    pub contact_view_proj: [[f32; 4]; 4],
+    pub sh: [[f32; 4]; 9],
+    /// xyz toward the key, w its intensity.
+    pub key: [f32; 4],
+    pub fill: [f32; 4],
+    /// The floor's middle, height and half side.
+    pub floor: [f32; 4],
+    /// x 1 with cast shadows, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
+    pub params: [f32; 4],
+    /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY, z the bloom's threshold.
+    pub catcher: [f32; 4],
+}
+
+/// Everything the studio pipelines read, for the model box `lo` to `hi`.
+pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniforms {
+    let sh = room_sh(look.room).map(|[r, g, b]| [r, g, b, 0.0]);
+    let fill = Vec3::from(FILL_DIRECTION).normalize();
+    let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
+    let floor = bounds.and_then(|(lo, hi)| floor_of(lo, hi));
+    let (key_view_proj, texel) = bounds.map_or((Mat4::IDENTITY, 0.0), |(lo, hi)| key_fit(lo, hi, floor, key));
+    let contact = floor.map_or(Mat4::IDENTITY, contact_fit);
+    let f = floor.unwrap_or(Floor { centre: [0.0; 2], z: 0.0, extent: 0.0, height: 0.0 });
+    StudioUniforms {
+        key_view_proj: key_view_proj.to_cols_array_2d(),
+        contact_view_proj: contact.to_cols_array_2d(),
+        sh,
+        key: key.extend(KEY_INTENSITY).into(),
+        fill: fill.extend(FILL_INTENSITY).into(),
+        floor: [f.centre[0], f.centre[1], f.z, f.extent * 0.5],
+        params: [f32::from(u8::from(look.shadows)), texel, CONTACT_BLUR_TEXELS / CONTACT_MAP as f32, f.reach()],
+        catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, 0.0],
+    }
+}

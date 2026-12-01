@@ -6,7 +6,7 @@ mod mesh;
 pub mod transfer;
 mod worker;
 
-pub use doc::set_param;
+pub use doc::{builds_same, set_param};
 pub use mesh::{Body, Edges, Mesh, Timing};
 pub use worker::WorkerCommand;
 

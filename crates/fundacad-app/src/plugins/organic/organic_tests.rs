@@ -232,7 +232,7 @@ fn every_node_gets_nine_rows_with_the_geometrys_rules() {
 #[test]
 fn an_arrow_is_hit_along_its_shaft_but_not_at_the_dot() {
     use super::view::arrow_at;
-    let arrows = [(Vec2::ZERO, Vec2::new(50., 0.)), (Vec2::ZERO, Vec2::new(0., -50.))];
+    let arrows = [Some((Vec2::ZERO, Vec2::new(50., 0.))), Some((Vec2::ZERO, Vec2::new(0., -50.))), None];
     assert_eq!(arrow_at(&arrows, Vec2::new(30., 3.)), Some(0));
     assert_eq!(arrow_at(&arrows, Vec2::new(2., -40.)), Some(1));
     assert_eq!(arrow_at(&arrows, Vec2::new(2., 1.)), None);
@@ -266,7 +266,7 @@ fn a_ring_or_cube_is_hit_near_its_line_or_square() {
     assert_eq!(ring_at(&rings, Vec2::new(41., 0.)), Some(0));
     assert_eq!(ring_at(&rings, Vec2::new(0., -79.)), Some(1));
     assert_eq!(ring_at(&rings, Vec2::new(60., 0.)), None);
-    let cubes = [Vec2::new(70., 0.), Vec2::new(0., -70.)];
+    let cubes = [Some(Vec2::new(70., 0.)), Some(Vec2::new(0., -70.)), None];
     assert_eq!(cube_at(&cubes, Vec2::new(73., 2.)), Some(0));
     assert_eq!(cube_at(&cubes, Vec2::new(40., 40.)), None);
 }
@@ -290,7 +290,7 @@ fn a_reopened_body_writes_back_to_the_same_step_once() {
     let mut f = tools::feature(&now, "f2").unwrap().as_object().cloned().unwrap();
     let start = node(&f, "n2").cloned().unwrap();
     scale_node(&mut f, "n2", &start, 0, 2.);
-    turn_node(&mut f, "n2", &start, 2, std::f64::consts::FRAC_PI_2);
+    assert!(turn_node(&mut f, "n2", &start, 2, std::f64::consts::FRAC_PI_2, &Default::default()));
     tools::replace(&mut now, "f2", Value::Object(f)).unwrap();
     let (before, label) = run.finish(&mut now, true).unwrap().unwrap();
     assert_eq!(before, doc);
@@ -319,4 +319,16 @@ fn only_a_node_body_with_no_node_waits_for_its_first_input() {
     assert!(super::waiting(&obj(json!({"type": super::TYPE, "nodes": []}))));
     assert!(!super::waiting(&three()));
     assert!(!super::waiting(&obj(json!({"type": "extrude"}))));
+}
+
+#[test]
+fn a_cube_collapsed_on_the_centre_is_left_out_so_the_arrows_bases_take_the_press() {
+    use super::view::handle_in;
+    let arrows = [Some((Vec2::ZERO, Vec2::new(56., 0.))), Some((Vec2::ZERO, Vec2::new(0., -56.))), None];
+    let cubes = [Some(Vec2::new(70., 0.)), Some(Vec2::new(0., -70.)), None];
+    let base = Vec2::new(10., 1.);
+    assert_eq!(handle_in(&cubes, &arrows, &[], base), Some(Handle::Arrow(0)));
+    let collapsed = [cubes[0], cubes[1], Some(Vec2::new(4., 0.))];
+    assert_eq!(handle_in(&collapsed, &arrows, &[], base), Some(Handle::Cube(2)), "what the left out one would steal");
+    assert_eq!(handle_in(&cubes, &arrows, &[], Vec2::new(71., 0.)), Some(Handle::Cube(0)));
 }

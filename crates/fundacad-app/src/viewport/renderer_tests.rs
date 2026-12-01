@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use super::{body_cap, cap_quad, hatch, straddles, stretched, Uniforms};
+use super::{body_cap, cap_quad, hatch, straddles, stretched, BodyUniforms, Uniforms};
 
 #[test]
 fn the_cap_sits_on_the_plane_and_covers_the_box() {
@@ -123,4 +123,41 @@ fn see_through_bodies_draw_farthest_first() {
     assert_eq!(back_to_front(view_proj, &[at(0.0), at(40.0), at(-50.0)]), vec![1, 0, 2]);
     assert_eq!(back_to_front(view_proj, &[at(-50.0), at(-50.0)]), vec![0, 1]);
     assert!(back_to_front(view_proj, &[]).is_empty());
+}
+
+#[test]
+fn the_body_uniforms_match_the_shader_field_for_field() {
+    use gpui_wgpu::wgpu::naga;
+    use std::mem::offset_of;
+    let source = format!(
+        "{}
+{}",
+        include_str!("shader.wgsl"),
+        include_str!("studio.wgsl")
+    );
+    let module = naga::front::wgsl::parse_str(&source).expect("parses");
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+        .validate(&module)
+        .expect("validates");
+    let (members, span) = module
+        .types
+        .iter()
+        .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
+            (Some(n), naga::TypeInner::Struct { members, span }) if n == "Body" => Some((members.clone(), *span)),
+            _ => None,
+        })
+        .expect("shader.wgsl has Body");
+    let rust = [
+        ("offset", offset_of!(BodyUniforms, offset)),
+        ("hover", offset_of!(BodyUniforms, hover)),
+        ("fade", offset_of!(BodyUniforms, fade)),
+        ("cap", offset_of!(BodyUniforms, cap)),
+        ("selected", offset_of!(BodyUniforms, selected)),
+        ("glow", offset_of!(BodyUniforms, glow)),
+        ("paint", offset_of!(BodyUniforms, paint)),
+        ("finish", offset_of!(BodyUniforms, finish)),
+    ];
+    let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
+    assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
+    assert_eq!(span as usize, std::mem::size_of::<BodyUniforms>());
 }

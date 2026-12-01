@@ -123,6 +123,9 @@ struct BodyUniforms {
     selected: [f32; 4],
     /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero.
     glow: [f32; 4],
+    /// The body's material, [`super::material::gpu`].
+    paint: [f32; 4],
+    finish: [f32; 4],
 }
 
 /// What one frame shows beyond the scene.
@@ -157,6 +160,8 @@ pub struct Overlay {
     pub stress: Option<super::stress_overlay::StressDraw>,
     /// The body glow's accent, sRGB.
     pub accent: u32,
+    /// Each body's material rows by scene index, [`super::material::gpu`].
+    pub materials: Vec<[[f32; 4]; 2]>,
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -274,6 +279,9 @@ pub struct Renderer {
     scale: f32,
     traced: bool,
     over_trace: Option<super::over_trace::OverTrace>,
+    layout: wgpu::BindGroupLayout,
+    studio: Option<super::shadow::StudioGpu>,
+    bloom: Option<super::bloom::BloomGpu>,
 }
 
 impl Renderer {
@@ -562,6 +570,9 @@ impl Renderer {
             scale: 1.0,
             traced: false,
             over_trace: None,
+            layout,
+            studio: None,
+            bloom: None,
         }
     }
 
@@ -843,6 +854,11 @@ impl Renderer {
         }
     }
 
+    fn model_bounds(&self) -> Option<(Vec3, Vec3)> {
+        let drawn = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds);
+        drawn.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
+    }
+
     pub fn render(
         &mut self,
         scene: &Scene,
@@ -907,6 +923,50 @@ impl Renderer {
             glow_view: camera.view().row(2).truncate().extend(f32::from(projection.w_axis.w == 1.0)).into(),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
+        let glow = overlay.look.studio.filter(|_| !self.traced).and_then(|l| {
+            let device = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
+            let (w, h) = super::bloom::css_size(device, self.scale);
+            let [r, g, b] = self.background;
+            let [r, g, b, _] = look::linear(u32::from_be_bytes([0, r, g, b]), 1.0);
+            let glows =
+                overlay.materials.iter().zip(&self.bodies).any(|(m, b)| b.index_count > 0 && super::material::glows(m));
+            super::trace::feed::realtime_bloom_of(l.bloom, [r, g, b], w, h, glows).map(|b| (b, device, (w, h)))
+        });
+        if let Some(look) = overlay.look.studio {
+            let bounds = self.model_bounds();
+            let casters: Vec<_> = self
+                .bodies
+                .iter()
+                .map(|b| super::shadow::Caster { vertices: &b.vertices, indices: &b.indices, count: b.index_count })
+                .collect();
+            let targets = super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES };
+            let studio = self.studio.get_or_insert_with(|| {
+                super::shadow::StudioGpu::new(&self.device, &self.layout, &self.body_layout, targets)
+            });
+            let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
+            studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold);
+        }
+        let bloom_scene = match (glow, &self.studio) {
+            (Some((b, device, css)), Some(studio)) => {
+                let bloom = self.bloom.get_or_insert_with(|| {
+                    super::bloom::BloomGpu::new(
+                        &self.device,
+                        &self.layout,
+                        &self.body_layout,
+                        studio.layout(),
+                        self.format,
+                    )
+                });
+                let encode = !self.format.is_srgb();
+                Some(bloom.prepare(&self.device, &self.queue, device, css, b.strength, b.radius, encode).clone())
+            }
+            _ => {
+                if let Some(bloom) = &mut self.bloom {
+                    bloom.release();
+                }
+                None
+            }
+        };
         let mut capped = vec![false; self.bodies.len()];
         let mut glowing = vec![false; self.bodies.len()];
         if let Some((buffer, _, _)) = &self.body_uniforms {
@@ -936,7 +996,9 @@ impl Renderer {
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
                 let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
-                let u = BodyUniforms { offset: moved.extend(i as f32).into(), hover, fade, cap, selected, glow };
+                let [paint, finish] = overlay.materials.get(i).copied().unwrap_or_default();
+                let offset = moved.extend(i as f32).into();
+                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }
@@ -992,7 +1054,7 @@ impl Renderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &targets.msaa,
                     depth_slice: None,
-                    resolve_target: Some(&targets.resolve),
+                    resolve_target: Some(bloom_scene.as_ref().unwrap_or(&targets.resolve)),
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Discard },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -1003,6 +1065,22 @@ impl Renderer {
                 ..Default::default()
             });
             self.record(&mut pass, overlay, &frame, false);
+        }
+        if let (Some(bloom), Some(studio), true) = (&self.bloom, &self.studio, bloom_scene.is_some()) {
+            bloom.encode(&mut encoder, &targets.resolve, |pass, pipeline| {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                studio.bind(pass);
+                let Some((_, group, _)) = &self.body_uniforms else { return };
+                for (i, body) in frame.order.iter().map(|&i| (i, &self.bodies[i])).filter(|(_, b)| b.index_count > 0) {
+                    pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
+                    pass.set_vertex_buffer(0, body.vertices.slice(..));
+                    pass.set_vertex_buffer(1, body.mask.slice(..));
+                    pass.set_vertex_buffer(2, body.selected.slice(..));
+                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..body.index_count, 0, 0..1);
+                }
+            });
         }
         if self.traced {
             self.over_trace(&mut encoder, overlay, &frame, size);
@@ -1033,7 +1111,12 @@ impl Renderer {
             pass.draw(0..f.planes, 0..1);
         }
         if let Some((_, group, _)) = &self.body_uniforms {
-            let shaded = if overlay.look.blended() { &self.see_through_pipeline } else { &self.pipeline };
+            let studio = self.studio.as_ref().filter(|_| overlay.look.studio.is_some() && !over_trace);
+            let shaded = match studio {
+                Some(s) => s.bodies(pass),
+                None if overlay.look.blended() => &self.see_through_pipeline,
+                None => &self.pipeline,
+            };
             let stretched = overlay.stretch.map(|(b, _)| b);
             pass.set_bind_group(0, &self.bind_group, &[]);
             for &i in &f.order {
@@ -1074,6 +1157,11 @@ impl Renderer {
                     pass.set_pipeline(&self.cap_pipeline);
                     pass.draw(0..6, 0..1);
                 }
+            }
+            let floor = overlay.look.studio.is_some_and(|l| l.floor) && self.bodies.iter().any(|b| b.index_count > 0);
+            if let Some(s) = studio.filter(|_| floor) {
+                pass.set_bind_group(1, group, &[0]);
+                s.draw_floor(pass);
             }
         }
         if f.stress && !over_trace {

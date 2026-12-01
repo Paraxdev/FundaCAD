@@ -21,9 +21,15 @@ fn the_overlay_is_capped_only_where_the_plane_runs_through_it() {
 
 #[test]
 fn the_uniform_lays_out_deform_cap_and_the_bodies_grey_as_stress_wgsl_reads_them() {
-    let data = uniform(3., 0.5, [1., 2., 3., 4.]);
+    let data = uniform(3., 0.5, [1., 2., 3., 4.], None);
     assert_eq!(std::mem::size_of_val(&data), 48);
     assert_eq!(&data[..2], &[3., 0.5]);
     assert_eq!(&data[4..8], &[1., 2., 3., 4.]);
     assert_eq!(&data[8..11], &UNPAINTED);
+}
+
+#[test]
+fn a_painted_body_caps_in_its_paint() {
+    let data = uniform(1., 1., [0.; 4], Some([0.5, 0.25, 0.125]));
+    assert_eq!(&data[8..11], &[0.5, 0.25, 0.125]);
 }

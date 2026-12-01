@@ -2,6 +2,7 @@ mod area;
 mod blend;
 mod blend_chain;
 pub mod blend_tool;
+mod bloom;
 mod blur;
 mod camera;
 mod choice;
@@ -21,6 +22,8 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+pub use gizmo::feel::move_step;
+pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod ground;
 mod highlight;
@@ -28,11 +31,13 @@ pub mod inertia;
 pub mod inspecting;
 mod issues;
 pub mod look;
+pub mod material;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;
 pub mod navigate;
 mod over_trace;
+pub mod paint;
 mod pick;
 mod pick_scope;
 pub mod placing;
@@ -45,6 +50,10 @@ mod resolve;
 pub mod scene;
 mod select;
 mod session;
+mod shadow;
+#[cfg(test)]
+#[path = "shadow_tests.rs"]
+mod shadow_tests;
 #[cfg(feature = "shot")]
 pub mod shot_pick;
 mod sketch_box;
@@ -54,6 +63,7 @@ mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+pub mod studio_look;
 mod thickness;
 pub mod thumbnail;
 pub mod trace;
@@ -707,6 +717,7 @@ impl Viewport {
             ref_images: self.ref_quads(accent),
             stress: self.stress_draw(),
             accent,
+            materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
         }
     }
 
@@ -769,6 +780,7 @@ impl Viewport {
                 DevicePixels((b.size.height.as_f32() * scale).round() as i32),
             ),
             scale,
+            materials: self.body_finishes(),
         };
         let more = self.trace.update(&view);
         if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {
@@ -1088,6 +1100,7 @@ impl Render for Viewport {
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
         let pattern_popup = self.pattern_popup(window, cx);
+        let hook_popups = self.hook_popups(window, cx);
         self.text_warm(cx);
         let text_popup = self.text_popup(window, cx);
         let project_chips = self.project_chips(window, cx);
@@ -1100,6 +1113,7 @@ impl Render for Viewport {
                 if !this.area_key(e, cx)
                     && !this.blend_key(e, cx)
                     && !this.pattern_tab(&e.keystroke, w, cx)
+                    && !this.hook_key(&e.keystroke, w, cx)
                     && !this.text_key(&e.keystroke, w, cx)
                 {
                     this.sketch_key(e, cx)
@@ -1197,7 +1211,7 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
-                if this.hook_pointer(plugin_view::Pointer::Move, e.position, cx)
+                if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.ref_drag_move(e, cx)
@@ -1283,5 +1297,6 @@ impl Render for Viewport {
             .children(self.stress_rim_layer())
             .children(self.stress_arrow_layer())
             .children(self.hook_layers(cx))
+            .children(hook_popups)
     }
 }

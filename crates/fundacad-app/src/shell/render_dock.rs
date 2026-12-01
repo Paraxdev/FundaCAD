@@ -1,6 +1,7 @@
 //! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
+mod materials;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
@@ -18,11 +19,13 @@ use crate::i18n::{t as t_, Label};
 use crate::motion::{self, tinted, Paint, Transition};
 use crate::prefs::Background;
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6,
-    W_BOLD, W_MEDIUM, W_SEMIBOLD,
+    Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
+    S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
-use crate::viewport::studio::{Workspace, BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
+use crate::viewport::studio::{
+    Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
+};
 use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
 
 /// _renderdock.scss `#renderdock` width.
@@ -110,6 +113,21 @@ pub fn fov_text(deg: f32) -> String {
     format!("{}°", deg.round() as i32)
 }
 
+/// The Shadows chip's label, FundaCAD 1's On or Off.
+pub fn shadows_key(on: bool) -> &'static str {
+    if on {
+        "render.shadows.on"
+    } else {
+        "render.shadows.off"
+    }
+}
+
+/// The key light hint's angles, whole degrees as FundaCAD 1 shows them.
+pub fn key_angles_text(azimuth: f32, elevation: f32) -> (String, String) {
+    let deg = |v: f32| format!("{}°", v.round() as i32 + 0);
+    (deg(azimuth), deg(elevation))
+}
+
 /// The Backdrop chips' labels, FundaCAD 1's "Mid grey" for the middle one.
 pub fn backdrop_key(b: Background) -> &'static str {
     match b {
@@ -189,7 +207,7 @@ fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String
         .items_center()
         .gap(px(S_2))
         .mb(px(S_1))
-        .child(text(t, FS_SMALL).w(px(72.)).flex_none().text_color(t.text_dim).child(label))
+        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
         .child(div().flex_1().min_w_0().child(control))
         .children(value.map(|v| text(t, 11.).min_w(px(34.)).flex_none().text_right().text_color(t.text_mute).child(v)))
         .into_any_element()
@@ -376,7 +394,7 @@ impl Shell {
             .on(on)
         });
         let body = match now {
-            Tab::Material => self.material_tab(t),
+            Tab::Material => self.material_tab(t, cx),
             Tab::Environment => self.environment_tab(t, cx),
             Tab::Camera => self.camera_tab(t, cx),
         };
@@ -407,24 +425,6 @@ impl Shell {
                 )
                 .into_any_element(),
         )
-    }
-
-    fn material_tab(&self, t: &Theme) -> Vec<AnyElement> {
-        let search = div()
-            .flex()
-            .items_center()
-            .gap(px(S_1))
-            .px(px(S_2))
-            .py(px(S_1))
-            .border_1()
-            .border_color(t.line)
-            .rounded(px(FLOAT_CHIP_RADIUS))
-            .squircle()
-            .bg(t.panel_2)
-            .opacity(DISABLED)
-            .child(icon("search", 14., t.text_mute))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
-        vec![search.into_any_element(), hint(t, t_("render.mat.notYet")).into_any_element()]
     }
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
@@ -458,9 +458,36 @@ impl Shell {
             chip(t, ("rd-bg", b as usize), t_(backdrop_key(b)), b == now, true)
                 .on_click(move |_, _, cx| crate::prefs::set_background(b, cx))
         });
-        let floors = [("none", true), ("shadow", false)].map(|(id, on)| {
-            chip(t, SharedString::from(format!("rd-floor-{id}")), t_(&format!("render.ground.{id}")), on, false)
+        let floors = Ground::ALL.map(|g| {
+            let v = self.viewport.clone();
+            chip(
+                t,
+                SharedString::from(format!("rd-floor-{}", g.id())),
+                t_(&format!("render.ground.{}", g.id())),
+                g == studio.ground,
+                true,
+            )
+            .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.ground = g))
         });
+        let v = self.viewport.clone();
+        let shadows = chip(t, "rd-shadows", t_(shadows_key(studio.shadows)), studio.shadows, true)
+            .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.shadows = !d.studio.shadows));
+        let v = self.viewport.clone();
+        let reset = chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, !studio.key_is_default()).when(
+            !studio.key_is_default(),
+            |c| {
+                c.on_click(move |_, _, cx| {
+                    edit(&v, cx, |d| {
+                        (d.studio.key_azimuth, d.studio.key_elevation) = (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION)
+                    })
+                })
+            },
+        );
+        let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
+        let angles = crate::i18n::t_with(
+            "render.keyLight.anglesNoAim",
+            &[("azimuth", crate::i18n::Arg::Text(azimuth)), ("elevation", crate::i18n::Arg::Text(elevation))],
+        );
         vec![
             section(
                 t,
@@ -503,19 +530,15 @@ impl Shell {
                 vec![
                     row(t, t_("render.backdrop"), chips(backdrops).mb_0(), None),
                     row(t, t_("render.floor"), chips(floors).mb_0(), None),
-                    hint(t, t_("render.backdropHint")).into_any_element(),
+                    hint(t, t_("render.ground.hint")).into_any_element(),
                 ],
             ),
             section(
                 t,
                 "render.keyLight.title",
                 vec![
-                    chips([
-                        chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false),
-                        chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, false),
-                    ])
-                    .into_any_element(),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
+                    chips([chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false), reset]).into_any_element(),
+                    hint(t, angles).into_any_element(),
                 ],
             ),
             section(
@@ -528,7 +551,7 @@ impl Shell {
                         slider(t, "rd-bloom", trace.bloom, Some(set_bloom)),
                         Some(format!("{}%", (trace.bloom * 100.).round())),
                     ),
-                    hint(t, t_("prefs.bloom.hint")).into_any_element(),
+                    hint(t, t_("render.bloom.hint")).into_any_element(),
                 ],
             ),
             section(
@@ -539,10 +562,7 @@ impl Shell {
             section(
                 t,
                 "render.shadows.title",
-                vec![
-                    chips([chip(t, "rd-shadows", t_("render.shadows.off"), false, false)]).into_any_element(),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
-                ],
+                vec![chips([shadows]).into_any_element(), hint(t, t_("render.shadows.hint")).into_any_element()],
             ),
         ]
     }

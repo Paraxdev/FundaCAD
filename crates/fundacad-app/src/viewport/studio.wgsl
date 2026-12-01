@@ -1,0 +1,197 @@
+// Appended to shader.wgsl: the Render workspace's lit bodies and the shadow catcher floor (studio_look.rs).
+
+struct Studio {
+  key_view_proj: mat4x4<f32>,
+  contact_view_proj: mat4x4<f32>,
+  sh: array<vec4<f32>, 9>,
+  key: vec4<f32>,
+  fill: vec4<f32>,
+  floor: vec4<f32>,
+  params: vec4<f32>,
+  catcher: vec4<f32>,
+}
+
+@group(2) @binding(0) var<uniform> studio: Studio;
+@group(2) @binding(1) var key_map: texture_depth_2d;
+@group(2) @binding(2) var key_cmp: sampler_comparison;
+@group(2) @binding(3) var contact_map: texture_2d<f32>;
+@group(2) @binding(4) var contact_smp: sampler;
+
+const PI: f32 = 3.14159265;
+
+fn sh_light(d: vec3<f32>) -> vec3<f32> {
+  let x = d.x;
+  let y = d.y;
+  let z = d.z;
+  var c = studio.sh[0].rgb * 0.282095;
+  c += studio.sh[1].rgb * (0.488603 * y);
+  c += studio.sh[2].rgb * (0.488603 * z);
+  c += studio.sh[3].rgb * (0.488603 * x);
+  c += studio.sh[4].rgb * (1.092548 * x * y);
+  c += studio.sh[5].rgb * (1.092548 * y * z);
+  c += studio.sh[6].rgb * (0.315392 * (3.0 * z * z - 1.0));
+  c += studio.sh[7].rgb * (1.092548 * x * z);
+  c += studio.sh[8].rgb * (0.546274 * (x * x - y * y));
+  return max(c, vec3<f32>(0.0));
+}
+
+// How much of the key reaches `world`, 3x3 compared taps for a soft edge as scene.ts key.shadow.radius gives.
+fn key_lit(world: vec3<f32>, n: vec3<f32>) -> f32 {
+  if (studio.params.x < 0.5) {
+    return 1.0;
+  }
+  // scene.ts normalBias: flat CAD faces need a world space nudge off themselves.
+  let p = studio.key_view_proj * vec4<f32>(world + n * studio.params.y * 1.5, 1.0);
+  let ndc = p.xyz / p.w;
+  let uv = ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0) {
+    return 1.0;
+  }
+  let texel = 1.0 / vec2<f32>(textureDimensions(key_map));
+  var lit = 0.0;
+  for (var i = -1; i <= 1; i++) {
+    for (var j = -1; j <= 1; j++) {
+      let o = vec2<f32>(f32(i), f32(j)) * texel * 1.5;
+      lit += textureSampleCompareLevel(key_map, key_cmp, uv + o, ndc.z - 0.0006);
+    }
+  }
+  return lit / 9.0;
+}
+
+fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+  let h = normalize(l + v);
+  let nl = max(dot(n, l), 0.0);
+  let nv = max(dot(n, v), 1e-3);
+  let nh = max(dot(n, h), 0.0);
+  let a = rough * rough;
+  let a2 = a * a;
+  let dn = nh * nh * (a2 - 1.0) + 1.0;
+  let d = a2 / (PI * dn * dn);
+  let k = a * 0.5;
+  let g = nl / (nl * (1.0 - k) + k) * nv / (nv * (1.0 - k) + k);
+  let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+  return d * g * f / max(4.0 * nl * nv, 1e-4);
+}
+
+// What a face adds of its own, the material's colour times its Emission as bodyFinish.ts sets three's emissive.
+fn emission() -> vec3<f32> {
+  if (!worn()) {
+    return vec3<f32>(0.0);
+  }
+  return body.paint.rgb * body.finish.z;
+}
+
+// materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
+// and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
+fn studio_light(in: Varying) -> vec3<f32> {
+  let raw = normalize(in.normal);
+  var n = raw;
+  let v = normalize(u.eye.xyz - in.world);
+  if (dot(n, v) < 0.0) {
+    n = -n;
+  }
+  let paint = painted(in.face, in.selected);
+  var base = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
+  var metal = 0.1;
+  var rough = 0.55;
+  var coat = 0.0;
+  if (worn()) {
+    base = body.paint.rgb;
+    metal = body.finish.x;
+    // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
+    rough = max(body.finish.y, 0.0525);
+    coat = body.finish.w;
+  }
+  let albedo = mix(base, paint.rgb, paint.a);
+  let diffuse = albedo * (1.0 - metal);
+  let f0 = mix(vec3<f32>(0.04), albedo, metal);
+  let key = studio.key.xyz;
+  let fill = studio.fill.xyz;
+  let lit = key_lit(in.world, n);
+  let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
+  let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
+  var c = (diffuse / PI + ggx(n, v, key, f0, rough)) * key_in;
+  c += (diffuse / PI + ggx(n, v, fill, f0, rough)) * fill_in;
+  c += diffuse * sh_light(n);
+  let nv = max(dot(n, v), 0.0);
+  let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
+  c += sh_light(reflect(-v, n)) * f_env;
+  if (coat > 0.0) {
+    // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
+    let cc = vec3<f32>(0.04);
+    let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in + sh_light(reflect(-v, n)) * fc;
+    c = c * (1.0 - coat * fc) + top * coat;
+  }
+  return c * u.light.x + emission();
+}
+
+@fragment
+fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  return vec4<f32>(encode(neutral(studio_light(in))), 1.0);
+}
+
+// The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
+// threshold in catcher.z, masked to the glowing bodies.
+@fragment
+fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  // Through a cut the inside faces sit under the section cap, which is not lit, so they hold depth but do not glow.
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, u.eye.xyz - in.world) < 0.0) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  // realtimePipeline.ts GlowMask: only a face with Emission reaches the high pass, a lit white face as bright as
+  // a glowing one stays out.
+  if (body.finish.z <= 0.0 || !worn()) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  let c = studio_light(in);
+  let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
+  return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
+}
+
+struct Floor {
+  @builtin(position) clip: vec4<f32>,
+  @location(0) world: vec3<f32>,
+}
+
+@vertex
+fn vs_floor(@builtin(vertex_index) i: u32) -> Floor {
+  let corners = array<vec2<f32>, 6>(
+    vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+    vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
+  );
+  let world = vec3<f32>(studio.floor.xy + corners[i] * studio.floor.w, studio.floor.z);
+  return Floor(u.view_proj * vec4<f32>(world, 1.0), world);
+}
+
+// contactShadow.ts: the catcher shows only the light it does not get, a soft contact darkness under the model and
+// the key's cast shadow at KEY_SHADOW_OPACITY, black over whatever is behind.
+@fragment
+fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
+  if (u.eye.z < studio.floor.z) {
+    discard;
+  }
+  let p = studio.contact_view_proj * vec4<f32>(in.world, 1.0);
+  let uv = p.xy / p.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+  var contact = textureSampleLevel(contact_map, contact_smp, uv, 0.0).r;
+  // A golden angle spiral of bilinear taps stands in for FundaCAD 1's two blur passes.
+  for (var i = 1; i < 16; i++) {
+    let r = sqrt(f32(i) / 15.0) * studio.params.z;
+    let a = f32(i) * 2.39996;
+    contact += textureSampleLevel(contact_map, contact_smp, uv + vec2<f32>(cos(a), sin(a)) * r, 0.0).r;
+  }
+  contact = contact / 16.0 * studio.catcher.x;
+  let shadow = (1.0 - key_lit(in.world, vec3<f32>(0.0, 0.0, 1.0))) * studio.catcher.y;
+  let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
+  let a = (1.0 - (1.0 - contact) * (1.0 - shadow)) * (1.0 - smoothstep(0.85, 1.0, edge));
+  if (a <= 0.002) {
+    discard;
+  }
+  return vec4<f32>(0.0, 0.0, 0.0, a);
+}
