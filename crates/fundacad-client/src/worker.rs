@@ -164,22 +164,23 @@ fn start_readers(child: &mut Child, generation: u64, to: Sender<Input>) -> io::R
         })?;
     }
     std::thread::Builder::new().name("engine-frames".into()).spawn(move || loop {
-            match read_message(&mut stdout) {
-                Ok(Some(m)) => {
-                    let n = m.payload().len() + 5;
-                    if to.send(Input::Worker(FromWorker::Frame(generation, m, n))).is_err() {
-                        return;
-                    }
-                }
-                Ok(None) => {
-                    let _ = to.send(Input::Worker(FromWorker::Ended(generation, "the worker closed its output".into())));
-                    return;
-                }
-                Err(e) => {
-                    let _ = to.send(Input::Worker(FromWorker::Ended(generation, format!("bad frame from the worker: {e}"))));
+        match read_message(&mut stdout) {
+            Ok(Some(m)) => {
+                let n = m.payload().len() + 5;
+                if to.send(Input::Worker(FromWorker::Frame(generation, m, n))).is_err() {
                     return;
                 }
             }
+            Ok(None) => {
+                let _ = to.send(Input::Worker(FromWorker::Ended(generation, "the worker closed its output".into())));
+                return;
+            }
+            Err(e) => {
+                let _ =
+                    to.send(Input::Worker(FromWorker::Ended(generation, format!("bad frame from the worker: {e}"))));
+                return;
+            }
+        }
     })?;
     Ok((stdin, stderr_tail, stderr_done))
 }

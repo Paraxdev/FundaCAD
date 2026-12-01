@@ -144,6 +144,7 @@ pub fn separate(_: &Doc, s: &Selection) -> Result<Start, String> {
     start(json!({"type": "separate", "bodies": bodies(s)}), need)
 }
 
+/// featureStarters.ts startScale: a plain scale feature at factor 1, set in its value rows, not Move's gizmo.
 pub fn scale(_: &Doc, s: &Selection) -> Result<Start, String> {
     start(with_bodies(json!({"type": "scale", "factor": 1}), bodies(s)), Vec::new())
 }

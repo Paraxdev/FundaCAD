@@ -293,7 +293,10 @@ pub const RIGID_ENTITY_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
 ];
 
 pub const PATTERN_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
-    ("patternRect", &[("countX", Count), ("countY", Count), ("spacingX", Length), ("spacingY", Length), ("angle", Angle)]),
+    (
+        "patternRect",
+        &[("countX", Count), ("countY", Count), ("spacingX", Length), ("spacingY", Length), ("angle", Angle)],
+    ),
     ("patternCircular", &[("cx", Length), ("cy", Length), ("count", Count), ("angle", Angle)]),
     ("hexHoles", &[("cx", Length), ("cy", Length), ("diameter", Length), ("spacing", Length), ("rings", Count)]),
     ("honeycomb", &[("cx", Length), ("cy", Length), ("diameter", Length), ("spacing", Length), ("rings", Count)]),
@@ -345,11 +348,12 @@ fn sketch_spot(features: &[Value], target: &Value) -> Option<(usize, &'static st
 /// `resolveTarget`: whether a parameter's target still lands on a field, any of the four kinds.
 pub fn target_resolves(features: &[Value], target: &Value) -> bool {
     match target.get("kind").and_then(Value::as_str) {
-        Some("feature") => match (target.get("feature").and_then(Value::as_str), target.get("field").and_then(Value::as_str))
-        {
-            (Some(feature), Some(field)) => feature_target_resolves(features, feature, field),
-            _ => false,
-        },
+        Some("feature") => {
+            match (target.get("feature").and_then(Value::as_str), target.get("field").and_then(Value::as_str)) {
+                (Some(feature), Some(field)) => feature_target_resolves(features, feature, field),
+                _ => false,
+            }
+        }
         _ => sketch_spot(features, target).is_some(),
     }
 }

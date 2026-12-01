@@ -2,17 +2,20 @@
 //! acts on, offset so the box sits beside it and not over the handle.
 
 #[cfg(test)]
+#[path = "popup_spot_gizmo_tests.rs"]
+mod gizmo_tests;
+#[cfg(test)]
 #[path = "popup_spot_tests.rs"]
 mod tests;
 
 use std::sync::Arc;
 
 use glam::Vec3;
-use gpui::{point, px, Context, Pixels, Point};
+use gpui::{point, px, Context, EventEmitter, Pixels, Point};
 use serde_json::Value;
 
 use super::gizmo;
-use super::scene::Body;
+use super::scene::{Body, SceneBody};
 use super::Viewport;
 use crate::tools;
 
@@ -49,13 +52,77 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre));
             Some((at, [24. + CURSOR, 84. + CURSOR]))
         }
+        // moveTool.ts FIELDS_OFFSET_PX, right of the scale cubes so the fields never cover a handle.
+        "move" | "duplicate" => {
+            let kind = gizmo::kind(f)?;
+            let (lo, hi) = tools::sources_extent(f, shown)?;
+            let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+            Some((gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre)), [97. + CURSOR, CURSOR]))
+        }
+        // planeOffsetTool.ts: at the arrow's root, where the plane meets the middle of the bodies it cuts.
+        "split" => {
+            let (o, n) = gizmo::split_plane(f)?;
+            let (lo, hi) = tools::sources_extent(&gizmo::split_sources(f), shown)?;
+            let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+            Some((centre - n * n.dot(centre - o), [CURSOR, CURSOR]))
+        }
+        // datumPoseTool.ts: beside the placed origin, past the rings' reach (DatumRings fieldsAt).
+        "datumPlane" => {
+            let (o, n) = gizmo::datum_frame(f)?;
+            let offset = f.get("offset").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            Some((o + n * offset, [92. + CURSOR, CURSOR]))
+        }
         _ => None,
     }
 }
 
-/// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply".
-const CLICK_COMMITS: [&str; 7] =
-    ["extrude", "press-pull", "shell", "draft", "offsetFace", "patternLinear", "patternCircular"];
+/// Where a tool whose targets keep no point hangs its popup: the middle of the body its first face names, else of the
+/// shown bodies, so it is by the part and never at the world origin.
+pub fn body_centre(f: &Value, shown: &[Arc<Body>]) -> Option<Vec3> {
+    let named = ["face", "faces"].iter().find_map(|field| {
+        let v = f.get(*field)?;
+        let v = v.as_array().map_or(Some(v), |a| a.first())?;
+        v.get("body").and_then(Value::as_str)
+    });
+    let bodies: Vec<&Body> = match named.and_then(|id| shown.iter().find(|b| b.id == id)) {
+        Some(b) => vec![b],
+        None => shown.iter().map(|b| &**b).collect(),
+    };
+    let mut points = bodies.iter().flat_map(|b| b.positions.chunks_exact(3)).map(Vec3::from_slice);
+    let first = points.next()?;
+    let (lo, hi) = points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    Some((lo + hi) * 0.5)
+}
+
+/// A point on `face` and its normal: the middle of its largest triangle, which lies on the face also when the face
+/// wraps around a hole.
+pub fn face_centre(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
+    body.indices
+        .chunks_exact(3)
+        .filter(|t| body.vertices[t[0] as usize].face == face)
+        .map(|t| {
+            let [p, q, r] = [0, 1, 2].map(|k| body.vertices[t[k] as usize].position());
+            ((q - p).cross(r - p).length(), (p + q + r) / 3., body.vertices[t[0] as usize].normal())
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, at, n)| (at, n))
+}
+
+/// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
+/// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
+const CLICK_COMMITS: [&str; 11] = [
+    "extrude",
+    "press-pull",
+    "shell",
+    "draft",
+    "offsetFace",
+    "patternLinear",
+    "patternCircular",
+    "split",
+    "move",
+    "duplicate",
+    "datumPlane",
+];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
 /// for its axis, FC1's "click an edge or face to turn about it".
@@ -63,23 +130,38 @@ pub fn click_commits(ty: &str, on_model: bool) -> bool {
     CLICK_COMMITS.contains(&ty) && !(ty == "patternCircular" && on_model)
 }
 
+/// Whether the click that commits `ty` still selects what it lands on, as moveTool.ts replays it through.
+pub fn click_passes_through(ty: &str) -> bool {
+    matches!(ty, "move" | "duplicate")
+}
+
+/// A click that commits the running popup tool, for the shell to enter what its fields hold first, as FundaCAD 1's
+/// closeOpenEdit enters a typed value before the tool closes.
+pub struct PopupCommit;
+
+impl EventEmitter<PopupCommit> for Viewport {}
+
 impl Viewport {
-    /// Commits the running popup tool on a click that picks nothing for it, true when it did.
+    /// Asks for the running popup tool's commit on a click that picks nothing for it, true when the click goes no
+    /// further.
     pub(super) fn popup_click(&mut self, on_model: bool, cx: &mut Context<Self>) -> bool {
         let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return false };
         let ty = tools::feature(doc, &run.feature).and_then(|f| f.get("type")).and_then(Value::as_str);
-        if run.missing(doc).is_some() || !ty.is_some_and(|ty| click_commits(ty, on_model)) {
+        let Some(ty) = ty.filter(|ty| run.missing(doc).is_none() && click_commits(ty, on_model)) else {
             return false;
-        }
-        self.finish(true, cx);
-        true
+        };
+        let through = click_passes_through(ty);
+        cx.emit(PopupCommit);
+        !through
     }
 
     /// The window point the running tool's popup puts its top left at, None when the tool has no model point yet.
     pub fn popup_spot(&self) -> Option<Point<Pixels>> {
         let run = self.running()?;
         let f = tools::feature(self.doc()?, &run.feature)?;
-        let (at, [dx, dy]) = model_point(f, &self.shown_bodies())?;
+        let shown = self.shown_bodies();
+        let (at, [dx, dy]) =
+            model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
         let s = self.to_screen(at)?;
         Some(point(s.x + px(dx), s.y + px(dy)))
     }

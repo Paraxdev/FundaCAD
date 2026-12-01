@@ -35,11 +35,7 @@ fn a_closed_triangle_in_the_negative_quadrant_has_the_same_freedom() {
 // The control: one corner a hundredth of a millimetre apart, past the 0.001 bucket, is four points.
 #[test]
 fn a_chain_whose_corners_miss_carries_the_extra_freedom() {
-    let apart = [
-        line("e1", 20.0, 0.0, 26.0, 2.0),
-        line("e2", 26.01, 2.0, 20.0, 5.0),
-        line("e3", 20.0, 5.0, 20.0, 0.0),
-    ];
+    let apart = [line("e1", 20.0, 0.0, 26.0, 2.0), line("e2", 26.01, 2.0, 20.0, 5.0), line("e3", 20.0, 5.0, 20.0, 0.0)];
     let r = solve(&apart, &[]);
     assert!(r.ok);
     assert_eq!(r.dof, 8);
@@ -48,7 +44,10 @@ fn a_chain_whose_corners_miss_carries_the_extra_freedom() {
 #[test]
 fn a_recorded_coincident_on_a_corner_that_already_merged_is_absorbed() {
     for (dx, dy) in [(0.0, 0.0), (-61.5, -19.25)] {
-        let r = solve(&triangle(dx, dy), &cons(json!([{ "type": "coincident", "e1": "e1", "p1": 1, "e2": "e2", "p2": 0 }])));
+        let r = solve(
+            &triangle(dx, dy),
+            &cons(json!([{ "type": "coincident", "e1": "e1", "p1": 1, "e2": "e2", "p2": 0 }])),
+        );
         assert_eq!(r.dof, 6);
         assert!(r.over_defined.is_empty());
         assert!(r.conflicts.is_empty());
@@ -248,7 +247,9 @@ fn a_dragged_point_slides_along_a_projected_arc() {
 
 #[test]
 fn a_document_sketch_with_a_projected_arc_re_solves_after_its_dimension_changed() {
-    let Entity::Projected { curve: crate::model::Curve::Arc { x1, y1, x2, y2, mx, my }, .. } = rp() else { unreachable!() };
+    let Entity::Projected { curve: crate::model::Curve::Arc { x1, y1, x2, y2, mx, my }, .. } = rp() else {
+        unreachable!()
+    };
     let entities = json!([
         { "type": "projected", "id": "Rp", "source": { "kind": "sketchCurve", "sketch": "s0", "entity": "e0" },
           "curve": { "kind": "arc", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "mx": mx, "my": my } },
@@ -260,7 +261,9 @@ fn a_document_sketch_with_a_projected_arc_re_solves_after_its_dimension_changed(
 
 #[test]
 fn a_user_arc_fixed_at_its_centre_and_both_ends_holds_a_point_put_on_it() {
-    let Entity::Projected { curve: crate::model::Curve::Arc { x1, y1, x2, y2, mx, my }, .. } = rp() else { unreachable!() };
+    let Entity::Projected { curve: crate::model::Curve::Arc { x1, y1, x2, y2, mx, my }, .. } = rp() else {
+        unreachable!()
+    };
     let a = arc("Rp", x1, y1, x2, y2, mx, my);
     let mut cs = vec![
         json!({ "type": "fix", "e": "Rp", "p": 0 }),
