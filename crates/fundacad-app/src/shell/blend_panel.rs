@@ -32,13 +32,15 @@ pub fn row_labels(resolved: &[bool]) -> Vec<String> {
 pub(super) fn install(cx: &mut Context<Shell>) {
     let shell = cx.entity().downgrade();
     cx.intercept_keystrokes(move |e, window, cx| {
-        if e.keystroke.key != "tab" || e.keystroke.modifiers.modified() {
+        let m = e.keystroke.modifiers;
+        // Shift+Tab flips too, as FC1's capture takes any Tab.
+        if e.keystroke.key != "tab" || m.control || m.alt || m.platform || m.function {
             return;
         }
         let stack = window.context_stack();
         let flipped = shell.update(cx, |s, cx| {
-            let held = s.tool_popup(cx).is_some_and(|p| p.focused(window, cx).is_some());
-            let reach = held || !super::tool_card::typed_elsewhere(&stack);
+            let Some(popup) = s.tool_popup(cx) else { return false };
+            let reach = super::value_popup::keys_reach(popup.focused(window, cx).is_some(), &stack);
             let flip = reach && super::value_popup::popup_blend(s, cx);
             if flip {
                 s.popup_flip(window, cx);
