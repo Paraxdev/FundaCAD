@@ -5,6 +5,10 @@
 mod confirm;
 mod menu;
 mod menubar;
+mod notice;
+#[cfg(test)]
+#[path = "notice_tests.rs"]
+mod notice_tests;
 mod palette;
 pub mod radial;
 mod score;
@@ -33,6 +37,7 @@ pub struct Overlay {
     palette: Option<palette::Palette>,
     confirm: Option<confirm::Confirm>,
     toasts: toast::Stack,
+    notice: notice::Slot,
     focus: FocusHandle,
     /// Where the keyboard was before the first overlay opened, given back when the last one closes.
     restore: Option<FocusHandle>,
@@ -56,6 +61,7 @@ pub fn new(cx: &mut App) -> Entity<Overlay> {
         palette: None,
         confirm: None,
         toasts: toast::Stack::default(),
+        notice: notice::Slot::default(),
         focus: cx.focus_handle(),
         restore: None,
         closed_by: None,
@@ -110,6 +116,14 @@ pub fn asking(cx: &App) -> Option<(SharedString, Vec<SharedString>)> {
     let o = handle(cx)?;
     let c = o.read(cx).confirm.as_ref()?;
     Some((c.question.clone(), c.choices.iter().map(|c| c.label.clone()).collect()))
+}
+
+/// The title bar's error notice now and how many errors it counts, for tests.
+#[cfg(test)]
+pub fn notice(cx: &App) -> Option<(SharedString, u32)> {
+    let o = handle(cx)?;
+    let n = o.read(cx).notice.current.as_ref()?;
+    Some((n.message.clone(), n.count))
 }
 
 /// The messages of the toasts shown now, oldest first, for tests.
@@ -204,6 +218,10 @@ impl Overlay {
     }
 
     fn push_toast(&mut self, toast: Toast, cx: &mut Context<Self>) {
+        if toast.kind == toast::Kind::Error {
+            self.show_notice(toast.message, toast.action, cx);
+            return;
+        }
         let hold = toast.hold();
         let (id, generation) = self.toasts.push_at(toast, Some(cx.background_executor().now()));
         cx.spawn(async move |this, cx| {
@@ -247,6 +265,7 @@ impl Render for Overlay {
                     .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| this.radial_key_up(e, window, cx)))
             })
             .child(self.render_toasts(t, window, cx))
+            .when_some(self.render_notice(t, cx), |d, n| d.child(n))
             .when_some(self.render_point_menu(t, window, cx), |d, m| d.child(m))
             .when_some(self.render_radial(t, cx), |d, r| d.child(r))
             .when_some(self.render_palette(t, window, cx), |d, p| d.child(p))

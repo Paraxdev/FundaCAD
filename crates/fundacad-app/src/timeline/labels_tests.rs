@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{deleted_line, menu_text, name_of, numbered, step_label, stepped};
+use super::{deleted_line, menu_text, name_of, numbered, row_name, step_label, stepped};
 use crate::timeline::fixture::{doc, strings};
 use crate::timeline::{features, ops};
 
@@ -108,4 +108,12 @@ fn a_delete_says_what_went_and_what_used_it() {
         deleted_line(&d, &strings(&["pad", "hole"]), &strings(&["bore", "round", "lone"])),
         "Deleted 2 steps, Extrude 2, Fillet 1 and Fillet 2 used them"
     );
+}
+
+#[test]
+fn a_history_row_is_named_by_its_type_without_a_count() {
+    let d = doc();
+    let all = features(&d);
+    let names: Vec<String> = all.iter().map(|f| row_name(f)).collect();
+    assert_eq!(names, strings(&["Outline", "Extrude", "Sketch", "Extrude", "Fillet", "Box", "Fillet"]));
 }

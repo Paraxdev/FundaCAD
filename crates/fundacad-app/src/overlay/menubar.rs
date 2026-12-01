@@ -52,43 +52,67 @@ fn recent_rows(cx: &App) -> Vec<MenuRow> {
     rows
 }
 
-/// The rows of each menu, read again every time one opens.
+/// A plugin's row, left out while its plugin is off, as FundaCAD 1's contributed rows go with their capability.
+fn plugin_rows(cx: &App, ids: &[&str]) -> Vec<MenuRow> {
+    let rows: Vec<MenuRow> = ids
+        .iter()
+        .filter(|id| crate::commands::registered(cx, id) && crate::commands::enabled(cx, id))
+        .map(|id| item(cx, id))
+        .collect();
+    if rows.is_empty() {
+        return rows;
+    }
+    std::iter::once(MenuRow::Separator).chain(rows).collect()
+}
+
+/// The rows of each menu, read again every time one opens. FundaCAD 1's order, with FundaCAD 2's own rows beside
+/// the ones they sit with.
 pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
     let views = ["front", "back", "left", "right", "top", "bottom", "iso"];
+    let mut file = vec![
+        item(cx, "home").relabel(t("menu.file.home")),
+        MenuRow::Separator,
+        item(cx, "new"),
+        item(cx, "open").label_more(),
+        MenuRow::Submenu { label: t("menu.file.openRecent").into(), rows: recent_rows(cx) },
+        MenuRow::Separator,
+        item(cx, "import").relabel(t("menu.file.importMesh")),
+        item(cx, "insert-document").label_more(),
+        item(cx, "insert-reference-image").label_more(),
+        MenuRow::Separator,
+        item(cx, "save"),
+        item(cx, "save-as").label_more(),
+        MenuRow::Separator,
+        item(cx, "export").label_more(),
+        item(cx, "check-links"),
+    ];
+    file.extend(plugin_rows(cx, &["open-in-slicer", "send-to-printer", "printer-camera"]));
+    let mut edit = vec![
+        item(cx, "undo"),
+        item(cx, "redo"),
+        MenuRow::Separator,
+        item(cx, "delete"),
+        item(cx, "suppress"),
+        MenuRow::Separator,
+        item(cx, "materials"),
+        item(cx, "palette"),
+        item(cx, "preferences").label_more(),
+    ];
+    edit.extend(plugin_rows(cx, &["parameter-setup"]));
     [
-        vec![
-            item(cx, "new"),
-            item(cx, "open").label_more(),
-            MenuRow::Submenu { label: t("menu.file.openRecent").into(), rows: recent_rows(cx) },
-            MenuRow::Separator,
-            item(cx, "save"),
-            item(cx, "save-as").label_more(),
-            MenuRow::Separator,
-            item(cx, "import").label_more(),
-            item(cx, "insert-document").label_more(),
-            item(cx, "insert-reference-image").label_more(),
-            item(cx, "export").label_more(),
-            item(cx, "check-links"),
-        ],
-        vec![
-            item(cx, "undo"),
-            item(cx, "redo"),
-            MenuRow::Separator,
-            item(cx, "delete"),
-            MenuRow::Separator,
-            item(cx, "palette"),
-            item(cx, "preferences").label_more(),
-        ],
+        file,
+        edit,
         std::iter::once(item(cx, "fit"))
             .chain([item(cx, "reset-camera"), MenuRow::Separator])
             .chain(views.iter().map(|id| item(cx, id)))
             .collect(),
         vec![
             item(cx, "shortcut-help"),
-            MenuRow::Separator,
             item(cx, "manual"),
-            item(cx, "issues"),
+            MenuRow::Separator,
             item(cx, "report-problem").label_more(),
+            item(cx, "suggest-idea"),
+            item(cx, "issues"),
             item(cx, "console"),
             MenuRow::Separator,
             item(cx, "check-updates"),
@@ -99,6 +123,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
 
 trait More {
     fn label_more(self) -> Self;
+    fn relabel(self, label: String) -> Self;
 }
 
 impl More for MenuRow {
@@ -109,6 +134,13 @@ impl More for MenuRow {
                 let label = format!("{}…", i.label);
                 MenuRow::Item(i.label(label))
             }
+            other => other,
+        }
+    }
+
+    fn relabel(self, label: String) -> Self {
+        match self {
+            MenuRow::Item(i) => MenuRow::Item(i.label(label)),
             other => other,
         }
     }

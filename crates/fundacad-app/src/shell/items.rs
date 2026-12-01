@@ -64,7 +64,7 @@ struct Renaming {
 
 pub(super) struct ItemsState {
     pub(super) collapse: items::Collapse,
-    filter: Filter,
+    pub(super) filter: Filter,
     pub(super) selection: Selection,
     solo: items::Solo,
     menu: Option<Menu>,
@@ -721,6 +721,9 @@ impl Shell {
         );
         let nodes = Rc::new(self.item_nodes(cx));
         let mut rows: Vec<AnyElement> = nodes.iter().map(|n| self.item_row(t, n, &nodes, cx)).collect();
+        let params = self.param_section(t, window, cx);
+        let at = super::items_params::insert_at(&nodes);
+        rows.splice(at..at, params);
         rows.extend(self.ref_image_rows(t, cx));
         let more = icon_button(t, "items-more", "more", 24., 15., t.text_mute).on_click(cx.listener(
             |this, ev: &ClickEvent, _, cx| {

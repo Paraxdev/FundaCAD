@@ -9,6 +9,10 @@ mod inspector;
 #[cfg(test)]
 mod inspector_tests;
 mod items;
+mod items_params;
+#[cfg(test)]
+#[path = "items_params_tests.rs"]
+mod items_params_tests;
 mod mirror_card;
 pub mod modal;
 mod move_scale;
@@ -27,6 +31,8 @@ mod titlebar;
 mod tool_card;
 mod transfer;
 mod view_controls;
+
+pub const TITLE_H: f32 = titlebar::HEIGHT;
 
 use std::collections::HashMap;
 
@@ -65,6 +71,7 @@ pub struct Shell {
     rail: rail_menu::RailState,
     view_ctl: view_controls::State,
     ref_ui: ref_image::RefUi,
+    render_readout: SharedString,
     _system: Subscription,
 }
 
@@ -107,6 +114,20 @@ impl Shell {
             crate::commands::Group::Tools,
             move |_, cx| p.update(cx, |p, cx| p.toggle(cx)),
         );
+        let me = cx.weak_entity();
+        crate::commands::register(
+            cx,
+            "suppress",
+            crate::i18n::Label::Key("menu.edit.suppress"),
+            crate::commands::Group::Edit,
+            move |window, cx| {
+                let _ = me.update(cx, |s, cx| s.suppress_picked(window, cx));
+            },
+        );
+        let me = cx.weak_entity();
+        crate::commands::set_enabled(cx, "suppress", move |cx| {
+            me.upgrade().is_some_and(|s| !s.read(cx).timeline.rows.keys.is_empty())
+        });
         tool_card::install(&viewport, cx);
         view_controls::install(&viewport, cx);
         render_dock::install(&viewport, cx);
@@ -133,9 +154,11 @@ impl Shell {
             rail: Default::default(),
             view_ctl: Default::default(),
             ref_ui: Default::default(),
+            render_readout: crate::i18n::t("viewport.status.renderIdle").into(),
             _system: theme::follow_system(window, cx),
         };
         shell.sync(window, cx);
+        status::watch_render(cx);
         shell
     }
 
@@ -210,7 +233,10 @@ impl Shell {
 
     /// Applies what was typed, or puts the value back when it is not a number.
     fn commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.inspector_commit(key, window, cx) || self.ref_commit(key, window, cx) {
+        if self.inspector_commit(key, window, cx)
+            || self.ref_commit(key, window, cx)
+            || self.param_commit(key, window, cx)
+        {
             return;
         }
         let Some(field) = self.fields.get(key) else { return };
@@ -304,7 +330,21 @@ impl Render for Shell {
                 Some(p) => Some(p),
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
-        let status = status::status(t, self.viewport.read(cx).status(), window);
+        let status = {
+            let v = self.viewport.read(cx);
+            let readouts = status::Readouts {
+                render: self.render_readout.clone(),
+                render_info: v.render_info().into(),
+                rebuild: match v.rebuild_ms() {
+                    Some(ms) => crate::i18n::tr!("viewport.status.rebuild", ms = ms.round()),
+                    None => crate::i18n::t("viewport.status.rebuildWaiting"),
+                }
+                .into(),
+                selection: v.selection_readout(),
+                prompt: v.prompt(),
+            };
+            status::readouts(t, readouts, window)
+        };
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {
