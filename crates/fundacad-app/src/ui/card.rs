@@ -33,10 +33,9 @@ pub fn look(t: &Theme, kind: Kind) -> Look {
             l.shadow.extend(t.float_shadow.iter().cloned());
         }
         Kind::Glass => {
-            l.bg = layer(t.kbd_line(), t.panel);
-            l.edge = t.accent_mix(0.45);
-            l.radius = R_LG;
-            l.squircle = false;
+            l.bg = layer(t.glass_sheen().alpha(0.035), t.float_bg_solid);
+            l.edge = t.float_line();
+            l.radius = FLOAT_RADIUS;
             l.shadow.extend(t.shadow_3.iter().cloned());
         }
     }

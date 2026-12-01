@@ -95,3 +95,7 @@ impl RenderOnce for PrefsCard {
         Look { edge_w: 0., ..l }.apply(div()).relative().child(body).child(frame)
     }
 }
+
+#[cfg(test)]
+#[path = "prefs_card_tests.rs"]
+mod tests;

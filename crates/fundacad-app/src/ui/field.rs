@@ -31,6 +31,19 @@ pub const PREF_NUMBER_W: f32 = 96.;
 /// `.param-value .dim-unit`, `padding: 2px 5px`.
 pub const UNIT_PAD: (f32, f32) = (2., 5.);
 
+/// The _glass.scss finish on `.sm-input` and `.sm-select`: a chip-radius squircle on a faint wash, focus in a
+/// 60% accent edge and a 14% ring.
+pub fn glass_input(t: &Theme, l: &mut Look, s: Status) {
+    l.radius = FLOAT_CHIP_RADIUS;
+    l.squircle = true;
+    l.bg = t.toggle_hover();
+    l.edge = lerp(t.kbd_line(), t.edge_hover(), s.hot());
+    if s.focus {
+        l.edge = t.accent_mix(0.6);
+        l.shadow.push(css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.14)));
+    }
+}
+
 pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     let mut l = Look::new(t);
     l.bg = t.panel_2;
@@ -49,6 +62,9 @@ pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     }
     let focus = if s.focus { 1. } else { 0. };
     l.edge = lerp(lerp(t.line_strong, t.edge_hover(), s.hot()), t.accent, focus);
+    if kind != Kind::Param {
+        glass_input(t, &mut l, s);
+    }
     if kind == Kind::Param && s.focus {
         l.bg = t.bg;
         l.shadow.push(css_shadow(0., 0., 0., FIELD_RING, t.accent_tint));
@@ -183,3 +199,7 @@ impl RenderOnce for Field {
 pub fn frame(t: &Theme, kind: Kind, s: Status) -> Div {
     look(t, kind, Check::Fine, s).apply(div()).flex().items_center().min_w_0()
 }
+
+#[cfg(test)]
+#[path = "field_tests.rs"]
+mod tests;

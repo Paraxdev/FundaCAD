@@ -1,6 +1,7 @@
 //! FC1 components/ui/RailButton.vue: `.rail-btn`, `.rail-tile`, `.rail-pill`, `.rail-label` and `.rail-sub` in
 //! _float.scss with the _glass.scss finish.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::key_chip::KeyChip;
@@ -166,3 +167,7 @@ impl RenderOnce for RailButton {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "rail_button_tests.rs"]
+mod tests;

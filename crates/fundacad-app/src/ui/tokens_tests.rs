@@ -1,5 +1,7 @@
 use super::*;
+// gpui::* brings its own `test` attribute in through the glob.
 use crate::theme::{palette, Settings, ThemeState};
+use std::prelude::v1::test;
 
 pub fn theme(id: &str) -> Theme {
     ThemeState::build(&Settings { choice: id.into(), ..Default::default() }, Default::default(), &[])

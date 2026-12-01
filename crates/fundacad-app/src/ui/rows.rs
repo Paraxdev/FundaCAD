@@ -2,6 +2,7 @@
 //! `.tree-folder` and `.home-nav-row`, picked as `.home-nav-row.active` is under _glass.scss. [`InspectorRow`] is
 //! `.param-row`, `.param-row label`, `.param-value`, `.fx-row label::before` and `.param-note` in _inspector.scss.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
@@ -148,3 +149,7 @@ impl RenderOnce for InspectorRow {
             .children(note)
     }
 }
+
+#[cfg(test)]
+#[path = "rows_tests.rs"]
+mod tests;

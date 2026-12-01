@@ -1,6 +1,7 @@
 //! FC1 _layout.scss `button`, _modals.scss `.btn` and `.btn-primary` (with the _glass.scss finish), _float.scss
 //! `.pop-wide` and `.pop-wide.ghost` under the _glass.scss finish, and `.ctx-item.danger`'s colours on the `.btn` box.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
@@ -34,6 +35,15 @@ pub enum Size {
     Pref,
 }
 
+/// The _glass.scss finish on `.btn`: a chip-radius squircle with a top sheen.
+fn glass_box(t: &Theme, l: &mut Look) {
+    l.radius = FLOAT_CHIP_RADIUS;
+    l.squircle = true;
+    let mut sheen = css_shadow(0., 1., 0., 0., t.wash(0.08));
+    sheen.inset = true;
+    l.shadow = vec![sheen];
+}
+
 pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     let hot = s.hot();
     let mut l = Look::new(t);
@@ -58,10 +68,12 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
             }
         }
         Variant::Secondary => {
-            l.bg = lerp(t.raised, t.raised_2, hot);
-            l.edge = lerp(t.line_strong, t.edge_hover(), hot);
+            glass_box(t, &mut l);
+            l.bg = lerp(t.kbd_bg(), t.kbd_line(), hot);
+            l.edge = lerp(t.kbd_line(), t.accent_mix(0.45), hot);
         }
         Variant::Primary => {
+            glass_box(t, &mut l);
             l.bg = lerp(t.accent, t.accent_hot, hot);
             l.edge = l.bg;
             l.fg = t.on_accent;
@@ -88,8 +100,9 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
             }
         }
         Variant::Danger => {
-            l.bg = lerp(t.raised, t.error_tint, hot);
-            l.edge = t.line_strong;
+            glass_box(t, &mut l);
+            l.bg = lerp(t.kbd_bg(), t.error_tint, hot);
+            l.edge = lerp(t.kbd_line(), t.error.alpha(0.45), hot);
             l.fg = lerp(t.error, t.error.mix(0.7, t.text), hot);
         }
     }
@@ -100,6 +113,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
 }
 
 /// A text button, `<button class="btn btn-primary">`.
+#[derive(IntoElement)]
 pub struct Button {
     ctl: Ctl,
     label: SharedString,
@@ -165,9 +179,6 @@ impl RenderOnce for Button {
     }
 }
 
-impl IntoElement for Button {
-    type Element = Component<Self>;
-    fn into_element(self) -> Self::Element {
-        Component::new(self)
-    }
-}
+#[cfg(test)]
+#[path = "button_tests.rs"]
+mod tests;

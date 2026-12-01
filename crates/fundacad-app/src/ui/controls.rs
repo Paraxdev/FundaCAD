@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::look::*;
@@ -20,16 +21,14 @@ pub const SEG_MIN_W: f32 = 40.;
 
 /// The filled track, the empty track, and the thumb.
 pub fn slider_look(t: &Theme, s: Status) -> (Rgb, Rgb, Look) {
-    let fill = lerp(t.accent, t.accent_hot, s.hot().max(s.pressed()));
+    // Chrome greys a disabled range rather than fading its accent.
+    let fill = if s.disabled { t.text_mute } else { lerp(t.accent, t.accent_hot, s.hot().max(s.pressed())) };
     let mut thumb = Look::new(t);
     thumb.w = Some(SLIDER_THUMB);
     thumb.h = Some(SLIDER_THUMB);
     thumb.radius = R_PILL;
     thumb.bg = fill;
     thumb = thumb.focus_ring(t, s.focus);
-    if s.disabled {
-        thumb.opacity = DISABLED;
-    }
     (fill, t.raised_2, thumb)
 }
 
@@ -211,3 +210,7 @@ impl RenderOnce for Segmented {
             .children(segs)
     }
 }
+
+#[cfg(test)]
+#[path = "controls_tests.rs"]
+mod tests;
