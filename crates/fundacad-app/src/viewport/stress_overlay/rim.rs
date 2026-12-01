@@ -71,6 +71,12 @@ pub fn radius_at(at: Vec3, view: Vec3, origin: Vec3, dir: Vec3) -> Option<f64> {
     d.is_finite().then(|| round_sig(d, 2).max(SPOT_MIN))
 }
 
+/// Whether spot `spot` of `spots` is still the one a drag began on at `at`, which a reread study or a removed spot can
+/// take away or put another in the place of.
+pub fn still_held(spots: &[Spot], spot: usize, at: Vec3) -> bool {
+    spots.get(spot).is_some_and(|s| Vec3::new(s.at[0] as f32, s.at[1] as f32, s.at[2] as f32) == at)
+}
+
 pub fn radius_label(radius: f64) -> String {
     format!("radius {radius} mm")
 }
@@ -144,6 +150,19 @@ impl Viewport {
         self.stress.rims.events.push(RimEvent::End { spot: d.spot, cancelled });
         cx.notify();
         true
+    }
+
+    /// The spots were handed again: as FundaCAD 1's rebuild, a drag whose spot is gone ends there, so its radius goes
+    /// to no other spot, and a hover past the last spot goes.
+    pub(in crate::viewport) fn rims_follow_spots(&mut self) {
+        let spots = self.stress.probe.spots();
+        let rims = &mut self.stress.rims;
+        if rims.hover.is_some_and(|h| h >= spots.len()) {
+            rims.hover = None;
+        }
+        if let Some(d) = rims.drag.take_if(|d| !still_held(spots, d.spot, d.at)) {
+            rims.events.push(RimEvent::End { spot: d.spot, cancelled: false });
+        }
     }
 
     pub fn stress_rim_dragging(&self) -> bool {

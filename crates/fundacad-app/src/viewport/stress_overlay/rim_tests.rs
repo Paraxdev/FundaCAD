@@ -1,7 +1,7 @@
 use glam::{Vec2, Vec3};
 use gpui::{point, px, size, AppContext as _, Bounds, Modifiers, MouseButton, MouseMoveEvent, TestAppContext};
 
-use super::{radius_at, radius_label, rim_at, rim_point, RimEvent, GRAB_R, SPOT_MIN};
+use super::{radius_at, radius_label, rim_at, rim_point, still_held, RimEvent, GRAB_R, SPOT_MIN};
 use crate::viewport::stress_overlay::probe::Spot;
 use crate::viewport::{Camera, Viewport};
 
@@ -94,6 +94,38 @@ fn leaving_the_view_takes_the_rim_hover_off() {
             v.rim_move(&moved(at, false), cx);
             v.stress_left(cx);
             assert!(!v.stress_rim_cursor());
+        })
+    });
+}
+
+#[test]
+fn a_drag_holds_only_while_its_spot_is_where_it_was() {
+    let spots = [spot([0., 0., 0.], 5.), spot([10., 0., 0.], 2.)];
+    assert!(still_held(&spots, 1, Vec3::new(10., 0., 0.)));
+    assert!(!still_held(&spots, 1, Vec3::ZERO), "another spot in its place");
+    assert!(!still_held(&spots, 2, Vec3::ZERO), "gone");
+}
+
+#[test]
+fn a_drag_whose_spot_goes_ends_and_resizes_no_other() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let at = setup(v, cx);
+            v.rim_move(&moved(at, false), cx);
+            assert!(v.rim_press(at, cx));
+            v.set_stress_spots(vec![spot([0., 0., 0.], 6.)], cx);
+            assert!(v.stress_rim_dragging(), "its own radius handed back keeps the drag");
+            v.set_stress_spots(vec![spot([20., 0., 0.], 5.)], cx);
+            assert!(!v.stress_rim_dragging());
+            assert_eq!(v.take_stress_rim_events(), vec![RimEvent::End { spot: 0, cancelled: false }]);
+            let far = point(at.x + px(100.), at.y);
+            assert!(!v.rim_move(&moved(far, true), cx));
+            assert!(v.take_stress_rim_events().is_empty());
+            v.set_stress_spots(Vec::new(), cx);
+            assert!(!v.stress_rim_cursor(), "no hover past the last spot");
         })
     });
 }
