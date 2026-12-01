@@ -68,10 +68,14 @@ fn esc_after_an_enter_keeps_that_enter_but_a_snapshot_left_by_an_ended_run_is_ne
 }
 
 #[test]
-fn a_drag_let_go_starts_the_counts_again_only_when_it_moved_the_bodies() {
-    assert!(rebases(Handle::Arrow(0), true));
-    assert!(rebases(Handle::Ring(1), true));
-    assert!(rebases(Handle::Cube(2), true));
-    assert!(!rebases(Handle::Arrow(0), false));
-    assert!(!rebases(Handle::Origin, true));
+fn a_drag_let_go_starts_the_counts_again_only_when_it_left_the_bodies_moved() {
+    let pressed = crate::tools::Doc::new();
+    let mut moved = pressed.clone();
+    moved.insert("moved".into(), json!(true));
+    assert!(rebases(Handle::Arrow(0), Some(&pressed), Some(&moved)));
+    assert!(rebases(Handle::Ring(1), Some(&pressed), Some(&moved)));
+    assert!(rebases(Handle::Cube(2), Some(&pressed), Some(&moved)));
+    assert!(!rebases(Handle::Arrow(0), Some(&pressed), Some(&pressed.clone())));
+    assert!(!rebases(Handle::Origin, Some(&pressed), Some(&moved)));
+    assert!(!rebases(Handle::Arrow(0), None, Some(&moved)));
 }
