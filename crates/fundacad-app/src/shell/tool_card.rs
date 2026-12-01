@@ -1,6 +1,10 @@
 //! The card of a running tool, FundaCAD 1's tool panel in the inspector's style: the feature's rows, the target being
 //! picked, OK and Cancel. Also the tool commands, the selection filter keys, and repicking a feature's targets.
 
+#[cfg(test)]
+#[path = "tool_card_tests.rs"]
+mod tests;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
@@ -34,7 +38,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         // Shift = types + on most layouts.
         let key = if m.shift && (k.key == "=" || k.key_char.as_deref() == Some("+")) { "+" } else { k.key.as_str() };
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
-        if held || window.context_stack().iter().any(|c| c.contains("Input")) {
+        if held || typed_elsewhere(&window.context_stack()) {
             return;
         }
         if v.update(cx, |v, cx| tool_key(v, key, cx)) {
@@ -51,6 +55,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             false => v.clear_selection(cx),
         })
     });
+}
+
+/// A field being typed in, or a dialog, menu or palette on top, keeps its keys from the running tool.
+fn typed_elsewhere(stack: &[KeyContext]) -> bool {
+    stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
 }
 
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a draft's pull axis.
