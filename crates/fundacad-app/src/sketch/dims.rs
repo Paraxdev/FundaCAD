@@ -250,12 +250,22 @@ fn is_construction(e: &Value) -> bool {
 }
 
 /// The dimensions of a sketch feature as the document holds them, for the inspector's rows. A line's length is the
-/// canvas's alone, the file keeps the line's ends.
+/// canvas's alone, the file keeps the line's ends, and a circle's diameter beside its radius constraint is too.
 pub fn feature_dims(f: &Map<String, Value>) -> Vec<Dim> {
     let list = |k: &str| f.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     let (es, cs) = (list("entities"), list("constraints"));
     let solved = super::solve::resolve(&es, &Default::default());
-    dims(&es, &cs, &solved, 0.0).into_iter().filter(|d| !is_line_length(&d.key)).collect()
+    let radius_held = |key: &str| {
+        let e = key.strip_prefix("entities.").and_then(|k| k.strip_suffix(".diameter"));
+        e.is_some_and(|e| {
+            cs.iter().any(|c| {
+                c.get("type").and_then(Value::as_str) == Some("radius")
+                    && c.get("e").and_then(Value::as_str) == Some(e)
+                    && c.get("value").and_then(Value::as_f64).is_some()
+            })
+        })
+    };
+    dims(&es, &cs, &solved, 0.0).into_iter().filter(|d| !is_line_length(&d.key) && !radius_held(&d.key)).collect()
 }
 
 pub fn is_line_length(key: &str) -> bool {
