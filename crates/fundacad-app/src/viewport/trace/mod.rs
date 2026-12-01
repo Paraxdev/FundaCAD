@@ -28,6 +28,8 @@ use worker::{worker, Cmd, Frame, Run};
 
 /// How long a Denoise or Bloom change keeps asking for frames while its picture comes.
 const AWAIT_MS: f64 = 3000.0;
+/// Marks whose camera is kept for drawing the overlays over a frame traced from it, as FundaCAD 1's FrameCameras.
+const KEEP_CAMERAS: usize = 64;
 
 pub use prefs::TracePrefs;
 
@@ -90,6 +92,11 @@ pub struct Host {
     context_generation: u64,
     texture_generation: u64,
     first_index: u32,
+    /// The view camera each mark was sent with, oldest first.
+    cameras: std::collections::VecDeque<(u64, ViewCamera)>,
+    hold: bool,
+    /// The frame `frame_camera` answered for, which the next paint shows.
+    latched: Option<Arc<Frame>>,
 }
 
 impl Host {
@@ -116,6 +123,9 @@ impl Host {
             context_generation: 0,
             texture_generation: 0,
             first_index,
+            cameras: Default::default(),
+            hold: false,
+            latched: None,
         }
     }
 
@@ -192,6 +202,7 @@ impl Host {
             self.edited_at = now;
         }
         let hold = !v.prefs.realtime_while_moving;
+        self.hold = hold;
         let frame = self.current();
         let still_ms = now - self.moved_at;
         let inputs = Inputs {
@@ -293,12 +304,30 @@ impl Host {
         if changed {
             self.mark += 1;
             w.send(Cmd::Mark(self.mark));
+            self.cameras.push_back((self.mark, v.camera.clone()));
+            if self.cameras.len() > KEEP_CAMERAS {
+                self.cameras.pop_front();
+            }
         }
     }
 
     /// Whether the traced picture is up or fading.
     pub fn shown(&self) -> bool {
         self.shown.on
+    }
+
+    /// With Realtime while moving off, the picture held on screen can be from an older camera than the live one, so
+    /// the overlays are drawn from where it was traced, as FundaCAD 1's frameView. The frame asked about is the one
+    /// the next `paint` shows.
+    pub fn frame_camera(&mut self) -> Option<ViewCamera> {
+        self.latched = None;
+        if !self.shown.on || !self.hold {
+            return None;
+        }
+        let frame = worker().frame()?;
+        let camera = camera_of_mark(&self.cameras, frame.mark);
+        self.latched = Some(frame);
+        camera
     }
 
     /// Paints the traced picture over the Realtime one while it is up, returning the opacity it was painted at.
@@ -314,7 +343,7 @@ impl Host {
             self.context_generation = generation;
             self.slots = [None, None];
         }
-        let frame = worker().frame();
+        let frame = self.latched.take().or_else(|| worker().frame());
         if let Some(f) = frame.filter(|f| self.slots[self.front].as_ref().is_none_or(|s| s.seq != f.seq)) {
             let into_back = f.denoised && self.slots[self.front].as_ref().is_some_and(|s| !s.denoised);
             if into_back {
@@ -393,6 +422,10 @@ impl Host {
         slot.seq = f.seq;
         slot.denoised = f.denoised;
     }
+}
+
+fn camera_of_mark(cameras: &std::collections::VecDeque<(u64, ViewCamera)>, mark: u64) -> Option<ViewCamera> {
+    cameras.iter().rev().find(|(m, _)| *m == mark).map(|(_, c)| c.clone())
 }
 
 /// The reason Path traced cannot be chosen, starting the probe on first ask.

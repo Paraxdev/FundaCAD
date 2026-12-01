@@ -807,12 +807,14 @@ impl Viewport {
         }
         let mask = self.push.as_ref().filter(|p| !p.lost).map(|p| p.mask.as_slice());
         let tint = if self.display.shows(OverlayKind::Highlight) { self.tint() } else { Vec::new() };
+        let held = self.trace.frame_camera();
+        let camera = held.as_ref().unwrap_or(&self.camera);
         let renderer = self.renderer.as_mut().expect("made above");
         renderer.set_background(self.background);
         let panels = self.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect();
         renderer.set_frost(panels, scale);
         renderer.set_traced(self.trace.shown());
-        let index = renderer.render(&self.scene, &self.camera, &overlay, mask, &tint, size);
+        let index = renderer.render(&self.scene, camera, &overlay, mask, &tint, size);
         let over_trace = renderer.over_trace_index();
         window.paint_external_texture(bounds, Corners::all(px(10.)), index, size);
         self.trace_scale = scale;
