@@ -92,6 +92,9 @@ impl Editor {
         if self.offset.is_some() {
             return format!("{} · C {}", t("sketch.offset.pickSide"), t("sketch.offset.chain"));
         }
+        if let Some(m) = self.mirror.as_ref().filter(|_| self.tool == Tool::Mirror) {
+            return mirror_prompt(m);
+        }
         if self.tangent_arc && self.tool == Tool::Arc {
             return t("sketch.mode.tangentArc");
         }
@@ -779,6 +782,19 @@ impl Editor {
         }
         Vec::new()
     }
+}
+
+/// FundaCAD 1's mirrorFlow prompt: the next pick, the objects so far and Esc.
+fn mirror_prompt(m: &Mirror) -> String {
+    let state = match (m.picking_line, m.objects.is_empty(), m.line.is_some()) {
+        (true, _, _) => "line",
+        (false, false, true) => "ready",
+        (false, false, false) => "some",
+        (false, true, _) => "other",
+    };
+    let next = tr!("mirror.pick", state = state, what = "line");
+    let objects = tr!("mirror.count", n = m.objects.len(), what = "object");
+    format!("{next} · {objects} · {}", t("mirror.escCancel"))
 }
 
 /// `shape`'s point keys and `keys`, what a transform writes back so parameter links on other keys survive.

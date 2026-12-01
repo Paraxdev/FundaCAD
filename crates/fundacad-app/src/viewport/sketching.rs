@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::sketch::annot::{self, Rect};
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
@@ -513,7 +514,34 @@ impl Viewport {
         };
         let construction =
             if e.construction { format!(", {}", i18n::t("sketch.name.construction")) } else { String::new() };
-        Some(format!("{}: {}, {}, {}{}", e.name, e.tool.label(), e.prompt(), state, construction))
+        // An armed tool's name and prompt are in the pill, only Select's stay here.
+        let tool = match e.tool {
+            Tool::Select => format!("{}, {}, ", e.tool.label(), e.prompt()),
+            _ => String::new(),
+        };
+        Some(format!("{}: {tool}{state}{construction}", e.name))
+    }
+
+    /// The pill and chip of the armed sketch tool, FundaCAD 1's titled prompt banner, None for Select.
+    pub fn sketch_chrome(&self, cx: &App) -> Option<ToolChrome> {
+        let e = self.sketch.as_ref().filter(|e| e.tool != Tool::Select)?;
+        let key = e.tool.action().and_then(|a| commands::hint(cx, a));
+        Some(ToolChrome::new(e.tool.label()).key(key).prompt(e.prompt().as_str()))
+    }
+
+    /// Puts up or takes down the armed sketch tool's chrome, leaving one another tool put up alone.
+    pub(super) fn sync_sketch_chrome(&mut self, cx: &mut App) {
+        match self.sketch_chrome(cx) {
+            Some(c) => {
+                tool_chrome::show(cx, c);
+                self.sketch_chrome = true;
+            }
+            None if self.sketch_chrome => {
+                tool_chrome::clear(cx);
+                self.sketch_chrome = false;
+            }
+            None => {}
+        }
     }
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.

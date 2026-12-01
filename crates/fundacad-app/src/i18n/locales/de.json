@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "Zwei Linien anklicken, einen Radius eingeben · Enter · Esc",
   "sketch.hint.fix": "Einen Punkt oder Kreismittelpunkt anklicken, um ihn zu fixieren · Esc",
   "sketch.hint.gridHoles": "Mittelpunkt des Rasters anklicken, Anzahlen festlegen, zum Platzieren erneut klicken · Esc",
-  "sketch.hint.hexHoles": "Mittelpunkt der versetzten Löcher anklicken, Ringe festlegen, zum Platzieren erneut klicken · Esc",
+  "sketch.hint.hexHoles": "Mittelpunkt der Sechskantlöcher anklicken, Ringe festlegen, zum Platzieren erneut klicken · Esc",
   "sketch.hint.honeycomb": "Mittelpunkt des Wabenmusters anklicken, Ringe festlegen, zum Platzieren erneut klicken · Esc",
   "sketch.hint.horizontal": "Eine Linie anklicken · Esc",
   "sketch.hint.line": "Punkte anklicken · Länge Tab Winkel · Enter · Esc",

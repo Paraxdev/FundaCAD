@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "Click two lines, type a radius · Enter · Esc",
   "sketch.hint.fix": "Click a point or a circle centre to lock it · Esc",
   "sketch.hint.gridHoles": "Click the centre of the grid, set the counts, click again to place · Esc",
-  "sketch.hint.hexHoles": "Click the centre of the staggered holes, set the rings, click again to place · Esc",
+  "sketch.hint.hexHoles": "Click the centre of the hex holes, set the rings, click again to place · Esc",
   "sketch.hint.honeycomb": "Click the centre of the honeycomb, set the rings, click again to place · Esc",
   "sketch.hint.horizontal": "Click a line · Esc",
   "sketch.hint.line": "Click points · length Tab angle · Enter · Esc",

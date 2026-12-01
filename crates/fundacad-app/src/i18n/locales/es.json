@@ -2496,7 +2496,7 @@
   "sketch.hint.fillet": "Haga clic en dos líneas, escriba un radio · Intro · Esc",
   "sketch.hint.fix": "Haga clic en un punto o un centro de círculo para fijarlo · Esc",
   "sketch.hint.gridHoles": "Haga clic en el centro de la cuadrícula, fije los números, haga clic de nuevo para colocar · Esc",
-  "sketch.hint.hexHoles": "Haga clic en el centro de los agujeros al tresbolillo, fije los anillos, haga clic de nuevo para colocar · Esc",
+  "sketch.hint.hexHoles": "Haga clic en el centro de los agujeros hexagonales, fije los anillos, haga clic de nuevo para colocar · Esc",
   "sketch.hint.honeycomb": "Haga clic en el centro del panal, fije los anillos, haga clic de nuevo para colocar · Esc",
   "sketch.hint.horizontal": "Haga clic en una línea · Esc",
   "sketch.hint.line": "Haga clic en puntos · longitud Tab ángulo · Intro · Esc",
