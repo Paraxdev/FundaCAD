@@ -192,8 +192,7 @@ impl Shell {
         let vp = self.viewport.clone();
         let clear_from = bodies.clone();
         let mut clear = Button::new("rd-mat-clear", t_("render.mat.clearSelection"));
-        clear = if worn.is_some() || bodies.iter().any(|b| doc.is_some_and(|d| material::body_material(d, b).is_some()))
-        {
+        clear = if bodies.iter().any(|b| doc.is_some_and(|d| material::body_material(d, b).is_some())) {
             clear.on_click(move |_, _, cx| apply(&vp, clear_from.clone(), None, cx))
         } else {
             clear.disabled(true)

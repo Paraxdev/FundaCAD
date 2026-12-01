@@ -2229,7 +2229,7 @@
   "render.mat.glassLowPower": "Performance mode draws glass as plain see-through, so these show once it is off.",
   "render.mat.graphHint": "Using a node graph, the picker above is ignored while it is set.",
   "render.mat.highlightTint": "Highlight tint",
-  "render.mat.howto": "Click a tile to preview it below; it is not applied until you double-click, drag it onto the model, or press Apply. Drag onto a face to dress just that face, hold Shift while you drop to dress the whole body.",
+  "render.mat.howto": "Click a tile to preview it below. It is applied only when you double-click it or press Apply, and then it dresses the selected bodies.",
   "render.mat.import": "Import…",
   "render.mat.import.counts": "Materials: {added, number} added, {updated, number} updated",
   "render.mat.import.countsProblem": "Materials: {added, number} added, {updated, number} updated, {problem}",

@@ -2229,7 +2229,7 @@
   "render.mat.glassLowPower": "Le mode performance dessine le verre comme simplement transparent, ces réglages s'affichent donc une fois qu'il est désactivé.",
   "render.mat.graphHint": "Un graphe de nœuds est utilisé, le choix ci-dessus est ignoré tant qu'il est défini.",
   "render.mat.highlightTint": "Teinte des reflets",
-  "render.mat.howto": "Cliquez sur une vignette pour l'afficher en aperçu ci-dessous, elle n'est appliquée que lorsque vous double-cliquez, la faites glisser sur le modèle ou appuyez sur Appliquer. Faites-la glisser sur une face pour n'habiller que cette face, maintenez Shift en la déposant pour habiller tout le corps.",
+  "render.mat.howto": "Cliquez sur une vignette pour l'afficher en aperçu ci-dessous. Elle n'est appliquée que lorsque vous double-cliquez ou appuyez sur Appliquer, et habille alors les corps sélectionnés.",
   "render.mat.import": "Importer…",
   "render.mat.import.counts": "Matériaux : {added, number} ajoutés, {updated, number} mis à jour",
   "render.mat.import.countsProblem": "Matériaux : {added, number} ajoutés, {updated, number} mis à jour, {problem}",

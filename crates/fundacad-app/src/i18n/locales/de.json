@@ -2229,7 +2229,7 @@
   "render.mat.glassLowPower": "Der Leistungsmodus zeichnet Glas einfach durchsichtig, diese Einstellungen wirken erst, wenn er aus ist.",
   "render.mat.graphHint": "Ein Knotengraph ist aktiv, die Auswahl oben wird ignoriert, solange er gesetzt ist.",
   "render.mat.highlightTint": "Glanzlichtfarbe",
-  "render.mat.howto": "Klicken Sie auf eine Kachel, um sie unten in der Vorschau zu sehen. Angewendet wird sie erst, wenn Sie doppelklicken, sie auf das Modell ziehen oder auf Anwenden klicken. Ziehen Sie sie auf eine Fläche, um nur diese Fläche damit zu versehen, halten Sie beim Ablegen Shift gedrückt, um den ganzen Körper damit zu versehen.",
+  "render.mat.howto": "Klicken Sie auf eine Kachel, um sie unten in der Vorschau zu sehen. Angewendet wird sie erst, wenn Sie doppelklicken oder auf Anwenden klicken, und zwar auf die ausgewählten Körper.",
   "render.mat.import": "Importieren…",
   "render.mat.import.counts": "Materialien: {added, number} hinzugefügt, {updated, number} aktualisiert",
   "render.mat.import.countsProblem": "Materialien: {added, number} hinzugefügt, {updated, number} aktualisiert, {problem}",

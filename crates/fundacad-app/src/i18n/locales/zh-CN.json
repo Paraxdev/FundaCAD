@@ -2229,7 +2229,7 @@
   "render.mat.glassLowPower": "性能模式将玻璃绘制为普通透明，因此关闭后这些设置才会显示效果。",
   "render.mat.graphHint": "正在使用节点图，设置期间将忽略上方的选择。",
   "render.mat.highlightTint": "高光色调",
-  "render.mat.howto": "单击图块可在下方预览，在您双击、将其拖到模型上或按“应用”之前不会应用。拖到面上只应用到该面，放下时按住 Shift 可应用到整个实体。",
+  "render.mat.howto": "单击图块可在下方预览。双击或按“应用”后，才会应用到所选实体。",
   "render.mat.import": "导入…",
   "render.mat.import.counts": "材料：已添加 {added, number} 个，已更新 {updated, number} 个",
   "render.mat.import.countsProblem": "材料：已添加 {added, number} 个，已更新 {updated, number} 个，{problem}",

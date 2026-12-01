@@ -2229,7 +2229,7 @@
   "render.mat.glassLowPower": "パフォーマンスモードではガラスが単純な透過として描画されるため、これらはオフにすると表示されます。",
   "render.mat.graphHint": "ノードグラフを使用中です。設定されている間、上の選択は無視されます。",
   "render.mat.highlightTint": "ハイライトの色味",
-  "render.mat.howto": "タイルをクリックすると下にプレビューされます。ダブルクリックするか、モデルにドラッグするか、「適用」を押すまでは適用されません。面にドラッグするとその面だけに、Shift を押しながらドロップするとボディ全体に適用されます。",
+  "render.mat.howto": "タイルをクリックすると下にプレビューされます。ダブルクリックするか「適用」を押すと、選択したボディに適用されます。",
   "render.mat.import": "インポート…",
   "render.mat.import.counts": "材料：{added, number} 件追加、{updated, number} 件更新",
   "render.mat.import.countsProblem": "材料：{added, number} 件追加、{updated, number} 件更新、{problem}",

@@ -19,8 +19,8 @@ use crate::i18n::{t as t_, Label};
 use crate::motion::{self, tinted, Paint, Transition};
 use crate::prefs::Background;
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_6,
-    W_BOLD, W_MEDIUM, W_SEMIBOLD,
+    Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
+    S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
 use crate::viewport::studio::{
@@ -207,7 +207,7 @@ fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String
         .items_center()
         .gap(px(S_2))
         .mb(px(S_1))
-        .child(text(t, FS_SMALL).w(px(72.)).flex_none().text_color(t.text_dim).child(label))
+        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
         .child(div().flex_1().min_w_0().child(control))
         .children(value.map(|v| text(t, 11.).min_w(px(34.)).flex_none().text_right().text_color(t.text_mute).child(v)))
         .into_any_element()

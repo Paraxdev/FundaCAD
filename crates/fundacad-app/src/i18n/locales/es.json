@@ -2229,7 +2229,7 @@
   "render.mat.glassLowPower": "El modo de rendimiento dibuja el vidrio como simplemente transparente, así que estos ajustes se ven cuando está desactivado.",
   "render.mat.graphHint": "Se usa un grafo de nodos, la selección de arriba se ignora mientras esté definido.",
   "render.mat.highlightTint": "Tinte del brillo",
-  "render.mat.howto": "Haga clic en una miniatura para previsualizarla abajo, no se aplica hasta que haga doble clic, la arrastre al modelo o pulse Aplicar. Arrástrela a una cara para revestir solo esa cara, mantenga Shift al soltarla para revestir todo el cuerpo.",
+  "render.mat.howto": "Haga clic en una miniatura para previsualizarla abajo. Solo se aplica cuando hace doble clic o pulsa Aplicar, y entonces reviste los cuerpos seleccionados.",
   "render.mat.import": "Importar…",
   "render.mat.import.counts": "Materiales: {added, number} añadidos, {updated, number} actualizados",
   "render.mat.import.countsProblem": "Materiales: {added, number} añadidos, {updated, number} actualizados, {problem}",
