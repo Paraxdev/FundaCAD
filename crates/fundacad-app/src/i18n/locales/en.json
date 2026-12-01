@@ -2247,6 +2247,8 @@
   "selectionTarget.upToFace2": "Up to face 2",
   "shell.context.sketch": "SKETCH",
   "shell.context.solid": "SOLID",
+  "shell.wip.label": "UNFINISHED",
+  "shell.wip.tip": "FundaCAD 2 is unfinished work in progress. Features are missing or broken, keep backups of your parts.",
   "shell.drop.nothing": "nothing here",
   "shell.drop.scope": "{scope, select, body {whole body} other {this face}}",
   "shell.error.dismiss": "Dismiss",

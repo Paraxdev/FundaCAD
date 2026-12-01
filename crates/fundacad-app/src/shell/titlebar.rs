@@ -35,6 +35,7 @@ impl Shell {
                 .w(px(LOCKUP_W))
                 .flex_none(),
             )
+            .child(wip_chip(t))
             .child(
                 icon_button(t, "home", "home", 24., 15., home_ink)
                     .on_click(|_, window, cx| crate::commands::run("home", window, cx)),
@@ -67,6 +68,25 @@ impl Shell {
             .child(crate::overlay::notice_slot(t, cx))
             .children(self.workspace_segments(t, cx))
     }
+}
+
+/// FundaCAD 2 ships unfinished, so every window says so in red.
+fn wip_chip(t: &Theme) -> Stateful<Div> {
+    text(t, FS_MICRO)
+        .id("wip-chip")
+        .flex_none()
+        .font_weight(W_BOLD)
+        .px(px(S_3))
+        .py(px(S_1))
+        .rounded(px(R_SM))
+        .border_1()
+        .border_color(t.error)
+        .bg(t.error_tint)
+        .text_color(t.error)
+        .child(crate::i18n::t("shell.wip.label"))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t("shell.wip.tip")).build(window, cx)
+        })
 }
 
 /// FundaCAD 1's context tab, "SKETCH" in the accent while a sketch is open and "SOLID" otherwise.
