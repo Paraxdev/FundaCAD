@@ -101,10 +101,32 @@ pub(super) struct Clicked<'a> {
     pub px: f32,
 }
 
+/// The member whose rounding `line` is, an edge the preview made along its unrounded line, where every point of it
+/// lies within `reach` of that line. Such an edge is not on the model the blend applies to, its selector would find
+/// the member again.
+pub(super) fn rounding_of(line: &[Vec3], ghosts: &[Option<&[Vec3]>], reach: f32) -> Option<usize> {
+    ghosts.iter().position(|g| {
+        g.filter(|g| g.len() >= 2)
+            .is_some_and(|g| !line.is_empty() && line.iter().all(|p| line_distance(g, *p) <= reach))
+    })
+}
+
+/// How far from its edge a blend's rounding reaches, twice its size, as a sharper corner sets the rounding back
+/// further than the size.
+fn rounding_reach(f: &Value) -> Option<f32> {
+    let size = ["radius", "distance", "distance2"].iter().filter_map(|k| f.get(*k)?.as_f64()).fold(0.0, f64::max);
+    (size > 0.0).then_some(size as f32 * 2.0)
+}
+
 /// edgeFeatureTool.ts onDown with blendPick.ts blendClickTarget: the nearest member line in reach drops, unless a
-/// model edge is clearly nearer, then that edge drops when it is a member and joins when not. `member_px` is each
-/// entry's line distance from the cursor, None for one with no line.
-pub(super) fn toggle(entries: &[Value], member_px: &[Option<f32>], edge: Option<Clicked>) -> Toggle {
+/// model edge is clearly nearer, then that edge drops when it is a member or the rounding of one, see `rounding_of`,
+/// and joins when not. `member_px` is each entry's line distance from the cursor, None for one with no line.
+pub(super) fn toggle(
+    entries: &[Value],
+    member_px: &[Option<f32>],
+    edge: Option<Clicked>,
+    rounding: Option<usize>,
+) -> Toggle {
     let member = member_px
         .iter()
         .enumerate()
@@ -121,7 +143,7 @@ pub(super) fn toggle(entries: &[Value], member_px: &[Option<f32>], edge: Option<
         entry_point(e)
             .is_some_and(|(body, at)| Some(body) == edge.pick.body() && line_distance(edge.line, at) < ON_EDGE)
     });
-    match (held, edge.pick.selector()) {
+    match (held.or(rounding), edge.pick.selector()) {
         (Some(i), _) => Toggle::Drop(i),
         (None, Some(v)) => Toggle::Add(v),
         (None, None) => Toggle::Keep,
@@ -166,6 +188,10 @@ impl Viewport {
         treatment::is_blend(kind).then(|| tools::entries(doc, &tool.feature, "edges"))
     }
 
+    fn blend_reach(&self) -> Option<f32> {
+        rounding_reach(tools::feature(self.doc()?, &self.tool.as_ref()?.feature)?)
+    }
+
     pub(super) fn blend_ghosts_rescan(&mut self) {
         let entries = self.blend_entries().unwrap_or_default();
         let mut ghosts = std::mem::take(&mut self.picking.ghosts);
@@ -197,7 +223,11 @@ impl Viewport {
                 let line = self.picking.lines().get(*bi)?.get(*ei)?;
                 Some(Clicked { pick, line, px: screen_distance(line, &project, cursor) })
             });
-            toggle(&entries, &member_px, clicked)
+            let rounding = clicked.as_ref().zip(self.blend_reach()).and_then(|(c, reach)| {
+                let ghosts: Vec<_> = entries.iter().map(|e| self.picking.ghosts.line(e)).collect();
+                rounding_of(c.line, &ghosts, reach)
+            });
+            toggle(&entries, &member_px, clicked, rounding)
         };
         if t == Toggle::Keep {
             let kind = self.blend_members().map(|m| m.kind).unwrap_or_default();
@@ -255,6 +285,20 @@ fn flip_run(r: &mut tools::run::Run, d: &mut tools::Doc) -> Result<(), String> {
         r.label = tr!("step.label.add", step = crate::timeline::labels::name_of(d, &r.feature));
     }
     Ok(())
+}
+
+/// FC1's pick phase ends on the first edge: a blend armed for edges while it had none disarms once a pick gives it
+/// one, so its preview and handle come back and further clicks toggle edges.
+pub(super) fn first_edge_picked(r: &mut tools::run::Run, d: &mut tools::Doc, had_none: bool) {
+    let blend = tools::feature(d, &r.feature).and_then(|f| f.get("type")?.as_str()).is_some_and(treatment::is_blend);
+    if had_none && blend && r.arm == Some(EDGES) && !tools::entries(d, &r.feature, "edges").is_empty() {
+        r.set_arm(d, None);
+    }
+}
+
+/// Whether the run's feature holds no edges, for `first_edge_picked`.
+pub(super) fn no_edges(r: &tools::run::Run, d: &tools::Doc) -> bool {
+    tools::entries(d, &r.feature, "edges").is_empty()
 }
 
 /// Drops edge `i`. The last one gone, clicks on the model pick edges again, as FC1's tool with no members says

@@ -179,10 +179,12 @@ impl Viewport {
             if had.is_none() {
                 tools::build::fits(d, &feature, field, &picked)?;
             }
+            let had_none = super::blend_tool::no_edges(r, d);
             r.pick(d, value, had.clone()).map(|_| {
                 if had.is_none() {
                     tools::build::after_pick(d, &feature, field, &picked)
                 }
+                super::blend_tool::first_edge_picked(r, d, had_none);
             })
         };
         if let Some(Err(why)) = self.run_edit(edit, cx) {
@@ -206,6 +208,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         self.tool = None;
+        self.picking.ghosts = Default::default();
         self.hover = None;
         self.drop_held(cx);
         self.show_built();
