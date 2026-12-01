@@ -59,6 +59,8 @@ pub struct Onshape {
     viewport: WeakEntity<Viewport>,
     ask: Option<Ask>,
     busy: Option<(String, Arc<AtomicBool>)>,
+    /// The key store is being read for the dialog, off the UI thread as a keychain may prompt or a bus may hang.
+    loading: bool,
     keys: KeysState,
     focus: FocusHandle,
     link: Entity<InputState>,
@@ -114,6 +116,7 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
         viewport: viewport.downgrade(),
         ask: None,
         busy: None,
+        loading: false,
         keys: KeysState::Unknown,
         focus: cx.focus_handle(),
         link: cx.new(|cx| InputState::new(window, cx).placeholder("https://cad.onshape.com/documents/...")),
@@ -136,12 +139,19 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
 
 impl Onshape {
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ask.is_some() || self.busy.is_some() {
+        if self.ask.is_some() || self.busy.is_some() || self.loading {
             return;
         }
-        // No credential store (a Linux desktop without a secret service): ask each time.
-        let stored = keystore::load(ID).ok().flatten();
-        self.open(stored, window, cx);
+        self.loading = true;
+        cx.spawn_in(window, async move |this, cx| {
+            // No credential store (a Linux desktop without a secret service): ask each time.
+            let stored = cx.background_spawn(async move { keystore::load(ID).ok().flatten() }).await;
+            let _ = this.update_in(cx, |o, window, cx| {
+                o.loading = false;
+                o.open(stored, window, cx);
+            });
+        })
+        .detach();
     }
 
     fn open(&mut self, stored: Option<Keys>, window: &mut Window, cx: &mut Context<Self>) {
@@ -178,10 +188,7 @@ impl Onshape {
         let keys = match typed {
             Some(k) => {
                 if ask.remember {
-                    match keystore::save(ID, &k) {
-                        Ok(()) => self.keys = KeysState::Stored,
-                        Err(e) => overlay::toast(cx, Toast::warning(tr!("onshape.keysNotSaved", error = e))),
-                    }
+                    self.save_keys(k.clone(), cx);
                 }
                 k
             }
@@ -193,11 +200,29 @@ impl Onshape {
         self.run_import(link, keys, window, cx);
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn save_keys(&mut self, keys: Keys, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let saved = cx.background_spawn(async move { keystore::save(ID, &keys) }).await;
+            let _ = this.update(cx, |o, cx| {
+                match saved {
+                    Ok(()) => o.keys = KeysState::Stored,
+                    Err(e) => overlay::toast(cx, Toast::warning(tr!("onshape.keysNotSaved", error = e))),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, stop)) = &self.busy {
             stop.store(true, Ordering::Relaxed);
         }
-        self.ask = None;
+        if self.ask.take().is_some() {
+            for s in [&self.access, &self.secret] {
+                s.update(cx, |s, cx| s.set_value("", window, cx));
+            }
+        }
         cx.notify();
     }
 
@@ -304,11 +329,19 @@ impl Onshape {
     }
 
     fn forget_keys(&mut self, cx: &mut Context<Self>) {
-        match keystore::forget(ID) {
-            Ok(()) => self.refresh_keys(cx),
-            Err(e) => self.keys = KeysState::Failed(e),
-        }
+        self.keys = KeysState::Loading;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let forgot = cx.background_spawn(async move { keystore::forget(ID) }).await;
+            let _ = this.update(cx, |o, cx| match forgot {
+                Ok(()) => o.refresh_keys(cx),
+                Err(e) => {
+                    o.keys = KeysState::Failed(e);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 }
 
@@ -436,15 +469,15 @@ impl Onshape {
         }
         let buttons = vec![
             button(t_, "onshape-cancel", t("common.cancel"), false, true)
-                .on_click(cx.listener(|o, _, _, cx| o.cancel(cx)))
+                .on_click(cx.listener(|o, _, window, cx| o.cancel(window, cx)))
                 .into_any_element(),
             button(t_, "onshape-import", t("onshape.dialog.import"), true, true)
                 .on_click(cx.listener(|o, _, window, cx| o.confirm(window, cx)))
                 .into_any_element(),
         ];
         let me = cx.entity().downgrade();
-        modal(t_, &self.focus, t("onshape.dialog.title"), body, buttons, move |_, cx| {
-            let _ = me.update(cx, |o, cx| o.cancel(cx));
+        modal(t_, &self.focus, t("onshape.dialog.title"), body, buttons, move |window, cx| {
+            let _ = me.update(cx, |o, cx| o.cancel(window, cx));
         })
         .on_key_down(cx.listener(|o, e: &KeyDownEvent, window, cx| {
             if e.keystroke.key == "enter" {
@@ -456,11 +489,11 @@ impl Onshape {
 
     fn render_busy(&self, t_: &Theme, label: &str, cx: &mut Context<Self>) -> Div {
         let buttons = vec![button(t_, "onshape-stop", t("common.cancel"), false, true)
-            .on_click(cx.listener(|o, _, _, cx| o.cancel(cx)))
+            .on_click(cx.listener(|o, _, window, cx| o.cancel(window, cx)))
             .into_any_element()];
         let me = cx.entity().downgrade();
-        modal(t_, &self.focus, t("onshape.dialog.title"), note(t_, label.to_owned()), buttons, move |_, cx| {
-            let _ = me.update(cx, |o, cx| o.cancel(cx));
+        modal(t_, &self.focus, t("onshape.dialog.title"), note(t_, label.to_owned()), buttons, move |window, cx| {
+            let _ = me.update(cx, |o, cx| o.cancel(window, cx));
         })
     }
 }

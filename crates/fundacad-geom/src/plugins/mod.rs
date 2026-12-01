@@ -153,11 +153,13 @@ pub fn plugin_root(dir: PathBuf) -> PluginRoot {
     PluginRoot { records: !same_dir(&dir, &checkout_plugins()), dir }
 }
 
-/// FUNDACAD_PLUGIN_DIR, then a checkout's own plugins/.
+/// FUNDACAD_PLUGIN_DIR, then a checkout's own plugins/. Set but empty, as the app's safe mode sets it, means none.
 pub fn plugin_roots() -> Vec<PluginRoot> {
     let mut out: Vec<PluginRoot> = Vec::new();
-    if let Some(dir) = std::env::var_os("FUNDACAD_PLUGIN_DIR").filter(|d| !d.is_empty()) {
-        out.push(plugin_root(PathBuf::from(dir)));
+    match std::env::var_os("FUNDACAD_PLUGIN_DIR") {
+        Some(dir) if dir.is_empty() => return out,
+        Some(dir) => out.push(plugin_root(PathBuf::from(dir))),
+        None => {}
     }
     if cfg!(debug_assertions) {
         let repo = checkout_plugins();

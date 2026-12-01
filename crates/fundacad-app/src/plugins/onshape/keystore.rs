@@ -53,7 +53,9 @@ pub fn load(plugin: &str) -> Result<Option<Keys>, String> {
 
 pub fn save(plugin: &str, keys: &Keys) -> Result<(), String> {
     set(&entry(plugin, ACCESS)?, &keys.access)?;
-    set(&entry(plugin, SECRET)?, &keys.secret)
+    set(&entry(plugin, SECRET)?, &keys.secret).inspect_err(|_| {
+        let _ = forget(plugin);
+    })
 }
 
 pub fn forget(plugin: &str) -> Result<(), String> {

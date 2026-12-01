@@ -92,8 +92,11 @@ fn install_in(dir: PathBuf, viewport: &Entity<Viewport>, files: &Entity<Files>, 
             }
         })
         .detach();
-    let offer = autosave.clone();
-    window.defer(cx, move |window, cx| offer_leftover(offer, dir, window, cx));
+    // Safe mode still autosaves but offers nothing back, so what a crashed run left waits for a normal start.
+    if crate::safe_mode::active().is_none() {
+        let offer = autosave.clone();
+        window.defer(cx, move |window, cx| offer_leftover(offer, dir, window, cx));
+    }
 }
 
 /// The work is in a file or given up, so nothing is left to recover. Called as the window closes.

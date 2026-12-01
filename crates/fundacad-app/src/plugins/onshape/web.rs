@@ -42,7 +42,7 @@ pub fn check_target(url: &str, hosts: &[String]) -> Result<String, String> {
         return Err("only https addresses may be reached".into());
     }
     let host = host_of(url);
-    if host.is_empty() || host.contains(['@', ':', '[', ']']) {
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')) {
         return Err(format!("{host:?} is not a host name"));
     }
     if host.parse::<IpAddr>().is_ok() {
@@ -94,6 +94,8 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || o[0] == 0
                 || o[0] >= 240
                 || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 198 && (o[1] & 0xfe) == 18)
         }
         (IpAddr::V6(v6), None) => {
             let s = v6.segments();
@@ -102,6 +104,8 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || v6.is_multicast()
                 || (s[0] & 0xffc0) == 0xfec0
                 || (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1)
+                || (s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8))
+                || (s[0] == 0x100 && s[1..4] == [0, 0, 0])
         }
         _ => false,
     };
@@ -154,12 +158,22 @@ pub fn safe_name(name: &str) -> Result<&str, String> {
     let ok = !name.is_empty()
         && name.len() <= 100
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        && !windows_device(name);
     if ok {
         Ok(name)
     } else {
         Err(format!("not a file name: {name:?}"))
     }
+}
+
+/// `CON.step` or `com1.part` name a device on Windows, whatever the extension.
+fn windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit())
 }
 
 /// Deletes a file the transport saved, once the import is done with it.

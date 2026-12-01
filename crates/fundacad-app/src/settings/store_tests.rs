@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use super::{dir_from, Store, FILE};
+use super::{dir_from, plain_language, Store, FILE};
 
 pub(crate) fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-{name}", std::process::id()));
@@ -77,4 +77,39 @@ fn a_file_that_cannot_be_read_is_never_written_over() {
     store.set("recentFiles", &vec!["D:/a.funda"]).unwrap();
     assert_eq!(std::fs::read(dir.join(FILE)).unwrap(), utf16);
     assert!(!dir.join("settings.json.bad").exists());
+}
+
+#[test]
+fn safe_mode_keeps_only_a_plain_language_and_never_writes() {
+    let dir = temp_dir("safe");
+    let text = r#"{"language": "de", "recent": ["D:/a.funda"], "theme": "x"}"#;
+    std::fs::write(dir.join(FILE), text).unwrap();
+    let mut store = Store::safe(Some(&dir));
+    assert_eq!(store.get::<String>("language").as_deref(), Some("de"));
+    assert_eq!(store.get::<Vec<String>>("recent"), None);
+    store.set("language", &"fr").unwrap();
+    assert_eq!(store.get::<String>("language").as_deref(), Some("fr"));
+    assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), text);
+}
+
+#[test]
+fn safe_mode_drops_an_own_file_language_and_leaves_a_bad_file_alone() {
+    let dir = temp_dir("safe-own");
+    std::fs::write(dir.join(FILE), r#"{"language": "own:../x"}"#).unwrap();
+    assert_eq!(Store::safe(Some(&dir)).get::<String>("language"), None);
+    std::fs::write(dir.join(FILE), "not json").unwrap();
+    assert_eq!(Store::safe(Some(&dir)).get::<String>("language"), None);
+    assert!(dir.join(FILE).exists());
+    assert!(!dir.join(format!("{FILE}.bad")).exists());
+    assert_eq!(Store::safe(None).get::<String>("language"), None);
+}
+
+#[test]
+fn a_plain_language_is_system_or_a_code() {
+    for ok in ["system", "de", "fil", "zh-CN", "es-419"] {
+        assert!(plain_language(ok), "{ok}");
+    }
+    for bad in ["", "pseudo", "DE", "de-cn", "de-CN-x", "de_CN", "es-41", "../de"] {
+        assert!(!plain_language(bad), "{bad}");
+    }
 }

@@ -19,6 +19,12 @@ fn private_and_loopback_addresses_are_not_public() {
         "::ffff:127.0.0.1",
         "64:ff9b::a00:1",
         "2002:c0a8:101::1",
+        "192.0.0.8",
+        "198.18.0.1",
+        "198.19.255.1",
+        "2001::1",
+        "2001:db8::1",
+        "100::1",
     ] {
         assert!(!is_public(bad.parse().unwrap()), "{bad}");
     }
@@ -49,6 +55,8 @@ fn only_https_to_a_named_host_on_the_list_is_let_through() {
         "https://1.2.3.4/api",
         "https://[::1]/api",
         "ftp://cad.onshape.com/api",
+        "https://cad.onshape.com\\evil.example/api",
+        "https://cad%2eonshape.com/api",
     ] {
         assert!(check_target(bad, &hosts).is_err(), "{bad}");
     }
@@ -92,4 +100,14 @@ fn only_a_file_in_the_downloads_folder_is_removed() {
     assert!(!a.exists() && b.exists());
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
+}
+
+#[test]
+fn a_windows_device_is_not_a_file_name() {
+    for bad in ["CON.step", "nul.part", "com1.step", "LPT9", "aux"] {
+        assert!(safe_name(bad).is_err(), "{bad}");
+    }
+    for ok in ["Part_Studio_1.step", "console.step", "com10.step", "COMA.part"] {
+        assert_eq!(safe_name(ok), Ok(ok), "{ok}");
+    }
 }
