@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FundaCAD 2 Experimental
+GenericName=3D CAD Modeler
+Comment=Unfinished preview of FundaCAD 2, parametric CAD for 3D printing
+Exec=fundacad-app %f
+Icon=dev.fundacad.Experimental
+StartupWMClass=dev.fundacad.Experimental
+Categories=Graphics;3DGraphics;Engineering;
+Keywords=CAD;3D;parametric;modeling;modelling;sketch;STEP;STL;3MF;3D printing;OpenCASCADE;
+Terminal=false
