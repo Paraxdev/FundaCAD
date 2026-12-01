@@ -6,7 +6,7 @@ use fundacad_sketch::{Curve, Entity};
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::{dims, relations, Editor, Tool};
+use super::{dims, relations, snap, Editor, Tool};
 use crate::i18n::{t, tr};
 
 pub const KINDS: &[&str] = &["coincident", "tangent", "equal", "concentric", "midpoint", "symmetric", "fix"];
@@ -89,6 +89,31 @@ impl Editor {
             }
         }
         best.map(|b| b.0)
+    }
+
+    /// The point a pending point pick would take at `p`, as a snap so the cursor marks it as FundaCAD 1's snap marker
+    /// does, None when the armed tool waits for no point.
+    pub fn pick_candidate(&self, p: DVec2, tol: f64) -> Option<snap::Snap> {
+        let Tool::Constrain(kind) = self.tool else { return None };
+        let waiting = match kind {
+            "coincident" | "fix" => true,
+            "midpoint" => self.points.is_empty(),
+            "symmetric" => self.points.len() < 2,
+            _ => false,
+        };
+        if !waiting {
+            return None;
+        }
+        let (id, k) = self.point_at(p, tol, kind == "fix")?;
+        let e = self.solved_entity(&id)?;
+        let at = e.dim_ref_points().into_iter().find(|q| q.0 == k)?.1;
+        let centre = matches!(e, Entity::Circle { .. }) || (matches!(e, Entity::Arc { .. }) && k == 2);
+        Some(snap::Snap {
+            p: DVec2::new(at.x, at.y),
+            kind: if centre { snap::Kind::Center } else { snap::Kind::Endpoint },
+            r: Some(snap::Ref::Point { entity: id, at: k }),
+            guides: Vec::new(),
+        })
     }
 
     /// A click with the `kind` tool armed, the undo label when it added a constraint.

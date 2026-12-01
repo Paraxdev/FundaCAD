@@ -541,6 +541,9 @@ impl Editor {
                 snap::snap(raw, &snap::candidates(&self.solved.entities), px_per_mm, self.snap_grid)
             },
         );
+        if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
+            self.cursor = Some(c);
+        }
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
                 .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
