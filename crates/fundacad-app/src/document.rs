@@ -192,7 +192,10 @@ pub(crate) fn meta(f: &Map<String, Value>) -> (&'static str, String) {
         "joint" => ("assembly", "Joint"),
         "mechanism" => ("mechanism", "Mechanism"),
         "removeBody" => ("removeBody", "Remove Body"),
-        other => ("dot", other),
+        other => match crate::plugins::features::kind(other) {
+            Some(k) => return (k.glyph, crate::i18n::t(k.name)),
+            None => ("dot", other),
+        },
     };
     (glyph, label.to_string())
 }

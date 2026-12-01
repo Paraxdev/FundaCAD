@@ -113,7 +113,7 @@ fn table(ty: &str) -> Option<Fields> {
         "move" | "duplicate" => MOVE,
         "joint" => &[("offset", "field.offset", L), ("angle", "field.angle", A)],
         "mechanism" => &[("offset", "field.driveOffset", L), ("angle", "field.driveAngle", A)],
-        _ => return None,
+        _ => return crate::plugins::features::kind(ty).map(|k| k.nums),
     })
 }
 
@@ -250,6 +250,9 @@ pub fn write_field(root: &mut Map<String, Value>, path: &str, value: Option<Valu
 /// The value a field means while it is left out: a fillet's profile is the plain Round, 0, and the Fillet tool leaves
 /// it out, as a datum plane leaves out a pose it does not take.
 pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
+    if let Some(k) = crate::plugins::features::kind(ty) {
+        return (k.absent)(field);
+    }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
     ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
 }
@@ -280,6 +283,9 @@ pub struct Rule {
 }
 
 pub fn value_rule(ty: &str, field: &str) -> Rule {
+    if let Some(k) = crate::plugins::features::kind(ty) {
+        return (k.rule)(field);
+    }
     let positive = matches!(
         (ty, field),
         ("fillet", "radius") | ("chamfer", "distance" | "distance2") | ("scale", "factor" | "sx" | "sy" | "sz")

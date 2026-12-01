@@ -3,6 +3,7 @@
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
 pub(crate) mod extra_params;
+pub mod features;
 pub mod manager;
 pub mod manifest;
 mod printing;
@@ -10,6 +11,7 @@ mod screws;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
+mod texture;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -45,7 +47,10 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
 }
 
-const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE];
+const NATIVES: &[Native] = &[extra_params::NATIVE, printing::NATIVE, screws::NATIVE, texture::NATIVE];
+
+/// The rail tools plugins add to the application's groups, hidden while their plugin is off.
+pub const RAIL_TOOLS: &[&str] = &["texture"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {

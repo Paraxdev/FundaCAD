@@ -1,0 +1,126 @@
+//! When the traced picture runs and shows, FundaCAD 1's state.ts and host.ts as pure functions of time in ms.
+
+/// The view counts as still this long after its last change.
+pub const STILL_MS: f64 = 150.0;
+/// Realtime and the trace can differ over the whole view, so each swap is half a flash (WCAG 2.3.1 counts them a
+/// second): the trace comes back no sooner than this after it gave way.
+pub const TRACE_RETURN_MS: f64 = 1100.0;
+/// A return that the next move drops within this long is a flash pair of its own: a move rhythm is under way.
+pub const RHYTHM_PAIR_MS: f64 = 1000.0;
+/// In a move rhythm the trace waits for the view to rest this long, so stepping a zoom shows it once.
+pub const RHYTHM_STILL_MS: f64 = 2.0 * TRACE_RETURN_MS;
+pub const CROSSFADE_MS: f64 = 120.0;
+/// No sample this long after the tracer started reads as a hung GPU.
+pub const FIRST_SAMPLE_TIMEOUT_MS: f64 = 10_000.0;
+/// Out of Path traced this long frees the tracer's device.
+pub const IDLE_DISPOSE_MS: f64 = 60_000.0;
+pub const CAP: u32 = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceState {
+    Off,
+    Hidden,
+    Paused,
+    Moving,
+    Done,
+    Trace,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Inputs {
+    pub pathtraced: bool,
+    pub visible: bool,
+    pub sectioned: bool,
+    pub xray: bool,
+    pub wireframe: bool,
+    pub sketch_open: bool,
+    pub realtime_while_moving: bool,
+    pub still_ms: f64,
+    pub dragging: bool,
+    pub editing: bool,
+    pub samples: u32,
+    pub cap: u32,
+}
+
+pub fn trace_state(i: &Inputs) -> TraceState {
+    if !i.pathtraced {
+        return TraceState::Off;
+    }
+    if !i.visible {
+        return TraceState::Hidden;
+    }
+    if i.sectioned || i.xray || i.wireframe || i.sketch_open {
+        return TraceState::Paused;
+    }
+    if i.realtime_while_moving && (i.still_ms < STILL_MS || i.dragging || i.editing) {
+        return TraceState::Moving;
+    }
+    if i.samples >= i.cap {
+        return TraceState::Done;
+    }
+    TraceState::Trace
+}
+
+/// The share of the view's device pixels traced: FundaCAD 1 traces at three quarters, half on a dense or tall
+/// screen.
+pub fn render_scale(dpr: f32, css_height: f32) -> f32 {
+    if dpr > 1.5 || css_height * dpr > 1440.0 {
+        0.5
+    } else {
+        0.75
+    }
+}
+
+/// Whether the traced picture is up, with FundaCAD 1's return delay and move rhythm.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    pub on: bool,
+    up_at: f64,
+    left_at: f64,
+    rhythm_still: f64,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Shown { on: false, up_at: 0.0, left_at: f64::NEG_INFINITY, rhythm_still: 0.0 }
+    }
+}
+
+impl Shown {
+    /// A frame while tracing or done: `up` once a sample is in, `hold` with Realtime while moving off.
+    pub fn tracing(&mut self, now: f64, up: bool, hold: bool, still_ms: f64) {
+        let back = now - self.left_at >= TRACE_RETURN_MS && (hold || still_ms >= self.rhythm_still);
+        self.set(now, up && (self.on || back), false);
+    }
+
+    pub fn set(&mut self, now: f64, on: bool, moved: bool) {
+        if on == self.on {
+            return;
+        }
+        self.on = on;
+        if on {
+            self.up_at = now;
+        } else {
+            if now - self.up_at >= RHYTHM_PAIR_MS {
+                self.rhythm_still = 0.0;
+            } else if moved && self.left_at > f64::NEG_INFINITY {
+                self.rhythm_still = RHYTHM_STILL_MS;
+            }
+            self.left_at = now;
+        }
+    }
+
+    /// How far in the traced picture is, 0 to 1, fading in over CROSSFADE_MS.
+    pub fn opacity(&self, now: f64) -> f32 {
+        if !self.on {
+            0.0
+        } else {
+            ((now - self.up_at) / CROSSFADE_MS).clamp(0.0, 1.0) as f32
+        }
+    }
+}
+
+/// How far a frame that just replaced another is in, 0 to 1.
+pub fn crossfade(since_ms: f64) -> f32 {
+    (since_ms / CROSSFADE_MS).clamp(0.0, 1.0) as f32
+}

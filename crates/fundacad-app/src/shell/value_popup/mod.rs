@@ -6,6 +6,7 @@
 
 mod blend;
 mod host;
+pub mod room;
 pub(super) use host::install;
 pub use host::popup_type;
 pub(in crate::shell) use host::{keys_reach, popup_blend};
@@ -89,6 +90,7 @@ pub enum Act {
 pub struct ValuePopup {
     id: SharedString,
     at: Option<Point<Pixels>>,
+    beside: Option<(f32, f32, f32)>,
     pub fields: Vec<Field>,
     pub chips: Vec<Chip>,
     problem: Option<SharedString>,
@@ -97,7 +99,7 @@ pub struct ValuePopup {
 impl ValuePopup {
     /// `id` names the showing, a new id is a new popup that takes focus again.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        ValuePopup { id: id.into(), at: None, fields: Vec::new(), chips: Vec::new(), problem: None }
+        ValuePopup { id: id.into(), at: None, beside: None, fields: Vec::new(), chips: Vec::new(), problem: None }
     }
 
     pub fn id(&self) -> &SharedString {
@@ -107,6 +109,12 @@ impl ValuePopup {
     /// The window point of the popup's top left, kept inside the window. None puts it at a fixed spot.
     pub fn at(mut self, at: Option<Point<Pixels>>) -> Self {
         self.at = at;
+        self
+    }
+
+    /// The model point's window x and the box's offset right of it, so the box can flip left of it.
+    pub fn beside(mut self, beside: Option<(f32, f32, f32)>) -> Self {
+        self.beside = beside;
         self
     }
 
@@ -237,8 +245,19 @@ impl ValuePopup {
                 .shadow(t.shadow_2.clone())
                 .child(why)
         });
-        let row = div().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
-        let at = self.at.unwrap_or(FALLBACK);
+        let measure = canvas(
+            |bounds, window, _| {
+                if room::set_width(bounds.size.width.as_f32()) {
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let row = div().relative().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
+        let row = row.child(measure);
+        let at = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
         deferred(anchored().position(at).snap_to_window_with_margin(px(S_3)).child(row)).into_any_element()
     }
 }
