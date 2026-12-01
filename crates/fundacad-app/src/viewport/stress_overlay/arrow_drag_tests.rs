@@ -7,9 +7,9 @@ use super::{
 
 fn snaps() -> Vec<Snap> {
     vec![
-        Snap { word: "-Z", label: "Down (-Z)", dir: [0., 0., -1.] },
-        Snap { word: "+X", label: "Right (+X)", dir: [1., 0., 0.] },
-        Snap { word: "+Y", label: "Back (+Y)", dir: [0., 1., 0.] },
+        Snap { word: "-Z", dir: [0., 0., -1.] },
+        Snap { word: "+X", dir: [1., 0., 0.] },
+        Snap { word: "+Y", dir: [0., 1., 0.] },
     ]
 }
 
@@ -42,7 +42,7 @@ fn a_drag_between_axes_takes_a_custom_vector_and_one_facing_the_camera_is_skippe
 #[test]
 fn a_tie_keeps_the_first_snap_so_a_drag_along_the_arrow_keeps_its_name() {
     let mut s = snaps();
-    s.push(Snap { word: "into", label: "Into the face", dir: [0., 0., -1.] });
+    s.push(Snap { word: "into", dir: [0., 0., -1.] });
     assert_eq!(snap_drag(DVec3::NEG_Z, VIEW, &s, SNAP_DEGREES).unwrap().snap, Some(0));
 }
 
@@ -70,9 +70,18 @@ fn the_patch_names_a_snap_or_rounds_a_custom_vector() {
     let snapped = Snapped { snap: Some(1), dir: DVec3::X, length: 2. };
     let p = drag_patch(&grab(), &snapped, 0.01, start);
     assert_eq!(p, Patch { load: 2, word: "+X", custom: None, force: 1000. });
-    assert_eq!(drag_label(&grab(), &p), "1000 N, right (+X)");
+    assert_eq!(drag_label(&p), "1000 N, right (+X)");
     let custom = Snapped { snap: None, dir: DVec3::new(1., 0., 1.).normalize(), length: 1. };
     let p = drag_patch(&grab(), &custom, 0.01, start);
     assert_eq!((p.word, p.custom, p.force), ("custom", Some([0.707, 0., 0.707]), 120.));
-    assert_eq!(drag_label(&grab(), &p), "120 N");
+    assert_eq!(drag_label(&p), "120 N");
+}
+
+#[test]
+fn a_snap_onto_a_custom_own_direction_writes_its_vector() {
+    let g = ArrowGrab { load: 2, force: 10., snaps: vec![Snap { word: "custom", dir: [0., 0., -1.] }] };
+    let snapped = Snapped { snap: Some(0), dir: DVec3::NEG_Z, length: 1. };
+    let p = drag_patch(&g, &snapped, 0.01, drag_start(10., None));
+    assert_eq!((p.word, p.custom), ("custom", Some([0., 0., -1.])));
+    assert!(!drag_label(&p).contains(','), "{}", drag_label(&p));
 }

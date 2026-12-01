@@ -239,15 +239,26 @@ fn arrow(at: DVec3, dir: DVec3, px: f64, tip_at_root: bool, color: u32) -> LoadA
 }
 
 /// What a drag of a force's arrow snaps to, as stressGlyphs.ts: its own direction first, so a drag along the arrow only
-/// resizes it, then into the face, then the axes.
+/// resizes it, then into the face, then the axes. A negative force's own direction is the way its arrow points, as
+/// panels.ts oppositeDirection names it.
 pub fn force_grab(l: &Load) -> Option<ArrowGrab> {
-    let snap = |d: Direction, dir: [f64; 3]| Snap { word: d.word(), label: d.label(), dir };
-    let mut snaps = vec![snap(l.direction, force_direction(l).ok()?)];
-    if l.direction != Direction::Into {
+    let snap = |d: Direction, dir: [f64; 3]| Snap { word: d.word(), dir };
+    let own = force_direction(l).ok()?;
+    let (direction, own) = if l.force < 0. {
+        let flipped = match l.direction {
+            Direction::Axis(a) => Direction::Axis(a.opposite()),
+            _ => Direction::Custom,
+        };
+        (flipped, own.map(|c| -c + 0.))
+    } else {
+        (l.direction, own)
+    };
+    let mut snaps = vec![snap(direction, own)];
+    if direction != Direction::Into {
         let into = Load { direction: Direction::Into, ..l.clone() };
         snaps.extend(force_direction(&into).ok().map(|d| snap(Direction::Into, d)));
     }
-    let axes = Axis::ALL.into_iter().filter(|a| l.direction != Direction::Axis(*a));
+    let axes = Axis::ALL.into_iter().filter(|a| direction != Direction::Axis(*a));
     snaps.extend(axes.map(|a| snap(Direction::Axis(a), a.vec())));
     let force = if l.force.is_finite() { l.force.abs() } else { 0. };
     Some(ArrowGrab { load: l.id, force, snaps })

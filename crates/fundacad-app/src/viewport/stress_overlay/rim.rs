@@ -7,6 +7,7 @@ use gpui::*;
 
 use super::probe::{pill, Mode, Spot};
 use super::round_sig;
+use crate::i18n::tr;
 use crate::viewport::Viewport;
 
 /// The ball drawn on the rim, px.
@@ -78,7 +79,7 @@ pub fn still_held(spots: &[Spot], spot: usize, at: Vec3) -> bool {
 }
 
 pub fn radius_label(radius: f64) -> String {
-    format!("radius {radius} mm")
+    tr!("stress.drag.radius", radius = radius.to_string())
 }
 
 impl Viewport {

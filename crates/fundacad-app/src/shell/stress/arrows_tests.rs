@@ -218,7 +218,7 @@ fn own_weight_on_a_surface_without_volume_hangs_from_its_area_centre() {
 }
 
 #[test]
-fn a_forces_arrow_snaps_to_its_own_direction_first_then_into_the_face_then_the_other_axes() {
+fn a_negative_forces_arrow_snaps_first_to_the_way_it_points_then_into_the_face_then_the_other_axes() {
     let mut l = new_load(1);
     l.direction = Direction::Axis(Axis::PosX);
     l.force = -50.;
@@ -227,8 +227,8 @@ fn a_forces_arrow_snaps_to_its_own_direction_first_then_into_the_face_then_the_o
     let g = force_grab(&l).unwrap();
     assert_eq!((g.load, g.force), (1, 50.));
     let words: Vec<_> = g.snaps.iter().map(|s| s.word).collect();
-    assert_eq!(words, ["+X", "into", "-Z", "+Z", "-X", "+Y", "-Y"]);
-    assert_eq!(g.snaps[0].dir, [1., 0., 0.]);
+    assert_eq!(words, ["-X", "into", "-Z", "+Z", "+X", "+Y", "-Y"]);
+    assert_eq!(g.snaps[0].dir, [-1., 0., 0.]);
     let a = load_arrows(&setup(l), Some(&body()));
     assert_eq!(a[0].grab, Some(g));
 }
@@ -242,4 +242,18 @@ fn a_force_with_no_direction_cannot_be_dragged_and_a_pressure_never_can() {
     l.kind = LoadKind::Pressure;
     l.spots = vec![json!({"at": [1., 2., 3.], "radius": 1., "normal": [0., 0., 1.]})];
     assert!(load_arrows(&setup(l), Some(&body())).iter().all(|a| a.grab.is_none()));
+}
+
+#[test]
+fn a_negative_force_into_the_face_snaps_first_to_the_reversed_vector_as_custom() {
+    let mut l = new_load(1);
+    l.direction = Direction::Into;
+    l.force = -5.;
+    l.faces = on_faces(&[[3., 7., 0.]]);
+    l.faces.facings = vec![Some(([0., 0., 1.], 1.))];
+    let g = force_grab(&l).unwrap();
+    assert_eq!((g.snaps[0].word, g.snaps[1].word), ("custom", "into"));
+    let into = force_direction(&l).unwrap();
+    assert_eq!(g.snaps[0].dir, into.map(|c| -c + 0.));
+    assert_eq!(g.snaps[1].dir, into);
 }

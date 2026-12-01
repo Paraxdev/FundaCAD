@@ -10,6 +10,7 @@ use super::arrows::{force_to_arrow_px, ARROW_MAX_PX, ARROW_MIN_PX, ARROW_UNIT_PX
 use super::probe::pill;
 use super::rim::GRAB_R;
 use super::round_sig;
+use crate::i18n::tr;
 use crate::viewport::Viewport;
 
 /// The largest force a drag sets, N; past it the field takes a typed value.
@@ -23,7 +24,6 @@ const DRAG_SLOP_PX: f32 = 3.;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snap {
     pub word: &'static str,
-    pub label: &'static str,
     pub dir: [f64; 3],
 }
 
@@ -118,26 +118,28 @@ fn round3(v: f64) -> f64 {
     (v * 1000.).round() / 1000. + 0.
 }
 
-/// stress.ts forceDragPatch, a custom direction rounded to three decimals, all a hand can aim.
+/// stress.ts forceDragPatch, a custom direction rounded to three decimals, all a hand can aim. A snap onto a custom
+/// own direction writes its vector too, as a negative force's arrow points against the load's.
 pub fn drag_patch(grab: &ArrowGrab, snapped: &Snapped, world_per_px: f64, start: DragStart) -> Patch {
     let px = if world_per_px > 0. { snapped.length / world_per_px + start.offset_px } else { start.px };
-    let (word, custom) = match snapped.snap.and_then(|i| grab.snaps.get(i)) {
-        Some(s) => (s.word, None),
-        None => ("custom", Some(snapped.dir.to_array().map(round3))),
-    };
+    let word = snapped.snap.and_then(|i| grab.snaps.get(i)).map_or("custom", |s| s.word);
+    let custom = (word == "custom").then(|| snapped.dir.to_array().map(round3));
     Patch { load: grab.load, word, custom, force: drag_force(start, px) }
 }
 
 /// The readout beside a dragged arrow: its force, and the direction it snapped to by name.
-pub fn drag_label(grab: &ArrowGrab, patch: &Patch) -> String {
-    match grab.snaps.iter().find(|s| s.word == patch.word && patch.custom.is_none()) {
-        Some(s) => {
-            let mut c = s.label.chars();
-            let named = c.next().map(|f| f.to_lowercase().chain(c).collect::<String>()).unwrap_or_default();
-            format!("{} N, {named}", patch.force)
-        }
-        None => format!("{} N", patch.force),
-    }
+pub fn drag_label(patch: &Patch) -> String {
+    let direction = match patch.word {
+        "into" => "into",
+        "-Z" => "down",
+        "+Z" => "up",
+        "+X" => "right",
+        "-X" => "left",
+        "+Y" => "back",
+        "-Y" => "front",
+        _ => "custom",
+    };
+    tr!("stress.drag.label", force = patch.force.to_string(), direction = direction)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -256,7 +258,7 @@ impl Viewport {
         d.moved = true;
         let (Some(snapped), Some(k)) = (snapped, k) else { return };
         let patch = drag_patch(&d.grab, &snapped, f64::from(k), d.start);
-        d.label = inside.then(|| (cursor, drag_label(&d.grab, &patch)));
+        d.label = inside.then(|| (cursor, drag_label(&patch)));
         self.stress.drags.events.push(ArrowEvent::Force(patch));
         cx.notify();
     }
