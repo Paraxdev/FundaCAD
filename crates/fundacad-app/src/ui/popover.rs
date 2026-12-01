@@ -80,8 +80,11 @@ impl RenderOnce for Popover {
         if let Some(w) = self.min_w {
             l.min_w = Some(l.min_w.unwrap_or(0.).max(w));
         }
-        let card = l
-            .apply(div().id(self.id.clone()))
+        let mut card = l.apply(div().id(self.id.clone()));
+        if self.kind == Kind::Select {
+            card = card.max_h(px(SELECT_POP_MAX_H));
+        }
+        let card = card
             .relative()
             .flex()
             .flex_col()

@@ -101,6 +101,8 @@ pub const PARAM_VALUE_W: f32 = 120.;
 /// `.float-popover` and `.float-popover.select-pop`, `.context-menu` minimum widths.
 pub const POPOVER_MIN_W: f32 = 220.;
 pub const SELECT_POP_MIN_W: f32 = 180.;
+/// `.float-popover.select-pop { max-height: min(60vh, 360px) }`, the 360px half.
+pub const SELECT_POP_MAX_H: f32 = 360.;
 pub const MENU_MIN_W: f32 = 168.;
 /// `opacity` of a disabled control: `.float-card-more:disabled`, `.opt-row.disabled`, `.ctx-item.disabled`,
 /// `.float-tab:disabled`, `.rail-btn.disabled`.

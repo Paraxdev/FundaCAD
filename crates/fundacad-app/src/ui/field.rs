@@ -4,6 +4,7 @@
 
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::Sizable as _;
 
 use super::look::*;
 use super::tokens::*;
@@ -175,9 +176,15 @@ impl RenderOnce for Field {
             let l = look(&tf, kind, check, s);
             let d = l.apply(d);
             match &input {
-                Some(i) => {
-                    d.child(Input::new(i).appearance(false).bordered(false).focus_bordered(false).text_size(px(l.text)))
-                }
+                Some(i) => d.child(
+                    Input::new(i)
+                        .appearance(false)
+                        .bordered(false)
+                        .focus_bordered(false)
+                        .xsmall()
+                        .p_0()
+                        .text_size(px(l.text)),
+                ),
                 None => d
                     .whitespace_nowrap()
                     .text_color(if placeholder { tf.text_mute } else { tf.text })

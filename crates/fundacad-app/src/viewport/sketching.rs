@@ -701,7 +701,7 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        if self.text_menu_close(cx) || self.text_cancel(cx) {
+        if self.text_cancel(cx) {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };

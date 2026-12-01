@@ -50,7 +50,6 @@ use crate::document::{self, Document, Target};
 use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
-pub(crate) use items::{menu_row, picker, popup};
 pub use params::OpenParameters;
 use value_popup::room::Side;
 
