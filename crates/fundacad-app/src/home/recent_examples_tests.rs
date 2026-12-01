@@ -1,4 +1,4 @@
-use super::{date, edited_line, example_doc, matching_examples, opened_line, EXAMPLES};
+use super::{badge, card_when, date, edited_line, example_doc, matching_examples, opened_line, EXAMPLES};
 
 const MIN: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MIN;
@@ -84,4 +84,20 @@ fn the_search_row_shows_only_with_something_to_search() {
     assert!(!super::shows_tools(false, false));
     assert!(super::shows_tools(true, false));
     assert!(super::shows_tools(false, true));
+}
+
+#[test]
+fn a_card_prefers_its_last_save_over_its_last_opening() {
+    let now = 1_795_000_000_000;
+    assert_eq!(card_when(now, Some(now - MIN), Some(now - 42 * MIN)), "Edited 42 min ago");
+    assert_eq!(card_when(now, Some(now - MIN), None), "Opened 1 min ago");
+    assert_eq!(card_when(now, None, None), "");
+}
+
+#[test]
+fn the_open_badge_wins_over_not_found_and_unreadable() {
+    assert_eq!(badge(true, true, true), Some("home.card.open"));
+    assert_eq!(badge(false, true, true), Some("home.card.missing"));
+    assert_eq!(badge(false, false, true), Some("home.card.unreadable"));
+    assert_eq!(badge(false, false, false), None);
 }

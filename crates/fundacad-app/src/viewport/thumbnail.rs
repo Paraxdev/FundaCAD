@@ -52,13 +52,33 @@ impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
-        let overlay = Overlay { look: super::look::Look::of(&self.display), edges: true, ..Default::default() };
+        // Home cards and versions show the model, not the analysis on screen when it was saved.
+        let look = super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.display) };
+        let overlay = Overlay { look, edges: true, ..Default::default() };
         let background = self.background;
         self.renderer()?;
         let renderer = self.renderer.as_mut()?;
         renderer.set_background(background);
         let px: Size<DevicePixels> = size(DevicePixels(WIDTH as i32), DevicePixels(HEIGHT as i32));
         Some(renderer.picture(&self.scene, &cam, &overlay, px))
+    }
+
+    /// The view as shown, at `scale` device pixels per pixel, with edges and no hover: FundaCAD 1's
+    /// renderStill(1, { edges: true }) behind the Screenshot button. None with no GPU or before the first frame.
+    pub fn still(&mut self, scale: f32, accent: u32) -> Option<Picture> {
+        let s = self.bounds.size;
+        let (w, h) = ((s.width.as_f32() * scale).round() as i32, (s.height.as_f32() * scale).round() as i32);
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let mut overlay = self.overlay(accent);
+        overlay.hover = Default::default();
+        overlay.edges = true;
+        let background = self.background;
+        self.renderer()?;
+        let renderer = self.renderer.as_mut()?;
+        renderer.set_background(background);
+        Some(renderer.picture(&self.scene, &self.camera, &overlay, size(DevicePixels(w), DevicePixels(h))))
     }
 
     /// The first build of the open document is on screen.

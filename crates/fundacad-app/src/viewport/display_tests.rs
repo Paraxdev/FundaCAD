@@ -95,3 +95,10 @@ fn automatic_snaps_within_half_a_degree_of_an_axis_and_holds_while_orbiting() {
     set_orbiting(false);
     assert!(Projection::Auto.ortho_for(&looking(View::Front)));
 }
+
+#[test]
+fn the_cycle_skips_a_blocked_path_traced() {
+    assert!(ViewMode::Pathtraced.block().is_some());
+    assert_eq!(ViewMode::Realtime.cycle(false), ViewMode::Matcap);
+    assert_eq!(ViewMode::Matcap.cycle(true), ViewMode::Realtime);
+}
