@@ -810,6 +810,59 @@ pub fn scale(e: &Value, c: DVec2, f: f64) -> Value {
     out
 }
 
+/// sketchMoveTarget.ts Similarity2D about `pivot`: scaled by `f`, turned `angle` degrees, then slid by `t`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Similarity {
+    pub pivot: DVec2,
+    pub f: f64,
+    pub angle: f64,
+    pub t: DVec2,
+}
+
+impl Similarity {
+    pub fn identity(pivot: DVec2) -> Self {
+        Similarity { pivot, f: 1.0, angle: 0.0, t: DVec2::ZERO }
+    }
+
+    fn sized(&self) -> bool {
+        (self.f - 1.0).abs() > 1e-9
+    }
+
+    fn turned(&self) -> bool {
+        self.angle.abs() > 1e-9
+    }
+
+    pub fn is_identity(&self) -> bool {
+        !self.sized() && !self.turned() && self.t.length() <= 1e-9
+    }
+
+    pub fn apply(&self, e: &Value) -> Value {
+        let mut out = e.clone();
+        if self.sized() {
+            out = scale(&out, self.pivot, self.f);
+        }
+        if self.turned() {
+            out = rotate(&out, self.pivot, self.angle);
+        }
+        if self.t.length() > 1e-9 {
+            out = translate(&out, self.t);
+        }
+        out
+    }
+
+    /// The keys besides points it changes, all a commit writes back so links on the rest survive.
+    pub fn keys(&self) -> Vec<&'static str> {
+        let mut k = Vec::new();
+        if self.turned() {
+            k.push("angle");
+        }
+        if self.sized() {
+            k.extend(["radius", "width", "height"]);
+        }
+        k
+    }
+}
+
 #[cfg(test)]
 #[path = "modify_tests.rs"]
 mod tests;

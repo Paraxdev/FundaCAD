@@ -57,6 +57,9 @@ pub(super) struct Ui {
     /// The pending pattern's popup fields, by the pattern's id.
     pub(super) pattern_fields: Option<(String, Vec<(&'static str, Entity<gpui_kit::component::input::InputState>)>)>,
     pub(super) pattern_subs: Vec<Subscription>,
+    /// The sketch gizmo's held handle, and the one under the pointer.
+    pub(super) gizmo: Option<super::gizmo::sketch::Drag>,
+    pub(super) gizmo_hover: Option<super::gizmo::Handle>,
 }
 
 /// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
@@ -208,7 +211,7 @@ impl Viewport {
         self.motion.fly_hard(&mut self.camera, to, reduce);
     }
 
-    fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
+    pub(super) fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
         let Some(e) = &self.sketch else { return };
         let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
         let r = self.edit_step(
@@ -305,7 +308,7 @@ impl Viewport {
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
-        if self.project_press(position, cx) {
+        if self.project_press(position, cx) || self.sketch_gizmo_press(position, cx) {
             return true;
         }
         let Some(p) = self.sketch_point(position) else { return true };
@@ -391,7 +394,7 @@ impl Viewport {
         true
     }
 
-    fn sketch_notice(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sketch_notice(&mut self, cx: &mut Context<Self>) {
         if let Some(n) = self.sketch.as_mut().and_then(|e| e.notice.take()) {
             self.say(n, cx);
         }
@@ -399,6 +402,9 @@ impl Viewport {
 
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
+        if self.sketch_gizmo_release(cx) {
+            return;
+        }
         if let Some(end) = self.sketch.as_mut().and_then(Editor::label_release) {
             match end {
                 place::LabelEnd::Placed => self.commit_sketch(i18n::t("sketch.step.placeDim"), cx),
@@ -438,6 +444,9 @@ impl Viewport {
         // A release outside the window never reaches us, so an unpressed move ends a centre drag.
         if event.pressed_button != Some(MouseButton::Left) {
             self.sketch.as_mut().map(Editor::pattern_release);
+        }
+        if self.sketch_gizmo_move(event, cx) {
+            return true;
         }
         if event.pressed_button == Some(MouseButton::Left) && self.label_drag_to(event.position, cx) {
             return true;
@@ -696,6 +705,9 @@ impl Viewport {
         if self.sketch_ui.picking {
             self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
             cx.notify();
+            return true;
+        }
+        if self.sketch_gizmo_cancel(cx) {
             return true;
         }
         if self.text_form_open() && crate::ui::select::close_open(cx) || self.text_cancel(cx) {

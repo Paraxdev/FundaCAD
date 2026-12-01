@@ -454,6 +454,50 @@ impl Editor {
         ids
     }
 
+    /// FundaCAD 1 puts its gizmo on the selection when Move, Rotate or Scale is armed, before a click flow starts.
+    pub fn gizmo_shows(&self) -> bool {
+        matches!(self.tool, Tool::Move | Tool::Rotate | Tool::Scale)
+            && self.clicks.is_empty()
+            && self.entry.is_none()
+            && self.drag.is_none()
+            && !self.movable_ids().is_empty()
+    }
+
+    /// The box round the shapes the gizmo moves, its centre the gizmo's pivot.
+    pub fn movable_box(&self) -> Option<(DVec2, DVec2)> {
+        let ids = self.movable_ids();
+        let pts: Vec<DVec2> = self
+            .solved
+            .entities
+            .iter()
+            .filter(|e| ids.iter().any(|id| id == base(e.id())))
+            .filter_map(crate::sketch::loose::polyline)
+            .flatten()
+            .collect();
+        let first = *pts.first()?;
+        Some(pts.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
+    }
+
+    /// The gizmo's drag let go: one undo step, or none when it left everything where it was.
+    pub fn gizmo_apply(&mut self, s: modify::Similarity) -> Option<String> {
+        self.gizmo = None;
+        if s.is_identity() {
+            return None;
+        }
+        let ids = self.movable();
+        let keys = s.keys();
+        let out: Vec<(String, Value)> =
+            ids.iter().filter_map(|id| Some((id.clone(), only_keys(&s.apply(&self.shape(id)?), &keys)))).collect();
+        if out.is_empty() {
+            return None;
+        }
+        for (id, shape) in &out {
+            self.set_shape(id, shape);
+        }
+        self.drop_separated_joins(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+        self.done()
+    }
+
     /// The selected shapes a transform moves or previews, without the projected ones.
     pub fn movable_ids(&self) -> Vec<String> {
         self.selected_bases()
@@ -772,6 +816,9 @@ impl Editor {
 
     /// What the modify tool would add or change, as document JSON.
     pub fn modify_preview(&self) -> Vec<Value> {
+        if let Some(g) = &self.gizmo {
+            return self.movable_ids().iter().filter_map(|id| self.shape(id)).map(|s| g.apply(&s)).collect();
+        }
         if let Some(o) = &self.offset {
             return self
                 .offset_copies(&o.id, o.side * o.mag)

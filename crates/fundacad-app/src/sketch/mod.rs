@@ -249,6 +249,8 @@ pub struct Editor {
     /// The sketch's pattern definitions, the one being placed or edited apart.
     pub patterns: Vec<Value>,
     pub pattern: Option<pattern::Pending>,
+    /// The on-canvas gizmo's pose while one of its handles is held.
+    pub gizmo: Option<modify::Similarity>,
 }
 
 pub type Feature = Map<String, Value>;
@@ -394,6 +396,7 @@ impl Editor {
             patterns: list(f, "patterns"),
             pattern: None,
             label_drag: None,
+            gizmo: None,
         };
         e.resolve(false);
         Some(e)

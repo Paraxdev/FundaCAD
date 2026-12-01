@@ -20,6 +20,8 @@ pub mod feel;
 mod paint;
 #[path = "gizmo_parts.rs"]
 pub mod parts;
+#[path = "gizmo_sketch.rs"]
+pub mod sketch;
 #[path = "gizmo_typed.rs"]
 pub mod typed;
 
