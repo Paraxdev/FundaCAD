@@ -1036,7 +1036,9 @@ impl Viewport {
             let d = Vec2::new(delta.x.as_f32(), delta.y.as_f32());
             let height = self.bounds.size.height.as_f32();
             if nav.pans(event.modifiers.shift) {
-                self.motion.goal(&self.camera).pan(d, height);
+                let (at, size) = (self.local(event.position), self.view_size());
+                let fresh = (!self.motion.scroll_held(&self.camera)).then(|| self.pan_grab(event.position));
+                self.motion.scroll_pan(&self.camera, at, d, size, fresh);
             } else if !self.sketch_locked() {
                 let pivot = self.orbit_pivot(event.position);
                 self.motion.orbit_about(&self.camera, pivot, d, height);

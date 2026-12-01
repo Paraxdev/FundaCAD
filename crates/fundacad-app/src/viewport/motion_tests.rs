@@ -211,3 +211,30 @@ fn a_view_step_drops_a_flight_and_an_orbit_but_a_wheel_zoom_eases_on() {
     assert!(cam.distance < before, "{} vs {before}", cam.distance);
     assert!((cam.yaw - yaw).abs() < 1e-6, "the step's turn stays");
 }
+
+#[test]
+fn a_two_finger_scroll_pan_keeps_its_grabbed_point_under_the_fingers_whatever_its_depth() {
+    let mut cam = Camera { distance: 50.0, ..Default::default() };
+    let size = glam::Vec2::new(800.0, 600.0);
+    let fwd = (cam.target - cam.eye()).normalize();
+    let grab = cam.target + fwd * 30.0 + glam::Vec3::new(2.0, 0.0, 1.0);
+    let at = cam.pixel(grab, size).unwrap();
+    let mut m = Motion::default();
+    assert!(!m.scroll_held(&cam));
+    m.scroll_pan(&cam, at, glam::Vec2::new(40.0, -10.0), size, Some(grab));
+    assert!(m.scroll_held(&cam));
+    m.scroll_pan(&cam, at + glam::Vec2::new(500.0, 0.0), glam::Vec2::new(25.0, 30.0), size, None);
+    m.step(&mut cam, Instant::now(), true);
+    let now = cam.pixel(grab, size).unwrap();
+    assert!(now.abs_diff_eq(at + glam::Vec2::new(65.0, 20.0), 0.05), "{now} vs {}", at + glam::Vec2::new(65.0, 20.0));
+    assert!(!m.scroll_held(&cam), "the swipe settled, the next grabs afresh");
+}
+
+#[test]
+fn a_scroll_after_a_drag_pan_grabs_afresh() {
+    let cam = Camera { distance: 50.0, ..Default::default() };
+    let size = glam::Vec2::new(800.0, 600.0);
+    let mut m = Motion::default();
+    m.pan_to(&cam, glam::Vec3::ZERO, glam::Vec2::new(410.0, 300.0), size);
+    assert!(!m.scroll_held(&cam));
+}
