@@ -13,6 +13,8 @@ use crate::selection::{Pick, PickKind, Selection};
 use crate::tools::{next_id, Doc, Target};
 
 pub const PLANE: Target = Target { field: "plane", kind: PickKind::Plane, many: false };
+/// A mirror's Objects list, which OK waits for as FundaCAD 1's MirrorTool does.
+pub const MIRROR_BODIES: Target = Target { field: "bodies", kind: PickKind::Body, many: true };
 pub const AXIS: Target = Target { field: "axisRef", kind: PickKind::Edge, many: false };
 
 /// The pick a tool waits for when the selection gave it no plane or axis. It is not needed: OK keeps the default.
@@ -61,6 +63,7 @@ pub fn place(doc: &mut Doc, id: &str, field: &str, pick: &Pick, line: Option<&[V
             list.insert(at, Value::Object(d));
             Ok(if named { json!({"name": datum}) } else { json!(datum) })
         }
+        ("mirror", "plane", Pick::Plane { id }) => Ok(if named { json!({"name": id}) } else { json!(id) }),
         ("patternCircular", "axisRef", Pick::Face { .. } | Pick::Edge { .. }) => {
             let (origin, dir) = axis_line(pick, line);
             f.insert("axis".into(), json!({"origin": round(origin), "dir": round(dir)}));

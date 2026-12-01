@@ -131,7 +131,7 @@ pub fn mirror(_: &Doc, s: &Selection) -> Result<Start, String> {
         .unwrap_or_else(|| "XY".into());
     let ids = bodies(s);
     let plane = if ids.is_empty() { json!(plane) } else { json!({"name": plane}) };
-    start(with_bodies(json!({"type": "mirror", "plane": plane}), ids), Vec::new())
+    start(with_bodies(json!({"type": "mirror", "plane": plane}), ids), vec![place::MIRROR_BODIES])
 }
 
 pub fn move_bodies(_: &Doc, s: &Selection) -> Result<Start, String> {

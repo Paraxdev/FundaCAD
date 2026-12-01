@@ -91,7 +91,11 @@ impl Viewport {
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.
-    fn run_edit<R>(&mut self, f: impl FnOnce(&mut ToolRun, &mut tools::Doc) -> R, cx: &mut Context<Self>) -> Option<R> {
+    pub(super) fn run_edit<R>(
+        &mut self,
+        f: impl FnOnce(&mut ToolRun, &mut tools::Doc) -> R,
+        cx: &mut Context<Self>,
+    ) -> Option<R> {
         let (tool, session) = (self.tool.as_mut()?, self.session.as_mut()?);
         let mut doc = session.doc.clone();
         let out = f(tool, &mut doc);

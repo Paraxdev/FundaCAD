@@ -20,6 +20,7 @@ pub mod inspecting;
 mod issues;
 pub mod look;
 pub mod mesh;
+pub mod mirror;
 pub mod motion;
 pub mod navigate;
 mod pick;
