@@ -1,5 +1,5 @@
 //! Move's popup values, as moveTool.ts types them: MOVE runs along the arrow last grabbed, ANGLE turns about the ring
-//! last grabbed, SCALE stretches along the cube last grabbed, or every way while no cube was.
+//! last grabbed, SCALE stretches along the cube last grabbed.
 
 #[cfg(test)]
 #[path = "gizmo_typed_tests.rs"]
@@ -65,17 +65,13 @@ pub fn typed(f: &Value, pivot: DVec3, last: Option<Handle>, which: Typed, v: f64
     Ok(out)
 }
 
-/// The factors after SCALE is typed as `v`: along the last cube, or all three, so Scale's popup resizes evenly.
-pub fn sized(factors: [f64; 3], last: Option<Handle>, v: f64) -> [f64; 3] {
-    let v = v.max(parts::MIN_SCALE);
-    match last {
-        Some(Handle::Cube(k)) => {
-            let mut s = factors;
-            s[k] = v;
-            s
-        }
-        _ => [v; 3],
-    }
+/// The factors after SCALE is typed as `v` along the last cube, refused while no cube was grabbed, as moveTool.ts
+/// typedWithoutHandle.
+pub fn sized(factors: [f64; 3], last: Option<Handle>, v: f64) -> Result<[f64; 3], String> {
+    let Some(Handle::Cube(k)) = last else { return Err(crate::i18n::t("tool.move.needCube")) };
+    let mut s = factors;
+    s[k] = v.max(parts::MIN_SCALE);
+    Ok(s)
 }
 
 impl Viewport {
@@ -94,7 +90,7 @@ impl Viewport {
         let last = self.gizmo.last;
         if which == Typed::Size {
             let from = self.move_factors().ok_or("a copy takes no scale")?;
-            return self.set_move_factors(sized(from, last, v), cx);
+            return self.set_move_factors(sized(from, last, v)?, cx);
         }
         let tool = self.tool.as_ref().ok_or("no tool is running")?;
         let f = crate::tools::feature(self.doc().ok_or("no document is open")?, &tool.feature)

@@ -27,9 +27,10 @@ fn angle_turns_about_the_last_ring_and_keeps_the_pivot_in_place() {
 }
 
 #[test]
-fn scale_stretches_along_the_last_cube_or_evenly_with_none() {
-    assert_eq!(sized([1.0, 2.0, 1.0], Some(Handle::Cube(2)), 3.0), [1.0, 2.0, 3.0]);
-    assert_eq!(sized([1.0, 2.0, 1.0], None, 1.5), [1.5; 3]);
-    assert_eq!(sized([1.0; 3], None, 0.0), [0.01; 3]);
+fn scale_stretches_along_the_last_cube_and_refuses_without_one() {
+    assert_eq!(sized([1.0, 2.0, 1.0], Some(Handle::Cube(2)), 3.0), Ok([1.0, 2.0, 3.0]));
+    assert_eq!(sized([1.0; 3], Some(Handle::Cube(0)), 0.0), Ok([0.01, 1.0, 1.0]));
+    assert_eq!(sized([1.0; 3], None, 1.5), Err("Click a cube for the scale to stretch along".into()));
+    assert!(sized([1.0; 3], Some(Handle::Arrow(0)), 1.5).is_err());
     assert_eq!(shown(&json!({}), DVec3::ZERO, [1.0, 2.0, 4.0], Some(Handle::Cube(2)))[2], 4.0);
 }

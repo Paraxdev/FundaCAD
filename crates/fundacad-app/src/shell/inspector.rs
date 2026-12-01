@@ -153,8 +153,11 @@ impl Shell {
             _ => v.edit_step(None, label, move |d| model::set_number(d, &target, value), cx).map(|_| ()),
         });
         match edited {
+            // Kept as typed, as moveTool.ts flags it, so a handle grabbed next and Enter enter it then.
             Err(why) if typed.is_some() => {
                 self.inspector.problems.insert(key.to_string(), why);
+                cx.notify();
+                return true;
             }
             Err(why) => log::info!("the edit was not applied: {why}"),
             Ok(()) => {}
