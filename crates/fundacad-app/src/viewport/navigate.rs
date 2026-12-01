@@ -74,6 +74,9 @@ pub(super) enum Held {
     Pan(Vec3, Vec2),
 }
 
+/// FundaCAD 1's ZOOM_PER_DRAG_PX: a zoom drag pixel counts as this many wheel pixels.
+const ZOOM_PER_DRAG_PX: f32 = 3.0;
+
 pub(super) struct NavDrag {
     pub kind: Nav,
     pub button: MouseButton,
@@ -307,7 +310,7 @@ impl Viewport {
             drag.last = event.position;
             let from = drag.from;
             self.nav = Some(drag);
-            self.zoom_by(super::motion::zoom_log(-dy), from, cx);
+            self.zoom_by(super::motion::zoom_log(-ZOOM_PER_DRAG_PX * dy), from, cx);
             return true;
         }
         // Shift turns a right orbit into a pan mid drag, as the default preset's Shift right pans.

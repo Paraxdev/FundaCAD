@@ -1063,7 +1063,7 @@ impl Render for Viewport {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, w, cx| {
                     if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
-                        this.nav_release();
+                        this.nav_release(MouseButton::Left);
                         display::set_orbiting(this.orbiting());
                         cx.notify();
                         return;
@@ -1096,7 +1096,7 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    this.nav_release();
+                    this.nav_release(MouseButton::Right);
                     display::set_orbiting(this.orbiting());
                     cx.notify();
                     if !this.gesture_up(e.position, cx) {
@@ -1107,7 +1107,9 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
-                    this.nav_release();
+                    this.nav_release(MouseButton::Middle);
+                    display::set_orbiting(this.orbiting());
+                    cx.notify();
                     this.gesture_up(e.position, cx);
                 }),
             )

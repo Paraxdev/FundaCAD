@@ -72,11 +72,11 @@ impl Default for Config {
             (1, "key:Escape"),
             (2, "undo"),
             (3, "key:Ctrl+K"),
-            (4, CURSOR),
+            (4, ""),
             (5, "redo"),
             (8, "reset-camera"),
             (9, "save"),
-            (10, "persp"),
+            (10, ""),
             (11, "fit"),
             (12, "top"),
             (13, "front"),
@@ -162,7 +162,8 @@ pub fn frame(axes: [f32; 4], triggers: [f32; 2], dt: f32, cfg: &Config) -> Nudge
     let pull = |v: f32| if v > cfg.deadzone { v } else { 0.0 };
     let zoom_in = pull(triggers[1]) - pull(triggers[0]);
     let az = if cfg.invert_orbit_x { 1.0 } else { -1.0 } * r.x * cfg.orbit_sens;
-    let pol = if cfg.invert_orbit_y { -1.0 } else { 1.0 } * r.y * cfg.orbit_sens;
+    // FundaCAD 1's orbitBy lowers the eye for a positive polar turn, the nudge raises it.
+    let pol = if cfg.invert_orbit_y { 1.0 } else { -1.0 } * r.y * cfg.orbit_sens;
     Nudge {
         pan: Vec2::new(l.x, -l.y) * cfg.pan_sens * dt,
         zoom: -zoom_in * cfg.zoom_sens * dt,

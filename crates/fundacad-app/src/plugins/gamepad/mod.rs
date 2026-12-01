@@ -118,7 +118,9 @@ fn tick(vp: &WeakEntity<Viewport>, last: &mut Instant, cx: &mut App) -> bool {
         cx.refresh_windows();
     }
     let Some(vp) = vp.upgrade() else { return false };
-    if pad.name.is_none() {
+    // gilrs hears the pad while another app has focus, FundaCAD 1's webview did not.
+    let focused = cx.active_window().and_then(|w| w.update(cx, |_, w, _| w.is_window_active()).ok()).unwrap_or(false);
+    if pad.name.is_none() || !focused {
         return true;
     }
     vp.update(cx, |v, cx| v.device_nudge(nudge, cx));
@@ -134,7 +136,12 @@ fn run(binding: &str, cx: &mut App) {
         Run::Nothing => {}
         Run::Command(id) => crate::commands::run(id, window, cx),
         Run::Key { key, ctrl, shift } => {
-            let modifiers = Modifiers { control: ctrl, shift, ..Default::default() };
+            let modifiers = Modifiers {
+                control: ctrl && !cfg!(target_os = "macos"),
+                platform: ctrl && cfg!(target_os = "macos"),
+                shift,
+                ..Default::default()
+            };
             window.dispatch_keystroke(Keystroke { modifiers, key, key_char: None }, cx);
         }
     });

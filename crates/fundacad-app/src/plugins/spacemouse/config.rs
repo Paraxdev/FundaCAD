@@ -158,6 +158,20 @@ fn number(v: &Value, key: &str, lo: f32, hi: f32, dflt: f32) -> f32 {
     v.get(key).and_then(Value::as_f64).map(|n| n as f32).filter(|n| n.is_finite()).map_or(dflt, |n| n.clamp(lo, hi))
 }
 
+/// FundaCAD 1's parseBind: a known source axis, and `invert` read for truth as JavaScript's `!!` does.
+fn parse_binding(v: &Value) -> Option<Binding> {
+    let src = v.get("src").and_then(Value::as_str)?;
+    let src = Axis::ALL.into_iter().find(|a| a.id() == src)?;
+    let invert = match v.get("invert") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(_) | Value::Object(_)) => true,
+        Some(Value::Null) | None => false,
+    };
+    Some(Binding { src, invert })
+}
+
 impl Config {
     /// A missing, garbled or out of range value falls back or is clamped, and every action keeps a binding.
     pub fn parse(v: Option<&Value>) -> Config {
@@ -166,7 +180,7 @@ impl Config {
         let mut bind = DEFAULT_BIND;
         if let Some(b) = v.get("bind") {
             for (i, a) in Action::ALL.iter().enumerate() {
-                if let Some(ok) = b.get(a.id()).and_then(|x| serde_json::from_value::<Binding>(x.clone()).ok()) {
+                if let Some(ok) = b.get(a.id()).and_then(parse_binding) {
                     bind[i] = ok;
                 }
             }
@@ -263,9 +277,10 @@ pub fn frame(raw: &Motion, age_ms: f32, dt_ms: f32, cfg: &Config) -> Nudge {
     let zoom = ZOOM_SENS * cfg.zoom_percent / 100.0 * dt;
     // FundaCAD 1's panScreen works in half view heights, as `Nudge::pan` does.
     Nudge {
-        pan: Vec2::new(value(cfg, Action::PanX, &m), value(cfg, Action::PanY, &m)) * pan,
+        // FundaCAD 1's panScreen and tumble take y down the screen, the nudge takes it up.
+        pan: Vec2::new(value(cfg, Action::PanX, &m), -value(cfg, Action::PanY, &m)) * pan,
         zoom: -value(cfg, Action::Zoom, &m) * zoom,
-        turn: Vec2::new(value(cfg, Action::OrbitAz, &m), value(cfg, Action::OrbitPolar, &m)) * orbit,
+        turn: Vec2::new(value(cfg, Action::OrbitAz, &m), -value(cfg, Action::OrbitPolar, &m)) * orbit,
     }
 }
 

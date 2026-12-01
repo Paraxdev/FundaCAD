@@ -24,9 +24,15 @@ pub fn lock(h: &Handle) -> MutexGuard<'_, Pad> {
 }
 
 static WANTED: AtomicBool = AtomicBool::new(false);
-static ALIVE: AtomicBool = AtomicBool::new(false);
+static ALIVE: Mutex<bool> = Mutex::new(false);
 
 const POLL: Duration = Duration::from_millis(8);
+/// With no pad there is nothing to be quick for.
+const IDLE: Duration = Duration::from_millis(250);
+
+fn alive() -> MutexGuard<'static, bool> {
+    ALIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The standard layout's button order.
 const ORDER: [Button; BUTTONS] = [
@@ -51,16 +57,25 @@ const ORDER: [Button; BUTTONS] = [
 
 pub fn start(h: Handle) {
     WANTED.store(true, Ordering::SeqCst);
-    if ALIVE.swap(true, Ordering::SeqCst) {
+    let mut is_alive = alive();
+    if *is_alive {
         return;
     }
-    let spawned = std::thread::Builder::new().name("gamepad".into()).spawn(move || {
+    *is_alive = true;
+    drop(is_alive);
+    let spawned = std::thread::Builder::new().name("gamepad".into()).spawn(move || loop {
         run(&h);
         *lock(&h) = Pad::default();
-        ALIVE.store(false, Ordering::SeqCst);
+        // Checked again under the lock, or a start arriving while this thread winds down would leave nothing reading.
+        let mut is_alive = alive();
+        if !WANTED.load(Ordering::SeqCst) {
+            *is_alive = false;
+            return;
+        }
     });
-    if spawned.is_err() {
-        ALIVE.store(false, Ordering::SeqCst);
+    if let Err(e) = spawned {
+        log::warn!("[gamepad] the pad thread did not start: {e}");
+        *alive() = false;
     }
 }
 
@@ -74,6 +89,9 @@ fn run(h: &Handle) {
         Err(gilrs::Error::NotImplemented(g)) => g,
         Err(e) => {
             log::warn!("[gamepad] no controller backend: {e}");
+            while WANTED.load(Ordering::SeqCst) {
+                std::thread::sleep(IDLE);
+            }
             return;
         }
     };
@@ -84,8 +102,10 @@ fn run(h: &Handle) {
                 log::info!("[gamepad] connected: {} ({:?}:{:?})", p.name(), p.vendor_id(), p.product_id());
             }
         }
-        *lock(h) = pick(&g);
-        std::thread::sleep(POLL);
+        let pad = pick(&g);
+        let wait = if pad.name.is_some() { POLL } else { IDLE };
+        *lock(h) = pad;
+        std::thread::sleep(wait);
     }
 }
 
