@@ -62,6 +62,8 @@ pub struct Shell {
     source: Option<Doc>,
     /// The viewport's count of documents opened when `doc` was read, so a new one starts with the marker at its end.
     opened: u64,
+    /// The viewport's move_based the move fields last showed.
+    based: u64,
     fields: HashMap<String, Field>,
     inspector: inspector::Ui,
     items_tab: usize,
@@ -150,6 +152,7 @@ impl Shell {
             doc,
             source: None,
             opened: 0,
+            based: 0,
             fields: HashMap::new(),
             inspector: Default::default(),
             items_tab: 0,
@@ -186,10 +189,11 @@ impl Shell {
         let empty = Doc::new();
         let doc = viewport.doc().unwrap_or(&empty);
         if self.source.as_ref() == Some(doc) {
-            return;
+            return self.sync_move_typed(window, cx);
         }
         self.doc = Document::from_funda(self.doc.name.clone(), doc);
         self.source = Some(doc.clone());
+        self.based = viewport.move_based();
         self.timeline_synced(doc);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
@@ -320,6 +324,7 @@ impl Render for Shell {
         let card = if palette.is_some() { None } else { self.inspect_card(t, cx) };
         if card.is_none() {
             params::place::set_card_h(None);
+            value_popup::room::set_card(None);
         }
         let right = div()
             .absolute()
@@ -354,7 +359,8 @@ impl Render for Shell {
                         div().absolute().top(px(top)).right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
                             canvas(
                                 move |bounds, window, _| {
-                                    if params::place::set_card_h(Some(top + bounds.size.height / px(1.))) {
+                                    let moved = value_popup::room::set_card(Some(bounds));
+                                    if params::place::set_card_h(Some(top + bounds.size.height / px(1.))) || moved {
                                         window.refresh();
                                     }
                                 },
