@@ -18,15 +18,17 @@ pub(crate) mod radial;
 mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
-mod render_dock;
+pub(crate) mod render_dock;
 mod sketch;
 pub(crate) mod status;
 mod stress;
 mod timeline;
 mod titlebar;
 mod tool_card;
+pub(crate) mod tool_chrome;
 mod transfer;
 mod view_controls;
+mod view_cube;
 
 use std::collections::HashMap;
 
@@ -64,6 +66,8 @@ pub struct Shell {
     transfer: transfer::Transfer,
     rail: rail_menu::RailState,
     view_ctl: view_controls::State,
+    cube: view_cube::CubeState,
+    cube_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     ref_ui: ref_image::RefUi,
     _system: Subscription,
 }
@@ -132,6 +136,8 @@ impl Shell {
             transfer: transfer::Transfer::new(cx),
             rail: Default::default(),
             view_ctl: Default::default(),
+            cube: Default::default(),
+            cube_bounds: Default::default(),
             ref_ui: Default::default(),
             _system: theme::follow_system(window, cx),
         };
@@ -285,26 +291,46 @@ impl Render for Shell {
             .items_start()
             .gap(gap)
             // FundaCAD 1's narrow stage rule: a card opens to the left of the view controls, which keep their place.
-            .child(div().relative().child(self.view_controls(t, cx)).children(card.map(|c| {
-                let w = params::place::card_w(stage_w(window));
-                div().absolute().top_0().right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
-                    canvas(
-                        |bounds, window, _| {
-                            if params::place::set_card_h(Some(bounds.size.height / px(1.))) {
-                                window.refresh();
-                            }
-                        },
-                        |_, _, _, _| {},
+            .child(
+                div()
+                    .relative()
+                    .child(self.view_controls(t, cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(view_cube::MARGIN - FLOAT_GAP))
+                            .right(relative(1.))
+                            .pr(px(view_cube::MARGIN))
+                            .child(self.view_cube(t, cx)),
                     )
-                    .absolute()
-                    .size_full(),
-                )
-            })))
+                    .children(card.map(|c| {
+                        let w = params::place::card_w(stage_w(window));
+                        // Under the view cube, as FundaCAD 1's floating panels sit.
+                        let top = view_cube::MARGIN + view_cube::SIZE + FLOAT_GAP;
+                        div().absolute().top(px(top)).right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    if params::place::set_card_h(Some(top + bounds.size.height / px(1.))) {
+                                        window.refresh();
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                    })),
+            )
             .children(match palette {
                 Some(p) => Some(p),
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
         let status = status::status(t, self.viewport.read(cx).status(), window);
+        let prompt =
+            tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
+        if prompt.is_none() {
+            tool_chrome::pill::set_top(None);
+        }
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {
@@ -343,9 +369,11 @@ impl Render for Shell {
                             .min_w_0()
                             .relative()
                             .child(div().absolute().size_full().child(self.viewport.clone()))
+                            .children(self.combs_layer(cx))
                             .child(left)
                             .child(right)
                             .child(status)
+                            .children(prompt)
                             .child(self.params.clone())
                             .children(stress::view(cx))
                             .children(crate::plugins::views(cx))

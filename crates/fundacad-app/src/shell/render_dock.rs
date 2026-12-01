@@ -233,7 +233,7 @@ fn frac_at(b: Bounds<Pixels>, x: Pixels) -> Option<f32> {
 }
 
 /// `.sm-slider`: a track filled to the value, set by a press on it and a drag that started there.
-fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn Fn(f32, &mut App)>>) -> Stateful<Div> {
+pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn Fn(f32, &mut App)>>) -> Stateful<Div> {
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
     let accent = if set.is_some() { t.accent } else { t.text_mute };
     let follow = set.clone();

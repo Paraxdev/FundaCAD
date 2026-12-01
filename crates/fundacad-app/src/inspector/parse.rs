@@ -92,13 +92,18 @@ fn number(t: &str) -> Option<f64> {
 
 /// The value in millimetres or degrees, or why the text is no value of this kind.
 pub fn parse(kind: Kind, raw: &str) -> Result<f64, String> {
+    parse_in(kind, raw, 1.)
+}
+
+/// As `parse`, with a bare number read in a unit of `bare` millimetres or degrees.
+pub fn parse_in(kind: Kind, raw: &str, bare: f64) -> Result<f64, String> {
     let typed = crate::i18n::read_typed(raw.trim(), crate::i18n::decimal_mark()).map_err(|e| e.to_string())?;
     let t = typed.as_str();
     if t.is_empty() {
         return Err(i18n::t("field.problem.empty"));
     }
     if let Some(v) = number(t) {
-        return Ok(v);
+        return Ok(v * bare);
     }
     match split_unit(t).and_then(|(rest, u)| Some((number(rest)?, u))) {
         Some(_) if kind == Kind::Count => Err(i18n::t("field.problem.unitless")),

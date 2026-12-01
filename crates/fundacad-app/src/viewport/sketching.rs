@@ -8,13 +8,15 @@ use serde_json::{json, Value};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::sketch::annot::{self, Rect};
+use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
-const FREE: u32 = 0x5b9bff;
-const DEFINED: u32 = 0xffffff;
+/// FundaCAD 1 draws every shape in one blue whatever its freedom.
+const CURVE: u32 = 0x5b9bff;
 const CONFLICT: u32 = 0xff5c5c;
 const CONSTRUCTION: u32 = 0xffa64d;
 const SNAP: u32 = 0xffaa33;
@@ -22,7 +24,6 @@ const AID: u32 = 0x8fa4bd;
 const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
 const ACCENT: u32 = 0x9a9ff0;
-const OVER: u32 = 0xf5a524;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
@@ -44,15 +45,23 @@ pub(super) struct Ui {
     pub(super) boxing: Option<super::sketch_box::SketchBox>,
 }
 
+/// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
+struct Placed {
+    dim: Dim,
+    text: String,
+    lines: Vec<(DVec2, DVec2)>,
+    /// The label pill in the window.
+    pill: Rect,
+}
+
+fn window_px(p: Point<Pixels>) -> DVec2 {
+    DVec2::new(f32::from(p.x) as f64, f32::from(p.y) as f64)
+}
+
 fn rgb_a(hex: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(hex).into();
     c.a = a;
     c
-}
-
-fn fmt(v: f64) -> String {
-    let s = format!("{:.2}", v);
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 impl Viewport {
@@ -272,8 +281,12 @@ impl Viewport {
             return true;
         }
         if let Some(key) = self.dim_at(position) {
-            let value =
-                self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key)).map(|d| fmt(d.value));
+            let unit = crate::prefs::units::current();
+            let value = self
+                .sketch
+                .as_ref()
+                .and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
+                .map(|d| annot::typing_text(d.value, d.angle, unit));
             self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
             cx.notify();
             return true;
@@ -374,9 +387,18 @@ impl Viewport {
             "enter" => {
                 let (key, text) = (key.clone(), text.clone());
                 self.sketch_ui.typing = None;
-                let angle = key.contains("angle");
-                let kind = if angle { crate::inspector::Kind::Angle } else { crate::inspector::Kind::Length };
-                let r = crate::inspector::parse(kind, &text)
+                let unit = crate::prefs::units::current();
+                let Some(dim) = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
+                else {
+                    cx.notify();
+                    return;
+                };
+                if text.trim() == annot::typing_text(dim.value, dim.angle, unit) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                let r = annot::typed_value(&text, dim.angle, unit)
                     .and_then(|v| self.sketch.as_mut().ok_or_else(|| "no sketch".to_string())?.set_dim(&key, v));
                 match r {
                     Ok(label) => self.commit_sketch(label, cx),
@@ -435,12 +457,43 @@ impl Viewport {
     }
 
     fn dim_at(&self, position: Point<Pixels>) -> Option<String> {
-        let e = self.sketch.as_ref().filter(|_| self.display.sketch.dimensions)?;
-        let gap = 14.0 / self.px_per_mm();
-        e.dims(gap).into_iter().find_map(|d| {
-            let s = self.to_screen(e.plane.to_3d(d.anchor).as_vec3())?;
-            ((s.x - position.x).abs() < px(26.) && (s.y - position.y).abs() < px(10.)).then_some(d.key)
-        })
+        let at = window_px(position);
+        self.placed_dims().into_iter().rev().find(|p| p.pill.contains(at)).map(|p| p.dim.key)
+    }
+
+    /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
+    /// and the labels placed before it.
+    fn placed_dims(&self) -> Vec<Placed> {
+        let Some(e) = self.sketch.as_ref().filter(|_| self.display.sketch.dimensions) else { return Vec::new() };
+        let mm_per_px = 1.0 / self.px_per_mm();
+        let unit = crate::prefs::units::current();
+        let glyph = DVec2::new(GLYPH.0 as f64, GLYPH.1 as f64) / 2.;
+        let mut taken: Vec<Rect> =
+            self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
+        let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
+        let mut out = Vec::new();
+        for dim in e.dims(annot::STANDOFF_PX * mm_per_px) {
+            let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}|"));
+            let fx = annot::is_formula(dim.expr.as_deref());
+            let text = typing.unwrap_or_else(|| annot::fmt_dim(dim.value, dim.angle, dim.driven, fx, unit));
+            let mut drawn = annot::draw(&dim, mm_per_px, 0.);
+            let (Some(mut c), Some(ahead)) =
+                (screen(drawn.label), screen(drawn.label + annot::slide(&dim) * mm_per_px))
+            else {
+                continue;
+            };
+            let half = annot::pill_size(&text) / 2.;
+            let step = ahead - c;
+            let shift = annot::clear_shift(Rect { c, half }, step, &taken);
+            if shift > 0. && step.length() > 1e-9 {
+                drawn = annot::draw(&dim, mm_per_px, shift * mm_per_px / step.length());
+                c = screen(drawn.label).unwrap_or(c);
+            }
+            let pill = Rect { c, half };
+            taken.push(pill);
+            out.push(Placed { dim, text, lines: drawn.lines, pill });
+        }
+        out
     }
 
     /// The status line part, None while not sketching.
@@ -678,52 +731,49 @@ impl Viewport {
     /// The labels and the toolbar over the view, positioned in the view's own coordinates.
     pub(super) fn sketch_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sketch_sync(cx);
+        let t = crate::theme::ActiveTheme::theme(&**cx).clone();
+        let placed = self.placed_dims();
         let e = self.sketch.as_ref()?;
         let origin = self.bounds.origin;
-        let gap = 14.0 / self.px_per_mm();
         let mut layer = div().absolute().top_0().left_0().size_full();
-        for d in e.dims(gap).into_iter().filter(|_| self.display.sketch.dimensions) {
-            let Some(s) = self.to_screen(e.plane.to_3d(d.anchor).as_vec3()) else { continue };
-            let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == d.key).map(|(_, t)| format!("{t}|"));
-            let conflict = d.constraint.is_some_and(|i| e.solved.conflicts.contains(&i));
-            let text = typing.clone().unwrap_or_else(|| {
-                let v = match () {
-                    _ if d.angle => format!("{}°", fmt(d.value)),
-                    _ if d.diameter => format!("⌀{}", fmt(d.value)),
-                    _ => fmt(d.value),
-                };
-                match (&d.expr, d.driven) {
-                    (Some(x), _) => format!("{x} = {v}"),
-                    (None, true) => format!("({v})"),
-                    _ => v,
-                }
-            });
-            let over = d.constraint.is_some_and(|i| e.solved.over.contains(&i));
-            let color = if conflict {
-                CONFLICT
-            } else if over {
-                OVER
-            } else if typing.is_some() {
-                ACCENT
+        for (i, p) in placed.into_iter().enumerate() {
+            let d = &p.dim;
+            let typing = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == d.key);
+            let flagged = |set: &std::collections::HashSet<usize>| d.constraint.is_some_and(|i| set.contains(&i));
+            let (line, ink) = if flagged(&e.solved.conflicts) {
+                (t.error, t.error.mix(0.6, t.text))
+            } else if flagged(&e.solved.over) {
+                (t.warn, t.warn.mix(0.6, t.text))
+            } else if typing {
+                (t.accent_hot, t.accent_hot)
+            } else if d.driven {
+                (t.text_dim, t.text_dim)
             } else {
-                DEFINED
+                (t.accent, t.text)
             };
+            let size = p.pill.half * 2.;
             layer = layer.child(
                 div()
+                    .id(("sketch-dim", i))
                     .absolute()
-                    .left(s.x - origin.x - px(26.))
-                    .top(s.y - origin.y - px(9.))
-                    .min_w(px(52.))
+                    .left(px((p.pill.c.x - p.pill.half.x) as f32) - origin.x)
+                    .top(px((p.pill.c.y - p.pill.half.y) as f32) - origin.y)
+                    .w(px(size.x as f32))
+                    .h(px(size.y as f32))
                     .flex()
+                    .items_center()
                     .justify_center()
-                    .px_1()
-                    .rounded_sm()
-                    .bg(rgb_a(0x15131c, 0.85))
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(t.float_bg)
                     .border_1()
-                    .border_color(rgb_a(color, if typing.is_some() { 1.0 } else { 0.35 }))
-                    .text_size(px(12.))
-                    .text_color(rgb(color))
-                    .child(text),
+                    .border_color(line)
+                    .shadow(t.float_shadow.clone())
+                    .cursor_pointer()
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight(550.))
+                    .text_color(ink)
+                    .child(p.text),
             );
         }
         if let (Some(text), Some(c)) = (&e.entry, &e.cursor) {
@@ -750,7 +800,6 @@ impl Viewport {
                 );
             }
         }
-        let t = crate::theme::ActiveTheme::theme(&**cx).clone();
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
         let shadow = t.float_shadow.clone();
         for (g, s) in self.glyphs_on_screen() {
@@ -886,10 +935,8 @@ impl Viewport {
                 CONFLICT
             } else if e.is_construction(id) {
                 CONSTRUCTION
-            } else if e.solved.defined(id) {
-                DEFINED
             } else {
-                FREE
+                CURVE
             }
         };
         for x in &e.solved.entities {
@@ -907,9 +954,9 @@ impl Viewport {
             pts.push(pts[0]);
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
         }
-        for d in e.dims(14.0 / self.px_per_mm()).into_iter().filter(|_| self.display.sketch.dimensions) {
-            if !d.angle {
-                line(&[d.from, d.to], &plane, 1.0, rgb_a(AID, 0.6), true, window);
+        for p in self.placed_dims() {
+            for (a, b) in p.lines {
+                line(&[a, b], &plane, 1.0, rgb(AID).into(), false, window);
             }
         }
         if let Some(pv) = e.preview() {
