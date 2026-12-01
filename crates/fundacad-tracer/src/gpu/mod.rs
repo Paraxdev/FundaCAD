@@ -8,6 +8,7 @@ mod pipelines;
 mod upload;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -358,14 +359,17 @@ fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
         futures_executor::block_on(instance.enumerate_adapters(backends))
     };
     let vulkan = |a: &[wgpu::Adapter]| a.iter().any(|a| a.get_info().backend == wgpu::Backend::Vulkan);
+    // Set once two tries in a row found no Vulkan, so a machine without it pays for the second instance once.
+    static ABSENT: AtomicBool = AtomicBool::new(false);
     let adapters = once();
-    if !backends.contains(wgpu::Backends::VULKAN) || vulkan(&adapters) {
+    if !backends.contains(wgpu::Backends::VULKAN) || ABSENT.load(Ordering::Relaxed) || vulkan(&adapters) {
         return adapters;
     }
     let again = once();
     if vulkan(&again) {
         again
     } else {
+        ABSENT.store(true, Ordering::Relaxed);
         adapters
     }
 }

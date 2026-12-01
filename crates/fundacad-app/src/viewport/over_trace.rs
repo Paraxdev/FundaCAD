@@ -9,6 +9,7 @@ pub struct OverTrace {
     layout: wgpu::BindGroupLayout,
     targets: Option<Targets>,
     generation: u64,
+    index: u32,
 }
 
 pub struct Targets {
@@ -64,7 +65,7 @@ impl OverTrace {
             multiview_mask: None,
             cache: None,
         });
-        OverTrace { pipeline, layout, targets: None, generation: 0 }
+        OverTrace { pipeline, layout, targets: None, generation: 0, index: 0 }
     }
 
     /// The targets at `size`, registered with GPUI at `index` when made.
@@ -104,6 +105,7 @@ impl OverTrace {
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&layer) }],
             });
             self.generation += 1;
+            self.index = index;
             gpui_wgpu::register_external_texture(index, out.clone(), self.generation);
             self.targets = Some(Targets { size, layer, out, group });
         }
@@ -112,7 +114,9 @@ impl OverTrace {
 
     /// Frees the targets while nothing is traced.
     pub fn release(&mut self) {
-        self.targets = None;
+        if self.targets.take().is_some() {
+            gpui_wgpu::unregister_external_texture(self.index);
+        }
     }
 
     /// Resolves the layer into the texture GPUI paints.

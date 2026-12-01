@@ -1017,13 +1017,16 @@ impl Renderer {
     /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
     /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
     fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool) {
-        if overlay.grid.is_some() && f.grid_first {
+        // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
+        let grid_first = f.grid_first && !over_trace;
+        let planes_first = f.planes_first && !over_trace;
+        if overlay.grid.is_some() && grid_first {
             pass.set_pipeline(&self.grid_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
         }
         let datum_pipeline = &self.datum_pipelines[usize::from(overlay.datums_on_top)];
-        if let Some(buffer) = f.datums.as_ref().filter(|_| f.planes_first && f.planes > 0) {
+        if let Some(buffer) = f.datums.as_ref().filter(|_| planes_first && f.planes > 0) {
             pass.set_pipeline(datum_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -1073,10 +1076,10 @@ impl Renderer {
                 }
             }
         }
-        if f.stress {
+        if f.stress && !over_trace {
             self.stress.draw(pass, &self.bind_group);
         }
-        if overlay.grid.is_some() && !f.grid_first {
+        if overlay.grid.is_some() && !grid_first {
             pass.set_pipeline(&self.grid_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
@@ -1085,7 +1088,7 @@ impl Renderer {
         if let Some(p) = &f.pictures {
             self.ref_images.draw(pass, &self.bind_group, p);
         }
-        if let Some(buffer) = &f.sketch_grid {
+        if let Some(buffer) = f.sketch_grid.as_ref().filter(|_| !over_trace) {
             pass.set_pipeline(&self.additive_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -1099,7 +1102,7 @@ impl Renderer {
                 pass.draw(0..6, 0..body.edge_count);
             }
         }
-        let skip = if f.planes_first { f.planes } else { 0 };
+        let skip = if planes_first { f.planes } else { 0 };
         if let Some(buffer) = f.datums.as_ref().filter(|_| overlay.datums.len() as u32 > skip) {
             pass.set_pipeline(datum_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
