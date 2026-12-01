@@ -248,6 +248,8 @@ pub fn set_option(doc: &mut Map<String, Value>, id: &str, field: &str, value: &V
 
 /// FundaCAD 1's draftTool limit, past it the faces fold over.
 const MAX_DRAFT_DEG: f64 = 60.0;
+/// pressPullTool.ts MAX_PP_TAPER, just under the engine's 89 degree fold.
+pub const MAX_PP_TAPER: f64 = 88.0;
 
 /// A number written where its row points: a parameter through the table, a feature field rounded to what it holds,
 /// and left out again when it is the value an absent field means.
@@ -268,6 +270,9 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     let mut v = fields::coerce(key, value);
     if ty == "draft" && key == "angle" {
         v = v.clamp(-MAX_DRAFT_DEG, MAX_DRAFT_DEG);
+    }
+    if ty == "press-pull" && key == "taper" {
+        v = v.clamp(-MAX_PP_TAPER, MAX_PP_TAPER);
     }
     let left_out = fields::absent_value(&ty, key) == Some(v);
     let next = (!left_out).then(|| crate::document::number(v));

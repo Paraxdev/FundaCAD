@@ -1,0 +1,232 @@
+//! The running feature tool's popup in the shell: its fields are the tool's own number rows, so typing commits through
+//! the same check and undo step as the History inspector, and its switch sets the same option.
+
+use std::cell::RefCell;
+
+use gpui::*;
+use serde_json::Value;
+
+use super::tools::{self as spec, ChipSpec};
+use super::{Act, Field, ValuePopup};
+use crate::inspector::Row;
+use crate::shell::Shell;
+use crate::theme::Theme;
+use crate::viewport::{PopupCommit, Viewport};
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;
+
+thread_local! {
+    /// The showing that last took focus and its field keys, so a popup takes focus once and not on every frame, and
+    /// gives it back when it goes.
+    static SHOWN: RefCell<Option<(SharedString, Vec<String>)>> = const { RefCell::new(None) };
+}
+
+/// A click on the view that commits the popup tool enters what its fields hold first, as the tick does.
+pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
+    cx.subscribe_in(viewport, window, |this, _, _: &PopupCommit, window, cx| this.popup_commit(window, cx)).detach();
+}
+
+/// The running feature's type when it takes the popup.
+pub fn popup_type(f: &Value) -> Option<&str> {
+    let ty = f.get("type").and_then(Value::as_str)?;
+    spec::spec(ty).map(|_| ty)
+}
+
+impl Shell {
+    /// The running tool's popup, None while it still waits for what it acts on or takes the docked card.
+    #[allow(dead_code, reason = "fc2/gizmo-popup and fc2/fillet-tool build on it")]
+    pub(in crate::shell) fn tool_popup(&self, cx: &mut Context<Self>) -> Option<ValuePopup> {
+        self.popup_parts(cx).map(|(p, _)| p)
+    }
+
+    /// The popup and the field keys of its typed values.
+    fn popup_parts(&self, cx: &mut Context<Self>) -> Option<(ValuePopup, Vec<String>)> {
+        let v = self.viewport.read(cx);
+        let run = v.running()?;
+        let doc = v.doc()?;
+        let f = crate::tools::feature(doc, &run.feature)?.clone();
+        let (fields, chip) = spec::spec(popup_type(&f)?)?;
+        if run.missing(doc).is_some() {
+            return None;
+        }
+        let id = run.feature.clone();
+        let at = v.popup_spot();
+        let rows = self.source.as_ref().map(|d| self.tool_rows(d, &id, cx)).unwrap_or_default();
+        let mut popup = ValuePopup::new(format!("tool:{id}")).at(at);
+        let mut keys = Vec::new();
+        for s in fields {
+            let Some(n) = rows.iter().find_map(|r| match r {
+                Row::Number(n) if n.field == s.field => Some(n),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let mut field = Field::new(s.label.text(), n.kind.unit()).icon(s.icon);
+            let key = n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key());
+            match key.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
+                Some((k, input)) => {
+                    field = field.input(input.input.clone());
+                    keys.push(k);
+                }
+                None => field = field.text(n.expr.clone().unwrap_or_default()),
+            }
+            popup = popup.field(field);
+        }
+        if let Some(chip) = chip {
+            let (label, on) = spec::chip_face(chip, &f);
+            let shell = cx.entity().downgrade();
+            popup = popup.chip(label, on, move |_, cx| {
+                let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
+            });
+        }
+        let problem = keys.iter().find_map(|k| self.inspector_problem(k));
+        Some((popup.problem(problem.map(SharedString::from)), keys))
+    }
+
+    fn popup_chip(&mut self, chip: ChipSpec, cx: &mut Context<Self>) {
+        let Some(id) = self.tool_feature(cx) else { return };
+        let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
+            return;
+        };
+        let (field, value) = spec::chip_press(chip, &f);
+        self.apply_option(id, field, value, cx);
+    }
+
+    /// The popup's element, focused on its first field the first frame it shows.
+    pub(in crate::shell) fn popup_card(
+        &self,
+        t: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Some((popup, keys)) = self.popup_parts(cx) else {
+            if let Some((_, keys)) = SHOWN.take() {
+                cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
+            }
+            return None;
+        };
+        let was = SHOWN.replace(Some((popup.id().clone(), keys)));
+        if was.is_none_or(|(id, _)| &id != popup.id()) {
+            let first = popup.clone();
+            window.defer(cx, move |window, cx| {
+                if keys_reach(false, &window.context_stack()) {
+                    first.focus_first(window, cx)
+                }
+            });
+        }
+        let (ok, cancel) = (cx.entity().downgrade(), cx.entity().downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |window, cx| {
+                let _ = ok.update(cx, |s, cx| s.popup_commit(window, cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |s, cx| s.popup_cancel(cx));
+            },
+        ))
+    }
+
+    /// Commits what each field holds, then the tool, unless a value was refused.
+    fn popup_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, keys)) = self.popup_parts(cx) else { return };
+        for key in &keys {
+            self.commit(key, window, cx);
+        }
+        if keys.iter().any(|k| self.inspector_problem(k).is_some()) {
+            return cx.notify();
+        }
+        self.viewport.update(cx, |v, cx| v.finish(true, cx));
+    }
+
+    /// Gives focus back to the shell from a field of a popup that went, its text first set to what the field now
+    /// means, so the blur that follows enters nothing: not a value Esc threw away, nor one undo took back since.
+    fn popup_release(&mut self, keys: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let held: Vec<&String> = keys
+            .iter()
+            .filter(|k| self.fields.get(*k).is_some_and(|f| f.input.focus_handle(cx).is_focused(window)))
+            .collect();
+        if held.is_empty() {
+            return;
+        }
+        self.sync(window, cx);
+        for key in held {
+            self.popup_reset(key, window, cx);
+        }
+        window.focus(&self.focus, cx);
+    }
+
+    /// Puts what the field `key` means back in it, for a field focus kept from the sync.
+    fn popup_reset(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.inspector_text(key, cx);
+        if let (Some(field), Some(text)) = (self.fields.get(key), text) {
+            if field.input.read(cx).value() != text {
+                field.input.update(cx, |i, cx| i.set_value(text, window, cx));
+            }
+        }
+    }
+
+    fn popup_cancel(&mut self, cx: &mut Context<Self>) {
+        self.viewport.update(cx, |v, cx| {
+            if !v.escape_local(cx) {
+                v.finish(false, cx)
+            }
+        });
+    }
+
+    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric, and the keys the
+    /// running tool answers that a focused field would otherwise take as typing.
+    pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((popup, keys)) = self.popup_parts(cx) else { return false };
+        let held = popup.focused(window, cx);
+        if !keys_reach(held.is_some(), &window.context_stack()) {
+            return false;
+        }
+        if ks.modifiers.alt && ks.key == "s" {
+            if popup_chip_of(self, cx) == Some(ChipSpec::Symmetric) {
+                self.popup_chip(ChipSpec::Symmetric, cx);
+                return true;
+            }
+            return false;
+        }
+        if let Some(at) = held.filter(|_| matches!(ks.key.as_str(), "[" | "]" | "x" | "c")) {
+            if !self.viewport.update(cx, |v, cx| crate::shell::tool_card::tool_key(v, &ks.key, cx)) {
+                return false;
+            }
+            // The sync leaves a focused field alone, so the count a key just changed would show stale and Enter
+            // would put the old one back.
+            if let Some(key) = keys.get(at).cloned() {
+                self.sync(window, cx);
+                self.popup_reset(&key, window, cx);
+            }
+            return true;
+        }
+        match popup.key(ks, window, cx) {
+            Some(Act::Walked) => true,
+            Some(Act::Commit) => {
+                self.popup_commit(window, cx);
+                true
+            }
+            Some(Act::Cancel) => {
+                self.popup_cancel(cx);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Whether a key reaches the popup: always from its own field, else only while no dialog, menu or other field is
+/// typed in, those keep their own Tab, Enter and Esc.
+pub(super) fn keys_reach(held: bool, stack: &[KeyContext]) -> bool {
+    held || !crate::shell::tool_card::typed_elsewhere(stack)
+}
+
+fn popup_chip_of(s: &Shell, cx: &App) -> Option<ChipSpec> {
+    let v = s.viewport.read(cx);
+    let f = crate::tools::feature(v.doc()?, &v.running()?.feature)?;
+    spec::spec(popup_type(f)?)?.1
+}

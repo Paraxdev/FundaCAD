@@ -1,0 +1,220 @@
+//! Which feature tools take the value popup in place of the docked card, the fields and switch each shows, and the
+//! prompt line each puts in the pill, as FundaCAD 1's extrude, pressPull, faceOffset (shell), draft and pattern tools.
+
+use serde_json::{json, Value};
+
+use crate::i18n::{self, tr};
+use crate::selection::PickKind;
+use crate::tools::Target;
+
+/// A number the popup shows: the feature field, FC1's name tag, and an icon drawn in its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldSpec {
+    pub field: &'static str,
+    pub label: Label,
+    pub icon: Option<&'static str>,
+}
+
+/// FundaCAD 1 writes D and T as bare letters, the longer names are words of the catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Label {
+    Letter(&'static str),
+    Key(&'static str),
+}
+
+impl Label {
+    pub fn text(self) -> String {
+        match self {
+            Label::Letter(l) => l.to_string(),
+            Label::Key(k) => i18n::t(k),
+        }
+    }
+}
+
+/// The switch ahead of the tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipSpec {
+    /// Extrude's Symmetric, on and off.
+    Symmetric,
+    /// Push/Pull's operation, FC1's MODES cycled by each press.
+    Mode,
+}
+
+const fn f(field: &'static str, label: Label, icon: Option<&'static str>) -> FieldSpec {
+    FieldSpec { field, label, icon }
+}
+
+const ANGLE: Option<&str> = Some("angle");
+
+/// The popup of a feature type, None for a tool that keeps the docked card.
+pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
+    use Label::{Key, Letter};
+    Some(match ty {
+        "extrude" => (
+            const { &[f("distance", Letter("D"), None), f("taper", Key("field.angle"), ANGLE)] },
+            Some(ChipSpec::Symmetric),
+        ),
+        "press-pull" => {
+            (const { &[f("distance", Letter("D"), None), f("taper", Key("field.angle"), ANGLE)] }, Some(ChipSpec::Mode))
+        }
+        "shell" => (const { &[f("thickness", Letter("T"), None)] }, None),
+        "offsetFace" => (const { &[f("distance", Letter("D"), None)] }, None),
+        "draft" => (const { &[f("angle", Key("field.angle"), ANGLE)] }, None),
+        "patternLinear" => {
+            (const { &[f("spacing", Key("field.spacing"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
+        }
+        "patternCircular" => {
+            (const { &[f("angle", Key("field.angle"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
+        }
+        _ => return None,
+    })
+}
+
+fn ty(f: &Value) -> &str {
+    f.get("type").and_then(Value::as_str).unwrap_or_default()
+}
+
+/// pressPullTool.ts MODES, the order a press of the switch walks.
+const MODES: [&str; 5] = ["auto", "join", "cut", "new", "intersect"];
+
+fn mode_word(mode: &str) -> String {
+    i18n::t(match mode {
+        "join" => "field.option.join",
+        "cut" => "field.option.cut",
+        "new" => "field.option.newBody",
+        "intersect" => "field.option.intersect",
+        _ => "field.option.auto",
+    })
+}
+
+/// The switch's word and whether it is lit: Symmetric lit while on, the operation lit off Auto as FC1's modeToggle.
+pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
+    match chip {
+        ChipSpec::Symmetric => (i18n::t("field.symmetric"), f.get("symmetric").and_then(Value::as_bool) == Some(true)),
+        ChipSpec::Mode => {
+            let mode = f.get("mode").and_then(Value::as_str).unwrap_or("auto");
+            (mode_word(mode), mode != "auto")
+        }
+    }
+}
+
+/// The option field a press of the switch sets and its new value.
+pub fn chip_press(chip: ChipSpec, f: &Value) -> (&'static str, Value) {
+    match chip {
+        ChipSpec::Symmetric => ("symmetric", json!(f.get("symmetric").and_then(Value::as_bool) != Some(true))),
+        ChipSpec::Mode => {
+            let mode = f.get("mode").and_then(Value::as_str).unwrap_or("auto");
+            let at = MODES.iter().position(|m| *m == mode).unwrap_or(0);
+            ("mode", json!(MODES[(at + 1) % MODES.len()]))
+        }
+    }
+}
+
+fn count(f: &Value, field: &str) -> usize {
+    match f.get(field) {
+        Some(Value::Array(a)) => a.len(),
+        Some(Value::Null) | None => 0,
+        Some(_) => 1,
+    }
+}
+
+fn number(f: &Value, field: &str, absent: f64) -> String {
+    crate::shell::history::format_value(f.get(field).and_then(Value::as_f64).unwrap_or(absent))
+}
+
+fn axis_name(f: &Value) -> String {
+    match f.get("axis") {
+        Some(Value::String(a)) => a.clone(),
+        _ => i18n::t("tool.pattern.axisPicked"),
+    }
+}
+
+/// FundaCAD 1's line while the tool waits for what it acts on, None to keep the generic target line.
+pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
+    Some(match (ty(f), arm.kind) {
+        ("extrude", PickKind::Area) => i18n::t("tool.extrude.pick"),
+        ("press-pull", PickKind::Face) => i18n::t("tool.pressPull.pickFace"),
+        ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
+        ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
+        ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
+        _ => return None,
+    })
+}
+
+/// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc.
+pub fn value_prompt(f: &Value) -> Option<String> {
+    value_line(f).map(|s| {
+        let mut c = s.chars();
+        c.next().map_or(String::new(), |h| h.to_uppercase().chain(c).collect())
+    })
+}
+
+fn value_line(f: &Value) -> Option<String> {
+    let faces = count(f, "faces");
+    let many = if faces > 1 { "yes" } else { "no" };
+    Some(match ty(f) {
+        "extrude" => {
+            let op = match f.get("operation").and_then(Value::as_str).unwrap_or("new") {
+                "join" => "join",
+                "cut" => "cut",
+                "intersect" => "intersect",
+                _ => "new",
+            };
+            let sym = if f.get("symmetric").and_then(Value::as_bool) == Some(true) { "yes" } else { "no" };
+            tr!("tool.extrude.prompt", op = mode_word(op), sym = sym, carry = "no", profile = "")
+        }
+        "press-pull" => tr!("tool.pressPull.one", carry = "no", profile = ""),
+        "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "no", q = "thickness", sym = "none"),
+        "offsetFace" => {
+            tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "distance", sym = "none")
+        }
+        "draft" => tr!("tool.draft.prompt", many = many, n = faces, max = 60, axis = axis_name(f), cycle = "yes"),
+        "patternLinear" => {
+            let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
+            let value = format!("{} mm", number(f, "spacing", 0.0));
+            let body = tr!("tool.pattern.linear", n = n, value = value, axis = axis_name(f));
+            tr!("tool.pattern.promptLinear", lead = "no", sources = "", body = body, keys = "single")
+        }
+        "patternCircular" => {
+            let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
+            let picked = f.get("axisRef").is_some();
+            let centre = matches!(f.get("axis"), Some(Value::Object(_)));
+            let axis = if picked { i18n::t("tool.pattern.axisPicked") } else { axis_letter(f) };
+            let body = tr!("tool.pattern.circular", n = n, value = number(f, "angle", 360.0), axis = axis);
+            let where_ = if picked {
+                "picked"
+            } else if centre {
+                "centre"
+            } else {
+                "origin"
+            };
+            let args: [(&str, i18n::Arg); 6] = [
+                ("lead", "no".into()),
+                ("sources", "".into()),
+                ("note", "".into()),
+                ("body", body.into()),
+                ("where", where_.into()),
+                ("keys", "single".into()),
+            ];
+            i18n::t_with("tool.pattern.promptCircular", &args)
+        }
+        _ => return None,
+    })
+}
+
+/// The world axis a circular pattern turns about, also when it runs through the part's middle.
+fn axis_letter(f: &Value) -> String {
+    match f.get("axis") {
+        Some(Value::String(a)) => a.clone(),
+        Some(Value::Object(o)) => {
+            let dir: Vec<f64> =
+                o.get("dir").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect();
+            ["X", "Y", "Z"]
+                .iter()
+                .enumerate()
+                .find(|(k, _)| dir.get(*k).is_some_and(|d| d.abs() > 0.5))
+                .map_or("Z".to_string(), |(_, n)| n.to_string())
+        }
+        _ => "Z".to_string(),
+    }
+}

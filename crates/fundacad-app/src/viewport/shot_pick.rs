@@ -26,13 +26,24 @@ impl Viewport {
         for token in spec.split(',').map(str::trim).filter(|t| !t.is_empty()) {
             let (kind, rest) = token.split_at(1);
             let mut n = rest.split('.').map(|v| v.parse::<usize>().ok());
-            let Some(body) = n.next().flatten().and_then(|b| self.scene.bodies.get(b)) else { continue };
-            let body = body.source.id.clone();
+            let Some(bi) = n.next().flatten().filter(|b| *b < self.scene.bodies.len()) else { continue };
+            let scene = &self.scene.bodies[bi];
+            let body = scene.source.id.clone();
             let i = n.next().flatten().unwrap_or(0) as u32;
+            // A pick carries where it landed, a `nearest` selector keeps it, so it is a point on the face or edge
+            // as a click would give and not the origin, which the engine resolves to whatever face is nearest it.
             picks.push(match kind {
                 "b" => Pick::Body { body },
-                "f" => Pick::Face { body, face: i, point: [0.0; 3], normal: [0.0; 3] },
-                "e" => Pick::Edge { body, edge: i, mid: [0.0; 3], dir: None },
+                "f" => {
+                    let Some((at, n)) = super::popup_spot::face_centre(scene, i) else { continue };
+                    Pick::Face { body, face: i, point: at.to_array(), normal: n.to_array() }
+                }
+                "e" => {
+                    let Some(line) = self.picking.lines().get(bi).and_then(|l| l.get(i as usize)) else { continue };
+                    let Some(mid) = super::edges::midpoint(line) else { continue };
+                    let dir = super::edges::straight(line).map(|d| d.to_array());
+                    Pick::Edge { body, edge: i, mid: mid.to_array(), dir }
+                }
                 _ => continue,
             });
         }
