@@ -173,7 +173,8 @@ impl Shell {
                     .or_else(|| feat.map(|f| crate::document::meta(f).0))
                     .unwrap_or("dot")
                     .to_owned();
-                let b = button("running-tool", &glyph, run.title.clone(), None, Some("Esc"), true);
+                let chrome = super::tool_chrome::current(v, cx)?;
+                let b = super::tool_chrome::chip::head(&chrome, glyph);
                 Some(Head { button: b, act: Act::CancelTool })
             }
             Mode::Selection => {

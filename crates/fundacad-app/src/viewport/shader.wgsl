@@ -103,8 +103,23 @@ fn cut(world: vec3<f32>) -> bool {
   return side > -1e-4 * max(1.0, abs(u.clip.w));
 }
 
+fn hue(h: f32) -> vec3<f32> {
+  return clamp(abs(fract(h + vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// viewport.ts applyAnalysis "component": HSL((i * 0.137 + 0.05) mod 1, 0.45, 0.55), as linear light.
+fn body_hue() -> vec3<f32> {
+  let l = 0.55;
+  let c = (1.0 - abs(2.0 * l - 1.0)) * 0.45;
+  let srgb = (hue(fract(body.offset.w * 0.137 + 0.05)) - 0.5) * c + l;
+  return pow(srgb, vec3<f32>(2.2));
+}
+
 fn tone(raw: vec3<f32>) -> vec3<f32> {
   var base = vec3<f32>(0.62, 0.66, 0.72);
+  if (u.light.z > 0.5) {
+    base = body_hue();
+  }
   if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
     // overhang::classify, the same rule the card's areas use.
     let c = dot(raw, u.shade.xyz);
@@ -215,6 +230,13 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     n = -n;
   }
   let paint = painted(in.face, in.selected);
+  if (u.light.y > 0.5) {
+    // overlays.ts makeZebraMaterial: bands of the reflected view ray's height.
+    let r = reflect(-view_dir, n);
+    let band = step(0.5, fract(r.z * 7.0));
+    let zebra = mix(vec3<f32>(0.06), vec3<f32>(0.93), band);
+    return vec4<f32>(encode(mix(pow(zebra, vec3<f32>(2.2)), paint.rgb, paint.a)), alpha);
+  }
   let base = mix(tone(raw), paint.rgb, paint.a);
   if (u.look.x > 0.5) {
     // The lit look's colours carried over relative to its grey, onto matcap.ts's tint: render.ts BASE_COLOR 0x9aa7b4

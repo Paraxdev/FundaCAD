@@ -105,6 +105,13 @@ impl Viewport {
         if i.card == card {
             return;
         }
+        // FundaCAD 1's face colour analyses take turns: the overhang one leaves body colours.
+        if card == Some(Card::Overhang) && self.display().body_colors {
+            let mut d = self.display().clone();
+            d.body_colors = false;
+            self.set_display(d, cx);
+        }
+        let i = &mut self.inspect;
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;

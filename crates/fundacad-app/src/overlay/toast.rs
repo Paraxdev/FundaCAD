@@ -163,10 +163,12 @@ impl super::Overlay {
     ) -> gpui::AnyElement {
         use crate::theme::{S_2, T_TOAST_OUT};
         use gpui::*;
-        // Over the status line and in the same free stretch of the row, so neither runs into the other or the rail.
+        // Over the status line and the tool's prompt pill, in the same free stretch of the row, so none runs into another
+        // or the rail.
         let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
         let right = right + crate::shell::dock_reserved();
-        let bottom = px(64.).max(crate::shell::status::reach());
+        let clear = crate::shell::tool_chrome::pill::prompt_clear(window.viewport_size().height / px(1.));
+        let bottom = px(64.).max(crate::shell::status::reach()).max(px(clear));
         let mut stack = div()
             .absolute()
             .bottom(bottom)

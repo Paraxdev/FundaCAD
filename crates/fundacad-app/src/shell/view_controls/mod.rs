@@ -2,6 +2,10 @@
 //! units, views and projection, the three view modes, and the Display popover with shading, overlays, X-ray and
 //! wireframe.
 
+pub mod capture;
+#[cfg(test)]
+#[path = "capture_tests.rs"]
+mod capture_tests;
 #[cfg(test)]
 #[path = "popover_tests.rs"]
 mod tests;
@@ -19,6 +23,7 @@ use crate::motion::{self, mix};
 use crate::selection::Filter;
 use crate::theme::{Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD};
 use crate::ui::{float_group, icon};
+use crate::viewport::inspecting::Card;
 use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
 use units::Unit;
 use widgets::{choice, note, popover, rule, section, swatch, toggle, wide};
@@ -49,6 +54,7 @@ pub(super) struct State {
     /// The popover a press outside just closed: the click that follows on its own button must not open it again.
     closed: Option<(Pop, Instant)>,
     pub(super) history_hidden: bool,
+    saving: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl State {
@@ -83,12 +89,33 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("toggle-xray", "X-Ray", |d| d.xray = !d.xray),
         ("toggle-wireframe", "Wireframe", |d| d.wireframe = !d.wireframe),
         ("clean-view", "Clean view", |d| d.overlays.on = !d.overlays.on),
-        ("viewmode-cycle", "Next view mode", |d| d.view_mode = d.view_mode.step(false)),
-        ("viewmode-cycle-back", "Previous view mode", |d| d.view_mode = d.view_mode.step(true)),
+        ("viewmode-cycle", "Next view mode", |d| d.view_mode = d.view_mode.cycle(false)),
+        ("viewmode-cycle-back", "Previous view mode", |d| d.view_mode = d.view_mode.cycle(true)),
     ];
     for (id, label, edit) in edits {
         let v = viewport.clone();
         register(cx, id, label, Group::View, move |_, cx| v.update(cx, |v, cx| edit_display(v, edit, cx)));
+    }
+    let analyses: [(&'static str, &'static str, &'static str, fn(&mut Display)); 3] = [
+        ("zebra", "Zebra", "Zebra", |d| d.zebra = !d.zebra),
+        ("curvature", "Curvature combs", "Curvature combs", |d| d.combs = !d.combs),
+        ("component-colors", "Body colors", "Component colors", |d| d.body_colors = !d.body_colors),
+    ];
+    for (id, label, what, edit) in analyses {
+        let v = viewport.clone();
+        register(cx, id, label, Group::View, move |_, cx| {
+            if v.read(cx).body_count() == 0 {
+                let words = format!("{what}: create or import a body first");
+                return crate::overlay::toast(cx, crate::overlay::Toast::info(words));
+            }
+            v.update(cx, |v, cx| {
+                edit_display(v, edit, cx);
+                // FundaCAD 1's face colour analyses take turns: body colours leave the overhang one.
+                if v.display().body_colors && v.inspecting().card == Some(Card::Overhang) {
+                    v.open_card(None, cx);
+                }
+            })
+        });
     }
     let v = viewport.clone();
     register(
@@ -146,6 +173,37 @@ impl Shell {
                 cx.notify();
             })
         }
+    }
+
+    /// The curvature combs, drawn over the stage through the camera.
+    pub(super) fn combs_layer(&self, cx: &App) -> Option<Canvas<()>> {
+        let vp = self.viewport.read(cx);
+        let lines = vp.combs();
+        if lines.is_empty() {
+            return None;
+        }
+        let cam = vp.camera().clone();
+        let colour = Rgb::hex(crate::viewport::COMB_COLOR).alpha(0.9);
+        Some(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let size = glam::Vec2::new(bounds.size.width / px(1.), bounds.size.height / px(1.));
+                    let at = |v: glam::Vec2| point(bounds.origin.x + px(v.x), bounds.origin.y + px(v.y));
+                    for [a, b] in &lines {
+                        let (Some(a), Some(b)) = (cam.pixel(*a, size), cam.pixel(*b, size)) else { continue };
+                        let mut path = PathBuilder::stroke(px(1.));
+                        path.move_to(at(a));
+                        path.line_to(at(b));
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, Hsla::from(colour));
+                        }
+                    }
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
     }
 
     pub(super) fn view_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
@@ -206,9 +264,10 @@ impl Shell {
         let reset = column_button(t, "view-reset", "Reset camera (Shift+Home)", false)
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
-        let modes = ViewMode::ALL.map(|m| {
-            column_button(t, m.icon(), m.label(), mode == m)
-                .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m)))
+        let modes = ViewMode::ALL.map(|m| match m.block() {
+            Some(why) => blocked_button(t, m.icon(), why),
+            None => column_button(t, m.icon(), m.label(), mode == m)
+                .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))),
         });
         let sketching = self.viewport.read(cx).sketching();
         let history_on = !self.view_ctl.history_hidden;
@@ -222,9 +281,12 @@ impl Shell {
             .child(
                 float_group(t)
                     .child(display)
-                    // Screenshot and Versions wait on an image export and the versions panel.
-                    .child(column_button(t, "camera", "Screenshot", false).opacity(0.4))
-                    .child(column_button(t, "versions", "Versions", false).opacity(0.4))
+                    .child(column_button(t, "camera", "Screenshot", self.view_ctl.saving.get()).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            capture::screenshot(&this.viewport, this.view_ctl.saving.clone(), window, cx)
+                        },
+                    )))
+                    .child(column_button(t, "versions", "Versions", false).on_click(|_, _, cx| capture::versions(cx)))
                     .child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.view_ctl.history_hidden = !this.view_ctl.history_hidden;
@@ -345,9 +407,12 @@ impl Shell {
         let d = self.viewport.read(cx).display().clone();
         let mut rows = vec![section(t, "Shading")];
         rows.extend(ViewMode::ALL.map(|m| {
-            choice(t, m.icon(), m.label(), None, m == d.view_mode, true)
-                .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m)))
-                .into_any_element()
+            let el = choice(t, m.icon(), m.label(), m.block(), m == d.view_mode, m.block().is_none());
+            if m.block().is_some() {
+                el.into_any_element()
+            } else {
+                el.on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.view_mode = m))).into_any_element()
+            }
         }));
         if d.view_mode == ViewMode::Matcap {
             let balls = Matcap::ALL.map(|m| {
@@ -406,10 +471,19 @@ impl Shell {
         );
         rows.push(rule(t));
         rows.push(section(t, "Surface analysis"));
-        // The analysis tools have no handler in this build yet, so their switches stay off and greyed.
+        let overhang = self.viewport.read(cx).inspecting().card == Some(Card::Overhang);
         rows.extend(
-            [("zebra", "Zebra"), ("curvature", "Curvature combs"), ("overhang", "Overhang"), ("colors", "Body colors")]
-                .map(|(id, label)| toggle(t, id, label, false, false).into_any_element()),
+            [
+                ("zebra", "Zebra", d.zebra, "zebra"),
+                ("curvature", "Curvature combs", d.combs, "curvature"),
+                ("overhang", "Overhang", overhang, "draft-analysis"),
+                ("colors", "Body colors", d.body_colors, "component-colors"),
+            ]
+            .map(|(id, label, on, command)| {
+                toggle(t, id, label, on, true)
+                    .on_click(move |_, window, cx| commands::run(command, window, cx))
+                    .into_any_element()
+            }),
         );
         rows
     }
@@ -433,6 +507,19 @@ fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) ->
         .id(SharedString::from(format!("vc-{glyph}")))
         .child(el)
         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+}
+
+/// A column button greyed out with the reason in its tooltip, as FundaCAD 1 shows a blocked Path traced.
+fn blocked_button(t: &Theme, glyph: &'static str, why: &'static str) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("vc-{glyph}")))
+        .size(px(40.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .opacity(0.45)
+        .child(icon(glyph, 18., t.text_dim))
+        .tooltip(move |window, cx| Tooltip::new(why).build(window, cx))
 }
 
 fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> motion::Transition<Stateful<Div>> {

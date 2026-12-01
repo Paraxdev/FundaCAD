@@ -1,5 +1,4 @@
-//! FundaCAD 1's StressSetupStep.vue and StressMaterialFields.vue. FundaCAD 2 has no select, so each choice is a row of
-//! chips.
+//! FundaCAD 1's StressSetupStep.vue and StressMaterialFields.vue.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -10,7 +9,9 @@ use super::model::{
     MATERIALS,
 };
 use super::{caption, Key, StressPanel, Target};
-use crate::shell::inspect::{button, choice, swatch};
+use crate::overlay::{open_menu, MenuItem, MenuRow};
+use crate::shell::inspect::{button, swatch};
+use crate::shell::items::picker;
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, FS_SMALL, R_MD, S_1, S_2, S_3, W_SEMIBOLD};
@@ -19,9 +20,13 @@ use crate::ui::{icon, icon_button, text};
 const LABEL_W: f32 = 92.;
 const NUM_W: f32 = 72.;
 const XYZ_W: f32 = 56.;
+const KIND_W: f32 = 104.;
 
-fn chips() -> Div {
-    div().flex().flex_wrap().gap(px(S_1))
+/// One choice of a select: its value, its label and whether it can be picked.
+type Opt<T> = (T, SharedString, bool);
+
+fn opts<T>(it: impl IntoIterator<Item = (T, &'static str)>) -> Vec<Opt<T>> {
+    it.into_iter().map(|(v, l)| (v, SharedString::from(l), true)).collect()
 }
 
 /// `.stress-field`: a label and its control on one line.
@@ -44,6 +49,43 @@ fn n(v: f64) -> String {
 }
 
 impl StressPanel {
+    /// FundaCAD 1's Select: a field showing the current choice that opens the list under the pointer.
+    #[allow(clippy::too_many_arguments)]
+    fn select<T: Clone + PartialEq + 'static>(
+        &self,
+        t: &Theme,
+        id: impl Into<ElementId>,
+        options: Vec<Opt<T>>,
+        current: Option<T>,
+        live: bool,
+        cx: &mut Context<Self>,
+        pick: impl Fn(&mut Setup, T) + Clone + 'static,
+    ) -> Stateful<Div> {
+        let label = options
+            .iter()
+            .find(|o| Some(&o.0) == current.as_ref())
+            .map_or_else(|| SharedString::from("Choose\u{2026}"), |o| o.1.clone());
+        let panel = cx.entity().downgrade();
+        picker(t, id, label).when(!live, |d| d.opacity(0.45)).when(live, |d| {
+            d.cursor_pointer().on_click(move |e, window, cx| {
+                let rows = options
+                    .iter()
+                    .map(|(v, l, on)| {
+                        let (panel, pick, value) = (panel.clone(), pick.clone(), v.clone());
+                        let mut item = MenuItem::call(l.clone(), move |_, cx| {
+                            let (pick, value) = (pick.clone(), value.clone());
+                            let _ = panel.update(cx, |p, cx| p.edit(move |s| pick(s, value), cx));
+                        });
+                        item.checked = Some(Some(v) == current.as_ref());
+                        item.disabled = !on;
+                        MenuRow::Item(item)
+                    })
+                    .collect();
+                open_menu(window, cx, e.position(), rows);
+            })
+        })
+    }
+
     pub(super) fn setup_step(&mut self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = self.setup.clone().unwrap_or_else(|| Setup::new(None));
         let mut col = div().flex().flex_col().gap(px(S_2));
@@ -54,29 +96,33 @@ impl StressPanel {
         let many = s.supports.len() > 1;
         for (i, x) in s.supports.iter().enumerate() {
             let id = x.id;
-            let mut kinds = chips();
-            for k in SupportKind::ALL {
-                kinds = kinds.child(
-                    choice(t, format!("stress-support-{id}-{}", k.word()), k.label(), x.kind == k)
-                        .tooltip(move |window, cx| Tooltip::new(k.hint()).build(window, cx))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.edit(|s| s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.kind = k), cx)
-                        })),
-                );
-            }
+            let hint = x.kind.hint();
+            let kind = self
+                .select(
+                    t,
+                    format!("stress-support-{id}-kind"),
+                    opts(SupportKind::ALL.map(|k| (k, k.label()))),
+                    Some(x.kind),
+                    true,
+                    cx,
+                    move |s, k| s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.kind = k),
+                )
+                .w(px(KIND_W))
+                .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx));
             let head = div()
                 .flex()
                 .items_center()
                 .gap(px(S_2))
                 .child(swatch(x.kind.color()))
                 .child(text(t, FS_SMALL).flex_1().font_weight(W_SEMIBOLD).child(format!("Support {}", i + 1)))
+                .child(kind)
                 .when(many, |d| {
                     d.child(
                         icon_button(t, format!("stress-remove-support-{id}"), "close", 22., 12., t.text_mute)
                             .on_click(cx.listener(move |this, _, _, cx| this.edit(|s| s.remove_support(id), cx))),
                     )
                 });
-            col = col.child(item(t).child(head).child(kinds).child(self.faces_row(
+            col = col.child(item(t).child(head).child(self.faces_row(
                 t,
                 face_count_label(&x.faces, x.spots.len()),
                 Target::Support(id),
@@ -125,37 +171,19 @@ impl StressPanel {
     }
 
     fn body_row(&self, t: &Theme, s: &Setup, cx: &mut Context<Self>) -> Div {
-        let bodies: Vec<(String, String)> = self
-            .viewport
-            .read(cx)
-            .bodies()
-            .iter()
-            .map(|b| (b.id.clone(), if b.name.is_empty() { b.id.clone() } else { b.name.clone() }))
-            .collect();
-        let mut row = chips();
-        for (id, name) in &bodies {
-            let on = s.body.as_deref() == Some(id.as_str());
-            let pick = id.clone();
-            row = row.child(choice(t, format!("stress-body-{id}"), name.clone(), on).when(!self.running, |d| {
-                d.on_click(cx.listener(move |this, _, _, cx| {
-                    let pick = pick.clone();
-                    this.edit(move |s| s.body = Some(pick), cx)
-                }))
-            }));
+        let mut options: Vec<Opt<Option<String>>> = vec![(None, "Choose\u{2026}".into(), true)];
+        for b in self.viewport.read(cx).bodies() {
+            let name = if b.name.is_empty() { b.id.clone() } else { b.name.clone() };
+            options.push((Some(b.id.clone()), name.into(), true));
         }
-        if let Some(b) = s.body.as_ref().filter(|b| !bodies.iter().any(|(id, _)| id == *b)) {
-            row = row
-                .child(choice(t, "stress-body-missing", format!("{b} (not on the current model)"), true).opacity(0.45));
+        if let Some(b) = s.body.as_ref().filter(|b| !options.iter().any(|o| o.0.as_ref() == Some(*b))) {
+            options.push((Some(b.clone()), format!("{b} (not on the current model)").into(), false));
         }
-        if bodies.is_empty() && s.body.is_none() {
-            row = row.child(text(t, FS_SMALL).text_color(t.text_mute).child("No bodies yet"));
-        }
-        div()
-            .flex()
-            .items_start()
-            .gap(px(S_2))
-            .child(text(t, FS_SMALL).w(px(LABEL_W)).flex_none().pt(px(S_1)).text_color(t.text_mute).child("Body"))
-            .child(row.flex_1().min_w_0())
+        let pick = self
+            .select(t, "stress-body", options, Some(s.body.clone()), !self.running, cx, |s, b| s.body = b)
+            .flex_1()
+            .min_w_0();
+        labelled(t, "Body").child(pick)
     }
 
     /// `.stress-faces` and the row's spots, each with its radius.
@@ -238,27 +266,29 @@ impl StressPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = l.id;
-        let set = move |this: &mut StressPanel, cx: &mut Context<StressPanel>, f: &dyn Fn(&mut super::model::Load)| {
-            this.edit(|s| s.loads.iter_mut().filter(|l| l.id == id).for_each(f), cx)
-        };
-        let mut kinds = chips();
-        for (k, label) in [(LoadKind::Force, "Force"), (LoadKind::Pressure, "Pressure")] {
-            kinds = kinds.child(
-                choice(t, format!("stress-load-{id}-{label}"), label, l.kind == k)
-                    .on_click(cx.listener(move |this, _, _, cx| set(this, cx, &|l| l.kind = k))),
-            );
-        }
+        let kind = self
+            .select(
+                t,
+                format!("stress-load-{id}-kind"),
+                opts([(LoadKind::Force, "Force"), (LoadKind::Pressure, "Pressure")]),
+                Some(l.kind),
+                true,
+                cx,
+                move |s, k| s.loads.iter_mut().filter(|l| l.id == id).for_each(|l| l.kind = k),
+            )
+            .w(px(KIND_W));
         let head = div()
             .flex()
             .items_center()
             .gap(px(S_2))
             .child(swatch(LOAD_COLOR))
             .child(text(t, FS_SMALL).flex_1().font_weight(W_SEMIBOLD).child(format!("Load {}", i + 1)))
+            .child(kind)
             .child(
                 icon_button(t, format!("stress-remove-load-{id}"), "close", 22., 12., t.text_mute)
                     .on_click(cx.listener(move |this, _, _, cx| this.edit(|s| s.remove_load(id), cx))),
             );
-        let mut el = item(t).child(head).child(kinds).child(self.faces_row(
+        let mut el = item(t).child(head).child(self.faces_row(
             t,
             face_count_label(&l.faces, l.spots.len()),
             Target::Load(id),
@@ -268,15 +298,24 @@ impl StressPanel {
         ));
         match l.kind {
             LoadKind::Force => {
-                el = el.child(labelled(t, "Force").child(self.field(t, Key::Force(id), Some("N"), NUM_W, window, cx)));
-                let mut dirs = chips();
-                for d in Direction::all() {
-                    dirs = dirs.child(
-                        choice(t, format!("stress-load-{id}-dir-{}", d.word()), d.label(), l.direction == d)
-                            .on_click(cx.listener(move |this, _, _, cx| set(this, cx, &|l| l.direction = d))),
-                    );
-                }
-                el = el.child(dirs);
+                let direction = self
+                    .select(
+                        t,
+                        format!("stress-load-{id}-dir"),
+                        opts(Direction::all().map(|d| (d, d.label()))),
+                        Some(l.direction),
+                        true,
+                        cx,
+                        move |s, d| s.loads.iter_mut().filter(|l| l.id == id).for_each(|l| l.direction = d),
+                    )
+                    .flex_1()
+                    .min_w_0()
+                    .tooltip(|window, cx| Tooltip::new("Direction").build(window, cx));
+                el = el.child(
+                    labelled(t, "Force")
+                        .child(self.field(t, Key::Force(id), Some("N"), NUM_W, window, cx))
+                        .child(direction),
+                );
                 if l.direction == Direction::Custom {
                     let mut xyz = labelled(t, "X, Y, Z");
                     for k in 0..3 {
@@ -305,34 +344,35 @@ impl StressPanel {
             widgets::toggle(t, "stress-gravity", "Own weight", on, true).on_click(cx.listener(|this, _, _, cx| {
                 this.edit(|s| s.gravity.on = !s.gravity.on, cx);
             }));
-        let mut col = div()
+        let direction = self
+            .select(
+                t,
+                "stress-gravity-dir",
+                opts(Axis::ALL.map(|a| (a, a.label()))),
+                Some(s.gravity.direction),
+                true,
+                cx,
+                |s, a| s.gravity.direction = a,
+            )
+            .w(px(KIND_W))
+            .tooltip(|window, cx| Tooltip::new("Which way is down").build(window, cx));
+        div()
             .flex()
-            .flex_col()
-            .gap(px(S_1))
+            .items_center()
+            .gap(px(S_2))
             .pt(px(S_3))
-            .child(div().flex().items_center().gap(px(S_2)).child(swatch(GRAVITY_COLOR)).child(toggle.flex_1()));
-        if on {
-            let mut dirs = chips();
-            for a in Axis::ALL {
-                dirs = dirs.child(
-                    choice(t, format!("stress-gravity-{}", a.word()), a.label(), s.gravity.direction == a)
-                        .on_click(cx.listener(move |this, _, _, cx| this.edit(|s| s.gravity.direction = a, cx))),
-                );
-            }
-            col = col.child(dirs);
-        }
-        col
+            .child(swatch(GRAVITY_COLOR))
+            .child(toggle.flex_1())
+            .when(on, |d| d.child(direction))
     }
 
     fn material(&mut self, t: &Theme, s: &Setup, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut row = chips();
-        for name in MATERIALS.iter().map(|m| m.name).chain([CUSTOM]) {
-            row = row.child(
-                choice(t, format!("stress-material-{name}"), name, s.material == name)
-                    .on_click(cx.listener(move |this, _, _, cx| this.edit(|s| s.material = name.to_string(), cx))),
-            );
-        }
-        let mut col = div().flex().flex_col().gap(px(S_1)).child(row);
+        let names = MATERIALS.iter().map(|m| m.name).chain([CUSTOM]).map(|m| (m.to_string(), m));
+        let pick = self
+            .select(t, "stress-material", opts(names), Some(s.material.clone()), true, cx, |s, m| s.material = m)
+            .flex_1()
+            .min_w_0();
+        let mut col = div().flex().flex_col().gap(px(S_1)).child(labelled(t, "Material").child(pick));
         match preset(&s.material) {
             Some(p) => {
                 col = col.child(text(t, FS_SMALL).text_color(t.text_mute).child(format!(

@@ -46,6 +46,21 @@ impl ViewMode {
         }
     }
 
+    /// Why the mode cannot be chosen. FundaCAD 2 has no GPU tracer yet, so Path traced reads
+    /// FundaCAD 1's block for a system without one.
+    pub fn block(self) -> Option<&'static str> {
+        (self == ViewMode::Pathtraced).then_some("Path tracing needs a GPU tracer, which this system does not have")
+    }
+
+    /// The next mode that can be chosen, skipping blocked ones.
+    pub fn cycle(self, back: bool) -> ViewMode {
+        let mut m = self.step(back);
+        while m.block().is_some() && m != self {
+            m = m.step(back);
+        }
+        m
+    }
+
     /// The next mode round the list, the one before it when `back`.
     pub fn step(self, back: bool) -> ViewMode {
         let at = Self::ALL.iter().position(|m| *m == self).unwrap_or(1);
@@ -234,6 +249,10 @@ pub struct Display {
     pub sketch: Palette,
     pub workspace: Workspace,
     pub studio: Studio,
+    /// FundaCAD 1's surface analysis, not saved: zebra stripes, a colour per body and curvature combs on the edges.
+    pub zebra: bool,
+    pub body_colors: bool,
+    pub combs: bool,
 }
 
 const VIEW_MODE_KEY: &str = "viewMode";
@@ -246,7 +265,7 @@ const SKETCH_KEY: &str = "sketchPalette";
 impl Display {
     pub fn load() -> Self {
         Self {
-            view_mode: settings::read(VIEW_MODE_KEY).unwrap_or_default(),
+            view_mode: settings::read(VIEW_MODE_KEY).filter(|m: &ViewMode| m.block().is_none()).unwrap_or_default(),
             matcap: settings::read(MATCAP_KEY).unwrap_or_default(),
             matcap_tint: settings::read(TINT_KEY).unwrap_or(true),
             overlays: settings::read(OVERLAYS_KEY).unwrap_or_default(),
@@ -256,6 +275,9 @@ impl Display {
             sketch: settings::read(SKETCH_KEY).unwrap_or_default(),
             workspace: Workspace::Model,
             studio: Studio::load(),
+            zebra: false,
+            body_colors: false,
+            combs: false,
         }
     }
 

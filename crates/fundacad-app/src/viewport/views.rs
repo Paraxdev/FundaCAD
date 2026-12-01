@@ -93,6 +93,20 @@ impl Viewport {
         self.turn_to(yaw, pitch, cx);
     }
 
+    pub fn camera(&self) -> &Camera {
+        &self.camera
+    }
+
+    /// Turns to look at the target from `dir`, the view cube's edges and corners.
+    pub fn look_along(&mut self, dir: Vec3, cx: &mut Context<Self>) {
+        let d = dir.normalize_or_zero();
+        if d == Vec3::ZERO {
+            return;
+        }
+        let limit = super::camera::PITCH_LIMIT;
+        self.turn_to(d.y.atan2(d.x), d.z.clamp(-1.0, 1.0).asin().clamp(-limit, limit), cx);
+    }
+
     pub(super) fn turn_to(&mut self, yaw: f32, pitch: f32, cx: &mut Context<Self>) {
         let mut to = self.heading_camera();
         if !self.motion.moving() && self.unsettled {
