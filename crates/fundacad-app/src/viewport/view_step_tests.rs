@@ -56,7 +56,7 @@ fn right(c: &Camera) -> Vec3 {
 }
 
 #[test]
-fn a_pan_still_easing_goes_on_across_the_screen_after_a_step() {
+fn a_touchpad_pan_still_easing_goes_on_across_the_screen_after_a_step() {
     use std::time::{Duration, Instant};
 
     use crate::viewport::motion::Motion;
@@ -70,7 +70,7 @@ fn a_pan_still_easing_goes_on_across_the_screen_after_a_step() {
     assert!(left > 0.1, "the pan has a way to go: {left}");
 
     let to = stepped(&cam, Vec3::ZERO, StepDir::Left, false);
-    m.turned(&cam, &to);
+    m.turned(&cam, &to, None);
     cam = to.clone();
     assert!(m.moving() && !m.orbiting());
     let goal = m.heading().expect("the pan goes on").clone();
@@ -93,8 +93,109 @@ fn a_step_still_stops_an_easing_orbit() {
     let mut m = Motion::default();
     m.orbit_about(&cam, Vec3::new(1.0, 0.0, 0.0), glam::Vec2::new(80.0, 0.0), 600.0);
     let to = stepped(&cam, Vec3::ZERO, StepDir::Up, false);
-    m.turned(&cam, &to);
+    m.turned(&cam, &to, None);
     assert!(!m.orbiting() && !m.moving() && m.heading().is_none());
+}
+
+fn settle(m: &mut crate::viewport::motion::Motion, cam: &mut Camera) {
+    let t0 = std::time::Instant::now();
+    let mut frames = 0;
+    while m.step(cam, t0 + std::time::Duration::from_micros(16_667 * frames), false) {
+        frames += 1;
+        assert!(frames < 600);
+    }
+}
+
+fn near(a: Vec3, b: Vec3) -> bool {
+    a.distance(b) < 1e-3
+}
+
+#[test]
+fn a_drag_pan_pulls_its_grab_back_under_the_cursor_after_a_step() {
+    use crate::viewport::motion::Motion;
+
+    let size = glam::Vec2::new(800.0, 600.0);
+    let mut cam = Camera { target: Vec3::new(2.0, 1.0, 0.0), yaw: 0.3, pitch: 0.4, distance: 40.0 };
+    let grab = Vec3::new(6.0, -2.0, 3.0);
+    let cursor = cam.pixel(grab, size).unwrap() + glam::Vec2::new(-120.0, 40.0);
+    let mut m = Motion::default();
+    m.pan_to(&cam, grab, cursor, size);
+    m.step(&mut cam, std::time::Instant::now(), false);
+
+    let to = stepped(&cam, Vec3::ZERO, StepDir::Left, false);
+    m.turned(&cam, &to, None);
+    cam = to.clone();
+    assert!(m.moving() && !m.orbiting());
+    let goal = m.heading().unwrap().clone();
+    assert!(goal.pixel(grab, size).unwrap().distance(cursor) < 0.05, "the goal has the grab under the cursor");
+    settle(&mut m, &mut cam);
+    assert!(cam.pixel(grab, size).unwrap().distance(cursor) < 0.05, "and the view lands there");
+    assert!(close(cam.yaw, to.yaw) && close(cam.pitch, to.pitch), "the step's turn stays");
+}
+
+#[test]
+fn a_held_orbit_easing_turns_back_to_its_own_angles_after_a_step() {
+    use crate::viewport::motion::Motion;
+
+    let cam = Camera { target: Vec3::new(1.0, 0.0, 0.5), yaw: 0.2, pitch: 0.3, distance: 10.0 };
+    let (orbit, step) = (Vec3::new(1.0, 0.0, 0.0), Vec3::new(-2.0, 1.0, 0.0));
+    let delta = glam::Vec2::new(80.0, -30.0);
+    let mut m = Motion::default();
+    m.orbit_about(&cam, orbit, delta, 600.0);
+    let to = stepped(&cam, step, StepDir::Left, false);
+    m.turned(&cam, &to, Some(orbit));
+    assert!(m.orbiting(), "the drag's orbit goes on");
+    let mut shown = to.clone();
+    settle(&mut m, &mut shown);
+    // FundaCAD 1 turns the stepped pose about the orbit pivot to the drag's angles.
+    let mut want = Camera { target: to.target_turned(orbit, cam.yaw, cam.pitch), ..cam.clone() };
+    want.orbit_about(orbit, delta, 600.0);
+    assert!(close(shown.yaw, want.yaw) && close(shown.pitch, want.pitch), "{shown:?} {want:?}");
+    assert!(near(shown.target, want.target), "{shown:?} {want:?}");
+}
+
+#[test]
+fn a_held_orbit_at_rest_keeps_a_step_until_it_moves_again() {
+    use crate::viewport::motion::Motion;
+
+    let mut cam = Camera { target: Vec3::ZERO, yaw: 0.2, pitch: 0.3, distance: 10.0 };
+    let orbit = Vec3::new(0.5, 0.0, 0.0);
+    let mut m = Motion::default();
+    m.orbit_about(&cam, orbit, glam::Vec2::new(60.0, 0.0), 600.0);
+    settle(&mut m, &mut cam);
+    let from = cam.clone();
+    let to = stepped(&cam, Vec3::ZERO, StepDir::Up, false);
+    m.turned(&from, &to, Some(orbit));
+    cam = to.clone();
+    assert!(!m.step(&mut cam, std::time::Instant::now(), false));
+    assert_eq!(cam, to, "held still, the step shows");
+
+    let delta = glam::Vec2::new(10.0, 0.0);
+    m.orbit_about(&cam, orbit, delta, 600.0);
+    settle(&mut m, &mut cam);
+    let mut want = Camera { target: to.target_turned(orbit, from.yaw, from.pitch), ..from.clone() };
+    want.orbit_about(orbit, delta, 600.0);
+    assert!(close(cam.yaw, want.yaw) && close(cam.pitch, want.pitch), "the drag's angles again");
+    assert!(near(cam.target, want.target));
+}
+
+#[test]
+fn an_orbit_let_go_at_rest_keeps_the_step() {
+    use crate::viewport::motion::Motion;
+
+    let cam = Camera { target: Vec3::ZERO, yaw: 0.2, pitch: 0.3, distance: 10.0 };
+    let orbit = Vec3::new(0.5, 0.0, 0.0);
+    let mut m = Motion::default();
+    let to = stepped(&cam, Vec3::ZERO, StepDir::Left, false);
+    m.turned(&cam, &to, Some(orbit));
+    m.let_go();
+    let mut shown = to.clone();
+    let delta = glam::Vec2::new(10.0, 0.0);
+    m.orbit_about(&shown, orbit, delta, 600.0);
+    settle(&mut m, &mut shown);
+    let mut want = to.clone();
+    want.orbit_about(orbit, delta, 600.0);
+    assert!(close(shown.yaw, want.yaw) && near(shown.target, want.target));
 }
 
 mod in_the_view {
