@@ -10,6 +10,8 @@ mod datum_tests;
 #[path = "gizmo_tests.rs"]
 mod tests;
 
+#[path = "gizmo_datum.rs"]
+pub mod datum;
 #[path = "gizmo_feel.rs"]
 pub mod feel;
 #[path = "gizmo_paint.rs"]
@@ -97,6 +99,10 @@ pub struct Gizmo {
     lever: f32,
     /// The draft axis `lever` was taken for.
     lever_axis: Option<String>,
+    /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
+    turns: [Vec3; 3],
+    /// The document as a body move's last Enter left it.
+    entered: Option<crate::tools::Doc>,
 }
 
 struct Drag {
@@ -111,6 +117,8 @@ struct Drag {
     point: Vec3,
     /// The ring's turn so far as it snapped, what the dial shows.
     turned: f64,
+    /// The line a ring turns about.
+    axis: Vec3,
     /// The step the drag snaps to, as the prompt words it.
     step: Option<String>,
     resize: Option<Resize>,
@@ -450,7 +458,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
     let get = |k: &str| f.get(k).unwrap_or(&Value::Null).to_string();
     match kind {
         Kind::Split => format!("{} {} {}", get("plane"), get("bodies"), get("body")),
-        Kind::Datum => get("plane"),
+        Kind::Datum => format!("{} {} {}", get("plane"), get("shiftX"), get("shiftY")),
         _ => first_face(f).map_or_else(String::new, Value::to_string),
     }
 }
@@ -460,10 +468,10 @@ fn first_face(f: &Value) -> Option<&Value> {
     faces.as_array().map_or(Some(faces), |a| a.first())
 }
 
-/// A datum plane's reference plane, the arrow's root and its normal.
+/// A datum plane's reference plane moved by its shifts, the arrow's root, and the reference normal.
 pub fn datum_frame(f: &Value) -> Option<(Vec3, Vec3)> {
     let p = crate::sketch::Plane::from_spec(f.get("plane")?)?;
-    Some((p.origin.as_vec3(), p.n.as_vec3().try_normalize()?))
+    Some((datum::base(f)?.as_vec3(), p.n.as_vec3().try_normalize()?))
 }
 
 /// The bodies a split cuts, in the engine's order: `bodies`, then `body`, then the last body.
@@ -518,6 +526,9 @@ impl Viewport {
                     (self.gizmo.pivot, self.gizmo.normal) = self.normal_frame(kind, &f)?;
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
+                }
+                if kind == Kind::Datum {
+                    self.gizmo.turns = datum::turn_axes(&f).unwrap_or([Vec3::X, Vec3::Y, Vec3::Z]);
                 }
                 if kind == Kind::Draft && self.gizmo.lever_axis.as_deref() != Some(&axis) {
                     self.gizmo.lever = self.draft_lever_of(&f, &axis).unwrap_or(0.0);
@@ -593,7 +604,14 @@ impl Viewport {
         let lines = match kind.along_normal() {
             true => {
                 let n = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
-                outline_along(at, n, wpp, self.push_scale_at(wpp))
+                let mut out = outline_along(at, n, wpp, self.push_scale_at(wpp));
+                if kind == Kind::Datum {
+                    let rings = (0..3).filter(|k| !datum::locked(f, *k));
+                    out.extend(
+                        rings.map(|k| (Handle::Ring(k), datum::ring(at, self.gizmo.turns[k], datum::RING_PX * wpp))),
+                    );
+                }
+                out
             }
             false => outline(kind, at, wpp),
         };
@@ -614,6 +632,7 @@ impl Viewport {
     fn gizmo_reading(&self, kind: Kind, handle: Handle, at: Vec3, position: Point<Pixels>) -> Option<f64> {
         let (o, d) = self.ray_at(position);
         let (axis, angular) = match handle {
+            Handle::Ring(k) if kind == Kind::Datum => (self.gizmo.turns[k], true),
             _ if kind.along_normal() => (self.gizmo.normal, false),
             Handle::Arrow(k) => (AXES[k], kind == Kind::Circular),
             Handle::Ring(k) => (AXES[k], true),
@@ -637,7 +656,7 @@ impl Viewport {
     fn step_label(kind: Kind, handle: Handle, world_per_px: f32, fine: bool) -> Option<String> {
         let turn = if fine { 1.0 } else { TURN_STEP };
         match (kind, handle) {
-            (_, Handle::Origin) => None,
+            (_, Handle::Origin) | (Kind::Datum, Handle::Ring(_)) => None,
             (Kind::Move, Handle::Ring(_)) | (Kind::Circular, _) => Some(feel::format_turn(turn)),
             (Kind::Draft, _) => Some(feel::format_turn(if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP })),
             _ => Some(crate::edgedrag::fmt_length(feel::step(kind, world_per_px, fine))),
@@ -688,8 +707,24 @@ impl Viewport {
         if kind == Kind::Move && handle != Handle::Origin {
             self.gizmo.last = Some(handle);
         }
-        self.gizmo.drag =
-            Some(Drag { handle, start: f, at, last: first, travel: 0.0, first, point, turned: 0.0, step, resize });
+        let axis = match handle {
+            Handle::Ring(k) if kind == Kind::Datum => self.gizmo.turns[k],
+            Handle::Ring(k) => AXES[k],
+            _ => Vec3::ZERO,
+        };
+        self.gizmo.drag = Some(Drag {
+            handle,
+            start: f,
+            at,
+            last: first,
+            travel: 0.0,
+            first,
+            point,
+            turned: 0.0,
+            axis,
+            step,
+            resize,
+        });
         cx.notify();
         true
     }
@@ -763,9 +798,14 @@ impl Viewport {
         if matches!(handle, Handle::Ring(_)) {
             drag.turned = snap(drag.travel, if fine { 1.0 } else { TURN_STEP });
         }
-        let next = match kind.along_normal() {
-            true => pushed(kind, &drag.start, self.gizmo.lever, drag.travel, step, fine),
-            false => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, fine),
+        let next = match (kind, handle) {
+            (Kind::Datum, Handle::Ring(k)) => {
+                let (next, turned) = datum::turned(&drag.start, k, drag.travel, datum::step(fine, e.modifiers.alt));
+                drag.turned = turned;
+                next
+            }
+            _ if kind.along_normal() => pushed(kind, &drag.start, self.gizmo.lever, drag.travel, step, fine),
+            _ => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, fine),
         };
         self.gizmo_apply(&next, cx);
         true
