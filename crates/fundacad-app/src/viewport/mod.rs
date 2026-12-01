@@ -12,6 +12,10 @@ mod display;
 mod drag;
 pub(crate) mod dwell;
 mod edges;
+pub mod fps;
+#[cfg(test)]
+#[path = "fps_tests.rs"]
+mod fps_tests;
 mod gesture;
 mod gizmo;
 mod ground;
@@ -21,6 +25,7 @@ pub mod inspecting;
 mod issues;
 pub mod look;
 pub mod mesh;
+pub mod mirror;
 pub mod motion;
 pub mod navigate;
 mod pick;
@@ -168,6 +173,10 @@ pub struct Viewport {
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
     said: Option<String>,
     rebuild_ms: Option<f64>,
+    pub fps: fps::FpsMeter,
+    /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
+    /// blink too, and only a frame showing something new counts, as FundaCAD 1 renders on demand.
+    fps_drew: Option<(camera::Camera, u64)>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     highlight: Option<(String, u32)>,
@@ -241,6 +250,8 @@ impl Viewport {
             message: None,
             said: None,
             rebuild_ms: None,
+            fps: fps::FpsMeter::default(),
+            fps_drew: None,
             built: Vec::new(),
             highlight: None,
             sketch: None,
@@ -484,14 +495,24 @@ impl Viewport {
     }
 
     /// One line for the status bar.
-    pub fn status(&self) -> String {
+    /// The last rebuild's round trip, None before the first one.
+    pub fn rebuild_ms(&self) -> Option<f64> {
+        self.rebuild_ms
+    }
+
+    /// What the render readout's tooltip adds: the triangle count and the GPU.
+    pub fn render_info(&self) -> String {
         let mut parts = vec![tr!("viewport.status.triangles", n = self.drawn_triangles())];
-        if let Some(b) = &self.backend {
-            parts.push(b.clone());
-        }
-        if let Some(ms) = self.rebuild_ms {
-            parts.push(tr!("viewport.status.rebuild", ms = ms.round()));
-        }
+        parts.extend(self.backend.clone());
+        parts.join(
+            "
+",
+        )
+    }
+
+    /// FundaCAD 1's prompt banner: what the armed tool or the face under the pointer wants next.
+    pub fn prompt(&self) -> Option<String> {
+        let mut parts = Vec::new();
         match (&self.push, &self.hover) {
             (Some(p), _) => parts.push(format!("{} {:.1} mm", p.grip.label(), p.value)),
             (None, Some((_, Ok(g)))) if g.adds() && self.tool.is_none() => {
@@ -508,16 +529,18 @@ impl Viewport {
             parts.insert(0, s);
         }
         parts.extend(self.ref_status());
-        if let Some(m) = &self.message {
-            parts.push(m.clone());
-        }
-        if let Some(s) = &self.said {
-            parts.push(s.clone());
-        }
-        if let Some(s) = self.picking.selection.describe().filter(|_| self.tool.is_none()) {
-            parts.push(tr!("viewport.status.selected", what = s));
-        }
-        parts.join(", ")
+        parts.extend(self.message.clone());
+        parts.extend(self.said.clone());
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// FundaCAD 1's selection readout, hidden while a tool owns the selection.
+    pub fn selection_readout(&self) -> Option<String> {
+        self.picking
+            .selection
+            .describe()
+            .filter(|_| self.tool.is_none())
+            .map(|s| tr!("viewport.status.selected", what = s))
     }
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
@@ -722,6 +745,11 @@ impl Viewport {
         renderer.set_frost(panels, scale);
         let index = renderer.render(&self.scene, &self.camera, &overlay, mask, &tint, size);
         window.paint_external_texture(bounds, Corners::all(px(10.)), index, size);
+        let drew = Some((self.camera.clone(), self.scene.revision));
+        if self.fps_drew != drew {
+            self.fps_drew = drew;
+            self.fps.frame(std::time::Instant::now());
+        }
         if self.display.shows(OverlayKind::Sketches) {
             self.paint_profiles(window);
         }

@@ -5,6 +5,10 @@
 mod confirm;
 mod menu;
 mod menubar;
+mod notice;
+#[cfg(test)]
+#[path = "notice_tests.rs"]
+mod notice_tests;
 mod palette;
 pub mod radial;
 mod score;
@@ -19,6 +23,7 @@ use gpui::*;
 pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow};
 pub use menubar::menubar;
+pub use notice::notice_slot;
 pub use toast::Toast;
 
 use crate::commands::MODAL;
@@ -33,6 +38,7 @@ pub struct Overlay {
     palette: Option<palette::Palette>,
     confirm: Option<confirm::Confirm>,
     toasts: toast::Stack,
+    notice: notice::Slot,
     focus: FocusHandle,
     /// Where the keyboard was before the first overlay opened, given back when the last one closes.
     restore: Option<FocusHandle>,
@@ -56,6 +62,7 @@ pub fn new(cx: &mut App) -> Entity<Overlay> {
         palette: None,
         confirm: None,
         toasts: toast::Stack::default(),
+        notice: notice::Slot::default(),
         focus: cx.focus_handle(),
         restore: None,
         closed_by: None,
@@ -70,7 +77,11 @@ fn handle(cx: &App) -> Option<Entity<Overlay>> {
 
 /// Shows a toast. Before the shell is up it is only logged.
 pub fn toast(cx: &mut App, toast: Toast) {
-    log::info!("toast: {}", toast.message);
+    if toast.kind == toast::Kind::Error {
+        log::error!("toast: {}", toast.message);
+    } else {
+        log::info!("toast: {}", toast.message);
+    }
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| o.push_toast(toast, cx));
 }
@@ -110,6 +121,14 @@ pub fn asking(cx: &App) -> Option<(SharedString, Vec<SharedString>)> {
     let o = handle(cx)?;
     let c = o.read(cx).confirm.as_ref()?;
     Some((c.question.clone(), c.choices.iter().map(|c| c.label.clone()).collect()))
+}
+
+/// The title bar's error notice now and how many errors it counts, for tests.
+#[cfg(test)]
+pub fn notice(cx: &App) -> Option<(SharedString, u32)> {
+    let o = handle(cx)?;
+    let n = o.read(cx).notice.current.as_ref()?;
+    Some((n.message.clone(), n.count))
 }
 
 /// The messages of the toasts shown now, oldest first, for tests.
@@ -204,6 +223,10 @@ impl Overlay {
     }
 
     fn push_toast(&mut self, toast: Toast, cx: &mut Context<Self>) {
+        if toast.kind == toast::Kind::Error {
+            self.show_notice(toast.message, toast.action, cx);
+            return;
+        }
         let hold = toast.hold();
         let (id, generation) = self.toasts.push_at(toast, Some(cx.background_executor().now()));
         cx.spawn(async move |this, cx| {

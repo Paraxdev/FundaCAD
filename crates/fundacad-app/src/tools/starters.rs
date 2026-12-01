@@ -5,7 +5,7 @@ mod modify;
 
 pub use modify::fit::{fit, sources_extent, Fitted};
 pub use modify::keys::{press, replace};
-pub use modify::place::{offer, place, places};
+pub use modify::place::{offer, place, places, MIRROR_BODIES, PLANE as PLANE_PICK};
 
 use serde_json::{json, Value};
 

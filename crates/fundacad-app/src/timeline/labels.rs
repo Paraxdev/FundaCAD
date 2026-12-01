@@ -19,6 +19,11 @@ pub fn numbered(f: &Feature, all: &[&Feature]) -> String {
     }
 }
 
+/// The History row's name: the step's own name, else its type name unnumbered, as FundaCAD 1's `f.name || label`.
+pub fn row_name(f: &Feature) -> String {
+    own_name(f).map_or_else(|| type_label(f), str::to_owned)
+}
+
 pub fn own_name(f: &Feature) -> Option<&str> {
     f.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty())
 }

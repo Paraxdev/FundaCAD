@@ -22,6 +22,8 @@ pub struct Run {
     /// The targets OK waits for, in the order a click fills them.
     pub need: Vec<Target>,
     pub arm: Option<Target>,
+    /// The fields a click or a panel filled during this run, as a mirror's plane that its default does not count for.
+    pub picked: Vec<&'static str>,
     /// The rollback marker arming found, put back when it disarms.
     held: Option<Option<Value>>,
     /// The feature as it stood when `offer` armed a pick it does not need, any other edit to it ends the pick.
@@ -48,9 +50,20 @@ pub fn noun(kind: PickKind, many: bool) -> &'static str {
     }
 }
 
+fn restore(doc: &mut Doc, was: Option<Value>) {
+    match was {
+        Some(v) => {
+            doc.insert("rollback".into(), v);
+        }
+        None => {
+            doc.remove("rollback");
+        }
+    }
+}
+
 impl Run {
     pub fn new(before: Doc, title: String, label: String, feature: String, need: Vec<Target>) -> Self {
-        Run { before, title, label, feature, need, arm: None, held: None, offered: None }
+        Run { before, title, label, feature, need, arm: None, picked: Vec::new(), held: None, offered: None }
     }
 
     pub fn set_arm(&mut self, doc: &mut Doc, arm: Option<Target>) {
@@ -62,21 +75,27 @@ impl Run {
         match (arm.is_some(), self.held.is_some()) {
             (true, false) => {
                 let was = doc.get("rollback").cloned();
-                if let Some(at) = index_of(doc, &self.feature) {
-                    let marker = was.as_ref().and_then(Value::as_f64).map(|r| r.max(0.0) as usize);
-                    doc.insert("rollback".into(), json!(marker.map_or(at, |r| r.min(at))));
-                }
+                self.roll_back(doc, &was);
                 self.held = Some(was);
             }
-            (false, true) => match self.held.take().flatten() {
-                Some(v) => {
-                    doc.insert("rollback".into(), v);
-                }
-                None => {
-                    doc.remove("rollback");
-                }
-            },
+            (false, true) => restore(doc, self.held.take().flatten()),
             _ => {}
+        }
+    }
+
+    fn roll_back(&self, doc: &mut Doc, was: &Option<Value>) {
+        if let Some(at) = index_of(doc, &self.feature) {
+            let marker = was.as_ref().and_then(Value::as_f64).map(|r| r.max(0.0) as usize);
+            doc.insert("rollback".into(), json!(marker.map_or(at, |r| r.min(at))));
+        }
+    }
+
+    /// While a pick waits, `on` shows the build past the feature as a preview of it, off rolls it back again.
+    pub fn show_through(&mut self, doc: &mut Doc, on: bool) {
+        let Some(was) = self.held.clone() else { return };
+        match on {
+            true => restore(doc, was),
+            false => self.roll_back(doc, &was),
         }
     }
 
@@ -129,6 +148,9 @@ impl Run {
                     return Err(why);
                 }
                 set_target(doc, &id, arm.field, value, arm.many, false)?;
+                if !self.picked.contains(&arm.field) {
+                    self.picked.push(arm.field);
+                }
                 if !arm.many {
                     let then = super::build::then(doc, &id, arm.field);
                     let next =
