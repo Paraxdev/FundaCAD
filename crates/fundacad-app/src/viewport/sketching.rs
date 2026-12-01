@@ -21,7 +21,7 @@ const SNAP: u32 = 0xffaa33;
 const AID: u32 = 0x8fa4bd;
 const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
-const ACCENT: u32 = 0x9a9ff0;
+const ACCENT: u32 = 0x4bf9bc;
 const OVER: u32 = 0xf5a524;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;

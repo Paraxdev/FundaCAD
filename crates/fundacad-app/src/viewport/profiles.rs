@@ -17,7 +17,7 @@ use crate::tools;
 
 const LINE: u32 = 0x8fa4bd;
 const FILL: u32 = 0x3a7bd5;
-const LIT: u32 = 0x9a9ff0;
+const LIT: u32 = 0x4bf9bc;
 
 #[derive(Default)]
 pub struct Profiles {

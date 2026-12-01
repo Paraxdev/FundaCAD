@@ -53,14 +53,16 @@ impl Toast {
         self
     }
 
-    /// How long it stays, FundaCAD 1's noticeTime.ts at the normal setting.
+    /// How long it stays, FundaCAD 1's ui/toast.ts: 9 s with an action, else 6 s for a warning and 3.5 s for info.
+    /// An error is the title bar notice instead.
     pub fn hold(&self) -> Duration {
-        let ms = match self.kind {
-            Kind::Info => 5000,
-            Kind::Warning => 8000,
-            Kind::Error => 10000,
+        let ms = match (self.action.is_some(), self.kind) {
+            (true, _) => 9000,
+            (false, Kind::Warning) => 6000,
+            (false, Kind::Info) => 3500,
+            (false, Kind::Error) => super::notice::HOLD.as_millis() as u64,
         };
-        Duration::from_millis(if self.action.is_some() { ms.max(15000) } else { ms })
+        Duration::from_millis(ms)
     }
 
     fn same(&self, other: &Toast) -> bool {

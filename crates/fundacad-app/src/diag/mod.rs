@@ -101,6 +101,17 @@ pub fn init(cx: &mut App) {
     }
 }
 
+/// Opens the console, leaving it open when it is.
+pub fn open_console(cx: &mut App) {
+    if let Some(d) = view(cx) {
+        d.update(cx, |d, cx| {
+            if !d.console {
+                d.toggle_console(cx);
+            }
+        });
+    }
+}
+
 /// Drawn by the shell over everything but the toasts.
 pub fn view(cx: &App) -> Option<Entity<Diag>> {
     cx.try_global::<Handle>().map(|h| h.0.clone())

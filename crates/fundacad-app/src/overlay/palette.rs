@@ -6,7 +6,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::{score, Overlay};
 use crate::commands;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, S_1, S_2, S_3, S_4};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
 use crate::ui::text;
 
 actions!(palette, [Up, Down, Pick, Close]);
@@ -64,6 +64,11 @@ pub fn rank(rows: Vec<Hit>, query: &str) -> Vec<Hit> {
     scored.into_iter().take(SHOWN).map(|(_, h)| h).collect()
 }
 
+/// FundaCAD 1 lists the ribbon's tools before the menus' commands, so an empty query opens on Sketch and Extrude.
+pub fn leads(group: commands::Group) -> bool {
+    matches!(group, commands::Group::Tools | commands::Group::Sketch)
+}
+
 impl Overlay {
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.take().is_some() {
@@ -75,10 +80,9 @@ impl Overlay {
     fn hits(&self, cx: &App) -> Vec<Hit> {
         let Some(p) = &self.palette else { return Vec::new() };
         let query = p.input.read(cx).value();
-        let rows = commands::available(cx)
-            .into_iter()
-            .map(|c| Hit { id: c.id, label: c.label, group: c.group.label() })
-            .collect();
+        let mut cmds = commands::available(cx);
+        cmds.sort_by_key(|c| !leads(c.group));
+        let rows = cmds.into_iter().map(|c| Hit { id: c.id, label: c.label, group: c.group.label() }).collect();
         rank(rows, query.trim())
     }
 
@@ -113,44 +117,45 @@ impl Overlay {
                     .flex()
                     .items_center()
                     .gap(px(S_3))
-                    .px(px(S_3))
-                    .py(px(S_2))
+                    .px(px(S_4))
+                    .py(px(S_3))
                     .rounded(px(FLOAT_CHIP_RADIUS))
                     .cursor_pointer()
                     .when(i == active, |d| d.bg(wash).text_color(t.accent_hot))
                     .child(div().flex_1().child(hit.label))
-                    .child(text(t, FS_MICRO).text_color(t.text_mute).child(hit.group))
-                    .when_some(commands::hint(cx, id), |d, k| {
-                        d.child(text(t, FS_MICRO).text_color(t.text_dim).child(k))
-                    })
+                    .child(text(t, 11.).text_color(t.text_mute).child(hit.group.to_uppercase()))
+                    .when_some(commands::hint(cx, id), |d, k| d.child(text(t, 11.).text_color(t.text_mute).child(k)))
                     .on_click(cx.listener(move |this, _, window, cx| this.run_hit(id, window, cx))),
             );
         }
-        let card = div()
-            .id("palette")
-            .key_context(CONTEXT)
-            .occlude()
-            .w(px(560.))
-            .mt(px(96.))
-            .flex()
-            .flex_col()
-            .rounded(px(FLOAT_RADIUS))
-            .bg(t.panel)
-            .shadow(t.float_shadow.clone())
-            .on_action(cx.listener(|this, _: &Up, _, cx| this.move_active(-1, cx)))
-            .on_action(cx.listener(|this, _: &Down, _, cx| this.move_active(1, cx)))
-            .on_action(cx.listener(|this, _: &Close, window, cx| this.close_palette(window, cx)))
-            .on_action(cx.listener(|this, _: &Pick, window, cx| {
-                let hits = this.hits(cx);
-                let at = this.palette.as_ref().map_or(0, |p| p.active);
-                if let Some(hit) = hits.get(at.min(hits.len().saturating_sub(1))) {
-                    this.run_hit(hit.id, window, cx);
-                }
-            }))
-            .child(div().px(px(S_4)).py(px(S_3)).border_b_1().border_color(t.line).child(
-                Input::new(&p.input).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_BODY)),
-            ))
-            .child(list);
+        let card =
+            div()
+                .id("palette")
+                .key_context(CONTEXT)
+                .occlude()
+                .w(px(560.))
+                .mt(px(96.))
+                .flex()
+                .flex_col()
+                .rounded(px(FLOAT_RADIUS))
+                .bg(t.panel_2)
+                .border_1()
+                .border_color(t.line_strong)
+                .shadow(t.float_shadow.clone())
+                .on_action(cx.listener(|this, _: &Up, _, cx| this.move_active(-1, cx)))
+                .on_action(cx.listener(|this, _: &Down, _, cx| this.move_active(1, cx)))
+                .on_action(cx.listener(|this, _: &Close, window, cx| this.close_palette(window, cx)))
+                .on_action(cx.listener(|this, _: &Pick, window, cx| {
+                    let hits = this.hits(cx);
+                    let at = this.palette.as_ref().map_or(0, |p| p.active);
+                    if let Some(hit) = hits.get(at.min(hits.len().saturating_sub(1))) {
+                        this.run_hit(hit.id, window, cx);
+                    }
+                }))
+                .child(div().p(px(S_5)).border_b_1().border_color(t.line).child(
+                    Input::new(&p.input).appearance(false).bordered(false).focus_bordered(false).text_size(px(15.)),
+                ))
+                .child(list);
         Some(
             div()
                 .id("palette-scrim")
