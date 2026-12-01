@@ -154,7 +154,8 @@ fn hint_text(h: reader::Hint) -> String {
         reader::Hint::Absent => tr!("spacemouse.hint.absent", cmd = "sudo systemctl enable --now spacenavd"),
         reader::Hint::Refused => tr!("spacemouse.hint.refused", cmd = "sudo systemctl restart spacenavd"),
         reader::Hint::Flatpak => {
-            tr!("spacemouse.hint.flatpak", cmd = "flatpak override --user --device=all dev.fundacad.app")
+            let id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| crate::APP_ID.into());
+            tr!("spacemouse.hint.flatpak", cmd = format!("flatpak override --user --device=all {id}"))
         }
     }
 }

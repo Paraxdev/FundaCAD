@@ -24,7 +24,7 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
 > FundaCAD is in the middle of a major rewrite. Until it lands, updates to the beta may stall.
 
 > [!CAUTION]
-> **FundaCAD 2 is unfinished work in progress.** Its temporary [experimental build](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental) is rebuilt from `dev` and has missing or broken features, and parts saved in it may not open in later builds. Keep backups, FundaCAD 1 stays the supported release.
+> **FundaCAD 2 is unfinished work in progress.** Its temporary [experimental build](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental) is rebuilt from `dev` and has missing or broken features, and parts saved in it may not open in later builds. Keep backups, FundaCAD 1 stays the supported release. It comes for Windows as a zip and for Linux as a Flatpak built from source, an AppImage and a tar.gz, and the Flatpak installs beside FundaCAD 1.
 
 ## Download
 

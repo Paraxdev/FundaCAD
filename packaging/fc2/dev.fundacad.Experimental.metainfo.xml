@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.fundacad.Experimental</id>
+  <name>FundaCAD 2 Experimental</name>
+  <summary>Unfinished preview of the native FundaCAD 2</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="dev.fundacad">
+    <name>Paraxdev</name>
+  </developer>
+  <description>
+    <p>
+      FundaCAD 2 is unfinished work in progress. Features are missing or
+      broken, and parts saved in it may not open in later builds. Keep
+      backups, FundaCAD 1 stays the supported release.
+    </p>
+    <p>
+      Free, open source parametric CAD for 3D printing, rebuilt as a native
+      app. It installs beside FundaCAD 1 and leaves it untouched.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.fundacad.Experimental.desktop</launchable>
+  <keywords>
+    <keyword>CAD</keyword>
+    <keyword>parametric</keyword>
+    <keyword>3D printing</keyword>
+    <keyword>STEP</keyword>
+    <keyword>STL</keyword>
+    <keyword>3MF</keyword>
+  </keywords>
+  <branding>
+    <color type="primary" scheme_preference="light">#4ca5e0</color>
+    <color type="primary" scheme_preference="dark">#1f4f70</color>
+  </branding>
+  <url type="homepage">https://fundacad.dev/</url>
+  <url type="bugtracker">https://github.com/Paraxdev/FundaCAD/issues</url>
+  <url type="vcs-browser">https://github.com/Paraxdev/FundaCAD</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Graphics</category>
+    <category>Engineering</category>
+  </categories>
+</component>
