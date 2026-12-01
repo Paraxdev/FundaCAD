@@ -19,6 +19,10 @@ turn it into a solid and export a file for your slicer. Windows, macOS and Linux
   <img src="assets/readme/ui-overview.png" width="1000" alt="FundaCAD main window with an exploded planetary gearbox, the Items card, the tool rail and the History">
 </p>
 
+> [!NOTE]
+> FundaCAD is in the middle of a major rewrite. Until it lands, updates to the beta may stall,
+> the development build gets the new work first.
+
 ## Download
 
 Get the build for your system from the [beta](https://github.com/Paraxdev/fundacad/releases/tag/beta).
