@@ -81,10 +81,10 @@ impl Default for Flick {
 }
 
 impl Viewport {
-    /// A right or middle press takes the view: an orbit still coasting stops where it is.
-    pub(super) fn nav_press(&mut self, kind: super::Nav, at: gpui::Point<gpui::Pixels>) {
+    /// A navigating press takes the view: an orbit still coasting stops where it is.
+    pub(super) fn nav_press(&mut self, kind: super::Nav, at: gpui::Point<gpui::Pixels>, button: gpui::MouseButton) {
         self.motion.halt_orbit(&self.camera);
-        self.nav = Some(super::navigate::NavDrag::new(kind, at));
+        self.nav = Some(super::navigate::NavDrag::new(kind, at, button));
     }
 
     /// The right button came up: the drag ends, an orbit coasting on when the preference asks for it.

@@ -37,8 +37,11 @@ use net::Link;
 
 pub const ID: &str = "FundaCAD.Printing";
 
-pub const NATIVE: Native =
-    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Printing/manifest.json"), install };
+pub const NATIVE: Native = Native {
+    manifest: include_str!("../../../../../plugins/FundaCAD.Printing/manifest.json"),
+    install,
+    settings: None,
+};
 
 /// FundaCAD 1's `fundacad.activePrinter`.
 const ACTIVE_KEY: &str = "activePrinter";
