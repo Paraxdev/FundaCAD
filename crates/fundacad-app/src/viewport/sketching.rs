@@ -76,6 +76,9 @@ fn rgb_a(hex: u32, a: f32) -> Hsla {
     c
 }
 
+/// patternDrag.ts CENTRE_GRAB_PX.
+const CENTRE_GRAB_PX: f64 = 12.;
+
 impl Viewport {
     /// S: the next click on an origin plane or a flat face starts a sketch there.
     pub fn begin_sketch(&mut self, cx: &mut Context<Self>) {
@@ -309,6 +312,10 @@ impl Viewport {
             return true;
         }
         let ppm = self.px_per_mm();
+        if self.sketch.as_mut().is_some_and(|e| e.pattern_grab(p, CENTRE_GRAB_PX / ppm)) {
+            cx.notify();
+            return true;
+        }
         if let Some(id) = self.pattern_badge_at(position) {
             if let Some(e) = self.sketch.as_mut().filter(|e| e.pattern.is_none()) {
                 e.pattern_edit(&id);
@@ -360,6 +367,10 @@ impl Viewport {
     pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
         if self.text_release(cx) {
+            return;
+        }
+        if self.sketch.as_mut().is_some_and(Editor::pattern_release) {
+            cx.notify();
             return;
         }
         self.sketch_box_end();

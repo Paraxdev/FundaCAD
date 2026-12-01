@@ -346,6 +346,8 @@ pub struct Pending {
     pub typed: Vec<String>,
     /// When editing, where the pattern sat in the list.
     pub slot: Option<usize>,
+    /// The circular pattern's centre dot is being dragged.
+    pub centre_drag: bool,
 }
 
 impl Pending {
@@ -386,6 +388,13 @@ impl Pending {
 
     /// patternFlow.ts move: the cursor's offset from the centre sizes the spatial value.
     pub fn follow(&mut self, p: DVec2, source: Option<DVec2>) {
+        if self.centre_drag && self.kind() == "patternCircular" {
+            self.pat["cx"] = json!(p.x);
+            self.pat["cy"] = json!(p.y);
+            self.centre = p;
+            self.sweep = None;
+            return;
+        }
         let d = p - self.centre;
         let r = d.length();
         let kind = self.kind().to_string();
@@ -483,7 +492,15 @@ impl Editor {
         taken.extend(pids.iter().map(String::as_str));
         let id = fresh_id("pattern", &taken);
         let pat = defaults(kind, &id, c, &self.selected_bases());
-        self.pattern = Some(Pending { pat, centre: c, original: None, sweep: None, typed: Vec::new(), slot: None });
+        self.pattern = Some(Pending {
+            pat,
+            centre: c,
+            original: None,
+            sweep: None,
+            typed: Vec::new(),
+            slot: None,
+            centre_drag: false,
+        });
     }
 
     /// A click with a pattern tool: picks shapes for an entity pattern, places the pattern, then commits it.
@@ -545,6 +562,18 @@ impl Editor {
         self.entities.iter().any(|e| e["id"] == id && e["type"] == "projected")
     }
 
+    /// patternFlow.ts grabCentre: a press within `tol` of a circular pattern's centre dot drags the centre.
+    pub fn pattern_grab(&mut self, p: DVec2, tol: f64) -> bool {
+        let Some(q) = self.pattern.as_mut().filter(|q| q.kind() == "patternCircular") else { return false };
+        q.centre_drag = q.centre.distance(p) <= tol;
+        q.centre_drag
+    }
+
+    /// Ends a centre drag, true when one was in flight.
+    pub fn pattern_release(&mut self) -> bool {
+        self.pattern.as_mut().is_some_and(|q| std::mem::take(&mut q.centre_drag))
+    }
+
     pub fn pattern_follow(&mut self, p: DVec2) {
         let src =
             self.pattern.as_ref().map(|q| Self::pattern_sources(&q.pat)).and_then(|s| self.pattern_source_point(&s));
@@ -602,6 +631,7 @@ impl Editor {
             sweep: None,
             typed: Vec::new(),
             slot: Some(i),
+            centre_drag: false,
         });
     }
 
