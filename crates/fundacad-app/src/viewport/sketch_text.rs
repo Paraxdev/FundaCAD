@@ -16,7 +16,7 @@ use crate::shell::value_popup::walk;
 use crate::sketch::text::{self, Placement, Values, ALIGNS};
 use crate::sketch::Tool;
 use crate::ui::field::{self, Check, Kind};
-use crate::ui::tokens::{BORDER, FS_11, FS_12, S_1_5, S_3, S_4};
+use crate::ui::tokens::{BORDER, FS_11, FS_12, S_1_5, S_3};
 use crate::ui::{text, Button, Checkbox, Choice, Control as _, Field, IconButton, Popover, Select, Status};
 
 /// TextToolPanel.vue's width and number field width.
@@ -129,7 +129,7 @@ impl Viewport {
         if let Some(found) = self.text_at(p) {
             let phi = self.view_right_angle(position).to_degrees();
             if let Some((place, values)) = Placement::edit(&found, phi) {
-                self.text_open(place, values, point(position.x + px(S_4), position.y + px(S_4)), cx);
+                self.text_open(place, values, position, cx);
             }
             return true;
         }
@@ -162,7 +162,8 @@ impl Viewport {
         true
     }
 
-    /// Opens the form for a new text at `p`, in `dragged` or else in the smallest rectangle holding `p`.
+    /// Opens the form for a new text at `p`, in `dragged` or else in the smallest rectangle holding `p`, at the press
+    /// `screen` as TextToolPanel does.
     pub(super) fn text_place(
         &mut self,
         p: DVec2,
@@ -174,11 +175,7 @@ impl Viewport {
         let Some(e) = self.sketch.as_ref() else { return };
         let rect = dragged.or_else(|| text::rect_containing(&e.solved.entities, p, phi));
         let (place, values) = Placement::new(e.text_id(), p, rect, e.construction, phi.to_degrees());
-        let at = match rect {
-            Some(_) => self.to_screen(e.plane.to_3d(place.anchor).as_vec3()).unwrap_or(screen),
-            None => point(screen.x + px(S_4), screen.y + px(S_4)),
-        };
-        self.text_open(place, values, at, cx);
+        self.text_open(place, values, screen, cx);
     }
 
     fn text_open(&mut self, place: Placement, values: Values, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -512,7 +509,9 @@ impl Viewport {
             "enter" if in_area => return false,
             "enter" if !m.shift => self.text_commit(cx),
             "escape" => {
-                self.text_cancel(cx);
+                if !crate::ui::select::close_open(cx) {
+                    self.text_cancel(cx);
+                }
             }
             _ => return false,
         }

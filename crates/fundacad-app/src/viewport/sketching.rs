@@ -698,7 +698,7 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        if self.text_cancel(cx) {
+        if self.text_form_open() && crate::ui::select::close_open(cx) || self.text_cancel(cx) {
             return true;
         }
         let Some(e) = &mut self.sketch else { return false };
