@@ -86,6 +86,7 @@ impl Viewport {
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
         self.gizmo_reset();
         self.hover = None;
+        self.blend_ghosts_rescan();
         cx.notify();
         Ok(())
     }
@@ -111,6 +112,7 @@ impl Viewport {
             }
         }
         self.picking.revision += 1;
+        self.blend_ghosts_rescan();
         cx.notify();
         Some(out)
     }
@@ -177,10 +179,12 @@ impl Viewport {
             if had.is_none() {
                 tools::build::fits(d, &feature, field, &picked)?;
             }
+            let had_none = super::blend_tool::no_edges(r, d);
             r.pick(d, value, had.clone()).map(|_| {
                 if had.is_none() {
                     tools::build::after_pick(d, &feature, field, &picked)
                 }
+                super::blend_tool::first_edge_picked(r, d, had_none);
             })
         };
         if let Some(Err(why)) = self.run_edit(edit, cx) {
@@ -206,6 +210,7 @@ impl Viewport {
         }
         self.tool = None;
         self.move_forget_entered();
+        self.picking.ghosts = Default::default();
         self.hover = None;
         self.drop_held(cx);
         self.show_built();
@@ -276,7 +281,7 @@ impl Viewport {
         self.light_target(self.picking.held_target, cx);
     }
 
-    fn drop_held(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn drop_held(&mut self, cx: &mut Context<Self>) {
         self.picking.held_target = None;
         self.light(None, cx);
     }

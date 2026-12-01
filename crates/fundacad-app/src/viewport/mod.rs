@@ -571,6 +571,7 @@ impl Viewport {
         }
         self.picking.rescan(&self.scene);
         self.area_rescan();
+        self.blend_ghosts_rescan();
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
