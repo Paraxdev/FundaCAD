@@ -12,6 +12,8 @@ mod tests;
 
 #[path = "gizmo_datum.rs"]
 pub mod datum;
+#[path = "gizmo_edge_on.rs"]
+mod edge_on;
 #[path = "gizmo_feel.rs"]
 pub mod feel;
 #[path = "gizmo_paint.rs"]
@@ -101,8 +103,10 @@ pub struct Gizmo {
     lever_axis: Option<String>,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
     turns: [Vec3; 3],
-    /// The document as a body move's last Enter left it.
+    /// The document as a body move's last Enter or drag left it.
     entered: Option<crate::tools::Doc>,
+    /// Counts each time `entered` is taken, so the shell shows MOVE and ANGLE again from 0.
+    based: u64,
 }
 
 struct Drag {
@@ -122,6 +126,10 @@ struct Drag {
     /// The step the drag snaps to, as the prompt words it.
     step: Option<String>,
     resize: Option<Resize>,
+    /// The viewport's edit count at the press, so a release knows whether the drag wrote anything.
+    changes: u64,
+    /// A ring grabbed nearly edge on, read along its screen tangent.
+    edge_on: Option<edge_on::EdgeOn>,
 }
 
 /// A cube drag's scale feature: its id, factors and centre at the press, and the bodies' extent before any resize.
@@ -697,7 +705,20 @@ impl Viewport {
             }
         }
         let at = anchor(kind, &f, self.gizmo.pivot);
-        let first = self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0);
+        let axis = match handle {
+            Handle::Ring(k) if kind == Kind::Datum => self.gizmo.turns[k],
+            Handle::Ring(k) => AXES[k],
+            _ => Vec3::ZERO,
+        };
+        let ring_px = if kind == Kind::Datum { datum::RING_PX } else { feel::RING };
+        let edge_on = match handle {
+            Handle::Ring(_) => self.ring_edge_on(at, axis, ring_px, position),
+            _ => None,
+        };
+        let first = match edge_on {
+            Some((_, grab)) => grab,
+            None => self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0),
+        };
         let point = match handle {
             Handle::Plane(n) => self.plane_point(at, AXES[n], position).unwrap_or(at),
             _ => at,
@@ -707,11 +728,6 @@ impl Viewport {
         if kind == Kind::Move && handle != Handle::Origin {
             self.gizmo.last = Some(handle);
         }
-        let axis = match handle {
-            Handle::Ring(k) if kind == Kind::Datum => self.gizmo.turns[k],
-            Handle::Ring(k) => AXES[k],
-            _ => Vec3::ZERO,
-        };
         self.gizmo.drag = Some(Drag {
             handle,
             start: f,
@@ -724,6 +740,8 @@ impl Viewport {
             axis,
             step,
             resize,
+            changes: self.changes,
+            edge_on: edge_on.map(|(e, _)| e),
         });
         cx.notify();
         true
@@ -790,7 +808,12 @@ impl Viewport {
             }
             _ => {}
         }
-        let Some(reading) = self.gizmo_reading(kind, handle, at, e.position) else { return true };
+        let cursor = Vec2::new(e.position.x.as_f32(), e.position.y.as_f32());
+        let reading = match self.gizmo.drag.as_ref().and_then(|d| d.edge_on.map(|edge| (edge, d.first))) {
+            Some((edge, first)) => edge.degrees(cursor).map(|d| first + d),
+            None => self.gizmo_reading(kind, handle, at, e.position),
+        };
+        let Some(reading) = reading else { return true };
         let Some(drag) = &mut self.gizmo.drag else { return true };
         let angular = matches!(handle, Handle::Ring(_)) || kind == Kind::Circular;
         drag.travel = if angular { drag.travel + wrap(reading - drag.last) } else { drag.travel + reading - drag.last };
@@ -943,9 +966,11 @@ impl Viewport {
     }
 
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
-        if self.gizmo.drag.take().is_some() {
-            cx.notify();
+        let Some(drag) = self.gizmo.drag.take() else { return };
+        if typed::rebases(drag.handle, drag.changes != self.changes) {
+            self.move_released();
         }
+        cx.notify();
     }
 
     /// The tool card's line for the gizmo: the step a drag snaps to, or what Move's handles do.

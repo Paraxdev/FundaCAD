@@ -1,6 +1,6 @@
 //! Move's popup values, as moveTool.ts types them: MOVE runs along the arrow last grabbed, ANGLE turns about the ring
-//! last grabbed, SCALE stretches along the cube last grabbed. MOVE and ANGLE count from the last Enter, where
-//! moveTool.ts commits and reopens, so the tool stays one undo step and Esc goes back to that Enter.
+//! last grabbed, SCALE stretches along the cube last grabbed. MOVE and ANGLE count from the last Enter or drag let
+//! go, where moveTool.ts commits and reopens, so the tool stays one undo step and Esc goes back to there.
 
 #[cfg(test)]
 #[path = "gizmo_typed_tests.rs"]
@@ -92,6 +92,12 @@ pub fn sized(factors: [f64; 3], last: Option<Handle>, v: f64) -> Result<[f64; 3]
     Ok(s)
 }
 
+/// Whether letting go of a drag of `handle` starts MOVE and ANGLE again, as moveTool.ts commits and reopens only a
+/// drag that `wrote` something. The origin only moves the pivot.
+pub fn rebases(handle: Handle, wrote: bool) -> bool {
+    wrote && handle != Handle::Origin
+}
+
 /// How finish ends a move: OK stays OK, a cancel after an Enter becomes OK with the entered document to put back.
 /// A snapshot is dropped unused when no tool runs, it belongs to a run that already ended.
 pub fn settle(ok: bool, running: bool, entered: &mut Option<Doc>) -> (bool, Option<Doc>) {
@@ -123,8 +129,26 @@ impl Viewport {
         if self.move_typed().is_none() || self.doc() == before {
             return false;
         }
-        self.gizmo.entered = self.doc().cloned();
+        self.take_entered();
         true
+    }
+
+    /// A drag let go on the running body move, where moveTool.ts commits and reopens: MOVE and ANGLE count from here
+    /// and Esc keeps it.
+    pub(in crate::viewport) fn move_released(&mut self) {
+        if self.move_typed().is_some() {
+            self.take_entered();
+        }
+    }
+
+    fn take_entered(&mut self) {
+        self.gizmo.entered = self.doc().cloned();
+        self.gizmo.based += 1;
+    }
+
+    /// Changes each time MOVE and ANGLE start counting again.
+    pub fn move_based(&self) -> u64 {
+        self.gizmo.based
     }
 
     /// Esc after an Enter puts the move back as that Enter left it and keeps it, as moveTool.ts cancels only the
