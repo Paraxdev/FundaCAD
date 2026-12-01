@@ -23,13 +23,6 @@ pub struct Solved {
     pub freedom: Option<HashMap<String, Freedom>>,
 }
 
-impl Solved {
-    /// Fully defined: the solver found no freedom left on the shape.
-    pub fn defined(&self, id: &str) -> bool {
-        self.freedom.as_ref().and_then(|f| f.get(id)).is_some_and(|f| !f.x && !f.y && !f.size)
-    }
-}
-
 pub fn params(doc: &Map<String, Value>) -> HashMap<String, f64> {
     doc.get("parameters")
         .and_then(Value::as_object)
