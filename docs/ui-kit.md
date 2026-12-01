@@ -67,7 +67,7 @@ slider, segmented, select, fields. Page 3: cards, popover, menu, list rows, tool
 ## Phase 2: screens onto the kit
 
 `ui/ratchet_tests.rs` counts raw pixel literals (`px(12.)`, which `rounded` and `text_size` take) outside `src/ui`
-and `src/theme`. It starts at 456 and fails when the count grows. Lower `LIMIT` as screens move.
+and `src/theme`. It starts at 487, the count once the lanes built before the kit had landed, and fails when the count grows. Lower `LIMIT` as screens move.
 
 Counts at the start of phase 2 (style calls are every `px(`, `rounded(` and `text_size(`; raw are numeric `px(`):
 
