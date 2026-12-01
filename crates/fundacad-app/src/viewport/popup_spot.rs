@@ -107,14 +107,31 @@ pub fn face_centre(body: &SceneBody, face: u32) -> Option<(Vec3, Vec3)> {
         .map(|(_, at, n)| (at, n))
 }
 
-/// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply".
-const CLICK_COMMITS: [&str; 8] =
-    ["extrude", "press-pull", "shell", "draft", "offsetFace", "patternLinear", "patternCircular", "split"];
+/// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
+/// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
+const CLICK_COMMITS: [&str; 11] = [
+    "extrude",
+    "press-pull",
+    "shell",
+    "draft",
+    "offsetFace",
+    "patternLinear",
+    "patternCircular",
+    "split",
+    "move",
+    "duplicate",
+    "datumPlane",
+];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
 /// for its axis, FC1's "click an edge or face to turn about it".
 pub fn click_commits(ty: &str, on_model: bool) -> bool {
     CLICK_COMMITS.contains(&ty) && !(ty == "patternCircular" && on_model)
+}
+
+/// Whether the click that commits `ty` still selects what it lands on, as moveTool.ts replays it through.
+pub fn click_passes_through(ty: &str) -> bool {
+    matches!(ty, "move" | "duplicate")
 }
 
 /// A click that commits the running popup tool, for the shell to enter what its fields hold first, as FundaCAD 1's
@@ -124,15 +141,17 @@ pub struct PopupCommit;
 impl EventEmitter<PopupCommit> for Viewport {}
 
 impl Viewport {
-    /// Asks for the running popup tool's commit on a click that picks nothing for it, true when it did.
+    /// Asks for the running popup tool's commit on a click that picks nothing for it, true when the click goes no
+    /// further.
     pub(super) fn popup_click(&mut self, on_model: bool, cx: &mut Context<Self>) -> bool {
         let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return false };
         let ty = tools::feature(doc, &run.feature).and_then(|f| f.get("type")).and_then(Value::as_str);
-        if run.missing(doc).is_some() || !ty.is_some_and(|ty| click_commits(ty, on_model)) {
+        let Some(ty) = ty.filter(|ty| run.missing(doc).is_none() && click_commits(ty, on_model)) else {
             return false;
-        }
+        };
+        let through = click_passes_through(ty);
         cx.emit(PopupCommit);
-        true
+        !through
     }
 
     /// The window point the running tool's popup puts its top left at, None when the tool has no model point yet.
