@@ -35,9 +35,9 @@ fn each_tool_shows_fc1s_fields() {
 fn push_pulls_switch_walks_fc1s_modes_and_is_lit_off_auto() {
     let f = json!({"type": "press-pull"});
     assert_eq!(chip_face(ChipSpec::Mode, &f).1, false);
-    assert_eq!(chip_press(ChipSpec::Mode, &f), ("mode", json!("join")));
+    assert_eq!(chip_press(ChipSpec::Mode, &f), Some(("mode", json!("join"))));
     let f = json!({"type": "press-pull", "mode": "intersect"});
-    assert_eq!(chip_press(ChipSpec::Mode, &f), ("mode", json!("auto")));
+    assert_eq!(chip_press(ChipSpec::Mode, &f), Some(("mode", json!("auto"))));
     assert!(chip_face(ChipSpec::Mode, &json!({"mode": "cut"})).1);
 }
 
@@ -45,7 +45,7 @@ fn push_pulls_switch_walks_fc1s_modes_and_is_lit_off_auto() {
 fn symmetric_flips() {
     let f = json!({"type": "extrude", "symmetric": true});
     assert!(chip_face(ChipSpec::Symmetric, &f).1);
-    assert_eq!(chip_press(ChipSpec::Symmetric, &f), ("symmetric", json!(false)));
+    assert_eq!(chip_press(ChipSpec::Symmetric, &f), Some(("symmetric", json!(false))));
 }
 
 #[test]

@@ -13,12 +13,38 @@ pub(super) fn join_tol(aabb: Option<(Vec3, Vec3)>) -> f32 {
     (1e-5 * diag).max(1e-4)
 }
 
-/// Each end's point and the unit tangent leaving it into the line, taken to the first point apart from the end so a
-/// repeated end point does not zero it.
+/// A tangent off the first chord this far is no arc's, the chord stands.
+const FIT_COS: f32 = 0.5;
+
+/// The unit tangent at the first of `pts` into the line, the tangent of the circle through its first three distinct
+/// points, so a coarsely drawn arc's end is not off by half a segment's turn as its first chord is.
+fn end_tangent(mut pts: impl Iterator<Item = Vec3>) -> Option<Vec3> {
+    let a = pts.next()?;
+    let mut kept: Vec<Vec3> = Vec::with_capacity(2);
+    for p in pts {
+        if p != kept.last().copied().unwrap_or(a) {
+            kept.push(p);
+            if kept.len() == 2 {
+                break;
+            }
+        }
+    }
+    let b = *kept.first()?;
+    let chord = (b - a).normalize_or_zero();
+    let Some(&c) = kept.get(1) else { return Some(chord).filter(|t| *t != Vec3::ZERO) };
+    // The inversion about `a` takes the circle through a, b and c to the line through b' and c', which runs along
+    // the circle's tangent at `a`.
+    let (ab, ac) = (b - a, c - a);
+    let fit = (ab / ab.length_squared() - ac / ac.length_squared()).normalize_or_zero();
+    let t = if fit.is_finite() && fit.dot(chord) >= FIT_COS { fit } else { chord };
+    Some(t).filter(|t| *t != Vec3::ZERO)
+}
+
+/// Each end's point and the unit tangent leaving it into the line, see `end_tangent`.
 fn ends(line: &[Vec3]) -> Option<[(Vec3, Vec3); 2]> {
     let (first, last) = (*line.first()?, *line.last()?);
-    let head = line.iter().map(|p| (*p - first).normalize_or_zero()).find(|t| *t != Vec3::ZERO)?;
-    let tail = line.iter().rev().map(|p| (last - *p).normalize_or_zero()).find(|t| *t != Vec3::ZERO)?;
+    let head = end_tangent(line.iter().copied())?;
+    let tail = -end_tangent(line.iter().rev().copied())?;
     Some([(first, head), (last, tail)])
 }
 

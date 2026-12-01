@@ -39,6 +39,15 @@ pub enum Step {
     Plane,
 }
 
+/// Enter on the panel: apply when ready, else the list still empty, where a saved mirror naming no bodies has its
+/// objects in the active body.
+pub fn enter_on(view: &MirrorView) -> Step {
+    match view.ready {
+        true => Step::Apply,
+        false => enter_step(view.objects.len().max(usize::from(view.active_body)), view.plane.is_some()),
+    }
+}
+
 pub fn enter_step(objects: usize, plane_set: bool) -> Step {
     match (objects > 0, plane_set) {
         (true, true) => Step::Apply,
@@ -78,15 +87,22 @@ pub fn prune_datums(run: &tools::run::Run, doc: &mut Doc) {
     if f.get("type").and_then(Value::as_str) != Some("mirror") {
         return;
     }
-    let keep = plane_name(f).map(str::to_string);
+    let keep = plane_name(f);
+    let Some(list) = doc.get("features").and_then(Value::as_array) else { return };
+    let mut stray: Vec<String> = list
+        .iter()
+        .filter(|d| d.get("type").and_then(Value::as_str) == Some("datumPlane") && d.get("face").is_some())
+        .filter_map(|d| d.get("id").and_then(Value::as_str))
+        .filter(|&id| Some(id) != keep && tools::feature(&run.before, id).is_none())
+        .map(str::to_string)
+        .collect();
+    if stray.is_empty() {
+        return;
+    }
+    let users = crate::timeline::deps::uses(doc);
+    stray.retain(|id| !users.iter().any(|u| u.contains(id)));
     let Some(list) = doc.get_mut("features").and_then(Value::as_array_mut) else { return };
-    list.retain(|d| {
-        let id = d.get("id").and_then(Value::as_str);
-        let stray = d.get("type").and_then(Value::as_str) == Some("datumPlane")
-            && d.get("face").is_some()
-            && id.is_some_and(|id| Some(id) != keep.as_deref() && tools::feature(&run.before, id).is_none());
-        !stray
-    });
+    list.retain(|d| d.get("id").and_then(Value::as_str).is_none_or(|id| !stray.iter().any(|s| s == id)));
 }
 
 /// The run added its mirror, it is not one the document had before.
@@ -101,7 +117,9 @@ pub fn preview(run: &mut tools::run::Run, doc: &mut Doc) {
     if f.get("type").and_then(Value::as_str) != Some("mirror") {
         return;
     }
-    let on = run.arm.is_some_and(|a| a.field == "bodies") && ready(f, &run.picked, fresh(run));
+    let on = run.arm.is_some_and(|a| a.field == "bodies")
+        && ready(f, &run.picked, fresh(run))
+        && plane_name(f).is_some_and(|n| plane_exists(doc, n));
     prune_datums(run, doc);
     run.show_through(doc, on);
 }
@@ -246,13 +264,11 @@ impl Viewport {
     pub fn mirror_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(view) = self.mirror_view() else { return false };
         match key {
-            "enter" => {
-                match if view.ready { Step::Apply } else { enter_step(view.objects.len(), view.plane.is_some()) } {
-                    Step::Apply => self.finish(true, cx),
-                    Step::Objects => self.mirror_activate(false, cx),
-                    Step::Plane => self.mirror_activate(true, cx),
-                }
-            }
+            "enter" => match enter_on(&view) {
+                Step::Apply => self.finish(true, cx),
+                Step::Objects => self.mirror_activate(false, cx),
+                Step::Plane => self.mirror_activate(true, cx),
+            },
             "tab" => self.mirror_activate(!view.on_plane, cx),
             _ => return false,
         }

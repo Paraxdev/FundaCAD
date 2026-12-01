@@ -34,6 +34,7 @@ pub mod motion;
 pub mod navigate;
 mod over_trace;
 mod pick;
+mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
 mod popup_spot;
@@ -862,7 +863,7 @@ impl Viewport {
         plastic::pick(&s.doc, body.owner(hit.face), &body.source.id, hit.normal, hit.point, flat)
     }
 
-    fn press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    fn press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) {
         // A running tool's edits are one step, a push would make another the tool's Cancel cannot take back.
         if self.tool.is_some() || self.stress_takes_click() {
             return;
@@ -871,7 +872,7 @@ impl Viewport {
         if self.push.is_some() {
             return;
         }
-        if self.blend_press(position, cx) || self.blend.is_some() {
+        if self.blend_press(position, single, cx) || self.blend.is_some() {
             return;
         }
         self.hover = None;
@@ -955,7 +956,7 @@ impl Viewport {
             if self.blend_open() {
                 self.blend_away(cx);
             } else if self.blend_on_knob(at) {
-                self.blend_press(at, cx);
+                self.blend_press(at, mods.shift, cx);
             } else {
                 self.click(at, mods, cx);
             }
@@ -983,7 +984,7 @@ impl Viewport {
         if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
             if Self::dragged(at, event.position) {
                 self.picking.pressed = None;
-                self.press(at, cx);
+                self.press(at, mods.shift, cx);
                 if self.area_allowed() {
                     self.area_begin(at, mods);
                     self.area_to(event.position, cx);
@@ -1206,6 +1207,7 @@ impl Render for Viewport {
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if !*over {
                     this.stress_left(cx);
+                    this.blend_left(cx);
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
