@@ -6,8 +6,12 @@ use gpui::App;
 use super::Shell;
 use crate::document::Target;
 use crate::inspector::{Kind, NumRow, Row, Rule};
+use crate::viewport::Typed;
 
 const KEYS: [&str; 3] = ["scale.sx", "scale.sy", "scale.sz"];
+/// The popup's MOVE, ANGLE and SCALE, values of the gizmo rather than fields of the move.
+pub const TYPED: [&str; 3] = ["gizmo.move", "gizmo.turn", "gizmo.size"];
+const TYPED_LABELS: [&str; 3] = ["tool.move", "field.angle", "tool.scale"];
 const LABELS: [&str; 3] = ["field.xFactor", "field.yFactor", "field.zFactor"];
 
 /// The rows for `factors`, pointing at the move `id` under keys the inspector's own fields never use.
@@ -25,6 +29,30 @@ pub fn rows(id: &str, factors: [f64; 3]) -> Vec<Row> {
             })
         })
         .collect()
+}
+
+/// The popup's rows for MOVE, ANGLE and SCALE, the last left out of a copy, which takes no resize.
+pub fn typed_rows(id: &str, values: [f64; 3], sizes: bool) -> Vec<Row> {
+    let kinds = [Kind::Length, Kind::Angle, Kind::Count];
+    (0..if sizes { 3 } else { 2 })
+        .map(|k| {
+            Row::Number(NumRow {
+                field: TYPED[k].into(),
+                label: crate::i18n::t(TYPED_LABELS[k]),
+                kind: kinds[k],
+                rule: Rule { positive: k == 2, ..Rule::default() },
+                value: Some(values[k]),
+                expr: None,
+                target: Some(Target::Field { feature: id.into(), key: TYPED[k].into() }),
+            })
+        })
+        .collect()
+}
+
+/// Which popup value a row's target stands for.
+pub fn typed_of(target: &Target) -> Option<Typed> {
+    let Target::Field { key, .. } = target else { return None };
+    [Typed::Move, Typed::Turn, Typed::Size].into_iter().zip(TYPED).find_map(|(t, k)| (k == key).then_some(t))
 }
 
 /// The axis a resize row's target stands for.
@@ -48,10 +76,18 @@ impl Shell {
     /// The factor rows' texts, which the History steps do not list, so a sync keeps their fields rather than
     /// dropping them as stale under the focus on every edit.
     pub(super) fn factor_texts(&self, cx: &App) -> Vec<(String, String)> {
-        match (self.tool_feature(cx), self.viewport.read(cx).move_factors()) {
-            (Some(id), Some(s)) => texts(&id, s),
-            _ => Vec::new(),
+        let v = self.viewport.read(cx);
+        let Some(id) = self.tool_feature(cx) else { return Vec::new() };
+        let mut out = v.move_factors().map(|s| texts(&id, s)).unwrap_or_default();
+        if let Some(t) = v.move_typed() {
+            let mark = crate::i18n::decimal_mark();
+            let sizes = v.move_factors().is_some();
+            out.extend(TYPED.iter().zip(t).take(if sizes { 3 } else { 2 }).map(|(key, x)| {
+                let key = Target::Field { feature: id.clone(), key: (*key).into() }.key();
+                (key, crate::i18n::show_stored(&super::history::format_value(x), mark))
+            }));
         }
+        out
     }
 
     /// The running tool's rows: the feature's own, then a body move's resize factors.
@@ -60,6 +96,9 @@ impl Shell {
         let mut out = crate::inspector::rows(doc, id, v.feature_issues());
         if let Some(s) = v.move_factors() {
             out.extend(rows(id, s));
+        }
+        if let Some(t) = v.move_typed() {
+            out.extend(typed_rows(id, t, v.move_factors().is_some()));
         }
         out
     }
