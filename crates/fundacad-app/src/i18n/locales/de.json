@@ -2353,6 +2353,8 @@
   "selectionTarget.upToFace2": "Bis Fläche 2",
   "shell.context.sketch": "SKIZZE",
   "shell.context.solid": "VOLUMEN",
+  "shell.wip.label": "UNFERTIG",
+  "shell.wip.tip": "FundaCAD 2 ist unfertig und in Arbeit. Funktionen fehlen oder sind fehlerhaft, sichere deine Teile.",
   "shell.drop.nothing": "hier ist nichts",
   "shell.drop.scope": "{scope, select, body {ganzer Körper} other {diese Fläche}}",
   "shell.error.dismiss": "Schließen",

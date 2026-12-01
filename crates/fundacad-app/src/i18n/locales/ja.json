@@ -2353,6 +2353,8 @@
   "selectionTarget.upToFace2": "面まで 2",
   "shell.context.sketch": "スケッチ",
   "shell.context.solid": "ソリッド",
+  "shell.wip.label": "未完成",
+  "shell.wip.tip": "FundaCAD 2 は未完成の開発版です。機能が欠けていたり壊れていたりするので、パーツのバックアップを取ってください。",
   "shell.drop.nothing": "ここには何もありません",
   "shell.drop.scope": "{scope, select, body {ボディ全体} other {この面}}",
   "shell.error.dismiss": "閉じる",

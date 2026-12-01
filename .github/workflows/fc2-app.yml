@@ -68,3 +68,128 @@ jobs:
       - name: Tests
         shell: bash
         run: cargo test --locked --manifest-path crates/fundacad-app/Cargo.toml
+
+  # Every green push to dev republishes the rolling `v2-preview` pre-release,
+  # apart from FundaCAD 1's beta and development releases, which it never touches.
+  fc2-package:
+    needs: fc2-app
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            pkg: fundacad-2-preview-windows-x64.zip
+          - os: ubuntu-22.04
+            pkg: fundacad-2-preview-linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install the GPUI system libraries
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci-apt-update.sh -qq
+          sudo timeout -k 10 900 apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fc2-package
+          workspaces: |
+            . -> target
+            crates/fundacad-app -> ../../target-fc2
+          save-if: ${{ github.ref_type != 'tag' }}
+
+      - name: Build the app, the engine and the MCP server
+        shell: bash
+        run: |
+          CARGO_TARGET_DIR=target-fc2 cargo build --locked --release --manifest-path crates/fundacad-app/Cargo.toml
+          cargo build --locked --release -p fundacad-cli -p fundacad-mcp
+
+      - name: Package
+        shell: bash
+        run: |
+          x=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
+          mkdir -p pkg/FundaCAD-2-preview
+          cp "target-fc2/release/fundacad-app$x" "target/release/fundacad-engine$x" "target/release/fundacad-mcp$x" \
+            LICENSE pkg/FundaCAD-2-preview/
+          cat > pkg/FundaCAD-2-preview/README.txt <<'TXT'
+          FundaCAD 2 preview, UNFINISHED WORK IN PROGRESS.
+
+          Features are missing or broken and files may not open in later builds.
+          Keep backups of your parts. FundaCAD 1 stays the supported release.
+
+          Start fundacad-app. Keep the three programs in the same folder.
+          TXT
+          cd pkg
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "${{ matrix.pkg }}" FundaCAD-2-preview >/dev/null
+          else
+            tar czf "${{ matrix.pkg }}" FundaCAD-2-preview
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.pkg }}
+          path: pkg/${{ matrix.pkg }}
+          if-no-files-found: error
+
+  fc2-preview:
+    needs: fc2-package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: fc2-preview-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      TAG: v2-preview
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the rolling v2 preview
+        shell: bash
+        run: |
+          cd dist
+          sha256sum fundacad-2-preview-* > SHA256SUMS.txt
+          {
+            printf '> [!CAUTION]\n'
+            printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
+            printf 'FundaCAD 2 preview, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
+            printf 'Unzip and start `fundacad-app`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so Windows SmartScreen may warn on first start.\n'
+          } > notes.md
+
+          # GitHub refuses this token a tag move across a commit that changes a
+          # workflow file, so a refused move keeps the old tag and still publishes.
+          gh api -X PATCH "repos/$R/git/refs/tags/$TAG" -f sha="$SHA" -F force=true \
+            || gh api -X POST "repos/$R/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" \
+            || { gh api "repos/$R/git/refs/tags/$TAG" >/dev/null 2>&1 \
+                   && echo "::warning::the $TAG tag could not move to $SHA (a workflow file changed), the files are still this build"; } \
+            || { echo "::error::the $TAG tag is missing and could not be created. Push it once by hand: git push origin $SHA:refs/tags/$TAG"; exit 1; }
+
+          TITLE='FundaCAD 2 preview, UNFINISHED (rolling)'
+          if gh release view "$TAG" --repo "$R" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$R" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
+          else
+            gh release create "$TAG" --repo "$R" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
+          fi
+          gh release upload "$TAG" --repo "$R" --clobber fundacad-2-preview-* SHA256SUMS.txt
