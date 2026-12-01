@@ -1,6 +1,7 @@
 use super::{
-    backdrop_key, brightness_text, command_target, dock_open, fov_text, slider_frac, slider_value, Background, Tab,
-    Workspace, BRIGHTNESS_STEP, FOV_MAX, FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
+    backdrop_key, brightness_text, command_target, dock_open, fov_text, key_angles_text, shadows_key, slider_frac,
+    slider_value, Background, Tab, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX,
+    FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
 
 #[test]
@@ -86,4 +87,25 @@ fn the_tab_commands_read_their_label_when_shown() {
     for key in ["render.mat.notYet", "render.shadows.off"] {
         assert_ne!(crate::i18n::t(key), key);
     }
+}
+
+#[test]
+fn the_shadows_chip_names_its_state() {
+    assert_eq!(shadows_key(false), "render.shadows.off");
+    assert_eq!(shadows_key(true), "render.shadows.on");
+}
+
+#[test]
+fn key_angles_read_in_whole_degrees() {
+    let (a, e) = key_angles_text(DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION);
+    assert_eq!((a.as_str(), e.as_str()), ("-56°", "48°"));
+    assert_eq!(key_angles_text(-0.2, 89.6), ("0°".to_string(), "90°".to_string()));
+}
+
+#[test]
+fn key_reset_is_live_only_once_the_key_has_moved() {
+    let mut s = crate::viewport::studio::Studio::default();
+    assert!(s.key_is_default());
+    s.key_azimuth = 10.0;
+    assert!(!s.key_is_default());
 }

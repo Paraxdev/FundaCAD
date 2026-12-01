@@ -22,7 +22,9 @@ use crate::theme::{
     W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
-use crate::viewport::studio::{Workspace, BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
+use crate::viewport::studio::{
+    Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
+};
 use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
 
 /// _renderdock.scss `#renderdock` width.
@@ -108,6 +110,21 @@ pub fn brightness_text(b: f32) -> String {
 
 pub fn fov_text(deg: f32) -> String {
     format!("{}°", deg.round() as i32)
+}
+
+/// The Shadows chip's label, FundaCAD 1's On or Off.
+pub fn shadows_key(on: bool) -> &'static str {
+    if on {
+        "render.shadows.on"
+    } else {
+        "render.shadows.off"
+    }
+}
+
+/// The key light hint's angles, whole degrees as FundaCAD 1 shows them.
+pub fn key_angles_text(azimuth: f32, elevation: f32) -> (String, String) {
+    let deg = |v: f32| format!("{}°", v.round() as i32 + 0);
+    (deg(azimuth), deg(elevation))
 }
 
 /// The Backdrop chips' labels, FundaCAD 1's "Mid grey" for the middle one.
@@ -458,9 +475,36 @@ impl Shell {
             chip(t, ("rd-bg", b as usize), t_(backdrop_key(b)), b == now, true)
                 .on_click(move |_, _, cx| crate::prefs::set_background(b, cx))
         });
-        let floors = [("none", true), ("shadow", false)].map(|(id, on)| {
-            chip(t, SharedString::from(format!("rd-floor-{id}")), t_(&format!("render.ground.{id}")), on, false)
+        let floors = Ground::ALL.map(|g| {
+            let v = self.viewport.clone();
+            chip(
+                t,
+                SharedString::from(format!("rd-floor-{}", g.id())),
+                t_(&format!("render.ground.{}", g.id())),
+                g == studio.ground,
+                true,
+            )
+            .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.ground = g))
         });
+        let v = self.viewport.clone();
+        let shadows = chip(t, "rd-shadows", t_(shadows_key(studio.shadows)), studio.shadows, true)
+            .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.shadows = !d.studio.shadows));
+        let v = self.viewport.clone();
+        let reset = chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, !studio.key_is_default()).when(
+            !studio.key_is_default(),
+            |c| {
+                c.on_click(move |_, _, cx| {
+                    edit(&v, cx, |d| {
+                        (d.studio.key_azimuth, d.studio.key_elevation) = (DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION)
+                    })
+                })
+            },
+        );
+        let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
+        let angles = crate::i18n::t_with(
+            "render.keyLight.anglesNoAim",
+            &[("azimuth", crate::i18n::Arg::Text(azimuth)), ("elevation", crate::i18n::Arg::Text(elevation))],
+        );
         vec![
             section(
                 t,
@@ -503,19 +547,15 @@ impl Shell {
                 vec![
                     row(t, t_("render.backdrop"), chips(backdrops).mb_0(), None),
                     row(t, t_("render.floor"), chips(floors).mb_0(), None),
-                    hint(t, t_("render.backdropHint")).into_any_element(),
+                    hint(t, t_("render.ground.hint")).into_any_element(),
                 ],
             ),
             section(
                 t,
                 "render.keyLight.title",
                 vec![
-                    chips([
-                        chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false),
-                        chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, false),
-                    ])
-                    .into_any_element(),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
+                    chips([chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false), reset]).into_any_element(),
+                    hint(t, angles).into_any_element(),
                 ],
             ),
             section(
@@ -539,10 +579,7 @@ impl Shell {
             section(
                 t,
                 "render.shadows.title",
-                vec![
-                    chips([chip(t, "rd-shadows", t_("render.shadows.off"), false, false)]).into_any_element(),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
-                ],
+                vec![chips([shadows]).into_any_element(), hint(t, t_("render.shadows.hint")).into_any_element()],
             ),
         ]
     }
