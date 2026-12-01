@@ -9,7 +9,12 @@ mod inspector;
 #[cfg(test)]
 mod inspector_tests;
 mod items;
+mod items_params;
+#[cfg(test)]
+#[path = "items_params_tests.rs"]
+mod items_params_tests;
 mod mirror_card;
+mod mirror_panel;
 pub mod modal;
 mod move_scale;
 mod params;
@@ -18,7 +23,7 @@ pub(crate) mod radial;
 mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
-mod render_dock;
+pub(crate) mod render_dock;
 mod sketch;
 pub(crate) mod status;
 mod stress;
@@ -29,6 +34,7 @@ pub(crate) mod tool_chrome;
 mod transfer;
 pub(crate) mod value_popup;
 mod view_controls;
+mod view_cube;
 
 use std::collections::HashMap;
 
@@ -66,7 +72,12 @@ pub struct Shell {
     transfer: transfer::Transfer,
     rail: rail_menu::RailState,
     view_ctl: view_controls::State,
+    cube: view_cube::CubeState,
+    cube_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     ref_ui: ref_image::RefUi,
+    render_readout: SharedString,
+    /// Edit > Suppress reads this, not the Shell, since commands are checked while the Shell renders.
+    suppressible: std::rc::Rc<std::cell::Cell<bool>>,
     _system: Subscription,
 }
 
@@ -109,6 +120,19 @@ impl Shell {
             crate::commands::Group::Tools,
             move |_, cx| p.update(cx, |p, cx| p.toggle(cx)),
         );
+        let me = cx.weak_entity();
+        crate::commands::register(
+            cx,
+            "suppress",
+            crate::i18n::Label::Key("menu.edit.suppress"),
+            crate::commands::Group::Edit,
+            move |window, cx| {
+                let _ = me.update(cx, |s, cx| s.suppress_picked(window, cx));
+            },
+        );
+        let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
+        let on = suppressible.clone();
+        crate::commands::set_enabled(cx, "suppress", move |_| on.get());
         tool_card::install(&viewport, cx);
         view_controls::install(&viewport, cx);
         render_dock::install(&viewport, cx);
@@ -134,10 +158,15 @@ impl Shell {
             transfer: transfer::Transfer::new(cx),
             rail: Default::default(),
             view_ctl: Default::default(),
+            cube: Default::default(),
+            cube_bounds: Default::default(),
             ref_ui: Default::default(),
+            render_readout: crate::i18n::t("viewport.status.renderIdle").into(),
+            suppressible,
             _system: theme::follow_system(window, cx),
         };
         shell.sync(window, cx);
+        status::watch_render(cx);
         shell
     }
 
@@ -161,6 +190,7 @@ impl Shell {
         self.timeline_synced(doc);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
+        texts.extend(self.param_texts(cx));
         let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
@@ -212,7 +242,10 @@ impl Shell {
 
     /// Applies what was typed, or puts the value back when it is not a number.
     fn commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.inspector_commit(key, window, cx) || self.ref_commit(key, window, cx) {
+        if self.inspector_commit(key, window, cx)
+            || self.ref_commit(key, window, cx)
+            || self.param_commit(key, window, cx)
+        {
             return;
         }
         let Some(field) = self.fields.get(key) else { return };
@@ -251,6 +284,7 @@ impl Render for Shell {
         let t = &t;
         let gap = px(FLOAT_GAP);
         self.ensure_fields(window, cx);
+        self.suppressible.set(!self.timeline.rows.keys.is_empty());
         self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));
         let dock = self.render_dock(t, cx);
 
@@ -287,32 +321,61 @@ impl Render for Shell {
             .items_start()
             .gap(gap)
             // FundaCAD 1's narrow stage rule: a card opens to the left of the view controls, which keep their place.
-            .child(div().relative().child(self.view_controls(t, cx)).children(card.map(|c| {
-                let w = params::place::card_w(stage_w(window));
-                div().absolute().top_0().right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
-                    canvas(
-                        |bounds, window, _| {
-                            if params::place::set_card_h(Some(bounds.size.height / px(1.))) {
-                                window.refresh();
-                            }
-                        },
-                        |_, _, _, _| {},
+            .child(
+                div()
+                    .relative()
+                    .child(self.view_controls(t, cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(view_cube::MARGIN - FLOAT_GAP))
+                            .right(relative(1.))
+                            .pr(px(view_cube::MARGIN))
+                            .child(self.view_cube(t, cx)),
                     )
-                    .absolute()
-                    .size_full(),
-                )
-            })))
+                    .children(card.map(|c| {
+                        let w = params::place::card_w(stage_w(window));
+                        // Under the view cube, as FundaCAD 1's floating panels sit.
+                        let top = view_cube::MARGIN + view_cube::SIZE + FLOAT_GAP;
+                        div().absolute().top(px(top)).right(relative(1.)).w(px(w + FLOAT_GAP)).pr(gap).child(c).child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    if params::place::set_card_h(Some(top + bounds.size.height / px(1.))) {
+                                        window.refresh();
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                    })),
+            )
             .children(match palette {
                 Some(p) => Some(p),
                 None => (!self.view_ctl.history_hidden).then(|| self.history_card(t, window, cx).into_any_element()),
             });
-        let status = status::status(t, self.viewport.read(cx).status(), window);
         let popup = self.popup_card(t, window, cx);
         let prompt =
             tool_chrome::current(self.viewport.read(cx), cx).map(|c| tool_chrome::pill::pill(t, &c, stage_w(window)));
         if prompt.is_none() {
             tool_chrome::pill::set_top(None);
         }
+        let status = {
+            let v = self.viewport.read(cx);
+            let readouts = status::Readouts {
+                render: self.render_readout.clone(),
+                render_info: v.render_info().into(),
+                rebuild: match v.rebuild_ms() {
+                    Some(ms) => crate::i18n::tr!("viewport.status.rebuild", ms = ms.round()),
+                    None => crate::i18n::t("viewport.status.rebuildWaiting"),
+                }
+                .into(),
+                selection: v.selection_readout(),
+                prompt: if prompt.is_some() { None } else { v.prompt() },
+            };
+            status::readouts(t, readouts, window)
+        };
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() {
@@ -351,6 +414,7 @@ impl Render for Shell {
                             .min_w_0()
                             .relative()
                             .child(div().absolute().size_full().child(self.viewport.clone()))
+                            .children(self.combs_layer(cx))
                             .child(left)
                             .child(right)
                             .child(status)

@@ -266,7 +266,8 @@ impl Overlay {
     pub(super) fn popup(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let sub = m.sub;
-        let mut card = card(t)
+        let bar = matches!(m.at, At::Bar(_));
+        let mut card = bar_card(card(t), bar)
             .id("menu-card")
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if let Some(m) = &mut this.menu {
@@ -288,7 +289,8 @@ impl Overlay {
                 MenuRow::Separator => separator(t).into_any_element(),
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
-                    let el = row_element(t, ("row", i), &item.label, item.hint.clone(), item.checked, item.disabled)
+                    let el = row_element(t, ("row", i), &item.label, item.hint.clone(), item.checked, item.disabled);
+                    let el = bar_row(el, bar)
                         .when(!item.disabled, |el| {
                             el.on_mouse_move(
                                 cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover_row(i, None, cx)),
@@ -299,7 +301,7 @@ impl Overlay {
                 }
                 MenuRow::Submenu { label, rows } => {
                     let open = sub.is_some_and(|(r, _)| r == i);
-                    let mut el = row_element(t, ("row", i), label, None, None, !row.usable())
+                    let mut el = bar_row(row_element(t, ("row", i), label, None, None, !row.usable()), bar)
                         .relative()
                         .child(icon("caretRight", 12., t.text_dim))
                         .on_mouse_move(
@@ -330,17 +332,20 @@ impl Overlay {
         active: Option<usize>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut card = card(t).ml(px(4.)).on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
-            if let Some(m) = &mut this.menu {
-                m.hold_off();
-            }
-        }));
+        let bar = self.menu.as_ref().is_some_and(|m| matches!(m.at, At::Bar(_)));
+        let mut card =
+            bar_card(card(t), bar).ml(px(4.)).on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
+                if let Some(m) = &mut this.menu {
+                    m.hold_off();
+                }
+            }));
         for (j, row) in rows.iter().enumerate() {
             card = card.child(match row {
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
+                    let el = row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled);
                     let el =
-                        row_element(t, ("sub", j), &item.label, item.hint.clone(), item.checked, item.disabled)
+                        bar_row(el, bar)
                             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                                 this.hover_row(parent, Some(Some(j)), cx)
                             }))
@@ -416,6 +421,16 @@ pub fn card(t: &Theme) -> Div {
         .shadow(t.float_shadow.clone())
         .text_color(t.text)
         .occlude()
+}
+
+/// The title bar's menus are FundaCAD 1's `.menu-popup`: wider, on a 4 px inset.
+fn bar_card(card: Div, bar: bool) -> Div {
+    card.when(bar, |c| c.min_w(px(220.)).p(px(S_1)))
+}
+
+/// `.menu-item`: 12 by 16 px of padding, and a 36 px gap so a label and its keys read as two columns.
+fn bar_row(row: Stateful<Div>, bar: bool) -> Stateful<Div> {
+    row.when(bar, |r| r.py(px(S_3)).px(px(S_4)).gap(px(36.)))
 }
 
 fn separator(t: &Theme) -> Div {

@@ -18,7 +18,7 @@ use geom::Mark;
 const PLANE: u32 = 0x7fb2ff;
 const AXIS: u32 = 0xf5a524;
 const POINT: u32 = 0xe5e7eb;
-const LIT: u32 = 0x9a9ff0;
+const LIT: u32 = 0x4bf9bc;
 
 #[derive(Default)]
 pub struct Datums {
@@ -29,7 +29,11 @@ impl Viewport {
     fn datum_marks(&self) -> Vec<Mark> {
         let empty = Map::new();
         let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
-        self.doc().map(|d| geom::marks(d, result)).unwrap_or_default()
+        let marks = self.doc().map(|d| geom::marks(d, result)).unwrap_or_default();
+        if self.mirror_shows_all_planes() {
+            return super::mirror::with_origin_planes(marks);
+        }
+        marks
     }
 
     /// Half the side of a plane's square, from the size of the model.
@@ -51,6 +55,7 @@ impl Viewport {
         self.picking.selection.picks.iter().any(picked)
             || self.tool.as_ref().is_some_and(|t| t.feature == id)
             || self.arm_planes().iter().any(|q| q == id)
+            || self.mirror_picked_plane() == Some(id)
     }
 
     /// The planes the running feature's needed fields hold by name.

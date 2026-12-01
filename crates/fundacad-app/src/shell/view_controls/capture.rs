@@ -1,0 +1,88 @@
+//! The column's Screenshot and Versions buttons, FundaCAD 1's ViewportControls screenshot() and VersionsPanel.
+
+use std::path::{Path, PathBuf};
+
+use gpui::*;
+
+use crate::overlay::{self, Toast};
+use crate::theme::ActiveTheme as _;
+use crate::viewport::Viewport;
+
+/// The name the save dialog offers: the document's, or "screenshot" for one never saved.
+pub fn screenshot_name(document: Option<&Path>) -> String {
+    let stem = document.and_then(Path::file_stem).map(|s| s.to_string_lossy().to_string());
+    format!("{}.png", stem.filter(|s| !s.is_empty()).unwrap_or_else(|| "screenshot".into()))
+}
+
+pub fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_raw(width, height, rgba.to_vec())
+        .ok_or("the picture is not the size it says")?
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+fn document_path(cx: &App) -> Option<PathBuf> {
+    crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf))
+}
+
+/// Draws the view first, as FundaCAD 1 reads the pixels before it awaits the dialog, then asks where to save it.
+pub fn screenshot(
+    viewport: &Entity<Viewport>,
+    saving: std::rc::Rc<std::cell::Cell<bool>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if saving.get() {
+        return;
+    }
+    let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
+    let scale = window.scale_factor();
+    let Some(picture) = viewport.update(cx, |v, _| v.still(scale, accent)) else {
+        return overlay::toast(cx, Toast::warning("Nothing to save, the view has not been drawn yet"));
+    };
+    let doc = document_path(cx);
+    let name = screenshot_name(doc.as_deref());
+    saving.set(true);
+    cx.refresh_windows();
+    cx.spawn(async move |cx| {
+        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter("PNG image", &["png"]);
+        if let Some(dir) = doc.as_deref().and_then(Path::parent) {
+            dialog = dialog.set_directory(dir);
+        }
+        let picked = dialog.save_file().await.map(|f| f.path().to_path_buf());
+        let written = match picked {
+            Some(path) => Some(
+                cx.background_spawn(async move {
+                    let (w, h) = (picture.width, picture.height);
+                    let rgba = picture.read().ok_or("the GPU did not return the picture")?;
+                    std::fs::write(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
+                    Ok::<_, String>(path)
+                })
+                .await,
+            ),
+            None => None,
+        };
+        let _ = cx.update(|cx| {
+            saving.set(false);
+            match written {
+                Some(Ok(path)) => overlay::toast(cx, Toast::info(format!("Saved {}", path.display()))),
+                Some(Err(why)) => overlay::toast(cx, Toast::error(format!("The screenshot was not saved: {why}"))),
+                None => {}
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// Home's versions drawer for the open document, which needs a file to keep its versions in.
+pub fn versions(cx: &mut App) {
+    match document_path(cx) {
+        Some(path) => crate::home::show_versions(cx, path),
+        None => {
+            overlay::toast(cx, Toast::info("No versions yet. Save the document to be able to come back to this point."))
+        }
+    }
+}

@@ -208,6 +208,12 @@ impl Viewport {
         let edge = edge.map(|(_, _, p)| p);
         if let Some(arm) = self.arm() {
             let body = face.as_ref().or(edge.as_ref()).and_then(|p| p.body()).map(|b| Pick::Body { body: b.into() });
+            if (mods.shift || mods.ctrl) && self.mirror_keeps(arm) {
+                if let Some(body) = body {
+                    self.mirror_add(body, cx);
+                }
+                return;
+            }
             let pick = match arm.kind {
                 PickKind::Edge if arm.field == "axisRef" => edge.or(face),
                 PickKind::Edge => edge,

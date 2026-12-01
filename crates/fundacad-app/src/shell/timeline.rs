@@ -234,6 +234,16 @@ impl Shell {
         cx.notify();
     }
 
+    /// Edit > Suppress / Unsuppress on the History rows picked: all of them back on when every one is off.
+    pub(super) fn suppress_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.keys);
+        if self.source.is_none() || targets.is_empty() {
+            return;
+        }
+        let all_off = targets.iter().all(|id| crate::items::suppressed(&self.timeline.doc, id));
+        self.run(Act::Suppress(!all_off), targets, window, cx);
+    }
+
     pub(super) fn run(&mut self, act: Act, targets: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.timeline.menu = None;
         let doc = self.timeline.doc.clone();

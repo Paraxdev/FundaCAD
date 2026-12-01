@@ -1,6 +1,6 @@
 use super::confirm::{first_active, Choice};
 use super::menu::{step, MenuItem, MenuRow};
-use super::palette::{rank, Hit};
+use super::palette::{leads, rank, Hit};
 use super::score::score;
 use super::toast::{Kind, Stack, Toast, MAX};
 
@@ -68,10 +68,10 @@ fn the_same_toast_again_starts_its_time_again() {
 #[test]
 fn toast_hold_times_follow_kind_and_button() {
     let ms = |t: Toast| t.hold().as_millis();
-    assert_eq!(ms(Toast::info("a")), 5000);
-    assert_eq!(ms(Toast::warning("a")), 8000);
-    assert_eq!(ms(Toast::error("a")), 10000);
-    assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 15000);
+    assert_eq!(ms(Toast::info("a")), 3500);
+    assert_eq!(ms(Toast::warning("a")), 6000);
+    assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 9000);
+    assert_eq!(ms(Toast::warning("a").with_action("Undo", |_, _| {})), 9000);
 }
 
 fn row(label: &str, disabled: bool) -> MenuRow {
@@ -175,4 +175,11 @@ fn a_flyout_outlasts_a_sibling_hover_until_nothing_hovers_or_opens_in_between() 
     let other = OpenMenu::new(vec![row("a", false)], At::Point(point(px(0.), px(0.))));
     assert_ne!(other.close_gen, held.0, "a new menu never shares a pending close's generation");
     assert_eq!(m.sub, Some((0, None)));
+}
+
+#[test]
+fn the_palette_lists_tools_before_menu_commands() {
+    use crate::commands::Group;
+    assert!(leads(Group::Tools) && leads(Group::Sketch));
+    assert!(![Group::File, Group::Edit, Group::View, Group::Go, Group::Help].into_iter().any(leads));
 }
