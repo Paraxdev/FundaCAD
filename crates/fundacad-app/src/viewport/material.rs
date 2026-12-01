@@ -47,6 +47,7 @@ pub enum Field {
 }
 
 impl Field {
+    #[cfg(test)]
     pub const ALL: [Field; 4] = [Field::Metalness, Field::Roughness, Field::Emissive, Field::Clearcoat];
 
     pub fn key(self) -> &'static str {
