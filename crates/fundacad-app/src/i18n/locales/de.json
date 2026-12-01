@@ -1238,6 +1238,7 @@
   "mirror.clickToSet": "Zum Festlegen klicken",
   "mirror.count": "{n, plural, =0 {Nichts gewählt} one {# {what, select, body {Körper} other {Objekt}}} other {# {what, select, body {Körper} other {Objekte}}}}",
   "mirror.escCancel": "Esc bricht ab",
+  "mirror.activeBody": "Der aktive Körper",
   "mirror.nothingPicked": "Nichts gewählt",
   "mirror.panelHint": "Enter: nächste Liste, dann anwenden · Umschalt fügt zu den Objekten hinzu · Esc bricht ab",
   "mirror.panelLabel": "Auswahl spiegeln",

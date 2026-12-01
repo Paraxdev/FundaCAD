@@ -1238,6 +1238,7 @@
   "mirror.clickToSet": "点击以设置",
   "mirror.count": "{n, plural, =0 {未选择任何内容} other {{what, select, body {# 个实体} other {# 个对象}}}}",
   "mirror.escCancel": "按 Esc 取消",
+  "mirror.activeBody": "活动实体",
   "mirror.nothingPicked": "未选择任何内容",
   "mirror.panelHint": "Enter：下一个列表，然后应用 · Shift 添加到对象 · 按 Esc 取消",
   "mirror.panelLabel": "镜像所选内容",

@@ -24,8 +24,8 @@ impl Shell {
             .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).truncate().child(i18n::t("mirror.apply")))
             .child(text(t, FS_MICRO).flex_none().text_color(t.text_dim).child(count));
         let plane_rows: Vec<String> = m.plane.iter().cloned().collect();
-        let objects = self.mirror_list(t, false, &m.objects, !m.on_plane, cx);
-        let plane = self.mirror_list(t, true, &plane_rows, m.on_plane, cx);
+        let objects = self.mirror_list(t, false, &m.objects, !m.on_plane, m.active_body, cx);
+        let plane = self.mirror_list(t, true, &plane_rows, m.on_plane, false, cx);
         let planes = div().flex().gap(px(S_2)).children(BASE_PLANES.iter().map(|&p| {
             let on = m.base.as_deref() == Some(p);
             let id = ElementId::Name(format!("mirror3d-base:{p}").into());
@@ -114,20 +114,23 @@ impl Shell {
         pop_in("mirror3d-card-in", card).into_any_element()
     }
 
-    /// FundaCAD 1's PickList: a titled list of picked items, lit while it takes the next clicks.
+    /// FundaCAD 1's PickList: a titled list of picked items, lit while it takes the next clicks. An empty list of a
+    /// saved mirror says it mirrors the active body, as the engine reads a mirror naming no bodies.
     fn mirror_list(
         &self,
         t: &Theme,
         is_plane: bool,
         rows: &[String],
         active: bool,
+        active_body: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (key, label) = if is_plane { ("plane", "tool.mirror.plane") } else { ("objects", "tool.mirror.objects") };
-        let empty = match (active, is_plane) {
-            (true, false) => i18n::t("ui.pickList.clickToAdd"),
-            (true, true) => i18n::t("mirror.clickToSet"),
-            (false, _) => i18n::t("mirror.nothingPicked"),
+        let empty = match (active_body, active, is_plane) {
+            (true, _, _) => i18n::t("mirror.activeBody"),
+            (_, true, false) => i18n::t("ui.pickList.clickToAdd"),
+            (_, true, true) => i18n::t("mirror.clickToSet"),
+            (_, false, _) => i18n::t("mirror.nothingPicked"),
         };
         let has = !rows.is_empty();
         let clear_id = ElementId::Name(format!("mirror3d-clear:{key}").into());

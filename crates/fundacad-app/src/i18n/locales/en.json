@@ -1238,6 +1238,7 @@
   "mirror.clickToSet": "Click to set",
   "mirror.count": "{n, plural, =0 {Nothing picked} one {# {what, select, body {body} other {object}}} other {# {what, select, body {bodies} other {objects}}}}",
   "mirror.escCancel": "Esc to cancel",
+  "mirror.activeBody": "The active body",
   "mirror.nothingPicked": "Nothing picked",
   "mirror.panelHint": "Enter: next list, then apply · Shift adds to Objects · Esc cancels",
   "mirror.panelLabel": "Mirror selection",

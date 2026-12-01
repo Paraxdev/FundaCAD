@@ -1238,6 +1238,7 @@
   "mirror.clickToSet": "Cliquez pour définir",
   "mirror.count": "{n, plural, =0 {Rien de sélectionné} one {# {what, select, body {corps} other {objet}}} other {# {what, select, body {corps} other {objets}}}}",
   "mirror.escCancel": "Échap pour annuler",
+  "mirror.activeBody": "Le corps actif",
   "mirror.nothingPicked": "Rien de sélectionné",
   "mirror.panelHint": "Entrée : liste suivante, puis appliquer · Maj ajoute aux objets · Échap annule",
   "mirror.panelLabel": "Symétrie de la sélection",

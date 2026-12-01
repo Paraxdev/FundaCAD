@@ -1238,6 +1238,7 @@
   "mirror.clickToSet": "Haga clic para definir",
   "mirror.count": "{n, plural, =0 {Nada seleccionado} one {# {what, select, body {cuerpo} other {objeto}}} other {# {what, select, body {cuerpos} other {objetos}}}}",
   "mirror.escCancel": "Esc para cancelar",
+  "mirror.activeBody": "El cuerpo activo",
   "mirror.nothingPicked": "Nada seleccionado",
   "mirror.panelHint": "Intro: siguiente lista, luego aplicar · Mayús añade a los objetos · Esc cancela",
   "mirror.panelLabel": "Reflejar la selección",

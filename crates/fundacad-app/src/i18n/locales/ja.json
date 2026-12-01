@@ -1238,6 +1238,7 @@
   "mirror.clickToSet": "クリックして設定",
   "mirror.count": "{n, plural, =0 {何も選ばれていません} other {{what, select, body {# ボディ} other {# オブジェクト}}}}",
   "mirror.escCancel": "Esc で取り消し",
+  "mirror.activeBody": "アクティブなボディ",
   "mirror.nothingPicked": "何も選ばれていません",
   "mirror.panelHint": "Enter: 次のリスト、最後に適用 · Shift でオブジェクトに追加 · Esc で取り消し",
   "mirror.panelLabel": "選択をミラー",
