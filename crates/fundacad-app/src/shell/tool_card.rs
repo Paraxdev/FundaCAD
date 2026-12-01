@@ -90,7 +90,7 @@ fn plane_picks(id: &str, sel: &Selection, flat: impl Fn(&Pick) -> bool) -> Selec
     sel
 }
 
-fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
+pub(crate) fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
     if viewport.read(cx).sketching() {
         match tool.id {
             "extrude" => return viewport.update(cx, |v, cx| v.sketch_extrude(false, cx)),

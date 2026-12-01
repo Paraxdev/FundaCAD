@@ -249,6 +249,9 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
     if takes_plane(doc, id, target.field) {
         return Ok(plane_placed(doc, id, value));
     }
+    if let Some(k) = crate::plugins::features::kind(ty(doc, id)) {
+        (k.placed)(super::feature_mut(doc, id)?, target.field, &value);
+    }
     match target.kind {
         PickKind::Point => return value.get("point").cloned().ok_or_else(|| t("tool.build.clickFace")),
         PickKind::Area => {}
