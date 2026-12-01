@@ -529,6 +529,9 @@ impl ViewHook for Nodes {
     }
 
     fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        if !crate::plugins::on_now(super::ID) {
+            return false;
+        }
         let Some(run) = v.doc().and_then(|d| super::edit_run(d, id)) else { return false };
         let begun = v.begin_tool(run.title, run.label, run.feature, run.need, |_| Ok(()), cx);
         if let Err(why) = begun {
