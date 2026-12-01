@@ -1,0 +1,574 @@
+//! Sketch patterns, FundaCAD 1's sketch/pattern.ts and patternFlow.ts: a pattern is an editable definition in the
+//! sketch's `patterns`, entity patterns replicate the picked shapes, the presets lay out holes about a clicked centre.
+//! The engine expands them for the build (fundacad-geom features/sketch.rs), this expands them for the view.
+
+use std::collections::HashMap;
+
+use glam::DVec2;
+use serde_json::{json, Value};
+
+use super::{fresh_id, selection, Editor, Tool};
+use crate::i18n::{t, tr};
+
+pub const KINDS: &[&str] = &["patternRect", "patternCircular", "boltCircle", "hexHoles", "honeycomb", "gridHoles"];
+
+/// The patterns that replicate the selection, the rest place holes about a centre.
+pub fn replicates(kind: &str) -> bool {
+    matches!(kind, "patternRect" | "patternCircular")
+}
+
+pub fn label_key(kind: &str) -> &'static str {
+    match kind {
+        "patternRect" => "tool.rectPattern",
+        "patternCircular" => "tool.circularPattern",
+        "boltCircle" => "tool.boltCircle",
+        "hexHoles" => "tool.hexHoles",
+        "honeycomb" => "tool.honeycomb",
+        _ => "tool.gridHoles",
+    }
+}
+
+pub fn kind_of(action: &str) -> Option<&'static str> {
+    KINDS.iter().copied().find(|k| *k == action)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unit {
+    /// A whole number no less than this.
+    Count(f64),
+    Length,
+    Angle,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FieldDef {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub icon: Option<&'static str>,
+    pub unit: Unit,
+}
+
+const fn count(name: &'static str, label: &'static str, min: f64) -> FieldDef {
+    FieldDef { name, label, icon: None, unit: Unit::Count(min) }
+}
+
+const DIAMETER: FieldDef =
+    FieldDef { name: "diameter", label: "field.diameter", icon: Some("diameter"), unit: Unit::Length };
+
+const N: FieldDef = count("count", "sketch.pattern.count", 1.);
+const NX: FieldDef = count("countX", "sketch.pattern.countX", 1.);
+const NY: FieldDef = count("countY", "sketch.pattern.countY", 1.);
+const RINGS: FieldDef = count("rings", "sketch.pattern.rings", 0.);
+const ANGLE: FieldDef = FieldDef { name: "angle", label: "field.angle", icon: Some("angle"), unit: Unit::Angle };
+
+/// The popup's fields, patternFlow.ts patternDimDefs.
+pub fn fields(kind: &str) -> &'static [FieldDef] {
+    match kind {
+        "boltCircle" => &[N, DIAMETER],
+        "gridHoles" => &[NX, NY, DIAMETER],
+        "hexHoles" | "honeycomb" => &[RINGS, DIAMETER],
+        "patternCircular" => &[N, ANGLE],
+        _ => &[NX, NY],
+    }
+}
+
+/// A fresh pattern's values, patternFlow.ts defaultPattern.
+pub fn defaults(kind: &str, id: &str, c: DVec2, sources: &[String]) -> Value {
+    match kind {
+        "boltCircle" => json!({"id": id, "type": kind, "cx": c.x, "cy": c.y, "bcd": 40, "count": 6, "diameter": 6}),
+        "gridHoles" => json!({"id": id, "type": kind, "cx": c.x, "cy": c.y, "diameter": 6, "countX": 3, "countY": 3,
+            "spacingX": 12, "spacingY": 12}),
+        "hexHoles" => json!({"id": id, "type": kind, "cx": c.x, "cy": c.y, "diameter": 6, "spacing": 12, "rings": 2}),
+        "honeycomb" => json!({"id": id, "type": kind, "cx": c.x, "cy": c.y, "diameter": 12, "spacing": 13, "rings": 2}),
+        "patternCircular" => {
+            json!({"id": id, "type": kind, "sources": sources, "cx": c.x, "cy": c.y, "count": 6, "angle": 360})
+        }
+        _ => json!({"id": id, "type": "patternRect", "sources": sources, "countX": 3, "countY": 1, "spacingX": 15,
+            "spacingY": 15}),
+    }
+}
+
+/// A number or a parameter's name, resolved.
+pub fn num(v: Option<&Value>, params: &HashMap<String, f64>) -> Option<f64> {
+    match v? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => params.get(s).copied(),
+        _ => None,
+    }
+}
+
+fn r1(v: f64) -> f64 {
+    (v * 10.).round() / 10.
+}
+
+/// patternDrag.ts snapAngleDeg, 15° steps.
+pub fn snap_angle(deg: f64) -> f64 {
+    let v = (deg / 15.).round() * 15.;
+    if v == 0. {
+        0.
+    } else {
+        v
+    }
+}
+
+/// patternDrag.ts patternSweepDeg: the turn from the source to the cursor about the centre, kept growing past ±180
+/// from the last reading, snapped to 15° and to a full turn within 8°.
+pub fn sweep(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
+    let (s, q) = (src - c, p - c);
+    if s.length() <= 1e-6 || q.length() <= 1e-6 {
+        return None;
+    }
+    let mut raw = (q.y.atan2(q.x) - s.y.atan2(s.x)).to_degrees();
+    while raw > 180. {
+        raw -= 360.;
+    }
+    while raw <= -180. {
+        raw += 360.;
+    }
+    let v = prev.filter(|p| p.is_finite()).map_or(raw, |p| raw + 360. * ((p - raw) / 360.).round()).clamp(-360., 360.);
+    if 360. - v.abs() <= 8. {
+        return Some(360f64.copysign(v));
+    }
+    Some(((v / 15.).round() * 15.).clamp(-360., 360.))
+}
+
+/// Where a shape sits, its centre or anchor, patternFlow's sourcePoint.
+pub fn anchor(e: &Value, params: &HashMap<String, f64>) -> Option<DVec2> {
+    let n = |k: &str| num(e.get(k), params);
+    if let (Some(x), Some(y)) = (n("x"), n("y")) {
+        return Some(DVec2::new(x, y));
+    }
+    if let (Some(x1), Some(y1), Some(x2), Some(y2)) = (n("x1"), n("y1"), n("x2"), n("y2")) {
+        return Some(DVec2::new(x1 + x2, y1 + y2) / 2.);
+    }
+    let first = e.get("points").or_else(|| e.get("poles"))?.as_array()?.first()?;
+    Some(DVec2::new(num(first.get("x"), params)?, num(first.get("y"), params)?))
+}
+
+/// A copy of `e` with every coordinate resolved and run through `f`, its id `id`.
+fn mapped(e: &Value, id: &str, params: &HashMap<String, f64>, f: &dyn Fn(DVec2) -> DVec2) -> Value {
+    let mut out = e.clone();
+    out["id"] = json!(id);
+    for (kx, ky) in [("x", "y"), ("x1", "y1"), ("x2", "y2"), ("mx", "my")] {
+        if let (Some(x), Some(y)) = (num(e.get(kx), params), num(e.get(ky), params)) {
+            let q = f(DVec2::new(x, y));
+            out[kx] = json!(q.x);
+            out[ky] = json!(q.y);
+        }
+    }
+    for k in ["points", "poles"] {
+        if let Some(pts) = e.get(k).and_then(Value::as_array) {
+            let moved: Vec<Value> = pts
+                .iter()
+                .filter_map(|p| Some(f(DVec2::new(num(p.get("x"), params)?, num(p.get("y"), params)?))))
+                .map(|q| json!({"x": q.x, "y": q.y}))
+                .collect();
+            out[k] = json!(moved);
+        }
+    }
+    for k in ["width", "height", "radius", "sides", "angle"] {
+        if let Some(v) = num(e.get(k), params) {
+            out[k] = json!(v);
+        }
+    }
+    out
+}
+
+/// pattern.ts rotated: a rectangle becomes four lines.
+fn rotated(e: &Value, c: DVec2, deg: f64, id: &str, params: &HashMap<String, f64>) -> Vec<Value> {
+    let rot = DVec2::from_angle(deg.to_radians());
+    let f = |p: DVec2| c + rot.rotate(p - c);
+    if e.get("type").and_then(Value::as_str) == Some("rectangle") {
+        let n = |k: &str| num(e.get(k), params).unwrap_or(0.);
+        let (m, h) = (DVec2::new(n("x"), n("y")), DVec2::new(n("width"), n("height")) / 2.);
+        let own = DVec2::from_angle(n("angle").to_radians());
+        let corners =
+            [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(sx, sy)| f(m + own.rotate(h * DVec2::new(sx, sy))));
+        let cons = e.get("construction").cloned();
+        return (0..4)
+            .map(|i| {
+                let (a, b) = (corners[i], corners[(i + 1) % 4]);
+                let mut l =
+                    json!({"type": "line", "id": format!("{id}.{i}"), "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y});
+                if let Some(c) = &cons {
+                    l["construction"] = c.clone();
+                }
+                l
+            })
+            .collect();
+    }
+    let mut out = mapped(e, id, params, &f);
+    if matches!(e.get("type").and_then(Value::as_str), Some("polygon" | "text")) {
+        out["angle"] = json!(num(e.get("angle"), params).unwrap_or(0.) + deg);
+    }
+    vec![out]
+}
+
+/// pattern.ts hexagonLines: a pointy top hexagon as six lines.
+fn hexagon(c: DVec2, r: f64, id: &str) -> Vec<Value> {
+    let v: Vec<DVec2> = (0..6)
+        .map(|k| c + DVec2::from_angle(std::f64::consts::FRAC_PI_6 + k as f64 * std::f64::consts::FRAC_PI_3) * r)
+        .collect();
+    (0..6)
+        .map(|k| {
+            let (a, b) = (v[k], v[(k + 1) % 6]);
+            json!({"type": "line", "id": format!("{id}.{k}"), "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y})
+        })
+        .collect()
+}
+
+/// pattern.ts expandPattern: the derived shapes, ids `<pattern id>#<n>`, the sources themselves left out.
+pub fn expand(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) -> Vec<Value> {
+    let n = |k: &str| num(pat.get(k), params).unwrap_or(0.);
+    let pid = pat.get("id").and_then(Value::as_str).unwrap_or("pattern");
+    let mut k = 0;
+    let mut did = || {
+        k += 1;
+        format!("{pid}#{}", k - 1)
+    };
+    let sources: Vec<&Value> = pat
+        .get("sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|id| entities.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(id)))
+        .filter(|e| e.get("type").and_then(Value::as_str) != Some("projected"))
+        .collect();
+    let c = DVec2::new(n("cx"), n("cy"));
+    let hole = |id: String, p: DVec2, r: f64| json!({"type": "circle", "id": id, "x": p.x, "y": p.y, "radius": r});
+    let mut out = Vec::new();
+    match pat.get("type").and_then(Value::as_str).unwrap_or("") {
+        "patternRect" => {
+            let (cx, cy) = (n("countX").round().max(1.) as usize, n("countY").round().max(1.) as usize);
+            let rot = DVec2::from_angle(n("angle").to_radians());
+            for i in 0..cx {
+                for j in 0..cy {
+                    if i == 0 && j == 0 {
+                        continue;
+                    }
+                    let d = DVec2::new(i as f64 * n("spacingX"), j as f64 * n("spacingY"));
+                    let d = if n("angle") != 0. { rot.rotate(d) } else { d };
+                    for s in &sources {
+                        out.push(mapped(s, &did(), params, &|p| p + d));
+                    }
+                }
+            }
+        }
+        "patternCircular" => {
+            let count = n("count").round().max(1.);
+            let total = n("angle");
+            let full = total != 0. && (total.abs() - 360.).abs() < 1e-6;
+            let step = if full { total / count } else { total / (count - 1.).max(1.) };
+            for i in 1..count as usize {
+                for s in &sources {
+                    out.extend(rotated(s, c, i as f64 * step, &did(), params));
+                }
+            }
+        }
+        "boltCircle" => {
+            let count = n("count").round().max(1.) as usize;
+            for i in 0..count {
+                let a = i as f64 / count as f64 * std::f64::consts::TAU;
+                out.push(hole(did(), c + DVec2::from_angle(a) * n("bcd") / 2., n("diameter") / 2.));
+            }
+        }
+        "gridHoles" => {
+            let (nx, ny) = (n("countX").round().max(1.), n("countY").round().max(1.));
+            for i in 0..nx as usize {
+                for j in 0..ny as usize {
+                    let o = DVec2::new(
+                        (i as f64 - (nx - 1.) / 2.) * n("spacingX"),
+                        (j as f64 - (ny - 1.) / 2.) * n("spacingY"),
+                    );
+                    out.push(hole(did(), c + o, n("diameter") / 2.));
+                }
+            }
+        }
+        ty @ ("hexHoles" | "honeycomb") => {
+            let rings = n("rings").round().max(0.) as i64;
+            let (s, r) = (n("spacing"), n("diameter") / 2.);
+            let h = s * 3f64.sqrt() / 2.;
+            for q in -rings..=rings {
+                for rr in (-rings).max(-q - rings)..=rings.min(-q + rings) {
+                    let p = c + DVec2::new(s * (q as f64 + rr as f64 / 2.), h * rr as f64);
+                    if ty == "honeycomb" {
+                        out.extend(hexagon(p, r, &did()));
+                    } else {
+                        out.push(hole(did(), p, r));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Where a pattern's badge sits, glyphs.ts patternGlyphs: its first source for a rectangular one, else its centre.
+pub fn badge(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) -> Option<(DVec2, &'static str)> {
+    let ty = pat.get("type").and_then(Value::as_str)?;
+    let icon = if matches!(ty, "patternCircular" | "boltCircle") { "patternCircular" } else { "patternRect" };
+    let at =
+        if ty == "patternRect" {
+            pat.get("sources")?.as_array()?.iter().filter_map(Value::as_str).find_map(|id| {
+                anchor(entities.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(id))?, params)
+            })?
+        } else {
+            DVec2::new(num(pat.get("cx"), params)?, num(pat.get("cy"), params)?)
+        };
+    Some((at, icon))
+}
+
+/// A pattern being placed or edited.
+#[derive(Clone, Debug)]
+pub struct Pending {
+    pub pat: Value,
+    /// The first click, what the cursor's offset is measured from.
+    pub centre: DVec2,
+    /// When editing, the pattern as it was, Esc puts it back.
+    pub original: Option<Value>,
+    /// The circular sweep's last reading.
+    pub sweep: Option<f64>,
+    /// Fields typed in, the cursor leaves them alone.
+    pub typed: Vec<String>,
+}
+
+impl Pending {
+    pub fn kind(&self) -> &str {
+        self.pat.get("type").and_then(Value::as_str).unwrap_or("patternRect")
+    }
+
+    pub fn label(&self) -> String {
+        tr!("step.label.add", step = t(label_key(self.kind())))
+    }
+
+    pub fn id(&self) -> &str {
+        self.pat.get("id").and_then(Value::as_str).unwrap_or("")
+    }
+
+    pub fn value(&self, name: &str) -> Option<f64> {
+        self.pat.get(name).and_then(Value::as_f64)
+    }
+
+    /// patternFlow.ts move: the cursor's offset from the centre sizes the spatial value.
+    pub fn follow(&mut self, p: DVec2, source: Option<DVec2>) {
+        let d = p - self.centre;
+        let r = d.length();
+        let kind = self.kind().to_string();
+        let pat = &mut self.pat;
+        match kind.as_str() {
+            "boltCircle" if r > 1. => pat["bcd"] = json!(r1(2. * r)),
+            "gridHoles" if r > 1. => {
+                pat["spacingX"] = json!(r1(r / 1.5));
+                pat["spacingY"] = json!(r1(r / 1.5));
+            }
+            "hexHoles" | "honeycomb" if r > 1. => pat["spacing"] = json!(r1(r / 2.)),
+            "patternRect" if pat["countY"].as_f64() == Some(1.) => {
+                if r > 1. {
+                    pat["spacingX"] = json!(r1(r));
+                    pat["angle"] = json!(snap_angle(d.y.atan2(d.x).to_degrees()));
+                }
+            }
+            "patternRect" => {
+                if d.x.abs() > 1. {
+                    pat["spacingX"] = json!(r1(d.x));
+                }
+                if d.y.abs() > 1. {
+                    pat["spacingY"] = json!(r1(d.y));
+                }
+            }
+            "patternCircular" if !self.typed.iter().any(|t| t == "angle") => {
+                if let Some(a) = source.and_then(|s| sweep(self.centre, s, p, self.sweep)) {
+                    self.sweep = Some(a);
+                    pat["angle"] = json!(a);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A typed field, a count rounded and held at its floor, a diameter kept positive.
+    pub fn set(&mut self, name: &str, v: f64) -> bool {
+        let Some(def) = fields(self.kind()).iter().find(|f| f.name == name) else { return false };
+        let v = match def.unit {
+            Unit::Count(min) => v.round().max(min),
+            Unit::Length if v <= 0. => return false,
+            _ => v,
+        };
+        if !v.is_finite() {
+            return false;
+        }
+        self.pat[name] = json!(v);
+        if !self.typed.iter().any(|t| t == name) {
+            self.typed.push(name.to_string());
+        }
+        true
+    }
+}
+
+impl Editor {
+    pub fn pattern_kind(&self) -> Option<&'static str> {
+        match self.tool {
+            Tool::Pattern(k) => Some(k),
+            _ => None,
+        }
+    }
+
+    fn pattern_source_point(&self, sources: &[String]) -> Option<DVec2> {
+        sources.iter().find_map(|id| anchor(self.entities.iter().find(|e| e["id"] == id.as_str())?, &self.params))
+    }
+
+    fn pattern_sources(p: &Value) -> Vec<String> {
+        p.get("sources")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect()
+    }
+
+    /// Arming Circular Pattern with shapes picked starts it at once about their centre, patternFlow.ts begin.
+    pub fn pattern_begin(&mut self) {
+        let Some(kind) = self.pattern_kind() else { return };
+        if self.pattern.is_some() || kind != "patternCircular" {
+            return;
+        }
+        let ids = self.selected_bases();
+        let pts: Vec<DVec2> = ids.iter().filter_map(|id| self.pattern_source_point(std::slice::from_ref(id))).collect();
+        if pts.is_empty() {
+            return;
+        }
+        let c = pts.iter().sum::<DVec2>() / pts.len() as f64;
+        self.pattern_start(kind, c);
+    }
+
+    fn pattern_start(&mut self, kind: &str, c: DVec2) {
+        let mut taken = self.taken();
+        let pids: Vec<String> = self.patterns.iter().filter_map(|p| p["id"].as_str().map(String::from)).collect();
+        taken.extend(pids.iter().map(String::as_str));
+        let id = fresh_id("pattern", &taken);
+        let pat = defaults(kind, &id, c, &self.selected_bases());
+        self.pattern = Some(Pending { pat, centre: c, original: None, sweep: None, typed: Vec::new() });
+    }
+
+    /// A click with a pattern tool: picks shapes for an entity pattern, places the pattern, then commits it.
+    pub fn pattern_click(&mut self, raw: DVec2, at: DVec2, tol: f64) -> Option<String> {
+        let kind = self.pattern_kind()?;
+        if self.pattern.is_some() {
+            return self.pattern_commit();
+        }
+        if replicates(kind) {
+            if let Some(hit) = self.nearest(raw, tol) {
+                let base = selection::base(&hit).to_string();
+                if !self.is_projected(&base) {
+                    match self.selected.iter().position(|s| selection::base(s) == base) {
+                        Some(i) => drop(self.selected.remove(i)),
+                        None => self.selected.push(base),
+                    }
+                }
+                return None;
+            }
+            if self.selected.is_empty() {
+                return None;
+            }
+        }
+        self.pattern_start(kind, at);
+        None
+    }
+
+    fn is_projected(&self, id: &str) -> bool {
+        self.entities.iter().any(|e| e["id"] == id && e["type"] == "projected")
+    }
+
+    pub fn pattern_follow(&mut self, p: DVec2) {
+        let src =
+            self.pattern.as_ref().map(|q| Self::pattern_sources(&q.pat)).and_then(|s| self.pattern_source_point(&s));
+        if let Some(q) = &mut self.pattern {
+            q.follow(p, src);
+        }
+    }
+
+    /// The pending pattern into the sketch, one undo step, and back to Select as FC1's one pattern per invocation.
+    pub fn pattern_commit(&mut self) -> Option<String> {
+        let q = self.pattern.take()?;
+        let label = q.label();
+        self.patterns.push(q.pat);
+        self.selected.clear();
+        self.set_tool(Tool::Select);
+        Some(label)
+    }
+
+    /// Esc while a pattern is pending: an edit goes back as it was, a fresh one stays at its current values. None when
+    /// nothing was pending.
+    pub fn pattern_escape(&mut self) -> Option<Option<String>> {
+        let q = self.pattern.as_ref()?;
+        if let Some(original) = q.original.clone() {
+            self.pattern = None;
+            self.patterns.push(original);
+            self.set_tool(Tool::Select);
+            return Some(None);
+        }
+        Some(self.pattern_commit())
+    }
+
+    /// Delete while a pattern is pending removes it.
+    pub fn pattern_delete(&mut self) -> Option<String> {
+        let q = self.pattern.take()?;
+        self.set_tool(Tool::Select);
+        let label = tr!("step.label.delete", n = 1, step = t(label_key(q.kind())));
+        q.original.map(|_| label)
+    }
+
+    /// Reopens pattern `id` with its values, as a click on its badge does.
+    pub fn pattern_edit(&mut self, id: &str) {
+        let Some(i) = self.patterns.iter().position(|p| p["id"] == id) else { return };
+        let pat = self.patterns.remove(i);
+        let Some(kind) = pat["type"].as_str().and_then(kind_of) else {
+            self.patterns.insert(i, pat);
+            return;
+        };
+        self.set_tool(Tool::Pattern(kind));
+        let n = |k: &str| num(pat.get(k), &self.params).unwrap_or(0.);
+        let centre = DVec2::new(n("cx"), n("cy"));
+        self.pattern = Some(Pending { pat: pat.clone(), centre, original: Some(pat), sweep: None, typed: Vec::new() });
+    }
+
+    /// Every pattern's derived shapes, the pending one included, for the view.
+    pub fn derived(&self) -> Vec<Value> {
+        self.patterns
+            .iter()
+            .chain(self.pattern.as_ref().map(|q| &q.pat))
+            .flat_map(|p| expand(p, &self.entities, &self.params))
+            .collect()
+    }
+
+    /// The pattern badges, a pattern's id and icon at its spot.
+    pub fn pattern_badges(&self) -> Vec<(String, DVec2, &'static str)> {
+        self.patterns
+            .iter()
+            .filter_map(|p| {
+                let (at, icon) = badge(p, &self.entities, &self.params)?;
+                Some((p["id"].as_str()?.to_string(), at, icon))
+            })
+            .collect()
+    }
+
+    /// The pattern tools' prompt, which words itself as shapes are picked, sketchMode.ts patternPickPrompt.
+    pub fn pattern_prompt(&self) -> Option<String> {
+        let kind = self.pattern_kind()?;
+        Some(match &self.pattern {
+            Some(q) if q.original.is_some() => t("sketch.pattern.edit"),
+            Some(_) if kind == "patternCircular" => t("sketch.pattern.sweep"),
+            _ if !replicates(kind) => self.tool.prompt(),
+            _ if self.selected.is_empty() => t("sketch.pattern.pick"),
+            _ if kind == "patternCircular" => tr!("sketch.pattern.pickedCentre", n = self.selected.len()),
+            _ => tr!("sketch.pattern.picked", n = self.selected.len()),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "pattern_tests.rs"]
+mod tests;
