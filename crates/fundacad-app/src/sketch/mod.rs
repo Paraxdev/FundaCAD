@@ -542,7 +542,7 @@ impl Editor {
             self.offset_follow(raw);
         }
         if let Some(p) = self.cursor.as_ref().map(|c| c.p).filter(|_| self.pattern.is_some()) {
-            self.pattern_follow(p);
+            self.pattern_follow(p, pattern::CENTRE_GRAB_PX / px_per_mm);
         }
     }
 
