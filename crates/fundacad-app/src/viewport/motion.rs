@@ -216,6 +216,10 @@ pub struct Motion {
     zooms: Vec<zoom::Channel>,
     /// While an orbit eases, the pivot and how far the target still is off the arc about it.
     pivot: Option<(glam::Vec3, glam::Vec3)>,
+    /// The pose a held orbit's next frame turns from, set when a view step turned the view under it.
+    resume: Option<Camera>,
+    /// A drag pan's grabbed point, the cursor pixel it is pulled to and the view's size.
+    pan: Option<(Vec3, glam::Vec2, glam::Vec2)>,
     last: Option<Instant>,
     /// Frames drawn in the current motion and their intervals, for the frame time log.
     frames: Vec<f32>,
@@ -245,6 +249,8 @@ impl Motion {
             self.springs = Default::default();
             self.pivot = None;
             self.zooms.clear();
+            self.resume = None;
+            self.pan = None;
         }
     }
 
@@ -280,6 +286,9 @@ impl Motion {
                     *pivot = ch.anchor + (*pivot - ch.anchor) * f;
                     *off *= f;
                 }
+                if let Some(r) = &mut self.resume {
+                    zoom::scale_about(r, ch.anchor, f);
+                }
             }
             if got != want {
                 ch.stop_at(got, want);
@@ -293,6 +302,8 @@ impl Motion {
         self.adopt(cam);
         self.flight = None;
         self.pivot = None;
+        self.resume = None;
+        self.pan = None;
         self.shown = Some(cam.clone());
         self.goal.get_or_insert_with(|| cam.clone())
     }
@@ -300,50 +311,89 @@ impl Motion {
     /// An orbit about `pivot`, eased in angle with the target on the arc about the pivot, so the pivot holds its
     /// pixel on every frame and not only at the end.
     pub fn orbit_about(&mut self, cam: &Camera, pivot: glam::Vec3, delta: glam::Vec2, height: f32) {
+        self.adopt(cam);
+        let resume = self.resume.take();
+        if let Some(r) = &resume {
+            self.goal.get_or_insert_with(|| r.clone());
+        }
+        let base = resume.clone().unwrap_or_else(|| cam.clone());
         let goal = self.goal(cam);
         goal.orbit_about(pivot, delta, height);
-        let off = cam.target - goal.target_turned(pivot, cam.yaw, cam.pitch);
+        let off = base.target - goal.target_turned(pivot, base.yaw, base.pitch);
         self.pivot = Some((pivot, off));
+        self.resume = resume;
     }
 
-    /// Drops a flight and any eased gesture and takes `cam`, written directly, as the pose on screen. A wheel zoom
-    /// still easing goes on about its anchor, as FundaCAD 1's takeInput leaves its zoom channels running.
-    pub fn stop(&mut self, cam: &Camera) {
-        self.goal = None;
-        self.flight = None;
-        self.springs = Default::default();
-        self.pivot = None;
-        self.shown = Some(cam.clone());
+    /// A drag pan pulling `grab` onto the `cursor` pixel of a view `size` big, eased.
+    pub fn pan_to(&mut self, cam: &Camera, grab: Vec3, cursor: glam::Vec2, size: glam::Vec2) {
+        self.goal(cam).pan_to(grab, cursor, size);
+        self.pan = Some((grab, cursor, size));
     }
 
-    /// A view step turned the camera from `from` to `to` at once. As FundaCAD 1's takeInput, a flight and an orbit stop
-    /// and a wheel zoom eases on, and a pan still easing goes on across the screen as it was: what it had left to
-    /// travel and its speed, in the camera's own right, up and back, carry onto the turned camera.
-    pub fn turned(&mut self, from: &Camera, to: &Camera) {
-        let pan = self.goal.as_ref().filter(|_| self.pivot.is_none() && self.flight.is_none()).map(|goal| {
-            let (a, b) = (basis(from), basis(to));
-            let carry = |v: Vec3| b[0] * v.dot(a[0]) + b[1] * v.dot(a[1]) + b[2] * v.dot(a[2]);
-            let mut next = to.clone();
-            next.target = to.target + carry(goal.target - from.target);
-            next.distance = to.distance * goal.distance / from.distance.max(MIN_DISTANCE);
-            let s = &self.springs;
-            let v = carry(Vec3::new(s[3].v, s[4].v, s[5].v));
-            let mut springs = [Spring::default(); 6];
-            springs[2] = s[2];
-            (springs[3].v, springs[4].v, springs[5].v) = (v.x, v.y, v.z);
-            (next, springs)
-        });
-        self.stop(to);
-        if let Some((goal, springs)) = pan {
-            self.goal = Some(goal);
-            self.springs = springs;
+    /// The orbit drag was let go: a step's turn under it stays unless the orbit eases or coasts on, as FundaCAD 1
+    /// drops a settled orbit channel once nothing holds it.
+    pub fn let_go(&mut self) {
+        if self.pivot.is_none() {
+            self.resume = None;
         }
+    }
+
+    /// A view step turned the camera from `from` to `to` at once, as FundaCAD 1's orbitBy after its takeInput: a
+    /// flight stops, a wheel zoom eases on and an orbit easing after its release stops where it is. An orbit drag
+    /// still held, `held` its pivot, is left alone, so its next frame turns the view back to the drag's angles about
+    /// that pivot as FundaCAD 1's absolute orbit channel does. A drag pan goes on pulling its grabbed point onto the
+    /// cursor pixel from the turned view, its speed kept in pixels.
+    pub fn turned(&mut self, from: &Camera, to: &Camera, held: Option<Vec3>) {
+        self.adopt(from);
+        self.flight = None;
+        if let Some(pivot) = held {
+            let was = self.resume.take().unwrap_or_else(|| from.clone());
+            let base = Camera { target: to.target_turned(pivot, was.yaw, was.pitch), distance: to.distance, ..was };
+            if let (Some(goal), Some(_)) = (&mut self.goal, self.pivot) {
+                let moved = Camera { target: base.target - was.target, ..base.clone() };
+                goal.target += moved.target_turned(Vec3::ZERO, goal.yaw, goal.pitch);
+            }
+            self.resume = Some(base);
+        } else if self.pivot.take().is_some() {
+            self.goal = None;
+            self.springs = Default::default();
+        }
+        if self.pivot.is_none() {
+            if let Some(goal) = self.goal.take() {
+                let (a, b) = (basis(from), basis(to));
+                let s = self.springs;
+                let v = Vec3::new(s[3].v, s[4].v, s[5].v);
+                let mut next = to.clone();
+                next.distance = to.distance * goal.distance / from.distance.max(MIN_DISTANCE);
+                let v = match self.pan {
+                    Some((grab, cursor, size)) => {
+                        next.pan_to(grab, cursor, size);
+                        let k = to.pan_depth(grab) / from.pan_depth(grab);
+                        let k = if k.is_finite() && k > 0.0 { k } else { 0.0 };
+                        (b[0] * v.dot(a[0]) + b[1] * v.dot(a[1])) * k
+                    }
+                    // A touchpad pan holds no grabbed point, what it had left to travel carries across the screen.
+                    None => {
+                        let carry = |v: Vec3| b[0] * v.dot(a[0]) + b[1] * v.dot(a[1]) + b[2] * v.dot(a[2]);
+                        next.target = to.target + carry(goal.target - from.target);
+                        carry(v)
+                    }
+                };
+                let mut springs = [Spring::default(); 6];
+                springs[2] = s[2];
+                (springs[3].v, springs[4].v, springs[5].v) = (v.x, v.y, v.z);
+                self.goal = Some(next);
+                self.springs = springs;
+            }
+        }
+        self.shown = Some(to.clone());
     }
 
     /// Stops an orbit still easing or coasting where the view is now, as FundaCAD 1's beginOrbit drops the last
     /// orbit channel.
     pub fn halt_orbit(&mut self, cam: &Camera) {
         self.adopt(cam);
+        self.resume = None;
         if self.pivot.take().is_some() {
             self.goal = None;
             self.springs = Default::default();
@@ -381,6 +431,8 @@ impl Motion {
         self.springs = Default::default();
         self.pivot = None;
         self.zooms.clear();
+        self.resume = None;
+        self.pan = None;
         if dur > 0.0 {
             self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur, hard });
         } else {
@@ -393,11 +445,17 @@ impl Motion {
     /// Advances one frame, true while there is more to show. Reduced motion takes a gesture's goal at once.
     pub fn step(&mut self, cam: &mut Camera, now: Instant, reduce: bool) -> bool {
         self.adopt(cam);
+        if self.goal.is_some() && self.pivot.is_some() {
+            if let Some(r) = self.resume.take() {
+                *cam = r;
+            }
+        }
         if reduce && self.flight.is_none() {
             if let Some(goal) = self.goal.take() {
                 *cam = goal;
                 self.springs = Default::default();
                 self.pivot = None;
+                self.pan = None;
                 self.shown = Some(cam.clone());
             }
         }
@@ -456,6 +514,7 @@ impl Motion {
                 *cam = goal.clone();
                 self.goal = None;
                 self.pivot = None;
+                self.pan = None;
             }
         }
         if self.flight.is_none() && !self.zooms.is_empty() {

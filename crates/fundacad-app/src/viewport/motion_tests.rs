@@ -196,8 +196,9 @@ fn a_view_step_drops_a_flight_and_an_orbit_but_a_wheel_zoom_eases_on() {
     let mut m = Motion::default();
     m.zoom(&cam, glam::Vec3::ZERO, 0.4, |_| false);
     m.orbit_about(&cam, glam::Vec3::new(3.0, 0.0, 0.0), glam::Vec2::new(80.0, 0.0), 700.0);
-    cam.yaw += 0.3;
-    m.stop(&cam);
+    let to = Camera { yaw: cam.yaw + 0.3, ..cam.clone() };
+    m.turned(&cam, &to, None);
+    cam = to;
     assert!(!m.orbiting() && m.heading().is_none());
     assert!(m.moving(), "the zoom goes on");
     let (before, yaw) = (cam.distance, cam.yaw);
