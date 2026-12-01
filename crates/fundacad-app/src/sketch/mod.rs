@@ -11,6 +11,7 @@ pub mod escape;
 pub mod glyphs;
 pub mod grid;
 pub mod links;
+pub mod loose;
 pub mod menu;
 pub mod modify;
 pub mod palette;

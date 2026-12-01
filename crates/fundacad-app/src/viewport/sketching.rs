@@ -26,6 +26,10 @@ const AID: u32 = 0x8fa4bd;
 const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
 const ACCENT: u32 = 0x4bf9bc;
+/// FundaCAD 1's loose end dots, overlay.ts LOOSE_OPEN_COLOR and LOOSE_UNTIED_COLOR, POINT_DOT_PX + 2 across.
+const LOOSE_OPEN: u32 = 0xe5484d;
+const LOOSE_UNTIED: u32 = 0xf5a524;
+const LOOSE_DOT: f32 = 11.;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
@@ -575,6 +579,33 @@ impl Viewport {
         cx.notify();
     }
 
+    /// FundaCAD 1's Tie Loose Ends at the snap's reach, or `wide` once the person closed a gap from its toast.
+    pub fn tie_loose_ends(&mut self, wide: Option<f64>, cx: &mut Context<Self>) {
+        if self.sketch.is_none() {
+            self.say(i18n::t("sketch.looseEnds.needSketch"), cx);
+            return;
+        }
+        let snap = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let mut offer = None;
+        self.sketch_do(cx, |e| {
+            let (label, gap) = e.tie_loose_ends(snap, wide);
+            offer = gap;
+            label
+        });
+        let Some(gap) = offer else { return };
+        let me = cx.entity().downgrade();
+        let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::two_digits(gap.gap_mm));
+        let toast = crate::overlay::Toast::info(ask).with_action(i18n::t("sketch.mode.closeGap"), move |_, cx| {
+            me.update(cx, |v, cx| {
+                if v.sketch.is_some() {
+                    v.tie_loose_ends(Some(gap.reach), cx);
+                }
+            })
+            .ok();
+        });
+        crate::overlay::toast(cx, toast);
+    }
+
     pub fn sketch_mirror(&self) -> Option<crate::sketch::tools::MirrorView> {
         self.sketch.as_ref()?.mirror_view()
     }
@@ -971,7 +1002,7 @@ impl Viewport {
         };
         for x in &e.solved.entities {
             let id = x.id();
-            if let Some(pts) = closed_or_path(x) {
+            if let Some(pts) = crate::sketch::loose::polyline(x) {
                 line(&pts, &plane, 2.0, rgb(color_of(id)).into(), e.is_construction(id), window);
             }
             if let fundacad_sketch::Entity::Point { x, y, .. } = x {
@@ -983,6 +1014,14 @@ impl Viewport {
         for (id, mut pts) in e.polygons() {
             pts.push(pts[0]);
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
+        }
+        let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
+        let open = loose.open.iter().map(|o| (o.at, LOOSE_OPEN));
+        for (at, color) in open.chain(loose.untied.iter().map(|u| (u.end.at, LOOSE_UNTIED))) {
+            if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
+                let dot = size(px(LOOSE_DOT), px(LOOSE_DOT));
+                window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), rgb(color)).corner_radii(px(LOOSE_DOT / 2.)));
+            }
         }
         for p in self.placed_dims() {
             for (a, b) in p.lines {
@@ -1028,22 +1067,6 @@ impl Viewport {
     }
 }
 
-fn closed_or_path(x: &fundacad_sketch::Entity) -> Option<Vec<DVec2>> {
-    crate::sketch::regions::outline(x)
-        .map(|mut o| {
-            o.push(o[0]);
-            o
-        })
-        .or_else(|| crate::sketch::regions::path(x))
-        .or_else(|| match x {
-            fundacad_sketch::Entity::Spline { points, .. } => Some(crate::sketch::draw::spline_polyline(
-                &points.iter().map(|p| DVec2::new(p.x, p.y)).collect::<Vec<_>>(),
-            )),
-            fundacad_sketch::Entity::Bspline { .. } => crate::sketch::curves::pick_path(x),
-            _ => None,
-        })
-}
-
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
     if pv["type"] == "slot" {
         let mut pts = crate::sketch::polygon_points(&pv, params)?;
@@ -1058,7 +1081,7 @@ fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>
         return Some((0..=n).map(|k| c + DVec2::from_angle(a.to_radians() + k as f64 / n as f64 * tau) * r).collect());
     }
     pv["id"] = json!("_preview");
-    closed_or_path(crate::sketch::solve::resolve(&[pv], params).first()?)
+    crate::sketch::loose::polyline(crate::sketch::solve::resolve(&[pv], params).first()?)
 }
 
 /// The sketch commands, in the Sketch group.
@@ -1073,6 +1096,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("sketch-yz", Label::With("sketch.command.on", &[("plane", "YZ")]), |v, cx| v.new_sketch(json!("YZ"), cx), cx);
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
+    on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
     on("sketch-extrude", Label::Key("sketch.command.finishExtrude"), |v, cx| v.sketch_extrude(false, cx), cx);
     on("sketch-revolve", Label::Key("sketch.command.finishRevolve"), |v, cx| v.sketch_extrude(true, cx), cx);
     let tools = [
