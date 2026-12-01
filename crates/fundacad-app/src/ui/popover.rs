@@ -1,0 +1,100 @@
+//! FC1 components/ui/Popover.vue: `.float-popover` and `.float-popover.select-pop` in _float.scss with the
+//! _glass.scss finish and its `glass-in` entrance.
+
+use gpui::*;
+
+use super::look::*;
+use super::tokens::*;
+use crate::theme::{ActiveTheme, Theme};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Plain,
+    /// `.select-pop`, the list under a Select.
+    Select,
+}
+
+pub fn look(t: &Theme, kind: Kind) -> Look {
+    let mut l = Look::new(t);
+    l.bg = glass_solid(t);
+    l.edge = t.float_line();
+    l.edge_w = BORDER;
+    l.radius = FLOAT_RADIUS;
+    l.squircle = true;
+    l.shadow = glass_inset();
+    l.shadow.extend(t.float_shadow.iter().cloned());
+    match kind {
+        Kind::Plain => {
+            l.pad = Pad::yx(S_3, S_3);
+            l.min_w = Some(POPOVER_MIN_W);
+        }
+        Kind::Select => {
+            l.pad = Pad::yx(S_1_5, S_1_5);
+            l.min_w = Some(SELECT_POP_MIN_W);
+        }
+    }
+    l
+}
+
+/// `<Popover :anchor side align kind :min-width>`. With `at` it floats at that window point over everything,
+/// without it draws in place.
+#[derive(IntoElement)]
+pub struct Popover {
+    id: ElementId,
+    kind: Kind,
+    at: Option<Point<Pixels>>,
+    min_w: Option<f32>,
+    children: Vec<AnyElement>,
+}
+
+impl Popover {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Popover { id: id.into(), kind: Kind::Plain, at: None, min_w: None, children: vec![] }
+    }
+    pub fn kind(mut self, k: Kind) -> Self {
+        self.kind = k;
+        self
+    }
+    pub fn at(mut self, p: Point<Pixels>) -> Self {
+        self.at = Some(p);
+        self
+    }
+    /// `minWidth`, a Select passes its trigger's width.
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.min_w = Some(w);
+        self
+    }
+}
+
+impl ParentElement for Popover {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for Popover {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let mut l = look(&t, self.kind);
+        if let Some(w) = self.min_w {
+            l.min_w = Some(l.min_w.unwrap_or(0.).max(w));
+        }
+        let card = l
+            .apply(div().id(self.id.clone()))
+            .relative()
+            .flex()
+            .flex_col()
+            .occlude()
+            .overflow_y_scroll()
+            .children(self.children)
+            .child(super::frost(FLOAT_RADIUS, BORDER));
+        let card = crate::motion::glass_in(self.id, card);
+        match self.at {
+            Some(p) => deferred(anchored().position(p).snap_to_window_with_margin(px(S_2)).child(card))
+                .with_priority(Z_POPOVER)
+                .into_any_element(),
+            None => card.into_any_element(),
+        }
+    }
+}
