@@ -2825,7 +2825,7 @@
   "sketch.pattern.edit": "Drag or type to change · click to commit · Delete removes · Esc",
   "sketch.pattern.editTip": "Edit pattern",
   "sketch.pattern.rings": "Rings",
-  "sketch.pattern.sweep": "Drag the centre dot to move it · move to sweep · click to commit · Esc",
+  "sketch.pattern.sweep": "Drag the centre dot or the handles · click to commit · Esc",
   "sketch.pickPlane": "click a flat face or an origin plane to sketch on, Esc cancels",
   "sketch.point.notNumber": "Not a number",
   "sketch.point.notNumberText": "\"{text}\" is not a number",
@@ -4036,5 +4036,18 @@
   "plugins.sandbox.package": "Runs in a sandbox, it can only do what is listed.",
   "plugins.needsHost": "Its window side needs the plugin host, which this build does not have yet.",
   "plugins.grant.secrets.can": "Keep its keys in your system keychain",
-  "prefs.mouseKeys.title": "Mouse and keys"
+  "prefs.mouseKeys.title": "Mouse and keys",
+  "sketch.pattern.spread": "Spread evenly",
+  "sketch.pattern.keepStep": "Keep step",
+  "sketch.pattern.flip": "Flip direction",
+  "sketch.pattern.full": "Full circle",
+  "sketch.pattern.half": "Half circle",
+  "sketch.pattern.quarter": "Quarter circle",
+  "sketch.pattern.countTip": "Scroll, drag or type",
+  "sketch.pattern.sweepTip": "Sweep, drag the handle",
+  "sketch.pattern.spacing": "Spacing",
+  "sketch.pattern.sweepTitle": "Sweep",
+  "sketch.pattern.arrows": "Drag the arrows or the chips · click to commit · Esc",
+  "sketch.pattern.copies": "Copies",
+  "sketch.pattern.flipSweep": "Reverse the sweep"
 }

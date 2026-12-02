@@ -554,7 +554,9 @@ impl Editor {
                 .flatten();
             self.offset_follow(raw);
         }
-        if let Some(p) = self.cursor.as_ref().map(|c| c.p).filter(|_| self.pattern.is_some()) {
+        // A held gizmo handle follows the pointer itself, a snap to the copies it moves would make it jump.
+        let held = self.pattern.as_ref().is_some_and(|q| q.grip.is_some());
+        if let Some(p) = self.cursor.as_ref().map(|c| if held { raw } else { c.p }).filter(|_| self.pattern.is_some()) {
             self.pattern_follow(p, pattern::CENTRE_GRAB_PX / px_per_mm);
         }
     }

@@ -8,7 +8,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use super::Viewport;
 use crate::i18n;
 use crate::shell::value_popup::{self, Field, ValuePopup};
-use crate::sketch::pattern::{fields, Unit};
+use crate::sketch::pattern::{fields, replicates, Unit};
 
 /// A value as the field shows it, whole numbers without a point.
 pub fn field_text(v: f64) -> String {
@@ -26,6 +26,7 @@ impl Viewport {
         let Some(q) = self.sketch.as_ref().and_then(|e| e.pattern.clone()) else {
             if self.sketch_ui.pattern_fields.take().is_some() {
                 self.sketch_ui.pattern_subs.clear();
+                (self.sketch_ui.pattern_menu, self.sketch_ui.pattern_scrub) = (None, None);
                 let focus = self.sketch_focus(cx);
                 window.focus(&focus, cx);
             }
@@ -67,9 +68,14 @@ impl Viewport {
         for (name, input) in &inputs {
             let focused = input.focus_handle(cx).is_focused(window);
             let want = q.value(name).map(field_text).unwrap_or_default();
-            if !focused && !q.typed.iter().any(|t| t == name) && input.read(cx).value() != want.as_str() {
+            // A replicating pattern changes only through its gizmo, so a typed field still follows the handles.
+            let held = !replicates(q.kind()) && q.typed.iter().any(|t| t == name);
+            if !focused && !held && input.read(cx).value() != want.as_str() {
                 input.update(cx, |i, cx| i.set_value(want, window, cx));
             }
+        }
+        if replicates(q.kind()) {
+            return Some(self.pattern_chips(&q, &inputs, window, cx));
         }
         let plane = self.sketch.as_ref()?.plane;
         let at = self.to_screen(plane.to_3d(q.centre).as_vec3()).map(|s| point(s.x + px(16.), s.y + px(16.)));

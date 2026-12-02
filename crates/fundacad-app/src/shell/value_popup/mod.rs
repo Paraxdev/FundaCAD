@@ -378,7 +378,7 @@ fn button(t: &Theme, id: ElementId) -> Stateful<Div> {
 }
 
 /// `.dim-field`: NAME [value] unit, flat on the box's own fill, the name in micro bold.
-fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
+pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
     let name = match f.icon {
         Some(name) => div().flex_none().child(icon(name, 11., t.text_mute)),
         None => div().flex_none().child(f.label.clone()),

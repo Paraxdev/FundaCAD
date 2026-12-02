@@ -2825,7 +2825,7 @@
   "sketch.pattern.edit": "Faites glisser ou saisissez pour modifier · cliquez pour valider · Suppr retire · Esc",
   "sketch.pattern.editTip": "Modifier le réseau",
   "sketch.pattern.rings": "Anneaux",
-  "sketch.pattern.sweep": "Faites glisser le point central pour le déplacer · déplacez pour balayer · cliquez pour valider · Esc",
+  "sketch.pattern.sweep": "Faites glisser le point central ou les poignées · cliquez pour valider · Esc",
   "sketch.pickPlane": "cliquez sur une face plane ou un plan d'origine pour esquisser, Échap annule",
   "sketch.point.notNumber": "Ce n'est pas un nombre",
   "sketch.point.notNumberText": "« {text} » n'est pas un nombre",
@@ -4036,5 +4036,18 @@
   "plugins.sandbox.package": "S'exécute isolé et ne peut faire que ce qui est listé.",
   "plugins.needsHost": "Sa partie fenêtre requiert l'hôte de plugins, absent de cette version.",
   "plugins.grant.secrets.can": "Garder ses clés dans le trousseau du système",
-  "prefs.mouseKeys.title": "Souris et touches"
+  "prefs.mouseKeys.title": "Souris et touches",
+  "sketch.pattern.spread": "Répartir également",
+  "sketch.pattern.keepStep": "Garder le pas",
+  "sketch.pattern.flip": "Inverser le sens",
+  "sketch.pattern.full": "Cercle complet",
+  "sketch.pattern.half": "Demi-cercle",
+  "sketch.pattern.quarter": "Quart de cercle",
+  "sketch.pattern.countTip": "Molette, glisser ou saisir",
+  "sketch.pattern.sweepTip": "Balayage, glissez la poignée",
+  "sketch.pattern.spacing": "Espacement",
+  "sketch.pattern.sweepTitle": "Balayage",
+  "sketch.pattern.arrows": "Faites glisser les flèches ou les pastilles · cliquez pour valider · Esc",
+  "sketch.pattern.copies": "Copies",
+  "sketch.pattern.flipSweep": "Inverser le balayage"
 }

@@ -84,6 +84,8 @@ fn a_typed_count_is_rounded_and_held_at_its_floor() {
         typed: Vec::new(),
         slot: None,
         centre_drag: false,
+        grip: None,
+        keep_step: true,
     };
     assert!(q.set("rings", -2.4));
     assert_eq!(q.value("rings"), Some(0.));
@@ -101,7 +103,9 @@ fn an_entity_pattern_picks_shapes_then_places_and_commits() {
     assert!(e.pattern_prompt().unwrap().contains('1'));
     e.pattern_click(DVec2::new(50., 50.), DVec2::new(50., 50.), 0.5);
     assert!(e.pattern.is_some());
-    e.pattern_follow(DVec2::new(50., 70.), 0.);
+    e.pattern_grab_grip(gizmo::Grip::Spacing(0));
+    e.pattern_follow(DVec2::new(10., 15.), 0.);
+    e.pattern_release();
     let label = e.pattern_click(DVec2::new(50., 70.), DVec2::new(50., 70.), 0.5);
     assert!(label.is_some());
     assert_eq!(e.tool, Tool::Select);
@@ -289,5 +293,5 @@ fn a_centre_drag_keeps_the_sweep_and_the_dot_reads_none() {
     assert_eq!(e.pattern.as_ref().unwrap().value("angle"), Some(360.));
     let away = DVec2::from_angle(-75f64.to_radians()) * 10.;
     e.pattern_follow(away, 1.);
-    assert_eq!(e.pattern.as_ref().unwrap().value("angle"), Some(285.));
+    assert_eq!(e.pattern.as_ref().unwrap().value("angle"), Some(360.), "only the sweep handle turns it");
 }

@@ -2825,7 +2825,7 @@
   "sketch.pattern.edit": "Ziehen oder eingeben zum Ändern · klicken zum Übernehmen · Entf entfernt · Esc",
   "sketch.pattern.editTip": "Muster bearbeiten",
   "sketch.pattern.rings": "Ringe",
-  "sketch.pattern.sweep": "Mittelpunkt ziehen zum Verschieben · bewegen zum Aufziehen · klicken zum Übernehmen · Esc",
+  "sketch.pattern.sweep": "Mittelpunkt oder Griffe ziehen · klicken zum Übernehmen · Esc",
   "sketch.pickPlane": "Klicken Sie auf eine ebene Fläche oder eine Ursprungsebene, um darauf zu skizzieren, Esc bricht ab",
   "sketch.point.notNumber": "Keine Zahl",
   "sketch.point.notNumberText": "„{text}“ ist keine Zahl",
@@ -4036,5 +4036,18 @@
   "plugins.sandbox.package": "Läuft in einer Sandbox und kann nur das Aufgeführte.",
   "plugins.needsHost": "Sein Fensterteil braucht den Plugin-Host, den dieser Build noch nicht hat.",
   "plugins.grant.secrets.can": "Seine Schlüssel im Schlüsselbund des Systems ablegen",
-  "prefs.mouseKeys.title": "Maus und Tasten"
+  "prefs.mouseKeys.title": "Maus und Tasten",
+  "sketch.pattern.spread": "Gleichmäßig verteilen",
+  "sketch.pattern.keepStep": "Abstand halten",
+  "sketch.pattern.flip": "Richtung umkehren",
+  "sketch.pattern.full": "Vollkreis",
+  "sketch.pattern.half": "Halbkreis",
+  "sketch.pattern.quarter": "Viertelkreis",
+  "sketch.pattern.countTip": "Scrollen, ziehen oder tippen",
+  "sketch.pattern.sweepTip": "Winkel, Griff ziehen",
+  "sketch.pattern.spacing": "Abstand",
+  "sketch.pattern.sweepTitle": "Winkel",
+  "sketch.pattern.arrows": "Pfeile oder Chips ziehen · klicken zum Übernehmen · Esc",
+  "sketch.pattern.copies": "Kopien",
+  "sketch.pattern.flipSweep": "Winkel umkehren"
 }

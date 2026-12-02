@@ -61,6 +61,7 @@ mod shadow_tests;
 pub mod shot_pick;
 mod sketch_box;
 mod sketch_pattern;
+mod sketch_pattern_gizmo;
 mod sketch_project;
 mod sketch_text;
 mod sketching;

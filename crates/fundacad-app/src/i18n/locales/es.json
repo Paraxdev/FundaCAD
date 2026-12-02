@@ -2825,7 +2825,7 @@
   "sketch.pattern.edit": "Arrastre o escriba para cambiar · haga clic para confirmar · Supr quita · Esc",
   "sketch.pattern.editTip": "Editar patrón",
   "sketch.pattern.rings": "Anillos",
-  "sketch.pattern.sweep": "Arrastre el punto central para moverlo · mueva para barrer · haga clic para confirmar · Esc",
+  "sketch.pattern.sweep": "Arrastre el punto central o los tiradores · clic para confirmar · Esc",
   "sketch.pickPlane": "haga clic en una cara plana o en un plano de origen donde hacer el boceto, Esc cancela",
   "sketch.point.notNumber": "No es un número",
   "sketch.point.notNumberText": "«{text}» no es un número",
@@ -4036,5 +4036,18 @@
   "plugins.sandbox.package": "Se ejecuta aislado y solo puede hacer lo que se lista.",
   "plugins.needsHost": "Su parte de ventana necesita el host de plugins, que esta versión aún no tiene.",
   "plugins.grant.secrets.can": "Guardar sus claves en el llavero del sistema",
-  "prefs.mouseKeys.title": "Ratón y teclas"
+  "prefs.mouseKeys.title": "Ratón y teclas",
+  "sketch.pattern.spread": "Repartir por igual",
+  "sketch.pattern.keepStep": "Mantener paso",
+  "sketch.pattern.flip": "Invertir sentido",
+  "sketch.pattern.full": "Círculo completo",
+  "sketch.pattern.half": "Medio círculo",
+  "sketch.pattern.quarter": "Cuarto de círculo",
+  "sketch.pattern.countTip": "Desplace, arrastre o escriba",
+  "sketch.pattern.sweepTip": "Barrido, arrastre el tirador",
+  "sketch.pattern.spacing": "Espaciado",
+  "sketch.pattern.sweepTitle": "Barrido",
+  "sketch.pattern.arrows": "Arrastre las flechas o las fichas · clic para confirmar · Esc",
+  "sketch.pattern.copies": "Copias",
+  "sketch.pattern.flipSweep": "Invertir el barrido"
 }
