@@ -19,7 +19,7 @@ use crate::ui::tokens::FS_10_5;
 
 pub const LEVELS: [&str; 3] = ["G1", "G2", "G3"];
 const CHIP_GLYPH_PX: f32 = 18.0;
-const TILE_GLYPH_PX: f32 = 30.0;
+const TILE_GLYPH_PX: f32 = 36.0;
 const TILE_W: f32 = 64.0;
 const PANEL_GAP_PX: f32 = 6.0;
 
@@ -87,23 +87,24 @@ pub struct Figure {
     pub hairs: Vec<((f32, f32), (f32, f32))>,
 }
 
-const LEG: f32 = 0.45;
-const COMB_H: f32 = 0.32;
+const LEG: f32 = 0.3;
+const COMB_H: f32 = 0.5;
 const STEPS: usize = 96;
 
 /// A leg, the blend and a leg, integrated from the level's curvature profile so the blend turns a quarter, with its
-/// comb on the outer side, fitted into a 24 unit box.
+/// comb on the outer side, fitted into a 24 unit box. Every level peaks at the same curvature, so the smoother ones
+/// run longer and one comb scale serves all three.
 pub fn figure(level: &str, hairs: usize) -> Figure {
     let ds = 1.0 / STEPS as f32;
     let area: f32 = (0..STEPS).map(|i| comb(level, (i as f32 + 0.5) * ds) * ds).sum();
-    let gain = std::f32::consts::FRAC_PI_2 / area;
+    let step = ds / area;
     let mut blend = vec![(LEG, 0.0, 0.0)];
     let (mut x, mut y, mut th) = (LEG, 0.0f32, 0.0f32);
     for i in 0..STEPS {
-        let mid = th + 0.5 * gain * comb(level, (i as f32 + 0.5) * ds) * ds;
-        x += mid.cos() * ds;
-        y += mid.sin() * ds;
-        th += gain * comb(level, (i as f32 + 0.5) * ds) * ds;
+        let turn = std::f32::consts::FRAC_PI_2 * comb(level, (i as f32 + 0.5) * ds) * step;
+        x += (th + turn / 2.0).cos() * step;
+        y += (th + turn / 2.0).sin() * step;
+        th += turn;
         blend.push((x, y, th));
     }
     let tip = |(x, y, th): (f32, f32, f32), f: f32| (x + th.sin() * COMB_H * f, y - th.cos() * COMB_H * f);
