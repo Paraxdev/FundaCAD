@@ -39,13 +39,23 @@ impl Box2 {
 pub struct Group {
     segs: Vec<Seg>,
     bx: Box2,
+    /// How far a point may sit off a segment and still touch it.
+    tol: f64,
 }
 
 impl Group {
-    /// A polyline, closed ones repeating their first point last.
+    /// A polyline of straight edges, closed ones repeating their first point last.
     pub fn of(pts: &[DVec2]) -> Self {
         let segs: Vec<Seg> = pts.windows(2).map(|w| Seg(w[0], w[1])).collect();
-        Group { bx: Box2::of(&segs), segs }
+        Group { bx: Box2::of(&segs), segs, tol: EPS }
+    }
+
+    /// A sampled circle, arc or spline. A line ending on the true curve sits up to the sag off its chords, about
+    /// 1.2 % of a chord for the 64 gon a circle is drawn with, and must still split it as the engine's exact curve does.
+    pub fn curved(pts: &[DVec2]) -> Self {
+        let mut g = Self::of(pts);
+        g.tol = g.segs.iter().map(|s| 0.02 * s.0.distance(s.1)).fold(EPS, f64::max);
+        g
     }
 }
 
@@ -63,14 +73,14 @@ fn cross(a: Seg, b: Seg) -> Option<DVec2> {
 }
 
 /// A point touching the interior of `s`, a T join the engine splits at too.
-fn on_interior(p: DVec2, s: Seg) -> bool {
+fn on_interior(p: DVec2, s: Seg, tol: f64) -> bool {
     let r = s.1 - s.0;
     let len2 = r.length_squared();
     if len2 < 1e-18 {
         return false;
     }
     let t = (p - s.0).dot(r) / len2;
-    t > 1e-6 && t < 1.0 - 1e-6 && (s.0 + r * t).distance_squared(p) <= EPS * EPS
+    t > 1e-6 && t < 1.0 - 1e-6 && (s.0 + r * t).distance_squared(p) <= tol * tol
 }
 
 /// Whether two curves cross or one ends on another, where joining at shared ends alone misses a cell.
@@ -80,10 +90,10 @@ pub fn crossing(groups: &[Group]) -> bool {
             gi.segs.iter().any(|&a| {
                 gj.segs.iter().any(|&b| {
                     cross(a, b).is_some()
-                        || on_interior(b.0, a)
-                        || on_interior(b.1, a)
-                        || on_interior(a.0, b)
-                        || on_interior(a.1, b)
+                        || on_interior(b.0, a, gi.tol)
+                        || on_interior(b.1, a, gi.tol)
+                        || on_interior(a.0, b, gj.tol)
+                        || on_interior(a.1, b, gj.tol)
                 })
             })
         })
@@ -108,7 +118,7 @@ pub fn planarize(groups: &[Group]) -> Vec<Seg> {
                         add(p);
                     }
                     for p in [b.0, b.1] {
-                        if on_interior(p, a) {
+                        if on_interior(p, a, gi.tol) {
                             add(p);
                         }
                     }
@@ -191,7 +201,7 @@ pub fn trace(segs: &[Seg]) -> Vec<Vec<DVec2>> {
 }
 
 /// A point of the material between `outline` and its `holes`, on the widest scanline gap, never a guess.
-fn material_point(outline: &[DVec2], holes: &[&Vec<DVec2>]) -> Option<DVec2> {
+pub fn material_point(outline: &[DVec2], holes: &[&Vec<DVec2>]) -> Option<DVec2> {
     let (lo, hi) = outline.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
     let ok = |p: DVec2| contains(outline, p) && !holes.iter().any(|h| contains(h, p));
     let mut best: Option<(f64, DVec2)> = None;
@@ -236,7 +246,7 @@ pub fn split_by_footprint(groups: &[Group], loops: &[Vec<DVec2>], cuts: &[Vec<DV
                 .map(|w| Seg(w[0], w[1]))
                 .filter(|s| Box2::of(std::slice::from_ref(s)).meets(&reach))
                 .collect();
-            (!segs.is_empty()).then(|| Group { bx: Box2::of(&segs), segs })
+            (!segs.is_empty()).then(|| Group { bx: Box2::of(&segs), segs, tol: EPS })
         })
         .collect();
     if cut_groups.is_empty() {

@@ -60,3 +60,23 @@ fn a_cut_away_from_the_sketch_splits_nothing() {
     let g = [Group::of(&c)];
     assert!(split_by_footprint(&g, &[c[..64].to_vec()], &[square(10.0)]).is_none());
 }
+
+#[test]
+fn a_chord_ending_on_the_true_circle_splits_it() {
+    let (a, b) = (DVec2::from_angle(0.3) * 10.0, DVec2::from_angle(2.0) * 10.0);
+    let g = [Group::curved(&ring(DVec2::ZERO, 10.0)), Group::of(&[a, b])];
+    assert!(crossing(&g), "the chord's ends sit off the 64 gon's edges, inside its sag");
+    let cells = trace(&planarize(&g));
+    assert_eq!(cells.len(), 2);
+}
+
+#[test]
+fn arrangement_cells_sharing_edges_all_stay_areas() {
+    let g = [Group::curved(&ring(DVec2::ZERO, 1.0)), Group::curved(&ring(DVec2::new(1.0, 0.0), 1.0))];
+    let cells = trace(&planarize(&g));
+    let plane =
+        crate::sketch::Plane { origin: glam::DVec3::ZERO, u: glam::DVec3::X, v: glam::DVec3::Y, n: glam::DVec3::Z };
+    let areas = crate::sketch::areas::of_outlines("s", plane, &cells);
+    assert_eq!(areas.len(), 3);
+    assert!(areas.iter().all(|a| a.holes.is_empty()));
+}

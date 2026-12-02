@@ -124,21 +124,21 @@ pub fn regions(entities: &[Entity], construction: &[String]) -> Vec<Vec<DVec2>> 
     out
 }
 
-/// Every curve that can bound an area as a polyline, closed ones repeating their first point, skipping `construction`.
-pub fn curves(entities: &[Entity], construction: &[String]) -> Vec<Vec<DVec2>> {
+/// Every curve that can bound an area as a polyline, closed ones repeating their first point, skipping `construction`,
+/// each marked when it samples a curve rather than following straight edges.
+pub fn curves(entities: &[Entity], construction: &[String]) -> Vec<(Vec<DVec2>, bool)> {
     entities
         .iter()
         .filter(|e| !construction.iter().any(|c| c == e.id()))
         .filter_map(|e| {
-            outline(e)
-                .or_else(|| curve_loop(e))
-                .map(|mut o| {
-                    o.extend(o.first().copied());
-                    o
-                })
-                .or_else(|| path(e).or_else(|| curve_path(e)))
+            let curved = !matches!(e, Entity::Line { .. } | Entity::Rectangle { .. });
+            let closed = outline(e).or_else(|| curve_loop(e)).map(|mut o| {
+                o.extend(o.first().copied());
+                o
+            });
+            closed.or_else(|| path(e).or_else(|| curve_path(e))).map(|p| (p, curved))
         })
-        .filter(|p| p.len() >= 2)
+        .filter(|(p, _)| p.len() >= 2)
         .collect()
 }
 

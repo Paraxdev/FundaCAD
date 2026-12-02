@@ -46,6 +46,8 @@ pub struct Profiles {
     built: u64,
     /// Per sketch, the build its cut lines were asked at, and the lines in sketch mm once the engine answered.
     cuts: HashMap<String, (u64, Option<Vec<Vec<DVec2>>>)>,
+    /// Sketches with a question out, so a burst of builds asks once and the answer's lateness asks again.
+    asking: std::collections::HashSet<String>,
 }
 
 /// A press on the picked areas' arrow, the shell starts Extrude on them.
@@ -184,7 +186,9 @@ impl Viewport {
         let Some(session) = self.session.as_ref() else { return };
         let built = self.profiles.built;
         for s in &self.profiles.shown {
-            if self.profiles.cuts.get(&s.sketch).is_some_and(|(at, _)| *at == built) {
+            if self.profiles.asking.contains(&s.sketch)
+                || self.profiles.cuts.get(&s.sketch).is_some_and(|(at, _)| *at == built)
+            {
                 continue;
             }
             let pts: Vec<DVec2> = s.lines.iter().flat_map(|(l, _)| l.iter().copied()).collect();
@@ -207,10 +211,14 @@ impl Viewport {
             // The last lines stay until the answer, so the areas do not flicker whole and back.
             let had = self.profiles.cuts.remove(&sketch).and_then(|(_, c)| c);
             self.profiles.cuts.insert(sketch.clone(), (built, had));
+            self.profiles.asking.insert(sketch.clone());
             cx.spawn(async move |this, cx| {
                 let answer = cx.background_spawn(async move { client.request("profileCuts", fields) }).await;
                 // Not ready means no build in the engine holds this model yet, the next build asks again.
-                let Some(cuts) = answer.ok().and_then(|m| m.get("cuts")?.as_array().cloned()) else { return };
+                let Some(cuts) = answer.ok().and_then(|m| m.get("cuts")?.as_array().cloned()) else {
+                    let _ = this.update(cx, |v, _| v.profiles.asking.remove(&sketch));
+                    return;
+                };
                 let lines: Vec<Vec<DVec2>> = cuts
                     .iter()
                     .filter_map(|l| {
@@ -226,10 +234,13 @@ impl Viewport {
                     })
                     .collect();
                 let _ = this.update(cx, |v, cx| {
-                    if v.profiles.cuts.get(&sketch).is_some_and(|(at, _)| *at == built) {
+                    v.profiles.asking.remove(&sketch);
+                    if v.profiles.built == built {
                         v.profiles.cuts.insert(sketch, (built, Some(lines)));
                         v.profiles.key = None;
                         cx.notify();
+                    } else {
+                        v.ask_profile_cuts(cx);
                     }
                 });
             })

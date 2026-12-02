@@ -477,15 +477,18 @@ impl Editor {
             self.polygons().into_iter().filter(|(id, _)| !cons.contains(id)).map(|(_, p)| p).collect();
         let mut out = regions::regions(&self.solved.entities, &cons);
         out.extend(polygons.iter().cloned());
-        let mut lines = regions::curves(&self.solved.entities, &cons);
-        lines.extend(polygons.into_iter().map(|mut p| {
+        let mut groups: Vec<arrange::Group> = regions::curves(&self.solved.entities, &cons)
+            .iter()
+            .map(|(l, curved)| if *curved { arrange::Group::curved(l) } else { arrange::Group::of(l) })
+            .collect();
+        groups.extend(polygons.into_iter().map(|mut p| {
             p.extend(p.first().copied());
-            p
+            arrange::Group::of(&p)
         }));
-        let groups: Vec<arrange::Group> = lines.iter().map(|l| arrange::Group::of(l)).collect();
         if arrange::crossing(&groups) {
             let cells = arrange::trace(&arrange::planarize(&groups));
-            if !cells.is_empty() {
+            // Fewer cells than closed outlines means the walk lost one, keep the outlines then.
+            if cells.len() >= out.len() {
                 out = cells;
             }
         }

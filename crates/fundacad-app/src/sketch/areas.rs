@@ -73,9 +73,18 @@ fn centre(x: &Entity) -> Option<DVec2> {
     }
 }
 
+fn area(o: &[DVec2]) -> f64 {
+    (0..o.len()).map(|i| o[(i + o.len() - 1) % o.len()].perp_dot(o[i])).sum::<f64>().abs() / 2.
+}
+
 /// Each outline nested in an even number of others is an area, the outlines directly inside it its holes.
 pub fn of_outlines(sketch: &str, plane: Plane, outlines: &[Vec<DVec2>]) -> Vec<Area> {
-    let within = |a: &[DVec2], b: &[DVec2]| !std::ptr::eq(a, b) && a.iter().all(|p| regions::contains(b, *p));
+    // From a point inside, not the vertices: cells of an arrangement share edges, whose points read either way.
+    let inner: Vec<Option<DVec2>> = outlines.iter().map(|o| super::arrange::material_point(o, &[])).collect();
+    let at = |a: &[DVec2]| outlines.iter().position(|o| std::ptr::eq(o.as_slice(), a)).and_then(|i| inner[i]);
+    let within = |a: &[DVec2], b: &[DVec2]| {
+        !std::ptr::eq(a, b) && at(a).is_some_and(|p| regions::contains(b, p)) && area(a) < area(b)
+    };
     let depth = |o: &[DVec2]| outlines.iter().filter(|b| within(o, b)).count();
     let mut out = Vec::new();
     for o in outlines {
