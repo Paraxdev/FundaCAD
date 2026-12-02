@@ -37,18 +37,24 @@ history that regenerates. This page maps what exists and picks how face moves ke
 1. If the face maps to a parameter (box size, extrude distance, press-pull distance) the drag edits it, as today.
 2. Otherwise the drag is a `press-pull` feature with `keepBlends: true`. On a flat face ringed by blends, `keep_blends::push` takes the blends off with defeaturing, pushes the face on the sharp body, and fillets or chamfers the new edges again.
    `keepBlends` is opt in, so press-pulls saved before it keep rebuilding as the recess or boss inside the blends they were made as.
-3. Anything it cannot do (no blends, defeature fails, uneven chamfer, refillet fails) falls back to the old press/pull.
+3. Anything it cannot do falls back to the old press/pull: no blends, a blend with no edge it can read, defeature fails, a sharp edge it cannot match for certain, a size that does not fit the corner, uneven chamfer, the sharp push fails, refillet fails.
+4. Each sharp edge is matched by running the way the blend's seam does (parallel line, or circle on the same centre) and being clearly the nearest such edge, then checked against the blend's size, so a narrow face does not hand a blend its opposite edge.
+5. Blend faces are known by their owner. The faces put back are recorded under their new keys, so the next face of a multi face press-pull still finds them.
 
 | Blend kind | Found by | Size measured as |
 |---|---|---|
-| Fillet | Curved neighbour meeting the face smoothly | Tangent reach to the sharp edge over `tan(angle / 2)` |
+| Fillet | Curved neighbour owned by a fillet or chamfer feature (a chamfer trimming a fillet takes its face over), meeting the face smoothly | The cylinder's radius, checked against the reach to the sharp edge and the turn between the oriented normals, `reach = r tan(turn / 2)`. Other surfaces (torus) take `reach / tan(turn / 2)` |
 | Chamfer | Flat neighbour owned by a chamfer feature | Distance of its corners to the sharp edge, equal on both walls |
+
+A curved face tangent to the pushed face that no blend feature made, like the round end of a slot, is design geometry and stays out of the ring.
 
 ## Limits of the first slice
 
 | Case | Today | Next |
 |---|---|---|
 | Uneven chamfer (two distances) | Old press/pull | Keep the side with `bl_chamfer_sides` |
+| Ring mixing fillets and chamfers | Defeaturing both at once leaves a wrong body, old press/pull | Take the chamfers and the cones they cut into the fillets off first |
+| Blends on an imported body | No owner, old press/pull | Recognise blends by shape when nothing owns them |
 | Blends chained past the ring (all 12 cube edges) | Corner patches block the defeature, old press/pull | Take the whole smooth chain off, map edges by their walls |
 | Variable radius, G2 / G3 blends | Old press/pull, `regrow` covers G2 when picked with a wall | Read the law from the fillet feature |
 | Curved face move | Unchanged (`resize`) | Same ring logic around a resized face |

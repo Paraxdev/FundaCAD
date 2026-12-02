@@ -125,3 +125,106 @@ fn the_push_regenerates_after_an_upstream_edit() {
         assert!(spans.iter().all(|(t, s)| (t - top).abs() < 1e-6 && (s - 2.0).abs() < 1e-6), "{h}: {spans:?}");
     }
 }
+
+fn press_pull(features: Vec<Value>, faces: Value, distance: f64, keep: bool) -> Value {
+    let mut features = features;
+    features.push(json!({"id": "pp1", "type": "press-pull", "face": faces, "distance": distance,
+        "operation": "join", "body": "body1", "keepBlends": keep}));
+    json!({"parameters": {}, "features": features})
+}
+
+fn tracked(p: [f64; 3], n: [f64; 3]) -> Value {
+    json!({"kind": "face", "by": "tracked", "point": p, "normal": n})
+}
+
+/// The radius of each cylindrical face and how high it reaches.
+fn cylinders(shape: &Shape) -> Vec<(f64, f64)> {
+    kernel::subshapes(shape, Kind::Face)
+        .iter()
+        .filter_map(|f| Some((f.as_face()?.cylinder_radius()?, kernel::bbox(f)?[5])))
+        .collect()
+}
+
+/// A bar whose flat top meets one side at 120 degrees and the other at 60, both top edges filleted.
+#[test]
+fn a_fillet_on_a_slanted_wall_keeps_its_radius() {
+    let lean = 10.0 / 60f64.to_radians().tan();
+    let corners = [[0.0, 0.0], [30.0, 0.0], [30.0 + lean, 10.0], [lean, 10.0]];
+    let lines: Vec<Value> = (0..4)
+        .map(|i| {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            json!({"type": "line", "id": format!("l{i}"), "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]})
+        })
+        .collect();
+    let features = vec![
+        json!({"id": "sk", "type": "sketch", "plane": "XZ", "entities": lines}),
+        json!({"id": "bar", "type": "extrude", "sketch": "sk", "distance": 20, "symmetric": true, "operation": "new"}),
+        json!({"id": "round", "type": "fillet", "radius": 2.0, "edges": [
+            {"kind": "edge", "by": "nearest", "point": [lean, 0.0, 10.0]},
+            {"kind": "edge", "by": "nearest", "point": [30.0 + lean, 0.0, 10.0]}]}),
+    ];
+    let before = build(&json!({"parameters": {}, "features": features.clone()}));
+    assert!((kernel::bbox(&before).unwrap()[5] - 10.0).abs() < 1e-6, "the top sits at 10");
+    let after = build(&press_pull(features, tracked([15.0, 0.0, 10.0], [0.0, 0.0, 1.0]), 4.0, true));
+    assert!((kernel::bbox(&after).unwrap()[5] - 14.0).abs() < 1e-6);
+    let rounds = cylinders(&after);
+    assert_eq!(rounds.len(), 2, "{rounds:?}");
+    for (r, top) in rounds {
+        assert!((r - 2.0).abs() < 1e-6, "a fillet of radius {r}");
+        assert!((top - 14.0).abs() < 1e-6, "a fillet stayed behind at {top}");
+    }
+}
+
+/// The round ends of a slot are tangent to its flat sides but no fillet made them, so they are not carried.
+#[test]
+fn a_tangent_design_cylinder_is_not_a_fillet() {
+    let features = vec![
+        json!({"id": "sk", "type": "sketch", "plane": "XY", "entities": [
+            {"type": "slot", "id": "s", "x1": -10, "y1": 0, "x2": 10, "y2": 0, "width": 10}]}),
+        json!({"id": "bar", "type": "extrude", "sketch": "sk", "distance": 10, "operation": "new"}),
+    ];
+    let side = tracked([0.0, 5.0, 5.0], [0.0, 1.0, 0.0]);
+    let kept = build(&press_pull(features.clone(), side.clone(), 3.0, true));
+    let plain = build(&press_pull(features, side, 3.0, false));
+    assert!((kernel::volume(&kept) - kernel::volume(&plain)).abs() < 1e-6);
+    assert_eq!(kernel::count(&kept, Kind::Face), kernel::count(&plain, Kind::Face));
+    assert_eq!(cylinders(&kept).len(), cylinders(&plain).len());
+}
+
+/// Two faces in one press-pull each carry their own fillets.
+#[test]
+fn two_faces_pushed_at_once_both_carry_their_fillets() {
+    let mut edges = top_edges();
+    edges.extend(top_edges().into_iter().map(|mut e| {
+        e["point"][2] = json!(-TOP);
+        e
+    }));
+    let features = cube_with(json!({"id": "round", "type": "fillet", "radius": 2.0, "edges": edges}));
+    let faces = json!([tracked([1.0, 1.0, TOP], [0.0, 0.0, 1.0]), tracked([1.0, 1.0, -TOP], [0.0, 0.0, -1.0])]);
+    let before = build(&json!({"parameters": {}, "features": features.clone()}));
+    let after = build(&press_pull(features, faces, 3.0, true));
+    let b = kernel::bbox(&after).unwrap();
+    assert!((b[2] + TOP + 3.0).abs() < 1e-6 && (b[5] - TOP - 3.0).abs() < 1e-6, "{b:?}");
+    let grown = kernel::volume(&after) - kernel::volume(&before);
+    assert!((grown - SIDE * SIDE * 6.0).abs() < 1e-3, "the whole section moves: {grown}");
+    let rounds = cylinders(&after);
+    assert_eq!(rounds.len(), 8, "{rounds:?}");
+    for (r, top) in rounds {
+        assert!((r - 2.0).abs() < 1e-6, "a fillet of radius {r}");
+        assert!((top.abs() - (TOP + 3.0)).abs() < 1e-6 || (top - (-TOP - 1.0)).abs() < 1e-6, "a fillet at {top}");
+    }
+}
+
+/// Fillets on two sides of the top and chamfers on the other two do not come off together, so the face is pushed as
+/// it would be without keepBlends.
+#[test]
+fn a_ring_of_fillets_and_chamfers_falls_back() {
+    let edges = top_edges();
+    let mut features = cube_with(json!({"id": "round", "type": "fillet", "radius": 2.0, "edges": edges[..2]}));
+    features.push(json!({"id": "bevel", "type": "chamfer", "distance": 1.5, "edges": edges[2..]}));
+    let top = tracked([1.0, 1.0, TOP], [0.0, 0.0, 1.0]);
+    let kept = build(&press_pull(features.clone(), top.clone(), 5.0, true));
+    let plain = build(&press_pull(features, top, 5.0, false));
+    assert!((kernel::volume(&kept) - kernel::volume(&plain)).abs() < 1e-6);
+    assert_eq!(kernel::count(&kept, Kind::Face), kernel::count(&plain, Kind::Face));
+}
