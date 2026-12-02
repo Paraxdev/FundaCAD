@@ -168,6 +168,20 @@ pub fn chip_icon(chip: ChipSpec) -> Option<&'static str> {
     (chip == ChipSpec::Symmetric).then_some("symmetric")
 }
 
+/// extrudeTool.ts PINNED_CYCLE, the order Alt+O walks.
+const PINNED_CYCLE: [&str; 3] = ["new", "join", "cut"];
+
+/// Alt+O's next operation for an extrude, None for any other feature.
+pub fn next_operation(f: &Value) -> Option<&'static str> {
+    (ty(f) == "extrude").then(|| {
+        let op = f.get("operation").and_then(Value::as_str).unwrap_or("new");
+        PINNED_CYCLE
+            .iter()
+            .position(|o| *o == op)
+            .map_or(PINNED_CYCLE[0], |i| PINNED_CYCLE[(i + 1) % PINNED_CYCLE.len()])
+    })
+}
+
 /// dimInput.ts stepValue: the value `by` whole steps away on the step's lattice, a value between steps landing on the
 /// next one.
 pub fn step_value(value: f64, step: f64, by: i32) -> f64 {
@@ -230,15 +244,16 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     })
 }
 
-/// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc.
-pub fn value_prompt(f: &Value) -> Option<String> {
-    value_line(f).map(|s| {
+/// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc. `pinned`
+/// is an extrude whose operation Alt+O chose.
+pub fn value_prompt(f: &Value, pinned: bool) -> Option<String> {
+    value_line(f, pinned).map(|s| {
         let mut c = s.chars();
         c.next().map_or(String::new(), |h| h.to_uppercase().chain(c).collect())
     })
 }
 
-fn value_line(f: &Value) -> Option<String> {
+fn value_line(f: &Value, pinned: bool) -> Option<String> {
     let faces = count(f, "faces");
     let many = if faces > 1 { "yes" } else { "no" };
     Some(match ty(f) {
@@ -250,7 +265,8 @@ fn value_line(f: &Value) -> Option<String> {
                 _ => "new",
             };
             let sym = if f.get("symmetric").and_then(Value::as_bool) == Some(true) { "yes" } else { "no" };
-            tr!("tool.extrude.prompt", op = mode_word(op), sym = sym, carry = "no", profile = "")
+            let key = if pinned { "tool.extrude.promptPinned" } else { "tool.extrude.prompt" };
+            tr!(key, op = mode_word(op), sym = sym, carry = "no", profile = "")
         }
         "press-pull" => tr!("tool.pressPull.one", carry = "no", profile = ""),
         "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "no", q = "thickness", sym = "none"),

@@ -49,6 +49,30 @@ fn symmetric_flips() {
 }
 
 #[test]
+fn alt_o_walks_new_join_cut_on_an_extrude_and_nothing_else() {
+    use super::tools::next_operation;
+    let ex = |op: &str| json!({"type": "extrude", "operation": op, "distance": -7.5, "regions": [[13.0, 5.0, 2.0]]});
+    let walked: Vec<_> = ["new", "join", "cut", "intersect"].iter().map(|op| next_operation(&ex(op))).collect();
+    assert_eq!(walked, [Some("join"), Some("cut"), Some("new"), Some("new")]);
+    assert_eq!(next_operation(&json!({"type": "extrude", "distance": 3.25})), Some("join"));
+    assert_eq!(next_operation(&json!({"type": "revolve", "operation": "join"})), None);
+    assert_eq!(next_operation(&json!({"type": "press-pull", "mode": "cut"})), None);
+}
+
+#[test]
+fn a_pinned_extrude_names_its_operation_and_alt_o() {
+    use super::tools::value_prompt;
+    let cut = json!({"type": "extrude", "operation": "cut", "distance": 4.5, "symmetric": true});
+    let pinned = value_prompt(&cut, true).unwrap();
+    assert!(pinned.starts_with("Cut · Alt+O operation"), "{pinned}");
+    assert!(pinned.contains("both ways (Alt+S)") && !pinned.contains("negative cuts"), "{pinned}");
+    let guessed = value_prompt(&cut, false).unwrap();
+    assert!(guessed.contains("negative cuts") && !guessed.contains("Alt+O"), "{guessed}");
+    let other = json!({"type": "shell", "faces": ["f1"]});
+    assert_eq!(value_prompt(&other, true), value_prompt(&other, false));
+}
+
+#[test]
 fn the_prompts_are_fc1s_lines() {
     use super::tools::{pick_prompt, value_prompt};
     use crate::selection::PickKind;
@@ -58,18 +82,20 @@ fn the_prompts_are_fc1s_lines() {
     assert_eq!(pick_prompt(&ex, &regions).unwrap(), "Click a profile · Ctrl-click adds areas · Enter");
     let lin = json!({"type": "patternLinear", "count": 4, "spacing": 40, "axis": "X"});
     assert_eq!(
-        value_prompt(&lin).unwrap(),
+        value_prompt(&lin, false).unwrap(),
         "4 copies, 40 mm apart along X · drag an arrow · [ and ] change the count · Enter or click to apply · Esc"
     );
     let draft = json!({"type": "draft", "faces": [{}], "axis": "Y"});
     assert_eq!(
-        value_prompt(&draft).unwrap(),
+        value_prompt(&draft, false).unwrap(),
         "Drag or type an angle (max 60°) · pull along Y, X cycles · click to commit · Esc"
     );
     let shell = json!({"type": "shell", "faces": [{}]});
-    assert_eq!(value_prompt(&shell).unwrap(), "Type a thickness · click to commit · Esc");
+    assert_eq!(value_prompt(&shell, false).unwrap(), "Type a thickness · click to commit · Esc");
     let circ = json!({"type": "patternCircular", "count": 4, "angle": 360, "axis": "Z"});
-    assert!(value_prompt(&circ).unwrap().starts_with("4 copies over 360° about Z, through the origin · click an edge"));
+    assert!(value_prompt(&circ, false)
+        .unwrap()
+        .starts_with("4 copies over 360° about Z, through the origin · click an edge"));
 }
 
 #[test]

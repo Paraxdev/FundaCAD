@@ -38,12 +38,12 @@ fn the_prompts_are_fc1s() {
     );
     let offset = json!({"type": "datumPlane", "offset": 10});
     assert_eq!(pick_prompt(&offset, &arm).as_deref(), Some("Select a plane or face to offset from"));
-    assert!(value_prompt(&datum).unwrap().starts_with("Drag the arrow to offset, a ring to tilt or spin"));
-    let line = value_prompt(&json!({"type": "move"})).unwrap();
+    assert!(value_prompt(&datum, false).unwrap().starts_with("Drag the arrow to offset, a ring to tilt or spin"));
+    let line = value_prompt(&json!({"type": "move"}), false).unwrap();
     assert!(line.starts_with("Drag an arrow to slide") && line.contains("a cube to resize"));
-    assert!(!value_prompt(&json!({"type": "duplicate"})).unwrap().contains("cube"));
+    assert!(!value_prompt(&json!({"type": "duplicate"}), false).unwrap().contains("cube"));
     assert_eq!(
-        value_prompt(&json!({"type": "split"})).as_deref(),
+        value_prompt(&json!({"type": "split"}), false).as_deref(),
         Some("Drag or type an offset · Enter to sketch on it · Esc")
     );
 }

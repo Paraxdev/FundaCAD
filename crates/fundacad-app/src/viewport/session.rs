@@ -44,6 +44,12 @@ impl Viewport {
         self.tool.as_ref()
     }
 
+    pub fn pin_operation(&mut self) {
+        if let Some(t) = self.tool.as_mut() {
+            t.pinned = true;
+        }
+    }
+
     /// The bodies the latest build made, hidden ones included.
     pub fn body_count(&self) -> usize {
         self.built.len()

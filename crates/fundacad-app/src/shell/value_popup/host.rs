@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
@@ -132,6 +132,15 @@ impl Shell {
         };
         let Some((field, value)) = spec::chip_press(chip, &f) else { return };
         self.apply_option(id, field, value, cx);
+    }
+
+    fn popup_operation(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.tool_feature(cx) else { return false };
+        let f = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned();
+        let Some(op) = f.as_ref().and_then(spec::next_operation) else { return false };
+        self.viewport.update(cx, |v, _| v.pin_operation());
+        self.apply_option(id, "operation", json!(op), cx);
+        true
     }
 
     /// The popup's element, focused on its first field the first frame it shows.
@@ -305,7 +314,7 @@ impl Shell {
         });
     }
 
-    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric, and the keys the
+    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
     /// running tool answers that a focused field would otherwise take as typing.
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
@@ -323,6 +332,9 @@ impl Shell {
                 return true;
             }
             return false;
+        }
+        if ks.modifiers.alt && ks.key == "o" {
+            return self.popup_operation(cx);
         }
         if let Some(at) = held.filter(|_| matches!(ks.key.as_str(), "[" | "]" | "x" | "c")) {
             if !self.viewport.update(cx, |v, cx| crate::shell::tool_card::tool_key(v, &ks.key, cx)) {

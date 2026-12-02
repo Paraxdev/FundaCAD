@@ -26,6 +26,8 @@ pub struct Run {
     pub picked: Vec<&'static str>,
     /// What a Tab flip of a fillet or chamfer set aside, see `treatment::flip`.
     pub aside: Option<Value>,
+    /// Alt+O chose the extrude's operation, so the prompt names it.
+    pub pinned: bool,
     /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
@@ -76,6 +78,7 @@ impl Run {
             arm: None,
             picked: Vec::new(),
             aside: None,
+            pinned: false,
             held: None,
             origin: None,
             offered: None,
