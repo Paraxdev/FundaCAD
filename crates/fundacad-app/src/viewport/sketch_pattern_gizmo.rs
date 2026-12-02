@@ -280,7 +280,8 @@ impl Viewport {
                 .squircle()
                 .bg(t.float_chip_bg)
                 .shadow(t.float_shadow.clone())
-                .occlude()
+                // A held handle drags on under the chips.
+                .when(q.grip.is_none(), |d| d.occlude())
                 .child(chip)
                 .child(field)
                 .child(corner_caret(if open { t.accent_hot } else { t.text_mute }))
