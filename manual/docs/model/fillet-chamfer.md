@@ -26,13 +26,13 @@ If the size is too big for the shape, the prompt says so and you type a smaller 
 
 ## Shape of the round
 
-The chip beside the size, with a small curve drawn on it, sets the shape of a fillet. Drag it sideways or scroll on it, or click it for the presets:
+The chip beside the size, with a small curve drawn on it, sets the shape of a fillet. Its value runs from 0, a chamfer, through 0.5, the circular round, to 1, a sharp corner. Drag it sideways or scroll on it, or click it to type a value, slide it or pick a preset:
 
-1. Flat, close to a chamfer.
-2. Soft.
-3. Round, the circular default.
-4. Full.
-5. Tight, close to a sharp corner.
+1. Chamfer, 0.
+2. Flat, close to a chamfer.
+3. Soft.
+4. Round, 0.5, the circular default.
+5. Sharp, 1, the fullest the fillet builds, barely off the corner.
 
 ## Continuity
 

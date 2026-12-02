@@ -1,5 +1,6 @@
 //! The fillet profile from the chamfer at -1 to the circular round at 0 builds at every step, on a lone cube edge,
 //! on three edges meeting at a corner and on a cylinder's rim, and each step towards the round keeps more material.
+//! On to the sharp corner at 1 it keeps building and keeping more, on a 90 and a 120 degree edge.
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch};
@@ -7,12 +8,23 @@ use fundacad_geom::kernel;
 use serde_json::{json, Value};
 
 fn volume(doc: &Value) -> Result<f64, String> {
+    measured(doc, false)
+}
+
+// Note: the fast volume samples each knot span, and a nearly sharp conic packs its flanks into slivers of them, so it
+// reads hundreds of mm3 light past 0.9.
+fn precise(doc: &Value) -> Result<f64, String> {
+    measured(doc, true)
+}
+
+fn measured(doc: &Value, exact: bool) -> Result<f64, String> {
     let typed: CadDocument = serde_json::from_value(doc.clone()).expect("document parses");
     let r = builder::rebuild(&typed, doc, &NoWatch).expect("not cancelled");
     if !r.errors.is_empty() {
         return Err(r.errors.iter().map(|e| e.message.clone()).collect::<Vec<_>>().join("; "));
     }
-    Ok(kernel::volume(&r.bodies[0].shape))
+    let s = &r.bodies[0].shape;
+    Ok(if exact { kernel::volume_precise(s) } else { kernel::volume(s) })
 }
 
 fn cube(edges: Value, profile: f64) -> Value {
@@ -132,4 +144,42 @@ fn the_flat_end_follows_the_round_on_a_120_degree_edge() {
 #[test]
 fn the_flat_end_follows_the_round_on_a_60_degree_edge() {
     flat_end_is_continuous("triangle", 3);
+}
+
+/// The shown profile 0 to 1, stored as 2 * shown - 1, from the chamfer through the round to the sharp corner: every
+/// step builds and removes no more than the one before, and the sharp end removes next to nothing.
+fn full_sweep(name: &str, doc: impl Fn(f64) -> Value, sharp: f64) {
+    let steps = 40;
+    let mut last = 0.0;
+    let mut failed = Vec::new();
+    for i in 0..=steps {
+        let shown = i as f64 / steps as f64;
+        match precise(&doc(2.0 * shown - 1.0)) {
+            Ok(vol) => {
+                // Note: the precise volume of the 120 degree conic wobbles by about 2e-3 mm3 from step to step.
+                assert!(vol >= last - 1e-2 && vol < sharp, "{name} at {shown}: {vol} after {last}, sharp {sharp}");
+                last = vol;
+            }
+            Err(e) => failed.push(format!("{shown}: {e}")),
+        }
+    }
+    assert!(failed.is_empty(), "{name} failed at {failed:?}");
+    assert!(
+        sharp - last < 0.01 * (sharp - precise(&doc(-1.0)).unwrap()),
+        "{name}: the sharp end keeps {last} of {sharp}"
+    );
+}
+
+#[test]
+fn one_cube_edge_builds_from_chamfer_to_sharp() {
+    let edge = json!([{"kind": "edge", "by": "nearest", "point": [0, 10, 20]}]);
+    full_sweep("one edge", |p| cube(edge.clone(), p), 8000.0);
+}
+
+#[test]
+fn a_120_degree_edge_builds_from_chamfer_to_sharp() {
+    let corners = ring(6, 15.0);
+    let doc = |p: f64| prism(&corners, [15.0, 0.0, 10.0], p);
+    let sharp = precise(&json!({"features": [doc(0.0)["features"][0], doc(0.0)["features"][1]]})).unwrap();
+    full_sweep("hexagon", doc, sharp);
 }

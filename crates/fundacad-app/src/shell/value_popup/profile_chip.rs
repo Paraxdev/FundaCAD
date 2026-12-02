@@ -64,7 +64,7 @@ impl Scrub {
         self.moved = true;
         self.f = scrub_fraction(self.f, x - self.last, fine);
         self.last = x;
-        let p = snap_profile(profile_from(self.f));
+        let p = super::blend::catch_round(snap_profile(profile_from(self.f)));
         if p == self.sent {
             return None;
         }
@@ -371,7 +371,7 @@ impl RenderOnce for Panel {
             .text_size(px(FS_10_5))
             .text_color(t.text_mute)
             .child(i18n::t("fillet.profile.endChord"))
-            .child(i18n::t("fillet.profile.endCircle"));
+            .child(i18n::t("fillet.profile.endSharp"));
         let body = div()
             .w(px(TRACK_PX))
             .flex()
@@ -421,7 +421,7 @@ fn typed_box(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     input
 }
 
-/// The base slider filled from the chamfer end to the value.
+/// The base slider filled from the chamfer end to the value, a tick at the round.
 fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
     let at = fraction_from(profile) as f32;
     let set2 = set.clone();
@@ -462,6 +462,15 @@ fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
             .rounded(px(S_0))
             .bg(c)
     };
+    let round_tick = div()
+        .absolute()
+        .top(px(S_0))
+        .left(relative(0.5))
+        .ml(px(S_0 * -0.5))
+        .w(px(S_0))
+        .h(px(THUMB_PX - 2.0 * S_0))
+        .rounded_full()
+        .bg(t.text_mute);
     let thumb = div()
         .absolute()
         .top_0()
@@ -481,6 +490,7 @@ fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
         .cursor_pointer()
         .child(bar(0.0, 1.0, t.check_off))
         .child(bar(0.0, at, t.accent))
+        .child(round_tick)
         .child(thumb)
         .child(capture)
         .on_mouse_down(MouseButton::Left, move |e, window, cx| {
