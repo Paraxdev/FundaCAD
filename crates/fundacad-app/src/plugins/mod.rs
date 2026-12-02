@@ -2,22 +2,32 @@
 //! in the engine as before; its window side, Vue in FundaCAD 1, is a native module here behind the same manifest, so
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod device_tick;
 pub(crate) mod extra_params;
 pub mod features;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod gamepad;
 pub mod manager;
 pub mod manifest;
 pub mod navigation;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod onshape;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod organic;
+pub mod package;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod printing;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod screws;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod spacemouse;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod texture;
+#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod toolbox;
 
 use std::collections::BTreeSet;
@@ -29,6 +39,7 @@ use gpui::*;
 
 use crate::commands::Group;
 use crate::viewport::Viewport;
+pub use manager::open_package;
 pub use manifest::Manifest;
 
 /// The ids switched off, FundaCAD 1's `fundacad.plugins`.
@@ -56,17 +67,26 @@ pub struct Native {
     pub settings: Option<fn(&crate::theme::Theme, &App) -> AnyElement>,
 }
 
+/// Extra Parameters is core and the only one a release build carries. The rest wait for the package host to run their
+/// window side, and until then are compiled in with the `dev-plugins` feature only.
 const NATIVES: &[Native] = &[
     extra_params::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     onshape::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     organic::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     printing::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     screws::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     texture::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     toolbox::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     spacemouse::NATIVE,
+    #[cfg(feature = "dev-plugins")]
     gamepad::NATIVE,
-    navigation::NATIVE,
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
@@ -91,6 +111,16 @@ pub struct Found {
 }
 
 impl Found {
+    /// Whether what it adds can run: its geometry component is on disk when the manifest names one, and it has a
+    /// window side, compiled in, when it has no geometry.
+    pub fn runs(&self) -> bool {
+        match (&self.manifest.geometry_wasm, &self.dir) {
+            (Some(wasm), Some(dir)) => dir.join(wasm).is_file(),
+            (Some(_), None) => false,
+            (None, _) => self.native,
+        }
+    }
+
     /// What it adds to the engine, for the list.
     pub fn engine_part(&self) -> Option<String> {
         let m = &self.manifest;
@@ -209,7 +239,11 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                 }
                 Some(_) => {}
                 None => {
-                    let problem = manifest.geometry_wasm.is_none().then(|| crate::i18n::t("plugins.engine.fc1Only"));
+                    let problem = if manifest.kind == "package" {
+                        manifest.logic.is_some().then(|| crate::i18n::t("plugins.needsHost"))
+                    } else {
+                        manifest.geometry_wasm.is_none().then(|| crate::i18n::t("plugins.engine.fc1Only"))
+                    };
                     out.push(Found { manifest, dir: Some(dir), native: false, problem });
                 }
             }
@@ -271,14 +305,23 @@ impl Global for Host {}
 
 /// The switches for code that runs without the app at hand, the viewport's input and the settings readers.
 static OFF: std::sync::RwLock<BTreeSet<String>> = std::sync::RwLock::new(BTreeSet::new());
+/// The ids found, None until the host is installed.
+static FOUND: std::sync::RwLock<Option<BTreeSet<String>>> = std::sync::RwLock::new(None);
 
 fn mirror(off: &BTreeSet<String>) {
     *OFF.write().unwrap_or_else(std::sync::PoisonError::into_inner) = off.clone();
 }
 
+fn mirror_found(found: &[Found]) {
+    let ids = found.iter().map(|f| f.manifest.id.to_ascii_lowercase()).collect();
+    *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ids);
+}
+
 /// `enabled` without the app, every plugin on until the host is installed.
 pub fn on_now(id: &str) -> bool {
-    !OFF.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|o| manifest::same_id(o, id))
+    let found = FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    found.as_ref().is_none_or(|f| f.contains(&id.to_ascii_lowercase()))
+        && !OFF.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|o| manifest::same_id(o, id))
 }
 
 /// Whether a History step of type `ty` reopens in a plugin's own tool, for its Edit item.
@@ -292,8 +335,17 @@ pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
     organic::waiting(f)
 }
 
+/// Found and switched on. One that is not installed is off.
 pub fn enabled(cx: &App, id: &str) -> bool {
-    cx.try_global::<Host>().is_none_or(|h| !h.off.iter().any(|o| manifest::same_id(o, id)))
+    cx.try_global::<Host>().is_none_or(|h| {
+        h.found.iter().any(|f| manifest::same_id(&f.manifest.id, id)) && !h.off.iter().any(|o| manifest::same_id(o, id))
+    })
+}
+
+/// On, and its engine side is there when it has one, so nothing it offers fails as unknown to the engine.
+pub fn ready(cx: &App, id: &str) -> bool {
+    let Some(h) = cx.try_global::<Host>() else { return true };
+    enabled(cx, id) && h.found.iter().find(|f| manifest::same_id(&f.manifest.id, id)).is_some_and(Found::runs)
 }
 
 pub fn found(cx: &App) -> Vec<Found> {
@@ -332,11 +384,11 @@ pub fn command(
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) {
     crate::commands::register(cx, id, crate::i18n::Label::Command(label), group, move |window, cx| {
-        if enabled(cx, plugin) {
+        if ready(cx, plugin) {
             run(window, cx)
         }
     });
-    crate::commands::set_enabled(cx, id, move |cx| enabled(cx, plugin));
+    crate::commands::set_enabled(cx, id, move |cx| ready(cx, plugin));
 }
 
 pub fn add_body_menu(
@@ -353,6 +405,10 @@ pub fn add_settings(
     f: impl Fn(&crate::theme::Theme, &mut App) -> AnyElement + 'static,
 ) {
     cx.default_global::<Host>().settings.push((plugin, Rc::new(f)));
+}
+
+pub fn has_settings(cx: &App, plugin: &str) -> bool {
+    cx.try_global::<Host>().is_some_and(|h| h.settings.iter().any(|(p, _)| manifest::same_id(p, plugin)))
 }
 
 /// The settings `plugin` adds under its row, while it is on.
@@ -376,6 +432,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if crate::safe_mode::active().is_some() {
         // Off rather than missing, so the rail tools and commands they would add stay hidden.
         let off = discover(&[], &natives).into_iter().map(|f| f.manifest.id).collect();
+        mirror_found(&[]);
         cx.set_global(Host { off, ..Default::default() });
         manager::install(window, cx);
         return;
@@ -390,6 +447,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     }
     tell_engine(&off);
     mirror(&off);
+    mirror_found(&found);
     cx.set_global(Host { found, off, ..Default::default() });
     manager::install(window, cx);
     let mut views = Vec::new();
@@ -397,6 +455,23 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
         views.push((n.install)(viewport, window, cx));
     }
     cx.global_mut::<Host>().views = views;
+}
+
+/// Finds the plugins again after an install or an uninstall. The engine sees the change on its own next look.
+pub fn rescan(cx: &mut App) {
+    let natives: Vec<&str> = NATIVES.iter().map(|n| n.manifest).collect();
+    let found = discover(&roots(), &natives);
+    let host = cx.default_global::<Host>();
+    let ids: BTreeSet<String> = found.iter().map(|f| f.manifest.id.clone()).collect();
+    host.off.retain(|o| ids.iter().any(|i| manifest::same_id(i, o)));
+    host.found = found;
+    let off = host.off.clone();
+    let found = host.found.clone();
+    mirror(&off);
+    mirror_found(&found);
+    crate::settings::set(cx, DISABLED_KEY, &off);
+    tell_engine(&off);
+    cx.refresh_windows();
 }
 
 /// The views the plugins draw over the workspace.

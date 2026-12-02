@@ -48,6 +48,9 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
 # Game controllers, off the UI thread. On Linux it links libudev, so the build needs libudev-dev.
 gilrs = "0.11"
+# .fplugin packages: a zip, its digest and an optional ed25519 signature.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+ed25519-dalek = "2"
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
@@ -55,6 +58,8 @@ gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] 
 [features]
 # FUNDA_SHOT=<file.png> saves the window as GPUI rendered it, then quits.
 shot = ["gpui/test-support", "gpui_windows/test-support"]
+# The plugins not yet hosted as .fplugin packages, compiled in for development only. Release builds leave it off.
+dev-plugins = []
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fundacad-spnav = { path = "../fundacad-spnav" }

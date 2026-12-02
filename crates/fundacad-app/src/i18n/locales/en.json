@@ -4014,5 +4014,20 @@
   "sketch.pattern.count": "N",
   "sketch.pattern.pick": "Click the curves or profile to pattern · Esc",
   "sketch.pattern.picked": "{n} picked · click more to add · click where the pattern starts · Esc",
-  "sketch.pattern.pickedCentre": "{n} picked · click more to add · click the centre · Esc"
+  "sketch.pattern.pickedCentre": "{n} picked · click more to add · click the centre · Esc",
+  "plugins.origin.core": "Built in",
+  "plugins.origin.package": "Installed from a package",
+  "plugins.add.package": "Open or drop a .fplugin file, nothing runs until you install it.",
+  "plugins.trust.official": "Published by FundaCAD.",
+  "plugins.trust.known": "Signed by {signer}, the key you accepted before.",
+  "plugins.trust.newKey": "Signed by {signer} with a key you have not seen, {key}.",
+  "plugins.trust.unsigned": "Unsigned, nobody vouches that this file is what its author built.",
+  "plugins.candidate.author": "by {author}",
+  "plugins.candidate.replaces": "replaces version {version}",
+  "plugins.candidate.file": "{file}, {size}, digest {digest}",
+  "plugins.sandbox.core": "Part of FundaCAD, the list is what it uses.",
+  "plugins.sandbox.package": "Runs in a sandbox, it can only do what is listed.",
+  "plugins.needsHost": "Its window side needs the plugin host, which this build does not have yet.",
+  "plugins.grant.secrets.can": "Keep its keys in your system keychain",
+  "prefs.mouseKeys.title": "Mouse and keys"
 }

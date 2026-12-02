@@ -4014,5 +4014,20 @@
   "sketch.pattern.count": "N",
   "sketch.pattern.pick": "Cliquez les courbes ou le profil à répéter · Échap",
   "sketch.pattern.picked": "{n} choisis · cliquez pour en ajouter · cliquez où commence le motif · Échap",
-  "sketch.pattern.pickedCentre": "{n} choisis · cliquez pour en ajouter · cliquez le centre · Échap"
+  "sketch.pattern.pickedCentre": "{n} choisis · cliquez pour en ajouter · cliquez le centre · Échap",
+  "plugins.origin.core": "Intégré",
+  "plugins.origin.package": "Installé depuis un paquet",
+  "plugins.add.package": "Ouvrez ou déposez un fichier .fplugin, rien ne s'exécute avant l'installation.",
+  "plugins.trust.official": "Publié par FundaCAD.",
+  "plugins.trust.known": "Signé par {signer}, avec la clé déjà acceptée.",
+  "plugins.trust.newKey": "Signé par {signer} avec une clé inconnue, {key}.",
+  "plugins.trust.unsigned": "Non signé, personne ne garantit que ce fichier est celui de son auteur.",
+  "plugins.candidate.author": "par {author}",
+  "plugins.candidate.replaces": "remplace la version {version}",
+  "plugins.candidate.file": "{file}, {size}, empreinte {digest}",
+  "plugins.sandbox.core": "Fait partie de FundaCAD, la liste montre ce qu'il utilise.",
+  "plugins.sandbox.package": "S'exécute isolé et ne peut faire que ce qui est listé.",
+  "plugins.needsHost": "Sa partie fenêtre requiert l'hôte de plugins, absent de cette version.",
+  "plugins.grant.secrets.can": "Garder ses clés dans le trousseau du système",
+  "prefs.mouseKeys.title": "Souris et touches"
 }

@@ -4014,5 +4014,20 @@
   "sketch.pattern.count": "N",
   "sketch.pattern.pick": "Kurven oder Profil zum Mustern anklicken · Esc",
   "sketch.pattern.picked": "{n} gewählt · weitere anklicken · dann den Startpunkt des Musters · Esc",
-  "sketch.pattern.pickedCentre": "{n} gewählt · weitere anklicken · dann den Mittelpunkt · Esc"
+  "sketch.pattern.pickedCentre": "{n} gewählt · weitere anklicken · dann den Mittelpunkt · Esc",
+  "plugins.origin.core": "Eingebaut",
+  "plugins.origin.package": "Aus einem Paket installiert",
+  "plugins.add.package": "Öffnen oder ziehen Sie eine .fplugin-Datei hierher, nichts läuft vor der Installation.",
+  "plugins.trust.official": "Von FundaCAD veröffentlicht.",
+  "plugins.trust.known": "Signiert von {signer}, mit dem Schlüssel, den Sie schon akzeptiert haben.",
+  "plugins.trust.newKey": "Signiert von {signer} mit einem neuen Schlüssel, {key}.",
+  "plugins.trust.unsigned": "Nicht signiert, niemand bürgt dafür, dass die Datei vom Autor stammt.",
+  "plugins.candidate.author": "von {author}",
+  "plugins.candidate.replaces": "ersetzt Version {version}",
+  "plugins.candidate.file": "{file}, {size}, Prüfsumme {digest}",
+  "plugins.sandbox.core": "Teil von FundaCAD, die Liste zeigt, was es nutzt.",
+  "plugins.sandbox.package": "Läuft in einer Sandbox und kann nur das Aufgeführte.",
+  "plugins.needsHost": "Sein Fensterteil braucht den Plugin-Host, den dieser Build noch nicht hat.",
+  "plugins.grant.secrets.can": "Seine Schlüssel im Schlüsselbund des Systems ablegen",
+  "prefs.mouseKeys.title": "Maus und Tasten"
 }

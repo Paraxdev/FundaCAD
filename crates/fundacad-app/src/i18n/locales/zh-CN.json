@@ -4014,5 +4014,20 @@
   "sketch.pattern.count": "N",
   "sketch.pattern.pick": "单击要阵列的曲线或轮廓 · Esc",
   "sketch.pattern.picked": "已选 {n} 个 · 单击添加更多 · 单击阵列起点 · Esc",
-  "sketch.pattern.pickedCentre": "已选 {n} 个 · 单击添加更多 · 单击中心 · Esc"
+  "sketch.pattern.pickedCentre": "已选 {n} 个 · 单击添加更多 · 单击中心 · Esc",
+  "plugins.origin.core": "内置",
+  "plugins.origin.package": "从插件包安装",
+  "plugins.add.package": "打开或拖入 .fplugin 文件，安装前不会运行任何内容。",
+  "plugins.trust.official": "由 FundaCAD 发布。",
+  "plugins.trust.known": "由 {signer} 签名，是您之前接受过的密钥。",
+  "plugins.trust.newKey": "由 {signer} 使用新密钥签名：{key}",
+  "plugins.trust.unsigned": "未签名，无人保证此文件就是作者构建的版本。",
+  "plugins.candidate.author": "作者 {author}",
+  "plugins.candidate.replaces": "替换版本 {version}",
+  "plugins.candidate.file": "{file}，{size}，摘要 {digest}",
+  "plugins.sandbox.core": "FundaCAD 的一部分，列表是它使用的内容。",
+  "plugins.sandbox.package": "在沙盒中运行，只能做列出的事情。",
+  "plugins.needsHost": "其窗口部分需要插件宿主，此版本尚未提供。",
+  "plugins.grant.secrets.can": "将其密钥保存在系统钥匙串中",
+  "prefs.mouseKeys.title": "鼠标和按键"
 }

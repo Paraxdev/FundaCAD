@@ -65,7 +65,15 @@ pub fn leftovers(plan: &Plan) -> Option<String> {
 }
 
 pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
-    let plan = plan(paths.paths());
+    let (packages, rest): (Vec<PathBuf>, Vec<PathBuf>) =
+        paths.paths().iter().cloned().partition(|p| crate::plugins::package::is_package(p));
+    if let Some(p) = packages.first() {
+        crate::plugins::manager::open_package(p, window, cx);
+    }
+    if rest.is_empty() {
+        return;
+    }
+    let plan = plan(&rest);
     if let Some(note) = leftovers(&plan) {
         overlay::toast(cx, Toast::warning(note));
     }

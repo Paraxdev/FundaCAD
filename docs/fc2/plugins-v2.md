@@ -1,6 +1,8 @@
-# FundaCAD 2 plugins, v2: downloadable `.plugin` files
+# FundaCAD 2 plugins, v2: downloadable `.fplugin` files
 
-Status: design, not built. Replaces the bundled native model in `crates/fundacad-app/src/plugins` (see `docs/PLUGINS.md` for FundaCAD 1's model this inherits its security rules from).
+Status: package install, uninstall and the consent are built, see [plugin-api.md](plugin-api.md) for the spec a plugin is written against and what is still missing. The extension is `.fplugin` (decided 2026-12-02), read `.plugin` below as `.fplugin`. Core is Extra Parameters and Navigation; every other plugin is hidden from release builds behind the `dev-plugins` feature until it is hosted as a package.
+
+Original status: design, not built. Replaces the bundled native model in `crates/fundacad-app/src/plugins` (see `docs/PLUGINS.md` for FundaCAD 1's model this inherits its security rules from).
 
 ## The decision
 

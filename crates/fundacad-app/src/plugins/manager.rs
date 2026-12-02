@@ -1,23 +1,196 @@
-//! Preferences, Plugins: every plugin found, what it adds and a switch for each, as FundaCAD 1's PluginsSection. The
-//! `plugins` command opens Preferences on that page.
+//! Preferences, Plugins, FundaCAD 1's PluginsSection on the kit: each plugin with its switch, Remove and what it uses,
+//! then Add a plugin, where an opened or dropped `.fplugin` waits for consent. The `plugins` command opens the page.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::package::{self, Candidate, Trust};
+use super::{Found, Manifest};
 use crate::commands::Group;
-use crate::i18n::{self, tr, Label};
+use crate::i18n::{self, t, tr, Label};
 use crate::motion::{self, mix, Transition};
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, S_2, S_3, W_SEMIBOLD};
-use crate::ui::text;
+use crate::overlay::{self, Choice, Toast};
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, S_2, S_3, W_SEMIBOLD};
+use crate::ui::button::Size;
+use crate::ui::{text, Button, Checkbox, Control as _, Variant};
+
+/// A `.fplugin` the app was started with, opened once the window is up.
+static AT_START: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn open_at_start(path: PathBuf) {
+    *AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
+}
+
+#[derive(Default)]
+struct Page {
+    candidate: Option<Candidate>,
+    /// The id whose list of what it uses is open.
+    showing: Option<String>,
+    /// The ids whose settings are open.
+    expanded: Vec<String>,
+}
+
+impl Global for Page {}
 
 pub fn install(window: &mut Window, cx: &mut App) {
     crate::commands::register(cx, "plugins", Label::Key("plugins.command"), Group::Tools, |w, cx| {
         crate::prefs::open_at(crate::prefs::Page::Plugins, w, cx)
     });
+    if let Some(root) = super::user_root() {
+        package::sweep(&root);
+    }
     // FUNDA_PANEL=plugins opens it at start, for captures.
     if std::env::var("FUNDA_PANEL").is_ok_and(|p| p == "plugins") {
         window.defer(cx, |w, cx| crate::prefs::open_at(crate::prefs::Page::Plugins, w, cx));
     }
+    let start = AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    if let Some(path) = start {
+        window.defer(cx, move |w, cx| open_package(&path, w, cx));
+    }
+}
+
+/// Reads a package and shows its consent on Preferences, Plugins. Nothing is installed or run.
+pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
+    let Some(root) = super::user_root() else { return };
+    let read = std::fs::create_dir_all(&root).map_err(|e| e.to_string()).and_then(|_| package::inspect(path, &root));
+    match read {
+        Ok(c) => {
+            if let Some(old) = cx.default_global::<Page>().candidate.replace(c) {
+                package::discard(&old);
+            }
+            crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
+        }
+        Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = e))),
+    }
+    cx.refresh_windows();
+}
+
+fn choose_file(window: &mut Window, cx: &mut App) {
+    let dialog = rfd::AsyncFileDialog::new().add_filter(t("plugins.bundleFilter"), &[package::EXT]);
+    window
+        .spawn(cx, async move |cx| {
+            let Some(picked) = dialog.pick_file().await else { return };
+            let path = picked.path().to_path_buf();
+            let _ = cx.update(|w, cx| open_package(&path, w, cx));
+        })
+        .detach();
+}
+
+fn accept(cx: &mut App) {
+    let Some(c) = cx.default_global::<Page>().candidate.take() else { return };
+    let name = display_name(&c.manifest);
+    match package::install(&c) {
+        Ok(_) => {
+            super::rescan(cx);
+            let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
+            overlay::toast(cx, Toast::info(tr!(key, name = name)));
+        }
+        Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.installFailed", name = name, detail = e))),
+    }
+    cx.refresh_windows();
+}
+
+fn cancel(cx: &mut App) {
+    if let Some(c) = cx.default_global::<Page>().candidate.take() {
+        package::discard(&c);
+    }
+    cx.refresh_windows();
+}
+
+fn remove(dir: PathBuf, name: String, window: &mut Window, cx: &mut App) {
+    let rx = overlay::confirm(
+        window,
+        cx,
+        tr!("plugins.remove.title", name = name.clone()),
+        vec![Choice::danger(t("plugins.remove")).hint(t("plugins.remove.body")), Choice::plain(t("plugins.cancel"))],
+    );
+    window
+        .spawn(cx, async move |cx| {
+            if rx.recv().await.ok().flatten() != Some(0) {
+                return;
+            }
+            let _ = cx.update(|_, cx| match package::uninstall(&dir) {
+                Ok(()) => {
+                    super::rescan(cx);
+                    overlay::toast(cx, Toast::info(tr!("plugins.toast.removed", name = name)));
+                }
+                Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.removeFailed", name = name, detail = e))),
+            });
+        })
+        .detach();
+}
+
+fn display_name(m: &Manifest) -> String {
+    m.name_in(&i18n::language()).to_owned()
+}
+
+fn summary(m: &Manifest) -> String {
+    m.translations.get(&i18n::language()).and_then(|t| t.summary.clone()).unwrap_or_else(|| m.summary.clone())
+}
+
+/// What a plugin can and cannot reach, FundaCAD 1's describeGrants.
+pub fn describe(m: &Manifest) -> (Vec<String>, Vec<String>) {
+    let (mut can, mut cannot) = (Vec::new(), Vec::new());
+    for g in super::manifest::GRANTS {
+        let held = m.grants.iter().any(|h| h == g);
+        match (g, held) {
+            ("network", true) => can.push(tr!("plugins.grant.network.hosts", hosts = m.hosts.join(", "))),
+            ("input.remap" | "process.spawn", true) => can.push(t(&format!("plugins.grant.{g}"))),
+            (_, true) => can.push(t(&format!("plugins.grant.{g}.can"))),
+            ("device.input" | "document.write" | "network" | "network.local", false) => {
+                cannot.push(t(&format!("plugins.grant.{g}.cannot")))
+            }
+            _ => {}
+        }
+    }
+    (can, cannot)
+}
+
+fn trust_line(c: &Candidate) -> (String, bool) {
+    match &c.trust {
+        Trust::Official => (t("plugins.trust.official"), false),
+        Trust::Known { signer } => (tr!("plugins.trust.known", signer = signer.clone()), false),
+        Trust::NewKey { signer, fingerprint } => {
+            (tr!("plugins.trust.newKey", signer = signer.clone(), key = fingerprint.clone()), true)
+        }
+        Trust::Unsigned => (t("plugins.trust.unsigned"), true),
+    }
+}
+
+fn caption(t_: &Theme, s: impl Into<SharedString>) -> Div {
+    text(t_, FS_MICRO).text_color(t_.text_mute).child(s.into())
+}
+
+fn bullets(t_: &Theme, head: String, lines: Vec<String>) -> Option<AnyElement> {
+    (!lines.is_empty()).then(|| {
+        let rows = lines.into_iter().map(|l| text(t_, FS_SMALL).text_color(t_.text_dim).child(format!("\u{2022} {l}")));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(head))
+            .children(rows)
+            .into_any_element()
+    })
+}
+
+/// It can, it cannot and the sandbox note, the body of a consent and of What it uses.
+fn uses(t_: &Theme, m: &Manifest, can_head: String, core: bool) -> Div {
+    let (can, cannot) = describe(m);
+    let note = if core { t("plugins.sandbox.core") } else { t("plugins.sandbox.package") };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(S_2))
+        .p(px(S_3))
+        .rounded(px(R_MD))
+        .bg(t_.raised)
+        .children(bullets(t_, can_head, can))
+        .children(bullets(t_, t("plugins.itCannot"), cannot))
+        .child(caption(t_, note))
 }
 
 /// A pill switch, on to the right.
@@ -32,22 +205,68 @@ pub fn switch(t: &Theme, id: impl Into<ElementId>, on: bool) -> Transition<State
     })
 }
 
-fn row(t: &Theme, f: &super::Found, last: bool, cx: &mut App) -> AnyElement {
-    let m = &f.manifest;
-    let on = super::enabled(cx, &m.id);
-    let settings = match on.then(|| super::settings_of(&m.id)).flatten() {
-        Some(draw) => Some(draw(t, cx)),
-        None => super::settings(cx, &m.id, t),
-    };
-    let id = m.id.clone();
-    let origin = if f.native { i18n::t("plugins.origin.bundled") } else { i18n::t("plugins.origin.installed") };
-    let mut info = vec![format!("{origin} \u{b7} {} \u{b7} v{}", m.kind, m.version)];
-    if !m.grants.is_empty() {
-        info.push(tr!("plugins.mayUse", grants = m.grants.join(", ")));
+/// The folder Remove deletes: only a package's, never core code or a checkout's.
+fn removable(f: &Found) -> Option<PathBuf> {
+    f.dir.clone().filter(|d| !f.native && d.join("installed.json").is_file())
+}
+
+fn toggle_in(list: &mut Vec<String>, id: &str) {
+    match list.iter().position(|s| s == id) {
+        Some(i) => {
+            list.remove(i);
+        }
+        None => list.push(id.to_owned()),
     }
-    info.extend(f.engine_part());
+}
+
+fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
+    let m = &f.manifest;
+    let id = m.id.clone();
+    let name = display_name(m);
+    let on = super::enabled(cx, &id);
+    let page = cx.default_global::<Page>();
+    let showing = page.showing.as_deref().is_some_and(|s| super::manifest::same_id(s, &id));
+    let open = page.expanded.iter().any(|s| super::manifest::same_id(s, &id));
+    let has_settings = super::settings_of(&id).is_some() || super::has_settings(cx, &id);
+    let settings = if open && on {
+        match super::settings_of(&id) {
+            Some(draw) => Some(draw(t_, cx)),
+            None => super::settings(cx, &id, t_),
+        }
+    } else {
+        None
+    };
+    let rid = |s: &str| SharedString::from(format!("plugin-{s}-{id}"));
+    let mut controls = div().flex().items_center().gap(px(S_2)).flex_none();
+    if has_settings {
+        let id = id.clone();
+        controls = controls.child(
+            Button::new(rid("settings"), t("plugins.settings"))
+                .icon("settings")
+                .size(Size::Pref)
+                .variant(Variant::Secondary)
+                .selected(open)
+                .on_click(move |_, _, cx| {
+                    toggle_in(&mut cx.default_global::<Page>().expanded, &id);
+                    cx.refresh_windows();
+                }),
+        );
+    }
+    let flip = id.clone();
+    controls =
+        controls.child(Checkbox::new(rid("on"), on).on_click(move |_, _, cx| super::set_enabled(cx, &flip, !on)));
+    if let Some(dir) = removable(f) {
+        let name = name.clone();
+        controls = controls.child(
+            Button::new(rid("remove"), t("plugins.remove"))
+                .size(Size::Pref)
+                .variant(Variant::Secondary)
+                .on_click(move |_, w, cx| remove(dir.clone(), name.clone(), w, cx)),
+        );
+    }
     let head = div()
         .flex()
+        .items_start()
         .gap(px(S_3))
         .child(
             div()
@@ -56,36 +275,110 @@ fn row(t: &Theme, f: &super::Found, last: bool, cx: &mut App) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(m.name.clone()))
-                .child(text(t, FS_MICRO).text_color(t.text_dim).child(m.summary.clone()))
-                .children(info.into_iter().map(|l| text(t, FS_MICRO).text_color(t.text_mute).child(l)))
-                .children(f.problem.clone().map(|p| text(t, FS_MICRO).text_color(t.warn).child(p))),
+                .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(name))
+                .child(text(t_, FS_MICRO).text_color(t_.text_dim).child(summary(m))),
         )
-        .child(
-            switch(t, SharedString::from(format!("plugin-{}", m.id)), on)
-                .on_click(move |_, _, cx| super::set_enabled(cx, &id, !on)),
-        );
+        .child(controls);
+    let origin = if f.native { t("plugins.origin.core") } else { t("plugins.origin.package") };
+    let mut state = vec![tr!("plugins.version", version = m.version.clone()), origin];
+    state.extend(f.engine_part());
+    let uses_label = if showing { t("plugins.uses.hide") } else { t("plugins.uses.show") };
+    let flip = id.clone();
+    let toggle_uses = Button::new(rid("uses"), uses_label).variant(Variant::Link).on_click(move |_, _, cx| {
+        let p = cx.default_global::<Page>();
+        p.showing = if showing { None } else { Some(flip.clone()) };
+        cx.refresh_windows();
+    });
+    let state = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(S_2))
+        .child(caption(t_, state.join(" \u{b7} ")))
+        .child(toggle_uses);
     div()
         .flex()
         .flex_col()
-        .gap(px(S_3))
-        .py(px(S_2))
-        .when(!last, |d| d.border_b_1().border_color(t.line))
+        .gap(px(S_2))
+        .py(px(S_3))
+        .when(!last, |d| d.border_b_1().border_color(t_.line))
         .child(head)
+        .child(state)
+        .children(f.problem.clone().map(|p| text(t_, FS_MICRO).text_color(t_.warn).child(p)))
+        .when(showing, |d| d.child(uses(t_, m, t("plugins.itCan"), f.native)))
         .children(settings)
         .into_any_element()
 }
 
-/// The list of plugins, or the line saying there are none.
-pub fn list(t: &Theme, cx: &mut App) -> AnyElement {
-    let found = super::found(cx);
+/// The installed plugins, core first, or the line saying there are none.
+pub fn list(t_: &Theme, cx: &mut App) -> AnyElement {
+    let mut found = super::found(cx);
+    found.sort_by_key(|f| (!f.native, display_name(&f.manifest).to_lowercase()));
     if found.is_empty() {
-        return text(t, FS_SMALL).text_color(t.text_dim).child(i18n::t("plugins.none")).into_any_element();
+        return text(t_, FS_SMALL).text_color(t_.text_dim).child(t("plugins.none")).into_any_element();
     }
     let n = found.len();
     div()
         .flex()
         .flex_col()
-        .children(found.iter().enumerate().map(|(i, f)| row(t, f, i + 1 == n, cx)).collect::<Vec<_>>())
+        .children(found.iter().enumerate().map(|(i, f)| row(t_, f, i + 1 == n, cx)).collect::<Vec<_>>())
         .into_any_element()
+}
+
+/// The file button, then the package waiting for consent. Cancel comes first, as FundaCAD 1 asked.
+pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
+    let pick = Button::new("plugins-add-file", t("plugins.add.file"))
+        .icon("open")
+        .size(Size::Pref)
+        .variant(Variant::Secondary)
+        .on_click(|_, w, cx| choose_file(w, cx));
+    let Some(c) = cx.default_global::<Page>().candidate.clone() else {
+        return div().flex().child(pick).into_any_element();
+    };
+    let m = &c.manifest;
+    let name = display_name(m);
+    let (trust, warn) = trust_line(&c);
+    let mut about = vec![tr!("plugins.version", version = m.version.clone())];
+    about.extend(m.author.clone().map(|a| tr!("plugins.candidate.author", author = a)));
+    about.extend(c.replaces.clone().map(|v| tr!("plugins.candidate.replaces", version = v)));
+    let size = format!("{:.1} MB", c.size as f64 / 1_048_576.);
+    let digest = package::short_digest(&c.digest);
+    let file = tr!("plugins.candidate.file", file = c.file_name.clone(), size = size, digest = digest);
+    let buttons = div()
+        .flex()
+        .justify_end()
+        .gap(px(S_2))
+        .child(
+            Button::new("plugins-candidate-cancel", t("plugins.cancel"))
+                .size(Size::Pref)
+                .variant(Variant::Secondary)
+                .on_click(|_, _, cx| cancel(cx)),
+        )
+        .child(
+            Button::new("plugins-candidate-install", t("plugins.install"))
+                .size(Size::Pref)
+                .primary()
+                .on_click(|_, _, cx| accept(cx)),
+        );
+    let block = div()
+        .flex()
+        .flex_col()
+        .gap(px(S_2))
+        .pt(px(S_3))
+        .border_t_1()
+        .border_color(t_.line)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(text(t_, FS_SMALL).font_weight(W_SEMIBOLD).child(name.clone()))
+                .child(text(t_, FS_MICRO).text_color(t_.text_dim).child(summary(m)))
+                .child(caption(t_, about.join(" \u{b7} "))),
+        )
+        .child(text(t_, FS_SMALL).text_color(if warn { t_.warn } else { t_.text_dim }).child(trust))
+        .child(uses(t_, m, tr!("plugins.willCan", name = name), false))
+        .child(caption(t_, file))
+        .child(buttons);
+    div().flex().flex_col().gap(px(S_3)).child(div().flex().child(pick)).child(block).into_any_element()
 }

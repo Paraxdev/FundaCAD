@@ -1,5 +1,5 @@
-//! FundaCAD.Navigation, Mouse and keys: which mouse button orbits and pans, and the radial menu. Off by default, and
-//! off puts the default buttons back and takes the ring away.
+//! Mouse and keys, core input: which mouse button orbits and pans, and the radial menu. Its settings sit on
+//! Preferences, Navigation.
 
 pub mod table;
 
@@ -9,40 +9,15 @@ mod table_tests;
 
 use gpui::*;
 
-use super::Native;
 use crate::i18n::{t, tr};
 use crate::prefs::radial::{self, Drag};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
-use crate::viewport::Viewport;
 use table::{Button, Does, Mods, Preset, Taken};
 
-pub const ID: &str = "FundaCAD.Navigation";
 const PRESET_KEY: &str = "navigationPreset";
 
-pub const NATIVE: Native = Native {
-    manifest: include_str!("../../../../../plugins/FundaCAD.Navigation/manifest.json"),
-    install,
-    settings: Some(section),
-};
-
-fn install(_viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
-    cx.new(|_| Empty).into()
-}
-
-struct Empty;
-
-impl Render for Empty {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
-/// The default buttons while the plugin is off.
 pub fn preset() -> Preset {
-    if !super::on_now(ID) {
-        return Preset::Right;
-    }
     Preset::parse(crate::settings::read::<String>(PRESET_KEY).as_deref())
 }
 
@@ -82,8 +57,8 @@ fn group(t_: &Theme, title: String, body: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-/// Under the plugin's row in Preferences, Plugins: the button preset and the radial menu.
-fn section(t_: &Theme, _cx: &App) -> AnyElement {
+/// The button preset and the radial menu, on Preferences, Navigation.
+pub fn section(t_: &Theme) -> AnyElement {
     let now = preset();
     let presets = Preset::ALL.map(|p| {
         crate::prefs::chip(t_, ("nav-preset", p as usize), t(p.label()), p == now)

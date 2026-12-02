@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::manifest::{self, Manifest};
-use super::{
-    discover, navigation, screws, settle_disabled, write_disabled, Found, Root, DISABLED_FILE, NATIVES, RECORD_FILE,
-};
+use super::{discover, screws, settle_disabled, write_disabled, Found, Root, DISABLED_FILE, NATIVES, RECORD_FILE};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("funda-plugins-{name}-{}", std::process::id()));
@@ -28,11 +26,21 @@ fn plugin(id: &str) -> serde_json::Value {
 }
 
 #[test]
+fn a_release_build_bundles_only_the_core() {
+    let ids: Vec<String> = NATIVES.iter().map(|n| Manifest::parse(n.manifest).unwrap().id).collect();
+    if cfg!(feature = "dev-plugins") {
+        assert!(ids.len() > 1);
+    } else {
+        assert_eq!(ids, ["FundaCAD.ExtraParameters"]);
+    }
+}
+
+#[test]
 fn the_bundled_manifests_read() {
     for n in NATIVES {
         let m = Manifest::parse(n.manifest).unwrap();
         assert_eq!(m.kind, "builtin");
-        assert_eq!(m.enabled_by_default, m.id != navigation::ID, "{}", m.id);
+        assert!(m.enabled_by_default, "{}", m.id);
     }
     let screws = Manifest::parse(screws::NATIVE.manifest).unwrap();
     assert_eq!(screws.shape_generators, ["fastener"]);
