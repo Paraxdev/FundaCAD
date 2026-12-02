@@ -445,6 +445,8 @@ impl PrefsWindow {
         let pivots = PivotPref::ALL.map(|p| (p, t(&format!("prefs.orbitPivot.{}", p.id()))));
         let pivots = seg("prefs-orbit-pivot", pivots, nav.pivot, |p, _, cx| navigation::set(cx, |n| n.pivot = p));
         let readout = format!("{} s", (nav.smooth_time * 1000.).round() / 1000.);
+        let mouse =
+            PrefsCard::new("pc-mouse-keys", t("prefs.mouseKeys.title")).child(crate::plugins::navigation::section(t_));
         vec![
             cell(
                 PrefsCard::new("pc-smoothing", t("prefs.smoothing.title"))
@@ -473,6 +475,7 @@ impl PrefsWindow {
             cell(off(PrefsCard::new("pc-classic", t("prefs.classic.title"))
                 .control(Switch::new("prefs-classic-camera", false).kind(SwitchKind::Param))
                 .hint(t("prefs.classic.hint")))),
+            wide(mouse),
         ]
     }
 
@@ -570,12 +573,22 @@ impl PrefsWindow {
     }
 
     fn plugins(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        vec![wide(
-            PrefsCard::new("pc-plugins", "")
-                .child(prefs_card::hint(t_, t("plugins.installedHint")))
+        let installed = wide(
+            PrefsCard::new("pc-plugins", t("plugins.title"))
+                .hint(t("plugins.installedHint"))
                 .child(crate::plugins::manager::list(t_, cx))
                 .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
-        )]
+        );
+        let add = wide(
+            PrefsCard::new("pc-plugins-add", t("plugins.add.title"))
+                .hint(t("plugins.add.package"))
+                .child(crate::plugins::manager::add(t_, cx)),
+        );
+        if crate::plugins::manager::pending(cx) {
+            vec![add, installed]
+        } else {
+            vec![installed, add]
+        }
     }
 
     fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {

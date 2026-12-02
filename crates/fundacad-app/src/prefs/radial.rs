@@ -16,9 +16,8 @@ const ITEMS_KEY: &str = "radialItems";
 
 pub use crate::plugins::navigation::table::RadialDrag as Drag;
 
-/// Off with the Mouse and keys plugin, as the ring is its own.
 pub fn on() -> bool {
-    crate::plugins::on_now(crate::plugins::navigation::ID) && settings::read(ON_KEY).unwrap_or(false)
+    settings::read(ON_KEY).unwrap_or(false)
 }
 
 pub fn drag() -> Drag {
@@ -26,8 +25,12 @@ pub fn drag() -> Drag {
 }
 
 pub fn set_on(on: bool, cx: &mut App) {
-    settings::write(ON_KEY, &on);
+    write_on(on);
     cx.refresh_windows();
+}
+
+pub fn write_on(on: bool) {
+    settings::write(ON_KEY, &on);
 }
 
 pub fn set_drag(d: Drag, cx: &mut App) {

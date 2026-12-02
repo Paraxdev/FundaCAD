@@ -469,12 +469,17 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             let mut dialog = rfd::AsyncFileDialog::new()
                 .set_title(Label::Command("command.open").text().to_string())
                 .add_filter(t("files.filter.document"), &["funda", "fundab"])
-                .add_filter(t("files.filter.stl"), &["stl"]);
+                .add_filter(t("files.filter.stl"), &["stl"])
+                .add_filter(t("plugins.bundleFilter"), &[crate::plugins::package::EXT]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }
             let Some(picked) = dialog.pick_file().await else { return };
             let path = picked.path().to_path_buf();
+            if crate::plugins::package::is_package(&path) {
+                let _ = cx.update(|window, cx| crate::plugins::open_package(&path, window, cx));
+                return;
+            }
             let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.open_now(&path, window, cx)), cx));
         })
         .detach();

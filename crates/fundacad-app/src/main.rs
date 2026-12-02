@@ -44,7 +44,11 @@ pub const APP_ID: &str = "dev.fundacad.Experimental";
 fn main() {
     diag::start();
     safe_mode::start();
-    let path = safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
+    let mut path =
+        safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
+    if let Some(p) = path.take_if(|p| plugins::package::is_package(p)) {
+        plugins::manager::open_at_start(p);
+    }
 
     gpui_kit::application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);

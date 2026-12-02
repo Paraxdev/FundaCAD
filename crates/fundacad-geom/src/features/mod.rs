@@ -13,6 +13,7 @@ mod face_anchor;
 mod hole;
 pub mod import;
 mod joint;
+mod keep_blends;
 mod loft_sweep;
 mod mechanism;
 pub mod pattern;
