@@ -86,6 +86,7 @@ const INST_HOLDOUT = 8u;
 const RAY_CAMERA = 1u;
 const RAY_SHADOW = 2u;
 const RAY_BOUNCE = 4u;
+const RAY_NO_SHADOW = 8u;
 
 var<private> seed: u32;
 fn rnd() -> f32 {
@@ -843,11 +844,21 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           let ls = sample_lights(p);
           if (dot(ls.l, ng) > 0.0 && ls.t > 0.0) {
             let f = bsdf_eval(s, ns, v, ls.l, nv);
-            if (any(f.rgb > vec3f(0.0)) && ((it.extra.z & INST_NO_RECEIVE) != 0u || !trace(p + ng * eps, ls.l, ls.t, true, RAY_SHADOW).ok)) {
-              var w = 1.0;
-              if (ls.pdf > 0.0 && est != EST_NEE) { w = mis(n * ls.pdf, f.w); }
-              col += add(thr * f.rgb * ls.e * (w / n), b >= 1u && clamp_on, channel);
+            if (!any(f.rgb > vec3f(0.0))) { continue; }
+            // A bounce ray stops at every body. Where this sample gets past one that a bounce cannot
+            // (no shadow test here, or a body casting none), only the sample finds the light, at weight 1.
+            let so = p + ng * eps;
+            var reach = true;
+            if ((it.extra.z & INST_NO_RECEIVE) != 0u) {
+              reach = ls.pdf <= 0.0 || est == EST_NEE || !trace(so, ls.l, ls.t, true, RAY_BOUNCE).ok;
+            } else if (trace(so, ls.l, ls.t, true, RAY_SHADOW).ok) {
+              continue;
+            } else if (ls.pdf > 0.0 && est != EST_NEE) {
+              reach = !trace(so, ls.l, ls.t, true, RAY_NO_SHADOW).ok;
             }
+            var w = 1.0;
+            if (ls.pdf > 0.0 && est != EST_NEE && reach) { w = mis(n * ls.pdf, f.w); }
+            col += add(thr * f.rgb * ls.e * (w / n), b >= 1u && clamp_on, channel);
           }
         }
       }

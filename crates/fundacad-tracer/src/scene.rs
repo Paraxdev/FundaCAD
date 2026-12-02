@@ -67,9 +67,11 @@ impl Default for BodyDesc {
 }
 
 impl BodyDesc {
-    /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW and RAY_BOUNCE.
+    /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW or RAY_NO_SHADOW, and RAY_BOUNCE.
     pub fn ray_mask(&self) -> u32 {
-        RAY_BOUNCE | if self.camera { RAY_CAMERA } else { 0 } | if self.cast_shadow { RAY_SHADOW } else { 0 }
+        RAY_BOUNCE
+            | if self.camera { RAY_CAMERA } else { 0 }
+            | if self.cast_shadow { RAY_SHADOW } else { RAY_NO_SHADOW }
     }
 
     /// The INST_ bits the render flags add, the ray mask in bits 8 to 15.
@@ -104,6 +106,8 @@ pub const INST_HOLDOUT: u32 = 8;
 pub const RAY_CAMERA: u32 = 1;
 pub const RAY_SHADOW: u32 = 2;
 pub const RAY_BOUNCE: u32 = 4;
+/// Only bodies that cast no shadow, so a light sample can tell whether a bounce ray would stop short of it.
+pub const RAY_NO_SHADOW: u32 = 8;
 /// `GpuInst::extra[3]` for a body without an emitter table.
 pub const NO_EMITTERS: u32 = u32::MAX;
 
