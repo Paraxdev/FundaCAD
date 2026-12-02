@@ -4,7 +4,7 @@
 use super::avail::{self, Avail};
 use super::feed;
 use super::rooms::Room;
-use super::state::{CAP, FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
+use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
 use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions};
@@ -450,7 +450,7 @@ impl Loop {
             }
         }
         let w = &self.wanted;
-        t.set_cap(CAP);
+        t.set_cap(super::state::cap());
         t.set_denoise(w.denoise);
         t.set_bloom(w.bloom);
         t.set_environment(Some(feed::environment_of(w.room)));

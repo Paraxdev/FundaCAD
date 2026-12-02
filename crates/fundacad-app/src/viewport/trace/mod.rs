@@ -24,7 +24,7 @@ use super::camera::Camera as ViewCamera;
 use super::scene::Scene;
 use gpui::{px, size, Bounds, Corners, DevicePixels, Pixels, Size, Window};
 use gpui_wgpu::wgpu;
-use state::{Inputs, Shown, TraceState, CAP, STILL_MS};
+use state::{Inputs, Shown, TraceState, STILL_MS};
 use std::sync::Arc;
 use std::time::Instant;
 use worker::{worker, Cmd, Frame, Run};
@@ -223,7 +223,7 @@ impl Host {
             dragging: v.dragging,
             editing: now - self.edited_at < STILL_MS,
             samples: frame.as_ref().map_or(0, |f| f.samples),
-            cap: CAP,
+            cap: state::cap(),
         };
         let s = state::trace_state(&inputs);
         if !matches!(s, TraceState::Trace | TraceState::Done) {
