@@ -332,9 +332,10 @@ fn take_slot<'a>(shared: &'a Shared, ip: IpAddr) -> Option<Slot<'a>> {
     Some(Slot { shared, ip })
 }
 
-/// A TcpStream whose reads, while `deadline` is set, all share that one deadline.
+/// A TcpStream whose reads, while `deadline` is set, all share that one deadline. The stream is shared rather than
+/// cloned for the reader's peek: a low integrity process cannot duplicate a socket on Windows (WSAEINVAL).
 struct Conn {
-    stream: TcpStream,
+    stream: Arc<TcpStream>,
     deadline: Option<Instant>,
 }
 
@@ -354,16 +355,16 @@ impl Read for Conn {
             }
             self.stream.set_read_timeout(Some(left))?;
         }
-        self.stream.read(buf)
+        (&*self.stream).read(buf)
     }
 }
 
 impl Write for Conn {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.stream.write(buf)
+        (&*self.stream).write(buf)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
+        (&*self.stream).flush()
     }
 }
 
@@ -398,7 +399,7 @@ fn connection(stream: TcpStream, shared: &Shared) {
     let Some(pending) = take_count(&shared.pending, MAX_PENDING_HANDSHAKES) else { return };
     let _ = stream.set_nodelay(true);
     let peer = stream.peer_addr().ok().map(|a| a.ip());
-    let stream = Conn { stream, deadline: Some(Instant::now() + shared.handshake_timeout) };
+    let stream = Conn { stream: Arc::new(stream), deadline: Some(Instant::now() + shared.handshake_timeout) };
 
     let seen: Arc<Mutex<(Option<String>, Option<String>)>> = Arc::default();
     let seen_cb = seen.clone();
@@ -429,9 +430,7 @@ fn connection(stream: TcpStream, shared: &Shared) {
     };
     ws.get_mut().deadline = None;
     let _ = ws.get_ref().set_read_timeout(None);
-    let Ok(waiter) = ws.get_ref().try_clone() else {
-        return;
-    };
+    let waiter = ws.get_ref().stream.clone();
 
     let ws = Arc::new(Mutex::new(ws));
     let client = shared.engine.client(Arc::new(WsOut(ws.clone())));
@@ -457,7 +456,9 @@ fn serve_connection(ws: &Arc<Mutex<Socket>>, waiter: &TcpStream, client: &Client
         let mut incoming = Vec::new();
         let state = {
             let mut sock = ws.lock().unwrap_or_else(|p| p.into_inner());
-            if sock.get_ref().set_nonblocking(true).is_err() {
+            if let Err(e) = sock.get_ref().set_nonblocking(true) {
+                eprintln!("[engine] cannot read a WebSocket connection: {e}");
+                close_and_linger(&mut sock, CloseCode::Error, "cannot read the socket");
                 return;
             }
             let state = drain(&mut sock, &mut incoming);
