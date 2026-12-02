@@ -170,6 +170,7 @@ fn a_face_that_does_not_push_press_pulls_at_the_rollback_marker() {
     assert_eq!((pp["distance"].as_f64(), pp["operation"].as_str()), (Some(-3.0), Some("cut")));
     assert_eq!(pp["face"]["by"], "tracked");
     assert_eq!(pp["face"]["normal"], json!([0.0, 0.0, 1.0]));
+    assert_eq!(pp["keepBlends"], true, "a drag carries the fillets and chamfers around the face");
     g.apply(&mut e, g.value(2.0)).unwrap();
     assert_eq!(e["features"][2]["operation"], "join");
     g.apply(&mut e, g.value(0.02)).unwrap();
