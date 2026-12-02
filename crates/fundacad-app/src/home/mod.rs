@@ -43,8 +43,8 @@ use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, mix, Transition};
 use crate::shell::modal::button;
 use crate::theme::{
-    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, S_0, S_1, S_2,
-    S_3, S_4, S_5, W_SEMIBOLD,
+    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, R_SM, S_0,
+    S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::{icon, icon_button, solid_card, text};
 
@@ -726,7 +726,7 @@ fn foot(t: &Theme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(px(R_SM))
         .border_1()
         .border_color(if on { accent } else { edge })
         .when(on, |d| d.bg(accent).child(icon("check", 11., ink)));

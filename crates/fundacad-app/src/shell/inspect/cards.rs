@@ -7,7 +7,7 @@ use crate::inspect::section::{self, Section};
 use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
 use crate::shell::Shell;
-use crate::theme::{Theme, FS_SMALL, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{Theme, FS_SMALL, R_LG, R_MD, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
 use crate::viewport::inspecting::{Asked, Card, Shade};
 use crate::viewport::Viewport;
@@ -265,7 +265,7 @@ impl Shell {
                     .id(ElementId::Name(format!("clash:{k}").into()))
                     .px(px(S_2))
                     .py(px(S_1))
-                    .rounded(px(8.))
+                    .rounded(px(R_LG))
                     .border_1()
                     .border_color(if on { t.accent } else { t.line })
                     .when(on, |d| d.bg(t.accent_wash))
@@ -346,7 +346,7 @@ impl Shell {
                     .flex()
                     .gap(px(S_2))
                     .px(px(S_1))
-                    .rounded(px(6.))
+                    .rounded(px(R_MD))
                     .cursor_pointer();
                 card = card.child(
                     crate::motion::hover_bg(

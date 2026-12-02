@@ -28,7 +28,7 @@ pub fn look(t: &Theme, s: Status) -> Look {
     l.pad = Pad::yx(S_4, S_4);
     l.edge_w = BORDER;
     l.edge = lerp(t.line, t.line_strong, s.hot());
-    l.radius = R_8;
+    l.radius = R_CARD;
     l.bg = t.panel_2;
     l
 }
@@ -61,7 +61,7 @@ pub fn warning_look(t: &Theme) -> Look {
     l.pad = Pad::yx(S_2, S_3);
     l.edge_w = BORDER;
     l.edge = t.warn;
-    l.radius = R_6;
+    l.radius = R_ROW;
     l.bg = t.warn.alpha(t.warn.a * 0.1);
     l.text = FS_13;
     l

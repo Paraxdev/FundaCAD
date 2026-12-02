@@ -1075,7 +1075,7 @@ fn check(t: &Theme, on: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(px(R_SM))
         .border_1()
         .border_color(if on { t.accent } else { t.control_edge })
         .when(on, |d| d.bg(t.accent).child(crate::ui::icon("check", 10., t.on_accent)))
@@ -1150,7 +1150,7 @@ impl Printing {
 
 fn swatch(hex: &str) -> Div {
     let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x808080);
-    div().size(px(12.)).flex_none().rounded(px(3.)).squircle().bg(gpui::rgb(rgb))
+    div().size(px(12.)).flex_none().rounded(px(R_SM)).squircle().bg(gpui::rgb(rgb))
 }
 
 impl Render for Printing {

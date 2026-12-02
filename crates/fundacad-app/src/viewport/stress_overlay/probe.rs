@@ -107,7 +107,7 @@ pub(super) fn pill(text: String) -> Div {
     div()
         .absolute()
         .px_1()
-        .rounded_sm()
+        .rounded(px(crate::theme::R_SM))
         .bg(rgba(0x15131cd9))
         .text_size(px(12.))
         .text_color(rgb(0xf2f0f7))

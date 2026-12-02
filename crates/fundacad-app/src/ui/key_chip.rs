@@ -17,7 +17,7 @@ pub fn kbd_look(t: &Theme) -> Look {
     l.bg = t.kbd_bg();
     l.edge = t.kbd_line();
     l.edge_w = BORDER;
-    l.radius = R_6;
+    l.radius = R_ROW;
     l.squircle = true;
     l
 }

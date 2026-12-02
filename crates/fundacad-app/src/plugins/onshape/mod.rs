@@ -28,7 +28,7 @@ use crate::commands::Group;
 use crate::i18n::{t, tr};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, modal, note, row};
-use crate::theme::{ActiveTheme as _, Theme, FS_SMALL, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, Theme, FS_SMALL, R_SM, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
 use crate::viewport::Viewport;
 use client::{Client, Error, Keys, Transport, WebRequest, WebResponse};
@@ -415,7 +415,7 @@ fn check(t: &Theme, on: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(px(R_SM))
         .border_1()
         .border_color(if on { t.accent } else { t.control_edge })
         .when(on, |d| d.bg(t.accent).child(crate::ui::icon("check", 10., t.on_accent)))

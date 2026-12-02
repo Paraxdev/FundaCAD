@@ -9,7 +9,7 @@ pub fn theme(id: &str) -> Theme {
 
 #[test]
 fn scale_tokens_match_fc1() {
-    assert_eq!([R_XS, R_SM, R_MD, R_LG, R_PILL], [2., 3., 4., 5., 999.]);
+    assert_eq!([R_XS, R_SM, R_MD, R_LG, R_PILL], [4., 6., 8., 10., 999.]);
     assert_eq!([S_0, S_1, S_2, S_3, S_4, S_5, S_6, S_7], [2., 4., 8., 12., 16., 20., 28., 36.]);
     assert_eq!([FLOAT_RADIUS, FLOAT_TILE_RADIUS, FLOAT_CHIP_RADIUS], [26., 17., 12.]);
     assert_eq!([FLOAT_GAP, RAIL_TILE], [12., 40.]);

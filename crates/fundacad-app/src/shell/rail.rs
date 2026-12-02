@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, W_SEMIBOLD};
 use crate::ui::{chip, icon, text, tile};
 
 pub(crate) mod model;
@@ -91,7 +91,7 @@ pub(super) fn key_chips(t: &Theme, keys: &str) -> Div {
         div()
             .h(px(16.))
             .px(px(4.))
-            .rounded(px(4.))
+            .rounded(px(R_MD))
             .bg(t.field_bg)
             .font_family(MONO_FONT)
             .text_size(px(FS_MICRO))

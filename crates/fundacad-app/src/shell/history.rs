@@ -43,7 +43,7 @@ impl Shell {
                 ("skipEnd", forward, doc.features.len()),
             ]
             .map(|(name, on, to)| {
-                icon_button(t, name, name, 24., 12., t.text_mute).rounded(px(4.)).map(|d| {
+                icon_button(t, name, name, 24., 12., t.text_mute).rounded(px(R_MD)).map(|d| {
                     if on {
                         d.bg(t.float_chip_bg).on_click(cx.listener(move |this, _, _, cx| this.roll_to(to, cx)))
                     } else {

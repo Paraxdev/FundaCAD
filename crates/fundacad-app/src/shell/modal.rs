@@ -5,7 +5,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{hover_bg, row_bg, Transition};
-use crate::theme::{Rgb, Theme, FS_BODY, FS_SMALL, FS_TITLE, R_MD, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FS_BODY, FS_SMALL, FS_TITLE, R_MD, R_SM, S_1, S_2, S_3, S_4, W_MEDIUM, W_SEMIBOLD};
 use crate::ui::{solid_card, text};
 
 pub fn modal(
@@ -90,7 +90,7 @@ pub fn choice(
         .px(px(S_2))
         .flex()
         .items_center()
-        .rounded(px(3.))
+        .rounded(px(R_SM))
         .border_1()
         .border_color(if on { t.accent } else { t.control_edge })
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })

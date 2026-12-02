@@ -40,13 +40,13 @@ pub fn line_normal_mono(fs: f32) -> Pixels {
 }
 
 #[allow(dead_code)]
-pub const R_XS: f32 = 2.;
+pub const R_XS: f32 = 4.;
 #[allow(dead_code)]
-pub const R_SM: f32 = 3.;
+pub const R_SM: f32 = 6.;
 #[allow(dead_code)]
-pub const R_MD: f32 = 4.;
+pub const R_MD: f32 = 8.;
 #[allow(dead_code)]
-pub const R_LG: f32 = 5.;
+pub const R_LG: f32 = 10.;
 #[allow(dead_code)]
 pub const R_PILL: f32 = 999.;
 
