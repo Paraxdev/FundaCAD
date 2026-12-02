@@ -97,7 +97,7 @@ A plugin with neither `logic.wasm` nor `geometry.wasm` is valid (a pure form, a 
 | No signature | Allowed. Dialog shows "Unsigned: nobody vouches that this file is what its author built" in warning colour. |
 | Update whose key differs from the installed one's | Refused. The person must uninstall first, which makes the change of hands visible. |
 
-Key custody for the FundaCAD publisher key is the open decision FC1 left (`docs/PLUGINS.md`, "What is not finished"). Third parties make their own key with the template's `pack --keygen`.
+Key custody (decided 2026-12-02): the FundaCAD maintainer holds the publisher key and signs the official plugins by hand. Third party developers sign their own plugins with a key they make with the template's `pack --keygen`.
 
 ## 3. Install flow
 
@@ -302,4 +302,8 @@ Ordered riskiest first. Each slice is one agent, one branch, landed on `dev` bef
 | 12 | Template repo, `fundacad-plugin-sim`, `xtask`, AGENTS.md, Example.Standoff, release workflow. | The developer story. | low |
 | 13 | Removal: delete `NATIVES` and the ported modules, move each `plugins/<Id>` to its own repo from the template, release signed `.plugin` files, drop the checkout root from `plugins::roots()`, rewrite `docs/PLUGINS.md`. | FC2 ships no plugins. | low |
 
-Open decisions: custody of the FundaCAD publisher key (slice 4), whether `logic.wasm` runs in the app process or a helper process (slice 1 measures), and the `.plugin` file association on each OS (`docs/PACKAGING.md`).
+Decided 2026-12-02:
+
+1. The FundaCAD maintainer holds the publisher key and signs official plugins. Other developers sign their own.
+2. `logic.wasm` runs in the app process by default, and in a helper process when a plugin needs it (long running work, device or network access, or a plugin that crashed before). Slice 1 builds the in process host with the boundary kept narrow enough to move behind a helper.
+3. A `.plugin` is not a renamed wasm file but a zip holding the manifest, the wasm modules and assets. The template's `pack` builds it in one step. The installer registers the `.plugin` extension on each OS (`docs/PACKAGING.md`).
