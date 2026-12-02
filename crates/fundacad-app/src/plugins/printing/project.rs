@@ -49,7 +49,7 @@ fn wanted(doc: &Doc, body: &str) -> Option<Filament> {
     let id = material::body_material(doc, body)?;
     let lib = material::library(Some(doc));
     let name = lib.iter().find(|m| material::id_of(m) == Some(id.as_str())).map(material::name_of).unwrap_or(&id);
-    Some(Filament { name: name.to_owned(), color: finish.color, material: None })
+    Some(Filament { name: name.to_owned(), color: finish.base_color, material: None })
 }
 
 /// The `palette` and `bodyColors` of the export request for `bodies`. A body with neither slot nor material prints
