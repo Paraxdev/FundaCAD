@@ -67,6 +67,7 @@ mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+mod studio_env;
 pub mod studio_lamps;
 pub mod studio_look;
 mod thickness;

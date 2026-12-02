@@ -19,8 +19,26 @@ struct Studio {
 @group(2) @binding(2) var key_cmp: sampler_comparison;
 @group(2) @binding(3) var contact_map: texture_2d<f32>;
 @group(2) @binding(4) var contact_smp: sampler;
+@group(2) @binding(5) var env_map: texture_2d<f32>;
+@group(2) @binding(6) var env_smp: sampler;
 
 const PI: f32 = 3.14159265;
+// studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
+const ENV_LOD: f32 = 5.0;
+
+// The room as studio_env.rs bakes it, sharp at roughness 0 and blurred by GGX toward 1.
+fn env_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
+  let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);
+  return textureSampleLevel(env_map, env_smp, uv, rough * ENV_LOD).rgb;
+}
+
+// three's DFGApprox (Karis), MeshPhysicalMaterial's scale and bias of f0 for the environment's reflection.
+fn env_brdf(f0: vec3<f32>, nv: f32, rough: f32) -> vec3<f32> {
+  let r = rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+  let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+  let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+  return f0 * ab.x + vec3<f32>(ab.y);
+}
 
 fn sh_light(d: vec3<f32>) -> vec3<f32> {
   let x = d.x;
@@ -152,7 +170,13 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
     diffuse *= 1.0 - body.optics.x;
     sss = body.optics.z * (1.0 - metal);
   }
-  let f0 = mix(vec3<f32>(0.04), albedo, metal);
+  // A dielectric reflects by its IOR, so a diamond outshines a glass.
+  var spec = 0.04;
+  if (worn()) {
+    let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+    spec = k * k;
+  }
+  let f0 = mix(vec3<f32>(spec), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
   let lit = select(key_lit(in.world, geo), 1.0, body.selected.z > 0.5);
@@ -173,13 +197,14 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   var lamps = lamp_light(n, v, in.world, diffuse, f0, rough);
   c += diffuse * sh_light(n);
   let nv = max(dot(n, v), 0.0);
-  let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-  c += sh_light(reflect(-v, n)) * f_env;
+  let r = reflect(-v, n);
+  c += env_light(r, rough) * env_brdf(f0, nv, rough);
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
     let cc = vec3<f32>(0.04);
     let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in + sh_light(reflect(-v, n)) * fc;
+    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in
+      + env_light(r, 0.0525) * env_brdf(cc, nv, 0.0525);
     c = c * (1.0 - coat * fc) + top * coat;
     lamps *= 1.0 - coat * fc;
   }

@@ -1,0 +1,110 @@
+use super::*;
+
+fn texel_dir(level: u32, col: u32, row: u32) -> Vec3 {
+    let (w, h) = level_size(level);
+    direction((col as f32 + 0.5) / w as f32, (row as f32 + 0.5) / h as f32)
+}
+
+fn close(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() <= tol * b[i].abs().max(1e-4))
+}
+
+/// Solid angle weighted mean over an equirect level, each row weighted by sin of its polar angle.
+fn mean(level: &[[f32; 4]], (w, h): (u32, u32)) -> [f32; 3] {
+    let (mut sum, mut weight) = ([0.0f64; 3], 0.0f64);
+    for row in 0..h {
+        let s = (PI * (row as f32 + 0.5) / h as f32).sin() as f64;
+        for col in 0..w {
+            let t = level[(row * w + col) as usize];
+            (0..3).for_each(|i| sum[i] += t[i] as f64 * s);
+            weight += s;
+        }
+    }
+    sum.map(|v| (v / weight) as f32)
+}
+
+fn luma(t: [f32; 4]) -> f32 {
+    0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]
+}
+
+#[test]
+fn uv_and_direction_round_trip_off_the_axes_and_at_the_poles() {
+    for (u, v) in [(0.13, 0.71), (0.87, 0.29), (0.5, 0.5)] {
+        let d = direction(u, v);
+        assert!((d.length() - 1.0).abs() < 1e-5);
+        let (bu, bv) = uv(d);
+        assert!((bu - u).abs() < 1e-5 && (bv - v).abs() < 1e-5, "{u} {v} came back as {bu} {bv}");
+    }
+    assert_eq!(uv(Vec3::Z).1, 0.0);
+    assert_eq!(uv(-Vec3::Z).1, 1.0);
+    assert!(direction(0.37, 0.0).abs_diff_eq(Vec3::Z, 1e-6));
+    assert!(direction(0.81, 1.0).abs_diff_eq(-Vec3::Z, 1e-6));
+    let slanted = Vec3::new(0.3, -0.8, 0.52).normalize();
+    let (u, v) = uv(slanted);
+    assert!(direction(u, v).abs_diff_eq(slanted, 1e-5));
+}
+
+#[test]
+fn the_top_level_is_the_room_radiance_for_two_rooms_and_each_room_bakes_once() {
+    for room in [Room::Studio, Room::Softbox] {
+        let levels = baked(room);
+        let (w, _) = level_size(0);
+        for (col, row) in [(17, 9), (201, 40), (90, 77), (133, 120)] {
+            let t = levels[0][(row * w + col) as usize];
+            let want = rooms::radiance(room, texel_dir(0, col, row).into());
+            assert!(close([t[0], t[1], t[2]], want, 0.02), "{room:?} at {col},{row}: {t:?} against {want:?}");
+        }
+    }
+    assert!(std::ptr::eq(baked(Room::Studio), baked(Room::Studio)));
+    assert!(!std::ptr::eq(baked(Room::Studio), baked(Room::Softbox)));
+    assert_ne!(baked(Room::Studio)[0], baked(Room::Softbox)[0]);
+}
+
+#[test]
+fn every_level_has_its_size_and_keeps_the_rooms_energy() {
+    for room in [Room::Studio, Room::Warm] {
+        let levels = baked(room);
+        assert_eq!(levels.len(), MIPS as usize);
+        let top = mean(&levels[0], level_size(0));
+        for (i, level) in levels.iter().enumerate() {
+            let size = level_size(i as u32);
+            assert_eq!(level.len(), (size.0 * size.1) as usize);
+            assert!(close(mean(level, size), top, 0.03), "{room:?} level {i}: {:?} against {top:?}", mean(level, size));
+        }
+    }
+    assert_eq!(level_size(MIPS - 1), (8, 4));
+}
+
+#[test]
+fn rougher_levels_blur_the_softboxes() {
+    let levels = baked(Room::Softbox);
+    let peak = |l: &Vec<[f32; 4]>| l.iter().copied().map(luma).fold(0.0, f32::max);
+    let peaks: Vec<f32> = levels.iter().map(peak).collect();
+    assert!(peaks.windows(2).all(|p| p[1] < p[0]), "{peaks:?}");
+    assert!(peaks[5] < peaks[0] * 0.5, "{peaks:?}");
+}
+
+#[test]
+fn the_flat_room_bakes_the_hemisphere_not_black() {
+    let levels = baked(Room::None);
+    let (w, _) = level_size(0);
+    let up = levels[0][(20 * w + 61) as usize];
+    let want = rooms::radiance(Room::None, texel_dir(0, 61, 20).into());
+    assert!(close([up[0], up[1], up[2]], want, 0.02));
+    assert!(levels.iter().all(|l| l.iter().all(|t| luma(*t) > 0.0)));
+}
+
+#[test]
+fn half_floats_round_to_the_nearest_half() {
+    assert_eq!(
+        [1.0, 0.5, -2.0, 0.0, 65504.0, 1.0e6, 0.333_333, 1.0e-6, 3.75].map(half),
+        [0x3c00, 0x3800, 0xc000, 0x0000, 0x7bff, 0x7bff, 0x3555, 0x0011, 0x4380]
+    );
+    assert_eq!(halves(&[[1.0, 0.5, 2.0, 1.0]]), vec![0x3c00, 0x3800, 0x4000, 0x3c00]);
+}
+
+#[test]
+fn the_shader_reads_the_last_mip_as_roughness_one() {
+    let line = format!("const ENV_LOD: f32 = {:.1};", (MIPS - 1) as f32);
+    assert!(include_str!("studio.wgsl").contains(&line), "studio.wgsl lacks {line}");
+}

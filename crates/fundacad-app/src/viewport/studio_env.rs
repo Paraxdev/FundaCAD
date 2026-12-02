@@ -1,0 +1,135 @@
+//! The room's reflections for the Realtime view: an equirect map of `rooms::radiance` with one mip per roughness step,
+//! each prefiltered with GGX on the CPU, as three's PMREM does for FundaCAD 1. Z up, u = atan2(y, x) / 2pi + 0.5,
+//! v = acos(z) / pi, matching studio.wgsl's env_uv.
+
+#[cfg(test)]
+#[path = "studio_env_tests.rs"]
+mod tests;
+
+use glam::Vec3;
+use std::f32::consts::PI;
+use std::sync::OnceLock;
+
+use super::trace::rooms::{self, Room};
+
+pub const SIZE: (u32, u32) = (256, 128);
+/// Mip i holds roughness i / (MIPS - 1); studio.wgsl's ENV_LOD is MIPS - 1.
+pub const MIPS: u32 = 6;
+const SAMPLES: u32 = 128;
+
+pub fn level_size(level: u32) -> (u32, u32) {
+    ((SIZE.0 >> level).max(1), (SIZE.1 >> level).max(1))
+}
+
+pub fn direction(u: f32, v: f32) -> Vec3 {
+    let (az, th) = ((u - 0.5) * 2.0 * PI, v * PI);
+    Vec3::new(th.sin() * az.cos(), th.sin() * az.sin(), th.cos())
+}
+
+pub fn uv(d: Vec3) -> (f32, f32) {
+    let u = d.y.atan2(d.x) / (2.0 * PI) + 0.5;
+    (u - u.floor(), d.z.clamp(-1.0, 1.0).acos() / PI)
+}
+
+/// Bilinear, repeating in u and clamped in v, as studio.wgsl's sampler reads it.
+fn sample(level: &[[f32; 4]], (w, h): (u32, u32), d: Vec3) -> [f32; 3] {
+    let (u, v) = uv(d);
+    let x = u * w as f32 - 0.5;
+    let y = (v * h as f32 - 0.5).clamp(0.0, h as f32 - 1.0);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let at = |cx: i64, cy: i64| {
+        let cx = cx.rem_euclid(w as i64) as usize;
+        let cy = cy.clamp(0, h as i64 - 1) as usize;
+        level[cy * w as usize + cx]
+    };
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let (a, b, c, e) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+    [0, 1, 2].map(|i| {
+        let top = a[i] + (b[i] - a[i]) * fx;
+        let bottom = c[i] + (e[i] - c[i]) * fx;
+        top + (bottom - top) * fy
+    })
+}
+
+fn hammersley(i: u32, n: u32) -> (f32, f32) {
+    (i as f32 / n as f32, i.reverse_bits() as f32 * 2.328_306_4e-10)
+}
+
+/// GGX lobe directions around +Z with the normal, view and reflection made one, and their n.l weights.
+fn lobe(alpha: f32) -> Vec<(Vec3, f32)> {
+    (0..SAMPLES)
+        .filter_map(|i| {
+            let (a, b) = hammersley(i, SAMPLES);
+            let phi = 2.0 * PI * a;
+            let cos = ((1.0 - b) / (1.0 + (alpha * alpha - 1.0) * b)).sqrt();
+            let sin = (1.0 - cos * cos).max(0.0).sqrt();
+            let h = Vec3::new(sin * phi.cos(), sin * phi.sin(), cos);
+            let l = 2.0 * cos * h - Vec3::Z;
+            (l.z > 0.0).then_some((l, l.z))
+        })
+        .collect()
+}
+
+fn prefilter(src: &[[f32; 4]], src_size: (u32, u32), (w, h): (u32, u32), alpha: f32) -> Vec<[f32; 4]> {
+    let lobe = lobe(alpha);
+    let total: f32 = lobe.iter().map(|(_, k)| k).sum();
+    let mut out = Vec::with_capacity((w * h) as usize);
+    for row in 0..h {
+        for col in 0..w {
+            let n = direction((col as f32 + 0.5) / w as f32, (row as f32 + 0.5) / h as f32);
+            let t = if n.z.abs() < 0.999 { Vec3::Z.cross(n).normalize() } else { Vec3::X };
+            let b = n.cross(t);
+            let mut c = [0.0f32; 3];
+            for (l, k) in &lobe {
+                let s = sample(src, src_size, t * l.x + b * l.y + n * l.z);
+                (0..3).for_each(|i| c[i] += s[i] * k);
+            }
+            out.push([c[0] / total, c[1] / total, c[2] / total, 1.0]);
+        }
+    }
+    out
+}
+
+fn bake(room: Room) -> Vec<Vec<[f32; 4]>> {
+    let (w, h) = SIZE;
+    let mut levels = vec![(0..h)
+        .flat_map(|row| (0..w).map(move |col| (col, row)))
+        .map(|(col, row)| {
+            let d = direction((col as f32 + 0.5) / w as f32, (row as f32 + 0.5) / h as f32);
+            let [r, g, b] = rooms::radiance(room, d.into());
+            [r, g, b, 1.0]
+        })
+        .collect::<Vec<_>>()];
+    let alpha = |i: u32| (i as f32 / (MIPS - 1) as f32).powi(2);
+    for i in 1..MIPS {
+        // Each level blurs the one above, so it adds only the lobe width the finer level lacks.
+        let step = (alpha(i).powi(2) - alpha(i - 1).powi(2)).max(1e-6).sqrt();
+        let next = prefilter(&levels[i as usize - 1], level_size(i - 1), level_size(i), step);
+        levels.push(next);
+    }
+    levels
+}
+
+/// Every mip of the room's map, baked once per room.
+pub fn baked(room: Room) -> &'static [Vec<[f32; 4]>] {
+    static ROOMS: [OnceLock<Vec<Vec<[f32; 4]>>>; Room::ALL.len()] = [const { OnceLock::new() }; Room::ALL.len()];
+    let at = Room::ALL.iter().position(|r| *r == room).unwrap_or(0);
+    ROOMS[at].get_or_init(|| bake(room))
+}
+
+/// IEEE half floats for an Rgba16Float upload, rounded to nearest and clamped to the largest finite half.
+pub fn half(x: f32) -> u16 {
+    let sign = ((x.to_bits() >> 16) & 0x8000) as u16;
+    let a = x.abs().min(65504.0);
+    if a < 6.103_515_6e-5 {
+        return sign | (a / 5.960_464_5e-8).round() as u16;
+    }
+    let b = a.to_bits();
+    let exp = ((b >> 23) & 0xff) + 15 - 127;
+    sign | ((exp << 10) + (((b & 0x7f_ffff) + 0x1000) >> 13)) as u16
+}
+
+pub fn halves(level: &[[f32; 4]]) -> Vec<u16> {
+    level.iter().flat_map(|t| t.map(half)).collect()
+}

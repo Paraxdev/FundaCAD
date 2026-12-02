@@ -7,8 +7,10 @@ use gpui_wgpu::wgpu;
 
 use super::lights::Light;
 use super::scene::Vertex;
+use super::studio_env;
 use super::studio_lamps;
 use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP};
+use super::trace::rooms::Room;
 
 const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const CONTACT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
@@ -67,6 +69,10 @@ pub struct StudioGpu {
     contact_depth: wgpu::TextureView,
     compare: wgpu::Sampler,
     linear: wgpu::Sampler,
+    env: wgpu::Texture,
+    env_view: wgpu::TextureView,
+    env_smp: wgpu::Sampler,
+    env_room: Option<Room>,
     bind_group: wgpu::BindGroup,
     written: Option<StudioUniforms>,
     baked: Option<Baked>,
@@ -140,6 +146,15 @@ impl StudioGpu {
                     },
                 ),
                 entry(4, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(
+                    5,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(6, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
         let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -317,8 +332,29 @@ impl StudioGpu {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let env = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("studio env"),
+            size: wgpu::Extent3d { width: studio_env::SIZE.0, height: studio_env::SIZE.1, depth_or_array_layers: 1 },
+            mip_level_count: studio_env::MIPS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let env_view = env.create_view(&Default::default());
+        let env_smp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("studio env"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: clamp,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         let uniforms = uniform_buffer(device, "studio", std::mem::size_of::<StudioUniforms>());
-        let bind_group = Self::group(device, &layout, &uniforms, &no_map, &compare, &contact, &linear);
+        let bind_group =
+            Self::group(device, &layout, &uniforms, &no_map, &compare, &contact, &linear, (&env_view, &env_smp));
         Self {
             layout,
             uniforms,
@@ -334,6 +370,10 @@ impl StudioGpu {
             contact_depth,
             compare,
             linear,
+            env,
+            env_view,
+            env_smp,
+            env_room: None,
             bind_group,
             written: None,
             baked: None,
@@ -348,6 +388,7 @@ impl StudioGpu {
         compare: &wgpu::Sampler,
         contact: &wgpu::TextureView,
         linear: &wgpu::Sampler,
+        (env, env_smp): (&wgpu::TextureView, &wgpu::Sampler),
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -358,6 +399,8 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(compare) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(contact) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(linear) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(env) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(env_smp) },
             ],
         })
     }
@@ -377,10 +420,21 @@ impl StudioGpu {
         if look.shadows && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let map = square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage);
-            self.bind_group =
-                Self::group(device, &self.layout, &self.uniforms, &map, &self.compare, &self.contact, &self.linear);
+            self.bind_group = Self::group(
+                device,
+                &self.layout,
+                &self.uniforms,
+                &map,
+                &self.compare,
+                &self.contact,
+                &self.linear,
+                (&self.env_view, &self.env_smp),
+            );
             self.key_map = Some(map);
             self.baked = None;
+        }
+        if self.env_room != Some(look.room) {
+            self.write_env(queue, look.room);
         }
         let mut u = studio_look::uniforms(look, bounds);
         u.catcher[2] = bloom_threshold;
@@ -449,6 +503,24 @@ impl StudioGpu {
             draw(&mut pass);
         }
         queue.submit(Some(encoder.finish()));
+    }
+
+    fn write_env(&mut self, queue: &wgpu::Queue, room: Room) {
+        for (level, texels) in studio_env::baked(room).iter().enumerate() {
+            let (width, height) = studio_env::level_size(level as u32);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.env,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(&studio_env::halves(texels)),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(height) },
+                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            );
+        }
+        self.env_room = Some(room);
     }
 
     /// The see through bodies' pipeline, drawn after [`Self::bodies`] bound the light.
