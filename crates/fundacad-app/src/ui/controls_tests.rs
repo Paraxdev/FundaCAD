@@ -41,3 +41,12 @@ fn larger_click_targets_grow_the_pref_controls() {
     assert_eq!(b.h, Some(HIT_MIN_LARGE));
     assert_eq!(crate::ui::key_chip::sc_key_look(&t, false, Status::REST).h, Some(HIT_MIN_LARGE));
 }
+
+#[test]
+fn switch_knobs_are_squircles() {
+    let t = theme(NOIR_ID);
+    for kind in [crate::ui::toggle::SwitchKind::Float, crate::ui::toggle::SwitchKind::Param] {
+        let (_, knob, _) = crate::ui::toggle::switch_look(&t, kind, Status::ON);
+        assert!(knob.squircle && knob.radius < knob.h.unwrap() / 2. - 2.);
+    }
+}
