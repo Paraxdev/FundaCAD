@@ -277,17 +277,19 @@ pub fn prefs(text: Option<&str>) -> Prefs {
     }
 }
 
-/// `text` with `p` written over it, every other key kept.
-pub fn store_prefs(text: Option<&str>, p: &Prefs) -> String {
-    let mut v = match text.map(serde_json::from_str::<Value>) {
+/// `text` with `p` written over it, every other key kept, or `None` when `text` is not a JSON object, so a hand
+/// edited file with a typo keeps its other keys.
+pub fn store_prefs(text: Option<&str>, p: &Prefs) -> Option<String> {
+    let mut v = match text.filter(|t| !t.trim().is_empty()).map(serde_json::from_str::<Value>) {
+        None => serde_json::Map::new(),
         Some(Ok(Value::Object(m))) => m,
-        _ => serde_json::Map::new(),
+        Some(_) => return None,
     };
     let path = p.program.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     v.insert("slicer_path".into(), Value::String(path));
     v.insert("mesh".into(), Value::String(p.mesh.value().into()));
     v.insert("include_hidden".into(), Value::Bool(p.include_hidden));
-    serde_json::to_string_pretty(&Value::Object(v)).unwrap_or_default()
+    serde_json::to_string_pretty(&Value::Object(v)).ok()
 }
 
 /// The first candidate that is an absolute path to an existing program. FundaCAD 1 asked before starting any file,
@@ -313,15 +315,32 @@ fn executable(_: &Path) -> bool {
     true
 }
 
-/// A file name for the model the slicer opens, its stem cut to safe characters.
+/// A file name for the model the slicer opens, its stem cut to letters, digits, `_` and `-`.
 pub fn staging_name(stem: &str, ext: &str) -> String {
-    let safe: String = stem
+    let mut safe: String = stem
         .trim()
         .chars()
         .take(80)
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
-    format!("{}.{ext}", if safe.is_empty() { "part" } else { &safe })
+    if safe.is_empty() {
+        safe = "part".into();
+    }
+    if reserved(&safe) {
+        safe.push('_');
+    }
+    format!("{safe}.{ext}")
+}
+
+/// Windows device names, which open the device whatever the extension.
+fn reserved(stem: &str) -> bool {
+    let s = stem.to_ascii_lowercase();
+    if matches!(s.as_str(), "con" | "prn" | "aux" | "nul") {
+        return true;
+    }
+    let mut c = s.chars();
+    let head: String = c.by_ref().take(3).collect();
+    matches!(head.as_str(), "com" | "lpt") && matches!((c.next(), c.next()), (Some('1'..='9' | '¹' | '²' | '³'), None))
 }
 
 /// Exports older than this are swept on the next export, the slicer has long since read them.

@@ -28,7 +28,7 @@ use crate::i18n::{self, tr};
 use crate::overlay::{self, Toast};
 use crate::shell::modal::{button, choice, modal, note, row};
 use crate::theme::{
-    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
+    ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_LG, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::{icon_button, solid_card, text, Checkbox, Choice, Control as _, Segmented, Select};
 use crate::viewport::Viewport;
@@ -551,13 +551,12 @@ impl Printing {
             Some(vp) => {
                 let vp = vp.read(cx);
                 let blob = vp.session_link(None).map(|l| l.blob_dir);
-                let last =
-                    self.last_send.as_ref().filter(|l| Some(&l.blob_dir) == blob.as_ref()).map(|l| l.name.clone());
-                let doc_name =
-                    vp.doc().and_then(|d| d.get("name")).and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty());
-                let file =
-                    crate::files::current(cx).and_then(|f| f.read(cx).path().map(crate::home::list::display_name));
-                let name = last.or_else(|| doc_name.map(str::to_owned)).or(file).unwrap_or_else(|| "part".to_owned());
+                let last = self
+                    .last_send
+                    .as_ref()
+                    .filter(|l| Some(&l.blob_dir) == blob.as_ref() && !l.name.trim().is_empty())
+                    .map(|l| l.name.clone());
+                let name = last.unwrap_or_else(|| self.default_name(cx));
                 (name, vp.bodies().len().saturating_sub(vp.shown_bodies().len()))
             }
             None => (String::new(), 0),
@@ -566,15 +565,31 @@ impl Printing {
         self.open(Dialog::Slicer(SlicerSend { installs, pick, prefs, hidden }), window, cx);
     }
 
+    /// The document's name, else its file's, else `part`.
+    fn default_name(&self, cx: &App) -> String {
+        let doc = self.viewport.upgrade().and_then(|vp| {
+            let name = vp.read(cx).doc()?.get("name")?.as_str()?.trim().to_owned();
+            (!name.is_empty()).then_some(name)
+        });
+        doc.or_else(|| crate::files::current(cx).and_then(|f| f.read(cx).path().map(crate::home::list::display_name)))
+            .unwrap_or_else(|| "part".to_owned())
+    }
+
     /// The dialog's Send: its choices remembered in `slicer.json`, then the export.
     fn confirm_slicer(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::Slicer(d)) = &self.dialog else { return };
         let Some(install) = d.pick.and_then(|i| d.installs.get(i)).cloned() else { return };
         let prefs = slicer::Prefs { program: Some(install.path.clone()), ..d.prefs.clone() };
-        let name = self.file_name.read(cx).value().trim().to_string();
+        let name = Some(self.file_name.read(cx).value().trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| self.default_name(cx));
         if let Some(dir) = &self.dir {
-            let text = slicer::store_prefs(self.slicer_json().as_deref(), &prefs);
-            let saved = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(slicer::SETTINGS), text));
+            let saved = match slicer::store_prefs(self.slicer_json().as_deref(), &prefs) {
+                Some(text) => {
+                    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(slicer::SETTINGS), text))
+                }
+                None => Err(std::io::Error::other(format!("{} is not a JSON object", slicer::SETTINGS))),
+            };
             if let Err(e) = saved {
                 log::warn!("printing: the slicer choices were not saved: {e}");
             }
@@ -1231,12 +1246,11 @@ impl Printing {
         let hidden = Checkbox::new("slicer-hidden", on)
             .label(label)
             .on_click(move |_, _, cx| set(Box::new(move |d| d.prefs.include_hidden = !on))(cx));
-        let name = Input::new(&self.file_name).text_size(px(FS_SMALL)).flex_1();
+        let name = Input::new(&self.file_name).text_size(px(FS_SMALL)).rounded(px(R_LG)).squircle().flex_1();
         body = body
             .child(row(t, i18n::t("printing.orca.name"), name))
             .child(row(t, i18n::t("printing.orca.mesh"), mesh))
-            .child(hidden)
-            .child(note(t, i18n::t("printing.orca.print")));
+            .child(hidden);
         let ready = d.pick.is_some() && !self.slicing;
         let buttons = vec![
             button(t, "slicer-cancel", i18n::t("common.cancel"), false, true)

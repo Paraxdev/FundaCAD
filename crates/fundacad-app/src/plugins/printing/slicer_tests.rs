@@ -131,11 +131,14 @@ fn the_dialog_choices_round_trip_through_slicer_json_keeping_other_keys() {
     let before = r#"{"orca_datadir":"D:/Orca/data","slicer_path":""}"#;
     assert_eq!(prefs(Some(before)), Prefs::default());
     let want = Prefs { program: Some("D:/Orca/orca.exe".into()), mesh: Refinement::High, include_hidden: true };
-    let text = store_prefs(Some(before), &want);
+    let text = store_prefs(Some(before), &want).unwrap();
     assert_eq!(prefs(Some(&text)), want);
     assert_eq!(stored_datadir(Some(&text)), Some("D:/Orca/data".into()));
     assert_eq!(prefs(Some(r#"{"mesh":"custom"}"#)).mesh, Refinement::Medium);
-    assert_eq!(prefs(Some(&store_prefs(Some("junk"), &want))), want);
+    assert_eq!(store_prefs(Some("junk"), &want), None);
+    assert_eq!(store_prefs(Some("[1]"), &want), None);
+    assert_eq!(prefs(store_prefs(Some(" "), &want).as_deref()), want);
+    assert_eq!(prefs(store_prefs(None, &want).as_deref()), want);
 }
 
 #[derive(Debug)]
@@ -222,6 +225,13 @@ fn the_staging_name_is_a_safe_stem() {
     assert_eq!(staging_name("", "stl"), "part.stl");
     assert_eq!(staging_name("../../etc", "3mf"), "______etc.3mf");
     assert_eq!(staging_name(&"x".repeat(200), "3mf").len(), 84);
+    assert_eq!(staging_name("Halterung für Rohr", "3mf"), "Halterung_für_Rohr.3mf");
+    assert_ne!(staging_name("支架", "3mf"), staging_name("底座", "3mf"));
+    for dev in ["con", "NUL", "Aux", "prn", "com1", "LPT9", "com¹"] {
+        assert_eq!(staging_name(dev, "3mf"), format!("{dev}_.3mf"));
+    }
+    assert_eq!(staging_name("com10", "3mf"), "com10.3mf");
+    assert_eq!(staging_name("console", "3mf"), "console.3mf");
 }
 
 #[test]
