@@ -1238,6 +1238,7 @@ impl Render for Viewport {
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
+            .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),

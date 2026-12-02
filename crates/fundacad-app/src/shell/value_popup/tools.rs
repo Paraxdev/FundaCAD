@@ -152,8 +152,25 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
 }
 
 /// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total.
-pub fn chip_tip(chip: ChipSpec) -> Option<String> {
-    (chip == ChipSpec::Total).then(|| i18n::t("field.total.tip"))
+pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
+    match chip {
+        ChipSpec::Total => Some(i18n::t("field.total.tip")),
+        ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
+        _ => None,
+    }
+}
+
+/// The icon a switch shows alone in place of its word, as dimInput.ts optionButton.
+pub fn chip_icon(chip: ChipSpec) -> Option<&'static str> {
+    (chip == ChipSpec::Symmetric).then_some("symmetric")
+}
+
+/// dimInput.ts stepValue: the value `by` whole steps away on the step's lattice, a value between steps landing on the
+/// next one.
+pub fn step_value(value: f64, step: f64, by: i32) -> f64 {
+    let k = value / step;
+    let n = if by > 0 { (k + 1e-6).floor() + f64::from(by) } else { (k - 1e-6).ceil() + f64::from(by) };
+    ((n * step) * 1e6).round() / 1e6 + 0.0
 }
 
 /// The option field a press of the switch sets and its new value, None for the profile, whose chip takes its own

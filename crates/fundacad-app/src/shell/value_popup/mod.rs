@@ -24,11 +24,21 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 
-use crate::theme::{Theme, R_SM, R_XS, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, R_XS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{icon, text};
 
-/// `.dim-btn`'s width, the tick and the cross.
-const BTN_W: f32 = 26.;
+/// `.dim-btn`: every option, the tick and the cross are a 24 px square.
+const BTN_W: f32 = 24.;
+/// `.dim-field`'s height and its input's, a pixel inside it.
+const FIELD_H: f32 = 24.;
+const INPUT_H: f32 = 22.;
+/// `.dim-opts` and `.dim-end` stand this far off what comes before them.
+const GROUP_GAP: f32 = 4.;
+// FC1 .dim-input: chip padding 3, field and button radius 7, field padding 0 3 0 5, option label 11.
+const CHIP_PAD: f32 = 3.;
+const BTN_R: f32 = 7.;
+const FIELD_PL: f32 = 5.;
+const OPT_TEXT: f32 = 11.;
 /// The input's floor and cap, it grows with what is typed as FundaCAD 1's sizeToContent.
 const INPUT_MIN: f32 = 22.;
 const INPUT_MAX: f32 = 140.;
@@ -77,6 +87,8 @@ impl Field {
 #[derive(Clone)]
 pub struct Chip {
     pub label: SharedString,
+    /// Drawn alone with the label as its tooltip, as `.dim-btn` shows an option that has an icon.
+    pub icon: Option<&'static str>,
     pub on: bool,
     pub tip: Option<SharedString>,
     click: Handler,
@@ -136,7 +148,15 @@ impl ValuePopup {
         on: bool,
         click: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        self.chips.push(Chip { label: label.into(), on, tip: None, click: Rc::new(click), wrap: None });
+        self.chips.push(Chip { label: label.into(), icon: None, on, tip: None, click: Rc::new(click), wrap: None });
+        self
+    }
+
+    /// The last chip's icon, which then stands for its word.
+    pub fn chip_icon(mut self, icon: &'static str) -> Self {
+        if let Some(c) = self.chips.last_mut() {
+            c.icon = Some(icon);
+        }
         self
     }
 
@@ -148,7 +168,7 @@ impl ValuePopup {
         wrap: impl Fn(Stateful<Div>) -> AnyElement + 'static,
     ) -> Self {
         let click: Handler = Rc::new(|_, _| {});
-        self.chips.push(Chip { label: label.into(), on, tip: None, click, wrap: Some(Rc::new(wrap)) });
+        self.chips.push(Chip { label: label.into(), icon: None, on, tip: None, click, wrap: Some(Rc::new(wrap)) });
         self
     }
 
@@ -215,16 +235,24 @@ impl ValuePopup {
         let chips = self.chips.iter().enumerate().map(|(n, c)| {
             let click = c.click.clone();
             let chip = button(t, ElementId::Name(format!("{}:chip:{n}", self.id).into()))
-                .px(px(S_3))
-                .text_size(px(11.))
-                .font_weight(W_SEMIBOLD)
-                .map(|d| match c.on {
-                    true => d.text_color(t.accent_hot).border_color(t.accent).bg(t.accent_tint),
-                    false => d.text_color(t.text_dim).hover(|s| s.text_color(t.text)),
+                .map(|d| match c.icon {
+                    Some(_) => d.w(px(BTN_W)).justify_center(),
+                    None => d.px(px(S_2)).text_size(px(OPT_TEXT)).font_weight(W_SEMIBOLD),
                 })
-                .child(c.label.clone())
-                .when_some(c.tip.clone(), |d, tip| {
-                    d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .map(|d| match c.on {
+                    true => d.text_color(t.accent_hot).bg(t.accent.mix(0.24, t.panel)),
+                    false => d.text_color(t.text_dim).hover(|s| s.text_color(t.text).bg(t.hover_wash)),
+                })
+                .map(|d| match c.icon {
+                    Some(name) => d.child(icon(name, 16., if c.on { t.accent_hot } else { t.text_dim })),
+                    None => d.child(c.label.clone()),
+                })
+                .map(|d| {
+                    let tip = c.tip.clone().or_else(|| c.icon.map(|_| c.label.clone()));
+                    match tip {
+                        Some(tip) => d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                        None => d,
+                    }
                 });
             match &c.wrap {
                 Some(wrap) => wrap(chip),
@@ -236,13 +264,15 @@ impl ValuePopup {
                     .into_any_element(),
             }
         });
+        let opts = (!self.chips.is_empty())
+            .then(|| div().flex().items_center().gap(px(S_0)).ml(px(GROUP_GAP)).children(chips));
         let tick = button(t, ElementId::Name(format!("{}:ok", self.id).into()))
             .w(px(BTN_W))
+            .ml(px(GROUP_GAP))
             .justify_center()
-            .text_color(t.ok)
-            .border_color(rgb(0x3f7a48))
-            .hover(|s| s.bg(rgba(0x42824e40)))
-            .child(icon("check", 13., t.ok))
+            .hover(|s| s.bg(Hsla::from(t.ok).opacity(0.18)))
+            .tooltip(|window, cx| Tooltip::new(crate::i18n::t("dim.confirm")).build(window, cx))
+            .child(icon("check", 15., t.ok))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 ok(window, cx)
@@ -250,22 +280,29 @@ impl ValuePopup {
         let cross = button(t, ElementId::Name(format!("{}:cancel", self.id).into()))
             .w(px(BTN_W))
             .justify_center()
-            .border_color(t.error)
             .hover(|s| s.bg(t.error_tint))
-            .child(icon("close", 13., t.error))
+            .tooltip(|window, cx| Tooltip::new(crate::i18n::t("common.cancel")).build(window, cx))
+            .child(icon("close", 15., t.error))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 cancel(window, cx)
             });
         let (at, cap) = room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3);
+        // `.dim-input`: one glass chip holding the flat fields, the options and the two ends.
         let row = div()
             .id(ElementId::Name(format!("value-popup:{}", self.id).into()))
             .flex()
-            .gap(px(S_1))
+            .items_center()
+            .gap(px(S_0))
+            .p(px(CHIP_PAD))
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
+            .bg(t.float_chip_bg)
+            .shadow(t.float_shadow.clone())
             .when_some(cap, |d, w| d.flex_wrap().max_w(px(w)))
             .occlude()
             .children(fields)
-            .children(chips)
+            .children(opts)
             .child(tick)
             .child(cross);
         let problem = self.problem.clone().map(|why| {
@@ -322,26 +359,17 @@ fn focus(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// `.dim-btn`: a square cell as tall as the row.
+/// `.dim-btn`: a plain 24 px cell on the box's own fill, washed under the pointer.
 fn button(t: &Theme, id: ElementId) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded(px(R_SM))
-        .border_1()
-        .border_color(t.line_strong)
-        .bg(t.panel)
-        .shadow(t.shadow_2.clone())
-        .cursor_pointer()
+    let _ = t;
+    div().id(id).flex_none().flex().items_center().h(px(BTN_W)).rounded(px(BTN_R)).cursor_pointer()
 }
 
-/// `.dim-field`: NAME [value] UNIT in one row, 9 px bold caps for the name.
+/// `.dim-field`: NAME [value] unit, flat on the box's own fill, the name in micro bold.
 fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
     let name = match f.icon {
         Some(name) => div().flex_none().child(icon(name, 11., t.text_mute)),
-        None => div().flex_none().child(f.label.to_uppercase()),
+        None => div().flex_none().child(f.label.clone()),
     };
     let value = match &f.input {
         Some(input) => {
@@ -349,9 +377,12 @@ fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
             let chars = input.read(cx).value().chars().count();
             div()
                 .w(px(input_w(chars)))
-                .px(px(3.))
-                .py(px(1.))
-                .rounded(px(R_SM))
+                .h(px(INPUT_H))
+                .flex()
+                .items_center()
+                .px(px(S_1))
+                .rounded(px(R_XS))
+                .bg(t.field_bg)
                 .border_1()
                 .border_color(transparent_black())
                 .when(on, |d| d.border_color(t.accent))
@@ -359,36 +390,22 @@ fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
                     Input::new(input).appearance(false).bordered(false).focus_bordered(false).text_size(px(12.)).p_0(),
                 )
         }
-        None => div().px(px(3.)).py(px(2.)).child(f.text.clone()),
+        None => div().px(px(S_1)).child(f.text.clone()),
     };
     let value = value.text_size(px(12.)).font_weight(W_SEMIBOLD).text_color(t.text);
-    let unit = (!f.unit.is_empty()).then(|| {
-        div()
-            .flex_none()
-            .px(px(S_1))
-            .py(px(1.))
-            .rounded(px(R_XS))
-            .border_1()
-            .border_color(t.line)
-            .bg(t.panel_2)
-            .text_color(t.text_dim)
-            .child(f.unit.clone())
-    });
-    text(t, 9.)
+    let unit = (!f.unit.is_empty())
+        .then(|| div().flex_none().px(px(S_0)).font_weight(W_SEMIBOLD).text_color(t.text_mute).child(f.unit.clone()));
+    text(t, 10.)
         .flex()
         .items_center()
-        .gap(px(S_1))
-        .px(px(S_1))
-        .py(px(3.))
+        .gap(px(CHIP_PAD))
+        .h(px(FIELD_H))
+        .pl(px(FIELD_PL))
+        .pr(px(CHIP_PAD))
+        .rounded(px(BTN_R))
         .font_weight(FontWeight::BOLD)
         .text_color(t.text_mute)
-        .bg(t.panel)
-        .border_1()
-        .border_color(t.line_strong)
-        .rounded(px(R_SM))
-        .shadow(t.shadow_2.clone())
         .child(name)
         .child(value)
         .children(unit)
-        .when(f.unit.is_empty(), |d| d.pr(px(S_2)))
 }

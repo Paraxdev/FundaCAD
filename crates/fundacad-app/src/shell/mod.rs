@@ -261,6 +261,7 @@ impl Shell {
             }
             if matches!(event, InputEvent::Change) {
                 this.viewport.update(cx, |v, _| v.field_typed(&owner));
+                this.typed_live(&owner, cx);
             }
         });
         self.fields.insert(key.to_string(), Field { input: input.clone(), _events: events });

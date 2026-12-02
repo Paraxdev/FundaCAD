@@ -48,6 +48,26 @@ fn lathe(profile: &[(f32, f32)], root: Vec2, tip: Vec2, scale: f32) -> Vec<Vec2>
     right.chain(left).collect()
 }
 
+/// manipulator.ts createRotationArc seen from the camera: its tube along `arc`, a cone at each end pointing on round
+/// the sweep. A cone shortens with the arc's own foreshortening there, so an arc seen edge on keeps a dot of a head.
+fn taper_arc(window: &mut Window, arc: &[Vec2], color: Hsla) {
+    shape(window, arc, Some((2.0 * feel::TAPER_TUBE, 0.0)), color);
+    let seg = feel::TAPER_ARC_R * feel::TAPER_SWEEP / feel::TAPER_ARC_STEPS as f32;
+    let n = arc.len();
+    for (end, prev) in [(arc[0], arc[1]), (arc[n - 1], arc[n - 2])] {
+        let step = end - prev;
+        let k = (step.length() / seg).min(1.0);
+        let dir = step.try_normalize().unwrap_or(Vec2::Y);
+        let half = dir * feel::TAPER_HEAD_LEN * 0.5 * k;
+        let side = dir.perp() * feel::TAPER_HEAD_R;
+        if k < 0.3 {
+            shape(window, &disc(end, feel::TAPER_HEAD_R), None, color);
+        } else {
+            shape(window, &[end + half, end - half + side, end - half - side], None, color);
+        }
+    }
+}
+
 /// rotateDial.ts frame, the same one a ring's reading is taken in.
 fn dial_frame(n: Vec3) -> (Vec3, Vec3) {
     let r = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Z };
@@ -81,6 +101,9 @@ impl Viewport {
                     .collect();
                 shape(window, &rim, Some((1.0, 0.0)), Hsla::from(rgb(WHITE)).opacity(super::datum::RIM_OPACITY));
             }
+        }
+        if kind == super::Kind::Extrude {
+            self.paint_taper_guide(&f, window);
         }
         for (h, line) in &shapes {
             let on = lit == Some(*h);
@@ -130,7 +153,7 @@ impl Viewport {
                     shape(window, &disc(c, feel::ORIGIN_R), None, rgb(color).into());
                 }
                 (Handle::Push(_), &[root, tip]) => {
-                    let scale = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(w));
+                    let scale = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(kind, w));
                     let color = match (on, parts::push_tone(kind, &f).1) {
                         (true, _) => hot,
                         (false, true) => cut,
@@ -145,14 +168,33 @@ impl Viewport {
                         shape(window, &lathe(&feel::PUSH_PROFILE, root, tip, scale), None, color);
                     }
                 }
-                (Handle::Taper, &[c]) => {
-                    shape(window, &disc(c, feel::TAPER_R + feel::PUSH_OUTLINE), None, bg);
-                    shape(window, &disc(c, feel::TAPER_R), None, if on { hot } else { idle });
+                (Handle::Taper, arc) if arc.len() >= 2 => {
+                    // Red once the walls undercut, a negative taper no mould can draw.
+                    let undercut = f.get("taper").and_then(serde_json::Value::as_f64).is_some_and(|t| t < 0.0);
+                    let color = match (on, undercut) {
+                        (true, _) => hot,
+                        (false, true) => cut,
+                        (false, false) => idle,
+                    };
+                    taper_arc(window, arc, color);
                 }
                 _ => {}
             }
         }
         self.paint_dial(window);
+    }
+
+    /// extrudeTool.ts's dashed taper guide, from the straight wall to the leaning one, so the angle reads on the model.
+    fn paint_taper_guide(&self, f: &serde_json::Value, window: &mut Window) {
+        let g = &self.gizmo;
+        let out = if parts::push_tone(super::Kind::Extrude, f).0 { -g.normal } else { g.normal };
+        let Some(pts) = super::taper_guide(f, g.pivot, g.side, out, g.reach) else { return };
+        let screen: Option<Vec<Vec2>> =
+            pts.iter().map(|p| self.to_screen(*p).map(|s| Vec2::new(s.x.as_f32(), s.y.as_f32()))).collect();
+        if let Some(line) = screen {
+            let white = Hsla::from(rgb(WHITE)).opacity(feel::TAPER_GUIDE_OPACITY);
+            shape(window, &line, Some((1.0, feel::TAPER_GUIDE_DASH)), white);
+        }
     }
 
     /// The dial a held ring shows: a dashed circle with ticks, arms out to where the turn began and where it is now,

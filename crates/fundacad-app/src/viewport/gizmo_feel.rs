@@ -62,8 +62,18 @@ pub const PUSH_PROFILE: [(f32, f32); 6] = [(0.0, 5.0), (4.5, 14.0), (1.5, 14.0),
 pub const PUSH_OUTLINE: f32 = 0.9;
 /// The push handle's grab around its stem, MIN_HANDLE_SCALE the least it shrinks to over a model small on screen.
 pub const PUSH_GRAB: f32 = 11.0;
-pub const TAPER_R: f32 = 6.0;
-pub const TAPER_GRAB: f32 = 10.0;
+/// manipulator.ts createRotationArc: the taper arc's radius and sweep, its tube's half width, its two heads' base
+/// radius and length, and the grab torus's tube around it.
+pub const TAPER_ARC_R: f32 = 21.0;
+pub const TAPER_SWEEP: f32 = 2.3;
+pub const TAPER_ARC_STEPS: usize = 40;
+pub const TAPER_TUBE: f32 = 2.4;
+pub const TAPER_HEAD_R: f32 = 5.2;
+pub const TAPER_HEAD_LEN: f32 = 10.0;
+pub const TAPER_GRAB: f32 = 9.0;
+/// extrudeTool.ts's taper guide, white at 0.8 in 5 px dashes.
+pub const TAPER_GUIDE_OPACITY: f32 = 0.8;
+pub const TAPER_GUIDE_DASH: f32 = 5.0;
 pub const PUSH_GRAB_HEAD: f32 = 17.0;
 pub const MIN_PUSH_SCALE: f32 = 0.45;
 

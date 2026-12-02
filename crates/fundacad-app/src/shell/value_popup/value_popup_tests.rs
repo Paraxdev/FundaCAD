@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::tools::{chip_face, chip_press, chip_tip, spec, ChipSpec, Label};
+use super::tools::{chip_face, chip_icon, chip_press, chip_tip, spec, step_value, ChipSpec, Label};
 use super::{input_w, walk};
 
 #[test]
@@ -75,11 +75,26 @@ fn the_prompts_are_fc1s_lines() {
 #[test]
 fn total_says_what_it_does_on_hover_as_fc1s_toggle_title() {
     assert_eq!(
-        chip_tip(ChipSpec::Total).as_deref(),
+        chip_tip(ChipSpec::Total, "offsetFace").as_deref(),
         Some("Read and type the whole thickness to the opposite face instead of the change")
     );
-    assert_eq!(chip_tip(ChipSpec::Symmetric), None);
+    assert_eq!(
+        chip_tip(ChipSpec::Symmetric, "extrude").as_deref(),
+        Some("Sweep both ways off the sketch plane, this depth each way (Alt+S)")
+    );
+    assert_eq!(chip_tip(ChipSpec::Mode, "press-pull"), None);
+    assert_eq!(chip_icon(ChipSpec::Symmetric), Some("symmetric"));
     let popup = super::ValuePopup::new("p").chip("A", false, |_, _| {}).chip("B", true, |_, _| {}).tip("why");
     assert_eq!(popup.chips[0].tip, None);
     assert_eq!(popup.chips[1].tip.as_ref().map(|t| t.as_ref()), Some("why"));
+}
+
+#[test]
+fn up_and_down_step_on_the_steps_lattice_as_dim_inputs_step_value() {
+    assert_eq!(step_value(10.0, 0.5, 1), 10.5);
+    assert_eq!(step_value(10.2, 0.5, 1), 10.5, "between steps lands on the next");
+    assert_eq!(step_value(10.2, 0.5, -1), 10.0);
+    assert_eq!(step_value(10.0, 0.5, -10), 5.0);
+    assert_eq!(step_value(0.0, 1.0, -1), -1.0);
+    assert_eq!(step_value(2.9, 0.1, 1), 3.0);
 }
