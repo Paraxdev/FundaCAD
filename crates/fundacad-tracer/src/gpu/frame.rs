@@ -189,8 +189,8 @@ impl Tracer {
         } else {
             0.5
         };
-        let (walk_steps, walk_min) = crate::bsdf::walk_limits(self.moving, self.bounds);
-        data.extend([lamps.len() as u32, p_lamps.to_bits(), walk_steps, walk_min.to_bits()].map(f32::from_bits));
+        let (walk_steps, diag) = crate::bsdf::walk_limits(self.moving, self.bounds);
+        data.extend([lamps.len() as u32, p_lamps.to_bits(), walk_steps, diag.to_bits()].map(f32::from_bits));
         let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
         for v in crate::lamps::pack(lamps, centre) {
             data.extend(v);

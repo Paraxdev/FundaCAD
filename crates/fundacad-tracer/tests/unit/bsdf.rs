@@ -1,5 +1,6 @@
 use fundacad_tracer::bsdf::{
-    fresnel, g1, refracted_cos, walk_coefficients, walk_limits, MOVING_WALK_STEPS, WALK_MIN_SHARE, WALK_STEPS,
+    fresnel, g1, ray_eps, refracted_cos, walk_coefficients, walk_limits, walk_min_path, MOVING_WALK_STEPS,
+    WALK_EPS_PATHS, WALK_MIN_SHARE, WALK_STEPS,
 };
 
 #[test]
@@ -68,7 +69,7 @@ fn the_walk_keeps_light_for_a_white_surface_and_loses_it_for_a_dark_one() {
 #[test]
 fn the_walk_limits_follow_the_scene_and_the_motion() {
     let b = Some([[0.0, 0.0, 0.0], [300.0, 400.0, 0.0]]);
-    assert_eq!(walk_limits(false, b), (WALK_STEPS, 500.0 * WALK_MIN_SHARE));
+    assert_eq!(walk_limits(false, b), (WALK_STEPS, 500.0));
     assert_eq!(walk_limits(true, b).0, MOVING_WALK_STEPS);
     const { assert!(MOVING_WALK_STEPS < WALK_STEPS) };
     assert_eq!(walk_limits(false, None).1, 0.0);
@@ -121,7 +122,8 @@ fn a_tiny_radius_on_a_big_part_stays_within_the_step_budget() {
         (state >> 8) as f32 / (1u32 << 24) as f32
     };
     // The app's default radius, 0.005 mm in blue, on a 60 mm ball in a 200 mm scene.
-    let (cap, min_path) = walk_limits(false, Some([[-100.0; 3], [100.0; 3]]));
+    let (cap, diag) = walk_limits(false, Some([[-100.0; 3], [100.0; 3]]));
+    let min_path = walk_min_path(diag, [0.0, 0.0, 30.0]);
     let (_, st) = walk_coefficients([0.98; 3], [0.005; 3], min_path);
     assert!(1.0 / st[0] >= min_path, "the free path is held to the scene's scale");
     let n = 4000;
@@ -138,4 +140,12 @@ fn a_tiny_radius_on_a_big_part_stays_within_the_step_budget() {
     let (moving, _) = walk_limits(true, None);
     let worst: u32 = (0..n).map(|_| walk_in_sphere(30.0, 0.98, 0.005, min_path, moving, &mut rnd).0).max().unwrap();
     assert!(worst <= MOVING_WALK_STEPS);
+}
+
+#[test]
+fn the_shortest_free_path_spans_a_few_ray_offsets_far_from_the_origin() {
+    assert_eq!(walk_min_path(500.0, [0.0; 3]), 500.0 * WALK_MIN_SHARE);
+    let far = [2.0e5, 0.0, -1.0];
+    assert_eq!(ray_eps(far), 20.0);
+    assert_eq!(walk_min_path(500.0, far), WALK_EPS_PATHS * 20.0);
 }

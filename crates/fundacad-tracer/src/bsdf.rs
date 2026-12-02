@@ -51,9 +51,21 @@ pub const MOVING_BOUNCES: u32 = 3;
 /// The shortest mean free path as a share of the scene's diagonal. A path under it is finer than the rays' offsets
 /// from a surface and looks diffuse at any zoom that shows the scene.
 pub const WALK_MIN_SHARE: f32 = 1e-4;
+/// The shortest mean free path in ray offsets at the walk's entry, which starts that far under the surface.
+pub const WALK_EPS_PATHS: f32 = 4.0;
 
-/// The walk's step cap and shortest mean free path for the scene box `bounds`.
+/// The walk's step cap and the diagonal of the scene box `bounds`, 0 for none.
 pub fn walk_limits(moving: bool, bounds: Option<[[f32; 3]; 2]>) -> (u32, f32) {
     let diag = bounds.map_or(0.0, |[lo, hi]| (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f32>().sqrt());
-    (if moving { MOVING_WALK_STEPS } else { WALK_STEPS }, diag * WALK_MIN_SHARE)
+    (if moving { MOVING_WALK_STEPS } else { WALK_STEPS }, diag)
+}
+
+/// The ray offset from a surface at `p`, as trace.wgsl takes it.
+pub fn ray_eps(p: [f32; 3]) -> f32 {
+    1e-4 * p.iter().fold(1.0f32, |m, x| m.max(x.abs()))
+}
+
+/// The shortest mean free path of a walk entering at `p` in a scene of diagonal `diag`.
+pub fn walk_min_path(diag: f32, p: [f32; 3]) -> f32 {
+    (diag * WALK_MIN_SHARE).max(WALK_EPS_PATHS * ray_eps(p))
 }
