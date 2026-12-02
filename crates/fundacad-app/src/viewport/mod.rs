@@ -377,6 +377,8 @@ impl Viewport {
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;
         self.picking = Default::default();
+        self.light = None;
+        self.light_drag = None;
         self.ref_images_state = Default::default();
         self.stress = Default::default();
         self.carry = Default::default();
@@ -554,6 +556,7 @@ impl Viewport {
         self.changes += 1;
         self.push = None;
         self.hover = None;
+        self.light = None;
         self.show_built();
         cx.notify();
     }

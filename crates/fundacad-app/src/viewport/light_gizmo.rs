@@ -226,6 +226,7 @@ impl Viewport {
         let forward = -self.camera.view().inverse().z_axis.truncate().normalize();
         let grab = self.to_screen(p).map_or(Vec2::ZERO, |s| at - vec2(s));
         self.light_drag = Some(LightDrag { id: id.clone(), grab, plane: (p, forward) });
+        self.undo.close();
         self.select_light(Some(id), cx);
         true
     }
@@ -233,7 +234,7 @@ impl Viewport {
     pub(super) fn light_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         let Some(drag) = &self.light_drag else { return false };
         if e.pressed_button != Some(MouseButton::Left) {
-            self.light_drag = None;
+            self.light_release();
             return false;
         }
         let (id, (origin, normal)) = (drag.id.clone(), drag.plane);
@@ -252,7 +253,11 @@ impl Viewport {
     }
 
     pub(super) fn light_release(&mut self) -> bool {
-        self.light_drag.take().is_some()
+        let dragged = self.light_drag.take().is_some();
+        if dragged {
+            self.undo.close();
+        }
+        dragged
     }
 
     pub(super) fn paint_lights(&self, accent: u32, window: &mut Window) {

@@ -177,18 +177,17 @@ impl Shell {
         let Some(l) = self.selected_light(cx).filter(|l| l.id == id) else { return true };
         let typed = self.fields.get(key).map(|f| f.input.read(cx).value().to_string()).unwrap_or_default();
         if text_of(&l, what) != typed.trim() {
-            if let Some(next) = apply(&l, what, &typed) {
+            if apply(&l, what, &typed).is_some() {
                 let what_owned = what.to_string();
                 self.viewport.update(cx, |v, cx| {
                     v.edit_light(
                         id,
-                        Some(format!("light:{id}:{what}")),
+                        None,
                         tx("light.edit"),
                         move |l| *l = apply(l, &what_owned, &typed).unwrap_or_else(|| l.clone()),
                         cx,
                     )
                 });
-                let _ = next;
             }
         }
         let shown = self.selected_light(cx).filter(|l| l.id == id).map_or(String::new(), |l| text_of(&l, what));
