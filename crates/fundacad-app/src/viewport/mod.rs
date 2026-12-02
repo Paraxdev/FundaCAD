@@ -673,7 +673,11 @@ impl Viewport {
             self.carry.landing = None;
             self.datums.mesh = Some(mesh.clone());
             self.inspect.rebuilt();
+            let shown = std::time::Instant::now();
             self.show_built();
+            if shown.elapsed().as_millis() >= 100 {
+                log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
+            }
             self.retarget(mesh.revision);
             self.blend_reply(mesh.revision, Some(&mesh.result), cx);
             self.apply_projection_updates(&mesh.result, cx);

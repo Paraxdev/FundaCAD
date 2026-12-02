@@ -33,6 +33,8 @@ pub struct MeshBody<'a> {
     pub face_owners: Vec<Value>,
     /// Face fingerprint to owning feature, read when `face_owners` is empty.
     pub owner_map: Option<&'a std::collections::HashMap<String, String>>,
+    /// What `owner_map` gives each face, when the builder already worked it out for this shape.
+    pub owner_list: Option<&'a [Option<String>]>,
     pub node_ref: Option<Value>,
     pub face_colors: Option<Value>,
     pub part_color: Option<Value>,
@@ -171,8 +173,11 @@ fn body_payload_for(
         VIEWPORT_DENSITY_CAP,
     );
     let lines = crate::bench::phase("edges", || edge_polylines(&access));
-    let from_map: Vec<Value> = match body.owner_map {
-        Some(owners) if body.face_owners.is_empty() => crate::bench::phase("owner_keys", || {
+    let from_map: Vec<Value> = match (body.owner_list, body.owner_map) {
+        (Some(listed), _) if body.face_owners.is_empty() => {
+            listed.iter().map(|o| o.clone().map_or(Value::Null, Value::String)).collect()
+        }
+        (None, Some(owners)) if body.face_owners.is_empty() => crate::bench::phase("owner_keys", || {
             let faces = crate::kernel::subshapes(shape, crate::kernel::Kind::Face);
             let work = crate::par::Shared(&faces);
             crate::par::map_indexed(faces.len(), move |i| crate::builder::owners::face_key(&work.get()[i]))

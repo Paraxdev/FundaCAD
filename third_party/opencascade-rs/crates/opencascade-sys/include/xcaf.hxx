@@ -5,6 +5,9 @@
 // and placements (the Python engine's `step_assembly.py` `read_assembly`).
 
 #include "rust/cxx.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <APIHeaderSection_MakeHeader.hxx>
 #include <BinXCAFDrivers.hxx>
 #include <IFSelect_ReturnStatus.hxx>
@@ -39,6 +42,7 @@
 #include <TopAbs.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
+#include <TopTools_DataMapOfShapeInteger.hxx>
 #include <TopoDS_Shape.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
@@ -282,6 +286,28 @@ struct StepAssemblyWalk {
     return std::string(e.ToCString());
   }
 
+  // The colours of a product's sub-shape labels. ColorTool::GetColor(shape) finds a face's label by
+  // walking every top-level label and adds a label for each face it misses, quadratic in the faces
+  // of the file, so a 40,000 face assembly spent most of its import there.
+  static TopTools_DataMapOfShapeInteger sub_colors(const TDF_Label &referred) {
+    TopTools_DataMapOfShapeInteger out;
+    TDF_LabelSequence subs;
+    XCAFDoc_ShapeTool::GetSubShapes(referred, subs);
+    for (int i = 1; i <= subs.Length(); ++i) {
+      int32_t c = xcaf_label_color(subs.Value(i));
+      TopoDS_Shape s = XCAFDoc_ShapeTool::GetShape(subs.Value(i));
+      if (c >= 0 && !s.IsNull() && !out.IsBound(s)) {
+        out.Bind(s, c);
+      }
+    }
+    return out;
+  }
+
+  static int32_t color_in(const TopTools_DataMapOfShapeInteger &colors, const TopoDS_Shape &s) {
+    const int32_t *c = colors.Seek(s);
+    return c != nullptr ? *c : -1;
+  }
+
   // Per product, grouped by solid, empty when nothing on it is coloured.
   const std::vector<std::vector<int32_t>> &face_colors(const TDF_Label &referred) {
     std::string key = entry(referred);
@@ -296,11 +322,12 @@ struct StepAssemblyWalk {
       if (groups.empty()) {
         groups.push_back(shape);
       }
+      TopTools_DataMapOfShapeInteger by_shape = sub_colors(referred);
       bool colored = false;
       for (const TopoDS_Shape &g : groups) {
         std::vector<int32_t> row;
         for (const TopoDS_Shape &f : xcaf_explore(g, TopAbs_FACE)) {
-          int32_t c = xcaf_shape_color(colors, f);
+          int32_t c = color_in(by_shape, f);
           colored = colored || c >= 0;
           row.push_back(c);
         }
@@ -321,8 +348,10 @@ struct StepAssemblyWalk {
     }
     std::vector<int32_t> out;
     if (reads_faces) {
-      for (const TopoDS_Shape &s : xcaf_explore(XCAFDoc_ShapeTool::GetShape(referred), TopAbs_SOLID)) {
-        out.push_back(xcaf_shape_color(colors, s));
+      TopoDS_Shape whole = XCAFDoc_ShapeTool::GetShape(referred);
+      TopTools_DataMapOfShapeInteger by_shape = sub_colors(referred);
+      for (const TopoDS_Shape &s : xcaf_explore(whole, TopAbs_SOLID)) {
+        out.push_back(s.IsSame(whole) ? xcaf_label_color(referred) : color_in(by_shape, s));
       }
     }
     return solid_cache.emplace(key, out).first->second;
@@ -337,9 +366,17 @@ struct StepAssemblyWalk {
     }
     StepLooseRepair fixed;
     try {
+      TopoDS_Shape whole = XCAFDoc_ShapeTool::GetShape(referred);
+      TopTools_DataMapOfShapeInteger by_shape;
+      int32_t own = -1;
+      if (reads_faces) {
+        by_shape = sub_colors(referred);
+        own = xcaf_label_color(referred);
+      }
       fixed = step_loose_repair(
-          XCAFDoc_ShapeTool::GetShape(referred),
-          [this](const TopoDS_Shape &s) { return reads_faces ? xcaf_shape_color(colors, s) : -1; }, *sewing);
+          whole,
+          [&](const TopoDS_Shape &s) { return !reads_faces ? -1 : s.IsSame(whole) ? own : color_in(by_shape, s); },
+          *sewing);
     } catch (const Standard_Failure &) {
       fixed = StepLooseRepair();
     }
@@ -501,6 +538,7 @@ inline std::unique_ptr<StepAssembly> xcaf_assembly_walk(const Handle(TDocStd_Doc
   Message_ProgressScope sewing(whole.Next(1), "sewing", 1, true);
   walk.sewing = &sewing;
   step_heal_spent() = 0.0;
+  step_loose_sew_spent() = 0.0;
 
   TDF_LabelSequence roots;
   walk.shapes->GetFreeShapes(roots);
@@ -592,6 +630,9 @@ inline std::unique_ptr<StepAssembly> xcaf_assembly_walk(const Handle(TDocStd_Doc
       }
     }
   }
+  if (std::getenv("FUNDACAD_BENCH_PHASES") != nullptr) {
+    std::fprintf(stderr, "[bench] step heal %.3f s, sew %.3f s\n", step_heal_spent(), step_loose_sew_spent());
+  }
   size_t free_roots = iges ? 1 : static_cast<size_t>(roots.Length());
   if (tree->nodes.size() > free_roots || tree->leaves.size() > tree->nodes.size()) {
     tree->is_assembly = true;
@@ -612,9 +653,18 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   StepData_ConfParameters params;
   params.InitFromStatic();
   params.ReadCodePage = static_cast<Resource_FormatType>(codepage);
+  auto t0 = std::chrono::steady_clock::now();
+  auto secs = [](std::chrono::steady_clock::time_point a) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+  };
+  bool timed = std::getenv("FUNDACAD_BENCH_PHASES") != nullptr;
   if (reader.ReadFile(file.c_str(), params) != IFSelect_RetDone) {
     throw std::runtime_error("could not read the STEP file (it may be truncated or not STEP)");
   }
+  if (timed) {
+    std::fprintf(stderr, "[bench] step ReadFile %.3f s\n", secs(t0));
+  }
+  t0 = std::chrono::steady_clock::now();
   // Sewing a product's loose faces polls the last of it, so a long one still
   // shows it is alive and stops on a cancel.
   Message_ProgressScope whole(progress, "STEP", 20);
@@ -624,7 +674,15 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
     }
     throw std::runtime_error("the STEP file was read but contained no transferable shape");
   }
-  return xcaf_assembly_walk(doc, whole, false, "STEP");
+  if (timed) {
+    std::fprintf(stderr, "[bench] step Transfer %.3f s\n", secs(t0));
+  }
+  t0 = std::chrono::steady_clock::now();
+  auto walked = xcaf_assembly_walk(doc, whole, false, "STEP");
+  if (timed) {
+    std::fprintf(stderr, "[bench] step walk %.3f s\n", secs(t0));
+  }
+  return walked;
 }
 
 inline std::unique_ptr<StepAssembly> iges_assembly_read(rust::Str path, const Message_ProgressRange &progress) {

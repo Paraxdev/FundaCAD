@@ -1,0 +1,91 @@
+# Large STEP import: numbers and plan
+
+Measured on the dev desktop (Windows 11, 32 GB), release engine, tolerance 0.1 mm (the client default linear
+deflection). Four private models, named here by size only. Every after run gives the same reply hash and the same
+mesh hash as the before run, so the fixes change speed, not output.
+
+## How to measure
+
+1. Build the engine and the bench: `cargo build --release -p fundacad-cli --bin fundacad-engine` and
+   `cargo build --release -p fundacad-client --example import_bench`.
+2. Run `import_bench <file> [--tol 0.1] [--timeout 900]` with `XDG_CACHE_HOME` pointed at a scratch folder, so the
+   checkpoint cache stays out of the user's data.
+3. It prints one JSON line: import and rebuild wall time, reply and mesh hashes, decode time, reply size and the
+   client's peak memory.
+4. The worker runs with `FUNDACAD_BENCH_PHASES=1` and prints `[bench]` lines on stderr: `step ReadFile`,
+   `step Transfer`, `step walk`, `step heal, sew`, then the summed CPU seconds per phase and the peak memory of the
+   import and of the rebuild.
+5. In the app, an upload of more than 100 ms logs `scene built in` and `gpu upload of N bodies took`.
+
+Phase meaning:
+
+| Phase | What runs |
+|---|---|
+| ReadFile | STEP text parse (OCCT, one thread) |
+| Transfer | STEP entities to shapes and the XCAF document (OCCT, one thread) |
+| Walk | assembly walk: colours, names, placements, sewing and healing of loose faces |
+| Rest of import | canonicalize products, write the blob |
+| Rebuild | bind the assembly, tessellate, edges, face owners, soundness, checkpoint save |
+| Decode | client side reply decode |
+
+## Before and after
+
+Wall seconds. Engine peak is import / rebuild in MiB.
+
+| Model | Run | ReadFile | Transfer | Walk | Import | Rebuild | Total | Engine peak | Client peak |
+|---|---|---|---|---|---|---|---|---|---|
+| 148 MB assembly A | before | 8.7 | 31.1 | 46.1 | 94 | 13 to 18 | 95 to 111 | 905 / 1977 | 293 |
+| | after | 8.8 | 28.6 | 2.2 | 45.4 | 11.9 | 57.4 | 814 / 1391 | 299 |
+| 282 MB assembly B | before | 9.5 | 40.3 | 8.6 | 65.7 | 20.9 | 86.6 | 1525 / 1525 | 343 |
+| | after | 10.6 | 40.6 | 0.9 | 59.2 | 15.6 | 74.8 | 1524 / 1557 | 343 |
+| 422 MB assembly C | before | 16.2 | 94.2 | 35.4 | 158.2 | 74.0 | 232.1 | 2292 / 2292 | 493 |
+| | after | 15.5 | 108.2 | 0.03 | 136.6 | 50.2 | 187.0 | 2292 / 2292 | 507 |
+| 517 MB single body D | before | 27.5 | 136.2 | 101.7 | 283.9 | 39.0 | 322.9 | 2458 / 3248 | 368 |
+| | after | 29.5 | 128.8 | 12.8 | 184.0 | 27.4 | 211.4 | 2500 / 3259 | 367 |
+
+Sizes: A 1097 bodies and 7.1M triangles (240 MiB reply), B 1410 bodies and 10.1M triangles (284 MiB),
+C 2236 bodies and 15.3M triangles (435 MiB), D one body of 90k faces and 1.9M triangles (82 MiB). Client decode
+is 0.1 to 0.4 s on all four. No run hit the 15 min cap.
+
+In the app (shot build, after engine), A took 35.8 s to import and 8.4 s to rebuild, then 0.9 s to
+build the scene and 0.18 s to upload its 1097 bodies to the GPU. App side work is about 2% of the wait.
+
+ReadFile and Transfer did not change, they swing by up to 20% between runs on this machine.
+
+## What changed
+
+| Fix | Where | Effect |
+|---|---|---|
+| Face and solid colours come from one map of the product's sub-shape labels | `xcaf.hxx` | `ColorTool::GetColor(shape)` searched every label and added a label per miss, quadratic in the faces of the file. Walk: A 46 s to 2 s, C 35 s to 0 |
+| A loose product heals only when every sewn shell closes, the closed shells heal on all cores | `step_loose.hxx` | A spent 30 s healing shells it then threw away |
+| The per face area and validity checks before sewing run on all cores | `step_loose.hxx` | D walk 71 s to 13 s |
+| Face owners computed at import travel with the built body when its shape is unchanged | `builder`, `mesh`, `reply` | rebuild no longer recomputes `owner_keys`, which took 20 to 165 s of CPU |
+| Checkpoint save writes and fingerprints bodies in parallel | `cache/checkpoint.rs` | `after_feature` 4 to 15 s down to 1 to 2 s on the assemblies |
+| The largest share group starts first | `par.rs` | the 87 placed copies of one part of A no longer start last |
+
+## Where the time still goes
+
+| Cost | Size | Notes |
+|---|---|---|
+| Transfer | 29 to 129 s, half or more of every import | OCCT, one thread |
+| ReadFile | 9 to 30 s | OCCT parse, one thread |
+| Rebuild `edges` | C 117 s CPU | per body edge polylines |
+| Rebuild `body_payload` | C 333 s CPU, D 14 s on one body | meshing, bands and payload per body |
+| `face_bands` | B 34 s CPU | |
+| `note_unsound` | C 13 s, serial | |
+| D checkpoint | `after_feature` 6.9 s for one body | one big blob, one thread |
+| Engine peak | 2.3 to 3.3 GB | the XCAF document and the shapes stay alive through the walk |
+
+## Plan
+
+1. Transfer: transfer the root's products in parallel (one `STEPCAFControl_Reader` pass per subtree, or
+   `XSControl_TransferReader` per entity range), and try turning off reader modes we never use (layers, props, GD&T,
+   materials, views). Biggest win left, every model spends half its import here.
+2. Placed copies: mesh one product once and send its placements, instead of a full payload per copy. Cuts rebuild CPU,
+   reply size and client memory on the assemblies.
+3. Edges and face bands: profile `edges` on the C and `face_bands` on the B, both scale with face count.
+4. Stream bodies to the app as they mesh, so the first parts show while the rest build.
+5. Canonicalize products in parallel during import (C 4.6 s, serial).
+6. Single big body: split the D's checkpoint blob and `body_payload` by face ranges so one body uses more than one
+   core.
+7. Free the XCAF document as soon as the walk is done to lower the import peak.

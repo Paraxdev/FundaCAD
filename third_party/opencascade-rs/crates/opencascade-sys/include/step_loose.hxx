@@ -47,7 +47,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <exception>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -375,6 +378,137 @@ inline std::string step_loose_open_note(int faces, const TopoDS_Shape &shape) {
          " a surface, " + step_loose_count(step_loose_open_edges(shape), "open edge");
 }
 
+inline double &step_loose_sew_spent() {
+  static thread_local double seconds = 0.0;
+  return seconds;
+}
+
+// Runs `work` for 0..n on all cores. The face checks before sewing only read the faces, and a surface
+// model of ninety thousand faces spent a minute in them one after another.
+inline void step_loose_each(size_t n, const std::function<void(size_t)> &work) {
+  std::mutex lock;
+  size_t next = 0;
+  std::exception_ptr failed;
+  auto run = [&]() {
+    for (;;) {
+      size_t from = 0;
+      {
+        std::lock_guard<std::mutex> hold(lock);
+        if (next >= n || failed) {
+          return;
+        }
+        from = next;
+        next = std::min(n, next + 64);
+      }
+      try {
+        for (size_t i = from; i < std::min(n, from + 64); ++i) {
+          work(i);
+        }
+      } catch (...) {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!failed) {
+          failed = std::current_exception();
+        }
+      }
+    }
+  };
+  size_t count = std::min<size_t>((n + 63) / 64, std::max(1u, std::thread::hardware_concurrency()));
+  std::vector<std::thread> threads;
+  for (size_t t = 1; t < count; ++t) {
+    threads.emplace_back(run);
+  }
+  run();
+  for (std::thread &t : threads) {
+    t.join();
+  }
+  if (failed) {
+    std::rethrow_exception(failed);
+  }
+}
+
+// A sewn solid as healed, with what the kernel's validity check says of it.
+struct StepLooseHealed {
+  StepHeal heal;
+  TopoDS_Solid solid;
+  std::string check;
+};
+
+inline StepLooseHealed step_loose_heal_one(const TopoDS_Solid &source, Message_ProgressScope &progress, double budget) {
+  StepLooseHealed out;
+  out.heal = step_heal(source, &progress, budget);
+  out.solid = out.heal.healed ? out.heal.solid : source;
+  int wrong = 0;
+  BRepCheck_Analyzer check(out.solid);
+  for (TopExp_Explorer fx(out.solid, TopAbs_FACE); fx.More(); fx.Next()) {
+    wrong += check.IsValid(fx.Current()) ? 0 : 1;
+  }
+  if (wrong > 0) {
+    out.check = step_loose_count(wrong, "face") + " " + (wrong == 1 ? "has" : "have") +
+                " an outline the file describes wrongly and " +
+                (wrong == 1 ? "is kept as it is" : "are kept as they are") +
+                ", so the kernel's validity check rejects this body";
+  } else if (!check.IsValid()) {
+    out.check = "the kernel's validity check rejects this body as the file describes it";
+  }
+  return out;
+}
+
+// Heals the solids on all cores. Each heal works on its own copy and only reads its source, so solids
+// sewn from one product heal side by side. The read's healing budget is shared as it is when they
+// heal one after another, a surface model of hundreds of closed pockets spent half a minute here.
+inline std::vector<StepLooseHealed> step_loose_heal_all(const std::vector<TopoDS_Solid> &solids,
+                                                        Message_ProgressScope &progress) {
+  std::vector<StepLooseHealed> out(solids.size());
+  if (solids.size() == 1) {
+    out[0] = step_loose_heal_one(solids[0], progress, step_heal_budget());
+    return out;
+  }
+  const double per_solid = step_heal_budget_slot().load();
+  std::mutex lock;
+  size_t next = 0;
+  double spent = step_heal_spent();
+  std::exception_ptr failed;
+  auto work = [&]() {
+    for (;;) {
+      size_t i = 0;
+      double budget = 0.0;
+      {
+        std::lock_guard<std::mutex> hold(lock);
+        if (next >= solids.size() || failed) {
+          return;
+        }
+        i = next++;
+        budget = std::max(0.0, std::min(per_solid, 3.0 * per_solid - spent));
+      }
+      const double before = step_heal_spent();
+      try {
+        out[i] = step_loose_heal_one(solids[i], progress, budget);
+      } catch (...) {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!failed) {
+          failed = std::current_exception();
+        }
+      }
+      std::lock_guard<std::mutex> hold(lock);
+      spent += step_heal_spent() - before;
+    }
+  };
+  size_t count = std::min<size_t>(solids.size(), std::max(1u, std::thread::hardware_concurrency()));
+  std::vector<std::thread> threads;
+  for (size_t t = 1; t < count; ++t) {
+    threads.emplace_back(work);
+  }
+  work();
+  for (std::thread &t : threads) {
+    t.join();
+  }
+  step_heal_spent() = spent;
+  if (failed) {
+    std::rethrow_exception(failed);
+  }
+  return out;
+}
+
 // `color_of` is the colour the file styled a shape with, -1 for none. Sewing
 // polls `progress`, and a cancel there leaves the product as the file has it.
 inline StepLooseRepair step_loose_repair(const TopoDS_Shape &product,
@@ -425,16 +559,21 @@ inline StepLooseRepair step_loose_repair(const TopoDS_Shape &product,
     double moved = 0.0;
     BRepBuilderAPI_Sewing sewing(STEP_LOOSE_TOLERANCE);
     std::vector<TopoDS_Face> sewn_in(faces.size());
+    // 0 sound, 1 no area, 2 invalid outline.
+    std::vector<char> flaw(faces.size(), 0);
+    step_loose_each(faces.size(), [&](size_t i) {
+      flaw[i] = step_loose_no_area(faces[i]) ? 1 : BRepCheck_Analyzer(faces[i]).IsValid() ? 0 : 2;
+    });
     for (size_t i = 0; i < faces.size(); ++i) {
       TopoDS_Face face = faces[i];
-      if (step_loose_no_area(face)) {
+      if (flaw[i] == 1) {
         face = step_loose_flat(face);
         if (face.IsNull()) {
           ++left_out;
           continue;
         }
         ++flattened;
-      } else if (!BRepCheck_Analyzer(face).IsValid()) {
+      } else if (flaw[i] == 2) {
         double gap = 0.0;
         TopoDS_Face laid = step_loose_reseat(face, gap);
         if (!laid.IsNull()) {
@@ -446,7 +585,9 @@ inline StepLooseRepair step_loose_repair(const TopoDS_Shape &product,
       sewn_in[i] = face;
       sewing.Add(face);
     }
+    auto sew_start = std::chrono::steady_clock::now();
     sewing.Perform(progress.Next());
+    step_loose_sew_spent() += std::chrono::duration<double>(std::chrono::steady_clock::now() - sew_start).count();
     if (progress.UserBreak()) {
       return StepLooseRepair();
     }
@@ -474,45 +615,30 @@ inline StepLooseRepair step_loose_repair(const TopoDS_Shape &product,
     std::vector<std::string> checks, gaps;
     bool all_healed = true;
     bool closes = !sewn.IsNull() && !TopExp_Explorer(sewn, TopAbs_FACE, TopAbs_SHELL).More();
+    std::vector<TopoDS_Solid> closed;
     for (TopExp_Explorer ex(sewn, TopAbs_SHELL); closes && ex.More(); ex.Next()) {
       TopoDS_Solid solid;
       closes = step_loose_solid(TopoDS::Shell(ex.Current()), solid);
-      if (!closes) {
-        break;
+      closed.push_back(solid);
+    }
+    if (closes) {
+      std::vector<StepLooseHealed> healed = step_loose_heal_all(closed, progress);
+      for (size_t k = 0; k < closed.size(); ++k) {
+        if (healed[k].heal.cancelled) {
+          return StepLooseRepair();
+        }
+        all_healed = all_healed && healed[k].heal.healed;
+        StepLoosePiece piece;
+        for (TopExp_Explorer fx(closed[k], TopAbs_FACE); fx.More(); fx.Next()) {
+          piece.face_colors.push_back(color_now(fx.Current()));
+        }
+        piece.shape = healed[k].solid;
+        piece.solid = true;
+        piece.color = unit_color;
+        solids.push_back(piece);
+        checks.push_back(healed[k].check);
+        gaps.push_back(step_heal_note(healed[k].heal));
       }
-      StepLoosePiece piece;
-      for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
-        piece.face_colors.push_back(color_now(fx.Current()));
-      }
-      StepHeal heal = step_heal(solid, &progress, step_heal_budget());
-      if (heal.cancelled) {
-        return StepLooseRepair();
-      }
-      if (heal.healed) {
-        solid = heal.solid;
-      } else {
-        all_healed = false;
-      }
-      piece.shape = solid;
-      piece.solid = true;
-      piece.color = unit_color;
-      int wrong = 0;
-      BRepCheck_Analyzer check(solid);
-      for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
-        wrong += check.IsValid(fx.Current()) ? 0 : 1;
-      }
-      solids.push_back(piece);
-      if (wrong > 0) {
-        checks.push_back(step_loose_count(wrong, "face") + " " + (wrong == 1 ? "has" : "have") +
-                         " an outline the file describes wrongly and " +
-                         (wrong == 1 ? "is kept as it is" : "are kept as they are") +
-                         ", so the kernel's validity check rejects this body");
-      } else if (!check.IsValid()) {
-        checks.push_back("the kernel's validity check rejects this body as the file describes it");
-      } else {
-        checks.push_back(std::string());
-      }
-      gaps.push_back(step_heal_note(heal));
     }
     int32_t about = REST;
     if (closes && !solids.empty()) {

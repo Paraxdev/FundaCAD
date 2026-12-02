@@ -619,6 +619,7 @@ impl Renderer {
             return;
         }
         self.scene_revision = scene.revision;
+        let began = std::time::Instant::now();
         self.masked = None;
         self.selected_stale = true;
         let mut old: Vec<Option<GpuBody>> = std::mem::take(&mut self.bodies).into_iter().map(Some).collect();
@@ -658,6 +659,13 @@ impl Renderer {
                 }],
             });
             self.body_uniforms = Some((buffer, group, n));
+        }
+        if began.elapsed().as_millis() >= 100 {
+            log::info!(
+                "gpu upload of {} bodies took {:.0} ms",
+                self.bodies.len(),
+                began.elapsed().as_secs_f64() * 1000.0
+            );
         }
     }
 

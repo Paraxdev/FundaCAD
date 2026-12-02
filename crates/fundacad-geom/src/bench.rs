@@ -98,6 +98,42 @@ pub fn report() -> serde_json::Value {
     )
 }
 
+/// Prints the phases since the last dump, with the process's peak memory, to stderr and starts over.
+/// The worker calls it after each job, so a bench run through the real worker still sees its phases.
+pub fn dump(label: &str) {
+    if !on() {
+        return;
+    }
+    let mut r = report();
+    if let (serde_json::Value::Object(m), Some(peak)) = (&mut r, peak_memory()) {
+        m.insert("peakMiB".into(), serde_json::json!(peak / (1024 * 1024)));
+    }
+    eprintln!("[bench] {label} {r}");
+    reset();
+}
+
+/// The peak working set of this process in bytes.
+#[cfg(windows)]
+pub fn peak_memory() -> Option<u64> {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let ok = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+    (ok != 0).then_some(c.PeakWorkingSetSize as u64)
+}
+
+/// The peak resident set of this process in bytes.
+#[cfg(unix)]
+pub fn peak_memory() -> Option<u64> {
+    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } != 0 {
+        return None;
+    }
+    let scale = if cfg!(target_os = "macos") { 1 } else { 1024 };
+    Some(u.ru_maxrss as u64 * scale)
+}
+
 pub fn reset() {
     if let Ok(mut t) = table().lock() {
         t.clear();

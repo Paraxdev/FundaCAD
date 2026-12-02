@@ -226,7 +226,11 @@ impl Jobs for GeomJobs {
         // No known etags, so every body comes back full.
         let none = Map::new();
         let known = if fresh { &none } else { known };
-        rebuild_result_cached(doc, tolerance, known, &EngineWatch(ctx), &mut cache)
+        let r = crate::bench::phase("rebuild_job", || {
+            rebuild_result_cached(doc, tolerance, known, &EngineWatch(ctx), &mut cache)
+        });
+        crate::bench::dump("rebuild");
+        r
     }
 
     fn run(&mut self, op: &str, req: &Map<String, Value>, ctx: &JobContext) -> JobResult {
@@ -240,7 +244,9 @@ impl Jobs for GeomJobs {
                 let progress = ctx.progress.clone();
                 let _stage =
                     crate::import::stage::install(Some(std::sync::Arc::new(move |s, d, t| progress.stage(s, d, t))));
-                crate::import::import_result(req)
+                let r = crate::bench::phase("import_job", || crate::import::import_result(req));
+                crate::bench::dump("import");
+                r
             }
             "listFonts" => crate::text::list_fonts_result(),
             "tessellateText" => crate::text::tessellate_result(req),
