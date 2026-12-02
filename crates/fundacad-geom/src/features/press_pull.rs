@@ -18,9 +18,11 @@ use super::blend::ops as blend_ops;
 use super::boolean::combine;
 use super::extent;
 use super::extrude::prisms;
+use super::keep_blends;
 use super::regrow;
 use super::resize::{self, Bad, Resize};
 use super::solid_ops::{faces_of, guard_offsetable, offsettable_curved, resolve_field, surface_type};
+use crate::builder::owners::face_key;
 use crate::builder::{py_g, Ctx, FResult, Fail};
 use crate::kernel::{self, BoolKind, Kind};
 use crate::mesh::edges::SMOOTH_EDGE_DEG;
@@ -344,6 +346,7 @@ fn press_pull_shape(
     taper: f64,
     follow: bool,
     body: Option<(u64, u64)>,
+    bevel: Option<&dyn Fn(&Shape) -> bool>,
 ) -> FResult<Shape> {
     if d.abs() < 1e-9 {
         return Ok(part.clone());
@@ -358,6 +361,12 @@ fn press_pull_shape(
         let dd = if clamp { clamp_planar(part, face, d) } else { d };
         if dd.abs() < 1e-9 {
             return Ok(part.clone());
+        }
+        if let (true, Some(bevel), Some(inside)) = (taper == 0.0, bevel, inner_point(face)) {
+            let sharp = |s: &Shape, f: &Shape| press_pull_shape(s, f, dd, false, 0.0, follow, None, None);
+            if let Some(out) = keep_blends::push(part, face, normal(face), inside, dd, bevel, sharp) {
+                return out;
+            }
         }
         if taper == 0.0 {
             if let Some(out) = follow_neighbours(part, face, dd)? {
@@ -494,6 +503,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
     let along_axis = f.direction.as_ref().is_some_and(|d| d.as_str() == "axis");
     let targets: Option<Vec<String>> = f.targets.clone();
     let follow = f.follow_tangent.unwrap_or(true);
+    let keep = f.keep_blends.unwrap_or(false);
     let mut act_shape = ctx.bodies[act].shape().clone();
     let mut warned = false;
     let mut skip = vec![false; sels.len()];
@@ -544,6 +554,10 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
     if mode == "auto" && order.len() > 1 {
         order = fixed_order(&f.id, &act_shape, &sels, order);
     }
+    let chamfers: Vec<&str> = ctx.timeline.iter().filter(|s| s.kind == "chamfer").map(|s| s.id.as_str()).collect();
+    let bevelled: std::collections::HashSet<String> =
+        ctx.bodies[act].owners.iter().filter(|(_, o)| chamfers.contains(&o.as_str())).map(|(k, _)| k.clone()).collect();
+    let bevel = |f: &Shape| face_key(f).is_some_and(|k| bevelled.contains(&k));
     let mut moved = false;
     for sel in order.iter().map(|&i| &sels[i]) {
         if mode != "auto" {
@@ -598,7 +612,16 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
         let out = if along_axis {
             axis_push::push_along_axis(&act_shape, &src, d)?
         } else {
-            press_pull_shape(&act_shape, &src, d, false, taper, follow, identity_of(ctx, act, &act_shape))?
+            press_pull_shape(
+                &act_shape,
+                &src,
+                d,
+                false,
+                taper,
+                follow,
+                identity_of(ctx, act, &act_shape),
+                keep.then_some(&bevel as &dyn Fn(&Shape) -> bool),
+            )?
         };
         let may_break_out = along_axis || surface_type(&src) != Some(SurfaceType::Plane);
         if !warned && d < 0.0 && may_break_out && broke_through(&act_shape, &out, &src) {
@@ -670,7 +693,7 @@ fn carry_blend(
                 .filter(|f| regrow::on_plane(f, (p, n)))
                 .min_by(|a, b| centre(a).distance(p).total_cmp(&centre(b).distance(p)))
                 .ok_or_else(|| Fail::msg("can't find the wall again on the sharp corner"))?;
-            out = press_pull_shape(&out, &wall, d, false, 0.0, follow, None)?;
+            out = press_pull_shape(&out, &wall, d, false, 0.0, follow, None, None)?;
             for s in seams.iter_mut().flatten().filter(|s| regrow::on_plane(&wall, **s)) {
                 s.0 += n * d;
             }
@@ -806,7 +829,7 @@ pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
     for (sel, _) in sels.iter().zip(&skip).filter(|(_, s)| !**s) {
         let one = fundacad_core::schema::OneOrMany::One(sel.clone());
         for fc in resolve_field(ctx, &f.id, &shape, &one)? {
-            let out = press_pull_shape(&shape, &fc, d, true, 0.0, follow, identity_of(ctx, act, &shape))?;
+            let out = press_pull_shape(&shape, &fc, d, true, 0.0, follow, identity_of(ctx, act, &shape), None)?;
             let curved = surface_type(&fc) != Some(SurfaceType::Plane);
             if !warned && d < 0.0 && curved && broke_through(&shape, &out, &fc) {
                 warned = true;
