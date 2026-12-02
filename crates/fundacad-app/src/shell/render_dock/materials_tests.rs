@@ -1,4 +1,4 @@
-use super::{material, selected_bodies, worn_by, Pick};
+use super::{channel_frac, channel_write, material, selected_bodies, shows_scatter, worn_by, Pick};
 use serde_json::json;
 
 #[test]
@@ -22,4 +22,28 @@ fn the_selection_wears_a_material_only_when_every_body_does() {
     assert_eq!(worn_by(Some(&d), &["b1".into(), "b3".into()]), None);
     assert_eq!(worn_by(Some(&d), &["b4".into()]), None);
     assert_eq!(worn_by(Some(&d), &[]), None);
+}
+
+#[test]
+fn the_subsurface_colour_row_shows_only_above_zero() {
+    let at = |w: f32| shows_scatter(&material::Finish { subsurface_weight: w, ..material::Finish::plain(0x3a7bd5) });
+    assert_eq!([at(0.0), at(0.01), at(0.6), at(-0.2)], [false, true, true, false]);
+}
+
+#[test]
+fn a_channel_slider_clamps_a_stored_radius_into_its_track() {
+    assert_eq!(channel_frac(2.0), 1.0);
+    assert_eq!(channel_frac(1.0), 1.0);
+    assert_eq!(channel_frac(0.01), 0.0);
+    assert_eq!(channel_frac(0.0), 0.0);
+    assert!((channel_frac(0.34) - 1.0 / 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_channel_slider_writes_only_a_changed_value() {
+    assert_eq!(channel_write(2.0, 1.0), Some(1.0));
+    assert_eq!(channel_write(1.0, 1.0), None);
+    assert_eq!(channel_write(0.2, 0.0), Some(0.01));
+    assert_eq!(channel_write(0.01, 0.0), None);
+    assert_eq!(channel_write(0.2, 0.25), Some(0.26));
 }

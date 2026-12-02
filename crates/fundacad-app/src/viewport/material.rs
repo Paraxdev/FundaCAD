@@ -483,9 +483,17 @@ pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 4] {
 
 /// The subsurface radius over its largest channel: the colour light takes on the longest way under the surface.
 pub fn scatter_tint(f: &Finish) -> [f32; 3] {
-    let r = f.subsurface_radius;
+    tint(f.subsurface_radius)
+}
+
+fn tint(r: [f32; 3]) -> [f32; 3] {
     let top = r[0].max(r[1]).max(r[2]);
     r.map(|c| c / top)
+}
+
+pub fn scatter_swatch(radius: [f32; 3]) -> u32 {
+    let [r, g, b] = tint(radius).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
+    (r << 16) | (g << 8) | b
 }
 
 /// Sets one channel of `subsurfaceRadius` to [0.01, 1] in steps of 0.01, keeping the other two as stored.

@@ -2307,6 +2307,7 @@
   "render.mat.tintDepth": "Tint depth {mm} mm",
   "render.mat.transmission": "Transmission",
   "render.mat.subsurface": "Subsurface",
+  "render.mat.subsurfaceColour": "Subsurface colour",
   "render.mat.unassign": "{n, plural, one {Remove from the model} other {Remove # from the model}}",
   "render.mat.unassignPicked": "Remove from the model",
   "render.mat.usedBodies": "{n, plural, one {# body} other {# bodies}}",
