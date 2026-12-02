@@ -13,6 +13,7 @@ fn control_states_use_the_tokens() {
     let off = check_look(&t, Status::REST);
     assert_eq!((off.w, off.bg, off.edge), (Some(CHECK), t.check_off, t.text_mute));
     assert_eq!(check_look(&t, Status::ON).bg, t.accent);
+    assert!(off.squircle && off.radius < CHECK / 2. - 2., "the checkbox reads as a squircle, not a circle");
     let seg = seg_look(&t, Status::REST);
     assert_eq!((seg.min_w, seg.h, seg.fg), (Some(SEG_MIN_W), Some(PREF_CONTROL - 6.), t.text_dim));
     assert_eq!((seg.radius, seg.squircle), (R_LG - SEG_INSET, true));
