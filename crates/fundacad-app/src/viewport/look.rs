@@ -137,11 +137,16 @@ impl Look {
     }
 
     /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too,
-    /// y 1 for zebra stripes, z 1 to colour each body.
+    /// y 1 for zebra stripes, z 1 to colour each body. Outside the studio look the gain stops at MODEL_FLOOR, as a
+    /// black modelling view would read as a fault.
     pub fn light(self) -> [f32; 4] {
-        [self.brightness, f32::from(u8::from(self.zebra)), f32::from(u8::from(self.body_colors)), 0.0]
+        let gain = if self.studio.is_some() { self.brightness } else { self.brightness.max(MODEL_FLOOR) };
+        [gain, f32::from(u8::from(self.zebra)), f32::from(u8::from(self.body_colors)), 0.0]
     }
 }
+
+/// FundaCAD 1's lowest brightness, the least the Model workspace shading is lit at.
+pub const MODEL_FLOOR: f32 = 0.4;
 
 /// The width of one extruded line, which the top infill and bridged strands are drawn at.
 pub const PRINT_LINE_WIDTH: f32 = 0.42;

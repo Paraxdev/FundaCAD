@@ -18,6 +18,10 @@ You can also drag a tile straight onto the model. Dropping on a face dresses onl
 
 Clear takes the material off the selection. The tile the selection wears has an Applied badge.
 
+## Subsurface colour
+
+Subsurface lets light travel under the surface, as in wax, skin, jade or soap. Once Subsurface is above 0, a Subsurface colour row appears under it, with a swatch, its hex code and an R, G and B slider. Each slider sets how far that colour travels inside the part, so the strongest channel tints the light that glows through thin edges and past the shadow line. Set all three to 1 for a white glow.
+
 ## Keep the library tidy
 
 1. In this document lists the materials the model wears, with how many bodies and faces wear each.

@@ -18,22 +18,26 @@ node editor planned later can compile a graph to WGSL that feeds them by socket 
 
 ## Fields
 
-| Socket | `Finish` field | Document key |
-| --- | --- | --- |
-| Base Color | `base_color` | `color` |
-| Metallic | `metallic` | `metalness` |
-| Roughness | `roughness` (shared by reflection and transmission, as in Blender 4) | `roughness` |
-| IOR | `ior` | `ior` |
-| Transmission Weight | `transmission_weight` | `transmissionWeight` |
-| (volume absorption) | `absorption_color`, `absorption_distance` | `attenuationColor`, `attenuationDistance` |
-| (thin walled) | `thin_walled` | `thinWalled` |
-| Subsurface Weight | `subsurface_weight` | `subsurfaceWeight` |
-| Subsurface Radius | `subsurface_radius` (RGB) | `subsurfaceRadius` |
-| Subsurface Scale | `subsurface_scale` (model units, mm) | `subsurfaceScale` |
-| Coat Weight | `coat_weight` | `clearcoat` |
-| Coat Roughness | `coat_roughness` | `clearcoatRoughness` |
-| Emission Strength | `emission_strength` (Emission Color is the base colour) | `emissive` (0 to 1, times 4) |
-| Alpha | `alpha` | `opacity` |
+| Socket              | `Finish` field                                                       | Document key                              |
+| ------------------- | -------------------------------------------------------------------- | ----------------------------------------- |
+| Base Color          | `base_color`                                                         | `color`                                   |
+| Metallic            | `metallic`                                                           | `metalness`                               |
+| Roughness           | `roughness` (shared by reflection and transmission, as in Blender 4) | `roughness`                               |
+| IOR                 | `ior`                                                                | `ior`                                     |
+| Transmission Weight | `transmission_weight`                                                | `transmissionWeight`                      |
+| (volume absorption) | `absorption_color`, `absorption_distance`                            | `attenuationColor`, `attenuationDistance` |
+| (thin walled)       | `thin_walled`                                                        | `thinWalled`                              |
+| Subsurface Weight   | `subsurface_weight`                                                  | `subsurfaceWeight`                        |
+| Subsurface Radius   | `subsurface_radius` (RGB)                                            | `subsurfaceRadius`                        |
+| Subsurface Scale    | `subsurface_scale` (model units, mm)                                 | `subsurfaceScale`                         |
+| Coat Weight         | `coat_weight`                                                        | `clearcoat`                               |
+| Coat Roughness      | `coat_roughness`                                                     | `clearcoatRoughness`                      |
+| Emission Strength   | `emission_strength` (Emission Color is the base colour)              | `emissive` (0 to 1, times 4)              |
+| Alpha               | `alpha`                                                              | `opacity`                                 |
+
+The Material tab edits `subsurfaceRadius` through the Subsurface colour row, shown once Subsurface Weight is above 0:
+one slider per channel from 0.01 to 1, and a swatch of the radius over its largest channel, the tint the realtime view
+wraps past the terminator.
 
 The fields FundaCAD 1 already had keep their old document keys, so the core schema, the MCP server and FundaCAD 1
 files read and write the same documents. New fields use the socket name in camelCase.

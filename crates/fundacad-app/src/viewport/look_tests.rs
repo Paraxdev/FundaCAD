@@ -143,3 +143,28 @@ fn printed_look_carries_the_layer_height_only_when_lit_and_solid() {
         0.0
     );
 }
+
+#[test]
+fn the_model_workspace_keeps_a_brightness_floor_the_render_look_does_not() {
+    use crate::viewport::studio::Workspace;
+    let at = |workspace, matcap: bool, b: f32| {
+        display(|d| {
+            d.workspace = workspace;
+            d.studio.brightness = b;
+            d.body_colors = true;
+            if matcap {
+                d.view_mode = ViewMode::Matcap;
+            }
+        })
+        .light()
+    };
+    let model = [0.0, 0.13, 0.39, 0.4, 1.37].map(|b| at(Workspace::Model, false, b));
+    assert_eq!(
+        model,
+        [[0.4, 0.0, 1.0, 0.0], [0.4, 0.0, 1.0, 0.0], [0.4, 0.0, 1.0, 0.0], [0.4, 0.0, 1.0, 0.0], [1.37, 0.0, 1.0, 0.0]]
+    );
+    assert_eq!(at(Workspace::Model, true, 0.13), [0.4, 0.0, 1.0, 0.0]);
+    let render = [0.0, 0.13, 1.37].map(|b| at(Workspace::Render, false, b));
+    assert_eq!(render, [[0.0, 0.0, 1.0, 0.0], [0.13, 0.0, 1.0, 0.0], [1.37, 0.0, 1.0, 0.0]]);
+    assert_eq!(at(Workspace::Render, true, 0.0), [0.4, 0.0, 1.0, 0.0], "a matcap in Render is not the studio look");
+}

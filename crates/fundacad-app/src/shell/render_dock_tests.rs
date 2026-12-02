@@ -32,11 +32,9 @@ fn the_dock_shows_only_in_render_with_home_and_sketch_away() {
 
 #[test]
 fn a_slider_snaps_to_its_steps_and_stays_in_range() {
-    assert_eq!(slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, 0.0), 0.4);
-    assert_eq!(slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, 1.0), 2.0);
-    assert_eq!(slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, 0.375), 1.0);
-    assert_eq!(slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, 0.38), 1.0);
-    assert_eq!(slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, -3.0), 0.4);
+    let at = [0.0, 0.01, 0.02, 0.375, 0.38, 0.5, 1.0, -3.0]
+        .map(|f| slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, f));
+    assert_eq!(at, [0.0, 0.0, 0.05, 0.75, 0.75, 1.0, 2.0, 0.0]);
     assert_eq!(slider_value(FOV_MIN, FOV_MAX, 1., 0.5), 43.0);
     assert_eq!(slider_value(FOV_MIN, FOV_MAX, 1., 2.0), FOV_MAX);
 }
@@ -47,7 +45,7 @@ fn a_value_maps_back_to_where_its_thumb_sits() {
     assert_eq!(slider_frac(FOV_MIN, FOV_MAX, FOV_MAX), 1.0);
     assert!((slider_frac(0.4, 2.0, 1.2) - 0.5).abs() < 1e-6);
     assert_eq!(slider_frac(1.0, 1.0, 1.0), 0.0);
-    for b in [0.4_f32, 0.85, 1.0, 1.55, 2.0] {
+    for b in [0.0_f32, 0.05, 0.4, 0.85, 1.0, 1.55, 2.0] {
         let f = slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, b);
         assert_eq!(slider_value(MIN_BRIGHTNESS, MAX_BRIGHTNESS, BRIGHTNESS_STEP, f), b);
     }

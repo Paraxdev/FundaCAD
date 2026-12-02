@@ -463,29 +463,71 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     Ok(())
 }
 
-/// The body uniform's three material rows: linear colour with w 1 when it wears one, then metallic, roughness,
-/// emission strength and coat, then transmission, IOR, subsurface and alpha. Zero rows draw the plain body.
-pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 3] {
+/// The body uniform's material rows: linear colour with w 1 when it wears one, then metallic, roughness, emission
+/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint. Zero rows draw the plain body.
+pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 4] {
     match f {
-        None => [[0.0; 4]; 3],
+        None => [[0.0; 4]; 4],
         Some(f) => {
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
+            let [sr, sg, sb] = scatter_tint(f);
             [
                 [r, g, b, 1.0],
                 [f.metallic, f.roughness, f.emission_strength, f.coat_weight],
                 [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
+                [sr, sg, sb, 0.0],
             ]
         }
     }
 }
 
+/// The subsurface radius over its largest channel: the colour light takes on the longest way under the surface.
+pub fn scatter_tint(f: &Finish) -> [f32; 3] {
+    tint(f.subsurface_radius)
+}
+
+fn tint(r: [f32; 3]) -> [f32; 3] {
+    let top = r[0].max(r[1]).max(r[2]);
+    r.map(|c| c / top)
+}
+
+pub fn scatter_swatch(radius: [f32; 3]) -> u32 {
+    let [r, g, b] = tint(radius).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
+    (r << 16) | (g << 8) | b
+}
+
+/// Sets one channel of `subsurfaceRadius` to [0.01, 1] in steps of 0.01, keeping the other two as stored.
+pub fn set_subsurface_channel(doc: &mut Doc, material: &str, channel: usize, value: f32) -> Result<(), String> {
+    if channel > 2 {
+        return Err(format!("no subsurface channel {channel}"));
+    }
+    let lib = library_mut(doc);
+    let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
+    let m = m.ok_or("the material is gone")?;
+    let stored = m.get("subsurfaceRadius").and_then(Value::as_array).filter(|r| r.len() == 3);
+    let mut r = SUBSURFACE_RADIUS.map(|c| (f64::from(c) * 100.0).round() / 100.0);
+    for (o, v) in r.iter_mut().zip(stored.into_iter().flatten()) {
+        if let Some(v) = v.as_f64().filter(|v| v.is_finite() && *v > 0.0) {
+            *o = v;
+        }
+    }
+    r[channel] = (f64::from(value.clamp(0.01, 1.0)) * 100.0).round() / 100.0;
+    if r.iter().zip(SUBSURFACE_RADIUS).all(|(a, b)| (a - f64::from(b)).abs() < 1e-6) {
+        m.remove("subsurfaceRadius");
+    } else {
+        m.insert("subsurfaceRadius".into(), Value::Array(r.map(number).to_vec()));
+    }
+    settle_library(doc);
+    Ok(())
+}
+
 /// Drawn after the opaque bodies, blended over them.
-pub fn see_through(rows: &[[f32; 4]; 3]) -> bool {
+pub fn see_through(rows: &[[f32; 4]; 4]) -> bool {
     rows[0][3] > 0.5 && (rows[2][0] > 0.0 || rows[2][3] < 1.0)
 }
 
 /// GlowMask's rule: only a face with Emission blooms in the realtime view.
-pub fn glows(rows: &[[f32; 4]; 3]) -> bool {
+pub fn glows(rows: &[[f32; 4]; 4]) -> bool {
     rows[0][3] > 0.5 && rows[1][2] > 0.0
 }
 

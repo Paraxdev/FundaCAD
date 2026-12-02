@@ -19,8 +19,26 @@ struct Studio {
 @group(2) @binding(2) var key_cmp: sampler_comparison;
 @group(2) @binding(3) var contact_map: texture_2d<f32>;
 @group(2) @binding(4) var contact_smp: sampler;
+@group(2) @binding(5) var env_map: texture_2d<f32>;
+@group(2) @binding(6) var env_smp: sampler;
 
 const PI: f32 = 3.14159265;
+// studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
+const ENV_LOD: f32 = 5.0;
+
+// The room as studio_env.rs bakes it, sharp at roughness 0 and blurred by GGX toward 1.
+fn env_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
+  let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);
+  return textureSampleLevel(env_map, env_smp, uv, rough * ENV_LOD).rgb;
+}
+
+// three's DFGApprox (Karis), MeshPhysicalMaterial's scale and bias of f0 for the environment's reflection.
+fn env_brdf(f0: vec3<f32>, nv: f32, rough: f32) -> vec3<f32> {
+  let r = rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+  let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+  let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+  return f0 * ab.x + vec3<f32>(ab.y);
+}
 
 fn sh_light(d: vec3<f32>) -> vec3<f32> {
   let x = d.x;
@@ -152,7 +170,13 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
     diffuse *= 1.0 - body.optics.x;
     sss = body.optics.z * (1.0 - metal);
   }
-  let f0 = mix(vec3<f32>(0.04), albedo, metal);
+  // A dielectric reflects by its IOR, so a diamond outshines a glass.
+  var spec = 0.04;
+  if (worn()) {
+    let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+    spec = k * k;
+  }
+  let f0 = mix(vec3<f32>(spec), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
   let lit = select(key_lit(in.world, geo), 1.0, body.selected.z > 0.5);
@@ -160,28 +184,32 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
   var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
   if (print || sss > 0.0) {
-    // Plastic carries light a little way under its surface: wrapped diffuse, its colour deepened past the terminator.
+    // Light travels a little way under the surface: wrapped diffuse, tinted past the terminator by the scatter colour.
     let wrap = max(select(0.0, 0.35, print), 0.7 * sss);
     let wk = clamp((dot(n, key) + wrap) / (1.0 + wrap), 0.0, 1.0);
     let wf = clamp((dot(n, fill) + wrap) / (1.0 + wrap), 0.0, 1.0);
-    let carried = diffuse + diffuse * diffuse * 0.5 * (1.0 - wk);
+    let deep = select(diffuse * diffuse, diffuse * body.scatter.rgb, sss > 0.0);
+    let carried = diffuse + deep * 0.5 * (1.0 - wk);
     c += carried / PI * (wk * studio.key.w * mix(1.0, lit, wk) + wf * studio.fill.w);
   } else {
     c += diffuse / PI * (key_in + fill_in);
   }
-  c += lamp_light(n, v, in.world, diffuse, f0, rough);
+  // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
+  var lamps = lamp_light(n, v, in.world, diffuse, f0, rough);
   c += diffuse * sh_light(n);
   let nv = max(dot(n, v), 0.0);
-  let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-  c += sh_light(reflect(-v, n)) * f_env;
+  let r = reflect(-v, n);
+  c += env_light(r, rough) * env_brdf(f0, nv, rough);
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
     let cc = vec3<f32>(0.04);
     let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in + sh_light(reflect(-v, n)) * fc;
+    let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in
+      + env_light(r, 0.0525) * env_brdf(cc, nv, 0.0525);
     c = c * (1.0 - coat * fc) + top * coat;
+    lamps *= 1.0 - coat * fc;
   }
-  return c * u.light.x + emission();
+  return c * u.light.x + lamps + emission();
 }
 
 @fragment
@@ -196,10 +224,34 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
 }
 
-// A see through body over what is behind it: its reflections and frosting at the Fresnel's share, the light it
-// lets through left to the blend.
+// Glass has no refraction here: the tint pass multiplies what lies behind by the share let through, Fresnel and
+// frosting taken out, then the light pass adds the surface. The target holds encoded values, and encode(a) * encode(b)
+// is encode(a * b), so the multiply is exact; the add is the display space approximation.
+fn glass_normal(in: Varying) -> vec3<f32> {
+  let n = normalize(in.normal);
+  return select(n, -n, dot(n, u.eye.xyz - in.world) < 0.0);
+}
+
 @fragment
-fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  let n = glass_normal(in);
+  let nv = max(dot(n, normalize(u.eye.xyz - in.world)), 0.0);
+  let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+  let fr = k * k + (1.0 - k * k) * pow(1.0 - nv, 5.0);
+  let a = body.optics.w;
+  let haze = 0.6 * body.finish.y;
+  let through = vec3<f32>(1.0 - a) + a * body.optics.x * (1.0 - fr) * (1.0 - haze) * body.paint.rgb;
+  return vec4<f32>(encode(through), 1.0);
+}
+
+@fragment
+fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
@@ -207,19 +259,9 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
-  var n = normalize(in.normal);
-  let v = normalize(u.eye.xyz - in.world);
-  if (dot(n, v) < 0.0) {
-    n = -n;
-  }
-  let t = body.optics.x;
-  let rough = body.finish.y;
-  let f0 = pow((body.optics.y - 1.0) / (body.optics.y + 1.0), 2.0);
-  let fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-  var c = studio_light(in, foot);
-  c += body.paint.rgb * sh_light(n) * (0.1 + 0.6 * rough) * t;
-  let a = clamp(mix(1.0, fr + 0.1 + 0.6 * rough, t) * body.optics.w, 0.02, 1.0);
-  return vec4<f32>(encode(neutral(c / a)), a);
+  let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
+  let lit = studio_light(in, foot) + frost;
+  return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the

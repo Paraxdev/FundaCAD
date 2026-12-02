@@ -2,11 +2,13 @@
 
 The three view mode buttons on the viewport pick how the model is shaded. The same choice sits under Display, Shading.
 
-| Mode | What it shows |
-| --- | --- |
-| Matcap | Flat studio clay, the lightest on the computer. Under Display pick its finish (studio, clay, metal or wax) and Tint with body colors. |
-| Realtime | The real materials and lights, and the default. |
-| Path traced | Follows the light around the scene until the picture is clean, then stops. |
+| Mode        | What it shows                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Matcap      | Flat studio clay, the lightest on the computer. Under Display pick its finish (studio, clay, metal or wax) and Tint with body colors. |
+| Realtime    | The real materials and lights, and the default.                                                                                       |
+| Path traced | Follows the light around the scene until the picture is clean, then stops.                                                            |
+
+In Realtime, glass tints what lies behind it and reflects the room, but does not bend the view behind it. Path traced bends it.
 
 Press Z for the next mode and Shift+Z for the one before. The Model and Render workspaces each keep their own mode.
 

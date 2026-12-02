@@ -97,6 +97,35 @@ fn set_field(viewport: &Entity<Viewport>, id: String, field: Field, value: f32, 
     });
 }
 
+fn set_radius(viewport: &Entity<Viewport>, id: String, channel: usize, value: f32, cx: &mut App) {
+    viewport.update(cx, |v, cx| {
+        let edited = v.edit_step(
+            Some(format!("material:{id}:subsurfaceRadius")),
+            Some(t_("render.tab.material")),
+            move |d| material::set_subsurface_channel(d, &id, channel, value),
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: subsurfaceRadius not set: {e}");
+        }
+    });
+}
+
+const SCATTER_MIN: f32 = 0.01;
+
+pub fn shows_scatter(f: &Finish) -> bool {
+    f.subsurface_weight > 0.0
+}
+
+pub fn channel_frac(stored: f32) -> f32 {
+    slider_frac(SCATTER_MIN, 1.0, stored)
+}
+
+pub fn channel_write(stored: f32, frac: f32) -> Option<f32> {
+    let v = slider_value(SCATTER_MIN, 1.0, 0.01, frac);
+    ((v - stored).abs() > 1e-4).then_some(v)
+}
+
 fn ball(color: u32, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded(px(R_PILL)).bg(rgb(color))
 }
@@ -265,6 +294,28 @@ impl Shell {
             let frac = (now - lo) / (hi - lo);
             row(t, t_(label), slider(t, slider_id, frac, Some(set)), Some(format!("{now:.2}")))
         };
+        let scatter = |d: Div| {
+            let swatch = material::scatter_swatch(f.subsurface_radius);
+            let colour = div()
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .child(ball(swatch, S_4))
+                .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{swatch:06x}")));
+            let channels = [("R", "rd-mat-scatter-r"), ("G", "rd-mat-scatter-g"), ("B", "rd-mat-scatter-b")];
+            d.child(row(t, t_("render.mat.subsurfaceColour"), colour, None)).children(
+                channels.into_iter().enumerate().map(|(channel, (label, slider_id))| {
+                    let (vp, id) = (self.viewport.clone(), id.clone());
+                    let now = f.subsurface_radius[channel];
+                    let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
+                        if let Some(v) = channel_write(now, frac) {
+                            set_radius(&vp, id.clone(), channel, v, cx);
+                        }
+                    });
+                    row(t, label.into(), slider(t, slider_id, channel_frac(now), Some(set)), Some(format!("{now:.2}")))
+                }),
+            )
+        };
         div()
             .flex()
             .flex_col()
@@ -275,6 +326,7 @@ impl Shell {
             .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
             .when(f.transmission_weight > 0.0, |d| d.child(field_row(Field::Ior, "render.mat.iorLabel", "rd-mat-ior")))
             .child(field_row(Field::Subsurface, "render.mat.subsurface", "rd-mat-subsurface"))
+            .when(shows_scatter(f), scatter)
             .child(field_row(Field::Emission, "render.mat.emission", "rd-mat-emission"))
             .when(f.emission_strength > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
             .child(field_row(Field::Coat, "render.mat.clearcoat", "rd-mat-clearcoat"))
