@@ -331,16 +331,16 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
         .flex()
         .flex_col()
         .gap(px(2.))
-        .p(px(S_1))
+        .p(px(S_2))
         .border_1()
         .rounded(px(FLOAT_TILE_RADIUS))
         .squircle()
         .border_color(if selected { t.accent } else { t.line })
         .bg(t.panel_2)
         .cursor_pointer()
-        .child(div().w_full().aspect_square().rounded(px(R_SM)).bg(fill))
-        .child(text(t, 11.5).truncate().child(t_(&format!("prefs.env.{id}"))))
-        .child(text(t, 10.).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))))
+        .child(div().w_full().aspect_square().rounded(px(FLOAT_TILE_RADIUS - S_2)).squircle().bg(fill))
+        .child(text(t, 11.5).px(px(S_1)).truncate().child(t_(&format!("prefs.env.{id}"))))
+        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))))
 }
 
 impl Shell {
