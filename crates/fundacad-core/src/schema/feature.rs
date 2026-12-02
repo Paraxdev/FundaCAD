@@ -218,6 +218,9 @@ feature_struct!(PressPull {
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
     /// Absent means true.
     #[serde(default, skip_serializing_if = "Option::is_none")] follow_tangent: Option<bool>,
+    /// A flat face's fillets and chamfers come off and go back on at their size. Absent means false, the face
+    /// rises or sinks inside them.
+    #[serde(default, skip_serializing_if = "Option::is_none")] keep_blends: Option<bool>,
 });
 
 feature_struct!(DeleteFace {

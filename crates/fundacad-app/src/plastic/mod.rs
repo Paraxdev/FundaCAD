@@ -179,6 +179,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
         "distance": 0.0,
         "operation": "join",
         "body": body,
+        "keepBlends": true,
     });
     Ok(Grip {
         driver: Driver::Field { feature: name.clone(), field: "distance".into() },
