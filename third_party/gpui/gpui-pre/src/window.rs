@@ -2,7 +2,8 @@
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS.
 // Modified by FundaCAD: Window::set_ui_zoom scales the whole UI, as a browser's page zoom.
 // Modified by FundaCAD: Window::paint_shaped_quad and the shadow painters take a CornerShape.
-// Modified by FundaCAD: Window::with_element_opacity is public, so an external texture can fade.
+// Modified by FundaCAD: Window::with_element_opacity and element_opacity are public, so an external texture can fade
+// and a glass surface can report how faded it is.
 #[cfg(feature = "profiler")]
 use crate::DebugFrameOverlayMode;
 #[cfg(any(feature = "inspector", debug_assertions))]
@@ -4759,7 +4760,7 @@ impl Window {
     /// Obtain the current element opacity. This method should only be called during the
     /// prepaint phase of element drawing.
     #[inline]
-    pub(crate) fn element_opacity(&self) -> f32 {
+    pub fn element_opacity(&self) -> f32 {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.element_opacity
     }
