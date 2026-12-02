@@ -115,7 +115,8 @@ impl Tracer {
             Estimator::Mis => 3,
         };
         let flags = (self.sample == 0 && block == 1) as u32 | est << 1 | block << 3;
-        let ints = [self.w, self.h, self.sample, self.row0, rows, self.n_inst, l.bounces.max(1), flags];
+        let bounces = if self.moving { l.bounces.min(crate::bsdf::MOVING_BOUNCES) } else { l.bounces };
+        let ints = [self.w, self.h, self.sample, self.row0, rows, self.n_inst, bounces.max(1), flags];
         let mut data: Vec<f32> = ints.map(f32::from_bits).to_vec();
         let v4 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
         for v in [
@@ -188,7 +189,8 @@ impl Tracer {
         } else {
             0.5
         };
-        data.extend([lamps.len() as u32, p_lamps.to_bits(), 0, 0].map(f32::from_bits));
+        let (walk_steps, diag) = crate::bsdf::walk_limits(self.moving, self.bounds);
+        data.extend([lamps.len() as u32, p_lamps.to_bits(), walk_steps, diag.to_bits()].map(f32::from_bits));
         let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
         for v in crate::lamps::pack(lamps, centre) {
             data.extend(v);

@@ -33,7 +33,8 @@ struct U {
   // x 1 when camera rays show its shadow, y the map's luminance irradiance on
   // it, z the gradient's when no map is held
   ground1: vec4f,
-  // lamps, the chance a light sample after the emitters picks one as f32 bits
+  // lamps, the chance a light sample after the emitters picks one as f32 bits, the subsurface walk's step cap and the
+  // scene's diagonal as f32 bits (0 when it holds nothing)
   lamp_n: vec4u,
   lamps: array<Lamp, 16>,
 }
@@ -78,7 +79,9 @@ const SOLID = 1u;
 const VERTEX_COLORS = 2u;
 const NO_LIGHT = 4u;
 const THIN = 8u;
-const WALK_STEPS = 256u;
+// As bsdf.rs: the walk's shortest mean free path as a share of the scene's diagonal and in ray offsets at its entry.
+const WALK_MIN_SHARE = 1e-4;
+const WALK_EPS_PATHS = 4.0;
 const EST_NEE = 1u;
 const EST_BSDF = 2u;
 const INST_NO_RECEIVE = 4u;
@@ -233,26 +236,36 @@ fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
   return s;
 }
 
-struct Walk { ok: bool, s: Surf, thr: vec3f }
+// capped: the walk ran out of steps inside the mesh, so the caller shades the entry as diffuse rather than lose the
+// path.
+struct Walk { ok: bool, capped: bool, s: Surf, thr: vec3f }
 // The subsurface random walk (Chiang et al. 2016, as Cycles has it): isotropic scattering inside the mesh until the
-// path reaches its surface again, the distance drawn from one channel and weighted over all three.
-fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f) -> Walk {
+// path reaches its surface again, the distance drawn from one channel and weighted over all three. Each step traces
+// only as far as its drawn distance, which keeps it cheap. The free path is held to the scene's scale and to a few
+// ray offsets `eps`, so the entry's offset is not many free paths deep.
+fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f, eps: f32) -> Walk {
   var w: Walk;
   w.ok = false;
+  w.capped = false;
   w.thr = vec3f(1.0);
   let a = clamp(albedo, vec3f(0.0), vec3f(0.999));
   let alb = vec3f(1.0) - exp(a * (vec3f(-5.09406) + a * (vec3f(2.61188) - a * 4.31805)));
   let sc = vec3f(1.9) - a + 3.5 * (a - 0.8) * (a - 0.8);
-  let st = 1.0 / max(radius * sc, vec3f(1e-6));
+  let diag = scene_diag();
+  let st = 1.0 / max(radius * sc, vec3f(max(diag * WALK_MIN_SHARE, max(WALK_EPS_PATHS * eps, 1e-6))));
   var o = o0;
   var d = d0;
-  for (var k = 0u; k < WALK_STEPS; k++) {
-    let h = trace(o, d, 1e30, false, 0xFFu);
-    if (!h.ok) { return w; }
+  for (var k = 0u; k < walk_steps(); k++) {
+    // A miss scatters in free space, so on an open mesh, through a leak or a wall under eps the walk is outside.
+    // Past the scene's diagonal from the entry it surely is, and an unbounded probe that misses proves it, as no
+    // closed surface is around it. Such a walk ends with no light, as a miss always did.
+    if (diag > 0.0 && dot(o - o0, o - o0) > diag * diag) { return w; }
+    if ((k & 15u) == 8u && !trace(o, d, 1e30, true, 0xFFu).ok) { return w; }
     let c = min(u32(rnd() * 3.0), 2u);
     let sigma = dot(st, select(vec3f(0.0), vec3f(1.0), vec3u(c) == vec3u(0u, 1u, 2u)));
     let t = -log(max(1.0 - rnd(), 1e-12)) / sigma;
-    if (t >= h.t) {
+    let h = trace(o, d, t, false, 0xFFu);
+    if (h.ok) {
       let tr = exp(-st * h.t);
       w.thr *= tr / max(dot(tr, vec3f(1.0 / 3.0)), 1e-12);
       w.s = surf(h, o, d);
@@ -274,6 +287,7 @@ fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f) -> Walk {
       w.thr /= q;
     }
   }
+  w.capped = true;
   return w;
 }
 
@@ -343,6 +357,8 @@ fn in_disc(li: Light) -> vec3f {
 struct LightSample { l: vec3f, pdf: f32, e: vec3f, t: f32 }
 
 fn lamp_chance() -> f32 { return bitcast<f32>(u.lamp_n.y); }
+fn walk_steps() -> u32 { return u.lamp_n.z; }
+fn scene_diag() -> f32 { return bitcast<f32>(u.lamp_n.w); }
 fn lamp_kind(lp: Lamp) -> u32 { return u32(lp.a.w + 0.5); }
 // Blender's spotmask for l from the surface towards the lamp.
 fn spot(lp: Lamp, l: vec3f) -> f32 {
@@ -817,12 +833,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           let r1 = rnd(); let r2 = 2.0 * PI * rnd();
           let sr = sqrt(r1);
           let into = onb(-ns, vec3f(sr * cos(r2), sr * sin(r2), sqrt(1.0 - r1)));
-          let w = walk(p - ng * eps, into, albedo, m.sss.yzw);
-          if (!w.ok) { break; }
-          thr *= w.thr * sss * (vec3f(1.0) - fv) / p_sss;
-          p = w.s.p;
-          ng = w.s.ng;
-          ns = w.s.ns;
+          let w = walk(p - ng * eps, into, albedo, m.sss.yzw, eps);
+          if (w.capped) {
+            // The walk's own throughput keeps the fallback from adding light, bounded by the walk's albedo cap.
+            thr *= clamp(albedo, vec3f(0.0), vec3f(0.999)) * min(w.thr, vec3f(1.0)) * sss * (vec3f(1.0) - fv) / p_sss;
+          } else {
+            if (!w.ok) { break; }
+            thr *= w.thr * sss * (vec3f(1.0) - fv) / p_sss;
+            p = w.s.p;
+            ng = w.s.ng;
+            ns = w.s.ns;
+          }
           v = ns;
           nv = 1.0;
           // It leaves through a white Lambertian surface, its colour already taken by the walk.

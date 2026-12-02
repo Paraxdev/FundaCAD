@@ -26,7 +26,9 @@ pub(super) struct Target {
     sample: u32,
     row0: u32,
     rows: u32,
+    moving: bool,
     sample_cost: Option<Duration>,
+    other_cost: Option<Duration>,
     spent: Duration,
     cap: u32,
     bind: Option<wgpu::BindGroup>,
@@ -135,7 +137,9 @@ impl Tracer {
             sample: 0,
             row0: 0,
             rows,
+            moving: false,
             sample_cost: None,
+            other_cost: None,
             spent: Duration::ZERO,
             cap: samples.max(1),
             bind: None,
@@ -232,7 +236,9 @@ impl Tracer {
         swap(&mut self.sample, &mut t.sample);
         swap(&mut self.row0, &mut t.row0);
         swap(&mut self.rows, &mut t.rows);
+        swap(&mut self.moving, &mut t.moving);
         swap(&mut self.sample_cost, &mut t.sample_cost);
+        swap(&mut self.other_cost, &mut t.other_cost);
         swap(&mut self.spent, &mut t.spent);
         swap(&mut self.cap, &mut t.cap);
         swap(&mut self.bind, &mut t.bind);

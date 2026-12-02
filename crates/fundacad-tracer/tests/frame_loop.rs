@@ -19,6 +19,34 @@ mod t {
     }
 
     #[test]
+    fn a_moving_view_restarts_its_samples_and_a_still_one_drops_the_cheap_ones() {
+        let Ok(mut s) = super::common::tracer(TracerOptions { software: true, ..Default::default() }) else {
+            eprintln!("skipped: no adapter");
+            return;
+        };
+        let bodies: Vec<BodyDesc> = serde_json::from_str(
+            r#"[{"id":"body1","key":"q","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+                 "materials":[{"color":[0.8,0.6,0.5],"subsurface":1,"subsurfaceRadius":[1,0.2,0.1],"subsurfaceScale":0.05}]}]"#,
+        )
+        .unwrap();
+        s.set_bodies(bodies);
+        let (key, mesh) = decode_mesh(&quad_frame("q")).unwrap();
+        s.add_mesh(&key, mesh);
+        s.set_camera(serde_json::from_str(r#"{"eye":[0,-8,6],"target":[0,0,0],"up":[0,0,1],"fov":50}"#).unwrap());
+        s.set_cap(3);
+        s.frame(64, 48, Duration::from_millis(12));
+        assert!(s.samples() > 0);
+        s.set_moving(true);
+        assert_eq!(s.samples(), 0);
+        s.frame(64, 48, Duration::from_millis(12));
+        assert!(s.samples() > 0);
+        s.set_moving(true);
+        assert!(s.samples() > 0, "staying in motion keeps the samples");
+        s.set_moving(false);
+        assert_eq!(s.samples(), 0);
+    }
+
+    #[test]
     fn a_page_scene_traces_to_the_cap_through_partial_bands_then_holds() {
         let Ok(tracer) = super::common::tracer(TracerOptions { software: true, ..Default::default() }) else {
             eprintln!("skipped: no adapter");
