@@ -6,14 +6,14 @@ The Environment tab of the Render workspace sets the room and the light around t
 
 The Studio section of the Environment tab has six built in rooms. A metal is almost all reflection, so the room changes it the most.
 
-| Room | Look |
-| --- | --- |
-| Studio | Neutral room, even light, the default |
-| Soft box | One big light, product shot |
-| Warm key | Warm light, cool shade |
-| Dusk | Dark, with a bright rim |
-| Bright room | High key, white walls |
-| Flat | No reflections, easiest to read |
+| Room        | Look                                  |
+| ----------- | ------------------------------------- |
+| Studio      | Neutral room, even light, the default |
+| Soft box    | One big light, product shot           |
+| Warm key    | Warm light, cool shade                |
+| Dusk        | Dark, with a bright rim               |
+| Bright room | High key, white walls                 |
+| Flat        | No reflections, easiest to read       |
 
 ## Light the part with your own HDR
 
@@ -27,7 +27,7 @@ A document lit by an HDR carries it, so it opens with the same light on another 
 
 ## Brightness, backdrop and floor
 
-1. Environment brightness: Amount sets how strongly the room lights the model and shows in its reflections, from 0.40x to 2.00x.
+1. Environment brightness: Amount sets how strongly the room, the key light and the fill light the model and show in its reflections, from 0.00x to 2.00x. At 0.00x only your scene lights and glowing faces light the model, so with no scene lights it renders black. Scene lights keep their own strength at any brightness. The Model workspace never goes darker than 0.40x.
 2. Backdrop: the colour behind the model, Theme, Dark, Mid grey or Light.
 3. Floor: None, or Shadow catcher for an invisible floor that shows only the model's shadow. The Model and Render workspaces each keep their own floor, None by default. Performance mode has no floor.
 

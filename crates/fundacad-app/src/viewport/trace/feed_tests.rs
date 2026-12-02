@@ -68,6 +68,39 @@ fn the_rig_is_key_and_fill_at_the_brightness() {
 }
 
 #[test]
+fn brightness_zero_leaves_the_scene_lamps_alone_to_light_the_model() {
+    use fundacad_tracer::{Lamp, LampKind, Lamps};
+    let lamps = Lamps::new(&[
+        Lamp {
+            kind: LampKind::Point,
+            position: [3.2, -1.7, 4.4],
+            color: [1.0, 0.8, 0.6],
+            power: 250.0,
+            ..Lamp::default()
+        },
+        Lamp {
+            kind: LampKind::Sun,
+            direction: [-0.3, 0.5, -0.81],
+            color: [0.7, 0.9, 1.0],
+            power: 3.5,
+            ..Lamp::default()
+        },
+    ]);
+    let ground = [0.21, 0.23, 0.26];
+    let off = look_of(0.0, ground, None, lamps);
+    assert!(off.lights.unwrap().as_slice().is_empty());
+    assert!(off.light_list().as_slice().is_empty());
+    assert_eq!((off.env_intensity, off.sun_color), (0.0, [0.0; 3]));
+    assert_eq!(off.lamps, lamps);
+    assert_eq!(off.lamps.as_slice().len(), 2);
+    assert_eq!((off.background, off.sky_top, off.sky_bottom), (Some(ground), ground, ground));
+    let on = look_of(1.25, ground, None, lamps);
+    let colours: Vec<[f32; 3]> = on.lights.unwrap().as_slice().iter().map(|l| l.color).collect();
+    assert_eq!(colours, vec![[KEY_INTENSITY * 1.25; 3], [FILL_INTENSITY * 1.25; 3]]);
+    assert_eq!((on.env_intensity, on.lamps, on.background), (1.25, lamps, Some(ground)));
+}
+
+#[test]
 fn traced_bloom_shows_under_its_threshold_or_on_a_shiny_model() {
     assert!(bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, false).is_none());
     assert!(bloom_of(DEFAULT_BLOOM, [0.0; 3], 800, 600, true).is_some(), "bloomWanted takes a bloomable model");

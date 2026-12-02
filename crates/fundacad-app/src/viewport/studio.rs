@@ -25,8 +25,9 @@ impl Workspace {
     }
 }
 
-/// renderPrefs.ts MIN_BRIGHTNESS, MAX_BRIGHTNESS and the slider's step.
-pub const MIN_BRIGHTNESS: f32 = 0.4;
+/// renderPrefs.ts MAX_BRIGHTNESS and the slider's step; the minimum goes below FundaCAD 1's 0.4 so scene lights can
+/// light the model alone.
+pub const MIN_BRIGHTNESS: f32 = 0.0;
 pub const MAX_BRIGHTNESS: f32 = 2.0;
 pub const BRIGHTNESS_STEP: f32 = 0.05;
 

@@ -169,7 +169,8 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   } else {
     c += diffuse / PI * (key_in + fill_in);
   }
-  c += lamp_light(n, v, in.world, diffuse, f0, rough);
+  // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
+  var lamps = lamp_light(n, v, in.world, diffuse, f0, rough);
   c += diffuse * sh_light(n);
   let nv = max(dot(n, v), 0.0);
   let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
@@ -180,8 +181,9 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
     let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
     let top = ggx(n, v, key, cc, 0.0525) * key_in + ggx(n, v, fill, cc, 0.0525) * fill_in + sh_light(reflect(-v, n)) * fc;
     c = c * (1.0 - coat * fc) + top * coat;
+    lamps *= 1.0 - coat * fc;
   }
-  return c * u.light.x + emission();
+  return c * u.light.x + lamps + emission();
 }
 
 @fragment
@@ -217,7 +219,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let f0 = pow((body.optics.y - 1.0) / (body.optics.y + 1.0), 2.0);
   let fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   var c = studio_light(in, foot);
-  c += body.paint.rgb * sh_light(n) * (0.1 + 0.6 * rough) * t;
+  c += body.paint.rgb * sh_light(n) * (0.1 + 0.6 * rough) * t * u.light.x;
   let a = clamp(mix(1.0, fr + 0.1 + 0.6 * rough, t) * body.optics.w, 0.02, 1.0);
   return vec4<f32>(encode(neutral(c / a)), a);
 }

@@ -3,12 +3,13 @@ use crate::viewport::display::{Display, OverlayKind};
 use crate::viewport::look::Look;
 
 #[test]
-fn a_stored_brightness_is_held_to_fundacad_1s_range() {
+fn a_stored_brightness_is_held_to_zero_through_two() {
     assert_eq!(as_brightness(None), 1.0);
     assert_eq!(as_brightness(Some(f64::NAN)), 1.0);
-    assert_eq!(as_brightness(Some(0.1)), MIN_BRIGHTNESS);
-    assert_eq!(as_brightness(Some(9.0)), MAX_BRIGHTNESS);
-    assert_eq!(as_brightness(Some(1.25)), 1.25);
+    assert_eq!(as_brightness(Some(f64::INFINITY)), 1.0);
+    let held = [-0.3, 0.0, 0.13, 1.25, 2.0, 2.7].map(|v| as_brightness(Some(v)));
+    assert_eq!(held, [0.0, 0.0, 0.13, 1.25, 2.0, 2.0]);
+    assert_eq!((MIN_BRIGHTNESS, MAX_BRIGHTNESS), (0.0, 2.0));
 }
 
 #[test]
