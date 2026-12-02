@@ -47,6 +47,9 @@ Sizes: printer 1097 bodies and 7.1M triangles (240 MiB reply), truck 1410 bodies
 robot 2236 bodies and 15.3M triangles (435 MiB), car one body of 90k faces and 1.9M triangles (82 MiB). Client decode
 is 0.1 to 0.4 s on all four. No run hit the 15 min cap.
 
+In the app (shot build, after engine), the printer took 35.8 s to import and 8.4 s to rebuild, then 0.9 s to
+build the scene and 0.18 s to upload its 1097 bodies to the GPU. App side work is about 2% of the wait.
+
 ReadFile and Transfer did not change, they swing by up to 20% between runs on this machine.
 
 ## What changed
