@@ -53,7 +53,7 @@ const CARD_W: f32 = 200.;
 const NEW_W: f32 = 90.;
 const NEW_H: f32 = 108.;
 const LOGO_H: f32 = 30.;
-/// The lockup's viewBox is 640 by 124.
+/// The lockup-home SVGs carry this natural height, see the titlebar note on SVG size.
 const LOGO_W: f32 = 640. * LOGO_H / 124.;
 
 pub struct Example {
@@ -828,8 +828,8 @@ fn side(t: &Theme, saved: &[folders::HomeFolder], shown: Option<&Path>) -> Div {
         .gap(px(S_4))
         .child(
             img(match t.mode {
-                Mode::Dark => "brand/fundacad-lockup-app.svg",
-                Mode::Light => "brand/fundacad-lockup-app-light.svg",
+                Mode::Dark => "brand/fundacad-lockup-home.svg",
+                Mode::Light => "brand/fundacad-lockup-home-light.svg",
             })
             .h(px(LOGO_H))
             .w(px(LOGO_W.min(SIDE_W - 2. * S_4)))
