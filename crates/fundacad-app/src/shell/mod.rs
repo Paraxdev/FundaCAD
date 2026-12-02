@@ -117,6 +117,20 @@ impl Shell {
             }
         })
         .detach();
+        // Note: Esc is bound to the escape command, and a binding runs before any key listener, so the flyout hears
+        // it here, ahead of the keymap.
+        let (me, home) = (cx.weak_entity(), window.window_handle());
+        cx.intercept_keystrokes(move |e, window, cx| {
+            let k = &e.keystroke;
+            if window.window_handle() != home || k.key != "escape" || k.modifiers.modified() {
+                return;
+            }
+            let typing = tool_card::typed_elsewhere(&window.context_stack());
+            if me.update(cx, |s, cx| s.rail_escape(typing, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
         let bench = crate::workbench::Bench::new(&viewport, window, cx);
         cx.observe(&bench.overlay, |_, _, cx| cx.notify()).detach();
         cx.observe(&bench.files, |_, _, cx| cx.notify()).detach();
@@ -465,7 +479,7 @@ impl Render for Shell {
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if ev.keystroke.key == "escape" && this.rail_escape(cx) || this.popup_key(&ev.keystroke, window, cx) {
+                if this.popup_key(&ev.keystroke, window, cx) {
                     cx.stop_propagation();
                 }
             }))

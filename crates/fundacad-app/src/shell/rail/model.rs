@@ -1,7 +1,8 @@
 //! What the rail shows and how a family answers a press, FundaCAD 1's ui/railDefs.ts, ui/holdGesture.ts,
 //! ui/selectionTools.ts and the mode switch of ToolRail.vue, kept apart from drawing so it can be tested.
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use gpui::SharedString;
 
@@ -50,12 +51,19 @@ pub struct Family {
     pub glyph: SharedString,
     pub style: Style,
     pub items: Vec<Entry>,
+    /// The flyout's column height, None to fit the window.
+    pub rows: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Tool(Tool),
     Family(Family),
+    /// A small header over the entries after it, `id` its catalog key.
+    Section {
+        id: SharedString,
+        label: SharedString,
+    },
 }
 
 impl Entry {
@@ -63,6 +71,7 @@ impl Entry {
         match self {
             Entry::Tool(t) => &t.action,
             Entry::Family(f) => &f.id,
+            Entry::Section { id, .. } => id,
         }
     }
 }
@@ -80,6 +89,7 @@ fn variants(id: &str, label: &str, glyph: &str, children: &[ToolItem], hint: Hin
         glyph: glyph.into(),
         style: Style::Variants,
         items: children.iter().map(|c| Entry::Tool(tool(c, hint))).collect(),
+        rows: None,
     }
 }
 
@@ -110,6 +120,7 @@ pub fn print_family(built: &[(&str, SharedString)], label: SharedString, hint: H
         glyph: "printing/print".into(),
         style: Style::Category,
         items,
+        rows: None,
     })
 }
 
@@ -120,6 +131,7 @@ pub fn without(entries: Vec<Entry>, off: &dyn Fn(&str) -> bool) -> Vec<Entry> {
         .filter_map(|e| match e {
             Entry::Tool(t) if off(&t.action) => None,
             Entry::Tool(t) => Some(Entry::Tool(t)),
+            s @ Entry::Section { .. } => Some(s),
             Entry::Family(f) => {
                 let items = without(f.items, off);
                 (!items.is_empty()).then_some(Entry::Family(Family { items, ..f }))
@@ -151,6 +163,7 @@ pub fn model_rail(hint: Hint) -> Vec<Entry> {
             glyph: g.glyph.into(),
             style: Style::Category,
             items,
+            rows: None,
         }));
     }
     out
@@ -167,22 +180,28 @@ pub fn sketch_rail(hint: Hint) -> Vec<Entry> {
     super::sketch::SLOTS
         .iter()
         .map(|s| match s {
+            Slot::Section(key) => Entry::Section { id: (*key).into(), label: crate::i18n::t(key).into() },
             Slot::Tool(t) => Entry::Tool(tool(t)),
-            Slot::Family { id, label, items } => Entry::Family(Family {
+            Slot::Family { id, label, rows, items } => Entry::Family(Family {
                 id: format!("sketch:{id}").into(),
                 label: crate::i18n::t(label).into(),
                 glyph: items[0].glyph.into(),
                 style: Style::Variants,
                 items: items.iter().map(|t| Entry::Tool(tool(t))).collect(),
+                rows: (*rows > 0).then_some(*rows),
             }),
         })
         .collect()
 }
 
-/// The variant a family's face runs: the one last picked, else the first.
-pub fn face_of<'a>(f: &'a Family, chosen: Option<&str>) -> Option<&'a Tool> {
+/// The variant a family's face runs: the one last picked, else the first. A variant this build cannot run is passed
+/// over for the first that it can, the face falls back to the plain first only when none of them runs.
+pub fn face_of<'a>(f: &'a Family, chosen: Option<&str>, runs: impl Fn(&str) -> bool) -> Option<&'a Tool> {
     let tools = || f.items.iter().filter_map(|e| if let Entry::Tool(t) = e { Some(t) } else { None });
-    chosen.and_then(|c| tools().find(|t| t.action == c)).or_else(|| tools().next())
+    chosen
+        .and_then(|c| tools().find(|t| t.action == c && runs(&t.action)))
+        .or_else(|| tools().find(|t| runs(&t.action)))
+        .or_else(|| tools().next())
 }
 
 /// A family by id, also one kept inside a category.
@@ -190,7 +209,7 @@ pub fn find<'a>(entries: &'a [Entry], id: &str) -> Option<&'a Family> {
     entries.iter().find_map(|e| match e {
         Entry::Family(f) if f.id == id => Some(f),
         Entry::Family(f) => find(&f.items, id),
-        Entry::Tool(_) => None,
+        _ => None,
     })
 }
 
@@ -199,15 +218,32 @@ pub fn family_of<'a>(entries: &'a [Entry], action: &str) -> Option<&'a Family> {
     entries.iter().find_map(|e| match e {
         Entry::Family(f) if f.style == Style::Variants && f.items.iter().any(|i| i.key() == action) => Some(f),
         Entry::Family(f) => family_of(&f.items, action),
-        Entry::Tool(_) => None,
+        _ => None,
     })
 }
 
-/// Rows per flyout column: a list taller than the window wraps into columns.
-pub fn flyout_rows(n: usize, window_h: f32) -> usize {
+/// A tool armed from its key becomes its family's face, as FundaCAD 1's rail did, so L or A turn Curve to Line or Arc.
+pub fn follow_armed(entries: &[Entry], chosen: &mut HashMap<SharedString, SharedString>, armed: &str) {
+    if let Some(f) = family_of(entries, armed) {
+        chosen.insert(f.id.clone(), armed.to_owned().into());
+    }
+}
+
+/// Rows per flyout column: a list taller than the window wraps into columns, `want` asks for shorter ones.
+pub fn flyout_rows(n: usize, want: Option<usize>, window_h: f32) -> usize {
     const ROW: f32 = 46.;
     let fit = ((window_h - 64.) / ROW).floor().max(0.) as usize;
-    n.min(fit).max(1)
+    n.min(want.unwrap_or(n)).min(fit).max(1)
+}
+
+/// How many section headers the entries carry, the rail fit counts their height.
+pub fn sections(entries: &[Entry]) -> usize {
+    entries.iter().filter(|e| matches!(e, Entry::Section { .. })).count()
+}
+
+/// The entries that take a rail row, so not the section headers.
+pub fn rows(entries: &[Entry]) -> usize {
+    entries.len() - sections(entries)
 }
 
 /// A click (about 80 to 150 ms) never trips it, the touch convention of about 500 ms is too slow for a toolbar.
@@ -273,8 +309,7 @@ impl Hold {
 pub fn hold_step(state: &Hold, ev: HoldEvent) -> (Hold, Effect) {
     match ev {
         HoldEvent::Press { group, variants } => match state {
-            // On the owning button a press only dismisses, on another it also starts.
-            Hold::Open { group: open } if *open == group => (Hold::Idle, Effect::Close),
+            // A press on a face closes the flyout and still runs, also on the face that owns the flyout.
             Hold::Open { .. } => (Hold::Pressing { group, variants }, Effect::Close),
             _ => (Hold::Pressing { group, variants }, Effect::None),
         },
@@ -300,6 +335,26 @@ pub fn hold_step(state: &Hold, ev: HoldEvent) -> (Hold, Effect) {
             (Hold::Idle, if matches!(state, Hold::Open { .. }) { Effect::Close } else { Effect::None })
         }
     }
+}
+
+/// How long a flyout a hover put up waits once the pointer is off its tile and the flyout, so a diagonal run from the
+/// caret to the flyout's far tiles keeps it up.
+pub const HOVER_GRACE: Duration = Duration::from_millis(250);
+
+/// A hover opened flyout's leave clock: `left` is when the pointer went off the tile and the flyout, it is None while
+/// the pointer is on them. Returns the new clock and whether the flyout closes now. A pressed flyout never closes here.
+pub fn hover_step(by_hover: bool, inside: bool, left: Option<Instant>, now: Instant) -> (Option<Instant>, bool) {
+    match (by_hover, inside, left) {
+        (false, ..) | (true, true, _) => (None, false),
+        (true, false, None) => (Some(now), false),
+        (true, false, Some(at)) => (Some(at), now.duration_since(at) >= HOVER_GRACE),
+    }
+}
+
+/// What Esc does with a flyout up, as (close it, keep Esc from everything else). A flyout a hover put up closes and
+/// lets Esc on to the tool, and a focused field keeps its own Esc either way.
+pub fn escape(open: bool, by_hover: bool, typing: bool) -> (bool, bool) {
+    (open, open && !by_hover && !typing)
 }
 
 /// What a selection is made of, by the kinds the tools consume.

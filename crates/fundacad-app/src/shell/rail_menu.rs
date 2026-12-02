@@ -5,6 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -26,6 +27,13 @@ pub(super) struct RailState {
     hold: Hold,
     pressed: bool,
     timer: Option<Task<()>>,
+    /// The flyout came up from a hover on a caret, so it goes again once the pointer leaves.
+    by_hover: bool,
+    /// When the pointer left a hover opened flyout and its tile.
+    left: Option<Instant>,
+    linger: Option<Task<()>>,
+    /// The rail tile the open flyout hangs off.
+    anchor: Option<SharedString>,
     /// Each variants family's face, the variant last picked.
     chosen: HashMap<SharedString, SharedString>,
     /// The sketch tool armed now, lit on the rail.
@@ -34,12 +42,19 @@ pub(super) struct RailState {
     built: HashSet<SharedString>,
     mode: Option<Mode>,
     rail: Spot,
-    flyout: Spot,
+    /// The flyout's tiles as drawn, a press anywhere else closes it.
+    shown: Spots,
     /// The rail's family tiles, to hang the flyout off.
     tiles: Spots,
     /// The flyout's tool tiles, what a hold is released over.
     picks: Spots,
     list: ScrollHandle,
+}
+
+impl RailState {
+    fn unhover(&mut self) {
+        (self.by_hover, self.left, self.linger) = (false, None, None);
+    }
 }
 
 #[derive(Clone)]
@@ -71,6 +86,8 @@ fn measure(spots: Spots, key: SharedString) -> impl IntoElement {
         |_, _, _, _| {},
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 
@@ -87,10 +104,6 @@ fn measure_rail(cell: Spot) -> impl IntoElement {
     )
     .absolute()
     .size_full()
-}
-
-fn measure_one(cell: Spot) -> impl IntoElement {
-    canvas(move |b, _, _| cell.set(Some(b)), |_, _, _, _| {}).absolute().size_full()
 }
 
 impl Shell {
@@ -208,9 +221,11 @@ impl Shell {
 
     fn close_flyout(&mut self, cx: &mut Context<Self>) {
         let r = &mut self.rail;
+        r.unhover();
         if r.open.is_some() || r.hold != Hold::Idle {
             (r.open, r.hold, r.pressed, r.timer) = (None, Hold::Idle, false, None);
             r.picks.borrow_mut().clear();
+            r.shown.borrow_mut().clear();
             cx.notify();
         }
     }
@@ -235,6 +250,9 @@ impl Shell {
         }
         cx.notify();
         let entries = self.rail_entries(self.rail_mode(cx), cx);
+        if matches!(effect, Effect::Open(_) | Effect::Close) {
+            self.rail.unhover();
+        }
         match effect {
             Effect::None => {}
             Effect::Open(id) => self.rail.open = Some(id),
@@ -245,7 +263,9 @@ impl Shell {
             }
             Effect::RunDefault(id) => {
                 let chosen = self.rail.chosen.get(&id).map(|s| s.as_ref());
-                let face = model::find(&entries, &id).and_then(|f| model::face_of(f, chosen)).map(|f| f.action.clone());
+                let face = model::find(&entries, &id)
+                    .and_then(|f| model::face_of(f, chosen, |a| !self.muted(a)))
+                    .map(|f| f.action.clone());
                 if let Some(face) = face {
                     self.rail_act(Act::Run(face), window, cx);
                 }
@@ -283,17 +303,52 @@ impl Shell {
 
     /// A press outside the rail and its flyout closes the flyout, as FundaCAD 1's Popover.
     fn rail_press_outside(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let inside = |c: &Spot| c.get().is_some_and(|b| b.contains(&at));
-        if self.rail.open.is_some() && !inside(&self.rail.rail) && !inside(&self.rail.flyout) {
+        if self.rail.open.is_some() && !press_inside(&self.rail.rail, &self.rail.shown, at) {
             self.rail_cancel(cx);
         }
     }
 
-    /// Esc closes an open flyout before anything else hears it.
-    pub(super) fn rail_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.rail.open.is_some();
+    /// Esc closes an open flyout, and is kept from everything else when the flyout was pressed open and no field has
+    /// focus. Returns whether it was kept.
+    pub(super) fn rail_escape(&mut self, typing: bool, cx: &mut Context<Self>) -> bool {
+        let (_, swallow) = model::escape(self.rail.open.is_some(), self.rail.by_hover, typing);
         self.rail_cancel(cx);
-        open
+        swallow
+    }
+
+    fn hover_inside(&self, at: Point<Pixels>) -> bool {
+        let r = &self.rail;
+        let tile = r.anchor.as_ref().and_then(|a| r.tiles.borrow().iter().find(|(k, _)| k == a).map(|(_, b)| *b));
+        rail::press_inside(tile, r.shown.borrow().iter().map(|(_, b)| *b), at)
+    }
+
+    /// A hover opened flyout closes once the pointer has been off its tile and the flyout for the grace time.
+    fn rail_hover(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rail.by_hover || self.rail.open.is_none() {
+            return;
+        }
+        let inside = self.hover_inside(at);
+        let (left, close) = model::hover_step(true, inside, self.rail.left, Instant::now());
+        if close {
+            return self.rail_cancel(cx);
+        }
+        let started = left.is_some() && self.rail.left.is_none();
+        self.rail.left = left;
+        if left.is_none() {
+            self.rail.linger = None;
+        } else if started {
+            self.rail.linger = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(model::HOVER_GRACE).await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    let Some(at) = s.rail.left else { return };
+                    let inside = s.hover_inside(window.mouse_position());
+                    let now = Instant::now().max(at + model::HOVER_GRACE);
+                    if model::hover_step(s.rail.by_hover, inside, Some(at), now).1 {
+                        s.rail_cancel(cx);
+                    }
+                });
+            }));
+        }
     }
 
     /// Escape, a press outside, or the window going to the back: a press in flight never turns into a hold.
@@ -327,7 +382,7 @@ impl Shell {
         let holding = self.rail.hold.group() == Some(&f.id);
         let nested_open = open.is_some_and(|o| model::find(&f.items, o).is_some());
         let chosen = self.rail.chosen.get(&f.id).map(|s| s.as_ref());
-        let face = if f.style == Style::Variants { model::face_of(f, chosen) } else { None };
+        let face = if f.style == Style::Variants { model::face_of(f, chosen, |a| !self.muted(a)) } else { None };
         let b = Button {
             id: f.id.clone(),
             glyph: face.map_or(f.glyph.clone(), |t| t.glyph.clone()),
@@ -335,10 +390,11 @@ impl Shell {
             sub: face.filter(|t| t.label != f.label).map(|t| t.label.clone()),
             keys: face.and_then(|t| t.keys.clone()),
             lit: open == Some(&f.id) || holding || nested_open || face.is_some_and(|t| self.armed(&t.action)),
-            menu: true,
+            menu: f.style == Style::Category,
             muted: face.is_some_and(|t| self.muted(&t.action)),
             keep_sub: false,
         };
+        let size = if compact { COMPACT_TILE } else { RAIL_TILE };
         let cover =
             div().id(ElementId::Name(format!("rail-family:{}", f.id).into())).absolute().inset_0().cursor_pointer();
         let cover = match f.style {
@@ -372,8 +428,54 @@ impl Shell {
             }
         };
         let el = rail::button(t, b, compact).relative().child(cover);
+        let el = match f.style {
+            Style::Variants => el.child(self.caret(t, f, size, cx)),
+            Style::Category => el,
+        };
         let el = if in_flyout { el } else { el.child(measure(self.rail.tiles.clone(), f.id.clone())) };
         el.into_any_element()
+    }
+
+    /// A variants tile's corner caret: a hover on it shows the variants until the pointer leaves, a press pins them or
+    /// closes pinned ones, the rest of the tile runs the face.
+    fn caret(&self, t: &Theme, f: &Family, size: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        const ZONE: f32 = 15.;
+        let (press, hover) = (f.id.clone(), f.id.clone());
+        div()
+            .id(ElementId::Name(format!("rail-caret:{}", f.id).into()))
+            .absolute()
+            .left(px(size - ZONE - 3.))
+            .top(px(size - ZONE - 3.))
+            .size(px(ZONE))
+            .cursor_pointer()
+            .child(super::value_popup::corner_caret(t.text_mute))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.show_variants(press.clone(), false, window, cx);
+                }),
+            )
+            .on_hover(cx.listener(move |this, on: &bool, window, cx| {
+                if *on {
+                    this.show_variants(hover.clone(), true, window, cx);
+                }
+            }))
+    }
+
+    fn show_variants(&mut self, group: SharedString, hover: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match (self.rail.open.as_ref() == Some(&group), hover, self.rail.by_hover) {
+            (false, ..) => {
+                self.send_hold(HoldEvent::ContextMenu { group, variants: true }, window, cx);
+                self.rail.by_hover = hover;
+            }
+            (true, true, _) => {}
+            (true, false, true) => {
+                self.rail.unhover();
+                cx.notify();
+            }
+            (true, false, false) => self.rail_cancel(cx),
+        }
     }
 
     fn entry(&self, t: &Theme, e: &Entry, compact: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -383,6 +485,7 @@ impl Shell {
                 self.rail_button(t, b, Act::Run(tool.action.clone()), compact, cx)
             }
             Entry::Family(f) => self.family_button(t, f, compact, false, cx),
+            Entry::Section { label, .. } => rail::section(t, label, false, compact).into_any_element(),
         }
     }
 
@@ -400,10 +503,7 @@ impl Shell {
             _ => HashSet::new(),
         };
         if let Some(a) = &self.rail.armed {
-            // A tool armed from its key becomes its family's face, as FundaCAD 1's rail did.
-            if let Some(f) = model::family_of(&entries, a) {
-                self.rail.chosen.insert(f.id.clone(), a.clone());
-            }
+            model::follow_armed(&entries, &mut self.rail.chosen, a);
         }
         let head = self.rail_head(mode, cx);
         let foot: Vec<(Button, Act)> = match mode {
@@ -425,8 +525,8 @@ impl Shell {
         };
 
         let height = self.rail.rail.get().map_or(f32::MAX, |b| b.size.height / px(1.));
-        let rows = 1 + usize::from(head.is_some()) + entries.len();
-        let rail::Fit { compact, scrolls } = rail::fit(height, rows, foot.len());
+        let rows = 1 + usize::from(head.is_some()) + model::rows(&entries);
+        let rail::Fit { compact, scrolls } = rail::fit(height, rows, model::sections(&entries), foot.len());
         let gap = if compact { COMPACT_GAP } else { GAP };
 
         let search = Button {
@@ -443,7 +543,13 @@ impl Shell {
         let mut list: Vec<AnyElement> = vec![self.rail_button(t, search, Act::Run("find".into()), compact, cx)];
         list.extend(head.map(|h| self.rail_button(t, h.button, h.act, compact, cx)));
         list.push(div().flex_none().h(px(SEP)).into_any_element());
-        list.extend(entries.iter().map(|e| self.entry(t, e, compact, cx)));
+        let first = entries.iter().position(|e| matches!(e, Entry::Section { .. }));
+        list.extend(entries.iter().enumerate().map(|(i, e)| match e {
+            Entry::Section { label, .. } if Some(i) == first => {
+                rail::section(t, label, true, compact).into_any_element()
+            }
+            e => self.entry(t, e, compact, cx),
+        }));
         let foot: Vec<AnyElement> = foot.into_iter().map(|(b, act)| self.rail_button(t, b, act, compact, cx)).collect();
 
         let flyout = self.flyout(t, &entries, compact, window, cx);
@@ -455,6 +561,12 @@ impl Shell {
                 window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
                         let _ = up.update(cx, |s, cx| s.rail_release(ev.position, window, cx));
+                    }
+                });
+                let moved = e.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = moved.update(cx, |s, cx| s.rail_hover(ev.position, window, cx));
                     }
                 });
                 let down = e.clone();
@@ -544,10 +656,11 @@ impl Shell {
             return None;
         }
         let top_id = top_of(entries, &id).unwrap_or(id.clone());
+        self.rail.anchor = Some(top_id.clone());
         let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == top_id).map(|(_, b)| b.origin.y);
         let rail = self.rail.rail.get();
         let win_h = window.viewport_size().height / px(1.);
-        let rows = model::flyout_rows(family.items.len(), win_h);
+        let rows = model::flyout_rows(family.items.len(), family.rows, win_h);
         let tile = if compact { COMPACT_TILE } else { RAIL_TILE };
         let grid_h = rows as f32 * tile + rows.saturating_sub(1) as f32 * GAP;
         let rail_h = rail.map_or(win_h, |b| b.size.height / px(1.));
@@ -556,6 +669,7 @@ impl Shell {
             _ => 0.,
         };
         self.rail.picks.borrow_mut().clear();
+        self.rail.shown.borrow_mut().clear();
         let mut cols: Vec<Vec<AnyElement>> = Vec::new();
         for (i, e) in family.items.iter().enumerate() {
             let el = match e {
@@ -579,12 +693,14 @@ impl Shell {
                         .into_any_element()
                 }
                 Entry::Family(f) => self.family_button(t, f, compact, true, cx),
+                Entry::Section { .. } => continue,
             };
             let glide = ElementId::Name(format!("rail-fly-in:{id}:{}", e.key()).into());
             if i % rows == 0 {
                 cols.push(Vec::new());
             }
-            let el = glass_in_after(glide, T_STAGGER * i as u32, div().child(el)).into_any_element();
+            let el = div().relative().child(el).child(measure(self.rail.shown.clone(), e.key().clone()));
+            let el = glass_in_after(glide, T_STAGGER * i as u32, el).into_any_element();
             cols.last_mut().expect("pushed above").push(el);
         }
         let grid = div()
@@ -597,8 +713,7 @@ impl Shell {
             .items_start()
             .gap(px(14.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(measure_one(self.rail.flyout.clone()))
-            .children(cols.into_iter().map(|c| div().flex().flex_col().gap(px(GAP)).children(c)));
+            .children(cols.into_iter().map(|c| div().flex().flex_col().items_start().gap(px(GAP)).children(c)));
         Some(grid.into_any_element())
     }
 }
@@ -629,6 +744,10 @@ fn foot_button(id: &str, glyph: &str, label: &'static str, on: Option<bool>) -> 
         muted: false,
         keep_sub: false,
     }
+}
+
+fn press_inside(rail: &Spot, shown: &Spots, at: Point<Pixels>) -> bool {
+    rail::press_inside(rail.get(), shown.borrow().iter().map(|(_, b)| *b), at)
 }
 
 /// The category a family kept inside it belongs to.

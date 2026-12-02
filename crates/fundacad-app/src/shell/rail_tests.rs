@@ -1,4 +1,4 @@
-use super::{fit, Fit, Foot};
+use super::{fit, press_inside, Fit, Foot};
 
 #[test]
 fn the_foot_toggles_read_their_own_state_and_measure_is_no_toggle() {
@@ -12,10 +12,89 @@ fn the_foot_toggles_read_their_own_state_and_measure_is_no_toggle() {
 #[test]
 fn the_rail_compacts_before_it_scrolls() {
     // The sketch rail: Search, Exit Sketching and 18 entries over the Construction foot.
-    let at = |h| fit(h, 20, 1);
+    let at = |h| fit(h, 20, 0, 1);
     assert_eq!(at(1000.), Fit { compact: false, scrolls: false });
     assert_eq!(at(800.), Fit { compact: true, scrolls: false });
     assert_eq!(at(640.), Fit { compact: true, scrolls: true });
+}
+
+#[test]
+fn section_headers_count_toward_the_fit() {
+    // The grouped sketch rail: Search, Exit Sketching and 13 rows under 3 headers.
+    assert_eq!(fit(780., 15, 0, 1), Fit { compact: false, scrolls: false });
+    assert!(fit(780., 15, 3, 1).compact, "the headers' height tips it to compact");
+    assert_eq!(fit(640., 15, 3, 1), Fit { compact: true, scrolls: false });
+}
+
+#[test]
+fn a_press_counts_inside_only_on_the_rail_or_a_drawn_tile() {
+    use gpui::{bounds, point, px, size};
+    let rail = Some(bounds(point(px(0.), px(0.)), size(px(60.), px(600.))));
+    // A two column flyout whose second column is one tile, the space under it is empty.
+    let tiles = [
+        bounds(point(px(70.), px(100.)), size(px(120.), px(44.))),
+        bounds(point(px(70.), px(150.)), size(px(120.), px(44.))),
+        bounds(point(px(204.), px(100.)), size(px(110.), px(44.))),
+    ];
+    let at = |x: f32, y: f32| press_inside(rail, tiles, point(px(x), px(y)));
+    assert!(at(20., 500.), "the rail");
+    assert!(at(100., 120.) && at(250., 120.), "a tile");
+    assert!(at(100., 147.), "the gap between two tiles");
+    assert!(!at(250., 170.), "the empty space under the short column");
+    assert!(!at(400., 120.), "the view");
+}
+
+/// Esc is bound to the escape command and GPUI runs a binding before any key listener, so a capture_key_down never
+/// hears a bound Esc. The flyout listens with a keystroke interceptor, which runs ahead of the keymap.
+#[test]
+fn a_bound_escape_reaches_an_interceptor_but_not_a_key_listener() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::{actions, div, prelude::*, FocusHandle, KeyBinding, TestAppContext};
+
+    actions!(rail_esc_test, [Cancel]);
+    struct View {
+        focus: FocusHandle,
+        log: Rc<RefCell<Vec<&'static str>>>,
+    }
+    impl Render for View {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let (a, k) = (self.log.clone(), self.log.clone());
+            div()
+                .size_full()
+                .track_focus(&self.focus)
+                .key_context("Workspace")
+                .on_action(move |_: &Cancel, _, _| a.borrow_mut().push("binding"))
+                .capture_key_down(move |_, _, _| k.borrow_mut().push("listener"))
+        }
+    }
+
+    let mut app = TestAppContext::single();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let l = log.clone();
+    let (view, cx) = app.add_window_view(|_, cx| View { focus: cx.focus_handle(), log: l });
+    cx.update(|window, cx| {
+        cx.bind_keys([KeyBinding::new("escape", Cancel, Some("Workspace"))]);
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    cx.simulate_keystrokes("escape");
+    assert_eq!(*log.borrow(), ["binding"], "the binding takes it and the listener never runs");
+
+    log.borrow_mut().clear();
+    let i = log.clone();
+    let _closes = cx.update(|_, cx| {
+        cx.intercept_keystrokes(move |e, _, cx| {
+            if e.keystroke.key == "escape" {
+                i.borrow_mut().push("interceptor");
+                cx.stop_propagation();
+            }
+        })
+    });
+    cx.simulate_keystrokes("escape");
+    assert_eq!(log.borrow().first(), Some(&"interceptor"));
+    assert!(!log.borrow().contains(&"binding"), "a flyout that closes keeps Esc from the command");
 }
 
 mod model {
@@ -57,11 +136,10 @@ mod model {
     }
 
     #[test]
-    fn a_category_never_opens_from_a_hold_and_a_press_on_the_open_one_closes() {
+    fn a_category_never_opens_from_a_hold_and_a_press_elsewhere_closes() {
         let (s, _) = hold_step(&Hold::Idle, press("c", false));
         assert_eq!(hold_step(&s, HoldEvent::Hold).1, Effect::None);
         let open = Hold::Open { group: "c".into() };
-        assert_eq!(hold_step(&open, press("c", false)), (Hold::Idle, Effect::Close));
         assert_eq!(hold_step(&open, press("d", true)).1, Effect::Close);
         assert_eq!(
             hold_step(&Hold::Idle, HoldEvent::ContextMenu { group: "p".into(), variants: true }).1,
@@ -71,10 +149,42 @@ mod model {
     }
 
     #[test]
+    fn a_press_on_the_face_that_owns_the_open_flyout_closes_it_and_still_runs() {
+        let (open, _) = hold_step(&Hold::Idle, HoldEvent::ContextMenu { group: "p".into(), variants: true });
+        let (s, e) = hold_step(&open, press("p", true));
+        assert_eq!(e, Effect::Close);
+        assert_eq!(hold_step(&s, HoldEvent::Release { over: None }), (Hold::Idle, Effect::RunDefault("p".into())));
+    }
+
+    #[test]
+    fn a_hover_opened_flyout_closes_after_the_grace_and_a_pressed_one_stays() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let (left, close) = hover_step(true, false, None, t0);
+        assert_eq!((left, close), (Some(t0), false), "leaving starts the clock");
+        assert!(!hover_step(true, false, left, ms(150)).1, "a diagonal run to the flyout is inside the grace");
+        assert_eq!(hover_step(true, true, left, ms(200)), (None, false), "reaching the flyout stops the clock");
+        assert!(hover_step(true, false, left, ms(260)).1, "off both past the grace closes");
+        assert_eq!(hover_step(false, false, None, ms(5000)), (None, false), "a pressed flyout stays");
+        assert_eq!(hover_step(false, false, Some(t0), ms(5000)), (None, false));
+    }
+
+    #[test]
+    fn escape_closes_any_flyout_but_lets_a_hover_one_and_a_field_keep_the_key() {
+        assert_eq!(escape(true, false, false), (true, true), "a pressed flyout eats Esc");
+        assert_eq!(escape(true, true, false), (true, false), "a hover flyout closes, the tool still hears Esc");
+        assert_eq!(escape(true, false, true), (true, false), "a focused field still gets its Esc");
+        assert_eq!(escape(false, false, false), (false, false));
+    }
+
+    #[test]
     fn a_long_flyout_wraps_into_columns() {
-        assert_eq!(flyout_rows(5, 900.), 5);
-        assert_eq!(flyout_rows(30, 64. + 46. * 10.), 10);
-        assert_eq!(flyout_rows(4, 10.), 1);
+        assert_eq!(flyout_rows(5, None, 900.), 5);
+        assert_eq!(flyout_rows(30, None, 64. + 46. * 10.), 10);
+        assert_eq!(flyout_rows(4, None, 10.), 1);
+        assert_eq!(flyout_rows(9, Some(3), 900.), 3, "Shape asks for three a column");
+        assert_eq!(flyout_rows(9, Some(3), 64. + 46. * 2.), 2, "and the window still wins");
     }
 
     #[test]
@@ -85,8 +195,8 @@ mod model {
         let p = find(&rail, "fam:primitive").expect("primitive family");
         assert_eq!(p.style, Style::Variants);
         assert!(p.items.len() >= 4);
-        assert_eq!(face_of(p, None).map(|t| t.action.as_ref()), Some("primitive-box"));
-        assert_eq!(face_of(p, Some("primitive-torus")).map(|t| t.action.as_ref()), Some("primitive-torus"));
+        assert_eq!(face_of(p, None, |_| true).map(|t| t.action.as_ref()), Some("primitive-box"));
+        assert_eq!(face_of(p, Some("primitive-torus"), |_| true).map(|t| t.action.as_ref()), Some("primitive-torus"));
         assert_eq!(family_of(&rail, "primitive-sphere").map(|f| f.id.as_ref()), Some("fam:primitive"));
     }
 
