@@ -1,7 +1,8 @@
 use glam::DVec2;
 use serde_json::json;
 
-use super::{area_fill, area_of, areas, names, region_beats_surface, Area, Plane, FILL};
+use super::{area_fill, area_of, areas, names, region_beats_surface, Area, FILL};
+use crate::sketch::Plane;
 
 /// A 10 by 6 rectangle at (12, 4) on XY, the area a region point inside it names.
 fn area(sketch: &str) -> Area {

@@ -72,6 +72,7 @@ impl Viewport {
             return None;
         }
         let mut overlay = self.overlay(accent);
+        overlay.sketches = self.profile_triangles(accent);
         overlay.hover = Default::default();
         overlay.edges = true;
         let background = self.background;

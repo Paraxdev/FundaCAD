@@ -9,6 +9,7 @@ pub mod dim_seed;
 pub mod dims;
 pub mod draw;
 pub mod escape;
+pub mod fill;
 pub mod glyphs;
 pub mod grid;
 pub mod links;

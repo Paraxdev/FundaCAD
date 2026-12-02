@@ -158,6 +158,9 @@ pub struct Overlay {
     pub sketch_grid: Vec<DatumVertex>,
     /// The origin triad's ghost, drawn over the model, and its solid part, tested against it.
     pub triad: [Vec<DatumVertex>; 2],
+    /// The shown sketches' fills and curves, tested against the model's depth unless `sketches_on_top`.
+    pub sketches: Vec<DatumVertex>,
+    pub sketches_on_top: bool,
     pub ref_images: Vec<super::refimages::gpu::RefQuad>,
     pub stress: Option<super::stress_overlay::StressDraw>,
     /// The body glow's accent, sRGB.
@@ -182,6 +185,7 @@ struct Prepared {
     datums: Option<wgpu::Buffer>,
     sketch_grid: Option<wgpu::Buffer>,
     triad: [Option<wgpu::Buffer>; 2],
+    sketches: Option<wgpu::Buffer>,
     pictures: Option<super::refimages::gpu::Prepared>,
     stress: bool,
     grid_first: bool,
@@ -254,6 +258,7 @@ pub struct Renderer {
     cap_pipeline: wgpu::RenderPipeline,
     /// Datums tested against the model's depth, and over it.
     datum_pipelines: [wgpu::RenderPipeline; 2],
+    sketch_pipeline: wgpu::RenderPipeline,
     /// Datum triangles added onto the colour under them, tested against the model's depth.
     additive_pipeline: wgpu::RenderPipeline,
     ref_images: super::refimages::gpu::RefGpu,
@@ -457,7 +462,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let datum_pipeline = |compare, blend| {
+        let datum_pipeline = |compare, blend, bias| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("viewport datums"),
                 layout: Some(&datum_layout),
@@ -472,7 +477,7 @@ impl Renderer {
                     })],
                 },
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(depth(false, compare, Default::default())),
+                depth_stencil: Some(wgpu::DepthStencilState { bias, ..depth(false, compare, Default::default()) }),
                 multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -489,14 +494,23 @@ impl Renderer {
             })
         };
         let datum_pipelines = [wgpu::CompareFunction::Less, wgpu::CompareFunction::Always]
-            .map(|compare| datum_pipeline(compare, wgpu::BlendState::ALPHA_BLENDING));
+            .map(|compare| datum_pipeline(compare, wgpu::BlendState::ALPHA_BLENDING, Default::default()));
+        // FC1's FILL_OFFSET, polygonOffset factor and units -2, so a sketch lying on a face shows on it.
+        let sketch_pipeline = datum_pipeline(
+            wgpu::CompareFunction::LessEqual,
+            wgpu::BlendState::ALPHA_BLENDING,
+            wgpu::DepthBiasState { constant: -2, slope_scale: -2.0, clamp: 0.0 },
+        );
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let additive_pipeline =
-            datum_pipeline(wgpu::CompareFunction::Less, wgpu::BlendState { color: add, alpha: add });
+        let additive_pipeline = datum_pipeline(
+            wgpu::CompareFunction::Less,
+            wgpu::BlendState { color: add, alpha: add },
+            Default::default(),
+        );
         let line_pipeline = super::wire::pipeline(
             &device,
             &datum_layout,
@@ -547,6 +561,7 @@ impl Renderer {
             count_pipeline,
             cap_pipeline,
             datum_pipelines,
+            sketch_pipeline,
             additive_pipeline,
             ref_images,
             stress,
@@ -1026,6 +1041,7 @@ impl Renderer {
         let datums = triangles(&overlay.datums);
         let sketch_grid = triangles(&overlay.sketch_grid);
         let triad = overlay.triad.each_ref().map(|v| triangles(v));
+        let sketches = triangles(&overlay.sketches);
         // scene.ts draws the grid in the transparent list ahead of see through bodies and behind solid ones' depth.
         let grid_first = overlay.look.blended();
         let planes_first = overlay.look.blended();
@@ -1039,6 +1055,7 @@ impl Renderer {
             datums,
             sketch_grid,
             triad,
+            sketches,
             pictures,
             stress,
             grid_first,
@@ -1192,6 +1209,13 @@ impl Renderer {
                 pass.set_vertex_buffer(0, body.edges.slice(..));
                 pass.draw(0..6, 0..body.edge_count);
             }
+        }
+        if let Some(buffer) = &f.sketches {
+            let on_top = &self.datum_pipelines[1];
+            pass.set_pipeline(if overlay.sketches_on_top { on_top } else { &self.sketch_pipeline });
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..overlay.sketches.len() as u32, 0..1);
         }
         let skip = if planes_first { f.planes } else { 0 };
         if let Some(buffer) = f.datums.as_ref().filter(|_| overlay.datums.len() as u32 > skip) {
