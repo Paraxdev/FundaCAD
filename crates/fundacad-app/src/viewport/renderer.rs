@@ -128,6 +128,7 @@ struct BodyUniforms {
     /// The body's material, [`super::material::gpu`].
     paint: [f32; 4],
     finish: [f32; 4],
+    optics: [f32; 4],
 }
 
 /// What one frame shows beyond the scene.
@@ -166,7 +167,7 @@ pub struct Overlay {
     /// The body glow's accent, sRGB.
     pub accent: u32,
     /// Each body's material rows by scene index, [`super::material::gpu`].
-    pub materials: Vec<[[f32; 4]; 2]>,
+    pub materials: Vec<[[f32; 4]; 3]>,
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -1014,9 +1015,9 @@ impl Renderer {
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
                 let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
-                let [paint, finish] = overlay.materials.get(i).copied().unwrap_or_default();
+                let [paint, finish, optics] = overlay.materials.get(i).copied().unwrap_or_default();
                 let offset = moved.extend(i as f32).into();
-                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish };
+                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }
@@ -1139,12 +1140,20 @@ impl Renderer {
             };
             let stretched = overlay.stretch.map(|(b, _)| b);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            for &i in &f.order {
+            let clear =
+                |i: usize| studio.is_some() && overlay.materials.get(i).is_some_and(super::material::see_through);
+            let opaque = f.order.iter().copied().filter(|&i| !clear(i));
+            let glass = studio.map(|s| s.glass());
+            for i in opaque.chain(f.order.iter().copied().filter(|&i| clear(i))) {
                 let body = &self.bodies[i];
                 if body.index_count == 0 {
                     continue;
                 }
-                pass.set_pipeline(if over_trace && stretched != Some(i) { &self.mark_pipeline } else { shaded });
+                let pipeline = match glass {
+                    Some(g) if clear(i) => g,
+                    _ => shaded,
+                };
+                pass.set_pipeline(if over_trace && stretched != Some(i) { &self.mark_pipeline } else { pipeline });
                 pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                 pass.set_vertex_buffer(0, body.vertices.slice(..));
                 pass.set_vertex_buffer(1, body.mask.slice(..));

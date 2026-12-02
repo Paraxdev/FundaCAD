@@ -11,7 +11,7 @@ fn a_slot_wins_over_the_material_and_the_material_over_the_grey() {
         "bodyMaterial": {"a": "m-aluminium", "b": "m-carpaint"},
         "bodyColors": {"b": 2, "c": 3},
     }));
-    let alu = material::finishes(&d)["a"].color;
+    let alu = material::finishes(&d)["a"].base_color;
     assert_eq!(body_paint(Some(&d), "a"), Some(alu));
     assert_eq!(body_paint(Some(&d), "b"), Some(0xd23b30));
     assert_eq!(body_paint(Some(&d), "c"), Some(0x3050c8));
@@ -24,11 +24,14 @@ fn a_painted_body_keeps_its_materials_finish_and_a_slot_alone_wears_the_plain_on
     let d = doc(json!({"bodyMaterial": {"b": "m-carpaint"}, "bodyColors": {"b": 0, "c": 1}}));
     let worn = material::finishes(&d);
     let b = shown(Some(&d), &worn, "b").unwrap();
-    assert_eq!((b.color, b.clearcoat), (0xe8e8e8, worn["b"].clearcoat));
+    assert_eq!((b.base_color, b.coat_weight), (0xe8e8e8, worn["b"].coat_weight));
     assert_eq!(shown(Some(&d), &worn, "c"), Some(Finish::plain(0x202020)));
     assert_eq!(shown(Some(&d), &worn, "e"), None);
     let rows = material::per_body(Some(&d), ["c", "b", "e"].into_iter());
-    assert_eq!(rows.iter().map(|f| f.map(|f| f.color)).collect::<Vec<_>>(), [Some(0x202020), Some(0xe8e8e8), None]);
+    assert_eq!(
+        rows.iter().map(|f| f.map(|f| f.base_color)).collect::<Vec<_>>(),
+        [Some(0x202020), Some(0xe8e8e8), None]
+    );
 }
 
 #[test]

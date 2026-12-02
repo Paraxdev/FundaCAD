@@ -2272,6 +2272,7 @@
   "render.mat.tint": "Tinte",
   "render.mat.tintDepth": "Profundidad del tinte {mm} mm",
   "render.mat.transmission": "Transmisión",
+  "render.mat.subsurface": "Subsuperficie",
   "render.mat.unassign": "{n, plural, one {Quitar del modelo} other {Quitar # del modelo}}",
   "render.mat.unassignPicked": "Quitar del modelo",
   "render.mat.usedBodies": "{n, plural, one {# cuerpo} other {# cuerpos}}",

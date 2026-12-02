@@ -2272,6 +2272,7 @@
   "render.mat.tint": "Tönung",
   "render.mat.tintDepth": "Tönungstiefe {mm} mm",
   "render.mat.transmission": "Transmission",
+  "render.mat.subsurface": "Subsurface",
   "render.mat.unassign": "{n, plural, one {Aus dem Modell entfernen} other {# aus dem Modell entfernen}}",
   "render.mat.unassignPicked": "Aus dem Modell entfernen",
   "render.mat.usedBodies": "{n, plural, one {# Körper} other {# Körper}}",

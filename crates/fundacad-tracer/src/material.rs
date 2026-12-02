@@ -24,6 +24,12 @@ pub struct PageMaterial {
     pub clearcoat: Option<f32>,
     pub clearcoat_roughness: Option<f32>,
     pub opacity: Option<f32>,
+    /// The Principled subsurface weight, its radius per channel and the scale the radius is multiplied by, in world units.
+    pub subsurface: Option<f32>,
+    pub subsurface_radius: Option<[f32; 3]>,
+    pub subsurface_scale: Option<f32>,
+    /// A sheet with no inside: light passes straight through, tinted by the colour, and is not refracted or absorbed.
+    pub thin_walled: bool,
     pub vertex_colors: bool,
     /// Glows to the camera and is left out of the light table.
     pub no_light: bool,
@@ -33,6 +39,7 @@ pub const FLAG_SOLID: u32 = 1;
 pub const FLAG_VERTEX_COLORS: u32 = 2;
 /// An emitter left out of the light table, the page's userData.noLight.
 pub const FLAG_NO_LIGHT: u32 = 4;
+pub const FLAG_THIN: u32 = 8;
 
 /// Nine vec4s, 144 bytes, the layout the shader's `Mat` struct reads.
 #[repr(C)]
@@ -52,8 +59,8 @@ pub struct GpuMaterial {
     pub specular: [f32; 4],
     /// sheen colour rgb, sheen roughness
     pub sheen: [f32; 4],
-    /// iridescence, iridescence ior, thickness min nm, thickness max nm
-    pub film: [f32; 4],
+    /// subsurface weight, then its radius per channel already times the scale
+    pub subsurface: [f32; 4],
     /// anisotropy, scatter distance mm, flakes, flake size mm
     pub finish: [f32; 4],
 }
@@ -89,7 +96,9 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
     let e = m.emissive.unwrap_or([0.0; 3]).map(|c| c * k);
     let transmission = m.transmission.unwrap_or(0.0);
     let mut flags = 0;
-    if transmission > 0.0 {
+    if m.thin_walled {
+        flags |= FLAG_THIN;
+    } else if transmission > 0.0 {
         flags |= FLAG_SOLID;
     }
     if m.vertex_colors {
@@ -118,9 +127,19 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
         ],
         specular: [spec[0], spec[1], spec[2], m.sheen.unwrap_or(0.0)],
         sheen: [sheen[0], sheen[1], sheen[2], m.sheen_roughness.unwrap_or(1.0)],
-        film: [0.0; 4],
+        subsurface: subsurface_row(m),
         finish: [0.0; 4],
     }
+}
+
+fn subsurface_row(m: &PageMaterial) -> [f32; 4] {
+    let w = m.subsurface.unwrap_or(0.0).clamp(0.0, 1.0);
+    let k = m.subsurface_scale.unwrap_or(1.0).max(0.0);
+    let r = m.subsurface_radius.unwrap_or([1.0, 0.2, 0.1]).map(|c| (c * k).max(1e-4));
+    if w <= 0.0 {
+        return [0.0; 4];
+    }
+    [w, r[0], r[1], r[2]]
 }
 
 /// A three.js geometry group: `start` and `count` count indices.

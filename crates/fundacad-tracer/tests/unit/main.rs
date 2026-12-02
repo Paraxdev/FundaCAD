@@ -1,5 +1,6 @@
 mod atrous;
 mod bloom;
+mod bsdf;
 mod bvh;
 mod env;
 mod gpu;

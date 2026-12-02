@@ -157,6 +157,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("glow", offset_of!(BodyUniforms, glow)),
         ("paint", offset_of!(BodyUniforms, paint)),
         ("finish", offset_of!(BodyUniforms, finish)),
+        ("optics", offset_of!(BodyUniforms, optics)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());

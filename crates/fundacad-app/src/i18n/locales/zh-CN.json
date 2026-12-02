@@ -2272,6 +2272,7 @@
   "render.mat.tint": "色调",
   "render.mat.tintDepth": "色调深度 {mm} mm",
   "render.mat.transmission": "透射",
+  "render.mat.subsurface": "次表面",
   "render.mat.unassign": "{n, plural, =1 {从模型中移除} other {从模型中移除 # 个}}",
   "render.mat.unassignPicked": "从模型中移除",
   "render.mat.usedBodies": "{n, plural, =1 {1 个实体} other {# 个实体}}",

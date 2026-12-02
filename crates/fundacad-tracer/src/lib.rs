@@ -3,6 +3,7 @@
 
 pub mod atrous;
 pub mod bloom;
+pub mod bsdf;
 pub mod bvh;
 pub mod denoise;
 pub mod env;

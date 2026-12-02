@@ -117,7 +117,12 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
     }
   }
   let albedo = mix(base * cavity, paint.rgb, paint.a);
-  let diffuse = albedo * (1.0 - metal);
+  var sss = 0.0;
+  var diffuse = albedo * (1.0 - metal);
+  if (worn()) {
+    diffuse *= 1.0 - body.optics.x;
+    sss = body.optics.z * (1.0 - metal);
+  }
   let f0 = mix(vec3<f32>(0.04), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
@@ -125,9 +130,9 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
   var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
-  if (print) {
+  if (print || sss > 0.0) {
     // Plastic carries light a little way under its surface: wrapped diffuse, its colour deepened past the terminator.
-    let wrap = 0.35;
+    let wrap = max(select(0.0, 0.35, print), 0.7 * sss);
     let wk = clamp((dot(n, key) + wrap) / (1.0 + wrap), 0.0, 1.0);
     let wf = clamp((dot(n, fill) + wrap) / (1.0 + wrap), 0.0, 1.0);
     let carried = diffuse + diffuse * diffuse * 0.5 * (1.0 - wk);
@@ -156,6 +161,29 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
+}
+
+// A see through body over what is behind it: its reflections and frosting at the Fresnel's share, the light it
+// lets through left to the blend.
+@fragment
+fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(in.world);
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  var n = normalize(in.normal);
+  let v = normalize(u.eye.xyz - in.world);
+  if (dot(n, v) < 0.0) {
+    n = -n;
+  }
+  let t = body.optics.x;
+  let rough = body.finish.y;
+  let f0 = pow((body.optics.y - 1.0) / (body.optics.y + 1.0), 2.0);
+  let fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  var c = studio_light(in, foot);
+  c += body.paint.rgb * sh_light(n) * (0.1 + 0.6 * rough) * t;
+  let a = clamp(mix(1.0, fr + 0.1 + 0.6 * rough, t) * body.optics.w, 0.02, 1.0);
+  return vec4<f32>(encode(neutral(c / a)), a);
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the

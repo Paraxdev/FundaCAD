@@ -48,6 +48,7 @@ pub struct StudioGpu {
     key_pipeline: wgpu::RenderPipeline,
     contact_pipeline: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
+    glass: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
@@ -262,6 +263,15 @@ impl StudioGpu {
             })
         };
         let body_pipeline = lit("studio bodies", "vs", "fs_studio", &body_buffers, true, Default::default(), None);
+        let glass_pipeline = lit(
+            "studio see through bodies",
+            "vs",
+            "fs_studio_glass",
+            &body_buffers,
+            false,
+            Default::default(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
         // contactShadow.ts polygonOffset: the catcher gives way to faces lying on the floor.
         let floor = lit(
             "studio floor",
@@ -306,6 +316,7 @@ impl StudioGpu {
             key_pipeline,
             contact_pipeline,
             body: body_pipeline,
+            glass: glass_pipeline,
             floor,
             key_map: None,
             contact,
@@ -418,6 +429,11 @@ impl StudioGpu {
             draw(&mut pass);
         }
         queue.submit(Some(encoder.finish()));
+    }
+
+    /// The see through bodies' pipeline, drawn after [`Self::bodies`] bound the light.
+    pub fn glass(&self) -> &wgpu::RenderPipeline {
+        &self.glass
     }
 
     /// The lit bodies' pipeline, with the light bound at group 2.

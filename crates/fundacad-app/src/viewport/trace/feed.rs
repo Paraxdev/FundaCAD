@@ -2,7 +2,7 @@
 
 use super::rooms::{self, linear};
 use crate::viewport::camera::Camera as ViewCamera;
-use crate::viewport::material::{Finish, MAX_EMISSIVE_INTENSITY};
+use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
 use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
 
@@ -51,16 +51,28 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
             ..Default::default()
         };
     };
-    let color = linear(f.color);
-    let glow = f.emissive > 0.0;
+    let color = linear(f.base_color);
+    let glow = f.emission_strength > 0.0;
+    let transmissive = f.transmission_weight > 0.0;
+    let absorbs = transmissive && f.absorption_distance > 0.0;
+    let subsurface = f.subsurface_weight > 0.0;
     PageMaterial {
         color: Some(color),
-        metalness: Some(f.metalness),
+        metalness: Some(f.metallic),
         roughness: Some(f.roughness),
-        clearcoat: (f.clearcoat > 0.0).then_some(f.clearcoat),
-        opacity: (f.opacity < 1.0).then_some(f.opacity),
+        transmission: transmissive.then_some(f.transmission_weight),
+        ior: Some(f.ior),
+        attenuation_color: absorbs.then(|| linear(f.absorption_color)),
+        attenuation_distance: absorbs.then_some(f.absorption_distance),
+        clearcoat: (f.coat_weight > 0.0).then_some(f.coat_weight),
+        clearcoat_roughness: (f.coat_weight > 0.0).then_some(f.coat_roughness),
+        opacity: (f.alpha < 1.0).then_some(f.alpha),
         emissive: glow.then_some(color),
-        emissive_intensity: glow.then_some(f.emissive * MAX_EMISSIVE_INTENSITY),
+        emissive_intensity: glow.then_some(f.emission_strength),
+        subsurface: subsurface.then_some(f.subsurface_weight),
+        subsurface_radius: subsurface.then_some(f.subsurface_radius),
+        subsurface_scale: subsurface.then_some(f.subsurface_scale),
+        thin_walled: f.thin_walled,
         no_light: glow && !f.casts_light,
         ..Default::default()
     }

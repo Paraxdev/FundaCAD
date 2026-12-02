@@ -101,8 +101,10 @@ fn a_material_reaches_the_tracer_as_three_would_copy_it() {
     let m = page_material(Some(&paint));
     assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.55), Some(0.38), Some(1.0)));
     assert_eq!((m.emissive, m.opacity), (None, None));
-    let glass = page_material(finish_of(&STARTER[13].to_json()).as_ref());
-    assert_eq!(glass.opacity, Some(0.25));
+    let glass = page_material(finish_of(&STARTER[15].to_json()).as_ref());
+    assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(20.0)));
+    let wax = page_material(STARTER.iter().find(|p| p.id == "m-wax").and_then(|p| finish_of(&p.to_json())).as_ref());
+    assert_eq!((wax.subsurface, wax.subsurface_scale, wax.transmission), (Some(1.0), Some(1.5), None));
 }
 
 #[test]
