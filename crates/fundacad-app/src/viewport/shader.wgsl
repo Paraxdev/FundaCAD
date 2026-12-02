@@ -373,6 +373,8 @@ fn hover_amount(face: u32) -> f32 {
 
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
+  // The triangle's own normal, taken before any discard so the derivatives stay in uniform control flow.
+  let facet = cross(dpdx(in.world), dpdy(in.world));
   let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
@@ -386,7 +388,10 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let view_dir = normalize(u.eye.xyz - in.world);
-  let inside = dot(n, view_dir) < 0.0;
+  // Back facing is decided per triangle, as a per pixel test flips the smooth normals of a curved face's chords
+  // near its silhouette and stripes the fillet.
+  let toward = select(-facet, facet, dot(facet, view_dir) >= 0.0);
+  let inside = dot(raw, toward) < 0.0;
   if (inside) {
     n = -n;
   }
