@@ -14,8 +14,10 @@ use crate::theme::{ActiveTheme, Rgb, Theme};
 /// Chrome's range input: a 4px track under a 16px thumb.
 pub const SLIDER_TRACK: f32 = 4.;
 pub const SLIDER_THUMB: f32 = 16.;
-/// Chrome's checkbox, 13px with a 2px corner.
+/// Chrome's checkbox size, 13px.
 pub const CHECK: f32 = 13.;
+/// Note: a radius near half the box makes the shader draw a circle, so the corner stays small.
+pub const CHECK_R: f32 = 3.;
 /// `.pref-seg > button { min-width: 40px }`.
 pub const SEG_MIN_W: f32 = 40.;
 /// `.ui-segmented-bar`, `padding: 2px; gap: 2px`, the choices sit in one sunken well.
@@ -78,7 +80,8 @@ pub fn check_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.w = Some(CHECK);
     l.h = Some(CHECK);
-    l.radius = R_XS;
+    l.radius = CHECK_R;
+    l.squircle = true;
     l.edge_w = BORDER;
     l.bg = lerp(t.check_off, lerp(t.accent, t.accent_hot, s.hot()), s.on);
     l.edge = lerp(lerp(t.text_mute, t.text_dim, s.hot()), l.bg, s.on);
