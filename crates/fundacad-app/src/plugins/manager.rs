@@ -294,7 +294,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         .flex_wrap()
         .items_center()
         .gap(px(S_2))
-        .child(caption(t_, state.join(" \u{b7} ")))
+        .child(div().flex_1().min_w(px(0.)).child(caption(t_, state.join(" \u{b7} "))))
         .child(toggle_uses);
     div()
         .flex()
@@ -308,6 +308,10 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         .when(showing, |d| d.child(uses(t_, m, t("plugins.itCan"), f.native)))
         .children(settings)
         .into_any_element()
+}
+
+pub fn pending(cx: &mut App) -> bool {
+    cx.default_global::<Page>().candidate.is_some()
 }
 
 /// The installed plugins, core first, or the line saying there are none.

@@ -573,19 +573,22 @@ impl PrefsWindow {
     }
 
     fn plugins(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        vec![
-            wide(
-                PrefsCard::new("pc-plugins", t("plugins.title"))
-                    .hint(t("plugins.installedHint"))
-                    .child(crate::plugins::manager::list(t_, cx))
-                    .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
-            ),
-            wide(
-                PrefsCard::new("pc-plugins-add", t("plugins.add.title"))
-                    .hint(t("plugins.add.package"))
-                    .child(crate::plugins::manager::add(t_, cx)),
-            ),
-        ]
+        let installed = wide(
+            PrefsCard::new("pc-plugins", t("plugins.title"))
+                .hint(t("plugins.installedHint"))
+                .child(crate::plugins::manager::list(t_, cx))
+                .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
+        );
+        let add = wide(
+            PrefsCard::new("pc-plugins-add", t("plugins.add.title"))
+                .hint(t("plugins.add.package"))
+                .child(crate::plugins::manager::add(t_, cx)),
+        );
+        if crate::plugins::manager::pending(cx) {
+            vec![add, installed]
+        } else {
+            vec![installed, add]
+        }
     }
 
     fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
