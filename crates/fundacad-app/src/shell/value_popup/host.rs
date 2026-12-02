@@ -83,13 +83,13 @@ impl Shell {
             let shell = cx.entity().downgrade();
             if chip == ChipSpec::Profile {
                 let (target, popup_id) = (id.clone(), SharedString::from(format!("tool:{id}")));
-                let set: super::profile_chip::SetProfile = Rc::new(move |p, _, cx| {
+                let set: super::profile_chip::SetProfile = Rc::new(move |p, cx| {
                     let target = target.clone();
                     let _ =
                         shell.update(cx, |s, cx| s.apply_option(target, "profile", super::blend::profile_value(p), cx));
                 });
-                popup =
-                    popup.chip_wrapped(label, on, super::profile_chip::wrap(popup_id, super::blend::profile(&f), set));
+                // The chip draws its own glyph and value.
+                popup = popup.chip_wrapped("", on, super::profile_chip::wrap(popup_id, super::blend::profile(&f), set));
                 continue;
             }
             popup = popup.chip(label, on, move |_, cx| {

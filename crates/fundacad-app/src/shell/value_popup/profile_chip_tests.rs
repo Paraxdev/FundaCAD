@@ -43,3 +43,11 @@ fn a_popup_going_away_drops_its_panel_and_scrub_so_a_later_esc_cancels_as_usual(
     assert!(STATE.with_borrow(|s| s.scrub.is_none()));
     assert!(!close());
 }
+
+#[test]
+fn the_slider_places_a_pointer_along_its_track_held_to_its_ends() {
+    assert_eq!(super::track_at(100.0, 100.0, 196.0), 0.0);
+    assert_eq!(super::track_at(198.0, 100.0, 196.0), 0.5);
+    assert_eq!(super::track_at(900.0, 100.0, 196.0), 1.0);
+    assert_eq!(super::track_at(10.0, 100.0, 0.0), 0.5);
+}
