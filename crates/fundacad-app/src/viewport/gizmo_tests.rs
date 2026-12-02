@@ -367,3 +367,45 @@ fn letting_go_of_the_taper_finishes_only_after_a_drag_with_depth() {
     let flat = json!({"distance": 0.0005, "taper": 0.0});
     assert!(!taper_commits(true, &flat, Some(&flat)), "no depth to swing about");
 }
+
+#[test]
+fn the_taper_leans_in_against_the_sketch_x_for_a_join_and_a_cut_as_fc1() {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    crate::sketch::add_sketch(&mut d, json!("XY")).unwrap();
+    let f = json!({"type": "extrude", "sketch": "sketch1", "distance": 10.0, "taper": 0.0});
+    assert!(extrude_side(&d, &f).unwrap().abs_diff_eq(Vec3::X, 1e-6), "extrudeTool.ts taperAxis is the sketch's +X");
+    // inset = grabInset + (grabProj - proj): a drag toward -X insets the top, a positive taper leans the walls in.
+    assert_eq!(tapered(&f, -10.0, false)["taper"], json!(45.0));
+    assert_eq!(tapered(&f, 10.0, false)["taper"], json!(-45.0));
+    let cut = json!({"type": "extrude", "sketch": "sketch1", "distance": -10.0, "taper": 0.0});
+    assert_eq!(tapered(&cut, -10.0, false)["taper"], json!(45.0), "a cut's depth sign does not flip the drag");
+    assert_eq!(tapered(&f, -1.0, true)["taper"], json!(5.7), "Shift snaps to a tenth");
+}
+
+#[test]
+fn the_taper_handle_floats_past_the_far_face_and_only_with_depth() {
+    let f = json!({"distance": 10.0});
+    let at = taper_at(&f, Vec3::new(0.0, 0.0, 10.0), Vec3::Z, 0.5).unwrap();
+    assert!(at.abs_diff_eq(Vec3::new(0.0, 0.0, 10.0 + TAPER_PX * 0.5), 1e-5));
+    let cut = json!({"distance": -10.0});
+    let at = taper_at(&cut, Vec3::new(0.0, 0.0, -10.0), -Vec3::Z, 0.5).unwrap();
+    assert!(at.z < -10.0, "a cut's handle stands on the cut side, {at}");
+    assert_eq!(taper_at(&json!({"distance": 0.9}), Vec3::ZERO, Vec3::Z, 1.0), None);
+}
+
+#[test]
+fn the_depth_follows_the_cursor_along_the_normal_as_fc1() {
+    let screen = |w: Vec3| Some(Vec2::new(w.x * 10.0, -w.z * 10.0));
+    // Side on, the ray down -Y through x 3, z 7 passes the Z axis at 7.
+    let ray = (Vec3::new(3.0, 50.0, 7.0), Vec3::NEG_Y);
+    let r = follow::axis_drag_distance(Vec3::ZERO, Vec3::Z, ray, Vec2::ZERO, screen, 0.1).unwrap();
+    assert!((r - 7.0).abs() < 1e-4, "{r}");
+    // Looking straight down the axis the cursor's height drives it, up toward the viewer.
+    let flat = |_: Vec3| Some(Vec2::new(100.0, 100.0));
+    let down = (Vec3::new(0.0, 0.0, 50.0), Vec3::NEG_Z);
+    let r = follow::axis_drag_distance(Vec3::ZERO, Vec3::Z, down, Vec2::new(100.0, 80.0), flat, 0.5).unwrap();
+    assert!((r - 10.0).abs() < 1e-4, "{r}");
+    let f = json!({"type": "extrude", "distance": 10.0});
+    assert_eq!(follow::followed(&f, -3.14159)["distance"], json!(-3.142), "negative reads as a cut");
+    assert_eq!(follow::followed(&f, -0.0001)["distance"], json!(0.0));
+}

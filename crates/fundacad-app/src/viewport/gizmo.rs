@@ -16,6 +16,8 @@ pub mod datum;
 mod edge_on;
 #[path = "gizmo_feel.rs"]
 pub mod feel;
+#[path = "gizmo_follow.rs"]
+pub mod follow;
 #[path = "gizmo_paint.rs"]
 mod paint;
 #[path = "gizmo_parts.rs"]
@@ -66,8 +68,11 @@ const MAX_DRAFT: f64 = 60.0;
 const DRAFT_STEP: f64 = 1.0;
 /// extrudeTool.ts MAX_TAPER_DEG.
 const MAX_TAPER: f64 = 88.0;
-/// How far beside the depth arrow's root the taper handle floats, in pixels.
-pub const TAPER_PX: f32 = 46.0;
+/// How far past the far face the taper handle floats, in pixels: extrudeTool.ts TAPER_ABOVE_PX (48) plus
+/// manipulator.ts ARC_RADIUS (21), the crest of FC1's arc, clear of the depth arrow's head.
+pub const TAPER_PX: f32 = 69.0;
+/// extrudeTool.ts TAPER_MIN_DEPTH: under it atan(inset / depth) has too short a lever and no handle is offered.
+const TAPER_MIN_DEPTH: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handle {
@@ -79,7 +84,7 @@ pub enum Handle {
     Origin,
     /// The one handle along a normal, coloured by the world axis it leans on most.
     Push(usize),
-    /// An extrude's taper, dragged toward the arrow to lean the walls in.
+    /// An extrude's taper, dragged against the sketch's +X to lean the walls in.
     Taper,
 }
 
@@ -111,8 +116,10 @@ pub struct Gizmo {
     lever: f32,
     /// The draft axis `lever` was taken for.
     lever_axis: Option<String>,
-    /// The way an extrude's taper handle stands off its arrow, in the sketch plane.
+    /// The axis an extrude's taper handle is dragged along, the sketch's +X as extrudeTool.ts's taperAxis.
     side: Vec3,
+    /// The extrude's depth no longer follows the cursor: a value was typed or the taper was taken.
+    held: bool,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
     turns: [Vec3; 3],
     /// The document as a body move's last Enter or drag left it.
@@ -489,7 +496,8 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
     f
 }
 
-/// extrudeTool.ts's taper drag: `travel` toward the arrow leans the walls in by atan(inset / depth).
+/// extrudeTool.ts's taper drag: `travel` against the sketch's +X leans the walls in by atan(inset / depth), for a cut
+/// as for a join, since the depth's sign moves the handle and not the axis.
 pub fn tapered(start: &Value, travel: f64, fine: bool) -> Value {
     let mut f = start.clone();
     let depth = num(start, "distance").abs();
@@ -519,6 +527,17 @@ pub fn extrude_frame(doc: &tools::Doc, f: &Value) -> Option<(Vec3, Vec3)> {
     }
     let mean = pts.iter().sum::<DVec3>() / pts.len() as f64;
     Some((e.plane.to_3d(e.plane.to_2d(mean)).as_vec3(), e.plane.n.as_vec3().try_normalize()?))
+}
+
+/// The sketch's own +X in the world, extrudeTool.ts's taperAxis.
+pub fn extrude_side(doc: &tools::Doc, f: &Value) -> Option<Vec3> {
+    let e = crate::sketch::Editor::open(doc, f.get("sketch")?.as_str()?)?;
+    e.plane.u.as_vec3().try_normalize()
+}
+
+/// Where the taper handle floats: past the far face along the way the arrow points, none without depth to swing.
+pub fn taper_at(f: &Value, tip: Vec3, out: Vec3, world_per_px: f32) -> Option<Vec3> {
+    (num(f, "distance").abs() >= TAPER_MIN_DEPTH).then(|| tip + out * TAPER_PX * world_per_px)
 }
 
 /// What a normal arrow's frame is taken from: a split's plane and bodies, a face tool's first face alone, so an edit
@@ -594,7 +613,8 @@ impl Viewport {
             if self.gizmo.drag.is_none() {
                 if key != self.gizmo.key {
                     (self.gizmo.pivot, self.gizmo.normal) = self.normal_frame(kind, &f)?;
-                    self.gizmo.side = self.gizmo.normal.any_orthonormal_vector();
+                    let side = (kind == Kind::Extrude).then(|| self.doc().and_then(|d| extrude_side(d, &f))).flatten();
+                    self.gizmo.side = side.unwrap_or_else(|| self.gizmo.normal.any_orthonormal_vector());
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
                 }
@@ -685,8 +705,8 @@ impl Viewport {
             true => {
                 let n = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
                 let mut out = outline_along(at, n, wpp, self.push_scale_at(wpp));
-                if kind == Kind::Extrude {
-                    out.push((Handle::Taper, vec![at + self.gizmo.side * TAPER_PX * wpp]));
+                if let Some(c) = (kind == Kind::Extrude).then(|| taper_at(f, at, n, wpp)).flatten() {
+                    out.push((Handle::Taper, vec![c]));
                 }
                 if kind == Kind::Datum {
                     let rings = (0..3).filter(|k| !datum::locked(f, *k));
@@ -790,7 +810,14 @@ impl Viewport {
                 f = turned;
             }
         }
-        let at = anchor(kind, &f, self.gizmo.pivot);
+        // As extrudeTool.ts, the taper is read along its axis through the far face, and taking it freezes the depth.
+        let at = match handle {
+            Handle::Taper => {
+                self.gizmo.held = true;
+                arrow_at(kind, &f, self.gizmo.pivot, self.gizmo.normal, self.gizmo.lever).unwrap_or(self.gizmo.pivot)
+            }
+            _ => anchor(kind, &f, self.gizmo.pivot),
+        };
         let axis = match handle {
             Handle::Ring(k) if kind == Kind::Datum => self.gizmo.turns[k],
             Handle::Ring(k) => AXES[k],
@@ -858,6 +885,10 @@ impl Viewport {
                 if hover != self.gizmo.hover {
                     self.gizmo.hover = hover;
                     cx.notify();
+                }
+                // As extrudeTool.ts, the depth holds while a handle is under the cursor, so it can be grabbed.
+                if hover.is_none() {
+                    self.extrude_follow(e.position, cx);
                 }
             }
             return false;
