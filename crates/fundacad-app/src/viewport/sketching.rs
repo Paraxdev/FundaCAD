@@ -1438,6 +1438,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     );
     let v = viewport.clone();
     commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
-        v.update(cx, |v, cx| v.sketch_do(cx, Editor::delete_selected));
+        v.update(cx, |v, cx| {
+            if !v.delete_selected_light(cx) {
+                v.sketch_do(cx, Editor::delete_selected)
+            }
+        });
     });
 }

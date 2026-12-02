@@ -31,6 +31,7 @@ mod highlight;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
+pub mod light_gizmo;
 pub mod lights;
 pub mod look;
 pub mod material;
@@ -212,6 +213,9 @@ pub struct Viewport {
     /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
     /// blink too, and only a frame showing something new counts, as FundaCAD 1 renders on demand.
     fps_drew: Option<(camera::Camera, u64)>,
+    /// The selected scene light, and the drag that moves it.
+    light: Option<String>,
+    light_drag: Option<light_gizmo::LightDrag>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     highlight: Option<(String, u32)>,
@@ -299,6 +303,8 @@ impl Viewport {
             rebuild_ms: None,
             fps: fps::FpsMeter::default(),
             fps_drew: None,
+            light: None,
+            light_drag: None,
             built: Vec::new(),
             highlight: None,
             sketch: None,
@@ -870,6 +876,7 @@ impl Viewport {
         }
         self.paint_sketch(window);
         self.paint_sketch_gizmo(window);
+        self.paint_lights(accent, window);
         had_backend != self.backend
     }
 
@@ -1156,12 +1163,16 @@ impl Render for Viewport {
                     }
                     if !this.arrow_press(e.position, cx)
                         && !this.rim_press(e.position, cx)
+                        && !this.light_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
+                        if this.light.take().is_some() {
+                            cx.notify();
+                        }
                     }
                 }),
             )
@@ -1177,7 +1188,11 @@ impl Render for Viewport {
                         cx.notify();
                         return;
                     }
-                    if this.arrow_release(cx) || this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx)
+                    if this.arrow_release(cx)
+                        || this.rim_release(cx)
+                        || this.light_release()
+                        || this.ref_release()
+                        || this.carry_release(w, cx)
                     {
                         return;
                     }
@@ -1231,6 +1246,7 @@ impl Render for Viewport {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
+                    this.light_release();
                     this.gizmo_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1240,6 +1256,7 @@ impl Render for Viewport {
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
+                    || this.light_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
                 {

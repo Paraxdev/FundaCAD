@@ -1,0 +1,327 @@
+//! Scene lights in the shell: the Insert commands and the selected light's card (type, color, power, size).
+
+#[cfg(test)]
+#[path = "light_ui_tests.rs"]
+mod tests;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use gpui_kit::component::input::Input;
+
+use super::Shell;
+use crate::commands::{register, Group};
+use crate::i18n::{t as tx, Label};
+use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::{chip, icon, text};
+use crate::viewport::lights::{Kind, Light};
+use crate::viewport::Viewport;
+
+const INSERT: [(&str, Kind); 4] = [
+    ("insert-light-point", Kind::Point),
+    ("insert-light-spot", Kind::Spot),
+    ("insert-light-area", Kind::Area),
+    ("insert-light-sun", Kind::Sun),
+];
+
+pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
+    for (id, kind) in INSERT {
+        let v = viewport.downgrade();
+        register(cx, id, Label::Key(kind.name_key()), Group::Tools, move |_, cx| {
+            let _ = v.update(cx, |v, cx| v.insert_light(kind, cx));
+        });
+    }
+}
+
+fn field_key(id: &str, what: &str) -> String {
+    format!("li:{id}:{what}")
+}
+
+/// The fields a kind of light shows, by name.
+pub(super) fn fields_of(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Point => &["color", "power", "radius"],
+        Kind::Spot => &["color", "power", "radius", "cone", "blend"],
+        Kind::Area => &["color", "power", "width", "height"],
+        Kind::Sun => &["color", "power", "angle"],
+    }
+}
+
+fn label_key(kind: Kind, what: &str) -> &'static str {
+    match what {
+        "color" => "light.color",
+        "power" if kind.is_strength() => "light.strength",
+        "power" => "light.power",
+        "radius" => "light.radius",
+        "cone" => "light.cone",
+        "blend" => "light.blend",
+        "width" => "light.width",
+        "height" => "light.height",
+        _ => "light.angle",
+    }
+}
+
+fn unit_of(kind: Kind, what: &str) -> &'static str {
+    match what {
+        "power" if kind.is_strength() => "W/m²",
+        "power" => "W",
+        "radius" | "width" | "height" => "mm",
+        "cone" | "angle" => "°",
+        "blend" => "%",
+        _ => "",
+    }
+}
+
+/// What a light's field shows.
+pub(super) fn text_of(l: &Light, what: &str) -> String {
+    let n = super::history::format_value;
+    match what {
+        "color" => format!("#{:06x}", l.color & 0xffffff),
+        "power" => n(l.power),
+        "radius" => n(l.radius),
+        "cone" => n(l.spot_angle),
+        "blend" => n((l.spot_blend * 100.0 * 100.0).round() / 100.0),
+        "width" => n(l.size[0]),
+        "height" => n(l.size[1]),
+        _ => n(l.angle),
+    }
+}
+
+pub(super) fn parse_hex(s: &str) -> Option<u32> {
+    let s = s.trim().trim_start_matches('#');
+    (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok()).flatten()
+}
+
+/// Sets `what` from typed text, None when it is not a usable value.
+pub(super) fn apply(l: &Light, what: &str, typed: &str) -> Option<Light> {
+    let mut l = l.clone();
+    if what == "color" {
+        l.color = parse_hex(typed)?;
+        return Some(l);
+    }
+    let v = crate::document::parse_value(typed).filter(|v| v.is_finite())?;
+    match what {
+        "power" if v >= 0.0 => l.power = v,
+        "radius" if v >= 0.0 => l.radius = v,
+        "cone" if (1.0..=180.0).contains(&v) => l.spot_angle = v,
+        "blend" if (0.0..=100.0).contains(&v) => l.spot_blend = v / 100.0,
+        "width" if v > 0.0 => l.size[0] = v,
+        "height" if v > 0.0 => l.size[1] = v,
+        "angle" if (0.0..=180.0).contains(&v) => l.angle = v,
+        _ => return None,
+    }
+    Some(l)
+}
+
+/// The irradiance in W/m² a light gives at `d_mm`.
+fn irradiance(kind: Kind, power: f64, d_mm: f64) -> f64 {
+    let d = (d_mm * 0.001).max(1e-3);
+    match kind {
+        Kind::Point | Kind::Spot => power / (4.0 * std::f64::consts::PI * d * d),
+        Kind::Area => power / (std::f64::consts::PI * d * d),
+        Kind::Sun => power,
+    }
+}
+
+fn power_for(kind: Kind, e: f64, d_mm: f64) -> f64 {
+    let d = (d_mm * 0.001).max(1e-3);
+    let p = match kind {
+        Kind::Point | Kind::Spot => e * 4.0 * std::f64::consts::PI * d * d,
+        Kind::Area => e * std::f64::consts::PI * d * d,
+        Kind::Sun => e,
+    };
+    (p * 1000.0).round() / 1000.0
+}
+
+/// `l` as another kind, as bright on the model at `centre` as it was.
+pub(super) fn retype(l: &Light, kind: Kind, centre: [f64; 3]) -> Light {
+    let d = (0..3).map(|k| (l.position[k] - centre[k]).powi(2)).sum::<f64>().sqrt();
+    let mut n = l.clone();
+    n.kind = kind;
+    n.power = power_for(kind, irradiance(l.kind, l.power, d), d);
+    n
+}
+
+fn card_row(t: &Theme, label: String) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .min_h(px(26.))
+        .child(text(t, FS_SMALL).w(px(72.)).flex_none().text_color(t.text_dim).child(label))
+}
+
+impl Shell {
+    fn selected_light(&self, cx: &App) -> Option<Light> {
+        let v = self.viewport.read(cx);
+        let id = v.selected_light()?;
+        crate::viewport::lights::lights(v.doc()).into_iter().find(|l| l.id == id)
+    }
+
+    fn light_texts(&self, cx: &App) -> Vec<(String, String)> {
+        let Some(l) = self.selected_light(cx) else { return Vec::new() };
+        fields_of(l.kind).iter().map(|w| (field_key(&l.id, w), text_of(&l, w))).collect()
+    }
+
+    pub(super) fn ensure_light_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let texts = self.light_texts(cx);
+        for (key, text) in &texts {
+            self.field(key, text, window, cx);
+        }
+        self.fields.retain(|k, _| !k.starts_with("li:") || texts.iter().any(|(t, _)| t == k));
+    }
+
+    /// Applies a typed value of the selected light, true when `key` is a light field.
+    pub(super) fn light_commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(rest) = key.strip_prefix("li:") else { return false };
+        let Some((id, what)) = rest.rsplit_once(':') else { return true };
+        let Some(l) = self.selected_light(cx).filter(|l| l.id == id) else { return true };
+        let typed = self.fields.get(key).map(|f| f.input.read(cx).value().to_string()).unwrap_or_default();
+        if text_of(&l, what) != typed.trim() {
+            if let Some(next) = apply(&l, what, &typed) {
+                let what_owned = what.to_string();
+                self.viewport.update(cx, |v, cx| {
+                    v.edit_light(
+                        id,
+                        Some(format!("light:{id}:{what}")),
+                        tx("light.edit"),
+                        move |l| *l = apply(l, &what_owned, &typed).unwrap_or_else(|| l.clone()),
+                        cx,
+                    )
+                });
+                let _ = next;
+            }
+        }
+        let shown = self.selected_light(cx).filter(|l| l.id == id).map_or(String::new(), |l| text_of(&l, what));
+        if let Some(field) = self.fields.get(key) {
+            field.input.update(cx, |i, cx| i.set_value(shown, window, cx));
+        }
+        true
+    }
+
+    fn light_field(&self, t: &Theme, label: String, key: &str, unit: &str) -> Div {
+        let input = self.fields.get(key).map(|f| f.input.clone());
+        let boxed = div()
+            .flex_1()
+            .min_w_0()
+            .h(px(26.))
+            .px(px(S_2))
+            .flex()
+            .items_center()
+            .gap(px(S_1))
+            .rounded(px(R_SM))
+            .squircle()
+            .bg(t.field_bg)
+            .border_1()
+            .border_color(t.line_strong)
+            .children(input.map(|i| {
+                div().flex_1().min_w_0().child(
+                    Input::new(&i)
+                        .appearance(false)
+                        .bordered(false)
+                        .focus_bordered(false)
+                        .text_size(px(FS_SMALL))
+                        .p_0(),
+                )
+            }))
+            .child(text(t, FS_MICRO).flex_none().text_color(t.text_mute).child(unit.to_string()));
+        card_row(t, label).child(boxed)
+    }
+
+    fn kind_chips(&self, t: &Theme, l: &Light, cx: &mut Context<Self>) -> Div {
+        let chips = Kind::ALL.into_iter().map(|kind| {
+            let on = kind == l.kind;
+            let id = l.id.clone();
+            let glyph = match kind {
+                Kind::Point => "lightPoint",
+                Kind::Spot => "lightSpot",
+                Kind::Area => "lightArea",
+                Kind::Sun => "lightSun",
+            };
+            div()
+                .id(SharedString::from(format!("light-kind-{}", kind.key())))
+                .size(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(R_SM))
+                .squircle()
+                .cursor_pointer()
+                .when(on, |d| d.bg(t.accent_wash))
+                .hover(|d| d.bg(t.hover_wash))
+                .child(icon(glyph, 16., if on { t.accent } else { t.text_dim }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if on {
+                        return;
+                    }
+                    let id = id.clone();
+                    this.viewport.update(cx, |v, cx| {
+                        let centre = v.model_centre().0.to_array().map(f64::from);
+                        v.edit_light(&id, None, t_edit(), move |l| *l = retype(l, kind, centre), cx)
+                    });
+                }))
+        });
+        card_row(t, t_kind()).child(div().flex().gap(px(S_1)).children(chips))
+    }
+
+    pub(super) fn light_card(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let l = self.selected_light(cx)?;
+        let title = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S_2))
+            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).min_w_0().truncate().child(if l.name.is_empty() {
+                t_name(l.kind)
+            } else {
+                l.name.clone()
+            }))
+            .child(
+                div()
+                    .id("light-card-close")
+                    .size(px(24.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .child(icon("close", 14., t.text_mute))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.viewport.update(cx, |v, cx| v.select_light(None, cx));
+                    })),
+            );
+        let mut card = chip(t)
+            .id("light-card")
+            .w(px(super::items::WIDTH))
+            .flex_none()
+            .p(px(S_3))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .squircle()
+            .occlude()
+            .child(title)
+            .child(self.kind_chips(t, &l, cx));
+        for what in fields_of(l.kind) {
+            card = card.child(self.light_field(
+                t,
+                tx(label_key(l.kind, what)),
+                &field_key(&l.id, what),
+                unit_of(l.kind, what),
+            ));
+        }
+        Some(crate::motion::glass_in("light-card-in", card).into_any_element())
+    }
+}
+
+fn t_edit() -> String {
+    tx("light.edit")
+}
+
+fn t_kind() -> String {
+    tx("light.kind")
+}
+
+fn t_name(kind: Kind) -> String {
+    tx(kind.name_key())
+}

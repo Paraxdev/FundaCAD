@@ -12,6 +12,7 @@ fn side(category: Category) -> &'static str {
         Category::Bodies => "bodyVisibility",
         Category::Sketches => "sketchVisibility",
         Category::Planes | Category::Datums => "planeVisibility",
+        Category::Lights => crate::viewport::lights::LIGHTS_KEY,
     }
 }
 
@@ -34,10 +35,17 @@ pub fn set_visibility(
         Category::Bodies => body_visible(doc, id),
         Category::Sketches => sketch_visible(doc, id),
         Category::Planes | Category::Datums => plane_visible(doc, id),
+        Category::Lights => crate::viewport::lights::lights(Some(&*doc)).iter().all(|l| l.id != id || l.visible),
     };
     // As FC1, a row already in the asked state is left alone, so a no-op is no undo step.
     flat.retain(|&(id, visible)| now(id) != visible);
     if flat.is_empty() {
+        return Ok(());
+    }
+    if category == Category::Lights {
+        for (id, visible) in flat {
+            crate::viewport::lights::set_visible(doc, id, visible);
+        }
         return Ok(());
     }
     let map = doc.entry(side(category)).or_insert_with(|| Value::Object(Map::new()));
@@ -63,6 +71,7 @@ pub fn vis_rows(doc: &Map<String, Value>, built: &[BodyRef], category: Category)
         }
         Category::Sketches => ids(&["sketch"]).into_iter().map(|id| (id.clone(), sketch_visible(doc, &id))).collect(),
         Category::Planes => ids(&["datumPlane"]).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect(),
+        Category::Lights => crate::viewport::lights::lights(Some(doc)).into_iter().map(|l| (l.id, l.visible)).collect(),
         Category::Datums => {
             ids(&["datumPoint", "datumAxis"]).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect()
         }

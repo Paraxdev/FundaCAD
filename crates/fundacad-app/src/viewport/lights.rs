@@ -41,6 +41,16 @@ impl Kind {
     }
 
     /// Whether `power` is a strength in W/m² rather than watts.
+    /// The catalog key of the light's name.
+    pub fn name_key(self) -> &'static str {
+        match self {
+            Kind::Point => "light.point",
+            Kind::Spot => "light.spot",
+            Kind::Area => "light.area",
+            Kind::Sun => "light.sun",
+        }
+    }
+
     pub fn is_strength(self) -> bool {
         self == Kind::Sun
     }
@@ -234,6 +244,14 @@ pub fn put(doc: &mut Doc, light: &Light) {
     match at {
         Some(i) => list[i] = light.to_json(),
         None => list.push(light.to_json()),
+    }
+}
+
+/// Shows or hides the light `id`.
+pub fn set_visible(doc: &mut Doc, id: &str, visible: bool) {
+    if let Some(mut l) = lights(Some(&*doc)).into_iter().find(|l| l.id == id) {
+        l.visible = visible;
+        put(doc, &l);
     }
 }
 
