@@ -54,6 +54,8 @@ struct Uniforms {
     glow: [f32; 4],
     /// xyz: toward the eye, which an orthographic glow takes for every pixel, w: 1 when orthographic.
     glow_view: [f32; 4],
+    /// Look::print.
+    print: [f32; 4],
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -921,6 +923,7 @@ impl Renderer {
                 [r, g, b, highlight::GLOW_POWER]
             },
             glow_view: camera.view().row(2).truncate().extend(f32::from(projection.w_axis.w == 1.0)).into(),
+            print: overlay.look.print(self.floor()),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let glow = overlay.look.studio.filter(|_| !self.traced).and_then(|l| {

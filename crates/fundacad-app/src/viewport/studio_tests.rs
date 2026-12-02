@@ -80,3 +80,12 @@ fn grounds_keep_fundacad_1s_ids() {
     assert_eq!(Ground::ALL.map(Ground::id), ["none", "shadow"]);
     assert_eq!(serde_json::to_string(&Ground::Shadow).unwrap(), "\"shadow\"");
 }
+
+#[test]
+fn a_stored_layer_height_is_held_to_the_range() {
+    assert_eq!(as_layer_height(None), DEFAULT_LAYER_HEIGHT);
+    assert_eq!(as_layer_height(Some(f64::NAN)), DEFAULT_LAYER_HEIGHT);
+    assert_eq!(as_layer_height(Some(0.0)), MIN_LAYER_HEIGHT);
+    assert_eq!(as_layer_height(Some(5.0)), MAX_LAYER_HEIGHT);
+    assert_eq!(as_layer_height(Some(0.12)), 0.12);
+}

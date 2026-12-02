@@ -16,7 +16,8 @@ fn realtime_and_path_traced_draw_lit_and_solid() {
             brightness: 1.0,
             zebra: false,
             body_colors: false,
-            studio: None
+            studio: None,
+            printed: 0.0
         }
     );
     assert_eq!(display(|d| d.view_mode = ViewMode::Pathtraced).shading, Shading::Lit);
@@ -107,4 +108,38 @@ fn only_solid_lit_bodies_in_render_take_the_studio_light() {
         off(&mut e);
         assert_eq!(Look::of(&e).studio, None);
     }
+}
+
+#[test]
+fn printed_look_carries_the_layer_height_only_when_lit_and_solid() {
+    let on = |d: &mut Display| {
+        d.studio.printed = true;
+        d.studio.layer_height = 0.28;
+    };
+    assert_eq!(display(on).print(-3.0), [0.28, -3.0, PRINT_LINE_WIDTH, 0.0]);
+    assert_eq!(display(|_| {}).printed, 0.0);
+    assert_eq!(
+        display(|d| {
+            on(d);
+            d.zebra = true;
+        })
+        .printed,
+        0.0
+    );
+    assert_eq!(
+        display(|d| {
+            on(d);
+            d.xray = true;
+        })
+        .printed,
+        0.0
+    );
+    assert_eq!(
+        display(|d| {
+            on(d);
+            d.view_mode = ViewMode::Matcap;
+        })
+        .printed,
+        0.0
+    );
 }
