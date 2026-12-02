@@ -44,6 +44,8 @@ pub struct View<'a> {
     pub prefs: TracePrefs,
     pub brightness: f32,
     pub background: [u8; 3],
+    /// The shadow catcher floor under the model.
+    pub floor: bool,
     pub sectioned: bool,
     pub xray: bool,
     pub wireframe: bool,
@@ -282,7 +284,8 @@ impl Host {
             changed = true;
         }
         let background = feed::background_of(v.background);
-        let look = feed::look_of(v.brightness, background);
+        let floor = v.scene.aabb().filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
+        let look = feed::look_of(v.brightness, background, floor);
         if self.sent.look != Some(look) {
             self.sent.look = Some(look);
             out.push(Cmd::Look(look));

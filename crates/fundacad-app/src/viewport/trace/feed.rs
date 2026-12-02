@@ -153,7 +153,7 @@ pub fn background_of(srgb: [u8; 3]) -> [f32; 3] {
 }
 
 /// FundaCAD 1's light rig at `brightness`: key and fill, the hemisphere folded into the environment.
-pub fn look_of(brightness: f32, background: [f32; 3]) -> Look {
+pub fn look_of(brightness: f32, background: [f32; 3], floor: Option<crate::viewport::studio_look::Floor>) -> Look {
     let light =
         |direction, k: f32| LightDesc { direction, color: [k * brightness; 3], angular_radius: SUN_ANGULAR_RADIUS };
     let key = light(key_direction(), KEY_INTENSITY);
@@ -167,7 +167,13 @@ pub fn look_of(brightness: f32, background: [f32; 3]) -> Look {
         lights: Some(Lights::new(&[key, light(fill_direction(), FILL_INTENSITY)])),
         background: Some(background),
         environment_behind: false,
-        ground: None,
+        ground: floor.map(|f| fundacad_tracer::Ground {
+            mode: fundacad_tracer::GroundMode::Shadow,
+            z: f.z,
+            centre: f.centre,
+            extent: f.extent,
+            albedo: 0.0,
+        }),
         ..Look::default()
     }
 }

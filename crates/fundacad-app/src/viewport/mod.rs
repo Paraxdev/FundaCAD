@@ -790,6 +790,7 @@ impl Viewport {
             prefs: self.display.trace,
             brightness: self.display.studio.brightness,
             background: self.background,
+            floor: self.display.studio.ground == studio::Ground::Shadow,
             sectioned: self.clip_plane().is_some(),
             xray: self.display.xray,
             wireframe: self.display.wireframe,

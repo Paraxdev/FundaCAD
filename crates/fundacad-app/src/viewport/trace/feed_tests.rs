@@ -57,7 +57,7 @@ fn the_background_round_trips_through_the_neutral_tone_map() {
 
 #[test]
 fn the_rig_is_key_and_fill_at_the_brightness() {
-    let l = look_of(1.5, [0.1; 3]);
+    let l = look_of(1.5, [0.1; 3], None);
     let lights = l.lights.unwrap();
     let s = lights.as_slice();
     assert_eq!(s.len(), 2);
