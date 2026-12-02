@@ -421,42 +421,18 @@ impl Viewport {
         }
     }
 
-    /// The fillet or chamfer that made the face under `position`, and where it was hit.
-    fn blend_face_at(&self, position: Point<Pixels>) -> Option<(usize, Value, Vec3, Vec3)> {
-        let (origin, dir) = self.ray_at(position);
-        let hit = pick::pick(&self.scene, origin, dir)?;
-        let owner = self.scene.bodies[hit.body].owner(hit.face)?;
-        let doc = &self.session.as_ref()?.doc;
-        let at = tools::index_of(doc, owner)?;
-        let f = tools::feature(doc, owner)?.clone();
-        Treatment::of(f.get("type")?.as_str()?)?;
-        Some((at, f, hit.point, hit.normal))
-    }
-
     pub(super) fn blend_on_knob(&self, position: Point<Pixels>) -> bool {
         let at = self.local(position);
         self.blend_target().and_then(|t| self.target_reach(&t, at)).is_some_and(|r| r <= 0.0)
     }
 
-    /// A press that starts a blend: on the knob, on an edge, or on a fillet or chamfer face. True when it took it. The
-    /// edges take their tangent chains along unless `single`, Shift, or zoomed in on them.
-    pub(super) fn blend_press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) -> bool {
-        if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() {
-            return false;
-        }
-        if self.blend_grab_edit(position, cx) {
-            return true;
-        }
-        if self.blend.as_ref().is_some_and(|b| b.open) {
-            self.blend_away(cx);
-        }
-        self.blend_settle();
-        if self.blend.is_some() {
-            return false;
-        }
+    /// What a press starts a blend on: the knob, when it is on the knob, else the edge under it. A press on a
+    /// face never does: the faces a blend trims are owned by it as much as its own face, so a press meant to
+    /// drag the body's face would take the blend's size.
+    pub(super) fn press_target(&self, position: Point<Pixels>) -> Option<Target> {
         let at = self.local(position);
         let on_knob = self.blend_target().filter(|t| self.target_reach(t, at).is_some_and(|r| r <= 0.0));
-        let target = on_knob.or_else(|| {
+        on_knob.or_else(|| {
             if self.picking.filter == Filter::Bodies {
                 return None;
             }
@@ -486,62 +462,41 @@ impl Viewport {
                     .and_then(|(_, t)| t);
             }
             Some(t)
-        });
-        let target = target.map(|t| Target { edges: self.with_chains(&t.edges, single), ..t });
-        let Some(session) = self.session.as_ref() else { return false };
-        let before = session.doc.clone();
-        let blend = match target {
-            Some(t) => {
-                match ed::edge_gate(t.edges.len()) {
-                    Gate::Refuse => {
-                        self.say(tr_many("tool.fillet.tooManyBody", t.edges.len()), cx);
-                        self.blend_ask = Some(Ask::TooMany(t.edges.len()));
-                        return true;
-                    }
-                    Gate::Warn => {
-                        self.blend_ask = Some(Ask::Many(t, before));
-                        return true;
-                    }
-                    Gate::Go => {}
-                }
-                self.new_blend(t, before)
+        })
+    }
+
+    /// A press that starts a blend: on the knob or on an edge. True when it took it. The edges take their tangent
+    /// chains along unless `single`, Shift, or zoomed in on them.
+    pub(super) fn blend_press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) -> bool {
+        if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() {
+            return false;
+        }
+        if self.blend_grab_edit(position, cx) {
+            return true;
+        }
+        if self.blend.as_ref().is_some_and(|b| b.open) {
+            self.blend_away(cx);
+        }
+        self.blend_settle();
+        if self.blend.is_some() {
+            return false;
+        }
+        let Some(t) = self.press_target(position) else { return false };
+        let t = Target { edges: self.with_chains(&t.edges, single), ..t };
+        let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
+        match ed::edge_gate(t.edges.len()) {
+            Gate::Refuse => {
+                self.say(tr_many("tool.fillet.tooManyBody", t.edges.len()), cx);
+                self.blend_ask = Some(Ask::TooMany(t.edges.len()));
+                return true;
             }
-            None => {
-                let Some((at, f, point, normal)) = self.blend_face_at(position) else { return false };
-                let kind = Treatment::of(f["type"].as_str().unwrap_or_default()).expect("checked by blend_face_at");
-                let Some(value) = f.get(kind.field()).and_then(Value::as_f64) else {
-                    self.say("This size is an expression, change it in History".into(), cx);
-                    return true;
-                };
-                let edges = edges_of(&f);
-                let mut outcomes = Outcomes::default();
-                outcomes.note(Some(&f), Reply::Built);
-                Blend {
-                    id: f["id"].as_str().unwrap_or_default().to_string(),
-                    edges,
-                    original: Some((at, f)),
-                    anchor: point,
-                    tangent: None,
-                    axis: normal,
-                    positive: kind,
-                    kind,
-                    signed: value,
-                    grab: None,
-                    moved: false,
-                    typing: None,
-                    open: false,
-                    released: false,
-                    awaiting: None,
-                    range: BlendRange::default().note(value, true),
-                    outcomes,
-                    sent: Vec::new(),
-                    replied: 0,
-                    before,
-                    edit: None,
-                    extras: Map::new(),
-                }
+            Gate::Warn => {
+                self.blend_ask = Some(Ask::Many(t, before));
+                return true;
             }
-        };
+            Gate::Go => {}
+        }
+        let blend = self.new_blend(t, before);
         let proj = self.swipe(&blend, position);
         self.blend = Some(Blend { grab: Some((blend.signed, proj)), ..blend });
         self.hover = None;

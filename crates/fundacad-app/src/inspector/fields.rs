@@ -262,25 +262,26 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
 }
 
-/// What the inspector adds to a stored value to show it: a fillet's profile is stored -1 (chamfer) to 0 (round) and
-/// shown 0 to 1, as the profile chip shows it.
-pub fn shown_shift(ty: &str, field: &str) -> f64 {
+/// How the inspector shows a stored value, as `stored * scale + offset`: a fillet's profile is stored -1 (chamfer)
+/// through 0 (round) to 1 (sharp) and shown 0 to 1, as the profile chip shows it.
+pub fn shown_map(ty: &str, field: &str) -> (f64, f64) {
     if ty == "fillet" && field == "profile" {
-        1.
+        (0.5, 0.5)
     } else {
-        0.
+        (1., 0.)
     }
 }
 
-/// A stored value as the inspector shows it. A profile above 0 is an older fuller one, shown as the round and kept
-/// as it is until it is edited.
+/// A stored value as the inspector shows it.
 pub fn shown_value(ty: &str, field: &str, stored: f64) -> f64 {
-    let v = stored + shown_shift(ty, field);
-    if ty == "fillet" && field == "profile" {
-        v.min(1.)
-    } else {
-        v
-    }
+    let (scale, offset) = shown_map(ty, field);
+    stored * scale + offset
+}
+
+/// A shown value as the document stores it.
+pub fn stored_value(ty: &str, field: &str, shown: f64) -> f64 {
+    let (scale, offset) = shown_map(ty, field);
+    (shown - offset) / scale
 }
 
 /// Whether a value equal to `absent_value` is still written: datumPlaneEdit.ts writeDatumPose keeps an offset of 0

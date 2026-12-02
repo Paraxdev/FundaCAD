@@ -260,7 +260,8 @@ pub struct Scrub {
 }
 
 /// Relative to the grab so taking hold never makes the value jump, snapped to a clean step, held inside the limit.
-/// Exactly 0 within one step of the origin: half a step is about 4 px, too fine a detent for abandoning the gesture.
+/// Exactly 0 within one step of the origin, too fine a detent would not let the gesture be abandoned. Off it the step
+/// also shrinks with the size, so a small blend is set as finely as a large one.
 pub fn scrub_signed(s: &Scrub) -> f64 {
     let raw = s.grab_signed + (s.proj - s.grab_proj);
     if !raw.is_finite() {
@@ -270,9 +271,22 @@ pub fn scrub_signed(s: &Scrub) -> f64 {
     if raw.abs() < dead {
         return 0.0;
     }
-    let stepped = snap(raw, s.step);
+    let stepped = snap(raw, s.step.min(size_step(raw.abs())));
     let limit = if s.limit > 0.0 { s.limit } else { f64::INFINITY };
     stepped.signum() * stepped.abs().min(limit)
+}
+
+/// The screen pixels one drag step spans at most.
+const SNAP_PX: f64 = 4.0;
+
+/// The 1, 2, 5 step no larger than a tenth of `size`, a thousandth of a mm at the least.
+pub fn size_step(size: f64) -> f64 {
+    let want = size / 10.0;
+    if !(want.is_finite() && want > 1e-3) {
+        return 1e-3;
+    }
+    let decade = 10f64.powf(want.log10().floor());
+    [5.0, 2.0, 1.0].iter().map(|m| m * decade).find(|s| *s <= want * 1.001).unwrap_or(decade)
 }
 
 pub fn snap(v: f64, step: f64) -> f64 {
@@ -285,9 +299,9 @@ pub fn snap(v: f64, step: f64) -> f64 {
     }
 }
 
-/// The 1, 2, 5 step about ten pixels make at the handle, a tenth of it with Shift held.
+/// The 1, 2, 5 step a few pixels make at the handle, a tenth of it with Shift held.
 pub fn snap_step(mm_per_px: f64, fine: bool) -> f64 {
-    let want = (mm_per_px * 10.0).max(1e-4);
+    let want = (mm_per_px * SNAP_PX).max(1e-4);
     let decade = 10f64.powf(want.log10().floor());
     let step = [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * decade).find(|s| *s >= want * 0.999).unwrap_or(decade * 10.0);
     if fine {

@@ -7,11 +7,16 @@ use fundacad_geom::kernel;
 use serde_json::{json, Value};
 
 fn build(doc: &Value) -> (f64, [f64; 6]) {
+    let (v, bb, _) = build_precise(doc);
+    (v, bb)
+}
+
+fn build_precise(doc: &Value) -> (f64, [f64; 6], f64) {
     let typed: CadDocument = serde_json::from_value(doc.clone()).expect("document parses");
     let r = builder::rebuild(&typed, doc, &NoWatch).expect("not cancelled");
     assert!(r.errors.is_empty(), "{:?}", r.errors.iter().map(|e| &e.message).collect::<Vec<_>>());
     let s = &r.bodies[0].shape;
-    (kernel::volume(s), kernel::bbox(s).expect("a box"))
+    (kernel::volume(s), kernel::bbox(s).expect("a box"), kernel::volume_precise(s))
 }
 
 fn filleted(profile: f64) -> Value {
@@ -26,14 +31,14 @@ fn filleted(profile: f64) -> Value {
     ]})
 }
 
-/// Towards the sharp corner the volume can only grow. At 0.99 OCCT measured this blend 5000 mm3 lighter
-/// than the circular fillet and a cut through it added material, so 0.99 is held at 0.95.
+/// Towards the sharp corner the volume can only grow. Past 0.98 a cut through the blend went wrong, so 0.99 is held
+/// at 0.98. The fast volume reads it light, see fillet_profile_sweep.rs.
 #[test]
 fn a_fuller_conic_profile_never_loses_volume() {
     let sharp = 50.0 * 50.0 * 29.691;
     let mut last = 0.0;
     for p in [0.0, 0.5, 0.9, 0.95, 0.99] {
-        let (v, _) = build(&filleted(p));
+        let (_, _, v) = build_precise(&filleted(p));
         assert!(v >= last && v < sharp, "profile {p}: {v} after {last}, sharp {sharp}");
         last = v;
     }

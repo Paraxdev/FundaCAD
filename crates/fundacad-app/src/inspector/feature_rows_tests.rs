@@ -231,17 +231,21 @@ fn choose_one_and_a_picked_point_write_nothing() {
 }
 
 #[test]
-fn a_fillet_profile_shows_0_chamfer_to_1_round() {
+fn a_fillet_profile_shows_0_chamfer_through_a_half_round_to_1_sharp() {
     let mut d = doc(json!([{ "id": "f", "type": "fillet", "radius": 2, "edges": [{ "by": "all" }] }]));
     let r = rows(&d, "f", &[]);
     let profile = number(&r, "profile").unwrap();
-    assert_eq!(profile.value, Some(1.));
+    assert_eq!(profile.value, Some(0.5));
     assert!(value_problem("p", profile.rule, 1.5).is_some());
     let target = profile.target.clone().unwrap();
     set_number(&mut d, &target, 0.25).unwrap();
-    assert_eq!(feature(&d, "f")["profile"], json!(-0.75));
+    assert_eq!(feature(&d, "f")["profile"], json!(-0.5));
     assert_eq!(number(&rows(&d, "f", &[]), "profile").unwrap().value, Some(0.25));
     set_number(&mut d, &target, 1.).unwrap();
+    assert_eq!(feature(&d, "f")["profile"], json!(1));
+    set_number(&mut d, &target, 0.).unwrap();
+    assert_eq!(feature(&d, "f")["profile"], json!(-1));
+    set_number(&mut d, &target, 0.5).unwrap();
     assert!(!feature(&d, "f").contains_key("profile"));
 }
 
@@ -254,32 +258,32 @@ fn a_fillet_profile_bound_to_a_parameter_shows_and_takes_0_to_1() {
             "target": { "kind": "feature", "feature": "f", "field": "profile" } } },
     }));
     let row = number(&rows(&d, "f", &[]), "profile").cloned().unwrap();
-    assert_eq!(row.value, Some(0.5));
+    assert_eq!(row.value, Some(0.25));
     assert_eq!(row.target, Some(Target::Def("soft".into())));
-    set_number(&mut d, &row.target.unwrap(), 0.25).unwrap();
-    assert_eq!(d["paramDefs"]["soft"]["value"].as_f64(), Some(-0.75));
+    set_number(&mut d, &row.target.unwrap(), 0.9).unwrap();
+    assert!((d["paramDefs"]["soft"]["value"].as_f64().unwrap() - 0.8).abs() < 1e-12);
 }
 
 #[test]
-fn a_fillet_profile_on_an_expression_is_shown_shifted() {
+fn a_fillet_profile_on_an_expression_is_shown_mapped() {
     let d = obj(json!({
         "features": [{ "id": "f", "type": "fillet", "radius": 2, "profile": -0.4, "edges": [{ "by": "all" }] }],
         "paramDefs": { "p": { "expr": "k - 1", "value": -0.4, "unit": "",
             "target": { "kind": "feature", "feature": "f", "field": "profile" } } },
     }));
     let row = number(&rows(&d, "f", &[]), "profile").cloned().unwrap();
-    assert!((row.value.unwrap() - 0.6).abs() < 1e-12);
+    assert!((row.value.unwrap() - 0.3).abs() < 1e-12);
     assert_eq!(row.expr.as_deref(), Some("k - 1"));
 }
 
 #[test]
-fn an_older_fuller_profile_shows_as_the_round_and_is_kept_until_edited() {
+fn a_fuller_profile_keeps_its_shape_and_lands_on_a_shown_hundredth_when_edited() {
     let mut d = doc(json!([{ "id": "f", "type": "fillet", "radius": 2, "profile": 0.5, "edges": [{ "by": "all" }] }]));
     let row = number(&rows(&d, "f", &[]), "profile").cloned().unwrap();
-    assert_eq!(row.value, Some(1.));
+    assert_eq!(row.value, Some(0.75));
     assert_eq!(feature(&d, "f")["profile"], json!(0.5));
     set_number(&mut d, &row.target.unwrap(), 0.333).unwrap();
-    assert_eq!(feature(&d, "f")["profile"], json!(-0.67));
+    assert_eq!(feature(&d, "f")["profile"], json!(-0.34));
 }
 
 #[test]
@@ -289,7 +293,7 @@ fn a_profile_typed_past_its_range_is_held_to_it() {
     set_number(&mut d, &target, -3.).unwrap();
     assert_eq!(feature(&d, "f")["profile"], json!(-1));
     set_number(&mut d, &target, 4.).unwrap();
-    assert!(!feature(&d, "f").contains_key("profile"));
+    assert_eq!(feature(&d, "f")["profile"], json!(1));
 }
 
 #[test]

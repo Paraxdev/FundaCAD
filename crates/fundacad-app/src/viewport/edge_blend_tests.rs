@@ -133,3 +133,41 @@ fn tab_holds_a_typed_size_to_the_floor_only_and_a_dragged_one_to_the_drag_bounds
     assert_eq!(tab_switch(Treatment::Fillet, 12.0, None, None, b), (Treatment::Chamfer, 10.0));
     assert_eq!(tab_switch(Treatment::Fillet, 0.0, None, Some(1.0), b), (Treatment::Chamfer, 1.0));
 }
+
+/// The reported press: a face the fillet trimmed is owned by the fillet, and a press on it far from the size handle
+/// went to the fillet's size instead of the face.
+#[test]
+fn a_press_on_a_face_the_fillet_owns_far_from_its_handle_takes_no_blend() {
+    use glam::Vec2;
+    use gpui::{point, px};
+    use std::sync::Arc;
+
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    let at = point(px(0.0), px(0.0));
+    let took = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let (eye, dir) = v.ray_at(at);
+            let centre = eye + dir * 50.0;
+            let u = dir.any_orthonormal_vector() * 500.0;
+            let w = dir.cross(u).normalize() * 500.0;
+            let corners = [centre - u - w, centre + u - w, centre + u + w, centre - u + w];
+            let body = fundacad_client::Body {
+                positions: corners.iter().flat_map(|c| c.to_array()).collect(),
+                indices: vec![0, 1, 2, 0, 2, 3],
+                face_ids: vec![0, 0],
+                face_owners: vec![Some("f1".into())],
+                ..Default::default()
+            };
+            v.scene.set(&[Arc::new(body)]);
+            assert!(super::pick::pick(&v.scene, eye, dir).is_some(), "the press lands on the face");
+            assert!(v.press_target(at).is_none());
+            v.blend_press(at, false, cx)
+        })
+    });
+    assert!(!took);
+    assert!(cx.update(|_, cx| v.read(cx).blend.is_none()));
+    let far = crate::viewport::gizmo::parts::push_reach(Vec2::ZERO, Vec2::new(45.0, 0.0), Vec2::new(20.0, 40.0), 1.0);
+    assert!(far > 0.0, "{far}");
+}

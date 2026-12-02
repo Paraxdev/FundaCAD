@@ -11,9 +11,9 @@ fn a_press_that_stays_inside_the_slop_is_a_click_and_moves_nothing() {
 fn a_drag_sideways_scrubs_from_the_press_and_shift_scrubs_finer() {
     let mut s = Scrub::new(100.0, -1.0);
     let p = s.to(165.0, false).unwrap();
-    assert!((p + 0.75).abs() < 1e-6, "{p}");
+    assert!((p + 0.5).abs() < 1e-6, "{p}");
     let q = s.to(230.0, true).unwrap();
-    assert!((q + 0.6875).abs() < 1e-6, "{q}");
+    assert!((q + 0.375).abs() < 1e-6, "{q}");
     assert_eq!(s.to(-2000.0, false).unwrap(), -1.0, "held to the range");
 }
 

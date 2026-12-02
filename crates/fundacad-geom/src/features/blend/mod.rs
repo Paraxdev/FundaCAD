@@ -31,7 +31,7 @@ const SIZE_PROBE_FRACTION: f64 = 0.05;
 const SIZE_PROBE_BODY_FRACTION: f64 = 1e-3;
 /// blend_conic.hxx `PROFILE_MAX` and `PROFILE_MIN`, where the kernel stops
 /// computing correctly on the blend.
-const PROFILE_MAX: f64 = 0.95;
+const PROFILE_MAX: f64 = 0.98;
 const PROFILE_MIN: f64 = -0.99;
 const PROFILE_EPS: f64 = 1e-6;
 /// The flat end of the profile, where the fillet is built as a chamfer through its tangent lines.

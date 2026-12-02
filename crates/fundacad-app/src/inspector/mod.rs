@@ -261,15 +261,15 @@ pub fn set_option(doc: &mut Map<String, Value>, id: &str, field: &str, value: &V
     Ok(())
 }
 
-/// The shift of the feature field the parameter `name` drives, so a bound row takes what it shows.
-fn def_shift(doc: &Map<String, Value>, name: &str) -> f64 {
+/// The stored value of what a row bound to the parameter `name` shows, through the feature field it drives.
+fn def_stored(doc: &Map<String, Value>, name: &str, shown: f64) -> f64 {
     let t = doc.get("paramDefs").and_then(|d| d.get(name)).and_then(|d| d.get("target"));
     let s = |k: &str| t.and_then(|t| t.get(k)).and_then(Value::as_str);
     if s("kind") != Some("feature") {
-        return 0.;
+        return shown;
     }
-    let (Some(id), Some(field)) = (s("feature"), s("field")) else { return 0. };
-    features(doc).into_iter().find(|f| id_of(f) == id).map_or(0., |f| fields::shown_shift(type_of(f), field))
+    let (Some(id), Some(field)) = (s("feature"), s("field")) else { return shown };
+    features(doc).into_iter().find(|f| id_of(f) == id).map_or(shown, |f| fields::stored_value(type_of(f), field, shown))
 }
 
 /// FundaCAD 1's draftTool limit, past it the faces fold over.
@@ -282,7 +282,7 @@ pub const MAX_PP_TAPER: f64 = 88.0;
 pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> Result<(), String> {
     let Target::Field { feature, key } = target else {
         let value = match target {
-            Target::Def(name) => value - def_shift(doc, name),
+            Target::Def(name) => def_stored(doc, name, value),
             _ => value,
         };
         crate::document::apply(doc, target, value)?;
@@ -298,9 +298,9 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     if !num_fields(&ty, f, &params).iter().any(|n| &n.key == key) {
         return Err(format!("{key} is no number of {feature}"));
     }
-    let mut v = fields::coerce(key, value - fields::shown_shift(&ty, key));
+    let mut v = fields::coerce(key, fields::stored_value(&ty, key, value));
     if ty == "fillet" && key == "profile" {
-        v = (v.clamp(-1., 0.) * 100.).round() / 100.;
+        v = ((v.clamp(-1., 1.) * 50.).round() / 50. * 100.).round() / 100.;
     }
     if ty == "draft" && key == "angle" {
         v = v.clamp(-MAX_DRAFT_DEG, MAX_DRAFT_DEG);

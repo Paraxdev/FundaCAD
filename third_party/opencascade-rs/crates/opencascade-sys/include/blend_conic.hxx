@@ -49,11 +49,11 @@ namespace conic {
 
 const double TOL = 1e-7;
 const double PROFILE_EPS = 1e-6;
-// Past 0.95 the middle weight nears 20 and OCCT's volumes and booleans on the
-// blend go wrong (0.97 came out lighter than 0.95, 0.99 lost 7000 mm3 and a cut
-// through it removed nothing), while the solid still checks valid. The chord
-// side stays sound to -0.99.
-const double PROFILE_MAX = 0.95;
+// With the graded knots below, OCCT's precise volumes and booleans on the blend
+// hold to 0.98 (middle weight 50). At 0.99 a cut through it removed half of what
+// it should, while the solid still checks valid. The chord side stays sound to
+// -0.99.
+const double PROFILE_MAX = 0.98;
 const double PROFILE_MIN = -0.99;
 const double SEAM_FIT = 1e-7;
 const double SEAM_LIMIT = 1e-4;
