@@ -1,5 +1,5 @@
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS, and rounded corners are
-// squircles unless the radius makes a pill or a circle, or the quad's corner shape asks for squircles at any radius.
+// G3 smoothed squircles (Figma smoothing 0.85) at any radius, pills included, only a circle stays round.
 /* Functions useful for debugging:
 
 // A heat map color for debugging (blue -> cyan -> green -> yellow -> red).
@@ -362,20 +362,30 @@ fn quad_sdf(point: vec2<f32>, bounds: Bounds, corner_radii: Corners, corner_shap
     let half_size = bounds.size / 2.0;
     let center = bounds.origin + half_size;
     let center_to_point = point - center;
-    let corner_radius = pick_corner_radius(center_to_point, corner_radii);
+    let corner_radius = g3_radius(pick_corner_radius(center_to_point, corner_radii), half_size);
     let corner_to_point = abs(center_to_point) - half_size;
     let corner_center_to_point = corner_to_point + corner_radius;
     return quad_sdf_impl(corner_center_to_point, corner_radius, squareness(corner_radius, half_size, corner_shape));
 }
 
-// 0 for a pill or a circle, which stay round, 1 for a squircle. GPUI clamps radii to half the short side in logical
+// 0 for a circle, which stays round, 1 for everything else. GPUI clamps radii to half the short side in logical
 // pixels before the bounds are snapped, so the device half can be up to a pixel or two larger, and a blend over
-// 1.5 px keeps a pill from turning into a squircle at fractional scales. Corner shape 1 is a squircle at any radius.
+// 1.5 px keeps a circle from turning into a squircle at fractional scales.
 fn squareness(corner_radius: f32, half_size: vec2<f32>, corner_shape: u32) -> f32 {
-    if (corner_shape == 1u) {
+    if (corner_shape == 1u || abs(half_size.x - half_size.y) > 1.0) {
         return 1.0;
     }
     return saturate((min(half_size.x, half_size.y) - corner_radius - 2.0) / 1.5);
+}
+
+// Figma's G3 smoothing 0.85 spreads a corner over 1.85 times its radius. The x^4 + y^4 squircle over that span
+// crosses the diagonal where a circle of the radius does, so it keeps the corner's apparent size.
+fn g3_radius(corner_radius: f32, half_size: vec2<f32>) -> f32 {
+    let half = min(half_size.x, half_size.y);
+    if (abs(half_size.x - half_size.y) <= 1.0 && corner_radius >= half - 2.0) {
+        return corner_radius;
+    }
+    return min(corner_radius * 1.85, half);
 }
 
 // CSS corner-shape: squircle, the superellipse |x|^4 + |y|^4 = r^4. Its norm minus the radius is divided by the
@@ -657,7 +667,7 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     let antialias_threshold = 0.5;
 
     // Radius of the nearest corner
-    let corner_radius = pick_corner_radius(center_to_point, quad.corner_radii);
+    let corner_radius = g3_radius(pick_corner_radius(center_to_point, quad.corner_radii), half_size);
 
     // Width of the nearest borders
     let border = vec2<f32>(
