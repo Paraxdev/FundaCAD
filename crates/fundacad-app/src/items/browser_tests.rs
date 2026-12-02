@@ -382,3 +382,32 @@ fn a_sketch_shows_until_a_feature_builds_from_it_as_fc1() {
     assert!(sketch_visible(&fresh, "s1"));
     assert!(!sketch_visible(&fresh, "s2"));
 }
+
+fn all_rows(d: &Map<String, Value>) -> Vec<Node> {
+    let built = [BodyRef::new("body1", "Box"), BodyRef::new("body2", "Box")];
+    let errors = HashSet::new();
+    nodes(&Inputs { doc: d, bodies: &built, collapse: &Collapse::default(), filter: Filter::All, errors: &errors })
+}
+
+#[test]
+fn a_double_click_opens_a_sketch_and_renames_a_body_as_fc1() {
+    let rows = all_rows(&sample());
+    let on = |k: &str| double_click(rows.iter().find(|n| n.k == k).unwrap());
+    assert_eq!(on("s:s1"), DoubleClick::Open("s1".into()));
+    assert_eq!(on("j:j1"), DoubleClick::Open("j1".into()));
+    assert_eq!(on("b:body1"), DoubleClick::Rename);
+    assert_eq!(on("e:e1"), DoubleClick::Rename);
+    assert_eq!(on("o:XY"), DoubleClick::Nothing);
+    assert_eq!(on("f:Sketches"), DoubleClick::Nothing);
+}
+
+#[test]
+fn f2_renames_the_one_selected_row() {
+    let rows = all_rows(&sample());
+    let sel = |keys: &[&str]| Selection { keys: keys.iter().map(|k| k.to_string()).collect(), anchor: None };
+    assert_eq!(f2_rename(&sel(&["s:s1"]), &rows).map(|n| n.rename.clone()), Some(Some(Rename::Feature("s1".into()))));
+    assert_eq!(f2_rename(&sel(&["b:body1"]), &rows).map(|n| n.k.as_str()), Some("b:body1"));
+    assert!(f2_rename(&sel(&["s:s1", "s:s2"]), &rows).is_none(), "two rows picked, nothing to rename");
+    assert!(f2_rename(&sel(&["o:XY"]), &rows).is_none(), "an origin plane has no name to change");
+    assert!(f2_rename(&sel(&[]), &rows).is_none());
+}
