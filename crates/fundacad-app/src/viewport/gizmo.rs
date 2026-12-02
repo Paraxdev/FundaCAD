@@ -189,7 +189,8 @@ pub fn kind(f: &Value) -> Option<Kind> {
         // A split on a datum plane goes where the datum goes, the inspector shows it no offset either.
         "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => (Kind::Split, &["offset"]),
         "draft" => (Kind::Draft, &["angle"]),
-        "offsetFace" => (Kind::OffsetFace, &["distance"]),
+        // pressPullTool.ts pushes its one face along the normal as an offset face does, with the same arrow.
+        "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
         }
@@ -623,7 +624,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
 }
 
 fn first_face(f: &Value) -> Option<&Value> {
-    let faces = f.get("faces")?;
+    let faces = f.get("faces").or_else(|| f.get("face"))?;
     faces.as_array().map_or(Some(faces), |a| a.first())
 }
 

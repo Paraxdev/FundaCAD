@@ -450,3 +450,22 @@ fn an_extrude_chosen_as_a_cut_draws_red_whichever_way_it_points() {
     let new = json!({"type": "extrude", "distance": 5.0, "operation": "new"});
     assert_eq!(parts::push_tone(Kind::Extrude, &new), (false, false));
 }
+
+#[test]
+fn a_press_pull_on_a_face_gets_the_face_arrow_framed_by_its_face() {
+    let face = |x: f64| json!({"kind": "face", "by": "nearest", "point": [x, 7.5, -3.25], "body": "body2"});
+    let f = json!({"type": "press-pull", "distance": 10, "mode": "auto", "face": face(12.5), "body": "body2"});
+    assert_eq!(kind(&f), Some(Kind::OffsetFace));
+    assert_eq!(kind(&json!({"type": "press-pull", "distance": "depth", "face": face(12.5)})), None);
+    assert_eq!(frame_key(Kind::OffsetFace, &f), face(12.5).to_string());
+    let mut g = f.clone();
+    g["distance"] = json!(-4.5);
+    assert_eq!(frame_key(Kind::OffsetFace, &f), frame_key(Kind::OffsetFace, &g));
+    g["face"] = face(-6.0);
+    assert_ne!(frame_key(Kind::OffsetFace, &f), frame_key(Kind::OffsetFace, &g));
+    let n = Vec3::new(0.6, 0.0, 0.8);
+    let at = arrow_at(Kind::OffsetFace, &g, Vec3::new(2.0, 1.0, -1.0), n, 0.0).expect("an arrow");
+    assert!(at.abs_diff_eq(Vec3::new(-0.7, 1.0, -4.6), 1e-5), "{at}");
+    assert_eq!(pushed(Kind::OffsetFace, &f, 0.0, 2.26, 0.5, false)["distance"], json!(12.5));
+    assert_eq!(parts::push_tone(Kind::OffsetFace, &g), (true, true));
+}
