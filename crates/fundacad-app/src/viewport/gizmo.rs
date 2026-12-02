@@ -865,6 +865,9 @@ impl Viewport {
 
     /// extrudeTool.ts's grab over the depth arrow or the taper and grabbing while one is held.
     pub(super) fn gizmo_cursor(&self) -> Option<gpui::CursorStyle> {
+        if let Some(c) = self.blend_handle_cursor() {
+            return Some(c);
+        }
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?;
         if kind(f) != Some(Kind::Extrude) {
@@ -877,10 +880,13 @@ impl Viewport {
     }
 
     pub(super) fn gizmo_dragging(&self) -> bool {
-        self.gizmo.drag.is_some()
+        self.gizmo.drag.is_some() || self.blend_handle_held()
     }
 
     pub(super) fn gizmo_press(&mut self, position: Point<Pixels>, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
+        if self.blend_handle_press(position, cx) {
+            return true;
+        }
         let Some((kind, mut f, at)) = self.gizmo_target() else { return false };
         // As extrudeTool.ts, a modified press goes past the arrow and taper, so Ctrl-click on an area regathers it.
         if kind == Kind::Extrude && (mods.control || mods.platform || mods.shift) {
@@ -968,6 +974,9 @@ impl Viewport {
     }
 
     pub(super) fn gizmo_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        if self.blend_handle_move(e.position, e.modifiers.shift, cx) {
+            return true;
+        }
         // A drag outlives its tool when a key ends the tool or swaps the document under a held button, and its next
         // write would land on a document that no longer runs it.
         let stale = self.gizmo.drag.as_ref().is_some_and(|d| self.drag_stale(d));
@@ -1194,6 +1203,9 @@ impl Viewport {
     }
 
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
+        if self.blend_handle_release(cx) {
+            return;
+        }
         let Some(drag) = self.gizmo.drag.take() else { return };
         let stale = self.drag_stale(&drag);
         if !stale && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {

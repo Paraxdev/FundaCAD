@@ -43,7 +43,7 @@ pub struct Ghosts {
 }
 
 impl Ghosts {
-    fn line(&self, entry: &Value) -> Option<&[Vec3]> {
+    pub(super) fn line(&self, entry: &Value) -> Option<&[Vec3]> {
         self.lines.iter().find(|(e, ..)| e == entry).map(|(_, l, _)| l.as_slice())
     }
 
@@ -184,7 +184,9 @@ impl Viewport {
     /// Tab: the running blend becomes the other treatment, and the step OK records is named for it.
     pub fn flip_treatment(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         self.tool.as_ref().ok_or("no tool runs")?;
-        self.run_edit(flip_run, cx).unwrap_or(Ok(()))
+        self.run_edit(flip_run, cx).unwrap_or(Ok(()))?;
+        self.blend_handle_flipped();
+        Ok(())
     }
 
     /// The card's remove button on edge `i`, which takes its tangent chain along as a click does.
@@ -479,7 +481,7 @@ impl Ghosts {
 }
 
 /// The run's blend as the other treatment. A new one's step is named for it, an existing one's keeps its edit label.
-fn flip_run(r: &mut tools::run::Run, d: &mut tools::Doc) -> Result<(), String> {
+pub(super) fn flip_run(r: &mut tools::run::Run, d: &mut tools::Doc) -> Result<(), String> {
     let f = tools::feature(d, &r.feature).ok_or("the tool's feature is gone")?;
     let (next, aside) = treatment::flip(f, r.aside.as_ref())?;
     tools::replace(d, &r.feature, next)?;

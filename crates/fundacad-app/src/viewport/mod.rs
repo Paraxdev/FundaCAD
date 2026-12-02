@@ -1,6 +1,7 @@
 mod area;
 mod blend;
 mod blend_chain;
+mod blend_handle;
 pub mod blend_tool;
 mod bloom;
 mod blur;
@@ -95,6 +96,8 @@ pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
 pub fn trace_boot_fallback() -> bool {
     trace::avail::take_boot_fallback()
 }
+#[allow(unused_imports, reason = "the shell and the tools read it")]
+pub use blend::EdgeReadout;
 pub use gesture::CanvasGesture;
 #[allow(unused_imports, reason = "fc2/shell reads it for History")]
 pub use issues::FeatureIssue;
@@ -105,7 +108,6 @@ pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};
 use scene::Scene;
-#[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use session::ToolRun;
 pub(crate) use undo::UndoStack;
 pub use view_step::StepDir;
@@ -232,6 +234,8 @@ pub struct Viewport {
     /// The cursor is over the edge drag's handle, which lights it.
     blend_hot: bool,
     blend_ask: Option<blend::Ask>,
+    /// The Fillet / Chamfer tool's own size handle.
+    blend_handle: blend_handle::Handle,
     carry: placing::Carry,
     right: context::RightPress,
     display: Display,
@@ -314,6 +318,7 @@ impl Viewport {
             blend_hover: None,
             blend_hot: false,
             blend_ask: None,
+            blend_handle: Default::default(),
             carry: Default::default(),
             right: Default::default(),
             display: Self::load_display(),
@@ -474,6 +479,7 @@ impl Viewport {
             }
             self.settle_tool(cx);
             self.gizmo_settle_copy(cx);
+            self.blend_handle_settle(cx);
         }
         self.hover = None;
         self.show_built();
@@ -1304,7 +1310,6 @@ impl Render for Viewport {
             .children(pattern_popup)
             .children(text_popup)
             .children(project_chips)
-            .children(self.blend_layer())
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
             .children(self.stress_layer())
