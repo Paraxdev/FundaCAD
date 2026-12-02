@@ -7,6 +7,8 @@ mod tests;
 use glam::{DVec2, DVec3, Vec3};
 use serde_json::{Map, Value};
 
+use fundacad_sketch::Entity;
+
 use super::{regions, Editor, Plane};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,8 +40,35 @@ impl Area {
 pub struct Shown {
     pub sketch: String,
     pub plane: Plane,
-    pub lines: Vec<Vec<DVec2>>,
+    pub lines: Vec<(Vec<DVec2>, Ink)>,
+    /// Point entities and the centres of circles and arcs, overlay.ts pointMarker.
+    pub marks: Vec<(DVec2, Ink)>,
     pub areas: Vec<Area>,
+}
+
+/// How overlay.ts curveObjects draws an entity of a finished sketch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    Plain,
+    Construction,
+    Projected,
+    Stale,
+}
+
+fn centre(x: &Entity) -> Option<DVec2> {
+    use fundacad_sketch::geom::{circumcenter, V};
+    use fundacad_sketch::model::Curve;
+    let arc = |x1: f64, y1: f64, x2: f64, y2: f64, mx: f64, my: f64| {
+        circumcenter(V { x: x1, y: y1 }, V { x: mx, y: my }, V { x: x2, y: y2 }).map(|c| DVec2::new(c.x, c.y))
+    };
+    match x {
+        Entity::Circle { x, y, .. } | Entity::Projected { curve: Curve::Circle { x, y, .. }, .. } => {
+            Some(DVec2::new(*x, *y))
+        }
+        Entity::Arc { x1, y1, x2, y2, mx, my, .. }
+        | Entity::Projected { curve: Curve::Arc { x1, y1, x2, y2, mx, my }, .. } => arc(*x1, *y1, *x2, *y2, *mx, *my),
+        _ => None,
+    }
 }
 
 /// Each outline nested in an even number of others is an area, the outlines directly inside it its holes.
@@ -83,25 +112,30 @@ pub fn shown_editors<'a>(
 pub fn shown(doc: &Map<String, Value>, all: bool, open: Option<&str>) -> Vec<Shown> {
     shown_editors(doc, all, open)
         .map(|e| {
-            let lines = e
-                .solved
-                .entities
-                .iter()
-                .filter(|x| !e.is_construction(x.id()))
-                .filter_map(|x| {
-                    regions::path(x).or_else(|| {
-                        let mut ring = regions::outline(x)?;
-                        ring.extend(ring.first().copied());
-                        Some(ring)
-                    })
-                })
-                .chain(e.polygons().into_iter().map(|(_, mut p)| {
-                    p.extend(p.first().copied());
-                    p
-                }))
-                .collect();
+            let ink = |id: &str, projected: bool| match (projected, e.is_construction(id)) {
+                (true, _) if e.is_stale(id) => Ink::Stale,
+                (true, _) => Ink::Projected,
+                (false, true) => Ink::Construction,
+                (false, false) => Ink::Plain,
+            };
+            let mut lines = Vec::new();
+            let mut marks = Vec::new();
+            for x in &e.solved.entities {
+                let ink = ink(x.id(), matches!(x, Entity::Projected { .. }));
+                if let Some(pts) = super::loose::polyline(x).or_else(|| super::curves::pick_path(x)) {
+                    lines.push((pts, ink));
+                }
+                if let Entity::Point { x, y, .. } = x {
+                    marks.push((DVec2::new(*x, *y), ink));
+                }
+                marks.extend(centre(x).map(|c| (c, ink)));
+            }
+            for (id, mut p) in e.polygons() {
+                p.extend(p.first().copied());
+                lines.push((p, ink(&id, false)));
+            }
             let areas = of_outlines(&e.feature, e.plane, &e.regions());
-            Shown { sketch: e.feature.clone(), plane: e.plane, lines, areas }
+            Shown { sketch: e.feature.clone(), plane: e.plane, lines, marks, areas }
         })
         .collect()
 }

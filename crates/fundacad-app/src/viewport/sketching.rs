@@ -1187,9 +1187,6 @@ impl Viewport {
                 fill(&r, &plane, rgb_a(FILL, 0.18), window);
             }
         }
-        let axis = self.plane_size() * 0.5;
-        line(&[DVec2::new(-axis, 0.0), DVec2::new(axis, 0.0)], &plane, 1.0, rgb_a(0xe5484d, 0.5), true, window);
-        line(&[DVec2::new(0.0, -axis), DVec2::new(0.0, axis)], &plane, 1.0, rgb_a(0x46a758, 0.5), true, window);
         let conflicted: Vec<String> = e
             .solved
             .conflicts

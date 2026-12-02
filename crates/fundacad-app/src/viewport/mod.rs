@@ -595,7 +595,15 @@ impl Viewport {
         if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {
-                self.camera = self.framed(self.camera.clone());
+                // Note: writing the camera mid flight drops the flight, which left the view square on to the plane
+                // when Finish & Extrude's first body landed while the sketch was turning back.
+                match self.motion.heading().cloned() {
+                    Some(heading) => {
+                        let to = self.framed(heading);
+                        self.motion.fly(&mut self.camera, to, false);
+                    }
+                    None => self.camera = self.framed(self.camera.clone()),
+                }
                 self.fitted = true;
             }
         }
@@ -841,7 +849,7 @@ impl Viewport {
             self.fps.frame(std::time::Instant::now());
         }
         if self.display.shows(OverlayKind::Sketches) {
-            self.paint_profiles(window);
+            self.paint_profiles(accent, window);
         }
         self.paint_sketch(window);
         self.paint_sketch_gizmo(window);

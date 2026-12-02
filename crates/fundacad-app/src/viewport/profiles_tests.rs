@@ -1,7 +1,7 @@
 use glam::DVec2;
 use serde_json::json;
 
-use super::{area_fill, area_of, areas, names, region_beats_surface, Area, Plane, FILL, LIT};
+use super::{area_fill, area_of, areas, names, region_beats_surface, Area, Plane, FILL};
 
 /// A 10 by 6 rectangle at (12, 4) on XY, the area a region point inside it names.
 fn area(sketch: &str) -> Area {
@@ -27,9 +27,9 @@ fn a_held_entry_names_its_area_by_region_point_profile_or_sketch_id() {
 
 #[test]
 fn a_shown_area_is_always_shaded_and_lit_when_hovered_or_chosen() {
-    assert_eq!(area_fill(false, false), (FILL, 0.18));
-    assert_eq!(area_fill(false, true), (FILL, 0.34));
-    assert_eq!(area_fill(true, false), (LIT, 0.34));
+    assert_eq!(area_fill(false, false, 0x4bf9bc), (FILL, 0.18));
+    assert_eq!(area_fill(false, true, 0x4bf9bc), (FILL, 0.34));
+    assert_eq!(area_fill(true, false, 0x4bf9bc), (0x4bf9bc, 0.34));
 }
 
 #[test]

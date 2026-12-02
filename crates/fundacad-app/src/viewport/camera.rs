@@ -10,6 +10,8 @@ mod tests;
 /// The direction FundaCAD 1's HOME_EYE (80, -120, 90) looks from.
 pub const HOME_YAW: f32 = -0.982_793_7;
 pub const HOME_PITCH: f32 = 0.557_907_04;
+/// How far HOME_EYE stands from the origin, where an empty document's view starts.
+pub const HOME_DISTANCE: f32 = 170.0;
 /// FundaCAD 1's elevRange, straight down to straight up.
 pub(super) const PITCH_LIMIT: f32 = FRAC_PI_2;
 /// FundaCAD 1's field of view preference, vertical degrees.
@@ -71,7 +73,7 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { target: Vec3::ZERO, yaw: HOME_YAW, pitch: HOME_PITCH, distance: 3.2 }
+        Self { target: Vec3::ZERO, yaw: HOME_YAW, pitch: HOME_PITCH, distance: HOME_DISTANCE }
     }
 }
 
