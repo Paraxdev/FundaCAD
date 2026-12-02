@@ -72,6 +72,8 @@ fn measure(spots: Spots, key: SharedString) -> impl IntoElement {
         |_, _, _, _| {},
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 
