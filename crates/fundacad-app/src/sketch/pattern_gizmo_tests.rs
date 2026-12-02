@@ -248,3 +248,19 @@ fn circling_on_past_a_full_turn_holds_it() {
     }
     assert_eq!(q.value("angle"), Some(350.));
 }
+
+#[test]
+fn symmetric_toggles_on_a_row_and_a_part_ring_but_not_a_full_turn() {
+    let mut r = pending("patternRect");
+    assert!(r.toggle_symmetric());
+    assert_eq!(r.pat["symmetric"], json!(true));
+    assert!(r.toggle_symmetric());
+    assert!(r.pat.get("symmetric").is_none(), "off drops the field");
+    let mut c = pending("patternCircular");
+    assert!(c.full_turn());
+    assert!(!c.toggle_symmetric());
+    c.set_sweep(90.);
+    assert!(c.toggle_symmetric());
+    c.set_sweep(360.);
+    assert!(c.pat.get("symmetric").is_none(), "a full turn drops the flag its menu cannot clear");
+}

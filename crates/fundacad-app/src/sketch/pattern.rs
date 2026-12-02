@@ -230,6 +230,28 @@ fn hexagon(c: DVec2, r: f64, id: &str) -> Vec<Value> {
         .collect()
 }
 
+/// Whether a pattern repeats its copies on the other side of its sources too.
+pub fn symmetric(pat: &Value) -> bool {
+    pat.get("symmetric").and_then(Value::as_bool) == Some(true)
+}
+
+/// A ring's copies as steps from the sources, the other side after when symmetric, skipping any that lands on a turn
+/// already taken, so a symmetric half turn does not stack its two end copies. The engine's expand_pattern matches.
+pub fn ring_steps(count: i64, step: f64, symmetric: bool) -> Vec<i64> {
+    let back = if symmetric { 1 - count..0 } else { 0..0 };
+    let mut out: Vec<i64> = Vec::new();
+    for k in (1..count).chain(back.rev()) {
+        let on = |j: i64| {
+            let d = ((k - j) as f64 * step).rem_euclid(360.);
+            d < 1e-6 || d > 360. - 1e-6
+        };
+        if !on(0) && !out.iter().any(|&j| on(j)) {
+            out.push(k);
+        }
+    }
+    out
+}
+
 /// pattern.ts expandPattern: the derived shapes, ids `<pattern id>#<n>`, the sources themselves left out.
 pub fn expand(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) -> Vec<Value> {
     let n = |k: &str| num(pat.get(k), params).unwrap_or(0.);
@@ -255,8 +277,9 @@ pub fn expand(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) ->
         "patternRect" => {
             let (cx, cy) = (n("countX").round().max(1.) as usize, n("countY").round().max(1.) as usize);
             let rot = DVec2::from_angle(n("angle").to_radians());
-            for i in 0..cx {
-                for j in 0..cy {
+            let back = |c: usize| if symmetric(pat) { 1 - c as i64 } else { 0 };
+            for i in back(cx)..cx as i64 {
+                for j in back(cy)..cy as i64 {
                     if i == 0 && j == 0 {
                         continue;
                     }
@@ -273,7 +296,7 @@ pub fn expand(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) ->
             let total = n("angle");
             let full = total != 0. && (total.abs() - 360.).abs() < 1e-6;
             let step = if full { total / count } else { total / (count - 1.).max(1.) };
-            for i in 1..count as usize {
+            for i in ring_steps(count as i64, step, symmetric(pat) && !full) {
                 for s in &sources {
                     out.extend(rotated(s, c, i as f64 * step, &did(), params));
                 }

@@ -218,3 +218,28 @@ fn a_point_stays_a_point_a_hole_drills() {
             "count": 4, "angle": 360, "cx": 100, "cy": 0}]));
     assert!((round - 4.0 * one).abs() < 1e-6 * full, "four holes, {round} vs {one}");
 }
+
+#[test]
+fn a_symmetric_pattern_builds_its_copies_on_both_sides() {
+    let square = json!([{"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 10, "height": 10, "angle": 0}]);
+    let one = extruded(&square, None);
+    let row = extruded(
+        &square,
+        Some(json!([{"type": "patternRect", "id": "p", "sources": ["r"], "countX": 2, "countY": 1,
+                     "spacingX": 100, "spacingY": 0, "symmetric": true}])),
+    );
+    assert_close(row, (3.0 * one.0, union(&[shifted(one.1, -100.0), shifted(one.1, 100.0)])), "row");
+    let ring = extruded(
+        &square,
+        Some(json!([{"type": "patternCircular", "id": "p", "sources": ["r"], "cx": 0, "cy": -100, "count": 2,
+                     "angle": 90, "symmetric": true}])),
+    );
+    let turned = |k| quarter_turned(one.1, 0.0, -100.0, k);
+    assert_close(ring, (3.0 * one.0, union(&[one.1, turned(1), turned(3)])), "ring");
+    let half = extruded(
+        &square,
+        Some(json!([{"type": "patternCircular", "id": "p", "sources": ["r"], "cx": 0, "cy": -100, "count": 3,
+                     "angle": 180, "symmetric": true}])),
+    );
+    assert_close(half, (4.0 * one.0, union(&[one.1, turned(1), turned(2), turned(3)])), "half turn, ends met once");
+}

@@ -126,6 +126,7 @@ enum Pick {
     Spread,
     KeepStep,
     Flip,
+    Symmetric,
     Sweep(f64),
 }
 
@@ -141,6 +142,7 @@ fn menu(name: &str) -> (&'static str, Vec<(&'static str, Pick)>) {
         ("sketch.pattern.spread", Pick::Spread),
         ("sketch.pattern.keepStep", Pick::KeepStep),
         (if ring { "sketch.pattern.flipSweep" } else { "sketch.pattern.flip" }, Pick::Flip),
+        ("field.symmetric", Pick::Symmetric),
     ];
     (if ring { "sketch.pattern.copies" } else { "sketch.pattern.spacing" }, items)
 }
@@ -150,6 +152,7 @@ fn picked(q: &Pending, p: Pick) -> bool {
         Pick::Spread => !q.keep_step,
         Pick::KeepStep => q.keep_step,
         Pick::Flip => false,
+        Pick::Symmetric => crate::sketch::pattern::symmetric(&q.pat),
         Pick::Sweep(a) => q.value("angle").is_some_and(|v| v.abs() == a),
     }
 }
@@ -505,7 +508,9 @@ impl Viewport {
         this: WeakEntity<Self>,
     ) -> AnyElement {
         let (title, items) = menu(name);
-        let rows = items.into_iter().map(|(key, pick)| {
+        // A full turn has no other side to repeat on.
+        let items = items.into_iter().filter(|(_, p)| *p != Pick::Symmetric || !q.full_turn());
+        let rows = items.map(|(key, pick)| {
             let on = picked(q, pick);
             let this = this.clone();
             div()
@@ -536,6 +541,7 @@ impl Viewport {
                             Pick::Spread => !std::mem::replace(&mut q.keep_step, false),
                             Pick::KeepStep => !std::mem::replace(&mut q.keep_step, true),
                             Pick::Flip => q.flip(name),
+                            Pick::Symmetric => q.toggle_symmetric(),
                             Pick::Sweep(a) => q.set_sweep(a.copysign(q.value("angle").unwrap_or(1.))),
                         });
                         cx.notify();
