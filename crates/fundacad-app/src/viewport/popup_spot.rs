@@ -193,6 +193,10 @@ impl Viewport {
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {
         let run = self.running()?;
         let f = tools::feature(self.doc()?, &run.feature)?;
+        // dimInput.ts position: the blend's popup stands by its handle's root.
+        if let Some(h) = self.blend_handle_frame() {
+            return Some((self.to_screen(h.anchor)?, [CURSOR, CURSOR]));
+        }
         let shown = self.shown_bodies();
         let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
         Some((self.to_screen(at)?, offset))

@@ -22,6 +22,8 @@ thread_local! {
     /// The showing that last took focus and its field keys, so a popup takes focus once and not on every frame, and
     /// gives it back when it goes.
     static SHOWN: RefCell<Option<(SharedString, Vec<String>)>> = const { RefCell::new(None) };
+    /// The edge drag's popup last shown, so its profile panel is dropped when another takes its place.
+    static EDGE_SHOWN: RefCell<Option<SharedString>> = const { RefCell::new(None) };
 }
 
 /// A click on the view that commits the popup tool enters what its fields hold first, as the tick does.
@@ -129,11 +131,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Some((popup, keys)) = self.popup_parts(cx) else {
-            super::profile_chip::forget();
             if let Some((_, keys)) = SHOWN.take() {
                 cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
             }
-            return None;
+            return self.edge_popup_card(t, window, cx);
         };
         let was = SHOWN.replace(Some((popup.id().clone(), keys)));
         if was.is_none_or(|(id, _)| &id != popup.id()) {
@@ -155,6 +156,56 @@ impl Shell {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |s, cx| s.popup_cancel(cx));
+            },
+        ))
+    }
+
+    /// The edge drag's popup, FundaCAD 1's dim box on the direct entry: the size from the handle or the keys, which
+    /// the view's own keys type, and on a fillet the profile chip and the continuity switch.
+    fn edge_popup(&self, cx: &mut Context<Self>) -> Option<ValuePopup> {
+        let r = self.viewport.read(cx).edge_readout()?;
+        let id: SharedString = format!("edge:{}", r.id).into();
+        let unit = crate::inspector::Kind::Length.unit();
+        let mut popup = ValuePopup::new(id.clone())
+            .at(Some(r.at))
+            .beside(Some(r.beside))
+            .field(Field::new(r.letter, unit).text(r.value));
+        if r.fillet {
+            let profile = super::blend::profile(&r.feature);
+            let vp = self.viewport.downgrade();
+            let set: super::profile_chip::SetProfile = Rc::new(move |p, cx| {
+                let _ = vp.update(cx, |v, cx| v.set_edge_option("profile", super::blend::profile_value(p), cx));
+            });
+            popup = popup.chip_wrapped("", profile.abs() >= 1e-6, super::profile_chip::wrap(id, profile, set));
+            let (label, on) = super::blend::continuity_face(&r.feature);
+            let next = super::blend::continuity_press(&r.feature);
+            let vp = self.viewport.downgrade();
+            popup = popup.chip(label, on, move |_, cx| {
+                let _ = vp.update(cx, |v, cx| v.set_edge_option("continuity", next.clone(), cx));
+            });
+        }
+        Some(popup.problem(r.refusal.map(SharedString::from)))
+    }
+
+    fn edge_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(popup) = self.edge_popup(cx) else {
+            super::profile_chip::forget();
+            EDGE_SHOWN.take();
+            return None;
+        };
+        if EDGE_SHOWN.replace(Some(popup.id().clone())).as_ref() != Some(popup.id()) {
+            super::profile_chip::forget();
+        }
+        let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.edge_ok(cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| v.edge_cancel(cx));
             },
         ))
     }

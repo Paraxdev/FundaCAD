@@ -68,6 +68,8 @@ pub(super) struct Blend {
     replied: u64,
     before: Doc,
     edit: Option<Edit>,
+    /// The fillet's profile and continuity the popup's switches set, a null for the field taken out.
+    extras: Map<String, Value>,
 }
 
 /// A fillet or chamfer opened from History, FundaCAD 1's startEdit: while it is live the model stops just after it,
@@ -96,7 +98,7 @@ fn edges_of(f: &Value) -> Vec<Value> {
 }
 
 /// Where a stored edge is: its `point`, or the middle a match selector keeps.
-fn point_of(selector: &Value) -> Option<Vec3> {
+pub(super) fn point_of(selector: &Value) -> Option<Vec3> {
     let p = selector.get("point").or_else(|| selector.get("fp")?.get("mid"))?;
     let p: Vec<f32> = p.as_array()?.iter().filter_map(Value::as_f64).map(|c| c as f32).collect();
     Some(Vec3::from_slice(p.get(..3)?))
@@ -169,6 +171,9 @@ impl Blend {
         };
         f["type"] = json!(kind.kind());
         f[kind.field()] = json!(value);
+        if kind == Treatment::Fillet {
+            set_extras(&mut f, &self.extras);
+        }
         f
     }
 
@@ -189,6 +194,11 @@ impl Blend {
             (Some(_), Some(_)) if bound.is_some() => {
                 let (param, value) = bound.expect("checked");
                 fundacad_client::set_param(&mut doc, param, value)?;
+                if let (Some((at, _)), true) = (&self.original, self.kind == Treatment::Fillet) {
+                    let list =
+                        doc.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
+                    set_extras(&mut list[*at], &self.extras);
+                }
             }
             (Some((at, _)), f) => {
                 let list =
@@ -219,6 +229,7 @@ impl Blend {
             return false;
         };
         o.get(self.kind.field()).and_then(Value::as_f64) == Some(self.value())
+            && self.extras.iter().all(|(k, v)| o.get(k).unwrap_or(&Value::Null) == v)
     }
 
     /// Why letting go cannot write what the handle shows: a bound size turned into the other treatment would leave
@@ -259,8 +270,18 @@ impl Blend {
     }
 }
 
+fn set_extras(f: &mut Value, extras: &Map<String, Value>) {
+    let Some(m) = f.as_object_mut() else { return };
+    for (k, v) in extras {
+        match v {
+            Value::Null => drop(m.remove(k)),
+            v => drop(m.insert(k.clone(), v.clone())),
+        }
+    }
+}
+
 /// The midpoint of `line` and the direction of the segment nearest it.
-fn mid_and_tangent(line: &[Vec3]) -> Option<(Vec3, Option<Vec3>)> {
+pub(super) fn mid_and_tangent(line: &[Vec3]) -> Option<(Vec3, Option<Vec3>)> {
     let mid = super::edges::midpoint(line)?;
     let tangent = line
         .windows(2)
@@ -283,7 +304,7 @@ impl Viewport {
     }
 
     /// Millimetres per screen pixel at `p`.
-    fn mm_per_px(&self, p: Vec3) -> f64 {
+    pub(super) fn mm_per_px(&self, p: Vec3) -> f64 {
         self.px_size(p).unwrap_or(1.0)
     }
 
@@ -298,7 +319,7 @@ impl Viewport {
     }
 
     /// Across the edge and the view, away from the model's centre, as FundaCAD 1's edgeHandleAxis.
-    fn handle_axis(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
+    pub(super) fn handle_axis(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
         let forward = (self.camera.target - self.camera.eye()).normalize_or_zero();
         let across = tangent.map(|t| t.cross(forward)).filter(|a| a.length_squared() > 1e-6);
         let axis = across.unwrap_or_else(|| self.camera.view().row(0).truncate()).normalize_or_zero();
@@ -311,13 +332,13 @@ impl Viewport {
     }
 
     /// manipulator.ts handleScale at `anchor`: the drag handle's size over its full one, as the push handle's.
-    fn handle_scale(&self, anchor: Vec3) -> f32 {
+    pub(super) fn handle_scale(&self, anchor: Vec3) -> f32 {
         let diagonal = (!self.scene.bodies.is_empty()).then_some(self.radius * 2.0);
         super::gizmo::push_scale(diagonal, self.mm_per_px(anchor) as f32)
     }
 
     /// The handle on screen: its root on the edge and its tip.
-    fn handle_px(&self, anchor: Vec3, axis: Vec3) -> Option<(Vec2, Vec2)> {
+    pub(super) fn handle_px(&self, anchor: Vec3, axis: Vec3) -> Option<(Vec2, Vec2)> {
         let a = self.project(anchor)?;
         let dir = self.project(anchor + axis * self.radius.max(1e-3) * 0.1).map(|t| t - a);
         let dir = dir.and_then(|d| d.try_normalize()).unwrap_or(Vec2::X);
@@ -325,7 +346,7 @@ impl Viewport {
     }
 
     /// How far `at` is outside the drawn handle at `anchor`, negative inside it, as the push handle is grabbed.
-    fn handle_reach(&self, anchor: Vec3, axis: Vec3, at: Vec2) -> Option<f32> {
+    pub(super) fn handle_reach(&self, anchor: Vec3, axis: Vec3, at: Vec2) -> Option<f32> {
         let (root, tip) = self.handle_px(anchor, axis)?;
         Some(super::gizmo::parts::push_reach(root, tip, at, self.handle_scale(anchor)))
     }
@@ -501,6 +522,7 @@ impl Viewport {
                     replied: 0,
                     before,
                     edit: None,
+                    extras: Map::new(),
                 }
             }
         };
@@ -562,6 +584,7 @@ impl Viewport {
             replied: 0,
             before,
             edit: Some(Edit { rollback: None, ghost: Vec::new(), label, param }),
+            extras: Map::new(),
         });
         self.picking.selection.picks.clear();
         self.blend_hover = None;
@@ -659,6 +682,7 @@ impl Viewport {
             replied: 0,
             before,
             edit: None,
+            extras: Map::new(),
         }
     }
 
@@ -709,11 +733,17 @@ impl Viewport {
 
     /// How far the cursor has swiped across the dragged edge, in mm.
     fn swipe(&self, b: &Blend, position: Point<Pixels>) -> f64 {
-        let Some(o) = self.project(b.anchor) else { return 0.0 };
-        let mm = self.mm_per_px(b.anchor);
-        let along = |v: Vec3| self.project(b.anchor + v * (mm * 40.0) as f32).map_or(Vec2::ZERO, |p| p - o);
-        let edge = b.tangent.map_or(Vec2::ZERO, along);
-        ed::swipe_offset_px(o, edge, along(b.axis), self.local(position)) as f64 * mm
+        self.swipe_at(b.anchor, b.tangent, b.axis, position)
+    }
+
+    /// FundaCAD 1's swipeProj: directions projected from a 40 px world step at `anchor`, long enough to beat rounding
+    /// and short enough that perspective has not bent it.
+    pub(super) fn swipe_at(&self, anchor: Vec3, tangent: Option<Vec3>, axis: Vec3, position: Point<Pixels>) -> f64 {
+        let Some(o) = self.project(anchor) else { return 0.0 };
+        let mm = self.mm_per_px(anchor);
+        let along = |v: Vec3| self.project(anchor + v * (mm * 40.0) as f32).map_or(Vec2::ZERO, |p| p - o);
+        let edge = tangent.map_or(Vec2::ZERO, along);
+        ed::swipe_offset_px(o, edge, along(axis), self.local(position)) as f64 * mm
     }
 
     /// A push or an edge drag is under way, which edit_step refuses other edits through.
@@ -1101,6 +1131,9 @@ impl Viewport {
     /// manipulator.ts createDragHandle across the edge, `idle`, `hot` while hovered or held, `cut` while the
     /// kernel refuses the value, outlined in `bg`.
     pub(super) fn paint_blend(&self, bounds: Bounds<Pixels>, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
+        if self.blend.is_none() && self.tool.is_some() {
+            return self.paint_blend_handle(bounds, [idle, hot, cut, bg], window);
+        }
         let (anchor, axis, refused, held) = match (&self.blend, self.blend_target()) {
             (Some(b), _) => (b.anchor, b.axis, b.outcomes.refusal.is_some(), b.grab.is_some()),
             (None, Some(t)) => (t.anchor, self.handle_axis(t.anchor, t.tangent), false, false),
@@ -1141,45 +1174,72 @@ impl Viewport {
         }
     }
 
-    /// The heads-up R or D box beside the knob while a blend is dragged or open.
-    pub(super) fn blend_layer(&self) -> Option<AnyElement> {
-        let b = self.blend.as_ref()?;
-        let (_, k) = self.handle_px(b.anchor, b.axis)?;
+    /// What the edge drag's value popup shows while a blend is dragged or open, FundaCAD 1's dim box on the direct
+    /// entry: the size, the treatment and its fillet switches, and the engine's refusal.
+    pub fn edge_readout(&self) -> Option<EdgeReadout> {
+        let b = self.blend.as_ref().filter(|b| b.live())?;
+        // The popup puts the unit after the field.
+        let size = ed::fmt_length(b.value()).trim_end_matches(" mm").to_string();
         let value = match &b.typing {
-            Some(t) if t.is_empty() && b.edit.is_some() => format!("{}|", ed::fmt_length(b.value())),
-            Some(t) if !t.is_empty() || b.open => format!("{t}|"),
+            Some(t) if t.is_empty() => format!("{size}|"),
+            Some(t) => format!("{t}|"),
             _ if b.neutral() => "0".into(),
-            _ => ed::fmt_length(b.value()),
+            _ => size,
         };
-        let refusal = b.outcomes.refusal.clone();
-        let edge = if refusal.is_some() { 0xe23b3b } else { 0x7aa2ff };
-        let mut col = div().absolute().left(px(k.x + 14.0)).top(px(k.y - 10.0)).flex().flex_col().gap_1();
-        col = col.child(
-            div()
-                .min_w(px(64.))
-                .px_1()
-                .rounded(px(crate::theme::R_SM))
-                .bg(rgba(0x15131cd9))
-                .border_1()
-                .border_color(rgb(edge))
-                .text_size(px(12.))
-                .text_color(rgb(0xf2f0f7))
-                .child(format!("{} {value}", b.kind.letter())),
-        );
-        if let Some(why) = refusal {
-            col = col.child(
-                div()
-                    .max_w(px(260.))
-                    .px_1()
-                    .rounded(px(crate::theme::R_SM))
-                    .bg(rgba(0x15131cd9))
-                    .text_size(px(11.))
-                    .text_color(rgb(0xff8a8a))
-                    .child(why),
-            );
-        }
-        Some(col.into_any_element())
+        let s = self.to_screen(b.anchor)?;
+        Some(EdgeReadout {
+            id: b.id.clone(),
+            fillet: b.kind == Treatment::Fillet,
+            letter: b.kind.letter(),
+            value,
+            feature: b.feature(b.kind, b.value().max(ed::MIN_EDGE_VALUE)),
+            at: point(s.x + px(READOUT_GAP), s.y + px(READOUT_GAP)),
+            beside: (s.x.as_f32(), READOUT_GAP, self.bounds.origin.x.as_f32()),
+            refusal: b.outcomes.refusal.clone(),
+        })
     }
+
+    /// A popup switch on the dragged fillet, `field` its profile or continuity, a null taking it out.
+    pub fn set_edge_option(&mut self, field: &str, value: Value, cx: &mut Context<Self>) {
+        let Some(b) = self.blend.as_mut().filter(|b| b.live() && b.kind == Treatment::Fillet) else { return };
+        b.extras.insert(field.to_string(), value);
+        b.moved = true;
+        b.range = BlendRange::default();
+        b.outcomes.forget();
+        self.blend_preview(cx);
+    }
+
+    /// The popup's tick, as Enter in its box.
+    pub fn edge_ok(&mut self, cx: &mut Context<Self>) {
+        if self.blend.as_ref().is_some_and(|b| b.grab.is_none()) {
+            self.blend_enter(cx);
+        }
+    }
+
+    /// The popup's cross, as Esc: the model goes back.
+    pub fn edge_cancel(&mut self, cx: &mut Context<Self>) {
+        let Some(b) = self.blend.as_ref() else { return };
+        let before = b.before.clone();
+        self.blend_send(before, None, cx);
+        self.blend = None;
+        cx.notify();
+    }
+}
+
+/// dimInput.ts CURSOR_GAP, how far right of and below the handle's root the popup starts.
+const READOUT_GAP: f32 = 16.0;
+
+pub struct EdgeReadout {
+    pub id: String,
+    pub fillet: bool,
+    pub letter: &'static str,
+    /// The size or the typed text with its caret.
+    pub value: String,
+    /// The blend as the handle has it, for the switches, with a floor size on the origin.
+    pub feature: Value,
+    pub at: Point<Pixels>,
+    pub beside: (f32, f32, f32),
+    pub refusal: Option<String>,
 }
 
 fn tr_many(key: &str, count: usize) -> String {

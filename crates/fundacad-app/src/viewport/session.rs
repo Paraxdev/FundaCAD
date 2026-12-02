@@ -85,6 +85,7 @@ impl Viewport {
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
         self.gizmo_reset();
+        self.blend_handle_reset();
         self.hover = None;
         self.blend_ghosts_rescan();
         self.blend_seed_chains(cx);
@@ -217,7 +218,7 @@ impl Viewport {
 
     /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
-        let ok = self.move_keep_entered(ok);
+        let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
@@ -225,6 +226,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         self.tool = None;
+        self.blend_handle_reset();
         self.move_forget_entered();
         self.picking.ghosts = Default::default();
         self.hover = None;
