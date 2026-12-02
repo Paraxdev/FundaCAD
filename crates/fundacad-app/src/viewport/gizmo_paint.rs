@@ -48,6 +48,18 @@ fn lathe(profile: &[(f32, f32)], root: Vec2, tip: Vec2, scale: f32) -> Vec<Vec2>
     right.chain(left).collect()
 }
 
+/// manipulator.ts createDragHandle seen side on from `root` to `tip` at `scale`, `color` over a `bg` outline.
+pub(in crate::viewport) fn drag_handle(window: &mut Window, root: Vec2, tip: Vec2, scale: f32, color: Hsla, bg: Hsla) {
+    if root.distance(tip) < 1.0 {
+        shape(window, &disc(root, (4.5 + feel::PUSH_OUTLINE) * scale), None, bg);
+        shape(window, &disc(root, 4.5 * scale), None, color);
+    } else {
+        let outline = feel::outset(&feel::PUSH_PROFILE, feel::PUSH_OUTLINE);
+        shape(window, &lathe(&outline, root, tip, scale), None, bg);
+        shape(window, &lathe(&feel::PUSH_PROFILE, root, tip, scale), None, color);
+    }
+}
+
 /// manipulator.ts createRotationArc seen from the camera: its tube along `arc`, a cone at each end pointing on round
 /// the sweep. A cone shortens with the arc's own foreshortening there, so an arc seen edge on keeps a dot of a head.
 fn taper_arc(window: &mut Window, arc: &[Vec2], color: Hsla) {
@@ -159,14 +171,7 @@ impl Viewport {
                         (false, true) => cut,
                         (false, false) => idle,
                     };
-                    if root.distance(tip) < 1.0 {
-                        shape(window, &disc(root, (4.5 + feel::PUSH_OUTLINE) * scale), None, bg);
-                        shape(window, &disc(root, 4.5 * scale), None, color);
-                    } else {
-                        let outline = feel::outset(&feel::PUSH_PROFILE, feel::PUSH_OUTLINE);
-                        shape(window, &lathe(&outline, root, tip, scale), None, bg);
-                        shape(window, &lathe(&feel::PUSH_PROFILE, root, tip, scale), None, color);
-                    }
+                    drag_handle(window, root, tip, scale, color, bg);
                 }
                 (Handle::Taper, arc) if arc.len() >= 2 => {
                     // Red once the walls undercut, a negative taper no mould can draw.

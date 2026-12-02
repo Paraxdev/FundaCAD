@@ -80,6 +80,28 @@ pub fn nearest(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, curs
 }
 
 /// Every edge within `reach` pixels of `cursor`, each at its closest approach, in edge order.
+/// The place along the world segment `wa` to `wb` that projects to `t` of the way from `a` to `b` on screen. A
+/// perspective view squeezes the far end, so the screen fraction is not the world one, and reading it as such put
+/// the point well off the edge on a long one, where the depth test then took it for hidden behind its own face.
+fn world_param(project: impl Fn(Vec3) -> Option<Vec2>, wa: Vec3, wb: Vec3, a: Vec2, b: Vec2, t: f32) -> f32 {
+    let ab = b - a;
+    let len2 = ab.length_squared();
+    if len2 < 1e-9 {
+        return t;
+    }
+    let along = |s: f32| project(wa.lerp(wb, s)).map(|p| (p - a).dot(ab) / len2);
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..30 {
+        let mid = (lo + hi) * 0.5;
+        match along(mid) {
+            Some(f) if f < t => lo = mid,
+            Some(_) => hi = mid,
+            None => return t,
+        }
+    }
+    (lo + hi) * 0.5
+}
+
 pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Vec<Near> {
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -89,7 +111,8 @@ pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, curso
             let (Some(a), Some(b)) = (w[0], w[1]) else { continue };
             let (d, t) = to_segment(cursor, a, b);
             if d <= reach && best.is_none_or(|n| d < n.distance) {
-                best = Some(Near { edge: i, distance: d, point: world[0].lerp(world[1], t) });
+                let s = world_param(&project, world[0], world[1], a, b, t);
+                best = Some(Near { edge: i, distance: d, point: world[0].lerp(world[1], s) });
             }
         }
         out.extend(best);

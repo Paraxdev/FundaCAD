@@ -20,6 +20,7 @@ pub mod feel;
 pub mod follow;
 #[path = "gizmo_paint.rs"]
 mod paint;
+pub(super) use paint::drag_handle;
 #[path = "gizmo_parts.rs"]
 pub mod parts;
 #[path = "gizmo_sketch.rs"]

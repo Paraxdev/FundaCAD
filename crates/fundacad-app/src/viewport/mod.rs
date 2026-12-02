@@ -229,6 +229,8 @@ pub struct Viewport {
     inspect: inspecting::Inspecting,
     blend: Option<blend::Blend>,
     blend_hover: Option<(usize, usize)>,
+    /// The cursor is over the edge drag's handle, which lights it.
+    blend_hot: bool,
     blend_ask: Option<blend::Ask>,
     carry: placing::Carry,
     right: context::RightPress,
@@ -310,6 +312,7 @@ impl Viewport {
             inspect: Default::default(),
             blend: None,
             blend_hover: None,
+            blend_hot: false,
             blend_ask: None,
             carry: Default::default(),
             right: Default::default(),
@@ -1275,7 +1278,7 @@ impl Render for Viewport {
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_stress_rims(bounds, window);
-                            this.paint_blend(bounds, picked, window);
+                            this.paint_blend(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_hooks(window);

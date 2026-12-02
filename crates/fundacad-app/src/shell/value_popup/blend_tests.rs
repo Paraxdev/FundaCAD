@@ -70,3 +70,50 @@ fn a_profile_inside_the_detent_snaps_to_the_round_written_as_none() {
     assert_eq!(describe_profile(0.95), "nearly sharp");
     assert_eq!(describe_profile(-0.5), "flatter");
 }
+
+#[test]
+fn the_wheel_steps_the_profile_finer_with_shift_and_lands_on_zero_crossing_it() {
+    assert!((wheel_step(0.0, true, false) - 0.05).abs() < 1e-9);
+    assert!((wheel_step(0.0, false, true) + 0.01).abs() < 1e-9);
+    assert_eq!(wheel_step(0.03, false, false), 0.0, "a step across zero lands on the round");
+    assert_eq!(wheel_step(-0.01, true, true), 0.0);
+    assert!((wheel_step(0.5, true, false) - 0.55).abs() < 1e-9);
+}
+
+#[test]
+fn the_slider_reads_three_decimals_with_the_round_at_its_middle_and_the_limits_at_its_ends() {
+    assert_eq!(profile_on_track(0.5), 0.0);
+    assert_eq!(profile_on_track(0.0), PROFILE_MIN);
+    assert_eq!(profile_on_track(1.0), PROFILE_MAX);
+    assert_eq!(profile_on_track(0.75), 0.475);
+    assert_eq!(profile_on_track(0.505), 0.0, "inside the detent");
+}
+
+#[test]
+fn a_typed_profile_takes_a_sign_and_is_held_to_the_range_and_text_is_refused() {
+    assert_eq!(typed_profile("+0.5"), Ok(0.5));
+    assert_eq!(typed_profile(" -0.25 "), Ok(-0.25));
+    assert_eq!(typed_profile("3"), Ok(PROFILE_MAX));
+    assert_eq!(typed_profile("0.01"), Ok(0.0));
+    assert!(typed_profile("abc").is_err());
+    assert!(typed_profile("").is_err());
+}
+
+#[test]
+fn the_profile_reads_signed_and_held_to_the_range() {
+    assert_eq!(format_profile(0.0), "0");
+    assert_eq!(format_profile(0.5), "+0.500");
+    assert_eq!(format_profile(-2.0), "-0.990");
+}
+
+#[test]
+fn the_section_runs_from_the_top_face_round_to_the_side_face_bulging_with_the_profile() {
+    let mid = |p: f64| section_points(p)[11];
+    let pts = section_points(0.0);
+    assert_eq!((pts[0], pts[pts.len() - 1]), ((1.0, 4.0), (20.0, 23.0)));
+    assert_eq!((pts[1], pts[21]), ((4.0, 4.0), (20.0, 20.0)));
+    // The fuller the profile, the nearer the middle sits to the sharp corner at (20, 4).
+    let corner = |(x, y): (f32, f32)| (x - 20.0).hypot(y - 4.0);
+    assert!(corner(mid(0.9)) < corner(mid(0.0)) && corner(mid(0.0)) < corner(mid(-0.9)));
+    assert!((corner(mid(0.0)) - 16.0 * (std::f32::consts::SQRT_2 - 1.0)).abs() < 0.05, "a quarter circle");
+}

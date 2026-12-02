@@ -47,8 +47,13 @@ fn takes_the_nearest_edge_within_reach() {
         vec![Vec3::new(20., 12., -1.), Vec3::new(21., 12., -1.)],
     ];
     let near = |x: f32, y: f32| nearest(&lines, project, Vec2::new(x, y), 6.);
-    assert_eq!(near(17., 13.), Some(Near { edge: 1, distance: 1.0, point: Vec3::new(17., 14., 1.) }));
-    assert_eq!(near(17., 11.), Some(Near { edge: 0, distance: 1.0, point: Vec3::new(17., 10., 1.) }));
+    let at = |x: f32, y: f32, edge: usize, p: Vec3| {
+        let n = near(x, y).unwrap();
+        assert_eq!((n.edge, n.distance), (edge, 1.0));
+        assert!(n.point.abs_diff_eq(p, 1e-4), "{:?}", n.point);
+    };
+    at(17., 13., 1, Vec3::new(17., 14., 1.));
+    at(17., 11., 0, Vec3::new(17., 10., 1.));
     assert_eq!(nearest(&lines, project, Vec2::new(17., 30.), 6.), None);
     assert_eq!(nearest(&[], project, Vec2::new(17., 13.), 6.), None);
 }
@@ -70,4 +75,15 @@ fn a_smooth_edge_ranks_six_pixels_further_than_it_is() {
     assert_eq!(rank(&near(0, 2.0), &[1]), 2.0);
     assert_eq!(rank(&near(1, 2.0), &[1]), 8.0);
     assert!(rank(&near(0, 7.0), &[1]) < rank(&near(1, 2.0), &[1]), "a sharp edge up to six pixels further wins");
+}
+
+#[test]
+fn the_point_found_on_an_edge_seen_in_perspective_lies_under_the_cursor() {
+    // A pinhole looking down -Z from the origin, the edge running away from it.
+    let project = |p: Vec3| (p.z < -1e-3).then(|| Vec2::new(p.x / -p.z, p.y / -p.z) * 500.0);
+    let line = vec![Vec3::new(1.0, -1.0, -2.0), Vec3::new(1.0, -1.0, -40.0)];
+    let cursor = project(Vec3::new(1.0, -1.0, -6.0)).unwrap();
+    let near = within(&[line], project, cursor, 6.0);
+    assert_eq!(near.len(), 1);
+    assert!((near[0].point.z + 6.0).abs() < 1e-3, "{:?}", near[0].point);
 }

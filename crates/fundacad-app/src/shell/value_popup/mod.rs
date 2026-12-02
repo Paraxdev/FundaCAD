@@ -245,6 +245,7 @@ impl ValuePopup {
                 })
                 .map(|d| match c.icon {
                     Some(name) => d.child(icon(name, 16., if c.on { t.accent_hot } else { t.text_dim })),
+                    None if c.label.is_empty() => d,
                     None => d.child(c.label.clone()),
                 })
                 .map(|d| {

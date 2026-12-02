@@ -18,10 +18,8 @@ use crate::overlay::{self, Choice};
 use crate::selection::{Filter, Pick};
 use crate::tools::{self, Doc};
 
-/// Pixels from the edge to the knob, and how near the knob a press takes it.
-const HANDLE_PX: f32 = 56.0;
-const KNOB_PX: f32 = 7.0;
-const GRAB_PX: f32 = 12.0;
+/// How far past the drawn handle the cursor may stray from an edge's handle and still keep it up.
+const KEEP_PX: f32 = 24.0;
 
 /// Fields one treatment has and the other does not, dropped when a drag crosses the origin.
 const OWN_FIELDS: &[&str] = &["radius", "distance", "distance2", "chamferType", "profile", "continuity", "sizeType"];
@@ -312,12 +310,24 @@ impl Viewport {
         }
     }
 
-    /// The handle on screen: the anchor and the knob.
+    /// manipulator.ts handleScale at `anchor`: the drag handle's size over its full one, as the push handle's.
+    fn handle_scale(&self, anchor: Vec3) -> f32 {
+        let diagonal = (!self.scene.bodies.is_empty()).then_some(self.radius * 2.0);
+        super::gizmo::push_scale(diagonal, self.mm_per_px(anchor) as f32)
+    }
+
+    /// The handle on screen: its root on the edge and its tip.
     fn handle_px(&self, anchor: Vec3, axis: Vec3) -> Option<(Vec2, Vec2)> {
         let a = self.project(anchor)?;
         let dir = self.project(anchor + axis * self.radius.max(1e-3) * 0.1).map(|t| t - a);
         let dir = dir.and_then(|d| d.try_normalize()).unwrap_or(Vec2::X);
-        Some((a, a + dir * HANDLE_PX))
+        Some((a, a + dir * super::gizmo::feel::SHORT_ARROW * self.handle_scale(anchor)))
+    }
+
+    /// How far `at` is outside the drawn handle at `anchor`, negative inside it, as the push handle is grabbed.
+    fn handle_reach(&self, anchor: Vec3, axis: Vec3, at: Vec2) -> Option<f32> {
+        let (root, tip) = self.handle_px(anchor, axis)?;
+        Some(super::gizmo::parts::push_reach(root, tip, at, self.handle_scale(anchor)))
     }
 
     /// The edges a handle shows for while nothing is dragged: the picked ones, else the one last hovered.
@@ -347,8 +357,8 @@ impl Viewport {
         Some(Target { edges, anchor: mid, tangent })
     }
 
-    fn knob_at(&self, target: &Target) -> Option<Vec2> {
-        self.handle_px(target.anchor, self.handle_axis(target.anchor, target.tangent)).map(|(_, k)| k)
+    fn target_reach(&self, target: &Target, at: Vec2) -> Option<f32> {
+        self.handle_reach(target.anchor, self.handle_axis(target.anchor, target.tangent), at)
     }
 
     /// Keeps the hovered edge's handle up while the cursor goes from the edge to its knob.
@@ -356,12 +366,20 @@ impl Viewport {
         let at = self.local(position);
         let next = match self.picking.hover_edge {
             Some(e) => Some(e),
-            None => self.blend_hover.filter(|_| {
-                self.blend_target().and_then(|t| self.knob_at(&t)).is_some_and(|k| k.distance(at) <= GRAB_PX * 2.0)
-            }),
+            None => self
+                .blend_hover
+                .filter(|_| self.blend_target().and_then(|t| self.target_reach(&t, at)).is_some_and(|r| r <= KEEP_PX)),
         };
         if next != self.blend_hover {
             self.blend_hover = next;
+            cx.notify();
+        }
+        let hot = match &self.blend {
+            Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0),
+            None => self.blend_on_knob(position),
+        };
+        if hot != self.blend_hot {
+            self.blend_hot = hot;
             cx.notify();
         }
     }
@@ -380,7 +398,7 @@ impl Viewport {
 
     pub(super) fn blend_on_knob(&self, position: Point<Pixels>) -> bool {
         let at = self.local(position);
-        self.blend_target().and_then(|t| self.knob_at(&t)).is_some_and(|k| k.distance(at) <= GRAB_PX)
+        self.blend_target().and_then(|t| self.target_reach(&t, at)).is_some_and(|r| r <= 0.0)
     }
 
     /// A press that starts a blend: on the knob, on an edge, or on a fillet or chamfer face. True when it took it. The
@@ -400,7 +418,7 @@ impl Viewport {
             return false;
         }
         let at = self.local(position);
-        let on_knob = self.blend_target().filter(|t| self.knob_at(t).is_some_and(|k| k.distance(at) <= GRAB_PX));
+        let on_knob = self.blend_target().filter(|t| self.target_reach(t, at).is_some_and(|r| r <= 0.0));
         let target = on_knob.or_else(|| {
             if self.picking.filter == Filter::Bodies {
                 return None;
@@ -566,7 +584,7 @@ impl Viewport {
             return false;
         }
         let at = self.local(position);
-        if !self.handle_px(b.anchor, b.axis).is_some_and(|(_, k)| k.distance(at) <= GRAB_PX) {
+        if !self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0) {
             return false;
         }
         let proj = self.swipe(b, position);
@@ -1080,37 +1098,25 @@ impl Viewport {
     }
 
     /// The handle's arrow and knob, over the model.
-    pub(super) fn paint_blend(&self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
-        let (anchor, axis, refused) = match (&self.blend, self.blend_target()) {
-            (Some(b), _) => (b.anchor, b.axis, b.outcomes.refusal.is_some()),
-            (None, Some(t)) => (t.anchor, self.handle_axis(t.anchor, t.tangent), false),
+    /// manipulator.ts createDragHandle across the edge, `idle`, `hot` while hovered or held, `cut` while the
+    /// kernel refuses the value, outlined in `bg`.
+    pub(super) fn paint_blend(&self, bounds: Bounds<Pixels>, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
+        let (anchor, axis, refused, held) = match (&self.blend, self.blend_target()) {
+            (Some(b), _) => (b.anchor, b.axis, b.outcomes.refusal.is_some(), b.grab.is_some()),
+            (None, Some(t)) => (t.anchor, self.handle_axis(t.anchor, t.tangent), false, false),
             (None, None) => return,
         };
         if let Some(e) = self.blend.as_ref().and_then(|b| b.edit.as_ref()) {
-            self.paint_ghost(&e.ghost, bounds, color.opacity(0.55), window);
+            self.paint_ghost(&e.ghost, bounds, idle.opacity(0.55), window);
         }
         let Some((a, k)) = self.handle_px(anchor, axis) else { return };
-        let color = if refused { hsla(0.0, 0.75, 0.55, 1.0) } else { color };
-        let at = |v: Vec2| point(bounds.origin.x + px(v.x), bounds.origin.y + px(v.y));
-        let mut shaft = PathBuilder::stroke(px(2.0));
-        shaft.move_to(at(a));
-        shaft.line_to(at(k));
-        if let Ok(p) = shaft.build() {
-            window.paint_path(p, color);
-        }
-        let mut knob = PathBuilder::fill();
-        for i in 0..=20 {
-            let t = i as f32 / 20.0 * std::f32::consts::TAU;
-            let p = at(k + Vec2::new(t.cos(), t.sin()) * KNOB_PX);
-            if i == 0 {
-                knob.move_to(p)
-            } else {
-                knob.line_to(p)
-            }
-        }
-        if let Ok(p) = knob.build() {
-            window.paint_path(p, color);
-        }
+        let color = match (refused, held || self.blend_hot) {
+            (true, _) => cut,
+            (false, true) => hot,
+            (false, false) => idle,
+        };
+        let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(anchor), color, bg);
     }
 
     /// The sharp edges a blend opened from History rounds, as FundaCAD 1's BlendEditGhost guide.
