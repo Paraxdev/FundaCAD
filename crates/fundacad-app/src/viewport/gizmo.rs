@@ -124,6 +124,7 @@ pub struct Gizmo {
     side: Vec3,
     /// The extrude's depth no longer follows the cursor: a value was typed or the taper was taken.
     held: bool,
+    follow_from: Option<f32>,
     /// How far the extrude's profile reaches along `side` from the pivot, where the taper guide stands.
     reach: f32,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
@@ -691,6 +692,7 @@ impl Viewport {
                     self.gizmo.reach = reach.flatten().unwrap_or(0.0);
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
+                    self.gizmo.follow_from = None;
                 }
                 if kind == Kind::Datum {
                     self.gizmo.turns = datum::turn_axes(&f).unwrap_or([Vec3::X, Vec3::Y, Vec3::Z]);

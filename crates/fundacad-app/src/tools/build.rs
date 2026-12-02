@@ -83,7 +83,7 @@ pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {
     if let Some(face) = s.of(PickKind::Face).first() {
         return press_pull(doc, &Selection { picks: vec![(*face).clone()] });
     }
-    let mut f = json!({"type": "extrude", "distance": 10, "operation": operation(doc), "regions": []});
+    let mut f = json!({"type": "extrude", "distance": 0, "operation": operation(doc), "regions": []});
     if let Some((sketch, regions)) = picked_areas(s) {
         f["sketch"] = json!(sketch);
         f["regions"] = json!(regions);
@@ -103,7 +103,7 @@ pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {
 
 pub fn press_pull(_: &Doc, s: &Selection) -> Result<Start, String> {
     let need = vec![Target { field: "face", kind: PickKind::Face, many: false }];
-    let mut f = json!({"type": "press-pull", "distance": 10, "mode": "auto"});
+    let mut f = json!({"type": "press-pull", "distance": 0, "mode": "auto"});
     if let Some(p) = s.of(PickKind::Face).first() {
         f["face"] = p.selector().unwrap_or_default();
         f["body"] = json!(p.body());

@@ -77,23 +77,23 @@ fn extrude_takes_a_face_as_press_pull_a_sketch_whole_its_areas_or_waits_for_area
     let (_, s) = started(tool("extrude").unwrap(), &d, &sel(vec![face([4.5, -2.0, 7.0])])).unwrap();
     assert_eq!(
         feat(&s),
-        json!({"type": "press-pull", "distance": 10, "mode": "auto", "body": "body2",
+        json!({"type": "press-pull", "distance": 0, "mode": "auto", "body": "body2",
             "face": {"kind": "face", "by": "nearest", "point": [4.5, -2.0, 7.0], "body": "body2"}})
     );
     assert_eq!(s.need, vec![Target { field: "face", kind: PickKind::Face, many: false }]);
     assert_eq!(s.arm(), None);
     let (_, s) = started(tool("extrude").unwrap(), &d, &sel(vec![Pick::Sketch { feature: "s1".into() }])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "extrude", "distance": 10, "operation": "join", "sketch": "s1"}));
+    assert_eq!(feat(&s), json!({"type": "extrude", "distance": 0, "operation": "join", "sketch": "s1"}));
     assert!(s.need.is_empty());
     let picks = vec![area("s1", [13.0, 5.0, 0.0]), area("s9", [1.0, 1.0, 1.0]), area("s1", [15.0, 6.0, 0.0])];
     let (_, s) = started(tool("extrude").unwrap(), &d, &sel(picks)).unwrap();
     assert_eq!(
         feat(&s),
-        json!({"type": "extrude", "distance": 10, "operation": "join", "sketch": "s1", "regions": [[13.0, 5.0, 0.0], [15.0, 6.0, 0.0]]})
+        json!({"type": "extrude", "distance": 0, "operation": "join", "sketch": "s1", "regions": [[13.0, 5.0, 0.0], [15.0, 6.0, 0.0]]})
     );
     assert_eq!(s.arm(), None);
     let (_, s) = started(tool("extrude").unwrap(), &d, &sel(vec![])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "extrude", "distance": 10, "operation": "join", "regions": []}));
+    assert_eq!(feat(&s), json!({"type": "extrude", "distance": 0, "operation": "join", "regions": []}));
     assert_eq!(s.arm(), Some(REGIONS));
 }
 

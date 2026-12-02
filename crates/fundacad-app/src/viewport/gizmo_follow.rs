@@ -1,5 +1,5 @@
-//! extrudeTool.ts's depth following the cursor: once a profile is picked and before a handle is taken, the depth is
-//! the cursor's reach along the sketch normal, until a value is typed or the taper is grabbed.
+//! A new extrude's or Press/Pull's depth following the cursor from where it took over, along the normal, until a value
+//! is typed or the taper is grabbed. Inward past zero reads as a cut.
 
 use glam::{Vec2, Vec3};
 use gpui::{Context, Pixels, Point};
@@ -41,6 +41,22 @@ pub fn followed(f: &Value, reach: f32) -> Value {
     out
 }
 
+/// The kinds whose new depth follows the cursor: an extrude, and a Press/Pull on its face arrow.
+pub fn follows(f: &Value) -> bool {
+    match kind(f) {
+        Some(Kind::Extrude) => true,
+        Some(Kind::OffsetFace) => f.get("type").and_then(Value::as_str) == Some("press-pull"),
+        _ => false,
+    }
+}
+
+/// The depth at the cursor's `reach`, and the reach it counts from: the first reach taken stands for `depth`, so the
+/// follow carries on from the value as it was and not from the arrow's root.
+pub fn follow_depth(from: Option<f32>, depth: f32, reach: f32) -> (f32, f32) {
+    let from = from.unwrap_or(reach - depth);
+    (from, reach - from)
+}
+
 impl Viewport {
     /// The running extrude's depth field while it still follows the cursor: a new extrude, not one reopened, past
     /// its profile pick, with nothing typed and the taper not taken.
@@ -48,7 +64,7 @@ impl Viewport {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none() && !self.gizmo.held)?;
         let f = tools::feature(self.doc()?, &tool.feature)?;
         let fresh = tools::feature(&tool.before, &tool.feature).is_none();
-        (fresh && kind(f) == Some(Kind::Extrude)).then(|| format!("f:{}:distance", tool.feature))
+        (fresh && follows(f)).then(|| format!("f:{}:distance", tool.feature))
     }
 
     /// A value typed into the field `key` stops the depth following the cursor when it is the extrude's depth.
@@ -65,6 +81,7 @@ impl Viewport {
     /// Back to picking the extrude's profiles lets the next depth follow again, as dim.show starts its fields afresh.
     pub(in crate::viewport) fn set_follow_held(&mut self, held: bool) {
         self.gizmo.held = held;
+        self.gizmo.follow_from = None;
     }
 
     /// gizmoMoveStep at the extrude's arrow, what Up and Down step its depth field by.
@@ -86,14 +103,22 @@ impl Viewport {
         if self.extrude_follow_key().is_none() {
             return;
         }
-        let Some((Kind::Extrude, f, _)) = self.gizmo_target() else { return };
+        let Some((kind, f, _)) = self.gizmo_target() else { return };
         let (pivot, normal) = (self.gizmo.pivot, self.gizmo.normal);
         let Some(wpp) = self.world_per_px(pivot) else { return };
         let screen = |w: Vec3| self.to_screen(w).map(|p| Vec2::new(p.x.as_f32(), p.y.as_f32()));
         let cursor = Vec2::new(position.x.as_f32(), position.y.as_f32());
         let Some(reach) = axis_drag_distance(pivot, normal, self.ray_at(position), cursor, screen, wpp) else { return };
-        if reach.is_finite() {
-            self.gizmo_apply(&followed(&f, reach), cx);
+        if !reach.is_finite() {
+            return;
         }
+        let depth = f.get("distance").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let (from, mut depth) = follow_depth(self.gizmo.follow_from, depth, reach);
+        self.gizmo.follow_from = Some(from);
+        // pressPullTool.ts snaps its moves to the step, each new depth rebuilds the body.
+        if kind == Kind::OffsetFace {
+            depth = super::snap(f64::from(depth), super::feel::move_step(wpp, false)) as f32;
+        }
+        self.gizmo_apply(&followed(&f, depth), cx);
     }
 }

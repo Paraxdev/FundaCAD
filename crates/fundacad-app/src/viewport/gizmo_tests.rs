@@ -413,6 +413,37 @@ fn the_depth_follows_the_cursor_along_the_normal_as_fc1() {
 }
 
 #[test]
+fn the_depth_follows_from_where_the_cursor_took_over_both_ways() {
+    // E seeds 0, the first reach taken (7.25 above the root) stands for it, not a jump to 7.25.
+    assert_eq!(follow::follow_depth(None, 0.0, 7.25), (7.25, 0.0));
+    assert_eq!(follow::follow_depth(Some(7.25), 0.0, 11.5), (7.25, 4.25));
+    assert_eq!(follow::follow_depth(Some(7.25), 4.25, 2.0), (7.25, -5.25), "inward past zero is a cut");
+    // A new frame mid follow (another area picked) carries on from the depth as it was.
+    assert_eq!(follow::follow_depth(None, -5.25, -1.5), (3.75, -5.25));
+    assert_eq!(follow::follow_depth(Some(3.75), -5.25, 6.0), (3.75, 2.25));
+}
+
+#[test]
+fn a_new_extrude_whole_or_by_areas_and_a_press_pull_follow_the_cursor() {
+    let face = json!({"kind": "face", "by": "nearest", "point": [4.5, -2.0, 7.0], "body": "body2"});
+    let cases = [
+        (json!({"type": "extrude", "distance": 0, "operation": "join", "sketch": "s1"}), true),
+        (
+            json!({"type": "extrude", "distance": 0, "sketch": "s1", "regions": [[13.0, 5.0, 0.0], [15.0, 6.0, 0.0]]}),
+            true,
+        ),
+        (json!({"type": "press-pull", "distance": 0, "mode": "auto", "body": "body2", "face": face}), true),
+        (json!({"type": "press-pull", "distance": 0, "body": "body2", "face": [face.clone(), face.clone()]}), true),
+        (json!({"type": "offsetFace", "distance": 2.5, "faces": [face]}), false),
+        (json!({"type": "extrude", "distance": 0, "sketch": "s1", "thin": true}), false),
+        (json!({"type": "press-pull", "distance": "depth", "face": face}), false),
+        (json!({"type": "move", "dx": 3.0}), false),
+    ];
+    let got: Vec<bool> = cases.iter().map(|(f, _)| follow::follows(f)).collect();
+    assert_eq!(got, cases.iter().map(|(_, w)| *w).collect::<Vec<_>>());
+}
+
+#[test]
 fn the_taper_arc_is_fc1s_21_px_sweep_with_its_crest_past_the_far_face() {
     let f = json!({"distance": 10.0});
     let c = taper_at(&f, Vec3::new(0.0, 0.0, 10.0), Vec3::Z, 0.5).unwrap();
