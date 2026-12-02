@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::hover_bg;
-use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
 use crate::viewport::blend_tool::Members;
 
@@ -130,7 +130,7 @@ impl Shell {
             .justify_center()
             .gap(px(6.))
             .p(px(6.))
-            .rounded(px(6.))
+            .rounded(px(R_MD))
             .border_1()
             .border_color(if m.adding { t.accent } else { t.line })
             .when(m.adding, |d| d.text_color(t.accent_hot))

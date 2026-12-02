@@ -220,7 +220,7 @@ impl RenderOnce for Segmented {
             .overflow_hidden()
             .border(px(BORDER))
             .border_color(t.line_strong)
-            .rounded(px(R_6))
+            .rounded(px(R_LG))
             .bg(t.panel)
             .children(segs)
     }

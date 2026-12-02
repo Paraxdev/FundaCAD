@@ -18,7 +18,7 @@ use super::session::{self, Click, Drag, Flush, Grab, Handle, Session, Throttle};
 use crate::i18n;
 use crate::inspector::{Kind, Rule};
 use crate::shell::value_popup::{self, Field, ValuePopup};
-use crate::theme::{ActiveTheme as _, FS_MICRO, FS_SMALL, S_1, S_2, S_4, W_SEMIBOLD};
+use crate::theme::{ActiveTheme as _, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_4, W_SEMIBOLD};
 use crate::tools;
 use crate::ui::{icon_button, solid_card, text};
 use crate::viewport::plugin_view::{Pointer, ViewHook};
@@ -764,7 +764,7 @@ impl ViewHook for Nodes {
                 .left(p.x + px(10.))
                 .top(p.y - px(22.))
                 .px_1()
-                .rounded_sm()
+                .rounded(px(R_SM))
                 .bg(rgba(0x15131cd9))
                 .text_size(px(12.))
                 .text_color(rgb(0xf2f0f7))
@@ -947,7 +947,7 @@ impl Render for Panel {
                     .items_center()
                     .gap(px(S_2))
                     .px(px(S_2))
-                    .rounded_sm()
+                    .rounded(px(R_SM))
                     .when(picked, |d| d.bg(t.accent_tint))
                     .cursor_pointer()
                     .on_click(move |_, _, cx| {
@@ -1022,7 +1022,7 @@ impl Render for Panel {
                 .child(
                     div()
                         .size(px(12.))
-                        .rounded_sm()
+                        .rounded(px(R_SM))
                         .border_1()
                         .border_color(t.control_edge)
                         .when(link_new, |d| d.bg(t.accent)),

@@ -96,7 +96,7 @@ impl RenderOnce for Switch {
 pub fn row_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(S_1_5, S_1);
-    l.radius = R_6;
+    l.radius = R_ROW;
     l.text = FS_12_5;
     l.bg = lerp(Rgb::TRANSPARENT, t.toggle_hover(), s.hot());
     if s.disabled {

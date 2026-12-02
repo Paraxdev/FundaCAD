@@ -77,7 +77,7 @@ impl super::Overlay {
 
 /// `.notice-slot`: the title bar's free middle, `flex: 1; min-width: 0`, the notice centred in it when there is one.
 pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
-    use crate::theme::{FS_SMALL, S_1, S_2, S_3, W_MEDIUM};
+    use crate::theme::{FLOAT_CHIP_RADIUS, FS_SMALL, R_XS, S_1, S_2, S_3, W_MEDIUM};
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let slot = div().flex_1().min_w_0().h_full().flex().items_center().justify_center();
@@ -92,7 +92,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
         .h(px(26.))
         .min_w_0()
         .px(px(S_3))
-        .rounded(px(13.))
+        .rounded(px(FLOAT_CHIP_RADIUS))
         .bg(t.error_tint)
         .border_1()
         .border_color(t.error.alpha(0.38))
@@ -115,7 +115,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 crate::ui::text(t, FS_SMALL)
                     .flex_none()
                     .px(px(S_1 + 2.))
-                    .rounded(px(8.))
+                    .rounded(px(R_XS))
                     .bg(t.error.alpha(0.22))
                     .text_color(t.error)
                     .child(n.count.to_string()),
@@ -137,7 +137,7 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             .h(px(26.))
             .flex()
             .items_center()
-            .rounded(px(13.))
+            .rounded(px(FLOAT_CHIP_RADIUS))
             .text_size(px(12.))
             .font_weight(W_MEDIUM)
             .text_color(t.text)

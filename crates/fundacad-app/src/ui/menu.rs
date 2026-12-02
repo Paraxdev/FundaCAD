@@ -7,7 +7,7 @@ use gpui::*;
 use super::key_chip::parts;
 use super::look::*;
 use super::tokens::*;
-use crate::theme::{ActiveTheme, Rgb, Theme};
+use crate::theme::{ActiveTheme, Rgb, Theme, FLOAT_TILE_RADIUS};
 
 /// `.context-menu { padding: 5px }` under the glass finish.
 pub const MENU_PAD: f32 = 5.;
@@ -144,7 +144,7 @@ impl RenderOnce for Menu {
             .flex_col()
             .occlude()
             .children(self.children)
-            .child(super::frost(R_MD, BORDER));
+            .child(super::frost(FLOAT_TILE_RADIUS, BORDER));
         let card = crate::motion::pop_in(self.id, card);
         match self.at {
             Some(p) => deferred(anchored().position(p).snap_to_window_with_margin(px(S_2)).child(card))

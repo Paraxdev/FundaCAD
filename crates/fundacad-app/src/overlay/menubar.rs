@@ -9,7 +9,7 @@ use super::{handle, MenuItem, MenuRow, Overlay};
 use crate::files;
 use crate::i18n::{t, tr};
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FS_BODY, S_4};
+use crate::theme::{Rgb, Theme, FS_BODY, R_MD, S_4};
 use crate::ui::text;
 
 const TITLES: [&str; 4] = ["menu.file", "menu.edit", "menu.view", "menu.help"];
@@ -177,7 +177,7 @@ pub fn menubar(t: &Theme, cx: &App) -> Div {
             .mx(px(1.))
             .flex()
             .items_center()
-            .rounded(px(4.))
+            .rounded(px(R_MD))
             .child(tr!(label))
             .child(
                 canvas(move |bounds, _, _| PLACED.with(|p| p.borrow_mut()[i] = bounds), |_, _, _, _| {})

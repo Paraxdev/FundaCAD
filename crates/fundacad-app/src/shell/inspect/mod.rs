@@ -15,7 +15,7 @@ use crate::inspect::section::Section;
 use crate::inspect::{bedfit, isolate, Row};
 use crate::motion::{glass_in, pop_in};
 use crate::overlay::{self, Toast};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, text};
 use crate::viewport::inspecting::Card;
 use crate::viewport::Viewport;
@@ -166,7 +166,7 @@ pub(super) fn rows(t: &Theme, rows: &[Row]) -> Div {
 }
 
 pub(super) fn swatch(rgb: u32) -> Div {
-    div().flex_none().size(px(10.)).rounded(px(3.)).bg(Rgb::hex(rgb))
+    div().flex_none().size(px(10.)).rounded(px(R_SM)).bg(Rgb::hex(rgb))
 }
 
 /// A number with a minus and a plus, `on` gets -1 or 1.
@@ -185,7 +185,7 @@ pub(super) fn stepper(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(px(R_MD))
             .bg(t.field_bg)
             .border_1()
             .border_color(t.control_edge)

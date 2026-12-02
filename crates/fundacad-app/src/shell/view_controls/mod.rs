@@ -21,7 +21,7 @@ use super::Shell;
 use crate::commands::{self, register, Group};
 use crate::motion::{self, mix};
 use crate::selection::Filter;
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, R_MD, S_1, S_2, W_SEMIBOLD};
 use crate::ui::{float_group, icon};
 use crate::viewport::inspecting::Card;
 use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
@@ -543,7 +543,7 @@ fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) ->
         .gap(px(S_2))
         .h(px(t.hit(28.)))
         .px(px(S_2))
-        .rounded(px(6.))
+        .rounded(px(R_MD))
         .cursor_pointer()
         .child(icon(glyph, 18., t.text_dim))
         .child(label.to_string());

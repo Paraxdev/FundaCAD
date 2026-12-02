@@ -1017,7 +1017,7 @@ impl Viewport {
                         .left(s.x - origin.x + px(14.))
                         .top(s.y - origin.y + px(10.))
                         .px_1()
-                        .rounded_sm()
+                        .rounded(px(crate::theme::R_SM))
                         .bg(rgb_a(0x15131c, 0.85))
                         .border_1()
                         .border_color(rgb(ACCENT))

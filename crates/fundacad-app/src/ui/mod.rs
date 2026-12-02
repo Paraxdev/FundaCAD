@@ -77,7 +77,7 @@ use std::cell::RefCell;
 use gpui::*;
 
 use crate::motion::{self, mix, Transition};
-use crate::theme::{line_normal, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FLOAT_TILE_RADIUS};
+use crate::theme::{line_normal, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FLOAT_TILE_RADIUS, R_MD};
 use crate::viewport::{Frost, Viewport};
 
 thread_local! {
@@ -222,7 +222,7 @@ pub fn icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.))
+        .rounded(px(R_MD))
         .squircle();
     motion::hover(id, el, move |mut d, m| {
         let base = motion::base_bg(&mut d);
