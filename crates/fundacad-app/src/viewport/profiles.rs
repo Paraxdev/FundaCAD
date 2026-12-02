@@ -11,19 +11,27 @@ use serde_json::Value;
 
 use super::Viewport;
 use crate::selection::{Pick, PickKind};
-use crate::sketch::areas::{self, Area, Shown};
+use crate::sketch::areas::{self, Area, Ink, Shown};
 use crate::sketch::Plane;
 use crate::tools;
 use crate::tools::Target;
 
-/// FC1's overlay.ts CURVE_COLOR, FILL_COLOR and SELECT_COLOR.
+/// FC1's overlay.ts sketchFreeColor, sketchFillColor, constructionColor, projectedColor and projectedStaleColor.
 const LINE: u32 = 0x5b9bff;
 const FILL: u32 = 0x3a7bd5;
-const LIT: u32 = 0xff9d3b;
+const CONSTRUCTION: u32 = 0xffa64d;
+const PROJECTED: u32 = 0xb07fe8;
+const STALE: u32 = 0xd9a24d;
+/// Construction dashes as the open sketch draws them, projected ones as overlay.ts PROJECTED_DASH_PX and _GAP_PX.
+const CONSTRUCTION_DASH: [f32; 2] = [5.0, 4.0];
+const PROJECTED_DASH: [f32; 2] = [14.0, 3.0];
+/// overlay.ts pointMarker: a cross 0.9 mm each way and a 9 px dot.
+const MARK_MM: f64 = 0.9;
+const MARK_DOT: f32 = 9.0;
 
 #[derive(Default)]
 pub struct Profiles {
-    key: Option<(u64, u64, bool, Option<String>, Option<String>)>,
+    key: Option<(u64, u64, Option<String>, Option<String>)>,
     shown: Vec<Shown>,
     /// The area under the cursor, as its sketch and stored point.
     hover: Option<(String, [f64; 3])>,
@@ -58,7 +66,7 @@ impl Viewport {
     }
 
     fn refresh_profiles(&mut self) {
-        let all = self.picking_areas();
+        // As FC1's sketchVisibility, a tool picking areas sees only the shown sketches, consumed ones stay hidden.
         let open = self.sketch.as_ref().map(|e| e.feature.clone());
         // As FC1's forcedSketchId, the sketch a running tool builds from shows though building from it hid it.
         let forced = self
@@ -66,7 +74,7 @@ impl Viewport {
             .as_ref()
             .zip(self.doc())
             .and_then(|(t, d)| tools::feature(d, &t.feature)?.get("sketch")?.as_str().map(String::from));
-        let key = Some((self.changes, self.opened, all, open.clone(), forced.clone()));
+        let key = Some((self.changes, self.opened, open.clone(), forced.clone()));
         if self.profiles.key == key {
             return;
         }
@@ -74,7 +82,7 @@ impl Viewport {
         self.profiles.shown = self
             .doc()
             .map(|d| {
-                let mut shown = areas::shown(d, all, open.as_deref());
+                let mut shown = areas::shown(d, false, open.as_deref());
                 if let Some(f) = forced.filter(|f| !shown.iter().any(|s| s.sketch == *f)) {
                     shown.extend(areas::shown(d, true, open.as_deref()).into_iter().filter(|s| s.sketch == f));
                 }
@@ -164,13 +172,16 @@ impl Viewport {
         self.profiles.shown.iter().flat_map(|s| &s.areas).filter(|a| held.iter().any(|e| names(a, e, own))).collect()
     }
 
-    pub(super) fn paint_profiles(&mut self, window: &mut Window) {
+    pub(super) fn paint_profiles(&mut self, accent: u32, window: &mut Window) {
         self.refresh_profiles();
         if self.profiles.shown.is_empty() {
             return;
         }
-        let stroke = |pts: &[DVec2], plane: &Plane, color: Hsla, window: &mut Window| {
+        let stroke = |pts: &[DVec2], plane: &Plane, color: Hsla, dash: Option<[f32; 2]>, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(1.5));
+            if let Some([on, off]) = dash {
+                b = b.dash_array(&[px(on), px(off)]);
+            }
             for (i, q) in pts.iter().enumerate() {
                 let Some(s) = self.to_screen(plane.to_3d(*q).as_vec3()) else { return };
                 match i {
@@ -213,20 +224,42 @@ impl Viewport {
             for a in &s.areas {
                 let lit = held.iter().any(|h| std::ptr::eq(*h, a)) || chosen.iter().any(|(k, p)| a.holds(k, *p));
                 let hot = self.profiles.hover.as_ref().is_some_and(|(k, p)| a.holds(k, *p));
-                let (hex, alpha) = area_fill(lit, hot);
+                let (hex, alpha) = area_fill(lit, hot, accent);
                 fill(a, rgb_a(hex, alpha), window);
             }
-            for l in &s.lines {
-                stroke(l, &s.plane, rgb_a(LINE, 0.9), window);
+            for (l, ink) in &s.lines {
+                let (hex, dash) = ink_style(*ink);
+                stroke(l, &s.plane, rgb(hex).into(), dash, window);
+            }
+            for (at, ink) in &s.marks {
+                let color: Hsla = rgb(ink_style(*ink).0).into();
+                let (dx, dy) = (DVec2::X * MARK_MM, DVec2::Y * MARK_MM);
+                stroke(&[*at - dx, *at + dx], &s.plane, color, None, window);
+                stroke(&[*at - dy, *at + dy], &s.plane, color, None, window);
+                if let Some(c) = self.to_screen(s.plane.to_3d(*at).as_vec3()) {
+                    let dot = size(px(MARK_DOT), px(MARK_DOT));
+                    window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), color).corner_radii(px(MARK_DOT / 2.)));
+                }
             }
         }
     }
 }
 
-/// FC1's FILL_MAT, FILL_HOVER_MAT and FILL_SELECTED_MAT: every closed area of a shown sketch is shaded.
-fn area_fill(lit: bool, hot: bool) -> (u32, f32) {
+/// The colour and dash overlay.ts curveObjects gives an entity of a finished sketch.
+fn ink_style(ink: Ink) -> (u32, Option<[f32; 2]>) {
+    match ink {
+        Ink::Plain => (LINE, None),
+        Ink::Construction => (CONSTRUCTION, Some(CONSTRUCTION_DASH)),
+        Ink::Projected => (PROJECTED, Some(PROJECTED_DASH)),
+        Ink::Stale => (STALE, Some(PROJECTED_DASH)),
+    }
+}
+
+/// FC1's FILL_MAT, FILL_HOVER_MAT and FILL_SELECTED_MAT: every closed area of a shown sketch is shaded, a chosen one
+/// in the accent as sketchSelectColor.
+fn area_fill(lit: bool, hot: bool, accent: u32) -> (u32, f32) {
     match (lit, hot) {
-        (true, _) => (LIT, 0.34),
+        (true, _) => (accent, 0.34),
         (_, true) => (FILL, 0.34),
         _ => (FILL, 0.18),
     }
