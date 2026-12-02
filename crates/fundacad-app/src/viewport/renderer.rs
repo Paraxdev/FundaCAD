@@ -143,6 +143,7 @@ struct BodyUniforms {
     paint: [f32; 4],
     finish: [f32; 4],
     optics: [f32; 4],
+    scatter: [f32; 4],
 }
 
 /// What one frame shows beyond the scene.
@@ -181,7 +182,7 @@ pub struct Overlay {
     /// The body glow's accent, sRGB.
     pub accent: u32,
     /// Each body's material rows by scene index, [`super::material::gpu`].
-    pub materials: Vec<[[f32; 4]; 3]>,
+    pub materials: Vec<[[f32; 4]; 4]>,
     /// Each body's render flags by scene index, as the Realtime look draws them.
     pub flags: Vec<super::lights::Flags>,
     /// The scene's lights, which the Realtime look adds to its studio light.
@@ -1071,9 +1072,9 @@ impl Renderer {
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
                 let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
-                let [paint, finish, optics] = overlay.materials.get(i).copied().unwrap_or_default();
+                let [paint, finish, optics, scatter] = overlay.materials.get(i).copied().unwrap_or_default();
                 let offset = moved.extend(i as f32).into();
-                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics };
+                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }

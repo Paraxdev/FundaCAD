@@ -119,7 +119,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
 #[test]
 fn only_an_emissive_material_glows() {
     let plain = gpu(None);
-    assert_eq!(plain, [[0.0; 4]; 3]);
+    assert_eq!(plain, [[0.0; 4]; 4]);
     assert!(!glows(&plain));
     let chrome = finish_of(&STARTER[5].to_json()).unwrap();
     assert!(!glows(&gpu(Some(&chrome))), "a mirror reaches a glow's brightness but is not one");
@@ -245,7 +245,9 @@ fn an_old_glass_can_be_turned_off_and_stays_off() {
 
 #[test]
 fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
-    let rows = |worn: f32, t: f32, alpha: f32| [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha]];
+    let rows = |worn: f32, t: f32, alpha: f32| {
+        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0]]
+    };
     assert!(!see_through(&rows(1.0, 0.0, 1.0)));
     assert!(see_through(&rows(1.0, 0.01, 1.0)));
     assert!(see_through(&rows(1.0, 0.8, 1.0)));
@@ -254,4 +256,78 @@ fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
     assert!(!see_through(&rows(0.0, 0.8, 0.99)));
     assert!(!see_through(&rows(0.5, 0.8, 1.0)));
     assert!(see_through(&rows(0.51, 0.8, 1.0)));
+}
+
+fn radius_of(d: &Doc, id: &str) -> Option<Value> {
+    starter_in(d, id).get("subsurfaceRadius").cloned()
+}
+
+#[test]
+fn a_subsurface_channel_is_set_alone_and_the_default_leaves_the_entry() {
+    let mut d = doc();
+    set_subsurface_channel(&mut d, "m-plastic-white", 1, 0.37).unwrap();
+    let mut want = STARTER.iter().find(|p| p.id == "m-plastic-white").unwrap().to_json();
+    want["subsurfaceRadius"] = json!([1, 0.37, 0.1]);
+    assert_eq!(starter_in(&d, "m-plastic-white"), want);
+    set_subsurface_channel(&mut d, "m-plastic-white", 0, 1.6).unwrap();
+    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.1])), "1.6 clamps to 1.0");
+    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.0).unwrap();
+    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])));
+    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.01).unwrap();
+    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])), "0.01 is the floor itself");
+    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.0149).unwrap();
+    assert_eq!(radius_of(&d, "m-plastic-white"), Some(json!([1, 0.37, 0.01])), "rounds to 0.01");
+    set_subsurface_channel(&mut d, "m-plastic-white", 2, 0.1).unwrap();
+    set_subsurface_channel(&mut d, "m-plastic-white", 1, 0.2).unwrap();
+    assert_eq!(radius_of(&d, "m-plastic-white"), None, "back at the default the key goes");
+    assert_eq!(
+        starter_in(&d, "m-plastic-white"),
+        STARTER.iter().find(|p| p.id == "m-plastic-white").unwrap().to_json()
+    );
+}
+
+#[test]
+fn a_channel_keeps_the_others_as_stored_and_a_bad_array_starts_from_the_default() {
+    let mut d = json!({"version": 10, "parameters": {}, "features": [], "materials": [
+        {"id": "m-mine", "name": "Mine", "color": "#c08040", "subsurfaceWeight": 0.6, "subsurfaceRadius": [2.0, 0.5, 0.3]},
+        {"id": "m-bad", "name": "Bad", "color": "#40c080", "subsurfaceRadius": [1, "a", -2]},
+        {"id": "m-short", "name": "Short", "color": "#4080c0", "subsurfaceRadius": [0.5, 0.5]}
+    ]})
+    .as_object()
+    .unwrap()
+    .clone();
+    let before = d.clone();
+    set_subsurface_channel(&mut d, "m-mine", 2, 0.73).unwrap();
+    assert_eq!(radius_of(&d, "m-mine"), Some(json!([2, 0.5, 0.73])));
+    assert_eq!(radius_of(&before, "m-mine"), Some(json!([2.0, 0.5, 0.3])), "the copy is untouched");
+    set_subsurface_channel(&mut d, "m-bad", 0, 0.5).unwrap();
+    assert_eq!(radius_of(&d, "m-bad"), Some(json!([0.5, 0.2, 0.1])));
+    set_subsurface_channel(&mut d, "m-short", 1, 0.64).unwrap();
+    assert_eq!(radius_of(&d, "m-short"), Some(json!([1, 0.64, 0.1])));
+    assert!(set_subsurface_channel(&mut d, "m-nothing", 0, 0.5).is_err());
+    assert!(set_subsurface_channel(&mut d, "m-mine", 3, 0.5).is_err());
+    assert_eq!(radius_of(&d, "m-mine"), Some(json!([2, 0.5, 0.73])), "a refused edit writes nothing");
+}
+
+#[test]
+fn a_second_document_reads_its_own_radius() {
+    let mut first = doc();
+    assign(&mut first, &["b1".into()], Some("m-plastic-white"));
+    set_subsurface_channel(&mut first, "m-plastic-white", 0, 0.42).unwrap();
+    let a = per_body(Some(&first), ["b1"].into_iter());
+    assert_eq!(a[0].as_ref().unwrap().subsurface_radius, [0.42, 0.2, 0.1]);
+    let mut second = doc();
+    assign(&mut second, &["b1".into()], Some("m-plastic-white"));
+    let b = per_body(Some(&second), ["b1"].into_iter());
+    assert_eq!(b[0].as_ref().unwrap().subsurface_radius, SUBSURFACE_RADIUS);
+}
+
+#[test]
+fn the_scatter_row_is_the_radius_over_its_largest_channel() {
+    let with = |r: [f32; 3]| Finish { subsurface_weight: 0.6, subsurface_radius: r, ..starter("m-plastic-white") };
+    assert_eq!(gpu(Some(&with([0.45, 1.0, 0.6])))[3], [0.45, 1.0, 0.6, 0.0]);
+    assert_eq!(gpu(Some(&with([2.0, 0.5, 0.25])))[3], [1.0, 0.25, 0.125, 0.0]);
+    assert_eq!(scatter_tint(&with([0.5, 4.0, 1.5])), [0.125, 1.0, 0.375]);
+    assert_eq!(gpu(Some(&starter("m-plastic-white")))[3], [1.0, 0.2, 0.1, 0.0], "no radius takes the default tint");
+    assert_eq!(gpu(None), [[0.0; 4]; 4]);
 }

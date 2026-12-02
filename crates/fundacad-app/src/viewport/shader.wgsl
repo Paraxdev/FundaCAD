@@ -34,6 +34,8 @@ struct Body {
   finish: vec4<f32>,
   // transmission, ior, subsurface, alpha
   optics: vec4<f32>,
+  // subsurface radius over its largest channel, the tint light takes past the terminator
+  scatter: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

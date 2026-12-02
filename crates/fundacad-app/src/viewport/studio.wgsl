@@ -184,11 +184,12 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
   var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
   if (print || sss > 0.0) {
-    // Plastic carries light a little way under its surface: wrapped diffuse, its colour deepened past the terminator.
+    // Light travels a little way under the surface: wrapped diffuse, tinted past the terminator by the scatter colour.
     let wrap = max(select(0.0, 0.35, print), 0.7 * sss);
     let wk = clamp((dot(n, key) + wrap) / (1.0 + wrap), 0.0, 1.0);
     let wf = clamp((dot(n, fill) + wrap) / (1.0 + wrap), 0.0, 1.0);
-    let carried = diffuse + diffuse * diffuse * 0.5 * (1.0 - wk);
+    let deep = select(diffuse * diffuse, diffuse * body.scatter.rgb, sss > 0.0);
+    let carried = diffuse + deep * 0.5 * (1.0 - wk);
     c += carried / PI * (wk * studio.key.w * mix(1.0, lit, wk) + wf * studio.fill.w);
   } else {
     c += diffuse / PI * (key_in + fill_in);
