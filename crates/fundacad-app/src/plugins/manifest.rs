@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 pub const KINDS: [&str; 4] = ["builtin", "process", "panel", "compute"];
-pub const GRANTS: [&str; 12] = [
+pub const GRANTS: [&str; 13] = [
     "document.read",
     "document.write",
     "document.history",
@@ -20,6 +20,7 @@ pub const GRANTS: [&str; 12] = [
     "input.remap",
     "ui.panel",
     "process.spawn",
+    "secrets",
 ];
 const MAX_TRANSLATIONS: usize = 64;
 
@@ -46,6 +47,10 @@ pub struct Manifest {
     pub shape_generators: Vec<String>,
     pub exporters: Vec<String>,
     pub geometry_wasm: Option<String>,
+    /// The app side component of a package, run by the logic host.
+    pub logic: Option<String>,
+    pub author: Option<String>,
+    pub homepage: Option<String>,
     pub translations: BTreeMap<String, Translation>,
 }
 
@@ -59,7 +64,16 @@ fn segment_ok(s: &str) -> bool {
 /// `Publisher.Name`: it is a directory name, so every segment starts with a letter and `.`, `..` cannot be spelled.
 pub fn id_ok(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
-    (1..=2).contains(&parts.len()) && parts.iter().all(|p| segment_ok(p))
+    (1..=2).contains(&parts.len()) && parts.iter().all(|p| segment_ok(p) && !reserved_device(p))
+}
+
+/// A name Windows takes for a device whatever its extension, `NUL` and `nul.txt` alike.
+pub fn reserved_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
 }
 
 /// Case blind, as an id is a directory and Windows gives `A.B` and `a.b` the same one.
@@ -147,8 +161,10 @@ impl Manifest {
         if !id_ok(&id) {
             return Err(format!("{id:?} is not a plugin id, it reads Publisher.Name"));
         }
-        let kind = text(&v, "kind")?;
-        if !KINDS.contains(&kind.as_str()) {
+        // A package has no kind, every plugin of one runs in the sandbox.
+        let kind =
+            if v.get("kind").is_none() && v.get("format").is_some() { "package".to_owned() } else { text(&v, "kind")? };
+        if kind != "package" && !KINDS.contains(&kind.as_str()) {
             return Err(format!("{kind:?} is not a plugin kind"));
         }
         if !v.get("grants").is_some_and(Value::is_array) {
@@ -190,6 +206,9 @@ impl Manifest {
             shape_generators: strings(&v, "shapeGenerators")?,
             exporters: strings(&v, "exporters")?,
             geometry_wasm: v.get("geometryWasm").and_then(Value::as_str).map(str::to_owned),
+            logic: v.get("logic").and_then(Value::as_str).map(str::to_owned),
+            author: v.pointer("/author/name").and_then(Value::as_str).map(str::to_owned),
+            homepage: v.get("homepage").and_then(Value::as_str).map(str::to_owned),
             translations: translations(v.get("translations")),
             kind,
             id,

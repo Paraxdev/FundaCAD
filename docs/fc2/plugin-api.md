@@ -1,0 +1,193 @@
+# FundaCAD 2 plugin API
+
+How to build a FundaCAD 2 plugin: what goes in a `.fplugin` package, what the manifest says, what the host offers, and how to build, pack, sign and install one. Written for a developer or an AI agent working from this page alone. The design and its reasons are in [plugins-v2.md](plugins-v2.md).
+
+## Status
+
+| Part | State |
+| --- | --- |
+| `.fplugin` read, checks, digest, ed25519 signature | built (`crates/fundacad-app/src/plugins/package.rs`) |
+| Install by File, Open, by dropping on the window, or by starting FundaCAD with the file | built, consent on Preferences, Plugins |
+| Uninstall, switch on and off | built |
+| `geometry.wasm` (feature types, shape generators, exporters) | runs in the engine, world `fundacad:plugin` (`crates/fundacad-geom/wit/plugin.wit`) |
+| `logic.wasm` (commands, panels, tool cards, events) | not built yet. A package that ships one installs, and its row says the host is missing |
+| Declarative UI in `ui/*.json` | not built yet |
+| FundaCAD publisher key | not minted yet, so no package shows "Published by FundaCAD" |
+| Template repo, `cargo xtask pack` | not published yet, the steps below do the same by hand |
+
+Write geometry plugins today. Write logic against this spec, it will not run until the logic host lands.
+
+## Package layout
+
+A `.fplugin` is a zip. Name it `<Id>-<version>.fplugin`, for example `Acme.Knurl-1.0.0.fplugin`.
+
+```
+manifest.json          required
+geometry.wasm          optional, engine side component, world fundacad:plugin
+logic.wasm             optional, app side component, world fundacad:app (host not built yet)
+ui/*.json              optional, declarative forms and panels
+locales/<lang>.json    UI strings, en required when there is UI
+icons/icon.svg         list and consent
+icons/glyph.svg        rail tool and feature glyph, one colour, the host tints it
+assets/                read-only data the plugin reads by name
+README.md, LICENSE     optional docs
+signature.json         optional, see Signing
+```
+
+Rules the installer enforces, any failure refuses the whole file:
+
+| Rule | Limit |
+| --- | --- |
+| File size | 64 MB |
+| Unpacked size | 256 MB, counted from the bytes read, not the sizes the zip declares. An entry that unpacks to another size than it declares is refused. |
+| Entries | 4096 |
+| Entry paths | relative, `/` separated, no `..`, no `.` segment, no empty segment, no `\`, no `:`, no `<>"|?*` or control characters, no segment ending in `.` or a space, no Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an extension), at most 160 bytes and 8 levels, no links, no duplicates compared case blind |
+| `manifest.json` | present, valid, `format` 1, `hostApi` this build offers |
+| `geometryWasm`, `logic` | named file present and starts with the wasm magic `\0asm` |
+| Signature | absent, or valid over the digest |
+| Id | not the id of a plugin compiled into FundaCAD, and not a folder already there without an `installed.json` |
+| Update | an installed id may only be replaced by a package signed with the same key, or unsigned again when it was unsigned, and never by an older version |
+| Install | the unpacked files are hashed again on consent and must still match the digest shown |
+
+## Manifest
+
+`manifest.json`, UTF-8 JSON object.
+
+```json
+{
+  "format": 1,
+  "hostApi": "1.0",
+  "id": "Acme.Knurl",
+  "name": "Knurl",
+  "version": "1.0.0",
+  "summary": "Knurled grip on picked faces.",
+  "author": { "name": "Acme", "url": "https://acme.example" },
+  "homepage": "https://acme.example/knurl",
+  "license": "MIT",
+  "grants": ["document.read", "geometry.build"],
+  "featureTypes": ["knurl"],
+  "geometryWasm": "geometry.wasm",
+  "translations": { "de": { "name": "Rändel", "summary": "Rändelung auf gewählten Flächen." } }
+}
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `format` | yes | Package format, `1`. A higher number is refused. |
+| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.0` now). |
+| `id` | yes | `Publisher.Name`. Each part starts with a letter, holds letters, digits and `-`, at most 31 characters. It is the install folder name, compared case blind. |
+| `name` | yes | One line. |
+| `version` | yes | Semver. |
+| `summary` | no | One short line, shown under the name. |
+| `author` | no | `{ "name", "url" }`, shown as stated by the package. |
+| `homepage`, `license` | no | Shown on the row. |
+| `grants` | yes | List, may be empty. See Grants. Unknown or repeated grant refuses the package. |
+| `hosts` | with `network` | Host names the plugin may reach, `.example.com` covers subdomains. Required with `network`, refused without it. |
+| `featureTypes` | no | Feature type names `geometry.wasm` builds. Each belongs to the first plugin that declares it. |
+| `shapeGenerators`, `exporters` | no | Names `geometry.wasm` provides. |
+| `geometryWasm` | no | Path of the engine component inside the zip. |
+| `logic` | no | Path of the app component inside the zip. |
+| `formerIds` | no | Older ids, for a renamed plugin. |
+| `translations` | no | `{ "<lang>": { "name", "summary" } }`. A bad entry is dropped, not fatal. |
+
+`kind` and `enabledByDefault` belong to FundaCAD 1 manifests and are ignored in a package: installing is switching on.
+
+## Grants
+
+Ask for the fewest. The consent lists each in plain words.
+
+| Grant | Lets the plugin |
+| --- | --- |
+| `document.read` | read the open document, parameters, selection |
+| `document.write` | add, change, remove features, set parameters, import |
+| `document.history` | read the edit history |
+| `geometry.build` | build and measure shapes in the engine |
+| `files.read` | read files the person picks. With `geometryWasm` the engine reads any path a feature names, the consent says so |
+| `files.write` | save files where the person says |
+| `network` | HTTPS to `hosts` only |
+| `network.local` | devices on the local network |
+| `device.input` | read controllers and 3D mice through the host |
+| `process.spawn` | start a program the person picked or confirmed |
+| `secrets` | keep its keys in the system keychain, scoped to its id |
+
+`input.remap` and `ui.panel` are FundaCAD 1 grants: still parsed, never needed in a package.
+
+## Geometry component
+
+`geometry.wasm` is a WebAssembly component for the world in `crates/fundacad-geom/wit/plugin.wit`, built for `wasm32-wasip2`. The engine creates a fresh instance per call, with no WASI files, network or environment. Working examples, each a Rust crate with `wit-bindgen`:
+
+| Plugin | Crate | Shows |
+| --- | --- | --- |
+| Print Toolbox | `plugins/FundaCAD.PrintToolbox/geometry-rs` | 8 feature types on picked faces and bodies |
+| Texture | `plugins/FundaCAD.Texture/geometry-rs` | a feature type and a mesh pass |
+| Screws | `plugins/FundaCAD.Screws/geometry-rs` | a shape generator with a catalogue |
+| Printing | `plugins/FundaCAD.Printing/geometry-rs` | an exporter |
+
+A feature of a type the plugin declares is stored in the document as `{ "type": "<featureType>", ... }` with its own fields. The engine calls the component with the feature, the solids it reads and the parameters, and the component returns the solid. A document whose plugin is missing keeps the feature and reports `unknown feature type`.
+
+## Logic component (host not built yet)
+
+`logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `list`, `grid`, `image`, `progress`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
+
+## Digest
+
+SHA-256 over the lines `<path>\0<hex sha256 of the entry>\n`, one per entry except `signature.json`, sorted by path, hex lowercase. Zip order and timestamps do not change it. The consent shows its first 16 hex digits and `installed.json` keeps all of it.
+
+```sh
+# the same digest in a shell, from an unpacked package folder
+find . -type f ! -name signature.json | sed 's|^\./||' | LC_ALL=C sort | while read -r p; do
+  printf '%s\0%s\n' "$p" "$(sha256sum "$p" | cut -d' ' -f1)"
+done | sha256sum
+```
+
+## Signing
+
+Optional. `signature.json` beside the manifest:
+
+```json
+{ "alg": "ed25519", "publicKey": "<base64 32 bytes>", "signature": "<base64 64 bytes>", "signer": "Acme" }
+```
+
+`signer` is not covered by the signature, so the consent never shows it, only the key's fingerprint. It is kept in `installed.json`, at most 64 characters.
+
+The signature is over the digest's 32 raw bytes. What the person sees:
+
+| Package | Consent says |
+| --- | --- |
+| Signed with FundaCAD's publisher key | Published by FundaCAD |
+| Signed with the key this id was installed with | Signed with the key accepted before, and its fingerprint |
+| Signed with a new key | Signed with a key not seen before, and its fingerprint |
+| Unsigned | Unsigned, in warning colour. It still installs. |
+| Signature does not verify | Refused |
+| Different key than the installed copy | Refused, remove the old one first |
+
+Developers sign their own plugins. FundaCAD's maintainer signs the official ones.
+
+## Build and pack
+
+Until the template repo ships, by hand:
+
+1. Build the geometry component: `cargo build --release --target wasm32-wasip2` in your geometry crate, then copy the `.wasm` to `geometry.wasm`. In this repository `python scripts/build-plugin-wasm.py` does it for the bundled ones.
+2. Lay out the package folder as above, with `manifest.json` at its root.
+3. Zip the folder's contents, not the folder: `cd pkg && zip -r -X ../Acme.Knurl-1.0.0.fplugin .`
+4. Optional, sign: compute the digest, sign its 32 bytes with your ed25519 key, write `signature.json`, and add it to the zip.
+5. Install: open the file in FundaCAD (File, Open), drop it on the window, or start FundaCAD with its path. Preferences, Plugins shows the consent with what it will be able to do, Cancel or Install.
+
+For development, `FUNDACAD_PLUGIN_DIR=<folder holding your unpacked plugin folder>` loads it without packing, as the engine reads that root first. A folder there needs an `installed.json` with `{"consented": {"grants": [...]}}` matching the manifest's grants.
+
+## Where it goes
+
+| Path | What |
+| --- | --- |
+| `<config>/plugins/<Id>/` | the unpacked package, plus `installed.json` (id, version, digest, signer, consented grants and hosts, time, source file name) |
+| `<config>/plugins/.staging-*` | a package read and waiting for consent, deleted on Cancel and at the next start |
+| `<config>/plugins/disabled_ids.json` | ids switched off, read by the engine |
+
+`<config>` is FundaCAD's settings folder (`FUNDA_CONFIG_DIR` overrides it). Remove on the plugin's row deletes its folder. Switching it off keeps it installed.
+
+## Checklist for an agent
+
+1. Pick an id `Publisher.Name` and the fewest grants.
+2. Write the geometry crate against `plugin.wit`, test it with the engine's wasm host as the examples do.
+3. Write `manifest.json` with `format` 1, `hostApi` "1.0", every feature type the component builds, `geometryWasm`.
+4. Pack, then open the file in FundaCAD, accept, and use the feature. No warnings in the log, the row shows no problem line.
