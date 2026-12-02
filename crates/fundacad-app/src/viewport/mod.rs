@@ -1133,7 +1133,7 @@ impl Render for Viewport {
                         && !this.rim_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
-                        && !this.gizmo_press(e.position, cx)
+                        && !this.gizmo_press(e.position, &e.modifiers, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
@@ -1206,6 +1206,7 @@ impl Render for Viewport {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
+                    this.gizmo_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
                 }),

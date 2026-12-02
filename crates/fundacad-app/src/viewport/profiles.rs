@@ -99,12 +99,12 @@ impl Viewport {
             return None;
         }
         let (o, d) = self.ray_at(position);
-        let surface = super::pick::pick(&self.scene, o, d).map(|h| (h.point - o).length());
         let area = self.area_at(position)?;
         let at = area.plane.hit(o, d).map(|q| (area.plane.to_3d(q) - o.as_dvec3()).length())?;
-        let pick = Pick::Area { sketch: area.sketch.clone(), point: area.point };
-        region_beats_surface(at, surface.map(f64::from), self.scene.bounds().map_or(0.0, |(_, r)| 2.0 * r as f64))
-            .then_some(pick)
+        let (pick, size) = (Pick::Area { sketch: area.sketch.clone(), point: area.point }, area_of(area));
+        let surface = self.pick_ray(o, d).map(|h| ((h.point - o).length() as f64, face_area(&self.scene, h)));
+        let model = self.scene.bounds().map_or(0.0, |(_, r)| 2.0 * r as f64);
+        region_beats_surface(at, surface, model, size).then_some(pick)
     }
 
     pub(super) fn hover_area_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -230,10 +230,34 @@ fn area_fill(lit: bool, hot: bool) -> (u32, f32) {
     }
 }
 
-/// FC1's regionBeatsSurface without its same area tie: a body nearer than the sketch plane by more than a hair of the
-/// model's size takes the click.
-fn region_beats_surface(region: f64, surface: Option<f64>, model: f64) -> bool {
-    let Some(surface) = surface.filter(|s| s.is_finite()) else { return true };
+/// The area of `a` with its holes taken out.
+fn area_of(a: &Area) -> f64 {
+    let ring = |r: &[DVec2]| (0..r.len()).map(|i| r[i].perp_dot(r[(i + 1) % r.len()])).sum::<f64>().abs() / 2.0;
+    ring(&a.outline) - a.holes.iter().map(|h| ring(h)).sum::<f64>()
+}
+
+/// The area of the face `hit` lies on, from its body's triangles.
+fn face_area(scene: &super::scene::Scene, hit: super::pick::Hit) -> f64 {
+    let body = &scene.bodies[hit.body];
+    body.indices
+        .chunks_exact(3)
+        .map(|t| [t[0], t[1], t[2]].map(|i| &body.vertices[i as usize]))
+        .filter(|[a, ..]| a.face == hit.face)
+        .map(|[a, b, c]| (b.position() - a.position()).cross(c.position() - a.position()).length() as f64 / 2.0)
+        .sum()
+}
+
+/// FC1's regionBeatsSurface: a body nearer than the sketch plane by more than a hair of the model's size takes the
+/// click, and at a tie so does a face whose area the profile matches within 2%, as a profile tracing a whole face is
+/// that face to the user. `surface` is the body hit's distance and its face's area.
+fn region_beats_surface(region: f64, surface: Option<(f64, f64)>, model: f64, region_area: f64) -> bool {
+    let Some((surface, face)) = surface.filter(|(s, _)| s.is_finite()) else { return true };
     let tol = (model.max(0.0) * 0.002).max(1e-6);
-    surface >= region - tol
+    if surface < region - tol {
+        return false;
+    }
+    if surface > region + tol || !(face > 0.0) {
+        return true;
+    }
+    (region_area - face).abs() > face * 0.02
 }

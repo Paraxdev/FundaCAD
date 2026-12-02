@@ -26,7 +26,7 @@ pub mod sketch;
 pub mod typed;
 
 use glam::{DQuat, DVec3, EulerRot, Vec2, Vec3};
-use gpui::{Context, MouseMoveEvent, Pixels, Point};
+use gpui::{Context, Modifiers, MouseMoveEvent, Pixels, Point};
 use serde_json::{json, Value};
 
 use super::Viewport;
@@ -142,6 +142,20 @@ struct Drag {
     pressed: Option<crate::tools::Doc>,
     /// A ring grabbed nearly edge on, read along its screen tangent.
     edge_on: Option<edge_on::EdgeOn>,
+    /// Where the press was, and whether the pointer has since left it by more than `DRAG_SLOP_PX`.
+    down: Vec2,
+    moved: bool,
+}
+
+/// extrudeTool.ts's 3 px, under which a press on the taper is a click and not a drag.
+const DRAG_SLOP_PX: f32 = 3.0;
+
+/// Whether letting go of the taper finishes the extrude: once it moved or swung the walls, and only with depth to
+/// swing them about.
+fn taper_commits(moved: bool, start: &Value, now: Option<&Value>) -> bool {
+    let depth = now.map_or(num(start, "distance"), |f| num(f, "distance")).abs();
+    let swung = now.is_some_and(|f| num(f, "taper") != num(start, "taper"));
+    depth > 1e-3 && (moved || swung)
 }
 
 /// A cube drag's scale feature: its id, factors and centre at the press, and the bodies' extent before any resize.
@@ -755,8 +769,12 @@ impl Viewport {
         self.gizmo.drag.is_some()
     }
 
-    pub(super) fn gizmo_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn gizmo_press(&mut self, position: Point<Pixels>, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
         let Some((kind, mut f, at)) = self.gizmo_target() else { return false };
+        // As extrudeTool.ts, a modified press goes past the arrow and taper, so Ctrl-click on an area regathers it.
+        if kind == Kind::Extrude && (mods.control || mods.platform || mods.shift) {
+            return false;
+        }
         let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };
         let Some(handle) = self.gizmo_hit(&shapes, at, position) else { return false };
         let turned = match (kind, handle) {
@@ -810,6 +828,8 @@ impl Viewport {
             resize,
             pressed: if kind == Kind::Move { self.doc().cloned() } else { None },
             edge_on: edge_on.map(|(e, _)| e),
+            down: Vec2::new(position.x.as_f32(), position.y.as_f32()),
+            moved: false,
         });
         cx.notify();
         true
@@ -844,6 +864,12 @@ impl Viewport {
         };
         let Some(kind) = kind(&drag.start) else { return false };
         let (handle, at) = (drag.handle, drag.at);
+        let cursor = Vec2::new(e.position.x.as_f32(), e.position.y.as_f32());
+        if !drag.moved && cursor.distance(drag.down) > DRAG_SLOP_PX {
+            if let Some(drag) = &mut self.gizmo.drag {
+                drag.moved = true;
+            }
+        }
         let wpp = self.world_per_px(at).unwrap_or(0.1);
         let fine = e.modifiers.shift;
         let label = Self::step_label(kind, handle, wpp, fine);
@@ -873,7 +899,6 @@ impl Viewport {
             }
             _ => {}
         }
-        let cursor = Vec2::new(e.position.x.as_f32(), e.position.y.as_f32());
         let reading = match self.gizmo.drag.as_ref().and_then(|d| d.edge_on.map(|edge| (edge, d.first))) {
             Some((edge, first)) => edge.degrees(cursor).map(|d| first + d),
             None => self.gizmo_reading(kind, handle, at, e.position),
@@ -1043,7 +1068,11 @@ impl Viewport {
             self.move_released();
         }
         // As extrudeTool.ts, letting go of the depth arrow accepts the depth, and of the taper once it moved.
-        if !stale && kind(&drag.start) == Some(Kind::Extrude) && (drag.handle != Handle::Taper || drag.travel != 0.0) {
+        let commits = drag.handle != Handle::Taper || {
+            let id = drag.start.get("id").and_then(Value::as_str);
+            taper_commits(drag.moved, &drag.start, self.doc().zip(id).and_then(|(d, id)| tools::feature(d, id)))
+        };
+        if !stale && kind(&drag.start) == Some(Kind::Extrude) && commits {
             return self.finish(true, cx);
         }
         cx.notify();

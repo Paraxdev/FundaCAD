@@ -1,7 +1,7 @@
 use glam::DVec2;
 use serde_json::json;
 
-use super::{area_fill, areas, names, region_beats_surface, Area, Plane, FILL, LIT};
+use super::{area_fill, area_of, areas, names, region_beats_surface, Area, Plane, FILL, LIT};
 
 /// A 10 by 6 rectangle at (12, 4) on XY, the area a region point inside it names.
 fn area(sketch: &str) -> Area {
@@ -34,8 +34,24 @@ fn a_shown_area_is_always_shaded_and_lit_when_hovered_or_chosen() {
 
 #[test]
 fn a_profile_takes_the_click_unless_a_body_stands_in_front() {
-    assert!(region_beats_surface(50.0, None, 100.0), "nothing behind");
-    assert!(region_beats_surface(50.0, Some(80.0), 100.0), "the body is behind the sketch");
-    assert!(region_beats_surface(50.0, Some(49.9), 100.0), "a sketch on the face it lies on");
-    assert!(!region_beats_surface(50.0, Some(30.0), 100.0), "the body hides the sketch");
+    assert!(region_beats_surface(50.0, None, 100.0, 60.0), "nothing behind");
+    assert!(region_beats_surface(50.0, Some((80.0, 60.0)), 100.0, 60.0), "the body is behind the sketch");
+    assert!(region_beats_surface(50.0, Some((49.9, 500.0)), 100.0, 60.0), "a sketch on part of the face it lies on");
+    assert!(!region_beats_surface(50.0, Some((30.0, 500.0)), 100.0, 60.0), "the body hides the sketch");
+}
+
+#[test]
+fn a_profile_tracing_its_whole_face_leaves_the_click_to_the_face() {
+    assert!(!region_beats_surface(50.0, Some((50.0, 60.0)), 100.0, 60.0), "same area");
+    assert!(!region_beats_surface(50.0, Some((49.9, 60.0)), 100.0, 61.0), "within 2%");
+    assert!(region_beats_surface(50.0, Some((50.0, 60.0)), 100.0, 50.0), "a smaller profile on the face");
+    assert!(region_beats_surface(50.0, Some((50.0, 0.0)), 100.0, 60.0), "no face area");
+}
+
+#[test]
+fn an_area_counts_its_outline_less_its_holes() {
+    let mut a = area("s1");
+    assert!((area_of(&a) - 60.0).abs() < 1e-9);
+    a.holes.push(vec![DVec2::new(13.0, 5.0), DVec2::new(15.0, 5.0), DVec2::new(15.0, 7.0), DVec2::new(13.0, 7.0)]);
+    assert!((area_of(&a) - 56.0).abs() < 1e-9);
 }

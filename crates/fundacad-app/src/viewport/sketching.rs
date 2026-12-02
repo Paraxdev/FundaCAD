@@ -781,6 +781,11 @@ impl Viewport {
     }
 
     /// Finishes the sketch and extrudes every closed area of it.
+    /// Whether the open sketch closes any area to extrude.
+    pub fn sketch_has_area(&self) -> bool {
+        self.sketch.as_ref().is_some_and(|e| !e.regions().is_empty())
+    }
+
     pub fn sketch_extrude(&mut self, revolve: bool, cx: &mut Context<Self>) {
         let Some(e) = &self.sketch else { return };
         if e.regions().is_empty() {
