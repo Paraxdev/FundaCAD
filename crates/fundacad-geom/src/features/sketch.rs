@@ -286,8 +286,21 @@ fn expand_pattern(
             let step = if full { total / count as f64 } else { total / (count - 1).max(1) as f64 }.to_radians();
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             let srcs = sources(&p.sources);
-            let back = if p.symmetric == Some(true) && !full { 1 - count } else { 1 };
-            for k in (back..count).filter(|&k| k != 0) {
+            // Steps as the app's ring_steps: the other side after, none on a turn already taken.
+            let symmetric = p.symmetric == Some(true) && !full;
+            let deg = step.to_degrees();
+            let mut steps: Vec<i64> = Vec::new();
+            for k in (1..count).chain(if symmetric { 1 - count..0 } else { 0..0 }.rev()) {
+                #[allow(clippy::cast_precision_loss)]
+                let on = |j: i64| {
+                    let d = ((k - j) as f64 * deg).rem_euclid(360.0);
+                    d < 1e-6 || d > 360.0 - 1e-6
+                };
+                if !on(0) && !steps.iter().any(|&j| on(j)) {
+                    steps.push(k);
+                }
+            }
+            for k in steps {
                 for s in &srcs {
                     let id = did(&p.id);
                     #[allow(clippy::cast_precision_loss)]

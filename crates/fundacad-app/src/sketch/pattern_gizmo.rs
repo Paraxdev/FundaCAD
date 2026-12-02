@@ -129,6 +129,12 @@ impl Pending {
             return false;
         }
         self.pat["angle"] = json!(deg);
+        if self.full_turn() {
+            // The toggle is hidden at a full turn, so a kept flag would come back unasked on the next part sweep.
+            if let Some(o) = self.pat.as_object_mut() {
+                o.remove("symmetric");
+            }
+        }
         true
     }
 

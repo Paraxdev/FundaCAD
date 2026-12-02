@@ -261,4 +261,6 @@ fn symmetric_toggles_on_a_row_and_a_part_ring_but_not_a_full_turn() {
     assert!(!c.toggle_symmetric());
     c.set_sweep(90.);
     assert!(c.toggle_symmetric());
+    c.set_sweep(360.);
+    assert!(c.pat.get("symmetric").is_none(), "a full turn drops the flag its menu cannot clear");
 }

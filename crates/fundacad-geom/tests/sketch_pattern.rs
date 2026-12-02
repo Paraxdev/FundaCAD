@@ -236,4 +236,10 @@ fn a_symmetric_pattern_builds_its_copies_on_both_sides() {
     );
     let turned = |k| quarter_turned(one.1, 0.0, -100.0, k);
     assert_close(ring, (3.0 * one.0, union(&[one.1, turned(1), turned(3)])), "ring");
+    let half = extruded(
+        &square,
+        Some(json!([{"type": "patternCircular", "id": "p", "sources": ["r"], "cx": 0, "cy": -100, "count": 3,
+                     "angle": 180, "symmetric": true}])),
+    );
+    assert_close(half, (4.0 * one.0, union(&[one.1, turned(1), turned(2), turned(3)])), "half turn, ends met once");
 }

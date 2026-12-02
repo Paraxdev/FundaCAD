@@ -313,4 +313,6 @@ fn a_symmetric_pattern_repeats_its_copies_on_the_other_side() {
     };
     assert_eq!(xs(ring(90.)), [-10., -7., 7., 10.]);
     assert_eq!(expand(&ring(360.), &src, &none()).len(), 2, "a full turn has no other side");
+    assert_eq!(xs(ring(180.)), [-10., 0., 10.], "a half turn's two ends meet in one copy");
+    assert_eq!(ring_steps(4, 90., true), [1, 2, 3], "every back step of a 270 sweep lands on a forward one");
 }
