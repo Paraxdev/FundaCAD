@@ -1,7 +1,7 @@
 //! Showcase scenes for the path tracer, built from procedural meshes in millimetres, rendered headless at a fixed
 //! size and sample count, with a benchmark line per scene.
 //!
-//! SHOW_OUT=<dir> (D:/fxt-gallery/out-showcase), SHOW_SCENES=product,still,mech,night,sss,chess (all),
+//! SHOW_OUT=<dir> (target/showcase), SHOW_SCENES=product,still,mech,night,sss,chess (all),
 //! SHOW_W, SHOW_H (1920x1080), SHOW_SPP (2048), SHOW_MAX_S (150, a render stops at whichever comes first),
 //! SHOW_PREVIEW=1 renders a quarter size at 32 spp and prints the exposure that would put the mean at mid grey.
 //! SHOW_REST_S (15) pauses the GPU between scenes.
@@ -1061,7 +1061,7 @@ struct Row {
 }
 
 fn main() {
-    let out = std::path::PathBuf::from(env("SHOW_OUT", "D:/fxt-gallery/out-showcase"));
+    let out = std::path::PathBuf::from(env("SHOW_OUT", "target/showcase"));
     std::fs::create_dir_all(&out).unwrap();
     let preview = std::env::var_os("SHOW_PREVIEW").is_some();
     let (mut w, mut h): (u32, u32) = (env("SHOW_W", "1920").parse().unwrap(), env("SHOW_H", "1080").parse().unwrap());
