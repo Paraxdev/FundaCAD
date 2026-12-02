@@ -57,6 +57,9 @@ pub(super) struct Ui {
     /// The pending pattern's popup fields, by the pattern's id.
     pub(super) pattern_fields: Option<(String, Vec<(&'static str, Entity<gpui_kit::component::input::InputState>)>)>,
     pub(super) pattern_subs: Vec<Subscription>,
+    /// The pattern chip whose menu is open, by its field.
+    pub(super) pattern_menu: Option<&'static str>,
+    pub(super) pattern_scrub: Option<super::sketch_pattern_gizmo::Scrub>,
     /// The sketch gizmo's held handle, and the one under the pointer.
     pub(super) gizmo: Option<super::gizmo::sketch::Drag>,
     pub(super) gizmo_hover: Option<super::gizmo::Handle>,
@@ -316,7 +319,10 @@ impl Viewport {
             window.focus(f, cx);
         }
         let m = window.modifiers();
-        if self.project_press(position, cx) || self.sketch_gizmo_press(position, m.control || m.platform, cx) {
+        if self.project_press(position, cx)
+            || self.sketch_gizmo_press(position, m.control || m.platform, cx)
+            || self.pattern_gizmo_press(position, cx)
+        {
             return true;
         }
         let Some(p) = self.sketch_point(position) else { return true };
@@ -726,6 +732,10 @@ impl Viewport {
             cx.notify();
             return true;
         }
+        if self.sketch_ui.pattern_menu.is_some() {
+            return self.pattern_menu_escape(cx);
+        }
+        let Some(e) = &mut self.sketch else { return false };
         if let Some(label) = e.pattern_escape() {
             if let Some(label) = label {
                 self.commit_sketch(label, cx);
@@ -1257,6 +1267,7 @@ impl Viewport {
                 );
             }
         }
+        self.paint_pattern_gizmo(window);
         for (id, live, polys) in self.text_shapes() {
             let color = if live { rgb(PREVIEW).into() } else { rgb(color_of(&id)).into() };
             for pts in polys {

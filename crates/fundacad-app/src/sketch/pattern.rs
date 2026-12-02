@@ -56,6 +56,7 @@ const DIAMETER: FieldDef =
     FieldDef { name: "diameter", label: "field.diameter", icon: Some("diameter"), unit: Unit::Length };
 
 const N: FieldDef = count("count", "sketch.pattern.count", 1.);
+const RING_N: FieldDef = count("count", "sketch.pattern.count", gizmo::MIN_RING);
 const NX: FieldDef = count("countX", "sketch.pattern.countX", 1.);
 const NY: FieldDef = count("countY", "sketch.pattern.countY", 1.);
 const RINGS: FieldDef = count("rings", "sketch.pattern.rings", 0.);
@@ -67,7 +68,7 @@ pub fn fields(kind: &str) -> &'static [FieldDef] {
         "boltCircle" => &[N, DIAMETER],
         "gridHoles" => &[NX, NY, DIAMETER],
         "hexHoles" | "honeycomb" => &[RINGS, DIAMETER],
-        "patternCircular" => &[N, ANGLE],
+        "patternCircular" => &[RING_N, ANGLE],
         _ => &[NX, NY],
     }
 }
@@ -117,6 +118,15 @@ pub fn snap_angle(deg: f64) -> f64 {
 /// patternDrag.ts patternSweepDeg: the turn from the source to the cursor about the centre, kept growing past ±180
 /// from the last reading, snapped to 15° and to a full turn within 8°.
 pub fn sweep(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
+    let v = turn(c, src, p, prev)?;
+    if 360. - v.abs() <= 8. {
+        return Some(360f64.copysign(v));
+    }
+    Some(((v / 15.).round() * 15.).clamp(-360., 360.))
+}
+
+/// The turn from the source to the cursor about the centre, unsnapped, kept growing past ±180 from `prev`.
+pub fn turn(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
     let (s, q) = (src - c, p - c);
     if s.length() <= 1e-6 || q.length() <= 1e-6 {
         return None;
@@ -128,11 +138,7 @@ pub fn sweep(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
     while raw <= -180. {
         raw += 360.;
     }
-    let v = prev.filter(|p| p.is_finite()).map_or(raw, |p| raw + 360. * ((p - raw) / 360.).round()).clamp(-360., 360.);
-    if 360. - v.abs() <= 8. {
-        return Some(360f64.copysign(v));
-    }
-    Some(((v / 15.).round() * 15.).clamp(-360., 360.))
+    Some(prev.filter(|p| p.is_finite()).map_or(raw, |p| raw + 360. * ((p - raw) / 360.).round()).clamp(-360., 360.))
 }
 
 /// Where a shape sits, its centre or anchor, patternFlow's sourcePoint.
@@ -351,6 +357,10 @@ pub struct Pending {
     pub slot: Option<usize>,
     /// The circular pattern's centre dot is being dragged.
     pub centre_drag: bool,
+    /// The gizmo handle being dragged.
+    pub grip: Option<gizmo::Grip>,
+    /// A new count keeps the step between copies, else the copies spread over the same sweep or length.
+    pub keep_step: bool,
 }
 
 impl Pending {
@@ -389,9 +399,13 @@ impl Pending {
         self.pat.get(name).and_then(Value::as_f64)
     }
 
-    /// patternFlow.ts move: the cursor's offset from the centre sizes the spatial value. Within `dot` of a circular
-    /// pattern's centre the cursor reads no sweep, the turn there is only jitter.
-    pub fn follow(&mut self, p: DVec2, source: Option<DVec2>, dot: f64) {
+    /// patternFlow.ts move: the cursor's offset from the centre sizes a hole preset's spatial value. The patterns that
+    /// replicate shapes change only through their gizmo's handles.
+    pub fn follow(&mut self, p: DVec2, source: Option<DVec2>, _dot: f64) {
+        if let Some(g) = self.grip {
+            self.drag(g, p, source);
+            return;
+        }
         if self.centre_drag && self.kind() == "patternCircular" {
             self.pat["cx"] = json!(p.x);
             self.pat["cy"] = json!(p.y);
@@ -411,26 +425,6 @@ impl Pending {
                 pat["spacingY"] = json!(r1(r / 1.5));
             }
             "hexHoles" | "honeycomb" if r > 1. => pat["spacing"] = json!(r1(r / 2.)),
-            "patternRect" if pat["countY"].as_f64() == Some(1.) => {
-                if r > 1. {
-                    pat["spacingX"] = json!(r1(r));
-                    pat["angle"] = json!(snap_angle(d.y.atan2(d.x).to_degrees()));
-                }
-            }
-            "patternRect" => {
-                if d.x.abs() > 1. {
-                    pat["spacingX"] = json!(r1(d.x));
-                }
-                if d.y.abs() > 1. {
-                    pat["spacingY"] = json!(r1(d.y));
-                }
-            }
-            "patternCircular" if r > dot && !self.typed.iter().any(|t| t == "angle") => {
-                if let Some(a) = source.and_then(|s| sweep(self.centre, s, p, self.sweep)) {
-                    self.sweep = Some(a);
-                    pat["angle"] = json!(a);
-                }
-            }
             _ => {}
         }
     }
@@ -505,6 +499,8 @@ impl Editor {
             typed: Vec::new(),
             slot: None,
             centre_drag: false,
+            grip: None,
+            keep_step: kind != "patternCircular",
         });
     }
 
@@ -576,7 +572,7 @@ impl Editor {
 
     /// Ends a centre drag, true when one was in flight.
     pub fn pattern_release(&mut self) -> bool {
-        self.pattern.as_mut().is_some_and(|q| std::mem::take(&mut q.centre_drag))
+        self.pattern.as_mut().is_some_and(|q| std::mem::take(&mut q.centre_drag) | q.grip.take().is_some())
     }
 
     pub fn pattern_follow(&mut self, p: DVec2, dot: f64) {
@@ -637,6 +633,8 @@ impl Editor {
             typed: Vec::new(),
             slot: Some(i),
             centre_drag: false,
+            grip: None,
+            keep_step: kind != "patternCircular",
         });
     }
 
@@ -677,3 +675,6 @@ impl Editor {
 #[cfg(test)]
 #[path = "pattern_tests.rs"]
 mod tests;
+
+#[path = "pattern_gizmo.rs"]
+pub mod gizmo;

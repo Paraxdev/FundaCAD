@@ -2825,7 +2825,7 @@
   "sketch.pattern.edit": "拖动或输入以更改 · 单击确认 · Delete 删除 · Esc",
   "sketch.pattern.editTip": "编辑阵列",
   "sketch.pattern.rings": "环数",
-  "sketch.pattern.sweep": "拖动中心点以移动 · 移动以扫出范围 · 单击确认 · Esc",
+  "sketch.pattern.sweep": "拖动中心点或手柄 · 单击确认 · Esc",
   "sketch.pickPlane": "单击平面或原点平面以在其上绘制草图，按 Esc 取消",
   "sketch.point.notNumber": "不是数字",
   "sketch.point.notNumberText": "“{text}”不是数字",
@@ -4036,5 +4036,15 @@
   "plugins.sandbox.package": "在沙盒中运行，只能做列出的事情。",
   "plugins.needsHost": "其窗口部分需要插件宿主，此版本尚未提供。",
   "plugins.grant.secrets.can": "将其密钥保存在系统钥匙串中",
-  "prefs.mouseKeys.title": "鼠标和按键"
+  "prefs.mouseKeys.title": "鼠标和按键",
+  "sketch.pattern.spread": "均匀分布",
+  "sketch.pattern.keepStep": "保持间距",
+  "sketch.pattern.flip": "反转方向",
+  "sketch.pattern.full": "整圆",
+  "sketch.pattern.half": "半圆",
+  "sketch.pattern.quarter": "四分之一圆",
+  "sketch.pattern.countTip": "滚动、拖动或输入",
+  "sketch.pattern.sweepTip": "角度，拖动手柄",
+  "sketch.pattern.spacing": "间距",
+  "sketch.pattern.sweepTitle": "角度"
 }

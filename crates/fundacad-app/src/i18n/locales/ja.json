@@ -2825,7 +2825,7 @@
   "sketch.pattern.edit": "ドラッグか入力で変更 · クリックで確定 · Delete キーで削除 · Esc",
   "sketch.pattern.editTip": "パターンを編集",
   "sketch.pattern.rings": "リング数",
-  "sketch.pattern.sweep": "中心点をドラッグで移動 · 動かして範囲を広げる · クリックで確定 · Esc",
+  "sketch.pattern.sweep": "中心点やハンドルをドラッグ · クリックで確定 · Esc",
   "sketch.pickPlane": "スケッチする平らな面か原点平面をクリックしてください。Esc でキャンセル",
   "sketch.point.notNumber": "数値ではありません",
   "sketch.point.notNumberText": "「{text}」は数値ではありません",
@@ -4036,5 +4036,15 @@
   "plugins.sandbox.package": "サンドボックスで動作し、リストにあることだけができます。",
   "plugins.needsHost": "ウィンドウ側にはプラグインホストが必要ですが、このビルドにはまだありません。",
   "plugins.grant.secrets.can": "システムのキーチェーンに鍵を保存",
-  "prefs.mouseKeys.title": "マウスとキー"
+  "prefs.mouseKeys.title": "マウスとキー",
+  "sketch.pattern.spread": "均等に配置",
+  "sketch.pattern.keepStep": "間隔を保つ",
+  "sketch.pattern.flip": "向きを反転",
+  "sketch.pattern.full": "全周",
+  "sketch.pattern.half": "半周",
+  "sketch.pattern.quarter": "4分の1周",
+  "sketch.pattern.countTip": "スクロール、ドラッグ、入力",
+  "sketch.pattern.sweepTip": "角度、ハンドルをドラッグ",
+  "sketch.pattern.spacing": "間隔",
+  "sketch.pattern.sweepTitle": "角度"
 }
