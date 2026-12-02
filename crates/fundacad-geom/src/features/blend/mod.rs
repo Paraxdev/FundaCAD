@@ -336,7 +336,13 @@ pub fn fillet(ctx: &mut Ctx, f: &Fillet) -> FResult {
 /// A fillet at the flat end of its profile: the chamfer through the lines the round would touch the faces along.
 fn flat_fillet(ctx: &mut Ctx, f: &Fillet, r: f64, chord: bool, only_picked: bool, draft: bool) -> FResult {
     let sizes = move |s: &Shape, es: &[Shape], size: f64| -> Vec<f64> {
-        es.iter().map(|e| if chord { chord_radius(s, e, size) } else { size }).collect()
+        es.iter()
+            .map(|e| {
+                let dihedral = ops::dihedral_deg(s, e);
+                let radius = if chord { crate::mesh::edges::radius_of_chord(dihedral, size) } else { size };
+                round_setback(dihedral, radius)
+            })
+            .collect()
     };
     let op = move |s: &Shape, es: &[Shape], size: f64| -> Result<Shape, BlendErr> {
         let d = sizes(s, es, size);
@@ -362,6 +368,15 @@ fn flat_fillet(ctx: &mut Ctx, f: &Fillet, r: f64, chord: bool, only_picked: bool
         false,
         None,
     )
+}
+
+/// How far from the edge a round of `radius` meets each face, `dihedral_deg` the angle between the faces' normals:
+/// r tan(theta / 2), the radius itself on a square edge.
+pub fn round_setback(dihedral_deg: Option<f64>, radius: f64) -> f64 {
+    match dihedral_deg {
+        Some(ang) if ang >= crate::mesh::edges::SMOOTH_EDGE_DEG => radius * (ang.min(179.0).to_radians() / 2.0).tan(),
+        _ => radius,
+    }
 }
 
 /// Internal marker for `ConicNotApplicable` between `blend_edges` and the fillet handler.

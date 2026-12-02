@@ -86,3 +86,50 @@ fn the_flat_end_matches_a_chamfer_of_the_same_size() {
     assert!((flat - chamfer).abs() < 1e-3, "{flat} vs {chamfer}");
     assert!((flat - (8000.0 - 8.0 * 20.0)).abs() < 1e-3, "{flat}");
 }
+
+fn prism(corners: &[(f64, f64)], edge: [f64; 3], profile: f64) -> Value {
+    let n = corners.len();
+    let lines: Vec<Value> = (0..n)
+        .map(|i| {
+            let (a, b) = (corners[i], corners[(i + 1) % n]);
+            json!({"type": "line", "id": format!("l{i}"), "x1": a.0, "y1": a.1, "x2": b.0, "y2": b.1})
+        })
+        .collect();
+    json!({"features": [
+        {"id": "s", "type": "sketch", "plane": "XY", "entities": lines},
+        {"id": "e", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"},
+        {"id": "f", "type": "fillet", "radius": 3, "profile": profile, "edges": [
+            {"kind": "edge", "by": "nearest", "point": edge}
+        ]},
+    ]})
+}
+
+fn ring(sides: usize, radius: f64) -> Vec<(f64, f64)> {
+    (0..sides)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / sides as f64;
+            (radius * a.cos(), radius * a.sin())
+        })
+        .collect()
+}
+
+/// The chamfer at -1 removes what the nearly flat conic next to it removes, whatever the angle the faces meet at.
+fn flat_end_is_continuous(name: &str, sides: usize) {
+    let corners = ring(sides, 15.0);
+    let doc = |p: f64| prism(&corners, [15.0, 0.0, 10.0], p);
+    let sharp = volume(&json!({"features": [doc(0.0)["features"][0], doc(0.0)["features"][1]]})).unwrap();
+    let removed = |p: f64| sharp - volume(&doc(p)).unwrap_or_else(|e| panic!("{name} at {p}: {e}"));
+    let (flat, next) = (removed(-1.0), removed(-0.99));
+    assert!(flat > 0.0 && next > 0.0, "{name}: {flat} {next}");
+    assert!((flat - next).abs() < 0.03 * next, "{name}: the chamfer removes {flat}, the profile next to it {next}");
+}
+
+#[test]
+fn the_flat_end_follows_the_round_on_a_120_degree_edge() {
+    flat_end_is_continuous("hexagon", 6);
+}
+
+#[test]
+fn the_flat_end_follows_the_round_on_a_60_degree_edge() {
+    flat_end_is_continuous("triangle", 3);
+}
