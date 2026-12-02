@@ -132,10 +132,12 @@ impl Viewport {
     pub(super) fn regather_area(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some(t) = self.extrude_regions().filter(|_| self.arm().is_none()) else { return false };
         let Some(pick) = self.area_pick(position) else { return false };
+        let held = self.follow_held();
         self.set_arm(Some(t), cx);
         self.pick_target(pick, false, cx);
         if self.holds_targets() {
             self.set_arm(None, cx);
+            self.set_follow_held(held);
         }
         true
     }

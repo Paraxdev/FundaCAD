@@ -169,6 +169,11 @@ impl Viewport {
             return false;
         };
         let through = click_passes_through(ty);
+        // As extrudeTool.ts commit, a followed depth of zero is ignored and the tool stays.
+        let depth = tools::feature(doc, &run.feature).and_then(|f| f.get("distance")).and_then(Value::as_f64);
+        if self.extrude_follow_key().is_some() && depth.is_some_and(|d| d.abs() < 1e-3) {
+            return true;
+        }
         cx.emit(PopupCommit);
         !through
     }

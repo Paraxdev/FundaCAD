@@ -1,0 +1,84 @@
+//! extrudeTool.ts's depth following the cursor: once a profile is picked and before a handle is taken, the depth is
+//! the cursor's reach along the sketch normal, until a value is typed or the taper is grabbed.
+
+use glam::{Vec2, Vec3};
+use gpui::{Context, Pixels, Point};
+use serde_json::{json, Value};
+
+use super::{kind, Kind};
+use crate::tools;
+use crate::viewport::Viewport;
+
+/// manipulator.ts axisDragDistance: where the cursor's ray passes the line `anchor + axis * t`. Looking nearly down
+/// the axis it measures the cursor along the axis's screen projection instead, and with no screen extent at all the
+/// vertical motion drives it, up toward the viewer.
+pub fn axis_drag_distance(
+    anchor: Vec3,
+    axis: Vec3,
+    (o, d): (Vec3, Vec3),
+    cursor: Vec2,
+    screen: impl Fn(Vec3) -> Option<Vec2>,
+    world_per_px: f32,
+) -> Option<f32> {
+    if d.dot(axis).abs() < 0.95 {
+        return super::super::drag::axis_travel(anchor, axis, o, d);
+    }
+    let step = world_per_px * 40.0;
+    let p0 = screen(anchor)?;
+    let along = screen(anchor + axis * step)? - p0;
+    let len = along.length();
+    if len > 6.0 {
+        return Some((cursor - p0).dot(along) / len * (step / len));
+    }
+    let toward = if axis.dot(d) < 0.0 { 1.0 } else { -1.0 };
+    Some((p0.y - cursor.y) * world_per_px * toward)
+}
+
+/// The extrude at the depth `reach`, kept to a thousandth as buildFeature writes it. Its sign is the cut's.
+pub fn followed(f: &Value, reach: f32) -> Value {
+    let mut out = f.clone();
+    out["distance"] = json!((f64::from(reach) * 1000.0).round() / 1000.0 + 0.0);
+    out
+}
+
+impl Viewport {
+    /// The running extrude's depth field while it still follows the cursor: a new extrude, not one reopened, past
+    /// its profile pick, with nothing typed and the taper not taken.
+    pub fn extrude_follow_key(&self) -> Option<String> {
+        let tool = self.tool.as_ref().filter(|t| t.arm.is_none() && !self.gizmo.held)?;
+        let f = tools::feature(self.doc()?, &tool.feature)?;
+        let fresh = tools::feature(&tool.before, &tool.feature).is_none();
+        (fresh && kind(f) == Some(Kind::Extrude)).then(|| format!("f:{}:distance", tool.feature))
+    }
+
+    /// A value typed into the field `key` stops the depth following the cursor when it is the extrude's depth.
+    pub fn field_typed(&mut self, key: &str) {
+        if self.extrude_follow_key().as_deref() == Some(key) {
+            self.gizmo.held = true;
+        }
+    }
+
+    pub(in crate::viewport) fn follow_held(&self) -> bool {
+        self.gizmo.held
+    }
+
+    /// Back to picking the extrude's profiles lets the next depth follow again, as dim.show starts its fields afresh.
+    pub(in crate::viewport) fn set_follow_held(&mut self, held: bool) {
+        self.gizmo.held = held;
+    }
+
+    pub(super) fn extrude_follow(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.extrude_follow_key().is_none() {
+            return;
+        }
+        let Some((Kind::Extrude, f, _)) = self.gizmo_target() else { return };
+        let (pivot, normal) = (self.gizmo.pivot, self.gizmo.normal);
+        let Some(wpp) = self.world_per_px(pivot) else { return };
+        let screen = |w: Vec3| self.to_screen(w).map(|p| Vec2::new(p.x.as_f32(), p.y.as_f32()));
+        let cursor = Vec2::new(position.x.as_f32(), position.y.as_f32());
+        let Some(reach) = axis_drag_distance(pivot, normal, self.ray_at(position), cursor, screen, wpp) else { return };
+        if reach.is_finite() {
+            self.gizmo_apply(&followed(&f, reach), cx);
+        }
+    }
+}

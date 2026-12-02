@@ -119,6 +119,9 @@ impl Viewport {
     }
 
     pub fn set_arm(&mut self, arm: Option<Target>, cx: &mut Context<Self>) {
+        if arm.is_some() {
+            self.set_follow_held(false);
+        }
         self.drop_held(cx);
         self.run_edit(|r, d| r.set_arm(d, arm), cx);
     }

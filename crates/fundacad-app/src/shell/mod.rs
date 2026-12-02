@@ -210,11 +210,20 @@ impl Shell {
         for key in stale {
             self.fields.remove(&key);
         }
+        let following = self.viewport.read(cx).extrude_follow_key();
         for (key, text) in texts {
             let Some(field) = self.fields.get(&key) else { continue };
             let focused = field.input.focus_handle(cx).is_focused(window);
-            if !focused && field.input.read(cx).value() != text {
-                field.input.update(cx, |i, cx| i.set_value(text, window, cx));
+            // As DimInput.updateFromCursor, the depth that follows the cursor shows in its field even while it has
+            // focus, selected so typing replaces it.
+            let live = focused && following.as_deref() == Some(key.as_str());
+            if (!focused || live) && field.input.read(cx).value() != text {
+                field.input.update(cx, |i, cx| {
+                    i.set_value(text, window, cx);
+                    if live {
+                        i.select_all(window, cx);
+                    }
+                });
             }
         }
     }
@@ -249,6 +258,9 @@ impl Shell {
         let events = cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.commit(&owner, window, cx);
+            }
+            if matches!(event, InputEvent::Change) {
+                this.viewport.update(cx, |v, _| v.field_typed(&owner));
             }
         });
         self.fields.insert(key.to_string(), Field { input: input.clone(), _events: events });
