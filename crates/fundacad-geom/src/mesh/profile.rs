@@ -7,9 +7,9 @@ pub const DEFAULT_TOLERANCE: f64 = 0.1;
 /// Relative linear deflection at the wire default.
 pub const DEFAULT_RELATIVE_DEFLECTION: f64 = 0.002;
 
-/// Angular deflection at shipping quality, radians. 0.18 sits just past the
-/// point where a 1 mm fillet stops banding.
-pub const VIEWPORT_ANG_TOL: f64 = 0.18;
+/// Angular deflection at shipping quality, radians. At 0.18 a 4 mm fillet on a
+/// 20 mm cube still read as facets up close.
+pub const VIEWPORT_ANG_TOL: f64 = 0.1;
 
 /// Triangle budget of one displaced face in the viewport, for mesh passes.
 pub const VIEWPORT_DENSITY_CAP: usize = 80_000;
