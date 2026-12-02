@@ -4012,5 +4012,6 @@
   "sketch.pattern.pickedCentre": "{n} 個選択 · クリックで追加 · 中心をクリック · Esc",
   "fillet.profile.chamfer": "面取り",
   "fillet.profile.word.chamfer": "面取り",
-  "tool.fillet.continuity.chipTip": "{level}、クリックで選択"
+  "tool.fillet.continuity.chipTip": "{level}、クリックで選択",
+  "tool.fillet.continuity.flatTip": "面取りには連続性がありません。選ぶにはプロファイルを 0 より上に丸めてください"
 }

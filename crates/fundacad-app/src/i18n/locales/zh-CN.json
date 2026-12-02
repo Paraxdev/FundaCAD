@@ -4012,5 +4012,6 @@
   "sketch.pattern.pickedCentre": "已选 {n} 个 · 单击添加更多 · 单击中心 · Esc",
   "fillet.profile.chamfer": "倒角",
   "fillet.profile.word.chamfer": "倒角",
-  "tool.fillet.continuity.chipTip": "{level}，点击选择"
+  "tool.fillet.continuity.chipTip": "{level}，点击选择",
+  "tool.fillet.continuity.flatTip": "倒角没有连续性，将轮廓调到 0 以上才能选择"
 }

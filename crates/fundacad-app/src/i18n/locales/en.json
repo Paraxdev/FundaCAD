@@ -4012,5 +4012,6 @@
   "sketch.pattern.pickedCentre": "{n} picked · click more to add · click the centre · Esc",
   "fillet.profile.chamfer": "Chamfer",
   "fillet.profile.word.chamfer": "chamfer",
-  "tool.fillet.continuity.chipTip": "{level}, click to pick"
+  "tool.fillet.continuity.chipTip": "{level}, click to pick",
+  "tool.fillet.continuity.flatTip": "A chamfer has no continuity, round the profile above 0 to pick one"
 }

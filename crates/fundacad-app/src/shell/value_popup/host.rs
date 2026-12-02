@@ -100,8 +100,9 @@ impl Shell {
                     let target = target.clone();
                     let _ = shell.update(cx, |s, cx| s.apply_option(target, "continuity", c, cx));
                 });
-                let level = super::continuity_chip::level_of(&f);
-                popup = popup.chip_wrapped("", on, super::continuity_chip::wrap(popup_id, level, set));
+                let (level, flat) = (super::continuity_chip::level_of(&f), super::blend::is_flat(&f));
+                let wrap = super::continuity_chip::wrap(popup_id, level, flat, set);
+                popup = popup.chip_wrapped("", on && !flat, wrap);
                 continue;
             }
             popup = popup.chip(label, on, move |_, cx| {
@@ -195,7 +196,9 @@ impl Shell {
             let set: super::continuity_chip::SetContinuity = Rc::new(move |c, cx| {
                 let _ = vp.update(cx, |v, cx| v.set_edge_option("continuity", c, cx));
             });
-            popup = popup.chip_wrapped("", level != "G1", super::continuity_chip::wrap(id.clone(), level, set));
+            let flat = super::blend::is_flat(&r.feature);
+            let wrap = super::continuity_chip::wrap(id.clone(), level, flat, set);
+            popup = popup.chip_wrapped("", level != "G1" && !flat, wrap);
         }
         Some(popup.problem(r.refusal.map(SharedString::from)))
     }

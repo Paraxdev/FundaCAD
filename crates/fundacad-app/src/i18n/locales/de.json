@@ -4012,5 +4012,6 @@
   "sketch.pattern.pickedCentre": "{n} gewählt · weitere anklicken · dann den Mittelpunkt · Esc",
   "fillet.profile.chamfer": "Fase",
   "fillet.profile.word.chamfer": "Fase",
-  "tool.fillet.continuity.chipTip": "{level}, Klick zum Wählen"
+  "tool.fillet.continuity.chipTip": "{level}, Klick zum Wählen",
+  "tool.fillet.continuity.flatTip": "Eine Fase hat keine Stetigkeit, runden Sie das Profil über 0, um eine zu wählen"
 }

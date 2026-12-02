@@ -4012,5 +4012,6 @@
   "sketch.pattern.pickedCentre": "{n} choisis · cliquez pour en ajouter · cliquez le centre · Échap",
   "fillet.profile.chamfer": "Chanfrein",
   "fillet.profile.word.chamfer": "chanfrein",
-  "tool.fillet.continuity.chipTip": "{level}, cliquez pour choisir"
+  "tool.fillet.continuity.chipTip": "{level}, cliquez pour choisir",
+  "tool.fillet.continuity.flatTip": "Un chanfrein n’a pas de continuité, arrondissez le profil au-dessus de 0 pour en choisir une"
 }

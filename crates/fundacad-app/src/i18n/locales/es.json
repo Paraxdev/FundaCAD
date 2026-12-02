@@ -4012,5 +4012,6 @@
   "sketch.pattern.pickedCentre": "{n} elegidos · haz clic en más · haz clic en el centro · Esc",
   "fillet.profile.chamfer": "Chaflán",
   "fillet.profile.word.chamfer": "chaflán",
-  "tool.fillet.continuity.chipTip": "{level}, haga clic para elegir"
+  "tool.fillet.continuity.chipTip": "{level}, haga clic para elegir",
+  "tool.fillet.continuity.flatTip": "Un chaflán no tiene continuidad, redondee el perfil por encima de 0 para elegir una"
 }

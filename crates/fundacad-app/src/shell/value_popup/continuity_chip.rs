@@ -141,9 +141,15 @@ fn glyph(level: &'static str, size: f32, color: Hsla, t: &Theme) -> impl IntoEle
     .size(px(size))
 }
 
-/// The chip `d` for the popup `id` on a fillet at `level`.
-pub fn wrap(id: SharedString, level: &'static str, set: SetContinuity) -> impl Fn(Stateful<Div>) -> AnyElement {
-    move |d| Chip { d, id: id.clone(), level, set: set.clone() }.into_any_element()
+/// The chip `d` for the popup `id` on a fillet at `level`. On a `flat` profile the build is a chamfer whatever the
+/// level, so the chip is greyed and opens nothing.
+pub fn wrap(
+    id: SharedString,
+    level: &'static str,
+    flat: bool,
+    set: SetContinuity,
+) -> impl Fn(Stateful<Div>) -> AnyElement {
+    move |d| Chip { d, id: id.clone(), level, flat, set: set.clone() }.into_any_element()
 }
 
 #[derive(IntoElement)]
@@ -151,20 +157,26 @@ struct Chip {
     d: Stateful<Div>,
     id: SharedString,
     level: &'static str,
+    flat: bool,
     set: SetContinuity,
 }
 
 impl RenderOnce for Chip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Chip { d, id, level, set } = self;
+        let Chip { d, id, level, flat, set } = self;
         let t = cx.theme().clone();
-        let open = STATE.with_borrow(|s| s.open.as_ref() == Some(&id));
-        let color = match (level != "G1", open) {
-            (true, _) => t.accent_hot,
-            (false, true) => t.text,
-            (false, false) => t.text_dim,
+        let open = !flat && STATE.with_borrow(|s| s.open.as_ref() == Some(&id));
+        let color = match (flat, level != "G1", open) {
+            (true, _, _) => t.text_mute,
+            (_, true, _) => t.accent_hot,
+            (_, false, true) => t.text,
+            (_, false, false) => t.text_dim,
         };
-        let tip: SharedString = tr!("tool.fillet.continuity.chipTip", level = level_tip(level)).into();
+        let tip: SharedString = match flat {
+            true => i18n::t("tool.fillet.continuity.flatTip"),
+            false => tr!("tool.fillet.continuity.chipTip", level = level_tip(level)),
+        }
+        .into();
         let toggle_id = id.clone();
         let d = d
             .pl(px(S_1))
@@ -176,9 +188,13 @@ impl RenderOnce for Chip {
             .child(glyph(level, CHIP_GLYPH_PX, Hsla::from(color), &t))
             .child(level)
             .child(super::corner_caret(color))
+            .when(flat, |d| d.opacity(0.5).cursor_default())
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
+                if flat {
+                    return;
+                }
                 if !close() {
                     STATE.with_borrow_mut(|s| s.open = Some(toggle_id.clone()));
                 }
