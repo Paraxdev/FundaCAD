@@ -83,15 +83,23 @@ impl Persist<'_> {
         let mut fps = Vec::new();
         let mut owners = Map::new();
         let mut face_owners = Map::new();
-        for b in &snap.bodies {
-            let key = match self.modified.get(&b.id) {
+        let keys: Vec<String> = snap
+            .bodies
+            .iter()
+            .map(|b| match self.modified.get(&b.id) {
                 Some((ident, key)) if *ident == b.identity() => key.clone(),
                 _ => blob_key(chain_key, &b.id),
-            };
-            if self.store.put_blob(&key, b.shape()).is_err() {
-                return;
-            }
-            let Some(fp) = fingerprint(b.shape()) else {
+            })
+            .collect();
+        // Each blob is synced to disk on its own, so an import of thousands of parts writes them side by side.
+        let work = crate::par::Shared((self.store, &snap.bodies, &keys));
+        let stored = crate::par::map_indexed(snap.bodies.len(), move |i| {
+            let (store, bodies, keys) = *work.get();
+            store.put_blob(&keys[i], bodies[i].shape()).ok()?;
+            fingerprint(bodies[i].shape())
+        });
+        for ((b, key), fp) in snap.bodies.iter().zip(keys).zip(stored) {
+            let Some(fp) = fp else {
                 return;
             };
             fps.push(fp);

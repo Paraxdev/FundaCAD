@@ -674,6 +674,8 @@ pub struct BuiltBody {
     pub scan: bool,
     /// `Body::identity` of the body this was made from.
     pub identity: (u64, u64),
+    /// The owner of each face in face order, as `owners` reads them, when worked out for this very shape.
+    pub face_owners: Option<Arc<Vec<Option<String>>>>,
 }
 
 pub struct Rebuild {
@@ -1324,9 +1326,19 @@ pub fn rebuild_from(
     let body_ids = ctx.ids.resulting_map();
     let bodies = std::mem::take(&mut ctx.bodies)
         .into_iter()
-        .map(|b| BuiltBody {
+        .map(|b| {
+            let shape = if b.intact { b.shape.clone() } else { kernel::drop_debris(&b.shape) };
+            let face_owners = b
+                .face_owners
+                .as_ref()
+                .filter(|(g, _)| *g == b.generation && kernel::is_equal(&shape, &b.shape))
+                .map(|(_, l)| l.clone());
+            (b, shape, face_owners)
+        })
+        .map(|(b, shape, face_owners)| BuiltBody {
             identity: (b.uid, b.generation),
-            shape: if b.intact { b.shape } else { kernel::drop_debris(&b.shape) },
+            face_owners,
+            shape,
             id: b.id,
             name: b.name,
             owners: b.owners,

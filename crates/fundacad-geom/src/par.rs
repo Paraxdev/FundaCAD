@@ -71,10 +71,13 @@ pub fn flat_map_indexed<R: Send>(n: usize, f: impl Fn(usize) -> Vec<R> + Sync + 
 /// Groups run beside each other, a group's members in order on one thread, and results come back
 /// sorted by index, the order a serial walk gives.
 pub fn map_grouped<R: Send>(groups: &[Vec<usize>], f: impl Fn(usize) -> R + Sync + Send) -> Vec<(usize, R)> {
-    let work = Shared((&f, groups));
-    let mut out: Vec<(usize, R)> = flat_map_indexed(groups.len(), move |g| {
-        let (f, groups) = *work.get();
-        groups[g].iter().map(|&i| (i, f(i))).collect()
+    // The longest group starts first, the placed copies of one part can be most of the wall time.
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    order.sort_by_key(|&g| std::cmp::Reverse(groups[g].len()));
+    let work = Shared((&f, groups, &order));
+    let mut out: Vec<(usize, R)> = flat_map_indexed(groups.len(), move |k| {
+        let (f, groups, order) = *work.get();
+        groups[order[k]].iter().map(|&i| (i, f(i))).collect()
     });
     out.sort_by_key(|(i, _)| *i);
     out

@@ -11,8 +11,16 @@ pub fn pick_save_path(dir: &Path, suggested: &str) -> impl Future<Output = Optio
 
 /// Files to open with one of `exts`, empty when the user backed out.
 pub fn pick_open_paths(exts: &'static [&'static str], multiple: bool) -> impl Future<Output = Vec<String>> + 'static {
+    // The shot harness opens a file without the dialog.
+    #[cfg(feature = "shot")]
+    let scripted = std::env::var("FUNDA_SHOT_OPEN").ok();
+    #[cfg(not(feature = "shot"))]
+    let scripted: Option<String> = None;
     let dialog = rfd::AsyncFileDialog::new().add_filter("Supported files", exts);
     async move {
+        if let Some(path) = scripted {
+            return keep_exts(vec![PathBuf::from(path)], exts);
+        }
         let picked = if multiple {
             dialog.pick_files().await.unwrap_or_default()
         } else {
