@@ -39,13 +39,15 @@ Rules the installer enforces, any failure refuses the whole file:
 | Rule | Limit |
 | --- | --- |
 | File size | 64 MB |
-| Unpacked size | 256 MB |
+| Unpacked size | 256 MB, counted from the bytes read, not the sizes the zip declares. An entry that unpacks to another size than it declares is refused. |
 | Entries | 4096 |
-| Entry paths | relative, `/` separated, no `..`, no `.` segment, no empty segment, no `\`, no `:`, no links, no duplicates |
+| Entry paths | relative, `/` separated, no `..`, no `.` segment, no empty segment, no `\`, no `:`, no `<>"|?*` or control characters, no segment ending in `.` or a space, no Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with or without an extension), at most 160 bytes and 8 levels, no links, no duplicates compared case blind |
 | `manifest.json` | present, valid, `format` 1, `hostApi` this build offers |
 | `geometryWasm`, `logic` | named file present and starts with the wasm magic `\0asm` |
 | Signature | absent, or valid over the digest |
-| Update | an installed id may only be replaced by a package signed with the same key, or unsigned again when it was unsigned |
+| Id | not the id of a plugin compiled into FundaCAD, and not a folder already there without an `installed.json` |
+| Update | an installed id may only be replaced by a package signed with the same key, or unsigned again when it was unsigned, and never by an older version |
+| Install | the unpacked files are hashed again on consent and must still match the digest shown |
 
 ## Manifest
 
@@ -146,13 +148,15 @@ Optional. `signature.json` beside the manifest:
 { "alg": "ed25519", "publicKey": "<base64 32 bytes>", "signature": "<base64 64 bytes>", "signer": "Acme" }
 ```
 
+`signer` is not covered by the signature, so the consent never shows it, only the key's fingerprint. It is kept in `installed.json`, at most 64 characters.
+
 The signature is over the digest's 32 raw bytes. What the person sees:
 
 | Package | Consent says |
 | --- | --- |
 | Signed with FundaCAD's publisher key | Published by FundaCAD |
-| Signed with the key this id was installed with | Signed by `<signer>`, the key accepted before |
-| Signed with a new key | Signed by `<signer>` with a key not seen before, and its fingerprint |
+| Signed with the key this id was installed with | Signed with the key accepted before, and its fingerprint |
+| Signed with a new key | Signed with a key not seen before, and its fingerprint |
 | Unsigned | Unsigned, in warning colour. It still installs. |
 | Signature does not verify | Refused |
 | Different key than the installed copy | Refused, remove the old one first |

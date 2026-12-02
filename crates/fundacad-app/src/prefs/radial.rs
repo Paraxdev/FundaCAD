@@ -25,8 +25,12 @@ pub fn drag() -> Drag {
 }
 
 pub fn set_on(on: bool, cx: &mut App) {
-    settings::write(ON_KEY, &on);
+    write_on(on);
     cx.refresh_windows();
+}
+
+pub fn write_on(on: bool) {
+    settings::write(ON_KEY, &on);
 }
 
 pub fn set_drag(d: Drag, cx: &mut App) {

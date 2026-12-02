@@ -21,6 +21,12 @@ pub fn preset() -> Preset {
     Preset::parse(crate::settings::read::<String>(PRESET_KEY).as_deref())
 }
 
+/// Writes the preset and the radial switch without a window, for the move off the Navigation plugin.
+pub fn keep_behaviour(p: Preset, radial_on: bool) {
+    crate::settings::write(PRESET_KEY, &p.id());
+    radial::write_on(radial_on);
+}
+
 fn set_preset(p: Preset, cx: &mut App) {
     crate::settings::write(PRESET_KEY, &p.id());
     cx.refresh_windows();

@@ -50,6 +50,16 @@ const SEEN_KEY: &str = "pluginsSeen";
 const DISABLED_FILE: &str = "disabled_ids.json";
 const RECORD_FILE: &str = "installed.json";
 const PLUGIN_DIR_ENV: &str = "FUNDACAD_PLUGIN_DIR";
+/// Set once the Navigation plugin's switch was carried over to Preferences, Navigation.
+const NAVIGATION_MOVED_KEY: &str = "navigationMoved";
+const NAVIGATION_ID: &str = "FundaCAD.Navigation";
+
+/// Mouse and keys was the FundaCAD.Navigation plugin, and off it meant the right button preset with no radial menu.
+/// Those who had it off keep that once it is core: the preset and the ring, None when nothing is to write.
+pub fn navigation_moved(disabled: &[String], migrated: bool) -> Option<(navigation::table::Preset, bool)> {
+    (!migrated && disabled.iter().any(|d| manifest::same_id(d, NAVIGATION_ID)))
+        .then_some((navigation::table::Preset::Right, false))
+}
 
 /// A folder plugins are read from. With `records`, a plugin counts only beside the consent record the install wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -439,6 +449,13 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     }
     let found = discover(&roots(), &natives);
     let disabled: Vec<String> = crate::settings::get(cx, DISABLED_KEY).unwrap_or_default();
+    let migrated = crate::settings::get::<bool>(cx, NAVIGATION_MOVED_KEY).unwrap_or(false);
+    if let Some((preset, radial)) = navigation_moved(&disabled, migrated) {
+        navigation::keep_behaviour(preset, radial);
+    }
+    if !migrated {
+        crate::settings::set(cx, NAVIGATION_MOVED_KEY, &true);
+    }
     let seen: Vec<String> = crate::settings::get(cx, SEEN_KEY).unwrap_or_default();
     let (off, seen_now) = settle_disabled(&found, &disabled, &seen);
     if seen_now.len() != seen.len() {
@@ -457,21 +474,32 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     cx.global_mut::<Host>().views = views;
 }
 
-/// Finds the plugins again after an install or an uninstall. The engine sees the change on its own next look.
-pub fn rescan(cx: &mut App) {
+/// Finds the plugins again after an install or an uninstall. The engine sees the change on its own next look. The
+/// switches of plugins not found stay, so one on another root or back later keeps them; only `removed` is forgotten.
+pub fn rescan(cx: &mut App, removed: Option<&str>) {
     let natives: Vec<&str> = NATIVES.iter().map(|n| n.manifest).collect();
     let found = discover(&roots(), &natives);
+    let mut disabled: Vec<String> = cx.default_global::<Host>().off.iter().cloned().collect();
+    let mut seen: Vec<String> = crate::settings::get(cx, SEEN_KEY).unwrap_or_default();
+    if let Some(id) = removed {
+        disabled.retain(|o| !manifest::same_id(o, id));
+        seen.retain(|s| !manifest::same_id(s, id));
+    }
+    let (off, seen) = settle_disabled(&found, &disabled, &seen);
     let host = cx.default_global::<Host>();
-    let ids: BTreeSet<String> = found.iter().map(|f| f.manifest.id.clone()).collect();
-    host.off.retain(|o| ids.iter().any(|i| manifest::same_id(i, o)));
-    host.found = found;
-    let off = host.off.clone();
-    let found = host.found.clone();
+    host.off = off.clone();
+    host.found = found.clone();
     mirror(&off);
     mirror_found(&found);
+    crate::settings::set(cx, SEEN_KEY, &seen);
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
     cx.refresh_windows();
+}
+
+/// The ids compiled in, which no package may take.
+pub fn native_ids() -> Vec<String> {
+    NATIVES.iter().filter_map(|n| Manifest::parse(n.manifest).ok()).map(|m| m.id).collect()
 }
 
 /// The views the plugins draw over the workspace.

@@ -24,8 +24,12 @@ fn manifest(id: &str, version: &str) -> String {
 }
 
 fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    zip_with(files, zip::CompressionMethod::Stored)
+}
+
+fn zip_with(files: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
     let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(method);
     for (name, data) in files {
         w.start_file(*name, opts).unwrap();
         w.write_all(data).unwrap();
@@ -100,7 +104,7 @@ fn install_writes_the_consent_and_the_engine_finds_it_then_uninstall_removes_it(
     let m = manifest("Acme.Knurl", "1.0.0");
     let file =
         write(&dir, "Acme.Knurl-1.0.0.fplugin", &zip_of(&[("manifest.json", m.as_bytes()), ("geometry.wasm", WASM)]));
-    let c = inspect(&file, &root).unwrap();
+    let c = inspect(&file, &root, &[]).unwrap();
     assert_eq!(c.trust, Trust::Unsigned);
     assert!(c.staging.join("geometry.wasm").is_file());
     let roots = [super::super::Root { dir: root.clone(), records: true }];
@@ -119,7 +123,7 @@ fn install_writes_the_consent_and_the_engine_finds_it_then_uninstall_removes_it(
         "u.fplugin",
         &zip_of(&[("manifest.json", manifest("Acme.Knurl", "1.1.0").as_bytes()), ("geometry.wasm", WASM)]),
     );
-    let u = inspect(&file2, &root).unwrap();
+    let u = inspect(&file2, &root, &[]).unwrap();
     assert_eq!(u.replaces.as_deref(), Some("1.0.0"));
     install(&u).unwrap();
     assert_eq!(super::super::discover(&roots, &[])[0].manifest.version, "1.1.0");
@@ -137,16 +141,139 @@ fn a_signature_is_checked_and_a_new_key_cannot_take_over() {
     let m = manifest("Acme.Knurl", "1.0.0");
     let files: [(&str, &[u8]); 2] = [("manifest.json", m.as_bytes()), ("geometry.wasm", WASM)];
     let bad = write(&dir, "bad.fplugin", &signed(&files, 7, true));
-    assert!(inspect(&bad, &root).unwrap_err().contains("signature"));
+    assert!(inspect(&bad, &root, &[]).unwrap_err().contains("signature"));
     let good = write(&dir, "good.fplugin", &signed(&files, 7, false));
-    let c = inspect(&good, &root).unwrap();
-    assert!(matches!(&c.trust, Trust::NewKey { signer, .. } if signer == "Acme"));
+    let c = inspect(&good, &root, &[]).unwrap();
+    assert!(matches!(&c.trust, Trust::NewKey { .. }));
+    assert_eq!(c.signer.as_deref(), Some("Acme"), "kept for the record, never shown");
     install(&c).unwrap();
-    let again = inspect(&good, &root).unwrap();
+    let again = inspect(&good, &root, &[]).unwrap();
     assert!(matches!(&again.trust, Trust::Known { .. }));
     discard(&again);
     let other = write(&dir, "other.fplugin", &signed(&files, 9, false));
-    assert!(inspect(&other, &root).is_err());
+    assert!(inspect(&other, &root, &[]).is_err());
     let unsigned = write(&dir, "plain.fplugin", &zip_of(&files));
-    assert!(inspect(&unsigned, &root).is_err(), "dropping the signature is a change of hands too");
+    assert!(inspect(&unsigned, &root, &[]).is_err(), "dropping the signature is a change of hands too");
+}
+
+/// Rewrites the uncompressed size every header declares, as a zip bomb does.
+fn declare(mut z: Vec<u8>, size: u32) -> Vec<u8> {
+    for (sig, at) in [(b"PK\x03\x04", 22), (b"PK\x01\x02", 24)] {
+        let i = z.windows(4).position(|w| w == sig).unwrap();
+        z[i + at..i + at + 4].copy_from_slice(&size.to_le_bytes());
+    }
+    z
+}
+
+#[test]
+fn the_sizes_a_zip_declares_are_not_trusted() {
+    let big = vec![0u8; 4000];
+    let honest = zip_with(&[("a", &big)], zip::CompressionMethod::Deflated);
+    assert!(read_within(&honest, 8000).is_ok());
+    assert!(read_within(&declare(honest.clone(), 10), 8000).is_err(), "it unpacks past what it declares");
+    assert!(read_within(&honest, 1000).is_err(), "one entry over the limit");
+    let three = zip_of(&[("a", &big[..400]), ("b", &big[..400]), ("c", &big[..400])]);
+    assert!(read_within(&three, 1200).is_ok());
+    assert!(read_within(&three, 1100).is_err(), "the total of what is read counts");
+}
+
+#[test]
+fn names_windows_cannot_hold_or_that_collide_are_refused() {
+    let deep = "a/".repeat(9) + "b";
+    let long = "x".repeat(200);
+    for bad in ["CON", "nul.txt", "a/Com1.wasm", "LPT9", "aux.", "a./b", "a /b", "a?b", "a\u{1}b", &deep, &long] {
+        let z = zip_of(&[(bad, b"1")]);
+        assert!(read_entries(&z).is_err(), "{bad}");
+    }
+    for ok in ["console.wasm", "com10", "lpt", "assets/icon.png", "a.b/c"] {
+        assert!(read_entries(&zip_of(&[(ok, b"1")])).is_ok(), "{ok}");
+    }
+    let twice = zip_of(&[("manifest.json", b"{}"), ("Manifest.JSON", b"{}")]);
+    assert!(read_entries(&twice).unwrap_err().contains("twice"));
+    assert!(!manifest::id_ok("Con.Knurl") && !manifest::id_ok("Acme.LPT1") && !manifest::id_ok("nul"));
+    assert!(manifest::id_ok("Acme.Console"));
+}
+
+fn package(dir: &Path, name: &str, id: &str, version: &str) -> PathBuf {
+    write(dir, name, &zip_of(&[("manifest.json", manifest(id, version).as_bytes()), ("geometry.wasm", WASM)]))
+}
+
+#[test]
+fn a_package_cannot_take_a_core_id_or_a_folder_placed_by_hand() {
+    let dir = temp("takeover");
+    let root = dir.join("plugins");
+    std::fs::create_dir_all(root.join("Acme.Knurl")).unwrap();
+    let file = package(&dir, "k.fplugin", "Acme.Knurl", "1.0.0");
+    assert!(inspect(&file, &root, &[]).is_err(), "a folder without a record");
+    assert!(inspect(&file, &root, &["acme.knurl".to_owned()]).is_err(), "a core id");
+    std::fs::remove_dir_all(root.join("Acme.Knurl")).unwrap();
+    let c = inspect(&file, &root, &[]).unwrap();
+    std::fs::create_dir_all(root.join("acme.knurl")).unwrap();
+    assert!(install(&c).is_err(), "placed by hand after the check");
+    assert!(!c.staging.exists());
+}
+
+#[test]
+fn an_older_version_or_a_signature_on_an_unsigned_install_is_refused() {
+    assert!(older("1.2.0", "1.10"));
+    assert!(older("1.0.0-rc.1", "1.0.0"));
+    assert!(!older("1.0", "1.0.0"));
+    assert!(!older("2.0.0", "1.9.9"));
+    let dir = temp("versions");
+    let root = dir.join("plugins");
+    std::fs::create_dir_all(&root).unwrap();
+    install(&inspect(&package(&dir, "a.fplugin", "Acme.Knurl", "1.2.0"), &root, &[]).unwrap()).unwrap();
+    assert!(inspect(&package(&dir, "b.fplugin", "Acme.Knurl", "1.1.9"), &root, &[]).is_err());
+    discard(&inspect(&package(&dir, "c.fplugin", "Acme.Knurl", "1.2.0"), &root, &[]).unwrap());
+    let m = manifest("Acme.Knurl", "1.3.0");
+    let s = write(&dir, "s.fplugin", &signed(&[("manifest.json", m.as_bytes()), ("geometry.wasm", WASM)], 7, false));
+    assert_eq!(inspect(&s, &root, &[]).unwrap_err(), crate::i18n::t("plugins.refuse.signedOverUnsigned"));
+}
+
+#[test]
+fn install_refuses_staged_files_that_changed_after_the_consent() {
+    let dir = temp("rehash");
+    let root = dir.join("plugins");
+    std::fs::create_dir_all(&root).unwrap();
+    let c = inspect(&package(&dir, "a.fplugin", "Acme.Knurl", "1.0.0"), &root, &[]).unwrap();
+    std::fs::write(c.staging.join("geometry.wasm"), b"\0asm evil").unwrap();
+    assert!(install(&c).is_err());
+    let c = inspect(&package(&dir, "a.fplugin", "Acme.Knurl", "1.0.0"), &root, &[]).unwrap();
+    std::fs::write(c.staging.join("extra.wasm"), WASM).unwrap();
+    assert!(install(&c).is_err());
+    assert!(super::super::discover(&[super::super::Root { dir: root, records: true }], &[]).is_empty());
+}
+
+#[test]
+fn a_long_signer_name_is_refused() {
+    let m = manifest("Acme.Knurl", "1.0.0");
+    let entries: BTreeMap<String, Vec<u8>> =
+        [("manifest.json".to_owned(), m.into_bytes()), ("geometry.wasm".to_owned(), WASM.to_vec())]
+            .into_iter()
+            .collect();
+    let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+    let d = digest(&entries);
+    let b = base64::engine::general_purpose::STANDARD;
+    let sig = |signer: &str| {
+        let mut e = entries.clone();
+        let v = json!({"alg": "ed25519", "publicKey": b.encode(key.verifying_key().to_bytes()),
+                       "signature": b.encode(key.sign(&d).to_bytes()), "signer": signer});
+        e.insert("signature.json".into(), v.to_string().into_bytes());
+        check_signature(&e, &d)
+    };
+    assert!(sig("Acme").is_ok());
+    assert!(sig(&"A".repeat(65)).is_err());
+}
+
+#[test]
+fn sweep_clears_leftovers_and_restores_an_update_cut_short() {
+    let dir = temp("sweep");
+    for f in [".staging-ab", ".previous-Acme.Knurl", ".previous-Acme.Gone", "Acme.Knurl"] {
+        std::fs::create_dir_all(dir.join(f)).unwrap();
+    }
+    sweep(&dir);
+    let mut left: Vec<String> =
+        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["Acme.Gone", "Acme.Knurl"]);
 }

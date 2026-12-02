@@ -27,6 +27,8 @@ pub fn open_at_start(path: PathBuf) {
 #[derive(Default)]
 struct Page {
     candidate: Option<Candidate>,
+    /// A package is being read off the UI thread.
+    checking: bool,
     /// The id whose list of what it uses is open.
     showing: Option<String>,
     /// The ids whose settings are open.
@@ -52,20 +54,45 @@ pub fn install(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Reads a package and shows its consent on Preferences, Plugins. Nothing is installed or run.
+/// Reads a package off the UI thread and shows its consent on Preferences, Plugins. Nothing is installed or run.
 pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
     let Some(root) = super::user_root() else { return };
-    let read = std::fs::create_dir_all(&root).map_err(|e| e.to_string()).and_then(|_| package::inspect(path, &root));
-    match read {
-        Ok(c) => {
-            if let Some(old) = cx.default_global::<Page>().candidate.replace(c) {
-                package::discard(&old);
-            }
-            crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
-        }
-        Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = e))),
+    let page = cx.default_global::<Page>();
+    if page.checking {
+        return;
     }
+    page.checking = true;
+    crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
     cx.refresh_windows();
+    let path = path.to_owned();
+    let natives = super::native_ids();
+    window
+        .spawn(cx, async move |cx| {
+            let read = cx
+                .background_spawn(async move {
+                    std::fs::create_dir_all(&root)
+                        .map_err(|e| e.to_string())
+                        .and_then(|_| package::inspect(&path, &root, &natives))
+                })
+                .await;
+            let shown = cx.update(|_, cx| {
+                let page = cx.default_global::<Page>();
+                page.checking = false;
+                match read {
+                    Ok(c) => {
+                        if let Some(old) = page.candidate.replace(c) {
+                            package::discard(&old);
+                        }
+                    }
+                    Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = e))),
+                }
+                cx.refresh_windows();
+            });
+            if shown.is_err() {
+                log::warn!("the window closed while a plugin package was read");
+            }
+        })
+        .detach();
 }
 
 fn choose_file(window: &mut Window, cx: &mut App) {
@@ -84,7 +111,7 @@ fn accept(cx: &mut App) {
     let name = display_name(&c.manifest);
     match package::install(&c) {
         Ok(_) => {
-            super::rescan(cx);
+            super::rescan(cx, None);
             let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
             overlay::toast(cx, Toast::info(tr!(key, name = name)));
         }
@@ -100,7 +127,7 @@ fn cancel(cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn remove(dir: PathBuf, name: String, window: &mut Window, cx: &mut App) {
+fn remove(dir: PathBuf, id: String, name: String, window: &mut Window, cx: &mut App) {
     let rx = overlay::confirm(
         window,
         cx,
@@ -114,7 +141,7 @@ fn remove(dir: PathBuf, name: String, window: &mut Window, cx: &mut App) {
             }
             let _ = cx.update(|_, cx| match package::uninstall(&dir) {
                 Ok(()) => {
-                    super::rescan(cx);
+                    super::rescan(cx, Some(&id));
                     overlay::toast(cx, Toast::info(tr!("plugins.toast.removed", name = name)));
                 }
                 Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.removeFailed", name = name, detail = e))),
@@ -152,10 +179,8 @@ pub fn describe(m: &Manifest) -> (Vec<String>, Vec<String>) {
 fn trust_line(c: &Candidate) -> (String, bool) {
     match &c.trust {
         Trust::Official => (t("plugins.trust.official"), false),
-        Trust::Known { signer } => (tr!("plugins.trust.known", signer = signer.clone()), false),
-        Trust::NewKey { signer, fingerprint } => {
-            (tr!("plugins.trust.newKey", signer = signer.clone(), key = fingerprint.clone()), true)
-        }
+        Trust::Known { fingerprint } => (tr!("plugins.trust.known", key = fingerprint.clone()), false),
+        Trust::NewKey { fingerprint } => (tr!("plugins.trust.newKey", key = fingerprint.clone()), true),
         Trust::Unsigned => (t("plugins.trust.unsigned"), true),
     }
 }
@@ -257,11 +282,12 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         controls.child(Checkbox::new(rid("on"), on).on_click(move |_, _, cx| super::set_enabled(cx, &flip, !on)));
     if let Some(dir) = removable(f) {
         let name = name.clone();
+        let id = id.clone();
         controls = controls.child(
             Button::new(rid("remove"), t("plugins.remove"))
                 .size(Size::Pref)
                 .variant(Variant::Secondary)
-                .on_click(move |_, w, cx| remove(dir.clone(), name.clone(), w, cx)),
+                .on_click(move |_, w, cx| remove(dir.clone(), id.clone(), name.clone(), w, cx)),
         );
     }
     let head = div()
@@ -280,8 +306,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         )
         .child(controls);
     let origin = if f.native { t("plugins.origin.core") } else { t("plugins.origin.package") };
-    let mut state = vec![tr!("plugins.version", version = m.version.clone()), origin];
-    state.extend(f.engine_part());
+    let state = [tr!("plugins.version", version = m.version.clone()), origin];
     let uses_label = if showing { t("plugins.uses.hide") } else { t("plugins.uses.show") };
     let flip = id.clone();
     let toggle_uses = Button::new(rid("uses"), uses_label).variant(Variant::Link).on_click(move |_, _, cx| {
@@ -305,13 +330,16 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         .child(head)
         .child(state)
         .children(f.problem.clone().map(|p| text(t_, FS_MICRO).text_color(t_.warn).child(p)))
-        .when(showing, |d| d.child(uses(t_, m, t("plugins.itCan"), f.native)))
+        .when(showing, |d| {
+            d.child(uses(t_, m, t("plugins.itCan"), f.native).children(f.engine_part().map(|p| caption(t_, p))))
+        })
         .children(settings)
         .into_any_element()
 }
 
 pub fn pending(cx: &mut App) -> bool {
-    cx.default_global::<Page>().candidate.is_some()
+    let page = cx.default_global::<Page>();
+    page.candidate.is_some() || page.checking
 }
 
 /// The installed plugins, core first, or the line saying there are none.
@@ -336,8 +364,16 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
         .size(Size::Pref)
         .variant(Variant::Secondary)
         .on_click(|_, w, cx| choose_file(w, cx));
-    let Some(c) = cx.default_global::<Page>().candidate.clone() else {
-        return div().flex().child(pick).into_any_element();
+    let page = cx.default_global::<Page>();
+    let checking = page.checking;
+    let Some(c) = page.candidate.clone() else {
+        return div()
+            .flex()
+            .items_center()
+            .gap(px(S_3))
+            .child(pick)
+            .when(checking, |d| d.child(caption(t_, t("plugins.checking"))))
+            .into_any_element();
     };
     let m = &c.manifest;
     let name = display_name(m);

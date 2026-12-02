@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::manifest::{self, Manifest};
+use crate::i18n::{t, tr};
 
 pub const EXT: &str = "fplugin";
 pub const FORMAT: u64 = 1;
@@ -22,20 +23,24 @@ pub const HOST_API: (u64, u64) = (1, 0);
 const MAX_FILE: u64 = 64 << 20;
 const MAX_UNPACKED: u64 = 256 << 20;
 const MAX_ENTRIES: usize = 4096;
+const MAX_PATH: usize = 160;
+const MAX_DEPTH: usize = 8;
+const MAX_SIGNER: usize = 64;
 const SIGNATURE: &str = "signature.json";
 const RECORD: &str = "installed.json";
+const PREVIOUS: &str = ".previous-";
 /// FundaCAD's publisher keys, base64 ed25519. Empty until the maintainer mints one.
 const OFFICIAL_KEYS: &[&str] = &[];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Trust {
     Official,
-    /// Signed by the key this id was installed with before.
+    /// Signed by the key this id was installed with before. The signer name is not covered by the signature, so only
+    /// the key's fingerprint is shown.
     Known {
-        signer: String,
+        fingerprint: String,
     },
     NewKey {
-        signer: String,
         fingerprint: String,
     },
     Unsigned,
@@ -49,6 +54,8 @@ pub struct Candidate {
     pub digest: String,
     pub trust: Trust,
     pub key: Option<String>,
+    /// The name signature.json claims, kept in the record only.
+    pub signer: Option<String>,
     pub file_name: String,
     pub size: u64,
     /// The version installed now, when this replaces it.
@@ -77,21 +84,42 @@ pub fn short_digest(d: &str) -> String {
     d.as_bytes().chunks(4).take(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join(" ")
 }
 
+fn segment_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && !s.ends_with(['.', ' '])
+        && !s.contains(['<', '>', '"', '|', '?', '*'])
+        && !s.chars().any(char::is_control)
+        && !manifest::reserved_device(s)
+}
+
+/// A relative path every OS can write as is.
 fn name_ok(name: &str) -> bool {
     !name.is_empty()
+        && name.len() <= MAX_PATH
+        && name.split('/').count() <= MAX_DEPTH
         && !name.starts_with('/')
         && !name.contains(['\\', ':', '\0'])
-        && name.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+        && name.split('/').all(segment_ok)
 }
 
 /// Every file entry by its path, refusing what FundaCAD 1's extractor refused.
 pub fn read_entries(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    read_within(bytes, MAX_UNPACKED)
+}
+
+/// The sizes a zip declares are not trusted: what is read counts against `max`, and an entry that unpacks to another
+/// size than it declares is refused.
+fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let too_big = || format!("it unpacks to more than {} MB", max >> 20);
     let mut zip =
         zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("not a plugin package: {e}"))?;
     if zip.len() > MAX_ENTRIES {
         return Err(format!("it holds more than {MAX_ENTRIES} files"));
     }
     let mut out = BTreeMap::new();
+    let mut folded = std::collections::BTreeSet::new();
     let mut total = 0u64;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
@@ -105,15 +133,25 @@ pub fn read_entries(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
         if !name_ok(&name) {
             return Err(format!("{name:?} is not a safe path"));
         }
-        total += f.size();
-        if total > MAX_UNPACKED {
-            return Err("it unpacks to more than 256 MB".into());
-        }
-        let mut buf = Vec::with_capacity(f.size().min(MAX_UNPACKED) as usize);
-        (&mut f).take(MAX_UNPACKED + 1).read_to_end(&mut buf).map_err(|e| format!("{name}: {e}"))?;
-        if out.insert(name.clone(), buf).is_some() {
+        if !folded.insert(name.to_lowercase()) {
             return Err(format!("{name} is in it twice"));
         }
+        let declared = f.size();
+        let left = max - total;
+        if declared > left {
+            return Err(too_big());
+        }
+        let mut buf = Vec::with_capacity(declared as usize);
+        (&mut f).take(left + 1).read_to_end(&mut buf).map_err(|e| format!("{name}: {e}"))?;
+        let got = buf.len() as u64;
+        if got > left {
+            return Err(too_big());
+        }
+        if got != declared {
+            return Err(format!("{name} is not the size the package says"));
+        }
+        total += got;
+        out.insert(name, buf);
     }
     Ok(out)
 }
@@ -173,8 +211,11 @@ pub fn check_signature(
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).map_err(|e| e.to_string())?;
     vk.verify_strict(digest, &ed25519_dalek::Signature::from_bytes(&sig))
         .map_err(|_| "its signature does not match, the file was changed after signing".to_owned())?;
-    let signer = v.get("signer").and_then(Value::as_str).unwrap_or_default().to_owned();
-    Ok(Some((key, signer)))
+    let signer = v.get("signer").and_then(Value::as_str).unwrap_or_default();
+    if signer.chars().count() > MAX_SIGNER || signer.chars().any(char::is_control) {
+        return Err(format!("{SIGNATURE} has a signer name that is too long"));
+    }
+    Ok(Some((key, signer.to_owned())))
 }
 
 /// The first 16 hex digits of the key's SHA-256, grouped.
@@ -206,8 +247,31 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Reads `file` and unpacks it into a staging folder of `root`. Nothing is installed or run.
-pub fn inspect(file: &Path, root: &Path) -> Result<Candidate, String> {
+/// The numeric parts of `major.minor.patch`, then whether it is a release, so `1.0.0-rc` sorts under `1.0.0`.
+fn version_key(v: &str) -> (Vec<u64>, bool) {
+    let core = v.split('+').next().unwrap_or_default();
+    let (nums, pre) = match core.split_once('-') {
+        Some((n, _)) => (n, true),
+        None => (core, false),
+    };
+    let mut parts: Vec<u64> = nums
+        .split('.')
+        .map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
+        .collect();
+    while parts.last() == Some(&0) {
+        parts.pop();
+    }
+    (parts, !pre)
+}
+
+/// Whether `new` is an older version than `old`.
+pub fn older(new: &str, old: &str) -> bool {
+    version_key(new) < version_key(old)
+}
+
+/// Reads `file` and unpacks it into a staging folder of `root`. Nothing is installed or run. `natives` are the ids
+/// compiled in, which a package can never take.
+pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate, String> {
     let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
     if size > MAX_FILE {
         return Err("the file is larger than 64 MB".into());
@@ -215,19 +279,36 @@ pub fn inspect(file: &Path, root: &Path) -> Result<Candidate, String> {
     let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
     let entries = read_entries(&bytes)?;
     let manifest = check_manifest(&entries)?;
+    if natives.iter().any(|n| manifest::same_id(n, &manifest.id)) {
+        return Err(tr!("plugins.refuse.core", id = manifest.id.clone()));
+    }
     let d = digest(&entries);
     let signed = check_signature(&entries, &d)?;
-    let before = installed_dir(root, &manifest.id).and_then(|dir| record(&dir));
+    let before = match installed_dir(root, &manifest.id) {
+        Some(dir) => Some(record(&dir).ok_or_else(|| tr!("plugins.refuse.byHand", id = manifest.id.clone()))?),
+        None => None,
+    };
     let before_key = before.as_ref().and_then(|r| r.pointer("/signer/key")).and_then(Value::as_str);
     let key = signed.as_ref().map(|(k, _)| k.clone());
-    if before.is_some() && before_key != key.as_deref() {
-        return Err("it is signed by another key than the installed copy, remove that first".into());
+    if before.is_some() {
+        match (before_key, key.as_deref()) {
+            (None, Some(_)) => return Err(t("plugins.refuse.signedOverUnsigned")),
+            (Some(_), None) => return Err(t("plugins.refuse.unsignedOverSigned")),
+            (Some(a), Some(b)) if a != b => return Err(t("plugins.refuse.otherKey")),
+            _ => {}
+        }
     }
-    let trust = match signed {
-        None => Trust::Unsigned,
-        Some((k, _)) if OFFICIAL_KEYS.contains(&k.as_str()) => Trust::Official,
-        Some((_, signer)) if before_key.is_some() => Trust::Known { signer },
-        Some((k, signer)) => Trust::NewKey { signer, fingerprint: fingerprint(&k) },
+    let replaces = before.as_ref().and_then(|r| r.get("version")).and_then(Value::as_str).map(str::to_owned);
+    if let Some(old) = &replaces {
+        if older(&manifest.version, old) {
+            return Err(tr!("plugins.refuse.older", version = manifest.version.clone(), installed = old.clone()));
+        }
+    }
+    let (trust, signer) = match signed {
+        None => (Trust::Unsigned, None),
+        Some((k, s)) if OFFICIAL_KEYS.contains(&k.as_str()) => (Trust::Official, Some(s)),
+        Some((k, s)) if before_key.is_some() => (Trust::Known { fingerprint: fingerprint(&k) }, Some(s)),
+        Some((k, s)) => (Trust::NewKey { fingerprint: fingerprint(&k) }, Some(s)),
     };
     let staging = root.join(staging_name());
     let unpack = || -> Result<(), String> {
@@ -245,13 +326,14 @@ pub fn inspect(file: &Path, root: &Path) -> Result<Candidate, String> {
         return Err(e);
     }
     Ok(Candidate {
-        replaces: before.as_ref().and_then(|r| r.get("version")).and_then(Value::as_str).map(str::to_owned),
+        replaces,
         manifest,
         root: root.to_owned(),
         staging,
         digest: hex(&d),
         trust,
         key,
+        signer,
         file_name: file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         size,
     })
@@ -262,19 +344,51 @@ pub fn discard(c: &Candidate) {
     let _ = std::fs::remove_dir_all(&c.staging);
 }
 
-/// Writes the consent record into the staging folder and renames it into place. What was installed before stays
-/// untouched until the new copy is in.
+/// Every file under `dir` by its path with `/`, refusing links.
+fn read_tree(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).map_err(|e| e.to_string())? {
+            let e = e.map_err(|e| e.to_string())?;
+            let ty = e.file_type().map_err(|e| e.to_string())?;
+            let path = e.path();
+            if ty.is_symlink() {
+                return Err(format!("{} is a link", path.display()));
+            }
+            if ty.is_dir() {
+                todo.push(path);
+                continue;
+            }
+            let rel = path.strip_prefix(dir).map_err(|e| e.to_string())?;
+            let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            out.insert(name, std::fs::read(&path).map_err(|e| e.to_string())?);
+        }
+    }
+    Ok(out)
+}
+
+/// Checks the staged files are still the ones consented to, writes the consent record into the staging folder and
+/// renames it into place. What was installed before stays untouched until the new copy is in.
 pub fn install(c: &Candidate) -> Result<PathBuf, String> {
     let m = &c.manifest;
+    if read_tree(&c.staging).map(|t| hex(&digest(&t))).as_deref() != Ok(c.digest.as_str()) {
+        discard(c);
+        return Err(t("plugins.refuse.changed"));
+    }
+    let old = installed_dir(&c.root, &m.id);
+    if old.as_ref().is_some_and(|d| !d.join(RECORD).is_file()) {
+        discard(c);
+        return Err(tr!("plugins.refuse.byHand", id = m.id.clone()));
+    }
     let rec = json!({
         "id": m.id,
         "version": m.version,
         "format": FORMAT,
         "digest": c.digest,
         "signer": c.key.as_ref().map(|k| json!({"key": k, "name": match &c.trust {
-            Trust::Known { signer } | Trust::NewKey { signer, .. } => signer.clone(),
-            Trust::Official => "FundaCAD".into(),
-            Trust::Unsigned => String::new(),
+            Trust::Official => "FundaCAD".to_owned(),
+            _ => c.signer.clone().unwrap_or_default(),
         }})),
         "official": c.trust == Trust::Official,
         "consented": {"grants": m.grants, "hosts": m.hosts},
@@ -284,8 +398,7 @@ pub fn install(c: &Candidate) -> Result<PathBuf, String> {
     let text = serde_json::to_string_pretty(&rec).map_err(|e| e.to_string())?;
     std::fs::write(c.staging.join(RECORD), text).map_err(|e| e.to_string())?;
     let to = c.root.join(&m.id);
-    let old = installed_dir(&c.root, &m.id);
-    let previous = c.root.join(format!(".previous-{}", m.id));
+    let previous = c.root.join(format!("{PREVIOUS}{}", m.id));
     if let Some(old) = &old {
         let _ = std::fs::remove_dir_all(&previous);
         std::fs::rename(old, &previous).map_err(|e| format!("{}: {e}", old.display()))?;
@@ -314,12 +427,20 @@ pub fn is_package(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(EXT))
 }
 
-/// Leftover staging folders from a run that quit before the consent was answered.
+/// Leftovers of a run that quit before the consent was answered or in the middle of an update.
 pub fn sweep(root: &Path) {
     let Ok(rd) = std::fs::read_dir(root) else { return };
     for e in rd.filter_map(|e| e.ok()) {
-        if e.file_name().to_string_lossy().starts_with(".staging-") {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with(".staging-") {
             let _ = std::fs::remove_dir_all(e.path());
+        } else if let Some(id) = name.strip_prefix(PREVIOUS) {
+            // Quit between the two renames of an update: the old copy is the only one.
+            if installed_dir(root, id).is_none() && manifest::id_ok(id) {
+                let _ = std::fs::rename(e.path(), root.join(id));
+            } else {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
         }
     }
 }

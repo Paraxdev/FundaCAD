@@ -112,6 +112,17 @@ fn off_by_default_switches_off_once_and_the_choice_then_holds() {
     assert_eq!(seen, ["A.Pad"]);
     let (off, _) = settle_disabled(&found, &[], &seen);
     assert!(off.is_empty(), "switched on by the person, it stays on");
+    let (off, _) = settle_disabled(&[], &["B.Gone".to_owned()], &[]);
+    assert!(off.contains("B.Gone"), "a switch of a plugin not found now is kept");
+}
+
+#[test]
+fn those_who_had_navigation_off_keep_the_right_button_and_no_ring_once() {
+    use super::navigation::table::Preset;
+    let off = vec!["FundaCAD.Navigation".to_owned()];
+    assert_eq!(super::navigation_moved(&off, false), Some((Preset::Right, false)));
+    assert_eq!(super::navigation_moved(&off, true), None);
+    assert_eq!(super::navigation_moved(&[], false), None);
 }
 
 #[test]

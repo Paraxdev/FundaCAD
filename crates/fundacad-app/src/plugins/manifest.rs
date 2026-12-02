@@ -64,7 +64,16 @@ fn segment_ok(s: &str) -> bool {
 /// `Publisher.Name`: it is a directory name, so every segment starts with a letter and `.`, `..` cannot be spelled.
 pub fn id_ok(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
-    (1..=2).contains(&parts.len()) && parts.iter().all(|p| segment_ok(p))
+    (1..=2).contains(&parts.len()) && parts.iter().all(|p| segment_ok(p) && !reserved_device(p))
+}
+
+/// A name Windows takes for a device whatever its extension, `NUL` and `nul.txt` alike.
+pub fn reserved_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
 }
 
 /// Case blind, as an id is a directory and Windows gives `A.B` and `a.b` the same one.
