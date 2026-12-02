@@ -5,7 +5,9 @@
 use glam::Vec3;
 use gpui_wgpu::wgpu;
 
+use super::lights::Light;
 use super::scene::Vertex;
+use super::studio_lamps;
 use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP};
 
 const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -32,12 +34,21 @@ struct Bake {
     floor: [f32; 4],
 }
 
+/// What the frame adds to the room's light: the lights, the background and which bodies cast.
+pub struct Scene<'a> {
+    pub lights: &'a [Light],
+    pub background: [f32; 4],
+    /// Bit i set when body i casts shadows.
+    pub casters: u64,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Baked {
     scene_revision: u64,
     key: [u32; 3],
     shadows: bool,
     floor: bool,
+    casters: u64,
 }
 
 pub struct StudioGpu {
@@ -361,6 +372,7 @@ impl StudioGpu {
         scene_revision: u64,
         casters: &[Caster<'_>],
         bloom_threshold: f32,
+        scene: &Scene<'_>,
     ) {
         if look.shadows && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -372,11 +384,19 @@ impl StudioGpu {
         }
         let mut u = studio_look::uniforms(look, bounds);
         u.catcher[2] = bloom_threshold;
+        u.back = scene.background;
+        (u.lamp_count[0], u.lamps) = studio_lamps::pack(scene.lights);
         if self.written != Some(u) {
             queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
             self.written = Some(u);
         }
-        let baked = Baked { scene_revision, key: look.key.map(f32::to_bits), shadows: look.shadows, floor: look.floor };
+        let baked = Baked {
+            scene_revision,
+            key: look.key.map(f32::to_bits),
+            shadows: look.shadows,
+            floor: look.floor,
+            casters: scene.casters,
+        };
         if self.baked == Some(baked) {
             return;
         }

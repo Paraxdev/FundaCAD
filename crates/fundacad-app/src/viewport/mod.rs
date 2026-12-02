@@ -65,6 +65,7 @@ mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+pub mod studio_lamps;
 pub mod studio_look;
 mod thickness;
 pub mod thumbnail;
@@ -739,6 +740,8 @@ impl Viewport {
             stress: self.stress_draw(),
             accent,
             materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
+            flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
+            lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
     }
 

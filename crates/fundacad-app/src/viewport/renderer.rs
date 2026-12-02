@@ -168,6 +168,22 @@ pub struct Overlay {
     pub accent: u32,
     /// Each body's material rows by scene index, [`super::material::gpu`].
     pub materials: Vec<[[f32; 4]; 3]>,
+    /// Each body's render flags by scene index, as the Realtime look draws them.
+    pub flags: Vec<super::lights::Flags>,
+    /// The scene's lights, which the Realtime look adds to its studio light.
+    pub lights: Vec<super::lights::Light>,
+}
+
+impl Overlay {
+    /// Whether body `i` is left out of the main pass, as the Realtime look has it when not visible to the camera.
+    fn unseen(&self, i: usize) -> bool {
+        self.flags.get(i).is_some_and(|f| !f.camera)
+    }
+
+    /// Bit i set when body i casts shadows.
+    fn caster_bits(&self, count: usize) -> u64 {
+        (0..count.min(64)).filter(|&i| self.flags.get(i).is_none_or(|f| f.cast_shadow)).fold(0, |m, i| m | 1 << i)
+    }
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -956,14 +972,26 @@ impl Renderer {
             let casters: Vec<_> = self
                 .bodies
                 .iter()
-                .map(|b| super::shadow::Caster { vertices: &b.vertices, indices: &b.indices, count: b.index_count })
+                .enumerate()
+                .filter(|(i, _)| overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
+                .map(|(_, b)| super::shadow::Caster {
+                    vertices: &b.vertices,
+                    indices: &b.indices,
+                    count: b.index_count,
+                })
                 .collect();
             let targets = super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES };
             let studio = self.studio.get_or_insert_with(|| {
                 super::shadow::StudioGpu::new(&self.device, &self.layout, &self.body_layout, targets)
             });
             let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
-            studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold);
+            let [r, g, b] = self.background;
+            let extras = super::shadow::Scene {
+                lights: &overlay.lights,
+                background: look::linear(u32::from_be_bytes([0, r, g, b]), 1.0),
+                casters: overlay.caster_bits(self.bodies.len()),
+            };
+            studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
         }
         let bloom_scene = match (glow, &self.studio) {
             (Some((b, device, css)), Some(studio)) => {
@@ -1003,7 +1031,13 @@ impl Renderer {
                 };
                 let cap = body_cap(overlay.clip, stretched(gpu.bounds, moved));
                 capped[i] = cap[3] > 0.0;
-                let selected = [gpu.whole[0], gpu.whole[1], 0.0, 0.0];
+                let flags = overlay.flags.get(i).copied().unwrap_or_default();
+                let selected = [
+                    gpu.whole[0],
+                    gpu.whole[1],
+                    f32::from(u8::from(!flags.receive_shadow)),
+                    f32::from(u8::from(flags.holdout)),
+                ];
                 let whole = gpu.whole[0] + (gpu.whole[1] - gpu.whole[0]) * overlay.selection_fade;
                 let hovered = overlay.hover.iter().flatten().filter(|h| h.0 == i && h.1 == WHOLE).map(|h| h.3);
                 let lit = highlight::intensity(whole, hovered.fold(0.0, f32::max));
@@ -1146,7 +1180,7 @@ impl Renderer {
             let glass = studio.map(|s| s.glass());
             for i in opaque.chain(f.order.iter().copied().filter(|&i| clear(i))) {
                 let body = &self.bodies[i];
-                if body.index_count == 0 {
+                if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) {
                     continue;
                 }
                 let pipeline = match glass {
@@ -1163,7 +1197,7 @@ impl Renderer {
             }
             if f.glowing.contains(&true) {
                 pass.set_pipeline(&self.glow_pipeline);
-                for &i in f.order.iter().filter(|&&i| f.glowing[i]) {
+                for &i in f.order.iter().filter(|&&i| f.glowing[i] && !(studio.is_some() && overlay.unseen(i))) {
                     let body = &self.bodies[i];
                     pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                     pass.set_vertex_buffer(0, body.vertices.slice(..));
@@ -1214,7 +1248,10 @@ impl Renderer {
         if overlay.look.wire() || overlay.edges {
             pass.set_pipeline(&self.line_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            for body in self.bodies.iter().filter(|b| b.edge_count > 0) {
+            let hide_unseen = self.studio.is_some() && overlay.look.studio.is_some() && !over_trace;
+            for (_, body) in
+                self.bodies.iter().enumerate().filter(|(i, b)| b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)))
+            {
                 pass.set_vertex_buffer(0, body.edges.slice(..));
                 pass.draw(0..6, 0..body.edge_count);
             }

@@ -194,6 +194,11 @@ pub struct StudioUniforms {
     pub params: [f32; 4],
     /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY, z the bloom's threshold.
     pub catcher: [f32; 4],
+    /// The background in linear light, what a holdout body shows.
+    pub back: [f32; 4],
+    /// x the number of lamps, [`super::studio_lamps::pack`].
+    pub lamp_count: [f32; 4],
+    pub lamps: super::studio_lamps::Packed,
 }
 
 /// Everything the studio pipelines read, for the model box `lo` to `hi`.
@@ -214,5 +219,8 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
         floor: [f.centre[0], f.centre[1], f.z, f.extent * 0.5],
         params: [f32::from(u8::from(look.shadows)), texel, CONTACT_BLUR_TEXELS / CONTACT_MAP as f32, f.reach()],
         catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, 0.0],
+        back: [0.0; 4],
+        lamp_count: [0.0; 4],
+        lamps: [[0.0; 4]; super::studio_lamps::MAX * 3],
     }
 }
