@@ -43,7 +43,7 @@ use crate::i18n::{self, t, tr, Label};
 use crate::motion::{hover_bg, mix, Transition};
 use crate::shell::modal::button;
 use crate::theme::{
-    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_MD, R_PILL, R_SM, S_0,
+    Mode, Rgb, Theme, FLOAT_GAP, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, FS_TITLE, R_LG, R_PILL, R_SM, S_0,
     S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
 use crate::ui::{icon, icon_button, solid_card, text};
@@ -588,7 +588,7 @@ fn field(t: &Theme) -> Div {
         .gap(px(S_2))
         .h(px(28.))
         .px(px(S_3))
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
         .squircle()
         .bg(t.field_bg)
         .border_1()
@@ -783,7 +783,7 @@ fn nav_row(t: &Theme, id: impl Into<ElementId>, glyph: &str, label: String, acti
         .gap(px(S_2))
         .h(px(28.))
         .px(px(S_3))
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
         .squircle()
         .min_w_0()
         .cursor_pointer()
@@ -1007,7 +1007,7 @@ fn doc_card(
                     .child(
                         icon_button(t, ("home-doc-versions", i), "versions", 26., 14., t.text)
                             .bg(t.float_bg_solid)
-                            .rounded(px(R_MD))
+                            .rounded(px(R_LG))
                             .tooltip(|window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(i18n::t("home.card.versions"))
                                     .build(window, cx)

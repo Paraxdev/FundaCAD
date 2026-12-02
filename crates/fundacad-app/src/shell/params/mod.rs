@@ -342,7 +342,7 @@ impl ParamsPanel {
                     .h(px(FIELD_H - 6.))
                     .flex()
                     .items_center()
-                    .rounded(px(R_MD - 1.))
+                    .rounded(px(R_MD - 2.))
                     .text_color(if on { t.text } else { t.text_dim })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.unit = unit;

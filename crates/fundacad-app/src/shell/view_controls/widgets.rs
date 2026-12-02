@@ -5,7 +5,7 @@ use gpui::*;
 
 use crate::motion::{self, glass_in, hover_bg, mix, Transition};
 use crate::theme::{
-    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_1, S_2, S_3, W_MEDIUM,
+    Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_3, W_MEDIUM,
     W_SEMIBOLD,
 };
 use crate::ui::{icon, solid_card, text};
@@ -160,7 +160,7 @@ pub fn tab(t: &Theme, id: &'static str, label: &'static str, on: bool) -> Statef
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(R_SM))
+        .rounded(px(R_MD - 2.))
         .cursor_pointer()
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
         .text_color(if on { t.accent_hot } else { t.text_dim })

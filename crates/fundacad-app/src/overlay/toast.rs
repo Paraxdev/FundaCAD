@@ -213,7 +213,7 @@ fn toast_card(
     action: Option<ToastAction>,
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::theme::{FS_BODY, R_MD, S_2, S_3, S_4};
+    use crate::theme::{FS_BODY, R_LG, R_MD, S_2, S_3, S_4};
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let id = item.id;
@@ -232,7 +232,7 @@ fn toast_card(
         .max_w(px(560.))
         .py(px(S_3))
         .px(px(S_4))
-        .rounded(px(R_MD))
+        .rounded(px(R_LG))
         .bg(bg)
         .border_1()
         .border_color(border)

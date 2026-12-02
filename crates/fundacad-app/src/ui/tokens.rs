@@ -76,9 +76,9 @@ pub const CARD_HEAD_PAD_L: f32 = 14.;
 pub const RAIL_ICON: f32 = 22.;
 
 /// `.rail-pill`, `.opt-row`, `.float-toggle`, `.pref-seg` corners.
-pub const R_ROW: f32 = 8.;
+pub const R_ROW: f32 = 12.;
 /// `.pref-card`.
-pub const R_CARD: f32 = 12.;
+pub const R_CARD: f32 = 20.;
 
 /// `.icon-btn`, `.float-card-close`, `.float-card-more` and the `.float-toggle` sizes.
 pub const ICON_BTN: f32 = 40.;

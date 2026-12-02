@@ -37,9 +37,9 @@ pub enum Size {
     Pref,
 }
 
-/// The _glass.scss finish on `.btn`: a chip-radius squircle with a top sheen.
+/// The _glass.scss finish on `.btn`: a squircle with a top sheen.
 fn glass_box(t: &Theme, l: &mut Look) {
-    l.radius = FLOAT_CHIP_RADIUS;
+    l.radius = R_LG;
     l.squircle = true;
     let mut sheen = css_shadow(0., 1., 0., 0., t.wash(0.08));
     sheen.inset = true;
@@ -50,7 +50,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     let hot = s.hot();
     let mut l = Look::new(t);
     l.edge_w = BORDER;
-    l.radius = R_SM;
+    l.radius = R_LG;
     l.text = FS_12;
     l.weight = W_500;
     l.pad = Pad::yx(S_3, S_4);
@@ -85,7 +85,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
             l.shadow = vec![sheen, css_shadow(0., 8., 22., -10., t.accent_glow())];
         }
         Variant::Ghost | Variant::Accent => {
-            l.radius = FLOAT_CHIP_RADIUS;
+            l.radius = R_LG;
             l.squircle = true;
             let (bg, edge) = if v == Variant::Ghost {
                 (Rgb::TRANSPARENT, t.float_line())

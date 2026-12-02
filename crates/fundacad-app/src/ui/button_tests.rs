@@ -8,11 +8,11 @@ use std::prelude::v1::test;
 fn button_states_use_the_tokens() {
     let t = theme(NOIR_ID);
     let rest = look(&t, Variant::Secondary, Size::Default, Status::REST);
-    assert_eq!((rest.radius, rest.pad, rest.text, rest.edge_w), (FLOAT_CHIP_RADIUS, Pad::yx(S_3, S_4), FS_12, BORDER));
+    assert_eq!((rest.radius, rest.pad, rest.text, rest.edge_w), (R_LG, Pad::yx(S_3, S_4), FS_12, BORDER));
     assert_eq!((rest.bg, rest.edge), (t.kbd_bg(), t.kbd_line()));
     let hover = look(&t, Variant::Secondary, Size::Default, Status::HOVER);
     assert_eq!((hover.bg, hover.edge), (t.kbd_line(), t.accent_mix(0.45)));
-    assert_eq!(look(&t, Variant::Plain, Size::Default, Status::REST).radius, R_SM);
+    assert_eq!(look(&t, Variant::Plain, Size::Default, Status::REST).radius, R_LG);
     let p = look(&t, Variant::Primary, Size::Default, Status::HOVER);
     assert_eq!((p.bg, p.fg, p.weight), (t.accent_hot, t.on_accent, W_600));
     assert_eq!(look(&t, Variant::Primary, Size::Default, Status::DISABLED).opacity, DISABLED);

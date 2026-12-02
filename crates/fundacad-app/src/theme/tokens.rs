@@ -40,13 +40,13 @@ pub fn line_normal_mono(fs: f32) -> Pixels {
 }
 
 #[allow(dead_code)]
-pub const R_XS: f32 = 4.;
+pub const R_XS: f32 = 6.;
 #[allow(dead_code)]
-pub const R_SM: f32 = 6.;
+pub const R_SM: f32 = 8.;
 #[allow(dead_code)]
-pub const R_MD: f32 = 8.;
+pub const R_MD: f32 = 12.;
 #[allow(dead_code)]
-pub const R_LG: f32 = 10.;
+pub const R_LG: f32 = 16.;
 #[allow(dead_code)]
 pub const R_PILL: f32 = 999.;
 
@@ -67,11 +67,11 @@ pub const S_7: f32 = 36.;
 
 /// The squircle values of --float-radius and friends, as the fork's GPUI draws squircle corners.
 #[allow(dead_code)]
-pub const FLOAT_RADIUS: f32 = 26.;
+pub const FLOAT_RADIUS: f32 = 28.;
 #[allow(dead_code)]
-pub const FLOAT_TILE_RADIUS: f32 = 17.;
+pub const FLOAT_TILE_RADIUS: f32 = 19.;
 #[allow(dead_code)]
-pub const FLOAT_CHIP_RADIUS: f32 = 12.;
+pub const FLOAT_CHIP_RADIUS: f32 = 14.;
 #[allow(dead_code)]
 pub const FLOAT_GAP: f32 = 12.;
 #[allow(dead_code)]

@@ -31,10 +31,10 @@ pub const PREF_NUMBER_W: f32 = 96.;
 /// `.param-value .dim-unit`, `padding: 2px 5px`.
 pub const UNIT_PAD: (f32, f32) = (2., 5.);
 
-/// The _glass.scss finish on `.sm-input` and `.sm-select`: a chip-radius squircle on a faint wash, focus in a
+/// The _glass.scss finish on `.sm-input` and `.sm-select`: a squircle on a faint wash, focus in a
 /// 60% accent edge and a 14% ring.
 pub fn glass_input(t: &Theme, l: &mut Look, s: Status) {
-    l.radius = FLOAT_CHIP_RADIUS;
+    l.radius = R_LG;
     l.squircle = true;
     l.bg = t.toggle_hover();
     l.edge = lerp(t.kbd_line(), t.edge_hover(), s.hot());
@@ -48,7 +48,7 @@ pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     let mut l = Look::new(t);
     l.bg = t.panel_2;
     l.edge_w = BORDER;
-    l.radius = R_SM;
+    l.radius = R_MD;
     l.pad = Pad::yx(S_2, S_3);
     l.text = match kind {
         Kind::Text => FS_11,

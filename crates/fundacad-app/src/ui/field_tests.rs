@@ -18,7 +18,7 @@ fn field_states_use_the_tokens() {
     assert_eq!(look(&t, Kind::Text, Check::Fine, Status::DISABLED).opacity, DISABLED_SELECT);
     assert_eq!(look(&t, Kind::Pref, Check::Fine, Status::REST).h, Some(PREF_CONTROL));
     let text = look(&t, Kind::Text, Check::Fine, Status::FOCUS);
-    assert_eq!((text.radius, text.bg, text.edge), (FLOAT_CHIP_RADIUS, t.toggle_hover(), t.accent_mix(0.6)));
+    assert_eq!((text.radius, text.bg, text.edge), (R_LG, t.toggle_hover(), t.accent_mix(0.6)));
     assert_eq!(unit_look(&t, false, Status::HOVER).edge, t.accent);
     assert_eq!(unit_look(&t, true, Status::HOVER).bg, Rgb::TRANSPARENT);
 }

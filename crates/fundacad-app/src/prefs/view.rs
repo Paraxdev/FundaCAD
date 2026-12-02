@@ -827,7 +827,7 @@ pub(crate) fn chip(
         .px(px(S_3))
         .flex()
         .items_center()
-        .rounded(px(R_SM))
+        .rounded(px(R_LG))
         .border_1()
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
         .when(!on, |d| d.cursor_pointer())
