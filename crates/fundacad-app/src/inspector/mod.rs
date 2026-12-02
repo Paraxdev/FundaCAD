@@ -179,20 +179,22 @@ fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField)
     let (value, expr, target) = match (binding(doc, id, &n.key), cur) {
         (Some((name, d)), _) => {
             let expr = d.get("expr").and_then(Value::as_str).unwrap_or_default();
-            let value = d.get("value").and_then(Value::as_f64);
+            let value = d.get("value").and_then(Value::as_f64).map(|v| fields::shown_value(ty, &n.key, v));
             if is_plain_number(expr) {
                 (value, None, Some(Target::Def(name.clone())))
             } else {
                 (value, Some(expr.to_string()), None)
             }
         }
-        (None, Some(Value::Number(v))) => (v.as_f64().map(|v| v * scale), None, Some(own)),
+        (None, Some(Value::Number(v))) => {
+            (v.as_f64().map(|v| fields::shown_value(ty, &n.key, v * scale)), None, Some(own))
+        }
         // A field holding a parameter's name, as files from before the table were written.
         (None, Some(Value::String(name))) => {
             let v = doc.get("parameters").and_then(|p| p.get(name)).and_then(Value::as_f64);
-            (Some(v.unwrap_or(0.) * scale), Some(name.clone()), None)
+            (Some(fields::shown_value(ty, &n.key, v.unwrap_or(0.) * scale)), Some(name.clone()), None)
         }
-        (None, _) => (fields::absent_value(ty, &n.key), None, Some(own)),
+        (None, _) => (fields::absent_value(ty, &n.key).map(|v| fields::shown_value(ty, &n.key, v)), None, Some(own)),
     };
     NumRow { rule: fields::value_rule(ty, &n.key), field: n.key, label, kind: n.kind, value, expr, target }
 }
@@ -259,6 +261,17 @@ pub fn set_option(doc: &mut Map<String, Value>, id: &str, field: &str, value: &V
     Ok(())
 }
 
+/// The shift of the feature field the parameter `name` drives, so a bound row takes what it shows.
+fn def_shift(doc: &Map<String, Value>, name: &str) -> f64 {
+    let t = doc.get("paramDefs").and_then(|d| d.get(name)).and_then(|d| d.get("target"));
+    let s = |k: &str| t.and_then(|t| t.get(k)).and_then(Value::as_str);
+    if s("kind") != Some("feature") {
+        return 0.;
+    }
+    let (Some(id), Some(field)) = (s("feature"), s("field")) else { return 0. };
+    features(doc).into_iter().find(|f| id_of(f) == id).map_or(0., |f| fields::shown_shift(type_of(f), field))
+}
+
 /// FundaCAD 1's draftTool limit, past it the faces fold over.
 const MAX_DRAFT_DEG: f64 = 60.0;
 /// pressPullTool.ts MAX_PP_TAPER, just under the engine's 89 degree fold.
@@ -268,6 +281,10 @@ pub const MAX_PP_TAPER: f64 = 88.0;
 /// and left out again when it is the value an absent field means.
 pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> Result<(), String> {
     let Target::Field { feature, key } = target else {
+        let value = match target {
+            Target::Def(name) => value - def_shift(doc, name),
+            _ => value,
+        };
         crate::document::apply(doc, target, value)?;
         crate::sketch::solve::resolve_sketches(doc);
         return Ok(());
@@ -281,7 +298,10 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     if !num_fields(&ty, f, &params).iter().any(|n| &n.key == key) {
         return Err(format!("{key} is no number of {feature}"));
     }
-    let mut v = fields::coerce(key, value);
+    let mut v = fields::coerce(key, value - fields::shown_shift(&ty, key));
+    if ty == "fillet" && key == "profile" {
+        v = (v.clamp(-1., 0.) * 100.).round() / 100.;
+    }
     if ty == "draft" && key == "angle" {
         v = v.clamp(-MAX_DRAFT_DEG, MAX_DRAFT_DEG);
     }

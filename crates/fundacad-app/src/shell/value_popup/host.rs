@@ -94,6 +94,17 @@ impl Shell {
                 popup = popup.chip_wrapped("", on, super::profile_chip::wrap(popup_id, super::blend::profile(&f), set));
                 continue;
             }
+            if chip == ChipSpec::Continuity {
+                let (target, popup_id) = (id.clone(), SharedString::from(format!("tool:{id}")));
+                let set: super::continuity_chip::SetContinuity = Rc::new(move |c, cx| {
+                    let target = target.clone();
+                    let _ = shell.update(cx, |s, cx| s.apply_option(target, "continuity", c, cx));
+                });
+                let (level, flat) = (super::continuity_chip::level_of(&f), super::blend::is_flat(&f));
+                let wrap = super::continuity_chip::wrap(popup_id, level, flat, set);
+                popup = popup.chip_wrapped("", on && !flat, wrap);
+                continue;
+            }
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
@@ -141,6 +152,7 @@ impl Shell {
         let edge_was = EDGE_SHOWN.take().is_some();
         if edge_was || was.is_none_or(|(id, _)| &id != popup.id()) {
             super::profile_chip::forget();
+            super::continuity_chip::forget();
             let first = popup.clone();
             window.defer(cx, move |window, cx| {
                 if keys_reach(false, &window.context_stack()) {
@@ -178,13 +190,15 @@ impl Shell {
             let set: super::profile_chip::SetProfile = Rc::new(move |p, cx| {
                 let _ = vp.update(cx, |v, cx| v.set_edge_option("profile", super::blend::profile_value(p), cx));
             });
-            popup = popup.chip_wrapped("", profile.abs() >= 1e-6, super::profile_chip::wrap(id, profile, set));
-            let (label, on) = super::blend::continuity_face(&r.feature);
-            let next = super::blend::continuity_press(&r.feature);
+            popup = popup.chip_wrapped("", profile.abs() >= 1e-6, super::profile_chip::wrap(id.clone(), profile, set));
+            let level = super::continuity_chip::level_of(&r.feature);
             let vp = self.viewport.downgrade();
-            popup = popup.chip(label, on, move |_, cx| {
-                let _ = vp.update(cx, |v, cx| v.set_edge_option("continuity", next.clone(), cx));
+            let set: super::continuity_chip::SetContinuity = Rc::new(move |c, cx| {
+                let _ = vp.update(cx, |v, cx| v.set_edge_option("continuity", c, cx));
             });
+            let flat = super::blend::is_flat(&r.feature);
+            let wrap = super::continuity_chip::wrap(id.clone(), level, flat, set);
+            popup = popup.chip_wrapped("", level != "G1" && !flat, wrap);
         }
         Some(popup.problem(r.refusal.map(SharedString::from)))
     }
@@ -192,11 +206,13 @@ impl Shell {
     fn edge_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(popup) = self.edge_popup(cx) else {
             super::profile_chip::forget();
+            super::continuity_chip::forget();
             EDGE_SHOWN.take();
             return None;
         };
         if EDGE_SHOWN.replace(Some(popup.id().clone())).as_ref() != Some(popup.id()) {
             super::profile_chip::forget();
+            super::continuity_chip::forget();
         }
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
@@ -339,7 +355,7 @@ impl Shell {
                 self.popup_commit(true, window, cx);
                 true
             }
-            Some(Act::Cancel) if super::profile_chip::close() => {
+            Some(Act::Cancel) if super::close_panels() => {
                 cx.notify();
                 true
             }

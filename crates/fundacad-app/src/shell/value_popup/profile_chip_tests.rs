@@ -9,12 +9,12 @@ fn a_press_that_stays_inside_the_slop_is_a_click_and_moves_nothing() {
 
 #[test]
 fn a_drag_sideways_scrubs_from_the_press_and_shift_scrubs_finer() {
-    let mut s = Scrub::new(100.0, 0.0);
+    let mut s = Scrub::new(100.0, -1.0);
     let p = s.to(165.0, false).unwrap();
-    assert!((p - 0.475).abs() < 1e-6, "{p}");
+    assert!((p + 0.75).abs() < 1e-6, "{p}");
     let q = s.to(230.0, true).unwrap();
-    assert!(q > p && q < 0.95 * 0.75, "{q}");
-    assert!(s.to(-2000.0, false).unwrap() < -0.98, "held to the range");
+    assert!((q + 0.6875).abs() < 1e-6, "{q}");
+    assert_eq!(s.to(-2000.0, false).unwrap(), -1.0, "held to the range");
 }
 
 #[test]
@@ -27,10 +27,10 @@ fn esc_closes_an_open_panel_once() {
 #[test]
 fn a_scrub_writes_nothing_while_the_profile_stays_in_the_detent_or_held_at_an_end() {
     let mut s = Scrub::new(100.0, 0.0);
-    assert_eq!(s.to(104.0, true), None, "inside the detent the round stands");
-    assert!(s.to(400.0, false).is_some());
-    assert_eq!(s.to(450.0, false), None, "held at the top end");
-    assert_eq!(s.to(500.0, false), None);
+    assert_eq!(s.to(108.0, true), None, "inside the detent the round stands");
+    assert!(s.to(-200.0, false).is_some());
+    assert_eq!(s.to(-250.0, false), None, "held at the chamfer end");
+    assert_eq!(s.to(-300.0, false), None);
 }
 
 #[test]

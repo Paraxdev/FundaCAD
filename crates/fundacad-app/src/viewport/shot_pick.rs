@@ -1,6 +1,6 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
-//! and `e<body>.<edge>`, comma separated, `s<shape id>` for a sketch shape while sketching, or `t<x>:<y>:<text>` to
-//! place text while Text is armed.
+//! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
+//! sketching, or `t<x>:<y>:<text>` to place text while Text is armed.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -70,6 +70,10 @@ impl Viewport {
         let mut picks = Vec::new();
         for token in spec.split(',').map(str::trim).filter(|t| !t.is_empty()) {
             let (kind, rest) = token.split_at(1);
+            if kind == "k" {
+                picks.push(Pick::Sketch { feature: rest.to_string() });
+                continue;
+            }
             let mut n = rest.split('.').map(|v| v.parse::<usize>().ok());
             let Some(bi) = n.next().flatten().filter(|b| *b < self.scene.bodies.len()) else { continue };
             let scene = &self.scene.bodies[bi];

@@ -7,16 +7,17 @@ pub const DEFAULT_TOLERANCE: f64 = 0.1;
 /// Relative linear deflection at the wire default.
 pub const DEFAULT_RELATIVE_DEFLECTION: f64 = 0.002;
 
-/// Angular deflection at shipping quality, radians. 0.18 sits just past the
-/// point where a 1 mm fillet stops banding.
-pub const VIEWPORT_ANG_TOL: f64 = 0.18;
+/// Angular deflection at shipping quality, radians. At 0.18 a 4 mm fillet on a
+/// 20 mm cube still read as facets up close.
+pub const VIEWPORT_ANG_TOL: f64 = 0.1;
 
 /// Triangle budget of one displaced face in the viewport, for mesh passes.
 pub const VIEWPORT_DENSITY_CAP: usize = 80_000;
 
 /// `(bodies at or above, linear scale, angular)`: a large document is meshed
-/// coarser so its reply fits the frame cap.
-pub const VIEWPORT_SIZE_TIERS: [(usize, f64, f64); 2] = [(2200, 4.0, 0.35), (1200, 2.0, 0.26)];
+/// coarser so its reply fits the frame cap. From 200 bodies the angle eases to
+/// 0.18, so the fine 0.1 does not grow a mid sized document's reply up to 1200.
+pub const VIEWPORT_SIZE_TIERS: [(usize, f64, f64); 3] = [(2200, 4.0, 0.35), (1200, 2.0, 0.26), (200, 1.0, 0.18)];
 
 /// `(faces at or above, linear scale, angular)`: where one body of that many
 /// faces starts meshing, a guess that spares the 89,776 face Aventador STEP a

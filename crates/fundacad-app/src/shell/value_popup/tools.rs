@@ -145,7 +145,10 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             (mode_word(mode), mode != "auto")
         }
         ChipSpec::Profile => blend::profile_face(f),
-        ChipSpec::Continuity => blend::continuity_face(f),
+        ChipSpec::Continuity => {
+            let level = super::continuity_chip::level_of(f);
+            (level.to_string(), level != "G1")
+        }
         ChipSpec::Copy => (i18n::t("field.copy"), ty(f) == "duplicate"),
         ChipSpec::Total => (i18n::t("field.total"), crate::shell::offset_total::on()),
     }
@@ -173,8 +176,8 @@ pub fn step_value(value: f64, step: f64, by: i32) -> f64 {
     ((n * step) * 1e6).round() / 1e6 + 0.0
 }
 
-/// The option field a press of the switch sets and its new value, None for the profile, whose chip takes its own
-/// presses, see `profile_chip`, and for Total, which the host toggles.
+/// The option field a press of the switch sets and its new value, None for the profile and the continuity, whose chips
+/// take their own presses, and for Total, which the host toggles.
 pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
     Some(match chip {
         ChipSpec::Symmetric => ("symmetric", json!(f.get("symmetric").and_then(Value::as_bool) != Some(true))),
@@ -184,7 +187,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
             ("mode", json!(MODES[(at + 1) % MODES.len()]))
         }
         ChipSpec::Profile => return None,
-        ChipSpec::Continuity => ("continuity", blend::continuity_press(f)),
+        ChipSpec::Continuity => return None,
         ChipSpec::Copy => ("copy", json!(ty(f) != "duplicate")),
         ChipSpec::Total => return None,
     })

@@ -1,6 +1,5 @@
-//! The Fillet / Chamfer popup's two switches, edgeFeatureTool.ts mountInput: the profile chip (profileChip.ts) and
-//! the continuity toggle, both on a fillet only. A drag sideways on the profile scrubs it and a click opens its
-//! presets, see `profile_chip`, a click on the continuity walks G1, G2 and FundaCAD 2's G3.
+//! The Fillet popup's profile, 0 a chamfer to 1 the circular round. A drag sideways on its chip scrubs it and a click
+//! opens its presets, see `profile_chip`. The continuity has its own picker, see `continuity_chip`.
 
 #[cfg(test)]
 #[path = "blend_tests.rs"]
@@ -10,26 +9,30 @@ use serde_json::{json, Value};
 
 use crate::i18n;
 
-const CONTINUITY: [&str; 3] = ["G1", "G2", "G3"];
-
-/// profileArcMath.ts PROFILE_MAX, PROFILE_MIN and PROFILE_DETENT, the band around zero that snaps to the round.
-pub const PROFILE_MAX: f64 = 0.95;
-pub const PROFILE_MIN: f64 = -0.99;
-pub const PROFILE_DETENT: f64 = 0.02;
+/// The document's profile runs from the chamfer at -1 to the circular round at 0. The chip shows it as 0 to 1, 1 + p.
+/// A profile above 0 is an older fuller one, kept as it is until it is changed.
+pub const PROFILE_MAX: f64 = 0.0;
+pub const PROFILE_MIN: f64 = -1.0;
+/// The band at each end that snaps to it.
+pub const PROFILE_DETENT: f64 = 0.01;
 /// profileChip.ts SCRUB_PX, the pixels of scrub for the whole range, Shift four times finer.
 const SCRUB_PX: f32 = 260.0;
 
-/// profileChip.ts PRESETS as its panel lays them out, flat to tight, by label key.
-pub const PANEL: [(&str, f64); 5] = [
-    ("fillet.profile.flat", -0.9),
-    ("fillet.profile.soft", -0.5),
+/// The panel's presets, chamfer to round, by label key.
+pub const PANEL: [(&str, f64); 4] = [
+    ("fillet.profile.chamfer", -1.0),
+    ("fillet.profile.flat", -0.75),
+    ("fillet.profile.soft", -0.4),
     ("fillet.profile.round", 0.0),
-    ("fillet.profile.full", 0.5),
-    ("fillet.profile.tight", 0.9),
 ];
 
 pub fn profile(f: &Value) -> f64 {
     f.get("profile").and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// Whether the fillet builds as the chamfer, where its continuity does not apply.
+pub fn is_flat(f: &Value) -> bool {
+    profile(f) <= PROFILE_MIN + 1e-6
 }
 
 fn clamp_profile(p: f64) -> f64 {
@@ -40,29 +43,28 @@ fn clamp_profile(p: f64) -> f64 {
     }
 }
 
-/// profileArcMath.ts snapProfile.
+/// The profile held to the range, the ends caught by their detents.
 pub fn snap_profile(p: f64) -> f64 {
     let v = clamp_profile(p);
-    if v.abs() < PROFILE_DETENT {
+    if v > -PROFILE_DETENT {
         0.0
+    } else if v < PROFILE_MIN + PROFILE_DETENT {
+        PROFILE_MIN
     } else {
         v
     }
 }
 
-/// profileArcMath.ts fractionFromProfile, the round at the middle of the range.
+/// The chip's 0 to 1 for a profile, also the slider's place.
 pub fn fraction_from(p: f64) -> f64 {
-    let v = clamp_profile(p);
-    (v / if v < 0.0 { -PROFILE_MIN } else { PROFILE_MAX } + 1.0) / 2.0
+    clamp_profile(p) - PROFILE_MIN
 }
 
-/// profileArcMath.ts profileFromFraction.
 pub fn profile_from(t: f64) -> f64 {
     if !t.is_finite() {
         return 0.0;
     }
-    let s = t.clamp(0.0, 1.0) * 2.0 - 1.0;
-    clamp_profile(s * if s < 0.0 { -PROFILE_MIN } else { PROFILE_MAX })
+    clamp_profile(t + PROFILE_MIN)
 }
 
 /// One step of profileChip.ts wireScrub: the range fraction `f` moved by `dx` pixels, held to the range.
@@ -71,9 +73,13 @@ pub fn scrub_fraction(f: f64, dx: f32, fine: bool) -> f64 {
     (f + (dx / span) as f64).clamp(0.0, 1.0)
 }
 
-/// The profile as the document holds it, the plain round written as none.
+fn two_decimals(p: f64) -> f64 {
+    (p * 100.0).round() / 100.0
+}
+
+/// The profile as the document holds it on two decimals, the plain round written as none.
 pub fn profile_value(p: f64) -> Value {
-    let v = snap_profile(p);
+    let v = two_decimals(snap_profile(p));
     if v == 0.0 {
         Value::Null
     } else {
@@ -81,15 +87,12 @@ pub fn profile_value(p: f64) -> Value {
     }
 }
 
-/// profileArcMath.ts describeProfile.
 pub fn describe_profile(p: f64) -> String {
     let v = snap_profile(p);
     i18n::t(if v == 0.0 {
         "fillet.profile.word.circular"
-    } else if v > 0.9 {
-        "fillet.profile.word.nearlySharp"
-    } else if v > 0.0 {
-        "fillet.profile.word.fuller"
+    } else if v == PROFILE_MIN {
+        "fillet.profile.word.chamfer"
     } else if v < -0.9 {
         "fillet.profile.word.nearlyChamfer"
     } else {
@@ -97,48 +100,40 @@ pub fn describe_profile(p: f64) -> String {
     })
 }
 
-/// profileArcMath.ts formatProfile, always signed off the circular fillet, in the language's decimal mark.
+/// The profile as the chip reads it, 0 the chamfer to 1 the round, two decimals at most in the language's mark. An
+/// older fuller profile above the round reads as 1.
 pub fn format_profile(p: f64) -> String {
-    let v = clamp_profile(p);
-    if v.abs() < 1e-6 {
-        return "0".into();
-    }
-    let digits = format!("{:.3}", v.abs()).replace('.', &i18n::decimal_mark().to_string());
-    format!("{}{digits}", if v > 0.0 { "+" } else { "-" })
+    let v = two_decimals(clamp_profile(p) - PROFILE_MIN);
+    let text = format!("{v:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    text.replace('.', &i18n::decimal_mark().to_string())
 }
 
-/// profileChip.ts onWheel: a notch steps the profile, Shift finer. A step across zero lands on it, the detent is
-/// too narrow to hit by steps.
+/// profileChip.ts onWheel: a notch steps the profile, Shift finer.
 pub fn wheel_step(p: f64, up: bool, fine: bool) -> f64 {
     let step = if fine { 0.01 } else { 0.05 };
-    let next = p + if up { step } else { -step };
-    if p != 0.0 && (next == 0.0 || next.signum() != p.signum()) {
-        0.0
-    } else {
-        next
-    }
+    two_decimals(clamp_profile(p + if up { step } else { -step }))
 }
 
-/// profileChip.ts fromTrack: a place along the slider, 0 to 1, as a profile on three decimals.
+/// A place along the slider, 0 to 1, as a profile on two decimals.
 pub fn profile_on_track(t: f64) -> f64 {
-    snap_profile((profile_from(t) * 1000.0).round() / 1000.0)
+    snap_profile(((profile_from(t) - PROFILE_MIN) * 100.0).round() / 100.0 + PROFILE_MIN)
 }
 
-/// profileChip.ts profileTyped: the profile typed in the panel's box, or why it was refused.
+/// The 0 to 1 typed in the panel's box as a profile, or why it was refused.
 pub fn typed_profile(text: &str) -> Result<f64, String> {
-    let range =
-        || i18n::tr!("fillet.profile.range", min = format_profile(PROFILE_MIN), max = format_profile(PROFILE_MAX));
-    let text = text.trim().trim_start_matches('+');
+    let range = || i18n::tr!("fillet.profile.range", min = "0", max = "1");
+    let text = text.trim();
     let canon = i18n::read_typed(text, i18n::decimal_mark()).map_err(|e| e.to_string())?;
     match canon.parse::<f64>() {
-        Ok(v) if v.is_finite() && !text.is_empty() => Ok(snap_profile(v)),
+        Ok(v) if (0.0..=1.0).contains(&v) && !text.is_empty() => Ok(snap_profile(v + PROFILE_MIN)),
         _ => Err(range()),
     }
 }
 
 /// profileArcMath.ts weightScale, the kernel's middle weight for a profile.
 fn weight_scale(p: f64) -> f64 {
-    let v = clamp_profile(p);
+    let v = if p.is_finite() { p.clamp(PROFILE_MIN, 0.95) } else { 0.0 };
     if v <= 0.0 {
         1.0 + v
     } else {
@@ -167,22 +162,6 @@ pub fn profile_face(f: &Value) -> (String, bool) {
     match p.abs() < 1e-6 {
         true => (i18n::t("fillet.profile.round"), false),
         false => (format_profile(p), true),
-    }
-}
-
-/// The toggle's label, lit off G1 as FC1's `initial: continuity === "G2"`.
-pub fn continuity_face(f: &Value) -> (String, bool) {
-    let c = f.get("continuity").and_then(Value::as_str).unwrap_or("G1");
-    (c.to_string(), c != "G1")
-}
-
-/// The next continuity, G1 written as none, as FC1's buildFeature only writes G2.
-pub fn continuity_press(f: &Value) -> Value {
-    let c = f.get("continuity").and_then(Value::as_str).unwrap_or("G1");
-    let at = CONTINUITY.iter().position(|x| *x == c).unwrap_or(0);
-    match CONTINUITY[(at + 1) % CONTINUITY.len()] {
-        "G1" => Value::Null,
-        next => json!(next),
     }
 }
 
