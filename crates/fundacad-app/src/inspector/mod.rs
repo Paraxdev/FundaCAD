@@ -186,13 +186,15 @@ fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField)
                 (value, Some(expr.to_string()), None)
             }
         }
-        (None, Some(Value::Number(v))) => (v.as_f64().map(|v| v * scale), None, Some(own)),
+        (None, Some(Value::Number(v))) => {
+            (v.as_f64().map(|v| v * scale + fields::shown_shift(ty, &n.key)), None, Some(own))
+        }
         // A field holding a parameter's name, as files from before the table were written.
         (None, Some(Value::String(name))) => {
             let v = doc.get("parameters").and_then(|p| p.get(name)).and_then(Value::as_f64);
             (Some(v.unwrap_or(0.) * scale), Some(name.clone()), None)
         }
-        (None, _) => (fields::absent_value(ty, &n.key), None, Some(own)),
+        (None, _) => (fields::absent_value(ty, &n.key).map(|v| v + fields::shown_shift(ty, &n.key)), None, Some(own)),
     };
     NumRow { rule: fields::value_rule(ty, &n.key), field: n.key, label, kind: n.kind, value, expr, target }
 }
@@ -281,7 +283,7 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     if !num_fields(&ty, f, &params).iter().any(|n| &n.key == key) {
         return Err(format!("{key} is no number of {feature}"));
     }
-    let mut v = fields::coerce(key, value);
+    let mut v = fields::coerce(key, value - fields::shown_shift(&ty, key));
     if ty == "draft" && key == "angle" {
         v = v.clamp(-MAX_DRAFT_DEG, MAX_DRAFT_DEG);
     }

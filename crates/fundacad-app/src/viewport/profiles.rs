@@ -65,6 +65,30 @@ fn names(area: &Area, entry: &Value, sketch: Option<&str>) -> bool {
     }
 }
 
+/// The plane normal and points the areas' arrow stands on: the picked areas, or the one closed area of a sketch picked
+/// by its line.
+fn handle_areas(picks: &[Pick], shown: &[Shown]) -> Option<(glam::DVec3, Vec<[f64; 3]>)> {
+    if picks.iter().any(|p| matches!(p, Pick::Edge { .. })) {
+        return None;
+    }
+    let areas: Vec<(&str, [f64; 3])> = picks
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Area { sketch, point } => Some((sketch.as_str(), *point)),
+            _ => None,
+        })
+        .collect();
+    if let Some(&(k, p)) = areas.first() {
+        let n = shown.iter().find(|s| s.areas.iter().any(|a| a.holds(k, p)))?.plane.n;
+        return Some((n, areas.into_iter().map(|(_, q)| q).collect()));
+    }
+    let [Pick::Sketch { feature }] = picks else { return None };
+    match &shown.iter().find(|s| &s.sketch == feature)?.areas[..] {
+        [one] => Some((one.plane.n, vec![one.point])),
+        _ => None,
+    }
+}
+
 impl Viewport {
     /// FC1's region nudge: the arrow on the picked sketch areas while nothing runs, at their mean point along the
     /// first one's plane normal. Picked edges take the handle first.
@@ -72,21 +96,9 @@ impl Viewport {
         if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
             return None;
         }
-        let picks = &self.picking.selection.picks;
-        if picks.iter().any(|p| matches!(p, Pick::Edge { .. })) {
-            return None;
-        }
-        let areas: Vec<(&str, [f64; 3])> = picks
-            .iter()
-            .filter_map(|p| match p {
-                Pick::Area { sketch, point } => Some((sketch.as_str(), *point)),
-                _ => None,
-            })
-            .collect();
-        let (k, p) = *areas.first()?;
-        let n = self.profiles.shown.iter().find(|s| s.areas.iter().any(|a| a.holds(k, p)))?.plane.n;
-        let sum = areas.iter().fold(glam::DVec3::ZERO, |m, (_, q)| m + glam::DVec3::from(*q));
-        Some(((sum / areas.len() as f64).as_vec3(), n.as_vec3()))
+        let (n, points) = handle_areas(&self.picking.selection.picks, &self.profiles.shown)?;
+        let sum = points.iter().fold(glam::DVec3::ZERO, |m, q| m + glam::DVec3::from(*q));
+        Some(((sum / points.len() as f64).as_vec3(), n.as_vec3()))
     }
 
     pub(super) fn area_on_knob(&self, position: Point<Pixels>) -> bool {

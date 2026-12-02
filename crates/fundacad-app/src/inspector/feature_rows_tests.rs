@@ -231,15 +231,17 @@ fn choose_one_and_a_picked_point_write_nothing() {
 }
 
 #[test]
-fn an_absent_fillet_profile_reads_as_round() {
+fn a_fillet_profile_shows_0_chamfer_to_1_round() {
     let mut d = doc(json!([{ "id": "f", "type": "fillet", "radius": 2, "edges": [{ "by": "all" }] }]));
     let r = rows(&d, "f", &[]);
     let profile = number(&r, "profile").unwrap();
-    assert_eq!(profile.value, Some(0.));
+    assert_eq!(profile.value, Some(1.));
+    assert!(value_problem("p", profile.rule, 1.5).is_some());
     let target = profile.target.clone().unwrap();
-    set_number(&mut d, &target, 0.5).unwrap();
-    assert_eq!(feature(&d, "f")["profile"], json!(0.5));
-    set_number(&mut d, &target, 0.).unwrap();
+    set_number(&mut d, &target, 0.25).unwrap();
+    assert_eq!(feature(&d, "f")["profile"], json!(-0.75));
+    assert_eq!(number(&rows(&d, "f", &[]), "profile").unwrap().value, Some(0.25));
+    set_number(&mut d, &target, 1.).unwrap();
     assert!(!feature(&d, "f").contains_key("profile"));
 }
 

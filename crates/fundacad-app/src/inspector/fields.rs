@@ -262,6 +262,16 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
 }
 
+/// What the inspector adds to a stored value to show it: a fillet's profile is stored -1 (chamfer) to 0 (round) and
+/// shown 0 to 1, as the profile chip shows it.
+pub fn shown_shift(ty: &str, field: &str) -> f64 {
+    if ty == "fillet" && field == "profile" {
+        1.
+    } else {
+        0.
+    }
+}
+
 /// Whether a value equal to `absent_value` is still written: datumPlaneEdit.ts writeDatumPose keeps an offset of 0
 /// and leaves out only the turns and shifts.
 pub fn written_at_absent(ty: &str, field: &str) -> bool {
@@ -296,6 +306,9 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
         (ty, field),
         ("fillet", "radius") | ("chamfer", "distance" | "distance2") | ("scale", "factor" | "sx" | "sy" | "sz")
     );
+    if (ty, field) == ("fillet", "profile") {
+        return Rule { at_least: Some(0.), at_most: Some(1.), ..Rule::default() };
+    }
     let min = int_min(field);
     Rule { positive, integer: min.is_some(), at_least: min.filter(|m| m.is_finite()), at_most: None }
 }

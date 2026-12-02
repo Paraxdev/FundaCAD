@@ -1,7 +1,8 @@
 use glam::DVec2;
 use serde_json::json;
 
-use super::{area_fill, area_of, areas, names, region_beats_surface, Area, FILL};
+use super::{area_fill, area_of, areas, handle_areas, names, region_beats_surface, Area, Shown, FILL};
+use crate::selection::Pick;
 use crate::sketch::Plane;
 
 /// A 10 by 6 rectangle at (12, 4) on XY, the area a region point inside it names.
@@ -55,4 +56,23 @@ fn an_area_counts_its_outline_less_its_holes() {
     assert!((area_of(&a) - 60.0).abs() < 1e-9);
     a.holes.push(vec![DVec2::new(13.0, 5.0), DVec2::new(15.0, 5.0), DVec2::new(15.0, 7.0), DVec2::new(13.0, 7.0)]);
     assert!((area_of(&a) - 56.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_sketch_picked_by_its_line_gets_the_arrow_only_with_one_closed_area() {
+    let shown = |n: usize| Shown {
+        sketch: "s1".into(),
+        plane: Plane::named("XY").unwrap(),
+        lines: vec![],
+        marks: vec![],
+        areas: (0..n).map(|_| area("s1")).collect(),
+    };
+    let line = [Pick::Sketch { feature: "s1".into() }];
+    let (n, points) = handle_areas(&line, &[shown(1)]).unwrap();
+    assert_eq!(n, glam::DVec3::Z);
+    assert_eq!(points, vec![area("s1").point]);
+    assert!(handle_areas(&line, &[shown(2)]).is_none());
+    assert!(handle_areas(&line, &[shown(0)]).is_none());
+    let two = [Pick::Sketch { feature: "s1".into() }, Pick::Sketch { feature: "s2".into() }];
+    assert!(handle_areas(&two, &[shown(1)]).is_none());
 }
