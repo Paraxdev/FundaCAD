@@ -9,7 +9,7 @@ use super::Shell;
 use crate::document::{Feature, Health};
 use crate::i18n::{self, tr};
 use crate::motion::row_bg;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_MD, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD};
 use crate::timeline::chips::{self, Marks};
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels};
@@ -65,8 +65,10 @@ impl Shell {
             doc.features.iter().map(|f| f.name.clone()).collect()
         };
         let open = self.open_step();
+        // The card's squircle corner spreads over 1.85 times FLOAT_RADIUS, a marker at the end needs this much
+        // room under it to clear the curve.
         let mut list =
-            div().id("history-steps").flex().flex_col().min_h_0().overflow_y_scroll().px(px(S_2)).pb(px(S_2));
+            div().id("history-steps").flex().flex_col().min_h_0().overflow_y_scroll().px(px(S_2)).pb(px(S_4));
         let reveal = self.timeline.reveal.take();
         let mut drawn = 0;
         for (i, f) in self.doc.features.iter().enumerate() {
