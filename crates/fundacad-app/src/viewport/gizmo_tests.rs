@@ -346,7 +346,8 @@ fn an_extrude_off_a_sketch_pushes_its_depth_and_leans_its_walls_as_fc1() {
     assert_eq!(kind(&json!({"type": "extrude", "sketch": "s1", "distance": 10})), Some(Kind::Extrude));
     assert_eq!(kind(&json!({"type": "extrude", "sketch": "s1", "thin": true})), None);
     let f = json!({"type": "extrude", "sketch": "s1", "distance": 10.0, "taper": 0.0});
-    assert_eq!(pushed(Kind::Extrude, &f, 1.0, 4.6, 1.0, false)["distance"], json!(15.0));
+    assert_eq!(pushed(Kind::Extrude, &f, 1.0, 4.6, 1.0, false)["distance"], json!(14.6), "no step, as FC1");
+    assert_eq!(pushed(Kind::Extrude, &f, 1.0, 0.12345, 1.0, true)["distance"], json!(10.123));
     let lean = tapered(&f, 10.0, false)["taper"].as_f64().unwrap();
     assert_eq!(lean, -45.0);
     assert_eq!(tapered(&f, -1e6, false)["taper"], json!(88.0));
@@ -387,6 +388,7 @@ fn the_taper_handle_floats_past_the_far_face_and_only_with_depth() {
     let f = json!({"distance": 10.0});
     let at = taper_at(&f, Vec3::new(0.0, 0.0, 10.0), Vec3::Z, 0.5).unwrap();
     assert!(at.abs_diff_eq(Vec3::new(0.0, 0.0, 10.0 + TAPER_PX * 0.5), 1e-5));
+    assert_eq!(TAPER_PX, 48.0, "extrudeTool.ts TAPER_ABOVE_PX");
     let cut = json!({"distance": -10.0});
     let at = taper_at(&cut, Vec3::new(0.0, 0.0, -10.0), -Vec3::Z, 0.5).unwrap();
     assert!(at.z < -10.0, "a cut's handle stands on the cut side, {at}");
@@ -408,4 +410,43 @@ fn the_depth_follows_the_cursor_along_the_normal_as_fc1() {
     let f = json!({"type": "extrude", "distance": 10.0});
     assert_eq!(follow::followed(&f, -3.14159)["distance"], json!(-3.142), "negative reads as a cut");
     assert_eq!(follow::followed(&f, -0.0001)["distance"], json!(0.0));
+}
+
+#[test]
+fn the_taper_arc_is_fc1s_21_px_sweep_with_its_crest_past_the_far_face() {
+    let f = json!({"distance": 10.0});
+    let c = taper_at(&f, Vec3::new(0.0, 0.0, 10.0), Vec3::Z, 0.5).unwrap();
+    let arc = taper_arc(c, Vec3::X, Vec3::Z, 0.5);
+    assert_eq!(arc.len(), feel::TAPER_ARC_STEPS + 1);
+    let crest = arc.iter().map(|p| p.z).fold(f32::MIN, f32::max);
+    assert!((crest - (10.0 + 69.0 * 0.5)).abs() < 1e-3, "48 px out plus the 21 px radius, {crest}");
+    assert!(arc.iter().all(|p| (p.distance(c) - 21.0 * 0.5).abs() < 1e-4 && p.y.abs() < 1e-6));
+    let (a, b) = (arc[0], arc[arc.len() - 1]);
+    assert!((a.x + b.x).abs() < 1e-4 && a.x > 0.0, "the sweep centres on the normal");
+    let cut = taper_arc(Vec3::ZERO, Vec3::X, -Vec3::Z, 1.0);
+    assert!(cut.iter().all(|p| p.z < 0.0), "a cut's arc swings on the cut side");
+}
+
+#[test]
+fn the_taper_guide_leans_from_the_wall_on_the_far_side_as_fc1() {
+    let straight = json!({"distance": 10.0, "taper": 0.0});
+    assert_eq!(taper_guide(&straight, Vec3::ZERO, Vec3::X, Vec3::Z, 5.0), None);
+    let f = json!({"distance": 10.0, "taper": 30.0});
+    let g = taper_guide(&f, Vec3::ZERO, Vec3::X, Vec3::Z, 5.0).unwrap();
+    let base = Vec3::new(5.0, 0.0, 0.0);
+    assert!(g[0].abs_diff_eq(base, 1e-6) && g[g.len() - 1].abs_diff_eq(base, 1e-6));
+    assert!(g[1].abs_diff_eq(base + Vec3::Z * 6.0, 1e-5), "the straight wall, 0.6 of the depth");
+    let leaning = g[g.len() - 2];
+    let want = base + Vec3::new(-(30f32.to_radians().sin()), 0.0, 30f32.to_radians().cos()) * 6.0;
+    assert!(leaning.abs_diff_eq(want, 1e-4), "a positive taper leans in, {leaning}");
+}
+
+#[test]
+fn an_extrude_chosen_as_a_cut_draws_red_whichever_way_it_points() {
+    let cut = json!({"type": "extrude", "distance": 5.0, "operation": "cut"});
+    assert_eq!(parts::push_tone(Kind::Extrude, &cut), (false, true));
+    let join = json!({"type": "extrude", "distance": -5.0, "operation": "join"});
+    assert_eq!(parts::push_tone(Kind::Extrude, &join), (true, true));
+    let new = json!({"type": "extrude", "distance": 5.0, "operation": "new"});
+    assert_eq!(parts::push_tone(Kind::Extrude, &new), (false, false));
 }

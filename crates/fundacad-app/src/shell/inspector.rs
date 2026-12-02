@@ -115,6 +115,74 @@ impl Shell {
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.
+    /// The running extrude's depth or taper row behind `key`, with the field's name: the values FC1's value box
+    /// previews while typed and steps with Up and Down.
+    fn extrude_row(&self, key: &str, cx: &App) -> Option<(NumRow, String)> {
+        let id = self.tool_feature(cx)?;
+        let v = self.viewport.read(cx);
+        let f = crate::tools::feature(v.doc()?, &id)?;
+        let thin = f.get("thin").and_then(Value::as_bool) == Some(true);
+        if f.get("type").and_then(Value::as_str) != Some("extrude") || thin {
+            return None;
+        }
+        let n = self.open_number(key, cx)?;
+        let Some(crate::document::Target::Field { feature, key: field }) = n.target.clone() else { return None };
+        (feature == id && matches!(field.as_str(), "distance" | "taper")).then_some((n, field))
+    }
+
+    /// As extrudeTool.ts onTypedDistance, an extrude's depth and taper show on the model while they are typed, before
+    /// Enter. A value that does not read yet leaves the last one standing.
+    pub(super) fn typed_live(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some((n, _)) = self.extrude_row(key, cx) else { return };
+        let (Some(input), Some(target)) = (self.fields.get(key), n.target.clone()) else { return };
+        let typed = input.input.read(cx).value().to_string();
+        let Ok(value) = model::parse(n.kind, &typed) else { return };
+        if model::value_problem(&n.label, n.rule, value).is_some() || unchanged(n.value, value) {
+            return;
+        }
+        let _ = self.viewport.update(cx, |v, cx| v.edit(move |d| model::set_number(d, &target, value), cx));
+    }
+
+    /// dimInput.ts stepField: Up and Down move the depth by the arrow's move step and the angle by a degree, a tenth of
+    /// either with Shift, Page Up and Page Down ten steps. A step out of range is refused and changes nothing.
+    pub(super) fn popup_step(
+        &mut self,
+        key: &str,
+        by: i32,
+        fine: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((n, field)) = self.extrude_row(key, cx) else { return false };
+        let step = match field.as_str() {
+            "distance" => match self.viewport.read(cx).extrude_depth_step(fine) {
+                Some(s) => s,
+                None => return false,
+            },
+            _ if fine => 0.1,
+            _ => 1.0,
+        };
+        let Some(input) = self.fields.get(key).map(|f| f.input.clone()) else { return false };
+        let typed = input.read(cx).value().to_string();
+        let value = if typed.trim().is_empty() { Ok(0.0) } else { model::parse(n.kind, &typed) };
+        let Ok(value) = value else { return false };
+        let next = super::value_popup::tools::step_value(value, step, by);
+        if let Some(why) = model::value_problem(&n.label, n.rule, next) {
+            self.inspector.problems.insert(key.to_string(), why);
+            cx.notify();
+            return true;
+        }
+        self.inspector.problems.remove(key);
+        let text = i18n::show_stored(&format_value(next), i18n::decimal_mark());
+        input.update(cx, |i, cx| {
+            i.set_value(text, window, cx);
+            i.select_all(window, cx);
+        });
+        self.viewport.update(cx, |v, _| v.field_typed(key));
+        self.typed_live(key, cx);
+        true
+    }
+
     pub(super) fn inspector_commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.source.is_none() {
             return false;

@@ -111,7 +111,9 @@ pub fn push_tone(kind: Kind, f: &Value) -> (bool, bool) {
         _ => return (false, false),
     };
     let flip = f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
-    (flip, flip && !matches!(kind, Kind::Split | Kind::Datum))
+    // extrudeTool.ts drawsAsCut: a cut chosen outright is red whichever way it points.
+    let chosen = kind == Kind::Extrude && f.get("operation").and_then(Value::as_str) == Some("cut");
+    (flip, (flip || chosen) && !matches!(kind, Kind::Split | Kind::Datum))
 }
 
 /// gizmoStep.ts snapScaleFactor: the dragged extent lands on whole slide steps, never under one.

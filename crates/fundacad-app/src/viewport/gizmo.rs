@@ -68,9 +68,11 @@ const MAX_DRAFT: f64 = 60.0;
 const DRAFT_STEP: f64 = 1.0;
 /// extrudeTool.ts MAX_TAPER_DEG.
 const MAX_TAPER: f64 = 88.0;
-/// How far past the far face the taper handle floats, in pixels: extrudeTool.ts TAPER_ABOVE_PX (48) plus
-/// manipulator.ts ARC_RADIUS (21), the crest of FC1's arc, clear of the depth arrow's head.
-pub const TAPER_PX: f32 = 69.0;
+/// How far past the far face the taper arc's centre floats, in pixels: extrudeTool.ts TAPER_ABOVE_PX, so its crest
+/// at manipulator.ts ARC_RADIUS more stands clear of the depth arrow's head.
+pub const TAPER_PX: f32 = 48.0;
+/// extrudeTool.ts: under this taper the walls are straight and no guide is drawn.
+const TAPER_EPS: f64 = 0.05;
 /// extrudeTool.ts TAPER_MIN_DEPTH: under it atan(inset / depth) has too short a lever and no handle is offered.
 const TAPER_MIN_DEPTH: f64 = 1.0;
 
@@ -92,8 +94,9 @@ impl Handle {
     /// moveTool.ts hitHandle's order where two overlap: the origin, then arrows, squares, cubes, rings.
     fn rank(self) -> u8 {
         match self {
-            Handle::Origin => 0,
-            Handle::Arrow(_) | Handle::Push(_) | Handle::Taper => 1,
+            // extrudeTool.ts tests the taper first, it floats beside the depth arrow.
+            Handle::Origin | Handle::Taper => 0,
+            Handle::Arrow(_) | Handle::Push(_) => 1,
             Handle::Plane(_) => 2,
             Handle::Cube(_) => 3,
             Handle::Ring(_) => 4,
@@ -120,6 +123,8 @@ pub struct Gizmo {
     side: Vec3,
     /// The extrude's depth no longer follows the cursor: a value was typed or the taper was taken.
     held: bool,
+    /// How far the extrude's profile reaches along `side` from the pivot, where the taper guide stands.
+    reach: f32,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
     turns: [Vec3; 3],
     /// The document as a body move's last Enter or drag left it.
@@ -484,7 +489,9 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
                 _ => f["offset"] = json!(v),
             }
         }
-        Kind::OffsetFace | Kind::Extrude => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
+        Kind::OffsetFace => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
+        // extrudeTool.ts drags the depth free, kept to a thousandth as buildFeature writes it.
+        Kind::Extrude => f["distance"] = json!(((num(start, "distance") + travel) * 1000.0).round() / 1000.0 + 0.0),
         Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
         Kind::Draft if lever > 1e-3 => {
             let raw = draft_angle(draft_delta(num(start, "angle"), lever) + travel, lever);
@@ -535,9 +542,71 @@ pub fn extrude_side(doc: &tools::Doc, f: &Value) -> Option<Vec3> {
     e.plane.u.as_vec3().try_normalize()
 }
 
-/// Where the taper handle floats: past the far face along the way the arrow points, none without depth to swing.
+/// Where the taper arc's centre floats: past the far face along the way the arrow points, none without depth to
+/// swing.
 pub fn taper_at(f: &Value, tip: Vec3, out: Vec3, world_per_px: f32) -> Option<Vec3> {
     (num(f, "distance").abs() >= TAPER_MIN_DEPTH).then(|| tip + out * TAPER_PX * world_per_px)
+}
+
+/// manipulator.ts createRotationArc about `centre`: swung in the plane of `side` and `out`, its sweep centred on
+/// `out` so the crest stands farthest from the face.
+pub fn taper_arc(centre: Vec3, side: Vec3, out: Vec3, world_per_px: f32) -> Vec<Vec3> {
+    let r = feel::TAPER_ARC_R * world_per_px;
+    let start = std::f32::consts::FRAC_PI_2 - feel::TAPER_SWEEP / 2.0;
+    (0..=feel::TAPER_ARC_STEPS)
+        .map(|i| {
+            let a = start + feel::TAPER_SWEEP * i as f32 / feel::TAPER_ARC_STEPS as f32;
+            centre + (side * a.cos() + out * a.sin()) * r
+        })
+        .collect()
+}
+
+/// extrudeTool.ts updateTaperGuide: from the straight wall up `out` to the leaning one and back, on the profile's far
+/// side along `side`, with the swept arc between. None while the walls stand straight.
+pub fn taper_guide(f: &Value, pivot: Vec3, side: Vec3, out: Vec3, reach: f32) -> Option<Vec<Vec3>> {
+    let taper = num(f, "taper");
+    if taper.abs() < TAPER_EPS {
+        return None;
+    }
+    let depth = num(f, "distance").abs() as f32;
+    let (base, r, rad) = (pivot + side * reach, depth * 0.6, taper.to_radians() as f32);
+    // Positive leans the far face in, toward the centre, so the wall tips away from `side`.
+    let lean = |a: f32| base + (out * a.cos() - side * a.sin()) * r;
+    let steps = 24;
+    let mut pts = vec![base, lean(0.0)];
+    pts.extend((0..=steps).map(|i| lean(rad * i as f32 / steps as f32)));
+    pts.extend([lean(rad), base]);
+    Some(pts)
+}
+
+/// The farthest the extrude's picked areas reach along the sketch's +X from `centre`, each area the smallest outline
+/// around its point.
+pub fn extrude_reach(doc: &tools::Doc, f: &Value, centre: Vec3) -> Option<f32> {
+    let e = crate::sketch::Editor::open(doc, f.get("sketch")?.as_str()?)?;
+    let outlines = e.regions();
+    let picked: Vec<glam::DVec2> = f
+        .get("regions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| vec3(Some(p)).map(|v| e.plane.to_2d(v.as_dvec3())))
+        .collect();
+    let picked = if picked.is_empty() { crate::sketch::regions::fill_points(&outlines) } else { picked };
+    let area = |o: &Vec<glam::DVec2>| {
+        let (lo, hi) = o.iter().fold((glam::DVec2::MAX, glam::DVec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        (hi - lo).x * (hi - lo).y
+    };
+    let side = e.plane.u.as_vec3().try_normalize()?;
+    picked
+        .iter()
+        .filter_map(|p| {
+            let o = outlines
+                .iter()
+                .filter(|o| crate::sketch::regions::contains(o, *p))
+                .min_by(|a, b| area(a).total_cmp(&area(b)))?;
+            o.iter().map(|q| (e.plane.to_3d(*q).as_vec3() - centre).dot(side)).reduce(f32::max)
+        })
+        .reduce(f32::max)
 }
 
 /// What a normal arrow's frame is taken from: a split's plane and bodies, a face tool's first face alone, so an edit
@@ -615,6 +684,9 @@ impl Viewport {
                     (self.gizmo.pivot, self.gizmo.normal) = self.normal_frame(kind, &f)?;
                     let side = (kind == Kind::Extrude).then(|| self.doc().and_then(|d| extrude_side(d, &f))).flatten();
                     self.gizmo.side = side.unwrap_or_else(|| self.gizmo.normal.any_orthonormal_vector());
+                    let pivot = self.gizmo.pivot;
+                    let reach = (kind == Kind::Extrude).then(|| self.doc().and_then(|d| extrude_reach(d, &f, pivot)));
+                    self.gizmo.reach = reach.flatten().unwrap_or(0.0);
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
                 }
@@ -694,7 +766,11 @@ impl Viewport {
         (d > 1e-6).then(|| 1.0 / d)
     }
 
-    fn push_scale_at(&self, world_per_px: f32) -> f32 {
+    /// extrudeTool.ts placeHandle keeps the extrude's handles at full size, the others shrink over a small model.
+    fn push_scale_at(&self, kind: Kind, world_per_px: f32) -> f32 {
+        if kind == Kind::Extrude {
+            return 1.0;
+        }
         push_scale((!self.scene.bodies.is_empty()).then_some(self.radius * 2.0), world_per_px)
     }
 
@@ -704,9 +780,9 @@ impl Viewport {
         let lines = match kind.along_normal() {
             true => {
                 let n = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
-                let mut out = outline_along(at, n, wpp, self.push_scale_at(wpp));
+                let mut out = outline_along(at, n, wpp, self.push_scale_at(kind, wpp));
                 if let Some(c) = (kind == Kind::Extrude).then(|| taper_at(f, at, n, wpp)).flatten() {
-                    out.push((Handle::Taper, vec![c]));
+                    out.push((Handle::Taper, taper_arc(c, self.gizmo.side, n, wpp)));
                 }
                 if kind == Kind::Datum {
                     let rings = (0..3).filter(|k| !datum::locked(f, *k));
@@ -762,6 +838,7 @@ impl Viewport {
         match (kind, handle) {
             (_, Handle::Origin) | (Kind::Datum, Handle::Ring(_)) => None,
             (Kind::Move, Handle::Ring(_)) | (Kind::Circular, _) => Some(feel::format_turn(turn)),
+            (Kind::Extrude, Handle::Push(_)) => None,
             (Kind::Draft, _) | (Kind::Extrude, Handle::Taper) => {
                 Some(feel::format_turn(if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP }))
             }
@@ -785,6 +862,19 @@ impl Viewport {
         Some(Resize { id, from, about, extent })
     }
 
+    /// extrudeTool.ts's grab over the depth arrow or the taper and grabbing while one is held.
+    pub(super) fn gizmo_cursor(&self) -> Option<gpui::CursorStyle> {
+        let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
+        let f = tools::feature(self.doc()?, &tool.feature)?;
+        if kind(f) != Some(Kind::Extrude) {
+            return None;
+        }
+        match &self.gizmo.drag {
+            Some(_) => Some(gpui::CursorStyle::ClosedHand),
+            None => self.gizmo.hover.map(|_| gpui::CursorStyle::OpenHand),
+        }
+    }
+
     pub(super) fn gizmo_dragging(&self) -> bool {
         self.gizmo.drag.is_some()
     }
@@ -796,7 +886,7 @@ impl Viewport {
             return false;
         }
         let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };
-        let Some(handle) = self.gizmo_hit(&shapes, at, position) else { return false };
+        let Some(handle) = self.gizmo_hit(kind, &shapes, at, position) else { return false };
         let turned = match (kind, handle) {
             (Kind::Circular, Handle::Arrow(k)) => Some(grabbed_axis(&f, k)),
             (Kind::Linear, Handle::Arrow(k)) => {
@@ -830,6 +920,9 @@ impl Viewport {
         };
         let first = match edge_on {
             Some((_, grab)) => grab,
+            None if kind == Kind::Extrude && matches!(handle, Handle::Push(_)) => {
+                self.extrude_reading(at, position).unwrap_or(0.0)
+            }
             None => self.gizmo_reading(kind, handle, at, position).unwrap_or(0.0),
         };
         let point = match handle {
@@ -862,8 +955,14 @@ impl Viewport {
         true
     }
 
-    fn gizmo_hit(&self, shapes: &[(Handle, Vec<Vec2>)], at: Vec3, position: Point<Pixels>) -> Option<Handle> {
-        let push = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(w));
+    fn gizmo_hit(
+        &self,
+        kind: Kind,
+        shapes: &[(Handle, Vec<Vec2>)],
+        at: Vec3,
+        position: Point<Pixels>,
+    ) -> Option<Handle> {
+        let push = self.world_per_px(at).map_or(1.0, |w| self.push_scale_at(kind, w));
         hit(shapes, Vec2::new(position.x.as_f32(), position.y.as_f32()), push)
     }
 
@@ -880,7 +979,7 @@ impl Viewport {
             if e.pressed_button.is_none() {
                 let hover = self.gizmo_target().and_then(|(kind, f, at)| {
                     let shapes = self.gizmo_shapes(kind, &f, at)?;
-                    self.gizmo_hit(&shapes, at, e.position)
+                    self.gizmo_hit(kind, &shapes, at, e.position)
                 });
                 if hover != self.gizmo.hover {
                     self.gizmo.hover = hover;
@@ -932,6 +1031,7 @@ impl Viewport {
         }
         let reading = match self.gizmo.drag.as_ref().and_then(|d| d.edge_on.map(|edge| (edge, d.first))) {
             Some((edge, first)) => edge.degrees(cursor).map(|d| first + d),
+            None if kind == Kind::Extrude && matches!(handle, Handle::Push(_)) => self.extrude_reading(at, e.position),
             None => self.gizmo_reading(kind, handle, at, e.position),
         };
         let Some(reading) = reading else { return true };

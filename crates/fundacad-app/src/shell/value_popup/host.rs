@@ -95,8 +95,11 @@ impl Shell {
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
-            if let Some(tip) = spec::chip_tip(chip) {
+            if let Some(tip) = spec::chip_tip(chip, ty) {
                 popup = popup.tip(tip);
+            }
+            if let Some(name) = spec::chip_icon(chip) {
+                popup = popup.chip_icon(name);
             }
         }
         let problem = keys.iter().find_map(|k| self.inspector_problem(k));
@@ -263,6 +266,19 @@ impl Shell {
                 self.popup_reset(&key, window, cx);
             }
             return true;
+        }
+        let by = match ks.key.as_str() {
+            "up" => 1,
+            "down" => -1,
+            "pageup" => 10,
+            "pagedown" => -10,
+            _ => 0,
+        };
+        let m = ks.modifiers;
+        if let Some(key) = held.filter(|_| by != 0 && !(m.alt || m.control || m.platform)).and_then(|at| keys.get(at)) {
+            if self.popup_step(&key.clone(), by, m.shift, window, cx) {
+                return true;
+            }
         }
         match popup.key(ks, window, cx) {
             Some(Act::Walked) => true,

@@ -67,6 +67,21 @@ impl Viewport {
         self.gizmo.held = held;
     }
 
+    /// gizmoMoveStep at the extrude's arrow, what Up and Down step its depth field by.
+    pub fn extrude_depth_step(&self, fine: bool) -> Option<f64> {
+        self.world_per_px(self.gizmo.pivot).map(|w| super::feel::move_step(w, fine))
+    }
+
+    /// The depth arrow's reading, axisDragDistance as extrudeTool.ts drags it, so it still slides looking down the
+    /// normal.
+    pub(super) fn extrude_reading(&self, at: Vec3, position: Point<Pixels>) -> Option<f64> {
+        let wpp = self.world_per_px(at)?;
+        let screen = |w: Vec3| self.to_screen(w).map(|p| Vec2::new(p.x.as_f32(), p.y.as_f32()));
+        let cursor = Vec2::new(position.x.as_f32(), position.y.as_f32());
+        let reach = axis_drag_distance(at, self.gizmo.normal, self.ray_at(position), cursor, screen, wpp)?;
+        reach.is_finite().then_some(f64::from(reach))
+    }
+
     pub(super) fn extrude_follow(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         if self.extrude_follow_key().is_none() {
             return;
