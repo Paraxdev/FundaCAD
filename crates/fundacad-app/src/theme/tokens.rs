@@ -69,7 +69,7 @@ pub const S_7: f32 = 36.;
 #[allow(dead_code)]
 pub const FLOAT_RADIUS: f32 = 28.;
 #[allow(dead_code)]
-pub const FLOAT_TILE_RADIUS: f32 = 19.;
+pub const FLOAT_TILE_RADIUS: f32 = 24.;
 #[allow(dead_code)]
 pub const FLOAT_CHIP_RADIUS: f32 = 14.;
 #[allow(dead_code)]
