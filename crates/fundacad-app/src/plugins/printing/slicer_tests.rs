@@ -15,46 +15,99 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-#[test]
-fn windows_tries_program_files_then_the_user_install_then_x86() {
-    let dirs = SystemDirs {
+/// A machine laid out as a list of files, folders listed from it.
+struct Fake(Vec<PathBuf>);
+
+impl Probe for Fake {
+    fn is_file(&self, p: &Path) -> bool {
+        self.0.iter().any(|f| f == p)
+    }
+
+    fn list(&self, dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for f in &self.0 {
+            let Ok(rest) = f.strip_prefix(dir) else { continue };
+            if let Some(first) = rest.components().next() {
+                let name = first.as_os_str().to_string_lossy().into_owned();
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn windows() -> SystemDirs {
+    SystemDirs {
         os: "windows",
         home: Some("C:/Users/a".into()),
         local_data: Some("C:/Users/a/AppData/Local".into()),
         programs: vec!["C:/Program Files".into(), "C:/Program Files (x86)".into()],
-    };
-    let want = [
-        join(Path::new("C:/Program Files"), "OrcaSlicer/orca-slicer.exe"),
-        join(Path::new("C:/Users/a/AppData/Local"), "Programs/OrcaSlicer/orca-slicer.exe"),
-        join(Path::new("C:/Program Files (x86)"), "OrcaSlicer/orca-slicer.exe"),
+    }
+}
+
+fn found(dirs: &SystemDirs, files: &[PathBuf]) -> Vec<(Kind, PathBuf, String)> {
+    detect(dirs, &Fake(files.to_vec())).into_iter().map(|i| (i.kind, i.path, i.label)).collect()
+}
+
+#[test]
+fn windows_finds_orca_bambu_and_prusa_forks_in_program_files_and_the_user_folder() {
+    let pf = Path::new("C:/Program Files");
+    let user = Path::new("C:/Users/a/AppData/Local/Programs");
+    let files = [
+        join(pf, "PrusaSlicer+BOSS/prusa-slicer.exe"),
+        join(pf, "OrcaSlicer/orca-slicer.exe"),
+        join(pf, "Bambu Studio/bambu-studio.exe"),
+        join(user, "OrcaSlicer Nightly/orca-slicer.exe"),
+        join(pf, "Prusa3D/PrusaSlicer/prusa-slicer.exe"),
+        join(pf, "OrcaSlicer Broken/readme.txt"),
     ];
-    assert_eq!(candidates(&dirs), want);
+    assert_eq!(
+        found(&windows(), &files),
+        [
+            (Kind::Orca, files[1].clone(), "OrcaSlicer".into()),
+            (Kind::Orca, files[3].clone(), "OrcaSlicer Nightly".into()),
+            (Kind::Bambu, files[2].clone(), "Bambu Studio".into()),
+            (Kind::Prusa, files[4].clone(), "PrusaSlicer".into()),
+            (Kind::Prusa, files[0].clone(), "PrusaSlicer+BOSS".into()),
+        ]
+    );
+    assert!(found(&windows(), &[]).is_empty());
 }
 
 #[test]
-fn macos_and_linux_try_their_install_places() {
+fn macos_and_linux_find_bundles_packages_flatpaks_and_appimages() {
     let mac = SystemDirs { os: "macos", home: Some("/Users/a".into()), ..Default::default() };
+    let files = [
+        PathBuf::from("/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer"),
+        join(Path::new("/Users/a"), "Applications/BambuStudio.app/Contents/MacOS/BambuStudio"),
+    ];
     assert_eq!(
-        candidates(&mac),
-        [
-            PathBuf::from("/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer"),
-            join(Path::new("/Users/a"), "Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer"),
-        ]
+        found(&mac, &files),
+        [(Kind::Orca, files[0].clone(), "OrcaSlicer".into()), (Kind::Bambu, files[1].clone(), "BambuStudio".into())]
     );
-    let linux = SystemDirs { os: "linux", home: None, ..Default::default() };
+    let linux = SystemDirs { os: "linux", home: Some("/home/a".into()), ..Default::default() };
+    let home = Path::new("/home/a");
+    let files = [
+        join(home, "Applications/OrcaSlicer_Linux_AppImage_V2.3.1.AppImage"),
+        PathBuf::from("/var/lib/flatpak/exports/bin/io.github.softfever.OrcaSlicer"),
+        PathBuf::from("/usr/bin/prusa-slicer"),
+        join(home, ".local/share/flatpak/exports/bin/com.bambulab.BambuStudio"),
+    ];
     assert_eq!(
-        candidates(&linux),
+        found(&linux, &files),
         [
-            "/usr/bin/orca-slicer",
-            "/usr/local/bin/orca-slicer",
-            "/var/lib/flatpak/exports/bin/io.github.softfever.OrcaSlicer"
+            (Kind::Orca, files[1].clone(), "OrcaSlicer".into()),
+            (Kind::Orca, files[0].clone(), "OrcaSlicer_Linux_AppImage_V2.3.1".into()),
+            (Kind::Bambu, files[3].clone(), "Bambu Studio".into()),
+            (Kind::Prusa, files[2].clone(), "PrusaSlicer".into()),
         ]
-        .map(PathBuf::from)
     );
 }
 
 #[test]
-fn a_stored_slicer_path_replaces_the_install_places() {
+fn a_stored_slicer_path_is_offered_and_picked() {
     assert_eq!(
         stored_program(Some(r#"{"slicer_path":" D:/Orca/orca.exe ","orca_datadir":""}"#)),
         Some("D:/Orca/orca.exe".into())
@@ -62,11 +115,62 @@ fn a_stored_slicer_path_replaces_the_install_places() {
     assert_eq!(stored_program(Some(r#"{"slicer_path":""}"#)), None);
     assert_eq!(stored_program(Some("not json")), None);
     assert_eq!(stored_program(None), None);
-    let dir = scratch("stored");
-    std::fs::write(dir.join(SETTINGS), r#"{"slicer_path":"D:/Orca/orca.exe"}"#).unwrap();
-    let dirs = SystemDirs { os: "linux", ..Default::default() };
-    assert_eq!(programs(Some(&dir), &dirs), [PathBuf::from("D:/Orca/orca.exe")]);
-    assert_eq!(programs(None, &dirs), candidates(&dirs));
+    let orca = Install::at(join(Path::new("C:/Program Files"), "OrcaSlicer/orca-slicer.exe"));
+    let custom = PathBuf::from("D:/Tools/Bambu Studio/bambu-studio.exe");
+    let list = choices(vec![orca.clone()], Some(&custom));
+    assert_eq!(list.len(), 2);
+    assert_eq!((list[1].kind, list[1].label.as_str()), (Kind::Bambu, "Bambu Studio"));
+    assert_eq!(pick(&list, Some(&custom)), Some(&list[1]));
+    assert_eq!(pick(&list, Some(Path::new("D:/gone.exe"))), Some(&orca));
+    assert_eq!(choices(vec![orca.clone()], Some(&orca.path)), [orca.clone()]);
+    assert_eq!(pick(&[], None), None);
+}
+
+#[test]
+fn the_dialog_choices_round_trip_through_slicer_json_keeping_other_keys() {
+    let before = r#"{"orca_datadir":"D:/Orca/data","slicer_path":""}"#;
+    assert_eq!(prefs(Some(before)), Prefs::default());
+    let want = Prefs { program: Some("D:/Orca/orca.exe".into()), mesh: Refinement::High, include_hidden: true };
+    let text = store_prefs(Some(before), &want);
+    assert_eq!(prefs(Some(&text)), want);
+    assert_eq!(stored_datadir(Some(&text)), Some("D:/Orca/data".into()));
+    assert_eq!(prefs(Some(r#"{"mesh":"custom"}"#)).mesh, Refinement::Medium);
+    assert_eq!(prefs(Some(&store_prefs(Some("junk"), &want))), want);
+}
+
+#[derive(Debug)]
+struct FakeChild(u32, bool);
+
+impl Started for FakeChild {
+    fn alive(&mut self) -> bool {
+        self.1
+    }
+
+    fn pid(&self) -> u32 {
+        self.0
+    }
+}
+
+#[test]
+fn a_resend_of_the_same_file_focuses_the_slicer_it_started_while_open() {
+    let mut s: Sessions<FakeChild> = Sessions::default();
+    let (model, orca, bambu) = (Path::new("C:/s/Bracket.3mf"), Path::new("C:/orca.exe"), Path::new("C:/bambu.exe"));
+    assert_eq!(s.next(model, orca), Next::Launch);
+    s.started(model.into(), orca.into(), FakeChild(7, true));
+    assert_eq!(s.next(model, orca), Next::Focus(7));
+    assert_eq!(s.next(model, bambu), Next::Launch, "another slicer opens its own window");
+    assert_eq!(s.next(Path::new("C:/s/Lid.3mf"), orca), Next::Launch);
+    s.started(model.into(), orca.into(), FakeChild(8, false));
+    assert_eq!(s.next(model, orca), Next::Launch, "a closed slicer is started again");
+}
+
+#[test]
+fn a_resend_writes_the_same_staged_file() {
+    let dir = scratch("resend");
+    let name = staging_name(" Bracket ", "3mf");
+    let first = staging_path(&dir, &name).unwrap();
+    std::fs::write(&first, b"v1").unwrap();
+    assert_eq!(staging_path(&dir, &name).unwrap(), first);
 }
 
 #[test]

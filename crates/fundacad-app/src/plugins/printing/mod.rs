@@ -7,6 +7,7 @@ mod client;
 mod mapping;
 mod net;
 mod presets;
+mod project;
 mod slicer;
 
 #[cfg(test)]
@@ -29,7 +30,7 @@ use crate::shell::modal::{button, choice, modal, note, row};
 use crate::theme::{
     ActiveTheme as _, Theme, FS_MICRO, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::{icon_button, solid_card, text, Checkbox, Choice, Control as _, Segmented, Select};
 use crate::viewport::Viewport;
 use client::{LogicalSlot, PrinterConfig, PrinterError, PrinterKind, StartOpts, ToolheadFilament};
 use mapping::Mapping;
@@ -52,6 +53,27 @@ enum Dialog {
     List,
     Edit(Edit),
     Send(Box<SendJob>),
+    Slicer(SlicerSend),
+}
+
+/// The Send to slicer dialog.
+#[derive(Clone)]
+struct SlicerSend {
+    installs: Vec<slicer::Install>,
+    /// Index into `installs`.
+    pick: Option<usize>,
+    prefs: slicer::Prefs,
+    hidden: usize,
+}
+
+/// The last send to a slicer, which Update in slicer repeats without the dialog.
+#[derive(Clone)]
+struct LastSend {
+    /// The engine session the send was made from, so another document opens the dialog instead.
+    blob_dir: PathBuf,
+    install: slicer::Install,
+    prefs: slicer::Prefs,
+    name: String,
 }
 
 #[derive(Clone)]
@@ -147,12 +169,15 @@ pub struct Printing {
     cam: Option<CameraView>,
     /// An export for the slicer is under way.
     slicing: bool,
+    slicers: slicer::Sessions,
+    last_send: Option<LastSend>,
     focus: FocusHandle,
     cam_focus: FocusHandle,
     name: Entity<InputState>,
     host: Entity<InputState>,
     port: Entity<InputState>,
     webcam_port: Entity<InputState>,
+    file_name: Entity<InputState>,
 }
 
 fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> AnyView {
@@ -180,13 +205,15 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
             camera: camera::Poller::default(),
             cam: None,
             slicing: false,
-
+            slicers: slicer::Sessions::default(),
+            last_send: None,
             focus: cx.focus_handle(),
             cam_focus: cx.focus_handle(),
             name: input(cx, None),
             host: input(cx, Some(i18n::t("printing.edit.hostHint"))),
             port: input(cx, None),
             webcam_port: input(cx, None),
+            file_name: input(cx, None),
         };
         if std::env::var("FUNDA_PANEL").is_ok_and(|v| v == "print-status") {
             p.pill = client::status_line(&client::PrintStatus {
@@ -204,8 +231,12 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
         v.update(cx, |p, cx| p.start_send(window, cx))
     });
     let v = view.clone();
-    super::command(cx, ID, "open-in-slicer", "printing.command.slicer", Group::File, move |_, cx| {
-        v.update(cx, |p, cx| p.open_in_slicer(cx))
+    super::command(cx, ID, "open-in-slicer", "printing.command.slicer", Group::File, move |window, cx| {
+        v.update(cx, |p, cx| p.open_slicer_dialog(window, cx))
+    });
+    let v = view.clone();
+    super::command(cx, ID, "update-in-slicer", "printing.command.resend", Group::File, move |window, cx| {
+        v.update(cx, |p, cx| p.resend(window, cx))
     });
     let v = view.clone();
     super::command(cx, ID, "printer-camera", "printing.command.camera", Group::File, move |window, cx| {
@@ -220,6 +251,10 @@ fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> An
     });
     // FUNDA_PANEL opens a part at start, for captures.
     let panel = std::env::var("FUNDA_PANEL").unwrap_or_default();
+    if panel == "print-slicer" {
+        let v = view.clone();
+        window.defer(cx, move |window, cx| v.update(cx, |p, cx| p.open_slicer_dialog(window, cx)));
+    }
     if panel == "print-map" {
         let v = view.clone();
         window.defer(cx, move |window, cx| v.update(cx, |p, cx| p.demo_send(window, cx)));
@@ -500,11 +535,69 @@ impl Printing {
         cx.notify();
     }
 
+    /// The plugin's `slicer.json`, FundaCAD 1's slicer settings with the dialog's choices beside them.
+    fn slicer_json(&self) -> Option<String> {
+        self.dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(slicer::SETTINGS)).ok())
+    }
+
+    /// Send to slicer: the installs found, the choices of the last send, the document's name as the file name.
+    fn open_slicer_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.slicer_json();
+        let prefs = slicer::prefs(text.as_deref());
+        let installs =
+            slicer::choices(slicer::detect(&slicer::SystemDirs::here(), &slicer::Disk), prefs.program.as_deref());
+        let pick = slicer::pick(&installs, prefs.program.as_deref()).and_then(|p| installs.iter().position(|i| i == p));
+        let (name, hidden) = match self.viewport.upgrade() {
+            Some(vp) => {
+                let vp = vp.read(cx);
+                let blob = vp.session_link(None).map(|l| l.blob_dir);
+                let last =
+                    self.last_send.as_ref().filter(|l| Some(&l.blob_dir) == blob.as_ref()).map(|l| l.name.clone());
+                let doc_name =
+                    vp.doc().and_then(|d| d.get("name")).and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty());
+                let file =
+                    crate::files::current(cx).and_then(|f| f.read(cx).path().map(crate::home::list::display_name));
+                let name = last.or_else(|| doc_name.map(str::to_owned)).or(file).unwrap_or_else(|| "part".to_owned());
+                (name, vp.bodies().len().saturating_sub(vp.shown_bodies().len()))
+            }
+            None => (String::new(), 0),
+        };
+        self.file_name.update(cx, |s, cx| s.set_value(name, window, cx));
+        self.open(Dialog::Slicer(SlicerSend { installs, pick, prefs, hidden }), window, cx);
+    }
+
+    /// The dialog's Send: its choices remembered in `slicer.json`, then the export.
+    fn confirm_slicer(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Slicer(d)) = &self.dialog else { return };
+        let Some(install) = d.pick.and_then(|i| d.installs.get(i)).cloned() else { return };
+        let prefs = slicer::Prefs { program: Some(install.path.clone()), ..d.prefs.clone() };
+        let name = self.file_name.read(cx).value().trim().to_string();
+        if let Some(dir) = &self.dir {
+            let text = slicer::store_prefs(self.slicer_json().as_deref(), &prefs);
+            let saved = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(slicer::SETTINGS), text));
+            if let Err(e) = saved {
+                log::warn!("printing: the slicer choices were not saved: {e}");
+            }
+        }
+        self.close(cx);
+        self.send_to_slicer(install, prefs, name, cx);
+    }
+
+    /// Update in slicer: the last send of this document again, straight to the same file, else the dialog.
+    fn resend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let blob = self.viewport.upgrade().and_then(|vp| vp.read(cx).session_link(None)).map(|l| l.blob_dir);
+        match self.last_send.clone().filter(|l| Some(&l.blob_dir) == blob.as_ref()) {
+            Some(l) => self.send_to_slicer(l.install, l.prefs, l.name, cx),
+            None => self.open_slicer_dialog(window, cx),
+        }
+    }
+
     /// printFlow.ts openInOrca: the colour project 3MF in the plugin's staging folder, the user's OrcaSlicer machine
-    /// preset flattened into it when it can be read, then the slicer started on it.
-    fn open_in_slicer(&mut self, cx: &mut Context<Self>) {
+    /// preset flattened into it when it can be read, then the slicer started on it, or brought forward when it is
+    /// still open on that file from the last send.
+    fn send_to_slicer(&mut self, install: slicer::Install, prefs: slicer::Prefs, name: String, cx: &mut Context<Self>) {
         use fundacad_client::transfer::export::{
-            export_fields, scope_from_selection, BodyScope, Colors, ExportFormat, ExportSettings,
+            export_fields, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart,
         };
         if self.slicing {
             return;
@@ -517,59 +610,84 @@ impl Printing {
         if vp.bodies().is_empty() {
             return fail_toast(cx, i18n::t("printing.slicer.nothing"));
         }
-        let doc = vp.doc();
-        let stem = doc.and_then(|d| d.get("name")).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
-        let palette =
-            doc.and_then(|d| d.get("palette")).cloned().unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
-        let body_colors = doc.and_then(|d| d.get("bodyColors")).cloned().unwrap_or_else(|| serde_json::json!({}));
+        let bodies = if prefs.include_hidden { vp.bodies().to_vec() } else { vp.shown_bodies() };
+        if bodies.is_empty() {
+            return fail_toast(cx, i18n::t("printing.slicer.allHidden"));
+        }
+        let ids: Vec<&str> = bodies.iter().map(|b| b.id.as_str()).collect();
+        let (palette, body_colors) = project::filaments(vp.doc(), &ids);
+        let scope = if bodies.len() == vp.bodies().len() { BodyScope::All } else { BodyScope::Selected };
+        let selected = ids.iter().map(|s| (*s).to_owned()).collect();
+        let start = ExportStart { scope: scope.clone(), selected, base: name.clone() };
         // One filament without a palette: asking for more makes Orca open a toolchanger preset on a one head printer.
-        let filaments = palette.as_array().map_or(0, Vec::len).clamp(1, 8);
+        let filaments = palette.as_array().map_or(0, Vec::len).clamp(1, project::MAX_FILAMENTS);
         // The plugin's own folder, as in FundaCAD 1, since a shared temp folder lets another user plant the file.
         let plugin_dir = self.dir.clone();
         let dir =
             plugin_dir.as_ref().map_or_else(|| std::env::temp_dir().join("FundaCAD-slicer"), |d| d.join("staging"));
-        let name = slicer::staging_name(&stem, ExportFormat::ThreeMfProject.ext());
-        let settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
-        let start = scope_from_selection(&[], &[], &[], &stem);
+        let file = slicer::staging_name(&name, ExportFormat::ThreeMfProject.ext());
+        let mut settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
+        settings.pick_refinement(prefs.mesh);
+        let orca = install.kind.takes_orca_presets();
+        self.last_send = Some(LastSend { blob_dir: link.blob_dir.clone(), install: install.clone(), prefs, name });
         self.slicing = true;
-        overlay::toast(cx, Toast::info(i18n::t("printing.slicer.exporting")));
+        overlay::toast(cx, Toast::info(tr!("printing.slicer.exporting", program = &install.label)));
         let client = link.client.clone();
         let task = cx.background_spawn(async move {
-            let programs = slicer::programs(plugin_dir.as_deref(), &slicer::SystemDirs::here());
-            let path = slicer::staging_path(&dir, &name)
+            let path = slicer::staging_path(&dir, &file)
                 .map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
-            let datadir = slicer::datadir(plugin_dir.as_deref(), dirs::config_dir().as_deref()).unwrap_or_default();
-            let presets = presets::project_settings(&datadir, filaments)
-                .inspect_err(|e| log::warn!("printing: slicer presets not flattened: {e}"))
-                .ok();
+            let presets = if orca {
+                let datadir = slicer::datadir(plugin_dir.as_deref(), dirs::config_dir().as_deref()).unwrap_or_default();
+                presets::project_settings(&datadir, filaments)
+                    .inspect_err(|e| log::warn!("printing: slicer presets not flattened: {e}"))
+                    .ok()
+            } else {
+                None
+            };
             let colors = Some(Colors { palette: &palette, body_colors: &body_colors });
-            let mut fields = export_fields(&settings, &BodyScope::All, &start, None, &path.to_string_lossy(), colors);
+            let mut fields = export_fields(&settings, &scope, &start, None, &path.to_string_lossy(), colors);
             if let Some(p) = &presets {
                 fields.insert("settings".into(), serde_json::Value::Object(p.iter().cloned().collect()));
             }
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
             let written = fundacad_client::transfer::export::written_paths(&result);
-            let model = written.first().map_or(path, PathBuf::from);
-            let program =
-                slicer::launch(&programs, &model).map_err(|why| tr!("printing.slicer.launchFailed", reason = &why))?;
-            Ok::<_, String>((program, model, presets.is_some()))
+            Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some()))
         });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.slicing = false;
-                match out {
-                    Ok((program, model, preset)) => {
-                        log::info!("printing: started {} on {}", program.display(), model.display());
-                        let name = program.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                        let key = if preset { "printing.slicer.openedPreset" } else { "printing.slicer.opened" };
-                        overlay::toast(cx, Toast::info(tr!(key, program = &name)));
-                    }
+                match out.and_then(|(model, preset)| this.open_model(&install, &model, preset)) {
+                    Ok(line) => overlay::toast(cx, Toast::info(line)),
                     Err(line) => fail_toast(cx, line),
                 }
             });
         })
         .detach();
+    }
+
+    /// The slicer on the exported model: the one started on it before brought forward while it is open, else a new
+    /// one. What the toast says.
+    fn open_model(
+        &mut self,
+        install: &slicer::Install,
+        model: &std::path::Path,
+        preset: bool,
+    ) -> Result<String, String> {
+        let file = model.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let program = install.label.as_str();
+        if let slicer::Next::Focus(pid) = self.slicers.next(model, &install.path) {
+            let focused = slicer::focus(pid, &install.path);
+            let key = if focused { "printing.slicer.updated" } else { "printing.slicer.updatedSwitch" };
+            log::info!("printing: rewrote {} for the open {}", model.display(), install.path.display());
+            return Ok(tr!(key, file = &file, program = program));
+        }
+        let (bin, child) = slicer::launch(std::slice::from_ref(&install.path), model)
+            .map_err(|why| tr!("printing.slicer.launchFailed", program = program, reason = &why))?;
+        log::info!("printing: started {} on {}", bin.display(), model.display());
+        self.slicers.started(model.to_path_buf(), bin, child);
+        let key = if preset { "printing.slicer.openedPreset" } else { "printing.slicer.opened" };
+        Ok(tr!(key, program = program))
     }
 
     /// The slots the open document prints, one when it has no palette.
@@ -1055,6 +1173,82 @@ impl Printing {
         self.modal(t, i18n::t("printing.send.title"), body, buttons, cx)
     }
 
+    fn render_slicer(&self, t: &Theme, d: &SlicerSend, cx: &mut Context<Self>) -> Div {
+        let me = cx.entity().downgrade();
+        let edit = move |f: Box<dyn Fn(&mut SlicerSend)>| {
+            let me = me.clone();
+            move |cx: &mut App| {
+                let _ = me.update(cx, |this, cx| {
+                    if let Some(Dialog::Slicer(d)) = &mut this.dialog {
+                        f(d);
+                        cx.notify();
+                    }
+                });
+            }
+        };
+        let mut body = div().flex().flex_col().gap(px(S_2));
+        if d.installs.is_empty() {
+            let path = self.dir.as_ref().map(|p| p.join(slicer::SETTINGS).display().to_string()).unwrap_or_default();
+            body = body.child(text(t, FS_SMALL).text_color(t.error).child(tr!("printing.orca.none", path = &path)));
+        } else {
+            let options = d
+                .installs
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let label = if s.label == s.kind.label() {
+                        s.label.clone()
+                    } else {
+                        format!("{} ({})", s.label, s.kind.label())
+                    };
+                    Choice::new(i.to_string(), label).hint(s.path.display().to_string())
+                })
+                .collect();
+            let set = edit.clone();
+            let pick = Select::new("slicer-program", options, d.pick.map(|i| i.to_string()).unwrap_or_default())
+                .on_change(move |v, _, cx| {
+                    let i = v.parse::<usize>().ok();
+                    set(Box::new(move |d| d.pick = i))(cx)
+                });
+            body = body.child(row(t, i18n::t("printing.orca.slicer"), div().flex_1().child(pick)));
+        }
+        let mesh = slicer::MESHES.iter().fold(Segmented::new("slicer-mesh", d.prefs.mesh.value()), |s, r| {
+            s.option(r.value(), i18n::t(&format!("export.refinement.{}", r.value())))
+        });
+        let set = edit.clone();
+        let mesh = mesh.on_change(move |v, _, cx| {
+            if let Some(r) = slicer::MESHES.into_iter().find(|r| r.value() == v.as_ref()) {
+                set(Box::new(move |d| d.prefs.mesh = r))(cx)
+            }
+        });
+        let set = edit.clone();
+        let on = d.prefs.include_hidden;
+        let label = if d.hidden > 0 {
+            tr!("printing.orca.hiddenCount", n = &d.hidden.to_string())
+        } else {
+            i18n::t("printing.orca.hidden")
+        };
+        let hidden = Checkbox::new("slicer-hidden", on)
+            .label(label)
+            .on_click(move |_, _, cx| set(Box::new(move |d| d.prefs.include_hidden = !on))(cx));
+        let name = Input::new(&self.file_name).text_size(px(FS_SMALL)).flex_1();
+        body = body
+            .child(row(t, i18n::t("printing.orca.name"), name))
+            .child(row(t, i18n::t("printing.orca.mesh"), mesh))
+            .child(hidden)
+            .child(note(t, i18n::t("printing.orca.print")));
+        let ready = d.pick.is_some() && !self.slicing;
+        let buttons = vec![
+            button(t, "slicer-cancel", i18n::t("common.cancel"), false, true)
+                .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                .into_any_element(),
+            button(t, "slicer-go", i18n::t("printing.orca.go"), true, ready)
+                .on_click(cx.listener(|this, _, _, cx| this.confirm_slicer(cx)))
+                .into_any_element(),
+        ];
+        self.modal(t, i18n::t("printing.orca.title"), body, buttons, cx)
+    }
+
     fn modal(&self, t: &Theme, title: String, body: Div, buttons: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
         let me = cx.entity().downgrade();
         modal(t, &self.focus, title, body, buttons, move |_, cx| {
@@ -1165,6 +1359,10 @@ impl Render for Printing {
             Some(Dialog::Edit(e)) => {
                 let e = e.clone();
                 Some(self.render_edit(&t, &e, cx))
+            }
+            Some(Dialog::Slicer(d)) => {
+                let d = d.clone();
+                Some(self.render_slicer(&t, &d, cx))
             }
             Some(Dialog::Send(_)) => {
                 let Some(Dialog::Send(job)) = self.dialog.take() else { unreachable!() };
