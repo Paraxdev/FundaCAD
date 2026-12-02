@@ -35,9 +35,11 @@ const LINE_PX: f32 = 1.5;
 #[derive(Default)]
 pub struct Profiles {
     key: Option<(u64, u64, Option<String>, Option<String>)>,
-    shown: Vec<Shown>,
+    pub(super) shown: Vec<Shown>,
     /// The area under the cursor, as its sketch and stored point.
-    hover: Option<(String, [f64; 3])>,
+    pub(super) hover: Option<(String, [f64; 3])>,
+    /// The area Tab lit for the running feature, as the feature, its sketch and stored point.
+    pub(super) lit: Option<(String, String, [f64; 3])>,
     /// A press on the picked areas' arrow, handed to the Extrude arrow once the tool runs.
     grab: Option<Point<Pixels>>,
 }
@@ -135,7 +137,7 @@ impl Viewport {
         self.arm().is_some_and(|a| a.kind == PickKind::Area)
     }
 
-    fn refresh_profiles(&mut self) {
+    pub(super) fn refresh_profiles(&mut self) {
         // As FC1's sketchVisibility, a tool picking areas sees only the shown sketches, consumed ones stay hidden.
         let open = self.sketch.as_ref().map(|e| e.feature.clone());
         // As FC1's forcedSketchId, the sketch a running tool builds from shows though building from it hid it.
@@ -235,7 +237,7 @@ impl Viewport {
     }
 
     /// The areas the running feature holds in its area fields.
-    fn held_areas(&self) -> Vec<&Area> {
+    pub(super) fn held_areas(&self) -> Vec<&Area> {
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
         let own = tools::feature(doc, &tool.feature).and_then(|f| f.get("sketch")).and_then(Value::as_str);
         let held: Vec<Value> = tool
@@ -321,7 +323,7 @@ fn area_fill(lit: bool, hot: bool, accent: u32) -> (u32, f32) {
 }
 
 /// The area of `a` with its holes taken out.
-fn area_of(a: &Area) -> f64 {
+pub(super) fn area_of(a: &Area) -> f64 {
     let ring = |r: &[DVec2]| (0..r.len()).map(|i| r[i].perp_dot(r[(i + 1) % r.len()])).sum::<f64>().abs() / 2.0;
     ring(&a.outline) - a.holes.iter().map(|h| ring(h)).sum::<f64>()
 }

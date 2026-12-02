@@ -47,6 +47,7 @@ mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
 mod popup_spot;
+mod profile_walk;
 mod profiles;
 pub mod refimages;
 mod renderer;

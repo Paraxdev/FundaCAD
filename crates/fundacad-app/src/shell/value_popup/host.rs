@@ -336,6 +336,20 @@ impl Shell {
 
     /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
     /// running tool answers that a focused field would otherwise take as typing.
+    /// The extrude's profile walk while it picks, ahead of the popup a Ctrl-click gathering shows, as its Enter
+    /// begins the drag rather than committing at no depth.
+    pub(in crate::shell) fn walk_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = ks.modifiers;
+        let held = self.tool_popup(cx).and_then(|p| p.focused(window, cx));
+        if m.control || m.alt || m.platform || (held.is_some() && ks.key == "space") {
+            return false;
+        }
+        if !keys_reach(held.is_some(), &window.context_stack()) {
+            return false;
+        }
+        self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, m.shift, cx))
+    }
+
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
         let held = popup.focused(window, cx);

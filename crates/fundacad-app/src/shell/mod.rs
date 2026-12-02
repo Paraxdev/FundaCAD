@@ -479,7 +479,7 @@ impl Render for Shell {
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if this.popup_key(&ev.keystroke, window, cx) {
+                if this.walk_key(&ev.keystroke, window, cx) || this.popup_key(&ev.keystroke, window, cx) {
                     cx.stop_propagation();
                 }
             }))
