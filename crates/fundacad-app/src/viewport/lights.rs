@@ -40,7 +40,6 @@ impl Kind {
         Kind::ALL.into_iter().find(|k| k.key() == s)
     }
 
-    /// Whether `power` is a strength in W/m² rather than watts.
     /// The catalog key of the light's name.
     pub fn name_key(self) -> &'static str {
         match self {
@@ -51,6 +50,7 @@ impl Kind {
         }
     }
 
+    /// Whether `power` is a strength in W/m² rather than watts.
     pub fn is_strength(self) -> bool {
         self == Kind::Sun
     }
@@ -241,9 +241,12 @@ pub fn put(doc: &mut Doc, light: &Light) {
     }
     let list = doc.get_mut(LIGHTS_KEY).and_then(Value::as_array_mut).expect("just written");
     let at = list.iter().position(|v| v.get("id").and_then(Value::as_str) == Some(light.id.as_str()));
-    match at {
-        Some(i) => list[i] = light.to_json(),
-        None => list.push(light.to_json()),
+    let Value::Object(fresh) = light.to_json() else { unreachable!("a light is an object") };
+    match at.map(|i| &mut list[i]) {
+        // Keys this build does not know, written by a newer one, stay.
+        Some(Value::Object(old)) => old.extend(fresh),
+        Some(slot) => *slot = Value::Object(fresh),
+        None => list.push(Value::Object(fresh)),
     }
 }
 

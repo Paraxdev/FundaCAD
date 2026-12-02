@@ -73,3 +73,13 @@ fn render_flags_keep_only_what_differs_from_the_default() {
     set_flag(&mut d, &bodies, Flag::Holdout, false);
     assert!(d.get(FLAGS_KEY).is_none());
 }
+
+#[test]
+fn an_edit_keeps_keys_a_newer_build_wrote() {
+    let mut d = doc(json!({ "renderLights": [{"id": "a", "kind": "point", "power": 5.0, "future": 7}] }));
+    set_visible(&mut d, "a", false);
+    let entry = &d[LIGHTS_KEY][0];
+    assert_eq!(entry["future"], json!(7));
+    assert_eq!(entry["visible"], json!(false));
+    assert_eq!(entry["power"], json!(5.0));
+}
