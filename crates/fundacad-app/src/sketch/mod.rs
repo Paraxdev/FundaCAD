@@ -4,6 +4,7 @@
 
 pub mod annot;
 pub mod areas;
+pub mod arrange;
 pub mod curves;
 pub mod dim_seed;
 pub mod dims;
@@ -465,9 +466,37 @@ impl Editor {
 
     /// The closed areas, polygons included.
     pub fn regions(&self) -> Vec<Vec<DVec2>> {
+        self.regions_on(&[])
+    }
+
+    /// The closed areas, cut where curves cross as the engine subdivides them, and again along `cuts`, the lines
+    /// where the model under the sketch ends.
+    pub fn regions_on(&self, cuts: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
         let cons = self.construction_ids();
+        let polygons: Vec<Vec<DVec2>> =
+            self.polygons().into_iter().filter(|(id, _)| !cons.contains(id)).map(|(_, p)| p).collect();
         let mut out = regions::regions(&self.solved.entities, &cons);
-        out.extend(self.polygons().into_iter().filter(|(id, _)| !cons.contains(id)).map(|(_, p)| p));
+        out.extend(polygons.iter().cloned());
+        let mut groups: Vec<arrange::Group> = regions::curves(&self.solved.entities, &cons)
+            .iter()
+            .map(|(l, curved)| if *curved { arrange::Group::curved(l) } else { arrange::Group::of(l) })
+            .collect();
+        groups.extend(polygons.into_iter().map(|mut p| {
+            p.extend(p.first().copied());
+            arrange::Group::of(&p)
+        }));
+        if arrange::crossing(&groups) {
+            let cells = arrange::trace(&arrange::planarize(&groups));
+            // Fewer cells than closed outlines means the walk lost one, keep the outlines then.
+            if cells.len() >= out.len() {
+                out = cells;
+            }
+        }
+        if !cuts.is_empty() {
+            if let Some(split) = arrange::split_by_footprint(&groups, &out, cuts) {
+                out = split;
+            }
+        }
         out
     }
 

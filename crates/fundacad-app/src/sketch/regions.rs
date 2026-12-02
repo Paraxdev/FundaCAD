@@ -124,6 +124,24 @@ pub fn regions(entities: &[Entity], construction: &[String]) -> Vec<Vec<DVec2>> 
     out
 }
 
+/// Every curve that can bound an area as a polyline, closed ones repeating their first point, skipping `construction`,
+/// each marked when it samples a curve rather than following straight edges.
+pub fn curves(entities: &[Entity], construction: &[String]) -> Vec<(Vec<DVec2>, bool)> {
+    entities
+        .iter()
+        .filter(|e| !construction.iter().any(|c| c == e.id()))
+        .filter_map(|e| {
+            let curved = !matches!(e, Entity::Line { .. } | Entity::Rectangle { .. });
+            let closed = outline(e).or_else(|| curve_loop(e)).map(|mut o| {
+                o.extend(o.first().copied());
+                o
+            });
+            closed.or_else(|| path(e).or_else(|| curve_path(e))).map(|p| (p, curved))
+        })
+        .filter(|(p, _)| p.len() >= 2)
+        .collect()
+}
+
 /// One point per area to fill, for an extrude's `regions`: an outline nested inside an odd number of others is a
 /// hole, so a circle inside a rectangle cuts through it.
 pub fn fill_points(outlines: &[Vec<DVec2>]) -> Vec<DVec2> {
