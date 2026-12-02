@@ -124,3 +124,23 @@ fn up_and_down_step_on_the_steps_lattice_as_dim_inputs_step_value() {
     assert_eq!(step_value(0.0, 1.0, -1), -1.0);
     assert_eq!(step_value(2.9, 0.1, 1), 3.0);
 }
+
+#[test]
+fn an_extrude_or_press_pull_that_carries_on_says_what_the_next_pick_does() {
+    use super::tools::{carry_prompt, value_prompt};
+    let tail = crate::i18n::t("carry.promptProfile");
+    let extrude = json!({"type": "extrude", "operation": "join", "distance": -7.25});
+    let push = json!({"type": "press-pull", "distance": 3.5, "face": "f2"});
+    let shell = json!({"type": "shell", "faces": ["f1", "f4"]});
+    let has = |line: Option<String>| line.is_some_and(|l| l.contains(&tail));
+    let got = [
+        has(carry_prompt(&extrude, false, true)),
+        has(carry_prompt(&extrude, true, true)),
+        has(carry_prompt(&push, false, true)),
+        has(carry_prompt(&extrude, false, false)),
+        has(carry_prompt(&push, false, false)),
+        has(carry_prompt(&shell, false, true)),
+    ];
+    assert_eq!(got, [true, true, true, false, false, false]);
+    assert_eq!(value_prompt(&push, false), carry_prompt(&push, false, false));
+}

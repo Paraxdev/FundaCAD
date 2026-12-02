@@ -9,10 +9,12 @@ use serde_json::{json, Value};
 
 use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
+use crate::i18n;
 use crate::inspector::Row;
 use crate::shell::Shell;
 use crate::theme::Theme;
-use crate::viewport::{PopupCommit, Viewport};
+use crate::tools;
+use crate::viewport::{CarryOn, PopupCommit, Viewport};
 
 #[cfg(test)]
 #[path = "host_tests.rs"]
@@ -240,13 +242,20 @@ impl Shell {
     /// Commits what each field holds, then the tool, unless a value was refused. An Enter or the tick that gave a
     /// body move a value keeps it running, as moveTool.ts settleTyped reopens.
     fn popup_commit(&mut self, step: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let carry = self.viewport.update(cx, |v, _| v.take_carry_on());
         let Some((_, keys)) = self.popup_parts(cx) else { return };
         let before = self.viewport.read(cx).doc().cloned();
         for key in &keys {
             self.commit(key, window, cx);
         }
         if keys.iter().any(|k| self.inspector_problem(k).is_some()) {
+            if carry.is_some() {
+                self.viewport.update(cx, |v, cx| v.say(i18n::t("carry.badValue"), cx));
+            }
             return cx.notify();
+        }
+        if let Some(carry) = carry {
+            return self.carry_on(carry, cx);
         }
         if step && self.viewport.update(cx, |v, _| v.move_entered(before.as_ref())) {
             self.sync(window, cx);
@@ -256,6 +265,17 @@ impl Shell {
             return cx.notify();
         }
         self.viewport.update(cx, |v, cx| v.finish(true, cx));
+    }
+
+    /// Commits the tool for a carry, then selects the target and starts its tool, app/carryOn.ts land.
+    fn carry_on(&mut self, carry: CarryOn, cx: &mut Context<Self>) {
+        let landed = self.viewport.update(cx, |v, cx| {
+            v.finish_for_carry(cx);
+            v.running().is_none() && v.carry_land(&carry.land, cx)
+        });
+        if let Some(tool) = tools::TOOLS.iter().find(|t| t.id == carry.tool).filter(|_| landed) {
+            crate::shell::tool_card::start(&self.viewport, tool, cx);
+        }
     }
 
     /// Tab on a fillet or chamfer, FC1's flipKind: what the field holds is taken first and a refused value flips

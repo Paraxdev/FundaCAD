@@ -114,6 +114,9 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
 }
 
 fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
+    if viewport.update(cx, |v, cx| v.carry_command(tool.id, cx)) {
+        return;
+    }
     if viewport.read(cx).sketching() {
         // As sketch_extrude, a sketch with nothing closed stays open and says so.
         if tool.id == "extrude" && !viewport.read(cx).sketch_has_area() {

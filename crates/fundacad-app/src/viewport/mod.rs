@@ -6,6 +6,7 @@ pub mod blend_tool;
 mod bloom;
 mod blur;
 mod camera;
+mod carry_on;
 mod choice;
 mod clip;
 mod combs;
@@ -91,6 +92,7 @@ use gpui::*;
 
 pub use blur::Frost;
 pub use camera::{store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+pub use carry_on::CarryOn;
 pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
@@ -245,6 +247,7 @@ pub struct Viewport {
     /// The Fillet / Chamfer tool's own size handle.
     blend_handle: blend_handle::Handle,
     carry: placing::Carry,
+    carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
     display: Display,
     trace: trace::Host,
@@ -333,6 +336,7 @@ impl Viewport {
             blend_ask: None,
             blend_handle: Default::default(),
             carry: Default::default(),
+            carry_on: None,
             right: Default::default(),
             display: Self::load_display(),
             trace: trace::Host::new(MAIN_TEXTURE + 1),

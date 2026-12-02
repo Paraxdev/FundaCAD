@@ -2,6 +2,10 @@
 //! click picks into when the selection did not fill it. The viewport runs the session, the shell shows the card.
 
 pub mod build;
+pub mod carry;
+#[cfg(test)]
+#[path = "carry_tests.rs"]
+mod carry_tests;
 pub mod run;
 mod starters;
 #[cfg(test)]

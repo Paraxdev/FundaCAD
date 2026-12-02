@@ -261,6 +261,9 @@ impl Viewport {
         if self.blend_click(position, ranked.as_ref(), mods.shift, cx) {
             return;
         }
+        if self.carry_click(position, face.as_ref(), edge.is_some(), cx) {
+            return;
+        }
         if self.popup_click(face.is_some() || edge.is_some(), cx) {
             return;
         }

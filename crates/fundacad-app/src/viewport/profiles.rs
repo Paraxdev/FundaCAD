@@ -176,6 +176,11 @@ impl Viewport {
         if self.tool.is_some() || self.sketching() {
             return None;
         }
+        self.area_over_model(position)
+    }
+
+    /// The shown sketch area at `position` unless a body stands in front of it, whatever runs.
+    pub(super) fn area_over_model(&mut self, position: Point<Pixels>) -> Option<Pick> {
         let (o, d) = self.ray_at(position);
         let area = self.area_at(position)?;
         let at = area.plane.hit(o, d).map(|q| (area.plane.to_3d(q) - o.as_dvec3()).length())?;

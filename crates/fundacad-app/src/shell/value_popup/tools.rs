@@ -247,13 +247,19 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
 /// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc. `pinned`
 /// is an extrude whose operation Alt+O chose.
 pub fn value_prompt(f: &Value, pinned: bool) -> Option<String> {
-    value_line(f, pinned).map(|s| {
+    carry_prompt(f, pinned, false)
+}
+
+/// `value_prompt` with `carry` set while the next pick carries on, FC1's promptProfile tail.
+pub fn carry_prompt(f: &Value, pinned: bool, carry: bool) -> Option<String> {
+    value_line(f, pinned, carry).map(|s| {
         let mut c = s.chars();
         c.next().map_or(String::new(), |h| h.to_uppercase().chain(c).collect())
     })
 }
 
-fn value_line(f: &Value, pinned: bool) -> Option<String> {
+fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
+    let (on, profile) = if carry { ("yes", i18n::t("carry.promptProfile")) } else { ("no", String::new()) };
     let faces = count(f, "faces");
     let many = if faces > 1 { "yes" } else { "no" };
     Some(match ty(f) {
@@ -266,9 +272,9 @@ fn value_line(f: &Value, pinned: bool) -> Option<String> {
             };
             let sym = if f.get("symmetric").and_then(Value::as_bool) == Some(true) { "yes" } else { "no" };
             let key = if pinned { "tool.extrude.promptPinned" } else { "tool.extrude.prompt" };
-            tr!(key, op = mode_word(op), sym = sym, carry = "no", profile = "")
+            tr!(key, op = mode_word(op), sym = sym, carry = on, profile = profile.clone())
         }
-        "press-pull" => tr!("tool.pressPull.one", carry = "no", profile = ""),
+        "press-pull" => tr!("tool.pressPull.one", carry = on, profile = profile.clone()),
         "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "no", q = "thickness", sym = "none"),
         "offsetFace" => {
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "distance", sym = "none")

@@ -1236,3 +1236,11 @@ impl Viewport {
         (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.idle", resize = !copy))
     }
 }
+
+impl Gizmo {
+    /// The pushed face's arrow root and normal, while the frame is still the one taken for `feature`.
+    pub(super) fn push_frame(&self, feature: &str, f: &Value) -> Option<(Vec3, Vec3)> {
+        self.key.starts_with(&format!("{feature} ")).then_some(())?;
+        Some((arrow_at(Kind::OffsetFace, f, self.pivot, self.normal, self.lever)?, self.normal))
+    }
+}
