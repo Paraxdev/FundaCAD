@@ -65,6 +65,7 @@ fn a_profile_inside_a_detent_snaps_to_its_end_the_round_written_as_none() {
     assert_eq!(profile_value(-0.995), json!(-1.0));
     assert_eq!(profile_value(3.0), Value::Null);
     assert_eq!(profile_value(-3.0), json!(-1.0));
+    assert_eq!(profile_value(-0.123456), json!(-0.12));
     assert_eq!(snap_profile(f64::NAN), 0.0);
     assert_eq!(describe_profile(0.0), "circular");
     assert_eq!(describe_profile(-1.0), "chamfer");
@@ -78,6 +79,7 @@ fn the_wheel_steps_the_profile_finer_with_shift_held_to_the_range() {
     assert!((wheel_step(-0.5, false, true) + 0.51).abs() < 1e-9);
     assert_eq!(wheel_step(0.0, true, false), 0.0);
     assert_eq!(wheel_step(-0.98, false, false), -1.0);
+    assert_eq!(wheel_step(-0.3333, true, true), -0.32);
 }
 
 #[test]
@@ -108,6 +110,8 @@ fn the_profile_reads_0_to_1_on_two_decimals_at_most() {
     assert_eq!(format_profile(-0.5), "0.5");
     assert_eq!(format_profile(-0.333), "0.67");
     assert_eq!(format_profile(-2.0), "0");
+    assert_eq!(format_profile(0.5), "1");
+    assert_eq!(format_profile(0.95), "1");
 }
 
 #[test]
@@ -134,4 +138,11 @@ fn the_section_runs_from_the_top_face_round_to_the_side_face_bulging_with_the_pr
     assert!(corner(mid(0.0)) < corner(mid(-0.5)) && corner(mid(-0.5)) < corner(mid(-1.0)));
     assert!((corner(mid(-1.0)) - 8.0 * std::f32::consts::SQRT_2).abs() < 0.05, "the chord");
     assert!((corner(mid(0.0)) - 16.0 * (std::f32::consts::SQRT_2 - 1.0)).abs() < 0.05, "a quarter circle");
+}
+
+#[test]
+fn only_the_chamfer_end_leaves_continuity_out() {
+    assert!(is_flat(&json!({"type": "fillet", "profile": -1})));
+    assert!(!is_flat(&json!({"type": "fillet", "profile": -0.99})));
+    assert!(!is_flat(&json!({"type": "fillet"})));
 }

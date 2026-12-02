@@ -272,6 +272,17 @@ pub fn shown_shift(ty: &str, field: &str) -> f64 {
     }
 }
 
+/// A stored value as the inspector shows it. A profile above 0 is an older fuller one, shown as the round and kept
+/// as it is until it is edited.
+pub fn shown_value(ty: &str, field: &str, stored: f64) -> f64 {
+    let v = stored + shown_shift(ty, field);
+    if ty == "fillet" && field == "profile" {
+        v.min(1.)
+    } else {
+        v
+    }
+}
+
 /// Whether a value equal to `absent_value` is still written: datumPlaneEdit.ts writeDatumPose keeps an offset of 0
 /// and leaves out only the turns and shifts.
 pub fn written_at_absent(ty: &str, field: &str) -> bool {

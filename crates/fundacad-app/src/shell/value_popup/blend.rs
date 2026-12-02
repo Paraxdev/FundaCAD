@@ -30,6 +30,11 @@ pub fn profile(f: &Value) -> f64 {
     f.get("profile").and_then(Value::as_f64).unwrap_or(0.0)
 }
 
+/// Whether the fillet builds as the chamfer, where its continuity does not apply.
+pub fn is_flat(f: &Value) -> bool {
+    profile(f) <= PROFILE_MIN + 1e-6
+}
+
 fn clamp_profile(p: f64) -> f64 {
     if p.is_finite() {
         p.clamp(PROFILE_MIN, PROFILE_MAX)
@@ -68,9 +73,13 @@ pub fn scrub_fraction(f: f64, dx: f32, fine: bool) -> f64 {
     (f + (dx / span) as f64).clamp(0.0, 1.0)
 }
 
-/// The profile as the document holds it, the plain round written as none.
+fn two_decimals(p: f64) -> f64 {
+    (p * 100.0).round() / 100.0
+}
+
+/// The profile as the document holds it on two decimals, the plain round written as none.
 pub fn profile_value(p: f64) -> Value {
-    let v = snap_profile(p);
+    let v = two_decimals(snap_profile(p));
     if v == 0.0 {
         Value::Null
     } else {
@@ -91,9 +100,10 @@ pub fn describe_profile(p: f64) -> String {
     })
 }
 
-/// The profile as the chip reads it, 0 the chamfer to 1 the round, two decimals at most in the language's mark.
+/// The profile as the chip reads it, 0 the chamfer to 1 the round, two decimals at most in the language's mark. An
+/// older fuller profile above the round reads as 1.
 pub fn format_profile(p: f64) -> String {
-    let v = ((p.max(PROFILE_MIN) - PROFILE_MIN) * 100.0).round() / 100.0;
+    let v = two_decimals(clamp_profile(p) - PROFILE_MIN);
     let text = format!("{v:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     text.replace('.', &i18n::decimal_mark().to_string())
@@ -102,7 +112,7 @@ pub fn format_profile(p: f64) -> String {
 /// profileChip.ts onWheel: a notch steps the profile, Shift finer.
 pub fn wheel_step(p: f64, up: bool, fine: bool) -> f64 {
     let step = if fine { 0.01 } else { 0.05 };
-    clamp_profile(p + if up { step } else { -step })
+    two_decimals(clamp_profile(p + if up { step } else { -step }))
 }
 
 /// A place along the slider, 0 to 1, as a profile on two decimals.

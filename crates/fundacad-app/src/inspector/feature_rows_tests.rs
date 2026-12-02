@@ -246,6 +246,53 @@ fn a_fillet_profile_shows_0_chamfer_to_1_round() {
 }
 
 #[test]
+fn a_fillet_profile_bound_to_a_parameter_shows_and_takes_0_to_1() {
+    let mut d = obj(json!({
+        "features": [{ "id": "f", "type": "fillet", "radius": 2, "profile": -0.5, "edges": [{ "by": "all" }] }],
+        "parameters": { "soft": -0.5 },
+        "paramDefs": { "soft": { "expr": "-0.5", "value": -0.5, "unit": "",
+            "target": { "kind": "feature", "feature": "f", "field": "profile" } } },
+    }));
+    let row = number(&rows(&d, "f", &[]), "profile").cloned().unwrap();
+    assert_eq!(row.value, Some(0.5));
+    assert_eq!(row.target, Some(Target::Def("soft".into())));
+    set_number(&mut d, &row.target.unwrap(), 0.25).unwrap();
+    assert_eq!(d["paramDefs"]["soft"]["value"].as_f64(), Some(-0.75));
+}
+
+#[test]
+fn a_fillet_profile_on_an_expression_is_shown_shifted() {
+    let d = obj(json!({
+        "features": [{ "id": "f", "type": "fillet", "radius": 2, "profile": -0.4, "edges": [{ "by": "all" }] }],
+        "paramDefs": { "p": { "expr": "k - 1", "value": -0.4, "unit": "",
+            "target": { "kind": "feature", "feature": "f", "field": "profile" } } },
+    }));
+    let row = number(&rows(&d, "f", &[]), "profile").cloned().unwrap();
+    assert!((row.value.unwrap() - 0.6).abs() < 1e-12);
+    assert_eq!(row.expr.as_deref(), Some("k - 1"));
+}
+
+#[test]
+fn an_older_fuller_profile_shows_as_the_round_and_is_kept_until_edited() {
+    let mut d = doc(json!([{ "id": "f", "type": "fillet", "radius": 2, "profile": 0.5, "edges": [{ "by": "all" }] }]));
+    let row = number(&rows(&d, "f", &[]), "profile").cloned().unwrap();
+    assert_eq!(row.value, Some(1.));
+    assert_eq!(feature(&d, "f")["profile"], json!(0.5));
+    set_number(&mut d, &row.target.unwrap(), 0.333).unwrap();
+    assert_eq!(feature(&d, "f")["profile"], json!(-0.67));
+}
+
+#[test]
+fn a_profile_typed_past_its_range_is_held_to_it() {
+    let mut d = doc(json!([{ "id": "f", "type": "fillet", "radius": 2, "edges": [{ "by": "all" }] }]));
+    let target = number(&rows(&d, "f", &[]), "profile").unwrap().target.clone().unwrap();
+    set_number(&mut d, &target, -3.).unwrap();
+    assert_eq!(feature(&d, "f")["profile"], json!(-1));
+    set_number(&mut d, &target, 4.).unwrap();
+    assert!(!feature(&d, "f").contains_key("profile"));
+}
+
+#[test]
 fn a_number_is_written_as_the_field_holds_it() {
     let mut d = doc(json!([{ "id": "p", "type": "patternLinear", "count": 3, "spacing": 5 }]));
     let field = |key: &str| Target::Field { feature: "p".into(), key: key.into() };
