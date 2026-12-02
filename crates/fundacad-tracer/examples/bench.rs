@@ -1,9 +1,5 @@
-//! Samples per second and time to a sample count, one JSON line per run. BENCH_PATH rq|sw, BENCH_SCENE small|many|big
-//! or sss (a subsurface ball filling the frame, BENCH_SSS_ALBEDO and BENCH_SSS_SCALE) or a tests/common scene, BENCH_W,
-//! BENCH_H, BENCH_SPP, BENCH_BUDGET (software paths per dispatch). BENCH_RMSE=<target of 255> on a scene with a
-//! committed reference adds the samples and seconds until the picture reaches the target.
-//! BENCH_ORBIT=<frames> on small, many, big or sss turns the camera a little before each `advance`, as an orbit does,
-//! and times the frames, BENCH_MOVING=1 with the tracer's cheaper samples for a moving view.
+//! Samples per second, one JSON line per run. Env: BENCH_PATH rq|sw, BENCH_SCENE small|many|big|sss|<tests/common scene>,
+//! BENCH_W, BENCH_H, BENCH_SPP, BENCH_BUDGET, BENCH_RMSE, BENCH_ORBIT=<frames>, BENCH_MOVING=1, BENCH_SSS_ALBEDO, BENCH_SSS_SCALE.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
