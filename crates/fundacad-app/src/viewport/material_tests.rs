@@ -227,3 +227,18 @@ fn the_ior_slider_writes_its_own_range_and_fields_name_their_sockets() {
 fn starter_in(d: &Doc, id: &str) -> Value {
     library(Some(d)).into_iter().find(|m| id_of(m) == Some(id)).unwrap()
 }
+
+#[test]
+fn an_old_glass_can_be_turned_off_and_stays_off() {
+    let mut d = json!({"version": 10, "parameters": {}, "features": [], "materials": [
+        {"id": "m-glass", "name": "Glass", "color": "#ffffff", "metalness": 0, "roughness": 0.02, "opacity": 0.3}
+    ]})
+    .as_object()
+    .unwrap()
+    .clone();
+    set_field(&mut d, "m-glass", Field::Transmission, 0.0).unwrap();
+    let f = finish_of(&starter_in(&d, "m-glass")).unwrap();
+    assert_eq!((f.transmission_weight, f.alpha), (0.0, 1.0));
+    set_field(&mut d, "m-glass", Field::Roughness, 0.4).unwrap();
+    assert_eq!(finish_of(&starter_in(&d, "m-glass")).unwrap().transmission_weight, 0.0);
+}

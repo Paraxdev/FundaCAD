@@ -446,9 +446,15 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     let lib = library_mut(doc);
     let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
     let m = m.ok_or("the material is gone")?;
+    let legacy = m.get("id").and_then(Value::as_str).is_some_and(|id| LEGACY_GLASS.contains(&id));
+    // Note: a legacy glass with no transmission key reads as glass, so the first edit pins the migration.
+    if legacy && !m.contains_key(Field::Transmission.key()) && unit(m, "opacity", 1.0) < 1.0 {
+        m.remove("opacity");
+        m.insert(Field::Transmission.key().into(), number(1.0));
+    }
     let (lo, hi) = field.range();
     let v = (f64::from(value.clamp(lo, hi)) * 100.0).round() / 100.0;
-    if (v - f64::from(field.default())).abs() < 1e-6 {
+    if (v - f64::from(field.default())).abs() < 1e-6 && !(legacy && field == Field::Transmission) {
         m.remove(field.key());
     } else {
         m.insert(field.key().into(), number(v));
