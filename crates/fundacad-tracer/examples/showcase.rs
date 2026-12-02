@@ -1,10 +1,4 @@
-//! Showcase scenes for the path tracer, built from procedural meshes in millimetres, rendered headless at a fixed
-//! size and sample count, with a benchmark line per scene.
-//!
-//! SHOW_OUT=<dir> (target/showcase), SHOW_SCENES=product,still,mech,night,sss,chess (all),
-//! SHOW_W, SHOW_H (1920x1080), SHOW_SPP (2048), SHOW_MAX_S (150, a render stops at whichever comes first),
-//! SHOW_PREVIEW=1 renders a quarter size at 32 spp and prints the exposure that would put the mean at mid grey.
-//! SHOW_REST_S (15) pauses the GPU between scenes.
+//! Path tracer showcase scenes rendered headless with a benchmark line each, settings in docs/fc2/tracer-showcase.md.
 
 #[path = "../../fundacad-app/src/viewport/trace/rooms.rs"]
 #[allow(dead_code)]
