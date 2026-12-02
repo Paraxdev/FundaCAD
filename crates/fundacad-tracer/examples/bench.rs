@@ -1,6 +1,8 @@
 //! Samples per second and time to a sample count, one JSON line per run. BENCH_PATH rq|sw, BENCH_SCENE small|many|big
 //! or a tests/common scene, BENCH_W, BENCH_H, BENCH_SPP, BENCH_BUDGET (software paths per dispatch). BENCH_RMSE=<target
 //! of 255> on a scene with a committed reference adds the samples and seconds until the picture reaches the target.
+//! BENCH_ORBIT=<frames> on small, many or big turns the camera a little before each `advance`, as an orbit does, and
+//! times the frames.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -42,6 +44,32 @@ fn body(id: &str, key: &str, s: f32, t: [f32; 3], mat: PageMaterial) -> BodyDesc
     matrix[15] = 1.0;
     matrix[12..15].copy_from_slice(&t);
     BodyDesc { id: id.into(), key: key.into(), matrix, visible: true, materials: vec![mat] }
+}
+
+fn orbit(t: &mut Tracer, eye: [f32; 3], w: u32, h: u32, frames: u32) {
+    let budget = std::time::Duration::from_millis(env("BENCH_BUDGET_MS", "12").parse().unwrap());
+    let mut took = vec![];
+    let mut samples = 0;
+    for i in 0..frames {
+        let a = i as f32 * 0.01;
+        let (s, c) = a.sin_cos();
+        let e = [eye[0] * c - eye[1] * s, eye[0] * s + eye[1] * c, eye[2]];
+        t.set_camera(Camera { eye: e, target: [0.0; 3], up: [0.0, 0.0, 1.0], fov: 40.0, ..Default::default() });
+        let start = Instant::now();
+        t.frame(w, h, budget);
+        took.push(start.elapsed().as_secs_f64() * 1e3);
+        samples += t.samples();
+    }
+    took.sort_by(|a, b| a.total_cmp(b));
+    let p = |q: f64| took[((took.len() - 1) as f64 * q) as usize];
+    println!(
+        "{{\"loop\":\"orbit\",\"path\":\"{:?}\",\"w\":{w},\"h\":{h},\"budget_ms\":{},\"frame_p50_ms\":{:.2},\"frame_p95_ms\":{:.2},\"spp_per_frame\":{:.1}}}",
+        t.path(),
+        budget.as_millis(),
+        p(0.5),
+        p(0.95),
+        samples as f64 / frames as f64
+    );
 }
 
 fn main() {
@@ -108,6 +136,10 @@ fn main() {
             }
         }
         t.apply();
+        if let Some(n) = std::env::var("BENCH_ORBIT").ok().and_then(|n| n.parse::<u32>().ok()) {
+            orbit(&mut t, eye, w, h, n);
+            return;
+        }
         tris
     };
     t.wait().expect("the GPU finished");

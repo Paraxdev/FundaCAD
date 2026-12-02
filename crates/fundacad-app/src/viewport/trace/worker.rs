@@ -15,6 +15,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const TRACE_BUDGET: Duration = Duration::from_millis(12);
+/// While the view keeps changing each frame is one short slice, so the picture follows the camera a frame sooner.
+const MOVING_BUDGET: Duration = Duration::from_millis(4);
+/// A view change this recent counts as moving.
+const MOVING_FOR: Duration = Duration::from_millis(100);
 /// Between slices, so the GPU is never held flat out and the viewport's own frames get through.
 const SLICE_GAP: Duration = Duration::from_millis(4);
 pub const CREATE_LIMIT: Duration = Duration::from_secs(60);
@@ -169,6 +173,8 @@ struct Loop {
     published: Option<(u32, bool, u64, u64)>,
     seq: u64,
     faults: u32,
+    prof: Option<super::prof::WorkerProf>,
+    marked_at: Option<Instant>,
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
@@ -214,6 +220,8 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         published: None,
         seq: 0,
         faults: 0,
+        prof: super::prof::on().then(super::prof::WorkerProf::new),
+        marked_at: None,
     };
     loop {
         let wait = if l.busy() { Duration::ZERO } else { Duration::from_millis(250) };
@@ -318,7 +326,10 @@ impl Loop {
                     self.off_since = None;
                 }
             }
-            Cmd::Mark(m) => self.mark = m,
+            Cmd::Mark(m) => {
+                self.mark = m;
+                self.marked_at = Some(Instant::now());
+            }
             Cmd::All(cs) => cs.into_iter().for_each(|c| self.take(c)),
         }
     }
@@ -358,9 +369,19 @@ impl Loop {
         if self.traced_mark != self.mark {
             self.traced_mark = self.mark;
             self.trace_since = Some(Instant::now());
+            if let Some(p) = self.prof.as_mut() {
+                p.marked(self.mark);
+            }
         }
         let started = *self.trace_since.get_or_insert_with(Instant::now);
-        let out = catch_unwind(AssertUnwindSafe(|| t.advance(w, h, TRACE_BUDGET)));
+        let advancing = Instant::now();
+        let moving = self.marked_at.is_some_and(|at| at.elapsed() < MOVING_FOR);
+        let budget = if moving { MOVING_BUDGET } else { TRACE_BUDGET };
+        let out = catch_unwind(AssertUnwindSafe(|| t.advance(w, h, budget)));
+        if let Some(p) = self.prof.as_mut() {
+            p.advanced(advancing.elapsed());
+            p.tick((w, h));
+        }
         let fault = match &out {
             Err(p) => Some(panic_text(p.as_ref())),
             Ok(_) => t.fault(),
@@ -381,6 +402,9 @@ impl Loop {
             self.published = Some(key);
             self.seq += 1;
             let mark = self.traced_mark;
+            if let Some(p) = self.prof.as_mut() {
+                p.published(mark, samples, settled, (w, h));
+            }
             let frame = Frame { pixels, width: w, height: h, samples, mark, denoised, settled, seq: self.seq };
             *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(frame));
         }

@@ -5,12 +5,14 @@ mod envmap;
 mod frame;
 mod picture;
 mod pipelines;
+mod prof;
+pub use prof::wanted as profiling;
 mod upload;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::bloom::{Bloom, Chain};
 use crate::denoise::{self, Denoiser, Quality};
@@ -305,6 +307,7 @@ pub struct Tracer {
     fault: Arc<Mutex<Fault>>,
     buffer_limit: u64,
     stalled: bool,
+    prof: Option<prof::Prof>,
 }
 
 /// The first loss and the first uncaptured error. Not behind the frames
@@ -381,13 +384,17 @@ impl Tracer {
         let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
         let adapter = adapters.swap_remove(choose(&found, allow_cpu)?);
         let hw = !opts.software && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let profiled = prof::wanted();
+        let timestamps =
+            if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
         let info = adapter.get_info();
         // Default limits leave every acceleration structure limit at 0 and
         // allow 8 storage buffers where the software path binds 11, so the
         // device takes the adapter's own.
         let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("fundacad-tracer"),
-            required_features: if hw { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() },
+            required_features: timestamps
+                | if hw { wgpu::Features::EXPERIMENTAL_RAY_QUERY } else { wgpu::Features::empty() },
             required_limits: adapter.limits(),
             experimental_features: if hw {
                 unsafe { wgpu::ExperimentalFeatures::enabled() }
@@ -413,6 +420,7 @@ impl Tracer {
         }));
 
         let pipes = Pipelines::new(&device, path);
+        let prof = profiled.then(|| prof::Prof::new(&device, &queue));
 
         let glow_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -496,6 +504,7 @@ impl Tracer {
             fault,
             buffer_limit,
             stalled: false,
+            prof,
         };
         t.resize(64, 64);
         Ok(t)
@@ -610,6 +619,7 @@ impl Tracer {
     /// Builds what the changes since the last apply need and restarts the
     /// accumulation when anything changed.
     pub fn apply(&mut self) -> Commit {
+        let started = Instant::now();
         let c = self.scene.commit();
         if c.geometry || c.blas_built > 0 {
             self.upload_geometry();
@@ -619,6 +629,9 @@ impl Tracer {
         }
         if c.reset {
             self.reset_untimed();
+        }
+        if let Some(p) = self.prof.as_ref().filter(|_| c.geometry || c.instances || c.blas_built > 0 || c.tlas_built) {
+            p.cpu(prof::Cpu::Apply, started.elapsed());
         }
         c
     }
@@ -630,6 +643,9 @@ impl Tracer {
     }
 
     fn reset(&mut self) {
+        if let Some(p) = self.prof.as_mut() {
+            p.reset();
+        }
         self.sample = 0;
         self.row0 = 0;
         self.coarse_out = false;
