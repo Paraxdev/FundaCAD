@@ -4,12 +4,17 @@ use fundacad_geom::mesh::profile::*;
 fn tiers_follow_the_body_count() {
     assert_eq!(viewport_profile(1).size_scale, 1.0);
     assert_eq!(viewport_profile(1).angular, 0.1);
+    assert_eq!(viewport_profile(199).angular, 0.1);
+    assert_eq!(viewport_profile(200).size_scale, 1.0);
+    assert_eq!(viewport_profile(200).angular, 0.18);
     assert_eq!(viewport_profile(1199).size_scale, 1.0);
+    assert_eq!(viewport_profile(1199).angular, 0.18);
     assert_eq!(viewport_profile(1200).size_scale, 2.0);
     assert_eq!(viewport_profile(1200).angular, 0.26);
     assert_eq!(viewport_profile(2200).size_scale, 4.0);
     assert_eq!(viewport_profile(5000).angular, 0.35);
     assert!(viewport_profile(1).display_normals());
+    assert!(viewport_profile(1199).display_normals());
     assert!(!viewport_profile(1200).display_normals());
 }
 
