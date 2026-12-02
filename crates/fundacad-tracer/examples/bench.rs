@@ -43,7 +43,7 @@ fn body(id: &str, key: &str, s: f32, t: [f32; 3], mat: PageMaterial) -> BodyDesc
     matrix[10] = s;
     matrix[15] = 1.0;
     matrix[12..15].copy_from_slice(&t);
-    BodyDesc { id: id.into(), key: key.into(), matrix, visible: true, materials: vec![mat] }
+    BodyDesc { id: id.into(), key: key.into(), matrix, visible: true, materials: vec![mat], ..Default::default() }
 }
 
 fn orbit(t: &mut Tracer, eye: [f32; 3], w: u32, h: u32, frames: u32) {

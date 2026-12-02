@@ -36,6 +36,9 @@ fn the_studio_uniform_matches_the_shader_field_for_field() {
         ("floor", offset_of!(StudioUniforms, floor)),
         ("params", offset_of!(StudioUniforms, params)),
         ("catcher", offset_of!(StudioUniforms, catcher)),
+        ("back", offset_of!(StudioUniforms, back)),
+        ("lamp_count", offset_of!(StudioUniforms, lamp_count)),
+        ("lamps", offset_of!(StudioUniforms, lamps)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());

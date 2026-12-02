@@ -39,11 +39,13 @@ pub enum Category {
     Sketches,
     Planes,
     Datums,
+    Lights,
 }
 
 impl Category {
     pub fn show_all_label(self) -> String {
         let what = match self {
+            Category::Lights => return tr!("items.vis.showAllLights"),
             Category::Bodies => "bodies",
             Category::Sketches => "sketches",
             Category::Planes => "planes",
@@ -68,6 +70,7 @@ pub enum Section {
     Planes,
     Bodies,
     Sketches,
+    Lights,
 }
 
 pub const FILTERS: [Filter; 4] = [Filter::All, Filter::Bodies, Filter::Planes, Filter::Sketches];
@@ -764,6 +767,21 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
             .collect();
         folder(&mut out, "Sketches", &t("items.folder.sketches"), "sketch", rows, &t("items.empty.sketches"));
     }
+
+    let scene_lights = crate::viewport::lights::lights(Some(doc));
+    if !scene_lights.is_empty() && show(Section::Lights) {
+        let rows = scene_lights
+            .iter()
+            .map(|l| {
+                let name = if l.name.is_empty() { t(l.kind.name_key()) } else { l.name.clone() };
+                let mut row = Node::row(format!("l:{}", l.id), 1, name, "light");
+                row.dim = !l.visible;
+                row.eye = Some(eye(Category::Lights, &l.id, l.visible));
+                row
+            })
+            .collect();
+        folder(&mut out, "Lights", &t("items.folder.lights"), "light", rows, "");
+    }
     out
 }
 
@@ -773,8 +791,8 @@ fn eye(category: Category, key: &str, visible: bool) -> Eye {
 
 /// Every glyph the list can draw.
 #[cfg(test)]
-pub const GLYPHS: [&str; 9] =
-    ["origin", "plane", "datumPoint", "datumAxis", "body", "element", "assembly", "mechanism", "sketch"];
+pub const GLYPHS: [&str; 10] =
+    ["origin", "plane", "datumPoint", "datumAxis", "body", "element", "assembly", "mechanism", "sketch", "light"];
 
 #[cfg(test)]
 #[path = "browser_tests.rs"]

@@ -9,6 +9,9 @@ struct Studio {
   floor: vec4<f32>,
   params: vec4<f32>,
   catcher: vec4<f32>,
+  back: vec4<f32>,
+  lamp_count: vec4<f32>,
+  lamps: array<vec4<f32>, 24>,
 }
 
 @group(2) @binding(0) var<uniform> studio: Studio;
@@ -81,6 +84,32 @@ fn emission() -> vec3<f32> {
   return body.paint.rgb * body.finish.z;
 }
 
+// The scene's lights, W/sr over mm squared turned to metres squared, a sun as its W/m². No shadows.
+fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+  var c = vec3<f32>(0.0);
+  for (var i = 0; i < i32(studio.lamp_count.x); i++) {
+    let a = studio.lamps[i * 3];
+    let b = studio.lamps[i * 3 + 1];
+    let aim = studio.lamps[i * 3 + 2];
+    var l = a.xyz;
+    var e = b.rgb;
+    if (a.w < 2.5) {
+      let to = a.xyz - world;
+      let d = max(length(to) * 0.001, 0.001);
+      l = to / max(length(to), 1e-4);
+      e = e / (d * d);
+      if (a.w > 0.5 && a.w < 1.5) {
+        e = e * smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-l, aim.xyz));
+      } else if (a.w > 1.5) {
+        e = e * max(dot(-l, aim.xyz), 0.0);
+      }
+    }
+    let nl = max(dot(n, l), 0.0);
+    c += (ggx(n, v, l, f0, rough) + diffuse / PI) * e * nl;
+  }
+  return c;
+}
+
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
 fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
@@ -126,7 +155,7 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let f0 = mix(vec3<f32>(0.04), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
-  let lit = key_lit(in.world, geo);
+  let lit = select(key_lit(in.world, geo), 1.0, body.selected.z > 0.5);
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
   var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
@@ -140,6 +169,7 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   } else {
     c += diffuse / PI * (key_in + fill_in);
   }
+  c += lamp_light(n, v, in.world, diffuse, f0, rough);
   c += diffuse * sh_light(n);
   let nv = max(dot(n, v), 0.0);
   let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
@@ -160,6 +190,9 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(encode(studio.back.rgb), 1.0);
+  }
   return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
 }
 
@@ -170,6 +203,9 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
   var n = normalize(in.normal);
   let v = normalize(u.eye.xyz - in.world);
@@ -193,6 +229,9 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   // Through a cut the inside faces sit under the section cap, which is not lit, so they hold depth but do not glow.
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, u.eye.xyz - in.world) < 0.0) {

@@ -134,6 +134,7 @@ impl Viewport {
         }
         self.look_at_plane(&editor.plane, cx.reduce_motion());
         self.sketch = Some(editor);
+        self.light = None;
         self.flat_pending = true;
         self.apply_sketch_switches();
         self.sketch_ui.picking = false;
@@ -1438,6 +1439,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     );
     let v = viewport.clone();
     commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
-        v.update(cx, |v, cx| v.sketch_do(cx, Editor::delete_selected));
+        v.update(cx, |v, cx| {
+            if v.sketch.is_some() || !v.delete_selected_light(cx) {
+                v.sketch_do(cx, Editor::delete_selected)
+            }
+        });
     });
 }

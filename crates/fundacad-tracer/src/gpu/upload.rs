@@ -162,6 +162,7 @@ impl Tracer {
                 body.push(pack_material(&Default::default()));
             }
             let mut row = pack_inst(&inst.xf, off, base, body.len() as u32);
+            row.extra[2] |= inst.body.render_bits();
             if body.iter().any(|m| m.light_power() > 0.0) {
                 if let Some(mesh) = self.scene.mesh(&inst.body.key) {
                     let first = emitting.len() as u32;

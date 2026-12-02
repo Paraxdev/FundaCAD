@@ -79,7 +79,14 @@ fn place(id: &str, at: [f32; 3], mat: PageMaterial) -> BodyDesc {
     matrix[10] = 1.0;
     matrix[15] = 1.0;
     matrix[12..15].copy_from_slice(&at);
-    BodyDesc { id: id.into(), key: format!("{id}.1"), matrix, visible: true, materials: vec![mat] }
+    BodyDesc {
+        id: id.into(),
+        key: format!("{id}.1"),
+        matrix,
+        visible: true,
+        materials: vec![mat],
+        ..Default::default()
+    }
 }
 
 /// The golden scene at 96x64, committed. The sample cap is the caller's.

@@ -159,6 +159,8 @@ pub struct Look {
     /// Camera misses show the environment map over the background.
     pub environment_behind: bool,
     pub ground: Option<Ground>,
+    /// Scene lights, sampled beside the discs and the map.
+    pub lamps: crate::lamps::Lamps,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -228,6 +230,7 @@ impl Default for Look {
             background: None,
             environment_behind: false,
             ground: None,
+            lamps: Default::default(),
         }
     }
 }

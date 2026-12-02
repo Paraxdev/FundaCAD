@@ -53,8 +53,16 @@ impl Held {
 
 /// Top level keys the engine never reads, so an edit of only these has nothing to build. The materials and body paint
 /// are render only, as in FundaCAD 1, and an export reads them from the document it is sent.
-const UNBUILT_KEYS: [&str; 6] =
-    ["referenceImages", "materials", "bodyMaterial", "faceMaterials", "bodyColors", "palette"];
+const UNBUILT_KEYS: [&str; 8] = [
+    "referenceImages",
+    "materials",
+    "bodyMaterial",
+    "faceMaterials",
+    "bodyColors",
+    "palette",
+    "renderLights",
+    "bodyRender",
+];
 
 /// True when `a` and `b` differ only in keys the engine never reads.
 pub fn builds_same(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {

@@ -31,6 +31,8 @@ mod highlight;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
+pub mod light_gizmo;
+pub mod lights;
 pub mod look;
 pub mod material;
 pub mod mesh;
@@ -64,6 +66,7 @@ mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
 pub mod studio;
+pub mod studio_lamps;
 pub mod studio_look;
 mod thickness;
 pub mod thumbnail;
@@ -210,6 +213,9 @@ pub struct Viewport {
     /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
     /// blink too, and only a frame showing something new counts, as FundaCAD 1 renders on demand.
     fps_drew: Option<(camera::Camera, u64)>,
+    /// The selected scene light, and the drag that moves it.
+    light: Option<String>,
+    light_drag: Option<light_gizmo::LightDrag>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     highlight: Option<(String, u32)>,
@@ -297,6 +303,8 @@ impl Viewport {
             rebuild_ms: None,
             fps: fps::FpsMeter::default(),
             fps_drew: None,
+            light: None,
+            light_drag: None,
             built: Vec::new(),
             highlight: None,
             sketch: None,
@@ -369,6 +377,8 @@ impl Viewport {
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;
         self.picking = Default::default();
+        self.light = None;
+        self.light_drag = None;
         self.ref_images_state = Default::default();
         self.stress = Default::default();
         self.carry = Default::default();
@@ -546,6 +556,7 @@ impl Viewport {
         self.changes += 1;
         self.push = None;
         self.hover = None;
+        self.light = None;
         self.show_built();
         cx.notify();
     }
@@ -738,6 +749,8 @@ impl Viewport {
             stress: self.stress_draw(),
             accent,
             materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
+            flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
+            lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
     }
 
@@ -790,6 +803,7 @@ impl Viewport {
             prefs: self.display.trace,
             brightness: self.display.studio.brightness,
             background: self.background,
+            floor: self.display.studio.ground == studio::Ground::Shadow,
             sectioned: self.clip_plane().is_some(),
             xray: self.display.xray,
             wireframe: self.display.wireframe,
@@ -801,6 +815,8 @@ impl Viewport {
             ),
             scale,
             materials: self.body_finishes(),
+            flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
+            lamps: lights::lamps(self.doc()),
         };
         let more = self.trace.update(&view);
         if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {
@@ -863,6 +879,7 @@ impl Viewport {
         }
         self.paint_sketch(window);
         self.paint_sketch_gizmo(window);
+        self.paint_lights(accent, window);
         had_backend != self.backend
     }
 
@@ -1149,12 +1166,16 @@ impl Render for Viewport {
                     }
                     if !this.arrow_press(e.position, cx)
                         && !this.rim_press(e.position, cx)
+                        && !this.light_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
+                        if this.light.take().is_some() {
+                            cx.notify();
+                        }
                     }
                 }),
             )
@@ -1170,7 +1191,11 @@ impl Render for Viewport {
                         cx.notify();
                         return;
                     }
-                    if this.arrow_release(cx) || this.rim_release(cx) || this.ref_release() || this.carry_release(w, cx)
+                    if this.arrow_release(cx)
+                        || this.rim_release(cx)
+                        || this.light_release()
+                        || this.ref_release()
+                        || this.carry_release(w, cx)
                     {
                         return;
                     }
@@ -1224,6 +1249,7 @@ impl Render for Viewport {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
+                    this.light_release();
                     this.gizmo_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1233,6 +1259,7 @@ impl Render for Viewport {
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
+                    || this.light_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
                 {
