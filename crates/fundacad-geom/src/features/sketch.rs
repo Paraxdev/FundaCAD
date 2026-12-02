@@ -259,8 +259,10 @@ fn expand_pattern(
             let ang = ctx.val_or(p.angle.as_ref(), 0.0)?.to_radians();
             let (co, si) = (ang.cos(), ang.sin());
             let srcs = sources(&p.sources);
-            for i in 0..cx {
-                for j in 0..cy {
+            // Symmetric repeats the copies on the other side of the sources too.
+            let back = |n: i64| if p.symmetric == Some(true) { 1 - n } else { 0 };
+            for i in back(cx)..cx {
+                for j in back(cy)..cy {
                     if i == 0 && j == 0 {
                         continue;
                     }
@@ -284,7 +286,8 @@ fn expand_pattern(
             let step = if full { total / count as f64 } else { total / (count - 1).max(1) as f64 }.to_radians();
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             let srcs = sources(&p.sources);
-            for k in 1..count {
+            let back = if p.symmetric == Some(true) && !full { 1 - count } else { 1 };
+            for k in (back..count).filter(|&k| k != 0) {
                 for s in &srcs {
                     let id = did(&p.id);
                     #[allow(clippy::cast_precision_loss)]

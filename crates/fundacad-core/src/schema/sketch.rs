@@ -381,8 +381,12 @@ tagged_enum! {
 plain_struct!(PatternRect {
     id: String, sources: Vec<String>, count_x: Num, count_y: Num, spacing_x: Num, spacing_y: Num,
     #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] symmetric: Option<bool>,
 });
-plain_struct!(PatternCircular { id: String, sources: Vec<String>, cx: Num, cy: Num, count: Num, angle: Num });
+plain_struct!(PatternCircular {
+    id: String, sources: Vec<String>, cx: Num, cy: Num, count: Num, angle: Num,
+    #[serde(default, skip_serializing_if = "Option::is_none")] symmetric: Option<bool>,
+});
 plain_struct!(HexHoles { id: String, cx: Num, cy: Num, diameter: Num, spacing: Num, rings: Num });
 plain_struct!(BoltCircle { id: String, cx: Num, cy: Num, bcd: Num, count: Num, diameter: Num });
 plain_struct!(GridHoles {

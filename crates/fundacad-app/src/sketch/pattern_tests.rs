@@ -295,3 +295,22 @@ fn a_centre_drag_keeps_the_sweep_and_the_dot_reads_none() {
     e.pattern_follow(away, 1.);
     assert_eq!(e.pattern.as_ref().unwrap().value("angle"), Some(360.), "only the sweep handle turns it");
 }
+
+#[test]
+fn a_symmetric_pattern_repeats_its_copies_on_the_other_side() {
+    let src = [json!({"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 1})];
+    let xs = |pat: Value| {
+        let mut v: Vec<f64> = expand(&pat, &src, &none()).iter().map(|e| e["x"].as_f64().unwrap().round()).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let row = json!({"id": "p", "type": "patternRect", "sources": ["c"], "countX": 3, "countY": 1,
+                     "spacingX": 5, "spacingY": 5, "symmetric": true});
+    assert_eq!(xs(row), [-10., -5., 5., 10.]);
+    let ring = |angle: f64| {
+        json!({"id": "p", "type": "patternCircular", "sources": ["c"], "cx": 0, "cy": -10, "count": 3,
+               "angle": angle, "symmetric": true})
+    };
+    assert_eq!(xs(ring(90.)), [-10., -7., 7., 10.]);
+    assert_eq!(expand(&ring(360.), &src, &none()).len(), 2, "a full turn has no other side");
+}

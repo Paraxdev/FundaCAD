@@ -144,6 +144,25 @@ impl Pending {
         true
     }
 
+    /// A circular pattern that sweeps a whole turn.
+    pub fn full_turn(&self) -> bool {
+        self.kind() == "patternCircular" && self.value("angle").is_some_and(|a| (a.abs() - 360.).abs() < 1e-6)
+    }
+
+    /// Copies on both sides of the sources, or back to one side.
+    pub fn toggle_symmetric(&mut self) -> bool {
+        if !matches!(self.kind(), "patternRect" | "patternCircular") || self.full_turn() {
+            return false;
+        }
+        match super::symmetric(&self.pat) {
+            true => self.pat.as_object_mut().is_some_and(|o| o.remove("symmetric").is_some()),
+            false => {
+                self.pat["symmetric"] = json!(true);
+                true
+            }
+        }
+    }
+
     /// Starts a handle drag, the sweep read on from where it stands.
     pub fn grab(&mut self, g: Grip) {
         self.grip = Some(g);

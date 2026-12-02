@@ -23,7 +23,10 @@ fn the_menus_offer_only_what_a_pattern_can_hold() {
     assert_eq!(sweep.iter().filter(|(_, p)| matches!(p, Pick::Sweep(_))).count(), 3);
     assert!(sweep.iter().all(|(_, p)| !matches!(p, Pick::Spread | Pick::KeepStep)));
     let (_, count) = menu("countX");
-    assert_eq!(count.iter().map(|(_, p)| *p).collect::<Vec<_>>(), [Pick::Spread, Pick::KeepStep, Pick::Flip]);
+    assert_eq!(
+        count.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+        [Pick::Spread, Pick::KeepStep, Pick::Flip, Pick::Symmetric]
+    );
 }
 
 #[test]
