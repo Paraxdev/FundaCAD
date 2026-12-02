@@ -55,6 +55,7 @@ struct Panel {
   @builtin(position) clip: vec4<f32>,
   @location(0) @interpolate(flat) rect: vec4<f32>,
   @location(1) @interpolate(flat) radius: f32,
+  @location(2) @interpolate(flat) alpha: f32,
 }
 
 // One quad per panel, a pixel wider than the rect so its antialiased edge has room.
@@ -63,6 +64,7 @@ fn vs_panel(
   @builtin(vertex_index) i: u32,
   @location(0) rect: vec4<f32>,
   @location(1) radius: f32,
+  @location(2) alpha: f32,
 ) -> Panel {
   let corner = vec2<f32>(f32(i & 1u), f32((i >> 1u) & 1u));
   let px = rect.xy - 1.0 + corner * (rect.zw + 2.0);
@@ -70,6 +72,7 @@ fn vs_panel(
   out.clip = vec4<f32>(px.x / p.area.x * 2.0 - 1.0, 1.0 - px.y / p.area.y * 2.0, 0.0, 1.0);
   out.rect = rect;
   out.radius = radius;
+  out.alpha = alpha;
   return out;
 }
 
@@ -88,7 +91,7 @@ fn fs_panel(in: Panel) -> @location(0) vec4<f32> {
     let n = sqrt(sqrt(n4));
     d = (n - r) / (sqrt(o2.x * o2.x * o2.x + o2.y * o2.y * o2.y) / (n * n * n)) + min(max(q.x, q.y), 0.0);
   }
-  let coverage = clamp(0.5 - d, 0.0, 1.0);
+  let coverage = clamp(0.5 - d, 0.0, 1.0) * in.alpha;
   let c = textureSampleLevel(src, samp, in.clip.xy / p.area.xy, 0.0).rgb;
   // The saturate() matrix of CSS filters.
   let l = dot(c, vec3<f32>(0.213, 0.715, 0.072));

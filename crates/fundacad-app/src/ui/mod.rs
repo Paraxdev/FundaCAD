@@ -46,6 +46,9 @@ pub mod tokens;
 pub mod tooltip;
 
 #[cfg(test)]
+#[path = "frost_tests.rs"]
+mod frost_tests;
+#[cfg(test)]
 #[path = "ratchet_tests.rs"]
 mod ratchet_tests;
 
@@ -88,8 +91,11 @@ thread_local! {
 /// Reports the bounds of the surface it sits in, to be blurred behind in the viewport. `outset` reaches the border box.
 pub fn frost(radius: f32, outset: f32) -> Canvas<()> {
     canvas(
-        move |bounds, _, _| {
-            FROSTS.with_borrow_mut(|f| f.push(Frost { bounds, radius }));
+        move |bounds, window, _| {
+            let alpha = window.element_opacity();
+            if alpha > 0. {
+                FROSTS.with_borrow_mut(|f| f.push(Frost { bounds, radius, alpha }));
+            }
         },
         |_, _, _, _| {},
     )
@@ -97,12 +103,22 @@ pub fn frost(radius: f32, outset: f32) -> Canvas<()> {
     .inset(px(-outset))
 }
 
+/// The glass surfaces reported since the last call.
+pub(crate) fn take_frosts() -> Vec<Frost> {
+    FROSTS.with_borrow_mut(std::mem::take)
+}
+
 /// Last in the window's tree, so every surface has reported by the time it prepaints.
 pub fn frost_flush(viewport: Entity<Viewport>) -> Canvas<()> {
     canvas(
-        move |_, _, cx| {
-            let frosts = FROSTS.with_borrow_mut(std::mem::take);
-            viewport.update(cx, |v, cx| v.set_frosted(frosts, cx));
+        move |_, window, cx| {
+            let frosts = take_frosts();
+            // Note: a notify during a draw schedules no frame, and surfaces prepainted after this one (deferred
+            // popovers, the overlay) land in the next flush, so a change asks for that frame itself. Without it a
+            // closed surface's blur stayed in the view until something else redrew.
+            if viewport.update(cx, |v, cx| v.set_frosted(frosts, cx)) {
+                window.request_animation_frame();
+            }
         },
         |_, _, _, _| {},
     )

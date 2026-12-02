@@ -21,6 +21,8 @@ const MAX_PANELS: usize = 64;
 pub struct Frost {
     pub bounds: Bounds<Pixels>,
     pub radius: f32,
+    /// The surface's own opacity, so the blur fades in and out with it.
+    pub alpha: f32,
 }
 
 /// A panel in device pixels from the view's origin.
@@ -30,6 +32,7 @@ pub struct Panel {
     /// x, y, width, height.
     pub rect: [f32; 4],
     pub radius: f32,
+    pub alpha: f32,
 }
 
 impl Panel {
@@ -40,6 +43,7 @@ impl Panel {
         Self {
             rect: [p.x.as_f32() * scale, p.y.as_f32() * scale, s.width.as_f32() * scale, s.height.as_f32() * scale],
             radius: frost.radius * scale,
+            alpha: frost.alpha,
         }
     }
 }
@@ -137,7 +141,7 @@ impl Blur {
         let instances = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Panel>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Float32],
         })];
         let uniform = |label| {
             device.create_buffer(&wgpu::BufferDescriptor {

@@ -263,11 +263,14 @@ impl Viewport {
     }
 
     /// The panels floating over the view, in window space, to blur what is behind them.
-    pub fn set_frosted(&mut self, frosted: Vec<Frost>, cx: &mut Context<Self>) {
-        if self.frosted != frosted {
-            self.frosted = frosted;
-            cx.notify();
+    /// Returns whether they changed.
+    pub fn set_frosted(&mut self, frosted: Vec<Frost>, cx: &mut Context<Self>) -> bool {
+        if self.frosted == frosted {
+            return false;
         }
+        self.frosted = frosted;
+        cx.notify();
+        true
     }
 
     pub fn new() -> Self {
