@@ -18,6 +18,8 @@ mod format_tests;
 mod languages_tests;
 #[cfg(test)]
 mod system_tests;
+#[cfg(test)]
+mod wordy_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

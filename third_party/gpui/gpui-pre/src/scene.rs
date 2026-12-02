@@ -943,7 +943,7 @@ pub enum BorderStyle {
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[repr(u8)]
 pub enum CornerShape {
-    /// Squircle corners, except that a radius of half the short side gives a pill or a circle.
+    /// G3 smoothed squircle corners (smoothing 0.85) at any radius, pills included, only a circle stays round.
     #[default]
     Auto = 0,
     /// Squircle corners at any radius, as CSS `corner-shape: squircle`, so a full radius gives a rounded square or a
