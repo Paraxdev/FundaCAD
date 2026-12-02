@@ -340,3 +340,30 @@ fn move_squares_and_cubes_sit_where_fundacad_1_put_them() {
     let c = cube.iter().copied().sum::<Vec3>() / 8.0;
     assert!(c.abs_diff_eq(Vec3::new(79.0, 0.0, 0.0), 1e-4));
 }
+
+#[test]
+fn an_extrude_off_a_sketch_pushes_its_depth_and_leans_its_walls_as_fc1() {
+    assert_eq!(kind(&json!({"type": "extrude", "sketch": "s1", "distance": 10})), Some(Kind::Extrude));
+    assert_eq!(kind(&json!({"type": "extrude", "sketch": "s1", "thin": true})), None);
+    let f = json!({"type": "extrude", "sketch": "s1", "distance": 10.0, "taper": 0.0});
+    assert_eq!(pushed(Kind::Extrude, &f, 1.0, 4.6, 1.0, false)["distance"], json!(15.0));
+    let lean = tapered(&f, 10.0, false)["taper"].as_f64().unwrap();
+    assert_eq!(lean, -45.0);
+    assert_eq!(tapered(&f, -1e6, false)["taper"], json!(88.0));
+    let flat = json!({"type": "extrude", "sketch": "s1", "distance": 0.0, "taper": 3.0});
+    assert_eq!(tapered(&flat, 5.0, false), flat);
+}
+
+#[test]
+fn letting_go_of_the_taper_finishes_only_after_a_drag_with_depth() {
+    let start = json!({"distance": 10.0, "taper": 0.0});
+    assert!(!taper_commits(false, &start, Some(&start)), "a click that never travelled");
+    assert!(taper_commits(true, &start, Some(&start)), "a drag back to where it began");
+    assert!(taper_commits(
+        false,
+        &json!({"distance": 10.0, "taper": 0.0}),
+        Some(&json!({"distance": 10.0, "taper": 2.0}))
+    ));
+    let flat = json!({"distance": 0.0005, "taper": 0.0});
+    assert!(!taper_commits(true, &flat, Some(&flat)), "no depth to swing about");
+}

@@ -242,7 +242,7 @@ fn sample() -> Map<String, Value> {
         "bodyIds": {"ex:0": "body1", "ex:1": "body2"},
         "bodyNames": {"body2": "Lid"},
         "bodyVisibility": {"body1": false},
-        "sketchVisibility": {"s1": true},
+        "sketchVisibility": {"s1": true, "s2": false},
         "elements": [{"id": "e1", "name": "Rig"}],
         "bodyElement": {"body2": "e1"},
     }))
@@ -356,4 +356,29 @@ fn every_glyph_is_in_the_icon_pack() {
         .filter(|g| crate::assets::Assets.load(&crate::ui::icon_path(g)).ok().flatten().is_none())
         .collect();
     assert!(missing.is_empty(), "missing icons: {missing:?}");
+}
+
+#[test]
+fn a_sketch_shows_until_a_feature_builds_from_it_as_fc1() {
+    let d = json!({
+        "features": [
+            {"id": "s1", "type": "sketch"}, {"id": "s2", "type": "sketch"}, {"id": "s3", "type": "sketch"},
+            {"id": "s4", "type": "sketch"}, {"id": "s5", "type": "sketch"},
+            {"id": "x1", "type": "extrude", "sketch": "s2"},
+            {"id": "w1", "type": "sweep", "profile": "s3", "path": "s5"},
+            {"id": "l1", "type": "loft", "profiles": [{"sketch": "s4"}]},
+            {"id": "i1", "type": "imprint", "sketch": "s1"},
+        ],
+        "sketchVisibility": {"s2": true, "s1": false},
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let seen: Vec<bool> = ["s1", "s2", "s3", "s4", "s5"].iter().map(|id| sketch_visible(&d, id)).collect();
+    assert_eq!(seen, [false, true, false, false, false]);
+    assert!(!sketch_consumed(&d, "s1"), "an imprint keeps its sketch shown");
+    let mut fresh = d.clone();
+    fresh.remove("sketchVisibility");
+    assert!(sketch_visible(&fresh, "s1"));
+    assert!(!sketch_visible(&fresh, "s2"));
 }

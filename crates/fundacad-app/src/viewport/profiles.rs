@@ -14,14 +14,16 @@ use crate::selection::{Pick, PickKind};
 use crate::sketch::areas::{self, Area, Shown};
 use crate::sketch::Plane;
 use crate::tools;
+use crate::tools::Target;
 
-const LINE: u32 = 0x8fa4bd;
+/// FC1's overlay.ts CURVE_COLOR, FILL_COLOR and SELECT_COLOR.
+const LINE: u32 = 0x5b9bff;
 const FILL: u32 = 0x3a7bd5;
-const LIT: u32 = 0x4bf9bc;
+const LIT: u32 = 0xff9d3b;
 
 #[derive(Default)]
 pub struct Profiles {
-    key: Option<(u64, u64, bool, Option<String>)>,
+    key: Option<(u64, u64, bool, Option<String>, Option<String>)>,
     shown: Vec<Shown>,
     /// The area under the cursor, as its sketch and stored point.
     hover: Option<(String, [f64; 3])>,
@@ -58,12 +60,27 @@ impl Viewport {
     fn refresh_profiles(&mut self) {
         let all = self.picking_areas();
         let open = self.sketch.as_ref().map(|e| e.feature.clone());
-        let key = Some((self.changes, self.opened, all, open.clone()));
+        // As FC1's forcedSketchId, the sketch a running tool builds from shows though building from it hid it.
+        let forced = self
+            .tool
+            .as_ref()
+            .zip(self.doc())
+            .and_then(|(t, d)| tools::feature(d, &t.feature)?.get("sketch")?.as_str().map(String::from));
+        let key = Some((self.changes, self.opened, all, open.clone(), forced.clone()));
         if self.profiles.key == key {
             return;
         }
         self.profiles.key = key;
-        self.profiles.shown = self.doc().map(|d| areas::shown(d, all, open.as_deref())).unwrap_or_default();
+        self.profiles.shown = self
+            .doc()
+            .map(|d| {
+                let mut shown = areas::shown(d, all, open.as_deref());
+                if let Some(f) = forced.filter(|f| !shown.iter().any(|s| s.sketch == *f)) {
+                    shown.extend(areas::shown(d, true, open.as_deref()).into_iter().filter(|s| s.sketch == f));
+                }
+                shown
+            })
+            .unwrap_or_default();
     }
 
     fn area_at(&mut self, position: Point<Pixels>) -> Option<&Area> {
@@ -76,15 +93,51 @@ impl Viewport {
         self.area_at(position).map(|a| Pick::Area { sketch: a.sketch.clone(), point: a.point })
     }
 
+    /// FC1's regionAt outside a tool: a shown sketch's area, unless a body stands in front of it.
+    pub(super) fn free_area_at(&mut self, position: Point<Pixels>) -> Option<Pick> {
+        if self.tool.is_some() || self.sketching() {
+            return None;
+        }
+        let (o, d) = self.ray_at(position);
+        let area = self.area_at(position)?;
+        let at = area.plane.hit(o, d).map(|q| (area.plane.to_3d(q) - o.as_dvec3()).length())?;
+        let (pick, size) = (Pick::Area { sketch: area.sketch.clone(), point: area.point }, area_of(area));
+        let surface = self.pick_ray(o, d).map(|h| ((h.point - o).length() as f64, face_area(&self.scene, h)));
+        let model = self.scene.bounds().map_or(0.0, |(_, r)| 2.0 * r as f64);
+        region_beats_surface(at, surface, model, size).then_some(pick)
+    }
+
     pub(super) fn hover_area_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let took = match self.picking_areas() {
             true => self.area_at(position).map(|a| (a.sketch.clone(), a.point)),
-            false => None,
+            false => match self.free_area_at(position) {
+                Some(Pick::Area { sketch, point }) => Some((sketch, point)),
+                _ => None,
+            },
         };
         if took != self.profiles.hover {
             self.profiles.hover = took;
             cx.notify();
         }
+    }
+
+    /// The running extrude's area field, which a plain profile click leaves for the depth.
+    pub(super) fn extrude_regions(&self) -> Option<Target> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        let extrude = tools::feature(doc, &tool.feature)?.get("type").and_then(Value::as_str) == Some("extrude");
+        tool.need.iter().copied().find(|t| extrude && t.kind == PickKind::Area && t.field == "regions")
+    }
+
+    /// extrudeTool.ts's Ctrl-click at depth: adds or drops an area, and goes back to picking once none is left.
+    pub(super) fn regather_area(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Some(t) = self.extrude_regions().filter(|_| self.arm().is_none()) else { return false };
+        let Some(pick) = self.area_pick(position) else { return false };
+        self.set_arm(Some(t), cx);
+        self.pick_target(pick, false, cx);
+        if self.holds_targets() {
+            self.set_arm(None, cx);
+        }
+        true
     }
 
     /// Whether the held `entry` of the running feature is the area `pick` landed in, so the click drops it.
@@ -143,25 +196,68 @@ impl Viewport {
                 window.paint_path(p, color);
             }
         };
-        let picking = self.picking_areas();
         let held = self.held_areas();
+        let chosen: Vec<(&str, [f64; 3])> = self
+            .picking
+            .selection
+            .picks
+            .iter()
+            .filter_map(|p| match p {
+                Pick::Area { sketch, point } => Some((sketch.as_str(), *point)),
+                _ => None,
+            })
+            .collect();
         for s in &self.profiles.shown {
             for a in &s.areas {
-                let lit = held.iter().any(|h| std::ptr::eq(*h, a));
+                let lit = held.iter().any(|h| std::ptr::eq(*h, a)) || chosen.iter().any(|(k, p)| a.holds(k, *p));
                 let hot = self.profiles.hover.as_ref().is_some_and(|(k, p)| a.holds(k, *p));
-                let alpha = match (lit, hot, picking) {
-                    (true, _, _) => 0.45,
-                    (_, true, _) => 0.3,
-                    (_, _, true) => 0.1,
-                    _ => 0.0,
-                };
-                if alpha > 0.0 {
-                    fill(a, rgb_a(if lit { LIT } else { FILL }, alpha), window);
-                }
+                let (hex, alpha) = area_fill(lit, hot);
+                fill(a, rgb_a(hex, alpha), window);
             }
             for l in &s.lines {
                 stroke(l, &s.plane, rgb_a(LINE, 0.9), window);
             }
         }
     }
+}
+
+/// FC1's FILL_MAT, FILL_HOVER_MAT and FILL_SELECTED_MAT: every closed area of a shown sketch is shaded.
+fn area_fill(lit: bool, hot: bool) -> (u32, f32) {
+    match (lit, hot) {
+        (true, _) => (LIT, 0.34),
+        (_, true) => (FILL, 0.34),
+        _ => (FILL, 0.18),
+    }
+}
+
+/// The area of `a` with its holes taken out.
+fn area_of(a: &Area) -> f64 {
+    let ring = |r: &[DVec2]| (0..r.len()).map(|i| r[i].perp_dot(r[(i + 1) % r.len()])).sum::<f64>().abs() / 2.0;
+    ring(&a.outline) - a.holes.iter().map(|h| ring(h)).sum::<f64>()
+}
+
+/// The area of the face `hit` lies on, from its body's triangles.
+fn face_area(scene: &super::scene::Scene, hit: super::pick::Hit) -> f64 {
+    let body = &scene.bodies[hit.body];
+    body.indices
+        .chunks_exact(3)
+        .map(|t| [t[0], t[1], t[2]].map(|i| &body.vertices[i as usize]))
+        .filter(|[a, ..]| a.face == hit.face)
+        .map(|[a, b, c]| (b.position() - a.position()).cross(c.position() - a.position()).length() as f64 / 2.0)
+        .sum()
+}
+
+/// FC1's regionBeatsSurface: a body nearer than the sketch plane by more than a hair of the model's size takes the
+/// click, and at a tie so does a face whose area the profile matches within 2%, as a profile tracing a whole face is
+/// that face to the user. `surface` is the body hit's distance and its face's area.
+fn region_beats_surface(region: f64, surface: Option<(f64, f64)>, model: f64, region_area: f64) -> bool {
+    let Some((surface, face)) = surface.filter(|(s, _)| s.is_finite()) else { return true };
+    let tol = (model.max(0.0) * 0.002).max(1e-6);
+    if surface < region - tol {
+        return false;
+    }
+    if surface > region + tol || !(face > 0.0) {
+        return true;
+    }
+    (region_area - face).abs() > face * 0.02
 }

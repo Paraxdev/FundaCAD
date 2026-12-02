@@ -66,11 +66,13 @@ fn shown_sketches_follow_visibility_suppression_rollback_and_the_open_one() {
     let ids = |d: &Map<String, Value>, all: bool, open: Option<&str>| {
         shown(d, all, open).into_iter().map(|s| s.sketch).collect::<Vec<_>>()
     };
-    let d = doc(fs.clone(), json!({}));
+    let d = doc(fs.clone(), json!({"sketchVisibility": {"s1": false, "s2": false, "s3": false}}));
     assert!(ids(&d, false, None).is_empty());
+    assert_eq!(ids(&doc(fs.clone(), json!({})), false, None), vec!["s1", "s2", "s3"], "unconsumed sketches show");
     assert_eq!(ids(&d, true, None), vec!["s1", "s2", "s3"]);
     assert_eq!(ids(&d, true, Some("s2")), vec!["s1", "s3"]);
-    let d = doc(fs.clone(), json!({"sketchVisibility": {"s2": true}, "suppressed": ["s3"], "rollback": 2}));
+    let d =
+        doc(fs.clone(), json!({"sketchVisibility": {"s1": false, "s2": true}, "suppressed": ["s3"], "rollback": 2}));
     assert_eq!(ids(&d, false, None), vec!["s2"]);
     assert_eq!(ids(&d, true, None), vec!["s1", "s2"]);
     let s = shown(&d, false, None).remove(0);

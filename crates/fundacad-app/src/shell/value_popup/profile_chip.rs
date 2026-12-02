@@ -127,8 +127,11 @@ pub fn wrap(id: SharedString, profile: f64, set: SetProfile) -> impl Fn(Stateful
         .absolute()
         .size_full();
         let at = STATE.with_borrow(|s| s.chip).map(|b| point(b.left(), b.bottom() + px(S_1)));
+        // Note: the popup row stretches its chips, a block wrapper would leave this one at its text height.
         div()
             .relative()
+            .flex_none()
+            .flex()
             .child(d.relative().child(track))
             .when_some(at.filter(|_| open), |w, at| w.child(panel(profile, at, set.clone())))
             .into_any_element()

@@ -62,6 +62,8 @@ pub const PUSH_PROFILE: [(f32, f32); 6] = [(0.0, 5.0), (4.5, 14.0), (1.5, 14.0),
 pub const PUSH_OUTLINE: f32 = 0.9;
 /// The push handle's grab around its stem, MIN_HANDLE_SCALE the least it shrinks to over a model small on screen.
 pub const PUSH_GRAB: f32 = 11.0;
+pub const TAPER_R: f32 = 6.0;
+pub const TAPER_GRAB: f32 = 10.0;
 pub const PUSH_GRAB_HEAD: f32 = 17.0;
 pub const MIN_PUSH_SCALE: f32 = 0.45;
 
@@ -102,6 +104,7 @@ pub fn grab(h: Handle) -> f32 {
         Handle::Ring(_) => RING_GRAB,
         Handle::Plane(_) | Handle::Cube(_) => 0.0,
         Handle::Origin => ORIGIN_R,
+        Handle::Taper => TAPER_GRAB,
         Handle::Push(_) => PUSH_GRAB,
     }
 }

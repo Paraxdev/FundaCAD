@@ -27,10 +27,10 @@ fn changes(v: &[(&str, bool)]) -> Vec<(String, bool)> {
 #[test]
 fn each_category_writes_its_own_table() {
     let mut d = doc();
-    set_visibility(&mut d, Category::Sketches, &changes(&[("s1", true)]), &HashMap::new()).unwrap();
+    set_visibility(&mut d, Category::Sketches, &changes(&[("s1", false)]), &HashMap::new()).unwrap();
     set_visibility(&mut d, Category::Datums, &changes(&[("dp", false)]), &HashMap::new()).unwrap();
     set_visibility(&mut d, Category::Bodies, &changes(&[("body1", false)]), &HashMap::new()).unwrap();
-    assert_eq!(d["sketchVisibility"], json!({"s1": true}));
+    assert_eq!(d["sketchVisibility"], json!({"s1": false}));
     assert_eq!(d["planeVisibility"], json!({"dp": false}));
     assert_eq!(d["bodyVisibility"], json!({"body1": false, "body2": false}));
 }
@@ -49,7 +49,7 @@ fn rows_cover_the_whole_category_with_its_defaults() {
     let rows = vis_rows(&d, &built(), Category::Bodies);
     assert_eq!(rows, BTreeMap::from([("body1".into(), true), ("body2".into(), false), ("body3".into(), true)]));
     let sketches = vis_rows(&d, &[], Category::Sketches);
-    assert_eq!(sketches, BTreeMap::from([("s1".into(), false), ("s2".into(), false)]));
+    assert_eq!(sketches, BTreeMap::from([("s1".into(), true), ("s2".into(), true)]));
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn showing_what_is_shown_writes_nothing() {
     let mut d = doc();
     let before = d.clone();
     set_visibility(&mut d, Category::Bodies, &changes(&[("body1", true), ("body2", false)]), &HashMap::new()).unwrap();
-    set_visibility(&mut d, Category::Sketches, &changes(&[("s1", false)]), &HashMap::new()).unwrap();
+    set_visibility(&mut d, Category::Sketches, &changes(&[("s1", true)]), &HashMap::new()).unwrap();
     assert_eq!(d, before);
 }
 

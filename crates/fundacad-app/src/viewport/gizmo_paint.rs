@@ -71,6 +71,7 @@ impl Viewport {
             Handle::Plane(_) => 3,
             Handle::Origin => 4,
             Handle::Push(_) => 5,
+            Handle::Taper => 6,
         };
         shapes.sort_by_key(|(h, _)| order(h));
         if kind == super::Kind::Datum && grabbed.is_none() {
@@ -143,6 +144,10 @@ impl Viewport {
                         shape(window, &lathe(&outline, root, tip, scale), None, bg);
                         shape(window, &lathe(&feel::PUSH_PROFILE, root, tip, scale), None, color);
                     }
+                }
+                (Handle::Taper, &[c]) => {
+                    shape(window, &disc(c, feel::TAPER_R + feel::PUSH_OUTLINE), None, bg);
+                    shape(window, &disc(c, feel::TAPER_R), None, if on { hot } else { idle });
                 }
                 _ => {}
             }

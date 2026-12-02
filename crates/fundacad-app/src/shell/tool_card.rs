@@ -115,9 +115,13 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
 
 fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
     if viewport.read(cx).sketching() {
+        // As sketch_extrude, a sketch with nothing closed stays open and says so.
+        if tool.id == "extrude" && !viewport.read(cx).sketch_has_area() {
+            return viewport.update(cx, |v, cx| v.say(i18n::t("sketch.noArea"), cx));
+        }
         match tool.id {
-            "extrude" => return viewport.update(cx, |v, cx| v.sketch_extrude(false, cx)),
-            "presspull" => viewport.update(cx, |v, cx| v.finish_sketch(cx)),
+            // FC1's Finish & Extrude finishes and starts Extrude with nothing chosen, so a profile is clicked.
+            "extrude" | "presspull" => viewport.update(cx, |v, cx| v.finish_sketch(cx)),
             _ => return toast(cx, "Finish the sketch first".into()),
         }
     }

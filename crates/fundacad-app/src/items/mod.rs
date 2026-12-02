@@ -228,8 +228,26 @@ pub fn body_visible(doc: &Map<String, Value>, id: &str) -> bool {
     flag(doc, "bodyVisibility", id, true)
 }
 
+/// As FC1, a sketch a feature builds from hides by default so the solid's edges stay clear, any other one shows. Not
+/// imprint, its sketch is the only sign of the split.
+pub fn sketch_consumed(doc: &Map<String, Value>, id: &str) -> bool {
+    let is = |v: Option<&Value>| v.and_then(Value::as_str) == Some(id);
+    features(doc).any(|f| match str_of(f, "type") {
+        Some("extrude" | "revolve") => is(f.get("sketch")),
+        Some("sweep") => is(f.get("profile")) || is(f.get("path")),
+        Some("loft") => {
+            f.get("sketches").and_then(Value::as_array).is_some_and(|a| a.iter().any(|s| is(Some(s))))
+                || f.get("profiles").and_then(Value::as_array).is_some_and(|a| a.iter().any(|p| is(p.get("sketch"))))
+        }
+        _ => false,
+    })
+}
+
 pub fn sketch_visible(doc: &Map<String, Value>, id: &str) -> bool {
-    flag(doc, "sketchVisibility", id, false)
+    doc.get("sketchVisibility")
+        .and_then(|m| m.get(id))
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| !sketch_consumed(doc, id))
 }
 
 /// The Origin planes start hidden, datums shown.
