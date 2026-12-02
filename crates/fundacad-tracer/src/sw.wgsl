@@ -2,13 +2,14 @@
 // top level, linear, which holds for the hundreds of bodies a part has.
 @group(0) @binding(10) var<storage, read> nodes: array<vec4f>;
 @group(0) @binding(11) var<storage, read> order: array<u32>;
-fn trace(o: vec3f, d: vec3f, tmax: f32, shadow: bool) -> Hit {
+fn trace(o: vec3f, d: vec3f, tmax: f32, shadow: bool, mask: u32) -> Hit {
   var h: Hit;
   h.ok = false;
   h.t = tmax;
   var stack: array<u32, STACK>;
   for (var ii = 0u; ii < u.n_inst; ii++) {
     let it = insts[ii];
+    if (((it.extra.z >> 8u) & mask) == 0u) { continue; }
     let lo = vec3f(dot(it.w2o0, vec4f(o, 1.0)), dot(it.w2o1, vec4f(o, 1.0)), dot(it.w2o2, vec4f(o, 1.0)));
     let ld = vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d));
     let inv = 1.0 / ld;

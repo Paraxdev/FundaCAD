@@ -38,9 +38,47 @@ pub struct BodyDesc {
     pub visible: bool,
     #[serde(default)]
     pub materials: Vec<PageMaterial>,
+    #[serde(default = "yes")]
+    pub cast_shadow: bool,
+    #[serde(default = "yes")]
+    pub receive_shadow: bool,
+    /// Seen by camera rays.
+    #[serde(default = "yes")]
+    pub camera: bool,
+    /// Camera rays show the background where it is.
+    #[serde(default)]
+    pub holdout: bool,
+}
+
+impl Default for BodyDesc {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            key: String::new(),
+            matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            visible: true,
+            materials: vec![],
+            cast_shadow: true,
+            receive_shadow: true,
+            camera: true,
+            holdout: false,
+        }
+    }
 }
 
 impl BodyDesc {
+    /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW and RAY_BOUNCE.
+    pub fn ray_mask(&self) -> u32 {
+        RAY_BOUNCE | if self.camera { RAY_CAMERA } else { 0 } | if self.cast_shadow { RAY_SHADOW } else { 0 }
+    }
+
+    /// The INST_ bits the render flags add, the ray mask in bits 8 to 15.
+    pub fn render_bits(&self) -> u32 {
+        (self.ray_mask() << 8)
+            | if self.receive_shadow { 0 } else { INST_NO_RECEIVE }
+            | if self.holdout { INST_HOLDOUT } else { 0 }
+    }
+
     /// Row major 3x4, the layout a TLAS instance takes.
     pub fn xf(&self) -> [f32; 12] {
         let e = &self.matrix;
@@ -58,6 +96,14 @@ pub struct Instance<'a, B> {
 pub const INST_RELIEF: u32 = 1;
 /// `GpuInst::extra[2]` bits: the body has emitters in the light table.
 pub const INST_EMITTERS: u32 = 2;
+/// `GpuInst::extra[2]` bits: light samples from the body skip the shadow test.
+pub const INST_NO_RECEIVE: u32 = 4;
+/// `GpuInst::extra[2]` bits: camera rays show the background where the body is.
+pub const INST_HOLDOUT: u32 = 8;
+/// Ray mask bits, the TLAS instance mask and `GpuInst::extra[2]` bits 8 to 15.
+pub const RAY_CAMERA: u32 = 1;
+pub const RAY_SHADOW: u32 = 2;
+pub const RAY_BOUNCE: u32 = 4;
 /// `GpuInst::extra[3]` for a body without an emitter table.
 pub const NO_EMITTERS: u32 = u32::MAX;
 

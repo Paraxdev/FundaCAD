@@ -56,7 +56,8 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
 /// the background, the emitter table and the ground's two.
-pub(super) const UNIFORM_SIZE: u64 = 32 + 7 * 16 + 8 * 16 + 5 * 16;
+pub(super) const UNIFORM_SIZE: u64 =
+    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16;
 
 /// What a light is picked by, its share of the lights' luminance.
 fn power(c: [f32; 3]) -> f32 {
@@ -155,7 +156,8 @@ impl Tracer {
         // Emitter power is flux and the discs' and the map's is irradiance,
         // so with both an even split; a poor one costs noise, not bias.
         let em = &self.emitters;
-        let others = !lights.is_empty() || p_env > 0.0;
+        let lamps = l.lamps.as_slice();
+        let others = !lights.is_empty() || p_env > 0.0 || !lamps.is_empty();
         let p_em: f32 = if em.count == 0 {
             0.0
         } else if others {
@@ -174,10 +176,23 @@ impl Tracer {
         let sky_up = if env == 0 { (std::f32::consts::PI * power(sky_mix) * l.env_intensity).max(0.0) } else { 0.0 };
         let up_light: f32 =
             lights.iter().map(|x| power(x.color) * norm(x.direction)[2].max(0.0)).sum::<f32>() + env_up + sky_up;
-        let ground_on = g.is_some() && up_light > 0.0;
+        let ground_on = g.is_some() && (up_light > 0.0 || !lamps.is_empty());
         let g = g.unwrap_or_default();
         data.extend([g.centre[0], g.centre[1], g.z, g.extent * 0.5]);
         data.extend([ground_on as u32 as f32, env_up, sky_up, 0.0]);
+        // The lamps take half the light samples left after the emitters when the discs or the map share them.
+        let p_lamps: f32 = if lamps.is_empty() {
+            0.0
+        } else if lights.is_empty() && p_env <= 0.0 {
+            1.0
+        } else {
+            0.5
+        };
+        data.extend([lamps.len() as u32, p_lamps.to_bits(), 0, 0].map(f32::from_bits));
+        let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
+        for v in crate::lamps::pack(lamps, centre) {
+            data.extend(v);
+        }
         debug_assert_eq!(data.len() * 4, UNIFORM_SIZE as usize);
         self.queue.write_buffer(&self.uniform, 0, bytes(&data));
     }

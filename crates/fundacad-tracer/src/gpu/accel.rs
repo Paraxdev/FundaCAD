@@ -76,7 +76,7 @@ pub(super) fn make_tlas(device: &wgpu::Device, queue: &wgpu::Queue, instances: &
     });
     for (i, inst) in instances.iter().enumerate() {
         if let GpuBlas::Hw(b) = inst.blas {
-            tlas[i] = Some(wgpu::TlasInstance::new(b, inst.xf, i as u32, 0xff));
+            tlas[i] = Some(wgpu::TlasInstance::new(b, inst.xf, i as u32, inst.body.ray_mask() as u8));
         }
     }
     let mut enc = device.create_command_encoder(&Default::default());

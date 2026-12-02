@@ -1,4 +1,4 @@
-// Prepended by rq.wgsl or sw.wgsl, which define trace(o, d, tmax, shadow).
+// Prepended by rq.wgsl or sw.wgsl, which define trace(o, d, tmax, shadow, mask).
 
 struct Light {
   // towards the light, 1 - cos of its angular radius (0 for a delta light)
@@ -6,6 +6,10 @@ struct Light {
   // irradiance, the chance a light sample picks it
   color: vec4f,
 }
+// A scene light, lamps.rs pack: position and kind (0 point, 1 spot, 2 area, 3 sun), the way it shines (towards a
+// sun) and its radius, radiance (intensity for a delta lamp) and the chance a lamp sample picks it, an area's half
+// width axis or the spot cone's cosine or a sun's 1 - cos, an area's half height axis and the spot's blend width.
+struct Lamp { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f }
 struct U {
   w: u32, h: u32, sample: u32, row0: u32,
   // flags: bit 0 writes the AOVs, bits 1 and 2 pick the estimator, above them the side of a coarse block
@@ -29,6 +33,9 @@ struct U {
   // x 1 when camera rays show its shadow, y the map's luminance irradiance on
   // it, z the gradient's when no map is held
   ground1: vec4f,
+  // lamps, the chance a light sample after the emitters picks one as f32 bits
+  lamp_n: vec4u,
+  lamps: array<Lamp, 16>,
 }
 struct Inst {
   o2w0: vec4f, o2w1: vec4f, o2w2: vec4f,
@@ -74,6 +81,11 @@ const THIN = 8u;
 const WALK_STEPS = 256u;
 const EST_NEE = 1u;
 const EST_BSDF = 2u;
+const INST_NO_RECEIVE = 4u;
+const INST_HOLDOUT = 8u;
+const RAY_CAMERA = 1u;
+const RAY_SHADOW = 2u;
+const RAY_BOUNCE = 4u;
 
 var<private> seed: u32;
 fn rnd() -> f32 {
@@ -234,7 +246,7 @@ fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f) -> Walk {
   var o = o0;
   var d = d0;
   for (var k = 0u; k < WALK_STEPS; k++) {
-    let h = trace(o, d, 1e30, false);
+    let h = trace(o, d, 1e30, false, 0xFFu);
     if (!h.ok) { return w; }
     let c = min(u32(rnd() * 3.0), 2u);
     let sigma = dot(st, select(vec3f(0.0), vec3f(1.0), vec3u(c) == vec3u(0u, 1u, 2u)));
@@ -264,6 +276,11 @@ fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f) -> Walk {
   return w;
 }
 
+// What a camera ray that misses shows.
+fn backdrop(d: vec3f) -> vec3f {
+  let sky = select(env(d), env_view(d), env_on());
+  return select(sky, u.background.rgb, u.background.w > 0.0 && u.n_lights.w == 0u);
+}
 fn mis(a: f32, b: f32) -> f32 { return a * a / (a * a + b * b); }
 // A dispersed path carries one channel at three times its weight, so it is held to the
 // light it stands for, else green, the brightest by luminance, is clamped most and glass turns purple.
@@ -321,6 +338,130 @@ fn in_disc(li: Light) -> vec3f {
   let phi = 2.0 * PI * rnd();
   return onb(li.dir.xyz, vec3f(st * cos(phi), st * sin(phi), 1.0 - q));
 }
+// t is how far the shadow ray goes.
+struct LightSample { l: vec3f, pdf: f32, e: vec3f, t: f32 }
+
+fn lamp_chance() -> f32 { return bitcast<f32>(u.lamp_n.y); }
+fn lamp_kind(lp: Lamp) -> u32 { return u32(lp.a.w + 0.5); }
+// Blender's spotmask for l from the surface towards the lamp.
+fn spot(lp: Lamp, l: vec3f) -> f32 {
+  if (lamp_kind(lp) != 1u) { return 1.0; }
+  let c = dot(-l, lp.b.xyz);
+  if (lp.e.w <= 0.0) { return select(0.0, 1.0, c >= lp.d.w); }
+  return smoothstep(0.0, 1.0, (c - lp.d.w) / lp.e.w);
+}
+// 1 - cos of the cone a sphere r wide fills dist away, kept in f32 for a small far sphere.
+fn sphere_omc(dist: f32, r: f32) -> f32 {
+  let x = clamp(r * r / (dist * dist), 0.0, 1.0);
+  return x / (1.0 + sqrt(1.0 - x));
+}
+fn lamp_area(lp: Lamp) -> f32 { return 4.0 * length(lp.d.xyz) * length(lp.e.xyz); }
+// A direction to lamp k from p. e is radiance over the solid angle pdf, pdf is 0 for a delta lamp.
+fn sample_lamp(k: u32, p: vec3f) -> LightSample {
+  let lp = u.lamps[k];
+  let kind = lamp_kind(lp);
+  if (kind == 3u) {
+    if (lp.d.w <= 0.0) { return LightSample(lp.b.xyz, 0.0, lp.c.rgb, 1e30); }
+    let q = rnd() * lp.d.w;
+    let st = sqrt(max(q * (2.0 - q), 0.0));
+    let phi = 2.0 * PI * rnd();
+    let pdf = 1.0 / (2.0 * PI * lp.d.w);
+    return LightSample(onb(lp.b.xyz, vec3f(st * cos(phi), st * sin(phi), 1.0 - q)), pdf, lp.c.rgb / pdf, 1e30);
+  }
+  if (kind == 2u) {
+    let q = lp.a.xyz + (2.0 * rnd() - 1.0) * lp.d.xyz + (2.0 * rnd() - 1.0) * lp.e.xyz;
+    let dv = q - p;
+    let t = length(dv);
+    let l = dv / max(t, 1e-20);
+    let cl = dot(-l, lp.b.xyz);
+    if (cl <= 0.0 || t <= 0.0) { return LightSample(l, 1.0, vec3f(0.0), 0.0); }
+    let pdf = t * t / (lamp_area(lp) * cl);
+    return LightSample(l, pdf, lp.c.rgb / pdf, t * (1.0 - 1e-4));
+  }
+  let dv = lp.a.xyz - p;
+  let dist = length(dv);
+  let lc = dv / max(dist, 1e-20);
+  let r = lp.b.w;
+  if (r <= 0.0) {
+    return LightSample(lc, 0.0, lp.c.rgb * spot(lp, lc) / max(dist * dist, 1e-20), dist * (1.0 - 1e-4));
+  }
+  if (dist <= r) { return LightSample(lc, 1.0, vec3f(0.0), 0.0); }
+  let omc = sphere_omc(dist, r);
+  let z = 1.0 - rnd() * omc;
+  let st = sqrt(max(1.0 - z * z, 0.0));
+  let phi = 2.0 * PI * rnd();
+  let l = onb(lc, vec3f(st * cos(phi), st * sin(phi), z));
+  let b = dot(l, dv);
+  let t = b - sqrt(max(b * b - (dist * dist - r * r), 0.0));
+  let pdf = 1.0 / (2.0 * PI * omc);
+  return LightSample(l, pdf, lp.c.rgb * spot(lp, lc) / pdf, t * (1.0 - 1e-4));
+}
+// The luminance irradiance a lamp gives a face up at q, for the ground's pick.
+fn lamp_up(lp: Lamp, q: vec3f) -> f32 {
+  let kind = lamp_kind(lp);
+  if (kind == 3u) {
+    let e = select(lp.c.rgb, lp.c.rgb * 2.0 * PI * lp.d.w, lp.d.w > 0.0);
+    return lum(e) * max(lp.b.z, 0.0);
+  }
+  let dv = lp.a.xyz - q;
+  let d2 = max(dot(dv, dv), 1e-12);
+  let l = dv * inverseSqrt(d2);
+  if (kind == 2u) { return lum(lp.c.rgb) * lamp_area(lp) * max(l.z, 0.0) * max(dot(-l, lp.b.xyz), 0.0) / d2; }
+  let i = select(lp.c.rgb, lp.c.rgb * PI * lp.b.w * lp.b.w, lp.b.w > 0.0);
+  return lum(i) * spot(lp, l) * max(l.z, 0.0) / d2;
+}
+// The radiance of the lamps a bounce ray from o along d meets before tmax, weighted against the light samples.
+fn lamps_along(o: vec3f, d: vec3f, tmax: f32, last_pdf: f32, est: u32) -> vec3f {
+  var c = vec3f(0.0);
+  for (var k = 0u; k < u.lamp_n.x; k++) {
+    let lp = u.lamps[k];
+    let kind = lamp_kind(lp);
+    var pdf = 0.0;
+    var rad = lp.c.rgb;
+    if (kind == 3u) {
+      if (lp.d.w > 0.0 && tmax >= 1e30 && dot(d, lp.b.xyz) >= 1.0 - lp.d.w) { pdf = 1.0 / (2.0 * PI * lp.d.w); }
+    } else if (kind == 2u) {
+      let dn = dot(d, lp.b.xyz);
+      let t = dot(lp.a.xyz - o, lp.b.xyz) / dn;
+      if (dn < 0.0 && t > 0.0 && t < tmax) {
+        let q = o + d * t - lp.a.xyz;
+        let su = dot(q, lp.d.xyz) / dot(lp.d.xyz, lp.d.xyz);
+        let sv = dot(q, lp.e.xyz) / dot(lp.e.xyz, lp.e.xyz);
+        if (abs(su) <= 1.0 && abs(sv) <= 1.0) { pdf = t * t / (lamp_area(lp) * -dn); }
+      }
+    } else if (lp.b.w > 0.0) {
+      let oc = o - lp.a.xyz;
+      let b = dot(oc, d);
+      let cc = dot(oc, oc) - lp.b.w * lp.b.w;
+      let disc = b * b - cc;
+      let t = -b - sqrt(max(disc, 0.0));
+      if (cc > 0.0 && disc > 0.0 && t > 0.0 && t < tmax) {
+        pdf = 1.0 / (2.0 * PI * sphere_omc(length(oc), lp.b.w));
+        rad *= spot(lp, -oc / length(oc));
+      }
+    }
+    if (pdf > 0.0) {
+      var w = 1.0;
+      if (last_pdf > 0.0) {
+        let pick = (1.0 - em_chance()) * lamp_chance() * lp.c.w;
+        if (est == EST_NEE) { w = 0.0; } else if (est != EST_BSDF) { w = mis(last_pdf, n_samples() * pdf * pick); }
+      }
+      c += rad * w;
+    }
+  }
+  return c;
+}
+fn pick_lamp() -> u32 {
+  var r = rnd();
+  var k = 0u;
+  loop {
+    if (k + 1u >= u.lamp_n.x || r < u.lamps[k].c.w) { break; }
+    r -= u.lamps[k].c.w;
+    k++;
+  }
+  return k;
+}
+
 // Draws before the last upward one is kept: a map whose light grazes the
 // plane rarely passes the cosine coin.
 const GROUND_TRIES = 256u;
@@ -336,13 +477,26 @@ fn ground_lit(q: vec3f) -> f32 {
   for (var k = 0u; k < u.n_lights.x; k++) {
     total += lum(u.lights[k].color.rgb) * max(u.lights[k].dir.z, 0.0);
   }
+  for (var k = 0u; k < u.lamp_n.x; k++) { total += lamp_up(u.lamps[k], q); }
   var r = rnd() * total;
   var l = vec3f(0.0);
   var picked = false;
+  var tl = 1e30;
   for (var k = 0u; k < u.n_lights.x; k++) {
     let w = lum(u.lights[k].color.rgb) * max(u.lights[k].dir.z, 0.0);
     if (!picked && w > 0.0 && r < w) {
       l = in_disc(u.lights[k]);
+      picked = true;
+    }
+    r -= w;
+  }
+  for (var k = 0u; k < u.lamp_n.x; k++) {
+    let w = lamp_up(u.lamps[k], q);
+    if (!picked && w > 0.0 && r < w) {
+      let s = sample_lamp(k, q);
+      if (s.t <= 0.0) { return 1.0; }
+      l = s.l;
+      tl = s.t;
       picked = true;
     }
     r -= w;
@@ -376,10 +530,8 @@ fn ground_lit(q: vec3f) -> f32 {
   }
   if (!picked || l.z <= 0.0) { return 1.0; }
   let eps = 1e-4 * max(1.0, max(abs(q.x), max(abs(q.y), abs(q.z))));
-  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, 1e30, true).ok);
+  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, tl, true, RAY_SHADOW).ok);
 }
-// t is how far the shadow ray goes.
-struct LightSample { l: vec3f, pdf: f32, e: vec3f, t: f32 }
 // One light picked by power and a direction inside its disc. e is radiance
 // over pdf; pdf is 0 for a delta light, which no bounce can find.
 fn sample_light() -> LightSample {
@@ -449,18 +601,25 @@ fn sample_emitter(p: vec3f) -> LightSample {
 fn sample_lights(p: vec3f) -> LightSample {
   let pm = em_chance();
   if (pm > 0.0 && rnd() < pm) { return sample_emitter(p); }
+  let pl = lamp_chance();
+  if (pl > 0.0 && rnd() < pl) {
+    let k = pick_lamp();
+    let s = sample_lamp(k, p);
+    let pick = (1.0 - pm) * pl * u.lamps[k].c.w;
+    return LightSample(s.l, s.pdf * pick, s.e / pick, s.t);
+  }
   let pe = select(0.0, env_chance(), env_on());
   var l: vec3f;
   if (rnd() < pe) {
     l = sample_env();
   } else {
     let s = sample_light();
-    if (s.pdf <= 0.0) { return LightSample(s.l, 0.0, s.e / ((1.0 - pe) * (1.0 - pm)), 1e30); }
+    if (s.pdf <= 0.0) { return LightSample(s.l, 0.0, s.e / ((1.0 - pe) * (1.0 - pm) * (1.0 - pl)), 1e30); }
     l = s.l;
   }
   let c = light_along(l);
   if (c.w <= 0.0) { return LightSample(l, 0.0, vec3f(0.0), 1e30); }
-  let pdf = c.w * (1.0 - pm);
+  let pdf = c.w * (1.0 - pm) * (1.0 - pl);
   return LightSample(l, pdf, c.rgb / pdf, 1e30);
 }
 
@@ -501,7 +660,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // From the camera through specular transmission only, where a noLight glow shows.
   var seen = true;
   for (var b = 0u; b < u.bounces; b++) {
-    let h = trace(o, d, 1e30, false);
+    let h = trace(o, d, 1e30, false, select(RAY_BOUNCE, RAY_CAMERA, b == 0u));
+    // Lamps are not seen by the camera and block nothing.
+    if (last_pdf != 0.0 && u.lamp_n.x > 0u) {
+      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u && clamp_on, channel);
+    }
     // The ground, seen by camera rays only and from above only.
     let gt = (u.ground0.z - o.z) / d.z;
     let gq = o + d * gt;
@@ -509,8 +672,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
     if (!h.ok || on_ground) {
       if (last_pdf == 0.0) {
-        let sky = select(env(d), env_view(d), env_on());
-        let bg = select(sky, u.background.rgb, u.background.w > 0.0 && u.n_lights.w == 0u);
+        let bg = backdrop(d);
         if (on_ground) {
           let edge = max(abs(gq.x - u.ground0.x), abs(gq.y - u.ground0.y)) / u.ground0.w;
           // 1 - f (1 - lit) keeps an open plane exactly the background.
@@ -534,7 +696,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (lc.w > 0.0) {
         var w = 1.0;
         if (last_pdf > 0.0) {
-          if (est == EST_NEE) { w = 0.0; } else if (est != EST_BSDF) { w = mis(last_pdf, n_samples() * lc.w * (1.0 - em_chance())); }
+          if (est == EST_NEE) { w = 0.0; } else if (est != EST_BSDF) { w = mis(last_pdf, n_samples() * lc.w * (1.0 - em_chance()) * (1.0 - lamp_chance())); }
         }
         c += lc.rgb * w;
       }
@@ -542,6 +704,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       break;
     }
     let it = insts[h.inst];
+    if (b == 0u && (it.extra.z & INST_HOLDOUT) != 0u) {
+      col += backdrop(d);
+      if ((u.flags & 1u) != 0u) {
+        aov[pix * 2u] = vec4f(backdrop(d), 1e30);
+        aov[pix * 2u + 1u] = vec4f(0.0);
+      }
+      break;
+    }
     let tri = h.prim;
     let ib = it.base.y + tri * 3u;
     let i0 = it.base.x + idx[ib]; let i1 = it.base.x + idx[ib + 1u]; let i2 = it.base.x + idx[ib + 2u];
@@ -667,13 +837,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           s.ps = mix(clamp(lum(fv) / max(lum(fv) + lum(s.diffuse), 1e-4), 0.05, 0.95), 1.0, metal);
         }
       }
-      if ((u.n_lights.x > 0u || (env_on() && env_chance() > 0.0) || u.emit.y > 0u) && est != EST_BSDF) {
+      if ((u.n_lights.x > 0u || (env_on() && env_chance() > 0.0) || u.emit.y > 0u || u.lamp_n.x > 0u) && est != EST_BSDF) {
         let n = n_samples();
         for (var k = 0.0; k < n; k += 1.0) {
           let ls = sample_lights(p);
           if (dot(ls.l, ng) > 0.0 && ls.t > 0.0) {
             let f = bsdf_eval(s, ns, v, ls.l, nv);
-            if (any(f.rgb > vec3f(0.0)) && !trace(p + ng * eps, ls.l, ls.t, true).ok) {
+            if (any(f.rgb > vec3f(0.0)) && ((it.extra.z & INST_NO_RECEIVE) != 0u || !trace(p + ng * eps, ls.l, ls.t, true, RAY_SHADOW).ok)) {
               var w = 1.0;
               if (ls.pdf > 0.0 && est != EST_NEE) { w = mis(n * ls.pdf, f.w); }
               col += add(thr * f.rgb * ls.e * (w / n), b >= 1u && clamp_on, channel);
