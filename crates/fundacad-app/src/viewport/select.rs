@@ -236,12 +236,23 @@ impl Viewport {
                 PickKind::Sketch => None,
             };
             match pick {
-                Some(pick) => self.pick_target(pick, mods.shift, cx),
+                Some(pick) => {
+                    let to_depth = arm.kind == PickKind::Area && !(mods.ctrl || mods.shift);
+                    let to_depth = to_depth && self.extrude_regions() == Some(arm);
+                    self.pick_target(pick, mods.shift, cx);
+                    // As extrudeTool.ts, a plain click on a profile goes to depth, Ctrl-click gathers more.
+                    if to_depth && self.holds_targets() {
+                        self.set_arm(None, cx);
+                    }
+                }
                 None if arm.kind == PickKind::Area => {
                     self.popup_click(false, cx);
                 }
                 None => {}
             }
+            return;
+        }
+        if (mods.ctrl || mods.shift) && self.regather_area(position, cx) {
             return;
         }
         if self.blend_click(position, ranked.as_ref(), mods.shift, cx) {
@@ -252,8 +263,10 @@ impl Viewport {
         }
         let additive = mods.ctrl || mods.shift;
         let dwelt = self.dwelt_under(face.as_ref());
-        let pick = self
-            .plane_pick(position)
+        // As FC1, a shown sketch's area is taken over the face it lies on, an edge still over both.
+        let area = edge.is_none().then(|| self.free_area_at(position)).flatten();
+        let pick = area
+            .or_else(|| self.plane_pick(position))
             .or_else(|| selection::resolve(self.picking.filter, &self.picking.selection, face, edge, additive, dwelt));
         // Asked before the selection is touched, so dismissing the menu leaves it as it was.
         if matches!(pick, Some(Pick::Edge { .. })) && self.offer_edge_choice(position, mods, cx) {

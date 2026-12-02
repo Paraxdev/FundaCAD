@@ -50,11 +50,13 @@ pub enum Kind {
     OffsetFace,
     /// A datum plane's offset along the normal of the plane it is taken from, datumPoseTool.ts's arrow.
     Datum,
+    /// extrudeTool.ts's depth arrow off the picked areas along the sketch normal, with its taper handle beside it.
+    Extrude,
 }
 
 impl Kind {
     pub fn along_normal(self) -> bool {
-        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Datum)
+        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Datum | Kind::Extrude)
     }
 }
 
@@ -62,6 +64,10 @@ impl Kind {
 const MAX_DRAFT: f64 = 60.0;
 /// Degrees a draft drag snaps to, Shift makes it a tenth.
 const DRAFT_STEP: f64 = 1.0;
+/// extrudeTool.ts MAX_TAPER_DEG.
+const MAX_TAPER: f64 = 88.0;
+/// How far beside the depth arrow's root the taper handle floats, in pixels.
+pub const TAPER_PX: f32 = 46.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handle {
@@ -73,6 +79,8 @@ pub enum Handle {
     Origin,
     /// The one handle along a normal, coloured by the world axis it leans on most.
     Push(usize),
+    /// An extrude's taper, dragged toward the arrow to lean the walls in.
+    Taper,
 }
 
 impl Handle {
@@ -80,7 +88,7 @@ impl Handle {
     fn rank(self) -> u8 {
         match self {
             Handle::Origin => 0,
-            Handle::Arrow(_) | Handle::Push(_) => 1,
+            Handle::Arrow(_) | Handle::Push(_) | Handle::Taper => 1,
             Handle::Plane(_) => 2,
             Handle::Cube(_) => 3,
             Handle::Ring(_) => 4,
@@ -103,6 +111,8 @@ pub struct Gizmo {
     lever: f32,
     /// The draft axis `lever` was taken for.
     lever_axis: Option<String>,
+    /// The way an extrude's taper handle stands off its arrow, in the sketch plane.
+    side: Vec3,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
     turns: [Vec3; 3],
     /// The document as a body move's last Enter or drag left it.
@@ -153,6 +163,9 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => (Kind::Split, &["offset"]),
         "draft" => (Kind::Draft, &["angle"]),
         "offsetFace" => (Kind::OffsetFace, &["distance"]),
+        "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
+            (Kind::Extrude, &["distance", "taper"])
+        }
         // Only the forms that lay the plane off a reference plane, a datum through edges or points has no offset.
         "datumPlane" if f.get("through").is_none() && crate::sketch::Plane::from_spec(f.get("plane")?).is_some() => {
             (Kind::Datum, &["offset"])
@@ -279,7 +292,7 @@ pub fn outline(kind: Kind, at: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3
                 }
                 Handle::Plane(n) => parts::plane_quad(at, n, world_per_px),
                 Handle::Cube(k) => parts::cube_corners(at, k, world_per_px),
-                Handle::Origin | Handle::Push(_) => vec![at],
+                Handle::Origin | Handle::Push(_) | Handle::Taper => vec![at],
             };
             (h, line)
         })
@@ -431,7 +444,7 @@ pub fn draft_angle(delta: f64, lever: f32) -> f64 {
 pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
     match kind {
         Kind::Split | Kind::Datum => num(f, "offset"),
-        Kind::OffsetFace => num(f, "distance"),
+        Kind::OffsetFace | Kind::Extrude => num(f, "distance"),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
         _ => 0.0,
     }
@@ -450,7 +463,7 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
                 _ => f["offset"] = json!(v),
             }
         }
-        Kind::OffsetFace => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
+        Kind::OffsetFace | Kind::Extrude => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
         Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
         Kind::Draft if lever > 1e-3 => {
             let raw = draft_angle(draft_delta(num(start, "angle"), lever) + travel, lever);
@@ -462,6 +475,38 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
     f
 }
 
+/// extrudeTool.ts's taper drag: `travel` toward the arrow leans the walls in by atan(inset / depth).
+pub fn tapered(start: &Value, travel: f64, fine: bool) -> Value {
+    let mut f = start.clone();
+    let depth = num(start, "distance").abs();
+    if depth <= 1e-3 {
+        return f;
+    }
+    let inset = num(start, "taper").to_radians().tan() * depth - travel;
+    let raw = inset.atan2(depth).to_degrees();
+    f["taper"] = json!(snap(raw, if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP }).clamp(-MAX_TAPER, MAX_TAPER));
+    f
+}
+
+/// An extrude's arrow root at depth 0, the mean of its region points on the sketch plane, or of the whole sketch's
+/// areas when it names none, and the sketch normal.
+pub fn extrude_frame(doc: &tools::Doc, f: &Value) -> Option<(Vec3, Vec3)> {
+    let e = crate::sketch::Editor::open(doc, f.get("sketch")?.as_str()?)?;
+    let picked: Vec<DVec3> = f
+        .get("regions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| vec3(Some(p)).map(|v| v.as_dvec3()))
+        .collect();
+    let pts = if picked.is_empty() { e.fill_points().into_iter().map(DVec3::from).collect() } else { picked };
+    if pts.is_empty() {
+        return None;
+    }
+    let mean = pts.iter().sum::<DVec3>() / pts.len() as f64;
+    Some((e.plane.to_3d(e.plane.to_2d(mean)).as_vec3(), e.plane.n.as_vec3().try_normalize()?))
+}
+
 /// What a normal arrow's frame is taken from: a split's plane and bodies, a face tool's first face alone, so an edit
 /// of the value or of the other faces leaves the arrow where it was.
 pub fn frame_key(kind: Kind, f: &Value) -> String {
@@ -469,6 +514,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
     match kind {
         Kind::Split => format!("{} {} {}", get("plane"), get("bodies"), get("body")),
         Kind::Datum => format!("{} {} {}", get("plane"), get("shiftX"), get("shiftY")),
+        Kind::Extrude => format!("{} {}", get("sketch"), get("regions")),
         _ => first_face(f).map_or_else(String::new, Value::to_string),
     }
 }
@@ -534,6 +580,7 @@ impl Viewport {
             if self.gizmo.drag.is_none() {
                 if key != self.gizmo.key {
                     (self.gizmo.pivot, self.gizmo.normal) = self.normal_frame(kind, &f)?;
+                    self.gizmo.side = self.gizmo.normal.any_orthonormal_vector();
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
                 }
@@ -569,6 +616,9 @@ impl Viewport {
     fn normal_frame(&self, kind: Kind, f: &Value) -> Option<(Vec3, Vec3)> {
         if kind == Kind::Datum {
             return datum_frame(f);
+        }
+        if kind == Kind::Extrude {
+            return extrude_frame(self.doc()?, f);
         }
         if kind == Kind::Split {
             let (o, n) = split_plane(f)?;
@@ -621,6 +671,9 @@ impl Viewport {
             true => {
                 let n = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
                 let mut out = outline_along(at, n, wpp, self.push_scale_at(wpp));
+                if kind == Kind::Extrude {
+                    out.push((Handle::Taper, vec![at + self.gizmo.side * TAPER_PX * wpp]));
+                }
                 if kind == Kind::Datum {
                     let rings = (0..3).filter(|k| !datum::locked(f, *k));
                     out.extend(
@@ -649,6 +702,7 @@ impl Viewport {
         let (o, d) = self.ray_at(position);
         let (axis, angular) = match handle {
             Handle::Ring(k) if kind == Kind::Datum => (self.gizmo.turns[k], true),
+            Handle::Taper => (self.gizmo.side, false),
             _ if kind.along_normal() => (self.gizmo.normal, false),
             Handle::Arrow(k) => (AXES[k], kind == Kind::Circular),
             Handle::Ring(k) => (AXES[k], true),
@@ -674,7 +728,9 @@ impl Viewport {
         match (kind, handle) {
             (_, Handle::Origin) | (Kind::Datum, Handle::Ring(_)) => None,
             (Kind::Move, Handle::Ring(_)) | (Kind::Circular, _) => Some(feel::format_turn(turn)),
-            (Kind::Draft, _) => Some(feel::format_turn(if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP })),
+            (Kind::Draft, _) | (Kind::Extrude, Handle::Taper) => {
+                Some(feel::format_turn(if fine { DRAFT_STEP / 10.0 } else { DRAFT_STEP }))
+            }
             _ => Some(crate::edgedrag::fmt_length(feel::step(kind, world_per_px, fine))),
         }
     }
@@ -836,6 +892,7 @@ impl Viewport {
                 drag.turned = turned;
                 next
             }
+            (Kind::Extrude, Handle::Taper) => tapered(&drag.start, drag.travel, fine),
             _ if kind.along_normal() => pushed(kind, &drag.start, self.gizmo.lever, drag.travel, step, fine),
             _ => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, fine),
         };
@@ -981,8 +1038,13 @@ impl Viewport {
 
     pub(super) fn gizmo_release(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.gizmo.drag.take() else { return };
-        if !self.drag_stale(&drag) && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
+        let stale = self.drag_stale(&drag);
+        if !stale && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
             self.move_released();
+        }
+        // As extrudeTool.ts, letting go of the depth arrow accepts the depth, and of the taper once it moved.
+        if !stale && kind(&drag.start) == Some(Kind::Extrude) && (drag.handle != Handle::Taper || drag.travel != 0.0) {
+            return self.finish(true, cx);
         }
         cx.notify();
     }

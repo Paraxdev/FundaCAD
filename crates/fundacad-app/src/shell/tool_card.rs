@@ -116,8 +116,8 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
 fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
     if viewport.read(cx).sketching() {
         match tool.id {
-            "extrude" => return viewport.update(cx, |v, cx| v.sketch_extrude(false, cx)),
-            "presspull" => viewport.update(cx, |v, cx| v.finish_sketch(cx)),
+            // FC1's Finish & Extrude finishes and starts Extrude with nothing chosen, so a profile is clicked.
+            "extrude" | "presspull" => viewport.update(cx, |v, cx| v.finish_sketch(cx)),
             _ => return toast(cx, "Finish the sketch first".into()),
         }
     }

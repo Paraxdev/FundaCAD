@@ -47,7 +47,7 @@ pub fn outline(at: DVec2, mm_per_px: f64) -> Vec<(Handle, Vec<DVec2>)> {
                     .collect(),
                 Handle::Plane(_) => square(at + DVec2::splat(m(feel::PLANE_AT)), m(feel::PLANE_HIT)),
                 Handle::Cube(k) => square(at + axis(k) * m(feel::SCALE_AT), m(feel::SCALE_BOX)),
-                Handle::Origin | Handle::Push(_) => vec![at],
+                Handle::Origin | Handle::Push(_) | Handle::Taper => vec![at],
             };
             (h, line)
         })
@@ -101,7 +101,7 @@ impl Drag {
                     s.f = parts::snap_scale_factor(f, extent, step).max(parts::MIN_SCALE);
                 }
             }
-            Handle::Origin | Handle::Push(_) => {}
+            Handle::Origin | Handle::Push(_) | Handle::Taper => {}
         }
         s
     }
@@ -264,6 +264,6 @@ impl Viewport {
 fn axis_of(h: Handle) -> usize {
     match h {
         Handle::Arrow(k) | Handle::Ring(k) | Handle::Plane(k) | Handle::Cube(k) | Handle::Push(k) => k,
-        Handle::Origin => 0,
+        Handle::Origin | Handle::Taper => 0,
     }
 }

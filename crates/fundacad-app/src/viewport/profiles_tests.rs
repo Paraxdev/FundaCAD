@@ -1,7 +1,7 @@
 use glam::DVec2;
 use serde_json::json;
 
-use super::{areas, names, Area, Plane};
+use super::{area_fill, areas, names, region_beats_surface, Area, Plane, FILL, LIT};
 
 /// A 10 by 6 rectangle at (12, 4) on XY, the area a region point inside it names.
 fn area(sketch: &str) -> Area {
@@ -23,4 +23,19 @@ fn a_held_entry_names_its_area_by_region_point_profile_or_sketch_id() {
     assert!(names(&a, &json!("s1"), None));
     assert!(!names(&a, &json!("s2"), Some("s1")));
     assert!(!names(&a, &json!(null), Some("s1")));
+}
+
+#[test]
+fn a_shown_area_is_always_shaded_and_lit_when_hovered_or_chosen() {
+    assert_eq!(area_fill(false, false), (FILL, 0.18));
+    assert_eq!(area_fill(false, true), (FILL, 0.34));
+    assert_eq!(area_fill(true, false), (LIT, 0.34));
+}
+
+#[test]
+fn a_profile_takes_the_click_unless_a_body_stands_in_front() {
+    assert!(region_beats_surface(50.0, None, 100.0), "nothing behind");
+    assert!(region_beats_surface(50.0, Some(80.0), 100.0), "the body is behind the sketch");
+    assert!(region_beats_surface(50.0, Some(49.9), 100.0), "a sketch on the face it lies on");
+    assert!(!region_beats_surface(50.0, Some(30.0), 100.0), "the body hides the sketch");
 }

@@ -71,6 +71,16 @@ fn snapping_prefers_endpoints_then_alignment_then_the_grid() {
 }
 
 #[test]
+fn the_grid_takes_each_axis_only_near_its_line_as_fc1() {
+    let s = snap::snap(p(52.3, 60.4), &[], 10.0, true);
+    assert_eq!((s.kind, s.p), (snap::Kind::Grid, p(52.3, 60.0)), "x is 2.3 mm, 23 px, off its line");
+    let s = snap::snap(p(52.3, 57.6), &[], 10.0, true);
+    assert_eq!((s.kind, s.p), (snap::Kind::Free, p(52.3, 57.6)), "between lines the cursor is followed");
+    let s = snap::snap(p(52.3, 57.6), &[], 10.0, false);
+    assert_eq!(s.kind, snap::Kind::Free);
+}
+
+#[test]
 fn a_closed_line_loop_and_a_rectangle_are_regions() {
     let mut e = editor();
     e.set_tool(Tool::Line);

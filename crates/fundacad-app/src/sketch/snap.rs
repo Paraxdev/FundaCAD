@@ -111,10 +111,15 @@ pub fn snap(raw: DVec2, cands: &[Cand], px_per_mm: f64, grid: bool) -> Snap {
     if let Some((c, _)) = best {
         return Snap { p: c.p, kind: c.kind, r: c.r.clone(), guides: Vec::new() };
     }
+    // As FC1, each axis takes the grid line only within reach of it, else the cursor would jump a whole cell.
+    let step = grid_step(px_per_mm);
+    let g = |v: f64| {
+        let on = (v / step).round() * step;
+        (grid && (on - v).abs() <= tol).then_some(on)
+    };
+    let (gx, gy) = (g(raw.x), g(raw.y));
     if ax.is_some() || ay.is_some() {
-        let step = grid_step(px_per_mm);
-        let g = |v: f64| if grid { (v / step).round() * step } else { v };
-        let p = DVec2::new(ax.map_or(g(raw.x), |(p, _)| p.x), ay.map_or(g(raw.y), |(p, _)| p.y));
+        let p = DVec2::new(ax.map_or(gx.unwrap_or(raw.x), |(p, _)| p.x), ay.map_or(gy.unwrap_or(raw.y), |(p, _)| p.y));
         return Snap {
             p,
             kind: Kind::Align,
@@ -122,9 +127,9 @@ pub fn snap(raw: DVec2, cands: &[Cand], px_per_mm: f64, grid: bool) -> Snap {
             guides: [ax, ay].into_iter().flatten().map(|(p, _)| p).collect(),
         };
     }
-    if grid {
-        let step = grid_step(px_per_mm);
-        return Snap { p: (raw / step).round() * step, kind: Kind::Grid, r: None, guides: Vec::new() };
+    if gx.is_some() || gy.is_some() {
+        let p = DVec2::new(gx.unwrap_or(raw.x), gy.unwrap_or(raw.y));
+        return Snap { p, kind: Kind::Grid, r: None, guides: Vec::new() };
     }
     Snap::free(raw)
 }
