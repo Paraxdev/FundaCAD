@@ -38,7 +38,15 @@ pub struct Profiles {
     shown: Vec<Shown>,
     /// The area under the cursor, as its sketch and stored point.
     hover: Option<(String, [f64; 3])>,
+    /// A press on the picked areas' arrow, handed to the Extrude arrow once the tool runs.
+    grab: Option<Point<Pixels>>,
 }
+
+/// A press on the picked areas' arrow, the shell starts Extrude on them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProfileExtrude;
+
+impl EventEmitter<ProfileExtrude> for Viewport {}
 
 /// Whether a held entry of `field` names `area`: a region point of the feature's sketch, a loft profile, or a sweep's
 /// sketch id.
@@ -58,6 +66,51 @@ fn names(area: &Area, entry: &Value, sketch: Option<&str>) -> bool {
 }
 
 impl Viewport {
+    /// FC1's region nudge: the arrow on the picked sketch areas while nothing runs, at their mean point along the
+    /// first one's plane normal. Picked edges take the handle first.
+    pub(super) fn area_handle(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
+            return None;
+        }
+        let picks = &self.picking.selection.picks;
+        if picks.iter().any(|p| matches!(p, Pick::Edge { .. })) {
+            return None;
+        }
+        let areas: Vec<(&str, [f64; 3])> = picks
+            .iter()
+            .filter_map(|p| match p {
+                Pick::Area { sketch, point } => Some((sketch.as_str(), *point)),
+                _ => None,
+            })
+            .collect();
+        let (k, p) = *areas.first()?;
+        let n = self.profiles.shown.iter().find(|s| s.areas.iter().any(|a| a.holds(k, p)))?.plane.n;
+        let sum = areas.iter().fold(glam::DVec3::ZERO, |m, (_, q)| m + glam::DVec3::from(*q));
+        Some(((sum / areas.len() as f64).as_vec3(), n.as_vec3()))
+    }
+
+    pub(super) fn area_on_knob(&self, position: Point<Pixels>) -> bool {
+        let at = self.local(position);
+        self.area_handle().and_then(|(a, n)| self.handle_reach(a, n, at)).is_some_and(|r| r <= 0.0)
+    }
+
+    /// A press on the areas' arrow starts Extrude, and a drag from it goes on into the depth.
+    pub(super) fn area_knob_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        if !self.area_on_knob(position) {
+            return false;
+        }
+        self.profiles.grab = Some(position);
+        cx.emit(ProfileExtrude);
+        true
+    }
+
+    /// The first move after the arrow was pressed hands the press to the running Extrude's arrow.
+    pub(super) fn area_grab_resume(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(at) = self.profiles.grab.take() else { return };
+        if e.pressed_button == Some(MouseButton::Left) && self.tool.is_some() {
+            self.gizmo_press(at, &Modifiers::default(), cx);
+        }
+    }
     fn picking_areas(&self) -> bool {
         self.arm().is_some_and(|a| a.kind == PickKind::Area)
     }

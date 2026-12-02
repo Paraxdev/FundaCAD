@@ -413,7 +413,7 @@ impl Viewport {
         }
         let hot = match &self.blend {
             Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0),
-            None => self.blend_on_knob(position),
+            None => self.blend_on_knob(position) || self.area_on_knob(position),
         };
         if hot != self.blend_hot {
             self.blend_hot = hot;
@@ -1096,7 +1096,7 @@ impl Viewport {
                 b.outcomes.forget();
                 self.blend_preview(cx);
             }
-            "escape" if crate::shell::value_popup::profile_chip::close() => {}
+            "escape" if crate::shell::value_popup::close_panels() => {}
             "escape" => {
                 let before = b.before.clone();
                 self.blend_send(before, None, cx);
@@ -1157,7 +1157,10 @@ impl Viewport {
         let (anchor, axis, refused, held) = match (&self.blend, self.blend_target()) {
             (Some(b), _) => (b.anchor, b.axis, b.outcomes.refusal.is_some(), b.grab.is_some()),
             (None, Some(t)) => (t.anchor, self.handle_axis(t.anchor, t.tangent), false, false),
-            (None, None) => return,
+            (None, None) => match self.area_handle() {
+                Some((a, n)) => (a, n, false, false),
+                None => return,
+            },
         };
         if let Some(e) = self.blend.as_ref().and_then(|b| b.edit.as_ref()) {
             self.paint_ghost(&e.ghost, bounds, idle.opacity(0.55), window);

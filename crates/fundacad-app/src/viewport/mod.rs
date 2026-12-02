@@ -94,6 +94,7 @@ pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
+pub use profiles::ProfileExtrude;
 
 /// True once after the start fell back to Realtime because the last run died starting the tracer.
 pub fn trace_boot_fallback() -> bool {
@@ -1174,6 +1175,7 @@ impl Render for Viewport {
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
+                        && !this.area_knob_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
@@ -1260,6 +1262,7 @@ impl Render for Viewport {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
+                this.area_grab_resume(e, cx);
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
