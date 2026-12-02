@@ -4046,5 +4046,8 @@
   "sketch.pattern.countTip": "Desplace, arrastre o escriba",
   "sketch.pattern.sweepTip": "Barrido, arrastre el tirador",
   "sketch.pattern.spacing": "Espaciado",
-  "sketch.pattern.sweepTitle": "Barrido"
+  "sketch.pattern.sweepTitle": "Barrido",
+  "sketch.pattern.arrows": "Arrastre las flechas o las fichas · clic para confirmar · Esc",
+  "sketch.pattern.copies": "Copias",
+  "sketch.pattern.flipSweep": "Invertir el barrido"
 }

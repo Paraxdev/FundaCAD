@@ -4046,5 +4046,8 @@
   "sketch.pattern.countTip": "Scrollen, ziehen oder tippen",
   "sketch.pattern.sweepTip": "Winkel, Griff ziehen",
   "sketch.pattern.spacing": "Abstand",
-  "sketch.pattern.sweepTitle": "Winkel"
+  "sketch.pattern.sweepTitle": "Winkel",
+  "sketch.pattern.arrows": "Pfeile oder Chips ziehen · klicken zum Übernehmen · Esc",
+  "sketch.pattern.copies": "Kopien",
+  "sketch.pattern.flipSweep": "Winkel umkehren"
 }

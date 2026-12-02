@@ -42,7 +42,7 @@ fn a_ring_starts_full_and_its_count_holds_at_two() {
     assert_eq!(q.value("count"), Some(2.));
     assert!(!q.step_count("count", -1.));
     assert_eq!(q.value("count"), Some(2.));
-    assert!(q.set("count", 0.));
+    assert!(!q.set("count", 0.), "a typed count holds at two as the chip does");
     assert_eq!(q.value("count"), Some(2.));
     assert!(q.step_count("count", 1.));
     assert_eq!(q.value("count"), Some(3.));
@@ -168,4 +168,83 @@ fn a_release_ends_a_handle_drag() {
     let label = e.pattern_commit();
     assert!(label.is_some());
     assert_eq!(e.patterns[0]["angle"], 270.0);
+}
+
+#[test]
+fn a_typed_count_spreads_or_keeps_step_and_a_typed_sweep_stays_in_a_turn() {
+    let mut q = pending("patternRect");
+    q.keep_step = false;
+    assert!(q.set("countX", 5.));
+    assert_eq!(q.value("spacingX"), Some(7.5));
+    assert_eq!(q.typed, ["countX"]);
+    let mut r = pending("patternCircular");
+    r.set_sweep(180.);
+    r.keep_step = true;
+    assert!(r.set("count", 3.));
+    assert_eq!(r.value("angle"), Some(72.));
+    assert!(r.set("angle", 500.));
+    assert_eq!(r.value("angle"), Some(360.));
+    assert!(!r.set("angle", 0.));
+    assert!(!r.set("angle", 0.04));
+    assert_eq!(r.value("angle"), Some(360.));
+    assert!(r.set("angle", -720.));
+    assert_eq!(r.value("angle"), Some(-360.));
+}
+
+#[test]
+fn a_scrub_spreads_over_the_span_it_started_with() {
+    let mut q = pending("patternRect");
+    q.keep_step = false;
+    q.pat["countX"] = json!(2.);
+    q.pat["spacingX"] = json!(10.);
+    let start = q.pat.clone();
+    let mut drift = q.clone();
+    for n in [4., 5., 7., 2.] {
+        q.scrub_count(&start, "countX", n);
+        drift.set_count("countX", n);
+    }
+    assert_eq!(q.value("spacingX"), Some(10.));
+    assert_ne!(drift.value("spacingX"), Some(10.), "stepping from each rounded value drifts");
+    assert!(!q.scrub_count(&start, "countX", 2.));
+    q.pat["spacingX"] = json!(0.3);
+    let start = q.pat.clone();
+    assert!(q.scrub_count(&start, "countX", 50.));
+    assert_eq!(q.value("spacingX"), Some(0.1));
+}
+
+#[test]
+fn a_ring_keeping_its_step_never_closes_to_no_sweep() {
+    let mut q = pending("patternCircular");
+    q.keep_step = true;
+    q.pat["count"] = json!(20.);
+    q.pat["angle"] = json!(0.5);
+    let start = q.pat.clone();
+    assert!(q.scrub_count(&start, "count", 2.));
+    assert_eq!(q.value("angle"), Some(0.1));
+    assert_eq!(q.value("count"), Some(2.));
+}
+
+#[test]
+fn a_single_copy_row_dragged_out_gains_a_copy() {
+    let mut q = pending("patternRect");
+    q.pat["countX"] = json!(1.);
+    q.drag(Grip::Spacing(0), DVec2::new(12., 0.), Some(DVec2::ZERO));
+    assert_eq!(q.value("countX"), Some(2.));
+    assert_eq!(q.value("spacingX"), Some(12.));
+}
+
+#[test]
+fn circling_on_past_a_full_turn_holds_it() {
+    let mut q = pending("patternCircular");
+    let src = DVec2::new(10., 0.);
+    q.grab(Grip::Sweep);
+    let at = |deg: f64| DVec2::from_angle(deg.to_radians()) * 10.;
+    for deg in (10..=750).step_by(30) {
+        q.drag(Grip::Sweep, at(deg as f64), Some(src));
+        assert_eq!(q.value("angle"), Some(360.), "at {deg}");
+    }
+    for deg in [20., 0., -10.] {
+        q.drag(Grip::Sweep, at(deg), Some(src));
+    }
+    assert_eq!(q.value("angle"), Some(350.));
 }

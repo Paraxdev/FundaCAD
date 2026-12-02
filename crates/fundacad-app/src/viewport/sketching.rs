@@ -60,6 +60,8 @@ pub(super) struct Ui {
     /// The pattern chip whose menu is open, by its field.
     pub(super) pattern_menu: Option<&'static str>,
     pub(super) pattern_scrub: Option<super::sketch_pattern_gizmo::Scrub>,
+    /// Each pattern chip's width as last laid out, so it sits clear of its handle.
+    pub(super) pattern_chip_w: std::collections::HashMap<&'static str, f32>,
     /// The sketch gizmo's held handle, and the one under the pointer.
     pub(super) gizmo: Option<super::gizmo::sketch::Drag>,
     pub(super) gizmo_hover: Option<super::gizmo::Handle>,

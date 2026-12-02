@@ -4046,5 +4046,8 @@
   "sketch.pattern.countTip": "スクロール、ドラッグ、入力",
   "sketch.pattern.sweepTip": "角度、ハンドルをドラッグ",
   "sketch.pattern.spacing": "間隔",
-  "sketch.pattern.sweepTitle": "角度"
+  "sketch.pattern.sweepTitle": "角度",
+  "sketch.pattern.arrows": "矢印やチップをドラッグ · クリックで確定 · Esc",
+  "sketch.pattern.copies": "コピー",
+  "sketch.pattern.flipSweep": "角度を反転"
 }

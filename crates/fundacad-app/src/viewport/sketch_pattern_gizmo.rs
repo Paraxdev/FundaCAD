@@ -7,19 +7,21 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::tooltip::Tooltip;
+use serde_json::Value;
 
 use super::gizmo::feel;
 use super::Viewport;
 use crate::i18n;
 use crate::shell::value_popup::{self, corner_caret, Field};
 use crate::sketch::pattern::gizmo::Grip;
-use crate::sketch::pattern::{fields, Pending, Unit};
+use crate::sketch::pattern::{fields, Pending, Unit, CENTRE_GRAB_PX};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::tokens::FS_10_5;
 
 const SWEEP_GRAB_PX: f32 = 11.;
 const ARROW_GRAB_PX: f32 = 7.;
 const HANDLE_R: f32 = 6.;
+const HANDLE_CORNER: f32 = 3.5;
 const HANDLE_RING: f32 = 1.5;
 const WHEEL_LINE_PX: f32 = 20.;
 const NAME_TEXT: f32 = 10.;
@@ -31,14 +33,19 @@ const SCRUB_STEP_PX: f32 = 14.;
 const SCRUB_SLOP_PX: f32 = 3.;
 const CHIP_H: f32 = 24.;
 const CHIP_PAD: f32 = 3.;
+/// The clear space between a handle's grab reach and a chip beside it.
+const CHIP_GAP: f32 = 6.;
+const CARET_W: f32 = 14.;
 const MENU_GAP: f32 = 34.;
 const MENU_W: f32 = 150.;
 
-/// A chip pressed on its name: where the press began, the count then, whether it has moved past the slop.
-#[derive(Clone, Copy, Debug)]
+/// A chip pressed on its name: where the press began, the pattern and the count then, whether it has moved past the
+/// slop.
+#[derive(Clone, Debug)]
 pub(super) struct Scrub {
     name: &'static str,
     x0: f32,
+    start: Value,
     from: f64,
     moved: bool,
 }
@@ -53,6 +60,67 @@ fn scrubbed(s: &mut Scrub, x: f32) -> Option<f64> {
     Some(s.from + (dx / SCRUB_STEP_PX).round() as f64)
 }
 
+/// A scrub's count at `x`, or its end once the button is up, since a release outside the window never arrives.
+fn scrub_move(scrub: &mut Option<Scrub>, x: f32, pressed: Option<MouseButton>) -> Option<(&'static str, Value, f64)> {
+    if pressed != Some(MouseButton::Left) {
+        *scrub = None;
+        return None;
+    }
+    let s = scrub.as_mut()?;
+    let n = scrubbed(s, x)?;
+    Some((s.name, s.start.clone(), n))
+}
+
+/// Where a chip `size` goes past `tip` along `d`, its nearest edge `clear` beyond the tip.
+fn chip_origin(tip: Point<Pixels>, d: glam::Vec2, size: glam::Vec2, clear: f32) -> Point<Pixels> {
+    let d = d.try_normalize().unwrap_or(glam::Vec2::X);
+    let c = d * (d.abs().dot(size) / 2. + clear) - size / 2.;
+    point(tip.x + px(c.x), tip.y + px(c.y))
+}
+
+fn v2(p: Point<Pixels>) -> glam::Vec2 {
+    glam::Vec2::new(p.x.as_f32(), p.y.as_f32())
+}
+
+/// The handle a press at `p` takes. The centre dot wins over a sweep handle crowding it, and of two arrows in reach the
+/// one pointing nearer the press.
+fn grip_at(
+    p: Point<Pixels>,
+    grips: &[(Grip, Point<Pixels>, Point<Pixels>)],
+    centre: Option<Point<Pixels>>,
+) -> Option<Grip> {
+    let at = p;
+    let p = v2(p);
+    let mut best: Option<(Grip, f32)> = None;
+    for (g, b, t) in grips {
+        let (base, tip) = (v2(*b), v2(*t));
+        let score = match g {
+            Grip::Sweep => {
+                let d = p.distance(tip);
+                let dot = centre.map(|c| p.distance(v2(c)));
+                if d > SWEEP_GRAB_PX || dot.is_some_and(|c| c <= CENTRE_GRAB_PX as f32 && c <= d) {
+                    continue;
+                }
+                -d
+            }
+            Grip::Spacing(_) => {
+                if dist_to_segment(at, *b, *t) > ARROW_GRAB_PX {
+                    continue;
+                }
+                let (ab, ap) = (tip - base, p - base);
+                match (ab.try_normalize(), ap.try_normalize()) {
+                    (Some(u), Some(w)) if ap.length() >= 1. => u.dot(w),
+                    _ => -1.,
+                }
+            }
+        };
+        if best.is_none_or(|(_, b)| score > b) {
+            best = Some((*g, score));
+        }
+    }
+    best.map(|(g, _)| g)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pick {
     Spread,
@@ -65,15 +133,16 @@ fn menu(name: &str) -> (&'static str, Vec<(&'static str, Pick)>) {
     if name == "angle" {
         let presets = [("sketch.pattern.full", 360.), ("sketch.pattern.half", 180.), ("sketch.pattern.quarter", 90.)];
         let mut items: Vec<_> = presets.iter().map(|(k, a)| (*k, Pick::Sweep(*a))).collect();
-        items.push(("sketch.pattern.flip", Pick::Flip));
+        items.push(("sketch.pattern.flipSweep", Pick::Flip));
         return ("sketch.pattern.sweepTitle", items);
     }
+    let ring = name == "count";
     let items = vec![
         ("sketch.pattern.spread", Pick::Spread),
         ("sketch.pattern.keepStep", Pick::KeepStep),
-        ("sketch.pattern.flip", Pick::Flip),
+        (if ring { "sketch.pattern.flipSweep" } else { "sketch.pattern.flip" }, Pick::Flip),
     ];
-    ("sketch.pattern.spacing", items)
+    (if ring { "sketch.pattern.copies" } else { "sketch.pattern.spacing" }, items)
 }
 
 fn picked(q: &Pending, p: Pick) -> bool {
@@ -134,11 +203,13 @@ impl Viewport {
             cx.notify();
             return true;
         }
-        let hit = self.pattern_grips_on_screen().into_iter().find(|(g, base, tip)| match g {
-            Grip::Sweep => dist_to_segment(position, *tip, *tip) <= SWEEP_GRAB_PX,
-            Grip::Spacing(_) => dist_to_segment(position, *base, *tip) <= ARROW_GRAB_PX,
-        });
-        let Some((g, ..)) = hit else { return false };
+        let centre = self
+            .sketch
+            .as_ref()
+            .and_then(|e| e.pattern.as_ref())
+            .filter(|q| q.kind() == "patternCircular")
+            .and_then(|q| self.pattern_screen(q.centre));
+        let Some(g) = grip_at(position, &self.pattern_grips_on_screen(), centre) else { return false };
         if let Some(e) = self.sketch.as_mut() {
             e.pattern_grab_grip(g);
         }
@@ -175,11 +246,12 @@ impl Viewport {
                     let color = if held { Hsla::from(rgb(feel::HOT)) } else { blue };
                     path(window, &grip, Some(4.), color);
                     let dot = Bounds::centered_at(tip, size(px(HANDLE_R * 2.), px(HANDLE_R * 2.)));
-                    window.paint_quad(
+                    window.paint_shaped_quad(
                         fill(dot, color)
-                            .corner_radii(px(HANDLE_R))
+                            .corner_radii(px(HANDLE_CORNER))
                             .border_widths(px(HANDLE_RING))
                             .border_color(rgb(0xffffff)),
+                        CornerShape::Squircle,
                     );
                 }
                 Grip::Spacing(k) => {
@@ -234,41 +306,43 @@ impl Viewport {
         let grips = self.pattern_grips_on_screen();
         let centre = self.pattern_screen(q.centre);
         let off = |p: Point<Pixels>, d: glam::Vec2| point(p.x + px(d.x), p.y + px(d.y));
-        let spot = |name: &str| -> Option<Point<Pixels>> {
+        let spot = |name: &str, size: glam::Vec2| -> Option<Point<Pixels>> {
             match name {
                 "count" => centre.map(|c| off(c, glam::Vec2::new(14., 14.))),
                 "angle" => match grips.iter().find(|(g, ..)| *g == Grip::Sweep) {
                     Some((_, base, tip)) => {
-                        let d = glam::Vec2::new((tip.x - base.x).as_f32(), (tip.y - base.y).as_f32());
-                        let d = d.try_normalize().unwrap_or(glam::Vec2::X);
-                        Some(off(*tip, d * 22. + glam::Vec2::new(if d.x < 0. { -70. } else { 0. }, -12.)))
+                        Some(chip_origin(*tip, v2(*tip) - v2(*base), size, SWEEP_GRAB_PX + CHIP_GAP))
                     }
                     None => centre.map(|c| off(c, glam::Vec2::new(14., 46.))),
                 },
                 n => {
                     let k = usize::from(n == "countY");
                     let (_, base, tip) = grips.iter().find(|(g, ..)| *g == Grip::Spacing(k))?;
-                    let d = glam::Vec2::new((tip.x - base.x).as_f32(), (tip.y - base.y).as_f32());
-                    let d = d.try_normalize().unwrap_or(glam::Vec2::X);
-                    Some(off(*tip, d * 16. + glam::Vec2::new(if d.x < -0.5 { -56. } else { 4. }, -12.)))
+                    Some(chip_origin(*tip, v2(*tip) - v2(*base), size, ARROW_GRAB_PX + CHIP_GAP))
                 }
             }
         };
         let this = cx.entity().downgrade();
         let mut layer = div().id("pattern-gizmo").absolute().top_0().left_0().size_0();
         for (def, (name, input)) in fields(q.kind()).iter().zip(inputs) {
-            let Some(at) = spot(name) else { continue };
             let count = matches!(def.unit, Unit::Count(_));
             let unit = match def.unit {
                 Unit::Count(_) => "",
                 Unit::Length => "mm",
                 Unit::Angle => "°",
             };
+            let h = CHIP_H + 2. * CHIP_PAD;
+            let w = self.sketch_ui.pattern_chip_w.get(name).copied().unwrap_or_else(|| {
+                let chars = input.read(cx).value().chars().count() + unit.chars().count();
+                2. * CHIP_PAD + CHIP_H + value_popup::input_w(chars) + CARET_W
+            });
+            let Some(at) = spot(name, glam::Vec2::new(w, h)) else { continue };
             let open = self.sketch_ui.pattern_menu == Some(*name);
-            let chip = self.pattern_chip(&t, q, def.label, def.icon, *name, count, open, cx);
+            let chip = self.pattern_chip(&t, def.label, def.icon, *name, count, open, cx);
             let field = value_popup::field(&t, &Field::new("", unit).input(input.clone()), window, cx);
             let name = *name;
             let wheel = this.clone();
+            let measure = this.clone();
             let body = div()
                 .id(SharedString::from(format!("pattern-chip:{name}")))
                 .relative()
@@ -285,6 +359,24 @@ impl Viewport {
                 .child(chip)
                 .child(field)
                 .child(corner_caret(if open { t.accent_hot } else { t.text_mute }))
+                .child(
+                    canvas(
+                        move |b, _, cx| {
+                            let w = b.size.width.as_f32();
+                            let _ = measure.update(cx, |v, cx| {
+                                let was = v.sketch_ui.pattern_chip_w.insert(name, w);
+                                if was.is_none_or(|was| (was - w).abs() > 0.5) {
+                                    cx.notify();
+                                }
+                            });
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
                 .when(count, |d| {
                     d.on_scroll(move |e, window, cx| {
                         cx.stop_propagation();
@@ -302,7 +394,7 @@ impl Viewport {
                 layer = layer.child(self.pattern_menu(&t, q, name, point(at.x, at.y + px(MENU_GAP)), this.clone()));
             }
         }
-        if let Some(scrub) = self.sketch_ui.pattern_scrub {
+        if self.sketch_ui.pattern_scrub.is_some() {
             let this = this.clone();
             layer = layer.child(
                 canvas(
@@ -315,8 +407,12 @@ impl Viewport {
                             }
                             let _ = mv.update(cx, |v, cx| {
                                 let x = e.position.x.as_f32();
-                                if let Some(n) = v.sketch_ui.pattern_scrub.as_mut().and_then(|s| scrubbed(s, x)) {
-                                    v.pattern_tweak(window, cx, |q| q.set_count(scrub.name, n));
+                                match scrub_move(&mut v.sketch_ui.pattern_scrub, x, e.pressed_button) {
+                                    Some((name, start, n)) => {
+                                        v.pattern_tweak(window, cx, |q| q.scrub_count(&start, name, n))
+                                    }
+                                    None if v.sketch_ui.pattern_scrub.is_none() => cx.notify(),
+                                    None => {}
                                 }
                             });
                         });
@@ -326,8 +422,8 @@ impl Viewport {
                                 return;
                             }
                             let _ = up.update(cx, |v, cx| {
-                                if v.sketch_ui.pattern_scrub.take().is_some_and(|s| !s.moved) {
-                                    v.toggle_pattern_menu(scrub.name);
+                                if let Some(s) = v.sketch_ui.pattern_scrub.take().filter(|s| !s.moved) {
+                                    v.toggle_pattern_menu(s.name);
                                 }
                                 cx.notify();
                             });
@@ -351,7 +447,6 @@ impl Viewport {
     fn pattern_chip(
         &self,
         t: &Theme,
-        q: &Pending,
         label: &'static str,
         icon: Option<&'static str>,
         name: &'static str,
@@ -359,11 +454,10 @@ impl Viewport {
         open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let scrubbing = self.sketch_ui.pattern_scrub.is_some_and(|s| s.name == name && s.moved);
+        let scrubbing = self.sketch_ui.pattern_scrub.as_ref().is_some_and(|s| s.name == name && s.moved);
         let color = if open || scrubbing { t.accent_hot } else { t.text_mute };
         let tip: SharedString =
             i18n::t(if count { "sketch.pattern.countTip" } else { "sketch.pattern.sweepTip" }).into();
-        let from = q.value(name).unwrap_or(0.);
         div()
             .id(SharedString::from(format!("pattern-chip-name:{name}")))
             .flex()
@@ -372,6 +466,7 @@ impl Viewport {
             .h(px(CHIP_H))
             .px(px(S_1))
             .rounded(px(R_SM))
+            .squircle()
             .text_size(px(NAME_TEXT))
             .font_weight(FontWeight::BOLD)
             .text_color(color)
@@ -388,7 +483,10 @@ impl Viewport {
                 cx.listener(move |v, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     if count {
-                        v.sketch_ui.pattern_scrub = Some(Scrub { name, x0: e.position.x.as_f32(), from, moved: false });
+                        let Some(q) = v.sketch.as_ref().and_then(|s| s.pattern.as_ref()) else { return };
+                        let (start, from) = (q.pat.clone(), q.value(name).unwrap_or(0.));
+                        let x0 = e.position.x.as_f32();
+                        v.sketch_ui.pattern_scrub = Some(Scrub { name, x0, start, from, moved: false });
                     } else {
                         v.toggle_pattern_menu(name);
                     }
@@ -419,6 +517,7 @@ impl Viewport {
                 .h(px(CHIP_H))
                 .px(px(S_2))
                 .rounded(px(R_SM))
+                .squircle()
                 .cursor_pointer()
                 .text_size(px(FS_10_5))
                 .font_weight(W_SEMIBOLD)

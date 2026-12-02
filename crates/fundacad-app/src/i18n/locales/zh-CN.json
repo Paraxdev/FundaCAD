@@ -4046,5 +4046,8 @@
   "sketch.pattern.countTip": "滚动、拖动或输入",
   "sketch.pattern.sweepTip": "角度，拖动手柄",
   "sketch.pattern.spacing": "间距",
-  "sketch.pattern.sweepTitle": "角度"
+  "sketch.pattern.sweepTitle": "角度",
+  "sketch.pattern.arrows": "拖动箭头或标签 · 单击确认 · Esc",
+  "sketch.pattern.copies": "副本",
+  "sketch.pattern.flipSweep": "反转角度"
 }

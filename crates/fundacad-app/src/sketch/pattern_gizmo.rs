@@ -2,9 +2,9 @@
 //! rectangular one's spacing arrows and counts. Every edit writes the pending pattern's own fields.
 
 use glam::DVec2;
-use serde_json::json;
+use serde_json::{json, Value};
 
-use super::{fields, r1, snap_angle, turn, Editor, Pending, Unit};
+use super::{fields, r1, same, snap_angle, turn, Editor, Pending, Unit};
 
 #[cfg(test)]
 #[path = "pattern_gizmo_tests.rs"]
@@ -15,6 +15,8 @@ pub const MIN_RING: f64 = 2.;
 /// The sweeps a dragged handle settles on, within SNAP_BAND degrees.
 pub const SWEEP_SNAPS: [f64; 3] = [90., 180., 360.];
 pub const SNAP_BAND: f64 = 6.;
+/// The least spacing a spread row keeps, and the least sweep.
+pub const MIN_SPACING: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grip {
@@ -88,17 +90,27 @@ impl Pending {
         match self.kind() {
             "patternCircular" if self.keep_step => {
                 let a = ring_step(self.value("angle").unwrap_or(360.), old) * (n - 1.);
-                self.pat["angle"] = json!(if a.abs() >= 360. - 1e-6 { 360f64.copysign(a) } else { r1(a) });
+                let a = if a.abs() >= 360. - 1e-6 { 360f64.copysign(a) } else { r1(a) };
+                self.pat["angle"] = json!(if a.abs() < MIN_SPACING { MIN_SPACING.copysign(a) } else { a });
             }
             "patternRect" if !self.keep_step && old > 1. && n > 1. => {
                 let s = spacing_name(name);
                 let span = self.value(s).unwrap_or(0.) * (old - 1.);
-                self.pat[s] = json!(r1(span / (n - 1.)));
+                let v = r1(span / (n - 1.));
+                self.pat[s] = json!(if v.abs() < MIN_SPACING { MIN_SPACING.copysign(span) } else { v });
             }
             _ => {}
         }
         self.pat[name] = json!(n);
         true
+    }
+
+    /// A count scrubbed to `n`, worked out afresh from the pattern as the scrub found it, so the span it spreads over
+    /// does not drift with each step's rounding. False when nothing changed.
+    pub fn scrub_count(&mut self, start: &Value, name: &str, n: f64) -> bool {
+        let before = std::mem::replace(&mut self.pat, start.clone());
+        self.set_count(name, n);
+        !same(&before, &self.pat)
     }
 
     /// One more or one fewer, as a wheel notch.
@@ -109,7 +121,7 @@ impl Pending {
 
     /// A sweep from the chip's menu or the handle, kept within a turn and off zero.
     pub fn set_sweep(&mut self, deg: f64) -> bool {
-        if self.kind() != "patternCircular" || !deg.is_finite() || deg == 0. {
+        if self.kind() != "patternCircular" || !deg.is_finite() || deg.abs() < MIN_SPACING {
             return false;
         }
         let deg = deg.clamp(-360., 360.);
@@ -156,6 +168,9 @@ impl Pending {
                     if d.length() > 1. {
                         self.pat[spacing] = json!(r1(d.length()));
                         self.pat["angle"] = json!(snap_angle(d.y.atan2(d.x).to_degrees()));
+                        if self.value(count) == Some(1.) {
+                            self.pat[count] = json!(2.);
+                        }
                     }
                     return;
                 }

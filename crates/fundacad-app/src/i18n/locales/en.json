@@ -4046,5 +4046,8 @@
   "sketch.pattern.countTip": "Scroll, drag or type",
   "sketch.pattern.sweepTip": "Sweep, drag the handle",
   "sketch.pattern.spacing": "Spacing",
-  "sketch.pattern.sweepTitle": "Sweep"
+  "sketch.pattern.sweepTitle": "Sweep",
+  "sketch.pattern.arrows": "Drag the arrows or the chips · click to commit · Esc",
+  "sketch.pattern.copies": "Copies",
+  "sketch.pattern.flipSweep": "Reverse the sweep"
 }

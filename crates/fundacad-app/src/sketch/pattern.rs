@@ -122,10 +122,11 @@ pub fn sweep(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
     if 360. - v.abs() <= 8. {
         return Some(360f64.copysign(v));
     }
-    Some(((v / 15.).round() * 15.).clamp(-360., 360.))
+    Some(((v.clamp(-360., 360.) / 15.).round() * 15.).clamp(-360., 360.))
 }
 
-/// The turn from the source to the cursor about the centre, unsnapped, kept growing past ±180 from `prev`.
+/// The turn from the source to the cursor about the centre, unsnapped, kept growing past ±180 from `prev`. It runs at
+/// most half a turn past a full one, so circling on holds the full turn rather than jumping back.
 pub fn turn(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
     let (s, q) = (src - c, p - c);
     if s.length() <= 1e-6 || q.length() <= 1e-6 {
@@ -138,8 +139,11 @@ pub fn turn(c: DVec2, src: DVec2, p: DVec2, prev: Option<f64>) -> Option<f64> {
     while raw <= -180. {
         raw += 360.;
     }
-    Some(prev.filter(|p| p.is_finite()).map_or(raw, |p| raw + 360. * ((p - raw) / 360.).round()).clamp(-360., 360.))
+    let Some(prev) = prev.filter(|p| p.is_finite()).map(|p| p.clamp(-TURN_SLACK, TURN_SLACK)) else { return Some(raw) };
+    Some((raw + 360. * ((prev - raw) / 360.).round()).clamp(-TURN_SLACK, TURN_SLACK))
 }
+
+const TURN_SLACK: f64 = 540.;
 
 /// Where a shape sits, its centre or anchor, patternFlow's sourcePoint.
 pub fn anchor(e: &Value, params: &HashMap<String, f64>) -> Option<DVec2> {
@@ -429,21 +433,30 @@ impl Pending {
         }
     }
 
-    /// A typed field, a count rounded and held at its floor, a diameter kept positive.
+    /// A typed field: a count as its chip sets it, a sweep as its handle does, a diameter kept positive.
     pub fn set(&mut self, name: &str, v: f64) -> bool {
         let Some(def) = fields(self.kind()).iter().find(|f| f.name == name) else { return false };
-        let v = match def.unit {
-            Unit::Count(min) => v.round().max(min),
-            Unit::Length if v <= 0. => return false,
-            _ => v,
-        };
         if !v.is_finite() {
             return false;
         }
-        self.pat[name] = json!(v);
-        if !self.typed.iter().any(|t| t == name) {
+        let changed = match def.unit {
+            Unit::Count(_) if replicates(self.kind()) => self.set_count(name, v),
+            Unit::Angle if self.kind() == "patternCircular" => self.set_sweep(v),
+            Unit::Length if v <= 0. => return false,
+            Unit::Count(min) => self.put(name, v.round().max(min)),
+            _ => self.put(name, v),
+        };
+        if changed && !self.typed.iter().any(|t| t == name) {
             self.typed.push(name.to_string());
         }
+        changed
+    }
+
+    fn put(&mut self, name: &str, v: f64) -> bool {
+        if self.value(name) == Some(v) {
+            return false;
+        }
+        self.pat[name] = json!(v);
         true
     }
 }
@@ -664,6 +677,7 @@ impl Editor {
         Some(match &self.pattern {
             Some(q) if q.original.is_some() => t("sketch.pattern.edit"),
             Some(_) if kind == "patternCircular" => t("sketch.pattern.sweep"),
+            Some(_) if kind == "patternRect" => t("sketch.pattern.arrows"),
             _ if !replicates(kind) => self.tool.prompt(),
             _ if self.selected.is_empty() => t("sketch.pattern.pick"),
             _ if kind == "patternCircular" => tr!("sketch.pattern.pickedCentre", n = self.selected.len()),

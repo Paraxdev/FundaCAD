@@ -4046,5 +4046,8 @@
   "sketch.pattern.countTip": "Molette, glisser ou saisir",
   "sketch.pattern.sweepTip": "Balayage, glissez la poignée",
   "sketch.pattern.spacing": "Espacement",
-  "sketch.pattern.sweepTitle": "Balayage"
+  "sketch.pattern.sweepTitle": "Balayage",
+  "sketch.pattern.arrows": "Faites glisser les flèches ou les pastilles · cliquez pour valider · Esc",
+  "sketch.pattern.copies": "Copies",
+  "sketch.pattern.flipSweep": "Inverser le balayage"
 }
