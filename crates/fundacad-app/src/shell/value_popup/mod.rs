@@ -5,6 +5,7 @@
 //! window's key presses to `key` first so Tab, Enter and Esc reach the popup wherever focus is.
 
 mod blend;
+pub mod continuity_chip;
 mod host;
 pub mod profile_chip;
 pub mod room;
@@ -26,6 +27,16 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, R_XS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{icon, text};
+
+/// The caret in a chip's lower right corner that says a click opens a menu.
+pub(crate) fn corner_caret(color: impl Into<Hsla>) -> impl IntoElement {
+    div().absolute().right(px(1.)).bottom(px(1.)).child(icon("caretDown", 7., color))
+}
+
+/// Any open chip panel closed, true when one was.
+pub fn close_panels() -> bool {
+    profile_chip::close() | continuity_chip::close()
+}
 
 /// `.dim-btn`: every option, the tick and the cross are a 24 px square.
 const BTN_W: f32 = 24.;

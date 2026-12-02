@@ -34,6 +34,8 @@ const SIZE_PROBE_BODY_FRACTION: f64 = 1e-3;
 const PROFILE_MAX: f64 = 0.95;
 const PROFILE_MIN: f64 = -0.99;
 const PROFILE_EPS: f64 = 1e-6;
+/// The flat end of the profile, where the fillet is built as a chamfer through its tangent lines.
+pub const PROFILE_CHAMFER: f64 = -1.0;
 
 /// Why one kernel attempt did not build, as the Python exception reads.
 #[derive(Debug, Clone)]
@@ -232,15 +234,19 @@ pub fn continuity_of(c: Option<&str>) -> i32 {
 
 pub fn fillet(ctx: &mut Ctx, f: &Fillet) -> FResult {
     let r = ctx.val(&f.radius)?;
-    let p = match &f.profile {
-        Some(n) => clamp_profile(ctx.val(n)?),
+    let raw = match &f.profile {
+        Some(n) => ctx.val(n)?,
         None => 0.0,
     };
+    let p = clamp_profile(raw);
     let cont = continuity_of(f.continuity.as_deref());
     let smooth = cont > 1;
     let chord = f.size_type.as_deref() == Some("chord");
     let only_picked = f.tangent_edges == Some(false);
     let draft = f.draft == Some(true);
+    if raw <= PROFILE_CHAMFER + PROFILE_EPS {
+        return flat_fillet(ctx, f, r, chord, only_picked, draft);
+    }
 
     let op = move |s: &Shape, es: &[Shape], size: f64| -> Result<Shape, BlendErr> {
         let radii: Vec<f64> = es.iter().map(|e| if chord { chord_radius(s, e, size) } else { size }).collect();
@@ -325,6 +331,37 @@ pub fn fillet(ctx: &mut Ctx, f: &Fillet) -> FResult {
         }
         other => other,
     }
+}
+
+/// A fillet at the flat end of its profile: the chamfer through the lines the round would touch the faces along.
+fn flat_fillet(ctx: &mut Ctx, f: &Fillet, r: f64, chord: bool, only_picked: bool, draft: bool) -> FResult {
+    let sizes = move |s: &Shape, es: &[Shape], size: f64| -> Vec<f64> {
+        es.iter().map(|e| if chord { chord_radius(s, e, size) } else { size }).collect()
+    };
+    let op = move |s: &Shape, es: &[Shape], size: f64| -> Result<Shape, BlendErr> {
+        let d = sizes(s, es, size);
+        match ops::chamfer(s, es, &d, &d) {
+            Ok((out, Built::Done)) => Ok(out),
+            _ => Err(BlendErr::Kernel("Failed creating a fillet, try a smaller value".into())),
+        }
+    };
+    let section = move |s: &Shape, es: &[Shape], size: f64| -> Result<Shape, SectionErr> {
+        ops::section(s, es, true, &sizes(s, es, size), None, size, 1, draft, 0.0)
+    };
+    blend_edges(
+        ctx,
+        &f.id,
+        &f.edges,
+        "Fillet",
+        &format!("flat {chord}"),
+        &op,
+        r,
+        draft,
+        Some(&section),
+        only_picked,
+        false,
+        None,
+    )
 }
 
 /// Internal marker for `ConicNotApplicable` between `blend_edges` and the fillet handler.

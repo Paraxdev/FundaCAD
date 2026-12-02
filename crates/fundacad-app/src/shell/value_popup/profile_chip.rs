@@ -1,6 +1,6 @@
 //! profileChip.ts on the popup's profile switch: the live section glyph and the value, a drag sideways or the wheel
-//! changes the profile, a press that never moved opens the panel under the chip with the typed value, the five
-//! preset tiles, the slider from chord to sharp and its end words. A press outside it or Esc closes it.
+//! changes the profile, a press that never moved opens the panel under the chip with the typed value, the preset
+//! tiles, the slider from chamfer to round and its end words. A press outside it or Esc closes it.
 
 #[cfg(test)]
 #[path = "profile_chip_tests.rs"]
@@ -36,7 +36,6 @@ const PANEL_GAP_PX: f32 = 6.0;
 const BOX_W: f32 = 56.0;
 const WORD_W: f32 = 52.0;
 const TILE_PB: f32 = 3.0;
-const NOTCH_W: f32 = 2.0;
 
 pub type SetProfile = Rc<dyn Fn(f64, &mut App)>;
 
@@ -202,6 +201,7 @@ impl RenderOnce for Chip {
             .when(scrubbing, |d| d.bg(t.accent.mix(0.24, t.panel)))
             .child(glyph(profile, CHIP_GLYPH_PX, Hsla::from(color), &t))
             .child(div().min_w(px(READOUT_W)).child(readout))
+            .child(super::corner_caret(color))
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                 cx.stop_propagation();
@@ -371,8 +371,7 @@ impl RenderOnce for Panel {
             .text_size(px(FS_10_5))
             .text_color(t.text_mute)
             .child(i18n::t("fillet.profile.endChord"))
-            .child(i18n::t("fillet.profile.endCircle"))
-            .child(i18n::t("fillet.profile.endSharp"));
+            .child(i18n::t("fillet.profile.endCircle"));
         let body = div()
             .w(px(TRACK_PX))
             .flex()
@@ -422,10 +421,9 @@ fn typed_box(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     input
 }
 
-/// The base slider filled from the circular fillet out to the value, with a notch at the circular fillet.
+/// The base slider filled from the chamfer end to the value.
 fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
     let at = fraction_from(profile) as f32;
-    let (from, to) = (at.min(0.5), at.max(0.5));
     let set2 = set.clone();
     let capture = canvas(
         |bounds, _, _| STATE.with_borrow_mut(|s| s.track = Some(bounds)),
@@ -464,14 +462,6 @@ fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
             .rounded(px(S_0))
             .bg(c)
     };
-    let notch = div()
-        .absolute()
-        .top_0()
-        .left(relative(0.5))
-        .ml(px(NOTCH_W * -0.5))
-        .w(px(NOTCH_W))
-        .h(px(THUMB_PX))
-        .rounded(px(NOTCH_W / 2.0));
     let thumb = div()
         .absolute()
         .top_0()
@@ -490,8 +480,7 @@ fn slider(profile: f64, set: SetProfile, t: &Theme) -> impl IntoElement {
         .mt(px(S_0))
         .cursor_pointer()
         .child(bar(0.0, 1.0, t.check_off))
-        .child(bar(from, to - from, t.accent))
-        .child(notch.bg(t.text_mute))
+        .child(bar(0.0, at, t.accent))
         .child(thumb)
         .child(capture)
         .on_mouse_down(MouseButton::Left, move |e, window, cx| {
