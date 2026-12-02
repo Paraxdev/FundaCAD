@@ -45,11 +45,11 @@ pub enum Category {
 impl Category {
     pub fn show_all_label(self) -> String {
         let what = match self {
+            Category::Lights => return tr!("items.vis.showAllLights"),
             Category::Bodies => "bodies",
             Category::Sketches => "sketches",
             Category::Planes => "planes",
             Category::Datums => "datums",
-            Category::Lights => "lights",
         };
         tr!("items.vis.showAll", what = what)
     }
