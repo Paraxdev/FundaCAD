@@ -143,9 +143,8 @@ impl Viewport {
         cx.notify();
     }
 
-    /// The last sketch in the document, for Edit Sketch until History opens one by double click.
-    /// Opens History's double clicked step when it is a sketch, as FC1 did.
-    pub fn open_sketch_step(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Opens a double clicked step when it is a sketch, as FC1 did, true when `id` is one.
+    pub fn open_sketch_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let is_sketch = self
             .session
             .as_ref()
@@ -155,8 +154,15 @@ impl Viewport {
             self.finish_sketch(cx);
             self.edit_sketch(id, cx);
         }
+        is_sketch
     }
 
+    /// What a double click on step `id` opens in History or Items, false when it has no edit.
+    pub fn open_step(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.open_sketch_step(id, cx) || self.open_blend_step(id, window, cx) || self.open_hook_step(id, cx)
+    }
+
+    /// The last sketch in the document, for Edit Sketch until History opens one by double click.
     pub fn edit_last_sketch(&mut self, cx: &mut Context<Self>) {
         let id = self.session.as_ref().and_then(|s| {
             s.doc

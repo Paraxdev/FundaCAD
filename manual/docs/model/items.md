@@ -10,7 +10,7 @@ Origin, Bodies and Sketches are always there. Planes, Datums, Joints and Mechani
 
 1. Click selects a row, Ctrl+click adds one, and Shift+click takes a run.
 2. Click a plane under Origin to start a sketch on it.
-3. Double-click renames a body or edits a sketch.
+3. Double-click edits a sketch and renames a body. F2 renames the selected row.
 4. Right-click a body for Move to, Material, Visibility, Rename and Delete.
 
 ## Hiding

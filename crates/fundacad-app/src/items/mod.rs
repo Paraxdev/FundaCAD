@@ -120,6 +120,29 @@ pub enum Rename {
     RefImage(String),
 }
 
+/// What a plain double click on a row does, as FC1 did: a step opens for editing, anything else renames.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DoubleClick {
+    /// Opens step `id` the way History does, a rename when nothing opens it.
+    Open(String),
+    Rename,
+    Nothing,
+}
+
+pub fn double_click(node: &Node) -> DoubleClick {
+    match &node.rename {
+        Some(Rename::Feature(id)) if node.kind == Kind::Row => DoubleClick::Open(id.clone()),
+        Some(_) => DoubleClick::Rename,
+        None => DoubleClick::Nothing,
+    }
+}
+
+/// The row F2 renames, the only one selected.
+pub fn f2_rename<'a>(selection: &Selection, nodes: &'a [Node]) -> Option<&'a Node> {
+    let [key] = selection.keys.as_slice() else { return None };
+    nodes.iter().find(|n| &n.k == key && n.rename.is_some())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// `members` are the body ids at or below an element or assembly head, which a click on it selects.

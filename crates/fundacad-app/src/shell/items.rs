@@ -9,7 +9,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::geometry::GeoState;
 use super::Shell;
 use crate::i18n::{self, tr};
-use crate::items::{self, BodyRef, Category, Eye, Filter, Inputs, Kind, Mods, Node, Rename, Selection};
+use crate::items::{self, BodyRef, Category, DoubleClick, Eye, Filter, Inputs, Kind, Mods, Node, Rename, Selection};
 use crate::motion::{hover_bg, pop_in, row_bg, Transition};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
@@ -43,6 +43,7 @@ pub(super) enum Act {
     ShowHidden,
     Invert,
     Rename(String),
+    Edit(String),
     Filter(Filter),
     Plugin(Rc<dyn Fn(&mut Window, &mut App)>),
     DeleteLights(Vec<String>),
@@ -265,6 +266,9 @@ impl Shell {
                 self.set_vis(vec![(Category::Bodies, changes, HashMap::new())], cx);
             }
             Act::Rename(key) => self.start_rename(&key, window, cx),
+            Act::Edit(id) => {
+                self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx));
+            }
             Act::Filter(f) => self.items.filter = f,
             Act::Plugin(run) => run(window, cx),
             Act::DeleteLights(ids) => {
@@ -299,9 +303,18 @@ impl Shell {
         window.focus(&self.items.focus, cx);
         self.items.menu = None;
         let m = mods(&ev.modifiers());
-        if ev.click_count() >= 2 && node.rename.is_some() && !m.toggle && !m.range {
-            self.start_rename(&node.k, window, cx);
-            return;
+        if ev.click_count() >= 2 && !m.toggle && !m.range {
+            match items::double_click(node) {
+                DoubleClick::Open(id) if self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx)) => {
+                    cx.notify();
+                    return;
+                }
+                DoubleClick::Open(_) | DoubleClick::Rename => {
+                    self.start_rename(&node.k, window, cx);
+                    return;
+                }
+                DoubleClick::Nothing => {}
+            }
         }
         match &node.kind {
             Kind::Folder { .. } if node.k.starts_with("f:") => self.items.collapse.toggle(&node.k),
@@ -373,6 +386,9 @@ impl Shell {
                 .filter_map(|k| k.strip_prefix("l:").map(str::to_string))
                 .collect();
             acts.push((i18n::t("menu.edit.delete"), Act::DeleteLights(ids)));
+        }
+        if let Some(id) = node.k.strip_prefix("s:").filter(|_| self.items.selection.keys.len() <= 1) {
+            acts.push((i18n::t("items.row.edit"), Act::Edit(id.to_string())));
         }
         if node.rename.is_some() {
             acts.push((i18n::t("items.row.rename"), Act::Rename(node.k.clone())));
@@ -473,9 +489,9 @@ impl Shell {
 
     fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev.keystroke.key.as_str() {
-            "f2" => {
-                let [key] = self.items.selection.keys.as_slice() else { return };
-                let key = key.clone();
+            "f2" if self.items.renaming.is_none() => {
+                let nodes = self.item_nodes(cx);
+                let Some(key) = items::f2_rename(&self.items.selection, &nodes).map(|n| n.k.clone()) else { return };
                 self.start_rename(&key, window, cx);
             }
             "delete" | "backspace" if self.items.renaming.is_none() => {
