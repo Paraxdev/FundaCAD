@@ -136,17 +136,46 @@ mod model {
     }
 
     #[test]
-    fn a_category_never_opens_from_a_hold_and_a_press_on_the_open_one_closes() {
+    fn a_category_never_opens_from_a_hold_and_a_press_elsewhere_closes() {
         let (s, _) = hold_step(&Hold::Idle, press("c", false));
         assert_eq!(hold_step(&s, HoldEvent::Hold).1, Effect::None);
         let open = Hold::Open { group: "c".into() };
-        assert_eq!(hold_step(&open, press("c", false)), (Hold::Idle, Effect::Close));
         assert_eq!(hold_step(&open, press("d", true)).1, Effect::Close);
         assert_eq!(
             hold_step(&Hold::Idle, HoldEvent::ContextMenu { group: "p".into(), variants: true }).1,
             Effect::Open("p".into())
         );
         assert_eq!(hold_step(&Hold::Idle, HoldEvent::Release { over: None }), (Hold::Idle, Effect::None));
+    }
+
+    #[test]
+    fn a_press_on_the_face_that_owns_the_open_flyout_closes_it_and_still_runs() {
+        let (open, _) = hold_step(&Hold::Idle, HoldEvent::ContextMenu { group: "p".into(), variants: true });
+        let (s, e) = hold_step(&open, press("p", true));
+        assert_eq!(e, Effect::Close);
+        assert_eq!(hold_step(&s, HoldEvent::Release { over: None }), (Hold::Idle, Effect::RunDefault("p".into())));
+    }
+
+    #[test]
+    fn a_hover_opened_flyout_closes_after_the_grace_and_a_pressed_one_stays() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let (left, close) = hover_step(true, false, None, t0);
+        assert_eq!((left, close), (Some(t0), false), "leaving starts the clock");
+        assert!(!hover_step(true, false, left, ms(150)).1, "a diagonal run to the flyout is inside the grace");
+        assert_eq!(hover_step(true, true, left, ms(200)), (None, false), "reaching the flyout stops the clock");
+        assert!(hover_step(true, false, left, ms(260)).1, "off both past the grace closes");
+        assert_eq!(hover_step(false, false, None, ms(5000)), (None, false), "a pressed flyout stays");
+        assert_eq!(hover_step(false, false, Some(t0), ms(5000)), (None, false));
+    }
+
+    #[test]
+    fn escape_closes_any_flyout_but_lets_a_hover_one_and_a_field_keep_the_key() {
+        assert_eq!(escape(true, false, false), (true, true), "a pressed flyout eats Esc");
+        assert_eq!(escape(true, true, false), (true, false), "a hover flyout closes, the tool still hears Esc");
+        assert_eq!(escape(true, false, true), (true, false), "a focused field still gets its Esc");
+        assert_eq!(escape(false, false, false), (false, false));
     }
 
     #[test]
@@ -166,8 +195,8 @@ mod model {
         let p = find(&rail, "fam:primitive").expect("primitive family");
         assert_eq!(p.style, Style::Variants);
         assert!(p.items.len() >= 4);
-        assert_eq!(face_of(p, None).map(|t| t.action.as_ref()), Some("primitive-box"));
-        assert_eq!(face_of(p, Some("primitive-torus")).map(|t| t.action.as_ref()), Some("primitive-torus"));
+        assert_eq!(face_of(p, None, |_| true).map(|t| t.action.as_ref()), Some("primitive-box"));
+        assert_eq!(face_of(p, Some("primitive-torus"), |_| true).map(|t| t.action.as_ref()), Some("primitive-torus"));
         assert_eq!(family_of(&rail, "primitive-sphere").map(|f| f.id.as_ref()), Some("fam:primitive"));
     }
 

@@ -5,6 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -26,6 +27,13 @@ pub(super) struct RailState {
     hold: Hold,
     pressed: bool,
     timer: Option<Task<()>>,
+    /// The flyout came up from a hover on a caret, so it goes again once the pointer leaves.
+    by_hover: bool,
+    /// When the pointer left a hover opened flyout and its tile.
+    left: Option<Instant>,
+    linger: Option<Task<()>>,
+    /// The rail tile the open flyout hangs off.
+    anchor: Option<SharedString>,
     /// Each variants family's face, the variant last picked.
     chosen: HashMap<SharedString, SharedString>,
     /// The sketch tool armed now, lit on the rail.
@@ -41,6 +49,12 @@ pub(super) struct RailState {
     /// The flyout's tool tiles, what a hold is released over.
     picks: Spots,
     list: ScrollHandle,
+}
+
+impl RailState {
+    fn unhover(&mut self) {
+        (self.by_hover, self.left, self.linger) = (false, None, None);
+    }
 }
 
 #[derive(Clone)]
@@ -207,6 +221,7 @@ impl Shell {
 
     fn close_flyout(&mut self, cx: &mut Context<Self>) {
         let r = &mut self.rail;
+        r.unhover();
         if r.open.is_some() || r.hold != Hold::Idle {
             (r.open, r.hold, r.pressed, r.timer) = (None, Hold::Idle, false, None);
             r.picks.borrow_mut().clear();
@@ -235,6 +250,9 @@ impl Shell {
         }
         cx.notify();
         let entries = self.rail_entries(self.rail_mode(cx), cx);
+        if matches!(effect, Effect::Open(_) | Effect::Close) {
+            self.rail.unhover();
+        }
         match effect {
             Effect::None => {}
             Effect::Open(id) => self.rail.open = Some(id),
@@ -245,7 +263,9 @@ impl Shell {
             }
             Effect::RunDefault(id) => {
                 let chosen = self.rail.chosen.get(&id).map(|s| s.as_ref());
-                let face = model::find(&entries, &id).and_then(|f| model::face_of(f, chosen)).map(|f| f.action.clone());
+                let face = model::find(&entries, &id)
+                    .and_then(|f| model::face_of(f, chosen, |a| !self.muted(a)))
+                    .map(|f| f.action.clone());
                 if let Some(face) = face {
                     self.rail_act(Act::Run(face), window, cx);
                 }
@@ -288,11 +308,47 @@ impl Shell {
         }
     }
 
-    /// Esc closes an open flyout before anything else hears it.
-    pub(super) fn rail_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.rail.open.is_some();
+    /// Esc closes an open flyout, and is kept from everything else when the flyout was pressed open and no field has
+    /// focus. Returns whether it was kept.
+    pub(super) fn rail_escape(&mut self, typing: bool, cx: &mut Context<Self>) -> bool {
+        let (_, swallow) = model::escape(self.rail.open.is_some(), self.rail.by_hover, typing);
         self.rail_cancel(cx);
-        open
+        swallow
+    }
+
+    fn hover_inside(&self, at: Point<Pixels>) -> bool {
+        let r = &self.rail;
+        let tile = r.anchor.as_ref().and_then(|a| r.tiles.borrow().iter().find(|(k, _)| k == a).map(|(_, b)| *b));
+        rail::press_inside(tile, r.shown.borrow().iter().map(|(_, b)| *b), at)
+    }
+
+    /// A hover opened flyout closes once the pointer has been off its tile and the flyout for the grace time.
+    fn rail_hover(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rail.by_hover || self.rail.open.is_none() {
+            return;
+        }
+        let inside = self.hover_inside(at);
+        let (left, close) = model::hover_step(true, inside, self.rail.left, Instant::now());
+        if close {
+            return self.rail_cancel(cx);
+        }
+        let started = left.is_some() && self.rail.left.is_none();
+        self.rail.left = left;
+        if left.is_none() {
+            self.rail.linger = None;
+        } else if started {
+            self.rail.linger = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(model::HOVER_GRACE).await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    let Some(at) = s.rail.left else { return };
+                    let inside = s.hover_inside(window.mouse_position());
+                    let now = Instant::now().max(at + model::HOVER_GRACE);
+                    if model::hover_step(s.rail.by_hover, inside, Some(at), now).1 {
+                        s.rail_cancel(cx);
+                    }
+                });
+            }));
+        }
     }
 
     /// Escape, a press outside, or the window going to the back: a press in flight never turns into a hold.
@@ -326,7 +382,7 @@ impl Shell {
         let holding = self.rail.hold.group() == Some(&f.id);
         let nested_open = open.is_some_and(|o| model::find(&f.items, o).is_some());
         let chosen = self.rail.chosen.get(&f.id).map(|s| s.as_ref());
-        let face = if f.style == Style::Variants { model::face_of(f, chosen) } else { None };
+        let face = if f.style == Style::Variants { model::face_of(f, chosen, |a| !self.muted(a)) } else { None };
         let b = Button {
             id: f.id.clone(),
             glyph: face.map_or(f.glyph.clone(), |t| t.glyph.clone()),
@@ -380,7 +436,8 @@ impl Shell {
         el.into_any_element()
     }
 
-    /// A variants tile's corner caret: a press or a hover on it shows the variants, the rest of the tile runs the face.
+    /// A variants tile's corner caret: a hover on it shows the variants until the pointer leaves, a press pins them or
+    /// closes pinned ones, the rest of the tile runs the face.
     fn caret(&self, t: &Theme, f: &Family, size: f32, cx: &mut Context<Self>) -> impl IntoElement {
         const ZONE: f32 = 15.;
         let (press, hover) = (f.id.clone(), f.id.clone());
@@ -396,19 +453,28 @@ impl Shell {
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.show_variants(press.clone(), window, cx);
+                    this.show_variants(press.clone(), false, window, cx);
                 }),
             )
             .on_hover(cx.listener(move |this, on: &bool, window, cx| {
                 if *on {
-                    this.show_variants(hover.clone(), window, cx);
+                    this.show_variants(hover.clone(), true, window, cx);
                 }
             }))
     }
 
-    fn show_variants(&mut self, group: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rail.open.as_ref() != Some(&group) {
-            self.send_hold(HoldEvent::ContextMenu { group, variants: true }, window, cx);
+    fn show_variants(&mut self, group: SharedString, hover: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match (self.rail.open.as_ref() == Some(&group), hover, self.rail.by_hover) {
+            (false, ..) => {
+                self.send_hold(HoldEvent::ContextMenu { group, variants: true }, window, cx);
+                self.rail.by_hover = hover;
+            }
+            (true, true, _) => {}
+            (true, false, true) => {
+                self.rail.unhover();
+                cx.notify();
+            }
+            (true, false, false) => self.rail_cancel(cx),
         }
     }
 
@@ -495,6 +561,12 @@ impl Shell {
                 window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
                         let _ = up.update(cx, |s, cx| s.rail_release(ev.position, window, cx));
+                    }
+                });
+                let moved = e.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = moved.update(cx, |s, cx| s.rail_hover(ev.position, window, cx));
                     }
                 });
                 let down = e.clone();
@@ -584,6 +656,7 @@ impl Shell {
             return None;
         }
         let top_id = top_of(entries, &id).unwrap_or(id.clone());
+        self.rail.anchor = Some(top_id.clone());
         let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == top_id).map(|(_, b)| b.origin.y);
         let rail = self.rail.rail.get();
         let win_h = window.viewport_size().height / px(1.);

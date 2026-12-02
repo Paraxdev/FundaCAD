@@ -55,13 +55,24 @@ fn curve_and_shape_fold_the_drawing_variants() {
 fn a_familys_face_is_the_variant_last_picked_else_its_first() {
     let rail = rail();
     let shape = find(&rail, "sketch:shape").expect("shape family");
-    assert_eq!(face_of(shape, None).map(|t| t.action.as_ref()), Some("rectangle"));
-    assert_eq!(face_of(shape, Some("circle3")).map(|t| t.action.as_ref()), Some("circle3"));
+    assert_eq!(face_of(shape, None, |_| true).map(|t| t.action.as_ref()), Some("rectangle"));
+    assert_eq!(face_of(shape, Some("circle3"), |_| true).map(|t| t.action.as_ref()), Some("circle3"));
     assert_eq!(
-        face_of(shape, Some("line")).map(|t| t.action.as_ref()),
+        face_of(shape, Some("line"), |_| true).map(|t| t.action.as_ref()),
         Some("rectangle"),
         "a tool from another family leaves the face"
     );
+}
+
+#[test]
+fn a_face_passes_over_a_variant_this_build_cannot_run() {
+    let rail = rail();
+    let shape = find(&rail, "sketch:shape").expect("shape family");
+    let face = |chosen, built: &[&str]| face_of(shape, chosen, |a| built.contains(&a)).map(|t| t.action.to_string());
+    assert_eq!(face(None, &["circle", "slot"]).as_deref(), Some("circle"), "an unbuilt first variant is skipped");
+    assert_eq!(face(Some("polygon"), &["circle", "slot"]).as_deref(), Some("circle"), "and an unbuilt pick");
+    assert_eq!(face(Some("slot"), &["circle", "slot"]).as_deref(), Some("slot"));
+    assert_eq!(face(None, &[]).as_deref(), Some("rectangle"), "none built keeps the first");
 }
 
 #[test]
@@ -70,7 +81,7 @@ fn a_hotkey_switches_its_familys_remembered_variant() {
     let mut chosen = HashMap::new();
     let face = |chosen: &HashMap<_, _>, id: &str| {
         let f = find(&rail, id).unwrap();
-        face_of(f, chosen.get(&f.id).map(|s: &gpui::SharedString| s.as_ref())).unwrap().action.to_string()
+        face_of(f, chosen.get(&f.id).map(|s: &gpui::SharedString| s.as_ref()), |_| true).unwrap().action.to_string()
     };
     for (key, id) in [("arc", "sketch:curve"), ("circle", "sketch:shape"), ("line", "sketch:curve")] {
         follow_armed(&rail, &mut chosen, key);

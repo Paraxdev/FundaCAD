@@ -122,14 +122,11 @@ impl Shell {
         let (me, home) = (cx.weak_entity(), window.window_handle());
         cx.intercept_keystrokes(move |e, window, cx| {
             let k = &e.keystroke;
-            if window.window_handle() != home
-                || k.key != "escape"
-                || k.modifiers.modified()
-                || tool_card::typed_elsewhere(&window.context_stack())
-            {
+            if window.window_handle() != home || k.key != "escape" || k.modifiers.modified() {
                 return;
             }
-            if me.update(cx, |s, cx| s.rail_escape(cx)).unwrap_or(false) {
+            let typing = tool_card::typed_elsewhere(&window.context_stack());
+            if me.update(cx, |s, cx| s.rail_escape(typing, cx)).unwrap_or(false) {
                 cx.stop_propagation();
             }
         })

@@ -48,7 +48,7 @@ pub(super) fn section(t: &Theme, label: &str, first: bool, compact: bool) -> Div
         .when(!first, |d| d.child(div().w(px(size)).h(px(COMPACT_SECTION)).bg(t.line)))
         .when(!compact, |d| {
             d.child(
-                text(t, 9.5)
+                text(t, FS_MICRO)
                     .font_weight(W_SEMIBOLD)
                     .line_height(px(SECTION - COMPACT_SECTION - S_0))
                     .whitespace_nowrap()

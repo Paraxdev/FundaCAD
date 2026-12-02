@@ -2,7 +2,7 @@
 //! ui/selectionTools.ts and the mode switch of ToolRail.vue, kept apart from drawing so it can be tested.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::SharedString;
 
@@ -194,10 +194,14 @@ pub fn sketch_rail(hint: Hint) -> Vec<Entry> {
         .collect()
 }
 
-/// The variant a family's face runs: the one last picked, else the first.
-pub fn face_of<'a>(f: &'a Family, chosen: Option<&str>) -> Option<&'a Tool> {
+/// The variant a family's face runs: the one last picked, else the first. A variant this build cannot run is passed
+/// over for the first that it can, the face falls back to the plain first only when none of them runs.
+pub fn face_of<'a>(f: &'a Family, chosen: Option<&str>, runs: impl Fn(&str) -> bool) -> Option<&'a Tool> {
     let tools = || f.items.iter().filter_map(|e| if let Entry::Tool(t) = e { Some(t) } else { None });
-    chosen.and_then(|c| tools().find(|t| t.action == c)).or_else(|| tools().next())
+    chosen
+        .and_then(|c| tools().find(|t| t.action == c && runs(&t.action)))
+        .or_else(|| tools().find(|t| runs(&t.action)))
+        .or_else(|| tools().next())
 }
 
 /// A family by id, also one kept inside a category.
@@ -305,8 +309,7 @@ impl Hold {
 pub fn hold_step(state: &Hold, ev: HoldEvent) -> (Hold, Effect) {
     match ev {
         HoldEvent::Press { group, variants } => match state {
-            // On the owning button a press only dismisses, on another it also starts.
-            Hold::Open { group: open } if *open == group => (Hold::Idle, Effect::Close),
+            // A press on a face closes the flyout and still runs, also on the face that owns the flyout.
             Hold::Open { .. } => (Hold::Pressing { group, variants }, Effect::Close),
             _ => (Hold::Pressing { group, variants }, Effect::None),
         },
@@ -332,6 +335,26 @@ pub fn hold_step(state: &Hold, ev: HoldEvent) -> (Hold, Effect) {
             (Hold::Idle, if matches!(state, Hold::Open { .. }) { Effect::Close } else { Effect::None })
         }
     }
+}
+
+/// How long a flyout a hover put up waits once the pointer is off its tile and the flyout, so a diagonal run from the
+/// caret to the flyout's far tiles keeps it up.
+pub const HOVER_GRACE: Duration = Duration::from_millis(250);
+
+/// A hover opened flyout's leave clock: `left` is when the pointer went off the tile and the flyout, it is None while
+/// the pointer is on them. Returns the new clock and whether the flyout closes now. A pressed flyout never closes here.
+pub fn hover_step(by_hover: bool, inside: bool, left: Option<Instant>, now: Instant) -> (Option<Instant>, bool) {
+    match (by_hover, inside, left) {
+        (false, ..) | (true, true, _) => (None, false),
+        (true, false, None) => (Some(now), false),
+        (true, false, Some(at)) => (Some(at), now.duration_since(at) >= HOVER_GRACE),
+    }
+}
+
+/// What Esc does with a flyout up, as (close it, keep Esc from everything else). A flyout a hover put up closes and
+/// lets Esc on to the tool, and a focused field keeps its own Esc either way.
+pub fn escape(open: bool, by_hover: bool, typing: bool) -> (bool, bool) {
+    (open, open && !by_hover && !typing)
 }
 
 /// What a selection is made of, by the kinds the tools consume.
