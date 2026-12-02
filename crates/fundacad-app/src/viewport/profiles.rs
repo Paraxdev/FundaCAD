@@ -78,9 +78,17 @@ fn handle_areas(picks: &[Pick], shown: &[Shown]) -> Option<(glam::DVec3, Vec<[f6
             _ => None,
         })
         .collect();
-    if let Some(&(k, p)) = areas.first() {
-        let n = shown.iter().find(|s| s.areas.iter().any(|a| a.holds(k, p)))?.plane.n;
-        return Some((n, areas.into_iter().map(|(_, q)| q).collect()));
+    if !areas.is_empty() {
+        let plane_of = |&(k, p): &(&str, [f64; 3])| shown.iter().find(|s| s.areas.iter().any(|a| a.holds(k, p)));
+        let planes: Vec<_> = areas.iter().map(|a| plane_of(a).map(|s| s.plane)).collect::<Option<_>>()?;
+        let first = planes[0];
+        let same = |q: &crate::sketch::plane::Plane| {
+            q.n.dot(first.n) > 1.0 - 1e-9 && (q.origin - first.origin).dot(first.n).abs() < 1e-6
+        };
+        if !planes.iter().all(same) {
+            return None;
+        }
+        return Some((first.n, areas.into_iter().map(|(_, q)| q).collect()));
     }
     let [Pick::Sketch { feature }] = picks else { return None };
     match &shown.iter().find(|s| &s.sketch == feature)?.areas[..] {

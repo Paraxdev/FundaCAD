@@ -76,3 +76,26 @@ fn a_sketch_picked_by_its_line_gets_the_arrow_only_with_one_closed_area() {
     let two = [Pick::Sketch { feature: "s1".into() }, Pick::Sketch { feature: "s2".into() }];
     assert!(handle_areas(&two, &[shown(1)]).is_none());
 }
+
+#[test]
+fn areas_picked_on_two_planes_get_no_arrow() {
+    let ring = vec![DVec2::new(12.0, 4.0), DVec2::new(22.0, 4.0), DVec2::new(22.0, 10.0), DVec2::new(12.0, 10.0)];
+    let on = |sketch: &str, plane: &str| {
+        let a = areas::of_outlines(sketch, Plane::named(plane).unwrap(), std::slice::from_ref(&ring)).remove(0);
+        let pick = Pick::Area { sketch: sketch.into(), point: a.point };
+        let s = Shown {
+            sketch: sketch.into(),
+            plane: Plane::named(plane).unwrap(),
+            lines: vec![],
+            marks: vec![],
+            areas: vec![a],
+        };
+        (pick, s)
+    };
+    let (a, sa) = on("s1", "XY");
+    let (b, sb) = on("s2", "XY");
+    let (c, sc) = on("s3", "XZ");
+    let shown = [sa, sb, sc];
+    assert!(handle_areas(&[a.clone(), b], &shown).is_some());
+    assert!(handle_areas(&[a, c], &shown).is_none());
+}

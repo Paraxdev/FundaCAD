@@ -1,6 +1,6 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
-//! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while sketching, or `t<x>:<y>:<text>` to
-//! place text while Text is armed.
+//! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
+//! sketching, or `t<x>:<y>:<text>` to place text while Text is armed.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
