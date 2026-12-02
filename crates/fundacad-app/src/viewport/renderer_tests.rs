@@ -178,3 +178,32 @@ fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
     assert_eq!(o.caster_bits(4), 0b1101);
     assert!(o.unseen(2) && !o.unseen(0) && !o.unseen(9));
 }
+
+#[test]
+fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
+    use super::{draw_list, Draw};
+    let glass = |set: &'static [usize]| move |i: usize| set.contains(&i);
+    assert!(draw_list(&[], glass(&[])).is_empty());
+    assert_eq!(draw_list(&[2, 0, 1], glass(&[])), vec![(2, Draw::Shaded), (0, Draw::Shaded), (1, Draw::Shaded)]);
+    assert_eq!(
+        draw_list(&[1, 3, 0], glass(&[3])),
+        vec![(1, Draw::Shaded), (0, Draw::Shaded), (3, Draw::GlassTint), (3, Draw::GlassLight)]
+    );
+    assert_eq!(
+        draw_list(&[4, 1, 0, 2, 3], glass(&[4, 2, 3])),
+        vec![
+            (1, Draw::Shaded),
+            (0, Draw::Shaded),
+            (4, Draw::GlassTint),
+            (4, Draw::GlassLight),
+            (2, Draw::GlassTint),
+            (2, Draw::GlassLight),
+            (3, Draw::GlassTint),
+            (3, Draw::GlassLight),
+        ]
+    );
+    assert_eq!(
+        draw_list(&[5, 6], glass(&[5, 6])),
+        vec![(5, Draw::GlassTint), (5, Draw::GlassLight), (6, Draw::GlassTint), (6, Draw::GlassLight)]
+    );
+}

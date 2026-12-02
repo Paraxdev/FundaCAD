@@ -44,3 +44,26 @@ fn the_studio_uniform_matches_the_shader_field_for_field() {
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
     assert_eq!(span as usize, std::mem::size_of::<StudioUniforms>());
 }
+
+#[test]
+fn glass_tint_multiplies_and_glass_light_adds_leaving_alpha_alone() {
+    use super::shadow::{GLASS_LIGHT, GLASS_TINT};
+    use gpui_wgpu::wgpu::{BlendComponent, BlendFactor, BlendOperation, BlendState};
+    let keep =
+        BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+    let multiply =
+        BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::Src, operation: BlendOperation::Add };
+    let add =
+        BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+    assert_eq!(GLASS_TINT, BlendState { color: multiply, alpha: keep });
+    assert_eq!(GLASS_LIGHT, BlendState { color: add, alpha: keep });
+}
+
+#[test]
+fn the_studio_shader_has_both_glass_passes_and_no_single_pass_glass() {
+    let module = validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+    let names: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
+    assert!(names.contains(&"fs_studio_glass_tint"), "{names:?}");
+    assert!(names.contains(&"fs_studio_glass_light"), "{names:?}");
+    assert!(!names.contains(&"fs_studio_glass"), "{names:?}");
+}

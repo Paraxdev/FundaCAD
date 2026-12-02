@@ -242,3 +242,16 @@ fn an_old_glass_can_be_turned_off_and_stays_off() {
     set_field(&mut d, "m-glass", Field::Roughness, 0.4).unwrap();
     assert_eq!(finish_of(&starter_in(&d, "m-glass")).unwrap().transmission_weight, 0.0);
 }
+
+#[test]
+fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
+    let rows = |worn: f32, t: f32, alpha: f32| [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha]];
+    assert!(!see_through(&rows(1.0, 0.0, 1.0)));
+    assert!(see_through(&rows(1.0, 0.01, 1.0)));
+    assert!(see_through(&rows(1.0, 0.8, 1.0)));
+    assert!(see_through(&rows(1.0, 0.0, 0.99)));
+    assert!(see_through(&rows(1.0, 0.8, 0.99)));
+    assert!(!see_through(&rows(0.0, 0.8, 0.99)));
+    assert!(!see_through(&rows(0.5, 0.8, 1.0)));
+    assert!(see_through(&rows(0.51, 0.8, 1.0)));
+}

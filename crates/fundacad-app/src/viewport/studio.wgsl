@@ -223,10 +223,34 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
 }
 
-// A see through body over what is behind it: its reflections and frosting at the Fresnel's share, the light it
-// lets through left to the blend.
+// Glass has no refraction here: the tint pass multiplies what lies behind by the share let through, Fresnel and
+// frosting taken out, then the light pass adds the surface. The target holds encoded values, and encode(a) * encode(b)
+// is encode(a * b), so the multiply is exact; the add is the display space approximation.
+fn glass_normal(in: Varying) -> vec3<f32> {
+  let n = normalize(in.normal);
+  return select(n, -n, dot(n, u.eye.xyz - in.world) < 0.0);
+}
+
 @fragment
-fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  let n = glass_normal(in);
+  let nv = max(dot(n, normalize(u.eye.xyz - in.world)), 0.0);
+  let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
+  let fr = k * k + (1.0 - k * k) * pow(1.0 - nv, 5.0);
+  let a = body.optics.w;
+  let haze = 0.6 * body.finish.y;
+  let through = vec3<f32>(1.0 - a) + a * body.optics.x * (1.0 - fr) * (1.0 - haze) * body.paint.rgb;
+  return vec4<f32>(encode(through), 1.0);
+}
+
+@fragment
+fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
@@ -234,19 +258,9 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
-  var n = normalize(in.normal);
-  let v = normalize(u.eye.xyz - in.world);
-  if (dot(n, v) < 0.0) {
-    n = -n;
-  }
-  let t = body.optics.x;
-  let rough = body.finish.y;
-  let f0 = pow((body.optics.y - 1.0) / (body.optics.y + 1.0), 2.0);
-  let fr = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-  var c = studio_light(in, foot);
-  c += body.paint.rgb * sh_light(n) * (0.1 + 0.6 * rough) * t * u.light.x;
-  let a = clamp(mix(1.0, fr + 0.1 + 0.6 * rough, t) * body.optics.w, 0.02, 1.0);
-  return vec4<f32>(encode(neutral(c / a)), a);
+  let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
+  let lit = studio_light(in, foot) + frost;
+  return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the

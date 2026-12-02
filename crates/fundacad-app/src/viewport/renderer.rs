@@ -93,6 +93,20 @@ pub(crate) fn body_cap(clip: Option<[f32; 4]>, bounds: (Vec3, Vec3)) -> [f32; 4]
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Draw {
+    Shaded,
+    GlassTint,
+    GlassLight,
+}
+
+/// The opaque bodies in `order`, then each see through one in `order` with its tint pass before its light pass.
+pub(crate) fn draw_list(order: &[usize], clear: impl Fn(usize) -> bool) -> Vec<(usize, Draw)> {
+    let opaque = order.iter().filter(|&&i| !clear(i)).map(|&i| (i, Draw::Shaded));
+    let glass = order.iter().filter(|&&i| clear(i)).flat_map(|&i| [(i, Draw::GlassTint), (i, Draw::GlassLight)]);
+    opaque.chain(glass).collect()
+}
+
 /// three.js's transparent list order: the body whose box middle lies deepest in the view first, its z after the
 /// projection, as each x-ray body is its own transparent object there.
 pub(crate) fn back_to_front(view_proj: Mat4, boxes: &[(Vec3, Vec3)]) -> Vec<usize> {
@@ -1184,15 +1198,14 @@ impl Renderer {
             pass.set_bind_group(0, &self.bind_group, &[]);
             let clear =
                 |i: usize| studio.is_some() && overlay.materials.get(i).is_some_and(super::material::see_through);
-            let opaque = f.order.iter().copied().filter(|&i| !clear(i));
-            let glass = studio.map(|s| s.glass());
-            for i in opaque.chain(f.order.iter().copied().filter(|&i| clear(i))) {
+            for (i, draw) in draw_list(&f.order, clear) {
                 let body = &self.bodies[i];
                 if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) {
                     continue;
                 }
-                let pipeline = match glass {
-                    Some(g) if clear(i) => g,
+                let pipeline = match (studio, draw) {
+                    (Some(s), Draw::GlassTint) => s.glass_tint(),
+                    (Some(s), Draw::GlassLight) => s.glass_light(),
                     _ => shaded,
                 };
                 pass.set_pipeline(if over_trace && stretched != Some(i) { &self.mark_pipeline } else { pipeline });

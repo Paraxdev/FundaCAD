@@ -12,6 +12,32 @@ use super::studio_lamps;
 use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP};
 use super::trace::rooms::Room;
 
+const KEEP: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    dst_factor: wgpu::BlendFactor::One,
+    operation: wgpu::BlendOperation::Add,
+};
+
+/// One alpha blend cannot tint per channel, so glass multiplies what lies behind by the share it lets through
+/// and then adds its lit surface, without a dual source blend feature.
+pub(crate) const GLASS_TINT: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::Src,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: KEEP,
+};
+
+pub(crate) const GLASS_LIGHT: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: KEEP,
+};
+
 const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const CONTACT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
@@ -61,7 +87,8 @@ pub struct StudioGpu {
     key_pipeline: wgpu::RenderPipeline,
     contact_pipeline: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
-    glass: wgpu::RenderPipeline,
+    glass_tint: wgpu::RenderPipeline,
+    glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
@@ -289,15 +316,9 @@ impl StudioGpu {
             })
         };
         let body_pipeline = lit("studio bodies", "vs", "fs_studio", &body_buffers, true, Default::default(), None);
-        let glass_pipeline = lit(
-            "studio see through bodies",
-            "vs",
-            "fs_studio_glass",
-            &body_buffers,
-            false,
-            Default::default(),
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-        );
+        let glass = |label, fs, blend| lit(label, "vs", fs, &body_buffers, false, Default::default(), Some(blend));
+        let glass_tint = glass("studio glass tint", "fs_studio_glass_tint", GLASS_TINT);
+        let glass_light = glass("studio glass light", "fs_studio_glass_light", GLASS_LIGHT);
         // contactShadow.ts polygonOffset: the catcher gives way to faces lying on the floor.
         let floor = lit(
             "studio floor",
@@ -363,7 +384,8 @@ impl StudioGpu {
             key_pipeline,
             contact_pipeline,
             body: body_pipeline,
-            glass: glass_pipeline,
+            glass_tint,
+            glass_light,
             floor,
             key_map: None,
             contact,
@@ -523,9 +545,13 @@ impl StudioGpu {
         self.env_room = Some(room);
     }
 
-    /// The see through bodies' pipeline, drawn after [`Self::bodies`] bound the light.
-    pub fn glass(&self) -> &wgpu::RenderPipeline {
-        &self.glass
+    /// A see through body's first pass, drawn after [`Self::bodies`] bound the light.
+    pub fn glass_tint(&self) -> &wgpu::RenderPipeline {
+        &self.glass_tint
+    }
+
+    pub fn glass_light(&self) -> &wgpu::RenderPipeline {
+        &self.glass_light
     }
 
     /// The lit bodies' pipeline, with the light bound at group 2.
