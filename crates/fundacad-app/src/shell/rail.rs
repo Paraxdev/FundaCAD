@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, S_0, W_SEMIBOLD};
 use crate::ui::{chip, icon, text, tile};
 
 pub(crate) mod model;
@@ -23,14 +23,49 @@ pub(super) struct Fit {
     pub scrolls: bool,
 }
 
-/// `rows` counts the list's buttons above the foot, `foot` the foot's.
-pub(super) fn fit(height: f32, rows: usize, foot: usize) -> Fit {
-    let need = |tile: f32, gap: f32| {
+/// A section header's height over the list: its divider and caps label, or only the divider on compact tiles.
+pub(super) const SECTION: f32 = 15.;
+pub(super) const COMPACT_SECTION: f32 = 1.;
+
+/// `rows` counts the list's buttons above the foot, `sections` its headers, `foot` the foot's buttons.
+pub(super) fn fit(height: f32, rows: usize, sections: usize, foot: usize) -> Fit {
+    let need = |tile: f32, gap: f32, head: f32| {
         let span = |n: usize| n as f32 * tile + n.saturating_sub(1) as f32 * gap;
-        span(rows) + gap + SEP + FLOAT_GAP + span(foot)
+        span(rows) + sections as f32 * (head + gap) + gap + SEP + FLOAT_GAP + span(foot)
     };
-    let compact = need(RAIL_TILE, GAP) > height;
-    Fit { compact, scrolls: compact && need(COMPACT_TILE, COMPACT_GAP) > height }
+    let compact = need(RAIL_TILE, GAP, SECTION) > height;
+    Fit { compact, scrolls: compact && need(COMPACT_TILE, COMPACT_GAP, COMPACT_SECTION) > height }
+}
+
+/// A section's thin divider, then its name in small caps while the tiles are full size. The first has no divider.
+pub(super) fn section(t: &Theme, label: &str, first: bool, compact: bool) -> Div {
+    let size = if compact { COMPACT_TILE } else { RAIL_TILE };
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(S_0))
+        .when(!first, |d| d.child(div().w(px(size)).h(px(COMPACT_SECTION)).bg(t.line)))
+        .when(!compact, |d| {
+            d.child(
+                text(t, 9.5)
+                    .font_weight(W_SEMIBOLD)
+                    .line_height(px(SECTION - COMPACT_SECTION - S_0))
+                    .whitespace_nowrap()
+                    .text_color(t.text_mute)
+                    .child(label.to_uppercase()),
+            )
+        })
+}
+
+/// Whether a press lands on the rail or on a flyout tile, the gap between tiles counted in. The flyout's box is not
+/// enough, a short column leaves empty space in it that must close the flyout.
+pub(super) fn press_inside(
+    rail: Option<Bounds<Pixels>>,
+    tiles: impl IntoIterator<Item = Bounds<Pixels>>,
+    at: Point<Pixels>,
+) -> bool {
+    rail.is_some_and(|b| b.contains(&at)) || tiles.into_iter().any(|b| b.dilate(px(GAP / 2.)).contains(&at))
 }
 
 /// The foot's labels stay English, inspect's foot_act matches on them.
