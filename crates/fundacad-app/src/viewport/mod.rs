@@ -722,6 +722,9 @@ impl Viewport {
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
             triad,
+            sketches: Vec::new(),
+            // As FC1, whose sketch view dims the model, so its depth no longer hides the other shown sketches.
+            sketches_on_top: self.sketch.is_some(),
             ref_images: self.ref_quads(accent),
             stress: self.stress_draw(),
             accent,
@@ -821,7 +824,8 @@ impl Viewport {
             DevicePixels((bounds.size.width.as_f32() * scale).round() as i32),
             DevicePixels((bounds.size.height.as_f32() * scale).round() as i32),
         );
-        let overlay = self.overlay(accent);
+        let mut overlay = self.overlay(accent);
+        overlay.sketches = self.profile_triangles(accent);
         if self.renderer().is_none() {
             return false;
         }
@@ -847,9 +851,6 @@ impl Viewport {
         if self.fps_drew != drew {
             self.fps_drew = drew;
             self.fps.frame(std::time::Instant::now());
-        }
-        if self.display.shows(OverlayKind::Sketches) {
-            self.paint_profiles(accent, window);
         }
         self.paint_sketch(window);
         self.paint_sketch_gizmo(window);

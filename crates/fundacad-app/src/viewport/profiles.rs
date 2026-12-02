@@ -9,10 +9,12 @@ use glam::DVec2;
 use gpui::*;
 use serde_json::Value;
 
+use super::renderer::DatumVertex;
+
 use super::Viewport;
 use crate::selection::{Pick, PickKind};
 use crate::sketch::areas::{self, Area, Ink, Shown};
-use crate::sketch::Plane;
+use crate::sketch::fill;
 use crate::tools;
 use crate::tools::Target;
 
@@ -28,6 +30,7 @@ const PROJECTED_DASH: [f32; 2] = [14.0, 3.0];
 /// overlay.ts pointMarker: a cross 0.9 mm each way and a 9 px dot.
 const MARK_MM: f64 = 0.9;
 const MARK_DOT: f32 = 9.0;
+const LINE_PX: f32 = 1.5;
 
 #[derive(Default)]
 pub struct Profiles {
@@ -35,12 +38,6 @@ pub struct Profiles {
     shown: Vec<Shown>,
     /// The area under the cursor, as its sketch and stored point.
     hover: Option<(String, [f64; 3])>,
-}
-
-fn rgb_a(hex: u32, a: f32) -> Hsla {
-    let mut c: Hsla = rgb(hex).into();
-    c.a = a;
-    c
 }
 
 /// Whether a held entry of `field` names `area`: a region point of the feature's sketch, a loft profile, or a sweep's
@@ -172,43 +169,19 @@ impl Viewport {
         self.profiles.shown.iter().flat_map(|s| &s.areas).filter(|a| held.iter().any(|e| names(a, e, own))).collect()
     }
 
-    pub(super) fn paint_profiles(&mut self, accent: u32, window: &mut Window) {
+    /// The shown sketches as triangles for the renderer, which tests them against the model's depth as overlay.ts
+    /// does, so a body in front hides them.
+    pub(super) fn profile_triangles(&mut self, accent: u32) -> Vec<DatumVertex> {
+        use super::datums::draw;
+        let mut out = Vec::new();
+        if !self.display.shows(super::display::OverlayKind::Sketches) {
+            return out;
+        }
         self.refresh_profiles();
         if self.profiles.shown.is_empty() {
-            return;
+            return out;
         }
-        let stroke = |pts: &[DVec2], plane: &Plane, color: Hsla, dash: Option<[f32; 2]>, window: &mut Window| {
-            let mut b = PathBuilder::stroke(px(1.5));
-            if let Some([on, off]) = dash {
-                b = b.dash_array(&[px(on), px(off)]);
-            }
-            for (i, q) in pts.iter().enumerate() {
-                let Some(s) = self.to_screen(plane.to_3d(*q).as_vec3()) else { return };
-                match i {
-                    0 => b.move_to(s),
-                    _ => b.line_to(s),
-                }
-            }
-            if let Ok(p) = b.build() {
-                window.paint_path(p, color);
-            }
-        };
-        let fill = |area: &Area, color: Hsla, window: &mut Window| {
-            let mut b = PathBuilder::fill();
-            for ring in std::iter::once(&area.outline).chain(&area.holes) {
-                for (i, q) in ring.iter().enumerate() {
-                    let Some(s) = self.to_screen(area.plane.to_3d(*q).as_vec3()) else { return };
-                    match i {
-                        0 => b.move_to(s),
-                        _ => b.line_to(s),
-                    }
-                }
-                b.close();
-            }
-            if let Ok(p) = b.build() {
-                window.paint_path(p, color);
-            }
-        };
+        let view = draw::View::new(&self.camera, self.bounds.size.height.as_f32());
         let held = self.held_areas();
         let chosen: Vec<(&str, [f64; 3])> = self
             .picking
@@ -221,27 +194,31 @@ impl Viewport {
             })
             .collect();
         for s in &self.profiles.shown {
+            let at = |q: DVec2| s.plane.to_3d(q).as_vec3();
             for a in &s.areas {
                 let lit = held.iter().any(|h| std::ptr::eq(*h, a)) || chosen.iter().any(|(k, p)| a.holds(k, *p));
                 let hot = self.profiles.hover.as_ref().is_some_and(|(k, p)| a.holds(k, *p));
                 let (hex, alpha) = area_fill(lit, hot, accent);
-                fill(a, rgb_a(hex, alpha), window);
+                let color = draw::linear(hex, alpha);
+                for t in fill::triangulate(&a.outline, &a.holes) {
+                    let [p, q, r] = t.map(|v| a.plane.to_3d(v).as_vec3());
+                    out.extend([p, q, r].map(|v| DatumVertex { position: v.into(), color }));
+                }
             }
             for (l, ink) in &s.lines {
                 let (hex, dash) = ink_style(*ink);
-                stroke(l, &s.plane, rgb(hex).into(), dash, window);
+                let pts: Vec<_> = l.iter().map(|q| at(*q)).collect();
+                draw::path(&mut out, &view, &pts, LINE_PX, dash, draw::linear(hex, 1.0));
             }
-            for (at, ink) in &s.marks {
-                let color: Hsla = rgb(ink_style(*ink).0).into();
+            for (q, ink) in &s.marks {
+                let color = draw::linear(ink_style(*ink).0, 1.0);
                 let (dx, dy) = (DVec2::X * MARK_MM, DVec2::Y * MARK_MM);
-                stroke(&[*at - dx, *at + dx], &s.plane, color, None, window);
-                stroke(&[*at - dy, *at + dy], &s.plane, color, None, window);
-                if let Some(c) = self.to_screen(s.plane.to_3d(*at).as_vec3()) {
-                    let dot = size(px(MARK_DOT), px(MARK_DOT));
-                    window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), color).corner_radii(px(MARK_DOT / 2.)));
-                }
+                draw::line(&mut out, &view, at(*q - dx), at(*q + dx), LINE_PX, color);
+                draw::line(&mut out, &view, at(*q - dy), at(*q + dy), LINE_PX, color);
+                draw::disc(&mut out, &view, at(*q), MARK_DOT / 2.0, color);
             }
         }
+        out
     }
 }
 
