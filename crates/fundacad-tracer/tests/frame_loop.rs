@@ -323,6 +323,8 @@ mod t {
                 eprintln!("skipped: no adapter");
                 return;
             };
+            // Batched samples reach a low cap within one frame, and a frame at the cap asks nothing of the GPU.
+            t.set_cap(1 << 20);
             t.frame(32, 24, Duration::from_millis(12));
             assert_eq!(t.fault(), None);
             t.lose_device_for_test();

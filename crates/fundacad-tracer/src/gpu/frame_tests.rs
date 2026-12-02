@@ -164,7 +164,7 @@ fn a_long_sample_cut_by_a_camera_keeps_its_coarse_picture() {
     s.resize(64, 2400);
     s.set_frame_budget(64 * 8);
     s.sample_cost = Some(ms(60));
-    assert!(s.trace_band());
+    assert!(s.trace_band(Duration::from_millis(12)));
     assert!(s.sample_under_way() && s.spent > Duration::ZERO, "row {} of 2400", s.row0);
     assert_eq!(s.sample_cost, Some(ms(60)));
     s.set_camera(camera(0.5));

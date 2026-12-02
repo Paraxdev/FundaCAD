@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::bloom::{self, Bloom, Chain};
 
+use super::prof::{Cpu, Pass};
 use super::{bytes, Estimator, FrameKey, GroundMode, Held, Tracer, MAX_LIGHTS, WAIT_LIMIT};
 
 /// What one dispatch aims for, short enough that the compositor and
@@ -31,6 +32,8 @@ pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Du
 }
 
 pub const MIN_BAND_PATHS: u32 = 65_536;
+
+const MAX_BATCH: u32 = 16;
 
 /// The first alpha of a coarse picture, which the page must not count as a sample on the canvas. The canvas ignores
 /// alpha, and 0 means a pixel no sample reached.
@@ -184,12 +187,26 @@ impl Tracer {
         let bind = self.bind_group();
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
-            let mut pass = enc.begin_compute_pass(&Default::default());
+            let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Trace));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
             pass.set_pipeline(&self.pipes.trace);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.w.div_ceil(block).div_ceil(8), rows.div_ceil(8), 1);
         }
         self.queue.submit([enc.finish()]);
+        if let Some(p) = self.prof.as_mut() {
+            p.traced(
+                self.w.div_ceil(block) as u64 * rows.div_ceil(block) as u64,
+                block == 1 && self.row0 + rows >= self.h,
+            );
+        }
+    }
+
+    /// Hands the profile its timestamps and prints it when due.
+    pub(super) fn profile(&mut self) {
+        if let Some(p) = self.prof.as_mut() {
+            p.collect(&self.device, &self.queue, (self.w, self.h), self.sample >= self.cap);
+        }
     }
 
     /// One dispatch over a band of rows. False once the sample cap is reached.
@@ -212,19 +229,38 @@ impl Tracer {
     pub fn trace_for(&mut self, budget: Duration) -> u32 {
         let start = Instant::now();
         let before = self.sample;
-        while start.elapsed() < budget && self.fault().is_none() && self.trace_band() {}
+        while start.elapsed() < budget && self.fault().is_none() && self.trace_band(budget - start.elapsed()) {}
+        self.profile();
         self.sample - before
     }
 
-    fn trace_band(&mut self) -> bool {
+    fn trace_band(&mut self, left: Duration) -> bool {
         let t = Instant::now();
-        if !self.step() || self.wait().is_err() {
+        let batch = self.batch(left);
+        if !self.step() {
             return false;
         }
-        let took = t.elapsed();
+        for _ in 1..batch {
+            self.step();
+        }
+        if self.wait().is_err() {
+            return false;
+        }
+        let took = t.elapsed() / batch;
         self.time_band(took);
         self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET);
         true
+    }
+
+    /// Whole samples to submit before one wait, so a fast GPU is not left idle while the CPU turns each one around.
+    fn batch(&self, left: Duration) -> u32 {
+        match self.sample_cost {
+            Some(cost) if self.row0 == 0 && self.rows >= self.h => {
+                let fits = (BAND_TARGET.min(left).as_secs_f64() / cost.as_secs_f64().max(1e-6)) as u32;
+                fits.clamp(1, MAX_BATCH).min(self.cap.saturating_sub(self.sample).max(1))
+            }
+            _ => 1,
+        }
     }
 
     /// Called after the band's rows are counted, so row0 0 means the sample just ended.
@@ -329,11 +365,15 @@ impl Tracer {
     /// Waits for the submitted work, at most WAIT_LIMIT. A timeout or a lost
     /// device becomes the tracer's fault, so the frames after it are black.
     pub fn wait(&self) -> Result<(), String> {
+        let started = Instant::now();
         let polled = if self.stalled {
             Err(wgpu::PollError::Timeout)
         } else {
             self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(WAIT_LIMIT) })
         };
+        if let Some(p) = &self.prof {
+            p.cpu(Cpu::Wait, started.elapsed());
+        }
         settle(polled, WAIT_LIMIT).inspect_err(|e| {
             let mut f = self.fault.lock().unwrap_or_else(|p| p.into_inner());
             f.lost.get_or_insert_with(|| e.clone());
@@ -341,6 +381,15 @@ impl Tracer {
     }
 
     fn read(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+        let started = Instant::now();
+        let v = self.read_raw(src, size);
+        if let Some(p) = &self.prof {
+            p.cpu(Cpu::Readback, started.elapsed());
+        }
+        v
+    }
+
+    fn read_raw(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size,
@@ -406,7 +455,8 @@ impl Tracer {
             ],
         });
         {
-            let mut pass = enc.begin_compute_pass(&Default::default());
+            let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Resolve));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
             pass.set_pipeline(&self.pipes.glow);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.w.div_ceil(8), self.h.div_ceil(8), 1);
@@ -436,7 +486,8 @@ impl Tracer {
         };
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
-            let mut pass = enc.begin_compute_pass(&Default::default());
+            let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Resolve));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
             pass.set_pipeline(&self.pipes.resolve);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.w.div_ceil(8), self.h.div_ceil(8), 1);

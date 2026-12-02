@@ -4,6 +4,7 @@
 pub mod avail;
 pub mod feed;
 pub mod prefs;
+pub mod prof;
 pub mod rooms;
 pub mod state;
 pub mod worker;
@@ -312,6 +313,21 @@ impl Host {
         if kept && !changed {
             self.awaiting = Some((now, w.frame().map(|f| f.seq)));
         }
+        if changed && prof::on() {
+            let what: Vec<&str> = out
+                .iter()
+                .map(|c| match c {
+                    Cmd::Bodies(_) => "bodies",
+                    Cmd::Size(..) => "size",
+                    Cmd::Camera(_) => "camera",
+                    Cmd::Look(_) => "look",
+                    Cmd::Room(_) => "room",
+                    _ => "",
+                })
+                .filter(|w| !w.is_empty())
+                .collect();
+            eprintln!("trace-host: restart {} by {}", self.mark + 1, what.join(" "));
+        }
         if changed {
             self.mark += 1;
             out.push(Cmd::Mark(self.mark));
@@ -412,6 +428,7 @@ impl Host {
             );
             self.slots[at] = Some(Slot { texture, view_size: (f.width, f.height), index, seq: 0, denoised: false });
         }
+        let copying = Instant::now();
         let slot = self.slots[at].as_mut().expect("made above");
         // A coarse picture carries a marker alpha; the fade sets the opacity.
         let opaque;
@@ -434,6 +451,9 @@ impl Host {
         );
         slot.seq = f.seq;
         slot.denoised = f.denoised;
+        if prof::on() {
+            prof::upload(copying.elapsed());
+        }
     }
 }
 
