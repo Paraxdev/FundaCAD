@@ -137,7 +137,9 @@ impl Shell {
             return self.edge_popup_card(t, window, cx);
         };
         let was = SHOWN.replace(Some((popup.id().clone(), keys)));
-        if was.is_none_or(|(id, _)| &id != popup.id()) {
+        // The edge popup's id repeats for the same edge, so one shown again after this one starts afresh.
+        let edge_was = EDGE_SHOWN.take().is_some();
+        if edge_was || was.is_none_or(|(id, _)| &id != popup.id()) {
             super::profile_chip::forget();
             let first = popup.clone();
             window.defer(cx, move |window, cx| {

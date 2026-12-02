@@ -290,6 +290,22 @@ pub(super) fn mid_and_tangent(line: &[Vec3]) -> Option<(Vec3, Option<Vec3>)> {
     Some((mid, tangent))
 }
 
+/// What Tab makes of the box's size: FC1's switchTreatment, a typed number held to the absolute floor only since the
+/// drag bounds would cap a deliberate size, and `seed` standing in on the origin.
+fn tab_switch(
+    kind: Treatment,
+    value: f64,
+    typed: Option<f64>,
+    seed: Option<f64>,
+    bounds: ed::Bounds,
+) -> (Treatment, f64) {
+    match (typed, seed) {
+        (Some(v), _) => ed::switch_treatment(kind, v, ed::Bounds { min: ed::MIN_EDGE_VALUE, max: f64::INFINITY }),
+        (None, Some(v)) => ed::switch_treatment(kind, v, bounds),
+        (None, None) => ed::switch_treatment(kind, value, bounds),
+    }
+}
+
 impl Viewport {
     fn project(&self, p: Vec3) -> Option<Vec2> {
         let b = self.bounds;
@@ -1058,12 +1074,15 @@ impl Viewport {
         match event.keystroke.key.as_str() {
             "enter" => self.blend_enter(cx),
             "tab" => {
+                cx.stop_propagation();
+                let typed = [b.typing.as_deref(), b.awaiting.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .find(|t| !t.trim().is_empty())
+                    .and_then(|t| crate::inspector::parse(crate::inspector::Kind::Length, t).ok());
                 b.awaiting = None;
-                let (kind, value) = ed::switch_treatment(
-                    b.kind,
-                    if b.neutral() { ed::seed_value(b.kind.other(), bounds) } else { b.value() },
-                    bounds,
-                );
+                let seed = b.neutral().then(|| ed::seed_value(b.kind.other(), bounds));
+                let (kind, value) = tab_switch(b.kind, b.value(), typed, seed, bounds);
                 b.kind = kind;
                 b.positive = kind;
                 b.signed = value;
@@ -1077,6 +1096,7 @@ impl Viewport {
                 b.outcomes.forget();
                 self.blend_preview(cx);
             }
+            "escape" if crate::shell::value_popup::profile_chip::close() => {}
             "escape" => {
                 let before = b.before.clone();
                 self.blend_send(before, None, cx);

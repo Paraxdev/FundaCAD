@@ -26,8 +26,10 @@ pub struct Run {
     pub picked: Vec<&'static str>,
     /// What a Tab flip of a fillet or chamfer set aside, see `treatment::flip`.
     pub aside: Option<Value>,
-    /// The rollback marker arming found, put back when it disarms.
+    /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
+    /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
+    origin: Option<Option<Value>>,
     /// The feature as it stood when `offer` armed a pick it does not need, any other edit to it ends the pick.
     offered: Option<Value>,
 }
@@ -75,6 +77,7 @@ impl Run {
             picked: Vec::new(),
             aside: None,
             held: None,
+            origin: None,
             offered: None,
         }
     }
@@ -87,13 +90,60 @@ impl Run {
         self.arm = arm;
         match (arm.is_some(), self.held.is_some()) {
             (true, false) => {
-                let was = doc.get("rollback").cloned();
+                let was = self.user_marker(doc);
                 self.roll_back(doc, &was);
                 self.held = Some(was);
             }
-            (false, true) => restore(doc, self.held.take().flatten()),
+            (false, true) => {
+                let was = self.held.take().flatten();
+                match self.origin.is_some() {
+                    true => self.roll_back(doc, &was),
+                    false => restore(doc, was),
+                }
+            }
             _ => {}
         }
+    }
+
+    /// The rollback marker the user set, whichever of arming or the origin stands in for it now.
+    fn user_marker(&self, doc: &Doc) -> Option<Value> {
+        match (&self.held, &self.origin) {
+            (Some(was), _) | (None, Some(was)) => was.clone(),
+            (None, None) => doc.get("rollback").cloned(),
+        }
+    }
+
+    /// The blend handle on the origin: the build stops just before the feature until `leave_origin`.
+    pub fn enter_origin(&mut self, doc: &mut Doc) {
+        if self.origin.is_some() {
+            return;
+        }
+        let was = self.user_marker(doc);
+        self.roll_back(doc, &was);
+        self.origin = Some(was);
+    }
+
+    /// Puts back the user's marker the origin replaced, unless an armed pick still holds the build back.
+    pub fn leave_origin(&mut self, doc: &mut Doc) {
+        if let Some(was) = self.origin.take() {
+            if self.held.is_none() {
+                restore(doc, was);
+            }
+        }
+    }
+
+    pub fn at_origin(&self) -> bool {
+        self.origin.is_some()
+    }
+
+    /// `doc` with the user's rollback marker in place of the one arming or the origin put there, as a save writes it.
+    pub fn for_save(&self, doc: &Doc) -> Option<Doc> {
+        if self.held.is_none() && self.origin.is_none() {
+            return None;
+        }
+        let mut d = doc.clone();
+        restore(&mut d, self.user_marker(doc));
+        Some(d)
     }
 
     fn roll_back(&self, doc: &mut Doc, was: &Option<Value>) {
@@ -106,7 +156,7 @@ impl Run {
     /// While a pick waits, `on` shows the build past the feature as a preview of it, off rolls it back again.
     pub fn show_through(&mut self, doc: &mut Doc, on: bool) {
         let Some(was) = self.held.clone() else { return };
-        match on {
+        match on && self.origin.is_none() {
             true => restore(doc, was),
             false => self.roll_back(doc, &was),
         }

@@ -2,7 +2,8 @@ use glam::Vec3;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{Ask, Target};
+use super::{tab_switch, Ask, Target};
+use crate::edgedrag::{Bounds, Treatment};
 use crate::overlay::{asking, press, test_window};
 use crate::viewport::Viewport;
 
@@ -121,4 +122,14 @@ fn a_size_naming_a_parameter_that_is_an_expression_refuses() {
     }))
     .unwrap();
     assert!(super::bound_param(&doc, "a", "radius").is_err());
+}
+
+#[test]
+fn tab_holds_a_typed_size_to_the_floor_only_and_a_dragged_one_to_the_drag_bounds() {
+    let b = Bounds { min: 0.5, max: 10.0 };
+    assert_eq!(tab_switch(Treatment::Fillet, 4.0, Some(25.0), None, b), (Treatment::Chamfer, 25.0));
+    assert_eq!(tab_switch(Treatment::Fillet, 4.0, Some(0.2), None, b), (Treatment::Chamfer, 0.2));
+    assert_eq!(tab_switch(Treatment::Chamfer, 4.0, Some(0.0), None, b), (Treatment::Fillet, 0.001));
+    assert_eq!(tab_switch(Treatment::Fillet, 12.0, None, None, b), (Treatment::Chamfer, 10.0));
+    assert_eq!(tab_switch(Treatment::Fillet, 0.0, None, Some(1.0), b), (Treatment::Chamfer, 1.0));
 }

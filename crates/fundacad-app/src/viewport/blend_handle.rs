@@ -27,8 +27,6 @@ pub(super) struct Handle {
     positive: Option<Treatment>,
     grab: Option<Grab>,
     hot: bool,
-    /// On the origin: the rollback marker the document had before the build was stopped short of the blend.
-    origin: Option<Option<Value>>,
 }
 
 struct Grab {
@@ -52,35 +50,23 @@ pub(super) struct Frame {
 }
 
 /// The run's blend sized to `signed`, `positive` the treatment the arrow's own way means. Across the origin the
-/// treatment flips as Tab flips it, on it the size is 0 and the build stops just before the blend, `held` keeping the
-/// rollback marker that was there for when the drag leaves it.
-pub(super) fn drag_to(
-    r: &mut Run,
-    d: &mut Doc,
-    positive: Treatment,
-    signed: f64,
-    held: &mut Option<Option<Value>>,
-) -> Result<(), String> {
+/// treatment flips as Tab flips it, on it the size is 0 and the build stops just before the blend until the drag
+/// leaves it, see `Run::enter_origin`.
+pub(super) fn drag_to(r: &mut Run, d: &mut Doc, positive: Treatment, signed: f64) -> Result<(), String> {
     let f = tools::feature(d, &r.feature).ok_or("the tool's feature is gone")?;
     let kind = f.get("type").and_then(Value::as_str).and_then(Treatment::of).ok_or("the tool runs no blend")?;
     let (to, value) = ed::treatment_at(positive, signed);
     let value = (value * 1000.0).round() / 1000.0;
     if value < ed::MIN_EDGE_VALUE {
         set_size(r, d, kind, 0.0)?;
-        if held.is_none() {
-            let was = d.get("rollback").cloned();
-            let at = tools::index_of(d, &r.feature).ok_or("the tool's feature is gone")?;
-            let marker = was.as_ref().and_then(Value::as_f64).map_or(at, |m| (m.max(0.0) as usize).min(at));
-            d.insert("rollback".into(), json!(marker));
-            *held = Some(was);
-        }
+        r.enter_origin(d);
         return Ok(());
     }
     if to != kind {
         flip_run(r, d)?;
     }
     set_size(r, d, to, value)?;
-    leave_origin(d, held);
+    r.leave_origin(d);
     Ok(())
 }
 
@@ -89,15 +75,6 @@ fn set_size(r: &Run, d: &mut Doc, kind: Treatment, value: f64) -> Result<(), Str
     let list = d.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
     list[at][kind.field()] = json!(value);
     Ok(())
-}
-
-/// Puts back the rollback marker the origin replaced.
-pub(super) fn leave_origin(d: &mut Doc, held: &mut Option<Option<Value>>) {
-    match held.take() {
-        Some(Some(v)) => drop(d.insert("rollback".into(), v)),
-        Some(None) => drop(d.remove("rollback")),
-        None => {}
-    }
 }
 
 impl Viewport {
@@ -148,7 +125,7 @@ impl Viewport {
     pub(super) fn blend_handle_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some(f) = self.blend_handle_frame().filter(|f| self.on_blend_handle(f, position)) else { return false };
         let side = if self.handle_positive(f.kind) == f.kind { 1.0 } else { -1.0 };
-        let signed = if self.blend_handle.origin.is_some() && self.ours() { 0.0 } else { side * f.value };
+        let signed = if self.blend_handle_at_origin() { 0.0 } else { side * f.value };
         let proj = self.swipe_at(f.anchor, f.tangent, f.axis, position);
         let down = self.local(position);
         let h = self.own_handle(f.kind);
@@ -200,9 +177,7 @@ impl Viewport {
     fn blend_handle_size(&mut self, signed: f64, cx: &mut Context<Self>) {
         let Some(kind) = self.blend_handle_frame().map(|f| f.kind) else { return };
         let positive = self.handle_positive(kind);
-        let mut held = self.blend_handle.origin.take();
-        let done = self.run_edit(|r, d| drag_to(r, d, positive, signed, &mut held), cx);
-        self.blend_handle.origin = held;
+        let done = self.run_edit(|r, d| drag_to(r, d, positive, signed), cx);
         if let Some(Err(why)) = done {
             self.say(why, cx);
         }
@@ -212,7 +187,7 @@ impl Viewport {
     /// puts the usual size up, as edgeFeatureTool.ts onUp.
     pub(super) fn blend_handle_release(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(g) = self.blend_handle.grab.take() else { return false };
-        if !g.moved && self.blend_handle.origin.is_some() && self.ours() {
+        if !g.moved && self.blend_handle_at_origin() {
             if let Some(f) = self.blend_handle_frame() {
                 let seed = ed::seed_value(f.kind, ed::value_bounds(Some(self.radius as f64 * 2.0)));
                 let side = if self.handle_positive(f.kind) == f.kind { 1.0 } else { -1.0 };
@@ -237,7 +212,7 @@ impl Viewport {
 
     /// The run's blend stands on the origin, where OK makes nothing, as edgeFeatureTool.ts commit cancels.
     pub(super) fn blend_handle_at_origin(&self) -> bool {
-        self.blend_handle.origin.is_some() && self.ours()
+        self.tool.as_ref().is_some_and(|t| t.at_origin())
     }
 
     /// Tab flipped the run's treatment in place, so the arrow's way now means the other one.
@@ -260,8 +235,7 @@ impl Viewport {
         if f.value < ed::MIN_EDGE_VALUE {
             return;
         }
-        let mut held = self.blend_handle.origin.take();
-        self.run_edit(|_, d| leave_origin(d, &mut held), cx);
+        self.run_edit(|r, d| r.leave_origin(d), cx);
     }
 
     /// The tool's arrow over the model, lit while hovered or held and in `cut` while the build refuses the blend.

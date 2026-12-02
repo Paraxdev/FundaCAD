@@ -142,9 +142,17 @@ impl Viewport {
         cx.notify();
     }
 
-    /// The document as a save writes it, with the cut shown now.
+    /// The document as a save writes it, with the cut shown now and the user's rollback marker in place of the one a
+    /// running tool's pick or blend handle origin holds.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
-        Some(section::for_save(self.blend_unedited().or(self.doc())?, self.inspect.section.as_ref()))
+        if let Some(d) = self.blend_unedited() {
+            return Some(section::for_save(d, self.inspect.section.as_ref()));
+        }
+        let doc = self.doc()?;
+        let Some(held) = self.tool.as_ref().and_then(|t| t.for_save(doc)) else {
+            return Some(section::for_save(doc, self.inspect.section.as_ref()));
+        };
+        Some(std::borrow::Cow::Owned(section::for_save(&held, self.inspect.section.as_ref()).into_owned()))
     }
 
     pub fn pick_section_face(&mut self, on: bool, cx: &mut Context<Self>) {
