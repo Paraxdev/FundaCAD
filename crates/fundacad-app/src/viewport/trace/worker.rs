@@ -175,7 +175,8 @@ struct Loop {
     seq: u64,
     faults: u32,
     prof: Option<super::prof::WorkerProf>,
-    marked_at: Option<Instant>,
+    /// The last camera change, the view counts as moving for MOVING_FOR after it.
+    moved_at: Option<Instant>,
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>) {
@@ -222,10 +223,10 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>) {
         seq: 0,
         faults: 0,
         prof: super::prof::on().then(super::prof::WorkerProf::new),
-        marked_at: None,
+        moved_at: None,
     };
     loop {
-        let wait = if l.busy() { Duration::ZERO } else { Duration::from_millis(250) };
+        let wait = l.wait();
         let mut cmds = Vec::new();
         match rx.recv_timeout(wait) {
             Ok(c) => {
@@ -261,6 +262,17 @@ fn flatten(c: Cmd, into: &mut Vec<Cmd>) {
 }
 
 impl Loop {
+    /// Until the next command, or until a moving view comes to rest so it traces at full quality again at once.
+    fn wait(&self) -> Duration {
+        if self.busy() {
+            return Duration::ZERO;
+        }
+        match (self.tracer.as_ref().is_some_and(|t| t.moving()), self.moved_at) {
+            (true, Some(at)) => MOVING_FOR.saturating_sub(at.elapsed()),
+            _ => Duration::from_millis(250),
+        }
+    }
+
     fn busy(&self) -> bool {
         self.running && avail::get() == Avail::Ready && self.tracer.as_ref().is_none_or(|t| !self.settled(t))
     }
@@ -282,6 +294,7 @@ impl Loop {
                 }
             }
             Cmd::Camera(c) => {
+                self.moved_at = Some(Instant::now());
                 self.wanted.camera = Some(c);
                 if let Some(t) = t {
                     t.set_camera(c);
@@ -327,10 +340,7 @@ impl Loop {
                     self.off_since = None;
                 }
             }
-            Cmd::Mark(m) => {
-                self.mark = m;
-                self.marked_at = Some(Instant::now());
-            }
+            Cmd::Mark(m) => self.mark = m,
             Cmd::All(cs) => cs.into_iter().for_each(|c| self.take(c)),
         }
     }
@@ -352,7 +362,7 @@ impl Loop {
         if self.tracer.is_none() && !self.open() {
             return;
         }
-        let moving = self.marked_at.is_some_and(|at| at.elapsed() < MOVING_FOR);
+        let moving = self.moved_at.is_some_and(|at| at.elapsed() < MOVING_FOR);
         let t = self.tracer.as_mut().expect("opened above");
         // The samples taken while moving are cheaper, so a view that came to rest traces again even when they settled.
         let rested = t.moving() && !moving;

@@ -113,8 +113,20 @@ fn a_scene_change_forgets_the_time_and_a_camera_keeps_it() {
     s.set_frame_budget(64 * 8);
     assert_eq!(s.sample_cost, Some(ms(20)), "a budget changes the bands, not what they add up to");
 
+    s.set_moving(true);
+    assert_eq!(s.sample_cost, None, "moving has its own time");
+    s.sample_cost = Some(ms(5));
+    s.set_moving(false);
+    assert_eq!(s.sample_cost, Some(ms(20)), "the still time is kept across moving");
+    s.set_moving(true);
+    assert_eq!(s.sample_cost, Some(ms(5)), "and the moving one");
+    s.set_moving(false);
+
     s.set_look(new_look());
     assert_eq!(s.sample_cost, None, "a look");
+    s.set_moving(true);
+    assert_eq!(s.sample_cost, None, "a look forgets the moving time too");
+    s.set_moving(false);
 
     s.sample_cost = Some(ms(20));
     s.set_estimator(Estimator::Nee);

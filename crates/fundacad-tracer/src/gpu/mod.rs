@@ -299,6 +299,8 @@ pub struct Tracer {
     /// The time of the last whole sample since the scene or the size changed. A cut sample says nothing, its top rows
     /// are often cheap sky.
     sample_cost: Option<Duration>,
+    /// sample_cost of the other of moving and still, kept across a flip.
+    other_cost: Option<Duration>,
     /// The time in bands of the sample under way.
     spent: Duration,
     cap: u32,
@@ -498,6 +500,7 @@ impl Tracer {
             coarse_out: false,
             moving: false,
             sample_cost: None,
+            other_cost: None,
             spent: Duration::ZERO,
             cap: 256,
             camera: Camera::default(),
@@ -611,7 +614,8 @@ impl Tracer {
     pub fn set_moving(&mut self, on: bool) {
         if on != self.moving {
             self.moving = on;
-            self.reset_untimed();
+            std::mem::swap(&mut self.sample_cost, &mut self.other_cost);
+            self.reset();
         }
     }
 
@@ -676,6 +680,7 @@ impl Tracer {
     /// A reset of something a sample's time depends on, unlike a camera, which keeps it through a zoom.
     fn reset_untimed(&mut self) {
         self.sample_cost = None;
+        self.other_cost = None;
         self.reset();
     }
 
