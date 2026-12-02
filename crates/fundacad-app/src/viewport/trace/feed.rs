@@ -2,6 +2,7 @@
 
 use super::rooms::{self, linear};
 use crate::viewport::camera::Camera as ViewCamera;
+use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
 use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
@@ -33,12 +34,22 @@ pub fn mesh_key(b: &Body) -> String {
     format!("{}@{}", b.id, b.etag)
 }
 
-pub fn body_desc(b: &Body, finish: Option<&Finish>) -> BodyDesc {
+pub fn body_desc(b: &Body, finish: Option<&Finish>, flags: Flags) -> BodyDesc {
     let mut matrix = [0.0; 16];
     for i in 0..4 {
         matrix[i * 5] = 1.0;
     }
-    BodyDesc { id: b.id.clone(), key: mesh_key(b), matrix, visible: true, materials: vec![page_material(finish)] }
+    BodyDesc {
+        id: b.id.clone(),
+        key: mesh_key(b),
+        matrix,
+        visible: true,
+        materials: vec![page_material(finish)],
+        cast_shadow: flags.cast_shadow,
+        receive_shadow: flags.receive_shadow,
+        camera: flags.camera,
+        holdout: flags.holdout,
+    }
 }
 
 /// pathtrace/materials.ts traceMaterialFrom over the finish bodyFinish.ts gives the body's three material.
@@ -153,7 +164,12 @@ pub fn background_of(srgb: [u8; 3]) -> [f32; 3] {
 }
 
 /// FundaCAD 1's light rig at `brightness`: key and fill, the hemisphere folded into the environment.
-pub fn look_of(brightness: f32, background: [f32; 3], floor: Option<crate::viewport::studio_look::Floor>) -> Look {
+pub fn look_of(
+    brightness: f32,
+    background: [f32; 3],
+    floor: Option<crate::viewport::studio_look::Floor>,
+    lamps: fundacad_tracer::Lamps,
+) -> Look {
     let light =
         |direction, k: f32| LightDesc { direction, color: [k * brightness; 3], angular_radius: SUN_ANGULAR_RADIUS };
     let key = light(key_direction(), KEY_INTENSITY);
@@ -174,6 +190,7 @@ pub fn look_of(brightness: f32, background: [f32; 3], floor: Option<crate::viewp
             extent: f.extent,
             albedo: 0.0,
         }),
+        lamps,
         ..Look::default()
     }
 }

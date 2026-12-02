@@ -17,7 +17,7 @@ fn triangle(normals: bool) -> Body {
 #[test]
 fn a_mesh_is_keyed_by_body_and_etag() {
     let b = triangle(true);
-    let d = body_desc(&b, None);
+    let d = body_desc(&b, None, Default::default());
     assert_eq!(d.key, "b1@e7");
     assert_eq!(d.id, "b1");
     assert_eq!(d.xf(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
@@ -57,7 +57,7 @@ fn the_background_round_trips_through_the_neutral_tone_map() {
 
 #[test]
 fn the_rig_is_key_and_fill_at_the_brightness() {
-    let l = look_of(1.5, [0.1; 3], None);
+    let l = look_of(1.5, [0.1; 3], None, Default::default());
     let lights = l.lights.unwrap();
     let s = lights.as_slice();
     assert_eq!(s.len(), 2);

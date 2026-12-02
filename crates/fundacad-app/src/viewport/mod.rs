@@ -31,6 +31,7 @@ mod highlight;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
+pub mod lights;
 pub mod look;
 pub mod material;
 pub mod mesh;
@@ -802,6 +803,8 @@ impl Viewport {
             ),
             scale,
             materials: self.body_finishes(),
+            flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
+            lamps: lights::lamps(self.doc()),
         };
         let more = self.trace.update(&view);
         if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {
