@@ -114,7 +114,8 @@ fn a_chosen_value_is_floored_and_held_in_bounds() {
 fn the_scrub_is_relative_to_the_grab_and_snapped() {
     assert_eq!(scrub(2.0, 10.0, 10.0, 0.5, 50.0), 2.0);
     assert_eq!(scrub(2.0, 10.0, 11.0, 0.5, 50.0), 3.0);
-    assert_eq!(scrub(0.0, 0.0, 1.26, 0.5, 50.0), 1.5);
+    assert_eq!(scrub(0.0, 0.0, 12.6, 0.5, 50.0), 12.5);
+    assert_eq!(scrub(0.0, 0.0, 1.26, 0.5, 50.0), 1.3, "a tenth of the size when that is finer");
     assert_eq!(scrub(0.0, 0.0, 0.3, 0.1, 50.0), 0.3);
 }
 
@@ -142,11 +143,25 @@ fn the_side_of_the_origin_picks_the_treatment() {
 }
 
 #[test]
-fn the_step_is_a_round_number_of_about_ten_pixels() {
-    assert_eq!(snap_step(0.1, false), 1.0);
-    assert_eq!(snap_step(0.03, false), 0.5);
-    assert!((snap_step(0.03, true) - 0.05).abs() < 1e-12);
-    assert_eq!(snap_step(0.5, false), 5.0);
+fn the_step_is_a_round_number_of_a_few_pixels() {
+    assert_eq!(snap_step(0.1, false), 0.5);
+    assert_eq!(snap_step(0.03, false), 0.2);
+    assert!((snap_step(0.03, true) - 0.02).abs() < 1e-12);
+    assert_eq!(snap_step(0.5, false), 2.0);
+}
+
+/// The report: at the usual zoom a fillet near 0.2 mm jumped by 0.25 and near 0.5 mm by 0.1.
+#[test]
+fn a_small_blend_drags_in_steps_a_tenth_of_its_size() {
+    assert!((size_step(0.2) - 0.02).abs() < 1e-12);
+    assert!((size_step(0.5) - 0.05).abs() < 1e-12);
+    assert_eq!(size_step(30.0), 2.0);
+    let at =
+        |raw: f64| scrub_signed(&Scrub { grab_signed: 1.0, grab_proj: 0.0, proj: raw - 1.0, step: 0.05, limit: 100.0 });
+    assert!((at(0.213) - 0.22).abs() < 1e-9, "{}", at(0.213));
+    assert!((at(0.512) - 0.5).abs() < 1e-9, "{}", at(0.512));
+    assert!((at(0.537) - 0.55).abs() < 1e-9, "{}", at(0.537));
+    assert_eq!(at(12.3), 12.3);
 }
 
 #[test]
