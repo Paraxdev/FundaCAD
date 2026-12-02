@@ -1,4 +1,4 @@
-//! The fillet popup's continuity switch: the chip shows the level in force with its section glyph, a click opens the
+//! The fillet popup's continuity switch: the chip shows the level in force with its curvature comb glyph, a click opens the
 //! three levels as tiles under it, a press outside or Esc closes them.
 
 #[cfg(test)]
@@ -14,7 +14,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{json, Value};
 
 use crate::i18n::{self, tr};
-use crate::theme::{ActiveTheme, Theme, R_SM, S_0, S_1, S_2, S_3};
+use crate::theme::{ActiveTheme, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::tokens::FS_10_5;
 
 pub const LEVELS: [&str; 3] = ["G1", "G2", "G3"];
@@ -67,72 +67,104 @@ fn level_tip(level: &str) -> String {
     })
 }
 
-/// The blend's section in a 24 unit box as the corner (20, 4) sees it: G1 a quarter circle, G2 and G3 Bezier curves
-/// with three and four control points on each face, so their curvature and its rate fall to zero where they land.
-pub fn section(level: &str) -> Vec<(f32, f32)> {
-    let ctrl: Vec<(f64, f64)> = match level {
-        "G2" => vec![(4.0, 4.0), (9.33, 4.0), (14.67, 4.0), (20.0, 9.33), (20.0, 14.67), (20.0, 20.0)],
-        "G3" => vec![
-            (4.0, 4.0),
-            (8.0, 4.0),
-            (12.0, 4.0),
-            (16.0, 4.0),
-            (20.0, 8.0),
-            (20.0, 12.0),
-            (20.0, 16.0),
-            (20.0, 20.0),
-        ],
-        _ => {
-            let mut out = vec![(1.0, 4.0), (8.0, 4.0)];
-            for i in 1..=16 {
-                let a = std::f32::consts::FRAC_PI_2 * i as f32 / 16.0;
-                out.push((8.0 + 12.0 * a.sin(), 16.0 - 12.0 * a.cos()));
-            }
-            out.push((20.0, 23.0));
-            return out;
-        }
-    };
-    let n = ctrl.len() - 1;
-    let mut out = vec![(1.0, 4.0)];
-    for i in 0..=20 {
-        let t = i as f64 / 20.0;
-        let (mut x, mut y) = (0.0, 0.0);
-        for (k, (cx, cy)) in ctrl.iter().enumerate() {
-            let b = binomial(n, k) * t.powi(k as i32) * (1.0 - t).powi((n - k) as i32);
-            x += b * cx;
-            y += b * cy;
-        }
-        out.push((x as f32, y as f32));
+/// The curvature profile of the blend at `u` along it, 0 to 1, peaking at 1: G1 a step, G2 a tent, G3 a smoothstep
+/// bell. Off the blend, on the straight legs, it is zero.
+pub fn comb(level: &str, u: f32) -> f32 {
+    if !(0.0..=1.0).contains(&u) {
+        return 0.0;
     }
-    out.push((20.0, 23.0));
-    out
+    let half = 1.0 - (2.0 * u - 1.0).abs();
+    match level {
+        "G2" => half,
+        "G3" => half * half * (3.0 - 2.0 * half),
+        _ => 1.0,
+    }
 }
 
-fn binomial(n: usize, k: usize) -> f64 {
-    (0..k).fold(1.0, |acc, i| acc * (n - i) as f64 / (i + 1) as f64)
+pub struct Figure {
+    pub curve: Vec<(f32, f32)>,
+    pub envelope: Vec<(f32, f32)>,
+    pub hairs: Vec<((f32, f32), (f32, f32))>,
 }
 
-fn glyph(level: &'static str, size: f32, color: Hsla, t: &Theme) -> impl IntoElement {
-    let mute = Hsla::from(t.text_mute);
+const LEG: f32 = 0.45;
+const COMB_H: f32 = 0.32;
+const STEPS: usize = 96;
+
+/// A leg, the blend and a leg, integrated from the level's curvature profile so the blend turns a quarter, with its
+/// comb on the outer side, fitted into a 24 unit box.
+pub fn figure(level: &str, hairs: usize) -> Figure {
+    let ds = 1.0 / STEPS as f32;
+    let area: f32 = (0..STEPS).map(|i| comb(level, (i as f32 + 0.5) * ds) * ds).sum();
+    let gain = std::f32::consts::FRAC_PI_2 / area;
+    let mut blend = vec![(LEG, 0.0, 0.0)];
+    let (mut x, mut y, mut th) = (LEG, 0.0f32, 0.0f32);
+    for i in 0..STEPS {
+        let mid = th + 0.5 * gain * comb(level, (i as f32 + 0.5) * ds) * ds;
+        x += mid.cos() * ds;
+        y += mid.sin() * ds;
+        th += gain * comb(level, (i as f32 + 0.5) * ds) * ds;
+        blend.push((x, y, th));
+    }
+    let tip = |(x, y, th): (f32, f32, f32), f: f32| (x + th.sin() * COMB_H * f, y - th.cos() * COMB_H * f);
+    let (ex, ey, _) = blend[STEPS];
+    let mut curve = vec![(0.0, 0.0)];
+    curve.extend(blend.iter().map(|&(x, y, _)| (x, y)));
+    curve.push((ex, ey + LEG));
+    let mut envelope = vec![(LEG, 0.0)];
+    envelope.extend(blend.iter().enumerate().map(|(i, &p)| tip(p, comb(level, i as f32 * ds))));
+    envelope.push((ex, ey));
+    let hairs: Vec<_> = (0..=hairs)
+        .map(|i| {
+            let j = i * STEPS / hairs;
+            let p = blend[j];
+            ((p.0, p.1), tip(p, comb(level, j as f32 * ds)))
+        })
+        .filter(|(a, b)| a != b)
+        .collect();
+    let all = curve.iter().chain(&envelope);
+    let (lo_x, lo_y, hi_x, hi_y) = all.fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |(a, b, c, d), &(x, y)| {
+        (a.min(x), b.min(y), c.max(x), d.max(y))
+    });
+    let k = 20.0 / (hi_x - lo_x).max(hi_y - lo_y);
+    let (ox, oy) = (12.0 - k * (lo_x + hi_x) / 2.0, 12.0 - k * (lo_y + hi_y) / 2.0);
+    let fit = |(x, y): (f32, f32)| (ox + k * x, oy + k * y);
+    Figure {
+        curve: curve.into_iter().map(fit).collect(),
+        envelope: envelope.into_iter().map(fit).collect(),
+        hairs: hairs.into_iter().map(|(a, b)| (fit(a), fit(b))).collect(),
+    }
+}
+
+fn polyline(pts: &[(f32, f32)], at: impl Fn((f32, f32)) -> Point<Pixels>, w: f32) -> Option<Path> {
+    let mut p = PathBuilder::stroke(px(w));
+    p.move_to(at(*pts.first()?));
+    for q in &pts[1..] {
+        p.line_to(at(*q));
+    }
+    p.build().ok()
+}
+
+fn glyph(level: &'static str, size: f32, color: Hsla) -> impl IntoElement {
+    let fig = figure(level, if size < 24.0 { 6 } else { 10 });
     canvas(
         |_, _, _| {},
         move |b, _, window, _| {
             let k = size / 24.0;
             let at = |(x, y): (f32, f32)| point(b.origin.x + px(x * k), b.origin.y + px(y * k));
-            let pts = section(level);
-            let mut corner = PathBuilder::stroke(px(k)).dash_array(&[px(k * 1.5), px(k * 1.5)]);
-            corner.move_to(at((4.0, 4.0)));
-            corner.line_to(at((20.0, 4.0)));
-            corner.line_to(at((20.0, 20.0)));
-            if let Ok(path) = corner.build() {
-                window.paint_path(path, mute.opacity(0.7));
+            let tint = color.opacity(0.55);
+            let mut hairs = PathBuilder::stroke(px(1.0));
+            for &(a, z) in &fig.hairs {
+                hairs.move_to(at(a));
+                hairs.line_to(at(z));
             }
-            let mut edge = PathBuilder::stroke(px(k * 2.0));
-            edge.move_to(at(pts[0]));
-            for q in &pts[1..] {
-                edge.line_to(at(*q));
+            if let Ok(path) = hairs.build() {
+                window.paint_path(path, tint);
             }
-            if let Ok(path) = edge.build() {
+            if let Some(path) = polyline(&fig.envelope, at, 1.25) {
+                window.paint_path(path, tint);
+            }
+            if let Some(path) = polyline(&fig.curve, at, 1.5) {
                 window.paint_path(path, color);
             }
         },
@@ -185,7 +217,7 @@ impl RenderOnce for Chip {
             .text_size(px(FS_10_5))
             .text_color(color)
             .when(open, |d| d.bg(t.accent.mix(0.24, t.panel)))
-            .child(glyph(level, CHIP_GLYPH_PX, Hsla::from(color), &t))
+            .child(glyph(level, CHIP_GLYPH_PX, Hsla::from(color)))
             .child(level)
             .child(super::corner_caret(color))
             .when(flat, |d| d.opacity(0.5).cursor_default())
@@ -251,7 +283,7 @@ impl RenderOnce for Panel {
                     false => d.hover(|s| s.text_color(t.text).bg(t.hover_wash)),
                 })
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .child(glyph(l, TILE_GLYPH_PX, Hsla::from(color), &t))
+                .child(glyph(l, TILE_GLYPH_PX, Hsla::from(color)))
                 .child(l)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     cx.stop_propagation();
