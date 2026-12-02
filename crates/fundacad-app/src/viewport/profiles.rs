@@ -5,9 +5,11 @@
 #[path = "profiles_tests.rs"]
 mod tests;
 
+use std::collections::HashMap;
+
 use glam::DVec2;
 use gpui::*;
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 use super::renderer::DatumVertex;
 
@@ -40,6 +42,10 @@ pub struct Profiles {
     hover: Option<(String, [f64; 3])>,
     /// A press on the picked areas' arrow, handed to the Extrude arrow once the tool runs.
     grab: Option<Point<Pixels>>,
+    /// Bumped by each build, so the model's cut lines under a sketch are asked again.
+    built: u64,
+    /// Per sketch, the build its cut lines were asked at, and the lines in sketch mm once the engine answered.
+    cuts: HashMap<String, (u64, Option<Vec<Vec<DVec2>>>)>,
 }
 
 /// A press on the picked areas' arrow, the shell starts Extrude on them.
@@ -149,16 +155,86 @@ impl Viewport {
             return;
         }
         self.profiles.key = key;
+        let cuts: HashMap<String, Vec<Vec<DVec2>>> =
+            self.profiles.cuts.iter().filter_map(|(id, (_, c))| Some((id.clone(), c.clone()?))).collect();
         self.profiles.shown = self
             .doc()
             .map(|d| {
-                let mut shown = areas::shown(d, false, open.as_deref());
+                let mut shown = areas::shown_cut(d, false, open.as_deref(), &cuts);
                 if let Some(f) = forced.filter(|f| !shown.iter().any(|s| s.sketch == *f)) {
-                    shown.extend(areas::shown(d, true, open.as_deref()).into_iter().filter(|s| s.sketch == f));
+                    shown.extend(
+                        areas::shown_cut(d, true, open.as_deref(), &cuts).into_iter().filter(|s| s.sketch == f),
+                    );
                 }
                 shown
             })
             .unwrap_or_default();
+    }
+
+    /// A build landed: the model under each sketch may have moved.
+    pub(super) fn profiles_built(&mut self, cx: &mut Context<Self>) {
+        self.profiles.built += 1;
+        self.ask_profile_cuts(cx);
+    }
+
+    /// FC1's profileCutCache: asks the engine where the model under each shown sketch ends, so a sketch on a face
+    /// offers the part of a shape on the face and its overhang as separate areas, as the feature builds them.
+    pub(super) fn ask_profile_cuts(&mut self, cx: &mut Context<Self>) {
+        self.refresh_profiles();
+        let Some(session) = self.session.as_ref() else { return };
+        let built = self.profiles.built;
+        for s in &self.profiles.shown {
+            if self.profiles.cuts.get(&s.sketch).is_some_and(|(at, _)| *at == built) {
+                continue;
+            }
+            let pts: Vec<DVec2> = s.lines.iter().flat_map(|(l, _)| l.iter().copied()).collect();
+            let Some((lo, hi)) = pts.iter().fold(None, |b: Option<(DVec2, DVec2)>, p| {
+                Some(b.map_or((*p, *p), |(lo, hi)| (lo.min(*p), hi.max(*p))))
+            }) else {
+                continue;
+            };
+            let reach: Vec<Value> = [lo, DVec2::new(hi.x, lo.y), hi, DVec2::new(lo.x, hi.y)]
+                .into_iter()
+                .map(|p| json!(s.plane.to_3d(p).to_array()))
+                .collect();
+            let mut fields = Map::new();
+            fields
+                .insert("document".into(), Value::Object(crate::sketch::project::prefix_doc(&session.doc, &s.sketch)));
+            fields.insert("origin".into(), json!(s.plane.origin.to_array()));
+            fields.insert("normal".into(), json!(s.plane.n.to_array()));
+            fields.insert("reach".into(), Value::Array(reach));
+            let (client, sketch, plane) = (session.client.clone(), s.sketch.clone(), s.plane);
+            // The last lines stay until the answer, so the areas do not flicker whole and back.
+            let had = self.profiles.cuts.remove(&sketch).and_then(|(_, c)| c);
+            self.profiles.cuts.insert(sketch.clone(), (built, had));
+            cx.spawn(async move |this, cx| {
+                let answer = cx.background_spawn(async move { client.request("profileCuts", fields) }).await;
+                // Not ready means no build in the engine holds this model yet, the next build asks again.
+                let Some(cuts) = answer.ok().and_then(|m| m.get("cuts")?.as_array().cloned()) else { return };
+                let lines: Vec<Vec<DVec2>> = cuts
+                    .iter()
+                    .filter_map(|l| {
+                        l.as_array()?
+                            .iter()
+                            .map(|p| {
+                                let p = p.as_array()?;
+                                let w =
+                                    glam::DVec3::new(p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?);
+                                Some(plane.to_2d(w))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let _ = this.update(cx, |v, cx| {
+                    if v.profiles.cuts.get(&sketch).is_some_and(|(at, _)| *at == built) {
+                        v.profiles.cuts.insert(sketch, (built, Some(lines)));
+                        v.profiles.key = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     fn area_at(&mut self, position: Point<Pixels>) -> Option<&Area> {
@@ -186,6 +262,7 @@ impl Viewport {
     }
 
     pub(super) fn hover_area_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.ask_profile_cuts(cx);
         let took = match self.picking_areas() {
             true => self.area_at(position).map(|a| (a.sketch.clone(), a.point)),
             false => match self.free_area_at(position) {

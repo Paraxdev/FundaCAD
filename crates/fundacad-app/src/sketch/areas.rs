@@ -4,6 +4,8 @@
 #[path = "areas_tests.rs"]
 mod tests;
 
+use std::collections::HashMap;
+
 use glam::{DVec2, DVec3, Vec3};
 use serde_json::{Map, Value};
 
@@ -110,6 +112,16 @@ pub fn shown_editors<'a>(
 
 /// The finished sketches `shown_editors` gives, as the view draws them.
 pub fn shown(doc: &Map<String, Value>, all: bool, open: Option<&str>) -> Vec<Shown> {
+    shown_cut(doc, all, open, &HashMap::new())
+}
+
+/// As `shown`, each sketch's areas cut again along the lines in `cuts` where the model under it ends.
+pub fn shown_cut(
+    doc: &Map<String, Value>,
+    all: bool,
+    open: Option<&str>,
+    cuts: &HashMap<String, Vec<Vec<DVec2>>>,
+) -> Vec<Shown> {
     shown_editors(doc, all, open)
         .map(|e| {
             let ink = |id: &str, projected: bool| match (projected, e.is_construction(id)) {
@@ -134,7 +146,8 @@ pub fn shown(doc: &Map<String, Value>, all: bool, open: Option<&str>) -> Vec<Sho
                 p.extend(p.first().copied());
                 lines.push((p, ink(&id, false)));
             }
-            let areas = of_outlines(&e.feature, e.plane, &e.regions());
+            let cut = cuts.get(&e.feature).map_or(&[][..], Vec::as_slice);
+            let areas = of_outlines(&e.feature, e.plane, &e.regions_on(cut));
             Shown { sketch: e.feature.clone(), plane: e.plane, lines, marks, areas }
         })
         .collect()

@@ -686,6 +686,7 @@ impl Viewport {
             self.retarget(mesh.revision);
             self.blend_reply(mesh.revision, Some(&mesh.result), cx);
             self.apply_projection_updates(&mesh.result, cx);
+            self.profiles_built(cx);
         }
         cx.notify();
     }
