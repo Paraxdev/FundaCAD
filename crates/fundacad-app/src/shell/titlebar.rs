@@ -5,7 +5,7 @@ use super::Shell;
 use crate::theme::{Mode, Theme, FS_MICRO, FS_SMALL, R_SM, S_1, S_3, S_4, W_BOLD, W_MEDIUM};
 use crate::ui::{icon_button, text};
 
-/// The lockup's viewBox is 640 by 124, shown 22 high as in the Vue title bar.
+/// Viewbox 640 by 124 shown 22 high. The SVG carries that natural size, as GPUI rasterises at 2x and the GPU minifies without mipmaps.
 const LOCKUP_W: f32 = 640. * 22. / 124.;
 pub(super) const HEIGHT: f32 = 36.;
 
