@@ -83,13 +83,15 @@ fn emission() -> vec3<f32> {
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
-fn studio_light(in: Varying) -> vec3<f32> {
+fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let v = normalize(u.eye.xyz - in.world);
-  if (dot(n, v) < 0.0) {
+  let inside = dot(n, v) < 0.0;
+  if (inside) {
     n = -n;
   }
+  let geo = n;
   let paint = painted(in.face, in.selected);
   var base = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
   var metal = 0.1;
@@ -102,16 +104,37 @@ fn studio_light(in: Varying) -> vec3<f32> {
     rough = max(body.finish.y, 0.0525);
     coat = body.finish.w;
   }
-  let albedo = mix(base, paint.rgb, paint.a);
+  // The Printed look keeps a picked material's finish, else the body reads as PLA.
+  let print = print_on();
+  var cavity = 1.0;
+  if (print) {
+    let p = printed(in.world, raw, foot);
+    n = select(p.n, -p.n, inside);
+    cavity = p.cavity;
+    if (!worn()) {
+      metal = 0.0;
+      rough = p.rough;
+    }
+  }
+  let albedo = mix(base * cavity, paint.rgb, paint.a);
   let diffuse = albedo * (1.0 - metal);
   let f0 = mix(vec3<f32>(0.04), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
-  let lit = key_lit(in.world, n);
+  let lit = key_lit(in.world, geo);
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
-  var c = (diffuse / PI + ggx(n, v, key, f0, rough)) * key_in;
-  c += (diffuse / PI + ggx(n, v, fill, f0, rough)) * fill_in;
+  var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
+  if (print) {
+    // Plastic carries light a little way under its surface: wrapped diffuse, its colour deepened past the terminator.
+    let wrap = 0.35;
+    let wk = clamp((dot(n, key) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    let wf = clamp((dot(n, fill) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    let carried = diffuse + diffuse * diffuse * 0.5 * (1.0 - wk);
+    c += carried / PI * (wk * studio.key.w * mix(1.0, lit, wk) + wf * studio.fill.w);
+  } else {
+    c += diffuse / PI * (key_in + fill_in);
+  }
   c += diffuse * sh_light(n);
   let nv = max(dot(n, v), 0.0);
   let f_env = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
@@ -128,16 +151,18 @@ fn studio_light(in: Varying) -> vec3<f32> {
 
 @fragment
 fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
-  return vec4<f32>(encode(neutral(studio_light(in))), 1.0);
+  return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
 // threshold in catcher.z, masked to the glowing bodies.
 @fragment
 fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(in.world);
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -150,7 +175,7 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (body.finish.z <= 0.0 || !worn()) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
-  let c = studio_light(in);
+  let c = studio_light(in, foot);
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }

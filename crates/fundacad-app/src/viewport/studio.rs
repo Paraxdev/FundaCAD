@@ -70,6 +70,10 @@ pub struct Studio {
     pub ground: Ground,
     pub key_azimuth: f32,
     pub key_elevation: f32,
+    /// The Printed look: the bodies drawn as an FDM print, layer lines and all, in the lit views. Display only.
+    pub printed: bool,
+    /// The Printed look's layer height in millimetres.
+    pub layer_height: f32,
 }
 
 impl Default for Studio {
@@ -80,6 +84,8 @@ impl Default for Studio {
             ground: Ground::None,
             key_azimuth: DEFAULT_KEY_AZIMUTH,
             key_elevation: DEFAULT_KEY_ELEVATION,
+            printed: false,
+            layer_height: DEFAULT_LAYER_HEIGHT,
         }
     }
 }
@@ -89,6 +95,19 @@ const SHADOWS_KEY: &str = "shadows";
 const GROUND_KEY: &str = "groundRender";
 const AZIMUTH_KEY: &str = "keyAzimuth";
 const ELEVATION_KEY: &str = "keyElevation";
+const PRINTED_KEY: &str = "printedLook";
+const LAYER_HEIGHT_KEY: &str = "printedLayerHeight";
+
+/// The Printed look's layer height slider, in millimetres.
+pub const MIN_LAYER_HEIGHT: f32 = 0.05;
+pub const MAX_LAYER_HEIGHT: f32 = 0.6;
+pub const LAYER_HEIGHT_STEP: f32 = 0.05;
+pub const DEFAULT_LAYER_HEIGHT: f32 = 0.2;
+
+/// A stored layer height held to the slider's range, the default when it is not a number.
+pub fn as_layer_height(v: Option<f64>) -> f32 {
+    v.filter(|v| v.is_finite()).map_or(DEFAULT_LAYER_HEIGHT, |v| (v as f32).clamp(MIN_LAYER_HEIGHT, MAX_LAYER_HEIGHT))
+}
 
 /// A stored brightness held to the range, the default when it is not a number.
 pub fn as_brightness(v: Option<f64>) -> f32 {
@@ -112,6 +131,8 @@ impl Studio {
             ground: settings::read(GROUND_KEY).unwrap_or_default(),
             key_azimuth,
             key_elevation,
+            printed: settings::read(PRINTED_KEY).unwrap_or(false),
+            layer_height: as_layer_height(settings::read(LAYER_HEIGHT_KEY)),
         }
     }
 
@@ -121,6 +142,8 @@ impl Studio {
         settings::write(GROUND_KEY, &self.ground);
         settings::write(AZIMUTH_KEY, &self.key_azimuth);
         settings::write(ELEVATION_KEY, &self.key_elevation);
+        settings::write(PRINTED_KEY, &self.printed);
+        settings::write(LAYER_HEIGHT_KEY, &self.layer_height);
     }
 
     pub fn key(&self) -> [f32; 3] {

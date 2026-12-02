@@ -106,6 +106,7 @@ fn the_uniforms_match_the_shader_field_for_field() {
         ("select_colour", offset_of!(Uniforms, select_colour)),
         ("glow", offset_of!(Uniforms, glow)),
         ("glow_view", offset_of!(Uniforms, glow_view)),
+        ("print", offset_of!(Uniforms, print)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     let rust: Vec<_> = rust.iter().map(|(n, o)| (n.to_string(), *o)).collect();

@@ -51,6 +51,8 @@ pub struct Look {
     pub body_colors: bool,
     /// The Render workspace's room light, cast shadows and floor, on solid lit bodies only.
     pub studio: Option<super::studio_look::StudioLook>,
+    /// The Printed look's layer height in millimetres on solid lit bodies, 0 while it is off.
+    pub printed: f32,
 }
 
 impl Default for Look {
@@ -62,6 +64,7 @@ impl Default for Look {
             zebra: false,
             body_colors: false,
             studio: None,
+            printed: 0.0,
         }
     }
 }
@@ -91,7 +94,20 @@ impl Look {
                 floor: d.studio.ground == super::studio::Ground::Shadow,
                 bloom: d.trace.bloom,
             });
-        Self { shading, faces, brightness: d.studio.brightness, zebra: d.zebra, body_colors: d.body_colors, studio }
+        let printed = if d.studio.printed && shading == Shading::Lit && faces == Faces::Solid && !d.zebra {
+            d.studio.layer_height
+        } else {
+            0.0
+        };
+        Self {
+            shading,
+            faces,
+            brightness: d.studio.brightness,
+            zebra: d.zebra,
+            body_colors: d.body_colors,
+            studio,
+            printed,
+        }
     }
 
     /// Whether the faces blend over what is behind them instead of hiding it.
@@ -124,6 +140,17 @@ impl Look {
     /// y 1 for zebra stripes, z 1 to colour each body.
     pub fn light(self) -> [f32; 4] {
         [self.brightness, f32::from(u8::from(self.zebra)), f32::from(u8::from(self.body_colors)), 0.0]
+    }
+}
+
+/// The width of one extruded line, which the top infill and bridged strands are drawn at.
+pub const PRINT_LINE_WIDTH: f32 = 0.42;
+
+impl Look {
+    /// The shader's `print`: x the layer height, 0 while the Printed look is off, y the height of the build plate
+    /// under the bodies, z the width of an extruded line.
+    pub fn print(self, plate: f32) -> [f32; 4] {
+        [self.printed, plate, PRINT_LINE_WIDTH, 0.0]
     }
 }
 
