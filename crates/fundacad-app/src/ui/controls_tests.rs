@@ -14,7 +14,8 @@ fn control_states_use_the_tokens() {
     assert_eq!((off.w, off.bg, off.edge), (Some(CHECK), t.check_off, t.text_mute));
     assert_eq!(check_look(&t, Status::ON).bg, t.accent);
     let seg = seg_look(&t, Status::REST);
-    assert_eq!((seg.min_w, seg.h, seg.fg), (Some(SEG_MIN_W), Some(PREF_CONTROL), t.text_dim));
+    assert_eq!((seg.min_w, seg.h, seg.fg), (Some(SEG_MIN_W), Some(PREF_CONTROL - 6.), t.text_dim));
+    assert_eq!((seg.radius, seg.squircle), (R_LG - SEG_INSET, true));
     let on = seg_look(&t, Status::ON);
     assert_eq!((on.bg, on.fg, on.weight), (t.accent_tint_2, t.accent_hot, W_600));
     assert_eq!(seg_look(&t, Status::HOVER).bg, t.raised);
@@ -32,7 +33,7 @@ fn a_segment_can_be_disabled() {
 fn larger_click_targets_grow_the_pref_controls() {
     let mut t = theme(NOIR_ID);
     t.hit_min = HIT_MIN_LARGE;
-    assert_eq!(seg_look(&t, Status::REST).h, Some(HIT_MIN_LARGE));
+    assert_eq!(seg_look(&t, Status::REST).h, Some(HIT_MIN_LARGE - 6.));
     assert_eq!(crate::ui::select::look(&t, true, Status::REST).h, Some(HIT_MIN_LARGE));
     let b =
         crate::ui::button::look(&t, crate::ui::button::Variant::Secondary, crate::ui::button::Size::Pref, Status::REST);
