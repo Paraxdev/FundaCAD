@@ -1,8 +1,9 @@
 //! Samples per second and time to a sample count, one JSON line per run. BENCH_PATH rq|sw, BENCH_SCENE small|many|big
-//! or a tests/common scene, BENCH_W, BENCH_H, BENCH_SPP, BENCH_BUDGET (software paths per dispatch). BENCH_RMSE=<target
-//! of 255> on a scene with a committed reference adds the samples and seconds until the picture reaches the target.
-//! BENCH_ORBIT=<frames> on small, many or big turns the camera a little before each `advance`, as an orbit does, and
-//! times the frames.
+//! or sss (a subsurface ball filling the frame, BENCH_SSS_ALBEDO and BENCH_SSS_SCALE) or a tests/common scene, BENCH_W,
+//! BENCH_H, BENCH_SPP, BENCH_BUDGET (software paths per dispatch). BENCH_RMSE=<target of 255> on a scene with a
+//! committed reference adds the samples and seconds until the picture reaches the target.
+//! BENCH_ORBIT=<frames> on small, many, big or sss turns the camera a little before each `advance`, as an orbit does,
+//! and times the frames, BENCH_MOVING=1 with the tracer's cheaper samples for a moving view.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -48,6 +49,7 @@ fn body(id: &str, key: &str, s: f32, t: [f32; 3], mat: PageMaterial) -> BodyDesc
 
 fn orbit(t: &mut Tracer, eye: [f32; 3], w: u32, h: u32, frames: u32) {
     let budget = std::time::Duration::from_millis(env("BENCH_BUDGET_MS", "12").parse().unwrap());
+    t.set_moving(std::env::var("BENCH_MOVING").is_ok_and(|v| v == "1"));
     let mut took = vec![];
     let mut samples = 0;
     for i in 0..frames {
@@ -107,6 +109,25 @@ fn main() {
                     bodies.push(body(&format!("b{i}"), "ball", 1.0, [x, y, 0.0], m));
                 }
                 (sphere(128, 62), [14.0, -20.0, 12.0])
+            }
+            "sss" => {
+                // The app's default subsurface radius on a part in mm, close enough to fill the frame.
+                let skin = PageMaterial {
+                    color: Some([env("BENCH_SSS_ALBEDO", "0.8").parse().unwrap(), 0.6, 0.5]),
+                    subsurface: Some(1.0),
+                    subsurface_radius: Some([1.0, 0.2, 0.1]),
+                    subsurface_scale: Some(env("BENCH_SSS_SCALE", "0.05").parse().unwrap()),
+                    ..Default::default()
+                };
+                bodies[0] = body(
+                    "floor",
+                    "floor",
+                    400.0,
+                    [0.0, 0.0, -31.0],
+                    PageMaterial { color: Some([0.7; 3]), ..Default::default() },
+                );
+                bodies.push(body("b", "ball", 30.0, [0.0; 3], skin));
+                (sphere(256, 128), [12.0, -40.0, 14.0])
             }
             "big" => {
                 bodies.push(body("b", "ball", 1.0, [0.0; 3], diffuse));

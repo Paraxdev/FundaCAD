@@ -294,6 +294,8 @@ pub struct Tracer {
     row0: u32,
     rows: u32,
     coarse_out: bool,
+    /// The view is moving, so samples take fewer bounces and subsurface steps.
+    moving: bool,
     /// The time of the last whole sample since the scene or the size changed. A cut sample says nothing, its top rows
     /// are often cheap sky.
     sample_cost: Option<Duration>,
@@ -494,6 +496,7 @@ impl Tracer {
             row0: 0,
             rows: 0,
             coarse_out: false,
+            moving: false,
             sample_cost: None,
             spent: Duration::ZERO,
             cap: 256,
@@ -595,6 +598,19 @@ impl Tracer {
     pub fn set_look(&mut self, l: Look) {
         if l != self.look {
             self.look = l;
+            self.reset_untimed();
+        }
+    }
+
+    pub fn moving(&self) -> bool {
+        self.moving
+    }
+
+    /// Cheaper samples while the view moves: fewer bounces and a shorter subsurface walk. A change restarts the
+    /// samples, so a still view never keeps the cheap ones.
+    pub fn set_moving(&mut self, on: bool) {
+        if on != self.moving {
+            self.moving = on;
             self.reset_untimed();
         }
     }

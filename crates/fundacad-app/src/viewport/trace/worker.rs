@@ -352,7 +352,12 @@ impl Loop {
         if self.tracer.is_none() && !self.open() {
             return;
         }
-        let poked = std::mem::take(&mut self.poked);
+        let moving = self.marked_at.is_some_and(|at| at.elapsed() < MOVING_FOR);
+        let t = self.tracer.as_mut().expect("opened above");
+        // The samples taken while moving are cheaper, so a view that came to rest traces again even when they settled.
+        let rested = t.moving() && !moving;
+        t.set_moving(moving);
+        let poked = std::mem::take(&mut self.poked) || rested;
         if !poked && self.traced_mark == self.mark {
             let t = self.tracer.as_mut().expect("opened above");
             if t.denoising() {
@@ -376,7 +381,6 @@ impl Loop {
         }
         let started = *self.trace_since.get_or_insert_with(Instant::now);
         let advancing = Instant::now();
-        let moving = self.marked_at.is_some_and(|at| at.elapsed() < MOVING_FOR);
         let budget = if moving { MOVING_BUDGET } else { TRACE_BUDGET };
         let out = catch_unwind(AssertUnwindSafe(|| t.advance(w, h, budget)));
         if let Some(p) = self.prof.as_mut() {
