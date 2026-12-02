@@ -2272,6 +2272,7 @@
   "render.mat.tint": "色味",
   "render.mat.tintDepth": "色味の深さ {mm} mm",
   "render.mat.transmission": "透過",
+  "render.mat.subsurface": "サブサーフェス",
   "render.mat.unassign": "{n, plural, =1 {モデルから外す} other {# 個をモデルから外す}}",
   "render.mat.unassignPicked": "モデルから外す",
   "render.mat.usedBodies": "{n, plural, =1 {1 ボディ} other {# ボディ}}",

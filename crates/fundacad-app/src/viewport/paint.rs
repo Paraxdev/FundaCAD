@@ -44,7 +44,7 @@ pub fn slot_paint(doc: Option<&Doc>, body: &str) -> Option<u32> {
 pub fn body_paint(doc: Option<&Doc>, body: &str) -> Option<u32> {
     slot_paint(doc, body).or_else(|| {
         let d = doc?;
-        material::finishes(d).get(body).map(|f| f.color)
+        material::finishes(d).get(body).map(|f| f.base_color)
     })
 }
 
@@ -52,7 +52,7 @@ pub fn body_paint(doc: Option<&Doc>, body: &str) -> Option<u32> {
 pub fn shown(doc: Option<&Doc>, worn: &HashMap<String, Finish>, body: &str) -> Option<Finish> {
     let finish = worn.get(body).copied();
     match slot_paint(doc, body) {
-        Some(color) => Some(Finish { color, ..finish.unwrap_or_else(|| Finish::plain(color)) }),
+        Some(color) => Some(Finish { base_color: color, ..finish.unwrap_or_else(|| Finish::plain(color)) }),
         None => finish,
     }
 }

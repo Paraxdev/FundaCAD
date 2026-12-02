@@ -44,8 +44,8 @@ struct Inst {
 }
 struct Mat {
   base: vec4f, emission: vec4f, pbr: vec4f, attenuation: vec4f, coat: vec4f, specular: vec4f, sheen: vec4f,
-  // iridescence, iridescence ior, thickness min, thickness max
-  film: vec4f,
+  // subsurface weight, then its radius per channel
+  sss: vec4f,
   // anisotropy, scatter distance, flakes, flake size
   finish: vec4f,
 }
@@ -70,6 +70,8 @@ const PI = 3.14159265;
 const SOLID = 1u;
 const VERTEX_COLORS = 2u;
 const NO_LIGHT = 4u;
+const THIN = 8u;
+const WALK_STEPS = 256u;
 const EST_NEE = 1u;
 const EST_BSDF = 2u;
 
@@ -197,6 +199,71 @@ fn sample_env() -> vec3f {
   return env_dir(vec2f((f32(col) + rnd()) / f32(w), (f32(row) + rnd()) / f32(h)));
 }
 fn vcol(i: u32) -> vec3f { return unpack4x8unorm(cols[i]).rgb; }
+struct Surf { p: vec3f, ng: vec3f, ns: vec3f, front: bool }
+// The hit's point and its geometric and shading normals, both turned to face against d.
+fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
+  let it = insts[h.inst];
+  let ib = it.base.y + h.prim * 3u;
+  let i0 = it.base.x + idx[ib]; let i1 = it.base.x + idx[ib + 1u]; let i2 = it.base.x + idx[ib + 2u];
+  let w0 = 1.0 - h.bary.x - h.bary.y;
+  let a = pos[i0].xyz;
+  let gl = cross(pos[i1].xyz - a, pos[i2].xyz - a);
+  let sl = w0 * nrm[i0].xyz + h.bary.x * nrm[i1].xyz + h.bary.y * nrm[i2].xyz;
+  var s: Surf;
+  s.p = o + d * h.t;
+  s.ng = normalize(gl.x * it.w2o0.xyz + gl.y * it.w2o1.xyz + gl.z * it.w2o2.xyz);
+  var ns = sl.x * it.w2o0.xyz + sl.y * it.w2o1.xyz + sl.z * it.w2o2.xyz;
+  s.ns = select(s.ng, normalize(ns), dot(ns, ns) > 1e-12);
+  s.front = dot(s.ng, d) < 0.0;
+  if (!s.front) { s.ng = -s.ng; s.ns = -s.ns; }
+  if (dot(s.ns, s.ng) < 0.0) { s.ns = s.ng; }
+  return s;
+}
+
+struct Walk { ok: bool, s: Surf, thr: vec3f }
+// The subsurface random walk (Chiang et al. 2016, as Cycles has it): isotropic scattering inside the mesh until the
+// path reaches its surface again, the distance drawn from one channel and weighted over all three.
+fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f) -> Walk {
+  var w: Walk;
+  w.ok = false;
+  w.thr = vec3f(1.0);
+  let a = clamp(albedo, vec3f(0.0), vec3f(0.999));
+  let alb = vec3f(1.0) - exp(a * (vec3f(-5.09406) + a * (vec3f(2.61188) - a * 4.31805)));
+  let sc = vec3f(1.9) - a + 3.5 * (a - 0.8) * (a - 0.8);
+  let st = 1.0 / max(radius * sc, vec3f(1e-6));
+  var o = o0;
+  var d = d0;
+  for (var k = 0u; k < WALK_STEPS; k++) {
+    let h = trace(o, d, 1e30, false);
+    if (!h.ok) { return w; }
+    let c = min(u32(rnd() * 3.0), 2u);
+    let sigma = dot(st, select(vec3f(0.0), vec3f(1.0), vec3u(c) == vec3u(0u, 1u, 2u)));
+    let t = -log(max(1.0 - rnd(), 1e-12)) / sigma;
+    if (t >= h.t) {
+      let tr = exp(-st * h.t);
+      w.thr *= tr / max(dot(tr, vec3f(1.0 / 3.0)), 1e-12);
+      w.s = surf(h, o, d);
+      w.s.ng = -w.s.ng;
+      w.s.ns = -w.s.ns;
+      w.ok = true;
+      return w;
+    }
+    let tr = exp(-st * t);
+    w.thr *= alb * st * tr / max(dot(st * tr, vec3f(1.0 / 3.0)), 1e-12);
+    o += d * t;
+    let z = 1.0 - 2.0 * rnd();
+    let ph = 2.0 * PI * rnd();
+    let r = sqrt(max(0.0, 1.0 - z * z));
+    d = vec3f(r * cos(ph), r * sin(ph), z);
+    if (k >= 16u) {
+      let q = clamp(max(w.thr.x, max(w.thr.y, w.thr.z)), 0.05, 0.98);
+      if (rnd() > q) { return w; }
+      w.thr /= q;
+    }
+  }
+  return w;
+}
+
 fn mis(a: f32, b: f32) -> f32 { return a * a / (a * a + b * b); }
 // A dispersed path carries one channel at three times its weight, so it is held to the
 // light it stands for, else green, the brightest by luminance, is clamped most and glass turns purple.
@@ -479,16 +546,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let ib = it.base.y + tri * 3u;
     let i0 = it.base.x + idx[ib]; let i1 = it.base.x + idx[ib + 1u]; let i2 = it.base.x + idx[ib + 2u];
     let w0 = 1.0 - h.bary.x - h.bary.y;
-    let a = pos[i0].xyz;
-    let gl = cross(pos[i1].xyz - a, pos[i2].xyz - a);
-    let sl = w0 * nrm[i0].xyz + h.bary.x * nrm[i1].xyz + h.bary.y * nrm[i2].xyz;
-    var ng = normalize(gl.x * it.w2o0.xyz + gl.y * it.w2o1.xyz + gl.z * it.w2o2.xyz);
-    var ns = sl.x * it.w2o0.xyz + sl.y * it.w2o1.xyz + sl.z * it.w2o2.xyz;
-    ns = select(ng, normalize(ns), dot(ns, ns) > 1e-12);
-    let front = dot(ng, d) < 0.0;
-    if (!front) { ng = -ng; ns = -ns; }
-    if (dot(ns, ng) < 0.0) { ns = ng; }
-    let p = o + d * h.t;
+    let sf = surf(h, o, d);
+    var ng = sf.ng;
+    var ns = sf.ns;
+    var p = sf.p;
+    let front = sf.front;
     let eps = 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));
     let m = tri_mat(it, tri);
     let flags = bitcast<u32>(m.emission.w);
@@ -517,8 +579,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       o = p + d * eps;
       continue;
     }
-    let v = -d;
-    let nv = max(dot(ns, v), 1e-4);
+    var v = -d;
+    var nv = max(dot(ns, v), 1e-4);
     let metal = m.pbr.x;
     let alpha = max(m.pbr.y * m.pbr.y, 1e-4);
     let trans = m.pbr.z * (1.0 - metal);
@@ -540,12 +602,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let half = (ior - 1.0) * 0.025 * m.coat.z;
         ior += (f32(channel) - 1.0) * half;
       }
-      let eta = select(ior, 1.0 / ior, front);
-      let hm = select(vndf(ns, v, alpha), ns, alpha < 1e-3);
+      let thin = (flags & THIN) != 0u;
+      let eta = select(select(ior, 1.0 / ior, front), 1.0 / ior, thin);
+      let rough = alpha >= 1e-3;
+      let hm = select(vndf(ns, v, alpha), ns, !rough);
       let ci = dot(v, hm);
       if (rnd() < fresnel(ci, eta)) {
         d = reflect(d, hm);
         o = p + ng * eps;
+      } else if (thin) {
+        // Both faces of the sheet at once: the reflected direction mirrored through it, so it is not bent.
+        let r = reflect(d, hm);
+        d = r - 2.0 * dot(r, ns) * ns;
+        o = p - ng * eps;
+        thr *= albedo;
       } else {
         d = refract(d, hm, eta);
         if (dot(d, d) < 1e-8) { d = reflect(-v, hm); o = p + ng * eps; }
@@ -554,12 +624,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           if (front) { thr *= albedo; }
         }
       }
+      if (rough) { thr *= g1(abs(dot(ns, d)), alpha); }
     } else {
       var s: Bsdf;
       s.f0 = mix(vec3f(0.04 * m.coat.w) * m.specular.rgb, albedo, metal);
       s.f90 = mix(m.coat.w, 1.0, metal);
       let fv = schlick(s.f0, s.f90, nv);
-      s.diffuse = albedo * (1.0 - metal) * (1.0 - fv);
+      let sss = m.sss.x * (1.0 - metal);
+      s.diffuse = albedo * (1.0 - metal) * (1.0 - fv) * (1.0 - m.sss.x);
       s.a = alpha;
       s.ps = mix(clamp(lum(fv), 0.05, 0.95), 1.0, metal);
       s.coat = m.coat.x;
@@ -567,6 +639,34 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       s.pc = m.coat.x * schlick(vec3f(0.04), 1.0, nv).x;
       s.base = 1.0 - s.pc;
       seen = false;
+      if (sss > 0.0) {
+        // Under the surface with the chance of the light the specular lets in, else the layers above it.
+        let p_sss = sss * (1.0 - lum(fv));
+        if (rnd() < p_sss) {
+          let r1 = rnd(); let r2 = 2.0 * PI * rnd();
+          let sr = sqrt(r1);
+          let into = onb(-ns, vec3f(sr * cos(r2), sr * sin(r2), sqrt(1.0 - r1)));
+          let w = walk(p - ng * eps, into, albedo, m.sss.yzw);
+          if (!w.ok) { break; }
+          thr *= w.thr * sss * (vec3f(1.0) - fv) / p_sss;
+          p = w.s.p;
+          ng = w.s.ng;
+          ns = w.s.ns;
+          v = ns;
+          nv = 1.0;
+          // It leaves through a white Lambertian surface, its colour already taken by the walk.
+          s.f0 = vec3f(0.0);
+          s.f90 = 0.0;
+          s.diffuse = vec3f(1.0);
+          s.ps = 0.0;
+          s.coat = 0.0;
+          s.pc = 0.0;
+          s.base = 1.0;
+        } else {
+          thr /= 1.0 - p_sss;
+          s.ps = mix(clamp(lum(fv) / max(lum(fv) + lum(s.diffuse), 1e-4), 0.05, 0.95), 1.0, metal);
+        }
+      }
       if ((u.n_lights.x > 0u || (env_on() && env_chance() > 0.0) || u.emit.y > 0u) && est != EST_BSDF) {
         let n = n_samples();
         for (var k = 0.0; k < n; k += 1.0) {

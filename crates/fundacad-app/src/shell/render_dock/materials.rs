@@ -150,7 +150,7 @@ impl Shell {
                     .border_color(if on { t.accent } else { t.line })
                     .bg(if on { t.accent_tint_2 } else { t.panel_2 })
                     .cursor_pointer()
-                    .child(ball(f.color, S_6))
+                    .child(ball(f.base_color, S_6))
                     .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(words))
                     .child(text(t, FS_MICRO).w_full().text_center().truncate().child(name))
                     .when(is_worn, |d| d.child(icon("check", S_2 + S_1, t.accent_hot)))
@@ -249,36 +249,34 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(S_2))
-            .child(ball(f.color, S_4))
-            .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.color)));
+            .child(ball(f.base_color, S_4))
+            .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
         let field_row = |field: Field, label: &str, slider_id: &'static str| {
             let vp = self.viewport.clone();
             let id = id.clone();
             let now = field.of(f);
+            let (lo, hi) = field.range();
             let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                let v = (frac * 100.).round() / 100.;
+                let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
                 if (v - now).abs() > 1e-4 {
                     set_field(&vp, id.clone(), field, v, cx);
                 }
             });
-            row(t, t_(label), slider(t, slider_id, now, Some(set)), Some(format!("{now:.2}")))
+            let frac = (now - lo) / (hi - lo);
+            row(t, t_(label), slider(t, slider_id, frac, Some(set)), Some(format!("{now:.2}")))
         };
-        let transmission = 1.0 - f.opacity;
         div()
             .flex()
             .flex_col()
             .child(head(t, material::name_of(m).to_string()))
             .child(row(t, t_("render.mat.colour"), colour, None))
-            .child(field_row(Field::Metalness, "render.mat.metalness", "rd-mat-metalness"))
+            .child(field_row(Field::Metallic, "render.mat.metalness", "rd-mat-metalness"))
             .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
-            .child(row(
-                t,
-                t_("render.mat.transmission"),
-                slider(t, "rd-mat-transmission", transmission, None),
-                Some(format!("{transmission:.2}")),
-            ))
-            .child(field_row(Field::Emissive, "render.mat.emission", "rd-mat-emission"))
-            .when(f.emissive > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
-            .child(field_row(Field::Clearcoat, "render.mat.clearcoat", "rd-mat-clearcoat"))
+            .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
+            .when(f.transmission_weight > 0.0, |d| d.child(field_row(Field::Ior, "render.mat.iorLabel", "rd-mat-ior")))
+            .child(field_row(Field::Subsurface, "render.mat.subsurface", "rd-mat-subsurface"))
+            .child(field_row(Field::Emission, "render.mat.emission", "rd-mat-emission"))
+            .when(f.emission_strength > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
+            .child(field_row(Field::Coat, "render.mat.clearcoat", "rd-mat-clearcoat"))
     }
 }

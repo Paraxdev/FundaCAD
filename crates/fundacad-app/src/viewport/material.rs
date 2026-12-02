@@ -25,28 +25,58 @@ pub const MAX_EMISSIVE_INTENSITY: f32 = 4.0;
 pub const METALNESS: f32 = 0.1;
 pub const ROUGHNESS: f32 = 0.55;
 
+/// The Principled BSDF a body wears, its fields named after Blender's sockets so a node graph can feed them by name.
+/// The document keeps FundaCAD 1's keys for the fields it had (see [`Field::key`]), the newer ones are the sockets in
+/// camelCase.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finish {
-    /// sRGB.
-    pub color: u32,
-    pub metalness: f32,
+    /// sRGB, also the Emission Color.
+    pub base_color: u32,
+    pub metallic: f32,
+    /// Shared by the specular and transmission lobes, as in Blender 4.
     pub roughness: f32,
-    pub opacity: f32,
-    pub emissive: f32,
-    pub clearcoat: f32,
+    pub ior: f32,
+    pub transmission_weight: f32,
+    /// What light inside a transmissive solid is tinted to after `absorption_distance`, sRGB. 0 distance absorbs none.
+    pub absorption_color: u32,
+    pub absorption_distance: f32,
+    pub thin_walled: bool,
+    pub subsurface_weight: f32,
+    /// Per channel, times `subsurface_scale`, in model units.
+    pub subsurface_radius: [f32; 3],
+    pub subsurface_scale: f32,
+    pub coat_weight: f32,
+    pub coat_roughness: f32,
+    /// Times the base colour, 0 to [`MAX_EMISSIVE_INTENSITY`].
+    pub emission_strength: f32,
+    pub alpha: f32,
     pub casts_light: bool,
 }
+
+pub const IOR: f32 = 1.5;
+/// Blender's Principled default radius.
+pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
+pub const SUBSURFACE_SCALE: f32 = 0.05;
 
 impl Finish {
     /// materials.ts FINISH in `color`, what a body painted without a material wears.
     pub fn plain(color: u32) -> Self {
         Finish {
-            color,
-            metalness: METALNESS,
+            base_color: color,
+            metallic: METALNESS,
             roughness: ROUGHNESS,
-            opacity: 1.0,
-            emissive: 0.0,
-            clearcoat: 0.0,
+            ior: IOR,
+            transmission_weight: 0.0,
+            absorption_color: 0xffffff,
+            absorption_distance: 0.0,
+            thin_walled: false,
+            subsurface_weight: 0.0,
+            subsurface_radius: SUBSURFACE_RADIUS,
+            subsurface_scale: SUBSURFACE_SCALE,
+            coat_weight: 0.0,
+            coat_roughness: 0.0,
+            emission_strength: 0.0,
+            alpha: 1.0,
             casts_light: true,
         }
     }
@@ -55,39 +85,79 @@ impl Finish {
 /// The fields the Material tab edits, with their default and range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
-    Metalness,
+    Metallic,
     Roughness,
-    Emissive,
-    Clearcoat,
+    Transmission,
+    Ior,
+    Subsurface,
+    Emission,
+    Coat,
 }
 
 impl Field {
     #[cfg(test)]
-    pub const ALL: [Field; 4] = [Field::Metalness, Field::Roughness, Field::Emissive, Field::Clearcoat];
+    pub const ALL: [Field; 7] = [
+        Field::Metallic,
+        Field::Roughness,
+        Field::Transmission,
+        Field::Ior,
+        Field::Subsurface,
+        Field::Emission,
+        Field::Coat,
+    ];
 
+    /// The document key.
     pub fn key(self) -> &'static str {
         match self {
-            Field::Metalness => "metalness",
+            Field::Metallic => "metalness",
             Field::Roughness => "roughness",
-            Field::Emissive => "emissive",
-            Field::Clearcoat => "clearcoat",
+            Field::Transmission => "transmissionWeight",
+            Field::Ior => "ior",
+            Field::Subsurface => "subsurfaceWeight",
+            Field::Emission => "emissive",
+            Field::Coat => "clearcoat",
+        }
+    }
+
+    /// The Principled BSDF socket it feeds.
+    pub fn socket(self) -> &'static str {
+        match self {
+            Field::Metallic => "Metallic",
+            Field::Roughness => "Roughness",
+            Field::Transmission => "Transmission Weight",
+            Field::Ior => "IOR",
+            Field::Subsurface => "Subsurface Weight",
+            Field::Emission => "Emission Strength",
+            Field::Coat => "Coat Weight",
         }
     }
 
     pub fn default(self) -> f32 {
         match self {
-            Field::Metalness => METALNESS,
+            Field::Metallic => METALNESS,
             Field::Roughness => ROUGHNESS,
-            Field::Emissive | Field::Clearcoat => 0.0,
+            Field::Ior => IOR,
+            Field::Transmission | Field::Subsurface | Field::Emission | Field::Coat => 0.0,
+        }
+    }
+
+    /// What the document holds, the Emission slider's 0 to 1 included.
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Field::Ior => (1.0, 2.5),
+            _ => (0.0, 1.0),
         }
     }
 
     pub fn of(self, f: &Finish) -> f32 {
         match self {
-            Field::Metalness => f.metalness,
+            Field::Metallic => f.metallic,
             Field::Roughness => f.roughness,
-            Field::Emissive => f.emissive,
-            Field::Clearcoat => f.clearcoat,
+            Field::Transmission => f.transmission_weight,
+            Field::Ior => f.ior,
+            Field::Subsurface => f.subsurface_weight,
+            Field::Emission => f.emission_strength / MAX_EMISSIVE_INTENSITY,
+            Field::Coat => f.coat_weight,
         }
     }
 }
@@ -110,7 +180,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 19] = [
+pub const STARTER: [Preset; 22] = [
     p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -124,23 +194,61 @@ pub const STARTER: [Preset; 19] = [
     p("m-plastic-black", "Plastic, black", "#232323", &[("metalness", 0.02), ("roughness", 0.5)]),
     p("m-rubber", "Rubber", "#1d1f22", &[("metalness", 0.0), ("roughness", 0.95)]),
     p("m-wood", "Wood", "#9a6b3f", &[("metalness", 0.0), ("roughness", 0.8)]),
-    p("m-glass", "Glass", "#cfe4ee", &[("metalness", 0.0), ("roughness", 0.05), ("opacity", 0.25)]),
-    p("m-glass-frosted", "Glass, frosted", "#e6eef2", &[("metalness", 0.0), ("roughness", 0.5), ("opacity", 0.3)]),
+    Preset {
+        id: "m-glass",
+        name: "Glass, clear",
+        color: "#ffffff",
+        fields: &[("metalness", 0.0), ("roughness", 0.0), ("transmissionWeight", 1.0)],
+        extra: &[],
+    },
+    Preset {
+        id: "m-glass-frosted",
+        name: "Glass, frosted",
+        color: "#f4f7f9",
+        fields: &[("metalness", 0.0), ("roughness", 0.3), ("transmissionWeight", 1.0)],
+        extra: &[],
+    },
     Preset {
         id: "m-glass-tinted",
         name: "Glass, tinted",
-        color: "#d8efe6",
-        fields: &[("metalness", 0.0), ("roughness", 0.05), ("opacity", 0.2)],
+        color: "#ffffff",
+        fields: &[("metalness", 0.0), ("roughness", 0.02), ("transmissionWeight", 1.0)],
         extra: &[("attenuationColor", "#2a8f6a"), ("attenuationDistance", "20")],
     },
     p(
         "m-diamond",
         "Diamond",
-        "#f4f8fb",
-        &[("metalness", 0.0), ("roughness", 0.0), ("opacity", 0.1), ("ior", 2.42), ("dispersion", 5.0)],
+        "#ffffff",
+        &[("metalness", 0.0), ("roughness", 0.0), ("transmissionWeight", 1.0), ("ior", 2.42), ("dispersion", 5.0)],
     ),
-    p("m-acrylic", "Acrylic, clear", "#dfeaf0", &[("metalness", 0.0), ("roughness", 0.15), ("opacity", 0.45)]),
+    p(
+        "m-acrylic",
+        "Acrylic, clear",
+        "#fbfdfe",
+        &[("metalness", 0.0), ("roughness", 0.04), ("transmissionWeight", 1.0), ("ior", 1.49)],
+    ),
     p("m-emitter", "Indicator, lit", "#42e07a", &[("metalness", 0.0), ("roughness", 0.4), ("emissive", 0.8)]),
+    Preset {
+        id: "m-wax",
+        name: "Wax",
+        color: "#f1e4c6",
+        fields: &[("metalness", 0.0), ("roughness", 0.4), ("subsurfaceWeight", 1.0)],
+        extra: &[("subsurfaceRadius", "[1, 0.7, 0.4]"), ("subsurfaceScale", "1.5")],
+    },
+    Preset {
+        id: "m-soft-plastic",
+        name: "Soft plastic, skin",
+        color: "#e9b8a0",
+        fields: &[("metalness", 0.0), ("roughness", 0.5), ("subsurfaceWeight", 1.0)],
+        extra: &[("subsurfaceRadius", "[1, 0.35, 0.2]"), ("subsurfaceScale", "1.2")],
+    },
+    Preset {
+        id: "m-jade",
+        name: "Jade",
+        color: "#6fb58a",
+        fields: &[("metalness", 0.0), ("roughness", 0.12), ("subsurfaceWeight", 1.0)],
+        extra: &[("subsurfaceRadius", "[0.45, 1, 0.6]"), ("subsurfaceScale", "2")],
+    },
 ];
 
 fn number(v: f64) -> Value {
@@ -161,7 +269,11 @@ impl Preset {
             m.insert((*k).into(), number(*v));
         }
         for (k, v) in self.extra {
-            let v = v.parse::<f64>().map_or_else(|_| json!(v), number);
+            let v = match serde_json::from_str::<Value>(v) {
+                Ok(Value::Number(n)) => n.as_f64().map_or_else(|| json!(v), number),
+                Ok(a @ Value::Array(_)) => a,
+                _ => json!(v),
+            };
             m.insert((*k).into(), v);
         }
         Value::Object(m)
@@ -191,27 +303,70 @@ pub fn as_hex(raw: &Value) -> Option<u32> {
 }
 
 fn unit(m: &Map<String, Value>, key: &str, default: f32) -> f32 {
-    m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(default, |v| (v as f32).clamp(0.0, 1.0))
+    ranged(m, key, default, (0.0, 1.0))
 }
+
+fn ranged(m: &Map<String, Value>, key: &str, default: f32, (lo, hi): (f32, f32)) -> f32 {
+    m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(default, |v| (v as f32).clamp(lo, hi))
+}
+
+fn radius(m: &Map<String, Value>) -> [f32; 3] {
+    let Some(r) = m.get("subsurfaceRadius").and_then(Value::as_array).filter(|r| r.len() == 3) else {
+        return SUBSURFACE_RADIUS;
+    };
+    let mut out = SUBSURFACE_RADIUS;
+    for (o, v) in out.iter_mut().zip(r) {
+        if let Some(v) = v.as_f64().filter(|v| v.is_finite() && *v > 0.0) {
+            *o = v as f32;
+        }
+    }
+    out
+}
+
+/// The starter glasses FundaCAD 1 drew see through with `opacity`, which a document may still hold. Without a
+/// `transmissionWeight` they read as the glass they stand for.
+const LEGACY_GLASS: [&str; 5] = ["m-glass", "m-glass-frosted", "m-glass-tinted", "m-diamond", "m-acrylic"];
 
 /// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
 pub fn finish_of(m: &Value) -> Option<Finish> {
+    let id = id_of(m);
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
+    let mut alpha = unit(m, "opacity", 1.0);
+    let mut transmission = unit(m, Field::Transmission.key(), 0.0);
+    let legacy_glass = id.is_some_and(|id| LEGACY_GLASS.contains(&id)) && !m.contains_key(Field::Transmission.key());
+    if legacy_glass && alpha < 1.0 {
+        transmission = 1.0;
+        alpha = 1.0;
+    }
     Some(Finish {
-        color,
-        metalness: unit(m, "metalness", METALNESS),
-        roughness: unit(m, "roughness", ROUGHNESS),
-        opacity: unit(m, "opacity", 1.0),
-        emissive: unit(m, "emissive", 0.0),
-        clearcoat: unit(m, "clearcoat", 0.0),
+        base_color: color,
+        metallic: unit(m, Field::Metallic.key(), METALNESS),
+        roughness: unit(m, Field::Roughness.key(), ROUGHNESS),
+        ior: ranged(m, Field::Ior.key(), IOR, Field::Ior.range()),
+        transmission_weight: transmission,
+        absorption_color: m.get("attenuationColor").and_then(as_hex).unwrap_or(0xffffff),
+        absorption_distance: ranged(m, "attenuationDistance", 0.0, (0.0, f32::MAX)),
+        thin_walled: m.get("thinWalled").and_then(Value::as_bool).unwrap_or(false),
+        subsurface_weight: unit(m, Field::Subsurface.key(), 0.0),
+        subsurface_radius: radius(m),
+        subsurface_scale: ranged(m, "subsurfaceScale", SUBSURFACE_SCALE, (0.0, f32::MAX)),
+        coat_weight: unit(m, Field::Coat.key(), 0.0),
+        coat_roughness: unit(m, "clearcoatRoughness", 0.0),
+        emission_strength: unit(m, Field::Emission.key(), 0.0) * MAX_EMISSIVE_INTENSITY,
+        alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
     })
 }
 
 /// materials.ts isShiny over the fields drawn here, what lets the path tracer's bloom run below its threshold.
 pub fn is_shiny(f: &Finish) -> bool {
-    f.emissive > 0.0 || f.metalness >= 0.5 || f.roughness < 0.3 || f.clearcoat > 0.0 || f.opacity < 1.0
+    f.emission_strength > 0.0
+        || f.metallic >= 0.5
+        || f.roughness < 0.3
+        || f.coat_weight > 0.0
+        || f.alpha < 1.0
+        || f.transmission_weight > 0.0
 }
 
 pub fn id_of(m: &Value) -> Option<&str> {
@@ -291,7 +446,8 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     let lib = library_mut(doc);
     let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
     let m = m.ok_or("the material is gone")?;
-    let v = (f64::from(value.clamp(0.0, 1.0)) * 100.0).round() / 100.0;
+    let (lo, hi) = field.range();
+    let v = (f64::from(value.clamp(lo, hi)) * 100.0).round() / 100.0;
     if (v - f64::from(field.default())).abs() < 1e-6 {
         m.remove(field.key());
     } else {
@@ -301,20 +457,29 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     Ok(())
 }
 
-/// The body uniform's two material rows: linear colour with w 1 when it wears one, then metalness, roughness,
-/// emission already times [`MAX_EMISSIVE_INTENSITY`] and clearcoat. Zero rows draw the plain body.
-pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 2] {
+/// The body uniform's three material rows: linear colour with w 1 when it wears one, then metallic, roughness,
+/// emission strength and coat, then transmission, IOR, subsurface and alpha. Zero rows draw the plain body.
+pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 3] {
     match f {
-        None => [[0.0; 4]; 2],
+        None => [[0.0; 4]; 3],
         Some(f) => {
-            let [r, g, b, _] = look::linear(f.color, 1.0);
-            [[r, g, b, 1.0], [f.metalness, f.roughness, f.emissive * MAX_EMISSIVE_INTENSITY, f.clearcoat]]
+            let [r, g, b, _] = look::linear(f.base_color, 1.0);
+            [
+                [r, g, b, 1.0],
+                [f.metallic, f.roughness, f.emission_strength, f.coat_weight],
+                [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
+            ]
         }
     }
 }
 
+/// Drawn after the opaque bodies, blended over them.
+pub fn see_through(rows: &[[f32; 4]; 3]) -> bool {
+    rows[0][3] > 0.5 && (rows[2][0] > 0.0 || rows[2][3] < 1.0)
+}
+
 /// GlowMask's rule: only a face with Emission blooms in the realtime view.
-pub fn glows(rows: &[[f32; 4]; 2]) -> bool {
+pub fn glows(rows: &[[f32; 4]; 3]) -> bool {
     rows[0][3] > 0.5 && rows[1][2] > 0.0
 }
 
@@ -367,11 +532,11 @@ pub fn finish_label(f: &Finish) -> (&'static str, Option<&'static str>) {
     } else {
         "matte"
     };
-    let kind = if f.emissive > 0.0 {
+    let kind = if f.emission_strength > 0.0 {
         Some("lit")
-    } else if f.opacity < 1.0 {
+    } else if f.alpha < 1.0 || f.transmission_weight > 0.0 {
         Some("transparent")
-    } else if f.metalness >= 0.5 {
+    } else if f.metallic >= 0.5 {
         Some("metallic")
     } else {
         None

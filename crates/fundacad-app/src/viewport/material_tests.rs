@@ -8,7 +8,7 @@ fn doc() -> Doc {
 #[test]
 fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     let ids: Vec<_> = STARTER.iter().map(|p| p.id).collect();
-    assert_eq!(ids.len(), 19);
+    assert_eq!(ids.len(), 22);
     assert_eq!((ids[0], ids[7], ids[18]), ("m-aluminium", "m-carpaint", "m-emitter"));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
@@ -18,8 +18,8 @@ fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     );
     assert_eq!(
         STARTER[15].to_json(),
-        json!({"id": "m-glass-tinted", "name": "Glass, tinted", "color": "#d8efe6", "metalness": 0, "roughness": 0.05,
-            "opacity": 0.2, "attenuationColor": "#2a8f6a", "attenuationDistance": 20})
+        json!({"id": "m-glass-tinted", "name": "Glass, tinted", "color": "#ffffff", "metalness": 0, "roughness": 0.02,
+            "transmissionWeight": 1, "attenuationColor": "#2a8f6a", "attenuationDistance": 20})
     );
     for p in &STARTER {
         let f = finish_of(&p.to_json()).expect(p.id);
@@ -31,7 +31,7 @@ fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
         assert!(f.casts_light);
     }
     let lit = finish_of(&STARTER[18].to_json()).unwrap();
-    assert_eq!((lit.color, lit.emissive), (0x42e07a, 0.8));
+    assert_eq!((lit.base_color, lit.emission_strength), (0x42e07a, 0.8 * MAX_EMISSIVE_INTENSITY));
 }
 
 #[test]
@@ -42,16 +42,16 @@ fn colours_read_as_a_hand_typed_library_has_them() {
     assert_eq!(as_hex(&json!("#gggggg")), None);
     assert!(finish_of(&json!({"id": "x", "name": "x"})).is_none(), "no colour, no finish");
     let f = finish_of(&json!({"id": "x", "colour": "#fff", "roughness": 7})).unwrap();
-    assert_eq!((f.color, f.roughness, f.metalness), (0xffffff, 1.0, METALNESS));
+    assert_eq!((f.base_color, f.roughness, f.metallic), (0xffffff, 1.0, METALNESS));
 }
 
 #[test]
 fn assigning_writes_the_library_and_clearing_takes_it_back_out() {
     let mut d = doc();
-    assert_eq!(library(Some(&d)).len(), 19);
+    assert_eq!(library(Some(&d)).len(), STARTER.len());
     assign(&mut d, &["b1".into(), "b2".into()], Some("m-gold"));
     assert_eq!(d[ASSIGN_KEY], json!({"b1": "m-gold", "b2": "m-gold"}));
-    assert_eq!(d[LIBRARY_KEY].as_array().unwrap().len(), 19);
+    assert_eq!(d[LIBRARY_KEY].as_array().unwrap().len(), STARTER.len());
     assert_eq!(body_material(&d, "b1").as_deref(), Some("m-gold"));
     assign(&mut d, &["b1".into()], Some("m-nothing"));
     assert!(body_material(&d, "b1").is_none(), "a missing material takes it off");
@@ -62,22 +62,22 @@ fn assigning_writes_the_library_and_clearing_takes_it_back_out() {
 #[test]
 fn an_edited_library_stays_with_nothing_wearing_it() {
     let mut d = doc();
-    set_field(&mut d, "m-steel", Field::Emissive, 0.5).unwrap();
+    set_field(&mut d, "m-steel", Field::Emission, 0.5).unwrap();
     let steel = library(Some(&d)).into_iter().find(|m| id_of(m) == Some("m-steel")).unwrap();
     assert_eq!(steel["emissive"], json!(0.5));
-    set_field(&mut d, "m-steel", Field::Emissive, 0.0).unwrap();
+    set_field(&mut d, "m-steel", Field::Emission, 0.0).unwrap();
     assert!(d.get(LIBRARY_KEY).is_none(), "back to the starter set");
     set_field(&mut d, "m-steel", Field::Roughness, ROUGHNESS).unwrap();
     let steel = library(Some(&d)).into_iter().find(|m| id_of(m) == Some("m-steel")).unwrap();
     assert!(steel.get("roughness").is_none(), "a default is left out");
-    assert!(set_field(&mut d, "m-gone", Field::Metalness, 0.3).is_err());
+    assert!(set_field(&mut d, "m-gone", Field::Metallic, 0.3).is_err());
 }
 
 #[test]
 fn unknown_fields_ride_through_an_edit() {
     let mut d = doc();
     d.insert(LIBRARY_KEY.into(), json!([{"id": "m-a", "name": "A", "color": "#102030", "surface": {"kind": "noise"}}]));
-    set_field(&mut d, "m-a", Field::Metalness, 0.7).unwrap();
+    set_field(&mut d, "m-a", Field::Metallic, 0.7).unwrap();
     assert_eq!(d[LIBRARY_KEY][0]["surface"], json!({"kind": "noise"}));
     assert_eq!(d[LIBRARY_KEY][0]["metalness"], json!(0.7));
 }
@@ -89,7 +89,7 @@ fn materials_round_trip_through_save_and_open() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut d = doc();
     assign(&mut d, &["b1".into()], Some("m-emitter"));
-    set_field(&mut d, "m-emitter", Field::Emissive, 1.0).unwrap();
+    set_field(&mut d, "m-emitter", Field::Emission, 1.0).unwrap();
     for name in ["part.funda", "part.fundab"] {
         let path = dir.join(name);
         crate::files::write(&path, &d, None).unwrap();
@@ -97,7 +97,7 @@ fn materials_round_trip_through_save_and_open() {
         let back: Doc = serde_json::from_str(&text).unwrap();
         assert_eq!(back[LIBRARY_KEY], d[LIBRARY_KEY], "{name}");
         assert_eq!(back[ASSIGN_KEY], json!({"b1": "m-emitter"}), "{name}");
-        assert_eq!(finishes(&back)["b1"].emissive, 1.0);
+        assert_eq!(finishes(&back)["b1"].emission_strength, MAX_EMISSIVE_INTENSITY);
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -110,7 +110,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
     });
     let f = finishes(d.as_object().unwrap());
     assert_eq!(f.len(), 1);
-    assert_eq!((f["b1"].metalness, f["b1"].emissive, f["b1"].casts_light), (1.0, 0.25, false));
+    assert_eq!((f["b1"].metallic, f["b1"].emission_strength, f["b1"].casts_light), (1.0, 1.0, false));
     let rows = per_body(d.as_object(), ["b2", "b1"].into_iter());
     assert_eq!(rows[0], None);
     assert_eq!(rows[1], Some(f["b1"]));
@@ -119,7 +119,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
 #[test]
 fn only_an_emissive_material_glows() {
     let plain = gpu(None);
-    assert_eq!(plain, [[0.0; 4]; 2]);
+    assert_eq!(plain, [[0.0; 4]; 3]);
     assert!(!glows(&plain));
     let chrome = finish_of(&STARTER[5].to_json()).unwrap();
     assert!(!glows(&gpu(Some(&chrome))), "a mirror reaches a glow's brightness but is not one");
@@ -164,4 +164,66 @@ fn material_edits_are_render_only_so_the_engine_is_not_asked_to_rebuild() {
     assert!(fundacad_client::builds_same(&before, &d));
     d.insert("features".into(), json!([{"id": "f1", "type": "box"}]));
     assert!(!fundacad_client::builds_same(&before, &d));
+}
+
+fn starter(id: &str) -> Finish {
+    finish_of(&STARTER.iter().find(|p| p.id == id).unwrap().to_json()).unwrap()
+}
+
+#[test]
+fn the_glass_presets_transmit_instead_of_fading() {
+    for id in ["m-glass", "m-glass-frosted", "m-glass-tinted", "m-diamond", "m-acrylic"] {
+        let f = starter(id);
+        assert_eq!((f.transmission_weight, f.alpha), (1.0, 1.0), "{id}");
+        assert!(see_through(&gpu(Some(&f))), "{id}");
+    }
+    assert!(starter("m-glass-frosted").roughness > starter("m-glass").roughness);
+    assert_eq!(starter("m-acrylic").ior, 1.49);
+    assert_eq!(starter("m-diamond").ior, 2.42);
+    let tinted = starter("m-glass-tinted");
+    assert_eq!((tinted.absorption_color, tinted.absorption_distance), (0x2a8f6a, 20.0));
+    assert!(!see_through(&gpu(Some(&starter("m-steel")))));
+}
+
+#[test]
+fn the_subsurface_presets_carry_their_radius() {
+    for id in ["m-wax", "m-soft-plastic", "m-jade"] {
+        let f = starter(id);
+        assert_eq!((f.subsurface_weight, f.transmission_weight), (1.0, 0.0), "{id}");
+        assert!(f.subsurface_scale > 0.0);
+    }
+    let jade = starter("m-jade");
+    assert_eq!((jade.subsurface_radius, jade.subsurface_scale), ([0.45, 1.0, 0.6], 2.0));
+    assert_eq!(STARTER.iter().find(|p| p.id == "m-wax").unwrap().to_json()["subsurfaceRadius"], json!([1, 0.7, 0.4]));
+}
+
+#[test]
+fn an_old_document_keeps_its_glass_and_its_defaults() {
+    let old = json!({"id": "m-acrylic", "name": "Acrylic, clear", "color": "#dfeaf0", "metalness": 0, "roughness": 0.15,
+        "opacity": 0.45});
+    let f = finish_of(&old).unwrap();
+    assert_eq!((f.transmission_weight, f.alpha, f.ior), (1.0, 1.0, IOR));
+    assert_eq!((f.subsurface_weight, f.subsurface_radius, f.coat_weight), (0.0, SUBSURFACE_RADIUS, 0.0));
+    let ghost = finish_of(&json!({"id": "m-mine", "color": "#dfeaf0", "opacity": 0.45})).unwrap();
+    assert_eq!((ghost.transmission_weight, ghost.alpha), (0.0, 0.45), "a material of the user's own keeps its alpha");
+    let chosen =
+        finish_of(&json!({"id": "m-glass", "color": "#fff", "opacity": 0.5, "transmissionWeight": 0})).unwrap();
+    assert_eq!((chosen.transmission_weight, chosen.alpha), (0.0, 0.5), "an explicit weight wins");
+    let bad = finish_of(&json!({"id": "x", "color": "#fff", "ior": 9, "subsurfaceRadius": [1, "a", -2]})).unwrap();
+    assert_eq!((bad.ior, bad.subsurface_radius), (2.5, [1.0, 0.2, 0.1]));
+}
+
+#[test]
+fn the_ior_slider_writes_its_own_range_and_fields_name_their_sockets() {
+    let mut d = doc();
+    set_field(&mut d, "m-glass", Field::Ior, 1.33).unwrap();
+    assert_eq!(starter_in(&d, "m-glass")["ior"], json!(1.33));
+    set_field(&mut d, "m-glass", Field::Transmission, 0.5).unwrap();
+    assert_eq!(starter_in(&d, "m-glass")["transmissionWeight"], json!(0.5));
+    let sockets: Vec<_> = Field::ALL.iter().map(|f| f.socket()).collect();
+    assert!(sockets.contains(&"Transmission Weight") && sockets.contains(&"Subsurface Weight"));
+}
+
+fn starter_in(d: &Doc, id: &str) -> Value {
+    library(Some(d)).into_iter().find(|m| id_of(m) == Some(id)).unwrap()
 }

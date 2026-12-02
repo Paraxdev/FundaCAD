@@ -31,6 +31,8 @@ struct Body {
   glow: vec4<f32>,
   paint: vec4<f32>,
   finish: vec4<f32>,
+  // transmission, ior, subsurface, alpha
+  optics: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
