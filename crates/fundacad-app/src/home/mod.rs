@@ -912,7 +912,7 @@ fn card(t: &Theme, id: impl Into<ElementId>) -> Transition<Stateful<Div>> {
         .pb(px(S_3))
         .gap(px(S_0))
         .overflow_hidden()
-        .rounded(px(FLOAT_RADIUS))
+        .rounded(px(R_LG))
         .squircle()
         .shadow(t.float_shadow.clone())
         .cursor_pointer();
@@ -926,8 +926,8 @@ fn picture(t: &Theme, glyph: &str) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded_tl(px(FLOAT_RADIUS))
-        .rounded_tr(px(FLOAT_RADIUS))
+        .rounded_tl(px(R_LG))
+        .rounded_tr(px(R_LG))
         .squircle()
         .bg(t.panel_2)
         .child(icon(glyph, 36., t.text_dim))
@@ -936,7 +936,7 @@ fn picture(t: &Theme, glyph: &str) -> Div {
 /// A document's picture, or FundaCAD 1's placeholder: the body glyph on the 3D view's colour the picture is drawn over.
 fn doc_picture(t: &Theme, pic: Option<Arc<Image>>) -> Div {
     let d = div().h(px(CARD_W * 5. / 8.)).mb(px(S_2)).flex().items_center().justify_center().bg(t.viewport_bg);
-    let d = d.rounded_tl(px(FLOAT_RADIUS)).rounded_tr(px(FLOAT_RADIUS)).squircle().overflow_hidden();
+    let d = d.rounded_tl(px(R_LG)).rounded_tr(px(R_LG)).squircle().overflow_hidden();
     match pic {
         Some(pic) => d.child(img(pic).size_full().object_fit(ObjectFit::Cover)),
         None => d.child(icon("body", 36., t.text_dim)),
