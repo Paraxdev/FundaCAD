@@ -14,10 +14,14 @@ use crate::theme::{ActiveTheme, Rgb, Theme};
 /// Chrome's range input: a 4px track under a 16px thumb.
 pub const SLIDER_TRACK: f32 = 4.;
 pub const SLIDER_THUMB: f32 = 16.;
-/// Chrome's checkbox, 13px with a 2px corner.
+/// Chrome's checkbox size, 13px.
 pub const CHECK: f32 = 13.;
+/// Note: a radius near half the box makes the shader draw a circle, so the corner stays small.
+pub const CHECK_R: f32 = 3.;
 /// `.pref-seg > button { min-width: 40px }`.
 pub const SEG_MIN_W: f32 = 40.;
+/// `.ui-segmented-bar`, `padding: 2px; gap: 2px`, the choices sit in one sunken well.
+pub const SEG_INSET: f32 = 2.;
 
 /// The filled track, the empty track, and the thumb.
 pub fn slider_look(t: &Theme, s: Status) -> (Rgb, Rgb, Look) {
@@ -76,7 +80,8 @@ pub fn check_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.w = Some(CHECK);
     l.h = Some(CHECK);
-    l.radius = R_XS;
+    l.radius = CHECK_R;
+    l.squircle = true;
     l.edge_w = BORDER;
     l.bg = lerp(t.check_off, lerp(t.accent, t.accent_hot, s.hot()), s.on);
     l.edge = lerp(lerp(t.text_mute, t.text_dim, s.hot()), l.bg, s.on);
@@ -127,7 +132,9 @@ impl RenderOnce for Checkbox {
 pub fn seg_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.min_w = Some(SEG_MIN_W);
-    l.h = Some(t.hit(PREF_CONTROL));
+    l.h = Some(t.hit(PREF_CONTROL) - 2. * (SEG_INSET + BORDER));
+    l.radius = R_LG - SEG_INSET;
+    l.squircle = true;
     l.pad = Pad::yx(0., S_3);
     l.text = FS_13;
     l.bg = lerp(lerp(Rgb::TRANSPARENT, t.raised, s.hot()), t.accent_tint_2, s.on);
@@ -198,7 +205,6 @@ impl RenderOnce for Segmented {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
         let Segmented { id, options, value, forced, off, pick } = self;
-        let n = options.len();
         let segs = options.into_iter().zip(forced).zip(off).enumerate().map(|(i, (((v, label), f), off))| {
             let mut ctl = Ctl::new(child_id(&id, i));
             ctl.status = ctl.status.with_on(v == value);
@@ -208,7 +214,6 @@ impl RenderOnce for Segmented {
                 ctl.click = Some(Rc::new(move |_: &ClickEvent, w: &mut Window, cx: &mut App| p(&v, w, cx)));
             }
             let el = ctl.root().flex().items_center().justify_center();
-            let el = if i + 1 < n { el.border_r(px(BORDER)).border_color(t.line) } else { el };
             let t = t.clone();
             stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
                 seg_look(&t, s).apply(d).child(label.clone())
@@ -217,11 +222,13 @@ impl RenderOnce for Segmented {
         div()
             .flex()
             .flex_none()
-            .overflow_hidden()
+            .gap(px(SEG_INSET))
+            .p(px(SEG_INSET))
             .border(px(BORDER))
-            .border_color(t.line_strong)
+            .border_color(t.control_edge)
             .rounded(px(R_LG))
-            .bg(t.panel)
+            .squircle()
+            .bg(t.field_bg)
             .children(segs)
     }
 }

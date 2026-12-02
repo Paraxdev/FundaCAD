@@ -107,6 +107,9 @@ impl Viewport {
 
     pub fn set_selection(&mut self, picks: Vec<Pick>, cx: &mut Context<Self>) {
         if self.picking.selection.picks != picks {
+            if !picks.is_empty() {
+                self.light = None;
+            }
             self.picking.selection.picks = picks;
             self.picking.revision += 1;
             cx.notify();

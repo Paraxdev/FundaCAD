@@ -1,4 +1,4 @@
-use fundacad_tracer::material::{FLAG_NO_LIGHT, FLAG_SOLID};
+use fundacad_tracer::material::{FLAG_NO_LIGHT, FLAG_SOLID, FLAG_THIN};
 use fundacad_tracer::{pack_material, tri_slots, GpuMaterial, Group};
 
 fn parse(j: &str) -> GpuMaterial {
@@ -6,10 +6,10 @@ fn parse(j: &str) -> GpuMaterial {
 }
 
 #[test]
-fn the_pack_is_nine_vec4_with_film_and_finish_zero() {
+fn the_pack_is_nine_vec4_with_subsurface_and_finish_zero() {
     assert_eq!(std::mem::size_of::<GpuMaterial>(), 144);
     let m = parse(r#"{"color":[0.2,0.3,0.4],"transmission":1,"sheen":0.5}"#);
-    assert_eq!(m.film, [0.0; 4]);
+    assert_eq!(m.subsurface, [0.0; 4]);
     assert_eq!(m.finish, [0.0; 4]);
     assert_eq!(m.flags() & FLAG_NO_LIGHT, 0);
 }
@@ -91,4 +91,17 @@ fn a_baked_slot_takes_the_vertex_colour_not_the_base_colour() {
     assert_eq!(baked.albedo(Some([0.3, 0.6, 0.1])), [0.3, 0.6, 0.1]);
     let plain = parse(r#"{"color":[0.5,0.5,0.5]}"#);
     assert_eq!(plain.albedo(Some([0.3, 0.6, 0.1])), [0.5, 0.5, 0.5]);
+}
+
+#[test]
+fn subsurface_radius_is_scaled_and_off_without_weight() {
+    let m = parse(r#"{"subsurface":0.8,"subsurfaceRadius":[1,0.5,0.25],"subsurfaceScale":2}"#);
+    assert_eq!(m.subsurface, [0.8, 2.0, 1.0, 0.5]);
+    assert_eq!(parse(r#"{"subsurfaceRadius":[1,1,1]}"#).subsurface, [0.0; 4]);
+}
+
+#[test]
+fn a_thin_wall_is_not_a_solid() {
+    let m = parse(r#"{"transmission":1,"thinWalled":true}"#);
+    assert_eq!(m.flags() & (FLAG_SOLID | FLAG_THIN), FLAG_THIN);
 }

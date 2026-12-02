@@ -53,6 +53,7 @@ fn body(id: &str, z: f32, color: [f32; 3]) -> BodyDesc {
         matrix,
         visible: true,
         materials: vec![PageMaterial { color: Some(color), roughness: Some(1.0), ..Default::default() }],
+        ..Default::default()
     }
 }
 

@@ -3,10 +3,12 @@
 
 pub mod atrous;
 pub mod bloom;
+pub mod bsdf;
 pub mod bvh;
 pub mod denoise;
 pub mod env;
 mod gpu;
+pub mod lamps;
 pub mod material;
 pub mod oidn;
 pub mod scene;
@@ -20,6 +22,7 @@ pub use gpu::{
     choose, encode_png, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens, LightDesc,
     Lights, Look, Ortho, Path, Picture, Refusal, Tracer, TracerOptions, WAIT_LIMIT,
 };
+pub use lamps::{Lamp, LampKind, Lamps};
 pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial};
 pub use scene::{pack_inst, Accel, BodyDesc, Commit, GpuInst, Instance, Mesh, Scene};
 pub use selfcheck::{display16, Reference, SelfCheck};

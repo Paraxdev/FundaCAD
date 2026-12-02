@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use super::{body_cap, cap_quad, hatch, straddles, stretched, BodyUniforms, Uniforms};
+use super::{body_cap, cap_quad, hatch, straddles, stretched, BodyUniforms, Overlay, Uniforms};
 
 #[test]
 fn the_cap_sits_on_the_plane_and_covers_the_box() {
@@ -157,8 +157,24 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("glow", offset_of!(BodyUniforms, glow)),
         ("paint", offset_of!(BodyUniforms, paint)),
         ("finish", offset_of!(BodyUniforms, finish)),
+        ("optics", offset_of!(BodyUniforms, optics)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
     assert_eq!(span as usize, std::mem::size_of::<BodyUniforms>());
+}
+
+#[test]
+fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
+    use crate::viewport::lights::Flags;
+    let o = Overlay {
+        flags: vec![
+            Flags::default(),
+            Flags { cast_shadow: false, ..Flags::default() },
+            Flags { camera: false, ..Flags::default() },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(o.caster_bits(4), 0b1101);
+    assert!(o.unseen(2) && !o.unseen(0) && !o.unseen(9));
 }

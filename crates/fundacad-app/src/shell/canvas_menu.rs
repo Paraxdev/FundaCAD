@@ -19,6 +19,7 @@ use crate::items::Category;
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
+use crate::viewport::lights::{self, Flag};
 use crate::viewport::{CanvasClick, CanvasTarget, EdgeChoice, SketchMenu, Viewport};
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
@@ -89,6 +90,58 @@ fn act(shell: &WeakEntity<Shell>, label: String, act: Act) -> MenuRow {
 
 fn hide(category: Category, id: &str) -> Act {
     Act::Vis(vec![(category, vec![(id.to_string(), false)], HashMap::new())])
+}
+
+/// The render flag toggles for the selected bodies, or for `body` alone when it is not selected.
+fn flag_rows(v: &Entity<Viewport>, body: &str, cx: &App) -> Vec<MenuRow> {
+    let picked: Vec<String> = v
+        .read(cx)
+        .selection()
+        .picks
+        .iter()
+        .filter_map(|p| if let Pick::Body { body } = p { Some(body.clone()) } else { None })
+        .collect();
+    let bodies = if picked.iter().any(|b| b == body) { picked } else { vec![body.to_string()] };
+    Flag::ALL
+        .into_iter()
+        .map(|flag| {
+            let on = flag_on(v.read(cx).doc(), &bodies, flag);
+            let (v, bodies) = (v.clone(), bodies.clone());
+            let mut item = MenuItem::call(i18n::t(flag_label(flag)), move |_, cx| {
+                let bodies = bodies.clone();
+                v.update(cx, |v, cx| {
+                    let edited = v.edit_step(
+                        None,
+                        None,
+                        move |d| {
+                            lights::set_flag(d, &bodies, flag, !on);
+                            Ok(())
+                        },
+                        cx,
+                    );
+                    if let Err(e) = edited {
+                        log::warn!("render flag not set: {e}");
+                    }
+                });
+            });
+            item.checked = Some(on);
+            MenuRow::Item(item)
+        })
+        .collect()
+}
+
+pub(super) fn flag_label(flag: Flag) -> &'static str {
+    match flag {
+        Flag::CastShadow => "ctx.body.castShadow",
+        Flag::ReceiveShadow => "ctx.body.receiveShadow",
+        Flag::Camera => "ctx.body.camera",
+        Flag::Holdout => "ctx.body.holdout",
+    }
+}
+
+/// A flag reads on only when every body has it on.
+pub(super) fn flag_on(doc: Option<&fundacad_client::Doc>, bodies: &[String], flag: Flag) -> bool {
+    bodies.iter().all(|b| lights::flags_of(doc, b).get(flag))
 }
 
 /// Drops separators at either end and doubled ones, left behind where a section has no rows.
@@ -232,6 +285,8 @@ impl Shell {
         }
         rows.push(command_on(cx, &v, "separate", i18n::t("tool.separate"), None));
         rows.push(command_on(cx, &v, "properties", i18n::t("tool.properties"), None));
+        rows.push(MenuRow::Separator);
+        rows.extend(flag_rows(&v, body, cx));
         rows.push(MenuRow::Separator);
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.to_string()])));

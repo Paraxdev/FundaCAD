@@ -45,6 +45,7 @@ pub(super) enum Act {
     Rename(String),
     Filter(Filter),
     Plugin(Rc<dyn Fn(&mut Window, &mut App)>),
+    DeleteLights(Vec<String>),
 }
 
 /// Local stand-ins for the shared menu component, each a list of labelled acts, easy to swap later.
@@ -98,6 +99,7 @@ fn folder_category(key: &str) -> Option<Category> {
         "f:Sketches" => Some(Category::Sketches),
         "f:Planes" => Some(Category::Planes),
         "f:Datums" => Some(Category::Datums),
+        "f:Lights" => Some(Category::Lights),
         _ => None,
     }
 }
@@ -265,6 +267,14 @@ impl Shell {
             Act::Rename(key) => self.start_rename(&key, window, cx),
             Act::Filter(f) => self.items.filter = f,
             Act::Plugin(run) => run(window, cx),
+            Act::DeleteLights(ids) => {
+                self.viewport.update(cx, |v, cx| {
+                    for id in &ids {
+                        v.delete_light(id, cx);
+                    }
+                });
+                self.items.selection = Selection::default();
+            }
         }
         cx.notify();
     }
@@ -312,6 +322,10 @@ impl Shell {
             Kind::Empty => {}
         }
         self.picks_from_items(cx);
+        if let Some(id) = node.k.strip_prefix("l:") {
+            let id = id.to_string();
+            self.viewport.update(cx, |v, cx| v.select_light(Some(id), cx));
+        }
         cx.notify();
     }
 
@@ -352,6 +366,13 @@ impl Shell {
             let only: Vec<String> = picked.iter().flat_map(|e| flat_ids(e)).collect();
             acts.push((tr!("items.vis.showOnly", n = n), Act::ShowOnly(eye.category, only)));
             acts.push((eye.category.show_all_label().to_string(), Act::ShowAll(eye.category)));
+        }
+        if node.k.starts_with("l:") {
+            let ids: Vec<String> = items::act_on(&self.items.selection.keys, &node.k)
+                .iter()
+                .filter_map(|k| k.strip_prefix("l:").map(str::to_string))
+                .collect();
+            acts.push((i18n::t("menu.edit.delete"), Act::DeleteLights(ids)));
         }
         if node.rename.is_some() {
             acts.push((i18n::t("items.row.rename"), Act::Rename(node.k.clone())));
@@ -457,6 +478,13 @@ impl Shell {
                 let key = key.clone();
                 self.start_rename(&key, window, cx);
             }
+            "delete" | "backspace" if self.items.renaming.is_none() => {
+                let ids: Vec<String> =
+                    self.items.selection.keys.iter().filter_map(|k| k.strip_prefix("l:").map(str::to_string)).collect();
+                if !ids.is_empty() {
+                    self.act(Act::DeleteLights(ids), window, cx);
+                }
+            }
             "escape" if self.items.menu.is_some() => {
                 self.items.menu = None;
                 cx.notify();
@@ -514,7 +542,8 @@ impl Shell {
                 .into_any_element();
         }
         let folder = node.is_folder();
-        let selected = self.items.selection.has(&node.k);
+        let selected = self.items.selection.has(&node.k)
+            || node.k.strip_prefix("l:").is_some_and(|id| self.viewport.read(cx).selected_light() == Some(id));
         let hidden = node.eye.as_ref().is_some_and(|e| !e.visible);
         let indent = if folder { items::folder_indent(node.depth) } else { items::row_indent(node.depth) };
         let color: Hsla = if node.error {

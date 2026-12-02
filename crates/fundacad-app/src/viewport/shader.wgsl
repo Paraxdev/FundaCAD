@@ -27,10 +27,13 @@ struct Body {
   hover: vec4<i32>,
   fade: vec4<f32>,
   cap: vec4<f32>,
+  // x and y: whole body selected before and now, z: 1 when it receives no shadow, w: 1 for a holdout
   selected: vec4<f32>,
   glow: vec4<f32>,
   paint: vec4<f32>,
   finish: vec4<f32>,
+  // transmission, ior, subsurface, alpha
+  optics: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

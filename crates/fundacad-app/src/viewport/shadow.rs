@@ -5,7 +5,9 @@
 use glam::Vec3;
 use gpui_wgpu::wgpu;
 
+use super::lights::Light;
 use super::scene::Vertex;
+use super::studio_lamps;
 use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP};
 
 const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -32,12 +34,21 @@ struct Bake {
     floor: [f32; 4],
 }
 
+/// What the frame adds to the room's light: the lights, the background and which bodies cast.
+pub struct Scene<'a> {
+    pub lights: &'a [Light],
+    pub background: [f32; 4],
+    /// Bit i set when body i casts shadows.
+    pub casters: u64,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Baked {
     scene_revision: u64,
     key: [u32; 3],
     shadows: bool,
     floor: bool,
+    casters: u64,
 }
 
 pub struct StudioGpu {
@@ -48,6 +59,7 @@ pub struct StudioGpu {
     key_pipeline: wgpu::RenderPipeline,
     contact_pipeline: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
+    glass: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
@@ -262,6 +274,15 @@ impl StudioGpu {
             })
         };
         let body_pipeline = lit("studio bodies", "vs", "fs_studio", &body_buffers, true, Default::default(), None);
+        let glass_pipeline = lit(
+            "studio see through bodies",
+            "vs",
+            "fs_studio_glass",
+            &body_buffers,
+            false,
+            Default::default(),
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
         // contactShadow.ts polygonOffset: the catcher gives way to faces lying on the floor.
         let floor = lit(
             "studio floor",
@@ -306,6 +327,7 @@ impl StudioGpu {
             key_pipeline,
             contact_pipeline,
             body: body_pipeline,
+            glass: glass_pipeline,
             floor,
             key_map: None,
             contact,
@@ -350,6 +372,7 @@ impl StudioGpu {
         scene_revision: u64,
         casters: &[Caster<'_>],
         bloom_threshold: f32,
+        scene: &Scene<'_>,
     ) {
         if look.shadows && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -361,11 +384,19 @@ impl StudioGpu {
         }
         let mut u = studio_look::uniforms(look, bounds);
         u.catcher[2] = bloom_threshold;
+        u.back = scene.background;
+        (u.lamp_count[0], u.lamps) = studio_lamps::pack(scene.lights);
         if self.written != Some(u) {
             queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
             self.written = Some(u);
         }
-        let baked = Baked { scene_revision, key: look.key.map(f32::to_bits), shadows: look.shadows, floor: look.floor };
+        let baked = Baked {
+            scene_revision,
+            key: look.key.map(f32::to_bits),
+            shadows: look.shadows,
+            floor: look.floor,
+            casters: scene.casters,
+        };
         if self.baked == Some(baked) {
             return;
         }
@@ -418,6 +449,11 @@ impl StudioGpu {
             draw(&mut pass);
         }
         queue.submit(Some(encoder.finish()));
+    }
+
+    /// The see through bodies' pipeline, drawn after [`Self::bodies`] bound the light.
+    pub fn glass(&self) -> &wgpu::RenderPipeline {
+        &self.glass
     }
 
     /// The lit bodies' pipeline, with the light bound at group 2.

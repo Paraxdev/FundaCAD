@@ -14,6 +14,7 @@ mod items_params;
 #[cfg(test)]
 #[path = "items_params_tests.rs"]
 mod items_params_tests;
+mod light_ui;
 mod mirror_card;
 mod mirror_panel;
 pub mod modal;
@@ -152,6 +153,7 @@ impl Shell {
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
         ref_image::install(&viewport, cx);
+        light_ui::install(&viewport, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
             viewport,
@@ -231,6 +233,7 @@ impl Shell {
     fn ensure_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_inspector_fields(window, cx);
         self.ensure_ref_fields(window, cx);
+        self.ensure_light_fields(window, cx);
         let Some(open) = self.open_step() else { return };
         let wanted: Vec<(String, String)> = self.doc.features[open]
             .params
@@ -272,6 +275,7 @@ impl Shell {
     fn commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.inspector_commit(key, window, cx)
             || self.ref_commit(key, window, cx)
+            || self.light_commit(key, window, cx)
             || self.param_commit(key, window, cx)
         {
             return;
@@ -346,7 +350,8 @@ impl Render for Shell {
                     .child(self.items_card(t, window, cx))
                     .children(self.tool_card(t, window, cx))
                     .children(self.mirror_card(t, cx))
-                    .children(self.ref_image_card(t, cx)),
+                    .children(self.ref_image_card(t, cx))
+                    .children(self.light_card(t, cx)),
             )
             .child(self.tool_rail(t, window, cx));
         let palette = self.sketch_palette(t, cx);

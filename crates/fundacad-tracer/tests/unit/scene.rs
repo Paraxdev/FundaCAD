@@ -1,5 +1,7 @@
 use fundacad_tracer::material::PageMaterial;
-use fundacad_tracer::scene::{INST_EMITTERS, INST_RELIEF, NO_EMITTERS};
+use fundacad_tracer::scene::{
+    INST_EMITTERS, INST_RELIEF, NO_EMITTERS, RAY_BOUNCE, RAY_CAMERA, RAY_NO_SHADOW, RAY_SHADOW,
+};
 use fundacad_tracer::{pack_inst, Accel, BodyDesc, Commit, GpuInst, Instance, Mesh, Scene};
 
 #[derive(Default)]
@@ -23,7 +25,14 @@ impl Accel for Count {
 const I: [f32; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 
 fn body(id: &str, key: &str) -> BodyDesc {
-    BodyDesc { id: id.into(), key: key.into(), matrix: I, visible: true, materials: vec![PageMaterial::default()] }
+    BodyDesc {
+        id: id.into(),
+        key: key.into(),
+        matrix: I,
+        visible: true,
+        materials: vec![PageMaterial::default()],
+        ..BodyDesc::default()
+    }
 }
 
 fn tri() -> Mesh {
@@ -120,4 +129,12 @@ fn the_inst_pack_is_ten_vec4_with_relief_and_emitters_off() {
     assert_eq!(i.extra, [40, 3, 0, NO_EMITTERS]);
     assert_eq!(i.extra[2] & (INST_RELIEF | INST_EMITTERS), 0);
     assert_eq!((i.relief0, i.relief1), ([0.0; 4], [0.0; 4]));
+}
+
+#[test]
+fn a_body_casting_no_shadow_is_still_found_by_light_checks() {
+    assert_eq!(BodyDesc::default().ray_mask(), RAY_BOUNCE | RAY_CAMERA | RAY_SHADOW);
+    let off = BodyDesc { cast_shadow: false, ..BodyDesc::default() };
+    assert_eq!(off.ray_mask() & (RAY_SHADOW | RAY_NO_SHADOW), RAY_NO_SHADOW);
+    assert!(off.ray_mask() <= 0xff, "the TLAS mask is 8 bits");
 }

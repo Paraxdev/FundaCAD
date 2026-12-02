@@ -24,7 +24,7 @@ use super::camera::Camera as ViewCamera;
 use super::scene::Scene;
 use gpui::{px, size, Bounds, Corners, DevicePixels, Pixels, Size, Window};
 use gpui_wgpu::wgpu;
-use state::{Inputs, Shown, TraceState, CAP, STILL_MS};
+use state::{Inputs, Shown, TraceState, STILL_MS};
 use std::sync::Arc;
 use std::time::Instant;
 use worker::{worker, Cmd, Frame, Run};
@@ -44,6 +44,8 @@ pub struct View<'a> {
     pub prefs: TracePrefs,
     pub brightness: f32,
     pub background: [u8; 3],
+    /// The shadow catcher floor under the model.
+    pub floor: bool,
     pub sectioned: bool,
     pub xray: bool,
     pub wireframe: bool,
@@ -54,6 +56,9 @@ pub struct View<'a> {
     pub scale: f32,
     /// Each scene body's finish, in scene order.
     pub materials: Vec<Option<crate::viewport::material::Finish>>,
+    /// Each scene body's render flags, in scene order.
+    pub flags: Vec<crate::viewport::lights::Flags>,
+    pub lamps: fundacad_tracer::Lamps,
 }
 
 struct Slot {
@@ -68,6 +73,7 @@ struct Slot {
 struct Sent {
     revision: Option<u64>,
     materials: Option<Vec<Option<crate::viewport::material::Finish>>>,
+    flags: Option<Vec<crate::viewport::lights::Flags>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
     room: Option<rooms::Room>,
@@ -223,7 +229,7 @@ impl Host {
             dragging: v.dragging,
             editing: now - self.edited_at < STILL_MS,
             samples: frame.as_ref().map_or(0, |f| f.samples),
-            cap: CAP,
+            cap: state::cap(),
         };
         let s = state::trace_state(&inputs);
         if !matches!(s, TraceState::Trace | TraceState::Done) {
@@ -262,12 +268,17 @@ impl Host {
         let w = worker();
         let mut out = Vec::new();
         let mut changed = false;
-        if self.sent.revision != Some(v.scene.revision) || self.sent.materials.as_ref() != Some(&v.materials) {
+        if self.sent.revision != Some(v.scene.revision)
+            || self.sent.materials.as_ref() != Some(&v.materials)
+            || self.sent.flags.as_ref() != Some(&v.flags)
+        {
             self.sent.revision = Some(v.scene.revision);
             self.sent.materials = Some(v.materials.clone());
+            self.sent.flags = Some(v.flags.clone());
             let finish = |i: usize| v.materials.get(i).copied().flatten();
+            let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
             out.push(Cmd::Bodies(
-                v.scene.bodies.iter().enumerate().map(|(i, b)| (b.source.clone(), finish(i))).collect(),
+                v.scene.bodies.iter().enumerate().map(|(i, b)| (b.source.clone(), finish(i), flags(i))).collect(),
             ));
             changed = true;
         }
@@ -282,7 +293,8 @@ impl Host {
             changed = true;
         }
         let background = feed::background_of(v.background);
-        let look = feed::look_of(v.brightness, background);
+        let floor = v.scene.aabb().filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
+        let look = feed::look_of(v.brightness, background, floor, v.lamps);
         if self.sent.look != Some(look) {
             self.sent.look = Some(look);
             out.push(Cmd::Look(look));

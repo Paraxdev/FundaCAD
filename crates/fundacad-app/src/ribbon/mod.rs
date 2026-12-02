@@ -187,6 +187,15 @@ pub const MODEL: &[Group] = &[
             one("import", "tool.importMesh", "import"),
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
+            Item::Split {
+                label: "tool.family.light",
+                children: &[
+                    tool("insert-light-point", "light.point", "lightPoint"),
+                    tool("insert-light-spot", "light.spot", "lightSpot"),
+                    tool("insert-light-area", "light.area", "lightArea"),
+                    tool("insert-light-sun", "light.sun", "lightSun"),
+                ],
+            },
             one("simplify-mesh", "tool.simplifyMesh", "simplifyMesh"),
             one("clean-up", "tool.cleanUp", "cleanUp"),
             one("compute-all", "tool.computeAll", "computeAll"),

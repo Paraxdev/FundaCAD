@@ -96,7 +96,7 @@ pub fn place(id: &str, key: &str, scale: f32, at: [f32; 3], mat: PageMaterial) -
     }
     matrix[15] = 1.0;
     matrix[12..15].copy_from_slice(&at);
-    BodyDesc { id: id.into(), key: key.into(), matrix, visible: true, materials: vec![mat] }
+    BodyDesc { id: id.into(), key: key.into(), matrix, visible: true, materials: vec![mat], ..Default::default() }
 }
 
 pub fn matte(color: [f32; 3]) -> PageMaterial {

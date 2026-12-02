@@ -17,7 +17,7 @@ fn triangle(normals: bool) -> Body {
 #[test]
 fn a_mesh_is_keyed_by_body_and_etag() {
     let b = triangle(true);
-    let d = body_desc(&b, None);
+    let d = body_desc(&b, None, Default::default());
     assert_eq!(d.key, "b1@e7");
     assert_eq!(d.id, "b1");
     assert_eq!(d.xf(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
@@ -57,7 +57,7 @@ fn the_background_round_trips_through_the_neutral_tone_map() {
 
 #[test]
 fn the_rig_is_key_and_fill_at_the_brightness() {
-    let l = look_of(1.5, [0.1; 3]);
+    let l = look_of(1.5, [0.1; 3], None, Default::default());
     let lights = l.lights.unwrap();
     let s = lights.as_slice();
     assert_eq!(s.len(), 2);
@@ -101,8 +101,10 @@ fn a_material_reaches_the_tracer_as_three_would_copy_it() {
     let m = page_material(Some(&paint));
     assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.55), Some(0.38), Some(1.0)));
     assert_eq!((m.emissive, m.opacity), (None, None));
-    let glass = page_material(finish_of(&STARTER[13].to_json()).as_ref());
-    assert_eq!(glass.opacity, Some(0.25));
+    let glass = page_material(finish_of(&STARTER[15].to_json()).as_ref());
+    assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(20.0)));
+    let wax = page_material(STARTER.iter().find(|p| p.id == "m-wax").and_then(|p| finish_of(&p.to_json())).as_ref());
+    assert_eq!((wax.subsurface, wax.subsurface_scale, wax.transmission), (Some(1.0), Some(1.5), None));
 }
 
 #[test]
