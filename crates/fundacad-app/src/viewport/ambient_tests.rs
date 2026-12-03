@@ -235,3 +235,23 @@ fn eleven_hundred_selected_bodies_cost_one_pass_then_nothing() {
         })
     });
 }
+
+#[test]
+fn marking_ambient_flips_only_a_running_tool() {
+    let mut app = TestAppContext::single();
+    let (cx, v) = viewport(&mut app);
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            v.mark_ambient(true);
+            assert!(v.running().is_none());
+            v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
+            assert!(!v.running().unwrap().ambient);
+            v.mark_ambient(true);
+            assert!(v.running().unwrap().ambient);
+            v.mark_ambient(true);
+            assert!(v.running().unwrap().ambient);
+            v.mark_ambient(false);
+            assert!(!v.running().unwrap().ambient);
+        })
+    });
+}

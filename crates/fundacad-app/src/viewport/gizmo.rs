@@ -265,6 +265,11 @@ fn num(f: &Value, key: &str) -> f64 {
     f.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
+pub fn still_move(f: &Value) -> bool {
+    f.get("type").and_then(Value::as_str) == Some("move")
+        && ["dx", "dy", "dz", "rx", "ry", "rz"].iter().all(|k| num(f, k).abs() <= 1e-9)
+}
+
 fn clean(v: f64) -> f64 {
     (v * 1e4).round() / 1e4 + 0.0
 }

@@ -18,7 +18,6 @@ pub mod treatment;
 
 use serde_json::{json, Map, Value};
 
-#[cfg(test)]
 pub use starters::tool;
 pub use starters::TOOLS;
 pub use starters::{fit, sources_extent, Fitted};

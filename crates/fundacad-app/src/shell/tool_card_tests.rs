@@ -45,3 +45,18 @@ fn items_keys_map_to_bodies_planes_and_sketches() {
     );
     assert_eq!(item_picks(&doc, &[]), vec![]);
 }
+
+#[test]
+fn a_tool_start_claims_commits_or_refuses_by_what_runs() {
+    use super::{ambient_step, Step};
+    assert_eq!(ambient_step(None, "move"), Step::Start);
+    assert_eq!(ambient_step(None, "fillet"), Step::Start);
+    assert_eq!(ambient_step(Some(("move", true)), "move"), Step::Claim);
+    assert_eq!(ambient_step(Some(("move", true)), "fillet"), Step::CommitFirst);
+    assert_eq!(ambient_step(Some(("move", true)), "boolean-union"), Step::CommitFirst);
+    assert_eq!(ambient_step(Some(("move", false)), "move"), Step::Busy);
+    assert_eq!(ambient_step(Some(("fillet", false)), "move"), Step::Busy);
+    assert_eq!(ambient_step(Some(("fillet", false)), "fillet"), Step::Busy);
+    assert_eq!(ambient_step(Some(("duplicate", true)), "move"), Step::CommitFirst);
+    assert_eq!(ambient_step(Some(("duplicate", true)), "duplicate"), Step::CommitFirst);
+}

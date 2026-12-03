@@ -21,3 +21,24 @@ fn a_pick_list_row_names_what_it_holds_and_marks_what_this_build_lacks() {
     assert_eq!(row_label(&json!("b3"), Some(&body), named), ("Box 3".to_string(), true));
     assert_eq!(row_label(&json!("b4"), None, named), ("Box 4".to_string(), false));
 }
+
+#[test]
+fn ok_on_an_ambient_move_that_never_moved_and_made_no_scale_writes_nothing() {
+    use super::finish_ok;
+    let mut seen = Vec::new();
+    for ok in [false, true] {
+        for ambient in [false, true] {
+            for still in [false, true] {
+                for companion in [false, true] {
+                    seen.push(finish_ok(ok, ambient, still, companion));
+                }
+            }
+        }
+    }
+    #[rustfmt::skip]
+    let want = vec![
+        false, false, false, false, false, false, false, false,
+        true, true, true, true, true, true, false, true,
+    ];
+    assert_eq!(seen, want);
+}

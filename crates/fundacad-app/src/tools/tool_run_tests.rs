@@ -232,3 +232,9 @@ fn showing_through_lifts_the_rollback_and_puts_the_users_marker_back_after() {
     r.set_arm(&mut d, None);
     assert_eq!(d.get("rollback"), Some(&json!(3)));
 }
+
+#[test]
+fn a_new_run_is_not_ambient() {
+    let (run, _) = union_run();
+    assert!(!run.ambient);
+}

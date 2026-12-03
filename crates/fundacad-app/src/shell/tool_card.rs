@@ -104,13 +104,58 @@ thread_local! {
 }
 
 pub(crate) fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
-    begin(viewport, tool, false, cx);
+    begin(viewport, tool, false, false, cx);
 }
 
 /// `start` for FundaCAD 1's print toolbox: added to the document at once when the selection already gave it what it
 /// takes, and the new step selected so its values are edited in place, each edit its own undo step.
 pub(crate) fn start_at_once(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
-    begin(viewport, tool, true, cx);
+    begin(viewport, tool, true, false, cx);
+}
+
+/// Move begun by a press on the selection gizmo: the bodies stay selected and the run is ambient.
+#[allow(dead_code)]
+pub(crate) fn start_from_gizmo(viewport: &Entity<Viewport>, cx: &mut App) {
+    let Some(tool) = tools::tool("move").filter(|_| viewport.read(cx).running().is_none()) else { return };
+    begin(viewport, tool, false, true, cx);
+    viewport.update(cx, |v, _| v.mark_ambient(true));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Step {
+    Start,
+    /// The tool asked for is the ambient Move itself, so it becomes a plain run.
+    Claim,
+    CommitFirst,
+    Busy,
+}
+
+/// FC1's toolBusy over an ambient Move, from the running feature's type and whether its run is ambient.
+pub(crate) fn ambient_step(running: Option<(&str, bool)>, tool: &str) -> Step {
+    match running {
+        None => Step::Start,
+        Some(("move", true)) if tool == "move" => Step::Claim,
+        Some((_, true)) => Step::CommitFirst,
+        Some((_, false)) => Step::Busy,
+    }
+}
+
+/// Claims or commits an ambient run ahead of a tool start or an Items selection.
+fn settle_ambient(viewport: &Entity<Viewport>, tool: Option<&str>, cx: &mut App) -> Step {
+    let step = {
+        let v = viewport.read(cx);
+        let running = v.running().map(|r| {
+            let ty = v.doc().and_then(|d| tools::feature(d, &r.feature)).and_then(|f| f.get("type")?.as_str());
+            (ty.unwrap_or_default(), r.ambient)
+        });
+        ambient_step(running, tool.unwrap_or_default())
+    };
+    match step {
+        Step::Claim => viewport.update(cx, |v, _| v.mark_ambient(false)),
+        Step::CommitFirst => viewport.update(cx, |v, cx| v.finish(true, cx)),
+        Step::Start | Step::Busy => {}
+    }
+    step
 }
 
 /// Whether the tool is done the moment it starts, with nothing left to pick.
@@ -118,7 +163,10 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
     (boolean || at_once) && start.arm().is_none()
 }
 
-fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
+fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, keep_selection: bool, cx: &mut App) {
+    if settle_ambient(viewport, Some(tool.id), cx) == Step::Claim {
+        return;
+    }
     if viewport.update(cx, |v, cx| v.carry_command(tool.id, cx)) {
         return;
     }
@@ -163,7 +211,9 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
             },
             cx,
         )?;
-        v.clear_selection(cx);
+        if !keep_selection {
+            v.clear_selection(cx);
+        }
         if at_once {
             COMMITTING.set(Some(id.clone()));
         }
@@ -257,6 +307,7 @@ impl Shell {
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
         let picks = item_picks(doc, &self.items.selection.keys);
+        settle_ambient(&self.viewport, None, cx);
         self.viewport.update(cx, |v, cx| {
             if v.running().is_none() {
                 v.set_selection(picks, cx);
