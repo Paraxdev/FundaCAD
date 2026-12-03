@@ -139,12 +139,12 @@ const FIXED: &[Row] = &[
     ("delete", "", "delete", G, "Delete"),
     ("backspace", "", "delete", G, "Delete"),
     ("?", "", "shortcut-help", G, "Shortcut help"),
+    ("1", "cs", "toggle-items", G, "Items"),
+    ("2", "cs", "toggle-history", G, "History"),
 ];
 
 /// Keys the app holds outside the table, which no row may take, as FundaCAD 1's RESERVED.
 pub const RESERVED: &[(&str, &str)] = &[
-    ("Ctrl+Shift+1", "Items"),
-    ("Ctrl+Shift+2", "History"),
     ("Ctrl+`", "Console"),
     ("Ctrl+Shift+`", "Console"),
     ("Ctrl+=", "Interface size"),

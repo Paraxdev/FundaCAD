@@ -11,13 +11,11 @@ macro_rules! font {
     };
 }
 
-const FONTS: &[&[u8]] = &[
-    font!("space-grotesk-400"),
-    font!("space-grotesk-500"),
-    font!("space-grotesk-700"),
-    font!("jetbrains-mono-400"),
-    font!("jetbrains-mono-500"),
-];
+pub const UI_REGULAR: &[u8] = font!("space-grotesk-400");
+pub const MONO_REGULAR: &[u8] = font!("jetbrains-mono-400");
+
+const FONTS: &[&[u8]] =
+    &[UI_REGULAR, font!("space-grotesk-500"), font!("space-grotesk-700"), MONO_REGULAR, font!("jetbrains-mono-500")];
 
 pub fn register(cx: &mut App) {
     cx.text_system().add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect()).expect("the bundled fonts load");

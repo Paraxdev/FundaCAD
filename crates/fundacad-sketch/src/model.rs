@@ -53,10 +53,13 @@ pub enum Entity {
         id: String,
         points: Vec<V>,
     },
+    /// `degree` and `knots` raw as stored, crate::bspline::Bspline gives the effective ones.
     Bspline {
         id: String,
         poles: Vec<V>,
+        degree: Option<f64>,
         closed: bool,
+        knots: Option<Vec<f64>>,
     },
     Point {
         id: String,
@@ -473,9 +476,13 @@ pub fn resolve_entities(entities: &[SketchEntity], params: &dyn Fn(&str) -> Opti
                     my: r(&a.my),
                 },
                 SketchEntity::Spline(s) => Entity::Spline { id, points: pts(&s.points) },
-                SketchEntity::Bspline(b) => {
-                    Entity::Bspline { id, poles: pts(&b.poles), closed: b.closed.unwrap_or(false) }
-                }
+                SketchEntity::Bspline(b) => Entity::Bspline {
+                    id,
+                    poles: pts(&b.poles),
+                    degree: b.degree.as_ref().map(fundacad_core::schema::Real::get),
+                    closed: b.closed.unwrap_or(false),
+                    knots: b.knots.as_ref().map(|k| k.iter().map(fundacad_core::schema::Real::get).collect()),
+                },
                 SketchEntity::Point(p) => Entity::Point { id, x: r(&p.x), y: r(&p.y) },
                 SketchEntity::Projected(p) => {
                     let curve = match &p.curve {

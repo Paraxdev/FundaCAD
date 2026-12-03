@@ -28,6 +28,7 @@ pub mod picks;
 pub mod place;
 pub mod plane;
 pub mod point_entry;
+pub mod poles;
 pub mod project;
 pub mod regions;
 pub mod relations;
@@ -269,6 +270,8 @@ pub struct Editor {
     pub pattern: Option<pattern::Pending>,
     /// The on-canvas gizmo's pose while one of its handles is held.
     pub gizmo: Option<modify::Similarity>,
+    /// The picked control point, entity id and pole index; it counts only through `selected_pole`.
+    pub pole: Option<(String, usize)>,
 }
 
 pub type Feature = Map<String, Value>;
@@ -420,6 +423,7 @@ impl Editor {
             pattern: None,
             label_drag: None,
             gizmo: None,
+            pole: None,
         };
         e.resolve(false);
         Some(e)
@@ -440,6 +444,7 @@ impl Editor {
         if es != self.entities || cs != self.constraints || params != self.params {
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
+            self.pole = None;
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
@@ -1091,8 +1096,16 @@ impl Editor {
         Some(tr!("step.label.delete", n = 1, step = rows[0].name.clone()))
     }
 
-    /// Deletes the selected shapes and every constraint naming them.
+    /// The Delete key: a picked pole goes before the shapes, and a refused pole delete deletes nothing.
     pub fn delete_selected(&mut self) -> Option<String> {
+        if self.pattern.is_none() && self.tool == Tool::Select && self.selected_pole().is_some() {
+            return self.delete_pole();
+        }
+        self.delete_shapes()
+    }
+
+    /// Deletes the selected shapes and every constraint naming them.
+    pub fn delete_shapes(&mut self) -> Option<String> {
         if self.pattern.is_some() {
             return self.pattern_delete();
         }

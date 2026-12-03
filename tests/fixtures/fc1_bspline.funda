@@ -1,0 +1,55 @@
+{
+  "version": 10,
+  "parameters": {},
+  "paramDefs": {},
+  "features": [
+    {
+      "type": "sketch",
+      "name": "Sketch 1",
+      "plane": "XY",
+      "entities": [
+        {
+          "type": "bspline",
+          "id": "b1",
+          "poles": [
+            { "x": -12.5, "y": 6 },
+            { "x": -4, "y": 19.5 },
+            { "x": -0.5, "y": 22 },
+            { "x": 13, "y": 8.25 },
+            { "x": 27.5, "y": 30 },
+            { "x": 41.25, "y": 18.5 }
+          ],
+          "degree": 2,
+          "knots": [0, 0.5, 1.75, 2, 3.5],
+          "construction": true
+        },
+        {
+          "type": "bspline",
+          "id": "b2",
+          "poles": [
+            { "x": 60, "y": 40 },
+            { "x": 72.5, "y": 46 },
+            { "x": 85, "y": 41.5 },
+            { "x": 91, "y": 55 },
+            { "x": 84.5, "y": 68 },
+            { "x": 71, "y": 72.25 },
+            { "x": 61.5, "y": 63 },
+            { "x": 55, "y": 51.5 }
+          ],
+          "degree": 3,
+          "closed": true,
+          "knots": [0, 1, 1.4, 2, 3, 4, 5, 5.5, 6],
+          "weights": [1, 1, 1, 1, 1, 1, 1, 1]
+        },
+        { "type": "line", "id": "l1", "x1": 41.25, "y1": 18.5, "x2": 58, "y2": 3 }
+      ],
+      "constraints": [
+        { "type": "fix", "e": "b2", "p": 4 },
+        { "type": "coincident", "e1": "b1", "p1": 1, "e2": "l1", "p2": 0 },
+        { "type": "p2pDistance", "id": "d1", "e1": "b1", "p1": 0, "e2": "b1", "p2": 3, "value": 20 }
+      ],
+      "id": "sk1"
+    }
+  ],
+  "bodyIds": {}
+}

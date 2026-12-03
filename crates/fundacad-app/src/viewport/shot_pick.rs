@@ -1,6 +1,7 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
 //! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
-//! sketching, or `t<x>:<y>:<text>` to place text while Text is armed.
+//! sketching, `p<shape id>:<pole>` for a control point of a selected one, or `t<x>:<y>:<text>` to place text while
+//! Text is armed.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
@@ -63,8 +64,12 @@ impl Viewport {
         }
         let lit_model = light && self.projecting();
         if let Some(e) = self.sketch.as_mut().filter(|_| !lit_model) {
-            // `s<shape id>` picks a sketch shape while sketching.
+            // `s<shape id>` picks a sketch shape while sketching, `p<shape id>:<pole>` one of its control points.
             e.selected = spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect();
+            e.pole = spec.split(',').find_map(|t| {
+                let (id, k) = t.trim().strip_prefix('p')?.split_once(':')?;
+                Some((id.to_string(), k.parse().ok()?))
+            });
             return cx.notify();
         }
         let mut picks = Vec::new();

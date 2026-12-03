@@ -41,3 +41,13 @@ With nothing selected, Mirror starts on Objects. Click shapes, or inside a close
 1. Shift or Ctrl click always adds to Objects.
 2. Click a list, or press Tab, to choose which one your clicks fill.
 3. Esc cancels and gives back the selection you had.
+
+## Control point splines
+
+Right-click a spline and pick **Edit as Control Points** to shape it by control points instead of the points it passes through. The new curve stays within 0.2 % of the old one's size. An open spline keeps its ends and the constraints on them. A closed spline stays closed but loses the constraints on its points.
+
+Select a control point spline to see its control polygon and every control point. Press a control point to pick it, it fills in. A spline that is not selected shows only the control points a constraint or dimension holds.
+
+With a control point picked, press **Delete** or right-click and pick **Delete Control Point** to remove it. The constraints on that point go, the others stay on their points. A spline keeps at least one more control point than its degree, so a degree 3 spline stops at 4.
+
+Double-click a control point spline to add a control point there, the curve keeps its shape and the new point is picked. On a selected spline you can also double-click its control polygon. The control points next to the new one move, and the constraints on them go.

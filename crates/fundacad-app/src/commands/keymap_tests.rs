@@ -41,7 +41,7 @@ fn the_shipped_table_has_no_clash_and_fixed_rows_first() {
     let rows = table();
     assert_eq!(conflicts(&rows), Vec::<(usize, usize)>::new());
     let fixed = rows.iter().take_while(|r| r.fixed).count();
-    assert_eq!(fixed, 15);
+    assert_eq!(fixed, 17);
     let redo: Vec<String> =
         rows.iter().filter(|r| r.action == "redo").map(|r| r.combo.clone().unwrap().to_string()).collect();
     assert_eq!(redo, vec!["Ctrl+Y", "Ctrl+Shift+Z"], "the menu shows the first, Ctrl+Y as FundaCAD 1");
@@ -188,6 +188,30 @@ fn a_key_resolves_by_context() {
     assert_eq!(resolve(&rows, &combo("L"), true).map(|r| r.action), Some("line"));
     assert_eq!(resolve(&rows, &combo("T"), false).map(|r| r.action), None);
     assert_eq!(resolve(&rows, &combo("Ctrl+Z"), true).map(|r| r.action), Some("undo"));
+}
+
+#[test]
+fn ctrl_shift_digits_fold_the_items_and_history_cards_in_both_workspaces() {
+    let rows = table();
+    let got: Vec<_> = ["Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+1", "Ctrl+Shift+3"]
+        .iter()
+        .map(|k| {
+            let c = combo(k);
+            let hit = |sketching| resolve(&rows, &c, sketching).map(|r| (r.action, r.fixed, predicate(r)));
+            (c.keystroke(), hit(false), hit(true))
+        })
+        .collect();
+    let global = |a| Some((a, true, "Workspace && !Modal".to_string()));
+    let front = Some(("front", false, "Workspace && !Modal".to_string()));
+    assert_eq!(
+        got,
+        vec![
+            ("ctrl-shift-1".to_string(), global("toggle-items"), global("toggle-items")),
+            ("ctrl-shift-2".to_string(), global("toggle-history"), global("toggle-history")),
+            ("ctrl-1".to_string(), front.clone(), front),
+            ("ctrl-shift-3".to_string(), None, None),
+        ]
+    );
 }
 
 #[test]

@@ -200,7 +200,7 @@ pub fn implied_joins(
                     add(p.x, p.y, id);
                 }
             }
-            Entity::Bspline { id, poles, closed: false } => {
+            Entity::Bspline { id, poles, closed: false, .. } => {
                 for p in [poles.first(), poles.last()].into_iter().flatten() {
                     add(p.x, p.y, id);
                 }

@@ -252,7 +252,7 @@ impl Compiler {
                     points.iter().enumerate().map(|(k, p)| self.get_point(p.x, p.y, k == 0 || k == last)).collect();
                 self.spline_map.insert(id.clone(), ids);
             }
-            Entity::Bspline { id, poles, closed } => {
+            Entity::Bspline { id, poles, closed, .. } => {
                 // An open curve's end poles are on the curve and chain like endpoints.
                 let last = poles.len().saturating_sub(1);
                 let ids = poles
@@ -835,10 +835,10 @@ fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
             let points = points.iter().enumerate().map(|(n, o)| ids.get(n).and_then(at).unwrap_or(*o)).collect();
             Entity::Spline { id: id.clone(), points }
         }
-        Entity::Bspline { id, poles, closed } => {
+        Entity::Bspline { id, poles, degree, closed, knots } => {
             let Some(ids) = k.pole_map.get(id) else { return e.clone() };
             let poles = poles.iter().enumerate().map(|(n, o)| ids.get(n).and_then(at).unwrap_or(*o)).collect();
-            Entity::Bspline { id: id.clone(), poles, closed: *closed }
+            Entity::Bspline { id: id.clone(), poles, degree: *degree, closed: *closed, knots: knots.clone() }
         }
         Entity::Point { id, .. } => match k.point_map.get(id).and_then(at) {
             Some(p) => Entity::Point { id: id.clone(), x: p.x, y: p.y },

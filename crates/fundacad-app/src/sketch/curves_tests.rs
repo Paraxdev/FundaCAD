@@ -1,7 +1,10 @@
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::bspline;
+use fundacad_sketch::bspline::Bspline;
+use fundacad_sketch::geom::v;
+
+use super::{bspline, pick_path};
 use crate::sketch::{add_sketch, Editor};
 
 fn editor(shapes: Value) -> Editor {
@@ -13,13 +16,41 @@ fn editor(shapes: Value) -> Editor {
     e
 }
 
+fn quadratic(knots: Option<Vec<f64>>) -> Bspline {
+    let poles = [(-9.5, 4.0), (2.0, 18.5), (14.5, 7.0), (23.0, 26.0), (37.5, 11.5)];
+    Bspline { poles: poles.iter().map(|&(x, y)| v(x, y)).collect(), degree: Some(2.0), closed: false, knots }
+}
+
 #[test]
-fn an_open_bspline_starts_and_ends_on_its_end_poles() {
-    let poles = [DVec2::ZERO, DVec2::new(10.0, 10.0), DVec2::new(20.0, -10.0), DVec2::new(30.0, 0.0)];
-    let pts = bspline(&poles, false);
-    assert!(pts[0].distance(poles[0]) < 1e-9 && pts.last().unwrap().distance(poles[3]) < 1e-9);
-    let closed = bspline(&poles, true);
-    assert!(closed[0].distance(*closed.last().unwrap()) < 1e-9);
+fn a_degree_2_curve_draws_its_own_polyline_not_a_cubic() {
+    let b = quadratic(None);
+    let path = bspline(&b);
+    let want: Vec<DVec2> = b.polyline(16).iter().map(|p| DVec2::new(p.x, p.y)).collect();
+    assert_eq!(path, want);
+    assert_ne!(path, bspline(&Bspline { degree: None, ..b.clone() }));
+    assert!(
+        path[0].distance(DVec2::new(-9.5, 4.0)) < 1e-9 && path[path.len() - 1].distance(DVec2::new(37.5, 11.5)) < 1e-9
+    );
+}
+
+#[test]
+fn the_pick_path_of_a_loaded_curve_follows_its_degree_and_knots() {
+    let e = editor(json!([
+        {"id": "b1", "type": "bspline", "degree": 2, "knots": [0, 0.3, 2.5, 3],
+         "poles": [{"x": -9.5, "y": 4}, {"x": 2, "y": 18.5}, {"x": 14.5, "y": 7}, {"x": 23, "y": 26}, {"x": 37.5, "y": 11.5}]}
+    ]));
+    let want = bspline(&quadratic(Some(vec![0.0, 0.3, 2.5, 3.0])));
+    assert_eq!(pick_path(&e.solved.entities[0]), Some(want.clone()));
+    assert_ne!(
+        Some(want),
+        pick_path(&fundacad_sketch::Entity::Bspline {
+            id: "b1".into(),
+            poles: quadratic(None).poles,
+            degree: Some(2.0),
+            closed: false,
+            knots: None,
+        })
+    );
 }
 
 #[test]

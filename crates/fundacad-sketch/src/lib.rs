@@ -3,6 +3,7 @@
 
 mod ffi;
 
+pub mod bspline;
 pub mod compile;
 pub mod freedom;
 pub mod geom;
@@ -13,6 +14,14 @@ pub use compile::{compile_and_solve, solve_keeping_axes, DragRefused, DragReq, S
 pub use freedom::{shape_freedom, Freedom};
 pub use model::{constraints_from_core, resolve_entities, write_back, Constraint, Curve, Entity};
 
+#[cfg(test)]
+mod bspline_edit_tests;
+#[cfg(test)]
+mod bspline_fit_tests;
+#[cfg(test)]
+mod bspline_insert_tests;
+#[cfg(test)]
+mod bspline_tests;
 #[cfg(test)]
 mod solver_tests;
 #[cfg(test)]

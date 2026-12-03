@@ -14,6 +14,8 @@ pub enum Entry {
     /// Nothing under the cursor or selected, so a near miss followed by an idle Esc cannot close the sketch unwarned.
     Exit,
     BreakLink(usize),
+    EditAsControlPoints,
+    DeletePole,
     CloseCurve {
         enabled: bool,
     },
@@ -51,6 +53,8 @@ impl Entry {
         match self {
             Entry::Exit => t("rail.exitSketching"),
             Entry::BreakLink(n) => tr!("sketch.menu.breakLink", n = *n),
+            Entry::EditAsControlPoints => t("sketch.menu.editAsControlPoints"),
+            Entry::DeletePole => t("sketch.menu.deleteControlPoint"),
             Entry::CloseCurve { .. } => t("sketch.menu.closeCurve"),
             Entry::OpenCurve => t("sketch.menu.openCurve"),
             Entry::Rule(kind) => t(super::rules::label(kind)),
@@ -78,7 +82,7 @@ impl Entry {
             Entry::Pair(p) => p.tool,
             Entry::Fix { label: "fixCentre" | "fix", .. } => "fix",
             Entry::Construction(_) => "construction",
-            Entry::Delete(_) => "delete",
+            Entry::Delete(_) | Entry::DeletePole => "delete",
             _ => return None,
         })
     }
@@ -135,6 +139,9 @@ impl Editor {
                 self.selected = vec![hit];
             }
         }
+        if let Some(pole) = at.and_then(|p| self.pole_at(p, tol)) {
+            self.pole = Some(pole);
+        }
         if self.selected.is_empty() {
             return vec![Entry::Exit];
         }
@@ -143,6 +150,9 @@ impl Editor {
         let linked = self.linked_selection().len();
         if linked > 0 {
             out.push(Entry::BreakLink(linked));
+        }
+        if ids.iter().any(|id| matches!(self.solved_entity_of(id), Some(Entity::Spline { .. }))) {
+            out.push(Entry::EditAsControlPoints);
         }
         let bsplines: Vec<(usize, bool)> = ids
             .iter()
@@ -156,6 +166,9 @@ impl Editor {
                 true => Entry::OpenCurve,
                 false => Entry::CloseCurve { enabled: bsplines.iter().all(|b| b.0 >= 3) },
             });
+            if self.selected_pole().is_some() {
+                out.push(Entry::DeletePole);
+            }
             out.push(Entry::Separator);
         }
         let rules = match self.single() {
@@ -172,7 +185,7 @@ impl Editor {
         out
     }
 
-    fn solved_entity_of(&self, id: &str) -> Option<&Entity> {
+    pub(super) fn solved_entity_of(&self, id: &str) -> Option<&Entity> {
         self.solved.entities.iter().find(|e| e.id() == id)
     }
 
@@ -225,6 +238,8 @@ impl Editor {
         let sel = self.single();
         match entry {
             Entry::BreakLink(_) => self.break_link(),
+            Entry::EditAsControlPoints => self.edit_as_control_points(),
+            Entry::DeletePole => self.delete_pole(),
             Entry::CloseCurve { .. } | Entry::OpenCurve => {
                 let ids = self.selected_bases();
                 let closed = matches!(entry, Entry::CloseCurve { .. });
@@ -235,6 +250,10 @@ impl Editor {
                 let mut n = 0;
                 for e in curves {
                     e["closed"] = json!(closed);
+                    // The knot count depends on closure, so stored knots no longer fit, as in FundaCAD 1.
+                    if let Some(o) = e.as_object_mut() {
+                        o.remove("knots");
+                    }
                     n += 1;
                 }
                 if n == 0 {
@@ -257,7 +276,7 @@ impl Editor {
                 Some(self.add_pick(c))
             }
             Entry::Construction(_) => self.toggle_construction(),
-            Entry::Delete(_) => self.delete_selected(),
+            Entry::Delete(_) => self.delete_shapes(),
             Entry::Chain(_) => {
                 self.toggle_offset_chain();
                 None

@@ -60,6 +60,9 @@ mod renderer;
 mod resolve;
 mod round_face;
 pub mod scene;
+#[cfg(test)]
+#[path = "scene_closed_tests.rs"]
+mod scene_closed_tests;
 mod screw;
 mod select;
 mod session;
@@ -883,6 +886,7 @@ impl Viewport {
     /// Returns true when a new renderer was made, so views showing the backend can update.
     fn paint(&mut self, bounds: Bounds<Pixels>, [accent, error, pick_line]: [u32; 3], window: &mut Window) -> bool {
         self.bounds = bounds;
+        clip::set_view_height(bounds.size.height.as_f32());
         let had_backend = self.backend.clone();
         let scale = window.scale_factor();
         let size = size(
@@ -1215,7 +1219,7 @@ impl Render for Viewport {
                         && !this.rim_press(e.position, cx)
                         && !this.light_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
-                        && !this.sketch_press(e.position, w, cx)
+                        && !this.sketch_press(e.position, e.click_count, w, cx)
                         && !this.revolve_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
@@ -1372,6 +1376,10 @@ impl Render for Viewport {
                             }
                             if this.paint(bounds, [accent, error, pick_line], window) {
                                 cx.notify();
+                            }
+                            if this.renderer.as_ref().is_some_and(|r| r.env_pending()) {
+                                let id = cx.entity_id();
+                                window.on_next_frame(move |_, cx| cx.notify(id));
                             }
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);

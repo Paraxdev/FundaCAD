@@ -17,8 +17,8 @@ use crate::ui::{float_card, icon, icon_button, solid_card, text};
 pub(super) const WIDTH: f32 = 264.;
 const ROW: f32 = 33.;
 
-/// The head every float card shares: a title and a close button.
-pub(super) fn card_head(t: &Theme, id: &'static str, title: String) -> Div {
+/// The head every float card shares: a title and a close button that runs `close`.
+pub(super) fn card_head(t: &Theme, id: &'static str, title: String, close: &'static str) -> Div {
     div()
         .flex()
         .items_center()
@@ -29,7 +29,10 @@ pub(super) fn card_head(t: &Theme, id: &'static str, title: String) -> Div {
         .pb(px(6.))
         .pl(px(14.))
         .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title))
-        .child(icon_button(t, SharedString::from(format!("{id}-close")), "close", 28., 14., t.text_mute))
+        .child(
+            icon_button(t, SharedString::from(format!("{id}-close")), "close", 28., 14., t.text_mute)
+                .on_click(move |_, window, cx| crate::commands::run(close, window, cx)),
+        )
 }
 
 /// A visibility change for one category, `groups` holding the bodies behind each `g:` folder key.
@@ -752,7 +755,7 @@ impl Shell {
             .w(px(WIDTH))
             .flex_1()
             .min_h_0()
-            .child(card_head(t, "Items", i18n::t("items.title")))
+            .child(card_head(t, "Items", i18n::t("items.title"), "toggle-items"))
             .child(tabs);
         if self.items_tab == 1 {
             return card.child(self.geometry_tab(t, window, cx));
