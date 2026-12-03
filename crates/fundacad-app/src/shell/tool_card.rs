@@ -174,7 +174,7 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
                 Some(t) => v.offer_arm(t, cx),
                 None => v.set_arm(None, cx),
             },
-            arm => v.set_arm(arm, cx),
+            arm => v.set_arm(v.unfilled(arm), cx),
         }
         Ok::<(), String>(())
     });

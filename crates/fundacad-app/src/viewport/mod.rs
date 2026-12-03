@@ -1,6 +1,7 @@
 mod area;
 mod blend;
 mod blend_chain;
+mod blend_faces;
 mod blend_handle;
 pub mod blend_tool;
 mod bloom;

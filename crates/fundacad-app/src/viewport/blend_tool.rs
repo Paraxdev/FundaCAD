@@ -205,7 +205,7 @@ impl Viewport {
     }
 
     /// The running blend's saved edges, None when no fillet or chamfer runs.
-    fn blend_entries(&self) -> Option<Vec<Value>> {
+    pub(super) fn blend_entries(&self) -> Option<Vec<Value>> {
         let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
         let kind = tools::feature(doc, &tool.feature)?.get("type")?.as_str()?;
         treatment::is_blend(kind).then(|| tools::entries(doc, &tool.feature, "edges"))
