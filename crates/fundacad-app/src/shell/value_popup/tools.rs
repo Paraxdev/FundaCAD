@@ -259,6 +259,14 @@ pub fn carry_prompt(f: &Value, pinned: bool, carry: bool) -> Option<String> {
     })
 }
 
+/// A Press/Pull resizing a round face, a full one asks for its diameter.
+pub fn round_prompt(full: bool) -> String {
+    match full {
+        true => tr!("tool.pressPull.dragRound", q = "diameter", full = "no", removal = ""),
+        false => i18n::t("tool.pressPull.dragSlant"),
+    }
+}
+
 fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
     let (on, profile) = if carry { ("yes", i18n::t("carry.promptProfile")) } else { ("no", String::new()) };
     let faces = count(f, "faces");
@@ -275,7 +283,16 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             let key = if pinned { "tool.extrude.promptPinned" } else { "tool.extrude.prompt" };
             tr!(key, op = mode_word(op), sym = sym, carry = on, profile = profile.clone())
         }
-        "press-pull" => tr!("tool.pressPull.one", carry = on, profile = profile.clone()),
+        "press-pull" if count(f, "face") > 1 => {
+            tr!("tool.pressPull.many", n = count(f, "face"), carry = on, profile = profile.clone())
+        }
+        "press-pull" => {
+            let stop = match crate::tools::build::stop_pick(f, "t", false) {
+                Some(_) => format!(" · {}", i18n::t("tool.pressPull.stopKey")),
+                None => String::new(),
+            };
+            tr!("tool.pressPull.one", stop = stop, carry = on, profile = profile.clone())
+        }
         "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "no", q = "thickness", sym = "none"),
         "offsetFace" => {
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "distance", sym = "none")

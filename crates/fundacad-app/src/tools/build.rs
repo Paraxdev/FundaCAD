@@ -125,11 +125,11 @@ pub fn sketch_axis(doc: &Doc, sketch: &str) -> Option<Value> {
 }
 
 /// The stop face target T arms on a running Press/Pull, as pressPullTool.ts beginStopPick. A push along a hole's
-/// axis has no face to stop at.
-pub fn stop_pick(f: &Value, key: &str) -> Option<Target> {
+/// axis or a round face being resized has no face to stop at.
+pub fn stop_pick(f: &Value, key: &str, round: bool) -> Option<Target> {
     let pushing = f.get("face").is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()));
     let along_axis = f.get("direction").and_then(Value::as_str) == Some("axis");
-    (key == "t" && f.get("type").and_then(Value::as_str) == Some("press-pull") && pushing && !along_axis)
+    (key == "t" && !round && f.get("type").and_then(Value::as_str) == Some("press-pull") && pushing && !along_axis)
         .then_some(UP_TO)
 }
 

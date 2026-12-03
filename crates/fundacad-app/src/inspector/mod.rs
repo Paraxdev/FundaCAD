@@ -5,7 +5,7 @@ mod build_rows;
 pub(crate) mod fields;
 mod hole;
 mod options;
-mod parse;
+pub(crate) mod parse;
 mod targets;
 
 use serde_json::{Map, Value};

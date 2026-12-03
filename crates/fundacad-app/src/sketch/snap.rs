@@ -144,23 +144,13 @@ pub fn point_relation(id: &str, p: i64, r: &Option<Ref>) -> Option<Value> {
     }
 }
 
-/// Degrees within which a drawn line is taken as horizontal or vertical.
-pub const AXIS_TOL_DEG: f64 = 3.0;
-
-/// "horizontal" or "vertical" when the line from `a` to `b` is within `AXIS_TOL_DEG` of one, and the end squared to it.
-pub fn axis_of(a: DVec2, b: DVec2) -> Option<(&'static str, DVec2)> {
-    let d = b - a;
-    if d.length() < 1e-9 {
+/// The axis `infer_line_direction` reads in the line from `a` to `b`, and the end squared to it.
+pub fn axis_of(a: DVec2, b: DVec2, step: f64, tol_deg: f64) -> Option<(&'static str, DVec2)> {
+    if a.distance(b) < 1e-9 {
         return None;
     }
-    let deg = d.y.atan2(d.x).to_degrees().abs();
-    let off_h = deg.min(180.0 - deg);
-    let off_v = (deg - 90.0).abs();
-    if off_h <= AXIS_TOL_DEG {
-        Some(("horizontal", DVec2::new(b.x, a.y)))
-    } else if off_v <= AXIS_TOL_DEG {
-        Some(("vertical", DVec2::new(a.x, b.y)))
-    } else {
-        None
+    match super::infer_line::infer_line_direction(a, b, step, tol_deg)? {
+        "horizontal" => Some(("horizontal", DVec2::new(b.x, a.y))),
+        k => Some((k, DVec2::new(a.x, b.y))),
     }
 }

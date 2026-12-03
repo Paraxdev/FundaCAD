@@ -47,3 +47,30 @@ fn at_depth_zero_a_click_on_the_stored_face_is_not_added_twice() {
     f["distance"] = json!(0.0);
     assert_eq!(with_face(&f, &face("b2", 1, [12.4 + 3.2, -1.1, 7.2 - 2.4], N)), None);
 }
+
+// As pressPullTool.ts addFace and dropRound: the shaft's radial resize becomes one push along each face's normal.
+#[test]
+fn a_ctrl_click_while_a_round_face_is_pushed_adds_the_face() {
+    let shaft = sel([7.25, 3.5, 4.0], "b3");
+    let f = json!({"id": "pp2", "type": "press-pull", "face": shaft, "body": "b3", "distance": -0.75, "mode": "auto"});
+    assert!(super::super::radial_drag::eligible(&f).is_some());
+    let cap = face("b3", 4, [6.5, 4.25, 10.0], [0.0, 0.0, 1.0]);
+    let mut two = f.clone();
+    two["face"] = json!([shaft, sel([6.5, 4.25, 10.0], "b3")]);
+    assert_eq!(ctrl_push(&f, Some(&cap)), Some(Some(two.clone())));
+    assert_eq!(super::super::radial_drag::eligible(&two), None);
+    let third = face("b3", 9, [-2.5, 8.75, 1.5], [-0.6, 0.0, -0.8]);
+    let mut three = two.clone();
+    three["face"].as_array_mut().unwrap().push(sel([-2.5, 8.75, 1.5], "b3"));
+    assert_eq!(ctrl_push(&two, Some(&third)), Some(Some(three)));
+}
+
+#[test]
+fn a_ctrl_click_is_taken_by_any_press_pull_and_adds_only_a_face_of_its_body() {
+    let f = push(sel([12.4, -3.1, 7.2], "b2"));
+    assert_eq!(ctrl_push(&f, None), Some(None));
+    assert_eq!(ctrl_push(&f, Some(&face("b5", 3, [20.5, 4.25, -1.5], [0.0, -1.0, 0.0]))), Some(None));
+    let mut extrude = f.clone();
+    extrude["type"] = json!("extrude");
+    assert_eq!(ctrl_push(&extrude, Some(&face("b2", 5, [20.5, 4.25, -1.5], [0.0, -1.0, 0.0]))), None);
+}

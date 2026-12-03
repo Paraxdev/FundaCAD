@@ -6,6 +6,7 @@ pub mod annot;
 pub mod areas;
 pub mod arrange;
 pub mod curves;
+pub mod dim_fields;
 pub mod dim_seed;
 pub mod dims;
 pub mod draw;
@@ -13,6 +14,7 @@ pub mod escape;
 pub mod fill;
 pub mod glyphs;
 pub mod grid;
+pub mod infer_line;
 pub mod links;
 pub mod loose;
 pub mod menu;
@@ -23,6 +25,7 @@ pub mod pattern;
 pub mod picks;
 pub mod place;
 pub mod plane;
+pub mod point_entry;
 pub mod project;
 pub mod regions;
 pub mod relations;
@@ -236,6 +239,14 @@ pub struct Editor {
     pub points: Vec<(String, i64)>,
     /// The number a modify tool is waiting for, as typed so far.
     pub entry: Option<String>,
+    /// The X and Y box of a draw tool, opened by keys.
+    pub point_box: Option<point_entry::PointBox>,
+    /// The size fields of a line, rectangle or circle in flight.
+    pub dims_in: Option<dim_fields::DimFields>,
+    /// Where the last point went, which @dx,dy adds to with no shape in flight.
+    pub last_point: Option<DVec2>,
+    // A typed point is placed where it reads, a line from it is not squared to an axis.
+    exact: bool,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -388,6 +399,10 @@ impl Editor {
             first: None,
             points: Vec::new(),
             entry: None,
+            point_box: None,
+            dims_in: None,
+            last_point: None,
+            exact: false,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -513,6 +528,7 @@ impl Editor {
         }
         self.tool = tool;
         self.clicks.clear();
+        self.dims_in = None;
         self.first = None;
         self.points.clear();
         self.selected.clear();
@@ -530,6 +546,7 @@ impl Editor {
                 || self.first.is_some()
                 || !self.points.is_empty()
                 || self.entry.is_some()
+                || self.point_box.is_some()
                 || self.pattern.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
             selection: !self.selected.is_empty(),
@@ -588,6 +605,44 @@ impl Editor {
         if let Some(p) = self.cursor.as_ref().map(|c| if held { raw } else { c.p }).filter(|_| self.pattern.is_some()) {
             self.pattern_follow(p, pattern::CENTRE_GRAB_PX / px_per_mm);
         }
+        self.track_dims();
+    }
+
+    /// The snap lattice at the last hover, 0 with grid snap off.
+    fn infer_step(&self) -> f64 {
+        if self.snap_grid {
+            snap::grid_step(snap::PIXEL_TOL / self.pick_tol)
+        } else {
+            0.0
+        }
+    }
+
+    /// The axis the line being drawn would be constrained to, for the H or V tag by the cursor.
+    pub fn line_axis_hint(&self) -> Option<&'static str> {
+        if self.tool != Tool::Line || self.dims_end().is_some() {
+            return None;
+        }
+        let (a, end) = (self.clicks.first()?.p, self.cursor.as_ref()?);
+        let (k, b) = snap::axis_of(a, end.p, self.infer_step(), infer_line::INFER_TOL_DEG)?;
+        (!self.exact || b == end.p).then_some(k)
+    }
+
+    pub fn track_dims(&mut self) {
+        let (Some(a), Some(c)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref().map(|c| c.p)) else {
+            self.dims_in = None;
+            return;
+        };
+        match &mut self.dims_in {
+            Some(d) if d.from == a => d.track(self.tool, c),
+            _ => self.dims_in = dim_fields::DimFields::new(self.tool, a, c),
+        }
+    }
+
+    /// Where the shape in flight ends once its locked size fields are taken, None while none is locked.
+    pub fn dims_end(&self) -> Option<DVec2> {
+        let d = self.dims_in.as_ref().filter(|d| d.touched())?;
+        let c = self.cursor.as_ref()?.p;
+        Some(dim_fields::end(self.tool, d.from, c, |n| d.held(n)))
     }
 
     fn taken(&self) -> Vec<&str> {
@@ -612,14 +667,24 @@ impl Editor {
 
     /// The shape the clicks so far and the cursor make, as document JSON without an id.
     pub fn preview(&self) -> Option<Value> {
-        let end = self.cursor.as_ref()?.p;
         let a = self.clicks.first()?.p;
+        if let Some(b) = self.dims_end() {
+            return Some(match self.tool {
+                Tool::Line => json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y}),
+                Tool::Rectangle => {
+                    let (c, s) = ((a + b) / 2.0, (b - a).abs());
+                    json!({"type": "rectangle", "x": c.x, "y": c.y, "width": s.x, "height": s.y})
+                }
+                _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
+            });
+        }
+        let end = self.cursor.as_ref()?.p;
         if let Some(pv) = self.draw_preview(a, end) {
             return pv;
         }
         Some(match (self.tool, self.clicks.len()) {
             (Tool::Line, _) => {
-                let b = snap::axis_of(a, end).map_or(end, |(_, b)| b);
+                let b = snap::axis_of(a, end, self.infer_step(), infer_line::INFER_TOL_DEG).map_or(end, |(_, b)| b);
                 json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y})
             }
             (Tool::Rectangle, _) => {
@@ -650,6 +715,19 @@ impl Editor {
     pub fn click_with(&mut self, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
         self.hover(raw, px_per_mm);
         let at = self.cursor.clone()?;
+        self.point_box = None;
+        if let Some(p) = self.dims_end() {
+            return self.place_typed(p);
+        }
+        let r = self.click_at(at, raw, px_per_mm, shift);
+        self.track_dims();
+        r
+    }
+
+    fn click_at(&mut self, at: Snap, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
+        if point_entry::opens(self.tool) {
+            self.last_point = Some(at.p);
+        }
         if let Some(r) = self.draw_click(at.clone()) {
             return r;
         }
@@ -693,7 +771,10 @@ impl Editor {
             }
             Tool::Line => {
                 let a = self.clicks[0].clone();
-                let (axis, b) = snap::axis_of(a.p, at.p).map_or((None, at.p), |(k, b)| (Some(k), b));
+                let step = if self.snap_grid { snap::grid_step(px_per_mm) } else { 0.0 };
+                let (axis, b) = snap::axis_of(a.p, at.p, step, infer_line::INFER_TOL_DEG)
+                    .filter(|(_, b)| !self.exact || *b == at.p)
+                    .map_or((None, at.p), |(k, b)| (Some(k), b));
                 if a.p.distance(b) < 1e-6 {
                     return None;
                 }
@@ -1126,15 +1207,21 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
 #[cfg(test)]
 mod annot_tests;
 #[cfg(test)]
+mod dim_fields_tests;
+#[cfg(test)]
 mod dims_tests;
 #[cfg(test)]
 mod glyphs_tests;
 #[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
+mod infer_line_tests;
+#[cfg(test)]
 mod palette_tests;
 #[cfg(test)]
 mod place_tests;
+#[cfg(test)]
+mod point_entry_tests;
 #[cfg(test)]
 mod relations_tests;
 #[cfg(test)]

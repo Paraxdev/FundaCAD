@@ -15,6 +15,7 @@ use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
+use crate::sketch::point_entry::{self, Field};
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
@@ -39,6 +40,8 @@ const HOT: u32 = 0xff5555;
 const PROJECT_HOVER: u32 = 0x33aaff;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
+/// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
+const INFER_TAG: (f32, f32) = (14., 34.);
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -513,8 +516,37 @@ impl Viewport {
                 cx.notify();
                 return;
             }
-            let label = if e.entry.is_some() {
-                e.entry_key(k, event.keystroke.key_char.as_deref())
+            let ch = event.keystroke.key_char.as_deref();
+            let m = &event.keystroke.modifiers;
+            // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
+            let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
+            let single = crate::commands::single_keys(cx);
+            let sizes = (e.point_box.is_none() && e.entry.is_none() && e.pattern.is_none() && plain)
+                .then_some(())
+                .filter(|_| {
+                    e.dims_in.as_ref().is_some_and(|d| d.touched())
+                        || matches!(k, "tab" | "backspace")
+                        || point_entry::opener(k, ch, single)
+                })
+                .and_then(|_| e.dims_key(k, ch, m.shift, crate::prefs::units::current().to_mm(1.)));
+            let label = if let Some(label) = sizes {
+                label
+            } else if e.point_box.is_some() {
+                let unit = crate::prefs::units::current().to_mm(1.);
+                e.point_key(k, ch, (unit, unit), i18n::decimal_mark())
+            } else if e.entry.is_none()
+                && e.pattern.is_none()
+                && plain
+                && point_entry::opens(e.tool)
+                && point_entry::opener(k, ch, single)
+            {
+                e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
+                if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
+                    b.type_text(c);
+                }
+                None
+            } else if e.entry.is_some() {
+                e.entry_key(k, ch)
             } else if e.tool == Tool::Mirror && matches!(k, "enter" | "tab") {
                 e.mirror_key(k)
             } else if matches!(e.tool, Tool::Spline | Tool::Bspline) && k == "enter" && !e.clicks.is_empty() {
@@ -989,7 +1021,12 @@ impl Viewport {
     }
 
     pub(super) fn sketch_typing(&self) -> bool {
-        self.sketch_ui.typing.is_some() || self.sketch.as_ref().is_some_and(|e| e.entry.is_some())
+        self.sketch_ui.typing.is_some()
+            || self.sketch.as_ref().is_some_and(|e| {
+                e.entry.is_some()
+                    || e.point_box.is_some()
+                    || (!e.clicks.is_empty() && e.dims_in.as_ref().is_some_and(|d| d.touched()))
+            })
     }
 
     /// The labels and the toolbar over the view, positioned in the view's own coordinates.
@@ -1064,6 +1101,60 @@ impl Viewport {
                 );
             }
         }
+        let heads = if let Some(b) = &e.point_box {
+            let xy = [("X", &b.x, Field::X), ("Y", &b.y, Field::Y)];
+            let rows = xy.map(|(n, v, f)| (n.to_string(), v.clone(), b.field == f, true)).to_vec();
+            Some((b.at, rows, b.problem.clone()))
+        } else if let (Some(d), Some(c), false) = (&e.dims_in, &e.cursor, e.clicks.is_empty()) {
+            let unit = crate::prefs::units::current();
+            let show = |f: &sketch::dim_fields::DimField| {
+                let v = if f.name == sketch::dim_fields::Name::Angle { f.live } else { unit.length(f.live) };
+                f.text.clone().unwrap_or_else(|| {
+                    i18n::show_stored(&(crate::prefs::units::display_round(v) + 0.).to_string(), i18n::decimal_mark())
+                })
+            };
+            let rows =
+                d.fields.iter().enumerate().map(|(i, f)| (f.name.glyph().to_string(), show(f), d.focus == i, f.locked));
+            Some((c.p, rows.collect(), d.problem.clone()))
+        } else {
+            None
+        };
+        if let Some((at, rows, problem)) = heads {
+            if let Some(s) = self.to_screen(e.plane.to_3d(at).as_vec3()) {
+                let field = |(name, text, on, held): (String, String, bool, bool)| {
+                    div().flex().gap_1().child(div().text_color(t.text_faint).child(name)).child(
+                        div()
+                            .min_w(px(crate::theme::S_7))
+                            .px_1()
+                            .rounded(px(crate::theme::R_SM))
+                            .border_1()
+                            .border_color(if on { t.accent } else { t.control_edge })
+                            .text_color(if held { t.text } else { t.text_faint })
+                            .child(if on { format!("{text}|") } else { text }),
+                    )
+                };
+                let mut card = div()
+                    .absolute()
+                    .left(s.x - origin.x + px(crate::theme::S_3))
+                    .top(s.y - origin.y + px(crate::theme::S_3))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_1()
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(t.float_bg)
+                    .border_1()
+                    .border_color(t.control_edge)
+                    .shadow(t.float_shadow.clone())
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .text_size(px(crate::theme::FS_SMALL))
+                    .child(div().flex().gap_2().children(rows.into_iter().map(field)));
+                if let Some(p) = problem {
+                    card = card.child(div().text_size(px(crate::theme::FS_MICRO)).text_color(t.error).child(p));
+                }
+                layer = layer.child(card);
+            }
+        }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
         let shadow = t.float_shadow.clone();
         let mut seen: Vec<usize> = Vec::new();
@@ -1100,6 +1191,27 @@ impl Viewport {
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     }),
+            );
+        }
+        let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));
+        if let Some(s) = hint.and_then(|(k, at, plane)| Some((k, self.to_screen(plane.to_3d(at).as_vec3())?))) {
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .left(s.1.x - origin.x - px(INFER_TAG.0 + GLYPH.0))
+                    .top(s.1.y - origin.y - px(INFER_TAG.1))
+                    .w(px(GLYPH.0))
+                    .h(px(GLYPH.1))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(accent)
+                    .shadow(shadow.clone())
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .child(crate::ui::icon(s.0, 12., hot)),
             );
         }
         for (n, (_, s, icon)) in self.pattern_badges_on_screen().into_iter().enumerate() {

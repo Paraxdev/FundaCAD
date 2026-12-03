@@ -72,7 +72,7 @@ pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) 
     }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
-    if let Some(stop) = tools::build::stop_pick(&f, key) {
+    if let Some(stop) = tools::build::stop_pick(&f, key, v.round_push()) {
         v.set_arm(Some(stop), cx);
         return true;
     }

@@ -107,6 +107,9 @@ impl Editor {
 
     /// FundaCAD 1's prompt for what the tool wants now.
     pub fn prompt(&self) -> String {
+        if self.point_box.is_some() {
+            return t("sketch.point.prompt");
+        }
         if let Some(p) = self.pattern_prompt() {
             return p;
         }
@@ -825,6 +828,7 @@ impl Editor {
     /// Drops every half finished modify gesture.
     pub fn cancel_modify(&mut self) {
         self.entry = None;
+        self.point_box = None;
         self.offset = None;
         self.fillet = None;
         if let Some(m) = &mut self.mirror {

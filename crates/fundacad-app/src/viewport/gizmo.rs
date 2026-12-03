@@ -18,6 +18,8 @@ mod edge_on;
 pub mod feel;
 #[path = "gizmo_follow.rs"]
 pub mod follow;
+#[path = "gizmo_outline.rs"]
+mod outline;
 #[path = "gizmo_paint.rs"]
 mod paint;
 pub(super) use paint::{drag_handle, shape, taper_arc as paint_taper_arc};
@@ -222,6 +224,11 @@ pub fn kind(f: &Value) -> Option<Kind> {
     };
     let bound = keys.iter().any(|k| f.get(*k).is_some_and(|v| !v.is_null() && !v.is_number()));
     (!bound).then_some(kind)
+}
+
+/// A round face's Press/Pull has the radial arrow instead of the normal one.
+pub fn arrow_kind(f: &Value, round: bool) -> Option<Kind> {
+    kind(f).filter(|k| !round || *k != Kind::OffsetFace)
 }
 
 /// A linear pattern's arrow for another axis turns the pattern to it, one body length apart along it as it opens.
@@ -697,7 +704,7 @@ impl Viewport {
     fn gizmo_target(&mut self) -> Option<(Kind, Value, Vec3)> {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?.clone();
-        let kind = kind(&f)?;
+        let kind = arrow_kind(&f, self.round_push())?;
         if kind.along_normal() {
             let key = format!("{} {}", tool.feature, frame_key(kind, &f));
             let axis = f.get("axis").and_then(Value::as_str).unwrap_or("Z").to_string();

@@ -64,7 +64,7 @@ impl Viewport {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none() && !self.gizmo.held)?;
         let f = tools::feature(self.doc()?, &tool.feature)?;
         let fresh = tools::feature(&tool.before, &tool.feature).is_none();
-        (fresh && follows(f)).then(|| format!("f:{}:distance", tool.feature))
+        (fresh && follows(f) && !self.round_push()).then(|| format!("f:{}:distance", tool.feature))
     }
 
     /// A value typed into the field `key` stops the depth following the cursor when it is the extrude's depth.

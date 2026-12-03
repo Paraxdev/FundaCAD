@@ -144,3 +144,47 @@ fn an_extrude_or_press_pull_that_carries_on_says_what_the_next_pick_does() {
     assert_eq!(got, [true, true, true, false, false, false]);
     assert_eq!(value_prompt(&push, false), carry_prompt(&push, false, false));
 }
+
+#[test]
+fn the_extrude_and_press_pull_lines_name_the_drag_the_steps_and_what_a_minus_does() {
+    use super::tools::{round_prompt, value_prompt};
+    let face = json!({"kind": "face", "by": "nearest", "point": [12.5, -3.25, 7.75]});
+    let other = json!({"kind": "face", "by": "nearest", "point": [-4.5, 9.0, 2.25]});
+    let lines = [
+        value_prompt(&json!({"type": "extrude", "operation": "join", "distance": -6.5}), false).unwrap(),
+        value_prompt(&json!({"type": "press-pull", "distance": 3.5}), false).unwrap(),
+        value_prompt(&json!({"type": "press-pull", "distance": -2.75, "face": face}), false).unwrap(),
+        value_prompt(&json!({"type": "press-pull", "distance": 4.0, "face": face, "direction": "axis"}), false)
+            .unwrap(),
+        value_prompt(&json!({"type": "press-pull", "distance": 1.5, "face": [face, other]}), false).unwrap(),
+        round_prompt(true),
+        round_prompt(false),
+    ];
+    let facts: Vec<_> = lines
+        .iter()
+        .map(|l| {
+            let l = l.to_lowercase();
+            [
+                l.starts_with("drag or type") || l.contains(" · drag or type"),
+                l.contains("negative cuts"),
+                l.contains("up or down steps"),
+                l.contains("t stops at a face"),
+                l.contains("side handle tapers"),
+                l.contains("diameter"),
+                l.starts_with("2 faces"),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            [true, true, true, false, true, false, false],
+            [true, true, true, false, false, false, false],
+            [true, true, true, true, false, false, false],
+            [true, true, true, false, false, false, false],
+            [true, false, true, true, false, false, true],
+            [true, false, true, false, false, true, false],
+            [true, true, true, false, false, false, false],
+        ]
+    );
+}

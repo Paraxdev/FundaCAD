@@ -517,3 +517,13 @@ fn a_press_pull_on_a_face_gets_the_face_arrow_framed_by_its_face() {
     assert_eq!(pushed(Kind::OffsetFace, &f, 0.0, 2.26, 0.5, false)["distance"], json!(12.5));
     assert_eq!(parts::push_tone(Kind::OffsetFace, &g), (true, true));
 }
+
+#[test]
+fn a_round_face_press_pull_has_no_normal_arrow() {
+    let pp = json!({"type": "press-pull", "distance": 1.25,
+        "face": {"kind": "face", "by": "nearest", "point": [7.25, 3.5, 4.0], "body": "b3"}});
+    assert_eq!(arrow_kind(&pp, true), None);
+    assert_eq!(arrow_kind(&pp, false), Some(Kind::OffsetFace));
+    let pattern = json!({"type": "patternLinear", "spacing": 6.5});
+    assert_eq!([arrow_kind(&pattern, true), arrow_kind(&pattern, false)], [Some(Kind::Linear); 2]);
+}
