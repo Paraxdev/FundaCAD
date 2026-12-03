@@ -181,16 +181,4 @@ impl Ctx<'_> {
             None => self.anchor(self.on_ray(ray, self.cam.distance), Kind::Target),
         }
     }
-
-    /// What a wheel zooms about: the model under the pixel, else the point at the target's depth.
-    pub fn wheel_anchor(&self, at: Vec2) -> Anchor {
-        let (o, d) = self.ray(at);
-        match (self.cast)(o, d) {
-            Some(hit) => self.anchor(hit, Kind::Model),
-            None => {
-                let p = super::motion::zoom::plane_anchor(self.cam, self.ndc(at), self.size.x / self.size.y);
-                self.anchor(p, Kind::Target)
-            }
-        }
-    }
 }

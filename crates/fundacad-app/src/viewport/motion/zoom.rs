@@ -1,7 +1,7 @@
 //! FundaCAD 1's ZoomChannel: a wheel or pinch zoom eased in log scale about its own fixed anchor, applied every frame
 //! as an exact scale about that anchor, so the anchor holds its pixel all the way.
 
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 
 use super::super::camera::Camera;
 use super::Spring;
@@ -79,12 +79,4 @@ pub fn allowed(cam: &Camera, anchor: Vec3, log: f32) -> f32 {
 pub fn scale_about(cam: &mut Camera, anchor: Vec3, f: f32) {
     cam.target = anchor + (cam.target - anchor) * f;
     cam.distance *= f;
-}
-
-/// The point at the target's depth under `ndc` (-1..1, y up), what a zoom over empty space scales about.
-pub fn plane_anchor(cam: &Camera, ndc: Vec2, aspect: f32) -> Vec3 {
-    let half_h = cam.per_pixel(2.0);
-    let view = cam.view();
-    let (right, up) = (view.row(0).truncate(), view.row(1).truncate());
-    cam.target + right * (ndc.x * half_h * aspect) + up * (ndc.y * half_h)
 }

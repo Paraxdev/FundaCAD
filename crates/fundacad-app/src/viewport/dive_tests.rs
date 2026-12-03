@@ -23,9 +23,10 @@ struct Dive {
 fn dive(bx: Box3, cam: Camera, face: Vec3, outward: Vec3) -> Dive {
     let mut sim = Sim::new(vec![bx], cam, SIZE);
     let at = sim.pixel(face).unwrap();
-    let (mut drift, mut last) = (0f32, f32::INFINITY);
+    let (mut drift, mut last, mut held) = (0f32, f32::INFINITY, None);
     for i in 0..300 {
-        let a = sim.wheel(at, 100.0);
+        held = sim.wheel(at, 100.0).or(held);
+        let a = held.expect("the first notch takes an anchor");
         sim.frame();
         let eye = sim.cam.eye();
         let gap = (eye - face).dot(outward);
@@ -135,7 +136,7 @@ const TO_FAR_WALL: Vec2 = Vec2::new(100.0, 500.0);
 #[test]
 fn a_wheel_from_inside_anchors_on_the_far_wall_and_stops_short_of_it() {
     let mut sim = inside();
-    let anchor = sim.wheel(TO_FAR_WALL, 100.0);
+    let anchor = sim.wheel(TO_FAR_WALL, 100.0).unwrap();
     assert_eq!(anchor.kind, Kind::Model);
     assert!((anchor.point.x - 100.0).abs() < 1e-3 && anchor.depth > 30.0, "{anchor:?}");
     for _ in 0..300 {
@@ -199,4 +200,92 @@ fn an_orbit_that_rests_close_to_a_face_stops_clipping_it() {
     assert!(sim.rest());
     assert!((sim.cam.target.y + 15.0).abs() < 1e-3 && (sim.cam.distance - gap).abs() < 1e-3, "{:?}", sim.cam);
     assert!(sim.near() < gap, "near {} still clips the face {gap} away", sim.near());
+}
+
+/// navigator.ts:470 flushWheel: a new channel reseats the target onto its anchor's depth on every kind but the target.
+#[test]
+fn a_wheel_reseats_on_every_anchor_but_the_target() {
+    let right = (Vec3::new(60.0, -15.0, 0.0), Vec3::new(100.0, 15.0, 20.0));
+    let narrow = (Vec3::new(22.0, -15.0, 0.0), Vec3::new(60.0, 15.0, 20.0));
+    let level = Camera { target: Vec3::new(40.0, 0.0, 10.0), yaw: -1.2, pitch: 0.45, distance: 20.0 };
+    let square =
+        Camera { target: Vec3::new(21.0, 4.0, 10.0), yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.3, distance: 90.0 };
+    let slanted = Camera { target: Vec3::new(2.0, -1.0, 9.0), yaw: -1.2, pitch: 0.45, distance: 130.0 };
+    let cases = [
+        (vec![UNIT_BOX], slanted.clone(), Ok(Vec3::new(5.0, -15.0, 10.0))),
+        (vec![UNIT_BOX, narrow], square, Ok(Vec3::new(21.0, -15.0, 9.0))),
+        (vec![UNIT_BOX, right], level, Err(Vec2::new(400.0, 300.0))),
+        (vec![UNIT_BOX], slanted, Err(Vec2::new(4.0, 590.0))),
+    ];
+    let mut got = Vec::new();
+    for (boxes, cam, over) in cases {
+        let mut sim = Sim::new(boxes, cam.clone(), Vec2::new(800.0, 600.0));
+        let at = over.map_or_else(|px| px, |p| sim.pixel(p).unwrap());
+        let a = sim.wheel(at, 100.0).unwrap();
+        let want = if a.kind == Kind::Target { cam.distance } else { a.depth };
+        assert!((sim.cam.distance - want).abs() < 1e-3, "{a:?}: distance {} wants {want}", sim.cam.distance);
+        assert!(sim.cam.eye().abs_diff_eq(cam.eye(), 1e-3) && sim.pixel(a.point).unwrap().distance(at) < 0.05);
+        got.push(a.kind);
+    }
+    assert_eq!(got, vec![Kind::Model, Kind::Probe, Kind::Box, Kind::Target]);
+}
+
+/// A box with no lid seen from above, the cursor on the floor through the opening: the wheel carries the eye in
+/// past the rim and stops just short of the floor.
+#[test]
+fn a_wheel_through_an_opening_stops_short_of_the_floor_inside() {
+    let slabs = vec![
+        (Vec3::new(0.0, 0.0, 0.0), Vec3::new(60.0, 40.0, 2.0)),
+        (Vec3::new(0.0, 0.0, 2.0), Vec3::new(2.0, 40.0, 30.0)),
+        (Vec3::new(58.0, 0.0, 2.0), Vec3::new(60.0, 40.0, 30.0)),
+        (Vec3::new(2.0, 0.0, 2.0), Vec3::new(58.0, 2.0, 30.0)),
+        (Vec3::new(2.0, 38.0, 2.0), Vec3::new(58.0, 40.0, 30.0)),
+    ];
+    let cam = Camera { target: Vec3::new(30.0, 20.0, 15.0), yaw: 0.5, pitch: 1.1, distance: 200.0 };
+    let mut sim = Sim::new(slabs, cam, SIZE);
+    let floor = Vec3::new(33.0, 17.0, 2.0);
+    let at = sim.pixel(floor).unwrap();
+    let first = sim.wheel(at, 100.0).unwrap();
+    assert_eq!(first.kind, Kind::Model);
+    assert!(first.point.distance(floor) < 1e-3, "{first:?}");
+    for i in 0..300 {
+        sim.wheel(at, 100.0);
+        sim.frame();
+        assert!(sim.cam.eye().z > 2.0, "notch {i}: the eye went through the floor at {}", sim.cam.eye());
+    }
+    sim.settle();
+    let eye = sim.cam.eye();
+    let inside = (Vec3::new(2.0, 2.0, 2.0), Vec3::new(58.0, 38.0, 30.0));
+    assert!(contains(inside, eye), "the eye stayed out at {eye}");
+    let gap = (eye - floor).length();
+    assert!(gap >= clip::min_distance() * 0.5 && gap < 1.0, "gap {gap}");
+}
+
+/// The old wheel aimed at the target's depth over empty space, so with the target at the least distance it moved
+/// nothing. FC1 takes the nearest part around the cursor and reseats onto it first.
+#[test]
+fn a_wheel_beside_the_model_with_the_target_at_the_least_distance_still_zooms() {
+    let mut sim = Sim::new(vec![UNIT_BOX], Camera::default(), Vec2::new(800.0, 600.0));
+    let eye = Vec3::new(-70.0, -95.0, 48.0);
+    let fwd = (Vec3::new(0.0, 0.0, 10.0) - eye).normalize();
+    let least = clip::min_distance();
+    let yaw = (-fwd.y).atan2(-fwd.x);
+    let pitch = (-fwd.z).asin();
+    sim.cam = Camera { target: eye + fwd * least, yaw, pitch, distance: least };
+    assert!(sim.cam.eye().abs_diff_eq(eye, 1e-3));
+    let beside = Vec3::new(-32.0, -15.0, 6.0);
+    let at = sim.pixel(beside).unwrap();
+    let (mut seen, mut kinds) = (vec![sim.cam.eye()], Vec::new());
+    for _ in 0..10 {
+        kinds.extend(sim.wheel(at, 100.0).map(|a| a.kind));
+        for _ in 0..6 {
+            sim.frame();
+        }
+        seen.push(sim.cam.eye());
+    }
+    let steps: Vec<f32> = seen.windows(2).map(|w| w[1].distance(w[0])).collect();
+    assert!(steps.iter().all(|s| *s > 0.1), "a notch stalled: {steps:?}");
+    assert_eq!(kinds, vec![Kind::Probe]);
+    let to_box = |p: Vec3| (p - beside).length();
+    assert!(to_box(seen[10]) < to_box(seen[0]) * 0.8, "{} then {}", to_box(seen[0]), to_box(seen[10]));
 }

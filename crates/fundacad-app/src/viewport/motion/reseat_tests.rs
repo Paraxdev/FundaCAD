@@ -252,7 +252,7 @@ fn a_wheel_or_orbit_leaves_a_rest_due_and_a_flight_alone_does_not() {
     assert!(!m.rest_due());
     // FundaCAD 1's flyTo keeps unsettled, so a wheel cut short by a flight still reseats once it lands.
     let anchor = Anchor { point: CENTRE, kind: Kind::Target, depth: c.depth(CENTRE) };
-    m.wheel_at(&mut c, &anchor, 0.4, |_, _| false);
+    m.wheel_at(&mut c, Some(anchor), 0.4, |_, _| false);
     m.fly(&mut c, to, false);
     run(&mut m, &mut c);
     assert!(m.rest_due());

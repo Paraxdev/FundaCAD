@@ -1158,14 +1158,15 @@ impl Viewport {
             return;
         }
         let cursor = self.local(position);
-        let anchor = self.nav_ctx(|c| c.wheel_anchor(cursor));
         let size = self.view_size();
         let same = |cam: &Camera, a: Vec3| cam.pixel(a, size).is_some_and(|p| (p - cursor).abs().max_element() < 0.5);
         // FundaCAD 1's takeInput: an orbit easing on after its release stops where it is shown.
         if self.nav.is_none() {
             self.motion.halt_orbit(&self.camera);
         }
-        self.motion.wheel_at(&mut self.camera, &anchor, log, same);
+        let fresh = self.motion.wants_anchor(&self.camera, |a| same(&self.camera, a));
+        let anchor = fresh.then(|| self.nav_ctx(|c| c.zoom_anchor(cursor)));
+        self.motion.wheel_at(&mut self.camera, anchor, log, same);
         cx.notify();
     }
 }

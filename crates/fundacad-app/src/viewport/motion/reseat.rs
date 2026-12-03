@@ -13,15 +13,28 @@ use super::Motion;
 mod tests;
 
 impl Motion {
-    /// FundaCAD 1's flushWheel: a wheel of `log` about `anchor`, reseated onto it first when it starts a new channel,
-    /// `same` telling whether a channel's anchor still shows under the cursor.
-    pub fn wheel_at(&mut self, cam: &mut Camera, anchor: &Anchor, log: f32, same: impl Fn(&Camera, Vec3) -> bool) {
-        if anchor.kind == Kind::Model && self.zoom_starts(|a| same(cam, a)) {
-            self.reseat_on(cam, anchor.point);
+    /// FundaCAD 1's flushWheel: a wheel of `log`, `same` telling whether a channel's anchor still shows under the
+    /// cursor. `anchor` is the new channel's, asked for only when `wants_anchor`; the target reseats onto it unless
+    /// it is the target's own depth.
+    pub fn wheel_at(
+        &mut self,
+        cam: &mut Camera,
+        anchor: Option<Anchor>,
+        log: f32,
+        same: impl Fn(&Camera, Vec3) -> bool,
+    ) {
+        if let Some(a) = anchor.filter(|a| a.kind != Kind::Target) {
+            self.reseat_on(cam, a.point);
         }
+        let Some(point) = anchor.map(|a| a.point).or_else(|| self.zooms.last().map(|c| c.anchor)) else { return };
         let cam = &*cam;
-        self.zoom(cam, anchor.point, log, |a| same(cam, a));
+        self.zoom(cam, point, log, |a| same(cam, a));
         self.rest_due = true;
+    }
+
+    /// Whether the next wheel starts a new channel and so needs an anchor, casting rays only then as FundaCAD 1 does.
+    pub fn wants_anchor(&self, cam: &Camera, same: impl Fn(Vec3) -> bool) -> bool {
+        self.shown.as_ref() != Some(cam) || self.zoom_starts(same)
     }
 
     /// The view has come to rest after a gesture moved it, so the caller should `settle` it.

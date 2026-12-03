@@ -38,18 +38,85 @@ fn a_wheel_over_the_model_anchors_on_the_face_under_the_cursor() {
     let sim = slanted();
     let face = Vec3::new(5.0, -15.0, 10.0);
     let at = sim.pixel(face).unwrap();
-    let a = sim.ctx(|c| c.wheel_anchor(at));
+    let a = sim.ctx(|c| c.zoom_anchor(at));
     assert_eq!(a.kind, Kind::Model);
     assert!(a.point.distance(face) < 1e-3, "{a:?}");
     assert!((a.depth - sim.cam.depth(face)).abs() < 1e-3);
 }
 
 #[test]
-fn a_wheel_beside_the_model_anchors_at_the_target_depth() {
-    let sim = slanted();
-    let a = sim.ctx(|c| c.wheel_anchor(Vec2::new(30.0, 40.0)));
+fn with_nothing_to_take_hold_of_the_anchor_is_the_target_depth_under_the_cursor() {
+    let cam = Camera { target: Vec3::new(2.0, -1.0, 9.0), yaw: -1.2, pitch: 0.45, distance: 130.0 };
+    let sim = Sim::new(vec![], cam, Vec2::new(800.0, 600.0));
+    let at = Vec2::new(530.0, 170.0);
+    let a = sim.ctx(|c| c.zoom_anchor(at));
     assert_eq!(a.kind, Kind::Target);
-    assert!((a.depth - sim.cam.distance).abs() < 1e-3, "{a:?}");
+    assert!((a.depth - 130.0).abs() < 1e-3, "{a:?}");
+    assert!(sim.pixel(a.point).unwrap().distance(at) < 0.05, "{a:?}");
+}
+
+/// zoom.test.ts:97: looking nearly level, the ground far off under the horizon is not what the zoom aims at.
+#[test]
+fn over_empty_ground_looking_level_the_anchor_stays_within_two_eye_distances() {
+    let cam = Camera { target: Vec3::new(12.0, -7.0, 10.0), yaw: 0.3, pitch: 0.02, distance: 130.0 };
+    let mut sim = Sim::new(vec![], cam, Vec2::new(800.0, 600.0));
+    sim.plane = Some(ground(None));
+    let got: Vec<(Kind, bool)> = [10.0, 305.0, 590.0]
+        .iter()
+        .map(|y| sim.ctx(|c| c.zoom_anchor(Vec2::new(400.0, *y))))
+        .map(|a| (a.kind, a.depth <= 2.0 * 130.0 + 1e-3))
+        .collect();
+    assert_eq!(got, vec![(Kind::Target, true), (Kind::Target, true), (Kind::Plane, true)]);
+}
+
+/// The centre ray meets the ground at depth d + h / sin(pitch) for a target h above it, so h = d sin(pitch) is the
+/// two eye distances edge.
+#[test]
+fn the_plane_counts_up_to_two_eye_distances_and_no_further() {
+    let (d, pitch) = (130.0f32, 0.3f32);
+    let edge = d * pitch.sin();
+    let kind = |h: f32| {
+        let cam = Camera { target: Vec3::new(-35.0, 18.0, h), yaw: 2.2, pitch, distance: d };
+        let mut sim = Sim::new(vec![], cam, Vec2::new(800.0, 600.0));
+        sim.plane = Some(ground(None));
+        sim.ctx(|c| c.zoom_anchor(sim.size * 0.5))
+    };
+    let (inside, outside) = (kind(edge * 0.999), kind(edge * 1.001));
+    assert_eq!((inside.kind, outside.kind), (Kind::Plane, Kind::Target));
+    assert!((inside.depth - 2.0 * d).abs() < 0.2 && inside.point.z.abs() < 1e-3, "{inside:?}");
+    assert!((outside.depth - d).abs() < 1e-3, "{outside:?}");
+}
+
+/// zoom.test.ts:109: one ray under the cursor and at most sixteen around it, those off screen skipped.
+#[test]
+fn an_anchor_casts_at_most_seventeen_rays() {
+    let sim = slanted();
+    let count = |at: Vec2| {
+        sim.rays.set(0);
+        sim.ctx(|c| c.zoom_anchor(at));
+        sim.rays.get()
+    };
+    let over = sim.pixel(Vec3::new(5.0, -15.0, 10.0)).unwrap();
+    assert_eq!([count(over), count(Vec2::new(5.0, 5.0)), count(Vec2::new(140.0, 140.0))], [1, 6, 17]);
+}
+
+/// Two parts 2 mm apart seen square on, the cursor over the gap: the ring around it finds both.
+#[test]
+fn over_a_gap_between_parts_the_anchor_is_the_nearest_surface_around_it() {
+    let right = (Vec3::new(22.0, -15.0, 0.0), Vec3::new(60.0, 15.0, 20.0));
+    let cam =
+        Camera { target: Vec3::new(21.0, 4.0, 10.0), yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.3, distance: 90.0 };
+    let sim = Sim::new(vec![UNIT_BOX, right], cam, Vec2::new(800.0, 600.0));
+    let at = sim.pixel(Vec3::new(21.0, -15.0, 9.0)).unwrap();
+    let least = ring()
+        .map(|o| sim.ctx(|c| c.ray(at + o * sim.size.y)))
+        .filter_map(|(o, d)| sim.cast(o, d))
+        .map(|hit| sim.cam.depth(hit))
+        .fold(f32::INFINITY, f32::min);
+    let a = sim.ctx(|c| c.zoom_anchor(at));
+    assert_eq!(a.kind, Kind::Probe);
+    assert!(least < sim.cam.distance && (a.depth - least).abs() < 1e-3, "{a:?}, least {least}");
+    assert!(sim.pixel(a.point).unwrap().distance(at) < 0.05, "{a:?}");
 }
 
 #[test]
@@ -102,9 +169,8 @@ fn a_face_nearer_than_the_near_plane_is_what_the_zoom_takes_hold_of() {
     let (o, _) = sim.ctx(|c| c.ray(mid));
     assert!(o.abs_diff_eq(sim.cam.eye(), 1e-4), "the ray starts at the eye: {o}");
     let want = Anchor { point: face, kind: Kind::Model, depth: 0.08 };
-    for a in [sim.ctx(|c| c.zoom_anchor(mid)), sim.ctx(|c| c.wheel_anchor(mid))] {
-        assert!(close(a, want, 1e-4), "{a:?}");
-    }
+    let a = sim.ctx(|c| c.zoom_anchor(mid));
+    assert!(close(a, want, 1e-4), "{a:?}");
     assert!(sim.ctx(|c| c.orbit_pivot(mid)).abs_diff_eq(face, 1e-4));
 }
 

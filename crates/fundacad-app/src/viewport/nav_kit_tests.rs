@@ -1,6 +1,7 @@
 //! FundaCAD 1's navigator test kit (tests/viewport/navigator/kit.ts): an analytic scene of boxes and a camera driven
 //! through the same anchor and motion calls the viewport makes, one frame every 1/60 s.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use glam::{Vec2, Vec3};
@@ -45,6 +46,8 @@ pub struct Sim {
     pub size: Vec2,
     /// The sketch plane or the ground the viewport would hand the anchors, none by default.
     pub plane: Option<(Vec3, Vec3)>,
+    /// Rays cast into the scene so far.
+    pub rays: Cell<usize>,
     now: Instant,
 }
 
@@ -52,10 +55,11 @@ impl Sim {
     pub fn new(boxes: Vec<Box3>, cam: Camera, size: Vec2) -> Self {
         clip::set_boxes(boxes.clone());
         clip::set_view_height(size.y);
-        Self { cam, motion: Motion::default(), boxes, size, plane: None, now: Instant::now() }
+        Self { cam, motion: Motion::default(), boxes, size, plane: None, rays: Cell::new(0), now: Instant::now() }
     }
 
     pub fn cast(&self, o: Vec3, d: Vec3) -> Option<Vec3> {
+        self.rays.set(self.rays.get() + 1);
         let t = self.boxes.iter().filter_map(|b| ray_box(o, d, *b)).reduce(f32::min)?;
         Some(o + d * t)
     }
@@ -78,13 +82,14 @@ impl Sim {
         clip::planes(&self.cam, self.size.x / self.size.y, false).0
     }
 
-    /// Viewport::zoom_by for a wheel of `px` pixels at `at`, positive in.
-    pub fn wheel(&mut self, at: Vec2, px: f32) -> Anchor {
-        let anchor = self.ctx(|c| c.wheel_anchor(at));
+    /// Viewport::zoom_by for a wheel of `px` pixels at `at`, positive in, and the anchor when it started a channel.
+    pub fn wheel(&mut self, at: Vec2, px: f32) -> Option<Anchor> {
         let size = self.size;
         let same = |cam: &Camera, a: Vec3| cam.pixel(a, size).is_some_and(|p| (p - at).abs().max_element() < 0.5);
         self.motion.halt_orbit(&self.cam);
-        self.motion.wheel_at(&mut self.cam, &anchor, zoom_log(px), same);
+        let fresh = self.motion.wants_anchor(&self.cam, |a| same(&self.cam, a));
+        let anchor = fresh.then(|| self.ctx(|c| c.zoom_anchor(at)));
+        self.motion.wheel_at(&mut self.cam, anchor, zoom_log(px), same);
         anchor
     }
 

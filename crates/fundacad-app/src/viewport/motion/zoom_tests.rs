@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3};
 
 use super::super::super::camera::Camera;
 use super::super::Motion;
-use super::{allowed, plane_anchor, Channel};
+use super::{allowed, Channel};
 
 fn run(motion: &mut Motion, cam: &mut Camera, frames: usize, mut each: impl FnMut(&Camera)) {
     let start = Instant::now();
@@ -85,17 +85,6 @@ fn a_new_anchor_starts_its_own_channel() {
     assert_eq!(motion.zooms.len(), 2);
     motion.zoom(&cam, Vec3::X, 0.2, |a| a == Vec3::X);
     assert_eq!(motion.zooms.len(), 2);
-}
-
-#[test]
-fn over_empty_space_the_anchor_is_at_the_target_depth_under_the_cursor() {
-    let cam = Camera { distance: 50.0, ..Default::default() };
-    let size = Vec2::new(800.0, 600.0);
-    let ndc = Vec2::new(0.5, -0.25);
-    let p = cam.pixel(plane_anchor(&cam, ndc, size.x / size.y), size).unwrap();
-    let want = Vec2::new((ndc.x + 1.0) * 0.5 * size.x, (1.0 - ndc.y) * 0.5 * size.y);
-    assert!(p.distance(want) < 0.05, "{p} {want}");
-    assert!(cam.depth(plane_anchor(&cam, ndc, 1.0)) - cam.distance < 1e-3);
 }
 
 #[test]

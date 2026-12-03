@@ -130,4 +130,6 @@ An empty box steps from 0. A box that holds a parameter name or an expression is
 | Left drag to the left | Box select what the box touches |
 | Shift+left drag | Box select, adding to the selection |
 
+The wheel zooms toward what is under the pointer and stops just short of it. Over a gap or beside the model it zooms toward the nearest part. Right drag close to a face to turn past it and look inside.
+
 The Mouse and keys plugin can move orbit and pan to other buttons, see [Plugins](../plugins/index.md).
