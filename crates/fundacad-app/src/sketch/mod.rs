@@ -443,6 +443,7 @@ impl Editor {
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
+            self.history_moved();
         }
         true
     }

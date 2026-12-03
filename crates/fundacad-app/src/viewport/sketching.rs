@@ -339,6 +339,9 @@ impl Viewport {
             return true;
         }
         let Some(p) = self.sketch_point(position) else {
+            if let Some(e) = self.sketch.as_mut() {
+                e.pointer_pressed();
+            }
             if self.sketch_edge_on() {
                 self.say(i18n::t("sketch.mode.edgeOn"), cx);
             }
@@ -522,7 +525,12 @@ impl Viewport {
             let Some(e) = self.sketch.as_mut() else { return };
             let k = event.keystroke.key.as_str();
             let m = &event.keystroke.modifiers;
-            let mods = sketch::key_cursor::Mods { shift: m.shift, control: m.control || m.platform, alt: m.alt };
+            let mods = sketch::key_cursor::Mods {
+                shift: m.shift,
+                control: m.control || m.platform,
+                alt: m.alt,
+                meta: m.platform,
+            };
             if let Some(label) = e.cursor_key(k, event.is_held, mods, edge_on) {
                 if e.point_box.is_some() && sketch::key_cursor::arrow(k).is_some() {
                     e.open_point(crate::prefs::units::current(), i18n::decimal_mark());

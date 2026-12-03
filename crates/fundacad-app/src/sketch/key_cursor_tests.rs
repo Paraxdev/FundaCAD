@@ -216,8 +216,36 @@ fn a_held_enter_is_swallowed_in_the_draw_tools_and_places_nothing() {
     assert_eq!(e.cursor_key("enter", true, m, false), Some(None));
     assert!(e.point_box.is_some() && e.clicks.is_empty());
     assert_eq!(e.cursor_key("enter", false, m, false), None);
+    let meta = super::key_cursor::Mods { meta: true, ..m };
+    assert_eq!(e.cursor_key("enter", true, meta, false), None);
     let mut e = editor(Tool::Arc);
     assert_eq!(e.cursor_key("enter", true, m, false), None);
+}
+
+#[test]
+fn after_an_undo_tab_drops_its_walk_and_walks_the_snaps_that_are_left() {
+    let mut e = editor(Tool::Line);
+    at(&mut e, 20., -1.);
+    e.arrow_key(Field::Y, 1., false, false);
+    assert!(e.tab_key(false));
+    assert_eq!(cur(&e), (DVec2::new(15., -5.), Kind::Endpoint));
+    e.entities.clear();
+    e.resolve(false);
+    e.history_moved();
+    assert_eq!(e.key_walk, KeyWalk { engaged: true, ring: None });
+    assert_eq!(cur(&e), (DVec2::new(15., -5.), Kind::Free));
+    assert!(e.tab_key(false));
+    assert_eq!(cur(&e), (DVec2::ZERO, Kind::Center));
+}
+
+#[test]
+fn a_press_ends_the_key_walk_even_where_the_plane_declines_it() {
+    let mut e = editor(Tool::Line);
+    at(&mut e, 20., -1.);
+    e.arrow_key(Field::Y, 1., false, false);
+    assert!(e.key_walk.engaged);
+    e.pointer_pressed();
+    assert_eq!(e.key_walk, KeyWalk::default());
 }
 
 #[test]

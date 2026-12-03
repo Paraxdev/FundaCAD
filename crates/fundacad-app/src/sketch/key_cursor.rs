@@ -110,6 +110,7 @@ pub struct Mods {
     pub shift: bool,
     pub control: bool,
     pub alt: bool,
+    pub meta: bool,
 }
 
 impl Editor {
@@ -120,7 +121,7 @@ impl Editor {
             return None;
         }
         // A repeat would place the seed the first press only opened.
-        if key == "enter" && held {
+        if key == "enter" && held && !m.meta {
             return Some(None);
         }
         if let Some((axis, dir)) = arrow(key) {
@@ -139,6 +140,19 @@ impl Editor {
             return Some(None);
         }
         Some(self.place_by_enter())
+    }
+
+    /// Undo or redo swapped the geometry, so Tab's stops and the snap under the cursor may be gone.
+    pub(super) fn history_moved(&mut self) {
+        self.key_walk.ring = None;
+        if let Some(p) = self.cursor.as_ref().map(|c| c.p).filter(|_| self.key_walk.engaged) {
+            let cands = self.key_cands();
+            self.cursor = Some(snap_of(p, hit_at(p, &cands)));
+        }
+    }
+
+    pub fn pointer_pressed(&mut self) {
+        self.key_walk = KeyWalk::default();
     }
 
     fn key_cands(&self) -> Vec<Cand> {
