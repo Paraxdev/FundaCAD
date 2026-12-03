@@ -1361,6 +1361,10 @@ impl Render for Viewport {
                             if this.paint(bounds, [accent, error, pick_line], window) {
                                 cx.notify();
                             }
+                            if this.renderer.as_ref().is_some_and(|r| r.env_pending()) {
+                                let id = cx.entity_id();
+                                window.on_next_frame(move |_, cx| cx.notify(id));
+                            }
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }

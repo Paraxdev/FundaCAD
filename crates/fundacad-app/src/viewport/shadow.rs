@@ -100,9 +100,25 @@ pub struct StudioGpu {
     env_view: wgpu::TextureView,
     env_smp: wgpu::Sampler,
     env_room: Option<Room>,
+    env_waiting: bool,
     bind_group: wgpu::BindGroup,
     written: Option<StudioUniforms>,
     baked: Option<Baked>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnvStep {
+    Keep,
+    Upload,
+    Wait,
+}
+
+pub(crate) fn env_step(uploaded: Option<Room>, want: Room, ready: bool) -> EnvStep {
+    match (uploaded == Some(want), ready) {
+        (true, _) => EnvStep::Keep,
+        (false, true) => EnvStep::Upload,
+        (false, false) => EnvStep::Wait,
+    }
 }
 
 fn square(
@@ -396,6 +412,7 @@ impl StudioGpu {
             env_view,
             env_smp,
             env_room: None,
+            env_waiting: false,
             bind_group,
             written: None,
             baked: None,
@@ -455,13 +472,19 @@ impl StudioGpu {
             self.key_map = Some(map);
             self.baked = None;
         }
-        if self.env_room != Some(look.room) {
-            self.write_env(queue, look.room);
+        let levels = studio_env::ready(look.room);
+        let step = env_step(self.env_room, look.room, levels.is_some());
+        match (step, levels) {
+            (EnvStep::Upload, Some(levels)) => self.write_env(queue, look.room, levels),
+            (EnvStep::Wait, _) => studio_env::request(look.room),
+            _ => {}
         }
+        self.env_waiting = step == EnvStep::Wait;
         let mut u = studio_look::uniforms(look, bounds);
         u.catcher[2] = bloom_threshold;
         u.back = scene.background;
         (u.lamp_count[0], u.lamps) = studio_lamps::pack(scene.lights);
+        u.lamp_count[1] = if self.env_room == Some(look.room) { 1.0 } else { 0.0 };
         if self.written != Some(u) {
             queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
             self.written = Some(u);
@@ -527,8 +550,13 @@ impl StudioGpu {
         queue.submit(Some(encoder.finish()));
     }
 
-    fn write_env(&mut self, queue: &wgpu::Queue, room: Room) {
-        for (level, texels) in studio_env::baked(room).iter().enumerate() {
+    /// True while the room's map bakes, so the caller draws again to pick it up.
+    pub fn env_pending(&self) -> bool {
+        self.env_waiting
+    }
+
+    fn write_env(&mut self, queue: &wgpu::Queue, room: Room, levels: &[Vec<u16>]) {
+        for (level, texels) in levels.iter().enumerate() {
             let (width, height) = studio_env::level_size(level as u32);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -537,7 +565,7 @@ impl StudioGpu {
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                bytemuck::cast_slice(&studio_env::halves(texels)),
+                bytemuck::cast_slice(texels),
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(height) },
                 wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             );

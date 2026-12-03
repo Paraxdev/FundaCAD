@@ -108,3 +108,52 @@ fn the_shader_reads_the_last_mip_as_roughness_one() {
     let line = format!("const ENV_LOD: f32 = {:.1};", (MIPS - 1) as f32);
     assert!(include_str!("studio.wgsl").contains(&line), "studio.wgsl lacks {line}");
 }
+
+/// The texel studio.wgsl's env_light reads for `d`, with the shader's own formula rather than `uv`.
+fn shader_texel(d: Vec3) -> (u32, u32) {
+    let d = d.normalize();
+    let (u, v) = (d.y.atan2(d.x) / (2.0 * PI) + 0.5, d.z.clamp(-1.0, 1.0).acos() / PI);
+    ((u * 256.0) as u32 % 256, ((v * 128.0) as u32).min(127))
+}
+
+#[test]
+fn the_softbox_panels_land_where_the_shader_looks() {
+    assert!(include_str!("studio.wgsl")
+        .contains("let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);"));
+    let top = &baked(Room::Softbox)[0];
+    let at = |(col, row): (u32, u32)| top[(row * 256 + col) as usize];
+    // Key panel at (-4, -3, 8) intensity 9, side panel at (6, 2, 1) intensity 1.1, floor panel under (1, -2, -8) 0.5.
+    let key = Vec3::new(-4.0, -3.0, 8.0);
+    let side = Vec3::new(6.0, 2.0, 1.0);
+    let floor = Vec3::new(1.0, -2.0, -8.0);
+    assert_eq!([shader_texel(key), shader_texel(side), shader_texel(floor)], [(26, 22), (141, 57), (82, 116)]);
+    for d in [key, side, floor] {
+        let [r, g, b, _] = at(shader_texel(d));
+        let want = rooms::radiance(Room::Softbox, d.normalize().into());
+        assert!(close([r, g, b], want, 0.02), "{d}: {:?} vs {want:?}", [r, g, b]);
+    }
+    assert!(luma(at((26, 22))) > 4.0);
+    // A u mirror, a seam half a turn off and swapped u and v each read a dark wall instead.
+    let dark = [(229, 22), (154, 22), (233, 41), (114, 57)].map(|t| luma(at(t)));
+    assert!(dark.iter().all(|l| *l < 1.0), "{dark:?}");
+}
+
+#[test]
+fn a_room_bakes_off_the_calling_thread_once() {
+    assert!(ready(Room::Dusk).is_none());
+    let began = std::time::Instant::now();
+    request(Room::Dusk);
+    request(Room::Dusk);
+    assert!(began.elapsed() < std::time::Duration::from_millis(5), "{:?}", began.elapsed());
+    let landed = loop {
+        if let Some(levels) = ready(Room::Dusk) {
+            break levels;
+        }
+        assert!(began.elapsed() < std::time::Duration::from_secs(10), "the bake never landed");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    let want: Vec<Vec<u16>> = baked(Room::Dusk).iter().map(|l| halves(l)).collect();
+    assert_eq!(landed, want.as_slice());
+    assert!(std::ptr::eq(landed, ready(Room::Dusk).unwrap()));
+    assert!(ready(Room::Bright).is_none());
+}

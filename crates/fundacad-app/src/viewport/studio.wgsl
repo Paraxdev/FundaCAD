@@ -28,6 +28,10 @@ const ENV_LOD: f32 = 5.0;
 
 // The room as studio_env.rs bakes it, sharp at roughness 0 and blurred by GGX toward 1.
 fn env_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
+  // The room still bakes off the UI thread: the SH room stands in for a few frames, as FC1's reflections land late.
+  if (studio.lamp_count.y < 0.5) {
+    return sh_light(d);
+  }
   let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);
   return textureSampleLevel(env_map, env_smp, uv, rough * ENV_LOD).rgb;
 }

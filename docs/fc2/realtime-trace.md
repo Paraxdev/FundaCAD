@@ -165,5 +165,6 @@ apart (viewport/studio_env.rs). The map is 256 by 128 with six mips, mip i prefi
 three's PMREM does for FundaCAD 1; each mip blurs the one above by the lobe width it lacks. studio.wgsl samples it at
 `rough * 5` and weights it with three's DFGApprox, with f0 from the body's IOR, so a smooth glass or metal shows the
 softboxes' edges and a rough one a soft glow. The map is written into the studio bind group (group 2, bindings 5 and 6)
-when the room changes, never rebuilt. All six rooms bake in about 70 ms in a debug test build, so the bake stays on the
-render thread.
+when the room changes, never rebuilt. A room bakes on its own thread the first time it is shown (about 40 ms in a debug
+build), until it lands studio.wgsl reflects the SH room and the viewport draws again each frame, as FundaCAD 1's
+reflections land a beat later.

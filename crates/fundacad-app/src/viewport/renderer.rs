@@ -320,6 +320,7 @@ pub struct Renderer {
     over_trace: Option<super::over_trace::OverTrace>,
     layout: wgpu::BindGroupLayout,
     studio: Option<super::shadow::StudioGpu>,
+    env_pending: bool,
     bloom: Option<super::bloom::BloomGpu>,
 }
 
@@ -621,6 +622,7 @@ impl Renderer {
             over_trace: None,
             layout,
             studio: None,
+            env_pending: false,
             bloom: None,
         }
     }
@@ -990,6 +992,7 @@ impl Renderer {
                 overlay.materials.iter().zip(&self.bodies).any(|(m, b)| b.index_count > 0 && super::material::glows(m));
             super::trace::feed::realtime_bloom_of(l.bloom, [r, g, b], w, h, glows).map(|b| (b, device, (w, h)))
         });
+        self.env_pending = false;
         if let Some(look) = overlay.look.studio {
             let bounds = self.model_bounds();
             let casters: Vec<_> = self
@@ -1015,6 +1018,7 @@ impl Renderer {
                 casters: overlay.caster_bits(self.bodies.len()),
             };
             studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
+            self.env_pending = studio.env_pending();
         }
         let bloom_scene = match (glow, &self.studio) {
             (Some((b, device, css)), Some(studio)) => {
@@ -1336,6 +1340,11 @@ impl Renderer {
         if let Some(over) = &self.over_trace {
             over.resolve(encoder);
         }
+    }
+
+    /// The last frame drew the Realtime room without its env map, which lands on a later frame.
+    pub fn env_pending(&self) -> bool {
+        self.env_pending
     }
 
     /// The texture index of the overlays drawn for painting over the trace, while there is a trace.

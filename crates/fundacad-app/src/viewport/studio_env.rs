@@ -8,6 +8,7 @@ mod tests;
 
 use glam::Vec3;
 use std::f32::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use super::trace::rooms::{self, Room};
@@ -111,11 +112,40 @@ fn bake(room: Room) -> Vec<Vec<[f32; 4]>> {
     levels
 }
 
-/// Every mip of the room's map, baked once per room.
+const ROOM_COUNT: usize = Room::ALL.len();
+static ROOMS: [OnceLock<Vec<Vec<[f32; 4]>>>; ROOM_COUNT] = [const { OnceLock::new() }; ROOM_COUNT];
+static UPLOADS: [OnceLock<Vec<Vec<u16>>>; ROOM_COUNT] = [const { OnceLock::new() }; ROOM_COUNT];
+static STARTED: [AtomicBool; ROOM_COUNT] = [const { AtomicBool::new(false) }; ROOM_COUNT];
+
+fn slot(room: Room) -> usize {
+    Room::ALL.iter().position(|r| *r == room).unwrap_or(0)
+}
+
+/// Every mip of the room's map, baked once per room. Blocks while it bakes, so the render path uses [`ready`].
 pub fn baked(room: Room) -> &'static [Vec<[f32; 4]>] {
-    static ROOMS: [OnceLock<Vec<Vec<[f32; 4]>>>; Room::ALL.len()] = [const { OnceLock::new() }; Room::ALL.len()];
-    let at = Room::ALL.iter().position(|r| *r == room).unwrap_or(0);
-    ROOMS[at].get_or_init(|| bake(room))
+    ROOMS[slot(room)].get_or_init(|| bake(room))
+}
+
+fn uploads(room: Room) -> &'static [Vec<u16>] {
+    UPLOADS[slot(room)].get_or_init(|| baked(room).iter().map(|l| halves(l)).collect())
+}
+
+/// The room's mips as Rgba16Float texels once [`request`] has baked them, never blocks.
+pub fn ready(room: Room) -> Option<&'static [Vec<u16>]> {
+    UPLOADS[slot(room)].get().map(Vec::as_slice)
+}
+
+/// Bakes the room on its own thread the first time it is asked for, the bake takes about 40 ms in a debug build.
+pub fn request(room: Room) {
+    if ready(room).is_some() || STARTED[slot(room)].swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("room bake".into()).spawn(move || {
+        uploads(room);
+    });
+    if spawned.is_err() {
+        uploads(room);
+    }
 }
 
 /// IEEE half floats for an Rgba16Float upload, rounded to nearest and clamped to the largest finite half.
