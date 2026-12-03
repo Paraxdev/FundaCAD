@@ -46,7 +46,7 @@ fn ok_on_an_ambient_move_that_never_moved_and_made_no_scale_writes_nothing() {
 #[test]
 fn a_viewport_click_settles_only_a_move_the_selection_gizmo_started() {
     use super::click_settles;
-    use crate::tools::run::ToolRun;
+    use crate::viewport::ToolRun;
     let mut run = ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]);
     assert!(!click_settles(None));
     assert!(!click_settles(Some(&run)));
