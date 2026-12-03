@@ -1,9 +1,10 @@
+use std::cell::Cell;
 use std::sync::Arc;
 
 use glam::Vec3;
 use serde_json::{json, Value};
 
-use super::{fit, Fitted};
+use super::{fit, sources_extent, Fitted};
 use crate::selection::{Pick, PickKind, Selection};
 use crate::tools::{started, tool, Doc, Target};
 use crate::viewport::scene::tests::block;
@@ -253,4 +254,59 @@ fn two_thousand_named_bodies_box_fast() {
     let took = start.elapsed().as_millis();
     assert_eq!(got, Some(box_of(&shown.iter().collect::<Vec<_>>())));
     assert!(took < 50, "took {took} ms");
+}
+
+thread_local! {
+    pub(super) static WALKS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn moved(ids: &[&str]) -> Value {
+    json!({ "type": "move", "bodies": ids })
+}
+
+fn slanted(id: &str, k: f32) -> Arc<Body> {
+    let mut b =
+        block(Vec3::new(3.5 * k - 7.0, -2.25 * k, 1.5 + k), Vec3::new(4.0 * k + 1.0, 6.5 - k, 9.0 + 2.0 * k), "f1");
+    // A vertex no triangle uses stays out of the box.
+    b.positions.extend([900.0, -900.0, 900.0]);
+    named(id, b)
+}
+
+#[test]
+fn a_move_over_many_bodies_walks_each_body_once_however_often_its_box_is_asked() {
+    let shown: Vec<Arc<Body>> = (0..40).map(|k| slanted(&format!("b{k}"), k as f32)).collect();
+    let ids: Vec<String> = (0..40).map(|k| format!("b{k}")).collect();
+    let all = json!({ "type": "move", "bodies": ids });
+    let start = WALKS.get();
+    let first = sources_extent(&all, &shown);
+    for _ in 0..5 {
+        assert_eq!(sources_extent(&all, &shown), first);
+    }
+    assert_eq!(WALKS.get() - start, 40);
+    assert_eq!(first, Some(([-7.0, -87.75, 1.5], [157.0, 6.5, 87.0])));
+}
+
+#[test]
+fn the_box_folds_none_one_or_many_named_bodies() {
+    let shown: Vec<Arc<Body>> =
+        [2.0, -3.0, 5.0].iter().enumerate().map(|(i, &k)| slanted(&format!("b{i}"), k)).collect();
+    assert_eq!(sources_extent(&moved(&["gone"]), &shown), None);
+    assert_eq!(sources_extent(&moved(&["b1"]), &shown), Some(([-17.5, 6.75, -1.5], [-11.0, 9.5, 3.0])));
+    assert_eq!(sources_extent(&moved(&["b0", "b2"]), &shown), Some(([0.0, -11.25, 3.5], [21.0, 4.5, 19.0])));
+    assert_eq!(sources_extent(&moved(&["b2", "b1", "b0"]), &shown), Some(([-17.5, -11.25, -1.5], [21.0, 9.5, 19.0])));
+}
+
+#[test]
+fn a_rebuilt_body_under_the_same_id_gets_its_own_box() {
+    let first = vec![slanted("b7", 1.5)];
+    let before = sources_extent(&moved(&["b7"]), &first);
+    drop(first);
+    let again = vec![slanted("b7", 4.0)];
+    let after = sources_extent(&moved(&["b7"]), &again);
+    assert_eq!(before, Some(([-1.75, -3.375, 3.0], [7.0, 5.0, 12.0])));
+    assert_eq!(after, Some(([7.0, -9.0, 5.5], [17.0, 2.5, 17.0])));
+    let start = WALKS.get();
+    let copy = vec![Arc::new((*again[0]).clone())];
+    assert_eq!(sources_extent(&moved(&["b7"]), &copy), after);
+    assert_eq!(WALKS.get() - start, 1);
 }
