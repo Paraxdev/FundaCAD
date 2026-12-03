@@ -304,7 +304,8 @@ impl Shell {
                 .child(ball(swatch, S_4))
                 .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{swatch:06x}")));
             let channels = [("R", "rd-mat-scatter-r"), ("G", "rd-mat-scatter-g"), ("B", "rd-mat-scatter-b")];
-            d.child(row(t, t_("render.mat.subsurfaceColour"), colour, None)).children(
+            let label = text(t, FS_SMALL).text_color(t.text_dim).child(t_("render.mat.subsurfaceColour"));
+            d.child(div().flex().items_center().gap(px(S_2)).mb(px(S_1)).child(label).child(colour)).children(
                 channels.into_iter().enumerate().map(|(channel, (label, slider_id))| {
                     let (vp, id) = (self.viewport.clone(), id.clone());
                     let now = f.subsurface_radius[channel];
