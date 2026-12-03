@@ -137,7 +137,8 @@ struct BodyUniforms {
     cap: [f32; 4],
     /// x and y: whether the whole body was selected before and is now, 1 or 0.
     selected: [f32; 4],
-    /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero.
+    /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero. z: 1 when
+    /// the mesh is closed, [`super::scene::closed`].
     glow: [f32; 4],
     /// The body's material, [`super::material::gpu`].
     paint: [f32; 4],
@@ -257,6 +258,7 @@ struct GpuBody {
     /// The body's edges as wire::Segment instances.
     edges: wgpu::Buffer,
     edge_count: u32,
+    closed: bool,
 }
 
 /// What the last frame was drawn from, to skip frames where nothing changed.
@@ -713,6 +715,7 @@ impl Renderer {
             index_count: body.indices.len() as u32,
             edges: init("body edges", bytemuck::cast_slice(&edges), wgpu::BufferUsages::VERTEX),
             edge_count: edge_count as u32,
+            closed: super::scene::closed(&body.source),
         }
     }
 
@@ -1075,7 +1078,7 @@ impl Renderer {
                     0.0
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
-                let glow = [lit.fill * dim, lit.rim * dim, 0.0, 0.0];
+                let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), 0.0];
                 let [paint, finish, optics, scatter] = overlay.materials.get(i).copied().unwrap_or_default();
                 let offset = moved.extend(i as f32).into();
                 let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter };
