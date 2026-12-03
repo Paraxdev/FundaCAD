@@ -42,18 +42,21 @@ pub fn with_face(f: &Value, face: &Pick) -> Option<Value> {
     Some(out)
 }
 
+/// A Ctrl-click on the running feature `f`: None when it is no Press/Pull, else the push with the face added, if any.
+pub fn ctrl_push(f: &Value, face: Option<&Pick>) -> Option<Option<Value>> {
+    if f.get("type").and_then(Value::as_str) != Some("press-pull") {
+        return None;
+    }
+    Some(face.and_then(|p| with_face(f, p)))
+}
+
 impl Viewport {
     /// A Ctrl-click during a running Press/Pull is taken whatever it hits, so it never commits the push.
     pub(super) fn ctrl_push_face(&mut self, face: Option<&Pick>, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.running().filter(|r| r.arm.is_none()).map(|r| r.feature.clone()) else { return false };
         let Some(f) = self.doc().and_then(|d| tools::feature(d, &id)) else { return false };
-        if f.get("type").and_then(Value::as_str) != Some("press-pull") {
-            return false;
-        }
-        if self.round_push() {
-            return true;
-        }
-        if let Some(next) = face.and_then(|p| with_face(f, p)) {
+        let Some(next) = ctrl_push(f, face) else { return false };
+        if let Some(next) = next {
             if let Err(e) = self.edit(move |d| tools::replace(d, &id, next.clone()), cx) {
                 self.message = Some(e);
             }

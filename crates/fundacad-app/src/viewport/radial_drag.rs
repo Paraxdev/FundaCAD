@@ -166,7 +166,7 @@ impl Viewport {
         frame_of(fit, point, f.get("distance").and_then(Value::as_f64).unwrap_or(0.0))
     }
 
-    /// A Press/Pull on a round face only resizes it, as pressPullTool.ts `resizing`: no normal arrow, follow, Ctrl-add or T.
+    /// A Press/Pull on a round face only resizes it, as pressPullTool.ts `resizing`: no normal arrow, follow or T, and a Ctrl-click face ends it.
     pub fn round_push(&self) -> bool {
         self.radial_frame().is_some()
     }
