@@ -2,7 +2,7 @@
 //! choices, switches and numbers, and the document edit behind each. A sketch's numbers are its dimensions, file rows come only from plugins.
 
 mod build_rows;
-mod fields;
+pub(crate) mod fields;
 mod hole;
 mod options;
 mod parse;

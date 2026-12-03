@@ -120,3 +120,14 @@ fn the_marker_stays_within_the_history() {
     let empty = Document::named("bracket".into());
     assert!(!empty.can_step_back() && !empty.can_step_forward());
 }
+
+#[test]
+fn a_fillet_profile_reads_in_history_as_the_inspector_shows_it() {
+    let doc = json!({
+        "version": 10,
+        "features": [{"id": "f1", "type": "fillet", "radius": 2, "edges": [1], "profile": -0.5}],
+    });
+    let d = Document::from_funda("plate".into(), doc.as_object().unwrap());
+    let shown: Vec<_> = d.features[0].params.iter().map(|p| (p.label.to_string(), p.value)).collect();
+    assert_eq!(shown, [("Radius".to_string(), 2.), ("Profile".to_string(), 0.25)]);
+}
