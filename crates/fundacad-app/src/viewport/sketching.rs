@@ -16,7 +16,7 @@ use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
-use crate::sketch::point_entry::{self, Field};
+use crate::sketch::point_entry;
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
@@ -528,6 +528,18 @@ impl Viewport {
     }
 
     /// Typing a dimension, digits and Enter.
+    /// The root binds Tab to walk focus and a binding runs before any key listener, so the shell hands Tab over here.
+    pub fn sketch_tab(&mut self, ks: &Keystroke, window: &Window, cx: &mut Context<Self>) {
+        let ours = self.sketch.as_ref().is_some_and(|e| e.pattern.is_none())
+            && self.sketch_ui.typing.is_none()
+            && !self.text_form_open()
+            && self.sketch_ui.focus.as_ref().is_some_and(|f| f.is_focused(window));
+        if ours {
+            let event = KeyDownEvent { keystroke: ks.clone(), is_held: false, prefer_character_input: false };
+            self.sketch_key(&event, cx);
+        }
+    }
+
     pub(super) fn sketch_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         if self.sketch_ui.typing.is_none() {
             let edge_on = self.sketch_edge_on();
@@ -810,6 +822,37 @@ impl Viewport {
         }
         self.set_arm(None, cx);
         true
+    }
+
+    /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
+    pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
+        let e = self.sketch.as_ref()?;
+        let h = sketch::heads::heads(e, crate::prefs::units::current(), i18n::decimal_mark())?;
+        let s = self.to_screen(e.plane.to_3d(h.at).as_vec3())?;
+        let gap = super::popup_spot::CURSOR;
+        let at = point(s.x + px(gap), s.y + px(gap));
+        Some((h, at, (s.x.as_f32(), gap, self.bounds.origin.x.as_f32())))
+    }
+
+    /// The box's tick, as Enter.
+    pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
+        let unit = crate::prefs::units::current().to_mm(1.);
+        let mark = i18n::decimal_mark();
+        self.sketch_do(cx, |e| match e.point_box.is_some() {
+            true => e.point_key("enter", None, (unit, unit), mark),
+            false => e.dims_key("enter", None, false, unit).flatten(),
+        });
+    }
+
+    /// The box's cross, as Esc in the box.
+    pub fn sketch_box_cancel(&mut self, cx: &mut Context<Self>) {
+        match self.sketch.as_mut().filter(|e| e.point_box.is_some()) {
+            Some(e) => {
+                e.point_box = None;
+                cx.notify();
+            }
+            None => drop(self.sketch_escape(cx)),
+        }
     }
 
     fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
@@ -1155,60 +1198,6 @@ impl Viewport {
                         .text_color(rgb(ACCENT))
                         .child(format!("{what} {text}|")),
                 );
-            }
-        }
-        let heads = if let Some(b) = &e.point_box {
-            let xy = [("X", &b.x, Field::X), ("Y", &b.y, Field::Y)];
-            let rows = xy.map(|(n, v, f)| (n.to_string(), v.clone(), b.field == f, true)).to_vec();
-            Some((b.at, rows, b.problem.clone()))
-        } else if let (Some(d), Some(c), false) = (&e.dims_in, &e.cursor, e.clicks.is_empty()) {
-            let unit = crate::prefs::units::current();
-            let show = |f: &sketch::dim_fields::DimField| {
-                let v = if f.name == sketch::dim_fields::Name::Angle { f.live } else { unit.length(f.live) };
-                f.text.clone().unwrap_or_else(|| {
-                    i18n::show_stored(&(crate::prefs::units::display_round(v) + 0.).to_string(), i18n::decimal_mark())
-                })
-            };
-            let rows =
-                d.fields.iter().enumerate().map(|(i, f)| (f.name.glyph().to_string(), show(f), d.focus == i, f.locked));
-            Some((c.p, rows.collect(), d.problem.clone()))
-        } else {
-            None
-        };
-        if let Some((at, rows, problem)) = heads {
-            if let Some(s) = self.to_screen(e.plane.to_3d(at).as_vec3()) {
-                let field = |(name, text, on, held): (String, String, bool, bool)| {
-                    div().flex().gap_1().child(div().text_color(t.text_faint).child(name)).child(
-                        div()
-                            .min_w(px(crate::theme::S_7))
-                            .px_1()
-                            .rounded(px(crate::theme::R_SM))
-                            .border_1()
-                            .border_color(if on { t.accent } else { t.control_edge })
-                            .text_color(if held { t.text } else { t.text_faint })
-                            .child(if on { format!("{text}|") } else { text }),
-                    )
-                };
-                let mut card = div()
-                    .absolute()
-                    .left(s.x - origin.x + px(crate::theme::S_3))
-                    .top(s.y - origin.y + px(crate::theme::S_3))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_1()
-                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
-                    .bg(t.float_bg)
-                    .border_1()
-                    .border_color(t.control_edge)
-                    .shadow(t.float_shadow.clone())
-                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(crate::theme::FS_SMALL))
-                    .child(div().flex().gap_2().children(rows.into_iter().map(field)));
-                if let Some(p) = problem {
-                    card = card.child(div().text_size(px(crate::theme::FS_MICRO)).text_color(t.error).child(p));
-                }
-                layer = layer.child(card);
             }
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);

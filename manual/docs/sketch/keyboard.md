@@ -31,7 +31,7 @@ The grid step follows the zoom. It is spoken when it changes, and a typed point 
 
 ## Type a point
 
-The X and Y boxes take absolute positions on the sketch plane.
+The X and Y boxes take absolute positions on the sketch plane. They sit in the value box beside the cursor, with the unit after each. The tick places the point, the cross closes the box.
 
 1. Press R, then type `5`, Tab, `-7` and press Enter. The first corner is at 5, -7.
 2. Type `40`, Tab, `20` and press Enter. The rectangle is 40 wide and 20 high.

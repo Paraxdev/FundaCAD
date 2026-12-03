@@ -2694,6 +2694,7 @@
   "sketch.dim.notCreated": "Dimension not created, {why}",
   "sketch.dim.pickSecond": "Pick a second point, or a line, for the distance between them",
   "sketch.dim.radius": "Radius",
+  "sketch.dim.radiusShort": "Too small to reach both ends, at least {min}",
   "sketch.dim.retype": "This is a different dimension now, retype the value",
   "sketch.dim.targetGone": "What this dimension pointed at is gone, so the dimension was cancelled",
   "sketch.dim.width": "Width",

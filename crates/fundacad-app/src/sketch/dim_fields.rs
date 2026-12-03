@@ -13,6 +13,7 @@ pub enum Name {
     Width,
     Height,
     Diameter,
+    Radius,
 }
 
 impl Name {
@@ -31,32 +32,60 @@ impl Name {
             Name::Width => "W",
             Name::Height => "H",
             Name::Diameter => "⌀",
+            Name::Radius => "R",
         }
     }
 }
 
-pub fn names(tool: Tool) -> &'static [Name] {
-    match tool {
-        Tool::Line => &[Name::Length, Name::Angle],
-        Tool::Rectangle => &[Name::Width, Name::Height],
-        Tool::Circle => &[Name::Diameter],
+/// The fields of `tool` once the points `pts` are placed.
+pub fn names(tool: Tool, pts: &[DVec2]) -> &'static [Name] {
+    match (tool, pts.len()) {
+        (_, 0) => &[],
+        (Tool::Line, _) => &[Name::Length, Name::Angle],
+        (Tool::Rectangle, _) => &[Name::Width, Name::Height],
+        (Tool::Circle, _) => &[Name::Diameter],
+        (Tool::Arc, 2) => &[Name::Radius],
         _ => &[],
     }
 }
 
+/// The smallest radius an arc between the two placed ends can have, half the chord; 0 for every other shape.
+pub fn radius_floor(tool: Tool, pts: &[DVec2]) -> f64 {
+    match (tool, pts) {
+        (Tool::Arc, [a, b]) => a.distance(*b) / 2.,
+        _ => 0.,
+    }
+}
+
 /// What the cursor alone makes of each field, mm or degrees in the order of `names`.
-pub fn live(tool: Tool, a: DVec2, cursor: DVec2) -> Vec<f64> {
+pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
+    let Some(&a) = pts.first() else { return Vec::new() };
     let d = cursor - a;
-    match tool {
-        Tool::Line => vec![d.length(), d.y.atan2(d.x).to_degrees()],
-        Tool::Rectangle => vec![d.x.abs(), d.y.abs()],
-        Tool::Circle => vec![2. * d.length()],
+    match (tool, pts) {
+        (Tool::Line, _) => vec![d.length(), d.y.atan2(d.x).to_degrees()],
+        (Tool::Rectangle, _) => vec![d.x.abs(), d.y.abs()],
+        (Tool::Circle, _) => vec![2. * d.length()],
+        // A cursor in line with both ends draws no arc, the half chord stands in.
+        (Tool::Arc, [a, b]) => vec![super::draw::circle3(*a, *b, cursor).map_or(a.distance(*b) / 2., |(_, r)| r)],
         _ => Vec::new(),
     }
 }
 
-/// The point that ends the shape from `a`, each field `held` taken over what the cursor says.
-pub fn end(tool: Tool, a: DVec2, cursor: DVec2, held: impl Fn(Name) -> Option<f64>) -> DVec2 {
+/// The arc's through point for radius `r` between `a` and `b`, on the cursor's side of the chord (left of a to b
+/// when on it), the long way round when the cursor's own arc has its centre on that side.
+pub fn arc_through(a: DVec2, b: DVec2, cursor: DVec2, r: f64) -> DVec2 {
+    let (m, h) = ((a + b) / 2., a.distance(b) / 2.);
+    let u = (b - a).normalize_or(DVec2::X);
+    let left = DVec2::new(-u.y, u.x);
+    let n = if (cursor - m).dot(left) < 0. { -left } else { left };
+    let long = super::draw::circle3(a, b, cursor).is_some_and(|(o, _)| (o - m).dot(n) > 0.);
+    let s = (r * r - h * h).max(0.).sqrt();
+    m + n * if long { r + s } else { r - s }
+}
+
+/// The point that ends the shape from the placed `pts`, each field `held` taken over what the cursor says.
+pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Option<f64>) -> DVec2 {
+    let Some(&a) = pts.first() else { return cursor };
     let d = cursor - a;
     let dir = if d.length_squared() < 1e-16 { DVec2::X } else { d.normalize() };
     match tool {
@@ -73,6 +102,10 @@ pub fn end(tool: Tool, a: DVec2, cursor: DVec2, held: impl Fn(Name) -> Option<f6
             DVec2::new(x, y)
         }
         Tool::Circle => held(Name::Diameter).map_or(cursor, |dia| a + dir * dia / 2.),
+        Tool::Arc => match (pts, held(Name::Radius)) {
+            ([a, b], Some(r)) => arc_through(*a, *b, cursor, r),
+            _ => cursor,
+        },
         _ => cursor,
     }
 }
@@ -91,8 +124,10 @@ pub struct DimField {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DimFields {
-    /// The shape's first point, a new one starts the fields afresh.
-    pub from: DVec2,
+    /// The points placed so far, other ones start the fields afresh.
+    pub pts: Vec<DVec2>,
+    /// The least a typed length may be, half the chord for an arc radius.
+    pub floor: f64,
     pub fields: Vec<DimField>,
     pub focus: usize,
     pub problem: Option<String>,
@@ -106,21 +141,21 @@ pub enum Step {
 }
 
 impl DimFields {
-    pub fn new(tool: Tool, from: DVec2, cursor: DVec2) -> Option<Self> {
-        let names = names(tool);
+    pub fn new(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Option<Self> {
+        let names = names(tool, pts);
         if names.is_empty() {
             return None;
         }
         let fields = names
             .iter()
-            .zip(live(tool, from, cursor))
+            .zip(live(tool, pts, cursor))
             .map(|(&name, live)| DimField { name, live, text: None, locked: false, value: None })
             .collect();
-        Some(Self { from, fields, focus: 0, problem: None })
+        Some(Self { pts: pts.to_vec(), floor: radius_floor(tool, pts), fields, focus: 0, problem: None })
     }
 
     pub fn track(&mut self, tool: Tool, cursor: DVec2) {
-        for (f, v) in self.fields.iter_mut().zip(live(tool, self.from, cursor)) {
+        for (f, v) in self.fields.iter_mut().zip(live(tool, &self.pts, cursor)) {
             if !f.locked {
                 f.live = v;
             }
@@ -140,13 +175,22 @@ impl DimFields {
         self.fields.iter().any(|f| f.locked)
     }
 
-    fn read(f: &mut DimField, length_unit: f64) -> Result<(), String> {
+    fn read(f: &mut DimField, length_unit: f64, floor: f64) -> Result<(), String> {
         let Some(text) = &f.text else { return Ok(()) };
         let bare = if f.name == Name::Angle { 1. } else { length_unit };
         let v = crate::inspector::parse::parse_in(f.name.kind(), text, bare);
         f.value = v.as_ref().ok().copied().filter(|v| v.is_finite() && (f.name == Name::Angle || *v > 0.));
+        let short = f.name == Name::Radius && f.value.is_some_and(|v| v < floor - 1e-9);
+        if short {
+            f.value = None;
+        }
         match v {
             Err(e) => Err(e),
+            Ok(_) if short => {
+                let min = crate::prefs::units::display_round(floor / length_unit) + 0.;
+                let min = crate::i18n::show_stored(&min.to_string(), crate::i18n::decimal_mark());
+                Err(crate::i18n::tr!("sketch.dim.radiusShort", min = min))
+            }
             Ok(_) if f.value.is_none() => Err(crate::i18n::t("field.problem.notPositive")),
             Ok(_) => Ok(()),
         }
@@ -156,11 +200,12 @@ impl DimFields {
     pub fn key(&mut self, key: &str, ch: Option<&str>, back: bool, length_unit: f64) -> Step {
         let n = self.fields.len();
         let touched = self.touched();
+        let floor = self.floor;
         let f = &mut self.fields[self.focus];
         match key {
             "enter" if touched => {
                 for f in &mut self.fields {
-                    if let Err(e) = Self::read(f, length_unit) {
+                    if let Err(e) = Self::read(f, length_unit, floor) {
                         self.problem = Some(e);
                         return Step::Kept;
                     }
@@ -169,7 +214,7 @@ impl DimFields {
             }
             "tab" => {
                 f.locked = true;
-                self.problem = Self::read(f, length_unit).err();
+                self.problem = Self::read(f, length_unit, floor).err();
                 self.focus = (self.focus + if back { n - 1 } else { 1 }) % n;
                 return Step::Kept;
             }
@@ -186,7 +231,7 @@ impl DimFields {
             },
         }
         f.locked = true;
-        let _ = Self::read(f, length_unit);
+        let _ = Self::read(f, length_unit, floor);
         self.problem = None;
         Step::Kept
     }

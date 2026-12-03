@@ -323,7 +323,7 @@ impl super::Editor {
 
     /// A key for the size fields of the shape in flight, None when it is not theirs.
     pub fn dims_key(&mut self, key: &str, ch: Option<&str>, back: bool, length_unit: f64) -> Option<Option<String>> {
-        if self.clicks.first().map(|c| c.p) != self.dims_in.as_ref().map(|d| d.from) {
+        if !self.dims_in.as_ref().is_some_and(|d| d.pts.iter().copied().eq(self.clicks.iter().map(|c| c.p))) {
             self.dims_in = None;
         }
         let d = self.dims_in.as_mut()?;

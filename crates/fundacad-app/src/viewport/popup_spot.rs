@@ -21,7 +21,7 @@ use crate::selection::Pick;
 use crate::tools;
 
 /// DimInput.position's cursor offset, the box's top left this far right of and below the point.
-const CURSOR: f32 = 16.;
+pub(crate) const CURSOR: f32 = 16.;
 
 /// The world point a tool's popup is placed by and the screen offset of the box's top left from it, in px.
 pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {

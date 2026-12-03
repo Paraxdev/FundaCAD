@@ -2694,6 +2694,7 @@
   "sketch.dim.notCreated": "寸法を作成できませんでした: {why}",
   "sketch.dim.pickSecond": "間の距離を測るには、2 つ目の点か線を選んでください",
   "sketch.dim.radius": "半径",
+  "sketch.dim.radiusShort": "両端に届きません、{min} 以上にしてください",
   "sketch.dim.retype": "別の寸法になりました。値を入力し直してください",
   "sketch.dim.targetGone": "この寸法の対象がなくなったため、寸法を取り消しました",
   "sketch.dim.width": "幅",

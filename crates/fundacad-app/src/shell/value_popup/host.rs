@@ -220,7 +220,7 @@ impl Shell {
             super::profile_chip::forget();
             super::continuity_chip::forget();
             EDGE_SHOWN.take();
-            return None;
+            return self.sketch_popup_card(t, window, cx);
         };
         if EDGE_SHOWN.replace(Some(popup.id().clone())).as_ref() != Some(popup.id()) {
             super::profile_chip::forget();
@@ -236,6 +236,33 @@ impl Shell {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| v.edge_cancel(cx));
+            },
+        ))
+    }
+
+    /// The sketch's X and Y box, text only: the viewport's keys type it, so it never takes focus or popup keys.
+    fn sketch_popup(&self, cx: &mut Context<Self>) -> Option<ValuePopup> {
+        let (h, at, beside) = self.viewport.read(cx).sketch_readout()?;
+        let fields = h
+            .rows
+            .into_iter()
+            .map(|r| Field::new(r.label, r.unit).icon(r.icon).text(r.text).keyed(true).active(r.active).held(r.held));
+        let popup = fields.fold(ValuePopup::new(h.id).at(Some(at)).beside(Some(beside)), ValuePopup::field);
+        Some(popup.problem(h.problem.map(SharedString::from)))
+    }
+
+    fn sketch_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let popup = self.sketch_popup(cx)?;
+        let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.sketch_box_ok(cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| v.sketch_box_cancel(cx));
             },
         ))
     }

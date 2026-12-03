@@ -2694,6 +2694,7 @@
   "sketch.dim.notCreated": "未创建尺寸：{why}",
   "sketch.dim.pickSecond": "再选择一个点或一条直线，以标注两者之间的距离",
   "sketch.dim.radius": "半径",
+  "sketch.dim.radiusShort": "太小，无法连接两端，至少 {min}",
   "sketch.dim.retype": "现在是另一个尺寸了，请重新输入数值",
   "sketch.dim.targetGone": "此尺寸指向的对象已不存在，因此已取消该尺寸",
   "sketch.dim.width": "宽度",

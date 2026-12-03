@@ -22,6 +22,13 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
 }
 
+/// Gives the viewport the keyboard focus a click in it would, so key steps reach the sketch tools.
+pub fn focus(window: &mut gpui::Window, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let focus = v.update(cx, |v, cx| v.sketch_focus(cx));
+    window.focus(&focus, cx);
+}
+
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
         // While Text is armed, `select:t<x>:<y>:<text>` clicks at sketch point x, y, fills the form and adds the text,
