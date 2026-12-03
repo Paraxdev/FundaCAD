@@ -54,6 +54,7 @@ pub(super) struct State {
     /// The popover a press outside just closed: the click that follows on its own button must not open it again.
     closed: Option<(Pop, Instant)>,
     pub(super) history_hidden: bool,
+    pub(super) items_hidden: bool,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
 }
 

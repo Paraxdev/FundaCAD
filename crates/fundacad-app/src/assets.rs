@@ -20,8 +20,18 @@ pub fn ships(path: &str) -> bool {
     NAMES.contains(path)
 }
 
+/// The fonts GPUI's SVG renderer asks the asset source for by path, answered with the app's own faces, which the
+/// kit does not ship, so the log no longer warns that it could not find them.
+const SVG_FONTS: [(&str, &[u8]); 2] = [
+    ("fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf", crate::theme::fonts::UI_REGULAR),
+    ("fonts/lilex/Lilex-Regular.ttf", crate::theme::fonts::MONO_REGULAR),
+];
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some((_, data)) = SVG_FONTS.iter().find(|(p, _)| *p == path) {
+            return Ok(Some(Cow::Borrowed(data)));
+        }
         match Own::get(path) {
             Some(file) => Ok(Some(file.data)),
             None => gpui_kit::assets::Assets.load(path),
@@ -46,5 +56,19 @@ mod tests {
         assert!(!Assets.list("icons/forge/").unwrap().is_empty());
         assert!(ships("icons/anvil/visible.svg"));
         assert!(!ships("icons/anvil/extrude.svg"));
+    }
+
+    #[test]
+    fn the_svg_renderer_fonts_are_the_app_faces_and_other_fonts_stay_missing() {
+        let load = |p: &str| Assets.load(p).map(|d| d.map(|d| d.len())).map_err(|e| e.to_string());
+        let got = [
+            load("fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
+            load("fonts/lilex/Lilex-Regular.ttf"),
+            load("fonts/ibm-plex-sans/IBMPlexSans-Bold.ttf").map(|_| None),
+        ];
+        let (ui, mono) = (crate::theme::fonts::UI_REGULAR.len(), crate::theme::fonts::MONO_REGULAR.len());
+        assert_ne!(ui, mono);
+        assert_eq!(got[..2], [Ok(Some(ui)), Ok(Some(mono))]);
+        assert!(got[2].is_err(), "{:?}", got[2]);
     }
 }
