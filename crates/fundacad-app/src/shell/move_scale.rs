@@ -1,7 +1,7 @@
 //! The Move card's resize rows: the factors the cubes write into the scale just before the move, as FundaCAD 1's
 //! move card shows its Scale field, one row per axis beside Move X, Y and Z.
 
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Focusable as _, Window};
 
 use super::Shell;
 use crate::document::Target;
@@ -75,15 +75,24 @@ pub fn texts(id: &str, factors: [f64; 3]) -> Vec<(String, String)> {
 impl Shell {
     /// After a drag is let go MOVE and ANGLE count from 0 again on the same document, which a sync passes over.
     pub(super) fn sync_move_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let based = self.viewport.read(cx).move_based();
-        if based == self.based {
+        let v = self.viewport.read(cx);
+        let (based, ticks) = (v.move_based(), v.move_ticks());
+        if based == self.based && ticks == self.move_ticks {
             return;
         }
         self.based = based;
+        self.move_ticks = ticks;
         for (key, text) in self.factor_texts(cx) {
             let Some(field) = self.fields.get(&key) else { continue };
             if field.input.read(cx).value() != text {
-                field.input.update(cx, |i, cx| i.set_value(text, window, cx));
+                // As DimInput.updateFromCursor, selected so typing replaces what the drag left.
+                let live = field.input.focus_handle(cx).is_focused(window);
+                field.input.update(cx, |i, cx| {
+                    i.set_value(text, window, cx);
+                    if live {
+                        i.select_all(window, cx);
+                    }
+                });
             }
         }
     }

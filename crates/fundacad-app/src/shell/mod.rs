@@ -76,6 +76,8 @@ pub struct Shell {
     opened: u64,
     /// The viewport's move_based the move fields last showed.
     based: u64,
+    /// The viewport's move_ticks the move fields last showed.
+    move_ticks: u64,
     fields: HashMap<String, Field>,
     inspector: inspector::Ui,
     items_tab: usize,
@@ -209,6 +211,7 @@ impl Shell {
             source_gen: 0,
             opened: 0,
             based: 0,
+            move_ticks: 0,
             fields: HashMap::new(),
             inspector: Default::default(),
             items_tab: 0,
