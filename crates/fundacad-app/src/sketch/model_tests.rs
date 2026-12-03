@@ -405,3 +405,54 @@ fn a_slots_length_and_width_and_a_polygons_radius_take_a_typed_number() {
     assert_eq!((e.entities[0]["x2"].as_f64(), e.entities[0]["width"].as_f64()), (Some(40.0), Some(6.0)));
     assert_eq!(e.entities[1]["radius"].as_f64(), Some(12.0));
 }
+
+fn fixture(name: &str) -> Map<String, Value> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures").join(name);
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn an_fc1_bspline_file_solves_and_writes_back_unchanged_and_leaks_nothing_into_the_next_document() {
+    let file = fixture("fc1_bspline.funda");
+    let sketch = &file["features"][0];
+    let mut e = Editor::open(&file, "sk1").unwrap();
+    e.resolve(true);
+    assert!(e.solved.ok && e.solved.conflicts.is_empty());
+    let degrees: Vec<_> = e
+        .solved
+        .entities
+        .iter()
+        .filter_map(|x| match x {
+            Entity::Bspline { degree, knots, closed, .. } => Some((*degree, knots.clone(), *closed)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        degrees,
+        [
+            (Some(2.0), Some(vec![0.0, 0.5, 1.75, 2.0, 3.5]), false),
+            (Some(3.0), Some(vec![0.0, 1.0, 1.4, 2.0, 3.0, 4.0, 5.0, 5.5, 6.0]), true)
+        ]
+    );
+    let mut out = file.clone();
+    e.write(&mut out).unwrap();
+    assert_eq!(out["features"][0]["entities"], sketch["entities"]);
+    assert_eq!(out["features"][0]["constraints"], sketch["constraints"]);
+    assert_eq!(out, file);
+
+    let mut plain = json!({"features": [{"type": "sketch", "id": "sk1", "plane": "XY", "entities": [
+        {"type": "line", "id": "l1", "x1": 3.5, "y1": -2, "x2": 17, "y2": 9.25}
+    ]}]})
+    .as_object()
+    .cloned()
+    .unwrap();
+    assert!(e.reload(&plain));
+    let line = Entity::Line { id: "l1".into(), x1: 3.5, y1: -2.0, x2: 17.0, y2: 9.25 };
+    assert_eq!(e.solved.entities, [line.clone()]);
+    assert!(e.constraints.is_empty());
+    let fresh = Editor::open(&plain, "sk1").unwrap();
+    assert_eq!(fresh.solved.entities, [line]);
+    let before = plain.clone();
+    e.write(&mut plain).unwrap();
+    assert_eq!(plain, before);
+}

@@ -2893,6 +2893,7 @@
   "sketch.speech.walkEnd": "End of nearest snaps, cursor at {coords}",
   "sketch.spline.degree": "{short, select, yes {Degree {degree}, needs {poles} control points} other {Degree {degree}}}",
   "sketch.status.dofLeft": "{n, plural, one {# degree of freedom left} other {# degrees of freedom left}}",
+  "sketch.step.addControlPoint": "Add control point",
   "sketch.step.align": "{kind, select, horizontal {Horizontal {name}} other {Vertical {name}}}",
   "sketch.step.construction": "{on, select, yes {Construction {name}} other {Normal {name}}}",
   "sketch.step.dimension": "Dimension {name}",

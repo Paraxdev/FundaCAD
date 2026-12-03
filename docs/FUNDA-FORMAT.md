@@ -52,6 +52,14 @@ document has imported bodies, one more top-level key comes last:
   plugin's edit of the open document, keeps the cut on screen whatever cut the
   edit holds. Unknown fields are kept, and a version without the key carries it
   as an unknown top level key.
+- A sketch `bspline` entity is a control point curve: `poles` (`x`, `y`, each a
+  number or a parameter name), `degree` (default 3, rounded and lowered to the
+  pole count less one), `closed` (default false) and `knots`, the distinct knot
+  values. Absent knots mean uniform `0, 1, 2, ...`; stored ones count `n - p + 1`
+  on an open curve (whose ends repeat `p + 1` times) and `n + 1` on a closed,
+  periodic one, and a list of another count or not strictly rising is read as
+  uniform. Closing or opening a curve drops its knots. Other keys, such as
+  `weights`, are kept as they are.
 
 The reference writer and reader is `crates/fundacad-format/src/json_doc.rs`.
 The browser build has no Rust to call, so `src/io/files.ts` writes and reads the

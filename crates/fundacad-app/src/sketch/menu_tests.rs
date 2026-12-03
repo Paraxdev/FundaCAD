@@ -135,6 +135,28 @@ fn a_control_point_curve_offers_close_until_closed_then_open() {
 }
 
 #[test]
+fn close_and_open_curve_drop_stored_knots_and_keep_the_degree() {
+    let poles = json!([{"x": -6.5, "y": 12}, {"x": 4, "y": 27.5}, {"x": 19, "y": 15}, {"x": 31.5, "y": 33}]);
+    let mut e = editor(json!([
+        {"id": "b1", "type": "bspline", "poles": poles, "degree": 2, "knots": [0, 0.6, 2], "construction": true},
+        {"id": "b2", "type": "bspline", "poles": poles, "degree": 2, "closed": true, "knots": [0, 1, 1.5, 3, 4]},
+        {"id": "b3", "type": "bspline", "poles": poles, "knots": [0, 2]}
+    ]));
+    e.selected = vec!["b1".into()];
+    assert!(e.menu_run(&Entry::CloseCurve { enabled: true }).is_some());
+    e.selected = vec!["b2".into()];
+    assert!(e.menu_run(&Entry::OpenCurve).is_some());
+    assert_eq!(
+        e.entities,
+        [
+            json!({"id": "b1", "type": "bspline", "poles": poles, "degree": 2, "closed": true, "construction": true}),
+            json!({"id": "b2", "type": "bspline", "poles": poles, "degree": 2, "closed": false}),
+            json!({"id": "b3", "type": "bspline", "poles": poles, "knots": [0, 2]})
+        ]
+    );
+}
+
+#[test]
 fn the_rows_run_their_edits() {
     let mut e = editor(shapes());
     e.menu(Some(p(10.0, 0.0)), TOL);

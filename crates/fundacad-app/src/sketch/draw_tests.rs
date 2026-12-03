@@ -87,6 +87,16 @@ fn a_spline_passes_through_its_fit_points() {
 }
 
 #[test]
+fn a_spline_polyline_takes_its_segment_count_per_fit_point_gap() {
+    let pts = [p(-6.5, 3.0), p(4.0, 11.5), p(17.25, 6.0), p(29.0, 15.5)];
+    let fine = spline_polyline_n(&pts, 24);
+    assert_eq!(fine.len(), 3 * 24 + 1);
+    assert_eq!((fine[24], fine[48], fine[72]), (pts[1], pts[2], pts[3]));
+    assert_eq!(spline_polyline(&pts), spline_polyline_n(&pts, 16));
+    assert_eq!(spline_polyline_n(&pts, 1), pts.to_vec());
+}
+
+#[test]
 fn a_tangent_arc_leaves_its_start_along_the_direction_given() {
     let m = tangent_arc_mid(p(0.0, 0.0), p(1.0, 0.0), p(10.0, 10.0)).unwrap();
     assert!(near(m, p(10.0 * std::f64::consts::FRAC_1_SQRT_2, 10.0 - 10.0 * std::f64::consts::FRAC_1_SQRT_2)));
