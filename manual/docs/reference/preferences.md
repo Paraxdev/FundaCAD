@@ -9,7 +9,7 @@ Preferences holds the settings that belong to you, not to a document. Open it fr
 | Page | What it sets |
 | --- | --- |
 | Appearance | Language, Theme, Icons, Units, Home background |
-| Viewport | Reflections, Background, Environment brightness, Tangent edges, Bloom, Path tracer, Performance mode, Potato mode |
+| Viewport | Rendering mode, Reflections, Background, Environment brightness, Tangent edges, Bloom, Path tracer |
 | Navigation | Smoothing, Orbit pivot, Orbit inertia, Scrolling, Two-finger scroll |
 | Accessibility | Contrast, Solid panels, Interface size, Comfortable text, Viewport labels, Announcements, Units spoken in full, Hover delay, Notification time, Single key shortcuts, Larger click targets, Animations. See [Accessibility](accessibility.md) |
 | Updates | Check for updates automatically, how often, and Channel |
@@ -107,7 +107,7 @@ Units spoken in full makes a field tell a screen reader its unit as a word, so a
 1. Units changes the display only, geometry is always stored in millimetres.
 2. Tangent edges sets how the line along a smooth fillet shows: Show, Faint or Hide.
 3. Path tracer picks where Path traced runs: Auto, Native or WebGPU. High quality denoise downloads a better denoiser for Native.
-4. Performance mode and Potato mode lighten the view on a slow computer. Potato mode includes Performance mode.
+4. Rendering mode lightens the view on a slow computer: Normal, Performance or Potato. Potato is the lowest quality and includes Performance.
 5. Orbit pivot is what a drag turns the view about: Under cursor, Origin or Selection.
 6. Animations off makes every move instant. It follows the system's reduce motion setting until you change it.
 7. Hover delay is how long the pointer rests on a part before one face lights up instead of the whole part.

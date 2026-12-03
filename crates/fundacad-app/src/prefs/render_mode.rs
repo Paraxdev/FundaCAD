@@ -1,0 +1,67 @@
+//! FundaCAD 1's Rendering mode (renderPrefs.ts): one choice over its two stored flags, performanceMode and
+//! potatoMode, so a person never sets both. Nothing in FundaCAD 2's renderer reads them yet.
+
+use gpui::App;
+
+use crate::settings;
+
+#[cfg(test)]
+#[path = "render_mode_tests.rs"]
+mod tests;
+
+const PERFORMANCE_KEY: &str = "performanceMode";
+const POTATO_KEY: &str = "potatoMode";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RenderMode {
+    #[default]
+    Normal,
+    Performance,
+    Potato,
+}
+
+impl RenderMode {
+    pub const ALL: [RenderMode; 3] = [RenderMode::Normal, RenderMode::Performance, RenderMode::Potato];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            RenderMode::Normal => "normal",
+            RenderMode::Performance => "performance",
+            RenderMode::Potato => "potato",
+        }
+    }
+
+    /// Potato includes performance, so both flags on read as Potato.
+    pub fn from_flags(performance: bool, potato: bool) -> Self {
+        match (performance, potato) {
+            (_, true) => RenderMode::Potato,
+            (true, false) => RenderMode::Performance,
+            (false, false) => RenderMode::Normal,
+        }
+    }
+
+    /// (performanceMode, potatoMode).
+    pub fn flags(self) -> (bool, bool) {
+        (self == RenderMode::Performance, self == RenderMode::Potato)
+    }
+}
+
+pub fn current() -> RenderMode {
+    let flag = |key| settings::read::<bool>(key).unwrap_or(false);
+    RenderMode::from_flags(flag(PERFORMANCE_KEY), flag(POTATO_KEY))
+}
+
+pub fn set(mode: RenderMode, cx: &mut App) {
+    for (key, on) in writes(mode) {
+        settings::write(key, &on);
+    }
+    cx.refresh_windows();
+}
+
+/// The flag turned on comes first, so a reader between the two writes never sees Normal.
+fn writes(mode: RenderMode) -> [(&'static str, bool); 2] {
+    let (performance, potato) = mode.flags();
+    let mut writes = [(PERFORMANCE_KEY, performance), (POTATO_KEY, potato)];
+    writes.sort_by_key(|(_, on)| !on);
+    writes
+}
