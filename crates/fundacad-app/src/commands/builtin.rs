@@ -40,8 +40,11 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
     set_enabled(cx, "redo", move |cx| v.read(cx).can_redo());
     register(cx, "palette", Label::Key("palette.title"), Group::Edit, overlay::toggle_palette);
     register(cx, "find", Label::Command("command.find"), Group::Edit, overlay::toggle_palette);
-    // Escape closes whatever is open before it reaches here, a bare one has nothing to cancel yet.
-    register(cx, "escape", Label::Key("common.cancel"), Group::Edit, |_, _| {});
+    // Escape closes whatever is open before it reaches here, then a view cube face pick.
+    let v = viewport.clone();
+    register(cx, "escape", Label::Key("common.cancel"), Group::Edit, move |_, cx| {
+        v.update(cx, |v, cx| v.cancel_cube_pick(cx));
+    });
 
     let v = viewport.clone();
     register(cx, "fit", Label::Command("command.fit"), Group::View, move |_, cx| v.update(cx, |v, cx| v.fit_view(cx)));

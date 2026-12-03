@@ -1,0 +1,383 @@
+{
+ "version": 10,
+ "parameters": {},
+ "features": [
+  {
+   "id": "f1",
+   "type": "sketch",
+   "plane": "XY",
+   "entities": [
+    {
+     "type": "rectangle",
+     "id": "r1",
+     "width": 40,
+     "height": 25,
+     "x": 15,
+     "y": 10,
+     "angle": 12
+    }
+   ]
+  },
+  {
+   "id": "f2",
+   "type": "extrude",
+   "sketch": "f1",
+   "distance": 12,
+   "operation": "new"
+  },
+  {
+   "id": "f3",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      37.1618,
+      1.9314,
+      6.0
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 6.4,
+   "profile": 0.84,
+   "continuity": "G3"
+  },
+  {
+   "id": "pp1",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     22.9678,
+     -1.0856,
+     3.6141
+    ],
+    "normal": [
+     0.207912,
+     -0.978148,
+     0.0
+    ]
+   },
+   "distance": 21.4,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "pp4",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     33.7168,
+     18.1387,
+     4.9204
+    ],
+    "normal": [
+     0.978148,
+     0.207912,
+     0.0
+    ]
+   },
+   "distance": 35.3,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "f9",
+   "type": "press-pull",
+   "distance": 32.0,
+   "mode": "auto",
+   "face": {
+    "kind": "face",
+    "by": "nearest",
+    "point": [
+     36.7554,
+     2.2412,
+     5.5793
+    ],
+    "body": "body1"
+   },
+   "body": "body1"
+  },
+  {
+   "id": "pp6",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     43.9749,
+     -3.4844,
+     12.0
+    ],
+    "normal": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "distance": 54.0,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "pp7",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     -0.186,
+     -14.75,
+     40.6807
+    ],
+    "normal": [
+     -0.978148,
+     -0.207912,
+     0.0
+    ]
+   },
+   "distance": 42.5,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "pp8",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     7.9243,
+     -26.1611,
+     26.6411
+    ],
+    "normal": [
+     0.207912,
+     -0.978148,
+     0.0
+    ]
+   },
+   "distance": 91.1,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "pp9",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     49.5493,
+     30.123,
+     33.9141
+    ],
+    "normal": [
+     -0.207912,
+     0.978148,
+     0.0
+    ]
+   },
+   "distance": 137.5,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "pp10",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     55.6978,
+     84.5085,
+     43.2974
+    ],
+    "normal": [
+     0.978148,
+     0.207912,
+     0.0
+    ]
+   },
+   "distance": 62.0,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "pp11",
+   "type": "press-pull",
+   "face": {
+    "kind": "face",
+    "by": "tracked",
+    "point": [
+     63.7612,
+     71.0991,
+     66.0
+    ],
+    "normal": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "distance": 54.1,
+   "operation": "join",
+   "body": "body1",
+   "keepBlends": true
+  },
+  {
+   "id": "f16",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      82.8076,
+      21.1787,
+      120.1
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 16.0
+  },
+  {
+   "id": "f17",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      129.4201,
+      35.8775,
+      115.4137
+     ],
+     "body": "body1"
+    },
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      130.3945,
+      31.2936,
+      52.05
+     ],
+     "body": "body1"
+    },
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      112.8089,
+      114.0271,
+      120.1
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 96.0
+  },
+  {
+   "id": "f19",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      62.0581,
+      -6.3646,
+      39.0
+     ],
+     "body": "body1"
+    },
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      62.0581,
+      -6.3646,
+      6.0
+     ],
+     "body": "body1"
+    },
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      62.0581,
+      -6.3646,
+      93.05
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 2.2
+  },
+  {
+   "id": "f21",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      41.4481,
+      -8.724,
+      120.1
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 17.0
+  },
+  {
+   "id": "f22",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      39.7685,
+      -55.2381,
+      120.1
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 38.0
+  },
+  {
+   "id": "f25",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      58.5137,
+      -11.8226,
+      120.1
+     ],
+     "body": "body1"
+    }
+   ],
+   "type": "fillet",
+   "radius": 7.0
+  }
+ ]
+}

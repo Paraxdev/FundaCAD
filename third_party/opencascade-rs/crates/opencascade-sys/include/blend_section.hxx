@@ -119,6 +119,9 @@ enum class Misfit { None, IntoBody = 3, Mixed, Split, Overlap };
 
 const double FITS_NONE = -1.0, FITS_UNKNOWN = -2.0;
 
+// The largest fuzzy value, in mm, of the coarse retry of a boolean that would not combine.
+const double COARSE_FUZZ_MAX = 0.1;
+
 // The blend does not fit the edge at the asked size. `fits` is the largest
 // share of that size that does, FITS_NONE when none does and FITS_UNKNOWN when
 // the search ran out of time.
@@ -1079,9 +1082,12 @@ inline bool applied(Op op, const TopoDS_Shape &base, const TopoDS_Shape &out, co
 }
 
 inline TopoDS_Shape boolean_one(Op op, const TopoDS_Shape &base, const TopoDS_Shape &tool, double fuzz) {
-  std::vector<std::tuple<TopoDS_Shape, TopoDS_Shape, double>> attempts = {
-      std::make_tuple(base, tool, fuzz), std::make_tuple(base, tool, 0.0),
-      std::make_tuple(base, tool, std::max(fuzz * 1000, 1e-2))};
+  std::vector<std::tuple<TopoDS_Shape, TopoDS_Shape, double>> attempts = {std::make_tuple(base, tool, fuzz),
+                                                                          std::make_tuple(base, tool, 0.0)};
+  // Edges earlier blends left with a tolerance near 0.03 mm made this 287 mm, and OCCT's boolean then ran for
+  // minutes without once polling its progress, so no cancel or heartbeat reached it.
+  double coarse = std::min(fuzz * 1000, COARSE_FUZZ_MAX);
+  if (coarse > fuzz) attempts.push_back(std::make_tuple(base, tool, coarse));
   if (op == Op::Fuse) attempts.insert(attempts.begin() + 2, std::make_tuple(tool, base, fuzz));
   attempts.push_back(std::make_tuple(base, shrunk(tool, 2e-3), fuzz));
   attempts.push_back(std::make_tuple(base, shrunk(tool, 2e-2), fuzz));
