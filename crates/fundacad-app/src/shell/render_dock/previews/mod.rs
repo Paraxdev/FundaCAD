@@ -5,4 +5,6 @@ pub mod codec;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod key;
 #[cfg_attr(not(test), allow(dead_code))]
+pub mod lru;
+#[cfg_attr(not(test), allow(dead_code))]
 pub mod store;
