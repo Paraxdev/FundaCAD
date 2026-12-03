@@ -260,6 +260,11 @@ impl Viewport {
         crate::sketch::graze::click_on(&plane, o, d, view)
     }
 
+    pub(super) fn sketch_edge_on(&self) -> bool {
+        let view = (self.camera.target - self.camera.eye()).as_dvec3();
+        self.sketch.as_ref().is_some_and(|e| crate::sketch::graze::edge_on(&e.plane, view))
+    }
+
     /// Screen pixels per sketch millimetre near the plane's centre of view.
     pub(super) fn px_per_mm(&self) -> f64 {
         let Some(e) = &self.sketch else { return 1.0 };
@@ -333,7 +338,12 @@ impl Viewport {
         {
             return true;
         }
-        let Some(p) = self.sketch_point(position) else { return true };
+        let Some(p) = self.sketch_point(position) else {
+            if self.sketch_edge_on() {
+                self.say(i18n::t("sketch.mode.edgeOn"), cx);
+            }
+            return true;
+        };
         if self.text_press(position, p, cx) {
             return true;
         }
