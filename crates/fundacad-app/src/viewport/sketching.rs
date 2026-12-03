@@ -815,7 +815,7 @@ impl Viewport {
     /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
     pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
         let e = self.sketch.as_ref()?;
-        let h = sketch::heads::heads(e, crate::prefs::units::current())?;
+        let h = sketch::heads::heads(e, crate::prefs::units::current(), i18n::decimal_mark())?;
         let s = self.to_screen(e.plane.to_3d(h.at).as_vec3())?;
         let gap = super::popup_spot::CURSOR;
         let at = point(s.x + px(gap), s.y + px(gap));
@@ -1186,57 +1186,6 @@ impl Viewport {
                         .text_color(rgb(ACCENT))
                         .child(format!("{what} {text}|")),
                 );
-            }
-        }
-        let heads = if let (Some(d), Some(c), false, None) = (&e.dims_in, &e.cursor, e.clicks.is_empty(), &e.point_box)
-        {
-            let unit = crate::prefs::units::current();
-            let show = |f: &sketch::dim_fields::DimField| {
-                let v = if f.name == sketch::dim_fields::Name::Angle { f.live } else { unit.length(f.live) };
-                f.text.clone().unwrap_or_else(|| {
-                    i18n::show_stored(&(crate::prefs::units::display_round(v) + 0.).to_string(), i18n::decimal_mark())
-                })
-            };
-            let rows =
-                d.fields.iter().enumerate().map(|(i, f)| (f.name.glyph().to_string(), show(f), d.focus == i, f.locked));
-            Some((c.p, rows.collect::<Vec<_>>(), d.problem.clone()))
-        } else {
-            None
-        };
-        if let Some((at, rows, problem)) = heads {
-            if let Some(s) = self.to_screen(e.plane.to_3d(at).as_vec3()) {
-                let field = |(name, text, on, held): (String, String, bool, bool)| {
-                    div().flex().gap_1().child(div().text_color(t.text_faint).child(name)).child(
-                        div()
-                            .min_w(px(crate::theme::S_7))
-                            .px_1()
-                            .rounded(px(crate::theme::R_SM))
-                            .border_1()
-                            .border_color(if on { t.accent } else { t.control_edge })
-                            .text_color(if held { t.text } else { t.text_faint })
-                            .child(if on { format!("{text}|") } else { text }),
-                    )
-                };
-                let mut card = div()
-                    .absolute()
-                    .left(s.x - origin.x + px(crate::theme::S_3))
-                    .top(s.y - origin.y + px(crate::theme::S_3))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_1()
-                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
-                    .bg(t.float_bg)
-                    .border_1()
-                    .border_color(t.control_edge)
-                    .shadow(t.float_shadow.clone())
-                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(crate::theme::FS_SMALL))
-                    .child(div().flex().gap_2().children(rows.into_iter().map(field)));
-                if let Some(p) = problem {
-                    card = card.child(div().text_size(px(crate::theme::FS_MICRO)).text_color(t.error).child(p));
-                }
-                layer = layer.child(card);
             }
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
