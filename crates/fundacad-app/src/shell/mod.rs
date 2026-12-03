@@ -30,6 +30,8 @@ pub(crate) mod ref_image;
 pub(crate) mod render_dock;
 mod safe_banner;
 mod sketch;
+#[cfg(test)]
+mod sketch_tab_tests;
 pub(crate) mod status;
 mod stress;
 mod timeline;
@@ -180,6 +182,14 @@ impl Shell {
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
         tool_card::install(&viewport, cx);
         blend_panel::install(cx);
+        let v = viewport.clone();
+        cx.intercept_keystrokes(move |e, window, cx| {
+            let m = e.keystroke.modifiers;
+            if e.keystroke.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
+                v.update(cx, |v, cx| v.sketch_tab(&e.keystroke, window, cx));
+            }
+        })
+        .detach();
         view_controls::install(&viewport, cx);
         render_dock::install(&viewport, cx);
         canvas_menu::install(&viewport, window, cx);

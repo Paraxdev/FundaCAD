@@ -528,6 +528,18 @@ impl Viewport {
     }
 
     /// Typing a dimension, digits and Enter.
+    /// The root binds Tab to walk focus and a binding runs before any key listener, so the shell hands Tab over here.
+    pub fn sketch_tab(&mut self, ks: &Keystroke, window: &Window, cx: &mut Context<Self>) {
+        let ours = self.sketch.as_ref().is_some_and(|e| e.pattern.is_none())
+            && self.sketch_ui.typing.is_none()
+            && !self.text_form_open()
+            && self.sketch_ui.focus.as_ref().is_some_and(|f| f.is_focused(window));
+        if ours {
+            let event = KeyDownEvent { keystroke: ks.clone(), is_held: false, prefer_character_input: false };
+            self.sketch_key(&event, cx);
+        }
+    }
+
     pub(super) fn sketch_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         if self.sketch_ui.typing.is_none() {
             let edge_on = self.sketch_edge_on();
