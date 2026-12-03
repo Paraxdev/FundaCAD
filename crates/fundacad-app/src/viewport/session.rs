@@ -39,9 +39,32 @@ pub(super) fn row_label(
     }
 }
 
+/// An ambient Move that moved nothing and scaled nothing finishes as Cancel, as FC1 wrote nothing then.
+pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -> bool {
+    ok && !(ambient && still && !companion)
+}
+
+pub(super) fn click_settles(run: Option<&ToolRun>) -> bool {
+    run.is_some_and(|r| r.ambient)
+}
+
 impl Viewport {
     pub fn running(&self) -> Option<&ToolRun> {
         self.tool.as_ref()
+    }
+
+    pub fn mark_ambient(&mut self, on: bool) {
+        if let Some(t) = self.tool.as_mut() {
+            t.ambient = on;
+        }
+    }
+
+    /// Whether the running tool is ambient, its feature a still move, and a scale companion was written.
+    fn unmoved_facts(&self) -> (bool, bool, bool) {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return (false, false, false) };
+        let still = tools::feature(doc, &tool.feature).is_some_and(super::gizmo::still_move);
+        let companion = super::gizmo::parts::companion(doc, &tool.before, &tool.feature).is_some();
+        (tool.ambient, still, companion)
     }
 
     pub fn pin_operation(&mut self) {
@@ -241,6 +264,8 @@ impl Viewport {
     /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
+        let (ambient, still, companion) = self.unmoved_facts();
+        let ok = finish_ok(ok, ambient, still, companion);
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),

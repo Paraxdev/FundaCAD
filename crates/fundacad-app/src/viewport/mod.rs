@@ -1,3 +1,4 @@
+mod ambient;
 mod anchor;
 mod area;
 mod blend;
@@ -71,6 +72,8 @@ pub mod scene;
 #[path = "scene_closed_tests.rs"]
 mod scene_closed_tests;
 #[cfg(test)]
+#[path = "scene_index_tests.rs"]
+mod scene_index_tests;
 #[path = "scene_set_tests.rs"]
 mod scene_set_tests;
 mod screw;
@@ -97,6 +100,9 @@ pub mod studio_look;
 mod sweep_outline;
 mod thickness;
 pub mod thumbnail;
+#[cfg(test)]
+#[path = "tinted_tests.rs"]
+mod tinted_tests;
 pub mod trace;
 mod undo;
 mod view_override;
@@ -130,6 +136,7 @@ pub use radial_drag::RoundSize;
 pub fn trace_boot_fallback() -> bool {
     trace::avail::take_boot_fallback()
 }
+pub use ambient::GizmoGrab;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use blend::EdgeReadout;
 pub use gesture::CanvasGesture;
@@ -232,6 +239,8 @@ pub struct Viewport {
     mask_revision: u64,
     /// Counts every change to the open document, and `opened` every document opened, so watchers skip a redraw.
     changes: u64,
+    scene_revision: u64,
+    ambient: ambient::Ambient,
     opened: u64,
     background: [u8; 3],
     frosted: Vec<Frost>,
@@ -332,6 +341,8 @@ impl Viewport {
             push: None,
             mask_revision: 0,
             changes: 0,
+            scene_revision: 0,
+            ambient: Default::default(),
             opened: 0,
             background: [23, 26, 31],
             frosted: Vec::new(),
@@ -668,6 +679,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
+        self.scene_revision += 1;
         clip::set_content(&self.scene, self.stress_aabb());
         self.motion.new_content();
         if let Some((_, radius)) = self.scene.bounds() {

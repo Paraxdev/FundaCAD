@@ -102,7 +102,10 @@ pub fn sources_extent(f: &Value, shown: &[Arc<Body>]) -> Option<([f32; 3], [f32;
     }
     let reached: Vec<&Body> = match named.is_empty() {
         true => shown.last().map(|b| &**b).into_iter().collect(),
-        false => shown.iter().filter(|b| named.contains(&b.id)).map(|b| &**b).collect(),
+        false => {
+            let named: std::collections::HashSet<&str> = named.iter().map(String::as_str).collect();
+            shown.iter().filter(|b| named.contains(b.id.as_str())).map(|b| &**b).collect()
+        }
     };
     extent(&reached, None)
 }

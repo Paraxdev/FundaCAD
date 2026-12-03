@@ -504,6 +504,7 @@ impl Viewport {
             extras: Map::new(),
         });
         self.picking.selection.picks.clear();
+        self.picking.revision += 1;
         self.blend_send(rollback, None, cx);
         let b = self.blend.as_mut().expect("just set");
         match b.sent.last() {

@@ -198,3 +198,59 @@ fn a_mirror_with_a_plane_picked_needs_no_datum() {
         json!({"id": "f3", "type": "mirror", "plane": "XY"})
     );
 }
+
+fn slanted_blocks(n: usize) -> Vec<Arc<Body>> {
+    let turn = glam::Quat::from_euler(glam::EulerRot::XYZ, 0.31, -0.57, 0.83);
+    (0..n)
+        .map(|k| {
+            let at = k as f32;
+            let mut b =
+                block(Vec3::new(4.5 + 3.0 * at, -2.25, 1.5), Vec3::new(6.0 + 3.0 * at, 1.75 + 0.5 * at, 7.0), "f1");
+            for p in b.positions.chunks_exact_mut(3) {
+                let q = turn * Vec3::from_slice(p) + Vec3::new(37.5, -12.25, 8.0);
+                p.copy_from_slice(&q.to_array());
+            }
+            named(&format!("b{k}"), b)
+        })
+        .collect()
+}
+
+fn box_of(bodies: &[&Arc<Body>]) -> ([f32; 3], [f32; 3]) {
+    let points = || bodies.iter().flat_map(|b| b.positions.chunks_exact(3).map(Vec3::from_slice));
+    (points().fold(Vec3::INFINITY, Vec3::min).to_array(), points().fold(Vec3::NEG_INFINITY, Vec3::max).to_array())
+}
+
+#[test]
+fn a_pattern_of_named_slanted_bodies_boxes_only_those() {
+    let shown = slanted_blocks(5);
+    let got = super::sources_extent(&json!({ "bodies": ["b2", "b4"] }), &shown);
+    assert_eq!(got, Some(box_of(&[&shown[2], &shown[4]])));
+    assert_ne!(got, Some(box_of(&[&shown[0], &shown[4]])));
+}
+
+#[test]
+fn a_pattern_naming_no_body_boxes_the_last_shown_one() {
+    let shown = slanted_blocks(5);
+    assert_eq!(super::sources_extent(&json!({ "bodies": [] }), &shown), Some(box_of(&[&shown[4]])));
+    assert_eq!(super::sources_extent(&json!({}), &shown[..1]), Some(box_of(&[&shown[0]])));
+    assert_eq!(super::sources_extent(&json!({}), &[]), None);
+}
+
+#[test]
+fn a_pattern_naming_only_hidden_bodies_has_no_box() {
+    let shown = slanted_blocks(3);
+    assert_eq!(super::sources_extent(&json!({ "bodies": ["b7", "gone"] }), &shown), None);
+    assert_eq!(super::sources_extent(&json!({ "bodies": ["gone", "b1"] }), &shown), Some(box_of(&[&shown[1]])));
+}
+
+#[test]
+fn two_thousand_named_bodies_box_fast() {
+    let shown = slanted_blocks(2000);
+    let names: Vec<String> = (0..2000).rev().map(|k| format!("b{k}")).collect();
+    let f = json!({ "bodies": names });
+    let start = std::time::Instant::now();
+    let got = super::sources_extent(&f, &shown);
+    let took = start.elapsed().as_millis();
+    assert_eq!(got, Some(box_of(&shown.iter().collect::<Vec<_>>())));
+    assert!(took < 50, "took {took} ms");
+}

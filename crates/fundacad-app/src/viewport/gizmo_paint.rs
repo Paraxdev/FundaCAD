@@ -91,10 +91,12 @@ impl Viewport {
     /// `idle` and `hot` colour the push handle along a normal, FundaCAD 1's accent handle, `cut` it while its value
     /// takes material away, `bg` its outline; the move and pattern handles keep their own colours.
     pub(in crate::viewport) fn paint_gizmo(&mut self, [idle, hot, cut, bg]: [Hsla; 4], window: &mut Window) {
-        let Some((kind, f, at)) = self.gizmo_target() else { return };
+        let Some((kind, f, at)) = self.shown_gizmo() else { return };
         let Some(mut shapes) = self.gizmo_shapes(kind, &f, at) else { return };
         let grabbed = self.gizmo.drag.as_ref().map(|d| d.handle);
-        let lit = if grabbed.is_some() { grabbed } else { self.gizmo.hover.or(self.gizmo.last) };
+        // The last grabbed handle belongs to a run that has ended once the gizmo is only on the selection.
+        let last = self.tool.as_ref().and(self.gizmo.last);
+        let lit = if grabbed.is_some() { grabbed } else { self.gizmo.hover.or(last) };
         let look = feel::arrow(kind);
         let order = |h: &Handle| match h {
             Handle::Ring(_) => 0,
