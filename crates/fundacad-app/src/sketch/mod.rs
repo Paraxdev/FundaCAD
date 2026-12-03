@@ -588,7 +588,8 @@ impl Editor {
             {
                 Snap::free(raw)
             } else {
-                snap::snap(raw, &snap::candidates(&self.solved.entities), px_per_mm, self.snap_grid)
+                let es = &self.solved.entities;
+                snap::snap(raw, &snap::candidates(es), &snap::curves(es), px_per_mm, self.snap_grid)
             },
         );
         if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
@@ -1224,6 +1225,8 @@ mod place_tests;
 mod point_entry_tests;
 #[cfg(test)]
 mod relations_tests;
+#[cfg(test)]
+mod snap_tests;
 #[cfg(test)]
 #[path = "model_tests.rs"]
 mod tests;
