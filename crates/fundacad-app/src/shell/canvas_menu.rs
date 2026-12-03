@@ -8,8 +8,11 @@ mod tests;
 
 use std::collections::HashMap;
 
+use fundacad_client::transfer::export::ExportFormat;
 use gpui::*;
 use serde_json::json;
+
+use super::transfer::logic::face_source;
 
 use super::items::Act;
 use super::Shell;
@@ -254,6 +257,20 @@ impl Shell {
         }
         rows.push(MenuRow::Separator);
         let Pick::Face { body, face, .. } = pick else { return rows };
+        let body_name = self.source.as_ref().and_then(|d| crate::items::user_body_name(d, body)).or_else(|| {
+            v.read(cx).bodies().iter().find(|b| b.id == *body).map(|b| b.name.clone()).filter(|n| !n.is_empty())
+        });
+        let source = face_source(pick, flat, body_name.as_deref());
+        let shell = cx.weak_entity();
+        for (key, format) in [("ctx.face.exportDxf", ExportFormat::Dxf), ("ctx.face.exportSvg", ExportFormat::Svg)] {
+            let (shell, src) = (shell.clone(), source.clone());
+            let item = MenuItem::call(i18n::t(key), move |window, cx| {
+                let Some(src) = src.clone() else { return };
+                let _ = shell.update(cx, |s, cx| s.open_export_with(Some((src, format)), window, cx));
+            });
+            rows.push(MenuRow::Item(item.disabled(source.is_none())));
+        }
+        rows.push(MenuRow::Separator);
         let owner = v
             .read(cx)
             .bodies()

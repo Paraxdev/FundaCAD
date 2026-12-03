@@ -4,9 +4,12 @@ use fundacad_client::transfer::export::{BodyScope, ExportFormat, FlatSource, Sta
 use fundacad_client::transfer::files;
 use fundacad_client::transfer::insert::{InsertError, StaleLinks};
 use fundacad_client::Doc;
+use glam::Vec3;
 use serde_json::Value;
 
 use crate::i18n::{t, tr};
+use crate::selection::Pick;
+use crate::sketch::plane::Plane;
 
 /// A typed number in a language that writes `mark`: None for text that is no number, an error for a point that
 /// could be either mark.
@@ -26,6 +29,23 @@ pub fn flat_sources(doc: &Doc) -> Vec<FlatSource> {
             Some(FlatSource::Sketch { sketch: id.into(), label: label.into() })
         })
         .collect()
+}
+
+/// A flat face drawn in the plane a sketch on it would take, None for a curved face.
+pub fn face_source(pick: &Pick, flat: bool, body_name: Option<&str>) -> Option<FlatSource> {
+    let Pick::Face { point, normal, .. } = pick else { return None };
+    if !flat {
+        return None;
+    }
+    let plane = Plane::on_face(Vec3::from(*point), Vec3::from(*normal)).spec();
+    let label = body_name.map_or_else(|| t("export.flat.partFace"), |body| tr!("export.flat.face", body = body));
+    Some(FlatSource::Face { face: pick.selector()?, plane, label })
+}
+
+/// The Export dialog's sources with the one it opened for first, where the dialog's choice starts.
+pub fn with_preset(mut sources: Vec<FlatSource>, preset: Option<FlatSource>) -> Vec<FlatSource> {
+    sources.splice(0..0, preset);
+    sources
 }
 
 /// The scopes a 3D export offers, the selected ones only with bodies selected.

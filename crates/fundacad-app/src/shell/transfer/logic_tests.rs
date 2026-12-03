@@ -4,6 +4,8 @@ use fundacad_client::{Doc, Refused};
 use serde_json::{json, Value};
 
 use super::logic::*;
+use crate::i18n::t;
+use crate::selection::Pick;
 
 fn doc(v: Value) -> Doc {
     v.as_object().cloned().unwrap()
@@ -106,4 +108,46 @@ fn an_ambiguous_point_blocks_the_typed_number() {
     assert_eq!(typed_number("1.500", '.'), Ok(Some(1.5)));
     assert_eq!(typed_number("abc", ','), Ok(None));
     assert_eq!(typed_number("", '.'), Ok(None));
+}
+
+#[test]
+fn a_flat_face_is_a_flat_source_in_the_plane_a_sketch_on_it_takes() {
+    let pick = Pick::Face { body: "b7".into(), face: 5, point: [12.5, -3.25, 40.0], normal: [0.6, 0.0, 0.8] };
+    let Some(FlatSource::Face { face, plane, label }) = face_source(&pick, true, Some("Plate")) else {
+        panic!("a flat face gives a face source")
+    };
+    assert_eq!(face, json!({"kind": "face", "by": "nearest", "point": [12.5, -3.25, 40.0], "body": "b7"}));
+    let xdir = plane["xdir"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(plane["origin"], json!([12.5, -3.25, 40.0]));
+    assert!((plane["normal"][0].as_f64().unwrap() - 0.6).abs() < 1e-6);
+    assert!((plane["normal"][2].as_f64().unwrap() - 0.8).abs() < 1e-6);
+    assert!((xdir[0] * 0.6 + xdir[2] * 0.8).abs() < 1e-9, "xdir lies in the face: {xdir:?}");
+    assert!(label.contains("Plate"));
+
+    let unnamed = face_source(&pick, true, None).unwrap();
+    assert_eq!(unnamed.label(), t("export.flat.partFace"));
+}
+
+#[test]
+fn a_curved_face_or_a_body_is_no_flat_source() {
+    let pick =
+        Pick::Face { body: "b7".into(), face: 2, point: [4.0, 9.0, -1.5], normal: [0.0, 0.70710677, 0.70710677] };
+    assert_eq!(face_source(&pick, false, Some("Shaft")), None);
+    assert_eq!(face_source(&Pick::Body { body: "b7".into() }, true, Some("Shaft")), None);
+}
+
+#[test]
+fn a_preset_source_comes_before_the_sketches() {
+    let sketches = vec![
+        FlatSource::Sketch { sketch: "f1".into(), label: "Plate".into() },
+        FlatSource::Sketch { sketch: "f3".into(), label: "Lid".into() },
+    ];
+    let face = FlatSource::Face { face: json!({"kind": "face"}), plane: json!({}), label: "Box face".into() };
+    assert_eq!(
+        with_preset(sketches.clone(), Some(face.clone())),
+        vec![face.clone(), sketches[0].clone(), sketches[1].clone()]
+    );
+    assert_eq!(with_preset(sketches.clone(), None), sketches);
+    assert_eq!(with_preset(Vec::new(), Some(face.clone())), vec![face]);
+    assert_eq!(with_preset(Vec::new(), None), Vec::new());
 }
