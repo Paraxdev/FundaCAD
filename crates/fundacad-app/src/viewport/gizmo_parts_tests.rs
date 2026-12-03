@@ -151,3 +151,31 @@ fn a_push_under_zero_turns_and_cuts_but_a_split_only_turns() {
     assert_eq!(push_tone(Kind::Split, &json!({"type": "split", "offset": -4.0})), (true, false));
     assert_eq!(push_tone(Kind::Split, &json!({"type": "split"})), (false, false));
 }
+
+#[test]
+fn an_extrude_or_press_pull_arrow_reads_red_while_its_depth_is_under_zero() {
+    let ext = |v: f64, op: &str| json!({"type": "extrude", "sketch": "s2", "distance": v, "operation": op});
+    let pp = |v: f64| json!({"type": "press-pull", "distance": v, "operation": "join", "mode": "auto"});
+    let tones: Vec<(bool, bool)> = [
+        push_tone(Kind::Extrude, &ext(-3.5, "new")),
+        push_tone(Kind::Extrude, &ext(-0.001, "join")),
+        push_tone(Kind::Extrude, &ext(0.0, "join")),
+        push_tone(Kind::Extrude, &ext(7.25, "join")),
+        push_tone(Kind::Extrude, &ext(4.5, "cut")),
+        push_tone(Kind::OffsetFace, &pp(-2.75)),
+        push_tone(Kind::OffsetFace, &pp(0.0)),
+        push_tone(Kind::OffsetFace, &pp(6.5)),
+    ]
+    .to_vec();
+    let want = [
+        (true, true),
+        (true, true),
+        (false, false),
+        (false, false),
+        (false, true),
+        (true, true),
+        (false, false),
+        (false, false),
+    ];
+    assert_eq!(tones, want.to_vec());
+}
