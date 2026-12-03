@@ -7,6 +7,7 @@ pub mod prefs;
 pub mod prof;
 pub mod rooms;
 pub mod state;
+pub mod studio_ball;
 pub mod worker;
 
 #[cfg(test)]
@@ -19,6 +20,8 @@ mod feed_tests;
 mod rooms_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod studio_ball_tests;
 
 use super::camera::Camera as ViewCamera;
 use super::scene::Scene;

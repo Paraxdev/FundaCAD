@@ -168,7 +168,10 @@ impl Shell {
             .child(text(t, FS_BODY).flex_1().font_weight(W_SEMIBOLD).child(i18n::t("history.title")))
             .children(related)
             .children(errors)
-            .child(icon_button(t, "History-close", "close", 28., 14., t.text_mute))
+            .child(
+                icon_button(t, "History-close", "close", 28., 14., t.text_mute)
+                    .on_click(|_, window, cx| crate::commands::run("toggle-history", window, cx)),
+            )
     }
 
     fn step(&self, t: &Theme, row: Row, cx: &mut Context<Self>) -> impl IntoElement {

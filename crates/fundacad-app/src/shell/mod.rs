@@ -132,6 +132,7 @@ impl Shell {
             }
         })
         .detach();
+        render_dock::previews::init(cx);
         let bench = crate::workbench::Bench::new(&viewport, window, cx);
         cx.observe(&bench.overlay, |_, _, cx| cx.notify()).detach();
         cx.observe(&bench.files, |_, _, cx| cx.notify()).detach();
@@ -155,6 +156,25 @@ impl Shell {
                 let _ = me.update(cx, |s, cx| s.suppress_picked(window, cx));
             },
         );
+        for (id, label) in [("toggle-items", "items.title"), ("toggle-history", "history.title")] {
+            let me = cx.weak_entity();
+            crate::commands::register(
+                cx,
+                id,
+                crate::i18n::Label::Key(label),
+                crate::commands::Group::View,
+                move |_, cx| {
+                    let _ = me.update(cx, |s, cx| {
+                        let hidden = match id {
+                            "toggle-items" => &mut s.view_ctl.items_hidden,
+                            _ => &mut s.view_ctl.history_hidden,
+                        };
+                        *hidden = !*hidden;
+                        cx.notify();
+                    });
+                },
+            );
+        }
         let suppressible = std::rc::Rc::new(std::cell::Cell::new(false));
         let on = suppressible.clone();
         crate::commands::set_enabled(cx, "suppress", move |_| on.get());
@@ -363,7 +383,7 @@ impl Render for Shell {
                         .absolute()
                         .size_full(),
                     )
-                    .child(self.items_card(t, window, cx))
+                    .children((!self.view_ctl.items_hidden).then(|| self.items_card(t, window, cx)))
                     .children(self.tool_card(t, window, cx))
                     .children(self.mirror_card(t, cx))
                     .children(self.ref_image_card(t, cx))

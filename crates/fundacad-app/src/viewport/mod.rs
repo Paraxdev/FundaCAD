@@ -44,6 +44,7 @@ pub mod mesh;
 pub mod mirror;
 pub mod motion;
 pub mod navigate;
+mod origin_tiles;
 mod over_trace;
 pub mod paint;
 mod pick;
@@ -77,6 +78,7 @@ mod sketch_box;
 mod sketch_pattern;
 mod sketch_pattern_gizmo;
 mod sketch_project;
+mod sketch_start;
 mod sketch_text;
 mod sketching;
 pub mod stress_overlay;
@@ -807,7 +809,11 @@ impl Viewport {
             return lit;
         }
         let face = (hit.body, hit.face, pushable);
-        if self.picking.filter != crate::selection::Filter::Auto || self.arm().is_some() || self.inspect_takes_click() {
+        if self.picking.filter != crate::selection::Filter::Auto
+            || self.arm().is_some()
+            || self.inspect_takes_click()
+            || self.sketch_ui.picking
+        {
             return Some(face);
         }
         if self.picking.hover_edge.is_some() {

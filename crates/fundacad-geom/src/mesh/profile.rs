@@ -1,6 +1,8 @@
 //! Viewport tolerances. OCCT's relative deflection sizes the mesh per feature, so a 1 mm fillet meshes
 //! finer than its face. The numbers were measured, re-measure before changing one.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 /// The wire default tolerance, what the size scaling is relative to.
 pub const DEFAULT_TOLERANCE: f64 = 0.1;
 
@@ -104,13 +106,28 @@ impl ViewportProfile {
     }
 }
 
+static PINNED_ANGLE: AtomicU64 = AtomicU64::new(0);
+
+/// Replaces VIEWPORT_ANG_TOL for this process, for golden-check: the Python
+/// answers it compares against were meshed at 0.18.
+pub fn pin_viewport_angle(angular: f64) {
+    PINNED_ANGLE.store(angular.to_bits(), Ordering::Relaxed);
+}
+
 pub fn viewport_profile(n_bodies: usize) -> ViewportProfile {
+    let pinned = f64::from_bits(PINNED_ANGLE.load(Ordering::Relaxed));
+    viewport_profile_at(n_bodies, if pinned > 0.0 { pinned } else { VIEWPORT_ANG_TOL })
+}
+
+/// The tier of `n_bodies` bodies, with `fine` the angle below the first tier.
+/// A tier never meshes finer than `fine`.
+pub fn viewport_profile_at(n_bodies: usize, fine: f64) -> ViewportProfile {
     for (threshold, scale, angular) in VIEWPORT_SIZE_TIERS {
         if n_bodies >= threshold {
-            return ViewportProfile { size_scale: scale, angular };
+            return ViewportProfile { size_scale: scale, angular: angular.max(fine) };
         }
     }
-    ViewportProfile { size_scale: 1.0, angular: VIEWPORT_ANG_TOL }
+    ViewportProfile { size_scale: 1.0, angular: fine }
 }
 
 /// Relative mode sizes per feature itself, so there is no bounding box term.

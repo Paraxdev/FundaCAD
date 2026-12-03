@@ -6,6 +6,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::sketch_start::{Route, Target};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
@@ -49,7 +50,11 @@ const SNAP_TAG: (f32, f32) = (12., 26.);
 pub(super) struct Ui {
     /// Waiting for a click on a plane or a flat face to sketch on.
     pub(super) picking: bool,
-    plane_hover: Option<(Plane, Value)>,
+    pub(super) plane_hover: Option<(Plane, Value)>,
+    /// The pointer is on a body face that implies no plane.
+    pub(super) refused: bool,
+    pub(super) datum_hover: Option<String>,
+    pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
     typing: Option<(String, String)>,
     focus: Option<FocusHandle>,
@@ -94,7 +99,8 @@ fn rgb_a(hex: u32, a: f32) -> Hsla {
 }
 
 impl Viewport {
-    /// S: the next click on an origin plane or a flat face starts a sketch there.
+    /// S: a selected flat face or a view square to a side opens a sketch there, otherwise the next click on an
+    /// origin plane or a flat face does.
     pub fn begin_sketch(&mut self, cx: &mut Context<Self>) {
         if self.sketch.is_some() {
             return;
@@ -103,8 +109,19 @@ impl Viewport {
             self.say(i18n::t("sketch.needDocument"), cx);
             return;
         }
-        self.sketch_ui.picking = true;
-        cx.notify();
+        self.end_plane_pick();
+        match self.sketch_route() {
+            Route::Selected(spec) => {
+                // FC1 drops the selection so no stale press/pull offer sits behind the sketch.
+                self.clear_selection(cx);
+                self.new_sketch(spec, cx);
+            }
+            Route::Snapped(spec) => self.new_sketch(spec, cx),
+            Route::Pick => {
+                self.sketch_ui.picking = true;
+                cx.notify();
+            }
+        }
     }
 
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
@@ -121,7 +138,7 @@ impl Viewport {
             },
             cx,
         );
-        self.sketch_ui.picking = false;
+        self.end_plane_pick();
         let id = made.lock().expect("one writer").clone();
         match (r, id) {
             (Ok(_), Some(id)) => self.edit_sketch(&id, cx),
@@ -277,25 +294,6 @@ impl Viewport {
         }
     }
 
-    fn origin_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
-        let (o, d) = self.ray_at(position);
-        let size = self.plane_size();
-        ["XY", "XZ", "YZ"]
-            .into_iter()
-            .filter_map(|n| {
-                let p = Plane::named(n)?;
-                let q = p.hit(o, d)?;
-                let t = (p.to_3d(q).as_vec3() - o).length();
-                (q.x.abs() <= size && q.y.abs() <= size).then_some((t, p, n))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, p, n)| (p, json!(n)))
-    }
-
-    fn plane_size(&self) -> f64 {
-        self.scene.bounds().map_or(50.0, |(_, r)| (r as f64 * 0.6).max(10.0))
-    }
-
     pub(super) fn face_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
         let (o, d) = self.ray_at(position);
         let hit = pick::pick(&self.scene, o, d)?;
@@ -320,7 +318,7 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.sketch_ui.picking {
-            if let Some((_, spec)) = self.face_plane_at(position).or_else(|| self.origin_plane_at(position)) {
+            if let Some(spec) = self.sketch_target(position).and_then(Target::spec) {
                 self.new_sketch(spec, cx);
             }
             return true;
@@ -479,9 +477,7 @@ impl Viewport {
     /// The cursor while sketching or picking a plane, true when it took it.
     pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
-            self.sketch_ui.plane_hover =
-                self.face_plane_at(event.position).or_else(|| self.origin_plane_at(event.position));
-            cx.notify();
+            self.pick_hover(event.position, cx);
             return true;
         }
         if event.pressed_button != Some(MouseButton::Left)
@@ -753,7 +749,8 @@ impl Viewport {
     /// The status line part, None while not sketching.
     pub(super) fn sketch_status(&self) -> Option<String> {
         if self.sketch_ui.picking {
-            return Some(i18n::t("sketch.pickPlane"));
+            let why = self.sketch_ui.refused.then(|| format!(", {}", i18n::t("sketch.pickPlaneRefused")));
+            return Some(i18n::t("sketch.pickPlane") + &why.unwrap_or_default());
         }
         let e = self.sketch.as_ref()?;
         let state = if !e.solved.conflicts.is_empty() {
@@ -817,7 +814,7 @@ impl Viewport {
 
     fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
-            self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
+            self.end_plane_pick();
             cx.notify();
             return true;
         }
@@ -1043,7 +1040,7 @@ impl Viewport {
     }
 
     /// The plane of the one selected face when it is flat, as a click on it would start a sketch.
-    fn selected_face_plane(&self) -> Option<Value> {
+    pub(super) fn selected_face_plane(&self) -> Option<Value> {
         let [crate::selection::Pick::Face { body, face, point, normal }] = self.selection().picks.as_slice() else {
             return None;
         };
@@ -1063,10 +1060,7 @@ impl Viewport {
     }
 
     pub fn sketch_on_selection(&mut self, cx: &mut Context<Self>) {
-        match self.selected_face_plane() {
-            Some(spec) => self.new_sketch(spec, cx),
-            None => self.begin_sketch(cx),
-        }
+        self.begin_sketch(cx);
     }
 
     pub(super) fn sketch_focus(&mut self, cx: &mut Context<Self>) -> FocusHandle {
@@ -1086,6 +1080,15 @@ impl Viewport {
     pub(super) fn sketch_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sketch_sync(cx);
         let t = crate::theme::ActiveTheme::theme(&**cx).clone();
+        if self.sketch_ui.picking {
+            let hex = |c: crate::theme::color::Rgb| {
+                let ch = |v: f32| ((v * 255.0).round() as u32).min(255);
+                (ch(c.r) << 16) | (ch(c.g) << 8) | ch(c.b)
+            };
+            let ground = hex(t.viewport_bg);
+            self.sketch_ui.tile_ink = Some(super::origin_tiles::label_ink(ground, hex(t.text), ground));
+            return self.tile_labels(t.text.into());
+        }
         let placed = self.placed_dims();
         let e = self.sketch.as_ref()?;
         let origin = self.bounds.origin;
@@ -1392,31 +1395,6 @@ impl Viewport {
             }
         };
         if self.sketch_ui.picking {
-            let size = self.plane_size();
-            let sq =
-                [DVec2::new(-size, -size), DVec2::new(size, -size), DVec2::new(size, size), DVec2::new(-size, size)];
-            for n in ["XY", "XZ", "YZ"] {
-                let p = Plane::named(n).expect("a named plane");
-                let hot = self.sketch_ui.plane_hover.as_ref().is_some_and(|(h, _)| *h == p);
-                fill(&sq, &p, rgb_a(FILL, if hot { 0.35 } else { 0.12 }), window);
-                let mut ring = sq.to_vec();
-                ring.push(sq[0]);
-                line(&ring, &p, 1.0, rgb_a(AID, 0.8), false, window);
-            }
-            if let Some((p, _)) = self
-                .sketch_ui
-                .plane_hover
-                .as_ref()
-                .filter(|(p, _)| p.origin != glam::DVec3::ZERO || Plane::named("XY") != Some(*p))
-            {
-                let s = size * 0.3;
-                fill(
-                    &[DVec2::new(-s, -s), DVec2::new(s, -s), DVec2::new(s, s), DVec2::new(-s, s)],
-                    p,
-                    rgb_a(FILL, 0.4),
-                    window,
-                );
-            }
             return;
         }
         let Some(e) = &self.sketch else { return };
