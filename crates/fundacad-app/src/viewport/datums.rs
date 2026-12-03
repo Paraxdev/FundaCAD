@@ -59,6 +59,7 @@ impl Viewport {
             || self.tool.as_ref().is_some_and(|t| t.feature == id)
             || self.arm_planes().iter().any(|q| q == id)
             || self.mirror_picked_plane() == Some(id)
+            || self.mirror_hover_plane() == Some(id)
     }
 
     /// The planes the running feature's needed fields hold by name.
