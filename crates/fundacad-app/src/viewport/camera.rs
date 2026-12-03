@@ -85,7 +85,11 @@ impl Camera {
 
     /// Up is the turntable's, so straight down or up keeps the yaw rather than folding onto world Z.
     pub fn view(&self) -> Mat4 {
-        Mat4::look_at_rh(self.eye(), self.target, turn(self.yaw, self.pitch) * Vec3::Z)
+        Mat4::look_at_rh(self.eye(), self.target, self.up())
+    }
+
+    pub fn up(&self) -> Vec3 {
+        turn(self.yaw, self.pitch) * Vec3::Z
     }
 
     /// Near and far fitted to the content, as FundaCAD 1's rig.

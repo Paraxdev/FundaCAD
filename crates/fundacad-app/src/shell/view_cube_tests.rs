@@ -49,3 +49,26 @@ fn twenty_nubs_twelve_edges_and_eight_corners() {
     assert_eq!(nubs.len(), 20);
     assert_eq!(nubs.iter().filter(|n| n.0.abs().min_element() == 0.).count(), 12);
 }
+
+fn menu(redefined: bool) -> Vec<(String, bool)> {
+    let app = gpui::TestAppContext::single();
+    let v = app.update(|cx| gpui::AppContext::new(cx, |_| crate::viewport::Viewport::new()));
+    super::side_menu(Side::Top, redefined, v)
+        .into_iter()
+        .map(|row| match row {
+            crate::overlay::MenuRow::Item(i) => (i.label.to_string(), i.disabled),
+            _ => panic!("only item rows"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_face_menu_sets_the_side_from_a_face_and_resets_only_a_redefined_side() {
+    let plain = menu(false);
+    assert_eq!(plain.len(), 2);
+    assert!(plain[0].0.contains("TOP") && !plain[0].1);
+    assert!(plain[1].1, "a side at its default has nothing to reset");
+    let redefined = menu(true);
+    assert_eq!(redefined[0], plain[0]);
+    assert_eq!(redefined[1], (plain[1].0.clone(), false));
+}

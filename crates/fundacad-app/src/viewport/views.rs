@@ -33,6 +33,25 @@ impl View {
             View::Iso => (-FRAC_PI_4, (1f32 / 2f32.sqrt()).atan()),
         }
     }
+
+    /// The view cube side and `viewOverrides` key of a named side view.
+    pub fn side(self) -> Option<&'static str> {
+        Some(match self {
+            View::Front => "front",
+            View::Back => "back",
+            View::Left => "left",
+            View::Right => "right",
+            View::Top => "top",
+            View::Bottom => "bottom",
+            View::Iso => return None,
+        })
+    }
+
+    pub fn of_side(side: &str) -> Option<View> {
+        [View::Front, View::Back, View::Left, View::Right, View::Top, View::Bottom]
+            .into_iter()
+            .find(|v| v.side() == Some(side))
+    }
 }
 
 impl Viewport {
@@ -88,8 +107,11 @@ impl Viewport {
     /// Turns about the target keeping it and the size, as FundaCAD 1's turnTo: the target first settles onto the
     /// surface at the middle of the view, or back inside the model's ball, and the model is framed only when the turn
     /// would leave it wholly off screen.
+    /// FC1 setStandardView: a side redefined from a face looks at that face, from the cube, keys or menus alike.
     pub fn look_from(&mut self, view: View, cx: &mut Context<Self>) {
-        let (yaw, pitch) = view.angles();
+        let redefined =
+            view.side().and_then(|s| self.view_override(s)).and_then(|(n, up)| super::view_override::angles(n, up));
+        let (yaw, pitch) = redefined.unwrap_or_else(|| view.angles());
         self.turn_to(yaw, pitch, cx);
     }
 

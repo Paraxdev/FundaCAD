@@ -1,5 +1,6 @@
 //! FundaCAD 1's view cube (viewCube.ts): a labelled cube at the stage's top right, left of the view controls, turned
-//! with the camera. A face turns to that standard view, an edge or corner nub to look along it.
+//! with the camera. A face turns to that standard view, an edge or corner nub to look along it. Right click on a face
+//! redefines that side from a model face, or resets it.
 
 #[cfg(test)]
 #[path = "view_cube_tests.rs"]
@@ -11,7 +12,10 @@ use gpui::*;
 
 use super::Shell;
 use crate::commands;
+use crate::i18n::{t, t_with};
+use crate::overlay::{self, MenuItem, MenuRow};
 use crate::theme::{Rgb, Theme, W_SEMIBOLD};
+use crate::viewport::Viewport;
 
 /// The corner box, px.
 pub const SIZE: f32 = 120.;
@@ -26,6 +30,10 @@ const EDGE_NUB: f32 = 0.16;
 const CORNER_NUB: f32 = 0.18;
 const NUB_IDLE_OPACITY: f32 = 0.35;
 const NUB_HOVER_OPACITY: f32 = 0.95;
+const LABEL_W: f32 = 60.;
+/// FC1 paintLabel's dot under the label of a redefined side.
+const MARK: f32 = 4.;
+const MARK_DROP: f32 = 3.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -73,6 +81,21 @@ impl Side {
             Side::Bottom => "bottom",
         }
     }
+}
+
+/// FC1 viewCube openMenu: set the side from a model face, and reset, greyed while the side is its default.
+pub fn side_menu(side: Side, redefined: bool, viewport: Entity<Viewport>) -> Vec<MenuRow> {
+    let key = side.command();
+    let name = t_with("viewport.cube.face", &[("side", key.into())]);
+    let v = viewport.clone();
+    let set = MenuItem::call(t_with("viewport.cube.setFromFace", &[("side", name.into())]), move |_, cx| {
+        v.update(cx, |v, cx| v.begin_cube_pick(key, cx))
+    });
+    let reset = MenuItem::call(t("viewport.cube.reset"), move |_, cx| {
+        viewport.update(cx, |v, cx| v.reset_view_override(key, cx))
+    })
+    .disabled(!redefined);
+    vec![MenuRow::Item(set), MenuRow::Item(reset)]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -227,6 +250,10 @@ impl Shell {
     pub(super) fn view_cube(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let cube = layout(rotation(self.viewport.read(cx).camera()));
         let hovered = self.cube.hovered;
+        let redefined: Vec<Side> = {
+            let v = self.viewport.read(cx);
+            Side::ALL.into_iter().filter(|s| v.view_override(s.command()).is_some()).collect()
+        };
         let (face, body, line, ink, hot, hot_ink, nub_hot) =
             (t.raised_2, t.raised, t.line_strong, t.text, t.accent, t.on_accent, t.accent_hot);
         let polys = cube.polys.clone();
@@ -278,9 +305,9 @@ impl Shell {
             let lit = hovered == Some(Part::Plate(*side));
             div()
                 .absolute()
-                .left(px(at.x - 30.))
+                .left(px(at.x - LABEL_W / 2.))
                 .top(px(at.y - 8.))
-                .w(px(60.))
+                .w(px(LABEL_W))
                 .h(px(16.))
                 .flex()
                 .items_center()
@@ -290,6 +317,17 @@ impl Shell {
                 .text_color(if lit { hot_ink } else { ink })
                 .opacity(((facing - 0.3) / 0.4).clamp(0., 1.))
                 .child(side.label())
+                .when(redefined.contains(side), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .bottom(-px(MARK_DROP))
+                            .left(px((LABEL_W - MARK) / 2.))
+                            .size(px(MARK))
+                            .rounded_full()
+                            .bg(if lit { hot_ink } else { hot }),
+                    )
+                })
         });
         let local = |this: &Shell, pos: Point<Pixels>, cx: &App| {
             let b = this.cube_bounds.get();
@@ -321,6 +359,19 @@ impl Shell {
                 }
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // The cube keeps the right button whole, so the canvas under it neither orbits nor opens its own menu.
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(Part::Plate(side)) = local(this, e.position, cx) {
+                        let redefined = this.viewport.read(cx).view_override(side.command()).is_some();
+                        let rows = side_menu(side, redefined, this.viewport.clone());
+                        overlay::open_menu(window, cx, e.position, rows);
+                    }
+                }),
+            )
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| match local(this, e.position(), cx) {
                 Some(Part::Plate(side)) => commands::run(side.command(), window, cx),
                 Some(Part::Nub(dir)) => this.viewport.update(cx, |v, cx| v.look_along(dir, cx)),

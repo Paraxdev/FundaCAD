@@ -85,6 +85,7 @@ mod thickness;
 pub mod thumbnail;
 pub mod trace;
 mod undo;
+mod view_override;
 mod view_step;
 mod views;
 mod visible;
@@ -211,6 +212,7 @@ pub struct Viewport {
     bounds: Bounds<Pixels>,
     backend: Option<String>,
     session: Option<Session>,
+    cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
     push: Option<Push>,
     mask_revision: u64,
@@ -311,6 +313,7 @@ impl Viewport {
             bounds: Bounds::default(),
             backend: None,
             session: None,
+            cube_pick: None,
             hover: None,
             push: None,
             mask_revision: 0,
@@ -619,6 +622,7 @@ impl Viewport {
             parts.insert(0, s);
         }
         parts.extend(self.ref_status());
+        parts.extend(self.cube_pick_status());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -1192,6 +1196,9 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
+                    if this.cube_pick_press(e.position, cx) {
+                        return;
+                    }
                     let down = plugin_view::Pointer::Down { shift: e.modifiers.shift, alt: e.modifiers.alt };
                     if this.hook_pointer(down, e.position, cx) {
                         return;

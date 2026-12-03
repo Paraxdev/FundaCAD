@@ -291,7 +291,7 @@ impl Viewport {
         self.scene.bounds().map_or(50.0, |(_, r)| (r as f64 * 0.6).max(10.0))
     }
 
-    fn face_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
+    pub(super) fn face_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
         let (o, d) = self.ray_at(position);
         let hit = pick::pick(&self.scene, o, d)?;
         let body = &self.scene.bodies[hit.body];

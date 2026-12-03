@@ -120,6 +120,7 @@ impl Viewport {
         let busy = self.tool.is_some()
             || self.sketch.is_some()
             || self.sketch_ui.picking
+            || self.cube_pick.is_some()
             || self.blend.is_some()
             || self.push.as_ref().is_some_and(|p| !p.released);
         if busy || self.session.is_none() {
