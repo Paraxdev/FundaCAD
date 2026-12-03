@@ -133,7 +133,7 @@ fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'st
 }
 
 /// FUNDACAD_TRACER=software keeps the BVH path on a ray query adapter, off refuses, both for measuring.
-fn create(limit: Duration) -> Result<Tracer, Refusal> {
+pub(crate) fn create(limit: Duration) -> Result<Tracer, Refusal> {
     let mode = std::env::var("FUNDACAD_TRACER").unwrap_or_default();
     if mode == "off" {
         return Err(Refusal::Device("the native tracer is off (FUNDACAD_TRACER=off)".into()));

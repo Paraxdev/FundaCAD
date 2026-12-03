@@ -1,0 +1,98 @@
+# Material previews: rig, format and cache
+
+The Render dock Material library shows each material on a ball rendered by `fundacad-tracer` in one fixed studio
+scene, so finishes compare across documents and sessions. The scene never follows the theme, the viewport background
+or the document's environment.
+
+| Part                   | Where                                                          |
+| ---------------------- | -------------------------------------------------------------- |
+| Scene and rig          | `crates/fundacad-app/src/viewport/trace/studio_ball.rs`        |
+| Key and file name      | `crates/fundacad-app/src/shell/render_dock/previews/key.rs`    |
+| JPEG codec             | `crates/fundacad-app/src/shell/render_dock/previews/codec.rs`  |
+| Disk store and pruning | `crates/fundacad-app/src/shell/render_dock/previews/store.rs`  |
+| Memory LRU             | `crates/fundacad-app/src/shell/render_dock/previews/lru.rs`    |
+| Render worker and pace | `crates/fundacad-app/src/shell/render_dock/previews/worker.rs` |
+| Global and tile choice | `crates/fundacad-app/src/shell/render_dock/previews/mod.rs`    |
+
+## The studio rig
+
+Z up, model units are mm.
+
+| What        | Value                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| Ball        | radius 10, centre (0, 0, 10), so it sits on the floor; the material is `feed::page_material` unchanged |
+| Floor       | checker of 6 mm cells, 24 cells across, sRGB `#5a5e64` and `#464a50`, roughness 0.8                    |
+| Sweep       | bends up at y 30 with radius 25 into a `#464a50` back wall up to z 120                                 |
+| Camera      | fov 28, target the ball centre, distance 56, 14 degrees above the floor, looking along +Y              |
+| Background  | sRGB `#2e3237` for rays that miss                                                                      |
+| Key lamp    | area 30 x 30 at (-40, -30, 55), power 0.2, colour (1, 0.98, 0.95)                                      |
+| Fill lamp   | area 20 x 40 at (45, -20, 20), power 0.05, colour (0.85, 0.9, 1)                                       |
+| Rim lamp    | area 40 x 15 at (10, 60, 50), power 0.1, white                                                         |
+| Sun         | none, an empty `Lights` list                                                                           |
+| Environment | Studio room at intensity 0.03, 12 bounces                                                              |
+| Picture     | 128 x 128 px, 256 samples, `Quality::Standard` denoise (OIDN when installed, else the a trous filter)  |
+
+All lamps aim at the ball centre. The ball's radius is 0.36 of the frame side. 128 px covers the 56 px picked preview at
+2x scale and the 36 px tile at 3x. At 128 samples the filter leaves blotches on chrome, 256 is clean. No bloom, it only
+smears at this size.
+
+## Load
+
+One preview renders at a time on a second `Tracer` made lazily on the worker thread and dropped after 20 s idle. Each
+4 ms slice of tracing is followed by three times its length of rest, so the preview's GPU duty stays near a quarter.
+Measured on an RTX 4060 Ti: 22 starter previews in 5.1 s including device creation, GPU busy 12 to 23 percent in
+200 ms samples. A warm cache serves the same 22 in 6 ms and makes no device. A device that fails to start, or a
+preview over 10 s, leaves the flat dot for the session with no retry.
+
+## File format
+
+128 x 128, 256 spp, a trous filter (OIDN not installed), RTX 4060 Ti, Vulkan, ray query path. PNG is the `image`
+crate at `CompressionType::Best` with adaptive filters, RGB. JPEG is the `image` crate `JpegEncoder`. PSNR is JPEG q85
+against the PNG. Times are full speed GPU time per picture. Measured on the first probe rig, before the lamps were
+scaled down to the final values above.
+
+| Material           | ms  | PNG   | JPEG q80 | JPEG q85 | JPEG q90 | PSNR q85 |
+| ------------------ | --- | ----- | -------- | -------- | -------- | -------- |
+| Matte red          | 55  | 15396 | 3357     | 3842     | 4708     | 37.3 dB  |
+| Chrome             | 61  | 19040 | 3677     | 4184     | 5136     | 37.3 dB  |
+| Brushed gold       | 112 | 18907 | 3673     | 4218     | 5203     | 37.2 dB  |
+| Glass, clear       | 159 | 16499 | 3121     | 3526     | 4283     | 38.0 dB  |
+| Diamond (IOR 2.42) | 174 | 18439 | 3376     | 3851     | 4703     | 37.5 dB  |
+| Jade (subsurface)  | 141 | 14010 | 3204     | 3639     | 4447     | 37.7 dB  |
+| Car paint (coat)   | 67  | 17606 | 3520     | 4016     | 4947     | 37.6 dB  |
+| Emission           | 69  | 12648 | 3180     | 3718     | 4578     | 37.0 dB  |
+| Mean               |     | 16568 | 3389     | 3874     | 4751     |          |
+
+On the final rig: PNG mean 16496 bytes, JPEG q85 mean 3779 bytes (matte red 3757, chrome 3894, brushed gold 4043,
+glass 3412, diamond 3828, jade 3605, car paint 3944, emission 3751). The 22 starter materials take 78599 bytes on disk.
+
+Choice: baseline JPEG at quality 85, RGB, no alpha (the backdrop is opaque). It is about 4.3 times smaller than the best
+PNG with no visible blocking or banding on chrome and glass at 4x zoom. q80 shows faint ringing round highlights at 4x
+zoom, q90 costs 23 percent more for no visible gain.
+
+Rejected:
+
+1. Lossy WebP, about 1.9 KB, because the `image` crate has no lossy WebP encoder and a C dependency is not worth 2 KB
+   a file.
+2. Optimized Huffman tables, about 25 percent smaller, because the `image` JPEG encoder has no switch for them.
+3. 96 px, about 2.9 KB, because the 56 px picked preview would upscale on 2x screens.
+
+## Cache
+
+The key is `RENDER_VERSION` plus the `{:?}` of the `PageMaterial` the tracer receives, hashed with Blake2b 128. A copy or
+a rename of a material shares one file, and a new `PageMaterial` field changes every key by itself. Files are
+`v{RENDER_VERSION}-{32 hex}.jpg` under `dirs::data_local_dir()/FundaCAD 2/previews`; `FUNDACAD_PREVIEW_DIR` overrides
+the folder for tests and harness runs. Writes go to a temporary file and are renamed into place. A file that fails to
+decode is deleted and rendered again.
+
+The folder is pruned when it passes 8 MiB, down to 6 MiB: first files of another render version, then temporary files
+older than an hour, then the oldest by modified time. A disk hit touches the file's modified time, so the order is
+least recently used. In memory the last 96 decoded images are kept (64 KB each).
+
+## When to bump RENDER_VERSION
+
+`RENDER_VERSION` in `studio_ball.rs` must go up by one in the same commit as any change that alters preview pixels:
+the rig (lamps, floor, sweep, camera, background, room, bounces), the size, the sample count, the denoise quality, the
+JPEG quality, or a tracer change to shading, sampling, denoising or tone mapping. Without the bump the old files stay
+on screen until pruned. A change to `PageMaterial` alone needs no bump, the key already changes. Reviewers check this
+on every tracer change.

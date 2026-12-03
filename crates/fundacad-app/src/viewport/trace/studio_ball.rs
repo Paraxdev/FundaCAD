@@ -1,0 +1,178 @@
+//! The fixed studio scene a material preview is traced in: a ball on a checker floor that sweeps up into a back
+//! wall, under three area lamps and the Studio room, so every finish is seen the same way.
+
+use super::rooms::{self, Room};
+use fundacad_tracer::{
+    selfcheck, BodyDesc, Camera, Environment, Lamp, LampKind, Lamps, Lights, Look, Mesh, PageMaterial, Tracer,
+};
+use std::f32::consts::FRAC_PI_2;
+
+/// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
+pub const RENDER_VERSION: u32 = 1;
+pub const SIDE: u32 = 128;
+pub const SAMPLES: u32 = 256;
+
+pub const RADIUS: f32 = 10.0;
+pub const CENTRE: [f32; 3] = [0.0, 0.0, RADIUS];
+pub const CELL: f32 = 6.0;
+pub const LIGHT_CELL: u32 = 0x5a5e64;
+pub const DARK_CELL: u32 = 0x464a50;
+pub const BACKGROUND: u32 = 0x2e3237;
+/// Cells either side of x = 0 and the floor's near edge in cells.
+const HALF_CELLS: i32 = 12;
+/// Where the floor starts bending up into the wall.
+pub const BEND_Y: f32 = 30.0;
+pub const BEND_RADIUS: f32 = 25.0;
+pub const WALL_TOP: f32 = 120.0;
+const BEND_STEPS: u32 = 16;
+
+pub const FOV: f32 = 28.0;
+pub const DISTANCE: f32 = 56.0;
+pub const ELEVATION_DEG: f32 = 14.0;
+
+pub const ENV_INTENSITY: f32 = 0.03;
+pub const BOUNCES: u32 = 12;
+
+const BALL_KEY: &str = "studio-ball";
+const SWEEP_KEY: &str = "studio-sweep";
+
+pub fn ball() -> Mesh {
+    selfcheck::sphere(RADIUS, 64, 32)
+}
+
+/// Every floor cell is its own quad, so neighbouring vertex colours never blend across a cell edge.
+pub fn sweep() -> Mesh {
+    let mut m = Mesh::default();
+    let mut colors = Vec::new();
+    let (light, dark) = (rooms::linear(LIGHT_CELL), rooms::linear(DARK_CELL));
+    let mut quad = |m: &mut Mesh, p: [[f32; 3]; 4], n: [[f32; 3]; 4], c: [f32; 3]| {
+        let base = m.positions.len() as u32;
+        m.positions.extend(p);
+        m.normals.extend(n);
+        colors.extend([c; 4]);
+        m.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    };
+    let rows = (BEND_Y / CELL).round() as i32;
+    for i in -HALF_CELLS..HALF_CELLS {
+        for j in -HALF_CELLS..rows {
+            let (x, y) = (i as f32 * CELL, j as f32 * CELL);
+            let c = if (i + j).rem_euclid(2) == 0 { light } else { dark };
+            let p = [[x, y, 0.0], [x + CELL, y, 0.0], [x + CELL, y + CELL, 0.0], [x, y + CELL, 0.0]];
+            quad(&mut m, p, [[0.0, 0.0, 1.0]; 4], c);
+        }
+    }
+    let half = HALF_CELLS as f32 * CELL;
+    let mut profile: Vec<(f32, f32, [f32; 3])> = (0..=BEND_STEPS)
+        .map(|k| {
+            let t = FRAC_PI_2 * k as f32 / BEND_STEPS as f32;
+            (BEND_Y + BEND_RADIUS * t.sin(), BEND_RADIUS * (1.0 - t.cos()), [0.0, -t.sin(), t.cos()])
+        })
+        .collect();
+    profile.push((BEND_Y + BEND_RADIUS, WALL_TOP, [0.0, -1.0, 0.0]));
+    for w in profile.windows(2) {
+        let ((y0, z0, n0), (y1, z1, n1)) = (w[0], w[1]);
+        let p = [[-half, y0, z0], [half, y0, z0], [half, y1, z1], [-half, y1, z1]];
+        quad(&mut m, p, [n0, n0, n1, n1], dark);
+    }
+    m.colors = Some(colors);
+    m
+}
+
+pub fn camera() -> Camera {
+    let e = ELEVATION_DEG.to_radians();
+    let eye = [CENTRE[0], CENTRE[1] - DISTANCE * e.cos(), CENTRE[2] + DISTANCE * e.sin()];
+    Camera { eye, target: CENTRE, up: [0.0, 0.0, 1.0], fov: FOV, ortho: None, lens: None }
+}
+
+fn area(position: [f32; 3], size: [f32; 2], power: f32, color: [f32; 3]) -> Lamp {
+    let direction = unit(sub(CENTRE, position));
+    let tangent = unit(cross(direction, [0.0, 0.0, 1.0]));
+    Lamp { kind: LampKind::Area, position, direction, tangent, size, power, color, ..Lamp::default() }
+}
+
+/// Key, fill and rim, all aimed at the ball's centre.
+pub fn lamps() -> [Lamp; 3] {
+    [
+        area([-40.0, -30.0, 55.0], [30.0, 30.0], 0.2, [1.0, 0.98, 0.95]),
+        area([45.0, -20.0, 20.0], [20.0, 40.0], 0.05, [0.85, 0.9, 1.0]),
+        area([10.0, 60.0, 50.0], [40.0, 15.0], 0.1, [1.0, 1.0, 1.0]),
+    ]
+}
+
+pub fn look() -> Look {
+    let bg = rooms::linear(BACKGROUND);
+    Look {
+        sky_top: bg,
+        sky_bottom: bg,
+        env_intensity: ENV_INTENSITY,
+        exposure: 1.0,
+        bounces: BOUNCES,
+        // An empty list, not None, or the look's default sun would light the ball too.
+        lights: Some(Lights::new(&[])),
+        background: Some(bg),
+        lamps: Lamps::new(&lamps()),
+        ..Look::default()
+    }
+}
+
+pub fn environment() -> Environment {
+    rooms::environment(Room::Studio)
+}
+
+fn at(t: [f32; 3]) -> [f32; 16] {
+    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t[0], t[1], t[2], 1.0]
+}
+
+pub fn floor_material() -> PageMaterial {
+    PageMaterial {
+        color: Some([1.0; 3]),
+        metalness: Some(0.0),
+        roughness: Some(0.8),
+        vertex_colors: true,
+        ..PageMaterial::default()
+    }
+}
+
+pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
+    vec![
+        BodyDesc {
+            id: BALL_KEY.into(),
+            key: BALL_KEY.into(),
+            matrix: at(CENTRE),
+            materials: vec![m],
+            ..Default::default()
+        },
+        BodyDesc {
+            id: SWEEP_KEY.into(),
+            key: SWEEP_KEY.into(),
+            matrix: at([0.0; 3]),
+            materials: vec![floor_material()],
+            ..Default::default()
+        },
+    ]
+}
+
+/// Sets up `t` to trace `m` on the ball; the meshes are only sent the first time.
+pub fn stage(t: &mut Tracer, m: PageMaterial) {
+    t.set_environment(Some(environment()));
+    t.set_look(look());
+    t.set_camera(camera());
+    t.resize(SIDE, SIDE);
+    for key in t.set_bodies(bodies(m)) {
+        t.add_mesh(&key, if key == BALL_KEY { ball() } else { sweep() });
+    }
+    t.apply();
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    v.map(|c| c / l)
+}

@@ -18,6 +18,10 @@ You can also drag a tile straight onto the model. Dropping on a face dresses onl
 
 Clear takes the material off the selection. The tile the selection wears has an Applied badge.
 
+## Previews in the Library
+
+Each tile shows its material on a small rendered ball, lit the same way for every material, so glass, metal and glowing finishes look as they will in Realtime and in a render. The first time a material is shown its ball renders in the background, one at a time and at low load, with a plain colour dot until it is ready. Rendered balls are kept in `%LOCALAPPDATA%\FundaCAD 2\previews` on Windows, `~/Library/Application Support/FundaCAD 2/previews` on macOS and `~/.local/share/FundaCAD 2/previews` on Linux, about 4 KB each and never more than 8 MB in all. Deleting the folder is safe, the balls render again when needed.
+
 ## Subsurface colour
 
 Subsurface lets light travel under the surface, as in wax, skin, jade or soap. Once Subsurface is above 0, a Subsurface colour row appears under it, with a swatch, its hex code and an R, G and B slider. Each slider sets how far that colour travels inside the part, so the strongest channel tints the light that glows through thin edges and past the shadow line. Set all three to 1 for a white glow.

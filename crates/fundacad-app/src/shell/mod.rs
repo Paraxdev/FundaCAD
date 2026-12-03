@@ -132,6 +132,7 @@ impl Shell {
             }
         })
         .detach();
+        render_dock::previews::init(cx);
         let bench = crate::workbench::Bench::new(&viewport, window, cx);
         cx.observe(&bench.overlay, |_, _, cx| cx.notify()).detach();
         cx.observe(&bench.files, |_, _, cx| cx.notify()).detach();
