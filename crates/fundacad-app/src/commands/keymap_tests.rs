@@ -221,7 +221,7 @@ mod dispatch {
 
     use gpui::{SharedString, TestAppContext};
 
-    use super::super::{available, enabled, register, run, set_enabled, Group};
+    use super::super::{available, enabled, last, register, run, set_enabled, Group};
     use crate::overlay::{test_window, toasts};
 
     #[test]
@@ -279,5 +279,38 @@ mod dispatch {
         let listed = cx.update(|_, cx| available(cx).iter().map(|c| (c.id, c.label.clone())).collect::<Vec<_>>());
         assert_eq!(listed, vec![("top", SharedString::from("Top View"))]);
         assert!(cx.update(|_, cx| enabled(cx, "ghost")));
+    }
+
+    #[test]
+    fn repeat_keeps_the_last_model_command_and_skips_view_file_step_and_greyed_ones() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = test_window(&mut app);
+        let allowed = Rc::new(Cell::new(true));
+        let a = allowed.clone();
+        cx.update(|_, cx| {
+            register(cx, "fillet", "Fillet", Group::Tools, |_, _| {});
+            register(cx, "chamfer", "Chamfer", Group::Tools, |_, _| {});
+            register(cx, "fit", "Fit View", Group::View, |_, _| {});
+            register(cx, "open", "Open", Group::File, |_, _| {});
+            register(cx, "undo", "Undo", Group::Edit, |_, _| {});
+            register(cx, "palette", "Palette", Group::Tools, |_, _| {});
+            set_enabled(cx, "chamfer", move |_| a.get());
+        });
+        let last = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| last(cx));
+        assert_eq!(last(cx), None);
+
+        cx.update(|window, cx| run("fillet", window, cx));
+        assert_eq!(last(cx), Some("fillet"));
+        for id in ["fit", "open", "undo", "palette", "no-such-id"] {
+            cx.update(|window, cx| run(id, window, cx));
+        }
+        assert_eq!(last(cx), Some("fillet"));
+
+        allowed.set(false);
+        cx.update(|window, cx| run("chamfer", window, cx));
+        assert_eq!(last(cx), Some("fillet"));
+        allowed.set(true);
+        cx.update(|window, cx| run("chamfer", window, cx));
+        assert_eq!(last(cx), Some("chamfer"));
     }
 }

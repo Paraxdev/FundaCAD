@@ -13,7 +13,7 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 use serde_json::{json, Value};
 
-use super::logic::{flat_sources, scope_choices, stamp_now, typed_number, with_ext, written_summary};
+use super::logic::{flat_sources, scope_choices, stamp_now, typed_number, with_ext, with_preset, written_summary};
 use super::modal::{button, choice, note, row};
 use super::{picker, prefs, Modal, Shell};
 use crate::i18n::{self, tr};
@@ -75,11 +75,28 @@ impl ExportDialog {
 
 impl Shell {
     pub(super) fn open_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_export_with(None, window, cx);
+    }
+
+    /// Opens Export on one flat source in a flat format, as a face's right click menu does.
+    pub(in crate::shell) fn open_export_with(
+        &mut self,
+        preset: Option<(FlatSource, ExportFormat)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.transfer_link(cx).is_none() {
             return;
         }
-        let sources = self.viewport.read(cx).doc().map(flat_sources).unwrap_or_default();
-        let settings = prefs().export.clone();
+        let (preset, format) = preset.unzip();
+        let sketches = self.viewport.read(cx).doc().map(flat_sources).unwrap_or_default();
+        let sources = with_preset(sketches, preset);
+        let before = prefs().export.clone();
+        let mut settings = before.clone();
+        // The saved default keeps the format the user last chose, not the one the menu preset.
+        if let Some(format) = format {
+            settings.format = format;
+        }
         // The app has no body selection yet, so Export starts from the whole document.
         let start = scope_from_selection(&[], &[], &[], &self.doc.name);
         let input = |v: f64, window: &mut Window, cx: &mut Context<Self>| {
@@ -91,7 +108,7 @@ impl Shell {
             surface: input(f.surface_deviation, window, cx),
             normal: input(f.normal_deviation, window, cx),
             edge: input(f.max_edge_length, window, cx),
-            before: settings.clone(),
+            before,
             settings,
             scope: start.scope.clone(),
             start,
@@ -147,13 +164,19 @@ impl Shell {
             body = body.child(note(t, tr!("export.flatNeedsSketch")));
         }
         if s.format.is_flat() {
+            let source_title = match d.flat() {
+                Some(FlatSource::Face { .. }) => tr!("export.draws"),
+                _ => tr!("tool.sketch"),
+            };
             let sources = d.sources.iter().enumerate().map(|(i, src)| {
                 choice(t, ("export-source", i), src.label().to_owned(), d.source == i, true)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_export(cx, |d| d.source = i)))
             });
-            body = body
-                .child(row(t, tr!("tool.sketch"), div().flex().flex_wrap().gap(px(4.)).children(sources)))
-                .child(row(t, tr!("export.tolerance"), field(t, &d.tolerance, "mm")));
+            body = body.child(row(t, source_title, div().flex().flex_wrap().gap(px(4.)).children(sources))).child(row(
+                t,
+                tr!("export.tolerance"),
+                field(t, &d.tolerance, "mm"),
+            ));
         } else {
             let scopes = scope_choices(d.start.selected.len()).into_iter().enumerate().map(|(i, (scope, label))| {
                 let on = d.scope == scope;

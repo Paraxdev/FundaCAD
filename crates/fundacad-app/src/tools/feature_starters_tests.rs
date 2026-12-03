@@ -231,3 +231,46 @@ fn an_axis_on_edge_follows_a_straight_edge_and_refuses_a_curved_one() {
             "axisEdge": {"kind": "edge", "by": "nearest", "point": [3.0, -1.0, 6.0], "body": "b1"}})
     );
 }
+
+#[test]
+fn delete_face_adds_a_heal_feature_for_the_picked_face_at_the_marker() {
+    let mut d = doc(json!({"features": [{"id": "f1"}, {"id": "f2"}], "rollback": 1}));
+    assert_eq!(delete_face(&mut d, &face("body2", 7, [12.5, -3.25, 8.0])).unwrap(), "f3");
+    let sel = json!({"kind": "face", "by": "nearest", "point": [12.5, -3.25, 8.0], "body": "body2"});
+    let made = json!({"id": "f3", "type": "deleteFace", "face": sel, "body": "body2"});
+    assert_eq!(d["features"], json!([{"id": "f1"}, made, {"id": "f2"}]));
+    assert_eq!(d["rollback"], json!(2));
+    assert_eq!(delete_face(&mut d, &face("body1", 2, [-4.0, 9.5, 1.75])).unwrap(), "f4");
+    assert_eq!(d["features"].as_array().unwrap().len(), 4);
+    assert_eq!(d["features"][2]["face"]["point"], json!([-4.0, 9.5, 1.75]));
+}
+
+#[test]
+fn delete_face_refuses_a_pick_that_is_not_a_face() {
+    let before = doc(json!({"features": [{"id": "f1"}]}));
+    for pick in [edge("body1", 3, [2.5, 1.0, -6.0]), Pick::Body { body: "body1".into() }] {
+        let mut d = before.clone();
+        assert!(delete_face(&mut d, &pick).is_err());
+        assert_eq!(d, before);
+    }
+}
+
+#[test]
+fn duplicate_body_adds_a_copy_shifted_20_in_x_at_the_marker() {
+    let mut d = doc(json!({"features": [{"id": "f1"}, {"id": "f2"}], "rollback": 1}));
+    assert_eq!(duplicate_body(&mut d, "body2").unwrap(), "f3");
+    let made = json!({"id": "f3", "type": "duplicate", "dx": 20, "dy": 0, "dz": 0, "rx": 0, "ry": 0, "rz": 0, "bodies": ["body2"]});
+    assert_eq!(d["features"], json!([{"id": "f1"}, made, {"id": "f2"}]));
+    assert_eq!(d["rollback"], json!(2));
+}
+
+#[test]
+fn remove_body_adds_one_remove_feature_at_the_end_without_a_marker() {
+    let mut d = doc(json!({"features": [{"id": "f1"}, {"id": "f4"}]}));
+    assert_eq!(remove_body(&mut d, "body3").unwrap(), "f3");
+    assert_eq!(remove_body(&mut d, "body1").unwrap(), "f5");
+    let first = json!({"id": "f3", "type": "removeBody", "bodies": ["body3"]});
+    let second = json!({"id": "f5", "type": "removeBody", "bodies": ["body1"]});
+    assert_eq!(d["features"], json!([{"id": "f1"}, {"id": "f4"}, first, second]));
+    assert_eq!(d.get("rollback"), None);
+}

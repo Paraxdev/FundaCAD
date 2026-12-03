@@ -8,8 +8,11 @@ mod tests;
 
 use std::collections::HashMap;
 
+use fundacad_client::transfer::export::ExportFormat;
 use gpui::*;
 use serde_json::json;
+
+use super::transfer::logic::face_source;
 
 use super::items::Act;
 use super::Shell;
@@ -82,6 +85,13 @@ fn command(cx: &App, id: &str, label: Option<String>) -> MenuRow {
         Some(l) => item.label(l),
         None => item,
     })
+}
+
+fn repeat_row(cx: &App) -> MenuRow {
+    match commands::last(cx) {
+        Some(id) => command(cx, id, Some(tr!("ctx.repeat", command = commands::label(cx, id).to_string()))),
+        None => MenuRow::Item(MenuItem::call(i18n::t("ctx.repeatNone"), |_, _| {}).disabled(true)),
+    }
 }
 
 fn act(shell: &WeakEntity<Shell>, label: String, act: Act) -> MenuRow {
@@ -235,6 +245,15 @@ impl Shell {
             self.measure_row(at, false, cx),
             MenuRow::Separator,
         ];
+        let select = |key: &str, run: fn(&mut Viewport, &Pick, &mut Context<Viewport>)| {
+            let (v, pick) = (v.clone(), pick.clone());
+            MenuRow::Item(MenuItem::call(i18n::t(key), move |_, cx| v.update(cx, |v, cx| run(v, &pick, cx))))
+        };
+        rows.push(select("ctx.face.coplanar", Viewport::select_coplanar));
+        // FundaCAD 1 adds this row once the engine names a run of two or more, here a lone round face selects itself.
+        if !flat {
+            rows.push(select("ctx.face.tangent", Viewport::select_tangent));
+        }
         let offset = command_on(cx, &v, "offset-plane", i18n::t("ctx.face.offsetPlane"), p());
         rows.push(match offset {
             MenuRow::Item(i) => MenuRow::Item(i.disabled(!flat)),
@@ -245,6 +264,20 @@ impl Shell {
         }
         rows.push(MenuRow::Separator);
         let Pick::Face { body, face, .. } = pick else { return rows };
+        let body_name = self.source.as_ref().and_then(|d| crate::items::user_body_name(d, body)).or_else(|| {
+            v.read(cx).bodies().iter().find(|b| b.id == *body).map(|b| b.name.clone()).filter(|n| !n.is_empty())
+        });
+        let source = face_source(pick, flat, body_name.as_deref());
+        let shell = cx.weak_entity();
+        for (key, format) in [("ctx.face.exportDxf", ExportFormat::Dxf), ("ctx.face.exportSvg", ExportFormat::Svg)] {
+            let (shell, src) = (shell.clone(), source.clone());
+            let item = MenuItem::call(i18n::t(key), move |window, cx| {
+                let Some(src) = src.clone() else { return };
+                let _ = shell.update(cx, |s, cx| s.open_export_with(Some((src, format)), window, cx));
+            });
+            rows.push(MenuRow::Item(item.disabled(source.is_none())));
+        }
+        rows.push(MenuRow::Separator);
         let owner = v
             .read(cx)
             .bodies()
@@ -264,6 +297,16 @@ impl Shell {
         let shell = cx.weak_entity();
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.clone()])));
+        rows.push(MenuRow::Separator);
+        let target = pick.clone();
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.face.delete"), move |_, cx| {
+            let target = target.clone();
+            v.update(cx, |v, cx| {
+                if v.edit(move |d| crate::tools::delete_face(d, &target).map(drop), cx).is_ok() {
+                    v.clear_selection(cx);
+                }
+            })
+        })));
         rows
     }
 
@@ -323,18 +366,37 @@ impl Shell {
                 rows.push(MenuRow::Item(MenuItem::call(row.label, move |w, cx| run(w, cx))));
             }
         }
+        rows.push(MenuRow::Separator);
+        let (copied, viewport) = (body.to_string(), v.clone());
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.body.duplicate"), move |_, cx| {
+            let copied = copied.clone();
+            viewport.update(cx, |v, cx| v.edit(move |d| crate::tools::duplicate_body(d, &copied).map(drop), cx)).ok();
+        })));
+        let removed = body.to_string();
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.body.remove"), move |_, cx| {
+            let removed = removed.clone();
+            v.update(cx, |v, cx| {
+                if v.edit(move |d| crate::tools::remove_body(d, &removed).map(drop), cx).is_ok() {
+                    v.clear_selection(cx);
+                }
+            })
+        })));
         rows
     }
 
     fn empty_menu(&mut self, cx: &mut Context<Self>) -> Vec<MenuRow> {
         let look = ["iso", "top", "front", "right"].into_iter().map(|id| command(cx, id, None)).collect();
+        let step = |undo| self.viewport.read(cx).step_text(undo);
+        let (undo, redo) = (step(true), step(false));
         vec![
+            repeat_row(cx),
+            MenuRow::Separator,
             command(cx, "fit", Some(i18n::t("ctx.fit"))),
             MenuRow::Submenu { label: i18n::t("ctx.look").into(), rows: look },
             command(cx, "show-all-bodies", None),
             MenuRow::Separator,
-            command(cx, "undo", None),
-            command(cx, "redo", None),
+            command(cx, "undo", Some(undo)),
+            command(cx, "redo", Some(redo)),
         ]
     }
 
