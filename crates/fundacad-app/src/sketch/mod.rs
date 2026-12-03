@@ -15,6 +15,7 @@ pub mod fill;
 pub mod glyphs;
 pub mod graze;
 pub mod grid;
+pub mod heads;
 pub mod infer_line;
 pub mod key_cursor;
 pub mod links;
@@ -1253,6 +1254,8 @@ mod dims_tests;
 mod glyphs_tests;
 #[cfg(test)]
 mod grid_tests;
+#[cfg(test)]
+mod heads_tests;
 #[cfg(test)]
 mod infer_line_tests;
 #[cfg(test)]

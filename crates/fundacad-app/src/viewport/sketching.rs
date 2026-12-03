@@ -16,7 +16,7 @@ use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
-use crate::sketch::point_entry::{self, Field};
+use crate::sketch::point_entry;
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
@@ -812,6 +812,37 @@ impl Viewport {
         true
     }
 
+    /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
+    pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
+        let e = self.sketch.as_ref()?;
+        let h = sketch::heads::heads(e, crate::prefs::units::current())?;
+        let s = self.to_screen(e.plane.to_3d(h.at).as_vec3())?;
+        let gap = super::popup_spot::CURSOR;
+        let at = point(s.x + px(gap), s.y + px(gap));
+        Some((h, at, (s.x.as_f32(), gap, self.bounds.origin.x.as_f32())))
+    }
+
+    /// The box's tick, as Enter.
+    pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
+        let unit = crate::prefs::units::current().to_mm(1.);
+        let mark = i18n::decimal_mark();
+        self.sketch_do(cx, |e| match e.point_box.is_some() {
+            true => e.point_key("enter", None, (unit, unit), mark),
+            false => e.dims_key("enter", None, false, unit).flatten(),
+        });
+    }
+
+    /// The box's cross, as Esc in the box.
+    pub fn sketch_box_cancel(&mut self, cx: &mut Context<Self>) {
+        match self.sketch.as_mut().filter(|e| e.point_box.is_some()) {
+            Some(e) => {
+                e.point_box = None;
+                cx.notify();
+            }
+            None => drop(self.sketch_escape(cx)),
+        }
+    }
+
     fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.end_plane_pick();
@@ -1157,11 +1188,8 @@ impl Viewport {
                 );
             }
         }
-        let heads = if let Some(b) = &e.point_box {
-            let xy = [("X", &b.x, Field::X), ("Y", &b.y, Field::Y)];
-            let rows = xy.map(|(n, v, f)| (n.to_string(), v.clone(), b.field == f, true)).to_vec();
-            Some((b.at, rows, b.problem.clone()))
-        } else if let (Some(d), Some(c), false) = (&e.dims_in, &e.cursor, e.clicks.is_empty()) {
+        let heads = if let (Some(d), Some(c), false, None) = (&e.dims_in, &e.cursor, e.clicks.is_empty(), &e.point_box)
+        {
             let unit = crate::prefs::units::current();
             let show = |f: &sketch::dim_fields::DimField| {
                 let v = if f.name == sketch::dim_fields::Name::Angle { f.live } else { unit.length(f.live) };
@@ -1171,7 +1199,7 @@ impl Viewport {
             };
             let rows =
                 d.fields.iter().enumerate().map(|(i, f)| (f.name.glyph().to_string(), show(f), d.focus == i, f.locked));
-            Some((c.p, rows.collect(), d.problem.clone()))
+            Some((c.p, rows.collect::<Vec<_>>(), d.problem.clone()))
         } else {
             None
         };

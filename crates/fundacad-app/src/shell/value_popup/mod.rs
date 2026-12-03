@@ -71,11 +71,41 @@ pub struct Field {
     /// Where typing goes. None shows `text` read only, a value bound to an expression.
     pub input: Option<Entity<InputState>>,
     pub text: SharedString,
+    /// Typed by its owner's own keys (the sketch, the edge drag), drawn as an input cell.
+    pub keyed: bool,
+    /// The keyed field the owner's keys type into, outlined in the accent.
+    pub active: bool,
+    /// False while the value only follows the cursor, drawn muted.
+    pub held: bool,
 }
 
 impl Field {
     pub fn new(label: impl Into<SharedString>, unit: impl Into<SharedString>) -> Self {
-        Field { label: label.into(), icon: None, unit: unit.into(), input: None, text: SharedString::default() }
+        Field {
+            label: label.into(),
+            icon: None,
+            unit: unit.into(),
+            input: None,
+            text: SharedString::default(),
+            keyed: false,
+            active: false,
+            held: true,
+        }
+    }
+
+    pub fn keyed(mut self, keyed: bool) -> Self {
+        self.keyed = keyed;
+        self
+    }
+
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
     }
 
     pub fn icon(mut self, icon: Option<&'static str>) -> Self {
@@ -402,9 +432,21 @@ pub(crate) fn field(t: &Theme, f: &Field, window: &Window, cx: &App) -> Div {
                     Input::new(input).appearance(false).bordered(false).focus_bordered(false).text_size(px(12.)).p_0(),
                 )
         }
+        None if f.keyed => div()
+            .min_w(px(input_w(f.text.chars().count())))
+            .h(px(INPUT_H))
+            .flex()
+            .items_center()
+            .px(px(S_1))
+            .rounded(px(R_XS))
+            .bg(t.field_bg)
+            .border_1()
+            .border_color(if f.active { Hsla::from(t.accent) } else { transparent_black() })
+            .child(f.text.clone()),
         None => div().px(px(S_1)).child(f.text.clone()),
     };
-    let value = value.text_size(px(12.)).font_weight(W_SEMIBOLD).text_color(t.text);
+    let ink = if f.held { t.text } else { t.text_mute };
+    let value = value.text_size(px(12.)).font_weight(W_SEMIBOLD).text_color(ink);
     let unit = (!f.unit.is_empty())
         .then(|| div().flex_none().px(px(S_0)).font_weight(W_SEMIBOLD).text_color(t.text_mute).child(f.unit.clone()));
     text(t, 10.)
