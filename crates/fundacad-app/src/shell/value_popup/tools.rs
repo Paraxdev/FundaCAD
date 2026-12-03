@@ -230,6 +230,7 @@ fn axis_name(f: &Value) -> String {
 pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     Some(match (ty(f), arm.kind) {
         ("extrude", PickKind::Area) => i18n::t("tool.extrude.pick"),
+        ("press-pull", PickKind::Face) if arm.field == "upTo" => i18n::t("tool.pressPull.pickStop"),
         ("press-pull", PickKind::Face) => i18n::t("tool.pressPull.pickFace"),
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),

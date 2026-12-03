@@ -173,6 +173,15 @@ impl Viewport {
         }
         let (Some(tool), Some(value)) = (self.tool.as_ref(), tools::entry(&pick)) else { return };
         let Some(arm) = tool.arm else { return };
+        // The pushed face is clicked anywhere on it, not only at the point its selector holds.
+        let pushed = arm == tools::build::UP_TO
+            && self.doc().is_some_and(|d| {
+                let faces = tools::entries(d, &tool.feature, "face");
+                faces.iter().any(|e| resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick)))
+            });
+        if pushed {
+            return self.say(i18n::t("tool.pressPull.stopSelf"), cx);
+        }
         let had = self.doc().and_then(|d| {
             let held = tools::entries(d, &tool.feature, arm.field);
             if let (PickKind::Point, Pick::Face { point, .. }) = (arm.kind, &pick) {

@@ -243,6 +243,10 @@ impl Viewport {
                     let to_depth = arm.kind == PickKind::Area && !(mods.ctrl || mods.shift);
                     let to_depth = to_depth && self.extrude_regions() == Some(arm);
                     self.pick_target(pick, mods.shift, cx);
+                    // As pressPullTool.ts commitUpTo, the stop face commits at once.
+                    if arm == crate::tools::build::UP_TO && self.arm().is_none() {
+                        cx.emit(super::PopupCommit);
+                    }
                     // As extrudeTool.ts, a plain click on a profile goes to depth, Ctrl-click gathers more.
                     if to_depth && self.holds_targets() {
                         self.set_arm(None, cx);

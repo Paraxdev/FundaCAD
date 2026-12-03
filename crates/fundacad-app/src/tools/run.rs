@@ -187,9 +187,13 @@ impl Run {
         self.need.iter().copied().find(|t| Some(t.field) != armed && empty(f, t.field))
     }
 
-    /// Why `value` cannot go in `field`: a boolean keeping a body and using it at once.
+    /// Why `value` cannot go in `field`: a boolean keeping a body and using it at once, a Press/Pull stopping at
+    /// the face it pushes.
     fn refuse(&self, doc: &Doc, field: &str, value: &Value) -> Option<String> {
         let f = feature(doc, &self.feature)?;
+        if field == "upTo" && super::entries(doc, &self.feature, "face").contains(value) {
+            return Some(i18n::t("tool.pressPull.stopSelf"));
+        }
         if f.get("type").and_then(Value::as_str) != Some("boolean") {
             return None;
         }

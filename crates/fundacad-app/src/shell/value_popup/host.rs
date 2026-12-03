@@ -54,7 +54,8 @@ impl Shell {
         let f = crate::tools::feature(doc, &run.feature)?.clone();
         let ty = popup_type(&f)?;
         let (fields, chip) = spec::spec(ty)?;
-        if run.missing(doc).is_some() {
+        // As beginStopPick hides the distance box, Enter must not commit a plain distance while the stop face is picked.
+        if run.missing(doc).is_some() || run.arm == Some(crate::tools::build::UP_TO) {
             return None;
         }
         let id = run.feature.clone();
@@ -370,7 +371,15 @@ impl Shell {
         if ks.modifiers.alt && ks.key == "o" {
             return self.popup_operation(cx);
         }
-        if let Some(at) = held.filter(|_| matches!(ks.key.as_str(), "[" | "]" | "x" | "c")) {
+        // T is typed while the field spells a parameter name, as dimInput.ts typesText.
+        let stop = |at: &usize| {
+            ks.key == "t"
+                && keys
+                    .get(*at)
+                    .and_then(|k| self.fields.get(k))
+                    .is_some_and(|f| !f.input.read(cx).value().chars().any(char::is_alphabetic))
+        };
+        if let Some(at) = held.filter(|at| matches!(ks.key.as_str(), "[" | "]" | "x" | "c") || stop(at)) {
             if !self.viewport.update(cx, |v, cx| crate::shell::tool_card::tool_key(v, &ks.key, cx)) {
                 return false;
             }

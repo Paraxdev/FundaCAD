@@ -327,3 +327,63 @@ fn a_body_picked_into_a_mirror_names_its_plane() {
     assert_eq!(then(&d, "f2", "plane"), Some("bodies"));
     assert_eq!(then(&d, "f2", "bodies"), None);
 }
+
+fn slanted_face(body: &str, point: [f32; 3]) -> Pick {
+    Pick::Face { body: body.into(), face: 7, point, normal: [0.6, 0., 0.8] }
+}
+
+#[test]
+fn t_arms_the_stop_face_only_on_a_press_pull_with_a_face_pushed_along_its_normal() {
+    let pushed = json!({"type": "press-pull", "distance": 4.5, "face": {"kind": "face", "by": "nearest", "point": [3.2, -1.5, 7.0]}});
+    assert_eq!(stop_pick(&pushed, "t"), Some(UP_TO));
+    assert_eq!(stop_pick(&pushed, "x"), None);
+    let mut many = pushed.clone();
+    many["face"] = json!([pushed["face"], {"kind": "face", "by": "nearest", "point": [8.1, 2.5, 7.0]}]);
+    assert_eq!(stop_pick(&many, "t"), Some(UP_TO));
+    let mut bare = pushed.clone();
+    bare["face"] = json!([]);
+    assert_eq!(stop_pick(&bare, "t"), None);
+    let mut axis = pushed.clone();
+    axis["direction"] = json!("axis");
+    assert_eq!(stop_pick(&axis, "t"), None);
+    let mut normal = pushed.clone();
+    normal["direction"] = json!("normal");
+    assert_eq!(stop_pick(&normal, "t"), Some(UP_TO));
+    let mut extrude = pushed.clone();
+    extrude["type"] = json!("extrude");
+    assert_eq!(stop_pick(&extrude, "t"), None);
+}
+
+#[test]
+fn the_stop_face_refuses_the_pushed_face_and_takes_another_then_disarms() {
+    let d = doc(json!({"features": [{"id": "b", "type": "box", "length": 10, "width": 10, "height": 10}]}));
+    let pushed = slanted_face("body2", [3.25, -1.5, 7.0]);
+    let (mut r, mut now, _) = run_of(&d, "presspull", vec![pushed.clone()]);
+    r.set_arm(&mut now, Some(UP_TO));
+    let again = r.pick(&mut now, pushed.selector().unwrap(), None);
+    assert_eq!(again, Err(crate::i18n::t("tool.pressPull.stopSelf")));
+    assert_eq!(r.arm, Some(UP_TO));
+    let stop = slanted_face("body1", [5.5, 2.25, 19.75]);
+    r.pick(&mut now, stop.selector().unwrap(), None).unwrap();
+    assert_eq!(r.arm, None);
+    assert_eq!(
+        last(&now),
+        json!({
+            "type": "press-pull", "distance": 0, "mode": "auto", "body": "body2",
+            "face": {"kind": "face", "by": "nearest", "point": [3.25, -1.5, 7.0], "body": "body2"},
+            "upTo": {"kind": "face", "by": "nearest", "point": [5.5, 2.25, 19.75], "body": "body1"},
+        })
+    );
+}
+
+#[test]
+fn a_stop_face_drops_the_taper_the_engine_would_ignore_and_other_picks_keep_it() {
+    let d = doc(json!({"features": [{"id": "p", "type": "press-pull", "distance": 6, "taper": 4.5}]}));
+    let stop = slanted_face("body1", [5.5, 2.25, 19.75]);
+    let mut kept = d.clone();
+    after_pick(&mut kept, "p", "face", &stop);
+    assert_eq!(kept, d);
+    let mut now = d.clone();
+    after_pick(&mut now, "p", "upTo", &stop);
+    assert_eq!(now["features"][0], json!({"id": "p", "type": "press-pull", "distance": 6}));
+}
