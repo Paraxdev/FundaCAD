@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::items::{BodyRef, Category, Eye, Node, Rename};
+use crate::items::{BodyRef, Category, Eye, Kind, Node, Rename};
 
 fn doc() -> Map<String, Value> {
     json!({
@@ -251,4 +251,86 @@ fn a_plain_eye_edits_its_key_and_a_group_eye_carries_its_bodies() {
         )
     );
     assert_eq!(flat_ids(&group), group.ids);
+}
+
+fn menu_nodes() -> Vec<Node> {
+    let mut group = eyed("g:e:4", Category::Bodies, "g:e:4", &["b6", "b8"]);
+    group.kind = Kind::Folder { count: 2, collapsed: false, members: vec!["b6".to_string(), "b8".to_string()] };
+    vec![
+        group,
+        eyed("b:b6", Category::Bodies, "b6", &[]),
+        eyed("b:b8", Category::Bodies, "b8", &[]),
+        eyed("s:sk5", Category::Sketches, "sk5", &[]),
+        eyed("b:b3", Category::Bodies, "b3", &[]),
+        eyed("l:l2", Category::Lights, "l2", &[]),
+    ]
+}
+
+fn eye(k: &str) -> Eye {
+    menu_nodes().into_iter().find(|n| n.k == k).and_then(|n| n.eye).unwrap()
+}
+
+#[test]
+fn a_row_menu_picks_the_anchor_and_its_selected_category_in_drawn_order() {
+    let sel = picked(&["b:b3", "s:sk5", "b:b8", "b:b6"]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "b:b8", Category::Bodies), vec![eye("b:b6"), eye("b:b8"), eye("b:b3")]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "s:sk5", Category::Sketches), vec![eye("s:sk5")]);
+}
+
+#[test]
+fn a_selected_folder_is_picked_only_as_the_anchor() {
+    let sel = picked(&["g:e:4", "b:b3"]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "b:b3", Category::Bodies), vec![eye("b:b3")]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "g:e:4", Category::Bodies), vec![eye("g:e:4"), eye("b:b3")]);
+}
+
+#[test]
+fn the_pick_reads_the_selection_when_the_entry_is_clicked() {
+    let at_open = picked(&["b:b6", "b:b8"]);
+    assert_eq!(picked_eyes(&menu_nodes(), &at_open, "b:b6", Category::Bodies).len(), 2);
+    let grown = picked(&["b:b6", "b:b8", "b:b3"]);
+    assert_eq!(
+        picked_eyes(&menu_nodes(), &grown, "b:b6", Category::Bodies),
+        vec![eye("b:b6"), eye("b:b8"), eye("b:b3")]
+    );
+}
+
+#[test]
+fn a_gone_anchor_with_nothing_selected_picks_nothing() {
+    assert_eq!(picked_eyes(&menu_nodes(), &picked(&[]), "b:b9", Category::Bodies), Vec::<Eye>::new());
+    assert_eq!(picked_eyes(&[], &picked(&["b:b6"]), "b:b6", Category::Bodies), Vec::<Eye>::new());
+}
+
+#[test]
+fn the_menu_count_is_the_pick_for_one_row_and_many() {
+    let sel = picked(&["b:b6", "b:b3", "b:b8"]);
+    let one = Selection { keys: act_on(&sel.keys, "s:sk5"), anchor: Some("s:sk5".to_string()) };
+    assert_eq!(picked_eyes(&menu_nodes(), &one, "s:sk5", Category::Sketches).len(), 1);
+    let many = Selection { keys: act_on(&sel.keys, "b:b3"), anchor: Some("b:b3".to_string()) };
+    assert_eq!(picked_eyes(&menu_nodes(), &many, "b:b3", Category::Bodies).len(), 3);
+}
+
+#[test]
+fn eyes_edit_merges_each_eye_and_its_group() {
+    assert_eq!(eyes_edit(Category::Bodies, &[], false), (Category::Bodies, vec![], HashMap::new()));
+    assert_eq!(
+        eyes_edit(Category::Sketches, &[eye("s:sk5")], true),
+        (Category::Sketches, changes(&[("sk5", true)]), HashMap::new())
+    );
+    let groups = HashMap::from([("g:e:4".to_string(), vec!["b6".to_string(), "b8".to_string()])]);
+    assert_eq!(
+        eyes_edit(Category::Bodies, &[eye("b:b3"), eye("g:e:4"), eye("b:b8")], false),
+        (Category::Bodies, changes(&[("b3", false), ("g:e:4", false), ("b8", false)]), groups)
+    );
+}
+
+#[test]
+fn light_targets_follow_the_anchor_or_the_selection() {
+    let sel: Vec<String> = ["l:l2", "b:b6", "l:l9", "l:l4"].iter().map(|s| s.to_string()).collect();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(light_targets(&sel, Some("l:l9")), ids(&["l2", "l9", "l4"]));
+    assert_eq!(light_targets(&sel, Some("l:l7")), ids(&["l7"]));
+    assert_eq!(light_targets(&sel, None), ids(&["l2", "l9", "l4"]));
+    assert_eq!(light_targets(&sel[1..2], None), Vec::<String>::new());
+    assert_eq!(light_targets(&[], None), Vec::<String>::new());
 }

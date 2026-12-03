@@ -43,6 +43,8 @@ pub(super) fn card_head(t: &Theme, id: &'static str, title: String, close: &'sta
 pub(super) enum Act {
     Vis(Vec<VisEdit>),
     HideSelected,
+    RowVis { anchor: String, category: Category, visible: bool },
+    RowShowOnly { anchor: String, category: Category },
     ShowOnly(Category, Vec<String>),
     ShowAll(Category),
     ShowHidden,
@@ -51,7 +53,7 @@ pub(super) enum Act {
     Edit(String),
     Filter(Filter),
     Plugin(Rc<dyn Fn(&mut Window, &mut App)>),
-    DeleteLights(Vec<String>),
+    DeleteLights(Option<String>),
 }
 
 /// Local stand-ins for the shared menu component, each a list of labelled acts, easy to swap later.
@@ -260,6 +262,18 @@ impl Shell {
                 }
                 self.set_vis(edits, cx);
             }
+            Act::RowVis { anchor, category, visible } => {
+                let eyes = items::picked_eyes(&self.item_nodes(cx), &self.items.selection, &anchor, category);
+                self.items.solo.forget(category);
+                self.set_vis(vec![items::eyes_edit(category, &eyes, visible)], cx);
+            }
+            Act::RowShowOnly { anchor, category } => {
+                let eyes = items::picked_eyes(&self.item_nodes(cx), &self.items.selection, &anchor, category);
+                let keys: Vec<String> = eyes.iter().flat_map(flat_ids).collect();
+                self.items.solo.forget(category);
+                let changes = items::show_only(&self.rows_of(category, cx), &keys);
+                self.set_vis(vec![(category, changes, HashMap::new())], cx);
+            }
             Act::ShowOnly(c, keys) => {
                 self.items.solo.forget(c);
                 let changes = items::show_only(&self.rows_of(c, cx), &keys);
@@ -286,7 +300,8 @@ impl Shell {
             }
             Act::Filter(f) => self.items.filter = f,
             Act::Plugin(run) => run(window, cx),
-            Act::DeleteLights(ids) => {
+            Act::DeleteLights(anchor) => {
+                let ids = items::light_targets(&self.items.selection.keys, anchor.as_deref());
                 self.viewport.update(cx, |v, cx| {
                     for id in &ids {
                         v.delete_light(id, cx);
@@ -367,23 +382,9 @@ impl Shell {
                 let keys = items::act_on(&self.items.selection.keys, &node.k);
                 self.items.selection = Selection { keys, anchor: Some(node.k.clone()) };
             }
-            let picked: Vec<&Eye> = nodes
-                .iter()
-                .filter(|n| n.k == node.k || (n.kind == Kind::Row && self.items.selection.has(&n.k)))
-                .filter_map(|n| n.eye.as_ref())
-                .filter(|e| e.category == eye.category)
-                .collect();
-            let n = picked.len();
-            let edit = |visible: bool| {
-                let mut changes = Vec::new();
-                let mut groups = HashMap::new();
-                for e in &picked {
-                    let (_, c, g) = eye_edit(e, visible);
-                    changes.extend(c);
-                    groups.extend(g);
-                }
-                Act::Vis(vec![(eye.category, changes, groups)])
-            };
+            let category = eye.category;
+            let n = items::picked_eyes(nodes, &self.items.selection, &node.k, category).len();
+            let edit = |visible: bool| Act::RowVis { anchor: node.k.clone(), category, visible };
             let (show, hide) = if n > 1 {
                 (tr!("items.vis.showThese", n = n), tr!("items.vis.hideThese", n = n))
             } else {
@@ -391,16 +392,11 @@ impl Shell {
             };
             acts.push((show, edit(true)));
             acts.push((hide, edit(false)));
-            let only: Vec<String> = picked.iter().flat_map(|e| flat_ids(e)).collect();
-            acts.push((tr!("items.vis.showOnly", n = n), Act::ShowOnly(eye.category, only)));
-            acts.push((eye.category.show_all_label().to_string(), Act::ShowAll(eye.category)));
+            acts.push((tr!("items.vis.showOnly", n = n), Act::RowShowOnly { anchor: node.k.clone(), category }));
+            acts.push((category.show_all_label().to_string(), Act::ShowAll(category)));
         }
         if node.k.starts_with("l:") {
-            let ids: Vec<String> = items::act_on(&self.items.selection.keys, &node.k)
-                .iter()
-                .filter_map(|k| k.strip_prefix("l:").map(str::to_string))
-                .collect();
-            acts.push((i18n::t("menu.edit.delete"), Act::DeleteLights(ids)));
+            acts.push((i18n::t("menu.edit.delete"), Act::DeleteLights(Some(node.k.clone()))));
         }
         if let Some(id) = node.k.strip_prefix("s:").filter(|_| self.items.selection.keys.len() <= 1) {
             acts.push((i18n::t("items.row.edit"), Act::Edit(id.to_string())));
@@ -510,10 +506,8 @@ impl Shell {
                 self.start_rename(&key, window, cx);
             }
             "delete" | "backspace" if self.items.renaming.is_none() => {
-                let ids: Vec<String> =
-                    self.items.selection.keys.iter().filter_map(|k| k.strip_prefix("l:").map(str::to_string)).collect();
-                if !ids.is_empty() {
-                    self.act(Act::DeleteLights(ids), window, cx);
+                if !items::light_targets(&self.items.selection.keys, None).is_empty() {
+                    self.act(Act::DeleteLights(None), window, cx);
                 }
             }
             "escape" if self.items.menu.is_some() => {

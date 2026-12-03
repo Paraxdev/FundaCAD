@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{Map, Value};
 
 use super::{
-    body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Eye, Node, Rename,
+    body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Eye, Kind, Node,
+    Rename,
 };
 
 fn side(category: Category) -> &'static str {
@@ -32,6 +33,38 @@ pub fn flat_ids(eye: &Eye) -> Vec<String> {
     } else {
         eye.ids.clone()
     }
+}
+
+/// The eyes a row menu acts on: the anchor row plus every selected plain row of its category, in drawn order. A
+/// selected folder only counts when it is the anchor.
+pub fn picked_eyes(nodes: &[Node], sel: &Selection, anchor: &str, category: Category) -> Vec<Eye> {
+    nodes
+        .iter()
+        .filter(|n| n.k == anchor || (n.kind == Kind::Row && sel.has(&n.k)))
+        .filter_map(|n| n.eye.as_ref())
+        .filter(|e| e.category == category)
+        .cloned()
+        .collect()
+}
+
+pub fn eyes_edit(category: Category, eyes: &[Eye], visible: bool) -> VisEdit {
+    let mut changes = Vec::new();
+    let mut groups = HashMap::new();
+    for e in eyes {
+        let (_, c, g) = eye_edit(e, visible);
+        changes.extend(c);
+        groups.extend(g);
+    }
+    (category, changes, groups)
+}
+
+/// Light ids a delete removes: the selection's lights, or with an anchor the rows `act_on` gives for it.
+pub fn light_targets(selected: &[String], anchor: Option<&str>) -> Vec<String> {
+    let keys = match anchor {
+        Some(a) => act_on(selected, a),
+        None => selected.to_vec(),
+    };
+    keys.iter().filter_map(|k| k.strip_prefix("l:").map(str::to_string)).collect()
 }
 
 /// One edit per category, in the order the categories are drawn.
