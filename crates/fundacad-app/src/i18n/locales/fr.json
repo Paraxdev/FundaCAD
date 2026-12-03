@@ -1651,8 +1651,6 @@
   "prefs.brightness.hint": "Intensité avec laquelle l'environnement éclaire le modèle et apparaît dans ses reflets, y compris pour un HDR importé.",
   "prefs.brightness.title": "Luminosité de l'environnement",
   "prefs.categories": "Catégories de préférences",
-  "prefs.classic.hint": "La caméra d'avant cette version, conservée pour une version au cas où la nouvelle vous gênerait. Prend effet après un redémarrage.",
-  "prefs.classic.title": "Caméra classique",
   "prefs.comfortable.hint": "Espace davantage les lignes, les lettres et les mots, ce que certaines personnes malvoyantes ou dyslexiques lisent plus facilement. Les boutons et les libellés s'agrandissent en conséquence.",
   "prefs.comfortable.title": "Texte confortable",
   "prefs.contrast.hint": "« Plus » éclaircit le texte atténué et les bords des commandes et élargit l'anneau de focus, « Maximum » dessine tout le texte, les lignes et les arêtes dans la pleine couleur du texte. « Suivre le système » prend « Plus » tant qu'un thème de contraste Windows, « Augmenter le contraste » sous macOS ou « Contraste élevé » sous GNOME est activé.",

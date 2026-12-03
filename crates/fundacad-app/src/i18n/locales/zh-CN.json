@@ -1651,8 +1651,6 @@
   "prefs.brightness.hint": "环境为模型提供照明并显现在其反射中的强度，导入的 HDR 也包括在内。",
   "prefs.brightness.title": "环境亮度",
   "prefs.categories": "偏好设置类别",
-  "prefs.classic.hint": "此版本之前的相机，保留一个版本，以防新相机妨碍您使用。重启后生效。",
-  "prefs.classic.title": "经典相机",
   "prefs.comfortable.hint": "加大行、字母和单词之间的间距，一些弱视或阅读障碍人士读起来会更轻松。按钮和标签会随之变大。",
   "prefs.comfortable.title": "舒适文本",
   "prefs.contrast.hint": "“更高”会提亮暗淡的文字和控件边缘，并加宽焦点环；“最高”会用完整的文字颜色绘制所有文字、线条和边缘。“跟随系统”在 Windows 对比度主题、macOS 的“提高对比度”或 GNOME 的“高对比度”开启时采用“更高”。",

@@ -472,9 +472,6 @@ impl PrefsWindow {
                     .control(fingers)
                     .hint(t("prefs.twoFinger.hint")),
             ),
-            cell(off(PrefsCard::new("pc-classic", t("prefs.classic.title"))
-                .control(Switch::new("prefs-classic-camera", false).kind(SwitchKind::Param))
-                .hint(t("prefs.classic.hint")))),
             wide(mouse),
         ]
     }

@@ -1651,8 +1651,6 @@
   "prefs.brightness.hint": "Wie stark die Umgebung das Modell beleuchtet und sich in dessen Spiegelungen zeigt, auch bei einem importierten HDR.",
   "prefs.brightness.title": "Helligkeit der Umgebung",
   "prefs.categories": "Einstellungskategorien",
-  "prefs.classic.hint": "Die Kamera aus der Zeit vor dieser Version, für eine Version behalten, falls die neue Ihnen im Weg steht. Wirkt nach einem Neustart.",
-  "prefs.classic.title": "Klassische Kamera",
   "prefs.comfortable.hint": "Setzt Zeilen, Buchstaben und Wörter weiter auseinander, was manche Menschen mit Sehschwäche oder Legasthenie leichter lesen. Schaltflächen und Beschriftungen wachsen mit.",
   "prefs.comfortable.title": "Komfortable Schrift",
   "prefs.contrast.hint": "„Mehr“ hellt gedämpften Text und Steuerelementkanten auf und verbreitert den Fokusring, „Maximal“ zeichnet allen Text, alle Linien und Kanten in der vollen Textfarbe. „System folgen“ nimmt „Mehr“, solange ein Windows-Kontrastdesign, „Kontrast erhöhen“ unter macOS oder „Hoher Kontrast“ unter GNOME eingeschaltet ist.",
