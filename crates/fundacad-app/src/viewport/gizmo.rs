@@ -18,6 +18,8 @@ mod edge_on;
 pub mod feel;
 #[path = "gizmo_follow.rs"]
 pub mod follow;
+#[path = "gizmo_outline.rs"]
+mod outline;
 #[path = "gizmo_paint.rs"]
 mod paint;
 pub(super) use paint::{drag_handle, shape, taper_arc as paint_taper_arc};
