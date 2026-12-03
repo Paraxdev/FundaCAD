@@ -1,7 +1,7 @@
 use super::{
-    backdrop_key, brightness_text, command_target, dock_open, fov_text, key_angles_text, shadows_key, slider_frac,
-    slider_value, Background, Tab, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX,
-    FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
+    backdrop_key, brightness_hint, brightness_text, command_target, dock_open, fov_text, key_angles_text,
+    scene_lights_only, shadows_key, slider_frac, slider_value, Background, Tab, Workspace, BRIGHTNESS_STEP,
+    DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX, FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
 
 #[test]
@@ -106,4 +106,17 @@ fn key_reset_is_live_only_once_the_key_has_moved() {
     assert!(s.key_is_default());
     s.key_azimuth = 10.0;
     assert!(!s.key_is_default());
+}
+
+#[test]
+fn the_scene_lights_hint_shows_only_at_zero_brightness() {
+    let at = [0.0, 0.05, 0.4, 1.35, MIN_BRIGHTNESS, MAX_BRIGHTNESS].map(scene_lights_only);
+    assert_eq!(at, [true, false, false, false, true, false]);
+}
+
+#[test]
+fn the_brightness_help_names_the_model_workspace_floor() {
+    let help = brightness_hint();
+    assert!(help.contains("0.40x"), "{help}");
+    assert!(!help.contains("{floor}"), "{help}");
 }
