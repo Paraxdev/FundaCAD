@@ -20,7 +20,7 @@ pub mod feel;
 pub mod follow;
 #[path = "gizmo_paint.rs"]
 mod paint;
-pub(super) use paint::drag_handle;
+pub(super) use paint::{drag_handle, shape, taper_arc as paint_taper_arc};
 #[path = "gizmo_parts.rs"]
 pub mod parts;
 #[path = "gizmo_sketch.rs"]

@@ -95,6 +95,7 @@ impl Viewport {
         self.hover = None;
         self.blend_ghosts_rescan();
         self.blend_seed_chains(cx);
+        self.blend_seed_faces(cx);
         cx.notify();
         Ok(())
     }
@@ -131,6 +132,12 @@ impl Viewport {
         }
         self.drop_held(cx);
         self.run_edit(|r, d| r.set_arm(d, arm), cx);
+    }
+
+    /// `arm`, unless the running feature already fills its field, as a blend seeded from a selected face does.
+    pub fn unfilled(&self, arm: Option<Target>) -> Option<Target> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        arm.filter(|t| tools::feature(doc, &tool.feature).is_none_or(|f| tools::empty(f, t.field)))
     }
 
     /// Arms a pick the tool can do without, see `Run::offer`.

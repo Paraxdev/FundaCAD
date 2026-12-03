@@ -105,8 +105,8 @@ impl Shell {
         out
     }
 
-    /// The running tool's rows: the feature's own, Offset Face's distance as its total, then a body move's resize
-    /// factors.
+    /// The running tool's rows: the feature's own, Offset Face's distance as its total, a full round's distance as
+    /// its diameter, then a body move's resize factors.
     pub(super) fn tool_rows(&self, doc: &serde_json::Map<String, serde_json::Value>, id: &str, cx: &App) -> Vec<Row> {
         let v = self.viewport.read(cx);
         let mut out = crate::inspector::rows(doc, id, v.feature_issues());
@@ -117,6 +117,7 @@ impl Shell {
             out.extend(typed_rows(id, t, v.move_factors().is_some()));
         }
         super::offset_total::rows(&mut out, id, v.offset_thickness());
+        super::radial_size::rows(&mut out, id, v.radial_size());
         out
     }
 }

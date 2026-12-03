@@ -17,6 +17,7 @@ use serde_json::Value;
 use super::gizmo;
 use super::scene::{Body, SceneBody};
 use super::Viewport;
+use crate::selection::Pick;
 use crate::tools;
 
 /// DimInput.position's cursor offset, the box's top left this far right of and below the point.
@@ -151,6 +152,26 @@ pub fn click_commits(ty: &str, on_model: bool) -> bool {
 /// Whether the click that commits `ty` still selects what it lands on, as moveTool.ts replays it through.
 pub fn click_passes_through(ty: &str) -> bool {
     matches!(ty, "move" | "duplicate")
+}
+
+/// The bodies a running Move or Duplicate carries, which an additive click keeps selected as moveTool.ts does.
+pub fn moving_picks(f: &Value) -> Vec<Pick> {
+    if !click_passes_through(f.get("type").and_then(Value::as_str).unwrap_or_default()) {
+        return Vec::new();
+    }
+    let ids = f.get("bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    ids.map(|id| Pick::Body { body: id.into() }).collect()
+}
+
+/// Adds the `extra` picks not in `picks` yet, true when any was added.
+pub fn merge_picks(picks: &mut Vec<Pick>, extra: Vec<Pick>) -> bool {
+    let n = picks.len();
+    for p in extra {
+        if !picks.iter().any(|q| q.same(&p)) {
+            picks.push(p);
+        }
+    }
+    picks.len() != n
 }
 
 /// A click that commits the running popup tool, for the shell to enter what its fields hold first, as FundaCAD 1's

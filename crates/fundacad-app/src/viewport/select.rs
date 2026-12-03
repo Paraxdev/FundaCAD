@@ -271,6 +271,14 @@ impl Viewport {
         if self.carry_click(position, face.as_ref(), edge.is_some(), cx) {
             return;
         }
+        if mods.ctrl || mods.shift {
+            let f = self.running().zip(self.doc()).and_then(|(run, doc)| crate::tools::feature(doc, &run.feature));
+            let moving = f.map(super::popup_spot::moving_picks).unwrap_or_default();
+            if super::popup_spot::merge_picks(&mut self.picking.selection.picks, moving) {
+                self.picking.revision += 1;
+                cx.notify();
+            }
+        }
         if self.popup_click(face.is_some() || edge.is_some(), cx) {
             return;
         }

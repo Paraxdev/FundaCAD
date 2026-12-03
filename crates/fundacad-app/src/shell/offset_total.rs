@@ -58,8 +58,13 @@ impl Shell {
 
     /// The total row's text, so a sync keeps its field and shows the thickness the last edit left.
     pub(super) fn total_texts(&self, cx: &App) -> Vec<(String, String)> {
+        self.tool_row_text(KEY, cx)
+    }
+
+    /// The running tool's row at the shell only field `field`, as the text a sync gives its input.
+    pub(super) fn tool_row_text(&self, field: &str, cx: &App) -> Vec<(String, String)> {
         let (Some(id), Some(doc)) = (self.tool_feature(cx), self.source.as_ref()) else { return Vec::new() };
-        let key = Target::Field { feature: id.clone(), key: KEY.into() }.key();
+        let key = Target::Field { feature: id.clone(), key: field.into() }.key();
         self.tool_rows(doc, &id, cx)
             .into_iter()
             .find_map(|r| match r {
