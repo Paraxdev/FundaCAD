@@ -12,9 +12,17 @@ use super::Viewport;
 use crate::i18n::tr;
 use crate::selection::{self, Filter, Mods, Pick, PickKind, Selection};
 
-/// How far the cursor may be from an edge on screen and still take it, and how far a press travels before it drags.
+/// How near two edges on screen tie for the edge choice menu.
 pub(super) const EDGE_REACH: f32 = 6.0;
+/// How far a press travels before it drags, FC1's AREA_DRAG_MIN_PX.
 const DRAG_START: f32 = 4.0;
+
+/// Which edges a pick may take: the view's band over a face, or an edge tool's whole grab radius.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EdgeReach {
+    View,
+    Tool,
+}
 
 #[derive(Default)]
 pub struct Picking {
@@ -135,14 +143,31 @@ impl Viewport {
         }
     }
 
-    /// The face and the edge under `position`, an edge hidden behind the face hit left out.
-    pub(super) fn picks_at(&self, position: Point<Pixels>) -> (Option<Pick>, Option<(usize, usize, Pick)>) {
-        let (face, edge) = self.picks_ranked(position);
+    /// The face and the edge under `position`, an edge hidden behind the surface on its sight line left out.
+    pub(super) fn picks_at(
+        &self,
+        position: Point<Pixels>,
+        reach: EdgeReach,
+    ) -> (Option<Pick>, Option<(usize, usize, Pick)>) {
+        let (face, edge) = self.picks_ranked(position, reach);
         (face, edge.map(|(bi, ei, pick, _)| (bi, ei, pick)))
     }
 
+    /// The reach a click or hover asks for now: an edge tool's whole grab radius, else the view's.
+    pub(super) fn edge_reach(&self) -> EdgeReach {
+        let blend_tool = self.tool.as_ref().zip(self.doc()).and_then(|(t, d)| crate::tools::feature(d, &t.feature));
+        let blend_tool =
+            blend_tool.and_then(|f| f.get("type")?.as_str()).is_some_and(crate::tools::treatment::is_blend);
+        match blend_tool || self.blend.is_some() || self.arm().is_some_and(|a| a.kind == PickKind::Edge) {
+            true => EdgeReach::Tool,
+            false => EdgeReach::View,
+        }
+    }
+
     /// `picks_at` with the edge's rank, FundaCAD 1's rankPx, its screen distance pushed back for a smooth edge.
-    pub(super) fn picks_ranked(&self, position: Point<Pixels>) -> (Option<Pick>, Option<EdgeHit>) {
+    /// FC1 picking.ts pick and pickEdge: candidates in rank order, the first in its band (View over a face) whose
+    /// own point is in sight.
+    pub(super) fn picks_ranked(&self, position: Point<Pixels>, reach: EdgeReach) -> (Option<Pick>, Option<EdgeHit>) {
         let (origin, dir) = self.ray_at(position);
         let hit = self.pick_ray(origin, dir);
         let face = hit.map(|h| {
@@ -151,28 +176,74 @@ impl Viewport {
         });
         let local = position - self.bounds.origin;
         let cursor = Vec2::new(local.x.as_f32(), local.y.as_f32());
-        let eye = self.camera.eye();
-        let limit = hit.map(|h| h.point.distance(eye) + self.radius * 0.02);
         let project = self.screen();
-        let mut best: Option<(usize, edges::Near, f32)> = None;
+        let mut cands: Vec<(usize, edges::Near, f32)> = Vec::new();
         for (bi, lines) in self.picking.lines.iter().enumerate() {
             let reach = self.picking.reach.get(bi).copied().flatten();
-            if reach.is_some_and(|(lo, hi)| !edges::box_near(lo, hi, &project, cursor, EDGE_REACH)) {
+            if reach.is_some_and(|(lo, hi)| !edges::box_near(lo, hi, &project, cursor, edges::GRAB_PX)) {
                 continue;
             }
             let smooth = &self.scene.bodies[bi].source.edges.smooth;
-            for n in edges::within(lines, &project, cursor, EDGE_REACH) {
-                if limit.is_some_and(|l| n.point.distance(eye) > l) || self.clipped(n.point) {
-                    continue;
-                }
-                let rank = edges::rank(&n, smooth);
-                if best.as_ref().is_none_or(|b| rank < b.2) {
-                    best = Some((bi, n, rank));
+            for n in edges::within(lines, &project, cursor, edges::GRAB_PX) {
+                if !self.clipped(n.point) {
+                    cands.push((bi, n, edges::rank(&n, smooth)));
                 }
             }
         }
+        cands.sort_by(|a, b| a.2.total_cmp(&b.2));
+        let banded = reach == EdgeReach::View && hit.is_some();
+        let mut face_band = None;
+        let mut spent = 0;
+        let best = cands.into_iter().find(|(bi, n, _)| {
+            if banded {
+                let band = *face_band.get_or_insert_with(|| edges::band_px(hit.and_then(|h| self.face_extent_px(&h))));
+                let smooth = self.scene.bodies[*bi].source.edges.smooth.contains(&(n.edge as u32));
+                let boost = match smooth {
+                    true => 0.0,
+                    false => edges::short_boost_px(self.edge_length_px(*bi, n.edge)),
+                };
+                if n.distance > edges::band_for(band, boost, smooth) {
+                    return false;
+                }
+            }
+            if spent >= edges::SIGHT_BUDGET {
+                return false;
+            }
+            spent += self.scene.bodies.len().max(1);
+            self.sees(n.point)
+        });
         let edge = best.and_then(|(bi, n, rank)| Some((bi, n.edge, self.edge_pick(bi, n.edge)?, rank)));
         (face, edge)
+    }
+
+    /// Whether nothing on the sight line from the eye to `p` lies in front of it, FC1's pointVisible.
+    pub(super) fn sees(&self, p: Vec3) -> bool {
+        let Some(s) = self.screen()(p) else { return false };
+        let (origin, dir) = self.ray_at(self.bounds.origin + point(px(s.x), px(s.y)));
+        let surface = self.pick_ray(origin, dir).map(|h| (h.point - origin).dot(dir));
+        !edges::occluded((p - origin).dot(dir), surface, self.radius * 2.0)
+    }
+
+    /// The short side of the face's box on screen, from up to 256 of its triangles, FC1's faceScreenExtentPx.
+    fn face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
+        let body = self.scene.bodies.get(hit.body)?;
+        let tris: Vec<usize> = (0..body.indices.len() / 3)
+            .filter(|t| body.vertices[body.indices[t * 3] as usize].face == hit.face)
+            .collect();
+        let project = self.screen();
+        let corners = edges::sample_indices(tris.len(), 256)
+            .into_iter()
+            .map(|k| tris[k])
+            .flat_map(|k| (0..3).map(move |c| k * 3 + c))
+            .filter_map(|i| project(body.vertices[body.indices[i] as usize].position()));
+        edges::screen_extent(corners).map(|(min, _)| min)
+    }
+
+    /// The long side of the edge's box on screen, small only for an edge seen nearly end on.
+    fn edge_length_px(&self, bi: usize, ei: usize) -> Option<f32> {
+        let line = self.picking.lines.get(bi)?.get(ei)?;
+        let project = self.screen();
+        edges::screen_extent(line.iter().filter_map(|p| project(*p))).map(|(_, max)| max)
     }
 
     pub(super) fn edge_pick(&self, bi: usize, ei: usize) -> Option<Pick> {
@@ -206,7 +277,7 @@ impl Viewport {
     pub(super) fn hover_edge_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let hit = match self.picking.filter {
             Filter::Bodies => None,
-            _ => self.picks_ranked(position).1,
+            _ => self.picks_ranked(position, self.edge_reach()).1,
         };
         let on_member = self.blend_hover(position, hit.as_ref(), cx);
         let took = hit.map(|(b, e, ..)| (b, e)).filter(|_| !on_member);
@@ -223,7 +294,7 @@ impl Viewport {
         if self.stress_click(position, mods, cx) {
             return;
         }
-        let (face, ranked) = self.picks_ranked(position);
+        let (face, ranked) = self.picks_ranked(position, self.edge_reach());
         let hit = ranked.as_ref().map(|(bi, ei, p, _)| (*bi, *ei, p.clone()));
         if self.inspect_takes_click() {
             return self.inspect_click(face, hit, cx);
@@ -358,3 +429,7 @@ impl Viewport {
         self.paint_blend_ghosts(bounds, picked, hover, window);
     }
 }
+
+#[cfg(test)]
+#[path = "pick_intent_tests.rs"]
+mod tests;

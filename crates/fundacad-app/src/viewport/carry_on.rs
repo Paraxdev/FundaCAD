@@ -111,7 +111,7 @@ impl Viewport {
             Land::Command => return true,
             Land::Profile(p) => Some(p.clone()),
             Land::At(at, next) => {
-                let (face, ranked) = self.picks_ranked(*at);
+                let (face, ranked) = self.picks_ranked(*at, super::select::EdgeReach::Tool);
                 match next {
                     Next::Edge => ranked.map(|(_, _, p, _)| p),
                     _ => face,

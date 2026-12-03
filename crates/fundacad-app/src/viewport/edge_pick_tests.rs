@@ -151,3 +151,53 @@ fn the_cull_never_drops_an_edge_within_reaches() {
     }
     assert!(found > 5, "{found}");
 }
+
+#[test]
+fn the_band_is_fc1s_three_px_narrowed_on_a_small_face() {
+    let got: Vec<f32> =
+        [None, Some(f32::NAN), Some(400.0), Some(15.0), Some(14.0), Some(7.5), Some(3.75), Some(2.0), Some(0.0)]
+            .into_iter()
+            .map(band_px)
+            .collect();
+    assert_eq!(got, vec![3.0, 3.0, 3.0, 3.0, 2.8, 1.5, 0.75, 0.75, 0.75]);
+}
+
+#[test]
+fn a_foreshortened_edge_gets_up_to_six_px_more_and_a_smooth_one_at_most_one() {
+    let boost: Vec<f32> = [None, Some(40.0), Some(15.0), Some(12.0), Some(7.5), Some(0.0), Some(-3.0)]
+        .into_iter()
+        .map(short_boost_px)
+        .collect();
+    assert_eq!(boost, vec![0.0, 0.0, 0.0, 1.1999999, 3.0, 6.0, 6.0]);
+    assert_eq!(
+        [band_for(3.0, 1.2, false), band_for(3.0, 1.2, true), band_for(0.75, 6.0, true), band_for(2.2, 0.0, false)],
+        [4.2, 1.0, 0.75, 2.2]
+    );
+}
+
+#[test]
+fn an_edge_is_occluded_past_two_thousandths_of_the_diagonal_behind_the_surface() {
+    let d = 860.0;
+    let cases = [
+        occluded(101.7, Some(100.0), d),
+        occluded(101.73, Some(100.0), d),
+        occluded(108.0, Some(100.0), d),
+        occluded(108.0, None, d),
+        occluded(f32::INFINITY, Some(100.0), d),
+        occluded(100.5, Some(100.0), 0.0),
+        occluded(42.0, Some(57.0), d),
+    ];
+    assert_eq!(cases, [false, true, true, false, false, true, false]);
+}
+
+#[test]
+fn samples_spread_over_the_whole_range() {
+    assert_eq!(sample_indices(0, 4), Vec::<usize>::new());
+    assert_eq!(sample_indices(3, 4), vec![0, 1, 2]);
+    assert_eq!(sample_indices(10, 4), vec![0, 2, 5, 7]);
+    assert_eq!(screen_extent([]), None);
+    assert_eq!(
+        screen_extent([Vec2::new(3.0, 7.0), Vec2::new(11.0, 4.5), Vec2::new(f32::NAN, 0.0), Vec2::new(5.0, 9.5)]),
+        Some((5.0, 8.0))
+    );
+}

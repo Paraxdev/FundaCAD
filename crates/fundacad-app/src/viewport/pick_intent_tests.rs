@@ -1,0 +1,209 @@
+use std::sync::Arc;
+
+use fundacad_client::Body;
+use glam::{Vec2, Vec3};
+use gpui::{point, px, size, AppContext as _, Bounds, MouseButton, MouseMoveEvent, Pixels, Point, TestAppContext};
+
+use super::EdgeReach;
+use crate::overlay::test_window;
+use crate::selection::{Mods, Pick};
+use crate::viewport::{edges, Viewport};
+
+/// A slanted quad off the origin, both halves face 0, with `lines` as its edges and the indices in `smooth` tangent.
+fn plate(id: &str, centre: Vec3, u: Vec3, w: Vec3, lines: &[Vec<Vec3>], smooth: &[u32]) -> Body {
+    let corners = [centre - u - w, centre + u - w, centre + u + w, centre - u + w];
+    let mut b = Body {
+        id: id.into(),
+        positions: corners.iter().flat_map(|c| c.to_array()).collect(),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        face_ids: vec![0, 0],
+        ..Default::default()
+    };
+    b.edges.points = lines.iter().flatten().flat_map(|p| p.to_array()).collect();
+    b.edges.counts = lines.iter().map(|l| l.len() as u32).collect();
+    b.edges.smooth = smooth.to_vec();
+    b
+}
+
+const CENTRE: Vec3 = Vec3::new(37.0, -12.0, 5.0);
+const U: Vec3 = Vec3::new(300.0, 40.0, 80.0);
+const W: Vec3 = Vec3::new(-50.0, 260.0, 120.0);
+
+fn view(bodies: Vec<Body>) -> Viewport {
+    let mut v = Viewport::new();
+    v.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
+    v.show(&bodies.into_iter().map(Arc::new).collect::<Vec<_>>());
+    v
+}
+
+/// The same camera over new bodies, as a rebuild keeps it once the view is fitted.
+fn reshow(mut v: Viewport, bodies: Vec<Body>) -> Viewport {
+    v.show(&bodies.into_iter().map(Arc::new).collect::<Vec<_>>());
+    v
+}
+
+fn at(v: &Viewport, p: Vec3) -> Point<Pixels> {
+    let s = v.screen()(p).expect("in front of the camera");
+    v.bounds.origin + point(px(s.x), px(s.y))
+}
+
+fn screen_px(v: &Viewport, cursor: Point<Pixels>, line: &[Vec3]) -> f32 {
+    let local = cursor - v.bounds.origin;
+    let c = Vec2::new(local.x.as_f32(), local.y.as_f32());
+    edges::within(&[line.to_vec()], v.screen(), c, 1000.0)[0].distance
+}
+
+/// A long line running along `along`, moved from `p` toward `toward` until it lies `want` pixels from `p` on screen.
+fn line_px_off(v: &Viewport, p: Vec3, toward: Vec3, along: Vec3, want: f32) -> Vec<Vec3> {
+    let cursor = at(v, p);
+    let line = |s: f32| vec![p + toward * s - along * 0.4, p + toward * s + along * 0.4];
+    let mut s = 0.01;
+    for _ in 0..8 {
+        s *= want / screen_px(v, cursor, &line(s));
+    }
+    line(s)
+}
+
+fn edge_of(v: &Viewport, cursor: Point<Pixels>, reach: EdgeReach) -> Option<(usize, usize)> {
+    v.picks_ranked(cursor, reach).1.map(|(bi, ei, ..)| (bi, ei))
+}
+
+/// The plate with sharp edges 4.5 and 5.5 px from the cursor on either side and a smooth one 2 px off, as a vent
+/// grid or a filleted rim puts them, and the cursor point on the plate.
+fn dense(near_sharp: f32) -> (Viewport, Point<Pixels>, Vec<Vec<Vec3>>) {
+    let probe = view(vec![plate("a", CENTRE, U, W, &[], &[])]);
+    let p = CENTRE + U * 0.21 - W * 0.13;
+    let lines = vec![
+        line_px_off(&probe, p, W, U, near_sharp),
+        line_px_off(&probe, p, -W, U, 5.5),
+        line_px_off(&probe, p, U, W, 2.0),
+    ];
+    let v = reshow(probe, vec![plate("a", CENTRE, U, W, &lines, &[2])]);
+    let cursor = at(&v, p);
+    (v, cursor, lines)
+}
+
+#[test]
+fn over_a_face_an_edge_is_taken_only_within_its_band() {
+    let (v, cursor, lines) = dense(4.5);
+    let d: Vec<f32> = lines.iter().map(|l| (screen_px(&v, cursor, l) * 10.0).round() / 10.0).collect();
+    assert_eq!(d, vec![4.5, 5.5, 2.0]);
+    let (face, edge) = v.picks_ranked(cursor, EdgeReach::View);
+    assert!(matches!(face, Some(Pick::Face { ref body, face: 0, .. }) if body == "a"), "{face:?}");
+    assert!(edge.is_none());
+    // The edge tools keep the whole grab radius, a smooth edge ranked 6 px back.
+    assert_eq!(edge_of(&v, cursor, EdgeReach::Tool), Some((0, 0)));
+
+    let (v, cursor, _) = dense(2.0);
+    assert_eq!(edge_of(&v, cursor, EdgeReach::View), Some((0, 0)));
+}
+
+#[test]
+fn a_click_on_a_face_among_dense_edges_selects_the_body() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = test_window(&mut app);
+    let (v, cursor, _) = dense(4.5);
+    let v = cx.update(|_, cx| cx.new(|_| v));
+    let picks = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.click(cursor, Mods::default(), cx);
+            v.picking.selection.picks.clone()
+        })
+    });
+    assert_eq!(picks, vec![Pick::Body { body: "a".into() }]);
+}
+
+#[test]
+fn off_the_model_an_edge_is_taken_across_the_grab_radius() {
+    let border = vec![CENTRE + U - W, CENTRE + U + W];
+    let v = view(vec![plate("a", CENTRE, U, W, &[border.clone()], &[])]);
+    let p = CENTRE + U + W * 0.3;
+    for (off, want) in [(10.0, Some((0, 0))), (12.5, Some((0, 0))), (13.6, None)] {
+        let shifted = line_px_off(&v, p, U, W, off);
+        let cursor = at(&v, shifted[0].lerp(shifted[1], 0.5));
+        assert!(v.picks_ranked(cursor, EdgeReach::View).0.is_none(), "{off} px out is off the plate");
+        assert_eq!(edge_of(&v, cursor, EdgeReach::View), want, "{off} px");
+    }
+}
+
+/// Moved `depth` straight away from the eye along its own sight line, so it stays on the same pixels.
+fn behind(v: &Viewport, q: Vec3, depth: f32) -> Vec3 {
+    let (_, dir) = v.ray_at(at(v, q));
+    q + dir * depth
+}
+
+/// An edge only body whose edge lies 1 px from the cursor on screen, `gap` of the model's diagonal behind the plate.
+fn stacked(gap: f32) -> (Viewport, Point<Pixels>) {
+    let probe = view(vec![plate("front", CENTRE, U, W, &[], &[])]);
+    let p = CENTRE + U * 0.31 + W * 0.17;
+    let depth = probe.radius * 2.0 * gap;
+    let line: Vec<Vec3> = line_px_off(&probe, p, W, U, 1.0).into_iter().map(|q| behind(&probe, q, depth)).collect();
+    let back = plate("back", CENTRE, Vec3::ZERO, Vec3::ZERO, &[line], &[]);
+    let v = reshow(probe, vec![plate("front", CENTRE, U, W, &[], &[]), back]);
+    let cursor = at(&v, p);
+    (v, cursor)
+}
+
+#[test]
+fn an_edge_behind_the_front_face_is_not_picked() {
+    // FC1's bias is 0.002 of the diagonal: 0.001 behind is tessellation slack, 0.005 lies behind the surface.
+    let (v, cursor) = stacked(0.001);
+    assert_eq!(edge_of(&v, cursor, EdgeReach::View), Some((1, 0)));
+    let (v, cursor) = stacked(0.005);
+    assert_eq!(edge_of(&v, cursor, EdgeReach::View), None);
+    assert_eq!(edge_of(&v, cursor, EdgeReach::Tool), None);
+}
+
+#[test]
+fn beside_a_silhouette_an_edge_behind_the_body_is_not_picked() {
+    let probe = view(vec![plate("front", CENTRE, U, W, &[], &[])]);
+    let inside = CENTRE + U * 0.98 + W * 0.2;
+    let hidden: Vec<Vec3> = [inside - W * 0.4, inside + W * 0.4].map(|q| behind(&probe, q, 40.0)).to_vec();
+    let outside = CENTRE + U * 1.03 + W * 0.2;
+    let back = plate("back", CENTRE, Vec3::ZERO, Vec3::ZERO, &[hidden.clone()], &[]);
+    let v = reshow(probe, vec![plate("front", CENTRE, U, W, &[], &[]), back.clone()]);
+    let cursor = at(&v, outside);
+    let d = screen_px(&v, cursor, &hidden);
+    assert!(d > 1.0 && d < edges::GRAB_PX, "{d}");
+    assert!(v.picks_ranked(cursor, EdgeReach::View).0.is_none(), "no face under the cursor");
+    assert_eq!(edge_of(&v, cursor, EdgeReach::View), None);
+    assert_eq!(edge_of(&v, cursor, EdgeReach::Tool), None);
+    // The same edge with nothing in front of it is taken.
+    let away = plate("front", CENTRE + U * 9.0, U * 0.1, W * 0.1, &[], &[]);
+    let v = reshow(v, vec![away, back]);
+    assert_eq!(edge_of(&v, cursor, EdgeReach::View), Some((1, 0)));
+}
+
+#[test]
+fn a_press_with_jitter_on_a_bare_edge_starts_no_fillet() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = test_window(&mut app);
+    let (v, cursor, _) = dense(2.0);
+    let v = cx.update(|_, cx| cx.new(|_| v));
+    let (target, blend) = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let target = v.press_target(cursor).is_some();
+            v.picking.pressed = Some((cursor, Mods::default()));
+            let to = cursor + point(px(3.5), px(-3.0));
+            let ev = MouseMoveEvent { position: to, pressed_button: Some(MouseButton::Left), ..Default::default() };
+            v.mouse_move(&ev, cx);
+            v.release(cx);
+            (target, v.blend.is_some())
+        })
+    });
+    assert_eq!((target, blend), (false, false));
+}
+
+#[test]
+fn the_selected_edges_knob_still_starts_a_fillet() {
+    let (mut v, cursor, lines) = dense(2.0);
+    let pick = v.edge_pick(0, 0).unwrap();
+    assert!(v.press_target(cursor).is_none(), "the bare edge before it is selected");
+    v.picking.selection.picks = vec![pick];
+    let t = v.blend_target().expect("a selected edge shows its handle");
+    let (_, tip) = v.handle_px(t.anchor, v.handle_axis(t.anchor, t.tangent)).unwrap();
+    let knob = v.bounds.origin + point(px(tip.x), px(tip.y));
+    assert_eq!(v.press_target(knob).map(|t| t.edges.len()), Some(1));
+    let along = at(&v, lines[0][0].lerp(lines[0][1], 0.85));
+    assert!(v.press_target(along).is_none(), "the selected edge itself, off its handle");
+}
