@@ -6,8 +6,7 @@ mod tests;
 
 use fundacad_tracer::PageMaterial;
 
-/// Raise when the studio rig or the tracer changes how a preview looks, so every cached file is rendered again.
-pub const RENDER_VERSION: u32 = 1;
+pub use crate::viewport::trace::studio_ball::RENDER_VERSION;
 
 // Debug float output is the shortest round trip, so equal materials always give equal text.
 pub fn appearance_key(m: &PageMaterial) -> String {
