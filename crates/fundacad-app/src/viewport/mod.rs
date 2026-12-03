@@ -78,6 +78,7 @@ mod scene_closed_tests;
 #[cfg(test)]
 #[path = "scene_index_tests.rs"]
 mod scene_index_tests;
+#[cfg(test)]
 #[path = "scene_set_tests.rs"]
 mod scene_set_tests;
 mod screw;
