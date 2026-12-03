@@ -71,3 +71,79 @@ fn the_home_background_row_sets_the_setting_and_clears_an_old_error() {
         assert_eq!(background::get(), b);
     }
 }
+
+struct Host;
+
+impl gpui::Render for Host {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div().size_full().children(view(cx))
+    }
+}
+
+fn viewport_prefs(app: &mut TestAppContext) -> &mut VisualTestContext {
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let (_host, cx) = app.add_window_view(|_, _| Host);
+    cx.update(|window, cx| open_at(Page::Viewport, window, cx));
+    cx.run_until_parked();
+    cx
+}
+
+fn shows(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.debug_bounds(selector).is_some()
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[test]
+fn the_rendering_mode_select_picks_each_mode_and_follows_outside_changes() {
+    use super::super::render_mode::{self, RenderMode};
+    let mut app = TestAppContext::single();
+    let cx = viewport_prefs(&mut app);
+    assert!(shows(cx, "prefs-render-mode=0"), "Normal with nothing stored");
+
+    for (row, mode, flags) in [
+        ("prefs-render-mode-1-1", RenderMode::Performance, (true, false)),
+        ("prefs-render-mode-1-2", RenderMode::Potato, (false, true)),
+        ("prefs-render-mode-1-0", RenderMode::Normal, (false, false)),
+    ] {
+        click(cx, "prefs-render-mode");
+        assert!(shows(cx, row), "the list is open");
+        click(cx, row);
+        assert_eq!(render_mode::current(), mode);
+        let stored = (crate::settings::read("performanceMode"), crate::settings::read("potatoMode"));
+        assert_eq!(stored, (Some(flags.0), Some(flags.1)));
+        assert!(!shows(cx, row), "picking closes the list");
+    }
+
+    cx.update(|_, cx| render_mode::set(RenderMode::Performance, cx));
+    assert!(shows(cx, "prefs-render-mode=1"));
+    crate::settings::write("potatoMode", &true);
+    assert!(shows(cx, "prefs-render-mode=2"), "both flags on shows Potato");
+}
+
+#[test]
+fn escape_closes_the_open_rendering_mode_list_before_preferences() {
+    use super::super::render_mode::{self, RenderMode};
+    let mut app = TestAppContext::single();
+    let cx = viewport_prefs(&mut app);
+    cx.update(|_, cx| render_mode::set(RenderMode::Potato, cx));
+    assert!(shows(cx, "prefs-render-mode=2"));
+
+    click(cx, "prefs-render-mode");
+    assert!(shows(cx, "prefs-render-mode-1-0"));
+    cx.simulate_keystrokes("escape");
+    assert!(!shows(cx, "prefs-render-mode-1-0"), "Esc closes the list");
+    assert!(cx.update(|_, cx| view(cx).is_some()), "and leaves Preferences open");
+    assert_eq!(render_mode::current(), RenderMode::Potato, "without changing the mode");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| view(cx).is_none()), "a second Esc closes Preferences");
+}

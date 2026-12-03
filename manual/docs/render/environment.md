@@ -39,6 +39,8 @@ A document lit by an HDR carries it, so it opens with the same light on another 
 
 ## For a slow computer
 
+Rendering mode in Preferences, Viewport, is Normal, Performance or Potato.
+
 1. Performance mode drops the heavy effects, glass refraction, a high pixel ratio and the extra lights from glowing parts. It turns on by itself on a weak GPU.
 2. Potato mode is the lowest quality, for slow or virtual machines, and includes Performance mode.
 

@@ -144,3 +144,62 @@ fn the_depth_nudge_keeps_its_world_size_on_fitted_planes() {
     }
     set_sketch_flat(false);
 }
+
+/// Content boxes for one test, emptied again when it ends, so the limits they set do not reach the next test on
+/// the same thread.
+pub(crate) struct Boxes;
+
+impl Boxes {
+    pub(crate) fn set(parts: Vec<Box3>) -> Self {
+        set_boxes(parts);
+        Boxes
+    }
+}
+
+impl Drop for Boxes {
+    fn drop(&mut self) {
+        set_boxes(Vec::new());
+    }
+}
+
+fn close(got: &[f32], want: &[f32]) -> bool {
+    got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g / w - 1.0).abs() < 1e-6)
+}
+
+#[test]
+fn the_zoom_out_ceiling_takes_fundacad_1s_numbers() {
+    let radii = [0.0, f32::NAN, -3.0, f32::INFINITY, 1.0, 2.0, 2.4, 86.60254, 4e4, 1e5, 1e6];
+    let got: Vec<f32> = radii.iter().map(|&r| max_view_half_height(r)).collect();
+    let want = [5000.0, 5000.0, 5000.0, 5000.0, 50.0, 50.0, 60.0, 2165.0635, 1e6, 1.2e6, 1.2e7];
+    assert!(close(&got, &want), "{got:?}");
+}
+
+#[test]
+fn the_greatest_distance_follows_the_content_ball_and_forgets_it() {
+    let t = super::super::camera::half_tan();
+    let cube = (Vec3::new(30.0, -70.0, 12.0), Vec3::new(130.0, 30.0, 112.0));
+    let mut got = vec![max_distance()];
+    {
+        let _b = Boxes::set(vec![cube]);
+        got.push(max_distance());
+        set_boxes(vec![cube, (Vec3::new(-30.0, -40.0, 5.0), Vec3::new(-28.0, -37.0, 9.0)), TINY]);
+        got.push(max_distance());
+    }
+    got.push(max_distance());
+    let union = (Vec3::new(160.0, 100.0, 112.0)).length() * 0.5;
+    let want = [5000.0 / t, 2165.0635 / t, union * 25.0 / t, 5000.0 / t];
+    assert!(close(&got, &want), "{got:?} vs {want:?}");
+}
+
+#[test]
+fn a_distance_is_clamped_to_the_content_limits_and_the_ceiling_wins() {
+    let _b = Boxes::set(vec![(Vec3::new(30.0, -70.0, 12.0), Vec3::new(130.0, 30.0, 112.0))]);
+    set_view_height(1000.0);
+    let (lo, hi) = (min_distance(), max_distance());
+    let got: Vec<f32> = [lo * 0.5, lo, 37.5, hi, hi * 1.01].iter().map(|&d| clamp_distance(d)).collect();
+    assert_eq!(got, vec![lo, lo, 37.5, hi, hi]);
+    // A 1 mm part 1e7 mm out: f32 steps there lift the floor over its 50 mm view.
+    set_boxes(vec![(Vec3::new(1e7, 2e6, -3e6), Vec3::new(1e7 + 1.0, 2e6 + 1.0, -3e6 + 1.0))]);
+    assert!(min_distance() > max_distance(), "{} {}", min_distance(), max_distance());
+    assert_eq!(clamp_distance(1.0), max_distance());
+}

@@ -8,6 +8,7 @@ use gpui::*;
 
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, TwoFinger, Wheel};
+use super::render_mode::{self, RenderMode};
 use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
@@ -175,8 +176,9 @@ impl PrefsWindow {
         let m = k.modifiers;
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
+            // close reads this window, which is being updated while its key handler runs.
             if !crate::ui::select::close_open(cx) {
-                close(window, cx);
+                window.defer(cx, close);
             }
         }
     }
@@ -390,13 +392,14 @@ impl PrefsWindow {
         })
         .disable_last(true);
         let denoiser = crate::viewport::trace::denoiser_line();
-        let switch = |id: &'static str| Switch::new(id, false).kind(SwitchKind::Param);
-        let performance = PrefsCard::new("pc-performance", t("prefs.performance.title"))
-            .control(switch("prefs-performance"))
+        let modes = RenderMode::ALL.into_iter().map(|m| (m, t(&format!("prefs.renderMode.{}", m.id())))).collect();
+        let mode = select("prefs-render-mode", modes, &render_mode::current(), |m, _, cx| render_mode::set(m, cx));
+        let mode_card = PrefsCard::new("pc-render-mode", t("prefs.renderMode.title"))
+            .control(mode)
             .hint(t("prefs.performance.hint"))
-            .child(prefs_card::head(t_, t("prefs.potato.title"), true).child(switch("prefs-potato")))
             .child(prefs_card::hint(t_, t("prefs.potato.hint")));
         vec![
+            cell(off(mode_card)),
             cell(
                 PrefsCard::new("pc-reflections", t("prefs.reflections.title"))
                     .control(rooms)
@@ -422,7 +425,6 @@ impl PrefsWindow {
                     .hint(t("prefs.tracer.hint"))
                     .children(denoiser.map(|d| prefs_card::hint(t_, d))),
             ),
-            cell(off(performance)),
             cell(PrefsCard::new("pc-fov", t("render.camera.fov")).child(div().flex().child(lenses))),
         ]
     }
@@ -472,9 +474,6 @@ impl PrefsWindow {
                     .control(fingers)
                     .hint(t("prefs.twoFinger.hint")),
             ),
-            cell(off(PrefsCard::new("pc-classic", t("prefs.classic.title"))
-                .control(Switch::new("prefs-classic-camera", false).kind(SwitchKind::Param))
-                .hint(t("prefs.classic.hint")))),
             wide(mouse),
         ]
     }
@@ -776,12 +775,18 @@ fn select<T: Clone + PartialEq + 'static>(
     let at = items.iter().position(|(v, _)| v == now).map(|i| i.to_string()).unwrap_or_default();
     let options = items.iter().enumerate().map(|(i, (_, l))| Opt::new(i.to_string(), l.clone())).collect();
     let values: Vec<T> = items.into_iter().map(|(v, _)| v).collect();
+    // Tests find which choice a select shows by its id and index.
+    #[cfg(test)]
+    let selector = format!("{id}={at}");
     let select = Select::new(id, options, at).pref().on_change(move |i, w, cx| {
         if let Some(v) = i.parse::<usize>().ok().and_then(|i| values.get(i)) {
             pick(v.clone(), w, cx)
         }
     });
-    div().flex_none().max_w(relative(prefs_card::SELECT_MAX_W)).child(select).into_any_element()
+    let el = div().flex_none().max_w(relative(prefs_card::SELECT_MAX_W)).child(select);
+    #[cfg(test)]
+    let el = el.debug_selector(|| selector);
+    el.into_any_element()
 }
 
 /// A card whose head is a switch's label, `label.pref-head` with a `.param-switch`.

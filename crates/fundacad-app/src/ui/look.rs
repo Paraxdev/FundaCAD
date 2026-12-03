@@ -204,6 +204,10 @@ impl Ctl {
     /// The element the component builds on, clickable unless disabled.
     pub fn root(&self) -> Stateful<Div> {
         let mut d = div().id(self.id.clone());
+        #[cfg(test)]
+        {
+            d = d.debug_selector(|| self.id.to_string());
+        }
         if let (Some(f), false) = (self.click.clone(), self.status.disabled) {
             d = d.cursor_pointer().on_click(move |e, w, cx| f(e, w, cx));
         }
