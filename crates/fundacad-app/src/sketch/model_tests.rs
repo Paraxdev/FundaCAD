@@ -54,6 +54,45 @@ fn a_nearly_level_line_is_drawn_horizontal_and_chains_on() {
 }
 
 #[test]
+fn a_one_cell_rise_snapped_on_the_grid_is_kept_and_unsnapped_it_is_squared() {
+    let mut e = editor();
+    e.set_tool(Tool::Line);
+    e.click(p(10.0, -15.0), 10.0);
+    e.hover(p(210.0, -10.0), 10.0);
+    assert_eq!((e.line_axis_hint(), e.preview().map(|v| v["y2"].clone())), (None, Some(json!(-10.0))));
+    e.click(p(210.0, -10.0), 10.0);
+    assert_eq!(e.entities[0]["y2"].as_f64(), Some(-10.0));
+    assert!(e.constraints.iter().all(|c| c["type"] != "horizontal"));
+
+    let mut e = editor();
+    e.snap_grid = false;
+    e.set_tool(Tool::Line);
+    e.click(p(10.0, -15.0), 10.0);
+    e.hover(p(210.0, -10.0), 10.0);
+    assert_eq!((e.line_axis_hint(), e.preview().map(|v| v["y2"].clone())), (Some("horizontal"), Some(json!(-15.0))));
+    e.click(p(210.0, -10.0), 10.0);
+    assert_eq!(e.entities[0]["y2"].as_f64(), Some(-15.0));
+    assert_eq!(e.constraints.iter().filter(|c| c["type"] == "horizontal" && c["line"] == "line1").count(), 1);
+}
+
+#[test]
+fn the_axis_hint_names_vertical_only_while_a_line_is_drawn() {
+    let mut e = editor();
+    e.set_tool(Tool::Line);
+    e.hover(p(-7.3, 4.1), 10.0);
+    assert_eq!(e.line_axis_hint(), None);
+    e.click(p(-7.3, 4.1), 10.0);
+    e.hover(p(-6.1, 64.7), 10.0);
+    assert_eq!(e.line_axis_hint(), Some("vertical"));
+    e.hover(p(30.2, 64.7), 10.0);
+    assert_eq!(e.line_axis_hint(), None);
+    e.set_tool(Tool::Rectangle);
+    e.click(p(-7.3, 4.1), 10.0);
+    e.hover(p(-6.1, 64.7), 10.0);
+    assert_eq!(e.line_axis_hint(), None);
+}
+
+#[test]
 fn snapping_prefers_endpoints_then_alignment_then_the_grid() {
     let mut e = editor();
     e.set_tool(Tool::Line);

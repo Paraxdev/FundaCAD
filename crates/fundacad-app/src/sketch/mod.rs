@@ -14,6 +14,7 @@ pub mod escape;
 pub mod fill;
 pub mod glyphs;
 pub mod grid;
+pub mod infer_line;
 pub mod links;
 pub mod loose;
 pub mod menu;
@@ -607,6 +608,25 @@ impl Editor {
         self.track_dims();
     }
 
+    /// The snap lattice at the last hover, 0 with grid snap off.
+    fn infer_step(&self) -> f64 {
+        if self.snap_grid {
+            snap::grid_step(snap::PIXEL_TOL / self.pick_tol)
+        } else {
+            0.0
+        }
+    }
+
+    /// The axis the line being drawn would be constrained to, for the H or V tag by the cursor.
+    pub fn line_axis_hint(&self) -> Option<&'static str> {
+        if self.tool != Tool::Line || self.dims_end().is_some() {
+            return None;
+        }
+        let (a, end) = (self.clicks.first()?.p, self.cursor.as_ref()?);
+        let (k, b) = snap::axis_of(a, end.p, self.infer_step(), infer_line::INFER_TOL_DEG)?;
+        (!self.exact || b == end.p).then_some(k)
+    }
+
     pub fn track_dims(&mut self) {
         let (Some(a), Some(c)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref().map(|c| c.p)) else {
             self.dims_in = None;
@@ -664,7 +684,7 @@ impl Editor {
         }
         Some(match (self.tool, self.clicks.len()) {
             (Tool::Line, _) => {
-                let b = snap::axis_of(a, end).map_or(end, |(_, b)| b);
+                let b = snap::axis_of(a, end, self.infer_step(), infer_line::INFER_TOL_DEG).map_or(end, |(_, b)| b);
                 json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y})
             }
             (Tool::Rectangle, _) => {
@@ -751,7 +771,8 @@ impl Editor {
             }
             Tool::Line => {
                 let a = self.clicks[0].clone();
-                let (axis, b) = snap::axis_of(a.p, at.p)
+                let step = if self.snap_grid { snap::grid_step(px_per_mm) } else { 0.0 };
+                let (axis, b) = snap::axis_of(a.p, at.p, step, infer_line::INFER_TOL_DEG)
                     .filter(|(_, b)| !self.exact || *b == at.p)
                     .map_or((None, at.p), |(k, b)| (Some(k), b));
                 if a.p.distance(b) < 1e-6 {
@@ -1193,6 +1214,8 @@ mod dims_tests;
 mod glyphs_tests;
 #[cfg(test)]
 mod grid_tests;
+#[cfg(test)]
+mod infer_line_tests;
 #[cfg(test)]
 mod palette_tests;
 #[cfg(test)]
