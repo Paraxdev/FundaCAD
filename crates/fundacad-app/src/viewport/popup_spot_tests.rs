@@ -64,3 +64,41 @@ fn a_face_centre_lies_on_the_face_and_faces_its_way() {
     assert_eq!(n, Vec3::Z);
     assert_eq!(face_centre(&body, 9), None);
 }
+
+fn body(id: &str) -> crate::selection::Pick {
+    crate::selection::Pick::Body { body: id.into() }
+}
+
+#[test]
+fn a_move_or_duplicate_gives_back_its_bodies_as_picks() {
+    use super::moving_picks;
+    let many = json!({"type": "move", "bodies": ["b2", "b7"], "translate": [3.5, -1.2, 0.8]});
+    assert_eq!(moving_picks(&many), vec![body("b2"), body("b7")]);
+    let dup = json!({"type": "duplicate", "bodies": ["b2", "b7"]});
+    assert_eq!(moving_picks(&dup), vec![body("b2"), body("b7")]);
+    assert_eq!(moving_picks(&json!({"type": "move", "bodies": ["b4"]})), vec![body("b4")]);
+    assert_eq!(moving_picks(&json!({"type": "move", "bodies": []})), vec![]);
+    assert_eq!(moving_picks(&json!({"type": "move"})), vec![]);
+}
+
+#[test]
+fn a_tool_that_moves_nothing_gives_no_picks() {
+    use super::moving_picks;
+    let face = json!({"type": "offsetFace", "bodies": ["b2"], "faces": [{"body": "b2", "point": [1, 2, 3]}]});
+    assert_eq!(moving_picks(&face), vec![]);
+    assert_eq!(moving_picks(&json!({"bodies": ["b2"]})), vec![]);
+}
+
+#[test]
+fn merging_the_moving_bodies_adds_only_the_ones_not_selected() {
+    use super::merge_picks;
+    let mut picks = vec![];
+    assert!(!merge_picks(&mut picks, vec![]));
+    assert_eq!(picks, vec![]);
+    assert!(merge_picks(&mut picks, vec![body("b2")]));
+    assert_eq!(picks, vec![body("b2")]);
+    assert!(merge_picks(&mut picks, vec![body("b2"), body("b7"), body("b9")]));
+    assert_eq!(picks, vec![body("b2"), body("b7"), body("b9")]);
+    assert!(!merge_picks(&mut picks, vec![body("b7"), body("b9")]));
+    assert_eq!(picks, vec![body("b2"), body("b7"), body("b9")]);
+}
