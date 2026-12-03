@@ -8,7 +8,7 @@ use crate::sketch::draw::spline_polyline_n;
 use crate::sketch::menu::Entry;
 use crate::sketch::{add_sketch, Editor};
 
-fn editor(shapes: Value, constraints: Value) -> Editor {
+pub(super) fn editor(shapes: Value, constraints: Value) -> Editor {
     let mut d = json!({"features": []}).as_object().cloned().unwrap();
     add_sketch(&mut d, json!("XY")).unwrap();
     let mut e = Editor::open(&d, "sketch1").unwrap();

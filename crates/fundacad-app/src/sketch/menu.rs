@@ -15,6 +15,7 @@ pub enum Entry {
     Exit,
     BreakLink(usize),
     EditAsControlPoints,
+    DeletePole,
     CloseCurve {
         enabled: bool,
     },
@@ -53,6 +54,7 @@ impl Entry {
             Entry::Exit => t("rail.exitSketching"),
             Entry::BreakLink(n) => tr!("sketch.menu.breakLink", n = *n),
             Entry::EditAsControlPoints => t("sketch.menu.editAsControlPoints"),
+            Entry::DeletePole => t("sketch.menu.deleteControlPoint"),
             Entry::CloseCurve { .. } => t("sketch.menu.closeCurve"),
             Entry::OpenCurve => t("sketch.menu.openCurve"),
             Entry::Rule(kind) => t(super::rules::label(kind)),
@@ -80,7 +82,7 @@ impl Entry {
             Entry::Pair(p) => p.tool,
             Entry::Fix { label: "fixCentre" | "fix", .. } => "fix",
             Entry::Construction(_) => "construction",
-            Entry::Delete(_) => "delete",
+            Entry::Delete(_) | Entry::DeletePole => "delete",
             _ => return None,
         })
     }
@@ -164,6 +166,9 @@ impl Editor {
                 true => Entry::OpenCurve,
                 false => Entry::CloseCurve { enabled: bsplines.iter().all(|b| b.0 >= 3) },
             });
+            if self.selected_pole().is_some() {
+                out.push(Entry::DeletePole);
+            }
             out.push(Entry::Separator);
         }
         let rules = match self.single() {
@@ -180,7 +185,7 @@ impl Editor {
         out
     }
 
-    fn solved_entity_of(&self, id: &str) -> Option<&Entity> {
+    pub(super) fn solved_entity_of(&self, id: &str) -> Option<&Entity> {
         self.solved.entities.iter().find(|e| e.id() == id)
     }
 
@@ -234,6 +239,7 @@ impl Editor {
         match entry {
             Entry::BreakLink(_) => self.break_link(),
             Entry::EditAsControlPoints => self.edit_as_control_points(),
+            Entry::DeletePole => self.delete_pole(),
             Entry::CloseCurve { .. } | Entry::OpenCurve => {
                 let ids = self.selected_bases();
                 let closed = matches!(entry, Entry::CloseCurve { .. });
@@ -270,7 +276,7 @@ impl Editor {
                 Some(self.add_pick(c))
             }
             Entry::Construction(_) => self.toggle_construction(),
-            Entry::Delete(_) => self.delete_selected(),
+            Entry::Delete(_) => self.delete_shapes(),
             Entry::Chain(_) => {
                 self.toggle_offset_chain();
                 None

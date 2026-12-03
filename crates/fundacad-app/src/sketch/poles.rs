@@ -1,6 +1,6 @@
 //! Pole edits on control point splines, FundaCAD 1's bsplineEdit.ts.
 
-use fundacad_sketch::bspline::fit_within;
+use fundacad_sketch::bspline::{fit_within, Bspline};
 use fundacad_sketch::geom::{pole_of_ref, pole_ref, v};
 use fundacad_sketch::Entity;
 use glam::DVec2;
@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::draw::spline_polyline_n;
 use super::Editor;
-use crate::i18n::t;
+use crate::i18n::{t, tr};
 
 /// Every point ref pair a constraint or dimension can carry.
 const REFS: [(&str, &str); 3] = [("e1", "p1"), ("e2", "p2"), ("e", "p")];
@@ -184,8 +184,40 @@ impl Editor {
         self.resolve(false);
         Some(t("sketch.menu.editAsControlPoints"))
     }
+
+    /// Removes the picked pole, down to the fewest its degree allows; a refusal says why and changes nothing.
+    /// Later poles' constraints follow them, the removed pole's go.
+    pub fn delete_pole(&mut self) -> Option<String> {
+        let (id, k) = self.selected_pole()?;
+        self.pole = None;
+        let curve = Bspline::of(self.solved_entity_of(&id)?)?;
+        let Some(next) = curve.remove_pole(k) else {
+            self.notice = Some(tr!("sketch.mode.minPoles", degree = curve.degree(), n = curve.min_poles()));
+            return None;
+        };
+        let slot = self.entities.iter_mut().find(|e| e.get("id").and_then(Value::as_str) == Some(&id))?;
+        let poles = slot.get_mut("poles").and_then(Value::as_array_mut).filter(|ps| k < ps.len())?;
+        poles.remove(k);
+        let o = slot.as_object_mut()?;
+        match next.knots {
+            Some(u) => o.insert("knots".into(), json!(u)),
+            None => o.remove("knots"),
+        };
+        let n = curve.poles.len();
+        remap_pole_refs(&mut self.constraints, &id, n, n - 1, |i| match i.cmp(&k) {
+            std::cmp::Ordering::Less => Some(i),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(i - 1),
+        });
+        self.resolve(false);
+        Some(t("sketch.menu.deleteControlPoint"))
+    }
 }
 
 #[cfg(test)]
 #[path = "poles_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "poles_delete_tests.rs"]
+mod delete_tests;

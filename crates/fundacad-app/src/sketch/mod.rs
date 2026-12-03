@@ -1096,8 +1096,16 @@ impl Editor {
         Some(tr!("step.label.delete", n = 1, step = rows[0].name.clone()))
     }
 
-    /// Deletes the selected shapes and every constraint naming them.
+    /// The Delete key: a picked pole goes before the shapes, and a refused pole delete deletes nothing.
     pub fn delete_selected(&mut self) -> Option<String> {
+        if self.pattern.is_none() && self.tool == Tool::Select && self.selected_pole().is_some() {
+            return self.delete_pole();
+        }
+        self.delete_shapes()
+    }
+
+    /// Deletes the selected shapes and every constraint naming them.
+    pub fn delete_shapes(&mut self) -> Option<String> {
         if self.pattern.is_some() {
             return self.pattern_delete();
         }

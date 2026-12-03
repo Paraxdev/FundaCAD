@@ -88,6 +88,43 @@ impl Bspline {
     pub fn nearest_param(&self, q: V) -> f64 {
         nearest(&self.eval(), self.range(), self.knots().len(), q)
     }
+
+    pub fn min_poles(&self) -> usize {
+        (if self.closed { 3 } else { 2 }).max(self.degree() + 1)
+    }
+
+    /// The parameter each pole pulls hardest at, the mean of the `p` knots after it in the flat sequence.
+    pub fn greville(&self) -> Vec<f64> {
+        if !self.valid() {
+            return Vec::new();
+        }
+        let (t, _, p) = self.flat();
+        (0..self.poles.len()).map(|k| t[k + 1..=k + p].iter().sum::<f64>() / p as f64).collect()
+    }
+
+    /// Stored knots lose the interior knot nearest the pole's Greville abscissa, so the rest keeps its spacing;
+    /// when the count no longer fits (the degree fell with the pole count) they go, uniform again.
+    pub fn remove_pole(&self, k: usize) -> Option<Self> {
+        let n = self.poles.len();
+        if k >= n || n - 1 < self.min_poles() {
+            return None;
+        }
+        let mut poles = self.poles.clone();
+        poles.remove(k);
+        if self.knots.is_none() {
+            return Some(Self { poles, ..self.clone() });
+        }
+        let u = self.knots();
+        let g = self.greville()[k];
+        let drop = (1..u.len().saturating_sub(1)).min_by(|&a, &b| (u[a] - g).abs().total_cmp(&(u[b] - g).abs()));
+        let knots: Vec<f64> = u.iter().enumerate().filter(|&(j, _)| Some(j) != drop).map(|(_, &x)| x).collect();
+        let next = Self { poles, knots: Some(knots.clone()), ..self.clone() };
+        if next.knots() == knots {
+            return Some(next);
+        }
+        Some(Self { knots: None, ..next })
+    }
+
     /// At least `segs_per_span` samples per knot span and per polygon leg; a closed curve repeats its first point.
     /// An invalid curve is its poles.
     pub fn polyline(&self, segs_per_span: usize) -> Vec<V> {
