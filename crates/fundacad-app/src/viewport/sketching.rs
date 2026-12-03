@@ -518,14 +518,25 @@ impl Viewport {
             let m = &event.keystroke.modifiers;
             // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
             let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
-            let label = if e.point_box.is_some() {
+            let single = crate::commands::single_keys(cx);
+            let sizes = (e.point_box.is_none() && e.entry.is_none() && e.pattern.is_none() && plain)
+                .then_some(())
+                .filter(|_| {
+                    e.dims_in.as_ref().is_some_and(|d| d.touched())
+                        || matches!(k, "tab" | "backspace")
+                        || point_entry::opener(k, ch, single)
+                })
+                .and_then(|_| e.dims_key(k, ch, m.shift, crate::prefs::units::current().to_mm(1.)));
+            let label = if let Some(label) = sizes {
+                label
+            } else if e.point_box.is_some() {
                 let unit = crate::prefs::units::current().to_mm(1.);
                 e.point_key(k, ch, (unit, unit), i18n::decimal_mark())
             } else if e.entry.is_none()
                 && e.pattern.is_none()
                 && plain
                 && point_entry::opens(e.tool)
-                && point_entry::opener(k, ch, crate::commands::single_keys(cx))
+                && point_entry::opener(k, ch, single)
             {
                 e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
                 if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
@@ -1009,7 +1020,11 @@ impl Viewport {
 
     pub(super) fn sketch_typing(&self) -> bool {
         self.sketch_ui.typing.is_some()
-            || self.sketch.as_ref().is_some_and(|e| e.entry.is_some() || e.point_box.is_some())
+            || self.sketch.as_ref().is_some_and(|e| {
+                e.entry.is_some()
+                    || e.point_box.is_some()
+                    || (!e.clicks.is_empty() && e.dims_in.as_ref().is_some_and(|d| d.touched()))
+            })
     }
 
     /// The labels and the toolbar over the view, positioned in the view's own coordinates.
@@ -1084,18 +1099,36 @@ impl Viewport {
                 );
             }
         }
-        if let Some(b) = &e.point_box {
-            if let Some(s) = self.to_screen(e.plane.to_3d(b.at).as_vec3()) {
-                let field = |name: &str, text: &str, on: bool| {
-                    div().flex().gap_1().child(div().text_color(t.text_faint).child(name.to_string())).child(
+        let heads = if let Some(b) = &e.point_box {
+            let xy = [("X", &b.x, Field::X), ("Y", &b.y, Field::Y)];
+            let rows = xy.map(|(n, v, f)| (n.to_string(), v.clone(), b.field == f, true)).to_vec();
+            Some((b.at, rows, b.problem.clone()))
+        } else if let (Some(d), Some(c), false) = (&e.dims_in, &e.cursor, e.clicks.is_empty()) {
+            let unit = crate::prefs::units::current();
+            let show = |f: &sketch::dim_fields::DimField| {
+                let v = if f.name == sketch::dim_fields::Name::Angle { f.live } else { unit.length(f.live) };
+                f.text.clone().unwrap_or_else(|| {
+                    i18n::show_stored(&(crate::prefs::units::display_round(v) + 0.).to_string(), i18n::decimal_mark())
+                })
+            };
+            let rows =
+                d.fields.iter().enumerate().map(|(i, f)| (f.name.glyph().to_string(), show(f), d.focus == i, f.locked));
+            Some((c.p, rows.collect(), d.problem.clone()))
+        } else {
+            None
+        };
+        if let Some((at, rows, problem)) = heads {
+            if let Some(s) = self.to_screen(e.plane.to_3d(at).as_vec3()) {
+                let field = |(name, text, on, held): (String, String, bool, bool)| {
+                    div().flex().gap_1().child(div().text_color(t.text_faint).child(name)).child(
                         div()
                             .min_w(px(crate::theme::S_7))
                             .px_1()
                             .rounded(px(crate::theme::R_SM))
                             .border_1()
                             .border_color(if on { t.accent } else { t.control_edge })
-                            .text_color(t.text)
-                            .child(if on { format!("{text}|") } else { text.to_string() }),
+                            .text_color(if held { t.text } else { t.text_faint })
+                            .child(if on { format!("{text}|") } else { text }),
                     )
                 };
                 let mut card = div()
@@ -1113,13 +1146,9 @@ impl Viewport {
                     .shadow(t.float_shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .text_size(px(crate::theme::FS_SMALL))
-                    .child(div().flex().gap_2().child(field("X", &b.x, b.field == Field::X)).child(field(
-                        "Y",
-                        &b.y,
-                        b.field == Field::Y,
-                    )));
-                if let Some(p) = &b.problem {
-                    card = card.child(div().text_size(px(crate::theme::FS_MICRO)).text_color(t.error).child(p.clone()));
+                    .child(div().flex().gap_2().children(rows.into_iter().map(field)));
+                if let Some(p) = problem {
+                    card = card.child(div().text_size(px(crate::theme::FS_MICRO)).text_color(t.error).child(p));
                 }
                 layer = layer.child(card);
             }

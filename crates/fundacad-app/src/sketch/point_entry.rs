@@ -316,6 +316,19 @@ impl super::Editor {
         }
     }
 
+    /// A key for the size fields of the shape in flight, None when it is not theirs.
+    pub fn dims_key(&mut self, key: &str, ch: Option<&str>, back: bool, length_unit: f64) -> Option<Option<String>> {
+        if self.clicks.first().map(|c| c.p) != self.dims_in.as_ref().map(|d| d.from) {
+            self.dims_in = None;
+        }
+        let d = self.dims_in.as_mut()?;
+        match d.key(key, ch, back, length_unit) {
+            super::dim_fields::Step::Pass => None,
+            super::dim_fields::Step::Kept => Some(None),
+            super::dim_fields::Step::Commit => Some(self.dims_end().and_then(|p| self.place_typed(p))),
+        }
+    }
+
     /// Places a typed point as a click there, with no snapping to what is near it.
     pub fn place_typed(&mut self, p: DVec2) -> Option<String> {
         let at = super::snap::Snap::free(p);
@@ -323,6 +336,7 @@ impl super::Editor {
         self.exact = true;
         let r = self.click_at(at, p, 1.0, false);
         self.exact = false;
+        self.track_dims();
         r
     }
 }

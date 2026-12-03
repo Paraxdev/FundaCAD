@@ -6,6 +6,7 @@ pub mod annot;
 pub mod areas;
 pub mod arrange;
 pub mod curves;
+pub mod dim_fields;
 pub mod dim_seed;
 pub mod dims;
 pub mod draw;
@@ -239,6 +240,8 @@ pub struct Editor {
     pub entry: Option<String>,
     /// The X and Y box of a draw tool, opened by keys.
     pub point_box: Option<point_entry::PointBox>,
+    /// The size fields of a line, rectangle or circle in flight.
+    pub dims_in: Option<dim_fields::DimFields>,
     /// Where the last point went, which @dx,dy adds to with no shape in flight.
     pub last_point: Option<DVec2>,
     // A typed point is placed where it reads, a line from it is not squared to an axis.
@@ -396,6 +399,7 @@ impl Editor {
             points: Vec::new(),
             entry: None,
             point_box: None,
+            dims_in: None,
             last_point: None,
             exact: false,
             offset: None,
@@ -523,6 +527,7 @@ impl Editor {
         }
         self.tool = tool;
         self.clicks.clear();
+        self.dims_in = None;
         self.first = None;
         self.points.clear();
         self.selected.clear();
@@ -599,6 +604,25 @@ impl Editor {
         if let Some(p) = self.cursor.as_ref().map(|c| if held { raw } else { c.p }).filter(|_| self.pattern.is_some()) {
             self.pattern_follow(p, pattern::CENTRE_GRAB_PX / px_per_mm);
         }
+        self.track_dims();
+    }
+
+    pub fn track_dims(&mut self) {
+        let (Some(a), Some(c)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref().map(|c| c.p)) else {
+            self.dims_in = None;
+            return;
+        };
+        match &mut self.dims_in {
+            Some(d) if d.from == a => d.track(self.tool, c),
+            _ => self.dims_in = dim_fields::DimFields::new(self.tool, a, c),
+        }
+    }
+
+    /// Where the shape in flight ends once its locked size fields are taken, None while none is locked.
+    pub fn dims_end(&self) -> Option<DVec2> {
+        let d = self.dims_in.as_ref().filter(|d| d.touched())?;
+        let c = self.cursor.as_ref()?.p;
+        Some(dim_fields::end(self.tool, d.from, c, |n| d.held(n)))
     }
 
     fn taken(&self) -> Vec<&str> {
@@ -623,8 +647,18 @@ impl Editor {
 
     /// The shape the clicks so far and the cursor make, as document JSON without an id.
     pub fn preview(&self) -> Option<Value> {
-        let end = self.cursor.as_ref()?.p;
         let a = self.clicks.first()?.p;
+        if let Some(b) = self.dims_end() {
+            return Some(match self.tool {
+                Tool::Line => json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y}),
+                Tool::Rectangle => {
+                    let (c, s) = ((a + b) / 2.0, (b - a).abs());
+                    json!({"type": "rectangle", "x": c.x, "y": c.y, "width": s.x, "height": s.y})
+                }
+                _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
+            });
+        }
+        let end = self.cursor.as_ref()?.p;
         if let Some(pv) = self.draw_preview(a, end) {
             return pv;
         }
@@ -662,7 +696,12 @@ impl Editor {
         self.hover(raw, px_per_mm);
         let at = self.cursor.clone()?;
         self.point_box = None;
-        self.click_at(at, raw, px_per_mm, shift)
+        if let Some(p) = self.dims_end() {
+            return self.place_typed(p);
+        }
+        let r = self.click_at(at, raw, px_per_mm, shift);
+        self.track_dims();
+        r
     }
 
     fn click_at(&mut self, at: Snap, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
@@ -1146,6 +1185,8 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
 
 #[cfg(test)]
 mod annot_tests;
+#[cfg(test)]
+mod dim_fields_tests;
 #[cfg(test)]
 mod dims_tests;
 #[cfg(test)]
