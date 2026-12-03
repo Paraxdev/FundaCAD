@@ -1,4 +1,4 @@
-use super::tidy;
+use super::{repeat_row, tidy};
 use crate::overlay::{MenuItem, MenuRow};
 
 fn item(label: &str) -> MenuRow {
@@ -37,4 +37,21 @@ fn a_flag_reads_on_only_when_every_body_has_it() {
     assert!(!super::flag_on(Some(&d), &both, Flag::CastShadow));
     assert!(super::flag_on(Some(&d), &both[1..], Flag::CastShadow));
     assert!(!super::flag_on(Some(&d), &both, Flag::Holdout));
+}
+
+#[test]
+fn repeat_names_the_last_command_and_is_greyed_before_any() {
+    use crate::commands::{register, run, Group};
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let row = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| match repeat_row(cx) {
+            MenuRow::Item(i) => (i.label.to_string(), i.disabled),
+            _ => panic!("repeat is an item"),
+        })
+    };
+    assert_eq!(row(cx), ("Repeat last command".to_string(), true));
+    cx.update(|_, cx| register(cx, "shell", "Shell", Group::Tools, |_, _| {}));
+    cx.update(|window, cx| run("shell", window, cx));
+    assert_eq!(row(cx), ("Repeat Shell".to_string(), false));
 }

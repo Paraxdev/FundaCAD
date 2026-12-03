@@ -87,6 +87,13 @@ fn command(cx: &App, id: &str, label: Option<String>) -> MenuRow {
     })
 }
 
+fn repeat_row(cx: &App) -> MenuRow {
+    match commands::last(cx) {
+        Some(id) => command(cx, id, Some(tr!("ctx.repeat", command = commands::label(cx, id).to_string()))),
+        None => MenuRow::Item(MenuItem::call(i18n::t("ctx.repeatNone"), |_, _| {}).disabled(true)),
+    }
+}
+
 fn act(shell: &WeakEntity<Shell>, label: String, act: Act) -> MenuRow {
     let shell = shell.clone();
     MenuRow::Item(MenuItem::call(label, move |w, cx| {
@@ -379,13 +386,17 @@ impl Shell {
 
     fn empty_menu(&mut self, cx: &mut Context<Self>) -> Vec<MenuRow> {
         let look = ["iso", "top", "front", "right"].into_iter().map(|id| command(cx, id, None)).collect();
+        let step = |undo| self.viewport.read(cx).step_text(undo);
+        let (undo, redo) = (step(true), step(false));
         vec![
+            repeat_row(cx),
+            MenuRow::Separator,
             command(cx, "fit", Some(i18n::t("ctx.fit"))),
             MenuRow::Submenu { label: i18n::t("ctx.look").into(), rows: look },
             command(cx, "show-all-bodies", None),
             MenuRow::Separator,
-            command(cx, "undo", None),
-            command(cx, "redo", None),
+            command(cx, "undo", Some(undo)),
+            command(cx, "redo", Some(redo)),
         ]
     }
 

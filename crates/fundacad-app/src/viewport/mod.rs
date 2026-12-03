@@ -539,7 +539,6 @@ impl Viewport {
     }
 
     /// "Undo Fillet 2" for the undo or redo button's tooltip.
-    #[allow(dead_code, reason = "fc2/shell titles its undo and redo buttons with it")]
     pub fn step_text(&self, undo: bool) -> String {
         let label = self.session.as_ref().and_then(|s| self.undo.label(undo, &s.doc));
         crate::timeline::labels::menu_text(undo, label.as_deref())

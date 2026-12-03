@@ -91,6 +91,7 @@ struct Registry {
     /// The keystroke and predicate of each binding `bind` made, so the next `bind` can switch them off.
     bound: Vec<(String, String)>,
     mode: Mode,
+    last: Option<&'static str>,
 }
 
 impl Global for Registry {}
@@ -157,13 +158,42 @@ pub fn label(cx: &App, id: &str) -> SharedString {
 pub fn run(id: &str, window: &mut Window, cx: &mut App) {
     let found = cx.try_global::<Registry>().and_then(|r| r.commands.iter().find(|c| c.id == id).cloned());
     match found {
-        Some(c) if c.enabled.as_ref().is_none_or(|f| f(cx)) => (c.run)(window, cx),
+        Some(c) if c.enabled.as_ref().is_none_or(|f| f(cx)) => {
+            if repeated(&c) {
+                registry(cx).last = Some(c.id);
+            }
+            (c.run)(window, cx)
+        }
         Some(_) => {}
         None => {
             let label = label(cx, id);
             crate::overlay::toast(cx, crate::overlay::Toast::info(format!("{label} is not in FundaCAD 2 yet")));
         }
     }
+}
+
+/// FC1 actionTables.ts NON_REPEATABLE plus FC2's own ids: file, view, navigation and step commands.
+#[rustfmt::skip]
+const NOT_REPEATED: &[&str] = &[
+    "save-as", "about", "check-updates", "console", "escape", "home", "issues", "plugins",
+    "new", "open", "save", "saveas", "export", "import", "insert-document", "welcome", "ta-publish", "undo", "redo",
+    "compute-all", "shortcut-help", "preferences", "accessibility-settings", "interface-size-up",
+    "interface-size-down", "interface-size-reset", "manual", "report-problem", "suggest-idea", "finish", "palette",
+    "construction", "fit", "reset-camera", "iso", "top", "front", "back", "left", "right", "bottom", "persp",
+    "selmode", "selmode-auto", "selmode-faces", "selmode-bodies", "toggle-xray", "toggle-wireframe",
+    "viewmode-matcap", "viewmode-realtime", "viewmode-pathtraced", "viewmode-cycle", "viewmode-cycle-back",
+    "hide-selected", "show-all-bodies", "show-console", "show-last-message", "describe-model", "describe-selection",
+    "clean-view", "region-next", "region-prev", "go-menubar", "go-tools", "go-items", "go-model", "go-panels",
+    "go-history", "next-face", "previous-face", "next-edge", "previous-edge", "browse-geometry",
+];
+
+fn repeated(c: &Command) -> bool {
+    !matches!(c.group, Group::File | Group::View | Group::Go | Group::Help) && !NOT_REPEATED.contains(&c.id)
+}
+
+/// The last command run that Repeat offers again.
+pub fn last(cx: &App) -> Option<&'static str> {
+    cx.try_global::<Registry>().and_then(|r| r.last)
 }
 
 thread_local! {
