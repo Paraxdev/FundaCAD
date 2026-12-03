@@ -175,8 +175,9 @@ impl PrefsWindow {
         let m = k.modifiers;
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
+            // close reads this window, which is being updated while its key handler runs.
             if !crate::ui::select::close_open(cx) {
-                close(window, cx);
+                window.defer(cx, close);
             }
         }
     }
