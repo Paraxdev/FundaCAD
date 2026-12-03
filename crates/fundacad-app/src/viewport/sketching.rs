@@ -260,6 +260,11 @@ impl Viewport {
         crate::sketch::graze::click_on(&plane, o, d, view)
     }
 
+    pub(super) fn sketch_edge_on(&self) -> bool {
+        let view = (self.camera.target - self.camera.eye()).as_dvec3();
+        self.sketch.as_ref().is_some_and(|e| crate::sketch::graze::edge_on(&e.plane, view))
+    }
+
     /// Screen pixels per sketch millimetre near the plane's centre of view.
     pub(super) fn px_per_mm(&self) -> f64 {
         let Some(e) = &self.sketch else { return 1.0 };
@@ -333,7 +338,15 @@ impl Viewport {
         {
             return true;
         }
-        let Some(p) = self.sketch_point(position) else { return true };
+        let Some(p) = self.sketch_point(position) else {
+            if let Some(e) = self.sketch.as_mut() {
+                e.pointer_pressed();
+            }
+            if self.sketch_edge_on() {
+                self.say(i18n::t("sketch.mode.edgeOn"), cx);
+            }
+            return true;
+        };
         if self.text_press(position, p, cx) {
             return true;
         }
@@ -486,7 +499,7 @@ impl Viewport {
         let Some(e) = self.sketch.as_mut() else { return false };
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
-                e.drag_to(p);
+                e.drag_snapped(p, ppm, event.modifiers.control);
             } else if let Some(label) = e.drag_end() {
                 self.commit_sketch(label, cx);
             }
@@ -508,8 +521,28 @@ impl Viewport {
     /// Typing a dimension, digits and Enter.
     pub(super) fn sketch_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         if self.sketch_ui.typing.is_none() {
+            let edge_on = self.sketch_edge_on();
             let Some(e) = self.sketch.as_mut() else { return };
             let k = event.keystroke.key.as_str();
+            let m = &event.keystroke.modifiers;
+            let mods = sketch::key_cursor::Mods {
+                shift: m.shift,
+                control: m.control || m.platform,
+                alt: m.alt,
+                meta: m.platform,
+            };
+            if let Some(label) = e.cursor_key(k, event.is_held, mods, edge_on) {
+                if e.point_box.is_some() && sketch::key_cursor::arrow(k).is_some() {
+                    e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
+                }
+                self.sketch_notice(cx);
+                if let Some(label) = label {
+                    self.commit_sketch(label, cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             if e.pattern.is_some() && k == "enter" {
                 let label = e.pattern_commit();
                 if let Some(label) = label {
@@ -541,11 +574,15 @@ impl Viewport {
                 && e.pattern.is_none()
                 && plain
                 && point_entry::opens(e.tool)
-                && point_entry::opener(k, ch, single)
+                && point_entry::box_opener(k, ch, single, !e.clicks.is_empty())
             {
-                e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
-                if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
-                    b.type_text(c);
+                if edge_on {
+                    e.notice = Some(i18n::t("sketch.mode.edgeOn"));
+                } else {
+                    e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
+                    if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
+                        b.type_text(c);
+                    }
                 }
                 None
             } else if e.entry.is_some() {
@@ -1219,8 +1256,8 @@ impl Viewport {
         }
         let snapped = self.sketch.as_ref().and_then(|e| {
             let c = e.cursor.as_ref()?;
-            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c.kind)
-                .then(|| crate::sketch::snap::tag(c.kind))??;
+            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c)
+                .then(|| crate::sketch::snap::tag(c))??;
             Some((text, self.to_screen(e.plane.to_3d(c.p).as_vec3())?))
         });
         if let Some((tag, s)) = snapped {
@@ -1494,7 +1531,7 @@ impl Viewport {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
-            if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s.kind) {
+            if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s) {
                 if let Some(c) = self.to_screen(plane.to_3d(s.p).as_vec3()) {
                     window.paint_quad(outline(
                         Bounds::centered_at(c, size(px(10.), px(10.))),

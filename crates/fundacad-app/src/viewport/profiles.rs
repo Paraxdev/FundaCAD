@@ -260,6 +260,15 @@ impl Viewport {
         self.area_at(position).map(|a| Pick::Area { sketch: a.sketch.clone(), point: a.point })
     }
 
+    /// The shown sketch whose curve is under `position`, as a sweep's path is clicked.
+    pub(super) fn sketch_curve_pick(&self, position: Point<Pixels>) -> Option<Pick> {
+        let shown: Vec<_> = areas::shown_editors(self.doc()?, false, None).collect();
+        let (o, d) = self.ray_at(position);
+        let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let (feature, _) = crate::sketch::project::curve_at(&shown, o, d, tol)?;
+        Some(Pick::Sketch { feature })
+    }
+
     /// FC1's regionAt outside a tool: a shown sketch's area, unless a body stands in front of it.
     pub(super) fn free_area_at(&mut self, position: Point<Pixels>) -> Option<Pick> {
         if self.tool.is_some() || self.sketching() {

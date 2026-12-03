@@ -50,6 +50,25 @@ pub fn enter_on(view: &MirrorView) -> Step {
     }
 }
 
+/// What the cursor lights while mirroring, as FundaCAD 1's MirrorTool.onMove.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lit {
+    Body,
+    Face,
+    Plane,
+    Nothing,
+}
+
+/// Shift, Ctrl or Cmd held keeps the clicks on bodies while the plane list is armed.
+pub fn hover_lit(on_plane: bool, keep: bool, plane_nearer: bool, flat_face: bool) -> Lit {
+    match (on_plane && !keep, plane_nearer, flat_face) {
+        (false, ..) => Lit::Body,
+        (true, true, _) => Lit::Plane,
+        (true, false, true) => Lit::Face,
+        (true, false, false) => Lit::Nothing,
+    }
+}
+
 pub fn enter_step(objects: usize, plane_set: bool) -> Step {
     match (objects > 0, plane_set) {
         (true, true) => Step::Apply,
@@ -320,6 +339,44 @@ impl Viewport {
     pub(super) fn mirror_face_datum(&self) -> Option<&str> {
         let name = self.mirror_picked_plane()?;
         face_of(self.doc()?, name).map(|_| name)
+    }
+
+    /// The datum or Origin plane under the cursor while the plane list takes plain clicks, and whether a keep
+    /// modifier is held, both for the hover the next paint draws.
+    pub(super) fn mirror_hover(&mut self, position: Point<Pixels>, keep: bool, cx: &mut Context<Self>) {
+        let on_plane = self.mirror_feature().is_some_and(|(run, _)| run.arm.is_some_and(|a| a.field == "plane"));
+        let plane = match on_plane && !keep {
+            true => self.plane_pick(position).and_then(|p| match p {
+                Pick::Plane { id } => Some(id),
+                _ => None,
+            }),
+            false => None,
+        };
+        if plane != self.picking.hover_plane || keep != self.picking.mirror_keep {
+            self.picking.hover_plane = plane;
+            self.picking.mirror_keep = keep;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn mirror_hover_plane(&self) -> Option<&str> {
+        self.picking.hover_plane.as_deref().filter(|_| self.mirroring())
+    }
+
+    /// The hover over `hit` while mirroring, None when no mirror runs.
+    pub(super) fn mirror_lit_under(
+        &self,
+        hit: &super::pick::Hit,
+        pushable: bool,
+    ) -> Option<Option<(usize, u32, bool)>> {
+        let (run, _) = self.mirror_feature()?;
+        let on_plane = run.arm.is_some_and(|a| a.field == "plane");
+        let flat = super::drag::flat(&self.scene.bodies[hit.body], hit.face, hit.normal);
+        Some(match hover_lit(on_plane, self.picking.mirror_keep, self.mirror_hover_plane().is_some(), flat) {
+            Lit::Body => Some((hit.body, super::renderer::WHOLE, false)),
+            Lit::Face => Some((hit.body, hit.face, pushable)),
+            Lit::Plane | Lit::Nothing => None,
+        })
     }
 
     /// Whether a click with Shift or Ctrl held goes to Objects while the plane list takes the clicks.

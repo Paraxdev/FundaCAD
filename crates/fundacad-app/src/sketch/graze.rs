@@ -27,9 +27,13 @@ pub fn too_edge_on(view: DVec3, normal: DVec3, min: f64) -> bool {
     plane_facing(view, normal) < min
 }
 
+pub fn edge_on(plane: &Plane, view: DVec3) -> bool {
+    too_edge_on(view, plane.n, MIN_PLANE_FACING)
+}
+
 /// The plane point under the cursor ray, none while the camera looking along `view` sees the plane edge-on.
 pub fn click_on(plane: &Plane, origin: Vec3, dir: Vec3, view: DVec3) -> Option<DVec2> {
-    if too_edge_on(view, plane.n, MIN_PLANE_FACING) {
+    if edge_on(plane, view) {
         return None;
     }
     plane.hit(origin, dir)

@@ -798,6 +798,9 @@ impl Viewport {
     /// What the cursor lights over `hit`. Under the default filter that is what a plain click would take: the whole
     /// body, or the face once it drills, and nothing but the edge when the click would take an edge.
     fn lit_under(&self, hit: &Hit, pushable: bool) -> Option<(usize, u32, bool)> {
+        if let Some(lit) = self.mirror_lit_under(hit, pushable) {
+            return lit;
+        }
         let face = (hit.body, hit.face, pushable);
         if self.picking.filter != crate::selection::Filter::Auto || self.arm().is_some() || self.inspect_takes_click() {
             return Some(face);
@@ -1106,6 +1109,8 @@ impl Viewport {
                 return;
             }
             self.hover_at(event.position, cx);
+            let keep = select::mods(&event.modifiers);
+            self.mirror_hover(event.position, keep.shift || keep.ctrl, cx);
             self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
             self.hover_edge_at(event.position, cx);
             self.hover_area_at(event.position, cx);

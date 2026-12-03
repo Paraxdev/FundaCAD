@@ -178,13 +178,24 @@ pub fn loft(_: &Doc, s: &Selection) -> Result<Start, String> {
     Ok(Start { feature: json!({"type": "loft", "profiles": profiles, "operation": "new"}), need })
 }
 
-/// The latest sketch before the marker other than `profile`, an open one first, the path a sweep follows.
-fn path_for(doc: &Doc, profile: &str) -> Option<String> {
-    let shown = crate::sketch::areas::shown(doc, true, Some(profile));
-    let open = shown.iter().rev().find(|s| s.areas.is_empty()).or(shown.last());
-    open.map(|s| s.sketch.clone())
+pub const PROFILE: Target = Target { field: "profile", kind: PickKind::Area, many: false };
+pub const PATH: Target = Target { field: "path", kind: PickKind::Sketch, many: false };
+
+/// The sketches a sweep of `profile` could follow, as FC1 sweepFrom: every sketch before the marker but the profile's.
+pub fn path_candidates(doc: &Doc, profile: &str) -> Vec<String> {
+    crate::sketch::areas::shown_editors(doc, true, Some(profile)).map(|e| e.feature).collect()
 }
 
+/// FC1 sweepFrom: no other sketch refuses the profile, a lone one is the path, several leave the path to pick.
+fn sweep_path(doc: &Doc, profile: &str) -> Result<Option<String>, String> {
+    match path_candidates(doc, profile).as_slice() {
+        [] => Err(t("tool.sweep.needPath")),
+        [only] => Ok(Some(only.clone())),
+        _ => Ok(None),
+    }
+}
+
+/// FC1 startSweep: the picked profile, else the only one shown, else a pick in the view, then the path.
 pub fn sweep(doc: &Doc, s: &Selection) -> Result<Start, String> {
     let mut f = json!({"type": "sweep", "operation": "new"});
     let sketches: Vec<&str> = s
@@ -195,14 +206,38 @@ pub fn sweep(doc: &Doc, s: &Selection) -> Result<Start, String> {
             _ => None,
         })
         .collect();
-    if let Some(profile) = sketches.first() {
+    let profile = match sketches.first() {
+        Some(p) => Some(p.to_string()),
+        None => {
+            let shown = crate::sketch::areas::shown(doc, false, None);
+            let mut areas = shown.iter().flat_map(|k| &k.areas);
+            match (areas.next(), areas.next()) {
+                (None, _) => return Err(t("tool.sweep.needProfile")),
+                (Some(a), None) => Some(a.sketch.clone()),
+                _ => None,
+            }
+        }
+    };
+    if let Some(profile) = profile {
+        let path = match sketches.iter().find(|k| **k != profile) {
+            Some(k) => Some(k.to_string()),
+            None => sweep_path(doc, &profile)?,
+        };
         f["profile"] = json!(profile);
-        let path = sketches.iter().find(|k| *k != profile).map(|k| k.to_string()).or_else(|| path_for(doc, profile));
         if let Some(path) = path {
             f["path"] = json!(path);
         }
     }
-    Ok(Start { feature: f, need: vec![Target { field: "profile", kind: PickKind::Area, many: false }] })
+    Ok(Start { feature: f, need: vec![PROFILE, PATH] })
+}
+
+/// FC1's prompts for the sweep's two picks.
+pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
+    match (f.get("type").and_then(Value::as_str), arm.field) {
+        (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
+        (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
+        _ => None,
+    }
 }
 
 /// FundaCAD 1's hole defaults: an M3 clearance hole through, one at each spot clicked on the face.
@@ -286,10 +321,8 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
         "sweep" => {
             let path = feature(doc, id).and_then(|f| f.get("path")).and_then(Value::as_str).map(str::to_string);
             if path.as_deref().is_none_or(|p| p == sketch) {
-                match path_for(doc, &sketch) {
-                    Some(p) => set(doc, id, "path", json!(p)),
-                    None => set(doc, id, "path", Value::Null),
-                }
+                let path = sweep_path(doc, &sketch)?;
+                set(doc, id, "path", path.map_or(Value::Null, Value::from));
             }
             Ok(json!(sketch))
         }
@@ -342,6 +375,12 @@ fn plane_placed(doc: &mut Doc, id: &str, value: Value) -> Value {
 pub fn fits(doc: &Doc, id: &str, field: &str, pick: &Pick) -> Result<(), String> {
     match (ty(doc, id), field) {
         ("revolve", "axisEdge") if edge_axis(pick).is_none() => Err(t(STRAIGHT)),
+        ("sweep", "path") => match pick {
+            Pick::Sketch { feature: k } if feature(doc, id).and_then(|f| f.get("profile")) == Some(&json!(k)) => {
+                Err(t("tool.sweep.needPath"))
+            }
+            _ => Ok(()),
+        },
         _ => Ok(()),
     }
 }

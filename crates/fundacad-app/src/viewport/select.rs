@@ -34,6 +34,9 @@ pub struct Picking {
     lit_face: bool,
     /// The tool card's pick list row a click pinned lit.
     pub held_target: Option<usize>,
+    /// The plane a running Mirror lights under the cursor, and whether Shift or Ctrl was held at the last move.
+    pub hover_plane: Option<String>,
+    pub mirror_keep: bool,
     /// Each scene body's edges.
     lines: Vec<Vec<Vec<Vec3>>>,
     pub ghosts: super::blend_tool::Ghosts,
@@ -236,7 +239,7 @@ impl Viewport {
                 PickKind::Body => body,
                 PickKind::Area => self.area_pick(position),
                 PickKind::Plane => self.plane_pick(position).or(face),
-                PickKind::Sketch => None,
+                PickKind::Sketch => self.sketch_curve_pick(position),
             };
             match pick {
                 Some(pick) => {
