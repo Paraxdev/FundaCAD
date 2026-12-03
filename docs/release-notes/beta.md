@@ -30,6 +30,7 @@
 - A Save right after a drag keeps the size the drag shows, and an edit that cannot be built is never written to the file.
 - A large model opened again rebuilds as fast as on its first open.
 - Fine metric grid steps read in µm.
+- Selecting bodies, or an assembly row in Items, brings up the Move gizmo on them, and one drag moves them all as one undo step.
 
 **Interface**
 - The selection readout names every kind you picked, so a face and an edge together read as both.
