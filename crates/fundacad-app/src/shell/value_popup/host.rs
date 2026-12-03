@@ -59,7 +59,7 @@ impl Shell {
             return None;
         }
         let id = run.feature.clone();
-        let (at, beside) = (v.popup_spot(), v.popup_beside());
+        let (at, beside) = v.popup_place().unzip();
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &id, cx)).unwrap_or_default();
         let mut popup = ValuePopup::new(format!("tool:{id}")).at(at).beside(beside);
         let mut keys = Vec::new();
