@@ -33,6 +33,7 @@ mod fps_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_revolve;
+mod move_preview;
 pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
@@ -236,6 +237,7 @@ pub struct Viewport {
     cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
     push: Option<Push>,
+    move_preview: Option<move_preview::MovePreview>,
     mask_revision: u64,
     /// Counts every change to the open document, and `opened` every document opened, so watchers skip a redraw.
     changes: u64,
@@ -339,6 +341,7 @@ impl Viewport {
             cube_pick: None,
             hover: None,
             push: None,
+            move_preview: None,
             mask_revision: 0,
             changes: 0,
             scene_revision: 0,
@@ -436,6 +439,7 @@ impl Viewport {
         self.ref_images_state = Default::default();
         self.stress = Default::default();
         self.carry = Default::default();
+        self.move_preview = None;
         self.message = None;
         self.rebuild_ms = None;
         self.fitted = false;
@@ -754,6 +758,7 @@ impl Viewport {
                 log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
             }
             self.retarget(mesh.revision);
+            self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
             self.blend_reply(mesh.revision, Some(&mesh.result), cx);
             self.apply_projection_updates(&mesh.result, cx);
             self.profiles_built(cx);
@@ -808,6 +813,7 @@ impl Viewport {
         Overlay {
             hover,
             stretch,
+            moved: self.moved_bodies(),
             mask_revision: self.mask_revision,
             selection_revision: self.picking.revision.wrapping_mul(2) | u64::from(!highlight),
             selection_fade: ease(self.select_fade.t),

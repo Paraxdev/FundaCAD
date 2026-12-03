@@ -159,6 +159,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("finish", offset_of!(BodyUniforms, finish)),
         ("optics", offset_of!(BodyUniforms, optics)),
         ("scatter", offset_of!(BodyUniforms, scatter)),
+        ("place", offset_of!(BodyUniforms, place)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
@@ -207,4 +208,20 @@ fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
         draw_list(&[5, 6], glass(&[5, 6])),
         vec![(5, Draw::GlassTint), (5, Draw::GlassLight), (6, Draw::GlassTint), (6, Draw::GlassLight)]
     );
+}
+
+#[test]
+fn a_carried_box_holds_every_carried_corner() {
+    use super::placed;
+    let m = glam::Mat4::from_rotation_translation(
+        glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+        Vec3::new(14.0, -6.5, 3.25),
+    );
+    let b = (Vec3::new(-2.0, 1.0, 0.5), Vec3::new(6.0, 4.0, 9.0));
+    let (lo, hi) = placed(b, m);
+    assert!(lo.distance(Vec3::new(10.0, -8.5, 3.75)) < 1e-4, "{lo}");
+    assert!(hi.distance(Vec3::new(13.0, -0.5, 12.25)) < 1e-4, "{hi}");
+    let empty = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    assert_eq!(placed(empty, m), empty);
+    assert_eq!(placed(b, glam::Mat4::IDENTITY), b);
 }

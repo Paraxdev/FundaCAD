@@ -85,6 +85,17 @@ pub(crate) fn stretched(bounds: (Vec3, Vec3), offset: Vec3) -> (Vec3, Vec3) {
     (bounds.0.min(bounds.0 + offset), bounds.1.max(bounds.1 + offset))
 }
 
+/// A body's box once `m` carries it.
+pub(crate) fn placed(bounds: (Vec3, Vec3), m: Mat4) -> (Vec3, Vec3) {
+    let (lo, hi) = bounds;
+    if lo.cmpgt(hi).any() {
+        return bounds;
+    }
+    let corners =
+        (0..8).map(|i| m.transform_point3(Vec3::select(glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0), hi, lo)));
+    corners.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(p), b.max(p)))
+}
+
 /// The cap of one body, off when the plane misses it.
 pub(crate) fn body_cap(clip: Option<[f32; 4]>, bounds: (Vec3, Vec3)) -> [f32; 4] {
     match clip {
@@ -145,6 +156,8 @@ struct BodyUniforms {
     finish: [f32; 4],
     optics: [f32; 4],
     scatter: [f32; 4],
+    /// The rows of the affine that carries the body during a Move drag, identity otherwise.
+    place: [[f32; 4]; 3],
 }
 
 /// What one frame shows beyond the scene.
@@ -154,6 +167,8 @@ pub struct Overlay {
     pub hover: [Option<(usize, u32, bool, f32)>; 2],
     /// The body whose masked vertices move, and by how much.
     pub stretch: Option<(usize, Vec3)>,
+    /// The bodies a Move drag carries, by scene index, and the matrix that carries them.
+    pub moved: Option<(Vec<bool>, Mat4)>,
     /// Bumped whenever the mask changes.
     pub mask_revision: u64,
     /// Bumped whenever what is selected changes.
@@ -548,7 +563,7 @@ impl Renderer {
         );
         let line_pipeline = super::wire::pipeline(
             &device,
-            &datum_layout,
+            &pipeline_layout,
             &shader,
             format,
             depth(false, wgpu::CompareFunction::LessEqual, Default::default()),
@@ -1059,7 +1074,11 @@ impl Renderer {
                     Some((b, offset)) if b == i => offset,
                     _ => Vec3::ZERO,
                 };
-                let cap = body_cap(overlay.clip, stretched(gpu.bounds, moved));
+                let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+                let bounds = carry.map_or(gpu.bounds, |m| placed(gpu.bounds, m));
+                let place = carry.unwrap_or(Mat4::IDENTITY).transpose().to_cols_array_2d();
+                let place = [place[0], place[1], place[2]];
+                let cap = body_cap(overlay.clip, stretched(bounds, moved));
                 capped[i] = cap[3] > 0.0;
                 let flags = overlay.flags.get(i).copied().unwrap_or_default();
                 let selected = [
@@ -1072,7 +1091,7 @@ impl Renderer {
                 let hovered = overlay.hover.iter().flatten().filter(|h| h.0 == i && h.1 == WHOLE).map(|h| h.3);
                 let lit = highlight::intensity(whole, hovered.fold(0.0, f32::max));
                 let dim = if lit.rim > 0.0 || lit.fill > 0.0 {
-                    let (lo, hi) = stretched(gpu.bounds, moved);
+                    let (lo, hi) = stretched(bounds, moved);
                     highlight::glow_fade(highlight::screen_coverage(lo, hi, view_proj))
                 } else {
                     0.0
@@ -1081,7 +1100,8 @@ impl Renderer {
                 let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), 0.0];
                 let [paint, finish, optics, scatter] = overlay.materials.get(i).copied().unwrap_or_default();
                 let offset = moved.extend(i as f32).into();
-                let u = BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter };
+                let u =
+                    BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter, place };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
             }
         }
@@ -1278,9 +1298,11 @@ impl Renderer {
             pass.set_pipeline(&self.line_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             let hide_unseen = self.studio.is_some() && overlay.look.studio.is_some() && !over_trace;
-            for (_, body) in
+            let Some((_, group, _)) = &self.body_uniforms else { return };
+            for (i, body) in
                 self.bodies.iter().enumerate().filter(|(i, b)| b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)))
             {
+                pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                 pass.set_vertex_buffer(0, body.edges.slice(..));
                 pass.draw(0..6, 0..body.edge_count);
             }
