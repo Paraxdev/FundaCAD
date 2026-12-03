@@ -5,6 +5,7 @@ pub mod icons;
 pub mod mcp;
 pub mod navigation;
 pub mod radial;
+pub mod render_mode;
 pub mod shortcuts;
 #[cfg(test)]
 #[path = "appearance_tests.rs"]
