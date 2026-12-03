@@ -19,6 +19,7 @@ mod display;
 mod drag;
 pub(crate) mod dwell;
 mod edges;
+mod face_sets;
 pub mod fps;
 #[cfg(test)]
 #[path = "fps_tests.rs"]

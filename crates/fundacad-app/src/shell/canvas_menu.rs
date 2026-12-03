@@ -235,6 +235,15 @@ impl Shell {
             self.measure_row(at, false, cx),
             MenuRow::Separator,
         ];
+        let select = |key: &str, run: fn(&mut Viewport, &Pick, &mut Context<Viewport>)| {
+            let (v, pick) = (v.clone(), pick.clone());
+            MenuRow::Item(MenuItem::call(i18n::t(key), move |_, cx| v.update(cx, |v, cx| run(v, &pick, cx))))
+        };
+        rows.push(select("ctx.face.coplanar", Viewport::select_coplanar));
+        // FundaCAD 1 adds this row once the engine names a run of two or more, here a lone round face selects itself.
+        if !flat {
+            rows.push(select("ctx.face.tangent", Viewport::select_tangent));
+        }
         let offset = command_on(cx, &v, "offset-plane", i18n::t("ctx.face.offsetPlane"), p());
         rows.push(match offset {
             MenuRow::Item(i) => MenuRow::Item(i.disabled(!flat)),
