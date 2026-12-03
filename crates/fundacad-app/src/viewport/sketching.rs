@@ -107,7 +107,7 @@ impl Viewport {
             self.say(i18n::t("sketch.needDocument"), cx);
             return;
         }
-        if let Some(spec) = self.selected_face_plane() {
+        if let Some(spec) = self.selected_face_plane().or_else(|| self.snapped_sketch_plane()) {
             self.new_sketch(spec, cx);
             return;
         }
