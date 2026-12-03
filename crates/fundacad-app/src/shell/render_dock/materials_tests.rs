@@ -41,9 +41,16 @@ fn a_channel_slider_clamps_a_stored_radius_into_its_track() {
 
 #[test]
 fn a_channel_slider_writes_only_a_changed_value() {
-    assert_eq!(channel_write(2.0, 1.0), Some(1.0));
-    assert_eq!(channel_write(1.0, 1.0), None);
-    assert_eq!(channel_write(0.2, 0.0), Some(0.01));
-    assert_eq!(channel_write(0.01, 0.0), None);
-    assert_eq!(channel_write(0.2, 0.25), Some(0.26));
+    let writes = [
+        channel_write(2.0, 1.0),
+        channel_write(1.37, 1.0),
+        channel_write(1.0, 1.0),
+        channel_write(1.37, 0.98),
+        channel_write(2.0, 0.6),
+        channel_write(0.2, 0.0),
+        channel_write(0.004, 0.0),
+        channel_write(0.01, 0.0),
+        channel_write(0.2, 0.25),
+    ];
+    assert_eq!(writes, [None, None, None, Some(0.98), Some(0.6), Some(0.01), None, None, Some(0.26)]);
 }

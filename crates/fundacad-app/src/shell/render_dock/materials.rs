@@ -121,9 +121,10 @@ pub fn channel_frac(stored: f32) -> f32 {
     slider_frac(SCATTER_MIN, 1.0, stored)
 }
 
+/// Compared with the value the thumb shows, so a click on the thumb of a radius stored above the track keeps it.
 pub fn channel_write(stored: f32, frac: f32) -> Option<f32> {
     let v = slider_value(SCATTER_MIN, 1.0, 0.01, frac);
-    ((v - stored).abs() > 1e-4).then_some(v)
+    ((v - stored.clamp(SCATTER_MIN, 1.0)).abs() > 1e-4).then_some(v)
 }
 
 fn ball(color: u32, size: f32) -> Div {
