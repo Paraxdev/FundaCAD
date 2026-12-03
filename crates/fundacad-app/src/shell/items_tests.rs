@@ -138,3 +138,82 @@ fn a_document_change_alone_rebuilds_the_rows() {
     assert_eq!(*after, direct(&doc, &[]));
     assert_eq!(after.iter().filter(|n| n.k.starts_with("l:")).count(), 2);
 }
+
+#[test]
+fn clicking_an_assembly_head_marks_it_and_every_folder_and_body_inside_selected() {
+    let doc: Doc = json!({"features": [{"id": "f1", "type": "import", "nodes": [
+        {"name": "SV08", "parent": null}, {"name": "Toolhead", "parent": 0}, {"name": "Frame", "parent": 0}]}]})
+    .as_object()
+    .unwrap()
+    .clone();
+    let under = |id: &str, name: &str, node: &str| {
+        let mut b = Body { id: id.into(), name: name.into(), ..Body::default() };
+        b.fields.insert("nodeRef".into(), json!(node));
+        Arc::new(b)
+    };
+    let bodies = vec![
+        under("body4", "Fan", "f1/1"),
+        under("body9", "Nozzle", "f1/1"),
+        under("body13", "Rail", "f1/2"),
+        under("body21", "Belt", "f1/2"),
+    ];
+    let refs: Vec<BodyRef> = bodies.iter().map(|b| BodyRef::of(b)).collect();
+    let mut open = Collapse::default();
+    for k in ["n:f1/0", "n:f1/1", "n:f1/2"] {
+        open.toggle(k);
+    }
+    let errors = HashSet::new();
+    let rows =
+        items::nodes(&Inputs { doc: &doc, bodies: &refs, collapse: &open, filter: Filter::All, errors: &errors });
+    let at = |label: &str| rows.iter().find(|n| n.label == label).unwrap_or_else(|| panic!("no row {label}"));
+    let members = |n: &Node| match &n.kind {
+        items::Kind::Folder { members, .. } => members.iter().map(|id| format!("b:{id}")).collect::<Vec<_>>(),
+        _ => panic!("{} is not a folder", n.k),
+    };
+    let shown = |sel: &items::Selection| -> Vec<(String, bool)> {
+        let p = items::Picked::new(sel);
+        rows.iter()
+            .filter(|n| n.k.starts_with("b:") || n.k.starts_with("n:"))
+            .map(|n| (n.label.clone(), p.row(n)))
+            .collect()
+    };
+    let head = at("SV08");
+    let keys = items::select_group(&[], &members(head), items::Mods::default());
+    let sel = items::Selection { keys, anchor: None };
+    assert!(!sel.has(&head.k));
+    let all = |on: bool| -> Vec<(String, bool)> {
+        ["SV08", "Toolhead", "Fan", "Nozzle", "Frame", "Rail", "Belt"].iter().map(|l| (l.to_string(), on)).collect()
+    };
+    assert_eq!(shown(&sel), all(true));
+
+    let keys = items::select_group(&[], &members(at("Toolhead")), items::Mods::default());
+    let want: Vec<(String, bool)> = [
+        ("SV08", false),
+        ("Toolhead", true),
+        ("Fan", true),
+        ("Nozzle", true),
+        ("Frame", false),
+        ("Rail", false),
+        ("Belt", false),
+    ]
+    .iter()
+    .map(|(l, on)| (l.to_string(), *on))
+    .collect();
+    assert_eq!(shown(&items::Selection { keys, anchor: None }), want);
+    let mut keys = items::select_group(&[], &members(head), items::Mods::default());
+    keys.retain(|k| k != "b:body21");
+    let want: Vec<(String, bool)> = [
+        ("SV08", false),
+        ("Toolhead", true),
+        ("Fan", true),
+        ("Nozzle", true),
+        ("Frame", false),
+        ("Rail", true),
+        ("Belt", false),
+    ]
+    .iter()
+    .map(|(l, on)| (l.to_string(), *on))
+    .collect();
+    assert_eq!(shown(&items::Selection { keys, anchor: None }), want);
+    assert_eq!(shown(&items::Selection::default()), all(false));
+}
