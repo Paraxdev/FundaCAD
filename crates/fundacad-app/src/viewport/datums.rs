@@ -45,6 +45,17 @@ impl Viewport {
     }
 
     /// The plane square under `position` when it is nearer than the model there.
+    /// The datum plane under the pointer at any depth, as drawn over the model while a sketch plane is picked.
+    pub(super) fn datum_plane_under(&self, position: Point<Pixels>) -> Option<(String, crate::sketch::Plane)> {
+        let (o, d) = self.ray_at(position);
+        let marks = self.datum_marks();
+        let (id, _) = geom::plane_under(&marks, self.datum_half(), o, d)?;
+        marks.iter().find_map(|m| match m {
+            Mark::Plane { id: q, plane } if q == id => Some((id.to_string(), *plane)),
+            _ => None,
+        })
+    }
+
     pub(super) fn plane_pick(&self, position: Point<Pixels>) -> Option<Pick> {
         let (o, d) = self.ray_at(position);
         let marks = self.datum_marks();
@@ -60,6 +71,7 @@ impl Viewport {
             || self.arm_planes().iter().any(|q| q == id)
             || self.mirror_picked_plane() == Some(id)
             || self.mirror_hover_plane() == Some(id)
+            || self.sketch_ui.datum_hover.as_deref() == Some(id)
     }
 
     /// The planes the running feature's needed fields hold by name.
@@ -87,7 +99,8 @@ impl Viewport {
         let mut out = Vec::new();
         let mut rest = Vec::new();
         let marks = self.datum_marks();
-        let on_top = self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
+        let on_top =
+            self.sketch_ui.picking || self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
         if marks.is_empty() {
             return (out, 0, on_top);
         }

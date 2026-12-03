@@ -60,7 +60,7 @@ fn the_glyph_shrinks_only_over_a_small_model() {
 #[test]
 fn the_triad_draws_three_fading_arms_and_a_dot_twice() {
     let cam = Camera::default();
-    let [ghost, solid] = triad(&View::new(&cam, 800.0), None);
+    let [ghost, solid] = triad(&View::new(&cam, 800.0), None, 0.3);
     assert_eq!(ghost.len(), solid.len());
     assert_eq!(solid.len(), 3 * 6 + 12 * 3);
     let root = solid[0].color[3];

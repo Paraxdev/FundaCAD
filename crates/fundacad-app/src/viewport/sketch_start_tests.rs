@@ -1,0 +1,188 @@
+use std::sync::Arc;
+
+use glam::{DVec3, Vec3};
+use gpui::{point, px, size, AppContext as _, Bounds, Pixels, Point, TestAppContext};
+use serde_json::json;
+
+use super::{tangent_plane, Route, Target};
+use crate::selection::Pick;
+use crate::sketch::Plane;
+use crate::viewport::origin_tiles as tiles;
+use crate::viewport::renderer::WHOLE;
+use crate::viewport::round_face::Round;
+use crate::viewport::scene::tests::block;
+use crate::viewport::{Camera, View, Viewport};
+
+fn close(a: DVec3, b: DVec3) -> bool {
+    a.distance(b) < 1e-9
+}
+
+fn same_plane(got: Plane, want: Plane) {
+    assert!(
+        close(got.origin, want.origin) && close(got.u, want.u) && close(got.v, want.v) && close(got.n, want.n),
+        "{got:?} != {want:?}"
+    );
+}
+
+fn slanted_cylinder() -> (Round, DVec3, DVec3) {
+    let axis = DVec3::new(1.0, 2.0, 0.5).normalize();
+    let radial = axis.cross(DVec3::Z).normalize();
+    (Round::Cylinder { point: DVec3::new(12.0, -7.0, 3.0), axis, radius: 4.5 }, axis, radial)
+}
+
+#[test]
+fn a_round_face_gives_its_tangent_plane_on_the_true_surface_along_the_axis() {
+    let (round, axis, radial) = slanted_cylinder();
+    let foot = DVec3::new(12.0, -7.0, 3.0) + axis * 3.0;
+    // A mesh point sits a sagitta inside the true surface.
+    let at = foot + radial * 4.3;
+    let want = Plane { origin: foot + radial * 4.5, u: axis, v: radial.cross(axis), n: radial };
+    same_plane(tangent_plane(round, at, radial).expect("a shaft"), want);
+    let bore = Plane { origin: foot + radial * 4.5, u: axis, v: (-radial).cross(axis), n: -radial };
+    same_plane(tangent_plane(round, at, -radial * 0.7).expect("a bore faces its axis"), bore);
+}
+
+#[test]
+fn a_point_on_the_axis_or_a_sphere_gives_no_tangent_plane() {
+    let (round, axis, _) = slanted_cylinder();
+    assert_eq!(tangent_plane(round, DVec3::new(12.0, -7.0, 3.0) + axis * 2.5, DVec3::Z), None);
+    let ball = Round::Sphere { centre: DVec3::new(3.0, -4.0, 6.0), radius: 2.5 };
+    assert_eq!(tangent_plane(ball, DVec3::new(5.5, -4.0, 6.0), DVec3::X), None);
+}
+
+/// A slab around the origin seen from a slanted view, its top face 5 at z = 8. `bent` tilts the top face's
+/// normals apart so it is neither flat nor round.
+fn slab(v: &mut Viewport, bent: bool) {
+    let mut b = block(Vec3::new(-30.0, -25.0, -12.0), Vec3::new(40.0, 35.0, 8.0), "ex1");
+    if bent {
+        let normals = b.normals.as_mut().unwrap();
+        let tilted = [[0.3, 0.0, 0.95], [-0.3, 0.1, 0.95], [0.0, 0.3, 0.95], [0.1, -0.3, 0.95]];
+        for (i, n) in tilted.into_iter().enumerate() {
+            let n = Vec3::from(n).normalize();
+            normals[(20 + i) * 3..(21 + i) * 3].copy_from_slice(&n.to_array());
+        }
+    }
+    v.show(&[Arc::new(b)]);
+    v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+    v.camera = Camera { target: Vec3::new(5.0, 5.0, 0.0), yaw: 0.6, pitch: 0.5, distance: 150.0 };
+}
+
+fn at(v: &Viewport, p: Vec3) -> Point<Pixels> {
+    let s = v.screen()(p).unwrap();
+    point(px(s.x), px(s.y))
+}
+
+fn xy_tile(v: &Viewport) -> Point<Pixels> {
+    let unit = v.tile_unit().unwrap() as f64;
+    at(v, (tiles::tile_pose(0).centre * unit).as_vec3())
+}
+
+fn with_view(f: impl FnOnce(&mut Viewport, &mut gpui::Context<Viewport>) + 'static) {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|_, cx| v.update(cx, f));
+}
+
+#[test]
+fn hovering_a_flat_face_lights_that_face_and_a_tile_hover_clears_it() {
+    with_view(|v, cx| {
+        slab(v, false);
+        v.sketch_ui.picking = true;
+        let far = at(v, Vec3::new(33.0, -18.0, 8.0));
+        v.pick_hover(far, cx);
+        assert_eq!(v.hover_key(), Some((0, 5, v.hover.as_ref().unwrap().1.is_ok())), "the face, not the body");
+        assert_ne!(v.hover_key().map(|k| k.1), Some(WHOLE));
+        let Some(Target::Face(plane, _)) = v.sketch_target(far) else { panic!("a flat face is taken") };
+        assert!(close(plane.n, DVec3::Z) && (plane.origin.z - 8.0).abs() < 1e-6);
+        assert_eq!((v.sketch_ui.refused, v.sketch_ui.plane_hover.is_none()), (false, true));
+
+        let tile = xy_tile(v);
+        v.pick_hover(tile, cx);
+        assert!(v.hover.is_none(), "a lit tile leaves no face lit");
+        assert_eq!(v.sketch_ui.plane_hover, Some((Plane::named("XY").unwrap(), json!("XY"))));
+        assert_eq!(v.sketch_target(tile), Some(Target::Tile(Plane::named("XY").unwrap(), json!("XY"))));
+    });
+}
+
+#[test]
+fn a_face_with_no_plane_refuses_the_press_and_lights_nothing() {
+    with_view(|v, cx| {
+        slab(v, true);
+        v.sketch_ui.picking = true;
+        let far = at(v, Vec3::new(33.0, -18.0, 8.0));
+        assert_eq!(v.sketch_target(far), Some(Target::Refused));
+        assert_eq!(Target::Refused.spec(), None);
+        v.pick_hover(far, cx);
+        assert_eq!((v.sketch_ui.refused, v.hover.is_none(), v.sketch_ui.plane_hover.is_none()), (true, true, true));
+        // The tiles are drawn over the model, so the same bent face still gives way to a tile.
+        let tile = xy_tile(v);
+        assert_eq!(v.sketch_target(tile).and_then(Target::spec), Some(json!("XY")));
+        v.pick_hover(tile, cx);
+        assert!(!v.sketch_ui.refused, "leaving the refused face drops the note");
+    });
+}
+
+#[test]
+fn ending_the_pick_drops_every_hover_it_left() {
+    with_view(|v, cx| {
+        slab(v, false);
+        v.sketch_ui.picking = true;
+        v.pick_hover(at(v, Vec3::new(33.0, -18.0, 8.0)), cx);
+        assert!(v.hover.is_some());
+        v.sketch_ui.plane_hover = Some((Plane::named("YZ").unwrap(), json!("YZ")));
+        v.sketch_ui.refused = true;
+        v.sketch_ui.datum_hover = Some("datum2".into());
+        v.end_plane_pick();
+        let ui = &v.sketch_ui;
+        assert_eq!(
+            (ui.picking, ui.plane_hover.clone(), ui.refused, ui.datum_hover.clone(), v.hover.is_none()),
+            (false, None, false, None, true)
+        );
+    });
+}
+
+#[test]
+fn a_slanted_view_with_nothing_selected_opens_the_pick() {
+    with_view(|v, _| {
+        slab(v, false);
+        assert_eq!(v.sketch_route(), Route::Pick);
+    });
+}
+
+#[test]
+fn a_view_square_to_each_side_sketches_on_the_plane_facing_the_eye() {
+    let sides = [
+        (View::Top, DVec3::Z),
+        (View::Bottom, -DVec3::Z),
+        (View::Front, -DVec3::Y),
+        (View::Back, DVec3::Y),
+        (View::Right, DVec3::X),
+        (View::Left, -DVec3::X),
+    ];
+    with_view(move |v, _| {
+        slab(v, false);
+        for (side, normal) in sides {
+            let (yaw, pitch) = side.angles();
+            v.camera = Camera { target: Vec3::new(7.0, -3.0, 2.0), yaw, pitch, distance: 120.0 };
+            let Route::Snapped(spec) = v.sketch_route() else { panic!("{side:?} snaps") };
+            let plane = Plane::from_spec(&spec).unwrap();
+            assert!(close(plane.n, normal) && close(plane.origin, DVec3::ZERO), "{side:?}: {spec}");
+        }
+    });
+}
+
+#[test]
+fn a_selected_flat_face_is_preferred_over_a_snapped_view() {
+    with_view(|v, _| {
+        slab(v, false);
+        let (yaw, pitch) = View::Top.angles();
+        v.camera.yaw = yaw;
+        v.camera.pitch = pitch;
+        v.picking.selection.picks =
+            vec![Pick::Face { body: "body1".into(), face: 5, point: [12.5, -4.0, 8.0], normal: [0.0, 0.0, 1.0] }];
+        let want = v.selected_face_plane().expect("a flat face");
+        assert_eq!(want["face"]["point"], json!([12.5, -4.0, 8.0]));
+        assert_eq!(v.sketch_route(), Route::Selected(want));
+    });
+}

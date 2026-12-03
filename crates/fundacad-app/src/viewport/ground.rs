@@ -26,7 +26,6 @@ const MAJOR_ACCENT: f32 = 0.4;
 /// RGB for XYZ, fixed on purpose rather than themed.
 pub const AXIS_COLOR: [u32; 3] = [0xff5a5a, 0x46d97a, 0x4d8dff];
 pub const TRIAD_LENGTH_PX: f32 = 64.0;
-const MIN_TRIAD_SCALE: f32 = 0.3;
 const LINE_RADIUS_PX: f32 = 0.85;
 const DOT_RADIUS_PX: f32 = 2.6;
 pub const TRIAD_OPACITY: f32 = 0.8;
@@ -118,12 +117,12 @@ pub fn glyph_scale(glyph_px: f32, model_diagonal: Option<f32>, per_px: f32, min_
 }
 
 /// The triad as two triangle lists: the occluded ghost drawn over the model, and the solid part tested against it.
-pub fn triad(view: &View, model_diagonal: Option<f32>) -> [Vec<DatumVertex>; 2] {
+pub fn triad(view: &View, model_diagonal: Option<f32>, min_scale: f32) -> [Vec<DatumVertex>; 2] {
     let per_px = view.px(Vec3::ZERO);
     if !(per_px.is_finite() && per_px > 0.0) {
         return Default::default();
     }
-    let unit = per_px * glyph_scale(TRIAD_LENGTH_PX, model_diagonal, per_px, MIN_TRIAD_SCALE);
+    let unit = per_px * glyph_scale(TRIAD_LENGTH_PX, model_diagonal, per_px, min_scale);
     [TRIAD_OCCLUDED_OPACITY, TRIAD_OPACITY].map(|opacity| {
         let mut out = Vec::new();
         for (axis, hex) in AXIS_COLOR.into_iter().enumerate() {
@@ -158,12 +157,18 @@ impl super::Viewport {
             .display
             .shows(OverlayKind::Grid)
             .then(|| Grid::at(self.camera.target, self.camera.per_pixel(h), w.hypot(h), accent));
-        let triad = if self.display.shows(OverlayKind::Origin) {
+        let picking = self.sketch_ui.picking;
+        let mut triad = if self.display.shows(OverlayKind::Origin) {
             let diagonal = (!self.scene.bodies.is_empty()).then_some(self.radius * 2.0);
-            triad(&View::new(&self.camera, h), diagonal)
+            triad(&View::new(&self.camera, h), diagonal, super::origin_tiles::triad_min_scale(picking))
         } else {
             Default::default()
         };
+        if picking {
+            for (list, tiles) in triad.iter_mut().zip(self.tile_triangles()) {
+                list.extend(tiles);
+            }
+        }
         (grid, triad)
     }
 }
