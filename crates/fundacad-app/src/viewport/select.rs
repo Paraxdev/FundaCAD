@@ -236,7 +236,7 @@ impl Viewport {
                 PickKind::Body => body,
                 PickKind::Area => self.area_pick(position),
                 PickKind::Plane => self.plane_pick(position).or(face),
-                PickKind::Sketch => None,
+                PickKind::Sketch => self.sketch_curve_pick(position),
             };
             match pick {
                 Some(pick) => {
