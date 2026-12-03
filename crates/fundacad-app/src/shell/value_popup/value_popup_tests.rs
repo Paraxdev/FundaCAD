@@ -188,3 +188,13 @@ fn the_extrude_and_press_pull_lines_name_the_drag_the_steps_and_what_a_minus_doe
         ]
     );
 }
+
+#[test]
+fn a_field_is_plain_held_text_unless_its_owner_says_otherwise() {
+    let plain = super::Field::new("W", "mm");
+    assert_eq!((plain.keyed, plain.active, plain.held), (false, false, true));
+    let typed = super::Field::new("X", "in").keyed(true).active(true).held(false);
+    assert_eq!((typed.keyed, typed.active, typed.held), (true, true, false));
+    let back = typed.active(false).held(true);
+    assert_eq!((back.keyed, back.active, back.held), (true, false, true));
+}
