@@ -1,4 +1,4 @@
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec3, Vec2};
 use serde_json::{json, Value};
 
 use super::*;
@@ -31,7 +31,10 @@ fn a_climbing_revolve_stands_its_arrow_at_the_sweep_end() {
     let end = ORIGIN + dir() * (axial - 6.0) + DQuat::from_axis_angle(dir(), (-540f64).to_radians()) * radial;
     near(f.end, end);
     near(f.dir, dir());
-    assert_eq!(f, Frame { origin: ORIGIN, dir: f.dir, angle: -540.0, pitch: 4.0, end: f.end, arrow: -f.dir });
+    assert_eq!(
+        f,
+        Frame { origin: ORIGIN, at: PROFILE, dir: f.dir, angle: -540.0, pitch: 4.0, end: f.end, arrow: -f.dir }
+    );
 }
 
 #[test]
@@ -118,4 +121,71 @@ fn the_minimum_pitch_is_the_held_profile_height_along_the_axis() {
     assert!((min_pitch(&d, &f, up) - 10.5).abs() < 1e-9);
     f["sketch"] = json!("gone");
     assert_eq!(min_pitch(&d, &f, up), 0.0);
+}
+
+#[test]
+fn the_angle_writes_rounded_and_keeps_every_other_key() {
+    let f = revolve(json!(360), Some(json!(3)));
+    let mut out = f.clone();
+    out["angle"] = json!(-1095.0);
+    assert_eq!(with_angle(&f, -1095.0), out);
+    out["angle"] = json!(72.123457);
+    assert_eq!(with_angle(&f, 72.1234567), out);
+    let bound = revolve(json!("turn"), None);
+    let mut out = bound.clone();
+    out["angle"] = json!(15.0);
+    assert_eq!(with_angle(&bound, 15.0), out);
+}
+
+#[test]
+fn the_arc_is_grabbed_within_nine_pixels_of_its_line() {
+    let arc = [Vec2::new(103.0, 41.0), Vec2::new(131.0, 62.0), Vec2::new(140.0, 98.0)];
+    assert!(arc_hit(&arc, Vec2::new(117.0, 51.5)));
+    let normal = Vec2::new(-21.0, 28.0) / 35.0;
+    let mid = Vec2::new(117.0, 51.5);
+    assert!(arc_hit(&arc, mid + normal * (ARC_GRAB_PX - 1e-3)));
+    assert!(!arc_hit(&arc, mid + normal * (ARC_GRAB_PX + 1e-2)));
+    assert!(arc_hit(&arc, Vec2::new(140.0, 98.0 + ARC_GRAB_PX - 1e-3)));
+    assert!(!arc_hit(&arc, Vec2::new(140.0, 98.0 + ARC_GRAB_PX + 1e-2)));
+    assert!(!arc_hit(&arc[..1], Vec2::new(103.0, 41.0)));
+    assert!(!arc_hit(&[], Vec2::new(103.0, 41.0)));
+}
+
+fn radial() -> DVec3 {
+    let rel = PROFILE - ORIGIN;
+    rel - dir() * rel.dot(dir())
+}
+
+/// A ray from a slanted eye through the point at `deg` round the axis, `rise` along it from `base`.
+fn ray_through(base: DVec3, deg: f64, rise: f64) -> (DVec3, DVec3) {
+    let target = base + dir() * rise + DQuat::from_axis_angle(dir(), deg.to_radians()) * radial() * 0.6;
+    let eye = target + dir() * 40.0 + DVec3::new(3.0, -1.0, 0.5);
+    (eye, target - eye)
+}
+
+#[test]
+fn the_turn_reads_round_the_axis_from_the_profile_on_the_sweep_end_plane() {
+    let base = ORIGIN + dir() * -6.5;
+    for deg in [-150.0, -15.0, 37.5, 179.0] {
+        let (eye, ray) = ray_through(base, deg, 0.0);
+        let turn = cursor_turn(base, dir(), radial(), eye, ray * 2.5).unwrap();
+        assert!((turn - deg).abs() < 1e-9, "{turn} != {deg}");
+    }
+    let (eye, ray) = ray_through(base + dir() * 9.0, 37.5, 0.0);
+    let turn = cursor_turn(base, dir(), radial(), eye, ray).unwrap();
+    assert!((turn - 37.5).abs() > 1.0);
+}
+
+#[test]
+fn the_turn_holds_while_the_view_is_edge_on_to_the_plane() {
+    let base = ORIGIN + dir() * 2.0;
+    let side = radial().cross(dir()).normalize();
+    let ray = |k: f64| side + dir() * (k / (1.0 - k * k).sqrt());
+    let eye = base + radial() * 0.5 - side * 30.0 + dir() * 4.0;
+    assert_eq!(cursor_turn(base, dir(), radial(), eye, ray(0.0)), None);
+    assert_eq!(cursor_turn(base, dir(), radial(), eye, ray(-0.099)), None);
+    assert!(cursor_turn(base, dir(), radial(), eye, ray(-0.101)).is_some());
+    assert_eq!(cursor_turn(base, dir(), radial(), base + dir() * 5.0, -dir()), None);
+    let (eye, ray) = ray_through(base, 37.5, 0.0);
+    assert_eq!(cursor_turn(base, dir(), radial(), eye, -ray), None);
 }

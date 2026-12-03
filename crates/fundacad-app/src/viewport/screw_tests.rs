@@ -99,3 +99,73 @@ fn the_axial_extent_spans_every_loop_along_the_axis() {
     assert_eq!(axial_extent(&[vec![corner]], d), 0.0);
     assert_eq!(axial_extent(&[vec![corner, corner + d]], DVec3::ZERO), 0.0);
 }
+
+#[test]
+fn a_drag_angle_stops_at_one_turn_flat_or_colliding_and_twenty_climbing() {
+    assert_eq!(clamp_drag_angle(400.0, 0.0, 0.0), 360.0);
+    assert_eq!(clamp_drag_angle(-400.0, 0.0, 3.5), -360.0);
+    assert_eq!(clamp_drag_angle(360.0, 0.0, 0.0), 360.0);
+    assert_eq!(clamp_drag_angle(-1080.0, 2.0, 3.5), -360.0);
+    assert_eq!(clamp_drag_angle(1080.0, -3.5, 3.5), 1080.0);
+    assert_eq!(clamp_drag_angle(9000.0, 4.0, 3.5), 7200.0);
+    assert_eq!(clamp_drag_angle(-9000.0, 1.5, 0.0), -7200.0);
+    assert_eq!(clamp_drag_angle(7200.0, 1.5, 0.0), 7200.0);
+    assert_eq!(clamp_drag_angle(7215.0, 1.5, 0.0), 7200.0);
+}
+
+#[test]
+fn a_drag_angle_never_reaches_zero() {
+    assert_eq!(clamp_drag_angle(0.0, 2.0, 0.0), 1.0);
+    assert_eq!(clamp_drag_angle(-0.5, 0.0, 0.0), -1.0);
+    assert_eq!(clamp_drag_angle(0.5, 0.0, 0.0), 1.0);
+    assert_eq!(clamp_drag_angle(1.0, 0.0, 0.0), 1.0);
+    assert_eq!(clamp_drag_angle(-15.0, 0.0, 0.0), -15.0);
+    assert_eq!(clamp_drag_angle(f64::NAN, 2.0, 0.0), 1.0);
+    assert_eq!(clamp_drag_angle(f64::INFINITY, 2.0, 0.0), 1.0);
+}
+
+#[test]
+fn a_turn_reading_unwraps_to_the_multiple_of_a_turn_nearest_the_last() {
+    assert_eq!(unwrap_turn(350.0, -5.0), 355.0);
+    assert_eq!(unwrap_turn(-170.0, 175.0), -185.0);
+    assert_eq!(unwrap_turn(1085.0, 10.0), 1090.0);
+    assert_eq!(unwrap_turn(-725.0, 100.0), -620.0);
+    assert_eq!(unwrap_turn(42.5, 40.0), 40.0);
+    assert_eq!(unwrap_turn(42.5, f64::NAN), 42.5);
+    assert_eq!(unwrap_turn(f64::NAN, -33.0), -33.0);
+}
+
+#[test]
+fn the_arc_spans_a_fixed_screen_length_up_to_seventy_degrees() {
+    assert_eq!(arc_span_deg(0.0, 0.2, 72.0), MAX_ARC_DEG);
+    assert_eq!(arc_span_deg(-3.0, 0.2, 72.0), MAX_ARC_DEG);
+    assert_eq!(arc_span_deg(12.5, 0.0, 72.0), MAX_ARC_DEG);
+    assert_eq!(arc_span_deg(12.5, 0.2, f64::NAN), MAX_ARC_DEG);
+    assert_eq!(arc_span_deg(4.0, 0.25, 72.0), MAX_ARC_DEG);
+    let mid = arc_span_deg(40.0, 0.25, 72.0);
+    assert!((mid - 18f64.to_degrees() / 40.0).abs() < 1e-12, "{mid}");
+    let at_cap = 72.0 * 0.25 / MAX_ARC_DEG.to_radians();
+    assert!((arc_span_deg(at_cap, 0.25, 72.0) - MAX_ARC_DEG).abs() < 1e-9);
+}
+
+#[test]
+fn the_sweep_arc_leaves_the_sweep_end_climbing_with_the_helix() {
+    let at = DVec3::new(7.0, 1.5, -2.0);
+    let axis = (ORIGIN, DVec3::new(1.0, 2.0, 2.0));
+    let arc = sweep_arc(at, axis, -540.0, 4.0, -30.0, 6);
+    assert_eq!(arc.len(), 7);
+    near(arc[0], *screw_path(at, axis, -540.0, 4.0, 2).last().unwrap());
+    let axial = (at - ORIGIN).dot(dir());
+    let radial = at - ORIGIN - dir() * axial;
+    for (i, p) in arc.iter().enumerate() {
+        let deg = -540.0 - 5.0 * i as f64;
+        let expect =
+            ORIGIN + dir() * (axial + 4.0 / 360.0 * deg) + DQuat::from_axis_angle(dir(), deg.to_radians()) * radial;
+        near(*p, expect);
+    }
+    let flat = sweep_arc(at, axis, 90.0, 0.0, 70.0, 1);
+    assert_eq!(flat.len(), 3);
+    near(flat[0], *screw_path(at, axis, 90.0, 0.0, 2).last().unwrap());
+    assert!(sweep_arc(ORIGIN + dir() * 3.0, axis, 90.0, 2.0, 30.0, 6).is_empty());
+    assert!(sweep_arc(at, (ORIGIN, DVec3::ZERO), 90.0, 2.0, 30.0, 6).is_empty());
+}

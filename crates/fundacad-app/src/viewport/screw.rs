@@ -63,6 +63,71 @@ pub fn clamp_drag_pitch(pitch: f64, min: f64, angle_deg: f64) -> f64 {
     }
 }
 
+pub const MAX_DRAG_TURNS: f64 = 20.0;
+/// Zero is not a revolve, and a snap step can land exactly on it.
+pub const MIN_DRAG_ANGLE: f64 = 1.0;
+/// Any wider and a small radius wraps the arc round into a ring.
+pub const MAX_ARC_DEG: f64 = 70.0;
+
+/// The multiple of a turn nearest `prev`, right for a hand moving under half a turn per frame.
+pub fn unwrap_turn(prev: f64, raw: f64) -> f64 {
+    if !raw.is_finite() {
+        return prev;
+    }
+    if !prev.is_finite() {
+        return raw;
+    }
+    raw + 360.0 * ((prev - raw) / 360.0).round()
+}
+
+/// A flat revolve stops at one turn, since the second re-sweeps the first, and so does a pitch that collides;
+/// a clear climb stops at MAX_DRAG_TURNS.
+pub fn clamp_drag_angle(deg: f64, pitch: f64, min_pitch: f64) -> f64 {
+    if !deg.is_finite() {
+        return MIN_DRAG_ANGLE;
+    }
+    let flat = pitch.abs() < 1e-9;
+    let collides = min_pitch > 0.0 && pitch.abs() < min_pitch;
+    let cap = 360.0 * if flat || collides { 1.0 } else { MAX_DRAG_TURNS };
+    let sign = if deg < 0.0 { -1.0 } else { 1.0 };
+    sign * deg.abs().clamp(MIN_DRAG_ANGLE, cap)
+}
+
+/// The degrees `px` screen pixels cover on a circle of `radius`, so the arc stays grabbable on a flange and a
+/// thread alike.
+pub fn arc_span_deg(radius: f64, mm_per_px: f64, px: f64) -> f64 {
+    if !(radius > 1e-9) || !(mm_per_px > 0.0) || !px.is_finite() {
+        return MAX_ARC_DEG;
+    }
+    MAX_ARC_DEG.min((px * mm_per_px).abs() / radius * 180.0 / std::f64::consts::PI)
+}
+
+/// On the sweep's own circle and climb, from the sweep's end on by the signed `span_deg`.
+pub fn sweep_arc(
+    at: DVec3,
+    (origin, dir): (DVec3, DVec3),
+    angle_deg: f64,
+    pitch: f64,
+    span_deg: f64,
+    n: usize,
+) -> Vec<DVec3> {
+    let Some(dir) = dir.try_normalize() else { return Vec::new() };
+    let rel = at - origin;
+    let axial = rel.dot(dir);
+    let radial = rel - dir * axial;
+    if radial.length() < 1e-9 {
+        return Vec::new();
+    }
+    let base = origin + dir * axial;
+    let n = n.max(2);
+    (0..=n)
+        .map(|i| {
+            let deg = angle_deg + span_deg * i as f64 / n as f64;
+            base + dir * (pitch / 360.0 * deg) + DQuat::from_axis_angle(dir, deg.to_radians()) * radial
+        })
+        .collect()
+}
+
 /// Capped so a hundred turn spring cannot push thousands of vertices through a per frame rebuild.
 pub fn helix_segments(angle_deg: f64) -> usize {
     let n = (turns_of(angle_deg).abs() * 16.0).ceil();

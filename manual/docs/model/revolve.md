@@ -19,4 +19,4 @@ The step's rows change it after it is made.
 3. Operation: New body, Join, Cut or Intersect.
 4. Axis: the X, Y or Z axis of the origin.
 
-Double-click the revolve to drag it on the model. The straight arrow sets the pitch and the curved one the angle, so ten turns is 3600 degrees.
+Double-click the revolve to drag it on the model. The straight arrow sets the pitch and the curved one the angle, so ten turns is 3600 degrees. While Revolve is open the same arrow and arc stand on the profile, Shift makes their steps finer.

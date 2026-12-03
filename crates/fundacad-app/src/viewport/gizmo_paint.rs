@@ -14,7 +14,7 @@ const WHITE: u32 = 0xffffff;
 const DIAL_STEPS: usize = 120;
 const DISC_STEPS: usize = 20;
 
-pub(super) fn shape(window: &mut Window, pts: &[Vec2], stroke: Option<(f32, f32)>, color: Hsla) {
+pub(in crate::viewport) fn shape(window: &mut Window, pts: &[Vec2], stroke: Option<(f32, f32)>, color: Hsla) {
     if pts.len() < 2 {
         return;
     }
@@ -62,7 +62,7 @@ pub(in crate::viewport) fn drag_handle(window: &mut Window, root: Vec2, tip: Vec
 
 /// manipulator.ts createRotationArc seen from the camera: its tube along `arc`, a cone at each end pointing on round
 /// the sweep. A cone shortens with the arc's own foreshortening there, so an arc seen edge on keeps a dot of a head.
-fn taper_arc(window: &mut Window, arc: &[Vec2], color: Hsla) {
+pub(in crate::viewport) fn taper_arc(window: &mut Window, arc: &[Vec2], color: Hsla) {
     shape(window, arc, Some((2.0 * feel::TAPER_TUBE, 0.0)), color);
     let seg = feel::TAPER_ARC_R * feel::TAPER_SWEEP / feel::TAPER_ARC_STEPS as f32;
     let n = arc.len();
