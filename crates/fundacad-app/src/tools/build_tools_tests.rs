@@ -335,23 +335,31 @@ fn slanted_face(body: &str, point: [f32; 3]) -> Pick {
 #[test]
 fn t_arms_the_stop_face_only_on_a_press_pull_with_a_face_pushed_along_its_normal() {
     let pushed = json!({"type": "press-pull", "distance": 4.5, "face": {"kind": "face", "by": "nearest", "point": [3.2, -1.5, 7.0]}});
-    assert_eq!(stop_pick(&pushed, "t"), Some(UP_TO));
-    assert_eq!(stop_pick(&pushed, "x"), None);
+    assert_eq!(stop_pick(&pushed, "t", false), Some(UP_TO));
+    assert_eq!(stop_pick(&pushed, "x", false), None);
     let mut many = pushed.clone();
     many["face"] = json!([pushed["face"], {"kind": "face", "by": "nearest", "point": [8.1, 2.5, 7.0]}]);
-    assert_eq!(stop_pick(&many, "t"), Some(UP_TO));
+    assert_eq!(stop_pick(&many, "t", false), Some(UP_TO));
     let mut bare = pushed.clone();
     bare["face"] = json!([]);
-    assert_eq!(stop_pick(&bare, "t"), None);
+    assert_eq!(stop_pick(&bare, "t", false), None);
     let mut axis = pushed.clone();
     axis["direction"] = json!("axis");
-    assert_eq!(stop_pick(&axis, "t"), None);
+    assert_eq!(stop_pick(&axis, "t", false), None);
     let mut normal = pushed.clone();
     normal["direction"] = json!("normal");
-    assert_eq!(stop_pick(&normal, "t"), Some(UP_TO));
+    assert_eq!(stop_pick(&normal, "t", false), Some(UP_TO));
     let mut extrude = pushed.clone();
     extrude["type"] = json!("extrude");
-    assert_eq!(stop_pick(&extrude, "t"), None);
+    assert_eq!(stop_pick(&extrude, "t", false), None);
+}
+
+#[test]
+fn t_arms_no_stop_face_on_a_round_face_being_resized() {
+    let shaft = json!({"type": "press-pull", "distance": -0.75, "mode": "auto",
+        "face": {"kind": "face", "by": "nearest", "point": [7.25, 3.5, 4.0], "body": "b3"}});
+    assert_eq!(stop_pick(&shaft, "t", true), None);
+    assert_eq!(stop_pick(&shaft, "t", false), Some(UP_TO));
 }
 
 #[test]

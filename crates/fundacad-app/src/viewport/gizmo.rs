@@ -224,6 +224,11 @@ pub fn kind(f: &Value) -> Option<Kind> {
     (!bound).then_some(kind)
 }
 
+/// A round face's Press/Pull has the radial arrow instead of the normal one.
+pub fn arrow_kind(f: &Value, round: bool) -> Option<Kind> {
+    kind(f).filter(|k| !round || *k != Kind::OffsetFace)
+}
+
 /// A linear pattern's arrow for another axis turns the pattern to it, one body length apart along it as it opens.
 pub fn linear_axis(f: &Value, k: usize, extent: Option<([f32; 3], [f32; 3])>) -> Value {
     let mut out = f.clone();
@@ -697,7 +702,7 @@ impl Viewport {
     fn gizmo_target(&mut self) -> Option<(Kind, Value, Vec3)> {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?.clone();
-        let kind = kind(&f)?;
+        let kind = arrow_kind(&f, self.round_push())?;
         if kind.along_normal() {
             let key = format!("{} {}", tool.feature, frame_key(kind, &f));
             let axis = f.get("axis").and_then(Value::as_str).unwrap_or("Z").to_string();

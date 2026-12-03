@@ -50,6 +50,9 @@ impl Viewport {
         if f.get("type").and_then(Value::as_str) != Some("press-pull") {
             return false;
         }
+        if self.round_push() {
+            return true;
+        }
         if let Some(next) = face.and_then(|p| with_face(f, p)) {
             if let Err(e) = self.edit(move |d| tools::replace(d, &id, next.clone()), cx) {
                 self.message = Some(e);
