@@ -137,6 +137,9 @@ impl Editor {
                 self.selected = vec![hit];
             }
         }
+        if let Some(pole) = at.and_then(|p| self.pole_at(p, tol)) {
+            self.pole = Some(pole);
+        }
         if self.selected.is_empty() {
             return vec![Entry::Exit];
         }

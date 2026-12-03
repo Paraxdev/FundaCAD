@@ -40,6 +40,34 @@ pub fn remap_pole_refs(
     });
 }
 
+/// The sorted pole indices of `id` that a constraint or dimension names.
+pub fn held_poles(cs: &[Value], id: &str, n: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = cs
+        .iter()
+        .flat_map(|c| REFS.iter().map(move |(e, p)| (c.get(e), c.get(p))))
+        .filter(|(e, _)| e.and_then(Value::as_str) == Some(id))
+        .filter_map(|(_, p)| pole_of_ref(p?.as_f64()?.round() as i64, n))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// What the viewport paints for one control point spline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoleMarks {
+    /// The control polygon, a closed curve's back on its first pole; only on a selected curve.
+    pub polygon: Option<Vec<DVec2>>,
+    /// Each pole shown and whether it is the picked one.
+    pub poles: Vec<(DVec2, bool)>,
+}
+
+fn seg_dist(p: DVec2, a: DVec2, b: DVec2) -> f64 {
+    let d = b - a;
+    let s = if d.length_squared() > 0.0 { ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+    p.distance(a + d * s)
+}
+
 /// The poles fitted to a fit point spline and whether it closes (first point on the last, four points or more).
 pub fn control_points(pts: &[DVec2]) -> Option<(Vec<DVec2>, bool)> {
     if pts.len() < 2 {
@@ -58,6 +86,71 @@ pub fn control_points(pts: &[DVec2]) -> Option<(Vec<DVec2>, bool)> {
 }
 
 impl Editor {
+    fn bspline_poles(&self, id: &str) -> Option<(Vec<DVec2>, bool)> {
+        match self.solved.entities.iter().find(|e| e.id() == id)? {
+            Entity::Bspline { poles, closed, .. } => {
+                Some((poles.iter().map(|q| DVec2::new(q.x, q.y)).collect(), *closed))
+            }
+            _ => None,
+        }
+    }
+
+    fn selected_bsplines(&self) -> Vec<(String, Vec<DVec2>, bool)> {
+        let ids = self.selected_bases();
+        ids.into_iter().filter_map(|id| self.bspline_poles(&id).map(|(ps, c)| (id, ps, c))).collect()
+    }
+
+    /// The pole of a selected control point spline nearest `p`, within `tol`.
+    pub fn pole_at(&self, p: DVec2, tol: f64) -> Option<(String, usize)> {
+        let near = self
+            .selected_bsplines()
+            .into_iter()
+            .flat_map(|(id, ps, _)| ps.into_iter().enumerate().map(move |(k, q)| (id.clone(), k, q.distance(p))));
+        let (id, k, d) = near.min_by(|a, b| a.2.total_cmp(&b.2))?;
+        (d <= tol).then_some((id, k))
+    }
+
+    /// The picked pole while its curve is selected and still has that many poles.
+    pub fn selected_pole(&self) -> Option<(String, usize)> {
+        let (id, k) = self.pole.clone()?;
+        let n = self.bspline_poles(&id)?.0.len();
+        (self.is_selected(&id) && k < n).then_some((id, k))
+    }
+
+    /// Whether `p` lies within `tol` of a leg of a selected curve's control polygon.
+    pub fn on_polygon(&self, p: DVec2, tol: f64) -> bool {
+        self.selected_bsplines().into_iter().any(|(_, mut ps, closed)| {
+            if closed && ps.len() > 2 {
+                ps.push(ps[0]);
+            }
+            ps.windows(2).any(|w| seg_dist(p, w[0], w[1]) <= tol)
+        })
+    }
+
+    /// A selected curve shows its polygon and every pole, any other only the poles a constraint holds.
+    pub fn pole_marks(&self) -> Vec<PoleMarks> {
+        let picked = self.selected_pole();
+        let mut out = Vec::new();
+        for e in &self.solved.entities {
+            let Entity::Bspline { id, .. } = e else { continue };
+            let Some((ps, closed)) = self.bspline_poles(id) else { continue };
+            if !self.is_selected(id) {
+                let held = held_poles(&self.constraints, id, ps.len());
+                if !held.is_empty() {
+                    out.push(PoleMarks { polygon: None, poles: held.iter().map(|&k| (ps[k], false)).collect() });
+                }
+                continue;
+            }
+            let poles = ps.iter().enumerate().map(|(k, q)| (*q, picked.as_ref() == Some(&(id.clone(), k)))).collect();
+            let mut ring = ps;
+            if closed && ring.len() > 2 {
+                ring.push(ring[0]);
+            }
+            out.push(PoleMarks { polygon: Some(ring), poles });
+        }
+        out
+    }
+
     /// Every selected fit point spline becomes a control point spline. An open one keeps its constraints, its end
     /// refs stay on the end poles; a closed one loses those on its points.
     pub fn edit_as_control_points(&mut self) -> Option<String> {

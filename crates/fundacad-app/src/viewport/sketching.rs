@@ -387,9 +387,14 @@ impl Viewport {
         }
         self.sketch_ui.typing = None;
         let e = self.sketch.as_mut().expect("checked above");
-        if e.tool == Tool::Select && e.drag_start(p, crate::sketch::snap::PIXEL_TOL / ppm) {
-            cx.notify();
-            return true;
+        let tol = crate::sketch::snap::PIXEL_TOL / ppm;
+        if e.tool == Tool::Select {
+            e.pole = e.pole_at(p, tol);
+            // A press on a shown control polygon keeps it shown, the first half of a double click that adds a pole.
+            if e.drag_start(p, tol) || e.on_polygon(p, tol) {
+                cx.notify();
+                return true;
+            }
         }
         let mods = window.modifiers();
         self.sketch_box_arm(position, p, &mods);
@@ -1347,6 +1352,22 @@ impl Viewport {
                 window.paint_path(p, color);
             }
         };
+        // A control polygon in the aid colour with a square on each pole, the picked one filled in the accent.
+        let poles_at = |ring: Option<&[DVec2]>, poles: &[(DVec2, bool)], plane: &Plane, window: &mut Window| {
+            if let Some(ring) = ring {
+                line(ring, plane, 1.0, rgb_a(AID, 0.8), true, window);
+            }
+            let square = size(px(7.), px(7.));
+            for (q, picked) in poles {
+                if let Some(c) = self.to_screen(plane.to_3d(*q).as_vec3()) {
+                    let b = Bounds::centered_at(c, square);
+                    if *picked {
+                        window.paint_quad(gpui::fill(b, rgb(ACCENT)));
+                    }
+                    window.paint_quad(outline(b, rgb_a(AID, 0.9), BorderStyle::default()));
+                }
+            }
+        };
         let fill = |pts: &[DVec2], plane: &Plane, color: Hsla, window: &mut Window| {
             let mut b = PathBuilder::fill();
             for (i, q) in pts.iter().enumerate() {
@@ -1505,18 +1526,13 @@ impl Viewport {
                 );
             }
         }
+        for m in e.pole_marks() {
+            poles_at(m.polygon.as_deref(), &m.poles, &plane, window);
+        }
         if let Some(pv) = e.preview() {
             if let Some(ring) = crate::sketch::draw::control_polygon(&pv) {
-                line(&ring, &plane, 1.0, rgb_a(AID, 0.8), true, window);
-                for q in &ring {
-                    if let Some(c) = self.to_screen(plane.to_3d(*q).as_vec3()) {
-                        window.paint_quad(outline(
-                            Bounds::centered_at(c, size(px(7.), px(7.))),
-                            rgb_a(AID, 0.9),
-                            BorderStyle::default(),
-                        ));
-                    }
-                }
+                let poles: Vec<_> = ring.iter().map(|q| (*q, false)).collect();
+                poles_at(Some(&ring), &poles, &plane, window);
             }
             if let Some(pts) = preview_points(pv, &e.params) {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);

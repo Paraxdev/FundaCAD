@@ -45,3 +45,5 @@ With nothing selected, Mirror starts on Objects. Click shapes, or inside a close
 ## Control point splines
 
 Right-click a spline and pick **Edit as Control Points** to shape it by control points instead of the points it passes through. The new curve stays within 0.2 % of the old one's size. An open spline keeps its ends and the constraints on them. A closed spline stays closed but loses the constraints on its points.
+
+Select a control point spline to see its control polygon and every control point. Press a control point to pick it, it fills in. A spline that is not selected shows only the control points a constraint or dimension holds.

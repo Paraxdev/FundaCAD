@@ -270,6 +270,8 @@ pub struct Editor {
     pub pattern: Option<pattern::Pending>,
     /// The on-canvas gizmo's pose while one of its handles is held.
     pub gizmo: Option<modify::Similarity>,
+    /// The picked control point, entity id and pole index; it counts only through `selected_pole`.
+    pub pole: Option<(String, usize)>,
 }
 
 pub type Feature = Map<String, Value>;
@@ -421,6 +423,7 @@ impl Editor {
             pattern: None,
             label_drag: None,
             gizmo: None,
+            pole: None,
         };
         e.resolve(false);
         Some(e)
@@ -441,6 +444,7 @@ impl Editor {
         if es != self.entities || cs != self.constraints || params != self.params {
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
+            self.pole = None;
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
