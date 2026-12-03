@@ -105,7 +105,19 @@ impl Sim {
         self.motion.step(&mut self.cam, self.now, false)
     }
 
+    /// Frames until the view rests, then Viewport::tick's rest reseat.
     pub fn settle(&mut self) -> usize {
-        (1..=2000).find(|_| !self.frame()).unwrap_or(2000)
+        let n = (1..=2000).find(|_| !self.frame()).unwrap_or(2000);
+        self.rest();
+        n
+    }
+
+    pub fn rest(&mut self) -> bool {
+        if !self.motion.rest_due() {
+            return false;
+        }
+        let depth = self.ctx(|c| c.centre_depth());
+        let ball = self.aabb().map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo).length() * 0.5));
+        self.motion.settle(&mut self.cam, depth, ball)
     }
 }

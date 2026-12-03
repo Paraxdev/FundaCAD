@@ -1,6 +1,6 @@
 //! FundaCAD 1's flushWheel and beginPinch: a zoom that starts a new channel over the model first moves the target
 //! along the view axis to the anchor's depth, the image unchanged, so the next orbit and zoom work about what the
-//! cursor was over rather than the old target.
+//! cursor was over rather than the old target. Its update reseats again whenever the view comes to rest.
 
 use glam::Vec3;
 
@@ -21,6 +21,30 @@ impl Motion {
         }
         let cam = &*cam;
         self.zoom(cam, anchor.point, log, |a| same(cam, a));
+        self.rest_due = true;
+    }
+
+    /// The view has come to rest after a gesture moved it, so the caller should `settle` it.
+    pub fn rest_due(&self) -> bool {
+        self.rest_due && !self.moving()
+    }
+
+    /// FundaCAD 1's reseatAndContain at rest: the target onto the surface at `centre_depth`, else back into the model's
+    /// `ball`, along the view axis so the image stays. True when the camera changed.
+    pub fn settle(&mut self, cam: &mut Camera, centre_depth: Option<f32>, ball: Option<(Vec3, f32)>) -> bool {
+        self.rest_due = false;
+        let mut to = cam.clone();
+        if !centre_depth.is_some_and(|d| to.reseat(d)) {
+            if let Some((centre, radius)) = ball {
+                to.contain(centre, radius);
+            }
+        }
+        if to == *cam {
+            return false;
+        }
+        *cam = to;
+        self.shown = Some(cam.clone());
+        true
     }
 
     /// Whether a zoom about `anchor` would start a new channel, the last one's anchor no longer `same`.

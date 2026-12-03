@@ -821,7 +821,12 @@ impl Viewport {
     fn tick(&mut self, reduce: bool) -> bool {
         let now = std::time::Instant::now();
         self.isolate_watch(reduce);
-        let moving = self.motion.step(&mut self.camera, now, reduce);
+        let mut moving = self.motion.step(&mut self.camera, now, reduce);
+        if self.nav.is_none() && self.motion.rest_due() {
+            let (depth, ball) = (self.centre_depth(), self.scene.bounds());
+            self.unsettled = false;
+            moving |= self.motion.settle(&mut self.camera, depth, ball);
+        }
         display::set_orbiting(self.orbiting());
         if self.flat_pending && !self.motion.moving() {
             self.flat_pending = false;

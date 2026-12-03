@@ -222,6 +222,8 @@ pub struct Motion {
     pan: Option<(Vec3, glam::Vec2, glam::Vec2)>,
     /// The pan is a two-finger scroll's, which its next scroll pulls on.
     scrolling: bool,
+    /// A wheel, orbit or pan moved the view since it last came to rest, FundaCAD 1's unsettled.
+    rest_due: bool,
     last: Option<Instant>,
     /// Frames drawn in the current motion and their intervals, for the frame time log.
     frames: Vec<f32>,
@@ -479,6 +481,7 @@ impl Motion {
         if reduce && self.flight.is_none() {
             if let Some(goal) = self.goal.take() {
                 *cam = goal;
+                self.rest_due = true;
                 self.springs = Default::default();
                 self.pivot = None;
                 self.pan = None;
@@ -495,6 +498,7 @@ impl Motion {
         }
         self.last = Some(now);
         let dt = dt.clamp(1e-4, MAX_DT) / slow();
+        self.rest_due |= self.flight.is_none();
         if let Some(f) = &mut self.flight {
             f.t += dt;
             let done = f.t >= f.dur;

@@ -158,3 +158,45 @@ fn a_wheel_out_from_inside_leaves_the_box() {
     sim.settle();
     assert!(!contains(BIG, sim.cam.eye()), "still in at {}", sim.cam.eye());
 }
+
+fn on_unit_face(p: Vec3) -> bool {
+    (p.y + 15.0).abs() < 1e-3 || (p.z - 20.0).abs() < 1e-3 || (p.x - 20.0).abs() < 1e-3
+}
+
+/// zoom.test.ts "re-seats the target at the anchor's depth".
+#[test]
+fn a_wheel_that_comes_to_rest_seats_the_target_on_the_surface_at_the_centre() {
+    let cam = Camera { target: Vec3::new(2.0, -1.0, 9.0), yaw: -1.2, pitch: 0.45, distance: 130.0 };
+    let mut sim = Sim::new(vec![UNIT_BOX], cam, SIZE);
+    let at = sim.pixel(Vec3::new(-5.0, -15.0, 5.0)).unwrap();
+    sim.wheel(at, 100.0);
+    while sim.frame() {}
+    assert!(sim.motion.rest_due());
+    assert!(!on_unit_face(sim.cam.target), "the wheel alone leaves the target off the surface: {}", sim.cam.target);
+    let before = sim.cam.clone();
+    assert!(sim.rest());
+    assert!(on_unit_face(sim.cam.target), "{}", sim.cam.target);
+    assert!(sim.cam.eye().abs_diff_eq(before.eye(), 1e-3), "the image moved");
+    assert_eq!((sim.cam.yaw, sim.cam.pitch), (before.yaw, before.pitch));
+    assert!(!sim.motion.rest_due() && !sim.rest(), "a second rest moves nothing");
+}
+
+/// DESIGN.md 1.5: an orbit about a far pivot that ends 0.08 mm from a face leaves near fitted to 50 mm, clipping the
+/// face, until the rest reseat brings the target onto it.
+#[test]
+fn an_orbit_that_rests_close_to_a_face_stops_clipping_it() {
+    let cam =
+        Camera { target: Vec3::new(3.0, 34.92, 9.0), yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, distance: 50.0 };
+    let mut sim = Sim::new(vec![UNIT_BOX], cam, SIZE);
+    let pivot = sim.cam.target;
+    for d in [6.0, -6.0] {
+        sim.motion.orbit_about(&sim.cam, pivot, Vec2::new(d, 0.0), SIZE.y);
+        while sim.frame() {}
+    }
+    let gap = -15.0 - sim.cam.eye().y;
+    assert!((gap - 0.08).abs() < 1e-3, "the eye is back 0.08 mm before the face: {}", sim.cam.eye());
+    assert!(sim.near() > gap, "near {} clips the face {gap} away", sim.near());
+    assert!(sim.rest());
+    assert!((sim.cam.target.y + 15.0).abs() < 1e-3 && (sim.cam.distance - gap).abs() < 1e-3, "{:?}", sim.cam);
+    assert!(sim.near() < gap, "near {} still clips the face {gap} away", sim.near());
+}
