@@ -172,6 +172,25 @@ fn taper_commits(moved: bool, start: &Value, now: Option<&Value>) -> bool {
     depth > 1e-3 && (moved || swung)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Release {
+    Finish,
+    Hold,
+    Stay,
+}
+
+/// As extrudeTool.ts onUp, a press on the depth arrow that never travelled accepts the depth, a travelled one holds
+/// it where it was let go (depthHeld), and the taper finishes once it moved.
+fn released(handle: Handle, moved: bool, start: &Value, now: Option<&Value>) -> Release {
+    match handle {
+        _ if !follow::follows(start) => Release::Stay,
+        Handle::Taper if kind(start) == Some(Kind::Extrude) && taper_commits(moved, start, now) => Release::Finish,
+        Handle::Taper => Release::Stay,
+        _ if moved => Release::Hold,
+        _ => Release::Finish,
+    }
+}
+
 /// A cube drag's scale feature: its id, factors and centre at the press, and the bodies' extent before any resize.
 struct Resize {
     id: String,
@@ -1214,13 +1233,12 @@ impl Viewport {
         if !stale && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
             self.move_released();
         }
-        // As extrudeTool.ts, letting go of the depth arrow accepts the depth, and of the taper once it moved.
-        let commits = drag.handle != Handle::Taper || {
-            let id = drag.start.get("id").and_then(Value::as_str);
-            taper_commits(drag.moved, &drag.start, self.doc().zip(id).and_then(|(d, id)| tools::feature(d, id)))
-        };
-        if !stale && kind(&drag.start) == Some(Kind::Extrude) && commits {
-            return self.finish(true, cx);
+        let id = drag.start.get("id").and_then(Value::as_str);
+        let now = self.doc().zip(id).and_then(|(d, id)| tools::feature(d, id));
+        match released(drag.handle, drag.moved, &drag.start, now) {
+            Release::Finish if !stale => return self.finish(true, cx),
+            Release::Hold if !stale => self.gizmo.held = true,
+            _ => {}
         }
         cx.notify();
     }

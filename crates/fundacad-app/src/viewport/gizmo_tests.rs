@@ -356,6 +356,23 @@ fn an_extrude_off_a_sketch_pushes_its_depth_and_leans_its_walls_as_fc1() {
 }
 
 #[test]
+fn letting_go_of_the_depth_arrow_finishes_a_press_and_holds_a_drag() {
+    let ext = json!({"id": "e1", "type": "extrude", "sketch": "s2", "distance": 7.5, "taper": 0.0});
+    let push = json!({"id": "p1", "type": "press-pull", "face": {"kind": "face", "by": "nearest", "point": [3.1, -2.4, 6.7]},
+        "distance": -4.25, "mode": "auto"});
+    let offset = json!({"id": "o1", "type": "offsetFace", "faces": [], "distance": 2.5});
+    let got: Vec<Release> = [&ext, &push, &offset]
+        .into_iter()
+        .flat_map(|f| [released(Handle::Push(2), false, f, Some(f)), released(Handle::Push(2), true, f, Some(f))])
+        .collect();
+    assert_eq!(got, [Release::Finish, Release::Hold, Release::Finish, Release::Hold, Release::Stay, Release::Stay]);
+    let swung = json!({"id": "e1", "type": "extrude", "sketch": "s2", "distance": 7.5, "taper": 3.5});
+    assert_eq!(released(Handle::Taper, false, &ext, Some(&swung)), Release::Finish);
+    assert_eq!(released(Handle::Taper, false, &ext, Some(&ext)), Release::Stay);
+    assert_eq!(released(Handle::Taper, true, &ext, Some(&ext)), Release::Finish);
+}
+
+#[test]
 fn letting_go_of_the_taper_finishes_only_after_a_drag_with_depth() {
     let start = json!({"distance": 10.0, "taper": 0.0});
     assert!(!taper_commits(false, &start, Some(&start)), "a click that never travelled");
