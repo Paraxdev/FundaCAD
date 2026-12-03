@@ -1,20 +1,24 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, size, AppContext as _, Bounds, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext,
+};
 use serde_json::json;
 
 use super::{all_bodies, centre_of};
 use crate::engine::Opened;
 use crate::selection::Pick;
 use crate::viewport::display::{OverlayKind, Overlays};
-use crate::viewport::gizmo::Kind;
+use crate::viewport::gizmo::{Handle, Kind};
 use crate::viewport::inspecting::Card;
 use crate::viewport::scene::tests::block;
 use crate::viewport::scene::Body;
 use crate::viewport::visible::shown;
-use crate::viewport::{ToolRun, Viewport};
+use crate::viewport::{GizmoGrab, ToolRun, Viewport};
 
 fn named(id: &str, min: Vec3, max: Vec3) -> Arc<Body> {
     Arc::new(Body { id: id.into(), ..block(min, max, "ex1") })
@@ -254,4 +258,57 @@ fn marking_ambient_flips_only_a_running_tool() {
             assert!(!v.running().unwrap().ambient);
         })
     });
+}
+
+/// A pixel on the X arrow of the gizmo on the selection, found the way a press finds it.
+fn on_arrow(v: &mut Viewport) -> Point<Pixels> {
+    let (kind, f, at) = v.shown_gizmo().unwrap();
+    let shapes = v.gizmo_shapes(kind, &f, at).unwrap();
+    let arrow = &shapes.iter().find(|(h, _)| *h == Handle::Arrow(0)).unwrap().1;
+    arrow
+        .iter()
+        .map(|p| point(px(p.x), px(p.y)))
+        .find(|p| v.gizmo_hit(kind, &shapes, at, *p) == Some(Handle::Arrow(0)))
+        .unwrap()
+}
+
+#[test]
+fn a_press_on_a_handle_of_the_selection_asks_once_for_a_move_and_keeps_the_selection() {
+    let mut app = TestAppContext::single();
+    let (cx, v) = viewport(&mut app);
+    let grabs: Rc<RefCell<Vec<(Point<Pixels>, bool)>>> = Rc::default();
+    let seen = grabs.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&v, move |_, g: &GizmoGrab, _| seen.borrow_mut().push((g.at, g.mods.shift))).detach();
+    });
+    let shift = Modifiers { shift: true, ..Default::default() };
+    let at = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+            v.set_selection(vec![body("b2"), body("b1")], cx);
+            let at = on_arrow(v);
+            assert!(v.gizmo_press(at, &shift, cx));
+            assert_eq!(v.picking.selection.picks, vec![body("b2"), body("b1")]);
+            assert!(!v.gizmo_dragging());
+            assert!(!v.gizmo_press(point(at.x + px(200.), at.y - px(150.)), &shift, cx));
+            at
+        })
+    });
+    assert_eq!(*grabs.borrow(), vec![(at, true)]);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.set_selection(vec![face("b1")], cx);
+            assert!(!v.gizmo_press(at, &shift, cx));
+            v.set_selection(vec![body("b2"), body("b1")], cx);
+            v.display.overlays.set(OverlayKind::Handles, false);
+            assert!(!v.gizmo_press(at, &shift, cx));
+            v.display.overlays.set(OverlayKind::Handles, true);
+            v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
+            assert!(!v.gizmo_press(at, &shift, cx));
+            assert!(!v.grab_gizmo(&GizmoGrab { at, mods: shift }, cx));
+            v.tool = None;
+            assert!(!v.grab_gizmo(&GizmoGrab { at, mods: shift }, cx));
+        })
+    });
+    assert_eq!(grabs.borrow().len(), 1);
 }

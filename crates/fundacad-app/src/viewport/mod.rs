@@ -129,6 +129,7 @@ pub use radial_drag::RoundSize;
 pub fn trace_boot_fallback() -> bool {
     trace::avail::take_boot_fallback()
 }
+pub use ambient::GizmoGrab;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use blend::EdgeReadout;
 pub use gesture::CanvasGesture;

@@ -822,7 +822,7 @@ impl Viewport {
         push_scale((!self.scene.bodies.is_empty()).then_some(self.radius * 2.0), world_per_px)
     }
 
-    fn gizmo_shapes(&self, kind: Kind, f: &Value, at: Vec3) -> Option<Vec<(Handle, Vec<Vec2>)>> {
+    pub(super) fn gizmo_shapes(&self, kind: Kind, f: &Value, at: Vec3) -> Option<Vec<(Handle, Vec<Vec2>)>> {
         let wpp = self.world_per_px(at)?;
         let screen = |w: &Vec3| self.to_screen(*w).map(|p| Vec2::new(p.x.as_f32(), p.y.as_f32()));
         let lines = match kind.along_normal() {
@@ -934,6 +934,9 @@ impl Viewport {
         if self.blend_handle_press(position, cx) {
             return true;
         }
+        if self.tool.is_none() {
+            return self.ambient_press(position, mods, cx);
+        }
         let Some((kind, mut f, at)) = self.gizmo_target() else { return false };
         // As extrudeTool.ts, a modified press goes past the arrow and taper, so Ctrl-click on an area regathers it.
         if kind == Kind::Extrude && (mods.control || mods.platform || mods.shift) {
@@ -1009,7 +1012,7 @@ impl Viewport {
         true
     }
 
-    fn gizmo_hit(
+    pub(super) fn gizmo_hit(
         &self,
         kind: Kind,
         shapes: &[(Handle, Vec<Vec2>)],

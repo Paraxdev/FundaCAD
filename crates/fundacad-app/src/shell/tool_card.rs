@@ -20,7 +20,7 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, text};
-use crate::viewport::Viewport;
+use crate::viewport::{GizmoGrab, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -46,6 +46,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         if v.update(cx, |v, cx| tool_key(v, key, cx)) {
             cx.stop_propagation();
         }
+    })
+    .detach();
+    cx.subscribe(viewport, |v, grab: &GizmoGrab, cx| {
+        start_from_gizmo(&v, cx);
+        v.update(cx, |v, cx| v.grab_gizmo(grab, cx));
     })
     .detach();
     let v = viewport.clone();
@@ -114,7 +119,6 @@ pub(crate) fn start_at_once(viewport: &Entity<Viewport>, tool: &'static tools::T
 }
 
 /// Move begun by a press on the selection gizmo: the bodies stay selected and the run is ambient.
-#[allow(dead_code)]
 pub(crate) fn start_from_gizmo(viewport: &Entity<Viewport>, cx: &mut App) {
     let Some(tool) = tools::tool("move").filter(|_| viewport.read(cx).running().is_none()) else { return };
     begin(viewport, tool, false, true, cx);

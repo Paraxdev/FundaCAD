@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glam::Vec3;
+use gpui::{Context, EventEmitter, Modifiers, Pixels, Point};
 use serde_json::{json, Value};
 
 use super::display::OverlayKind;
@@ -17,6 +18,14 @@ use crate::tools;
 #[cfg(test)]
 #[path = "ambient_tests.rs"]
 mod tests;
+
+/// A press on a handle of the gizmo on the selection, for the shell to start Move and press again on its run.
+pub struct GizmoGrab {
+    pub at: Point<Pixels>,
+    pub mods: Modifiers,
+}
+
+impl EventEmitter<GizmoGrab> for Viewport {}
 
 /// The pivot of the last selection and scene it was taken for, so a paint over 1000 bodies only compares two counters.
 #[derive(Default)]
@@ -81,5 +90,21 @@ impl Viewport {
 
     pub fn ambient_shown(&mut self) -> bool {
         self.ambient_target().is_some()
+    }
+
+    /// A press on a handle consumes the click so the selection stays; anything else falls through to picking.
+    pub(super) fn ambient_press(&mut self, position: Point<Pixels>, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
+        let Some((kind, f, at)) = self.ambient_target() else { return false };
+        let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };
+        if self.gizmo_hit(kind, &shapes, at, position).is_none() {
+            return false;
+        }
+        cx.emit(GizmoGrab { at: position, mods: *mods });
+        true
+    }
+
+    /// The press of a `GizmoGrab` again, once the shell started Move on it, so the drag begins on the same handle.
+    pub fn grab_gizmo(&mut self, grab: &GizmoGrab, cx: &mut Context<Self>) -> bool {
+        self.tool.is_some() && self.gizmo_press(grab.at, &grab.mods, cx)
     }
 }
