@@ -24,7 +24,7 @@ on:
 permissions:
   contents: read
 
-# Note: rust-geom runs on one self-hosted runner, so without this every dev merge queued its own full run. Main never
+# Note: rust-geom takes about 45 minutes a run, so without this every dev merge queued its own full run. Main never
 # cancels, a cut off publish leaves the release half updated.
 concurrency:
   group: build-${{ github.ref }}
