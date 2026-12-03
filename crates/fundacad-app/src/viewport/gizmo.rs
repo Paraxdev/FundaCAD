@@ -110,6 +110,8 @@ impl Handle {
 #[derive(Default)]
 pub struct Gizmo {
     key: String,
+    /// The tool feature and document change count `key` was last checked at, so a paint skips formatting it.
+    keyed: Option<(String, u64)>,
     pivot: Vec3,
     hover: Option<Handle>,
     /// The handle last dragged, lit until another is, as FundaCAD 1 keeps it for the next typed value.
@@ -721,6 +723,7 @@ impl Viewport {
                     let reach = (kind == Kind::Extrude).then(|| self.doc().and_then(|d| extrude_reach(d, &f, pivot)));
                     self.gizmo.reach = reach.flatten().unwrap_or(0.0);
                     self.gizmo.key = key;
+                    self.gizmo.keyed = None;
                     self.gizmo.lever_axis = None;
                     self.gizmo.follow_from = None;
                     self.gizmo.push_rings.clear();
@@ -737,18 +740,22 @@ impl Viewport {
             let at = arrow_at(kind, &f, self.gizmo.pivot, self.gizmo.normal, self.gizmo.lever)?;
             return Some((kind, f, at));
         }
-        let key = format!(
-            "{} {} {}",
-            tool.feature,
-            f.get("bodies").unwrap_or(&Value::Null),
-            f.get("features").unwrap_or(&Value::Null)
-        );
-        if key != self.gizmo.key && self.gizmo.drag.is_none() {
-            let shown = self.shown_bodies();
-            let (lo, hi) = tools::sources_extent(&f, &shown)?;
-            let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
-            self.gizmo.pivot = pivot_of(kind, &f, centre);
-            self.gizmo.key = key;
+        let now = (tool.feature.clone(), self.changes());
+        if self.gizmo.drag.is_none() && self.gizmo.keyed.as_ref() != Some(&now) {
+            let key = format!(
+                "{} {} {}",
+                tool.feature,
+                f.get("bodies").unwrap_or(&Value::Null),
+                f.get("features").unwrap_or(&Value::Null)
+            );
+            if key != self.gizmo.key {
+                let shown = self.shown_bodies();
+                let (lo, hi) = tools::sources_extent(&f, &shown)?;
+                let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+                self.gizmo.pivot = pivot_of(kind, &f, centre);
+                self.gizmo.key = key;
+            }
+            self.gizmo.keyed = Some(now);
         }
         let at = anchor(kind, &f, self.gizmo.pivot);
         Some((kind, f, at))

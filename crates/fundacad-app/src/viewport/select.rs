@@ -69,15 +69,13 @@ impl Picking {
     /// The faces and bodies of `picks` by scene index, for the renderer's tint.
     pub fn tinted<'a>(picks: impl Iterator<Item = &'a Pick>, scene: &Scene) -> Vec<Selected> {
         let mut out: Vec<Selected> = Vec::new();
+        let mut slots: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
         for p in picks {
             let Some(i) = p.body().and_then(|b| scene.body_index(b)) else { continue };
-            let slot = match out.iter().position(|(b, _)| *b == i) {
-                Some(at) => at,
-                None => {
-                    out.push((i, Some(Vec::new())));
-                    out.len() - 1
-                }
-            };
+            let slot = *slots.entry(i).or_insert_with(|| {
+                out.push((i, Some(Vec::new())));
+                out.len() - 1
+            });
             match (p, &mut out[slot].1) {
                 (Pick::Body { .. }, faces) => *faces = None,
                 (Pick::Face { face, .. }, Some(faces)) => faces.push(*face),

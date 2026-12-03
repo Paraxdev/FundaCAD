@@ -65,6 +65,9 @@ pub mod scene;
 #[cfg(test)]
 #[path = "scene_closed_tests.rs"]
 mod scene_closed_tests;
+#[cfg(test)]
+#[path = "scene_index_tests.rs"]
+mod scene_index_tests;
 mod screw;
 mod select;
 mod session;
@@ -89,6 +92,9 @@ pub mod studio_look;
 mod sweep_outline;
 mod thickness;
 pub mod thumbnail;
+#[cfg(test)]
+#[path = "tinted_tests.rs"]
+mod tinted_tests;
 pub mod trace;
 mod undo;
 mod view_override;

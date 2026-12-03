@@ -256,28 +256,7 @@ impl Shell {
     /// The items browser's bodies, sketches and planes as the view's selection.
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
-        let ty = |id: &str| {
-            doc.get("features")
-                .and_then(|f| f.as_array())
-                .and_then(|fs| fs.iter().find(|f| f.get("id").and_then(|v| v.as_str()) == Some(id)))
-                .and_then(|f| f.get("type").and_then(|t| t.as_str()).map(str::to_string))
-        };
-        let picks: Vec<Pick> = self
-            .items
-            .selection
-            .keys
-            .iter()
-            .filter_map(|k| {
-                let (prefix, id) = k.split_once(':')?;
-                match (prefix, ty(id).as_deref()) {
-                    ("b", _) => Some(Pick::Body { body: id.into() }),
-                    ("o", _) => Some(Pick::Plane { id: id.into() }),
-                    (_, Some("datumPlane")) => Some(Pick::Plane { id: id.into() }),
-                    (_, Some("sketch")) => Some(Pick::Sketch { feature: id.into() }),
-                    _ => None,
-                }
-            })
-            .collect();
+        let picks = item_picks(doc, &self.items.selection.keys);
         self.viewport.update(cx, |v, cx| {
             if v.running().is_none() {
                 v.set_selection(picks, cx);
@@ -423,4 +402,28 @@ impl Shell {
             .child(foot);
         Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
+}
+
+/// `b:` and `o:` keys map by prefix alone, the rest look their feature's type up.
+pub(super) fn item_picks(doc: &fundacad_client::Doc, keys: &[String]) -> Vec<Pick> {
+    let ty = |id: &str| {
+        doc.get("features")
+            .and_then(|f| f.as_array())
+            .and_then(|fs| fs.iter().find(|f| f.get("id").and_then(|v| v.as_str()) == Some(id)))
+            .and_then(|f| f.get("type").and_then(|t| t.as_str()).map(str::to_string))
+    };
+    keys.iter()
+        .filter_map(|k| {
+            let (prefix, id) = k.split_once(':')?;
+            match prefix {
+                "b" => Some(Pick::Body { body: id.into() }),
+                "o" => Some(Pick::Plane { id: id.into() }),
+                _ => match ty(id).as_deref() {
+                    Some("datumPlane") => Some(Pick::Plane { id: id.into() }),
+                    Some("sketch") => Some(Pick::Sketch { feature: id.into() }),
+                    _ => None,
+                },
+            }
+        })
+        .collect()
 }

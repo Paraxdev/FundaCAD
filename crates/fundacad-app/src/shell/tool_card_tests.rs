@@ -1,6 +1,6 @@
 use gpui::KeyContext;
 
-use super::{plane_picks, typed_elsewhere};
+use super::{item_picks, plane_picks, typed_elsewhere};
 use crate::selection::{Pick, Selection};
 
 #[test]
@@ -19,4 +19,29 @@ fn a_plane_tool_leaves_a_curved_selected_face_out_and_asks_for_a_pick() {
     assert_eq!(plane_picks("offset-plane", &sel, flat).picks, vec![face(1), Pick::Plane { id: "XY".into() }]);
     assert_eq!(plane_picks("datum-plane", &sel, flat).picks.len(), 2);
     assert_eq!(plane_picks("extrude", &sel, flat), sel);
+}
+
+#[test]
+fn items_keys_map_to_bodies_planes_and_sketches() {
+    let doc = serde_json::json!({ "features": [
+        {"id": "s3", "type": "sketch"},
+        {"id": "d2", "type": "datumPlane"},
+        {"id": "e5", "type": "extrude"},
+    ]})
+    .as_object()
+    .cloned()
+    .unwrap();
+    let keys: Vec<String> =
+        ["b:b9", "o:YZ", "f:s3", "f:d2", "f:e5", "f:gone", "b9", "b:s3"].iter().map(|k| k.to_string()).collect();
+    assert_eq!(
+        item_picks(&doc, &keys),
+        vec![
+            Pick::Body { body: "b9".into() },
+            Pick::Plane { id: "YZ".into() },
+            Pick::Sketch { feature: "s3".into() },
+            Pick::Plane { id: "d2".into() },
+            Pick::Body { body: "s3".into() },
+        ]
+    );
+    assert_eq!(item_picks(&doc, &[]), vec![]);
 }

@@ -70,6 +70,7 @@ pub struct Scene {
     pub bodies: Vec<SceneBody>,
     /// Bumped on every change, so the renderer knows to sync.
     pub revision: u64,
+    ids: HashMap<String, usize>,
 }
 
 impl Scene {
@@ -82,11 +83,15 @@ impl Scene {
                 kept.and_then(Option::take).unwrap_or_else(|| SceneBody::new(b.clone()))
             })
             .collect();
+        self.ids.clear();
+        for (i, b) in self.bodies.iter().enumerate() {
+            self.ids.entry(b.source.id.clone()).or_insert(i);
+        }
         self.revision += 1;
     }
 
     pub fn body_index(&self, id: &str) -> Option<usize> {
-        self.bodies.iter().position(|b| b.source.id == id)
+        self.ids.get(id).copied()
     }
 
     pub fn triangles(&self) -> usize {
