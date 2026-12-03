@@ -18,7 +18,7 @@ The handles:
 
 To type an exact value, click an arrow, a ring or a cube first, then type it in Move, Angle or Scale in the box.
 
-Esc or a click on empty space clears the selection and the gizmo with it, nothing is moved.
+Esc or a click on empty space clears the selection and the gizmo with it. After a drag, a click anywhere applies the drags first, and Esc drops them and keeps the selection.
 
 The gizmo on a selection hides while Handles is off in the view options or in Clean view. Press M to move anyway.
 

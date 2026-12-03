@@ -44,6 +44,10 @@ pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -
     ok && !(ambient && still && !companion)
 }
 
+pub(super) fn click_settles(run: Option<&ToolRun>) -> bool {
+    run.is_some_and(|r| r.ambient)
+}
+
 impl Viewport {
     pub fn running(&self) -> Option<&ToolRun> {
         self.tool.as_ref()

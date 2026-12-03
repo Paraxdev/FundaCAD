@@ -221,6 +221,10 @@ impl Viewport {
             return self.inspect_click(face, hit, cx);
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());
+        // As FC1 toolBusy, a click away from a Move the selection gizmo started commits it, then selects as usual.
+        if super::session::click_settles(self.running()) {
+            self.finish(true, cx);
+        }
         if let Some(arm) = self.arm() {
             let body = face.as_ref().or(edge.as_ref()).and_then(|p| p.body()).map(|b| Pick::Body { body: b.into() });
             if (mods.shift || mods.ctrl) && self.mirror_keeps(arm) {
