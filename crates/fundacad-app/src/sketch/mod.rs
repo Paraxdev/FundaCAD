@@ -28,6 +28,7 @@ pub mod picks;
 pub mod place;
 pub mod plane;
 pub mod point_entry;
+pub mod poles;
 pub mod project;
 pub mod regions;
 pub mod relations;

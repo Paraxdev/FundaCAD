@@ -76,20 +76,18 @@ impl Bspline {
 
     /// de Boor evaluation, `x` clamped to the range. Only for a valid curve.
     pub fn point(&self, x: f64) -> V {
-        let (t, poles, p) = self.flat();
-        let m = span(&t, p, poles.len(), x);
-        let mut d: Vec<V> = poles[m - p..=m].to_vec();
-        for r in 1..=p {
-            for j in (r..=p).rev() {
-                let (lo, hi) = (t[j + m - p], t[j + 1 + m - r]);
-                let a = if hi > lo { (x - lo) / (hi - lo) } else { 0.0 };
-                let (s, e) = (d[j - 1], d[j]);
-                d[j] = v((1.0 - a) * s.x + a * e.x, (1.0 - a) * s.y + a * e.y);
-            }
-        }
-        d[p]
+        self.eval().point(x)
     }
 
+    fn eval(&self) -> Eval {
+        let (t, poles, p) = self.flat();
+        Eval { t, poles, p }
+    }
+
+    /// Sampled, then refined by golden section between the samples either side of the best one.
+    pub fn nearest_param(&self, q: V) -> f64 {
+        nearest(&self.eval(), self.range(), self.knots().len(), q)
+    }
     /// At least `segs_per_span` samples per knot span and per polygon leg; a closed curve repeats its first point.
     /// An invalid curve is its poles.
     pub fn polyline(&self, segs_per_span: usize) -> Vec<V> {
@@ -109,6 +107,218 @@ impl Bspline {
         out.push(if self.closed { out[0] } else { self.point(u[u.len() - 1]) });
         out
     }
+}
+
+struct Eval {
+    t: Vec<f64>,
+    poles: Vec<V>,
+    p: usize,
+}
+
+impl Eval {
+    fn point(&self, x: f64) -> V {
+        let (t, p) = (&self.t, self.p);
+        let m = span(t, p, self.poles.len(), x);
+        let mut d: Vec<V> = self.poles[m - p..=m].to_vec();
+        for r in 1..=p {
+            for j in (r..=p).rev() {
+                let (lo, hi) = (t[j + m - p], t[j + 1 + m - r]);
+                let a = if hi > lo { (x - lo) / (hi - lo) } else { 0.0 };
+                let (s, e) = (d[j - 1], d[j]);
+                d[j] = v((1.0 - a) * s.x + a * e.x, (1.0 - a) * s.y + a * e.y);
+            }
+        }
+        d[p]
+    }
+
+    /// The p + 1 basis values that are not zero at `x`, for the wrapped poles m - p ..= m (The NURBS Book A2.2).
+    fn basis(&self, x: f64) -> (usize, Vec<f64>) {
+        let (t, p) = (&self.t, self.p);
+        let n = self.poles.len();
+        let x = x.clamp(t[p], t[n]);
+        let m = span(t, p, n, x);
+        let (mut out, mut left, mut right) = (vec![0.0; p + 1], vec![0.0; p + 1], vec![0.0; p + 1]);
+        out[0] = 1.0;
+        for j in 1..=p {
+            left[j] = x - t[m + 1 - j];
+            right[j] = t[m + j] - x;
+            let mut saved = 0.0;
+            for r in 0..j {
+                let den = right[r + 1] + left[j - r];
+                let tmp = if den != 0.0 { out[r] / den } else { 0.0 };
+                out[r] = saved + right[r + 1] * tmp;
+                saved = left[j - r] * tmp;
+            }
+            out[j] = saved;
+        }
+        (m, out)
+    }
+}
+
+fn nearest(e: &Eval, (a, b): (f64, f64), knot_count: usize, q: V) -> f64 {
+    let n = 64.max(knot_count.saturating_sub(1) * 24);
+    let d2 = |x: f64| {
+        let c = e.point(x);
+        (c.x - q.x).powi(2) + (c.y - q.y).powi(2)
+    };
+    let (mut best, mut best_d) = (a, f64::INFINITY);
+    for i in 0..=n {
+        let x = a + (b - a) * i as f64 / n as f64;
+        let d = d2(x);
+        if d < best_d {
+            (best, best_d) = (x, d);
+        }
+    }
+    let step = (b - a) / n as f64;
+    let (mut lo, mut hi) = ((best - step).max(a), (best + step).min(b));
+    let g = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..60 {
+        let (x1, x2) = (hi - g * (hi - lo), lo + g * (hi - lo));
+        if d2(x1) < d2(x2) {
+            hi = x2;
+        } else {
+            lo = x1;
+        }
+    }
+    (lo + hi) / 2.0
+}
+
+/// Gaussian elimination with partial pivoting, two right hand sides; None when singular.
+fn solve_linear(mut a: Vec<Vec<f64>>, mut b: Vec<[f64; 2]>) -> Option<Vec<[f64; 2]>> {
+    let n = a.len();
+    for c in 0..n {
+        let piv = (c..n).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))?;
+        if a[piv][c].abs() < 1e-14 {
+            return None;
+        }
+        a.swap(c, piv);
+        b.swap(c, piv);
+        for r in c + 1..n {
+            let f = a[r][c] / a[c][c];
+            if f == 0.0 {
+                continue;
+            }
+            for k in c..n {
+                a[r][k] -= f * a[c][k];
+            }
+            for k in 0..2 {
+                b[r][k] -= f * b[c][k];
+            }
+        }
+    }
+    let mut x = vec![[0.0; 2]; n];
+    for r in (0..n).rev() {
+        for k in 0..2 {
+            let s: f64 = (r + 1..n).fold(b[r][k], |s, c| s - a[r][c] * x[c][k]);
+            x[r][k] = s / a[r][r];
+        }
+    }
+    Some(x)
+}
+
+/// Least squares poles on uniform knots for ordered samples (a closed curve's do not repeat the first point). An
+/// open fit keeps both ends exactly, the rest is close, not exact.
+pub fn fit(samples: &[V], n_poles: usize, closed: bool, degree: usize) -> Option<Bspline> {
+    if samples.len() < 2 || n_poles < if closed { 3 } else { 2 } {
+        return None;
+    }
+    let ring: Vec<V> = if closed { samples.iter().chain(&samples[..1]).copied().collect() } else { samples.to_vec() };
+    let mut cum = vec![0.0];
+    for w in ring.windows(2) {
+        cum.push(cum[cum.len() - 1] + (w[1].x - w[0].x).hypot(w[1].y - w[0].y));
+    }
+    let len = cum[cum.len() - 1];
+    if !(len > 0.0) {
+        return None;
+    }
+    let mut shape = Bspline { poles: vec![v(0.0, 0.0); n_poles], degree: Some(degree as f64), closed, knots: None };
+    let (a, b) = shape.range();
+    let mut params: Vec<f64> = cum[..samples.len()].iter().map(|c| a + (b - a) * c / len).collect();
+    let last = samples.len() - 1;
+    let known: Vec<(usize, V)> = if closed { vec![] } else { vec![(0, samples[0]), (n_poles - 1, samples[last])] };
+    let free: Vec<usize> = (0..n_poles).filter(|j| known.iter().all(|k| k.0 != *j)).collect();
+    let mut slot = vec![usize::MAX; n_poles];
+    for (r, &j) in free.iter().enumerate() {
+        slot[j] = r;
+    }
+    let mut out = None;
+    // Chord length is only a first guess, a few rounds of parameter correction follow.
+    for _ in 0..5 {
+        let e = shape.eval();
+        let mut m = vec![vec![0.0; free.len()]; free.len()];
+        let mut rhs = vec![[0.0; 2]; free.len()];
+        for (s, &x) in params.iter().enumerate() {
+            let (span_at, row) = e.basis(x);
+            let poles: Vec<(usize, f64)> =
+                row.iter().enumerate().map(|(i, &w)| ((span_at - shape.degree() + i) % n_poles, w)).collect();
+            let (mut rx, mut ry) = (samples[s].x, samples[s].y);
+            for &(j, w) in &poles {
+                if let Some((_, q)) = known.iter().find(|k| k.0 == j) {
+                    rx -= w * q.x;
+                    ry -= w * q.y;
+                }
+            }
+            for &(j, wj) in &poles {
+                let r = slot[j];
+                if r == usize::MAX {
+                    continue;
+                }
+                for &(l, wl) in &poles {
+                    if slot[l] != usize::MAX {
+                        m[r][slot[l]] += wj * wl;
+                    }
+                }
+                rhs[r][0] += wj * rx;
+                rhs[r][1] += wj * ry;
+            }
+        }
+        let Some(x) = solve_linear(m, rhs) else { return out };
+        shape.poles = (0..n_poles)
+            .map(|j| match known.iter().find(|k| k.0 == j) {
+                Some(&(_, q)) => q,
+                None => v(x[slot[j]][0], x[slot[j]][1]),
+            })
+            .collect();
+        let e = shape.eval();
+        let knot_count = shape.knots().len();
+        for (s, x) in params.iter_mut().enumerate() {
+            if closed || (s > 0 && s < last) {
+                *x = nearest(&e, (a, b), knot_count, samples[s]);
+            }
+        }
+        out = Some(shape.clone());
+    }
+    out
+}
+
+/// Cubic fits with more and more poles until the worst sample is within 0.2 % of the samples' bounding diagonal,
+/// FundaCAD 1's splineToBspline; the last fit tried when none gets there.
+pub fn fit_within(samples: &[V], closed: bool, fit_points: usize) -> Option<Bspline> {
+    let (lo, hi) = samples
+        .iter()
+        .fold((v(f64::INFINITY, f64::INFINITY), v(f64::NEG_INFINITY, f64::NEG_INFINITY)), |(lo, hi), q| {
+            (v(lo.x.min(q.x), lo.y.min(q.y)), v(hi.x.max(q.x), hi.y.max(q.y)))
+        });
+    let size = (hi.x - lo.x).hypot(hi.y - lo.y);
+    let size = if size > 0.0 { size } else { 1.0 };
+    let mut out = None;
+    let mut n = 4.max(fit_points + 1);
+    while n <= 60.min(4 * fit_points + 4) {
+        if let Some(f) = fit(samples, n, closed, DEFAULT_DEGREE) {
+            let e = f.eval();
+            let (range, knot_count) = (f.range(), f.knots().len());
+            let worst = samples.iter().fold(0.0f64, |w, &q| {
+                let on = e.point(nearest(&e, range, knot_count, q));
+                w.max((on.x - q.x).hypot(on.y - q.y))
+            });
+            out = Some(f);
+            if worst <= size * 0.002 {
+                break;
+            }
+        }
+        n += 1.max((n as f64 / 4.0).round() as usize);
+    }
+    out
 }
 
 fn span(t: &[f64], p: usize, n_poles: usize, x: f64) -> usize {

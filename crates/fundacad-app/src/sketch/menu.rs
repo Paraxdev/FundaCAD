@@ -14,6 +14,7 @@ pub enum Entry {
     /// Nothing under the cursor or selected, so a near miss followed by an idle Esc cannot close the sketch unwarned.
     Exit,
     BreakLink(usize),
+    EditAsControlPoints,
     CloseCurve {
         enabled: bool,
     },
@@ -51,6 +52,7 @@ impl Entry {
         match self {
             Entry::Exit => t("rail.exitSketching"),
             Entry::BreakLink(n) => tr!("sketch.menu.breakLink", n = *n),
+            Entry::EditAsControlPoints => t("sketch.menu.editAsControlPoints"),
             Entry::CloseCurve { .. } => t("sketch.menu.closeCurve"),
             Entry::OpenCurve => t("sketch.menu.openCurve"),
             Entry::Rule(kind) => t(super::rules::label(kind)),
@@ -144,6 +146,9 @@ impl Editor {
         if linked > 0 {
             out.push(Entry::BreakLink(linked));
         }
+        if ids.iter().any(|id| matches!(self.solved_entity_of(id), Some(Entity::Spline { .. }))) {
+            out.push(Entry::EditAsControlPoints);
+        }
         let bsplines: Vec<(usize, bool)> = ids
             .iter()
             .filter_map(|id| match self.solved_entity_of(id) {
@@ -225,6 +230,7 @@ impl Editor {
         let sel = self.single();
         match entry {
             Entry::BreakLink(_) => self.break_link(),
+            Entry::EditAsControlPoints => self.edit_as_control_points(),
             Entry::CloseCurve { .. } | Entry::OpenCurve => {
                 let ids = self.selected_bases();
                 let closed = matches!(entry, Entry::CloseCurve { .. });

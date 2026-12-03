@@ -15,6 +15,8 @@ pub use freedom::{shape_freedom, Freedom};
 pub use model::{constraints_from_core, resolve_entities, write_back, Constraint, Curve, Entity};
 
 #[cfg(test)]
+mod bspline_fit_tests;
+#[cfg(test)]
 mod bspline_tests;
 #[cfg(test)]
 mod solver_tests;

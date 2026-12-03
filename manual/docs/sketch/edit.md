@@ -41,3 +41,7 @@ With nothing selected, Mirror starts on Objects. Click shapes, or inside a close
 1. Shift or Ctrl click always adds to Objects.
 2. Click a list, or press Tab, to choose which one your clicks fill.
 3. Esc cancels and gives back the selection you had.
+
+## Control point splines
+
+Right-click a spline and pick **Edit as Control Points** to shape it by control points instead of the points it passes through. The new curve stays within 0.2 % of the old one's size. An open spline keeps its ends and the constraints on them. A closed spline stays closed but loses the constraints on its points.
