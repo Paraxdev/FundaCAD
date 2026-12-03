@@ -8,7 +8,6 @@ use super::Spring;
 
 /// channels.ts EPS_LOG.
 const EPS_LOG: f32 = 1e-7;
-const MAX_DISTANCE: f32 = 1e5;
 
 #[cfg(test)]
 #[path = "zoom_tests.rs"]
@@ -67,7 +66,7 @@ impl Channel {
 }
 
 /// How much of the log zoom `log` about `anchor` the limits let through, as FundaCAD 1's limitedLog: the least
-/// distance, and in perspective the least depth of an anchor ahead of the eye.
+/// distance, in perspective the least depth of an anchor ahead of the eye, and the content's greatest distance.
 pub fn allowed(cam: &Camera, anchor: Vec3, log: f32) -> f32 {
     let least = super::super::clip::min_distance();
     let mut low = (least / cam.distance).ln();
@@ -77,7 +76,7 @@ pub fn allowed(cam: &Camera, anchor: Vec3, log: f32) -> f32 {
             low = low.max((least / depth).ln());
         }
     }
-    let high = (MAX_DISTANCE / cam.distance).ln();
+    let high = (super::super::clip::max_distance() / cam.distance).ln();
     -(-log).clamp(low.min(0.0), high.max(0.0))
 }
 

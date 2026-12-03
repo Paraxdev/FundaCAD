@@ -10,7 +10,7 @@ use super::scene::Scene;
 
 #[cfg(test)]
 #[path = "clip_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// Millimetres throughout, as clipPlanes.ts.
 const NEAR_AT_REST: f32 = 0.1;
@@ -26,6 +26,13 @@ const SEEN_SLACK: f32 = 1.02;
 /// limits.ts closest approach: MIN_PERSP_DIST with no content, never under MIN_DISTANCE_FLOOR with it.
 const MIN_PERSP_DIST: f32 = 0.02;
 const MIN_DISTANCE_FLOOR: f32 = 2e-3;
+/// clipPlanes.ts zoom out: a ball spanning a 25th of the view (about 30 px), 5000 with nothing built, never under 50,
+/// nor over 1e6 unless the 12 radii a fit in a tall narrow window needs are more.
+const ZOOM_OUT_FACTOR: f32 = 25.0;
+const ZOOM_OUT_EMPTY: f32 = 5000.0;
+const ZOOM_OUT_MIN: f32 = 50.0;
+const ZOOM_OUT_CEILING: f32 = 1e6;
+const FIT_ROOM: f32 = 12.0;
 
 type Box3 = (Vec3, Vec3);
 
@@ -67,6 +74,25 @@ pub fn min_distance() -> f32 {
     let m = if m.is_finite() { m } else { 0.0 };
     let quantum = m * 2f32.powi(-24);
     MIN_DISTANCE_FLOOR.max(10.0 * quantum * VIEW_HEIGHT.get() / (2.0 * super::camera::half_tan()))
+}
+
+pub fn max_view_half_height(radius: f32) -> f32 {
+    if !(radius.is_finite() && radius > 0.0) {
+        return ZOOM_OUT_EMPTY;
+    }
+    ZOOM_OUT_MIN.max(ZOOM_OUT_CEILING.min(radius * ZOOM_OUT_FACTOR)).max(radius * FIT_ROOM)
+}
+
+/// The farthest the eye may sit from its target, FundaCAD 1's limits.maxScale over the half view height per unit of
+/// distance. The radius is the content box's bounding sphere, half its diagonal.
+pub fn max_distance() -> f32 {
+    let radius = CONTENT.with_borrow(|c| c.whole).map_or(0.0, |(lo, hi)| (hi - lo).length() * 0.5);
+    max_view_half_height(radius) / super::camera::half_tan()
+}
+
+/// FundaCAD 1's clampScale: the ceiling wins when content far off the origin lifts the floor over it.
+pub fn clamp_distance(d: f32) -> f32 {
+    d.max(min_distance()).min(max_distance())
 }
 
 /// The bodies the planes fit, FundaCAD 1's setContentBox with the model's box and each body's, and the stress

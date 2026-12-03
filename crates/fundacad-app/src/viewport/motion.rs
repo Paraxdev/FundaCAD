@@ -454,6 +454,7 @@ impl Motion {
     fn launch(&mut self, cam: &mut Camera, mut to: Camera, reduce: bool, hard: bool) {
         self.adopt(cam);
         to.yaw = cam.yaw + wrap(to.yaw - cam.yaw);
+        to.distance = super::clip::clamp_distance(to.distance);
         let dur = if reduce { 0.0 } else { flight_duration(cam, &to) };
         self.goal = None;
         self.springs = Default::default();
@@ -503,6 +504,7 @@ impl Motion {
             f.t += dt;
             let done = f.t >= f.dur;
             *cam = f.pose(if done { 1.0 } else { ease(f.t / f.dur) });
+            cam.distance = super::clip::clamp_distance(cam.distance);
             if done {
                 self.flight = None;
             }

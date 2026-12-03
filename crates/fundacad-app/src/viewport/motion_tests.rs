@@ -238,3 +238,28 @@ fn a_scroll_after_a_drag_pan_grabs_afresh() {
     m.pan_to(&cam, glam::Vec3::ZERO, glam::Vec2::new(410.0, 300.0), size);
     assert!(!m.scroll_held(&cam));
 }
+
+#[test]
+fn a_flight_keeps_to_the_content_limits_on_every_frame() {
+    let _b =
+        crate::viewport::clip::tests::Boxes::set(vec![(Vec3::new(30.0, -70.0, 12.0), Vec3::new(130.0, 30.0, 112.0))]);
+    crate::viewport::clip::set_view_height(1000.0);
+    let (lo, hi) = (crate::viewport::clip::min_distance(), crate::viewport::clip::max_distance());
+    let start = Camera { target: Vec3::new(84.0, -22.0, 60.0), yaw: 0.7, pitch: 0.4, distance: 300.0 };
+    for (goal, lands) in [(1e5, hi), (lo * 0.25, lo), (420.0, 420.0)] {
+        let mut cam = start.clone();
+        let mut to = start.clone();
+        to.yaw += 1.3;
+        to.distance = goal;
+        let mut m = Motion::default();
+        m.fly(&mut cam, to, false);
+        let t0 = Instant::now();
+        let mut i = 0;
+        while m.step(&mut cam, t0 + Duration::from_micros(16_667 * i), false) {
+            assert!((lo..=hi).contains(&cam.distance), "{goal}: frame {i} at {}", cam.distance);
+            i += 1;
+        }
+        assert!(i > 3, "{goal}: it flew over {i} frames");
+        assert_eq!(cam.distance, lands, "{goal}");
+    }
+}

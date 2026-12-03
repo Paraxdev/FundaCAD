@@ -261,10 +261,14 @@ impl Camera {
     }
 
     /// Moves the target to `depth` along the view axis without changing the image, FundaCAD 1's reseat. Orthographic
-    /// keeps its size, which here is the distance. False when the depth is refused, closer than FundaCAD 1's canReseat
-    /// lets the eye come.
+    /// keeps its size, which here is the distance, so it takes any finite depth; perspective refuses one outside the
+    /// content's limits, as FundaCAD 1's canReseat.
     pub fn reseat(&mut self, depth: f32) -> bool {
-        if !(depth.is_finite() && (super::clip::min_distance()..=1e5).contains(&depth)) {
+        let ok = match self.ortho_now() {
+            true => depth.is_finite(),
+            false => (super::clip::min_distance()..=super::clip::max_distance()).contains(&depth),
+        };
+        if !ok {
             return false;
         }
         let eye = self.eye();
@@ -291,13 +295,19 @@ impl Camera {
             let h = (r * r - off * off).sqrt();
             depth = if (dc - h - self.distance).abs() < (dc + h - self.distance).abs() { dc - h } else { dc + h };
         }
-        self.reseat(depth.max(super::clip::min_distance()));
+        if !self.ortho_now() {
+            depth = depth.max(super::clip::min_distance());
+            if depth > super::clip::max_distance() {
+                return;
+            }
+        }
+        self.reseat(depth);
     }
 
     /// Frames a bounding sphere.
     pub fn fit(&mut self, centre: Vec3, radius: f32) {
         self.target = centre;
-        self.distance = radius.max(1e-3) / (fov_y() * 0.5).sin() * 1.1;
+        self.distance = super::clip::clamp_distance(radius.max(1e-3) / (fov_y() * 0.5).sin() * 1.1);
     }
 
     /// Aims at the box's centre from the distance that puts its silhouette FIT_MARGIN in from every edge of a view
@@ -331,7 +341,7 @@ impl Camera {
             return false;
         }
         self.target = c;
-        self.distance = need.clamp(1e-3, 1e5);
+        self.distance = super::clip::clamp_distance(need);
         true
     }
 }

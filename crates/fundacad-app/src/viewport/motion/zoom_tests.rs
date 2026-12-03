@@ -182,3 +182,44 @@ fn an_orthographic_zoom_stops_at_the_least_distance_wherever_the_anchor_is() {
         assert!((cam.distance / least - 1.0).abs() < 1e-4, "{deg}: distance {}", cam.distance);
     }
 }
+
+const CUBE: (Vec3, Vec3) = (Vec3::new(30.0, -70.0, 12.0), Vec3::new(130.0, 30.0, 112.0));
+
+#[test]
+fn three_hundred_notches_out_from_a_100mm_box_stop_where_it_is_still_30_px() {
+    let _b = crate::viewport::clip::tests::Boxes::set(vec![CUBE]);
+    let far = crate::viewport::clip::max_distance();
+    assert!((far / (2165.0635 / crate::viewport::camera::half_tan()) - 1.0).abs() < 1e-6, "{far}");
+    let mut cam = Camera { target: Vec3::new(84.0, -22.0, 60.0), yaw: 0.7, pitch: 0.4, distance: 300.0 };
+    let anchor = Vec3::new(101.0, -35.0, 47.0);
+    let mut motion = Motion::default();
+    let mut most = 0f32;
+    for _ in 0..300 {
+        motion.zoom(&cam, anchor, -0.16, |_| true);
+        run(&mut motion, &mut cam, 3, |c| most = most.max(c.distance));
+    }
+    run(&mut motion, &mut cam, 600, |c| most = most.max(c.distance));
+    assert!(!motion.moving());
+    assert!((cam.distance / far - 1.0).abs() < 1e-4, "{} vs {far}", cam.distance);
+    assert!(most <= far * (1.0 + 1e-5), "{most} vs {far}");
+}
+
+#[test]
+fn a_view_past_the_ceiling_holds_still_outward_and_zooms_in_freely() {
+    let _b = crate::viewport::clip::tests::Boxes::set(vec![CUBE]);
+    let far = crate::viewport::clip::max_distance();
+    let anchor = Vec3::new(101.0, -35.0, 47.0);
+    let at = |distance: f32| Camera { target: Vec3::new(84.0, -22.0, 60.0), yaw: 0.7, pitch: 0.4, distance };
+    let got = [
+        allowed(&at(far * 2.0), anchor, -0.5),
+        allowed(&at(far * 2.0), anchor, 0.5),
+        allowed(&at(far), anchor, -0.5),
+        allowed(&at(far * (-0.3f32).exp()), anchor, -0.5),
+        allowed(&at(far * (-0.3f32).exp()), anchor, -0.2),
+    ];
+    let want = [0.0, 0.5, 0.0, -0.3, -0.2];
+    assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-5), "{got:?}");
+    let _flat = Flat::on();
+    let got = [allowed(&at(far * 2.0), anchor, -0.5), allowed(&at(far * (-0.3f32).exp()), anchor, -0.5)];
+    assert!((got[0]).abs() < 1e-5 && (got[1] + 0.3).abs() < 1e-5, "ortho {got:?}");
+}
