@@ -179,6 +179,9 @@ impl Ctx {
     }
 }
 
+/// The angular deflection the Python sidecar meshed every frozen answer at.
+const PYTHON_VIEWPORT_ANGLE: f64 = 0.18;
+
 fn check(
     golden_path: &Path,
     corpus_path: Option<&Path>,
@@ -186,6 +189,7 @@ fn check(
     record_platform: &[String],
     warm: bool,
 ) -> Result<bool, String> {
+    fundacad_geom::mesh::profile::pin_viewport_angle(PYTHON_VIEWPORT_ANGLE);
     let golden = read_json(golden_path)?;
     let header = golden["golden"].clone();
     let kind = header["kind"].as_str().ok_or("the golden has no kind")?;

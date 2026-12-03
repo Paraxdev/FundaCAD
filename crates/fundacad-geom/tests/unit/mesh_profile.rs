@@ -101,3 +101,13 @@ fn a_stopped_pass_meshes_no_further_profile() {
     });
     assert_eq!(meshed, vec![1.0]);
 }
+
+#[test]
+fn a_pinned_fine_angle_floors_every_tier() {
+    assert_eq!(viewport_profile_at(1, 0.18).angular, 0.18);
+    assert_eq!(viewport_profile_at(200, 0.18).angular, 0.18);
+    assert_eq!(viewport_profile_at(1200, 0.18).angular, 0.26);
+    assert_eq!(viewport_profile_at(1, 0.3).angular, 0.3);
+    assert_eq!(viewport_profile_at(1200, 0.3), ViewportProfile { size_scale: 2.0, angular: 0.3 });
+    assert_eq!(viewport_profile_at(1, VIEWPORT_ANG_TOL), viewport_profile(1));
+}
