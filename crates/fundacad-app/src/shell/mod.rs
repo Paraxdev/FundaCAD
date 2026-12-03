@@ -68,6 +68,8 @@ pub struct Shell {
     doc: Document,
     /// The document `doc` was read from, to tell a real change from the viewport redrawing.
     source: Option<Doc>,
+    /// Bumped on every write of `source`, the Items row cache keys on it instead of comparing documents.
+    source_gen: u64,
     /// The viewport's count of documents opened when `doc` was read, so a new one starts with the marker at its end.
     opened: u64,
     /// The viewport's move_based the move fields last showed.
@@ -194,6 +196,7 @@ impl Shell {
             viewport,
             doc,
             source: None,
+            source_gen: 0,
             opened: 0,
             based: 0,
             fields: HashMap::new(),
@@ -237,6 +240,7 @@ impl Shell {
         }
         self.doc = Document::from_funda(self.doc.name.clone(), doc);
         self.source = Some(doc.clone());
+        self.source_gen += 1;
         self.based = viewport.move_based();
         self.timeline_synced(doc);
         let mut texts: HashMap<String, String> = self.texts();

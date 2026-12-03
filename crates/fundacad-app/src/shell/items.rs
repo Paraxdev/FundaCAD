@@ -9,10 +9,13 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::geometry::GeoState;
 use super::Shell;
 use crate::i18n::{self, tr};
-use crate::items::{self, BodyRef, Category, DoubleClick, Eye, Filter, Inputs, Kind, Mods, Node, Rename, Selection};
+use crate::items::{
+    self, BodyRef, Category, DoubleClick, Eye, Filter, Inputs, Kind, Memo, Mods, Node, Rename, Same, Selection,
+};
 use crate::motion::{hover_bg, pop_in, row_bg, Transition};
 use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
+use crate::viewport::scene::Body;
 
 pub(super) const WIDTH: f32 = 264.;
 const ROW: f32 = 33.;
@@ -67,7 +70,25 @@ struct Renaming {
     _events: Subscription,
 }
 
+/// Every input of `items::nodes` but the document, which `Shell::source_gen` stands for.
+#[derive(PartialEq)]
+pub(super) struct NodesKey {
+    pub(super) doc: u64,
+    pub(super) bodies: Same<Body>,
+    pub(super) collapse: items::Collapse,
+    pub(super) filter: Filter,
+    pub(super) errors: HashSet<String>,
+    pub(super) language: Same<i18n::Catalog>,
+}
+
+/// Reads everything but the document from `key`, so an input left out of the key cannot slip in unseen.
+fn build_nodes(doc: &Doc, key: &NodesKey) -> Vec<Node> {
+    let built: Vec<BodyRef> = key.bodies.0.iter().map(|b| BodyRef::of(b)).collect();
+    items::nodes(&Inputs { doc, bodies: &built, collapse: &key.collapse, filter: key.filter, errors: &key.errors })
+}
+
 pub(super) struct ItemsState {
+    nodes: Memo<NodesKey, Vec<Node>>,
     pub(super) collapse: items::Collapse,
     pub(super) filter: Filter,
     pub(super) selection: Selection,
@@ -81,6 +102,7 @@ pub(super) struct ItemsState {
 impl ItemsState {
     pub(super) fn new(cx: &mut Context<Shell>) -> Self {
         Self {
+            nodes: Memo::default(),
             collapse: items::Collapse::default(),
             filter: Filter::All,
             selection: Selection::default(),
@@ -193,25 +215,22 @@ impl Shell {
         self.viewport.read(cx).bodies().iter().map(|b| BodyRef::of(b)).collect()
     }
 
-    fn item_nodes(&self, cx: &App) -> Vec<Node> {
-        let built = self.built(cx);
-        let errors: HashSet<String> = self
-            .viewport
-            .read(cx)
-            .feature_issues()
-            .iter()
-            .filter(|i| !i.warning)
-            .map(|i| i.feature_id.clone())
-            .collect();
+    fn nodes_key(&self, cx: &App) -> NodesKey {
+        let viewport = self.viewport.read(cx);
+        NodesKey {
+            doc: self.source_gen,
+            bodies: Same(viewport.bodies().to_vec()),
+            collapse: self.items.collapse.clone(),
+            filter: self.items.filter,
+            errors: viewport.feature_issues().iter().filter(|i| !i.warning).map(|i| i.feature_id.clone()).collect(),
+            language: Same(vec![i18n::current()]),
+        }
+    }
+
+    fn item_nodes(&self, cx: &App) -> Rc<Vec<Node>> {
         let empty = Doc::new();
         let doc = self.source.as_ref().unwrap_or(&empty);
-        items::nodes(&Inputs {
-            doc,
-            bodies: &built,
-            collapse: &self.items.collapse,
-            filter: self.items.filter,
-            errors: &errors,
-        })
+        self.items.nodes.get(self.nodes_key(cx), |key| build_nodes(doc, key))
     }
 
     fn set_vis(&mut self, edits: Vec<VisEdit>, cx: &mut Context<Self>) {
@@ -685,9 +704,9 @@ impl Shell {
             Menu::More(pos) => {
                 let mut by: HashMap<Category, Vec<(String, bool)>> = HashMap::new();
                 let mut groups = HashMap::new();
-                for n in self.item_nodes(cx).into_iter().filter(|n| self.items.selection.has(&n.k)) {
-                    let Some(e) = n.eye else { continue };
-                    let (c, ch, g) = eye_edit(&e, false);
+                for n in self.item_nodes(cx).iter().filter(|n| self.items.selection.has(&n.k)) {
+                    let Some(e) = &n.eye else { continue };
+                    let (c, ch, g) = eye_edit(e, false);
                     by.entry(c).or_default().extend(ch);
                     groups.extend(g);
                 }
@@ -767,7 +786,7 @@ impl Shell {
                 cx.notify();
             }),
         );
-        let nodes = Rc::new(self.item_nodes(cx));
+        let nodes = self.item_nodes(cx);
         let mut rows: Vec<AnyElement> = nodes.iter().map(|n| self.item_row(t, n, &nodes, cx)).collect();
         let params = self.param_section(t, window, cx);
         let at = super::items_params::insert_at(&nodes);
@@ -801,16 +820,5 @@ impl Shell {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::{vis_label, Category};
-
-    #[test]
-    fn a_visibility_change_is_worded_for_undo() {
-        let edit = |c: &[bool]| (Category::Bodies, c.iter().map(|v| ("b".to_string(), *v)).collect(), HashMap::new());
-        assert_eq!(vis_label(&[edit(&[false])]), "Hide 1 item");
-        assert_eq!(vis_label(&[edit(&[true, true])]), "Show 2 items");
-        assert_eq!(vis_label(&[edit(&[true]), edit(&[false])]), "Visibility");
-    }
-}
+#[path = "items_tests.rs"]
+mod tests;

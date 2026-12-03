@@ -3,6 +3,7 @@
 
 mod edit;
 pub mod geometry;
+mod memo;
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -12,6 +13,7 @@ use serde_json::{Map, Value};
 use crate::i18n::{t, tr};
 
 pub use edit::*;
+pub use memo::{Memo, Same};
 
 /// A built body as the browser lists it.
 #[derive(Clone, Debug, PartialEq)]
