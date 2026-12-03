@@ -411,3 +411,158 @@ fn f2_renames_the_one_selected_row() {
     assert!(f2_rename(&sel(&["o:XY"]), &rows).is_none(), "an origin plane has no name to change");
     assert!(f2_rename(&sel(&[]), &rows).is_none());
 }
+
+fn head(k: &str, label: &str, icon: &'static str, count: usize, collapsed: bool) -> Node {
+    Node { kind: Kind::Folder { count, collapsed, members: Vec::new() }, ..Node::row(k.into(), 0, label.into(), icon) }
+}
+
+fn eyed(k: &str, label: &str, icon: &'static str, category: Category, visible: bool) -> Node {
+    let mut row = Node::row(k.into(), 1, label.into(), icon);
+    row.eye = Some(eye(category, row.id(), visible));
+    row
+}
+
+fn feature(k: &str, label: &str, icon: &'static str, category: Category, visible: bool) -> Node {
+    let row = eyed(k, label, icon, category, visible);
+    Node { rename: Some(Rename::Feature(row.id().into())), ..row }
+}
+
+#[test]
+fn a_folded_folder_never_builds_its_rows_and_an_open_one_builds_them_once() {
+    let calls = std::cell::Cell::new(0);
+    let three = || {
+        calls.set(calls.get() + 1);
+        ["s:a", "s:b", "s:c"].map(|k| Node::row(k.into(), 1, k.into(), "sketch")).to_vec()
+    };
+    let mut folded = Collapse::default();
+    folded.toggle("f:Sketches");
+    let mut out = Vec::new();
+    folder(&mut out, &folded, ("Sketches", "Sketches", "sketch"), 3, "None yet", three);
+    assert_eq!(out, [head("f:Sketches", "Sketches", "sketch", 3, true)]);
+    assert_eq!(calls.get(), 0);
+
+    let mut out = Vec::new();
+    folder(&mut out, &Collapse::default(), ("Sketches", "Sketches", "sketch"), 3, "None yet", three);
+    let mut want = vec![head("f:Sketches", "Sketches", "sketch", 3, false)];
+    want.extend(["s:a", "s:b", "s:c"].map(|k| Node::row(k.into(), 1, k.into(), "sketch")));
+    assert_eq!(out, want);
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn an_open_folder_with_no_rows_shows_its_empty_text_only_when_it_has_one() {
+    let mut out = Vec::new();
+    folder(&mut out, &Collapse::default(), ("Lights", "Lights", "light"), 0, "None yet", Vec::new);
+    let empty = Node { kind: Kind::Empty, ..Node::row("f:Lights:empty".into(), 1, "None yet".into(), "") };
+    assert_eq!(out, [head("f:Lights", "Lights", "light", 0, false), empty]);
+
+    let mut out = Vec::new();
+    folder(&mut out, &Collapse::default(), ("Lights", "Lights", "light"), 0, "", Vec::new);
+    assert_eq!(out, [head("f:Lights", "Lights", "light", 0, false)]);
+}
+
+#[test]
+fn folding_sketches_keeps_every_other_row_and_the_head_counts() {
+    let d = doc(json!({
+        "features": [
+            {"id": "s1", "type": "sketch", "name": "Profile"},
+            {"id": "dp", "type": "datumPlane"},
+            {"id": "s2", "type": "sketch"},
+            {"id": "pt", "type": "datumPoint"},
+            {"id": "ax", "type": "datumAxis"},
+            {"id": "s3", "type": "sketch"},
+        ],
+        "sketchVisibility": {"s2": false},
+        "planeVisibility": {"pt": false},
+        "renderLights": [{"id": "lamp3", "name": "Key", "kind": "spot"}, {"id": "lamp7", "name": "Fill", "visible": false}],
+    }));
+    let errors = HashSet::new();
+    let list =
+        |c: &Collapse| nodes(&Inputs { doc: &d, bodies: &[], collapse: c, filter: Filter::All, errors: &errors });
+    let origin = ["XY", "XZ", "YZ"].map(|p| {
+        let row = eyed(&format!("o:{p}"), &tr!("items.origin.plane", plane = p), "plane", Category::Planes, false);
+        Node { dim: true, ..row }
+    });
+    let sketches = [
+        feature("s:s1", "Profile", "sketch", Category::Sketches, true),
+        feature("s:s2", "Sketch2", "sketch", Category::Sketches, false),
+        feature("s:s3", "Sketch3", "sketch", Category::Sketches, true),
+    ];
+    let before = |sketch_head: Node| {
+        let mut v = vec![head("f:Origin", &t("items.folder.origin"), "origin", 3, false)];
+        v.extend(origin.clone());
+        v.push(head("f:Planes", &t("items.folder.planes"), "plane", 1, false));
+        v.push(feature("p:dp", "Plane1", "plane", Category::Planes, true));
+        v.push(head("f:Datums", &t("items.folder.datums"), "datumPoint", 2, false));
+        v.push(feature("d:pt", "Point1", "datumPoint", Category::Datums, false));
+        v.push(feature("d:ax", "Axis2", "datumAxis", Category::Datums, true));
+        v.push(head("f:Bodies", &t("items.folder.bodies"), "body", 0, false));
+        v.push(Node { kind: Kind::Empty, ..Node::row("f:Bodies:empty".into(), 1, t("items.empty.bodies"), "") });
+        v.push(sketch_head);
+        v
+    };
+    let lights = [
+        eyed("l:lamp3", "Key", "light", Category::Lights, true),
+        Node { dim: true, ..eyed("l:lamp7", "Fill", "light", Category::Lights, false) },
+    ];
+    let light_head = head("f:Lights", &t("items.folder.lights"), "light", 2, false);
+
+    let mut open = before(head("f:Sketches", &t("items.folder.sketches"), "sketch", 3, false));
+    open.extend(sketches);
+    open.push(light_head.clone());
+    open.extend(lights.clone());
+    assert_eq!(list(&Collapse::default()), open);
+
+    let mut folded = Collapse::default();
+    folded.toggle("f:Sketches");
+    let mut want = before(head("f:Sketches", &t("items.folder.sketches"), "sketch", 3, true));
+    want.push(light_head);
+    want.extend(lights);
+    assert_eq!(list(&folded), want);
+}
+
+#[test]
+fn folded_bodies_list_an_assembly_as_its_head_alone() {
+    let d = doc(json!({"features": [{"id": "f1", "type": "import", "nodes": [
+        {"name": "Robot", "parent": null}, {"name": "Arm", "parent": 0}, {"name": "Base", "parent": 0}]}],
+        "bodyVisibility": {"body4": false}}));
+    let built = [body("body4", "Arm", Some("f1/1")), body("body9", "Base", Some("f1/2"))];
+    let errors = HashSet::new();
+    let list =
+        |c: &Collapse| nodes(&Inputs { doc: &d, bodies: &built, collapse: c, filter: Filter::Bodies, errors: &errors });
+    let mut folded = Collapse::default();
+    folded.toggle("f:Bodies");
+    assert_eq!(list(&folded), [head("f:Bodies", &t("items.folder.bodies"), "body", 2, true)]);
+
+    let ids = vec!["body4".to_string(), "body9".to_string()];
+    let robot = Node {
+        kind: Kind::Folder { count: 2, collapsed: true, members: ids.clone() },
+        eye: Some(Eye { category: Category::Bodies, key: "g:n:f1/0".into(), ids, visible: true }),
+        ..Node::row("n:f1/0".into(), 1, "Robot".into(), "assembly")
+    };
+    assert_eq!(list(&Collapse::default()), [head("f:Bodies", &t("items.folder.bodies"), "body", 2, false), robot]);
+}
+
+#[test]
+fn joints_name_their_bodies_while_bodies_is_folded() {
+    let d = sample();
+    let built = [BodyRef::new("body1", "Box"), BodyRef::new("body2", "Box")];
+    let errors = HashSet::new();
+    let mut folded = Collapse::default();
+    folded.toggle("f:Bodies");
+    let list = nodes(&Inputs { doc: &d, bodies: &built, collapse: &folded, filter: Filter::Bodies, errors: &errors });
+    let row = |k: &str, label: &str, icon| Node {
+        rename: Some(Rename::Feature(k[2..].into())),
+        ..Node::row(k.into(), 1, label.into(), icon)
+    };
+    assert_eq!(
+        list,
+        [
+            head("f:Bodies", &t("items.folder.bodies"), "body", 2, true),
+            head("f:Joints", &t("items.folder.joints"), "assembly", 1, false),
+            row("j:j1", "Lid → Box", "assembly"),
+            head("f:Mechanisms", &t("items.folder.mechanisms"), "mechanism", 1, false),
+            row("m:m1", "Mechanism 1", "mechanism"),
+        ]
+    );
+}

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::items::{BodyRef, Category, Rename};
+use crate::items::{BodyRef, Category, Eye, Kind, Node, Rename};
 
 fn doc() -> Map<String, Value> {
     json!({
@@ -173,4 +173,164 @@ fn a_reference_image_rename_writes_its_name_and_ignores_a_blank_one() {
     rename(&mut d, &Rename::RefImage("ri1".into()), " ").unwrap();
     assert_eq!(d["referenceImages"][0]["name"], "Mat");
     assert!(rename(&mut d, &Rename::RefImage("gone".into()), "x").is_err());
+}
+
+fn eyed(k: &str, category: Category, key: &str, ids: &[&str]) -> Node {
+    let mut n = Node::row(k.to_string(), 1, k.to_string(), "body");
+    let ids = ids.iter().map(|s| s.to_string()).collect();
+    n.eye = Some(Eye { category, key: key.to_string(), ids, visible: true });
+    n
+}
+
+fn drawn() -> Vec<Node> {
+    vec![
+        eyed("g:e:1", Category::Bodies, "g:e:1", &["b4", "b9"]),
+        eyed("b:b2", Category::Bodies, "b2", &[]),
+        eyed("b:b7", Category::Bodies, "b7", &[]),
+        Node::row("j:j3".to_string(), 1, "Base → Arm".to_string(), "joint"),
+        eyed("s:sk5", Category::Sketches, "sk5", &[]),
+        eyed("p:dp8", Category::Planes, "dp8", &[]),
+    ]
+}
+
+fn picked(keys: &[&str]) -> Selection {
+    Selection { keys: keys.iter().map(|k| k.to_string()).collect(), anchor: keys.first().map(|k| k.to_string()) }
+}
+
+#[test]
+fn hiding_nothing_selected_writes_nothing() {
+    assert_eq!(hide_selected(&drawn(), &picked(&[])), Vec::<VisEdit>::new());
+    assert_eq!(hide_selected(&[], &picked(&["b:b2"])), Vec::<VisEdit>::new());
+}
+
+#[test]
+fn one_selected_sketch_hides_only_it() {
+    assert_eq!(
+        hide_selected(&drawn(), &picked(&["s:sk5"])),
+        vec![(Category::Sketches, changes(&[("sk5", false)]), HashMap::new())]
+    );
+}
+
+#[test]
+fn mixed_categories_hide_in_drawn_order_with_their_groups() {
+    let sel = picked(&["p:dp8", "b:b7", "g:e:1", "b:b2"]);
+    let groups = HashMap::from([("g:e:1".to_string(), vec!["b4".to_string(), "b9".to_string()])]);
+    assert_eq!(
+        hide_selected(&drawn(), &sel),
+        vec![
+            (Category::Bodies, changes(&[("g:e:1", false), ("b2", false), ("b7", false)]), groups),
+            (Category::Planes, changes(&[("dp8", false)]), HashMap::new()),
+        ]
+    );
+}
+
+#[test]
+fn stale_keys_and_rows_without_an_eye_are_skipped() {
+    let sel = picked(&["b:gone", "j:j3", "s:sk5", "s:old"]);
+    assert_eq!(hide_selected(&drawn(), &sel), vec![(Category::Sketches, changes(&[("sk5", false)]), HashMap::new())]);
+    assert_eq!(hide_selected(&drawn(), &picked(&["j:j3", "b:gone"])), Vec::<VisEdit>::new());
+}
+
+#[test]
+fn a_plain_eye_edits_its_key_and_a_group_eye_carries_its_bodies() {
+    let plain = Eye { category: Category::Lights, key: "l7".to_string(), ids: vec![], visible: false };
+    assert_eq!(eye_edit(&plain, true), (Category::Lights, changes(&[("l7", true)]), HashMap::new()));
+    assert_eq!(flat_ids(&plain), vec!["l7".to_string()]);
+    let group = Eye {
+        category: Category::Bodies,
+        key: "g:n:f2/3".to_string(),
+        ids: vec!["b5".to_string(), "b11".to_string(), "b12".to_string()],
+        visible: true,
+    };
+    assert_eq!(
+        eye_edit(&group, false),
+        (
+            Category::Bodies,
+            changes(&[("g:n:f2/3", false)]),
+            HashMap::from([("g:n:f2/3".to_string(), group.ids.clone())])
+        )
+    );
+    assert_eq!(flat_ids(&group), group.ids);
+}
+
+fn menu_nodes() -> Vec<Node> {
+    let mut group = eyed("g:e:4", Category::Bodies, "g:e:4", &["b6", "b8"]);
+    group.kind = Kind::Folder { count: 2, collapsed: false, members: vec!["b6".to_string(), "b8".to_string()] };
+    vec![
+        group,
+        eyed("b:b6", Category::Bodies, "b6", &[]),
+        eyed("b:b8", Category::Bodies, "b8", &[]),
+        eyed("s:sk5", Category::Sketches, "sk5", &[]),
+        eyed("b:b3", Category::Bodies, "b3", &[]),
+        eyed("l:l2", Category::Lights, "l2", &[]),
+    ]
+}
+
+fn eye(k: &str) -> Eye {
+    menu_nodes().into_iter().find(|n| n.k == k).and_then(|n| n.eye).unwrap()
+}
+
+#[test]
+fn a_row_menu_picks_the_anchor_and_its_selected_category_in_drawn_order() {
+    let sel = picked(&["b:b3", "s:sk5", "b:b8", "b:b6"]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "b:b8", Category::Bodies), vec![eye("b:b6"), eye("b:b8"), eye("b:b3")]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "s:sk5", Category::Sketches), vec![eye("s:sk5")]);
+}
+
+#[test]
+fn a_selected_folder_is_picked_only_as_the_anchor() {
+    let sel = picked(&["g:e:4", "b:b3"]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "b:b3", Category::Bodies), vec![eye("b:b3")]);
+    assert_eq!(picked_eyes(&menu_nodes(), &sel, "g:e:4", Category::Bodies), vec![eye("g:e:4"), eye("b:b3")]);
+}
+
+#[test]
+fn the_pick_reads_the_selection_when_the_entry_is_clicked() {
+    let at_open = picked(&["b:b6", "b:b8"]);
+    assert_eq!(picked_eyes(&menu_nodes(), &at_open, "b:b6", Category::Bodies).len(), 2);
+    let grown = picked(&["b:b6", "b:b8", "b:b3"]);
+    assert_eq!(
+        picked_eyes(&menu_nodes(), &grown, "b:b6", Category::Bodies),
+        vec![eye("b:b6"), eye("b:b8"), eye("b:b3")]
+    );
+}
+
+#[test]
+fn a_gone_anchor_with_nothing_selected_picks_nothing() {
+    assert_eq!(picked_eyes(&menu_nodes(), &picked(&[]), "b:b9", Category::Bodies), Vec::<Eye>::new());
+    assert_eq!(picked_eyes(&[], &picked(&["b:b6"]), "b:b6", Category::Bodies), Vec::<Eye>::new());
+}
+
+#[test]
+fn the_menu_count_is_the_pick_for_one_row_and_many() {
+    let sel = picked(&["b:b6", "b:b3", "b:b8"]);
+    let one = Selection { keys: act_on(&sel.keys, "s:sk5"), anchor: Some("s:sk5".to_string()) };
+    assert_eq!(picked_eyes(&menu_nodes(), &one, "s:sk5", Category::Sketches).len(), 1);
+    let many = Selection { keys: act_on(&sel.keys, "b:b3"), anchor: Some("b:b3".to_string()) };
+    assert_eq!(picked_eyes(&menu_nodes(), &many, "b:b3", Category::Bodies).len(), 3);
+}
+
+#[test]
+fn eyes_edit_merges_each_eye_and_its_group() {
+    assert_eq!(eyes_edit(Category::Bodies, &[], false), (Category::Bodies, vec![], HashMap::new()));
+    assert_eq!(
+        eyes_edit(Category::Sketches, &[eye("s:sk5")], true),
+        (Category::Sketches, changes(&[("sk5", true)]), HashMap::new())
+    );
+    let groups = HashMap::from([("g:e:4".to_string(), vec!["b6".to_string(), "b8".to_string()])]);
+    assert_eq!(
+        eyes_edit(Category::Bodies, &[eye("b:b3"), eye("g:e:4"), eye("b:b8")], false),
+        (Category::Bodies, changes(&[("b3", false), ("g:e:4", false), ("b8", false)]), groups)
+    );
+}
+
+#[test]
+fn light_targets_follow_the_anchor_or_the_selection() {
+    let sel: Vec<String> = ["l:l2", "b:b6", "l:l9", "l:l4"].iter().map(|s| s.to_string()).collect();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(light_targets(&sel, Some("l:l9")), ids(&["l2", "l9", "l4"]));
+    assert_eq!(light_targets(&sel, Some("l:l7")), ids(&["l7"]));
+    assert_eq!(light_targets(&sel, None), ids(&["l2", "l9", "l4"]));
+    assert_eq!(light_targets(&sel[1..2], None), Vec::<String>::new());
+    assert_eq!(light_targets(&[], None), Vec::<String>::new());
 }
