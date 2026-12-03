@@ -123,6 +123,21 @@ pub fn delete_face(doc: &mut Doc, pick: &Pick) -> Result<String, String> {
     Ok(id)
 }
 
+/// FundaCAD 1's duplicateBody, shifted in X so the copy is not hidden inside the original.
+pub fn duplicate_body(doc: &mut Doc, body: &str) -> Result<String, String> {
+    let id = next_id(doc);
+    let copy =
+        json!({"id": id, "type": "duplicate", "dx": 20, "dy": 0, "dz": 0, "rx": 0, "ry": 0, "rz": 0, "bodies": [body]});
+    insert(doc, copy)?;
+    Ok(id)
+}
+
+pub fn remove_body(doc: &mut Doc, body: &str) -> Result<String, String> {
+    let id = next_id(doc);
+    insert(doc, json!({"id": id, "type": "removeBody", "bodies": [body]}))?;
+    Ok(id)
+}
+
 fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
     doc.get_mut("features")
         .and_then(Value::as_array_mut)

@@ -359,6 +359,21 @@ impl Shell {
                 rows.push(MenuRow::Item(MenuItem::call(row.label, move |w, cx| run(w, cx))));
             }
         }
+        rows.push(MenuRow::Separator);
+        let (copied, viewport) = (body.to_string(), v.clone());
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.body.duplicate"), move |_, cx| {
+            let copied = copied.clone();
+            viewport.update(cx, |v, cx| v.edit(move |d| crate::tools::duplicate_body(d, &copied).map(drop), cx)).ok();
+        })));
+        let removed = body.to_string();
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.body.remove"), move |_, cx| {
+            let removed = removed.clone();
+            v.update(cx, |v, cx| {
+                if v.edit(move |d| crate::tools::remove_body(d, &removed).map(drop), cx).is_ok() {
+                    v.clear_selection(cx);
+                }
+            })
+        })));
         rows
     }
 
