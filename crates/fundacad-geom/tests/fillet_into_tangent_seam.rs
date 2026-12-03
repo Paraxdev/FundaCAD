@@ -6,7 +6,7 @@
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
-use fundacad_geom::features::blend::ops;
+use fundacad_geom::features::blend::{ops, smooth};
 use fundacad_geom::kernel::{self, Kind};
 use fundacad_geom::mesh::{self, viewport_profile};
 use fundacad_geom::select::entity::edges_of;
@@ -237,6 +237,30 @@ fn the_reported_corner_round_on_g3_top_rounds_builds_smooth() {
 #[test]
 fn a_corner_round_too_large_for_its_top_rounds_offers_a_size_that_builds_smooth() {
     check(&[("G1", 3.0, 3.0, false), ("G2", 5.0, 3.85, false), ("G3", 5.0, 3.85, false)]);
+}
+
+/// The engine's gauge, given the body before the corner round, must read it as smooth, or no size can pass. At the
+/// viewport's 0.1 mesh angle the G3 5 mm top round face meshed to nothing in the gauge, area off 1.0.
+#[test]
+fn the_seam_gauge_reads_the_body_before_the_corner_round_as_smooth() {
+    let mut wrong = Vec::new();
+    for (cont, top, r) in [("G1", 3.0, 3.0), ("G2", 8.0, 2.6), ("G3", 5.0, 3.85)] {
+        let base = build(&doc(cont, top, None)).bodies[0].shape.clone();
+        let all = edges_of(&base).unwrap();
+        let edges: Vec<Shape> = chain_points(&base)
+            .iter()
+            .map(|p| {
+                let p = DVec3::from_array(*p);
+                all.iter().min_by(|a, b| a.mid.distance(p).total_cmp(&b.mid.distance(p))).unwrap().shape.clone()
+            })
+            .collect();
+        let ends = smooth::fade_ends(&base, &edges);
+        let lumps = smooth::Gauge::new(&base, &edges, ends, true, r).lumps(&base, r);
+        if !lumps.smooth() || lumps.area_off > smooth::MAX_AREA_OFF {
+            wrong.push(format!("{cont} top {top} at {r}: {lumps:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A smaller size is tried with the second distance scaled with it, and a refusal names both, so that pair builds.

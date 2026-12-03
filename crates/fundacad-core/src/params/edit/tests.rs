@@ -293,7 +293,8 @@ fn delete_param_is_refused_while_read() {
     let mut d = doc();
     assert_eq!(
         delete_param(&mut d, "w"),
-        Err("\"w\" is referenced by: h, check \"too thin\", configuration Big \u{b7} h, line in s2 \u{b7} x1".to_owned())
+        Err("\"w\" is referenced by: h, check \"too thin\", configuration Big \u{b7} h, line in s2 \u{b7} x1"
+            .to_owned())
     );
     assert_eq!(delete_param(&mut d, "q"), Err("no parameter \"q\"".to_owned()));
     assert_eq!(d, doc());

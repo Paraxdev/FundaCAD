@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
-use crate::geom::{ccw_delta, circumcenter, coinc_key, pole_of_ref, rect_corners, rect_from_three_points, solver_angle_deg, v, V};
+use crate::geom::{
+    ccw_delta, circumcenter, coinc_key, pole_of_ref, rect_corners, rect_from_three_points, solver_angle_deg, v, V,
+};
 use crate::model::{proj_end_samples, Constraint, Curve, Entity};
 use crate::solver::{
     self, solve_sketch, Axis, Drag, SArc, SCircle, SConstraint, SLine, SPoint, SolveError, SolveInput, SolveResult,
@@ -181,8 +183,7 @@ impl Compiler {
         let a_t = (m.y - cc.y).atan2(m.x - cc.x);
         // Oriented counterclockwise so the sweep passes through the through point.
         let ccw = ccw_delta(a_s, a_t) <= ccw_delta(a_s, a_e);
-        let (start, start_a, end, end_a) =
-            if ccw { (&our_s, a_s, &our_e, a_e) } else { (&our_e, a_e, &our_s, a_s) };
+        let (start, start_a, end, end_a) = if ccw { (&our_s, a_s, &our_e, a_e) } else { (&our_e, a_e, &our_s, a_s) };
         self.arcs.push(SArc {
             id: id.to_string(),
             center: center.clone(),
@@ -220,8 +221,10 @@ impl Compiler {
                 self.centers.insert(id.clone(), c);
             }
             Entity::Rectangle { id, x, y, width, height, angle } => {
-                let cp: Vec<String> =
-                    rect_corners(*x, *y, *width, *height, *angle).iter().map(|p| self.get_point(p.x, p.y, true)).collect();
+                let cp: Vec<String> = rect_corners(*x, *y, *width, *height, *angle)
+                    .iter()
+                    .map(|p| self.get_point(p.x, p.y, true))
+                    .collect();
                 for k in 0..4 {
                     let (a, b) = (cp[k].clone(), cp[(k + 1) % 4].clone());
                     let edge = format!("{id}~{k}");
@@ -245,14 +248,18 @@ impl Compiler {
             }
             Entity::Spline { id, points } => {
                 let last = points.len().saturating_sub(1);
-                let ids = points.iter().enumerate().map(|(k, p)| self.get_point(p.x, p.y, k == 0 || k == last)).collect();
+                let ids =
+                    points.iter().enumerate().map(|(k, p)| self.get_point(p.x, p.y, k == 0 || k == last)).collect();
                 self.spline_map.insert(id.clone(), ids);
             }
             Entity::Bspline { id, poles, closed } => {
                 // An open curve's end poles are on the curve and chain like endpoints.
                 let last = poles.len().saturating_sub(1);
-                let ids =
-                    poles.iter().enumerate().map(|(k, p)| self.get_point(p.x, p.y, !closed && (k == 0 || k == last))).collect();
+                let ids = poles
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| self.get_point(p.x, p.y, !closed && (k == 0 || k == last)))
+                    .collect();
                 self.pole_map.insert(id.clone(), ids);
             }
             Entity::Point { id, x, y } => {
@@ -284,7 +291,8 @@ impl Compiler {
                 }
                 Curve::Poly(pts) => {
                     // Only the first and last samples are real model points, interior samples never enter the solver.
-                    let ids: Vec<String> = proj_end_samples(pts).iter().map(|q| self.get_point(q.x, q.y, true)).collect();
+                    let ids: Vec<String> =
+                        proj_end_samples(pts).iter().map(|q| self.get_point(q.x, q.y, true)).collect();
                     if !ids.is_empty() {
                         self.pin_projected(&ids);
                         self.spline_map.insert(id.clone(), ids);
@@ -373,7 +381,9 @@ impl Compiler {
             Constraint::Horizontal { line } if self.is_line(line) => {
                 self.push(id, SConstraint::Horizontal { line: s(line) });
             }
-            Constraint::Vertical { line } if self.is_line(line) => self.push(id, SConstraint::Vertical { line: s(line) }),
+            Constraint::Vertical { line } if self.is_line(line) => {
+                self.push(id, SConstraint::Vertical { line: s(line) })
+            }
             Constraint::Parallel { l1, l2 } if self.is_line(l1) && self.is_line(l2) => {
                 self.push(id, SConstraint::Parallel { l1: s(l1), l2: s(l2) });
             }
@@ -395,7 +405,8 @@ impl Compiler {
                     }
                 }
             }
-            Constraint::HDistance { e1, p1, e2, p2, value, .. } | Constraint::VDistance { e1, p1, e2, p2, value, .. } => {
+            Constraint::HDistance { e1, p1, e2, p2, value, .. }
+            | Constraint::VDistance { e1, p1, e2, p2, value, .. } => {
                 let axis = if matches!(c, Constraint::HDistance { .. }) { Axis::X } else { Axis::Y };
                 if let (Some(a), Some(b)) = (self.dim_point(e1, *p1), self.dim_point(e2, *p2)) {
                     if a != b {
@@ -553,7 +564,10 @@ impl Compiler {
                             self.push(format!("{id}p{n}"), SConstraint::Parallel { l1: s(&pr.src), l2: s(&pr.cpy) });
                         }
                         // With the copy parallel a second p2l_distance is redundant.
-                        self.push(format!("{id}a{n}"), SConstraint::P2lDistance { p: e0, line: s(&pr.src), value: mag });
+                        self.push(
+                            format!("{id}a{n}"),
+                            SConstraint::P2lDistance { p: e0, line: s(&pr.src), value: mag },
+                        );
                     } else if self.is_round(&pr.src) && self.is_round(&pr.cpy) && pr.src != pr.cpy {
                         if let (Some(a), Some(b)) = (self.center_point(&pr.src), self.center_point(&pr.cpy)) {
                             self.push(format!("{id}c{n}"), SConstraint::Coincident { a, b });
@@ -602,7 +616,10 @@ impl Compiler {
         for (n, (pid, x, y)) in mine.into_iter().enumerate() {
             let held = self.get_point(x, y, false);
             self.fixed_pts.insert(held.clone());
-            self.push(format!("{}~probe{n}", probe.entity), SConstraint::AxisDistance { a: held, b: pid, axis, value: 0.0 });
+            self.push(
+                format!("{}~probe{n}", probe.entity),
+                SConstraint::AxisDistance { a: held, b: pid, axis, value: 0.0 },
+            );
         }
     }
 }
@@ -657,8 +674,7 @@ pub fn compile_and_solve(
         match best {
             Some(b) if !b.fixed => drag_input = Some(Drag { point: b.id.clone(), x: d.to.x, y: d.to.y }),
             Some(b) => {
-                drag_refused =
-                    Some(if k.proj_pts.contains(&b.id) { DragRefused::Projected } else { DragRefused::Fix });
+                drag_refused = Some(if k.proj_pts.contains(&b.id) { DragRefused::Projected } else { DragRefused::Fix });
             }
             None => {}
         }
@@ -730,7 +746,14 @@ pub fn compile_and_solve(
                 conflicts.push(id);
             }
         }
-        return Ok(SolvePass { entities: entities.to_vec(), dof: r.dof, ok: false, conflicts, over_defined, drag_refused });
+        return Ok(SolvePass {
+            entities: entities.to_vec(),
+            dof: r.dof,
+            ok: false,
+            conflicts,
+            over_defined,
+            drag_refused,
+        });
     }
     let ok = r.ok && conflicts.len() == r.conflicts.len();
     Ok(SolvePass { entities: out, dof: r.dof, ok, conflicts, over_defined, drag_refused })
@@ -747,7 +770,9 @@ fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
             }
         }
         Entity::Circle { id, radius, .. } => match k.centers.get(id).and_then(at) {
-            Some(c) => Entity::Circle { id: id.clone(), x: c.x, y: c.y, radius: r.circles.get(id).copied().unwrap_or(*radius) },
+            Some(c) => {
+                Entity::Circle { id: id.clone(), x: c.x, y: c.y, radius: r.circles.get(id).copied().unwrap_or(*radius) }
+            }
             None => e.clone(),
         },
         Entity::Rectangle { id, x, y, width, height, angle } => {
@@ -937,7 +962,9 @@ impl<'a> Inert<'a> {
             S::Diameter { circle, value } if self.fx_round(circle) => (2.0 * self.rad(circle) - value).abs(),
             S::CircleRadius { circle, value } if self.fx_round(circle) => (self.rad(circle) - value).abs(),
             S::ArcRadius { arc, value } if self.fx_round(arc) => (self.rad(arc) - value).abs(),
-            S::TangentLC { line, circle: r } | S::TangentLA { line, arc: r } if self.fx_line(line) && self.fx_round(r) => {
+            S::TangentLC { line, circle: r } | S::TangentLA { line, arc: r }
+                if self.fx_line(line) && self.fx_round(r) =>
+            {
                 (self.perp(self.ctr(r), line) - self.rad(r)).abs()
             }
             S::TangentCC { c1: a, c2: b } | S::TangentCA { circle: a, arc: b } | S::TangentAA { a1: a, a2: b }
@@ -950,7 +977,9 @@ impl<'a> Inert<'a> {
                 let actual = (d1.x * d2.y - d1.y * d2.x).atan2(d1.x * d2.x + d1.y * d2.y);
                 ((((actual - value) % TAU) + TAU + PI) % TAU - PI).abs()
             }
-            S::EqualRadiusCC { c1: a, c2: b } | S::EqualRadiusCA { circle: a, arc: b } | S::EqualRadiusAA { a1: a, a2: b }
+            S::EqualRadiusCC { c1: a, c2: b }
+            | S::EqualRadiusCA { circle: a, arc: b }
+            | S::EqualRadiusAA { a1: a, a2: b }
                 if rounds2(a, b) =>
             {
                 (self.rad(a) - self.rad(b)).abs()
