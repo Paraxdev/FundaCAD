@@ -270,9 +270,10 @@ impl Document {
             {
                 let (key, label, kind) = (n.key.as_str(), n.label.as_str(), n.kind);
                 let Some(raw) = f.get(key) else { continue };
+                let ty = f.get("type").and_then(Value::as_str).unwrap_or("");
                 let param = |value, expr: Option<&str>, target| Param {
                     label: label.to_string().into(),
-                    value,
+                    value: crate::inspector::fields::shown_value(ty, key, value),
                     unit: kind.unit(),
                     expr: expr.map(|e| e.to_string().into()),
                     target,
