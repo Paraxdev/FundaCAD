@@ -1,0 +1,105 @@
+//! FundaCAD 1's navigator test kit (tests/viewport/navigator/kit.ts): an analytic scene of boxes and a camera driven
+//! through the same anchor and motion calls the viewport makes, one frame every 1/60 s.
+
+use std::time::{Duration, Instant};
+
+use glam::{Vec2, Vec3};
+
+use super::{Anchor, Ctx};
+use crate::viewport::camera::Camera;
+use crate::viewport::clip;
+use crate::viewport::motion::{zoom_log, Motion};
+
+pub type Box3 = (Vec3, Vec3);
+
+pub const UNIT_BOX: Box3 = (Vec3::new(-20.0, -15.0, 0.0), Vec3::new(20.0, 15.0, 20.0));
+
+/// kit.ts rayBox: the entry distance, and from inside the far wall's, as a two sided mesh raycast gives.
+pub fn ray_box(o: Vec3, d: Vec3, (lo, hi): Box3) -> Option<f32> {
+    let (mut tmin, mut tmax) = (f32::NEG_INFINITY, f32::INFINITY);
+    for k in 0..3 {
+        if d[k].abs() < 1e-15 {
+            if o[k] < lo[k] || o[k] > hi[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, c) = ((lo[k] - o[k]) / d[k], (hi[k] - o[k]) / d[k]);
+        tmin = tmin.max(a.min(c));
+        tmax = tmax.min(a.max(c));
+    }
+    if tmin > tmax || tmax < 0.0 {
+        return None;
+    }
+    Some(if tmin >= 0.0 { tmin } else { tmax })
+}
+
+pub fn contains((lo, hi): Box3, p: Vec3) -> bool {
+    p.cmpge(lo).all() && p.cmple(hi).all()
+}
+
+pub struct Sim {
+    pub cam: Camera,
+    pub motion: Motion,
+    pub boxes: Vec<Box3>,
+    pub size: Vec2,
+    now: Instant,
+}
+
+impl Sim {
+    pub fn new(boxes: Vec<Box3>, cam: Camera, size: Vec2) -> Self {
+        clip::set_boxes(boxes.clone());
+        clip::set_view_height(size.y);
+        Self { cam, motion: Motion::default(), boxes, size, now: Instant::now() }
+    }
+
+    pub fn cast(&self, o: Vec3, d: Vec3) -> Option<Vec3> {
+        let t = self.boxes.iter().filter_map(|b| ray_box(o, d, *b)).reduce(f32::min)?;
+        Some(o + d * t)
+    }
+
+    pub fn ctx<R>(&self, f: impl FnOnce(&Ctx) -> R) -> R {
+        let cast = |o: Vec3, d: Vec3| self.cast(o, d);
+        let aabb = self.boxes.iter().copied().reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)));
+        f(&Ctx { cam: &self.cam, size: self.size, ortho: false, cast: &cast, plane: None, aabb })
+    }
+
+    pub fn pixel(&self, p: Vec3) -> Option<Vec2> {
+        self.cam.pixel(p, self.size)
+    }
+
+    pub fn near(&self) -> f32 {
+        clip::planes(&self.cam, self.size.x / self.size.y, false).0
+    }
+
+    /// Viewport::zoom_by for a wheel of `px` pixels at `at`, positive in.
+    pub fn wheel(&mut self, at: Vec2, px: f32) -> Anchor {
+        let anchor = self.ctx(|c| c.wheel_anchor(at));
+        let size = self.size;
+        let same = |cam: &Camera, a: Vec3| cam.pixel(a, size).is_some_and(|p| (p - at).abs().max_element() < 0.5);
+        self.motion.halt_orbit(&self.cam);
+        self.motion.wheel_at(&mut self.cam, &anchor, zoom_log(px), same);
+        anchor
+    }
+
+    /// A right drag from `at` by `delta`, moved ten pixels a frame about the pivot taken at the press, then held
+    /// still until the view rests, so no flick carries it on.
+    pub fn drag(&mut self, at: Vec2, delta: Vec2) {
+        let pivot = self.ctx(|c| c.orbit_pivot(at));
+        let steps = (delta.length() / 10.0).ceil().max(1.0) as usize;
+        for _ in 0..steps {
+            self.motion.orbit_about(&self.cam, pivot, delta / steps as f32, self.size.y);
+            self.frame();
+        }
+        self.settle();
+    }
+
+    pub fn frame(&mut self) -> bool {
+        self.now += Duration::from_secs_f64(1.0 / 60.0);
+        self.motion.step(&mut self.cam, self.now, false)
+    }
+
+    pub fn settle(&mut self) -> usize {
+        (1..=2000).find(|_| !self.frame()).unwrap_or(2000)
+    }
+}

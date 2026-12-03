@@ -1,3 +1,4 @@
+mod anchor;
 mod area;
 mod blend;
 mod blend_chain;
@@ -1151,26 +1152,15 @@ impl Viewport {
         if !self.nav_input_open() {
             return;
         }
-        let b = self.bounds;
-        let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        let local = position - b.origin;
-        let ndc = Vec2::new(local.x.as_f32() / w * 2.0 - 1.0, 1.0 - local.y.as_f32() / h * 2.0);
-        let (o, d) = self.ray_at(position);
-        let hit = self.pick_ray(o, d).map(|h| h.point);
-        let anchor = hit.unwrap_or_else(|| motion::zoom::plane_anchor(&self.camera, ndc, w / h));
-        let cursor = Vec2::new(local.x.as_f32(), local.y.as_f32());
-        let same = |cam: &Camera, a: Vec3| {
-            cam.pixel(a, Vec2::new(w, h)).is_some_and(|p| (p - cursor).abs().max_element() < 0.5)
-        };
+        let cursor = self.local(position);
+        let anchor = self.nav_ctx(|c| c.wheel_anchor(cursor));
+        let size = self.view_size();
+        let same = |cam: &Camera, a: Vec3| cam.pixel(a, size).is_some_and(|p| (p - cursor).abs().max_element() < 0.5);
         // FundaCAD 1's takeInput: an orbit easing on after its release stops where it is shown.
         if self.nav.is_none() {
             self.motion.halt_orbit(&self.camera);
         }
-        if hit.is_some() && self.motion.zoom_starts(|a| same(&self.camera, a)) {
-            self.motion.reseat_on(&mut self.camera, anchor);
-        }
-        let cam = &self.camera;
-        self.motion.zoom(cam, anchor, log, |a| same(cam, a));
+        self.motion.wheel_at(&mut self.camera, &anchor, log, same);
         cx.notify();
     }
 }

@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 
+use super::super::anchor::{Anchor, Kind};
 use super::super::camera::Camera;
 use super::Motion;
 
@@ -12,6 +13,16 @@ use super::Motion;
 mod tests;
 
 impl Motion {
+    /// FundaCAD 1's flushWheel: a wheel of `log` about `anchor`, reseated onto it first when it starts a new channel,
+    /// `same` telling whether a channel's anchor still shows under the cursor.
+    pub fn wheel_at(&mut self, cam: &mut Camera, anchor: &Anchor, log: f32, same: impl Fn(&Camera, Vec3) -> bool) {
+        if anchor.kind == Kind::Model && self.zoom_starts(|a| same(cam, a)) {
+            self.reseat_on(cam, anchor.point);
+        }
+        let cam = &*cam;
+        self.zoom(cam, anchor.point, log, |a| same(cam, a));
+    }
+
     /// Whether a zoom about `anchor` would start a new channel, the last one's anchor no longer `same`.
     pub fn zoom_starts(&self, same: impl Fn(Vec3) -> bool) -> bool {
         self.zooms.last().is_none_or(|c| !same(c.anchor))
