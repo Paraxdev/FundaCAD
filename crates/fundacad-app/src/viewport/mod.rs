@@ -487,7 +487,6 @@ impl Viewport {
         self.tool.is_some() || self.sketching()
     }
 
-    /// The engine link of the open document, with `path` its file, for requests that run beside the view.
     pub fn build_seen(&self) -> &build_wait::BuildSeen {
         &self.build_seen
     }
@@ -502,6 +501,7 @@ impl Viewport {
         features.map(|list| list.iter().map(name).collect()).unwrap_or_default()
     }
 
+    /// The engine link of the open document, with `path` its file, for requests that run beside the view.
     pub fn session_link(&self, path: Option<&std::path::Path>) -> Option<engine::Link> {
         self.session.as_ref().map(|s| s.link(path))
     }
@@ -699,7 +699,7 @@ impl Viewport {
         for event in events {
             match event {
                 Event::Mesh(mesh) => {
-                    self.build_seen.built = Some(mesh.revision);
+                    self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.issues = issues::of_result(&mesh.result);
                     latest = Some(mesh);
                 }
