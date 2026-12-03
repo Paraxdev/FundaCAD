@@ -256,7 +256,8 @@ impl Viewport {
     pub(super) fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {
         let plane = self.sketch.as_ref()?.plane;
         let (o, d) = self.ray_at(position);
-        plane.hit(o, d)
+        let view = (self.camera.target - self.camera.eye()).as_dvec3();
+        crate::sketch::graze::click_on(&plane, o, d, view)
     }
 
     /// Screen pixels per sketch millimetre near the plane's centre of view.
