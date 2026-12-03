@@ -55,6 +55,11 @@ pub fn ring() -> impl Iterator<Item = Vec2> {
     })
 }
 
+/// The ground plane while the grid shows: on the model's floor, where the renderer draws the grid, else z = 0.
+pub fn ground(aabb: Option<(Vec3, Vec3)>) -> (Vec3, Vec3) {
+    (Vec3::new(0.0, 0.0, aabb.map_or(0.0, |(lo, _)| lo.z)), Vec3::Z)
+}
+
 /// Where a ray from `o` along `d` enters the box, its distance along the ray, None when it misses or starts inside.
 pub fn box_entry(o: Vec3, d: Vec3, (min, max): (Vec3, Vec3)) -> Option<f32> {
     let (mut lo, mut hi) = (f32::NEG_INFINITY, f32::INFINITY);
@@ -78,7 +83,7 @@ impl Ctx<'_> {
     }
 
     pub fn ray(&self, at: Vec2) -> (Vec3, Vec3) {
-        self.cam.ray(self.ndc(at), self.size.x / self.size.y)
+        self.cam.nav_ray(self.ndc(at), self.size.x / self.size.y)
     }
 
     fn on_ray(&self, (o, d): (Vec3, Vec3), depth: f32) -> Vec3 {

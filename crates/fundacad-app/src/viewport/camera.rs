@@ -114,6 +114,16 @@ impl Camera {
     /// orthographic behind the eye before all that is drawn, see clip::ortho_ray_back. Built from the view's
     /// axes rather than by inverting the projection, which f32 cannot do with a far plane 1e8 near planes out.
     pub fn ray(&self, ndc: Vec2, aspect: f32) -> (Vec3, Vec3) {
+        self.ray_through(ndc, aspect, false)
+    }
+
+    /// anchor.ts castRay: from the eye in perspective, clip::ortho_back behind it in orthographic, so a face nearer
+    /// than the near plane still takes hold of a zoom, orbit or pan.
+    pub fn nav_ray(&self, ndc: Vec2, aspect: f32) -> (Vec3, Vec3) {
+        self.ray_through(ndc, aspect, true)
+    }
+
+    fn ray_through(&self, ndc: Vec2, aspect: f32, from_eye: bool) -> (Vec3, Vec3) {
         let view = self.view();
         let (right, up, fwd) = (view.row(0).truncate(), view.row(1).truncate(), -view.row(2).truncate());
         let t = half_tan();
@@ -121,10 +131,14 @@ impl Camera {
         if self.ortho_now() {
             let half_h = self.distance * t;
             let side = right * (ndc.x * half_h * aspect) + up * (ndc.y * half_h);
-            return (eye + side - fwd * super::clip::ortho_ray_back(self, aspect), fwd);
+            let back = if from_eye { super::clip::ortho_back(self) } else { super::clip::ortho_ray_back(self, aspect) };
+            return (eye + side - fwd * back, fwd);
+        }
+        let dir = (fwd + right * (ndc.x * t * aspect) + up * (ndc.y * t)).normalize();
+        if from_eye {
+            return (eye, dir);
         }
         let (near, _) = super::clip::planes(self, aspect, false);
-        let dir = (fwd + right * (ndc.x * t * aspect) + up * (ndc.y * t)).normalize();
         (eye + dir * (near / dir.dot(fwd)), dir)
     }
 

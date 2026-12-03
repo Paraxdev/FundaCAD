@@ -43,6 +43,8 @@ pub struct Sim {
     pub motion: Motion,
     pub boxes: Vec<Box3>,
     pub size: Vec2,
+    /// The sketch plane or the ground the viewport would hand the anchors, none by default.
+    pub plane: Option<(Vec3, Vec3)>,
     now: Instant,
 }
 
@@ -50,7 +52,7 @@ impl Sim {
     pub fn new(boxes: Vec<Box3>, cam: Camera, size: Vec2) -> Self {
         clip::set_boxes(boxes.clone());
         clip::set_view_height(size.y);
-        Self { cam, motion: Motion::default(), boxes, size, now: Instant::now() }
+        Self { cam, motion: Motion::default(), boxes, size, plane: None, now: Instant::now() }
     }
 
     pub fn cast(&self, o: Vec3, d: Vec3) -> Option<Vec3> {
@@ -60,8 +62,12 @@ impl Sim {
 
     pub fn ctx<R>(&self, f: impl FnOnce(&Ctx) -> R) -> R {
         let cast = |o: Vec3, d: Vec3| self.cast(o, d);
-        let aabb = self.boxes.iter().copied().reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)));
-        f(&Ctx { cam: &self.cam, size: self.size, ortho: false, cast: &cast, plane: None, aabb })
+        let (aabb, ortho) = (self.aabb(), self.cam.ortho_now());
+        f(&Ctx { cam: &self.cam, size: self.size, ortho, cast: &cast, plane: self.plane, aabb })
+    }
+
+    pub fn aabb(&self) -> Option<Box3> {
+        self.boxes.iter().copied().reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)))
     }
 
     pub fn pixel(&self, p: Vec3) -> Option<Vec2> {

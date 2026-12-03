@@ -129,13 +129,14 @@ impl Viewport {
 
     pub(super) fn nav_ctx<R>(&self, f: impl FnOnce(&Ctx) -> R) -> R {
         let cast = |o: Vec3, d: Vec3| self.pick_ray(o, d).map(|h| h.point);
+        let aabb = self.scene.aabb();
         let plane = match &self.sketch {
             Some(e) => Some((e.plane.origin.as_vec3(), e.plane.n.as_vec3())),
-            None if self.display.shows(super::display::OverlayKind::Grid) => Some((Vec3::ZERO, Vec3::Z)),
+            None if self.display.shows(super::display::OverlayKind::Grid) => Some(super::anchor::ground(aabb)),
             None => None,
         };
         let ortho = super::display::projection().ortho_for(&self.camera);
-        f(&Ctx { cam: &self.camera, size: self.view_size(), ortho, cast: &cast, plane, aabb: self.scene.aabb() })
+        f(&Ctx { cam: &self.camera, size: self.view_size(), ortho, cast: &cast, plane, aabb })
     }
 
     pub(super) fn centre_depth(&self) -> Option<f32> {
