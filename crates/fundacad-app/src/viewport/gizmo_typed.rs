@@ -115,7 +115,7 @@ impl Viewport {
     /// MOVE, ANGLE and SCALE for the running body move, None for any other tool.
     pub fn move_typed(&self) -> Option<[f64; 3]> {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
-        let f = crate::tools::feature(self.doc()?, &tool.feature)?;
+        let f = &self.live_feature(&tool.feature)?;
         (super::kind(f)? == Kind::Move).then_some(())?;
         let factors = self.move_factors().unwrap_or([1.0; 3]);
         Some(shown(f, self.move_base(&tool.feature), self.gizmo.pivot.as_dvec3(), factors, self.gizmo.last))

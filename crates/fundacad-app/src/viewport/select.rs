@@ -79,15 +79,13 @@ impl Picking {
     /// The faces and bodies of `picks` by scene index, for the renderer's tint.
     pub fn tinted<'a>(picks: impl Iterator<Item = &'a Pick>, scene: &Scene) -> Vec<Selected> {
         let mut out: Vec<Selected> = Vec::new();
+        let mut slots: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
         for p in picks {
             let Some(i) = p.body().and_then(|b| scene.body_index(b)) else { continue };
-            let slot = match out.iter().position(|(b, _)| *b == i) {
-                Some(at) => at,
-                None => {
-                    out.push((i, Some(Vec::new())));
-                    out.len() - 1
-                }
-            };
+            let slot = *slots.entry(i).or_insert_with(|| {
+                out.push((i, Some(Vec::new())));
+                out.len() - 1
+            });
             match (p, &mut out[slot].1) {
                 (Pick::Body { .. }, faces) => *faces = None,
                 (Pick::Face { face, .. }, Some(faces)) => faces.push(*face),
@@ -300,6 +298,10 @@ impl Viewport {
             return self.inspect_click(face, hit, cx);
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());
+        // As FC1 toolBusy, a click away from a Move the selection gizmo started commits it, then selects as usual.
+        if super::session::click_settles(self.running()) {
+            self.finish(true, cx);
+        }
         if let Some(arm) = self.arm() {
             let body = face.as_ref().or(edge.as_ref()).and_then(|p| p.body()).map(|b| Pick::Body { body: b.into() });
             if (mods.shift || mods.ctrl) && self.mirror_keeps(arm) {

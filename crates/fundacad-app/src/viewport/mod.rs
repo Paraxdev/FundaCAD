@@ -1,3 +1,4 @@
+mod ambient;
 mod anchor;
 mod area;
 mod blend;
@@ -32,6 +33,7 @@ mod fps_tests;
 mod gesture;
 mod gizmo;
 mod gizmo_revolve;
+mod move_preview;
 pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
@@ -74,6 +76,8 @@ mod scene_aabb_tests;
 #[path = "scene_closed_tests.rs"]
 mod scene_closed_tests;
 #[cfg(test)]
+#[path = "scene_index_tests.rs"]
+mod scene_index_tests;
 #[path = "scene_set_tests.rs"]
 mod scene_set_tests;
 mod screw;
@@ -100,6 +104,9 @@ pub mod studio_look;
 mod sweep_outline;
 mod thickness;
 pub mod thumbnail;
+#[cfg(test)]
+#[path = "tinted_tests.rs"]
+mod tinted_tests;
 pub mod trace;
 mod undo;
 mod view_override;
@@ -133,6 +140,7 @@ pub use radial_drag::RoundSize;
 pub fn trace_boot_fallback() -> bool {
     trace::avail::take_boot_fallback()
 }
+pub use ambient::GizmoGrab;
 #[allow(unused_imports, reason = "the shell and the tools read it")]
 pub use blend::EdgeReadout;
 pub use gesture::CanvasGesture;
@@ -232,9 +240,12 @@ pub struct Viewport {
     cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
     push: Option<Push>,
+    move_preview: Option<move_preview::MovePreview>,
     mask_revision: u64,
     /// Counts every change to the open document, and `opened` every document opened, so watchers skip a redraw.
     changes: u64,
+    scene_revision: u64,
+    ambient: ambient::Ambient,
     opened: u64,
     background: [u8; 3],
     frosted: Vec<Frost>,
@@ -333,8 +344,11 @@ impl Viewport {
             cube_pick: None,
             hover: None,
             push: None,
+            move_preview: None,
             mask_revision: 0,
             changes: 0,
+            scene_revision: 0,
+            ambient: Default::default(),
             opened: 0,
             background: [23, 26, 31],
             frosted: Vec::new(),
@@ -428,6 +442,7 @@ impl Viewport {
         self.ref_images_state = Default::default();
         self.stress = Default::default();
         self.carry = Default::default();
+        self.move_preview = None;
         self.message = None;
         self.rebuild_ms = None;
         self.fitted = false;
@@ -671,6 +686,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
+        self.scene_revision += 1;
         clip::set_content(&self.scene, self.stress_aabb());
         self.motion.new_content();
         if let Some((_, radius)) = self.scene.bounds() {
@@ -706,6 +722,7 @@ impl Viewport {
                 }
                 Event::Failed { message, feature_id, revision } => {
                     self.build_seen.failed = Some((revision, message.clone()));
+                    self.move_preview = self.move_preview.take().and_then(|p| p.failed(revision));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
                     log::warn!("{message}");
@@ -745,6 +762,7 @@ impl Viewport {
                 log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
             }
             self.retarget(mesh.revision);
+            self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
             self.blend_reply(mesh.revision, Some(&mesh.result), cx);
             self.apply_projection_updates(&mesh.result, cx);
             self.profiles_built(cx);
@@ -799,6 +817,7 @@ impl Viewport {
         Overlay {
             hover,
             stretch,
+            moved: self.moved_bodies(),
             mask_revision: self.mask_revision,
             selection_revision: self.picking.revision.wrapping_mul(2) | u64::from(!highlight),
             selection_fade: ease(self.select_fade.t),

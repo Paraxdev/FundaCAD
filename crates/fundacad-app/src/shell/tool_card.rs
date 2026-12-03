@@ -20,7 +20,7 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, text};
-use crate::viewport::Viewport;
+use crate::viewport::{GizmoGrab, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -46,6 +46,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         if v.update(cx, |v, cx| tool_key(v, key, cx)) {
             cx.stop_propagation();
         }
+    })
+    .detach();
+    cx.subscribe(viewport, |v, grab: &GizmoGrab, cx| {
+        start_from_gizmo(&v, cx);
+        v.update(cx, |v, cx| v.grab_gizmo(grab, cx));
     })
     .detach();
     let v = viewport.clone();
@@ -104,13 +109,57 @@ thread_local! {
 }
 
 pub(crate) fn start(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
-    begin(viewport, tool, false, cx);
+    begin(viewport, tool, false, false, cx);
 }
 
 /// `start` for FundaCAD 1's print toolbox: added to the document at once when the selection already gave it what it
 /// takes, and the new step selected so its values are edited in place, each edit its own undo step.
 pub(crate) fn start_at_once(viewport: &Entity<Viewport>, tool: &'static tools::Tool, cx: &mut App) {
-    begin(viewport, tool, true, cx);
+    begin(viewport, tool, true, false, cx);
+}
+
+/// Move begun by a press on the selection gizmo: the bodies stay selected and the run is ambient.
+pub(crate) fn start_from_gizmo(viewport: &Entity<Viewport>, cx: &mut App) {
+    let Some(tool) = tools::tool("move").filter(|_| viewport.read(cx).running().is_none()) else { return };
+    begin(viewport, tool, false, true, cx);
+    viewport.update(cx, |v, _| v.mark_ambient(true));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Step {
+    Start,
+    /// The tool asked for is the ambient Move itself, so it becomes a plain run.
+    Claim,
+    CommitFirst,
+    Busy,
+}
+
+/// FC1's toolBusy over an ambient Move, from the running feature's type and whether its run is ambient.
+pub(crate) fn ambient_step(running: Option<(&str, bool)>, tool: &str) -> Step {
+    match running {
+        None => Step::Start,
+        Some(("move", true)) if tool == "move" => Step::Claim,
+        Some((_, true)) => Step::CommitFirst,
+        Some((_, false)) => Step::Busy,
+    }
+}
+
+/// Claims or commits an ambient run ahead of a tool start or an Items selection.
+fn settle_ambient(viewport: &Entity<Viewport>, tool: Option<&str>, cx: &mut App) -> Step {
+    let step = {
+        let v = viewport.read(cx);
+        let running = v.running().map(|r| {
+            let ty = v.doc().and_then(|d| tools::feature(d, &r.feature)).and_then(|f| f.get("type")?.as_str());
+            (ty.unwrap_or_default(), r.ambient)
+        });
+        ambient_step(running, tool.unwrap_or_default())
+    };
+    match step {
+        Step::Claim => viewport.update(cx, |v, _| v.mark_ambient(false)),
+        Step::CommitFirst => viewport.update(cx, |v, cx| v.finish(true, cx)),
+        Step::Start | Step::Busy => {}
+    }
+    step
 }
 
 /// Whether the tool is done the moment it starts, with nothing left to pick.
@@ -118,7 +167,10 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
     (boolean || at_once) && start.arm().is_none()
 }
 
-fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
+fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, keep_selection: bool, cx: &mut App) {
+    if settle_ambient(viewport, Some(tool.id), cx) == Step::Claim {
+        return;
+    }
     if viewport.update(cx, |v, cx| v.carry_command(tool.id, cx)) {
         return;
     }
@@ -163,7 +215,9 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
             },
             cx,
         )?;
-        v.clear_selection(cx);
+        if !keep_selection {
+            v.clear_selection(cx);
+        }
         if at_once {
             COMMITTING.set(Some(id.clone()));
         }
@@ -256,28 +310,8 @@ impl Shell {
     /// The items browser's bodies, sketches and planes as the view's selection.
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
-        let ty = |id: &str| {
-            doc.get("features")
-                .and_then(|f| f.as_array())
-                .and_then(|fs| fs.iter().find(|f| f.get("id").and_then(|v| v.as_str()) == Some(id)))
-                .and_then(|f| f.get("type").and_then(|t| t.as_str()).map(str::to_string))
-        };
-        let picks: Vec<Pick> = self
-            .items
-            .selection
-            .keys
-            .iter()
-            .filter_map(|k| {
-                let (prefix, id) = k.split_once(':')?;
-                match (prefix, ty(id).as_deref()) {
-                    ("b", _) => Some(Pick::Body { body: id.into() }),
-                    ("o", _) => Some(Pick::Plane { id: id.into() }),
-                    (_, Some("datumPlane")) => Some(Pick::Plane { id: id.into() }),
-                    (_, Some("sketch")) => Some(Pick::Sketch { feature: id.into() }),
-                    _ => None,
-                }
-            })
-            .collect();
+        let picks = item_picks(doc, &self.items.selection.keys);
+        settle_ambient(&self.viewport, None, cx);
         self.viewport.update(cx, |v, cx| {
             if v.running().is_none() {
                 v.set_selection(picks, cx);
@@ -423,4 +457,28 @@ impl Shell {
             .child(foot);
         Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
+}
+
+/// `b:` and `o:` keys map by prefix alone, the rest look their feature's type up.
+pub(super) fn item_picks(doc: &fundacad_client::Doc, keys: &[String]) -> Vec<Pick> {
+    let ty = |id: &str| {
+        doc.get("features")
+            .and_then(|f| f.as_array())
+            .and_then(|fs| fs.iter().find(|f| f.get("id").and_then(|v| v.as_str()) == Some(id)))
+            .and_then(|f| f.get("type").and_then(|t| t.as_str()).map(str::to_string))
+    };
+    keys.iter()
+        .filter_map(|k| {
+            let (prefix, id) = k.split_once(':')?;
+            match prefix {
+                "b" => Some(Pick::Body { body: id.into() }),
+                "o" => Some(Pick::Plane { id: id.into() }),
+                _ => match ty(id).as_deref() {
+                    Some("datumPlane") => Some(Pick::Plane { id: id.into() }),
+                    Some("sketch") => Some(Pick::Sketch { feature: id.into() }),
+                    _ => None,
+                },
+            }
+        })
+        .collect()
 }

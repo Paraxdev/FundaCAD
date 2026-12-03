@@ -527,3 +527,28 @@ fn a_round_face_press_pull_has_no_normal_arrow() {
     let pattern = json!({"type": "patternLinear", "spacing": 6.5});
     assert_eq!([arrow_kind(&pattern, true), arrow_kind(&pattern, false)], [Some(Kind::Linear); 2]);
 }
+
+#[test]
+fn a_move_is_still_only_while_every_offset_and_turn_is_within_a_billionth() {
+    let base = json!({"type": "move", "id": "move4", "bodies": ["b2", "b7"], "dx": 0.0, "dy": 0.0, "dz": 0.0,
+        "rx": 0.0, "ry": 0.0, "rz": 0.0});
+    let with = |k: &str, v: f64| {
+        let mut f = base.clone();
+        f[k] = json!(v);
+        f
+    };
+    assert!(still_move(&base));
+    assert!(still_move(&json!({"type": "move", "bodies": ["b2"]})));
+    assert!(!still_move(&with("dx", 0.5)));
+    assert!(!still_move(&with("rz", -15.0)));
+    assert!(!still_move(&with("ry", 2.75)));
+    assert!(!still_move(&with("dz", -3.25)));
+    assert!(still_move(&with("dx", 1e-12)));
+    assert!(!still_move(&with("dy", 1e-6)));
+    assert!(still_move(&with("dy", 0.9e-9)));
+    assert!(still_move(&with("rx", -0.9e-9)));
+    assert!(!still_move(&with("dy", 1.1e-9)));
+    assert!(!still_move(&with("rx", -1.1e-9)));
+    assert!(!still_move(&json!({"type": "duplicate", "bodies": ["b2"], "dx": 0.0, "dy": 0.0, "dz": 0.0})));
+    assert!(!still_move(&json!({"bodies": ["b2"]})));
+}

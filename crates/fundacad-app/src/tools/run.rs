@@ -28,6 +28,8 @@ pub struct Run {
     pub aside: Option<Value>,
     /// Alt+O chose the extrude's operation, so the prompt names it.
     pub pinned: bool,
+    /// Begun from the selection gizmo, so an OK that moved nothing writes nothing. Runtime only, never saved.
+    pub ambient: bool,
     /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
@@ -79,6 +81,7 @@ impl Run {
             picked: Vec::new(),
             aside: None,
             pinned: false,
+            ambient: false,
             held: None,
             origin: None,
             offered: None,

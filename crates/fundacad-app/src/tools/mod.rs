@@ -1,6 +1,9 @@
 //! The feature tools, featureStarters.ts: each makes its feature from what is selected and names the target field a
 //! click picks into when the selection did not fill it. The viewport runs the session, the shell shows the card.
 
+#[cfg(test)]
+#[path = "bodies_tests.rs"]
+mod bodies_tests;
 pub mod build;
 pub mod carry;
 #[cfg(test)]
@@ -15,7 +18,6 @@ pub mod treatment;
 
 use serde_json::{json, Map, Value};
 
-#[cfg(test)]
 pub use starters::tool;
 pub use starters::TOOLS;
 pub use starters::{fit, sources_extent, Fitted};
@@ -183,13 +185,8 @@ pub fn set_target(doc: &mut Doc, id: &str, field: &str, value: Value, many: bool
 
 /// The bodies the selection reaches, in the order first picked.
 pub fn bodies(sel: &Selection) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for b in sel.picks.iter().filter_map(Pick::body) {
-        if !out.iter().any(|o| o == b) {
-            out.push(b.to_string());
-        }
-    }
-    out
+    let mut seen = std::collections::HashSet::new();
+    sel.picks.iter().filter_map(Pick::body).filter(|b| seen.insert(*b)).map(str::to_string).collect()
 }
 
 /// The feature `start` makes, given its id, and the field to pick into.

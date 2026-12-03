@@ -37,6 +37,8 @@ struct Body {
   optics: vec4<f32>,
   // subsurface radius over its largest channel, the tint light takes past the terminator
   scatter: vec4<f32>,
+  // rows of the affine a Move drag carries the body by, identity otherwise
+  place: array<vec4<f32>, 3>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -50,6 +52,11 @@ struct Varying {
   @location(3) selected: f32,
 }
 
+fn placed(p: vec3<f32>) -> vec3<f32> {
+  let h = vec4<f32>(p, 1.0);
+  return vec3<f32>(dot(body.place[0], h), dot(body.place[1], h), dot(body.place[2], h));
+}
+
 @vertex
 fn vs(
   @location(0) position: vec3<f32>,
@@ -59,10 +66,10 @@ fn vs(
   @location(4) selected: vec2<f32>,
 ) -> Varying {
   var out: Varying;
-  let world = position + body.offset.xyz * mask;
+  let world = placed(position + body.offset.xyz * mask);
   out.clip = u.view_proj * vec4<f32>(world, 1.0);
   out.world = world;
-  out.normal = normal;
+  out.normal = vec3<f32>(dot(body.place[0].xyz, normal), dot(body.place[1].xyz, normal), dot(body.place[2].xyz, normal));
   out.face = face;
   out.selected = mix(selected.x, selected.y, body.fade.z);
   return out;
@@ -553,10 +560,12 @@ struct Line {
 @vertex
 fn vs_wide(
   @builtin(vertex_index) i: u32,
-  @location(0) a: vec3<f32>,
-  @location(1) b: vec3<f32>,
+  @location(0) a_in: vec3<f32>,
+  @location(1) b_in: vec3<f32>,
   @location(2) faint: f32,
 ) -> Line {
+  let a = placed(a_in);
+  let b = placed(b_in);
   let corners = array<vec2<f32>, 6>(
     vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
     vec2<f32>(0.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
