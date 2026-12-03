@@ -2692,6 +2692,7 @@
   "sketch.dim.notCreated": "Bemaßung nicht erstellt, {why}",
   "sketch.dim.pickSecond": "Wählen Sie einen zweiten Punkt oder eine Linie für den Abstand dazwischen",
   "sketch.dim.radius": "Radius",
+  "sketch.dim.radiusShort": "Zu klein, um beide Enden zu erreichen, mindestens {min}",
   "sketch.dim.retype": "Das ist jetzt eine andere Bemaßung, geben Sie den Wert erneut ein",
   "sketch.dim.targetGone": "Das Ziel dieser Bemaßung ist nicht mehr vorhanden, daher wurde die Bemaßung abgebrochen",
   "sketch.dim.width": "Breite",

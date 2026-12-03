@@ -2692,6 +2692,7 @@
   "sketch.dim.notCreated": "Cota no creada, {why}",
   "sketch.dim.pickSecond": "Elija un segundo punto, o una línea, para la distancia entre ellos",
   "sketch.dim.radius": "Radio",
+  "sketch.dim.radiusShort": "Demasiado pequeño para llegar a ambos extremos, al menos {min}",
   "sketch.dim.retype": "Ahora es otra cota, vuelva a escribir el valor",
   "sketch.dim.targetGone": "Lo que señalaba esta cota ya no existe, así que se canceló la cota",
   "sketch.dim.width": "Anchura",

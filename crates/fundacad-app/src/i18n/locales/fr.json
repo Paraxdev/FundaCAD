@@ -2692,6 +2692,7 @@
   "sketch.dim.notCreated": "Cote non créée, {why}",
   "sketch.dim.pickSecond": "Choisissez un second point, ou une ligne, pour la distance qui les sépare",
   "sketch.dim.radius": "Rayon",
+  "sketch.dim.radiusShort": "Trop petit pour atteindre les deux extrémités, au moins {min}",
   "sketch.dim.retype": "C'est maintenant une autre cote, saisissez de nouveau la valeur",
   "sketch.dim.targetGone": "Ce que visait cette cote n'existe plus, la cote a donc été annulée",
   "sketch.dim.width": "Largeur",

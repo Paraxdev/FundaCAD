@@ -644,13 +644,14 @@ impl Editor {
     }
 
     pub fn track_dims(&mut self) {
-        let (Some(a), Some(c)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref().map(|c| c.p)) else {
+        let pts: Vec<DVec2> = self.clicks.iter().map(|c| c.p).collect();
+        let Some(c) = self.cursor.as_ref().map(|c| c.p).filter(|_| !pts.is_empty()) else {
             self.dims_in = None;
             return;
         };
         match &mut self.dims_in {
-            Some(d) if d.from == a => d.track(self.tool, c),
-            _ => self.dims_in = dim_fields::DimFields::new(self.tool, a, c),
+            Some(d) if d.pts == pts => d.track(self.tool, c),
+            _ => self.dims_in = dim_fields::DimFields::new(self.tool, &pts, c),
         }
     }
 
@@ -658,7 +659,7 @@ impl Editor {
     pub fn dims_end(&self) -> Option<DVec2> {
         let d = self.dims_in.as_ref().filter(|d| d.touched())?;
         let c = self.cursor.as_ref()?.p;
-        Some(dim_fields::end(self.tool, d.from, c, |n| d.held(n)))
+        Some(dim_fields::end(self.tool, &d.pts, c, |n| d.held(n)))
     }
 
     fn taken(&self) -> Vec<&str> {
@@ -690,6 +691,10 @@ impl Editor {
                 Tool::Rectangle => {
                     let (c, s) = ((a + b) / 2.0, (b - a).abs());
                     json!({"type": "rectangle", "x": c.x, "y": c.y, "width": s.x, "height": s.y})
+                }
+                Tool::Arc => {
+                    let e = self.clicks.get(1)?.p;
+                    json!({"type": "arc", "x1": a.x, "y1": a.y, "x2": e.x, "y2": e.y, "mx": b.x, "my": b.y})
                 }
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
@@ -879,6 +884,7 @@ impl Editor {
                 let id = self.add_entity("arc", e);
                 self.relate(&id, 0, &a);
                 self.relate(&id, 1, &b);
+                self.keep_typed(&id, a.p);
                 self.finish(&id)
             }
             _ => None,
@@ -887,8 +893,9 @@ impl Editor {
 
     /// FC1 lockTypedDims: a size typed or Tab locked while drawing `id` from `from` stays on it as a dimension.
     fn keep_typed(&mut self, id: &str, from: DVec2) {
-        let Some(d) = self.dims_in.as_ref().filter(|d| d.from == from) else { return };
+        let Some(d) = self.dims_in.as_ref().filter(|d| d.pts.first() == Some(&from)) else { return };
         let locked: Vec<_> = d.fields.iter().filter(|f| f.locked).map(|f| f.name).collect();
+        let radius = d.held(dim_fields::Name::Radius);
         let Some(e) = self.entities.iter().find(|e| e["id"] == id).cloned() else { return };
         let size = |k: &str| e[k].as_f64().unwrap_or_default();
         for name in locked {
@@ -902,6 +909,11 @@ impl Editor {
                 }
                 dim_fields::Name::Diameter => {
                     json!({"type": "diameter", "id": dim_id, "circle": id, "value": r3(size("radius") * 2.0)})
+                }
+                // The stored ends are rounded, so the arc through them can miss the typed radius by a micron.
+                dim_fields::Name::Radius => {
+                    let Some(r) = radius else { continue };
+                    json!({"type": "radius", "id": dim_id, "e": id, "value": r3(r)})
                 }
                 _ => continue,
             };

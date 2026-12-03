@@ -15,8 +15,11 @@ While a shape hangs on the cursor, a small value box shows its size. Type a numb
 | Circle, Circle 2-Pt | Diameter |
 | Polygon | R and N, the number of sides |
 | Slot | L, then W |
+| Arc | R, after both ends |
 
-A typed width, height or diameter stays on the shape as a dimension, so it holds when you drag the shape.
+An arc keeps the side and the way round the cursor shows. Its radius cannot be less than half the distance between its ends, at exactly half it is a half circle.
+
+A typed width, height, diameter or arc radius stays on the shape as a dimension, so it holds when you drag the shape.
 
 The first point of a line, rectangle or circle can be typed too, as X and Y, see [Draw with keys](keyboard.md).
 

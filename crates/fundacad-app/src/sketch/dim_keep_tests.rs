@@ -129,3 +129,61 @@ fn a_second_rectangle_carries_nothing_over_from_the_first() {
     keys(&mut e, "\t15\n");
     assert_eq!(e.constraints[2..], [dist("d3", "rect3~0", 8.75), dist("d4", "rect3~1", 15.)]);
 }
+
+const ARC_A: DVec2 = DVec2::new(12.5, -3.5);
+const ARC_B: DVec2 = DVec2::new(32.5, 11.5);
+
+fn arc_radius(e: &Editor, id: &str) -> Option<f64> {
+    e.solved.entities.iter().find(|s| s.id() == id).and_then(|s| s.as_round()).map(|(_, r)| r)
+}
+
+#[test]
+fn a_typed_arc_radius_stays_as_a_radius_dimension() {
+    let mut e = editor(Tool::Arc);
+    e.click(ARC_A, 10.);
+    e.click(ARC_B, 10.);
+    e.hover(DVec2::new(18.9, 9.2), 10.);
+    let rows: Vec<_> = super::heads::heads(&e, crate::prefs::units::Unit::Mm, '.')
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|r| (r.label, r.held))
+        .collect();
+    assert_eq!(rows, vec![("R".to_string(), false)]);
+    assert!(keys(&mut e, "20\n").is_some());
+    assert_eq!(e.constraints, vec![json!({"type": "radius", "id": "d1", "e": "arc1", "value": 20.})]);
+    let r = arc_radius(&e, "arc1").unwrap();
+    assert!((r - 20.).abs() < 1e-6, "{r}");
+    assert!(e.clicks.is_empty());
+
+    e.click(ARC_A + DVec2::new(40., 3.), 10.);
+    e.click(ARC_B + DVec2::new(40., 3.), 10.);
+    e.click(DVec2::new(59.5, 2.25), 10.);
+    assert_eq!(e.constraints.len(), 1);
+}
+
+#[test]
+fn a_short_arc_radius_keeps_the_arc_open() {
+    let mut e = editor(Tool::Arc);
+    e.click(ARC_A, 10.);
+    e.click(ARC_B, 10.);
+    e.hover(DVec2::new(18.9, 9.2), 10.);
+    assert_eq!(keys(&mut e, "12.4999\n"), None);
+    assert_eq!((e.entities.len(), e.clicks.len()), (0, 2));
+    assert!(e.dims_in.as_ref().unwrap().problem.is_some());
+}
+
+#[test]
+fn a_tangent_arc_shows_no_radius_field() {
+    let mut e = editor(Tool::Line);
+    e.click(DVec2::new(2.5, 1.5), 10.);
+    e.click(ARC_A, 10.);
+    e.set_tool(Tool::Arc);
+    e.tangent_arc = true;
+    e.click(ARC_A, 10.);
+    assert!(e.tangent_from().is_some());
+    e.hover(ARC_B, 10.);
+    assert_eq!(e.clicks.len(), 1);
+    assert_eq!(e.dims_in, None);
+    assert_eq!(super::heads::heads(&e, crate::prefs::units::Unit::Mm, '.'), None);
+}
