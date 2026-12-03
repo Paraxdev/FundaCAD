@@ -351,7 +351,7 @@ impl Shell {
             Kind::Folder { members, .. } => {
                 let members: Vec<String> = members.iter().map(|id| format!("b:{id}")).collect();
                 let keys = items::select_group(&self.items.selection.keys, &members, m);
-                self.items.selection = Selection { keys, anchor: self.items.selection.anchor.clone() };
+                self.items.selection = Selection { keys, anchor: None };
             }
             Kind::Row => {
                 let prefix = node.k.split_once(':').map_or("", |(p, _)| p);
@@ -555,7 +555,14 @@ impl Shell {
         )
     }
 
-    fn item_row(&self, t: &Theme, nodes: &Rc<Vec<Node>>, i: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn item_row(
+        &self,
+        t: &Theme,
+        nodes: &Rc<Vec<Node>>,
+        i: usize,
+        picked: &items::Picked,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let node = &nodes[i];
         if node.kind == Kind::Empty {
             return text(t, FS_SMALL)
@@ -568,7 +575,7 @@ impl Shell {
                 .into_any_element();
         }
         let folder = node.is_folder();
-        let selected = self.items.selection.has(&node.k)
+        let selected = picked.row(node)
             || node.k.strip_prefix("l:").is_some_and(|id| self.viewport.read(cx).selected_light() == Some(id));
         let hidden = node.eye.as_ref().is_some_and(|e| !e.visible);
         let indent = if folder { items::folder_indent(node.depth) } else { items::row_indent(node.depth) };
@@ -769,7 +776,8 @@ impl Shell {
             }),
         );
         let nodes = self.item_nodes(cx);
-        let mut rows: Vec<AnyElement> = (0..nodes.len()).map(|i| self.item_row(t, &nodes, i, cx)).collect();
+        let picked = items::Picked::new(&self.items.selection);
+        let mut rows: Vec<AnyElement> = (0..nodes.len()).map(|i| self.item_row(t, &nodes, i, &picked, cx)).collect();
         let params = self.param_section(t, window, cx);
         let at = super::items_params::insert_at(&nodes);
         rows.splice(at..at, params);

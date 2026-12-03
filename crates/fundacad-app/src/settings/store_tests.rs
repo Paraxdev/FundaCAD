@@ -13,12 +13,22 @@ pub(crate) fn temp_dir(name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_env_folder_wins_over_the_os_one() {
+fn the_env_folder_is_preferred_over_the_os_one() {
     let os = Some(PathBuf::from("C:/os/config"));
-    assert_eq!(dir_from(Some(OsString::from("D:/elsewhere")), os.clone()), Some(PathBuf::from("D:/elsewhere")));
-    assert_eq!(dir_from(None, os.clone()), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
-    assert_eq!(dir_from(Some(OsString::new()), os), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
-    assert_eq!(dir_from(None, None), None);
+    assert_eq!(dir_from(Some(OsString::from("D:/elsewhere")), false, os.clone()), Some(PathBuf::from("D:/elsewhere")));
+    assert_eq!(dir_from(None, false, os.clone()), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
+    assert_eq!(dir_from(Some(OsString::new()), false, os), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
+    assert_eq!(dir_from(None, false, None), None);
+}
+
+#[test]
+fn a_shot_run_never_reaches_the_os_folder() {
+    let os = Some(PathBuf::from("E:/roaming/cfg"));
+    let throwaway = std::env::temp_dir().join(format!("fundacad-shot-{}", std::process::id()));
+    assert_eq!(dir_from(None, true, os.clone()), Some(throwaway.clone()));
+    assert_eq!(dir_from(Some(OsString::new()), true, os.clone()), Some(throwaway.clone()));
+    assert_eq!(dir_from(None, true, None), Some(throwaway));
+    assert_eq!(dir_from(Some(OsString::from("F:/agent/cfg")), true, os), Some(PathBuf::from("F:/agent/cfg")));
 }
 
 #[test]

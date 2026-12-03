@@ -1,7 +1,7 @@
 //! What the Items browser writes into the document, and its row selection rules. Each function is one edit, so a
 //! caller hands it to `Viewport::edit` whole and gets one undo step.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
@@ -247,6 +247,30 @@ pub struct Selection {
 impl Selection {
     pub fn has(&self, key: &str) -> bool {
         self.keys.iter().any(|k| k == key)
+    }
+}
+
+/// The selection as sets, built once per draw: with 1000+ bodies picked a per row scan of the keys stalls the card.
+pub struct Picked<'a> {
+    keys: HashSet<&'a str>,
+    bodies: HashSet<&'a str>,
+}
+
+impl<'a> Picked<'a> {
+    pub fn new(sel: &'a Selection) -> Self {
+        let keys: HashSet<&str> = sel.keys.iter().map(String::as_str).collect();
+        let bodies = keys.iter().filter_map(|k| k.strip_prefix("b:")).collect();
+        Picked { keys, bodies }
+    }
+
+    /// As FC1, an element or assembly folder reads selected when it has bodies and every one of them is picked.
+    pub fn row(&self, node: &Node) -> bool {
+        match &node.kind {
+            Kind::Folder { members, .. } if !members.is_empty() => {
+                members.iter().all(|m| self.bodies.contains(m.as_str()))
+            }
+            _ => self.keys.contains(node.k.as_str()),
+        }
     }
 }
 

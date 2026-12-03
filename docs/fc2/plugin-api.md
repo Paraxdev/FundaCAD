@@ -183,7 +183,7 @@ For development, `FUNDACAD_PLUGIN_DIR=<folder holding your unpacked plugin folde
 | `<config>/plugins/.staging-*` | a package read and waiting for consent, deleted on Cancel and at the next start |
 | `<config>/plugins/disabled_ids.json` | ids switched off, read by the engine |
 
-`<config>` is FundaCAD's settings folder (`FUNDA_CONFIG_DIR` overrides it). Remove on the plugin's row deletes its folder. Switching it off keeps it installed.
+`<config>` is FundaCAD's settings folder (`FUNDA_CONFIG_DIR` overrides it, a `FUNDA_SHOT` run without it gets a throwaway folder in the temp dir). Remove on the plugin's row deletes its folder. Switching it off keeps it installed.
 
 ## Checklist for an agent
 

@@ -334,3 +334,61 @@ fn light_targets_follow_the_anchor_or_the_selection() {
     assert_eq!(light_targets(&sel[1..2], None), Vec::<String>::new());
     assert_eq!(light_targets(&[], None), Vec::<String>::new());
 }
+
+fn folder(k: &str, members: &[&str]) -> Node {
+    let members: Vec<String> = members.iter().map(|s| s.to_string()).collect();
+    Node {
+        kind: Kind::Folder { count: members.len(), collapsed: false, members },
+        ..Node::row(k.into(), 1, k.into(), "assembly")
+    }
+}
+
+fn picked_of(keys: &[&str]) -> Selection {
+    Selection { keys: keys.iter().map(|s| s.to_string()).collect(), anchor: None }
+}
+
+#[test]
+fn a_folder_reads_selected_only_when_every_body_under_it_is_picked() {
+    let outer = folder("n:f1/0", &["b3", "b8", "b11", "b14"]);
+    let inner = folder("n:f1/2", &["b11", "b14"]);
+    let empty = folder("e:e5", &[]);
+    let bodies = folder("f:Bodies", &[]);
+    let rows = [
+        outer,
+        inner,
+        empty,
+        bodies,
+        Node::row("b:b8".into(), 2, "Arm".into(), "body"),
+        Node::row("l:k2".into(), 1, "Key".into(), "light"),
+    ];
+    let shown = |keys: &[&str]| -> Vec<bool> {
+        let sel = picked_of(keys);
+        let p = Picked::new(&sel);
+        rows.iter().map(|n| p.row(n)).collect()
+    };
+    assert_eq!(shown(&[]), [false, false, false, false, false, false]);
+    assert_eq!(shown(&["b:b14"]), [false, false, false, false, false, false]);
+    assert_eq!(shown(&["b:b11", "b:b14"]), [false, true, false, false, false, false]);
+    assert_eq!(shown(&["b:b3", "b:b11", "b:b14"]), [false, true, false, false, false, false]);
+    assert_eq!(shown(&["b:b3", "b:b8", "b:b11", "b:b14"]), [true, true, false, false, true, false]);
+    assert_eq!(shown(&["b:b3", "b:b8", "b:b11", "b:b14", "l:k2", "x:b3"]), [true, true, false, false, true, true]);
+    // A bare id without its b: prefix is not a picked body.
+    assert_eq!(shown(&["b3", "b8", "b11", "b14"]), [false, false, false, false, false, false]);
+}
+
+#[test]
+fn a_folder_of_many_bodies_checks_its_selection_without_a_stall() {
+    let ids: Vec<String> = (0..2400).map(|i| format!("body{}", 7 + 3 * i)).collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let head = folder("n:f2/0", &refs);
+    let keys: Vec<String> = ids.iter().map(|id| format!("b:{id}")).collect();
+    let sel = Selection { keys, anchor: None };
+    let rows: Vec<Node> =
+        std::iter::once(head).chain(ids.iter().map(|id| Node::row(format!("b:{id}"), 2, id.clone(), "body"))).collect();
+    let started = std::time::Instant::now();
+    let p = Picked::new(&sel);
+    let on = rows.iter().filter(|n| p.row(n)).count();
+    // Measured about 2 ms in a debug build; the old per row scan of the keys took over a second here.
+    assert!(started.elapsed().as_millis() < 2000, "{:?}", started.elapsed());
+    assert_eq!(on, 2401);
+}
