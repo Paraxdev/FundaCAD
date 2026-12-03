@@ -66,12 +66,17 @@ impl Channel {
     }
 }
 
-/// How much of the log zoom `log` about `anchor` the limits let through: the least distance short of the anchor, as
-/// FundaCAD 1's limitedLog, and the far limit.
+/// How much of the log zoom `log` about `anchor` the limits let through, as FundaCAD 1's limitedLog: the least
+/// distance, and in perspective the least depth of an anchor ahead of the eye.
 pub fn allowed(cam: &Camera, anchor: Vec3, log: f32) -> f32 {
     let least = super::super::clip::min_distance();
-    let reach = cam.eye().distance(anchor).max(least);
-    let low = (least / reach).max(least / cam.distance).ln();
+    let mut low = (least / cam.distance).ln();
+    if !cam.ortho_now() {
+        let depth = cam.depth(anchor);
+        if depth > 0.0 {
+            low = low.max((least / depth).ln());
+        }
+    }
     let high = (MAX_DISTANCE / cam.distance).ln();
     -(-log).clamp(low.min(0.0), high.max(0.0))
 }

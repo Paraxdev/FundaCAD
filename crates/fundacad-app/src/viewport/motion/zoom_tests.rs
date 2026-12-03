@@ -101,3 +101,84 @@ fn a_zoom_while_an_orbit_eases_scales_the_orbit_with_it() {
     let on_arc = goal.target_turned(pivot, cam.yaw, cam.pitch) + off;
     assert!(on_arc.distance(cam.target) < 1e-3, "{on_arc} {}", cam.target);
 }
+
+fn slanted() -> Camera {
+    Camera { target: Vec3::new(3.7, -1.2, 0.85), yaw: 0.7, pitch: 0.4, distance: 6.0 }
+}
+
+/// A point `reach` from the eye, `deg` off the view axis towards the view's up.
+fn off_axis(cam: &Camera, deg: f32, reach: f32) -> Vec3 {
+    let eye = cam.eye();
+    let fwd = (cam.target - eye).normalize();
+    let (s, c) = deg.to_radians().sin_cos();
+    eye + (fwd * c + cam.up() * s) * reach
+}
+
+struct Flat;
+
+impl Flat {
+    fn on() -> Self {
+        crate::viewport::display::set_sketch_flat(true);
+        Flat
+    }
+}
+
+impl Drop for Flat {
+    fn drop(&mut self) {
+        crate::viewport::display::set_sketch_flat(false);
+    }
+}
+
+#[test]
+fn a_perspective_zoom_stops_at_the_least_depth_along_the_view_not_the_least_reach() {
+    let least = crate::viewport::clip::min_distance();
+    for deg in [0.0_f32, 30.0] {
+        let mut cam = slanted();
+        assert!(!cam.ortho_now());
+        let anchor = off_axis(&cam, deg, 4.5);
+        let mut motion = Motion::default();
+        motion.zoom(&cam, anchor, 40.0, |_| true);
+        run(&mut motion, &mut cam, 600, |_| {});
+        assert!(!motion.moving());
+        let depth = cam.depth(anchor);
+        let reach = cam.eye().distance(anchor);
+        let cos = deg.to_radians().cos();
+        assert!((depth / least - 1.0).abs() < 1e-4, "{deg}: depth {depth} least {least}");
+        assert!((reach * cos / least - 1.0).abs() < 1e-4, "{deg}: reach {reach}");
+    }
+}
+
+#[test]
+fn a_perspective_anchor_holds_only_while_it_is_ahead_of_the_eye() {
+    let least = crate::viewport::clip::min_distance();
+    let cam = slanted();
+    let eye = cam.eye();
+    let fwd = (cam.target - eye).normalize();
+    let side = cam.up().cross(fwd) * 0.3 * least;
+    let ahead = eye + fwd * 0.5 * least + side;
+    let at_floor = eye + fwd * least + side;
+    let past_floor = eye + fwd * 1.25 * least + side;
+    let behind = eye - fwd * 0.5 * least + side;
+    assert_eq!(allowed(&cam, ahead, 0.5), 0.0);
+    assert!(allowed(&cam, at_floor, 0.5).abs() < 1e-5);
+    assert!((allowed(&cam, past_floor, 0.5) - 1.25_f32.ln()).abs() < 1e-5);
+    assert_eq!(allowed(&cam, behind, 0.5), 0.5);
+    assert_eq!(allowed(&cam, ahead, -0.5), -0.5);
+}
+
+#[test]
+fn an_orthographic_zoom_stops_at_the_least_distance_wherever_the_anchor_is() {
+    let _flat = Flat::on();
+    let least = crate::viewport::clip::min_distance();
+    for (deg, reach) in [(30.0_f32, 4.5_f32), (12.0, 0.5 * least), (180.0, 0.5 * least)] {
+        let mut cam = slanted();
+        assert!(cam.ortho_now());
+        let anchor = off_axis(&cam, deg, reach);
+        assert_eq!(allowed(&cam, anchor, 0.5), 0.5, "{deg}");
+        let mut motion = Motion::default();
+        motion.zoom(&cam, anchor, 40.0, |_| true);
+        run(&mut motion, &mut cam, 600, |_| {});
+        assert!(!motion.moving());
+        assert!((cam.distance / least - 1.0).abs() < 1e-4, "{deg}: distance {}", cam.distance);
+    }
+}
