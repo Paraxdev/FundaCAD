@@ -719,6 +719,7 @@ impl Viewport {
                 }
                 Event::Failed { message, feature_id, revision } => {
                     self.build_seen.failed = Some((revision, message.clone()));
+                    self.move_preview = self.move_preview.take().and_then(|p| p.failed(revision));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
                     log::warn!("{message}");

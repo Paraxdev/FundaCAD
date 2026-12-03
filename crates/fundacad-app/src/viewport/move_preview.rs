@@ -88,6 +88,12 @@ impl MovePreview {
         self.waiting().then_some(self)
     }
 
+    /// The build of `revision` failed. Its writes never reach the screen, so the meshes keep what they were built with.
+    pub fn failed(mut self, revision: u64) -> Option<Self> {
+        self.sent.retain(|(r, _)| *r > revision);
+        self.waiting().then_some(self)
+    }
+
     fn waiting(&self) -> bool {
         self.dragging || !self.sent.is_empty()
     }

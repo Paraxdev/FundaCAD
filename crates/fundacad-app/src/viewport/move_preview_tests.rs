@@ -95,3 +95,13 @@ fn a_preview_of_another_feature_starts_over() {
     let p = MovePreview::step(a, &mv([0.0; 3], [0.0; 3]), &other);
     assert_eq!((p.feature.as_str(), p.sent.len(), p.ticks), ("move4", 0, 1));
 }
+
+#[test]
+fn a_failed_release_build_drops_the_preview_so_the_meshes_show_what_they_hold() {
+    let start = mv([0.0; 3], [0.0; 3]);
+    let p = MovePreview::step(None, &start, &mv([20.0, 0.0, 0.0], [0.0; 3])).released(Some(4)).unwrap();
+    assert!(p.clone().failed(3).is_some());
+    assert!(p.clone().failed(4).is_none());
+    let dragging = MovePreview::step(Some(p), &start, &mv([30.0, 0.0, 0.0], [0.0; 3]));
+    assert!(dragging.failed(4).is_some());
+}
