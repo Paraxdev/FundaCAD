@@ -67,3 +67,26 @@ fn the_studio_shader_has_both_glass_passes_and_no_single_pass_glass() {
     assert!(names.contains(&"fs_studio_glass_light"), "{names:?}");
     assert!(!names.contains(&"fs_studio_glass"), "{names:?}");
 }
+
+#[test]
+fn the_env_map_uploads_only_once_the_room_has_baked() {
+    use super::shadow::{env_step, EnvStep};
+    use crate::viewport::trace::rooms::Room;
+    let cases = [
+        env_step(None, Room::Warm, false),
+        env_step(None, Room::Warm, true),
+        env_step(Some(Room::Softbox), Room::Warm, false),
+        env_step(Some(Room::Softbox), Room::Warm, true),
+        env_step(Some(Room::Warm), Room::Warm, true),
+        env_step(Some(Room::Warm), Room::Warm, false),
+    ];
+    assert_eq!(cases, [EnvStep::Wait, EnvStep::Upload, EnvStep::Wait, EnvStep::Upload, EnvStep::Keep, EnvStep::Keep]);
+}
+
+#[test]
+fn the_shader_reflects_the_sh_room_until_the_map_lands() {
+    let s = include_str!("studio.wgsl").replace("\r\n", "\n");
+    let body = &s[s.find("fn env_light").expect("env_light")..];
+    let guard = body.find("if (studio.lamp_count.y < 0.5) {\n    return sh_light(d);").expect("SH fallback");
+    assert!(guard < body.find("textureSampleLevel").expect("map read"));
+}

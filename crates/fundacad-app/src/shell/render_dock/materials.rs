@@ -121,9 +121,10 @@ pub fn channel_frac(stored: f32) -> f32 {
     slider_frac(SCATTER_MIN, 1.0, stored)
 }
 
+/// Compared with the value the thumb shows, so a click on the thumb of a radius stored above the track keeps it.
 pub fn channel_write(stored: f32, frac: f32) -> Option<f32> {
     let v = slider_value(SCATTER_MIN, 1.0, 0.01, frac);
-    ((v - stored).abs() > 1e-4).then_some(v)
+    ((v - stored.clamp(SCATTER_MIN, 1.0)).abs() > 1e-4).then_some(v)
 }
 
 fn ball(color: u32, size: f32) -> Div {
@@ -303,7 +304,8 @@ impl Shell {
                 .child(ball(swatch, S_4))
                 .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{swatch:06x}")));
             let channels = [("R", "rd-mat-scatter-r"), ("G", "rd-mat-scatter-g"), ("B", "rd-mat-scatter-b")];
-            d.child(row(t, t_("render.mat.subsurfaceColour"), colour, None)).children(
+            let label = text(t, FS_SMALL).text_color(t.text_dim).child(t_("render.mat.subsurfaceColour"));
+            d.child(div().flex().items_center().gap(px(S_2)).mb(px(S_1)).child(label).child(colour)).children(
                 channels.into_iter().enumerate().map(|(channel, (label, slider_id))| {
                     let (vp, id) = (self.viewport.clone(), id.clone());
                     let now = f.subsurface_radius[channel];

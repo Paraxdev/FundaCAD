@@ -29,6 +29,7 @@ struct Body {
   cap: vec4<f32>,
   // x and y: whole body selected before and now, z: 1 when it receives no shadow, w: 1 for a holdout
   selected: vec4<f32>,
+  // x and y: glow fill and rim, z: 1 when the mesh is closed
   glow: vec4<f32>,
   paint: vec4<f32>,
   finish: vec4<f32>,

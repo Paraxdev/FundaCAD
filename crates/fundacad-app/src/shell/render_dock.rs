@@ -109,6 +109,15 @@ pub fn brightness_text(b: f32) -> String {
     format!("{b:.2}x")
 }
 
+pub fn brightness_hint() -> String {
+    let floor = brightness_text(crate::viewport::look::MODEL_FLOOR);
+    crate::i18n::t_with("render.brightness.hint", &[("floor", crate::i18n::Arg::Text(floor))])
+}
+
+pub fn scene_lights_only(brightness: f32) -> bool {
+    brightness <= 0.
+}
+
 pub fn fov_text(deg: f32) -> String {
     format!("{}°", deg.round() as i32)
 }
@@ -521,7 +530,10 @@ impl Shell {
                         ),
                         Some(brightness_text(studio.brightness)),
                     ),
-                    hint(t, t_("render.brightness.hint")).into_any_element(),
+                    hint(t, t_("render.brightness.sceneLightsOnly"))
+                        .when(!scene_lights_only(studio.brightness), |d| d.hidden())
+                        .into_any_element(),
+                    hint(t, brightness_hint()).into_any_element(),
                 ],
             ),
             section(
