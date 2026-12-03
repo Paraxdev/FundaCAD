@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::items::{BodyRef, Category, Rename};
+use crate::items::{BodyRef, Category, Eye, Node, Rename};
 
 fn doc() -> Map<String, Value> {
     json!({
@@ -173,4 +173,82 @@ fn a_reference_image_rename_writes_its_name_and_ignores_a_blank_one() {
     rename(&mut d, &Rename::RefImage("ri1".into()), " ").unwrap();
     assert_eq!(d["referenceImages"][0]["name"], "Mat");
     assert!(rename(&mut d, &Rename::RefImage("gone".into()), "x").is_err());
+}
+
+fn eyed(k: &str, category: Category, key: &str, ids: &[&str]) -> Node {
+    let mut n = Node::row(k.to_string(), 1, k.to_string(), "body");
+    let ids = ids.iter().map(|s| s.to_string()).collect();
+    n.eye = Some(Eye { category, key: key.to_string(), ids, visible: true });
+    n
+}
+
+fn drawn() -> Vec<Node> {
+    vec![
+        eyed("g:e:1", Category::Bodies, "g:e:1", &["b4", "b9"]),
+        eyed("b:b2", Category::Bodies, "b2", &[]),
+        eyed("b:b7", Category::Bodies, "b7", &[]),
+        Node::row("j:j3".to_string(), 1, "Base → Arm".to_string(), "joint"),
+        eyed("s:sk5", Category::Sketches, "sk5", &[]),
+        eyed("p:dp8", Category::Planes, "dp8", &[]),
+    ]
+}
+
+fn picked(keys: &[&str]) -> Selection {
+    Selection { keys: keys.iter().map(|k| k.to_string()).collect(), anchor: keys.first().map(|k| k.to_string()) }
+}
+
+#[test]
+fn hiding_nothing_selected_writes_nothing() {
+    assert_eq!(hide_selected(&drawn(), &picked(&[])), Vec::<VisEdit>::new());
+    assert_eq!(hide_selected(&[], &picked(&["b:b2"])), Vec::<VisEdit>::new());
+}
+
+#[test]
+fn one_selected_sketch_hides_only_it() {
+    assert_eq!(
+        hide_selected(&drawn(), &picked(&["s:sk5"])),
+        vec![(Category::Sketches, changes(&[("sk5", false)]), HashMap::new())]
+    );
+}
+
+#[test]
+fn mixed_categories_hide_in_drawn_order_with_their_groups() {
+    let sel = picked(&["p:dp8", "b:b7", "g:e:1", "b:b2"]);
+    let groups = HashMap::from([("g:e:1".to_string(), vec!["b4".to_string(), "b9".to_string()])]);
+    assert_eq!(
+        hide_selected(&drawn(), &sel),
+        vec![
+            (Category::Bodies, changes(&[("g:e:1", false), ("b2", false), ("b7", false)]), groups),
+            (Category::Planes, changes(&[("dp8", false)]), HashMap::new()),
+        ]
+    );
+}
+
+#[test]
+fn stale_keys_and_rows_without_an_eye_are_skipped() {
+    let sel = picked(&["b:gone", "j:j3", "s:sk5", "s:old"]);
+    assert_eq!(hide_selected(&drawn(), &sel), vec![(Category::Sketches, changes(&[("sk5", false)]), HashMap::new())]);
+    assert_eq!(hide_selected(&drawn(), &picked(&["j:j3", "b:gone"])), Vec::<VisEdit>::new());
+}
+
+#[test]
+fn a_plain_eye_edits_its_key_and_a_group_eye_carries_its_bodies() {
+    let plain = Eye { category: Category::Lights, key: "l7".to_string(), ids: vec![], visible: false };
+    assert_eq!(eye_edit(&plain, true), (Category::Lights, changes(&[("l7", true)]), HashMap::new()));
+    assert_eq!(flat_ids(&plain), vec!["l7".to_string()]);
+    let group = Eye {
+        category: Category::Bodies,
+        key: "g:n:f2/3".to_string(),
+        ids: vec!["b5".to_string(), "b11".to_string(), "b12".to_string()],
+        visible: true,
+    };
+    assert_eq!(
+        eye_edit(&group, false),
+        (
+            Category::Bodies,
+            changes(&[("g:n:f2/3", false)]),
+            HashMap::from([("g:n:f2/3".to_string(), group.ids.clone())])
+        )
+    );
+    assert_eq!(flat_ids(&group), group.ids);
 }

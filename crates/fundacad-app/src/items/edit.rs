@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value};
 
-use super::{body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Rename};
+use super::{
+    body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Eye, Node, Rename,
+};
 
 fn side(category: Category) -> &'static str {
     match category {
@@ -14,6 +16,38 @@ fn side(category: Category) -> &'static str {
         Category::Planes | Category::Datums => "planeVisibility",
         Category::Lights => crate::viewport::lights::LIGHTS_KEY,
     }
+}
+
+/// A visibility change for one category, `groups` holding the bodies behind each `g:` folder key.
+pub type VisEdit = (Category, Vec<(String, bool)>, HashMap<String, Vec<String>>);
+
+pub fn eye_edit(eye: &Eye, visible: bool) -> VisEdit {
+    let groups = if eye.ids.is_empty() { HashMap::new() } else { HashMap::from([(eye.key.clone(), eye.ids.clone())]) };
+    (eye.category, vec![(eye.key.clone(), visible)], groups)
+}
+
+pub fn flat_ids(eye: &Eye) -> Vec<String> {
+    if eye.ids.is_empty() {
+        vec![eye.key.clone()]
+    } else {
+        eye.ids.clone()
+    }
+}
+
+/// One edit per category, in the order the categories are drawn.
+pub fn hide_selected(nodes: &[Node], sel: &Selection) -> Vec<VisEdit> {
+    let mut out: Vec<VisEdit> = Vec::new();
+    for eye in nodes.iter().filter(|n| sel.has(&n.k)).filter_map(|n| n.eye.as_ref()) {
+        let (category, changes, groups) = eye_edit(eye, false);
+        match out.iter_mut().find(|(c, _, _)| *c == category) {
+            Some((_, c, g)) => {
+                c.extend(changes);
+                g.extend(groups);
+            }
+            None => out.push((category, changes, groups)),
+        }
+    }
+    out
 }
 
 /// Sets each key of `category` in `changes`. A key `g:<folder>` stands for the body ids `groups` holds for it.
