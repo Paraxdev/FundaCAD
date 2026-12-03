@@ -3,7 +3,9 @@
 
 mod edit;
 pub mod geometry;
+mod memo;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
@@ -11,6 +13,7 @@ use serde_json::{Map, Value};
 use crate::i18n::{t, tr};
 
 pub use edit::*;
+pub use memo::{Memo, Same};
 
 /// A built body as the browser lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -198,7 +201,7 @@ impl Node {
 }
 
 /// Which folders the user folded. Assembly nodes start folded so a big import does not paint every part on arrival.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Collapse(HashMap<String, bool>);
 
 impl Collapse {
@@ -623,189 +626,217 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
         row.rename = Some(Rename::Feature(id));
         row
     };
-    let folder = |out: &mut Vec<Node>, id: &str, label: &str, icon: &'static str, rows: Vec<Node>, empty: &str| {
-        let key = format!("f:{id}");
-        let collapsed = i.collapse.is_collapsed(&key);
-        let kind = Kind::Folder { count: rows.len(), collapsed, members: Vec::new() };
-        out.push(Node { kind, ..Node::row(key.clone(), 0, label.into(), icon) });
-        if collapsed {
-            return;
-        }
-        if rows.is_empty() && !empty.is_empty() {
-            out.push(Node { kind: Kind::Empty, ..Node::row(format!("{key}:empty"), 1, empty.into(), "") });
-        }
-        out.extend(rows);
-    };
 
     if show(Section::Origin) {
-        let rows = ["XY", "XZ", "YZ"]
-            .into_iter()
-            .map(|p| {
-                let on = plane_visible(doc, p);
-                let mut row =
-                    Node { dim: !on, ..Node::row(format!("o:{p}"), 1, tr!("items.origin.plane", plane = p), "plane") };
-                row.eye = Some(eye(Category::Planes, p, on));
-                row
-            })
-            .collect();
-        folder(&mut out, "Origin", &t("items.folder.origin"), "origin", rows, "");
+        let rows = || {
+            ["XY", "XZ", "YZ"]
+                .into_iter()
+                .map(|p| {
+                    let on = plane_visible(doc, p);
+                    let mut row = Node {
+                        dim: !on,
+                        ..Node::row(format!("o:{p}"), 1, tr!("items.origin.plane", plane = p), "plane")
+                    };
+                    row.eye = Some(eye(Category::Planes, p, on));
+                    row
+                })
+                .collect()
+        };
+        folder(&mut out, i.collapse, ("Origin", &t("items.folder.origin"), "origin"), 3, "", rows);
     }
 
     let datums = features_of(doc, &["datumPlane"]);
     if !datums.is_empty() && show(Section::Planes) {
-        let rows = datums
-            .iter()
-            .enumerate()
-            .map(|(n, f)| {
-                let mut row = feature_row("p", f, datum_plane_name(f, n), "plane");
-                row.eye = Some(eye(Category::Planes, row.id(), plane_visible(doc, row.id())));
-                row
-            })
-            .collect();
-        folder(&mut out, "Planes", &t("items.folder.planes"), "plane", rows, "");
+        let rows = || {
+            datums
+                .iter()
+                .enumerate()
+                .map(|(n, f)| {
+                    let mut row = feature_row("p", f, datum_plane_name(f, n), "plane");
+                    row.eye = Some(eye(Category::Planes, row.id(), plane_visible(doc, row.id())));
+                    row
+                })
+                .collect()
+        };
+        folder(&mut out, i.collapse, ("Planes", &t("items.folder.planes"), "plane"), datums.len(), "", rows);
     }
 
     let refs = features_of(doc, &["datumPoint", "datumAxis"]);
     if !refs.is_empty() && show(Section::Planes) {
-        let rows = refs
-            .iter()
-            .enumerate()
-            .map(|(n, f)| {
-                let axis = str_of(f, "type") == Some("datumAxis");
-                let label = own_name(f).map_or_else(
-                    || if axis { format!("Axis{}", n + 1) } else { format!("Point{}", n + 1) },
-                    str::to_string,
-                );
-                let mut row = feature_row("d", f, label, if axis { "datumAxis" } else { "datumPoint" });
-                row.eye = Some(eye(Category::Datums, row.id(), plane_visible(doc, row.id())));
-                row
-            })
-            .collect();
-        folder(&mut out, "Datums", &t("items.folder.datums"), "datumPoint", rows, "");
+        let rows = || {
+            refs.iter()
+                .enumerate()
+                .map(|(n, f)| {
+                    let axis = str_of(f, "type") == Some("datumAxis");
+                    let label = own_name(f).map_or_else(
+                        || if axis { format!("Axis{}", n + 1) } else { format!("Point{}", n + 1) },
+                        str::to_string,
+                    );
+                    let mut row = feature_row("d", f, label, if axis { "datumAxis" } else { "datumPoint" });
+                    row.eye = Some(eye(Category::Datums, row.id(), plane_visible(doc, row.id())));
+                    row
+                })
+                .collect()
+        };
+        folder(&mut out, i.collapse, ("Datums", &t("items.folder.datums"), "datumPoint"), refs.len(), "", rows);
     }
 
     let bodies = body_list(doc, i.bodies);
-    let labels = body_labels(&bodies, |id| user_body_name(doc, id));
+    // Joint rows name their bodies too, so the labels are built when Bodies is open or a joint asks.
+    let labels = OnceCell::new();
+    let labels = || labels.get_or_init(|| body_labels(&bodies, |id| user_body_name(doc, id)));
     if show(Section::Bodies) {
-        let body_row = |b: &BodyRef, depth: usize| {
-            let label = labels.get(&b.id).cloned().unwrap_or_else(|| b.name.clone());
-            let mut row = Node::row(format!("b:{}", b.id), depth, label, "body");
-            row.eye = Some(eye(Category::Bodies, &b.id, body_visible(doc, &b.id)));
-            row.rename = Some(Rename::Body(b.id.clone()));
-            row
-        };
-        let tree = body_tree(&bodies, &import_trees(doc), &elements_of(doc), &body_elements(doc));
-        let collapsed = i.collapse.is_collapsed("f:Bodies");
-        let kind = Kind::Folder { count: bodies.len(), collapsed, members: Vec::new() };
-        out.push(Node { kind, ..Node::row("f:Bodies".into(), 0, t("items.folder.bodies"), "body") });
-        if !collapsed {
-            if tree.groups.is_empty() && tree.loose.is_empty() {
-                out.push(Node {
-                    kind: Kind::Empty,
-                    ..Node::row("f:Bodies:empty".into(), 1, t("items.empty.bodies"), "")
-                });
-            }
-            fn group_node(
-                g: &TreeGroup,
-                depth: usize,
-                out: &mut Vec<Node>,
-                i: &Inputs,
-                body_row: &dyn Fn(&BodyRef, usize) -> Node,
-            ) {
-                // A one-body leaf of an import reads as that body, an element stays a folder the user made on purpose.
-                if g.kind == GroupKind::Assembly && g.children.is_empty() && g.bodies.len() == 1 {
-                    out.push(body_row(&g.bodies[0], depth));
-                    return;
-                }
-                let ids = g.body_ids();
-                let any = ids.iter().any(|id| body_visible(i.doc, id));
-                let collapsed = i.collapse.is_collapsed(&g.key);
-                let element = g.element_id().map(|e| Rename::Element(e.to_string()));
-                let icon = if element.is_some() { "element" } else { "assembly" };
-                out.push(Node {
-                    kind: Kind::Folder { count: g.total, collapsed, members: ids.clone() },
-                    eye: Some(Eye { category: Category::Bodies, key: format!("g:{}", g.key), ids, visible: any }),
-                    rename: element,
-                    ..Node::row(g.key.clone(), depth, g.label.clone(), icon)
-                });
-                if collapsed {
-                    return;
-                }
-                for c in &g.children {
-                    group_node(c, depth + 1, out, i, body_row);
-                }
-                for b in &g.bodies {
-                    out.push(body_row(b, depth + 1));
-                }
-            }
+        let rows = || {
+            let body_row = |b: &BodyRef, depth: usize| {
+                let label = labels().get(&b.id).cloned().unwrap_or_else(|| b.name.clone());
+                let mut row = Node::row(format!("b:{}", b.id), depth, label, "body");
+                row.eye = Some(eye(Category::Bodies, &b.id, body_visible(doc, &b.id)));
+                row.rename = Some(Rename::Body(b.id.clone()));
+                row
+            };
+            let tree = body_tree(&bodies, &import_trees(doc), &elements_of(doc), &body_elements(doc));
+            let mut rows = Vec::new();
             for g in &tree.groups {
-                group_node(g, 1, &mut out, i, &body_row);
+                group_node(g, 1, &mut rows, i, &body_row);
             }
             for b in &tree.loose {
-                out.push(body_row(b, 1));
+                rows.push(body_row(b, 1));
             }
-        }
+            rows
+        };
+        let head = ("Bodies", &*t("items.folder.bodies"), "body");
+        folder(&mut out, i.collapse, head, bodies.len(), &t("items.empty.bodies"), rows);
     }
 
     let name_of = |id: Option<&str>| {
         let id = id.unwrap_or("?");
-        labels.get(id).cloned().unwrap_or_else(|| id.to_string())
+        labels().get(id).cloned().unwrap_or_else(|| id.to_string())
     };
     let joints = features_of(doc, &["joint"]);
     if !joints.is_empty() && show(Section::Bodies) {
-        let rows = joints
-            .iter()
-            .map(|f| {
-                let to = f.get("to").and_then(|t| str_of(t, "body"));
-                let label = own_name(f)
-                    .map_or_else(|| format!("{} → {}", name_of(str_of(f, "moving")), name_of(to)), str::to_string);
-                feature_row("j", f, label, "assembly")
-            })
-            .collect();
-        folder(&mut out, "Joints", &t("items.folder.joints"), "assembly", rows, "");
+        let rows = || {
+            joints
+                .iter()
+                .map(|f| {
+                    let to = f.get("to").and_then(|t| str_of(t, "body"));
+                    let label = own_name(f)
+                        .map_or_else(|| format!("{} → {}", name_of(str_of(f, "moving")), name_of(to)), str::to_string);
+                    feature_row("j", f, label, "assembly")
+                })
+                .collect()
+        };
+        folder(&mut out, i.collapse, ("Joints", &t("items.folder.joints"), "assembly"), joints.len(), "", rows);
     }
     let mechanisms = features_of(doc, &["mechanism"]);
     if !mechanisms.is_empty() && show(Section::Bodies) {
-        let rows = mechanisms
-            .iter()
-            .enumerate()
-            .map(|(n, f)| {
-                let label = own_name(f).map_or_else(|| format!("Mechanism {}", n + 1), str::to_string);
-                feature_row("m", f, label, "mechanism")
-            })
-            .collect();
-        folder(&mut out, "Mechanisms", &t("items.folder.mechanisms"), "mechanism", rows, "");
+        let rows = || {
+            mechanisms
+                .iter()
+                .enumerate()
+                .map(|(n, f)| {
+                    let label = own_name(f).map_or_else(|| format!("Mechanism {}", n + 1), str::to_string);
+                    feature_row("m", f, label, "mechanism")
+                })
+                .collect()
+        };
+        let head = ("Mechanisms", &*t("items.folder.mechanisms"), "mechanism");
+        folder(&mut out, i.collapse, head, mechanisms.len(), "", rows);
     }
 
     if show(Section::Sketches) {
-        let rows = features_of(doc, &["sketch"])
-            .iter()
-            .enumerate()
-            .map(|(n, f)| {
-                let label = own_name(f).map_or_else(|| format!("Sketch{}", n + 1), str::to_string);
-                let mut row = feature_row("s", f, label, "sketch");
-                row.eye = Some(eye(Category::Sketches, row.id(), sketch_visible(doc, row.id())));
-                row
-            })
-            .collect();
-        folder(&mut out, "Sketches", &t("items.folder.sketches"), "sketch", rows, &t("items.empty.sketches"));
+        let sketches = features_of(doc, &["sketch"]);
+        let rows = || {
+            sketches
+                .iter()
+                .enumerate()
+                .map(|(n, f)| {
+                    let label = own_name(f).map_or_else(|| format!("Sketch{}", n + 1), str::to_string);
+                    let mut row = feature_row("s", f, label, "sketch");
+                    row.eye = Some(eye(Category::Sketches, row.id(), sketch_visible(doc, row.id())));
+                    row
+                })
+                .collect()
+        };
+        let head = ("Sketches", &*t("items.folder.sketches"), "sketch");
+        folder(&mut out, i.collapse, head, sketches.len(), &t("items.empty.sketches"), rows);
     }
 
     let scene_lights = crate::viewport::lights::lights(Some(doc));
     if !scene_lights.is_empty() && show(Section::Lights) {
-        let rows = scene_lights
-            .iter()
-            .map(|l| {
-                let name = if l.name.is_empty() { t(l.kind.name_key()) } else { l.name.clone() };
-                let mut row = Node::row(format!("l:{}", l.id), 1, name, "light");
-                row.dim = !l.visible;
-                row.eye = Some(eye(Category::Lights, &l.id, l.visible));
-                row
-            })
-            .collect();
-        folder(&mut out, "Lights", &t("items.folder.lights"), "light", rows, "");
+        let rows = || {
+            scene_lights
+                .iter()
+                .map(|l| {
+                    let name = if l.name.is_empty() { t(l.kind.name_key()) } else { l.name.clone() };
+                    let mut row = Node::row(format!("l:{}", l.id), 1, name, "light");
+                    row.dim = !l.visible;
+                    row.eye = Some(eye(Category::Lights, &l.id, l.visible));
+                    row
+                })
+                .collect()
+        };
+        folder(&mut out, i.collapse, ("Lights", &t("items.folder.lights"), "light"), scene_lights.len(), "", rows);
     }
     out
+}
+
+/// A folder head, then its rows only when it is open, so a folded folder never builds them.
+pub(crate) fn folder(
+    out: &mut Vec<Node>,
+    collapse: &Collapse,
+    (id, label, icon): (&str, &str, &'static str),
+    count: usize,
+    empty: &str,
+    rows: impl FnOnce() -> Vec<Node>,
+) {
+    let key = format!("f:{id}");
+    let collapsed = collapse.is_collapsed(&key);
+    out.push(Node {
+        kind: Kind::Folder { count, collapsed, members: Vec::new() },
+        ..Node::row(key.clone(), 0, label.into(), icon)
+    });
+    if collapsed {
+        return;
+    }
+    let rows = rows();
+    if rows.is_empty() && !empty.is_empty() {
+        out.push(Node { kind: Kind::Empty, ..Node::row(format!("{key}:empty"), 1, empty.into(), "") });
+    }
+    out.extend(rows);
+}
+
+fn group_node(
+    g: &TreeGroup,
+    depth: usize,
+    out: &mut Vec<Node>,
+    i: &Inputs,
+    body_row: &dyn Fn(&BodyRef, usize) -> Node,
+) {
+    // A one-body leaf of an import reads as that body, an element stays a folder the user made on purpose.
+    if g.kind == GroupKind::Assembly && g.children.is_empty() && g.bodies.len() == 1 {
+        out.push(body_row(&g.bodies[0], depth));
+        return;
+    }
+    let ids = g.body_ids();
+    let any = ids.iter().any(|id| body_visible(i.doc, id));
+    let collapsed = i.collapse.is_collapsed(&g.key);
+    let element = g.element_id().map(|e| Rename::Element(e.to_string()));
+    let icon = if element.is_some() { "element" } else { "assembly" };
+    out.push(Node {
+        kind: Kind::Folder { count: g.total, collapsed, members: ids.clone() },
+        eye: Some(Eye { category: Category::Bodies, key: format!("g:{}", g.key), ids, visible: any }),
+        rename: element,
+        ..Node::row(g.key.clone(), depth, g.label.clone(), icon)
+    });
+    if collapsed {
+        return;
+    }
+    for c in &g.children {
+        group_node(c, depth + 1, out, i, body_row);
+    }
+    for b in &g.bodies {
+        out.push(body_row(b, depth + 1));
+    }
 }
 
 fn eye(category: Category, key: &str, visible: bool) -> Eye {

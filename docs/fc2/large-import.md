@@ -63,6 +63,12 @@ ReadFile and Transfer did not change, they swing by up to 20% between runs on th
 | Checkpoint save writes and fingerprints bodies in parallel | `cache/checkpoint.rs` | `after_feature` 4 to 15 s down to 1 to 2 s on the assemblies |
 | The largest share group starts first | `par.rs` | the 87 placed copies of one part of A no longer start last |
 
+## The Items card
+
+A big assembly lists thousands of rows. The card keeps its row list until the document, the built bodies, the folded
+folders, the filter, the failed features or the language change, so a camera move, a hover or a selection click
+reuses it. A folded folder builds none of its rows, and a folded Bodies folder skips the body tree walk.
+
 ## Where the time still goes
 
 | Cost | Size | Notes |

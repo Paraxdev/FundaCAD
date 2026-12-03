@@ -1,11 +1,14 @@
 //! What the Items browser writes into the document, and its row selection rules. Each function is one edit, so a
 //! caller hands it to `Viewport::edit` whole and gets one undo step.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
-use super::{body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Rename};
+use super::{
+    body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Eye, Kind, Node,
+    Rename,
+};
 
 fn side(category: Category) -> &'static str {
     match category {
@@ -14,6 +17,70 @@ fn side(category: Category) -> &'static str {
         Category::Planes | Category::Datums => "planeVisibility",
         Category::Lights => crate::viewport::lights::LIGHTS_KEY,
     }
+}
+
+/// A visibility change for one category, `groups` holding the bodies behind each `g:` folder key.
+pub type VisEdit = (Category, Vec<(String, bool)>, HashMap<String, Vec<String>>);
+
+pub fn eye_edit(eye: &Eye, visible: bool) -> VisEdit {
+    let groups = if eye.ids.is_empty() { HashMap::new() } else { HashMap::from([(eye.key.clone(), eye.ids.clone())]) };
+    (eye.category, vec![(eye.key.clone(), visible)], groups)
+}
+
+pub fn flat_ids(eye: &Eye) -> Vec<String> {
+    if eye.ids.is_empty() {
+        vec![eye.key.clone()]
+    } else {
+        eye.ids.clone()
+    }
+}
+
+/// The eyes a row menu acts on: the anchor row plus every selected plain row of its category, in drawn order. A
+/// selected folder only counts when it is the anchor.
+pub fn picked_eyes(nodes: &[Node], sel: &Selection, anchor: &str, category: Category) -> Vec<Eye> {
+    nodes
+        .iter()
+        .filter(|n| n.k == anchor || (n.kind == Kind::Row && sel.has(&n.k)))
+        .filter_map(|n| n.eye.as_ref())
+        .filter(|e| e.category == category)
+        .cloned()
+        .collect()
+}
+
+pub fn eyes_edit(category: Category, eyes: &[Eye], visible: bool) -> VisEdit {
+    let mut changes = Vec::new();
+    let mut groups = HashMap::new();
+    for e in eyes {
+        let (_, c, g) = eye_edit(e, visible);
+        changes.extend(c);
+        groups.extend(g);
+    }
+    (category, changes, groups)
+}
+
+/// Light ids a delete removes: the selection's lights, or with an anchor the rows `act_on` gives for it.
+pub fn light_targets(selected: &[String], anchor: Option<&str>) -> Vec<String> {
+    let keys = match anchor {
+        Some(a) => act_on(selected, a),
+        None => selected.to_vec(),
+    };
+    keys.iter().filter_map(|k| k.strip_prefix("l:").map(str::to_string)).collect()
+}
+
+/// One edit per category, in the order the categories are drawn.
+pub fn hide_selected(nodes: &[Node], sel: &Selection) -> Vec<VisEdit> {
+    let mut out: Vec<VisEdit> = Vec::new();
+    for eye in nodes.iter().filter(|n| sel.has(&n.k)).filter_map(|n| n.eye.as_ref()) {
+        let (category, changes, groups) = eye_edit(eye, false);
+        match out.iter_mut().find(|(c, _, _)| *c == category) {
+            Some((_, c, g)) => {
+                c.extend(changes);
+                g.extend(groups);
+            }
+            None => out.push((category, changes, groups)),
+        }
+    }
+    out
 }
 
 /// Sets each key of `category` in `changes`. A key `g:<folder>` stands for the body ids `groups` holds for it.
@@ -180,6 +247,30 @@ pub struct Selection {
 impl Selection {
     pub fn has(&self, key: &str) -> bool {
         self.keys.iter().any(|k| k == key)
+    }
+}
+
+/// The selection as sets, built once per draw: with 1000+ bodies picked a per row scan of the keys stalls the card.
+pub struct Picked<'a> {
+    keys: HashSet<&'a str>,
+    bodies: HashSet<&'a str>,
+}
+
+impl<'a> Picked<'a> {
+    pub fn new(sel: &'a Selection) -> Self {
+        let keys: HashSet<&str> = sel.keys.iter().map(String::as_str).collect();
+        let bodies = keys.iter().filter_map(|k| k.strip_prefix("b:")).collect();
+        Picked { keys, bodies }
+    }
+
+    /// As FC1, an element or assembly folder reads selected when it has bodies and every one of them is picked.
+    pub fn row(&self, node: &Node) -> bool {
+        match &node.kind {
+            Kind::Folder { members, .. } if !members.is_empty() => {
+                members.iter().all(|m| self.bodies.contains(m.as_str()))
+            }
+            _ => self.keys.contains(node.k.as_str()),
+        }
     }
 }
 
