@@ -247,9 +247,10 @@ impl Camera {
     }
 
     /// Moves the target to `depth` along the view axis without changing the image, FundaCAD 1's reseat. Orthographic
-    /// keeps its size, which here is the distance. False when the depth is refused.
+    /// keeps its size, which here is the distance. False when the depth is refused, closer than FundaCAD 1's canReseat
+    /// lets the eye come.
     pub fn reseat(&mut self, depth: f32) -> bool {
-        if !(depth.is_finite() && (1e-3..=1e5).contains(&depth)) {
+        if !(depth.is_finite() && (super::clip::min_distance()..=1e5).contains(&depth)) {
             return false;
         }
         let eye = self.eye();
@@ -276,7 +277,7 @@ impl Camera {
             let h = (r * r - off * off).sqrt();
             depth = if (dc - h - self.distance).abs() < (dc + h - self.distance).abs() { dc - h } else { dc + h };
         }
-        self.reseat(depth.max(1e-3));
+        self.reseat(depth.max(super::clip::min_distance()));
     }
 
     /// Frames a bounding sphere.

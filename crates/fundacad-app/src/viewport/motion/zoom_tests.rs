@@ -71,7 +71,8 @@ fn a_zoom_in_past_the_anchor_stops_short_and_settles() {
     motion.zoom(&cam, anchor, 40.0, |_| true);
     run(&mut motion, &mut cam, 600, |_| {});
     assert!(!motion.moving());
-    assert!(cam.distance >= 1e-3 * 0.99 && cam.distance < 1e-2);
+    let least = crate::viewport::clip::min_distance();
+    assert!(cam.distance >= least * 0.99 && cam.distance < least * 10.0);
     assert!(allowed(&cam, anchor, 1.0).abs() < 1e-3);
 }
 

@@ -52,3 +52,51 @@ fn a_default_wheel_notch_zooms_as_fundacad_1s_hundred_pixels() {
     assert!((notch.exp() - 1.0016f32.powf(100.0)).abs() < 1e-3, "{}", notch.exp());
     assert!((notch.exp() - 1.173).abs() < 2e-3);
 }
+
+/// A 100 mm box, its front face at y = 0 seen square on from -Y, as the video's wheel dive onto a face.
+fn facing_a_box() -> (Camera, Vec3) {
+    crate::viewport::clip::set_boxes(vec![(Vec3::new(0.0, 0.0, 0.0), Vec3::new(100.0, 100.0, 100.0))]);
+    crate::viewport::clip::set_view_height(1000.0);
+    let face = Vec3::new(60.0, 0.0, 40.0);
+    let cam = Camera { target: face, yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, distance: 200.0 };
+    (cam, face)
+}
+
+#[test]
+fn a_wheel_dive_onto_a_face_stops_where_f32_still_resolves_a_pixel() {
+    let (mut cam, face) = facing_a_box();
+    for _ in 0..300 {
+        zoom_about(&mut cam, face, zoom_log(100.0));
+    }
+    let gap = -cam.eye().y;
+    // FundaCAD 1's minDistanceFor: ten f32 steps of the 100 mm coordinates a pixel, 1000 px tall, 45 degrees.
+    let floor = 10.0 * 100.0 * 2f32.powi(-24) * 1000.0 / (2.0 * (22.5f32).to_radians().tan());
+    assert!(gap > 0.0 && gap >= floor * 0.99, "gap {gap} under FundaCAD 1's {floor}");
+    assert_eq!(crate::viewport::clip::min_distance(), floor.max(2e-3));
+}
+
+#[test]
+fn an_orbit_after_the_dive_holds_its_pivot_still() {
+    let (mut cam, face) = facing_a_box();
+    for _ in 0..300 {
+        zoom_about(&mut cam, face, zoom_log(100.0));
+    }
+    let size = glam::Vec2::new(1500.0, 1000.0);
+    let at = cam.pixel(face, size).unwrap();
+    let mut worst = 0f32;
+    for i in 0..60 {
+        let d = glam::Vec2::new(if i % 2 == 0 { 1.0 } else { -0.5 }, 0.3);
+        cam.orbit_about(face, d, size.y);
+        worst = worst.max((cam.pixel(face, size).unwrap() - at).length());
+    }
+    assert!(worst < 0.5, "the pivot jitters {worst} px");
+}
+
+#[test]
+fn a_reseat_refuses_a_depth_under_the_least_distance() {
+    let (mut cam, face) = facing_a_box();
+    let before = cam.clone();
+    assert!(!cam.reseat(crate::viewport::clip::min_distance() * 0.5));
+    assert_eq!(cam, before);
+    assert!(cam.reseat(cam.depth(face)));
+}
