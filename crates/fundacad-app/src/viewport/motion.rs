@@ -10,6 +10,7 @@ use super::camera::Camera;
 
 mod reseat;
 pub mod selection;
+pub mod snap;
 pub mod zoom;
 #[cfg(test)]
 #[path = "motion_zoom_tests.rs"]
@@ -154,6 +155,52 @@ pub fn flight_duration(a: &Camera, b: &Camera) -> f32 {
     }
 }
 
+/// FundaCAD 1's zoomSnap: the log `ch` may drop at once, 0 while anything else moves the view, as it goes by what is
+/// in view now. No rays are spent until the zoom is near enough its goal for a look spread over frames to finish.
+fn zoom_snap(
+    ch: &mut zoom::Channel,
+    cam: &Camera,
+    tau: f32,
+    dt: f32,
+    look: Option<&snap::Look>,
+    ray_pace: &mut f32,
+    ray_pace_here: &mut bool,
+) -> f32 {
+    let Some(look) = look else {
+        ch.sweep = None;
+        return 0.0;
+    };
+    let ortho = cam.ortho_now();
+    let most = snap::zoom_snap_log(cam, look.size, ch.anchor, None, ortho);
+    let reach = snap::SWEEP_FROM * most;
+    if !ch.near(reach, tau) {
+        ch.sweep = None;
+        return 0.0;
+    }
+    if ortho {
+        return most;
+    }
+    if ch.sweep.as_ref().is_some_and(|s| (ch.goal() - s.goal).abs() > reach) {
+        ch.sweep = None;
+    }
+    let mut sweep = ch.sweep.take().unwrap_or_else(|| snap::NearestSweep::new(ch.goal(), *ray_pace, *ray_pace_here));
+    let done = sweep.advance(cam, look, || ch.frames_left(tau, dt));
+    let pace = sweep.pace();
+    if pace > 0.0 {
+        *ray_pace = pace;
+        *ray_pace_here = true;
+    }
+    if !done {
+        ch.sweep = Some(sweep);
+        return 0.0;
+    }
+    let aspect = look.size.x / look.size.y.max(1.0);
+    let (floor, inside) = *sweep.boxes.get_or_insert_with(|| snap::parts_floor(cam, aspect, &super::clip::parts()));
+    let nearest = snap::nearest_bound(sweep.nearest(), floor, inside, cam.depth(ch.anchor));
+    ch.sweep = Some(sweep);
+    snap::zoom_snap_log(cam, look.size, ch.anchor, nearest, false)
+}
+
 /// Critically damped and integrated exactly, so the path does not depend on frame slicing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Spring {
@@ -222,6 +269,13 @@ pub struct Motion {
     pan: Option<(Vec3, glam::Vec2, glam::Vec2)>,
     /// The pan is a two-finger scroll's, which its next scroll pulls on.
     scrolling: bool,
+    /// A wheel, orbit or pan moved the view since it last came to rest, FundaCAD 1's unsettled.
+    rest_due: bool,
+    /// Rays a frame the last zoom landing's look managed, and whether that was on the model shown now.
+    ray_pace: f32,
+    ray_pace_here: bool,
+    /// The most zooms running at once since the last time none ran, which share a landing's skip.
+    zooms_together: usize,
     last: Option<Instant>,
     /// Frames drawn in the current motion and their intervals, for the frame time log.
     frames: Vec<f32>,
@@ -271,9 +325,17 @@ impl Motion {
         }
     }
 
-    fn step_zooms(&mut self, cam: &mut Camera, tau: f32, dt: f32, reduce: bool) {
+    fn step_zooms(&mut self, cam: &mut Camera, tau: f32, dt: f32, reduce: bool, look: Option<&snap::Look>) {
+        self.zooms_together = self.zooms_together.max(self.zooms.len());
+        let busy = self.goal.is_some() || self.pivot.is_some() || self.pan.is_some();
         for ch in &mut self.zooms {
-            let want = if reduce { ch.rest() } else { ch.step(tau, dt) };
+            let want = if reduce {
+                ch.rest()
+            } else {
+                let look = look.filter(|_| !busy && tau >= 1e-3);
+                let snap = zoom_snap(ch, cam, tau, dt, look, &mut self.ray_pace, &mut self.ray_pace_here);
+                ch.step(tau, dt, snap / self.zooms_together as f32)
+            };
             if want == 0.0 {
                 continue;
             }
@@ -297,6 +359,22 @@ impl Motion {
             }
         }
         self.zooms.retain(|c| !c.settled());
+        if self.zooms.is_empty() {
+            self.zooms_together = 0;
+        }
+    }
+
+    /// The model changed, so an earlier look's pace may no longer hold.
+    pub fn new_content(&mut self) {
+        self.ray_pace_here = false;
+        self.forget_nearest();
+    }
+
+    /// The view's size changed, which every look went by.
+    pub fn forget_nearest(&mut self) {
+        for ch in &mut self.zooms {
+            ch.sweep = None;
+        }
     }
 
     /// The pose input changes, eased onto by the following frames. A flight in the air stops where it is.
@@ -452,6 +530,7 @@ impl Motion {
     fn launch(&mut self, cam: &mut Camera, mut to: Camera, reduce: bool, hard: bool) {
         self.adopt(cam);
         to.yaw = cam.yaw + wrap(to.yaw - cam.yaw);
+        to.distance = super::clip::clamp_distance(to.distance);
         let dur = if reduce { 0.0 } else { flight_duration(cam, &to) };
         self.goal = None;
         self.springs = Default::default();
@@ -470,6 +549,11 @@ impl Motion {
 
     /// Advances one frame, true while there is more to show. Reduced motion takes a gesture's goal at once.
     pub fn step(&mut self, cam: &mut Camera, now: Instant, reduce: bool) -> bool {
+        self.step_looking(cam, now, reduce, None)
+    }
+
+    /// `step`, with a look over the view that lands a zoom early once the rest of it would move nothing on screen.
+    pub fn step_looking(&mut self, cam: &mut Camera, now: Instant, reduce: bool, look: Option<&snap::Look>) -> bool {
         self.adopt(cam);
         if self.goal.is_some() && self.pivot.is_some() {
             if let Some(r) = self.resume.take() {
@@ -479,6 +563,7 @@ impl Motion {
         if reduce && self.flight.is_none() {
             if let Some(goal) = self.goal.take() {
                 *cam = goal;
+                self.rest_due = true;
                 self.springs = Default::default();
                 self.pivot = None;
                 self.pan = None;
@@ -495,10 +580,12 @@ impl Motion {
         }
         self.last = Some(now);
         let dt = dt.clamp(1e-4, MAX_DT) / slow();
+        self.rest_due |= self.flight.is_none();
         if let Some(f) = &mut self.flight {
             f.t += dt;
             let done = f.t >= f.dur;
             *cam = f.pose(if done { 1.0 } else { ease(f.t / f.dur) });
+            cam.distance = super::clip::clamp_distance(cam.distance);
             if done {
                 self.flight = None;
             }
@@ -544,7 +631,7 @@ impl Motion {
             }
         }
         if self.flight.is_none() && !self.zooms.is_empty() {
-            self.step_zooms(cam, smooth_time(), dt, reduce);
+            self.step_zooms(cam, smooth_time(), dt, reduce, look);
         }
         self.shown = Some(cam.clone());
         true

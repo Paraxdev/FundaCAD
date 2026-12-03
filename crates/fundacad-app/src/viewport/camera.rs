@@ -114,6 +114,16 @@ impl Camera {
     /// orthographic behind the eye before all that is drawn, see clip::ortho_ray_back. Built from the view's
     /// axes rather than by inverting the projection, which f32 cannot do with a far plane 1e8 near planes out.
     pub fn ray(&self, ndc: Vec2, aspect: f32) -> (Vec3, Vec3) {
+        self.ray_through(ndc, aspect, false)
+    }
+
+    /// anchor.ts castRay: from the eye in perspective, clip::ortho_back behind it in orthographic, so a face nearer
+    /// than the near plane still takes hold of a zoom, orbit or pan.
+    pub fn nav_ray(&self, ndc: Vec2, aspect: f32) -> (Vec3, Vec3) {
+        self.ray_through(ndc, aspect, true)
+    }
+
+    fn ray_through(&self, ndc: Vec2, aspect: f32, from_eye: bool) -> (Vec3, Vec3) {
         let view = self.view();
         let (right, up, fwd) = (view.row(0).truncate(), view.row(1).truncate(), -view.row(2).truncate());
         let t = half_tan();
@@ -121,10 +131,14 @@ impl Camera {
         if self.ortho_now() {
             let half_h = self.distance * t;
             let side = right * (ndc.x * half_h * aspect) + up * (ndc.y * half_h);
-            return (eye + side - fwd * super::clip::ortho_ray_back(self, aspect), fwd);
+            let back = if from_eye { super::clip::ortho_back(self) } else { super::clip::ortho_ray_back(self, aspect) };
+            return (eye + side - fwd * back, fwd);
+        }
+        let dir = (fwd + right * (ndc.x * t * aspect) + up * (ndc.y * t)).normalize();
+        if from_eye {
+            return (eye, dir);
         }
         let (near, _) = super::clip::planes(self, aspect, false);
-        let dir = (fwd + right * (ndc.x * t * aspect) + up * (ndc.y * t)).normalize();
         (eye + dir * (near / dir.dot(fwd)), dir)
     }
 
@@ -247,10 +261,14 @@ impl Camera {
     }
 
     /// Moves the target to `depth` along the view axis without changing the image, FundaCAD 1's reseat. Orthographic
-    /// keeps its size, which here is the distance. False when the depth is refused, closer than FundaCAD 1's canReseat
-    /// lets the eye come.
+    /// keeps its size, which here is the distance, so it takes any finite depth; perspective refuses one outside the
+    /// content's limits, as FundaCAD 1's canReseat.
     pub fn reseat(&mut self, depth: f32) -> bool {
-        if !(depth.is_finite() && (super::clip::min_distance()..=1e5).contains(&depth)) {
+        let ok = match self.ortho_now() {
+            true => depth.is_finite(),
+            false => (super::clip::min_distance()..=super::clip::max_distance()).contains(&depth),
+        };
+        if !ok {
             return false;
         }
         let eye = self.eye();
@@ -277,13 +295,19 @@ impl Camera {
             let h = (r * r - off * off).sqrt();
             depth = if (dc - h - self.distance).abs() < (dc + h - self.distance).abs() { dc - h } else { dc + h };
         }
-        self.reseat(depth.max(super::clip::min_distance()));
+        if !self.ortho_now() {
+            depth = depth.max(super::clip::min_distance());
+            if depth > super::clip::max_distance() {
+                return;
+            }
+        }
+        self.reseat(depth);
     }
 
     /// Frames a bounding sphere.
     pub fn fit(&mut self, centre: Vec3, radius: f32) {
         self.target = centre;
-        self.distance = radius.max(1e-3) / (fov_y() * 0.5).sin() * 1.1;
+        self.distance = super::clip::clamp_distance(radius.max(1e-3) / (fov_y() * 0.5).sin() * 1.1);
     }
 
     /// Aims at the box's centre from the distance that puts its silhouette FIT_MARGIN in from every edge of a view
@@ -317,7 +341,7 @@ impl Camera {
             return false;
         }
         self.target = c;
-        self.distance = need.clamp(1e-3, 1e5);
+        self.distance = super::clip::clamp_distance(need);
         true
     }
 }

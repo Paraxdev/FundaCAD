@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use glam::{Vec2, Vec3};
 
+use super::super::super::anchor::{Anchor, Kind};
 use super::super::super::camera::Camera;
 use super::super::Motion;
 
@@ -144,4 +145,115 @@ fn a_shifted_seat_keeps_the_eye_and_a_clamped_distance_takes_the_rest_of_the_ste
     super::super::reseat::shift_seat(&mut c, -200.0, -200.0);
     assert!(c.eye().abs_diff_eq(eye, 1e-2), "{} vs {eye}", c.eye());
     assert!(c.distance > 0.0 && c.distance < 1.0);
+}
+
+const CENTRE: Vec3 = Vec3::new(12.0, -7.0, 5.0);
+
+/// A camera turned 0.7 and 0.3, its target `along` the view axis and `aside` off it from the ball's centre.
+fn aimed(along: f32, aside: f32) -> Camera {
+    let mut c = Camera { target: Vec3::ZERO, yaw: 0.7, pitch: 0.3, distance: 300.0 };
+    let fwd = (c.target - c.eye()).normalize();
+    let side = fwd.cross(Vec3::Z).normalize();
+    c.target = CENTRE + fwd * along + side * aside;
+    c
+}
+
+/// FundaCAD 1's contain, the target `step` toward the eye along the view axis.
+fn stepped(c: &Camera, step: f32) -> Camera {
+    let fwd = (c.target - c.eye()).normalize();
+    Camera { target: c.target - fwd * step, distance: c.distance - step, ..c.clone() }
+}
+
+fn near(a: &Camera, b: &Camera) -> bool {
+    a.target.abs_diff_eq(b.target, 1e-3)
+        && (a.distance - b.distance).abs() < 1e-3
+        && (a.yaw, a.pitch) == (b.yaw, b.pitch)
+}
+
+#[test]
+fn at_rest_over_empty_space_the_target_comes_back_onto_the_ball_where_the_axis_crosses_it_nearest() {
+    // r 20 makes the ball 30; 12 off the axis it crosses 27.495 either side of the centre.
+    let h = (900f32 - 144.0).sqrt();
+    for (along, step) in [(80.0, 80.0 - h), (-80.0, -80.0 + h)] {
+        let mut c = aimed(along, 12.0);
+        let want = stepped(&c, step);
+        let mut m = Motion::default();
+        assert!(m.settle(&mut c, None, Some((CENTRE, 20.0))));
+        assert!(near(&c, &want), "{along}: {c:?} vs {want:?}");
+        assert!((c.target.distance(CENTRE) - 30.0).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn a_target_inside_the_ball_or_on_it_stays_and_one_ulp_out_moves() {
+    let mut m = Motion::default();
+    let mut inside = aimed(20.0, 12.0);
+    let was = inside.clone();
+    assert!(!m.settle(&mut inside, None, Some((CENTRE, 20.0))));
+    assert_eq!(inside, was);
+    let on = aimed(24.0, 18.0);
+    let d = on.target.distance(CENTRE);
+    let mut r = d / 1.5;
+    while r * 1.5 < d {
+        r = r.next_up();
+    }
+    while (r.next_down() * 1.5) >= d {
+        r = r.next_down();
+    }
+    let mut c = on.clone();
+    assert!(!m.settle(&mut c, None, Some((CENTRE, r))), "exactly on the ball");
+    assert_eq!(c, on);
+    assert!(m.settle(&mut c, None, Some((CENTRE, r.next_down()))), "just outside the ball");
+}
+
+#[test]
+fn the_surface_at_the_centre_wins_over_the_ball_unless_it_is_closer_than_the_least_distance() {
+    crate::viewport::clip::set_boxes(vec![(Vec3::new(-20.0, -15.0, 0.0), Vec3::new(20.0, 15.0, 20.0))]);
+    crate::viewport::clip::set_view_height(1000.0);
+    let mut m = Motion::default();
+    let mut c = aimed(80.0, 12.0);
+    let want = stepped(&c, c.distance - 37.5);
+    assert!(m.settle(&mut c, Some(37.5), Some((CENTRE, 20.0))));
+    assert!(near(&c, &want), "{c:?} vs {want:?}");
+    let mut c = aimed(80.0, 12.0);
+    let want = stepped(&c, 80.0 - (900f32 - 144.0).sqrt());
+    let least = crate::viewport::clip::min_distance();
+    assert!(m.settle(&mut c, Some(least * 0.5), Some((CENTRE, 20.0))), "refused, so contained");
+    assert!(near(&c, &want), "{c:?} vs {want:?}");
+    let mut c = aimed(80.0, 12.0);
+    let was = c.clone();
+    assert!(!m.settle(&mut c, None, None));
+    assert_eq!(c, was);
+}
+
+#[test]
+fn a_wheel_or_orbit_leaves_a_rest_due_and_a_flight_alone_does_not() {
+    let t0 = Instant::now();
+    let run = |m: &mut Motion, c: &mut Camera| {
+        for i in 1..400 {
+            if !m.step(c, t0 + Duration::from_millis(16 * i), false) {
+                return;
+            }
+        }
+        panic!("never settled");
+    };
+    let mut m = Motion::default();
+    assert!(!m.rest_due());
+    let mut c = aimed(80.0, 12.0);
+    let mut to = c.clone();
+    to.yaw += 0.4;
+    m.fly(&mut c, to.clone(), false);
+    run(&mut m, &mut c);
+    assert!(!m.rest_due(), "a flight lands without a reseat");
+    m.orbit_about(&c, CENTRE, Vec2::new(40.0, -15.0), 1000.0);
+    run(&mut m, &mut c);
+    assert!(m.rest_due());
+    m.settle(&mut c, None, None);
+    assert!(!m.rest_due());
+    // FundaCAD 1's flyTo keeps unsettled, so a wheel cut short by a flight still reseats once it lands.
+    let anchor = Anchor { point: CENTRE, kind: Kind::Target, depth: c.depth(CENTRE) };
+    m.wheel_at(&mut c, Some(anchor), 0.4, |_, _| false);
+    m.fly(&mut c, to, false);
+    run(&mut m, &mut c);
+    assert!(m.rest_due());
 }

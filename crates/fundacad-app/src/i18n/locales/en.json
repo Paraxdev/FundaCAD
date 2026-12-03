@@ -1651,8 +1651,6 @@
   "prefs.brightness.hint": "How strongly the environment lights the model and shows in its reflections, an imported HDR included.",
   "prefs.brightness.title": "Environment brightness",
   "prefs.categories": "Preference categories",
-  "prefs.classic.hint": "The camera from before this release, kept for one release in case the new one gets in your way. Takes effect after a restart.",
-  "prefs.classic.title": "Classic camera",
   "prefs.comfortable.hint": "Spaces lines, letters and words further apart, which some people with low vision or dyslexia read more easily. Buttons and labels grow to fit.",
   "prefs.comfortable.title": "Comfortable text",
   "prefs.contrast.hint": "More brightens muted text and control edges and widens the focus ring, Maximum draws all text, lines and edges in the full text colour. Follow system takes More while a Windows contrast theme, Increase contrast on macOS or High contrast on GNOME is on.",

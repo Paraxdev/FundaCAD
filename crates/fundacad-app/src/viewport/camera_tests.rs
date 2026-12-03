@@ -227,3 +227,84 @@ fn the_turntable_up_matches_world_z_off_the_poles() {
     let z_up = Mat4::look_at_rh(cam.eye(), cam.target, Vec3::Z);
     assert!(cam.view().abs_diff_eq(z_up, 1e-5));
 }
+
+/// A 2 mm part, whose 50 mm view half height puts the greatest distance about 121 mm out.
+const SMALL: (Vec3, Vec3) = (Vec3::new(14.0, -9.0, 3.0), Vec3::new(15.2, -7.8, 4.2));
+
+struct Flat;
+
+impl Drop for Flat {
+    fn drop(&mut self) {
+        crate::viewport::display::set_sketch_flat(false);
+    }
+}
+
+fn flat() -> Flat {
+    crate::viewport::display::set_sketch_flat(true);
+    Flat
+}
+
+fn slanted(distance: f32) -> Camera {
+    Camera { target: Vec3::new(14.6, -8.4, 3.6), yaw: 0.7, pitch: 0.3, distance }
+}
+
+#[test]
+fn a_perspective_reseat_keeps_within_the_content_limits() {
+    let _b = crate::viewport::clip::tests::Boxes::set(vec![SMALL]);
+    crate::viewport::clip::set_view_height(1000.0);
+    let (lo, hi) = (crate::viewport::clip::min_distance(), crate::viewport::clip::max_distance());
+    assert!((hi * half_tan() - 50.0).abs() < 1e-3, "{hi}");
+    let depths = [lo * 0.5, lo, 60.0, hi, hi * 1.001, f32::NAN];
+    let got: Vec<bool> = depths.iter().map(|&d| slanted(90.0).reseat(d)).collect();
+    assert_eq!(got, vec![false, true, true, true, false, false]);
+    let mut cam = slanted(90.0);
+    let was = cam.clone();
+    assert!(!cam.reseat(hi * 1.001));
+    assert_eq!(cam, was);
+}
+
+#[test]
+fn an_orthographic_reseat_takes_any_finite_depth_and_leaves_the_image() {
+    let _b = crate::viewport::clip::tests::Boxes::set(vec![SMALL]);
+    crate::viewport::clip::set_view_height(1000.0);
+    let _f = flat();
+    let lo = crate::viewport::clip::min_distance();
+    let point = Vec3::new(15.0, -8.1, 4.0);
+    for depth in [lo * 0.5, -7.5, 900.0] {
+        let mut cam = slanted(90.0);
+        let before = cam.pixel(point, SIZE).unwrap();
+        assert!(cam.reseat(depth), "{depth}");
+        assert_eq!(cam.distance, 90.0);
+        let eye = slanted(90.0).eye();
+        let fwd = (slanted(90.0).target - eye).normalize();
+        assert!((cam.target - (eye + fwd * depth)).length() < 1e-3 + depth.abs() * 1e-6, "{depth}");
+        assert!(cam.pixel(point, SIZE).unwrap().distance(before) < 1e-3, "{depth}");
+    }
+    assert!(!slanted(90.0).reseat(f32::INFINITY));
+}
+
+#[test]
+fn contain_gives_up_where_the_ball_lies_past_the_greatest_distance_in_perspective_only() {
+    let _b = crate::viewport::clip::tests::Boxes::set(vec![SMALL]);
+    crate::viewport::clip::set_view_height(1000.0);
+    let hi = crate::viewport::clip::max_distance();
+    let centre = (SMALL.0 + SMALL.1) * 0.5;
+    // Looking along +x at the ball from 300 out, the target 40 short of it: the crossing lies near depth 300.
+    let aimed = |depth_to_ball: f32| {
+        let target = centre - Vec3::X * (depth_to_ball - 40.0);
+        Camera { target, yaw: std::f32::consts::PI, pitch: 0.0, distance: 40.0 }
+    };
+    let mut cam = aimed(300.0);
+    assert!((cam.depth(centre) - 300.0).abs() < 1e-3 && 300.0 > hi);
+    let was = cam.clone();
+    cam.contain(centre, 1.0);
+    assert_eq!(cam, was, "past {hi} it stays");
+    let mut cam = aimed(100.0);
+    cam.contain(centre, 1.0);
+    assert!((cam.depth(cam.target) - 98.5).abs() < 1e-3, "{cam:?}");
+    let _f = flat();
+    let mut cam = aimed(300.0);
+    cam.contain(centre, 1.0);
+    assert!(cam.target.distance(centre - Vec3::X * 1.5) < 1e-3, "{cam:?}");
+    assert_eq!(cam.distance, 40.0);
+}
