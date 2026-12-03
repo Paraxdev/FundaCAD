@@ -40,6 +40,8 @@ const HOT: u32 = 0xff5555;
 const PROJECT_HOVER: u32 = 0x33aaff;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
+/// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
+const INFER_TAG: (f32, f32) = (14., 34.);
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -1189,6 +1191,27 @@ impl Viewport {
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     }),
+            );
+        }
+        let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));
+        if let Some(s) = hint.and_then(|(k, at, plane)| Some((k, self.to_screen(plane.to_3d(at).as_vec3())?))) {
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .left(s.1.x - origin.x - px(INFER_TAG.0 + GLYPH.0))
+                    .top(s.1.y - origin.y - px(INFER_TAG.1))
+                    .w(px(GLYPH.0))
+                    .h(px(GLYPH.1))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(accent)
+                    .shadow(shadow.clone())
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .child(crate::ui::icon(s.0, 12., hot)),
             );
         }
         for (n, (_, s, icon)) in self.pattern_badges_on_screen().into_iter().enumerate() {
