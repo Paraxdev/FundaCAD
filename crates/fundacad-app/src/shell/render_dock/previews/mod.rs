@@ -59,10 +59,19 @@ impl<I: Clone> Cache<I> {
     }
 
     /// The misses of `list`, first occurrence of each key in order, or None when that is what was sent last.
+    /// Only the first `cap` distinct keys are wanted: a longer library would evict what it just rendered and never settle.
     pub fn want(&mut self, list: Vec<(String, PageMaterial)>) -> Option<Vec<(String, PageMaterial)>> {
+        let mut seen: Vec<String> = Vec::new();
         let mut misses: Vec<(String, PageMaterial)> = Vec::new();
         for (k, m) in list {
-            if !self.images.contains(&k) && !misses.iter().any(|(seen, _)| *seen == k) {
+            if seen.contains(&k) {
+                continue;
+            }
+            if seen.len() == self.images.cap() {
+                break;
+            }
+            seen.push(k.clone());
+            if !self.images.contains(&k) {
                 misses.push((k, m));
             }
         }

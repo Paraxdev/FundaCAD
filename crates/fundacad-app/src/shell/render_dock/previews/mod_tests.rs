@@ -86,6 +86,20 @@ fn the_wanted_list_keeps_order_drops_repeats_and_cached_keys() {
 }
 
 #[test]
+fn a_library_longer_than_the_cache_wants_only_what_fits_and_settles() {
+    let mut c = Cache::new(2);
+    let list =
+        vec![entry("k-picked", 0x3a7f2c), entry("k-picked", 0x3a7f2c), entry("k-a", 0xd4af37), entry("k-b", 0x9c2a4f)];
+    assert_eq!(keys(&c.want(list.clone())), Some(vec!["k-picked", "k-a"]));
+    c.landed("k-picked".into(), "picked");
+    c.landed("k-a".into(), "a");
+    assert_eq!(keys(&c.want(list.clone())), Some(vec![]));
+    assert_eq!(keys(&c.want(list.clone())), None);
+    assert_eq!(c.shown(DOC_A, "b", "k-b"), Shown::Dot);
+    assert_eq!(c.shown(DOC_A, "picked", "k-picked"), Shown::Image("picked"));
+}
+
+#[test]
 fn an_empty_list_is_sent_once() {
     let mut c: Cache<&str> = Cache::new(4);
     assert_eq!(keys(&c.want(vec![])), Some(vec![]));

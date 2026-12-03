@@ -7,7 +7,6 @@ pub mod prefs;
 pub mod prof;
 pub mod rooms;
 pub mod state;
-#[allow(dead_code)]
 pub mod studio_ball;
 pub mod worker;
 

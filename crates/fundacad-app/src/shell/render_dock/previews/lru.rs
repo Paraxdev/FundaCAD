@@ -32,6 +32,10 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
         self.map.is_empty()
     }
 
+    pub fn cap(&self) -> usize {
+        self.cap
+    }
+
     pub fn contains(&self, key: &K) -> bool {
         self.map.contains_key(key)
     }
