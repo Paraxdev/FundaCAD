@@ -883,6 +883,7 @@ impl Viewport {
     /// Returns true when a new renderer was made, so views showing the backend can update.
     fn paint(&mut self, bounds: Bounds<Pixels>, [accent, error, pick_line]: [u32; 3], window: &mut Window) -> bool {
         self.bounds = bounds;
+        clip::set_view_height(bounds.size.height.as_f32());
         let had_backend = self.backend.clone();
         let scale = window.scale_factor();
         let size = size(

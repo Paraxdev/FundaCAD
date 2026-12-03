@@ -4,7 +4,7 @@
 use glam::{Vec2, Vec3};
 
 use super::super::camera::Camera;
-use super::{Spring, MIN_DISTANCE};
+use super::Spring;
 
 /// channels.ts EPS_LOG.
 const EPS_LOG: f32 = 1e-7;
@@ -66,10 +66,12 @@ impl Channel {
     }
 }
 
-/// How much of the log zoom `log` about `anchor` the limits let through: short of the anchor and of the far limit.
+/// How much of the log zoom `log` about `anchor` the limits let through: the least distance short of the anchor, as
+/// FundaCAD 1's limitedLog, and the far limit.
 pub fn allowed(cam: &Camera, anchor: Vec3, log: f32) -> f32 {
-    let reach = cam.eye().distance(anchor).max(MIN_DISTANCE);
-    let low = (MIN_DISTANCE / reach).max(MIN_DISTANCE / cam.distance).ln();
+    let least = super::super::clip::min_distance();
+    let reach = cam.eye().distance(anchor).max(least);
+    let low = (least / reach).max(least / cam.distance).ln();
     let high = (MAX_DISTANCE / cam.distance).ln();
     -(-log).clamp(low.min(0.0), high.max(0.0))
 }
