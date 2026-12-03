@@ -8,7 +8,9 @@ mod tests;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::datums::draw;
 use super::datums::geom::Mark;
+use super::renderer::DatumVertex;
 use super::Viewport;
 use crate::i18n::{self, tr};
 use crate::items;
@@ -146,6 +148,21 @@ pub fn plane_label(doc: &Doc, name: &str) -> String {
         Some(_) => crate::timeline::labels::name_of(doc, name),
         None => name.to_string(),
     }
+}
+
+/// The face a "Mirror plane" datum follows, which FundaCAD 1 marks in place of a datum it only added on commit.
+pub fn face_of<'a>(doc: &'a Doc, name: &str) -> Option<&'a Value> {
+    tools::feature(doc, name).filter(|d| d.get("type").and_then(Value::as_str) == Some("datumPlane"))?.get("face")
+}
+
+/// FundaCAD 1's mirrorLineColor face mark: the face's triangles at its buildFaceMarkMesh opacity.
+pub fn face_mark(tris: &[[glam::Vec3; 3]], pick_line: u32) -> Vec<DatumVertex> {
+    let mut out = Vec::new();
+    let color = draw::linear(pick_line, 0.6);
+    for t in tris {
+        draw::tri(&mut out, *t, color);
+    }
+    out
 }
 
 /// The plane value a plane button writes.
@@ -286,6 +303,23 @@ impl Viewport {
         let (run, f) = self.mirror_feature()?;
         let doc = self.doc()?;
         plane_name(f).filter(|n| plane_set(f, &run.picked, fresh(run)) && plane_exists(doc, n))
+    }
+
+    /// The picked flat face marked in the theme's pick-line colour, and the datum it made left undrawn.
+    pub(super) fn mirror_face_mark(&self, pick_line: u32) -> Vec<DatumVertex> {
+        let (Some(name), Some(doc)) = (self.mirror_picked_plane(), self.doc()) else { return Vec::new() };
+        let Some(sel) = face_of(doc, name) else { return Vec::new() };
+        let Some(Pick::Face { body, face, .. }) = super::resolve::resolve(&self.scene, self.picking.lines(), sel)
+        else {
+            return Vec::new();
+        };
+        let Some(b) = self.scene.body_index(&body).and_then(|i| self.scene.bodies.get(i)) else { return Vec::new() };
+        face_mark(&crate::inspect::measure::face_triangles(b, face), pick_line)
+    }
+
+    pub(super) fn mirror_face_datum(&self) -> Option<&str> {
+        let name = self.mirror_picked_plane()?;
+        face_of(self.doc()?, name).map(|_| name)
     }
 
     /// Whether a click with Shift or Ctrl held goes to Objects while the plane list takes the clicks.

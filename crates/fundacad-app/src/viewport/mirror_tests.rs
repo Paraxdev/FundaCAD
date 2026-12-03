@@ -1,8 +1,8 @@
 use serde_json::{json, Value};
 
 use super::{
-    enter_on, enter_step, plane_exists, plane_label, plane_name, plane_set, plane_value, preview, prune_datums, ready,
-    with_origin_planes, MirrorView, Step,
+    enter_on, enter_step, face_mark, face_of, plane_exists, plane_label, plane_name, plane_set, plane_value, preview,
+    prune_datums, ready, with_origin_planes, MirrorView, Step,
 };
 use crate::tools::run::Run;
 use crate::tools::{Doc, MIRROR_BODIES, PLANE_PICK};
@@ -186,4 +186,36 @@ fn enter_on_a_saved_mirror_of_the_active_body_waiting_for_a_plane_goes_to_the_pl
     assert_eq!(enter_on(&view(0, false, false, false)), Step::Objects);
     assert_eq!(enter_on(&view(0, true, true, true)), Step::Apply);
     assert_eq!(enter_on(&view(1, false, false, false)), Step::Plane);
+}
+
+#[test]
+fn only_a_datum_a_face_click_made_names_a_face_to_mark() {
+    let face = json!({"kind": "face", "body": "f2", "point": [12.5, -3.0, 7.25]});
+    let d = doc(json!([
+        {"id": "f2", "type": "extrude", "face": {"kind": "face", "body": "f1", "point": [1, 2, 3]}},
+        {"id": "f3", "type": "datumPlane", "offset": 0, "name": "Mirror plane", "face": face.clone()},
+        {"id": "f4", "type": "datumPlane", "offset": 4.5, "name": "Side"},
+    ]));
+    assert_eq!(face_of(&d, "f3"), Some(&face));
+    assert_eq!(face_of(&d, "f4"), None);
+    assert_eq!(face_of(&d, "f2"), None);
+    assert_eq!(face_of(&d, "YZ"), None);
+    assert_eq!(face_of(&d, "f9"), None);
+}
+
+#[test]
+fn a_face_mark_is_its_triangles_in_the_pick_line_colour() {
+    use glam::Vec3;
+    let a = [Vec3::new(3.0, -1.5, 2.0), Vec3::new(7.5, 0.5, 2.75), Vec3::new(4.0, 6.0, -1.25)];
+    let b = [a[1], Vec3::new(9.0, 4.5, 1.0), a[2]];
+    let pick_line = 0xb48cff;
+    let color = crate::viewport::datums::draw::linear(pick_line, 0.6);
+    assert!(face_mark(&[], pick_line).is_empty());
+    let one: Vec<([f32; 3], [f32; 4])> = face_mark(&[a], pick_line).iter().map(|v| (v.position, v.color)).collect();
+    assert_eq!(one, a.iter().map(|p| (p.to_array(), color)).collect::<Vec<_>>());
+    let many: Vec<[f32; 3]> = face_mark(&[a, b], 0xff79c6).iter().map(|v| v.position).collect();
+    assert_eq!(many, a.iter().chain(&b).map(|p| p.to_array()).collect::<Vec<_>>());
+    assert!(face_mark(&[a, b], 0xff79c6)
+        .iter()
+        .all(|v| v.color == crate::viewport::datums::draw::linear(0xff79c6, 0.6)));
 }

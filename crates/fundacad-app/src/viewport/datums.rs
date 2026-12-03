@@ -29,7 +29,10 @@ impl Viewport {
     fn datum_marks(&self) -> Vec<Mark> {
         let empty = Map::new();
         let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
-        let marks = self.doc().map(|d| geom::marks(d, result)).unwrap_or_default();
+        let mut marks = self.doc().map(|d| geom::marks(d, result)).unwrap_or_default();
+        if let Some(face) = self.mirror_face_datum() {
+            marks.retain(|m| m.id() != face);
+        }
         if self.mirror_shows_all_planes() {
             return super::mirror::with_origin_planes(marks);
         }
