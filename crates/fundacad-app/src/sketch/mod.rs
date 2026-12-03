@@ -16,6 +16,7 @@ pub mod glyphs;
 pub mod graze;
 pub mod grid;
 pub mod infer_line;
+pub mod key_cursor;
 pub mod links;
 pub mod loose;
 pub mod menu;
@@ -246,6 +247,7 @@ pub struct Editor {
     pub dims_in: Option<dim_fields::DimFields>,
     /// Where the last point went, which @dx,dy adds to with no shape in flight.
     pub last_point: Option<DVec2>,
+    pub key_walk: key_cursor::KeyWalk,
     // A typed point is placed where it reads, a line from it is not squared to an axis.
     exact: bool,
     pub offset: Option<tools::OffsetPick>,
@@ -403,6 +405,7 @@ impl Editor {
             point_box: None,
             dims_in: None,
             last_point: None,
+            key_walk: Default::default(),
             exact: false,
             offset: None,
             offset_chain: true,
@@ -528,6 +531,7 @@ impl Editor {
             self.dim_round = None;
         }
         self.tool = tool;
+        self.key_walk = Default::default();
         self.clicks.clear();
         self.dims_in = None;
         self.first = None;
@@ -582,6 +586,7 @@ impl Editor {
     }
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
+        self.key_walk = Default::default();
         self.pick_tol = snap::PIXEL_TOL / px_per_mm;
         self.cursor = Some(
             if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
@@ -727,6 +732,7 @@ impl Editor {
     }
 
     fn click_at(&mut self, at: Snap, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
+        self.key_walk = Default::default();
         if point_entry::opens(self.tool) {
             self.last_point = Some(at.p);
         }
@@ -1218,6 +1224,8 @@ mod glyphs_tests;
 mod grid_tests;
 #[cfg(test)]
 mod infer_line_tests;
+#[cfg(test)]
+mod key_cursor_tests;
 #[cfg(test)]
 mod palette_tests;
 #[cfg(test)]

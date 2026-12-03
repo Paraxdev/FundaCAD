@@ -518,8 +518,23 @@ impl Viewport {
     /// Typing a dimension, digits and Enter.
     pub(super) fn sketch_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         if self.sketch_ui.typing.is_none() {
+            let edge_on = self.sketch_edge_on();
             let Some(e) = self.sketch.as_mut() else { return };
             let k = event.keystroke.key.as_str();
+            let m = &event.keystroke.modifiers;
+            let mods = sketch::key_cursor::Mods { shift: m.shift, control: m.control || m.platform, alt: m.alt };
+            if let Some(label) = e.cursor_key(k, event.is_held, mods, edge_on) {
+                if e.point_box.is_some() && sketch::key_cursor::arrow(k).is_some() {
+                    e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
+                }
+                self.sketch_notice(cx);
+                if let Some(label) = label {
+                    self.commit_sketch(label, cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             if e.pattern.is_some() && k == "enter" {
                 let label = e.pattern_commit();
                 if let Some(label) = label {
@@ -551,11 +566,15 @@ impl Viewport {
                 && e.pattern.is_none()
                 && plain
                 && point_entry::opens(e.tool)
-                && point_entry::opener(k, ch, single)
+                && point_entry::box_opener(k, ch, single, !e.clicks.is_empty())
             {
-                e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
-                if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
-                    b.type_text(c);
+                if edge_on {
+                    e.notice = Some(i18n::t("sketch.mode.edgeOn"));
+                } else {
+                    e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
+                    if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
+                        b.type_text(c);
+                    }
                 }
                 None
             } else if e.entry.is_some() {
