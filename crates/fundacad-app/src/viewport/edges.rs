@@ -102,6 +102,27 @@ fn world_param(project: impl Fn(Vec3) -> Option<Vec2>, wa: Vec3, wb: Vec3, a: Ve
     (lo + hi) * 0.5
 }
 
+/// The box around every point of a body's edges, None for none.
+pub fn span_of(lines: &[Vec<Vec3>]) -> Option<(Vec3, Vec3)> {
+    super::scene::span(lines.iter().flatten().copied())
+}
+
+/// Whether anything in the box can land within `reach` pixels of `cursor`. A box with a corner behind the camera
+/// always can, since only a box wholly in front projects inside the hull of its corners.
+pub fn box_near(lo: Vec3, hi: Vec3, project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> bool {
+    let (mut a, mut b) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for k in 0..8 {
+        let corner = Vec3::new(
+            if k & 1 == 0 { lo.x } else { hi.x },
+            if k & 2 == 0 { lo.y } else { hi.y },
+            if k & 4 == 0 { lo.z } else { hi.z },
+        );
+        let Some(p) = project(corner) else { return true };
+        (a, b) = (a.min(p), b.max(p));
+    }
+    cursor.clamp(a, b).distance(cursor) <= reach + 0.5
+}
+
 pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Vec<Near> {
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
