@@ -82,6 +82,36 @@ impl SceneBody {
     }
 }
 
+/// Below this many triangles one thread is quicker than starting more.
+const PARALLEL_FROM: usize = 200_000;
+
+/// How many threads build `bodies` new bodies of `triangles` in all, on a machine with `cores`.
+pub fn build_threads(bodies: usize, triangles: usize, cores: usize) -> usize {
+    if triangles < PARALLEL_FROM {
+        1
+    } else {
+        cores.min(8).min(bodies).max(1)
+    }
+}
+
+/// `SceneBody::new` for each, in order. Measured on the UI thread alone it took 0.9 s for a 7.1M triangle import.
+pub fn build_all(sources: Vec<Arc<Body>>) -> Vec<SceneBody> {
+    let triangles = sources.iter().map(|b| b.indices.len() / 3).sum();
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = build_threads(sources.len(), triangles, cores);
+    if threads <= 1 {
+        return sources.into_iter().map(SceneBody::new).collect();
+    }
+    let per = sources.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let parts: Vec<_> = sources
+            .chunks(per)
+            .map(|part| s.spawn(move || part.iter().cloned().map(SceneBody::new).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|p| p.join().expect("a scene body build panicked")).collect()
+    })
+}
+
 #[derive(Default)]
 pub struct Scene {
     pub bodies: Vec<SceneBody>,
@@ -92,13 +122,16 @@ pub struct Scene {
 impl Scene {
     pub fn set(&mut self, bodies: &[Arc<Body>]) {
         let mut old: Vec<Option<SceneBody>> = std::mem::take(&mut self.bodies).into_iter().map(Some).collect();
-        self.bodies = bodies
+        let mut slots: Vec<Option<SceneBody>> = bodies
             .iter()
-            .map(|b| {
-                let kept = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, b)));
-                kept.and_then(Option::take).unwrap_or_else(|| SceneBody::new(b.clone()))
-            })
+            .map(|b| old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, b)))?.take())
             .collect();
+        let fresh: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].is_none()).collect();
+        let built = build_all(fresh.iter().map(|&i| bodies[i].clone()).collect());
+        for (i, body) in fresh.into_iter().zip(built) {
+            slots[i] = Some(body);
+        }
+        self.bodies = slots.into_iter().flatten().collect();
         self.revision += 1;
     }
 
