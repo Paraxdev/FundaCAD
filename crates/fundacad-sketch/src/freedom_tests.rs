@@ -78,7 +78,8 @@ fn a_vertical_line_set_in_x_by_a_fixed_point_is_free_in_y_only() {
 }
 
 #[test]
-fn many_shapes_are_read_at_once_with_fixed_ends_a_fixed_centre_a_projected_line_a_polygon_a_tilted_rectangle_and_free_curves() {
+fn many_shapes_are_read_at_once_with_fixed_ends_a_fixed_centre_a_projected_line_a_polygon_a_tilted_rectangle_and_free_curves(
+) {
     let ents = vec![
         line("both", -7.3, 18.9, 26.1, 4.4),
         circle("c", 27.3, -14.6, 8.4),

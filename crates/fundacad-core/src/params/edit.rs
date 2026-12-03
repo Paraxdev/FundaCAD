@@ -196,7 +196,12 @@ fn features_of(doc: &Map<String, Value>) -> &[Value] {
 }
 
 fn extras_list<'a>(doc: &'a Map<String, Value>, key: &str) -> impl Iterator<Item = &'a Map<String, Value>> {
-    doc.get("paramExtras").and_then(|x| x.get(key)).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object)
+    doc.get("paramExtras")
+        .and_then(|x| x.get(key))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
 }
 
 /// Everything that reads `name`: expressions, checks, configuration values and legacy bare-name fields. A
