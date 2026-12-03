@@ -1,12 +1,15 @@
 //! Snapping and inference, FundaCAD 1's snap.ts and inferRelations.ts: points of existing shapes, alignment with them,
 //! then the grid, and the relations a drawn shape keeps with what it snapped to.
 
-use fundacad_sketch::Entity;
-use glam::DVec2;
+use fundacad_sketch::{model::Curve as ProjectedCurve, Entity};
+use glam::{DVec2, DVec3};
+
+use super::Plane;
 use serde_json::{json, Value};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Kind {
+    #[default]
     Free,
     Grid,
     Endpoint,
@@ -33,12 +36,22 @@ pub enum Curve {
     Arc { entity: String, c: DVec2, r: f64, a0: f64, a1: f64 },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A named anchor or line: the world origin, or the line through it along a world axis (`None` off every axis).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Name {
+    Origin,
+    Axis(Option<char>),
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Cand {
     pub p: DVec2,
     pub kind: Kind,
     pub priority: u8,
     pub r: Option<Ref>,
+    pub label: Option<Name>,
+    /// The lines through this anchor along the sketch's x and y.
+    pub lines: Option<(Name, Name)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,19 +61,43 @@ pub struct Snap {
     pub r: Option<Ref>,
     /// The points the cursor lines up with, for the dotted guides.
     pub guides: Vec<DVec2>,
+    pub label: Option<Name>,
 }
 
 impl Snap {
     pub fn free(p: DVec2) -> Self {
-        Self { p, kind: Kind::Free, r: None, guides: Vec::new() }
+        Self { p, kind: Kind::Free, r: None, guides: Vec::new(), label: None }
+    }
+
+    pub fn at(c: &Cand) -> Self {
+        Self { p: c.p, kind: c.kind, r: c.r.clone(), guides: Vec::new(), label: c.label }
     }
 }
 
 pub const PIXEL_TOL: f64 = 10.0;
 
-pub fn candidates(entities: &[Entity]) -> Vec<Cand> {
-    let mut out = vec![Cand { p: DVec2::ZERO, kind: Kind::Center, priority: 95, r: None }];
-    let mut add = |x: f64, y: f64, kind, priority, r| out.push(Cand { p: DVec2::new(x, y), kind, priority, r });
+/// The world origin as an anchor, only when the sketch plane passes through it.
+pub fn origin(plane: &Plane) -> Option<Cand> {
+    (plane.n.dot(-plane.origin).abs() <= 1e-6).then(|| Cand {
+        p: plane.to_2d(DVec3::ZERO),
+        kind: Kind::Center,
+        priority: 95,
+        label: Some(Name::Origin),
+        lines: Some((axis_name(plane.u), axis_name(plane.v))),
+        ..Default::default()
+    })
+}
+
+fn axis_name(dir: DVec3) -> Name {
+    let i = dir.to_array().iter().position(|c| (c.abs() - 1.0).abs() < 1e-6);
+    Name::Axis(i.map(|i| ['X', 'Y', 'Z'][i]))
+}
+
+pub fn candidates(entities: &[Entity], plane: &Plane) -> Vec<Cand> {
+    let mut out: Vec<Cand> = origin(plane).into_iter().collect();
+    let mut add = |x: f64, y: f64, kind, priority, r| {
+        out.push(Cand { p: DVec2::new(x, y), kind, priority, r, ..Default::default() })
+    };
     let pt = |e: &str, at| Some(Ref::Point { entity: e.to_string(), at });
     for e in entities {
         match e {
@@ -97,6 +134,30 @@ pub fn candidates(entities: &[Entity]) -> Vec<Cand> {
                 }
             }
             Entity::Point { id, x, y } => add(*x, *y, Kind::Endpoint, 110, pt(id, 0)),
+            // Projected curves snap like drawn ones but hold no relation; a poly's inner vertices are samples, so weak.
+            Entity::Projected { curve, .. } => {
+                if let Some((c, _)) = e.as_round() {
+                    add(c.x, c.y, Kind::Center, 90, None);
+                }
+                match curve {
+                    ProjectedCurve::Line { x1, y1, x2, y2 } => {
+                        add(*x1, *y1, Kind::Endpoint, 100, None);
+                        add(*x2, *y2, Kind::Endpoint, 100, None);
+                        add((x1 + x2) / 2.0, (y1 + y2) / 2.0, Kind::Midpoint, 80, None);
+                    }
+                    ProjectedCurve::Arc { x1, y1, x2, y2, mx, my } => {
+                        add(*x1, *y1, Kind::Endpoint, 100, None);
+                        add(*x2, *y2, Kind::Endpoint, 100, None);
+                        add(*mx, *my, Kind::Midpoint, 80, None);
+                    }
+                    ProjectedCurve::Poly(pts) => {
+                        for (i, q) in pts.iter().enumerate() {
+                            add(q.x, q.y, Kind::Endpoint, if i == 0 || i + 1 == pts.len() { 100 } else { 60 }, None);
+                        }
+                    }
+                    ProjectedCurve::Circle { .. } => {}
+                }
+            }
             _ => {}
         }
     }
@@ -157,20 +218,30 @@ fn curve_entity(cv: &Curve) -> &str {
     }
 }
 
-/// Under Select only the anchors a click grabs get a marker, every other tool places a point and marks the lattice too.
-pub fn shows_marker(select: bool, kind: Kind) -> bool {
-    match kind {
+/// Under Select only the anchors a click grabs and the named axis lines get a marker, every other tool places a point
+/// and marks the lattice too.
+pub fn shows_marker(select: bool, s: &Snap) -> bool {
+    match s.kind {
         Kind::Free => false,
         _ if !select => true,
+        Kind::Align => s.label.is_some(),
         k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
     }
 }
 
 /// The name beside a snapped anchor or a point on a curve.
-pub fn tag(kind: Kind) -> Option<String> {
+pub fn tag(s: &Snap) -> Option<String> {
     use crate::i18n::{t, t_with, Arg};
     let named = |k: &str| t_with("sketch.snap.kind", &[("kind", Arg::Text(k.into()))]);
-    match kind {
+    match s.label {
+        Some(Name::Origin) => return Some(t("sketch.snap.origin")),
+        Some(Name::Axis(a)) => {
+            let a = a.map_or("other".to_string(), String::from);
+            return Some(t_with("sketch.snap.axis", &[("axis", Arg::Text(a))]));
+        }
+        None => {}
+    }
+    match s.kind {
         Kind::Endpoint => Some(named("endpoint")),
         Kind::Midpoint => Some(named("midpoint")),
         Kind::Center => Some(named("center")),
@@ -186,11 +257,11 @@ pub fn grid_step(px_per_mm: f64) -> f64 {
 }
 
 /// The best snap of `raw` within `PIXEL_TOL` pixels: a point by priority then distance, else alignment with points,
-/// else the grid. `skip` leaves out the point a drag holds.
+/// else the grid.
 pub fn snap(raw: DVec2, cands: &[Cand], curves: &[Curve], px_per_mm: f64, grid: bool) -> Snap {
     let tol = PIXEL_TOL / px_per_mm.max(1e-9);
     let mut best: Option<(&Cand, f64)> = None;
-    let (mut ax, mut ay): (Option<(DVec2, f64)>, Option<(DVec2, f64)>) = (None, None);
+    let (mut ax, mut ay): (Option<(&Cand, f64)>, Option<(&Cand, f64)>) = (None, None);
     for c in cands {
         let d = c.p.distance(raw);
         if d <= tol && best.is_none_or(|(b, bd)| c.priority > b.priority || (c.priority == b.priority && d < bd)) {
@@ -198,15 +269,15 @@ pub fn snap(raw: DVec2, cands: &[Cand], curves: &[Curve], px_per_mm: f64, grid: 
         }
         let dx = (c.p.x - raw.x).abs();
         if dx <= tol && ax.is_none_or(|(_, b)| dx < b) {
-            ax = Some((c.p, dx));
+            ax = Some((c, dx));
         }
         let dy = (c.p.y - raw.y).abs();
         if dy <= tol && ay.is_none_or(|(_, b)| dy < b) {
-            ay = Some((c.p, dy));
+            ay = Some((c, dy));
         }
     }
     if let Some((c, _)) = best {
-        return Snap { p: c.p, kind: c.kind, r: c.r.clone(), guides: Vec::new() };
+        return Snap::at(c);
     }
     // As FC1, each axis takes the grid line only within reach of it, else the cursor would jump a whole cell.
     let step = grid_step(px_per_mm);
@@ -235,22 +306,48 @@ pub fn snap(raw: DVec2, cands: &[Cand], curves: &[Curve], px_per_mm: f64, grid: 
             kind: Kind::Curve,
             r: Some(Ref::Curve { entity: curve_entity(cv).to_string() }),
             guides: Vec::new(),
+            label: None,
         };
     }
+    // Both axes on one anchor, diagonally near it past the point reach: the anchor, not two zero length guides.
+    if let (Some((x, _)), Some((y, _))) = (ax, ay) {
+        if std::ptr::eq(x, y) {
+            return Snap::at(x);
+        }
+    }
     if ax.is_some() || ay.is_some() {
-        let p = DVec2::new(ax.map_or(gx.unwrap_or(raw.x), |(p, _)| p.x), ay.map_or(gy.unwrap_or(raw.y), |(p, _)| p.y));
+        let p =
+            DVec2::new(ax.map_or(gx.unwrap_or(raw.x), |(c, _)| c.p.x), ay.map_or(gy.unwrap_or(raw.y), |(c, _)| c.p.y));
+        // Standing on an anchor's x means being on its vertical line, the second of its lines.
+        let label = match (ax, ay) {
+            (Some((c, _)), None) => c.lines.map(|l| l.1),
+            (None, Some((c, _))) => c.lines.map(|l| l.0),
+            _ => None,
+        };
         return Snap {
             p,
             kind: Kind::Align,
             r: None,
-            guides: [ax, ay].into_iter().flatten().map(|(p, _)| p).collect(),
+            guides: [ax, ay].into_iter().flatten().map(|(c, _)| c.p).collect(),
+            label,
         };
     }
     if gx.is_some() || gy.is_some() {
         let p = DVec2::new(gx.unwrap_or(raw.x), gy.unwrap_or(raw.y));
-        return Snap { p, kind: Kind::Grid, r: None, guides: Vec::new() };
+        return Snap { p, kind: Kind::Grid, r: None, guides: Vec::new(), label: None };
     }
     Snap::free(raw)
+}
+
+/// Where a Select drag drops its point, None follows the cursor. Grid and plain alignment are left out, a drag stepping
+/// along the lattice stops feeling like a drag, but a named axis line is a real place to drop a point.
+pub fn drag_snap(raw: DVec2, cands: &[Cand], px_per_mm: f64) -> Option<Snap> {
+    let s = snap(raw, cands, &[], px_per_mm, false);
+    let keep = match s.kind {
+        Kind::Align => s.label.is_some(),
+        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
+    };
+    keep.then_some(s)
 }
 
 /// The relation a new shape's point `p` keeps with what it snapped to, FundaCAD 1's pointRelation.

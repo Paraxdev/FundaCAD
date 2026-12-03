@@ -207,6 +207,8 @@ pub struct Drag {
     pub entities: Vec<Value>,
     pub from: DVec2,
     pub moved: bool,
+    /// Snap anchors less those on shapes holding the grabbed point, which move with it.
+    pub anchors: Vec<snap::Cand>,
 }
 
 pub struct Editor {
@@ -595,7 +597,7 @@ impl Editor {
                 Snap::free(raw)
             } else {
                 let es = &self.solved.entities;
-                snap::snap(raw, &snap::candidates(es), &snap::curves(es), px_per_mm, self.snap_grid)
+                snap::snap(raw, &snap::candidates(es, &self.plane), &snap::curves(es), px_per_mm, self.snap_grid)
             },
         );
         if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
@@ -807,6 +809,7 @@ impl Editor {
                         kind: snap::Kind::Endpoint,
                         r: Some(snap::Ref::Point { entity: id.clone(), at: 1 }),
                         guides: Vec::new(),
+                        label: None,
                     }]
                 };
                 self.finish(&id)
@@ -1134,8 +1137,22 @@ impl Editor {
             .map(|(_, q)| DVec2::new(q.x, q.y))
             .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
         let Some(from) = best.filter(|q| q.distance(p) <= tol) else { return false };
-        self.drag = Some(Drag { entities: self.entities.clone(), from, moved: false });
+        let still: Vec<Entity> = (self.solved.entities.iter())
+            .filter(|e| !e.dim_ref_points().iter().any(|(_, q)| DVec2::new(q.x, q.y).distance(from) <= 1e-9))
+            .cloned()
+            .collect();
+        let anchors = snap::candidates(&still, &self.plane);
+        self.drag = Some(Drag { entities: self.entities.clone(), from, moved: false, anchors });
         true
+    }
+
+    /// A Select drag to `raw`, pulled onto an anchor it is near unless `free` (Ctrl held).
+    pub fn drag_snapped(&mut self, raw: DVec2, px_per_mm: f64, free: bool) {
+        let Some(d) = &self.drag else { return };
+        let s = (!free).then(|| snap::drag_snap(raw, &d.anchors, px_per_mm)).flatten();
+        let to = s.as_ref().map_or(raw, |s| s.p);
+        self.cursor = Some(s.unwrap_or_else(|| Snap::free(raw)));
+        self.drag_to(to);
     }
 
     /// Solves the sketch with the grabbed point at `p`, live.

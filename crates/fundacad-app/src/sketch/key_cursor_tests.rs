@@ -27,7 +27,7 @@ fn cur(e: &super::Editor) -> (DVec2, Kind) {
 }
 
 fn cand(x: f64, y: f64, priority: u8) -> Cand {
-    Cand { p: DVec2::new(x, y), kind: Kind::Endpoint, priority, r: None }
+    Cand { p: DVec2::new(x, y), kind: Kind::Endpoint, priority, ..Default::default() }
 }
 
 #[test]

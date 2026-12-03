@@ -113,6 +113,7 @@ impl Editor {
             kind: if centre { snap::Kind::Center } else { snap::Kind::Endpoint },
             r: Some(snap::Ref::Point { entity: id, at: k }),
             guides: Vec::new(),
+            label: None,
         })
     }
 

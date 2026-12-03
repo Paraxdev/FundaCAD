@@ -496,7 +496,7 @@ impl Viewport {
         let Some(e) = self.sketch.as_mut() else { return false };
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
-                e.drag_to(p);
+                e.drag_snapped(p, ppm, event.modifiers.control);
             } else if let Some(label) = e.drag_end() {
                 self.commit_sketch(label, cx);
             }
@@ -1248,8 +1248,8 @@ impl Viewport {
         }
         let snapped = self.sketch.as_ref().and_then(|e| {
             let c = e.cursor.as_ref()?;
-            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c.kind)
-                .then(|| crate::sketch::snap::tag(c.kind))??;
+            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c)
+                .then(|| crate::sketch::snap::tag(c))??;
             Some((text, self.to_screen(e.plane.to_3d(c.p).as_vec3())?))
         });
         if let Some((tag, s)) = snapped {
@@ -1523,7 +1523,7 @@ impl Viewport {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
-            if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s.kind) {
+            if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s) {
                 if let Some(c) = self.to_screen(plane.to_3d(s.p).as_vec3()) {
                     window.paint_quad(outline(
                         Bounds::centered_at(c, size(px(10.), px(10.))),

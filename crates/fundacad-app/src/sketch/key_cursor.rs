@@ -85,7 +85,7 @@ pub fn arrow(key: &str) -> Option<(Field, f64)> {
 
 fn snap_of(p: DVec2, c: Option<&Cand>) -> Snap {
     match c {
-        Some(c) => Snap { p, kind: c.kind, r: c.r.clone(), guides: Vec::new() },
+        Some(c) => Snap { p, ..Snap::at(c) },
         None => Snap::free(p),
     }
 }
@@ -142,7 +142,7 @@ impl Editor {
     }
 
     fn key_cands(&self) -> Vec<Cand> {
-        snap::candidates(&self.solved.entities)
+        snap::candidates(&self.solved.entities, &self.plane)
     }
 
     /// The grid spacing on screen at the last hover, which the drawn grid and the snap lattice share.
