@@ -586,6 +586,7 @@ impl Editor {
                 self.first = None;
                 self.points.clear();
                 self.cancel_modify();
+                self.dims_in = None;
             }
             escape::Action::ClearSelection => self.selected.clear(),
             escape::Action::ArmSelect => drop(self.set_tool(Tool::Select)),

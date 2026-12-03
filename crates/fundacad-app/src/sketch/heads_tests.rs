@@ -191,3 +191,14 @@ fn the_size_box_is_gone_before_the_first_point_and_after_the_shape_is_drawn() {
     e.click(DVec2::new(21.5, 26.25), 10.);
     assert_eq!(heads(&e, Unit::Mm, '.'), None);
 }
+
+#[test]
+fn esc_drops_a_typed_length_with_the_pending_line() {
+    let mut e = drawing(Tool::Line, DVec2::new(12.5, -3.75), LINE_END);
+    dims(&mut e, "25");
+    assert!(e.dims_in.is_some());
+    assert!(e.escape());
+    assert!(e.clicks.is_empty());
+    assert!(e.dims_in.is_none());
+    assert_eq!(heads(&e, Unit::Mm, '.'), None);
+}
