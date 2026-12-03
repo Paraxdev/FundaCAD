@@ -24,6 +24,12 @@ on:
 permissions:
   contents: read
 
+# Note: rust-geom runs on one self-hosted runner, so without this every dev merge queued its own full run. Main never
+# cancels, a cut off publish leaves the release half updated.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
+
 jobs:
   # Cheap checks on Linux before anything is built.
   test:
