@@ -15,20 +15,17 @@ use super::Viewport;
 use crate::edgedrag::{self as ed, BlendRange, Commit, Gate, Outcomes, Reply, Treatment, Verdict};
 use crate::i18n::tr;
 use crate::overlay::{self, Choice};
-use crate::selection::{Filter, Pick};
+use crate::selection::Pick;
 use crate::tools::{self, Doc};
-
-/// How far past the drawn handle the cursor may stray from an edge's handle and still keep it up.
-const KEEP_PX: f32 = 24.0;
 
 /// Fields one treatment has and the other does not, dropped when a drag crosses the origin.
 const OWN_FIELDS: &[&str] = &["radius", "distance", "distance2", "chamferType", "profile", "continuity", "sizeType"];
 
 #[derive(Clone)]
 pub(super) struct Target {
-    edges: Vec<Value>,
-    anchor: Vec3,
-    tangent: Option<Vec3>,
+    pub(super) edges: Vec<Value>,
+    pub(super) anchor: Vec3,
+    pub(super) tangent: Option<Vec3>,
 }
 
 /// A question a press left for the mouse up, which has the window to ask it in.
@@ -367,7 +364,7 @@ impl Viewport {
         Some(super::gizmo::parts::push_reach(root, tip, at, self.handle_scale(anchor)))
     }
 
-    /// The edges a handle shows for while nothing is dragged: the picked ones, else the one last hovered.
+    /// The edges a handle shows for while nothing is dragged: the picked ones only, as FC1 edgeNudge.
     pub(super) fn blend_target(&self) -> Option<Target> {
         if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
             return None;
@@ -383,34 +380,15 @@ impl Viewport {
             let edges = picked.iter().filter_map(|p| p.selector()).collect();
             return Some(Target { edges, anchor: Vec3::from(*mid), tangent });
         }
-        if !self.picking.selection.picks.is_empty() || self.picking.filter == Filter::Bodies {
-            return None;
-        }
-        let (bi, ei) = self.blend_hover?;
-        let (mid, tangent) = mid_and_tangent(line(bi, ei)?)?;
-        let body = self.scene.bodies.get(bi)?.source.id.clone();
-        let edges =
-            Pick::Edge { body, edge: ei as u32, mid: mid.to_array(), dir: None }.selector().into_iter().collect();
-        Some(Target { edges, anchor: mid, tangent })
+        None
     }
 
     fn target_reach(&self, target: &Target, at: Vec2) -> Option<f32> {
         self.handle_reach(target.anchor, self.handle_axis(target.anchor, target.tangent), at)
     }
 
-    /// Keeps the hovered edge's handle up while the cursor goes from the edge to its knob.
     pub(super) fn blend_hover_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let at = self.local(position);
-        let next = match self.picking.hover_edge {
-            Some(e) => Some(e),
-            None => self
-                .blend_hover
-                .filter(|_| self.blend_target().and_then(|t| self.target_reach(&t, at)).is_some_and(|r| r <= KEEP_PX)),
-        };
-        if next != self.blend_hover {
-            self.blend_hover = next;
-            cx.notify();
-        }
         let hot = match &self.blend {
             Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0),
             None => self.blend_on_knob(position) || self.area_on_knob(position),
@@ -426,43 +404,11 @@ impl Viewport {
         self.blend_target().and_then(|t| self.target_reach(&t, at)).is_some_and(|r| r <= 0.0)
     }
 
-    /// What a press starts a blend on: the knob, when it is on the knob, else the edge under it. A press on a
-    /// face never does: the faces a blend trims are owned by it as much as its own face, so a press meant to
-    /// drag the body's face would take the blend's size.
+    /// What a press starts a blend on: only the knob of the selected edges' handle, as FC1, so a press or a slip on a
+    /// bare edge or a face selects or box selects and never takes a blend's size.
     pub(super) fn press_target(&self, position: Point<Pixels>) -> Option<Target> {
         let at = self.local(position);
-        let on_knob = self.blend_target().filter(|t| self.target_reach(t, at).is_some_and(|r| r <= 0.0));
-        on_knob.or_else(|| {
-            if self.picking.filter == Filter::Bodies {
-                return None;
-            }
-            let (_, _, pick) = self.picks_at(position).1?;
-            let picked = self.picking.selection.has(&pick);
-            let Pick::Edge { mid, .. } = &pick else { return None };
-            let mut t =
-                Target { edges: pick.selector().into_iter().collect(), anchor: Vec3::from(*mid), tangent: None };
-            if picked {
-                t.edges = self
-                    .picking
-                    .selection
-                    .picks
-                    .iter()
-                    .filter(|p| matches!(p, Pick::Edge { .. }))
-                    .filter_map(Pick::selector)
-                    .collect();
-            }
-            if t.edges.len() == 1 {
-                let (bi, ei, _) = self.picks_at(position).1?;
-                t.tangent = self
-                    .picking
-                    .lines()
-                    .get(bi)
-                    .and_then(|l| l.get(ei))
-                    .and_then(|l| mid_and_tangent(l))
-                    .and_then(|(_, t)| t);
-            }
-            Some(t)
-        })
+        self.blend_target().filter(|t| self.target_reach(t, at).is_some_and(|r| r <= 0.0))
     }
 
     /// A press that starts a blend: on the knob or on an edge. True when it took it. The edges take their tangent
@@ -558,7 +504,6 @@ impl Viewport {
             extras: Map::new(),
         });
         self.picking.selection.picks.clear();
-        self.blend_hover = None;
         self.blend_send(rollback, None, cx);
         let b = self.blend.as_mut().expect("just set");
         match b.sent.last() {
@@ -796,7 +741,6 @@ impl Viewport {
     /// puts back the one that built.
     pub(super) fn blend_reply(&mut self, revision: u64, result: Option<&Map<String, Value>>, cx: &mut Context<Self>) {
         // Edge indices are the old mesh's, the cursor's next move finds the hovered edge again.
-        self.blend_hover = None;
         if self.blend_rolled_back(revision, cx) {
             return;
         }
@@ -879,7 +823,6 @@ impl Viewport {
         if session.doc != b.before {
             self.undo.record(b.before.clone(), None, b.edit.as_ref().map(|e| e.label.clone()));
         }
-        self.blend_hover = None;
     }
 
     /// Ends a released blend still waiting for its reply, keeping what the document holds now.
@@ -897,7 +840,6 @@ impl Viewport {
             self.blend_send(before, None, cx);
             self.blend = None;
         }
-        self.blend_hover = None;
     }
 
     pub(super) fn blend_release(&mut self, cx: &mut Context<Self>) {
@@ -1083,7 +1025,6 @@ impl Viewport {
     pub(super) fn blend_drop(&mut self) {
         self.blend = None;
         self.blend_ask = None;
-        self.blend_hover = None;
     }
 
     pub(super) fn blend_status(&self) -> Option<String> {

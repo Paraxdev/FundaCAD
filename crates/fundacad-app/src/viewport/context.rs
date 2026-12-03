@@ -151,7 +151,7 @@ impl Viewport {
     }
 
     fn canvas_target(&self, at: Point<Pixels>) -> CanvasTarget {
-        let (face, edge) = self.picks_at(at);
+        let (face, edge) = self.picks_at(at, super::select::EdgeReach::View);
         let dwelt = self.dwelt_under(face.as_ref());
         let edge = edge.map(|(_, _, p)| p);
         let picked = selection::resolve(self.picking.filter, &self.picking.selection, face, edge, false, dwelt);
@@ -168,7 +168,7 @@ impl Viewport {
     /// Opens Measure with the face or edge at `at` as its first pick, FundaCAD 1's measure.startWith.
     pub fn measure_from(&mut self, at: Point<Pixels>, edge: bool, cx: &mut Context<Self>) {
         self.open_card(Some(Card::Measure), cx);
-        let (face, near) = self.picks_at(at);
+        let (face, near) = self.picks_at(at, super::select::EdgeReach::Tool);
         match edge {
             true => self.inspect_click(None, near, cx),
             false => self.inspect_click(face, None, cx),

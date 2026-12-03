@@ -129,10 +129,7 @@ impl Viewport {
         if self.clipped(p) {
             return false;
         }
-        let Some(s) = project(p) else { return false };
-        let (origin, dir) = self.ray_at(self.bounds.origin + point(px(s.x), px(s.y)));
-        let edge = (p - origin).dot(dir);
-        self.pick_ray(origin, dir).is_none_or(|h| edge <= (h.point - origin).dot(dir) + self.radius * 0.02)
+        project(p).is_some() && self.sees(p)
     }
 
     /// Opens the menu for a click that hit tied edges, true when it did and the click is spent on it.

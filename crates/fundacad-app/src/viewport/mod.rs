@@ -269,7 +269,6 @@ pub struct Viewport {
     gizmo: gizmo::Gizmo,
     inspect: inspecting::Inspecting,
     blend: Option<blend::Blend>,
-    blend_hover: Option<(usize, usize)>,
     /// The cursor is over the edge drag's handle, which lights it.
     blend_hot: bool,
     blend_ask: Option<blend::Ask>,
@@ -364,7 +363,6 @@ impl Viewport {
             gizmo: Default::default(),
             inspect: Default::default(),
             blend: None,
-            blend_hover: None,
             blend_hot: false,
             blend_ask: None,
             blend_handle: Default::default(),
