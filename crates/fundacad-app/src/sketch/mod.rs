@@ -23,6 +23,7 @@ pub mod pattern;
 pub mod picks;
 pub mod place;
 pub mod plane;
+pub mod point_entry;
 pub mod project;
 pub mod regions;
 pub mod relations;
@@ -236,6 +237,12 @@ pub struct Editor {
     pub points: Vec<(String, i64)>,
     /// The number a modify tool is waiting for, as typed so far.
     pub entry: Option<String>,
+    /// The X and Y box of a draw tool, opened by keys.
+    pub point_box: Option<point_entry::PointBox>,
+    /// Where the last point went, which @dx,dy adds to with no shape in flight.
+    pub last_point: Option<DVec2>,
+    // A typed point is placed where it reads, a line from it is not squared to an axis.
+    exact: bool,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -388,6 +395,9 @@ impl Editor {
             first: None,
             points: Vec::new(),
             entry: None,
+            point_box: None,
+            last_point: None,
+            exact: false,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -530,6 +540,7 @@ impl Editor {
                 || self.first.is_some()
                 || !self.points.is_empty()
                 || self.entry.is_some()
+                || self.point_box.is_some()
                 || self.pattern.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
             selection: !self.selected.is_empty(),
@@ -650,6 +661,14 @@ impl Editor {
     pub fn click_with(&mut self, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
         self.hover(raw, px_per_mm);
         let at = self.cursor.clone()?;
+        self.point_box = None;
+        self.click_at(at, raw, px_per_mm, shift)
+    }
+
+    fn click_at(&mut self, at: Snap, raw: DVec2, px_per_mm: f64, shift: bool) -> Option<String> {
+        if point_entry::opens(self.tool) {
+            self.last_point = Some(at.p);
+        }
         if let Some(r) = self.draw_click(at.clone()) {
             return r;
         }
@@ -693,7 +712,9 @@ impl Editor {
             }
             Tool::Line => {
                 let a = self.clicks[0].clone();
-                let (axis, b) = snap::axis_of(a.p, at.p).map_or((None, at.p), |(k, b)| (Some(k), b));
+                let (axis, b) = snap::axis_of(a.p, at.p)
+                    .filter(|(_, b)| !self.exact || *b == at.p)
+                    .map_or((None, at.p), |(k, b)| (Some(k), b));
                 if a.p.distance(b) < 1e-6 {
                     return None;
                 }
@@ -1135,6 +1156,8 @@ mod grid_tests;
 mod palette_tests;
 #[cfg(test)]
 mod place_tests;
+#[cfg(test)]
+mod point_entry_tests;
 #[cfg(test)]
 mod relations_tests;
 #[cfg(test)]

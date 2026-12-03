@@ -2838,6 +2838,7 @@
   "sketch.point.notNumber": "No es un número",
   "sketch.point.notNumberText": "«{text}» no es un número",
   "sketch.point.oneHere": "Escriba un solo número aquí",
+  "sketch.point.prompt": "Escribe X e Y, o @dx;dy desde el último punto · Tab · Intro · Esc",
   "sketch.point.semicolon": "Escriba X;Y con un ; entre los números cuando tengan comas decimales",
   "sketch.point.tooFar": "{axis} está demasiado lejos, un punto debe quedar a menos de 1 km del origen",
   "sketch.point.twoAtMost": "Escriba como máximo dos números, X y luego Y",

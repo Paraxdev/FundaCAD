@@ -2838,6 +2838,7 @@
   "sketch.point.notNumber": "数値ではありません",
   "sketch.point.notNumberText": "「{text}」は数値ではありません",
   "sketch.point.oneHere": "ここには数値を 1 つ入力してください",
+  "sketch.point.prompt": "X と Y を入力、または最後の点から @dx,dy · Tab · Enter · Esc",
   "sketch.point.semicolon": "小数点にカンマを使うときは、X;Y のように数値の間に ; を入れてください",
   "sketch.point.tooFar": "{axis} が遠すぎます。点は原点から 1 km 以内に置いてください",
   "sketch.point.twoAtMost": "数値は最大 2 つ、X、Y の順に入力してください",

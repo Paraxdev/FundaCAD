@@ -2838,6 +2838,7 @@
   "sketch.point.notNumber": "Keine Zahl",
   "sketch.point.notNumberText": "„{text}“ ist keine Zahl",
   "sketch.point.oneHere": "Geben Sie hier eine Zahl ein",
+  "sketch.point.prompt": "X und Y eingeben, oder @dx;dy vom letzten Punkt · Tab · Enter · Esc",
   "sketch.point.semicolon": "Schreiben Sie X;Y mit einem ; zwischen den Zahlen, wenn sie Dezimalkommas haben",
   "sketch.point.tooFar": "{axis} liegt zu weit außen, ein Punkt bleibt innerhalb von 1 km um den Ursprung",
   "sketch.point.twoAtMost": "Geben Sie höchstens zwei Zahlen ein, erst X, dann Y",

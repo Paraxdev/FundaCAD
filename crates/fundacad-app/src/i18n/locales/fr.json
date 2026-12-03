@@ -2838,6 +2838,7 @@
   "sketch.point.notNumber": "Ce n'est pas un nombre",
   "sketch.point.notNumberText": "« {text} » n'est pas un nombre",
   "sketch.point.oneHere": "Saisissez un seul nombre ici",
+  "sketch.point.prompt": "Tapez X et Y, ou @dx;dy depuis le dernier point · Tab · Entrée · Échap",
   "sketch.point.semicolon": "Écrivez X;Y avec un ; entre les nombres quand ils ont des virgules décimales",
   "sketch.point.tooFar": "{axis} est trop loin, un point reste à moins de 1 km de l'origine",
   "sketch.point.twoAtMost": "Saisissez au plus deux nombres, X puis Y",

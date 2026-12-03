@@ -2838,6 +2838,7 @@
   "sketch.point.notNumber": "不是数字",
   "sketch.point.notNumberText": "“{text}”不是数字",
   "sketch.point.oneHere": "此处只能输入一个数字",
+  "sketch.point.prompt": "输入 X 和 Y，或从上一个点输入 @dx,dy · Tab · Enter · Esc",
   "sketch.point.semicolon": "数字使用小数逗号时，请写成 X;Y，在数字之间用 ; 分隔",
   "sketch.point.tooFar": "{axis} 超出范围，点须位于原点 1 km 以内",
   "sketch.point.twoAtMost": "最多输入两个数字，先 X 后 Y",

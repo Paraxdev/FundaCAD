@@ -15,6 +15,7 @@ use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
+use crate::sketch::point_entry::{self, Field};
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
@@ -513,8 +514,26 @@ impl Viewport {
                 cx.notify();
                 return;
             }
-            let label = if e.entry.is_some() {
-                e.entry_key(k, event.keystroke.key_char.as_deref())
+            let ch = event.keystroke.key_char.as_deref();
+            let m = &event.keystroke.modifiers;
+            // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
+            let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
+            let label = if e.point_box.is_some() {
+                let unit = crate::prefs::units::current().to_mm(1.);
+                e.point_key(k, ch, (unit, unit), i18n::decimal_mark())
+            } else if e.entry.is_none()
+                && e.pattern.is_none()
+                && plain
+                && point_entry::opens(e.tool)
+                && point_entry::opener(k, ch, crate::commands::single_keys(cx))
+            {
+                e.open_point(crate::prefs::units::current(), i18n::decimal_mark());
+                if let (Some(b), Some(c)) = (e.point_box.as_mut(), ch.filter(|_| k != "enter")) {
+                    b.type_text(c);
+                }
+                None
+            } else if e.entry.is_some() {
+                e.entry_key(k, ch)
             } else if e.tool == Tool::Mirror && matches!(k, "enter" | "tab") {
                 e.mirror_key(k)
             } else if matches!(e.tool, Tool::Spline | Tool::Bspline) && k == "enter" && !e.clicks.is_empty() {
@@ -989,7 +1008,8 @@ impl Viewport {
     }
 
     pub(super) fn sketch_typing(&self) -> bool {
-        self.sketch_ui.typing.is_some() || self.sketch.as_ref().is_some_and(|e| e.entry.is_some())
+        self.sketch_ui.typing.is_some()
+            || self.sketch.as_ref().is_some_and(|e| e.entry.is_some() || e.point_box.is_some())
     }
 
     /// The labels and the toolbar over the view, positioned in the view's own coordinates.
@@ -1062,6 +1082,46 @@ impl Viewport {
                         .text_color(rgb(ACCENT))
                         .child(format!("{what} {text}|")),
                 );
+            }
+        }
+        if let Some(b) = &e.point_box {
+            if let Some(s) = self.to_screen(e.plane.to_3d(b.at).as_vec3()) {
+                let field = |name: &str, text: &str, on: bool| {
+                    div().flex().gap_1().child(div().text_color(t.text_faint).child(name.to_string())).child(
+                        div()
+                            .min_w(px(crate::theme::S_7))
+                            .px_1()
+                            .rounded(px(crate::theme::R_SM))
+                            .border_1()
+                            .border_color(if on { t.accent } else { t.control_edge })
+                            .text_color(t.text)
+                            .child(if on { format!("{text}|") } else { text.to_string() }),
+                    )
+                };
+                let mut card = div()
+                    .absolute()
+                    .left(s.x - origin.x + px(crate::theme::S_3))
+                    .top(s.y - origin.y + px(crate::theme::S_3))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_1()
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(t.float_bg)
+                    .border_1()
+                    .border_color(t.control_edge)
+                    .shadow(t.float_shadow.clone())
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .text_size(px(crate::theme::FS_SMALL))
+                    .child(div().flex().gap_2().child(field("X", &b.x, b.field == Field::X)).child(field(
+                        "Y",
+                        &b.y,
+                        b.field == Field::Y,
+                    )));
+                if let Some(p) = &b.problem {
+                    card = card.child(div().text_size(px(crate::theme::FS_MICRO)).text_color(t.error).child(p.clone()));
+                }
+                layer = layer.child(card);
             }
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
