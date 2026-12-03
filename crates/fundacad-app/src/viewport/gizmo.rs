@@ -7,6 +7,9 @@
 #[path = "gizmo_datum_tests.rs"]
 mod datum_tests;
 #[cfg(test)]
+#[path = "gizmo_preview_tests.rs"]
+mod preview_tests;
+#[cfg(test)]
 #[path = "gizmo_tests.rs"]
 mod tests;
 
@@ -714,7 +717,7 @@ impl Viewport {
     /// The running tool's feature when it has handles, with its kind and where they sit.
     pub(super) fn gizmo_target(&mut self) -> Option<(Kind, Value, Vec3)> {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
-        let f = tools::feature(self.doc()?, &tool.feature)?.clone();
+        let f = self.live_feature(&tool.feature)?;
         let kind = arrow_kind(&f, self.round_push())?;
         if kind.along_normal() {
             let key = format!("{} {}", tool.feature, frame_key(kind, &f));
@@ -804,6 +807,7 @@ impl Viewport {
     /// Drops the cached pivot and takes it again from the bodies as they stand, before the tool's feature builds.
     pub(super) fn gizmo_reset(&mut self) {
         self.gizmo = Gizmo::default();
+        self.move_preview = self.move_preview.take().and_then(|p| if p.dragging { p.released(None) } else { Some(p) });
         self.gizmo_target();
     }
 
@@ -1032,6 +1036,8 @@ impl Viewport {
         let stale = self.gizmo.drag.as_ref().is_some_and(|d| self.drag_stale(d));
         if stale {
             self.gizmo.drag = None;
+            self.move_preview =
+                self.move_preview.take().and_then(|p| if p.dragging { p.released(None) } else { Some(p) });
             cx.notify();
             return false;
         }
@@ -1078,8 +1084,9 @@ impl Viewport {
             Handle::Plane(n) => {
                 let Some(p) = self.plane_point(at, AXES[n], e.position) else { return true };
                 let Some(drag) = &self.gizmo.drag else { return true };
-                let next = parts::slid(&drag.start, self.gizmo.pivot, n, (p - drag.point).as_dvec3(), step);
-                self.gizmo_apply(&next, cx);
+                let start = drag.start.clone();
+                let next = parts::slid(&start, self.gizmo.pivot, n, (p - drag.point).as_dvec3(), step);
+                self.gizmo_step(&start, &next, cx);
                 return true;
             }
             Handle::Cube(k) => {
@@ -1112,7 +1119,8 @@ impl Viewport {
             _ if kind.along_normal() => pushed(kind, &drag.start, self.gizmo.lever, drag.travel, step, fine),
             _ => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, fine),
         };
-        self.gizmo_apply(&next, cx);
+        let start = drag.start.clone();
+        self.gizmo_step(&start, &next, cx);
         true
     }
 
@@ -1210,15 +1218,16 @@ impl Viewport {
         cx.notify();
     }
 
-    fn gizmo_apply(&mut self, f: &Value, cx: &mut Context<Self>) {
-        let Some(id) = f.get("id").and_then(Value::as_str).map(str::to_string) else { return };
+    pub(super) fn gizmo_apply(&mut self, f: &Value, cx: &mut Context<Self>) -> Option<u64> {
+        let id = f.get("id").and_then(Value::as_str).map(str::to_string)?;
         if self.doc().and_then(|d| tools::feature(d, &id)) == Some(f) {
-            return;
+            return None;
         }
         let f = f.clone();
-        if let Err(e) = self.edit(move |d| tools::replace(d, &id, f.clone()), cx) {
+        self.edit(move |d| tools::replace(d, &id, f.clone()), cx).unwrap_or_else(|e| {
             self.message = Some(e);
-        }
+            None
+        })
     }
 
     /// A copy cannot carry a resize, its scale would resize the originals, so turning Copy on takes out the scale the
@@ -1258,6 +1267,7 @@ impl Viewport {
         }
         let Some(drag) = self.gizmo.drag.take() else { return };
         let stale = self.drag_stale(&drag);
+        self.move_preview_release(!stale, cx);
         if !stale && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
             self.move_released();
         }
