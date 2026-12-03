@@ -85,7 +85,7 @@ fn the_env_map_uploads_only_once_the_room_has_baked() {
 
 #[test]
 fn the_shader_reflects_the_sh_room_until_the_map_lands() {
-    let s = include_str!("studio.wgsl");
+    let s = include_str!("studio.wgsl").replace("\r\n", "\n");
     let body = &s[s.find("fn env_light").expect("env_light")..];
     let guard = body.find("if (studio.lamp_count.y < 0.5) {\n    return sh_light(d);").expect("SH fallback");
     assert!(guard < body.find("textureSampleLevel").expect("map read"));
