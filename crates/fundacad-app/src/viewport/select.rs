@@ -255,6 +255,9 @@ impl Viewport {
             }
             return;
         }
+        if mods.ctrl && self.ctrl_push_face(face.as_ref(), cx) {
+            return;
+        }
         if (mods.ctrl || mods.shift) && self.regather_area(position, cx) {
             return;
         }

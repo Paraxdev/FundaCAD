@@ -49,6 +49,7 @@ pub mod plugin_view;
 mod popup_spot;
 mod profile_walk;
 mod profiles;
+mod push_faces;
 pub mod refimages;
 mod renderer;
 mod resolve;
