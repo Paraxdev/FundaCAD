@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glam::Vec3;
 
@@ -28,6 +28,10 @@ pub struct SceneBody {
     pub source: Arc<Body>,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// The padded box around every vertex, the cheap cull before the tree.
+    pub(super) reach: Option<(Vec3, Vec3)>,
+    /// Built on the first pick that reaches the body, so an import does not wait for trees it may never use.
+    tree: OnceLock<super::bvh::Bvh>,
 }
 
 impl SceneBody {
@@ -57,7 +61,20 @@ impl SceneBody {
                 indices.push(index);
             }
         }
-        Self { source, vertices, indices }
+        let reach = span(vertices.iter().map(Vertex::position)).map(|(lo, hi)| {
+            let pad = (hi - lo).max_element().max(lo.abs().max(hi.abs()).max_element()) * 1e-5 + 1e-12;
+            (lo - Vec3::splat(pad), hi + Vec3::splat(pad))
+        });
+        Self { source, vertices, indices, reach, tree: OnceLock::new() }
+    }
+
+    pub(super) fn tree(&self) -> &super::bvh::Bvh {
+        self.tree.get_or_init(|| super::bvh::Bvh::build(&self.vertices, &self.indices))
+    }
+
+    #[cfg(test)]
+    pub(super) fn tree_built(&self) -> bool {
+        self.tree.get().is_some()
     }
 
     pub fn owner(&self, face: u32) -> Option<&str> {

@@ -31,6 +31,7 @@ mod gizmo_revolve;
 pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
+mod bvh;
 mod ground;
 mod highlight;
 pub mod inertia;
