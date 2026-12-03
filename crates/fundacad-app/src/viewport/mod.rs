@@ -807,7 +807,11 @@ impl Viewport {
             return lit;
         }
         let face = (hit.body, hit.face, pushable);
-        if self.picking.filter != crate::selection::Filter::Auto || self.arm().is_some() || self.inspect_takes_click() {
+        if self.picking.filter != crate::selection::Filter::Auto
+            || self.arm().is_some()
+            || self.inspect_takes_click()
+            || self.sketch_ui.picking
+        {
             return Some(face);
         }
         if self.picking.hover_edge.is_some() {

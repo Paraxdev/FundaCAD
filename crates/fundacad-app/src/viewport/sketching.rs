@@ -6,6 +6,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::sketch_start::{Route, Target};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
@@ -51,7 +52,8 @@ pub(super) struct Ui {
     pub(super) picking: bool,
     pub(super) plane_hover: Option<(Plane, Value)>,
     /// The pointer is on a body face that implies no plane.
-    refused: bool,
+    pub(super) refused: bool,
+    pub(super) datum_hover: Option<String>,
     pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
     typing: Option<(String, String)>,
@@ -107,12 +109,19 @@ impl Viewport {
             self.say(i18n::t("sketch.needDocument"), cx);
             return;
         }
-        if let Some(spec) = self.selected_face_plane().or_else(|| self.snapped_sketch_plane()) {
-            self.new_sketch(spec, cx);
-            return;
+        self.end_plane_pick();
+        match self.sketch_route() {
+            Route::Selected(spec) => {
+                // FC1 drops the selection so no stale press/pull offer sits behind the sketch.
+                self.clear_selection(cx);
+                self.new_sketch(spec, cx);
+            }
+            Route::Snapped(spec) => self.new_sketch(spec, cx),
+            Route::Pick => {
+                self.sketch_ui.picking = true;
+                cx.notify();
+            }
         }
-        self.sketch_ui.picking = true;
-        cx.notify();
     }
 
     /// Starts a new sketch on `plane`, a named plane or a plane def, and opens it.
@@ -129,7 +138,7 @@ impl Viewport {
             },
             cx,
         );
-        self.sketch_ui.picking = false;
+        self.end_plane_pick();
         let id = made.lock().expect("one writer").clone();
         match (r, id) {
             (Ok(_), Some(id)) => self.edit_sketch(&id, cx),
@@ -309,7 +318,7 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.sketch_ui.picking {
-            if let Some(super::sketch_start::Target::Plane(_, spec)) = self.sketch_target(position) {
+            if let Some(spec) = self.sketch_target(position).and_then(Target::spec) {
                 self.new_sketch(spec, cx);
             }
             return true;
@@ -468,14 +477,7 @@ impl Viewport {
     /// The cursor while sketching or picking a plane, true when it took it.
     pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
-            use super::sketch_start::Target;
-            let target = self.sketch_target(event.position);
-            self.sketch_ui.refused = matches!(target, Some(Target::Refused));
-            self.sketch_ui.plane_hover = match target {
-                Some(Target::Plane(p, v)) => Some((p, v)),
-                _ => None,
-            };
-            cx.notify();
+            self.pick_hover(event.position, cx);
             return true;
         }
         if event.pressed_button != Some(MouseButton::Left)
@@ -812,7 +814,7 @@ impl Viewport {
 
     fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
-            self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
+            self.end_plane_pick();
             cx.notify();
             return true;
         }
@@ -1038,7 +1040,7 @@ impl Viewport {
     }
 
     /// The plane of the one selected face when it is flat, as a click on it would start a sketch.
-    fn selected_face_plane(&self) -> Option<Value> {
+    pub(super) fn selected_face_plane(&self) -> Option<Value> {
         let [crate::selection::Pick::Face { body, face, point, normal }] = self.selection().picks.as_slice() else {
             return None;
         };

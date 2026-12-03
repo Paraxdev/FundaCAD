@@ -1,6 +1,10 @@
 //! Starting a sketch: a selected flat face or a view square to a side opens it at once, otherwise FC1's origin
 //! tiles are drawn and picked on screen.
 
+#[cfg(test)]
+#[path = "sketch_start_tests.rs"]
+mod tests;
+
 use glam::{DVec2, DVec3, Vec3};
 use gpui::*;
 use serde_json::{json, Value};
@@ -9,14 +13,46 @@ use super::datums::draw::{self, View};
 use super::ground::glyph_scale;
 use super::origin_tiles::{self as tiles, PlaneOnScreen, TileState};
 use super::renderer::DatumVertex;
+use super::round_face::{self as rf, Round};
 use super::Viewport;
 use crate::sketch::Plane;
 
 /// Where a press during the plane pick lands.
+#[derive(Debug, PartialEq)]
 pub(super) enum Target {
-    Plane(Plane, Value),
-    /// A body face that implies no plane: the press stays in the pick and does not reach a tile behind it.
+    Tile(Plane, Value),
+    Datum(String, Plane, Value),
+    Face(Plane, Value),
+    /// A body face that implies no plane: the press stays in the pick and does not reach a plane behind it.
     Refused,
+}
+
+impl Target {
+    pub(super) fn spec(self) -> Option<Value> {
+        match self {
+            Target::Tile(_, v) | Target::Datum(_, _, v) | Target::Face(_, v) => Some(v),
+            Target::Refused => None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Route {
+    Selected(Value),
+    Snapped(Value),
+    Pick,
+}
+
+/// FC1's tangentPlaneOnCylinder: the origin pushed out to the true surface, the normal facing as the mesh does, X
+/// along the axis. None on the axis or for a sphere.
+pub(super) fn tangent_plane(round: Round, at: DVec3, facing: DVec3) -> Option<Plane> {
+    let Round::Cylinder { axis, radius, .. } = round else { return None };
+    let hub = rf::hub(round, at);
+    // The foot on the axis carries rounding, so a point within a nanometre of the axis counts as on it.
+    let radial = (at - hub).try_normalize().filter(|_| at.distance(hub) > 1e-6)?;
+    let n = if radial.dot(facing) < 0.0 { -radial } else { radial };
+    let origin = hub + radial * radius;
+    Some(Plane { origin, u: axis, v: n.cross(axis), n })
 }
 
 impl Viewport {
@@ -90,14 +126,67 @@ impl Viewport {
         Some((Plane::named(name)?, json!(name)))
     }
 
-    /// FC1's pickPlaneTarget with the tiles on top: a tile, else the face under the pointer.
+    /// FC1's pickPlaneTarget with the planes on top: a tile, a datum plane, else the face under the pointer.
     pub(super) fn sketch_target(&self, position: Point<Pixels>) -> Option<Target> {
         if let Some((p, v)) = self.origin_tile_at(position) {
-            return Some(Target::Plane(p, v));
+            return Some(Target::Tile(p, v));
+        }
+        if let Some((id, p)) = self.datum_plane_under(position) {
+            let v = if Plane::named(&id).is_some() { json!(id) } else { p.spec() };
+            return Some(Target::Datum(id, p, v));
         }
         let (o, d) = self.ray_at(position);
-        super::pick::pick(&self.scene, o, d)?;
-        Some(self.face_plane_at(position).map_or(Target::Refused, |(p, v)| Target::Plane(p, v)))
+        let hit = super::pick::pick(&self.scene, o, d)?;
+        if let Some((p, v)) = self.face_plane_at(position) {
+            return Some(Target::Face(p, v));
+        }
+        let body = &self.scene.bodies[hit.body];
+        let (points, normals): (Vec<DVec3>, Vec<DVec3>) = body
+            .vertices
+            .iter()
+            .filter(|v| v.face == hit.face)
+            .map(|v| (v.position().as_dvec3(), v.normal().as_dvec3()))
+            .unzip();
+        let tangent = rf::fit(&points, &normals)
+            .and_then(|f| tangent_plane(f.round, hit.point.as_dvec3(), hit.normal.as_dvec3()));
+        Some(tangent.map_or(Target::Refused, |p| Target::Face(p, p.spec())))
+    }
+
+    pub(super) fn sketch_route(&self) -> Route {
+        if let Some(spec) = self.selected_face_plane() {
+            return Route::Selected(spec);
+        }
+        self.snapped_sketch_plane().map_or(Route::Pick, Route::Snapped)
+    }
+
+    /// Lights what a press here takes: a face through the viewport's own face hover, a tile or datum by its own look.
+    pub(super) fn pick_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let target = self.sketch_target(position);
+        let ui = &mut self.sketch_ui;
+        ui.refused = target == Some(Target::Refused);
+        ui.plane_hover = match &target {
+            Some(Target::Tile(p, v)) => Some((*p, v.clone())),
+            _ => None,
+        };
+        ui.datum_hover = match &target {
+            Some(Target::Datum(id, ..)) => Some(id.clone()),
+            _ => None,
+        };
+        if matches!(target, Some(Target::Face(..))) {
+            self.hover_at(position, cx);
+        } else {
+            self.hover = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn end_plane_pick(&mut self) {
+        let ui = &mut self.sketch_ui;
+        ui.picking = false;
+        ui.plane_hover = None;
+        ui.refused = false;
+        ui.datum_hover = None;
+        self.hover = None;
     }
 
     /// The origin plane a view square to a side sketches on, the normal toward the eye.
