@@ -841,6 +841,7 @@ impl Editor {
                 };
                 self.relate(&id, corner(a.p), &a);
                 self.relate(&id, corner(at.p), &at);
+                self.keep_typed(&id, a.p);
                 self.finish(&id)
             }
             Tool::Circle | Tool::Polygon => {
@@ -855,6 +856,7 @@ impl Editor {
                         json!({"type": "circle", "x": r3(a.p.x), "y": r3(a.p.y), "radius": r3(rad)}),
                     );
                     self.relate(&id, 0, &a);
+                    self.keep_typed(&id, a.p);
                     id
                 } else {
                     let d = at.p - a.p;
@@ -880,6 +882,30 @@ impl Editor {
                 self.finish(&id)
             }
             _ => None,
+        }
+    }
+
+    /// FC1 lockTypedDims: a size typed or Tab locked while drawing `id` from `from` stays on it as a dimension.
+    fn keep_typed(&mut self, id: &str, from: DVec2) {
+        let Some(d) = self.dims_in.as_ref().filter(|d| d.from == from) else { return };
+        let locked: Vec<_> = d.fields.iter().filter(|f| f.locked).map(|f| f.name).collect();
+        let Some(e) = self.entities.iter().find(|e| e["id"] == id).cloned() else { return };
+        let size = |k: &str| e[k].as_f64().unwrap_or_default();
+        for name in locked {
+            let dim_id = fresh_id("d", &self.taken());
+            let c = match name {
+                dim_fields::Name::Width => {
+                    json!({"type": "distance", "id": dim_id, "line": format!("{id}~0"), "value": size("width")})
+                }
+                dim_fields::Name::Height => {
+                    json!({"type": "distance", "id": dim_id, "line": format!("{id}~1"), "value": size("height")})
+                }
+                dim_fields::Name::Diameter => {
+                    json!({"type": "diameter", "id": dim_id, "circle": id, "value": r3(size("radius") * 2.0)})
+                }
+                _ => continue,
+            };
+            self.constraints.push(c);
         }
     }
 
@@ -1248,6 +1274,8 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
 mod annot_tests;
 #[cfg(test)]
 mod dim_fields_tests;
+#[cfg(test)]
+mod dim_keep_tests;
 #[cfg(test)]
 mod dims_tests;
 #[cfg(test)]
