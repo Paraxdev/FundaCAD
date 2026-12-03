@@ -215,6 +215,7 @@ impl Shell {
         let step = self.open_rows(cx).map(|(id, _)| crate::timeline::labels::name_of(&self.timeline.doc, &id));
         let label = step.map(|s| tr!("sketch.name.of", label = &n.label, subject = s));
         let (target, value) = super::offset_total::untotal(target, value, self.offset_thickness(cx));
+        let (target, value) = super::radial_size::unsize(target, value, self.radial_size(cx));
         let typed = super::move_scale::typed_of(&target);
         let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
             (Some(which), _) => v.set_move_typed(which, value, cx),

@@ -106,6 +106,7 @@ pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
 pub use profiles::ProfileExtrude;
+pub use radial_drag::RoundSize;
 
 /// True once after the start fell back to Realtime because the last run died starting the tracer.
 pub fn trace_boot_fallback() -> bool {

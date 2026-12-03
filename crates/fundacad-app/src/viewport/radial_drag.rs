@@ -49,6 +49,13 @@ pub(super) struct RoundFrame {
     pub delta: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoundSize {
+    pub base: f64,
+    pub solid_inside: bool,
+    pub full: bool,
+}
+
 /// One fit kept by the face's key and the mesh it was read from, so a frame does not walk the mesh again.
 #[derive(Default)]
 pub(super) struct FitCache(RefCell<Option<(String, usize, Option<Fit>)>>);
@@ -157,6 +164,11 @@ impl Viewport {
         let key = format!("{} {}", tool.feature, f.get("face")?);
         let fit = self.radial.cache.get(&key, mesh, || round_of(body, &tool.feature, point))?;
         frame_of(fit, point, f.get("distance").and_then(Value::as_f64).unwrap_or(0.0))
+    }
+
+    pub fn radial_size(&self) -> Option<RoundSize> {
+        let f = self.radial_frame()?;
+        Some(RoundSize { base: f.base, solid_inside: f.fit.solid_inside, full: f.fit.full })
     }
 
     fn radial_over(&self, f: &RoundFrame, position: Point<Pixels>) -> bool {

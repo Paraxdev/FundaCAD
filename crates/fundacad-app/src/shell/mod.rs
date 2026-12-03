@@ -23,6 +23,7 @@ pub(crate) mod offset_total;
 pub(crate) mod params;
 mod pick_list;
 pub(crate) mod radial;
+mod radial_size;
 pub(crate) mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
@@ -222,6 +223,7 @@ impl Shell {
         texts.extend(self.factor_texts(cx));
         texts.extend(self.param_texts(cx));
         texts.extend(self.total_texts(cx));
+        texts.extend(self.radial_texts(cx));
         let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
