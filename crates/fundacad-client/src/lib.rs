@@ -94,7 +94,7 @@ fn refused(message: impl Into<String>) -> Refused {
 
 enum Cmd {
     Load(Doc, Sender<u64>),
-    Edit(EditFn, Sender<Edited>),
+    Edit(EditFn, bool, Sender<Edited>),
     Rebuild,
     Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
     CancelRequests,
@@ -156,6 +156,7 @@ impl Client {
             loads: 0,
             revision: 0,
             held: None,
+            unbuilt: None,
             dirty: false,
             edit_at: None,
             flight: None,
@@ -205,7 +206,15 @@ impl Client {
     /// the next revision and rebuilds. An error or a panic from `f` leaves the document as it was.
     pub fn edit(&self, f: impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static) -> Edited {
         let (tx, rx) = mpsc::channel();
-        self.send(Cmd::Edit(Box::new(f), tx));
+        self.send(Cmd::Edit(Box::new(f), false, tx));
+        rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
+    }
+
+    /// `edit` that builds nothing yet, as a tool's opening step that changes no body: it keeps the revision, the next
+    /// edit builds both, and an edit that brings the document back to before it builds nothing.
+    pub fn edit_held(&self, f: impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static) -> Edited {
+        let (tx, rx) = mpsc::channel();
+        self.send(Cmd::Edit(Box::new(f), true, tx));
         rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
     }
 
@@ -298,6 +307,8 @@ struct Driver {
     held: Option<Held>,
     /// The document changed since the last rebuild was sent.
     dirty: bool,
+    /// The document before held edits that no rebuild has carried yet.
+    unbuilt: Option<Doc>,
     /// The first change not yet sent.
     edit_at: Option<Instant>,
     flight: Option<Flight>,
@@ -378,14 +389,15 @@ impl Driver {
         match c {
             Cmd::Load(d, reply) => {
                 self.doc = Some(d);
+                self.unbuilt = None;
                 self.loads += 1;
                 self.held = None;
                 self.revision += 1;
                 self.wanted();
                 let _ = reply.send(self.revision);
             }
-            Cmd::Edit(f, reply) => {
-                let r = self.edit(f);
+            Cmd::Edit(f, held, reply) => {
+                let r = self.edit(f, held);
                 let _ = reply.send(r);
             }
             Cmd::Rebuild => {
@@ -403,7 +415,7 @@ impl Driver {
         }
     }
 
-    fn edit(&mut self, f: EditFn) -> Edited {
+    fn edit(&mut self, f: EditFn, held: bool) -> Edited {
         let Some(d) = self.doc.as_mut() else { return Err("no document is open".into()) };
         let before = d.clone();
         let r = catch_unwind(AssertUnwindSafe(|| f(d)))
@@ -415,7 +427,12 @@ impl Driver {
         if *d == before {
             return Ok(None);
         }
-        if doc::builds_same(&before, d) {
+        if held {
+            self.unbuilt.get_or_insert(before);
+            return Ok(Some(self.revision));
+        }
+        let base = self.unbuilt.take().unwrap_or(before);
+        if doc::builds_same(&base, d) {
             return Ok(Some(self.revision));
         }
         self.revision += 1;
@@ -542,6 +559,7 @@ impl Driver {
             return;
         }
         self.held = Some(held);
+        self.unbuilt = None;
         self.dirty = false;
         self.flight = Some(Flight {
             id,

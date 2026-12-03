@@ -18,6 +18,7 @@ fn main() {
     }
     let tests: &[(&str, fn())] = &[
         ("revisions_move_only_on_load_and_real_edits", revisions_move_only_on_load_and_real_edits),
+        ("a_held_edit_builds_with_the_next_edit_or_not_at_all", a_held_edit_builds_with_the_next_edit_or_not_at_all),
         ("a_resync_resends_whole_at_the_same_revision", a_resync_resends_whole_at_the_same_revision),
         ("a_stale_stub_resends_at_the_same_revision", a_stale_stub_resends_at_the_same_revision),
         ("a_cancelled_reply_resends", a_cancelled_reply_resends),
@@ -244,6 +245,41 @@ fn revisions_move_only_on_load_and_real_edits() {
     let m = f.mesh();
     assert_eq!((m.revision, m.timing.full_send), (2, true));
     assert_eq!(f.sent(), vec![(1, None, true, false), (2, Some(1), false, false), (2, None, true, true)]);
+}
+
+fn moves(on: bool) -> impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static {
+    move |d| {
+        let features = d.get_mut("features").unwrap().as_array_mut().unwrap();
+        features.retain(|f| f["id"] != "m1");
+        if on {
+            features.push(json!({"id": "m1", "type": "move", "bodies": ["b1"], "dx": 0.0}));
+        }
+        Ok(())
+    }
+}
+
+fn a_held_edit_builds_with_the_next_edit_or_not_at_all() {
+    let f = fake("");
+    assert_eq!(f.client.load(doc("a")).unwrap(), 1);
+    assert_eq!(f.mesh().revision, 1);
+
+    assert_eq!(f.client.edit_held(moves(true)).unwrap(), Some(1));
+    assert_eq!(f.client.edit(moves(false)).unwrap(), Some(1));
+    assert_eq!(f.client.edit_held(moves(true)).unwrap(), Some(1));
+    assert_eq!(
+        f.client
+            .edit_held(|d| {
+                d.insert("note".into(), json!("held twice"));
+                Ok(())
+            })
+            .unwrap(),
+        Some(1)
+    );
+    assert_eq!(f.grow(), Some(2));
+    assert_eq!(f.mesh().revision, 2);
+    assert_eq!(f.client.edit(moves(false)).unwrap(), Some(3));
+    assert_eq!(f.mesh().revision, 3);
+    assert_eq!(f.sent(), vec![(1, None, true, false), (2, Some(1), false, false), (3, Some(2), false, false)]);
 }
 
 fn a_resync_resends_whole_at_the_same_revision() {
