@@ -2893,6 +2893,7 @@
   "sketch.speech.walkEnd": "已到最近捕捉点的末尾，光标位于 {coords}",
   "sketch.spline.degree": "{short, select, yes {{degree} 阶，需要 {poles} 个控制点} other {{degree} 阶}}",
   "sketch.status.dofLeft": "{n, plural, one {剩余 # 个自由度} other {剩余 # 个自由度}}",
+  "sketch.step.addControlPoint": "添加控制点",
   "sketch.step.align": "{kind, select, horizontal {水平 {name}} other {竖直 {name}}}",
   "sketch.step.construction": "{on, select, yes {构造 {name}} other {常规 {name}}}",
   "sketch.step.dimension": "标注 {name}",

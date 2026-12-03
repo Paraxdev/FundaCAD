@@ -41,7 +41,7 @@ fn assert_snap(got: Snap, want: Snap) {
 #[test]
 fn bspline_poles_are_control_points_between_endpoints_and_spline_fit_points_snap() {
     let poles = vec![v(3.0, -2.0), v(7.0, 5.0), v(12.0, 4.0), v(15.0, -1.0)];
-    let open = Entity::Bspline { id: "b".into(), poles: poles.clone(), closed: false };
+    let open = Entity::Bspline { id: "b".into(), poles: poles.clone(), degree: None, closed: false, knots: None };
     let kinds = |e: &Entity| {
         candidates(std::slice::from_ref(e), &xy())[1..].iter().map(|c| (c.p, c.kind, c.priority)).collect::<Vec<_>>()
     };
@@ -54,7 +54,7 @@ fn bspline_poles_are_control_points_between_endpoints_and_spline_fit_points_snap
             (p(15.0, -1.0), Kind::Endpoint, 100),
         ]
     );
-    let closed = Entity::Bspline { id: "b".into(), poles, closed: true };
+    let closed = Entity::Bspline { id: "b".into(), poles, degree: None, closed: true, knots: None };
     assert!(kinds(&closed).iter().all(|k| (k.1, k.2) == (Kind::Control, 60)));
     let fit = Entity::Spline { id: "s".into(), points: vec![v(-4.0, 1.5), v(2.0, 6.0), v(9.0, 2.5)] };
     assert_eq!(
@@ -67,7 +67,13 @@ fn bspline_poles_are_control_points_between_endpoints_and_spline_fit_points_snap
 
 #[test]
 fn a_control_point_snaps_below_an_endpoint_and_has_its_own_kind() {
-    let b = Entity::Bspline { id: "b".into(), poles: vec![v(3.0, -2.0), v(7.0, 5.0), v(7.8, 5.5)], closed: false };
+    let b = Entity::Bspline {
+        id: "b".into(),
+        poles: vec![v(3.0, -2.0), v(7.0, 5.0), v(7.8, 5.5)],
+        degree: None,
+        closed: false,
+        knots: None,
+    };
     assert_eq!(run(p(6.6, 4.8), std::slice::from_ref(&b), false).kind, Kind::Control);
     assert_eq!(run(p(7.3, 4.7), &[b], false).kind, Kind::Endpoint);
 }

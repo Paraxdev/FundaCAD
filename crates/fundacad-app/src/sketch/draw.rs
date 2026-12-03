@@ -68,16 +68,19 @@ pub fn slot_outline(a: DVec2, b: DVec2, width: f64) -> Vec<DVec2> {
 /// The Catmull-Rom curve through the fit points, spline.ts splinePolyline, which the engine's interpolated spline
 /// follows closely enough to draw.
 pub fn spline_polyline(pts: &[DVec2]) -> Vec<DVec2> {
-    const SEGS: usize = 16;
+    spline_polyline_n(pts, 16)
+}
+
+pub fn spline_polyline_n(pts: &[DVec2], segs: usize) -> Vec<DVec2> {
     let n = pts.len();
     if n < 3 {
         return pts.to_vec();
     }
-    let mut out = Vec::with_capacity((n - 1) * SEGS + 1);
+    let mut out = Vec::with_capacity((n - 1) * segs + 1);
     for i in 0..n - 1 {
         let (p0, p1, p2, p3) = (pts[i.saturating_sub(1)], pts[i], pts[i + 1], pts[(i + 2).min(n - 1)]);
-        for s in 0..SEGS {
-            let t = s as f64 / SEGS as f64;
+        for s in 0..segs {
+            let t = s as f64 / segs as f64;
             let (t2, t3) = (t * t, t * t * t);
             out.push(
                 0.5 * (2.0 * p1

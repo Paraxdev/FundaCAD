@@ -63,7 +63,7 @@ fn poles(dx: f64, dy: f64) -> Vec<V> {
 }
 
 fn curve(closed: bool, dx: f64, dy: f64) -> Entity {
-    Entity::Bspline { id: "b".into(), poles: poles(dx, dy), closed }
+    Entity::Bspline { id: "b".into(), poles: poles(dx, dy), degree: None, closed, knots: None }
 }
 
 fn poles_of(e: &Entity) -> Vec<V> {
@@ -299,4 +299,30 @@ fn a_negative_quadrant_user_arc_fixed_at_its_centre_and_both_ends_holds_a_point_
 fn solve_keeping_axes_leaves_a_projected_arc_sketch_without_a_conflict() {
     let r = solve_keeping_axes(&[rp(), pt("q", 154.0, 64.0)], &cons(on_arc(3.0)), None).unwrap();
     assert!(r.ok && r.conflicts.is_empty());
+}
+
+#[test]
+fn a_curves_degree_and_knots_survive_resolve_and_a_solve_that_drags_past_a_fixed_pole() {
+    let entities = json!([{ "type": "bspline", "id": "b", "degree": 2, "knots": [0, 0.4, 1.5, 3],
+        "poles": [{ "x": -12.5, "y": 7.0 }, { "x": 3.0, "y": 19.5 }, { "x": 21.0, "y": 4.0 }, { "x": 30.5, "y": 26.0 }] }]);
+    let docs: Vec<fundacad_core::schema::sketch::SketchEntity> = serde_json::from_value(entities.clone()).unwrap();
+    let ents = crate::model::resolve_entities(&docs, &|_| None);
+    let poles = vec![v(-12.5, 7.0), v(3.0, 19.5), v(21.0, 4.0), v(30.5, 26.0)];
+    let want = |poles| Entity::Bspline {
+        id: "b".into(),
+        poles,
+        degree: Some(2.0),
+        closed: false,
+        knots: Some(vec![0.0, 0.4, 1.5, 3.0]),
+    };
+    assert_eq!(ents, vec![want(poles.clone())]);
+    let cs = cons(json!([{ "type": "fix", "e": "b", "p": pole_ref(1, 4) }]));
+    let drag = DragReq { from: v(21.0, 4.0), to: v(24.0, -3.5) };
+    let r = compile_and_solve(&ents, &cs, Some(drag), &SolveOpts::default()).unwrap();
+    let out = poles_of(&r.entities[0]);
+    assert_eq!(out[1], poles[1]);
+    assert!(dist(out[2], v(24.0, -3.5)) < 1e-6);
+    assert_eq!(r.entities, vec![want(out)]);
+    let fixed = json!([{ "type": "fix", "e": "b", "p": pole_ref(2, 4) }]);
+    assert_eq!(headless_solve(entities, fixed), Some(vec![want(poles)]));
 }

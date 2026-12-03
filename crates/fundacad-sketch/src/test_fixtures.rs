@@ -147,7 +147,9 @@ fn numbers(e: &Entity) -> (String, Vec<f64>) {
         }
         Entity::Arc { id, x1, y1, x2, y2, mx, my } => (format!("arc {id}"), vec![*x1, *y1, *x2, *y2, *mx, *my]),
         Entity::Spline { id, points } => (format!("spline {id}"), flat(points)),
-        Entity::Bspline { id, poles, closed } => (format!("bspline {id} {closed}"), flat(poles)),
+        Entity::Bspline { id, poles, degree, closed, knots } => {
+            (format!("bspline {id} {closed} {degree:?} {knots:?}"), flat(poles))
+        }
         Entity::Point { id, x, y } => (format!("point {id}"), vec![*x, *y]),
         other => (format!("{other:?}"), Vec::new()),
     }

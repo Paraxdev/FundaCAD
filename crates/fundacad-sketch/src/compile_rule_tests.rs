@@ -310,8 +310,8 @@ fn a_spline_end_drags_with_the_line_end_on_it_and_its_inner_points_stay() {
 #[test]
 fn an_open_bsplines_end_pole_drags_with_the_line_end_on_it_but_not_a_closed_ones() {
     let poles = vec![v(112.0, 53.0), v(108.0, 60.0), v(101.0, 57.0), v(99.0, 51.0)];
-    let open = Entity::Bspline { id: "s".into(), poles: poles.clone(), closed: false };
-    let closed = Entity::Bspline { id: "s".into(), poles: poles.clone(), closed: true };
+    let open = Entity::Bspline { id: "s".into(), poles: poles.clone(), closed: false, degree: None, knots: None };
+    let closed = Entity::Bspline { id: "s".into(), poles: poles.clone(), closed: true, degree: None, knots: None };
     let d = || drag((112.0, 53.0), (113.0, 55.5));
     let ro = solve_drag(&[open, line("b", 112.0, 53.0, 120.0, 60.0)], &[], d());
     let rc = solve_drag(&[line("b", 112.0, 53.0, 120.0, 60.0), closed.clone()], &[], d());
@@ -319,7 +319,10 @@ fn an_open_bsplines_end_pole_drags_with_the_line_end_on_it_but_not_a_closed_ones
     moved[0] = v(113.0, 55.5);
     entities_near(
         &ro.entities,
-        &[Entity::Bspline { id: "s".into(), poles: moved, closed: false }, line("b", 113.0, 55.5, 120.0, 60.0)],
+        &[
+            Entity::Bspline { id: "s".into(), poles: moved, closed: false, degree: None, knots: None },
+            line("b", 113.0, 55.5, 120.0, 60.0),
+        ],
         5e-7,
     );
     entities_near(&rc.entities, &[line("b", 113.0, 55.5, 120.0, 60.0), closed], 5e-7);
