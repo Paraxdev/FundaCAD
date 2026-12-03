@@ -190,7 +190,7 @@ pub(super) fn min_pitch(doc: &Doc, f: &Value, dir: DVec3) -> f64 {
     screw::axial_extent(&loops, dir)
 }
 
-fn write(d: &mut Doc, id: &str, edit: impl FnOnce(&Value) -> Value) -> Result<(), String> {
+pub(super) fn write(d: &mut Doc, id: &str, edit: impl FnOnce(&Value) -> Value) -> Result<(), String> {
     let at = tools::index_of(d, id).ok_or("the tool's feature is gone")?;
     let list = d.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
     list[at] = edit(&list[at]);
