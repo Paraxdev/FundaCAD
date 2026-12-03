@@ -14,6 +14,7 @@ use crate::selection::{Pick, PickKind, Selection};
 const REGIONS: Target = Target { field: "regions", kind: PickKind::Area, many: true };
 /// A datum plane's plane, which a click on a face or on a drawn plane fills.
 pub const PLANE: Target = Target { field: "plane", kind: PickKind::Face, many: false };
+pub const UP_TO: Target = Target { field: "upTo", kind: PickKind::Face, many: false };
 
 /// The features that make no solid of their own.
 const NO_SOLID: &[&str] = &["sketch", "datumPlane", "datumAxis", "datumPoint", "parameter", "group"];
@@ -83,7 +84,7 @@ pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {
     if let Some(face) = s.of(PickKind::Face).first() {
         return press_pull(doc, &Selection { picks: vec![(*face).clone()] });
     }
-    let mut f = json!({"type": "extrude", "distance": 10, "operation": operation(doc), "regions": []});
+    let mut f = json!({"type": "extrude", "distance": 0, "operation": operation(doc), "regions": []});
     if let Some((sketch, regions)) = picked_areas(s) {
         f["sketch"] = json!(sketch);
         f["regions"] = json!(regions);
@@ -103,7 +104,7 @@ pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {
 
 pub fn press_pull(_: &Doc, s: &Selection) -> Result<Start, String> {
     let need = vec![Target { field: "face", kind: PickKind::Face, many: false }];
-    let mut f = json!({"type": "press-pull", "distance": 10, "mode": "auto"});
+    let mut f = json!({"type": "press-pull", "distance": 0, "mode": "auto"});
     if let Some(p) = s.of(PickKind::Face).first() {
         f["face"] = p.selector().unwrap_or_default();
         f["body"] = json!(p.body());
@@ -121,6 +122,15 @@ pub fn sketch_axis(doc: &Doc, sketch: &str) -> Option<Value> {
     let (o, t) = (e.plane.to_3d(a), e.plane.to_3d(b));
     let r = |v: glam::DVec3| [v.x, v.y, v.z].map(|c| (c * 1e4).round() / 1e4 + 0.0);
     Some(json!({"origin": r(o), "dir": r(t - o)}))
+}
+
+/// The stop face target T arms on a running Press/Pull, as pressPullTool.ts beginStopPick. A push along a hole's
+/// axis has no face to stop at.
+pub fn stop_pick(f: &Value, key: &str) -> Option<Target> {
+    let pushing = f.get("face").is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()));
+    let along_axis = f.get("direction").and_then(Value::as_str) == Some("axis");
+    (key == "t" && f.get("type").and_then(Value::as_str) == Some("press-pull") && pushing && !along_axis)
+        .then_some(UP_TO)
 }
 
 /// Revolve about the sketch's construction line or its Y axis, or the straight edge picked with it.
@@ -354,6 +364,11 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
         (_, "mirror", "bodies") => {
             if let Some(Value::String(name)) = feature(doc, id).and_then(|f| f.get("plane")).cloned() {
                 set(doc, id, "plane", json!({"name": name}));
+            }
+        }
+        (_, "press-pull", "upTo") => {
+            if let Ok(f) = super::feature_mut(doc, id) {
+                f.remove("taper");
             }
         }
         _ => {}

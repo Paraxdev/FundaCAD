@@ -84,7 +84,7 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
     let own = f.filter(|f| super::value_popup::popup_type(f).is_some()).and_then(|f| match run.arm.as_ref() {
         Some(arm) if missing => super::value_popup::tools::pick_prompt(f, arm),
         _ if v.gizmo_prompt().is_some() => None,
-        _ => super::value_popup::tools::value_prompt(f),
+        _ => super::value_popup::tools::carry_prompt(f, run.pinned, v.carries_on()),
     });
     let prompt = match (own, run.arm.as_ref(), v.gizmo_prompt()) {
         (Some(line), _, _) => Prompt::parse(&line),

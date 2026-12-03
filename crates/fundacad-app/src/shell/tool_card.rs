@@ -64,13 +64,18 @@ pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
     stack.iter().any(|c| c.contains("Input") || c.contains(crate::commands::MODAL))
 }
 
-/// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a draft's pull axis.
+/// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a
+/// draft's pull axis, T for the face a Press/Pull stops at.
 pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) -> bool {
     if v.mirroring() {
         return v.mirror_key(key, cx);
     }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
+    if let Some(stop) = tools::build::stop_pick(&f, key) {
+        v.set_arm(Some(stop), cx);
+        return true;
+    }
     let Some(new) = tools::press(&f, key, &v.shown_bodies()) else { return false };
     if let Err(why) = v.edit(move |d| tools::replace(d, &id, new.clone()), cx) {
         cx.defer(move |cx| toast(cx, why));
@@ -114,6 +119,9 @@ pub(crate) fn done_at_once(boolean: bool, at_once: bool, start: &tools::Start) -
 }
 
 fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool, cx: &mut App) {
+    if viewport.update(cx, |v, cx| v.carry_command(tool.id, cx)) {
+        return;
+    }
     if viewport.read(cx).sketching() {
         // As sketch_extrude, a sketch with nothing closed stays open and says so.
         if tool.id == "extrude" && !viewport.read(cx).sketch_has_area() {

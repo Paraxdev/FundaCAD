@@ -35,6 +35,7 @@ fn the_far_cap_grips_the_distance() {
         shift: None,
         mirror: None,
         press_pull: None,
+        through: None,
     };
     assert_eq!(g, want);
     assert!(grip(&d, "ex1", "body1", -Vec3::Z, Vec3::new(1.0, 1.0, 0.0)).is_err());
@@ -213,4 +214,88 @@ fn a_float_marker_comes_back_equal_and_set_modes_do_not_push() {
     e["features"][2]["mode"] = json!("auto");
     e["features"][2]["taper"] = json!(5);
     assert!(pick(&e, Some("pp1"), "body1", Vec3::Z, Vec3::ZERO, false).is_err());
+}
+
+fn bossed(distance: f64) -> Doc {
+    let v = json!({
+        "features": [
+            {"id": "sk1", "type": "sketch", "plane": "XY", "entities": []},
+            {"id": "ex1", "type": "extrude", "sketch": "sk1", "distance": 5, "operation": "new"},
+            {"id": "sk2", "type": "sketch", "plane": {"origin": [3.0, -2.0, 5.0], "normal": [0.0, 0.6, 0.8]}, "entities": []},
+            {"id": "ex2", "type": "extrude", "sketch": "sk2", "distance": distance, "operation": "join"},
+            {"id": "f1", "type": "fillet", "radius": 1}
+        ]
+    });
+    v.as_object().unwrap().clone()
+}
+
+/// A point on the boss's far cap, off its sketch's origin.
+fn cap(distance: f32) -> (Vec3, Vec3) {
+    let n = Vec3::new(0.0, 0.6, 0.8);
+    let side = Vec3::new(1.0, 0.0, 0.0) * 2.5 + Vec3::new(0.0, 0.8, -0.6) * -1.5;
+    (n * distance.signum(), Vec3::new(3.0, -2.0, 5.0) + n * distance + side)
+}
+
+#[test]
+fn a_join_cap_pushed_past_its_sketch_cuts_on_with_a_press_pull() {
+    let d = bossed(8.0);
+    let (normal, at) = cap(8.0);
+    let g = grip(&d, "ex2", "body1", normal, at).unwrap();
+    assert_eq!(g.through.as_ref().map(|t| (t.feature.as_str(), t.adds())), Some(("pp1", true)));
+    assert_eq!([g.value(-2.5), g.value(-7.9), g.value(-8.0), g.value(-8.04)], [5.5, 0.1, 0.1, 0.1]);
+    assert_eq!([g.value(-8.1), g.value(-11.0)], [-0.1, -3.0]);
+
+    let mut e = d.clone();
+    g.apply(&mut e, g.value(-11.0)).unwrap();
+    assert_eq!(ids(&e), ["sk1", "ex1", "sk2", "ex2", "f1", "pp1"]);
+    assert_eq!(e["features"][3]["distance"], json!(8.0), "the boss stays whole, the press-pull cuts it away");
+    let (p, n) = (
+        at.to_array().map(|v| ((v as f64) * 1e4).round() / 1e4),
+        normal.to_array().map(|v| ((v as f64) * 1e6).round() / 1e6),
+    );
+    let want = json!({
+        "id": "pp1",
+        "type": "press-pull",
+        "face": {"kind": "face", "by": "tracked", "point": p, "normal": n},
+        "distance": -11.0,
+        "operation": "cut",
+        "body": "body1",
+        "keepBlends": true,
+    });
+    assert_eq!(e["features"][5], want);
+    g.apply(&mut e, g.value(-8.3)).unwrap();
+    assert_eq!(e["features"][5]["distance"], json!(-8.3));
+
+    g.apply(&mut e, g.value(-2.5)).unwrap();
+    let mut shrunk = d.clone();
+    shrunk["features"][3]["distance"] = json!(5.5);
+    assert_eq!(e, shrunk, "back inside the boss the press-pull is gone");
+}
+
+#[test]
+fn a_reversed_join_cap_cuts_on_the_other_way() {
+    let d = bossed(-6.0);
+    let (normal, at) = cap(-6.0);
+    let g = grip(&d, "ex2", "body1", normal, at).unwrap();
+    assert_eq!((g.value(-5.9), g.value(-6.1), g.value(-9.0)), (-0.1, 0.1, 3.0));
+    let mut e = d.clone();
+    g.apply(&mut e, g.value(-9.0)).unwrap();
+    assert_eq!(e["features"][3]["distance"], json!(-6.0));
+    assert_eq!(
+        (e["features"][5]["distance"].as_f64(), e["features"][5]["operation"].as_str()),
+        (Some(-9.0), Some("cut"))
+    );
+}
+
+#[test]
+fn only_a_one_sided_join_cap_cuts_on() {
+    let (normal, at) = cap(8.0);
+    let mut d = bossed(8.0);
+    d["features"][3]["operation"] = json!("new");
+    let new = grip(&d, "ex2", "body1", normal, at).unwrap();
+    assert_eq!((new.through.is_none(), new.value(-40.0)), (true, 0.1), "a new body has nothing below to cut");
+    d["features"][3]["operation"] = json!("join");
+    d["features"][3]["symmetric"] = json!(true);
+    let both = grip(&d, "ex2", "body1", normal, at).unwrap();
+    assert_eq!((both.through.is_none(), both.value(-40.0)), (true, 0.1));
 }

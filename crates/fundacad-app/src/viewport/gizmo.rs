@@ -124,6 +124,7 @@ pub struct Gizmo {
     side: Vec3,
     /// The extrude's depth no longer follows the cursor: a value was typed or the taper was taken.
     held: bool,
+    follow_from: Option<f32>,
     /// How far the extrude's profile reaches along `side` from the pivot, where the taper guide stands.
     reach: f32,
     /// A datum plane's Tilt X, Tilt Y and Spin axes as it stands.
@@ -171,6 +172,25 @@ fn taper_commits(moved: bool, start: &Value, now: Option<&Value>) -> bool {
     depth > 1e-3 && (moved || swung)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Release {
+    Finish,
+    Hold,
+    Stay,
+}
+
+/// As extrudeTool.ts onUp, a press on the depth arrow that never travelled accepts the depth, a travelled one holds
+/// it where it was let go (depthHeld), and the taper finishes once it moved.
+fn released(handle: Handle, moved: bool, start: &Value, now: Option<&Value>) -> Release {
+    match handle {
+        _ if !follow::follows(start) => Release::Stay,
+        Handle::Taper if kind(start) == Some(Kind::Extrude) && taper_commits(moved, start, now) => Release::Finish,
+        Handle::Taper => Release::Stay,
+        _ if moved => Release::Hold,
+        _ => Release::Finish,
+    }
+}
+
 /// A cube drag's scale feature: its id, factors and centre at the press, and the bodies' extent before any resize.
 struct Resize {
     id: String,
@@ -189,7 +209,8 @@ pub fn kind(f: &Value) -> Option<Kind> {
         // A split on a datum plane goes where the datum goes, the inspector shows it no offset either.
         "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => (Kind::Split, &["offset"]),
         "draft" => (Kind::Draft, &["angle"]),
-        "offsetFace" => (Kind::OffsetFace, &["distance"]),
+        // pressPullTool.ts pushes its one face along the normal as an offset face does, with the same arrow.
+        "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
         }
@@ -623,7 +644,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
 }
 
 fn first_face(f: &Value) -> Option<&Value> {
-    let faces = f.get("faces")?;
+    let faces = f.get("faces").or_else(|| f.get("face"))?;
     faces.as_array().map_or(Some(faces), |a| a.first())
 }
 
@@ -690,6 +711,7 @@ impl Viewport {
                     self.gizmo.reach = reach.flatten().unwrap_or(0.0);
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
+                    self.gizmo.follow_from = None;
                 }
                 if kind == Kind::Datum {
                     self.gizmo.turns = datum::turn_axes(&f).unwrap_or([Vec3::X, Vec3::Y, Vec3::Z]);
@@ -1211,13 +1233,12 @@ impl Viewport {
         if !stale && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
             self.move_released();
         }
-        // As extrudeTool.ts, letting go of the depth arrow accepts the depth, and of the taper once it moved.
-        let commits = drag.handle != Handle::Taper || {
-            let id = drag.start.get("id").and_then(Value::as_str);
-            taper_commits(drag.moved, &drag.start, self.doc().zip(id).and_then(|(d, id)| tools::feature(d, id)))
-        };
-        if !stale && kind(&drag.start) == Some(Kind::Extrude) && commits {
-            return self.finish(true, cx);
+        let id = drag.start.get("id").and_then(Value::as_str);
+        let now = self.doc().zip(id).and_then(|(d, id)| tools::feature(d, id));
+        match released(drag.handle, drag.moved, &drag.start, now) {
+            Release::Finish if !stale => return self.finish(true, cx),
+            Release::Hold if !stale => self.gizmo.held = true,
+            _ => {}
         }
         cx.notify();
     }
@@ -1231,5 +1252,13 @@ impl Viewport {
         let f = tools::feature(self.doc()?, &tool.feature)?;
         let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
         (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.idle", resize = !copy))
+    }
+}
+
+impl Gizmo {
+    /// The pushed face's arrow root and normal, while the frame is still the one taken for `feature`.
+    pub(super) fn push_frame(&self, feature: &str, f: &Value) -> Option<(Vec3, Vec3)> {
+        self.key.starts_with(&format!("{feature} ")).then_some(())?;
+        Some((arrow_at(Kind::OffsetFace, f, self.pivot, self.normal, self.lever)?, self.normal))
     }
 }

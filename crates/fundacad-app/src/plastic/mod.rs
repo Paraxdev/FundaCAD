@@ -69,11 +69,13 @@ pub struct Grip {
     /// A point the face's opposite moves away from by as much as the face, for symmetric growth.
     pub mirror: Option<Vec3>,
     pub press_pull: Option<PressPull>,
+    /// The press-pull that cuts on once a join extrude's cap is pushed in past its sketch plane.
+    pub through: Option<Box<Grip>>,
 }
 
 impl Grip {
-    /// The value after pushing the face `travel` mm outward, snapped, never crossing zero.
-    /// A press-pull crosses zero, and only a new one stops at zero.
+    /// The value after pushing the face `travel` mm outward, snapped. It stops short of zero unless the grip is a
+    /// press-pull or cuts on through one, and only a new press-pull stops at zero.
     pub fn value(&self, travel: f32) -> f64 {
         let raw = self.start + self.rate * travel as f64;
         let v = (raw * PER_MM).round() / PER_MM;
@@ -84,11 +86,19 @@ impl Grip {
                 (true, false) => SNAP.copysign(raw),
             };
         }
-        let sign = if self.start < 0.0 { -1.0 } else { 1.0 };
-        if v * sign < SNAP {
-            sign * SNAP
+        let sign = self.sign();
+        match self.through.is_some() && v * sign <= -SNAP {
+            true => v,
+            false if v * sign < SNAP => sign * SNAP,
+            false => v,
+        }
+    }
+
+    fn sign(&self) -> f64 {
+        if self.start < 0.0 {
+            -1.0
         } else {
-            v
+            1.0
         }
     }
 
@@ -133,6 +143,12 @@ impl Grip {
                 f.insert("operation".into(), Value::from(if value < 0.0 { "cut" } else { "join" }));
             }
             return Ok(());
+        }
+        if let Some(through) = &self.through {
+            let past = value * self.sign() < 0.0;
+            let depth = (self.travel(value) as f64 * PER_MM).round() / PER_MM;
+            through.apply(doc, if past { depth } else { 0.0 })?;
+            return self.driver.set(doc, if past { self.start } else { value });
         }
         self.driver.set(doc, value)?;
         if let Some(s) = &self.shift {
@@ -189,6 +205,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
         shift: None,
         mirror: None,
         press_pull: Some(PressPull { feature, index, new: true }),
+        through: None,
     })
 }
 
@@ -198,7 +215,7 @@ pub fn grip(doc: &Doc, owner: &str, body: &str, normal: Vec3, at: Vec3) -> Resul
     let index = features.iter().position(|f| id(f) == Some(owner)).ok_or_else(|| format!("no feature {owner}"))?;
     let f = &features[index];
     match f.get("type").and_then(Value::as_str).unwrap_or("?") {
-        "extrude" => extrude(doc, features, f, owner, normal, at),
+        "extrude" => extrude(doc, features, f, owner, body, normal, at),
         "box" => primitive(doc, &features[index..], owner, body, normal, at),
         "cylinder" => primitive(doc, &features[index..], owner, body, normal, at),
         "press-pull" => pressed(doc, f, index, owner, normal),
@@ -238,11 +255,19 @@ fn pressed(doc: &Doc, f: &Value, index: usize, owner: &str, normal: Vec3) -> Res
     }
     let (driver, start) = number(doc, owner, "distance", f.get("distance"))?;
     let press_pull = Some(PressPull { feature: f.clone(), index, new: false });
-    Ok(Grip { feature: owner.into(), driver, start, rate: 1.0, shift: None, mirror: None, press_pull })
+    Ok(Grip { feature: owner.into(), driver, start, rate: 1.0, shift: None, mirror: None, press_pull, through: None })
 }
 
 /// Only the far cap of an extrude pushes, or either cap of a symmetric one.
-fn extrude(doc: &Doc, features: &[Value], f: &Value, owner: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
+fn extrude(
+    doc: &Doc,
+    features: &[Value],
+    f: &Value,
+    owner: &str,
+    body: &str,
+    normal: Vec3,
+    at: Vec3,
+) -> Result<Grip, String> {
     let operation = f.get("operation").and_then(Value::as_str).unwrap_or("new");
     if operation != "new" && operation != "join" {
         return Err(format!("faces of a {operation} extrude do not push yet"));
@@ -279,7 +304,12 @@ fn extrude(doc: &Doc, features: &[Value], f: &Value, owner: &str, normal: Vec3, 
         (true, None) => return Err("a symmetric extrude on a face does not push yet".into()),
     };
     let rate = if start < 0.0 { -1.0 } else { 1.0 };
-    Ok(Grip { feature: owner.into(), driver, start, rate, shift: None, mirror, press_pull: None })
+    // FundaCAD 1 cuts a face pushed in past where its extrude starts, a join extrude has a body below to pocket.
+    let through = match (operation, symmetric) {
+        ("join", false) => Some(Box::new(press_pull(doc, body, normal, at)?)),
+        _ => None,
+    };
+    Ok(Grip { feature: owner.into(), driver, start, rate, shift: None, mirror, press_pull: None, through })
 }
 
 /// A box or cylinder centred on the origin. The face grows the size along its axis, and the move right after the
@@ -336,7 +366,7 @@ fn primitive(doc: &Doc, from: &[Value], owner: &str, body: &str, normal: Vec3, a
         Some(_) => (1.0, None),
         None => (2.0, Some(at - normal * (start as f32 * 0.5))),
     };
-    Ok(Grip { feature: owner.into(), driver, start, rate, shift, mirror, press_pull: None })
+    Ok(Grip { feature: owner.into(), driver, start, rate, shift, mirror, press_pull: None, through: None })
 }
 
 /// A field read as a literal or through a parameter.

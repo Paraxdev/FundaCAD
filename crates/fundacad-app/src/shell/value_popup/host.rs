@@ -5,14 +5,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
+use crate::i18n;
 use crate::inspector::Row;
 use crate::shell::Shell;
 use crate::theme::Theme;
-use crate::viewport::{PopupCommit, Viewport};
+use crate::tools;
+use crate::viewport::{CarryOn, PopupCommit, Viewport};
 
 #[cfg(test)]
 #[path = "host_tests.rs"]
@@ -52,7 +54,8 @@ impl Shell {
         let f = crate::tools::feature(doc, &run.feature)?.clone();
         let ty = popup_type(&f)?;
         let (fields, chip) = spec::spec(ty)?;
-        if run.missing(doc).is_some() {
+        // As beginStopPick hides the distance box, Enter must not commit a plain distance while the stop face is picked.
+        if run.missing(doc).is_some() || run.arm == Some(crate::tools::build::UP_TO) {
             return None;
         }
         let id = run.feature.clone();
@@ -132,6 +135,15 @@ impl Shell {
         };
         let Some((field, value)) = spec::chip_press(chip, &f) else { return };
         self.apply_option(id, field, value, cx);
+    }
+
+    fn popup_operation(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.tool_feature(cx) else { return false };
+        let f = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned();
+        let Some(op) = f.as_ref().and_then(spec::next_operation) else { return false };
+        self.viewport.update(cx, |v, _| v.pin_operation());
+        self.apply_option(id, "operation", json!(op), cx);
+        true
     }
 
     /// The popup's element, focused on its first field the first frame it shows.
@@ -231,13 +243,20 @@ impl Shell {
     /// Commits what each field holds, then the tool, unless a value was refused. An Enter or the tick that gave a
     /// body move a value keeps it running, as moveTool.ts settleTyped reopens.
     fn popup_commit(&mut self, step: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let carry = self.viewport.update(cx, |v, _| v.take_carry_on());
         let Some((_, keys)) = self.popup_parts(cx) else { return };
         let before = self.viewport.read(cx).doc().cloned();
         for key in &keys {
             self.commit(key, window, cx);
         }
         if keys.iter().any(|k| self.inspector_problem(k).is_some()) {
+            if carry.is_some() {
+                self.viewport.update(cx, |v, cx| v.say(i18n::t("carry.badValue"), cx));
+            }
             return cx.notify();
+        }
+        if let Some(carry) = carry {
+            return self.carry_on(carry, cx);
         }
         if step && self.viewport.update(cx, |v, _| v.move_entered(before.as_ref())) {
             self.sync(window, cx);
@@ -247,6 +266,17 @@ impl Shell {
             return cx.notify();
         }
         self.viewport.update(cx, |v, cx| v.finish(true, cx));
+    }
+
+    /// Commits the tool for a carry, then selects the target and starts its tool, app/carryOn.ts land.
+    fn carry_on(&mut self, carry: CarryOn, cx: &mut Context<Self>) {
+        let landed = self.viewport.update(cx, |v, cx| {
+            v.finish_for_carry(cx);
+            v.running().is_none() && v.carry_land(&carry.land, cx)
+        });
+        if let Some(tool) = tools::TOOLS.iter().find(|t| t.id == carry.tool).filter(|_| landed) {
+            crate::shell::tool_card::start(&self.viewport, tool, cx);
+        }
     }
 
     /// Tab on a fillet or chamfer, FC1's flipKind: what the field holds is taken first and a refused value flips
@@ -305,8 +335,22 @@ impl Shell {
         });
     }
 
-    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric, and the keys the
+    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
     /// running tool answers that a focused field would otherwise take as typing.
+    /// The extrude's profile walk while it picks, ahead of the popup a Ctrl-click gathering shows, as its Enter
+    /// begins the drag rather than committing at no depth.
+    pub(in crate::shell) fn walk_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = ks.modifiers;
+        let held = self.tool_popup(cx).and_then(|p| p.focused(window, cx));
+        if m.control || m.alt || m.platform || (held.is_some() && ks.key == "space") {
+            return false;
+        }
+        if !keys_reach(held.is_some(), &window.context_stack()) {
+            return false;
+        }
+        self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, m.shift, cx))
+    }
+
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
         let held = popup.focused(window, cx);
@@ -324,7 +368,18 @@ impl Shell {
             }
             return false;
         }
-        if let Some(at) = held.filter(|_| matches!(ks.key.as_str(), "[" | "]" | "x" | "c")) {
+        if ks.modifiers.alt && ks.key == "o" {
+            return self.popup_operation(cx);
+        }
+        // T is typed while the field spells a parameter name, as dimInput.ts typesText.
+        let stop = |at: &usize| {
+            ks.key == "t"
+                && keys
+                    .get(*at)
+                    .and_then(|k| self.fields.get(k))
+                    .is_some_and(|f| !f.input.read(cx).value().chars().any(char::is_alphabetic))
+        };
+        if let Some(at) = held.filter(|at| matches!(ks.key.as_str(), "[" | "]" | "x" | "c") || stop(at)) {
             if !self.viewport.update(cx, |v, cx| crate::shell::tool_card::tool_key(v, &ks.key, cx)) {
                 return false;
             }

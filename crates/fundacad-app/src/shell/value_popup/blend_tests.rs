@@ -37,11 +37,14 @@ fn the_continuity_chip_reads_its_level_lit_off_g1_and_takes_its_own_presses() {
 #[test]
 fn the_prompt_is_fc1s_line_with_the_count_the_field_and_an_off_round_profile() {
     let f = json!({"type": "fillet", "radius": 2, "edges": [1, 2, 3, 4]});
-    assert_eq!(value_prompt(&f).unwrap(), "Fillet, 4 edges · drag or type a radius · Tab · Enter · Esc");
+    assert_eq!(value_prompt(&f, false).unwrap(), "Fillet, 4 edges · drag or type a radius · Tab · Enter · Esc");
     let c = json!({"type": "chamfer", "distance": 2, "edges": [1]});
-    assert_eq!(value_prompt(&c).unwrap(), "Chamfer, 1 edge · drag or type a distance · Tab · Enter · Esc");
+    assert_eq!(value_prompt(&c, false).unwrap(), "Chamfer, 1 edge · drag or type a distance · Tab · Enter · Esc");
     let p = json!({"type": "fillet", "radius": 2, "edges": [1, 2], "profile": -0.5});
-    assert_eq!(value_prompt(&p).unwrap(), "Fillet, 2 edges · drag or type a radius · profile 0.25 · Tab · Enter · Esc");
+    assert_eq!(
+        value_prompt(&p, false).unwrap(),
+        "Fillet, 2 edges · drag or type a radius · profile 0.25 · Tab · Enter · Esc"
+    );
     let arm = Target { field: "edges", kind: PickKind::Edge, many: true };
     assert_eq!(pick_prompt(&json!({"type": "chamfer"}), &arm).unwrap(), "Click an edge · Esc");
     assert_eq!(prompt_profile(&json!({"type": "chamfer", "profile": 0.5})), None);

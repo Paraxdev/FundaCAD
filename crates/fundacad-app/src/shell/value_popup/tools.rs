@@ -168,6 +168,20 @@ pub fn chip_icon(chip: ChipSpec) -> Option<&'static str> {
     (chip == ChipSpec::Symmetric).then_some("symmetric")
 }
 
+/// extrudeTool.ts PINNED_CYCLE, the order Alt+O walks.
+const PINNED_CYCLE: [&str; 3] = ["new", "join", "cut"];
+
+/// Alt+O's next operation for an extrude, None for any other feature.
+pub fn next_operation(f: &Value) -> Option<&'static str> {
+    (ty(f) == "extrude").then(|| {
+        let op = f.get("operation").and_then(Value::as_str).unwrap_or("new");
+        PINNED_CYCLE
+            .iter()
+            .position(|o| *o == op)
+            .map_or(PINNED_CYCLE[0], |i| PINNED_CYCLE[(i + 1) % PINNED_CYCLE.len()])
+    })
+}
+
 /// dimInput.ts stepValue: the value `by` whole steps away on the step's lattice, a value between steps landing on the
 /// next one.
 pub fn step_value(value: f64, step: f64, by: i32) -> f64 {
@@ -216,6 +230,7 @@ fn axis_name(f: &Value) -> String {
 pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     Some(match (ty(f), arm.kind) {
         ("extrude", PickKind::Area) => i18n::t("tool.extrude.pick"),
+        ("press-pull", PickKind::Face) if arm.field == "upTo" => i18n::t("tool.pressPull.pickStop"),
         ("press-pull", PickKind::Face) => i18n::t("tool.pressPull.pickFace"),
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
@@ -230,15 +245,22 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     })
 }
 
-/// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc.
-pub fn value_prompt(f: &Value) -> Option<String> {
-    value_line(f).map(|s| {
+/// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc. `pinned`
+/// is an extrude whose operation Alt+O chose.
+pub fn value_prompt(f: &Value, pinned: bool) -> Option<String> {
+    carry_prompt(f, pinned, false)
+}
+
+/// `value_prompt` with `carry` set while the next pick carries on, FC1's promptProfile tail.
+pub fn carry_prompt(f: &Value, pinned: bool, carry: bool) -> Option<String> {
+    value_line(f, pinned, carry).map(|s| {
         let mut c = s.chars();
         c.next().map_or(String::new(), |h| h.to_uppercase().chain(c).collect())
     })
 }
 
-fn value_line(f: &Value) -> Option<String> {
+fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
+    let (on, profile) = if carry { ("yes", i18n::t("carry.promptProfile")) } else { ("no", String::new()) };
     let faces = count(f, "faces");
     let many = if faces > 1 { "yes" } else { "no" };
     Some(match ty(f) {
@@ -250,9 +272,10 @@ fn value_line(f: &Value) -> Option<String> {
                 _ => "new",
             };
             let sym = if f.get("symmetric").and_then(Value::as_bool) == Some(true) { "yes" } else { "no" };
-            tr!("tool.extrude.prompt", op = mode_word(op), sym = sym, carry = "no", profile = "")
+            let key = if pinned { "tool.extrude.promptPinned" } else { "tool.extrude.prompt" };
+            tr!(key, op = mode_word(op), sym = sym, carry = on, profile = profile.clone())
         }
-        "press-pull" => tr!("tool.pressPull.one", carry = "no", profile = ""),
+        "press-pull" => tr!("tool.pressPull.one", carry = on, profile = profile.clone()),
         "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "no", q = "thickness", sym = "none"),
         "offsetFace" => {
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "distance", sym = "none")

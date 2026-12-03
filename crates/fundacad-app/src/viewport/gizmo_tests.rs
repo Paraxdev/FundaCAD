@@ -356,6 +356,23 @@ fn an_extrude_off_a_sketch_pushes_its_depth_and_leans_its_walls_as_fc1() {
 }
 
 #[test]
+fn letting_go_of_the_depth_arrow_finishes_a_press_and_holds_a_drag() {
+    let ext = json!({"id": "e1", "type": "extrude", "sketch": "s2", "distance": 7.5, "taper": 0.0});
+    let push = json!({"id": "p1", "type": "press-pull", "face": {"kind": "face", "by": "nearest", "point": [3.1, -2.4, 6.7]},
+        "distance": -4.25, "mode": "auto"});
+    let offset = json!({"id": "o1", "type": "offsetFace", "faces": [], "distance": 2.5});
+    let got: Vec<Release> = [&ext, &push, &offset]
+        .into_iter()
+        .flat_map(|f| [released(Handle::Push(2), false, f, Some(f)), released(Handle::Push(2), true, f, Some(f))])
+        .collect();
+    assert_eq!(got, [Release::Finish, Release::Hold, Release::Finish, Release::Hold, Release::Stay, Release::Stay]);
+    let swung = json!({"id": "e1", "type": "extrude", "sketch": "s2", "distance": 7.5, "taper": 3.5});
+    assert_eq!(released(Handle::Taper, false, &ext, Some(&swung)), Release::Finish);
+    assert_eq!(released(Handle::Taper, false, &ext, Some(&ext)), Release::Stay);
+    assert_eq!(released(Handle::Taper, true, &ext, Some(&ext)), Release::Finish);
+}
+
+#[test]
 fn letting_go_of_the_taper_finishes_only_after_a_drag_with_depth() {
     let start = json!({"distance": 10.0, "taper": 0.0});
     assert!(!taper_commits(false, &start, Some(&start)), "a click that never travelled");
@@ -413,6 +430,37 @@ fn the_depth_follows_the_cursor_along_the_normal_as_fc1() {
 }
 
 #[test]
+fn the_depth_follows_from_where_the_cursor_took_over_both_ways() {
+    // E seeds 0, the first reach taken (7.25 above the root) stands for it, not a jump to 7.25.
+    assert_eq!(follow::follow_depth(None, 0.0, 7.25), (7.25, 0.0));
+    assert_eq!(follow::follow_depth(Some(7.25), 0.0, 11.5), (7.25, 4.25));
+    assert_eq!(follow::follow_depth(Some(7.25), 4.25, 2.0), (7.25, -5.25), "inward past zero is a cut");
+    // A new frame mid follow (another area picked) carries on from the depth as it was.
+    assert_eq!(follow::follow_depth(None, -5.25, -1.5), (3.75, -5.25));
+    assert_eq!(follow::follow_depth(Some(3.75), -5.25, 6.0), (3.75, 2.25));
+}
+
+#[test]
+fn a_new_extrude_whole_or_by_areas_and_a_press_pull_follow_the_cursor() {
+    let face = json!({"kind": "face", "by": "nearest", "point": [4.5, -2.0, 7.0], "body": "body2"});
+    let cases = [
+        (json!({"type": "extrude", "distance": 0, "operation": "join", "sketch": "s1"}), true),
+        (
+            json!({"type": "extrude", "distance": 0, "sketch": "s1", "regions": [[13.0, 5.0, 0.0], [15.0, 6.0, 0.0]]}),
+            true,
+        ),
+        (json!({"type": "press-pull", "distance": 0, "mode": "auto", "body": "body2", "face": face}), true),
+        (json!({"type": "press-pull", "distance": 0, "body": "body2", "face": [face.clone(), face.clone()]}), true),
+        (json!({"type": "offsetFace", "distance": 2.5, "faces": [face]}), false),
+        (json!({"type": "extrude", "distance": 0, "sketch": "s1", "thin": true}), false),
+        (json!({"type": "press-pull", "distance": "depth", "face": face}), false),
+        (json!({"type": "move", "dx": 3.0}), false),
+    ];
+    let got: Vec<bool> = cases.iter().map(|(f, _)| follow::follows(f)).collect();
+    assert_eq!(got, cases.iter().map(|(_, w)| *w).collect::<Vec<_>>());
+}
+
+#[test]
 fn the_taper_arc_is_fc1s_21_px_sweep_with_its_crest_past_the_far_face() {
     let f = json!({"distance": 10.0});
     let c = taper_at(&f, Vec3::new(0.0, 0.0, 10.0), Vec3::Z, 0.5).unwrap();
@@ -449,4 +497,23 @@ fn an_extrude_chosen_as_a_cut_draws_red_whichever_way_it_points() {
     assert_eq!(parts::push_tone(Kind::Extrude, &join), (true, true));
     let new = json!({"type": "extrude", "distance": 5.0, "operation": "new"});
     assert_eq!(parts::push_tone(Kind::Extrude, &new), (false, false));
+}
+
+#[test]
+fn a_press_pull_on_a_face_gets_the_face_arrow_framed_by_its_face() {
+    let face = |x: f64| json!({"kind": "face", "by": "nearest", "point": [x, 7.5, -3.25], "body": "body2"});
+    let f = json!({"type": "press-pull", "distance": 10, "mode": "auto", "face": face(12.5), "body": "body2"});
+    assert_eq!(kind(&f), Some(Kind::OffsetFace));
+    assert_eq!(kind(&json!({"type": "press-pull", "distance": "depth", "face": face(12.5)})), None);
+    assert_eq!(frame_key(Kind::OffsetFace, &f), face(12.5).to_string());
+    let mut g = f.clone();
+    g["distance"] = json!(-4.5);
+    assert_eq!(frame_key(Kind::OffsetFace, &f), frame_key(Kind::OffsetFace, &g));
+    g["face"] = face(-6.0);
+    assert_ne!(frame_key(Kind::OffsetFace, &f), frame_key(Kind::OffsetFace, &g));
+    let n = Vec3::new(0.6, 0.0, 0.8);
+    let at = arrow_at(Kind::OffsetFace, &g, Vec3::new(2.0, 1.0, -1.0), n, 0.0).expect("an arrow");
+    assert!(at.abs_diff_eq(Vec3::new(-0.7, 1.0, -4.6), 1e-5), "{at}");
+    assert_eq!(pushed(Kind::OffsetFace, &f, 0.0, 2.26, 0.5, false)["distance"], json!(12.5));
+    assert_eq!(parts::push_tone(Kind::OffsetFace, &g), (true, true));
 }
