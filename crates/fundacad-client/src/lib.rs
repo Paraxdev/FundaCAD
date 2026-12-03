@@ -7,6 +7,7 @@ pub mod transfer;
 mod worker;
 
 pub use doc::{builds_same, set_param};
+pub use fundacad_protocol::build_phase;
 pub use mesh::{Body, Edges, Mesh, Timing};
 pub use worker::WorkerCommand;
 

@@ -39,6 +39,7 @@ pub struct Picking {
     pub mirror_keep: bool,
     /// Each scene body's edges.
     lines: Vec<Vec<Vec<Vec3>>>,
+    reach: Vec<Option<(Vec3, Vec3)>>,
     pub ghosts: super::blend_tool::Ghosts,
     pub revision: u64,
 }
@@ -46,6 +47,7 @@ pub struct Picking {
 impl Picking {
     pub fn rescan(&mut self, scene: &Scene) {
         self.lines = scene.bodies.iter().map(|b| edges::polylines(&b.source)).collect();
+        self.reach = self.lines.iter().map(|l| edges::span_of(l)).collect();
         self.hover_edge = None;
         self.choice = None;
         self.lit_edge = None;
@@ -154,6 +156,10 @@ impl Viewport {
         let project = self.screen();
         let mut best: Option<(usize, edges::Near, f32)> = None;
         for (bi, lines) in self.picking.lines.iter().enumerate() {
+            let reach = self.picking.reach.get(bi).copied().flatten();
+            if reach.is_some_and(|(lo, hi)| !edges::box_near(lo, hi, &project, cursor, EDGE_REACH)) {
+                continue;
+            }
             let smooth = &self.scene.bodies[bi].source.edges.smooth;
             for n in edges::within(lines, &project, cursor, EDGE_REACH) {
                 if limit.is_some_and(|l| n.point.distance(eye) > l) || self.clipped(n.point) {
