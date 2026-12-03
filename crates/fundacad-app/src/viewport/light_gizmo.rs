@@ -261,8 +261,12 @@ impl Viewport {
     }
 
     pub(super) fn paint_lights(&self, accent: u32, window: &mut Window) {
+        let shown: Vec<_> = lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect();
+        if shown.is_empty() {
+            return;
+        }
         let (_, radius) = self.model_centre();
-        for l in lights::lights(self.doc()).iter().filter(|l| l.visible) {
+        for l in &shown {
             let p = world(l.position);
             let Some(c) = self.to_screen(p).map(vec2) else { continue };
             let ahead = self.to_screen(p + world(l.direction) * radius * 0.1).map(vec2);
