@@ -196,7 +196,7 @@ pub struct StudioUniforms {
     pub catcher: [f32; 4],
     /// The background in linear light, what a holdout body shows.
     pub back: [f32; 4],
-    /// x the number of lamps, [`super::studio_lamps::pack`].
+    /// x the number of lamps, [`super::studio_lamps::pack`]; y is 1 once the room's env map is uploaded.
     pub lamp_count: [f32; 4],
     pub lamps: super::studio_lamps::Packed,
 }

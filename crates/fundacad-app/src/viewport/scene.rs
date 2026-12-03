@@ -117,6 +117,46 @@ pub fn bodies_box<'a>(bodies: impl IntoIterator<Item = &'a Body>) -> Option<(Vec
     span(bodies.into_iter().flat_map(|b| b.positions.chunks_exact(3).map(Vec3::from_slice)))
 }
 
+/// Whether the mesh bounds a solid: after welding positions, every edge is shared by exactly two triangles.
+/// Note: the engine splits vertices per face, so the weld (1e-5 of the box diagonal) is what joins faces.
+pub fn closed(body: &Body) -> bool {
+    let Some((lo, hi)) = bodies_box([body]) else { return false };
+    let step = ((hi - lo).length() * 1e-5).max(f32::MIN_POSITIVE);
+    let mut cells: HashMap<[i64; 3], Vec<(Vec3, u32)>> = HashMap::new();
+    let mut count = 0u32;
+    let ids: Vec<u32> = body
+        .positions
+        .chunks_exact(3)
+        .map(|p| {
+            let p = Vec3::from_slice(p);
+            let cell = ((p - lo) / step).floor().as_i64vec3().to_array();
+            let near = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [x, y, z])));
+            let found = near
+                .filter_map(|d| cells.get(&[cell[0] + d[0], cell[1] + d[1], cell[2] + d[2]]))
+                .flatten()
+                .find(|(q, _)| q.distance(p) <= step)
+                .map(|&(_, id)| id);
+            found.unwrap_or_else(|| {
+                count += 1;
+                cells.entry(cell).or_default().push((p, count - 1));
+                count - 1
+            })
+        })
+        .collect();
+    let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
+    for tri in body.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| ids.get(tri[i] as usize).copied());
+        let (Some(a), Some(b), Some(c)) = (a, b, c) else { return false };
+        if a == b || b == c || a == c {
+            continue;
+        }
+        for (x, y) in [(a, b), (b, c), (c, a)] {
+            *edges.entry((x.min(y), x.max(y))).or_default() += 1;
+        }
+    }
+    !edges.is_empty() && edges.values().all(|&n| n == 2)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
