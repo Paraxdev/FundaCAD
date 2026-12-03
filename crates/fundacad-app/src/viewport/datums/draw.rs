@@ -50,7 +50,7 @@ pub fn linear(hex: u32, a: f32) -> [f32; 4] {
     [c(hex >> 16), c(hex >> 8), c(hex), a]
 }
 
-fn tri(out: &mut Vec<DatumVertex>, p: [Vec3; 3], color: [f32; 4]) {
+pub fn tri(out: &mut Vec<DatumVertex>, p: [Vec3; 3], color: [f32; 4]) {
     out.extend(p.map(|p| DatumVertex { position: p.into(), color }));
 }
 

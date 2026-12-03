@@ -45,6 +45,7 @@ pub mod navigate;
 mod over_trace;
 pub mod paint;
 mod pick;
+mod pick_color;
 mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
@@ -873,7 +874,7 @@ impl Viewport {
     }
 
     /// Returns true when a new renderer was made, so views showing the backend can update.
-    fn paint(&mut self, bounds: Bounds<Pixels>, [accent, error]: [u32; 2], window: &mut Window) -> bool {
+    fn paint(&mut self, bounds: Bounds<Pixels>, [accent, error, pick_line]: [u32; 3], window: &mut Window) -> bool {
         self.bounds = bounds;
         let had_backend = self.backend.clone();
         let scale = window.scale_factor();
@@ -884,6 +885,7 @@ impl Viewport {
         let mut overlay = self.overlay(accent);
         overlay.sketches = self.profile_triangles(accent);
         overlay.sketches.extend(self.outline_triangles(accent, error));
+        overlay.sketches.extend(self.mirror_face_mark(pick_line));
         if self.renderer().is_none() {
             return false;
         }
@@ -1346,7 +1348,7 @@ impl Render for Viewport {
                         let bg = Hsla::from(t.bg);
                         let t_error = t.error;
                         let hex = |c: crate::theme::Rgb| c.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
-                        let (accent, error) = (hex(t.accent), hex(t.error));
+                        let (accent, error, pick_line) = (hex(t.accent), hex(t.error), hex(t.pick_line));
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
                         entity.update(cx, |this, cx| {
@@ -1356,13 +1358,13 @@ impl Render for Viewport {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
-                            if this.paint(bounds, [accent, error], window) {
+                            if this.paint(bounds, [accent, error, pick_line], window) {
                                 cx.notify();
                             }
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }
-                            this.paint_outline_through(picked, Hsla::from(t_error), window);
+                            this.paint_outline_through(window);
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_radial(bounds, [picked, hover, Hsla::from(t_error), bg], window);

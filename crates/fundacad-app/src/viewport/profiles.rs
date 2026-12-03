@@ -432,7 +432,8 @@ fn face_area(scene: &super::scene::Scene, hit: super::pick::Hit) -> f64 {
 /// that face to the user. `surface` is the body hit's distance and its face's area.
 fn region_beats_surface(region: f64, surface: Option<(f64, f64)>, model: f64, region_area: f64) -> bool {
     let Some((surface, face)) = surface.filter(|(s, _)| s.is_finite()) else { return true };
-    let tol = (model.max(0.0) * 0.002).max(1e-6);
+    let scale = if model.is_finite() && model > 0.0 { model } else { 0.0 };
+    let tol = (scale * 0.002).max(1e-6);
     if surface < region - tol {
         return false;
     }

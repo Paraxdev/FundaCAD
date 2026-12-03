@@ -5,7 +5,8 @@
 #[path = "sweep_outline_tests.rs"]
 mod tests;
 
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, Vec3};
+use serde_json::Value;
 
 use crate::sketch::Plane;
 
@@ -14,6 +15,12 @@ const ANGLE_EPS: f64 = 1e-9;
 const FLIP_EPS: f64 = 1e-9;
 /// extrudeTool.ts TAPER_EPS, a smaller taper sweeps straight walls.
 const TAPER_EPS: f64 = 0.05;
+/// pushOutline.ts PARALLEL_COS, cos 1 degree.
+const PARALLEL_COS: f32 = 0.999_847_7;
+/// pushOutline.ts CHAIN_TOL: edge ends of one model meet exactly, this only absorbs float noise.
+const CHAIN_TOL: f64 = 0.01;
+/// pressPullTool.ts MIN_PUSH, a shorter push sits on the face.
+const MIN_PUSH: f64 = 1e-3;
 
 /// A closed loop, first point not repeated. `joints[i]` marks a vertex shared by two model edges, empty when every
 /// vertex may be a corner.
@@ -139,5 +146,112 @@ pub fn extrude_stations(depth: f64, taper_deg: f64, symmetric: bool) -> Vec<Stat
         vec![Station { along: -depth, inset }, base, far]
     } else {
         vec![base, far]
+    }
+}
+
+/// sweepOutline.ts chainLoops: model edges joined end to end into closed rings, either way round. An open chain gives
+/// its edges back for another start.
+pub fn chain_loops(edges: &[Vec<DVec3>], tol: f64) -> Vec<Ring> {
+    let near = |a: DVec3, b: DVec3| a.distance(b) <= tol;
+    let mut used: Vec<bool> = edges.iter().map(|e| e.len() < 2).collect();
+    let mut rings = Vec::new();
+    for s in 0..edges.len() {
+        if used[s] {
+            continue;
+        }
+        used[s] = true;
+        let mut taken = vec![s];
+        let mut chain: Vec<Vec<DVec3>> = vec![edges[s].clone()];
+        let start = edges[s][0];
+        let mut end = edges[s][edges[s].len() - 1];
+        let mut closed_loop = near(end, start);
+        while !closed_loop {
+            let next = (0..edges.len()).filter(|&j| !used[j]).find_map(|j| {
+                let e = &edges[j];
+                if near(e[0], end) {
+                    Some((j, false))
+                } else {
+                    near(e[e.len() - 1], end).then_some((j, true))
+                }
+            });
+            let Some((j, flip)) = next else { break };
+            used[j] = true;
+            taken.push(j);
+            let mut e = edges[j].clone();
+            if flip {
+                e.reverse();
+            }
+            end = e[e.len() - 1];
+            chain.push(e);
+            closed_loop = near(end, start);
+        }
+        if !closed_loop {
+            for &t in &taken[1..] {
+                used[t] = false;
+            }
+            continue;
+        }
+        let many = chain.len() > 1;
+        let (mut points, mut joints) = (Vec::new(), Vec::new());
+        for e in &chain {
+            for (i, q) in e[..e.len() - 1].iter().enumerate() {
+                points.push(*q);
+                joints.push(i == 0 && many);
+            }
+        }
+        rings.push(Ring { points, joints });
+    }
+    rings
+}
+
+/// pushOutline.ts planarPushFaces for one face: its closed edge rings when it is flat and faces `push` either way
+/// within a degree, else None, as a curved or slanted face has no rigid outline. `normals` are the face's vertex
+/// normals, `on` how far off the face an edge may lie.
+pub fn flat_face_rings(
+    tris: &[[Vec3; 3]],
+    normals: &[Vec3],
+    lines: &[Vec<Vec3>],
+    push: Vec3,
+    on: f32,
+) -> Option<Vec<Ring>> {
+    let own = normals.first()?.try_normalize()?;
+    let flat = normals.iter().all(|n| n.normalize_or_zero().dot(own) >= PARALLEL_COS);
+    if !flat || own.dot(push.try_normalize()?).abs() < PARALLEL_COS {
+        return None;
+    }
+    let edges: Vec<Vec<DVec3>> = super::blend_faces::face_border(tris, lines, on)
+        .into_iter()
+        .map(|i| lines[i].iter().map(|p| p.as_dvec3()).collect())
+        .collect();
+    let rings = chain_loops(&edges, CHAIN_TOL);
+    (!rings.is_empty()).then_some(rings)
+}
+
+/// pressPullTool.ts refreshOutline: a rigid push of flat faces sweeps their rings along the normal, nothing while the
+/// push sits on the face, tapers, stops up to a target or runs along a hole's axis.
+pub fn push_polylines(f: &Value, rings: &[Ring], normal: DVec3) -> Vec<Vec<DVec3>> {
+    let num = |k: &str| f.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let d = num("distance");
+    let up_to = ["upTo", "upToPlane", "upToPoint"].iter().any(|k| f.get(*k).is_some_and(|v| !v.is_null()));
+    let along_axis = f.get("direction").and_then(Value::as_str) == Some("axis");
+    if d.abs() < MIN_PUSH || num("taper").abs() >= TAPER_EPS || up_to || along_axis {
+        return Vec::new();
+    }
+    let stations = [Station { along: 0.0, inset: 0.0 }, Station { along: d.abs(), inset: 0.0 }];
+    sweep_polylines(rings, normal, normal * d.signum(), &stations)
+}
+
+/// extrudeTool.ts drawsAsCut and pressPullTool.ts refreshOutline: a chosen operation decides, else the sign does. An
+/// Extrude's operation counts as chosen only once `pinned`, a Press/Pull's `mode` is chosen unless it is auto.
+pub fn draws_as_cut(f: &Value, pinned: bool) -> bool {
+    let s = |k: &str| f.get(k).and_then(Value::as_str);
+    let under = f.get("distance").and_then(Value::as_f64).is_some_and(|d| d < 0.0);
+    match s("type") {
+        Some("press-pull") => match s("mode").unwrap_or("auto") {
+            "auto" => under,
+            m => m == "cut",
+        },
+        _ if pinned => s("operation") == Some("cut"),
+        _ => under,
     }
 }

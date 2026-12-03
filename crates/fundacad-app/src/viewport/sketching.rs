@@ -42,6 +42,8 @@ const PROJECT_HOVER: u32 = 0x33aaff;
 const GLYPH: (f32, f32) = (20., 16.);
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
 const INFER_TAG: (f32, f32) = (14., 34.);
+/// FC1's snap tag sits this far right of and above the cursor.
+const SNAP_TAG: (f32, f32) = (12., 26.);
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -254,7 +256,8 @@ impl Viewport {
     pub(super) fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {
         let plane = self.sketch.as_ref()?.plane;
         let (o, d) = self.ray_at(position);
-        plane.hit(o, d)
+        let view = (self.camera.target - self.camera.eye()).as_dvec3();
+        crate::sketch::graze::click_on(&plane, o, d, view)
     }
 
     /// Screen pixels per sketch millimetre near the plane's centre of view.
@@ -1214,6 +1217,32 @@ impl Viewport {
                     .child(crate::ui::icon(s.0, 12., hot)),
             );
         }
+        let snapped = self.sketch.as_ref().and_then(|e| {
+            let c = e.cursor.as_ref()?;
+            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c.kind)
+                .then(|| crate::sketch::snap::tag(c.kind))??;
+            Some((text, self.to_screen(e.plane.to_3d(c.p).as_vec3())?))
+        });
+        if let Some((tag, s)) = snapped {
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .left(s.x - origin.x + px(SNAP_TAG.0))
+                    .top(s.y - origin.y - px(SNAP_TAG.1))
+                    .px(px(crate::theme::S_2))
+                    .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(accent)
+                    .shadow(shadow.clone())
+                    .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
+                    .text_size(px(crate::theme::FS_MICRO))
+                    .font_weight(FontWeight(600.))
+                    .text_color(text)
+                    .whitespace_nowrap()
+                    .child(tag),
+            );
+        }
         for (n, (_, s, icon)) in self.pattern_badges_on_screen().into_iter().enumerate() {
             let tip = SharedString::from(i18n::t("sketch.pattern.editTip"));
             layer = layer.child(
@@ -1465,7 +1494,7 @@ impl Viewport {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
-            if s.kind != crate::sketch::snap::Kind::Free && s.kind != crate::sketch::snap::Kind::Grid {
+            if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s.kind) {
                 if let Some(c) = self.to_screen(plane.to_3d(s.p).as_vec3()) {
                     window.paint_quad(outline(
                         Bounds::centered_at(c, size(px(10.), px(10.))),

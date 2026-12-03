@@ -99,3 +99,12 @@ fn areas_picked_on_two_planes_get_no_arrow() {
     assert!(handle_areas(&[a.clone(), b], &shown).is_some());
     assert!(handle_areas(&[a, c], &shown).is_none());
 }
+
+#[test]
+fn the_depth_tie_scales_with_the_model() {
+    assert!(!region_beats_surface(200.0, Some((200.2, 10_000.0)), 173.0, 10_000.0), "coplanar on a 173mm model");
+    assert!(region_beats_surface(200.0, Some((200.2, 10_000.0)), 10.0, 10_000.0), "in front on a 10mm one");
+    assert!(region_beats_surface(200.0, Some((200.2, 10_000.0)), f64::INFINITY, 10_000.0), "no usable model size");
+    assert!(region_beats_surface(200.0, Some((200.2, 10_000.0)), f64::NAN, 10_000.0), "no usable model size");
+    assert!(!region_beats_surface(200.0, Some((199.0, 314.0)), f64::INFINITY, 314.0), "a nearer body still hides it");
+}

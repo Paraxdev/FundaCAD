@@ -99,23 +99,23 @@ fn snapping_prefers_endpoints_then_alignment_then_the_grid() {
     e.click(p(0.0, 0.0), 10.0);
     e.click(p(25.0, 15.0), 10.0);
     let cands = snap::candidates(&e.solved.entities);
-    let s = snap::snap(p(24.6, 15.3), &cands, 10.0, true);
+    let s = snap::snap(p(24.6, 15.3), &cands, &snap::curves(&e.solved.entities), 10.0, true);
     assert_eq!((s.kind, s.p), (snap::Kind::Endpoint, p(25.0, 15.0)));
-    let s = snap::snap(p(12.4, 7.6), &cands, 10.0, true);
+    let s = snap::snap(p(12.4, 7.6), &cands, &snap::curves(&e.solved.entities), 10.0, true);
     assert_eq!(s.kind, snap::Kind::Midpoint);
-    let s = snap::snap(p(24.8, 40.3), &cands, 10.0, true);
+    let s = snap::snap(p(24.8, 40.3), &cands, &snap::curves(&e.solved.entities), 10.0, true);
     assert_eq!((s.kind, s.p), (snap::Kind::Align, p(25.0, 40.0)));
-    let s = snap::snap(p(51.0, 61.0), &cands, 10.0, true);
+    let s = snap::snap(p(51.0, 61.0), &cands, &snap::curves(&e.solved.entities), 10.0, true);
     assert_eq!((s.kind, s.p), (snap::Kind::Grid, p(50.0, 60.0)));
 }
 
 #[test]
 fn the_grid_takes_each_axis_only_near_its_line_as_fc1() {
-    let s = snap::snap(p(52.3, 60.4), &[], 10.0, true);
+    let s = snap::snap(p(52.3, 60.4), &[], &[], 10.0, true);
     assert_eq!((s.kind, s.p), (snap::Kind::Grid, p(52.3, 60.0)), "x is 2.3 mm, 23 px, off its line");
-    let s = snap::snap(p(52.3, 57.6), &[], 10.0, true);
+    let s = snap::snap(p(52.3, 57.6), &[], &[], 10.0, true);
     assert_eq!((s.kind, s.p), (snap::Kind::Free, p(52.3, 57.6)), "between lines the cursor is followed");
-    let s = snap::snap(p(52.3, 57.6), &[], 10.0, false);
+    let s = snap::snap(p(52.3, 57.6), &[], &[], 10.0, false);
     assert_eq!(s.kind, snap::Kind::Free);
 }
 

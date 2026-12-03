@@ -12,14 +12,25 @@ pub enum Kind {
     Endpoint,
     Midpoint,
     Center,
+    Control,
+    Curve,
     Align,
 }
 
-/// What a snapped point lies on: point `at` of `entity`, or the middle of line `entity`.
+/// What a snapped point lies on: point `at` of `entity`, the middle of line `entity`, or anywhere on curve `entity`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ref {
     Point { entity: String, at: i64 },
     Mid { line: String },
+    Curve { entity: String },
+}
+
+/// A curve a pointOnCurve relation can hold a point to; an arc runs counterclockwise from `a0` to `a1`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Curve {
+    Line { entity: String, a: DVec2, b: DVec2 },
+    Circle { entity: String, c: DVec2, r: f64 },
+    Arc { entity: String, c: DVec2, r: f64, a0: f64, a1: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,11 +80,20 @@ pub fn candidates(entities: &[Entity]) -> Vec<Cand> {
                 add(*x, *y, Kind::Center, 90, None);
             }
             Entity::Circle { id, x, y, .. } => add(*x, *y, Kind::Center, 90, pt(id, 0)),
-            Entity::Arc { id, x1, y1, x2, y2, .. } => {
+            Entity::Arc { id, x1, y1, x2, y2, mx, my } => {
                 add(*x1, *y1, Kind::Endpoint, 100, pt(id, 0));
                 add(*x2, *y2, Kind::Endpoint, 100, pt(id, 1));
+                add(*mx, *my, Kind::Midpoint, 80, None);
                 if let Some((c, _)) = e.as_round() {
                     add(c.x, c.y, Kind::Center, 90, pt(id, 2));
+                }
+            }
+            Entity::Spline { points, .. } => points.iter().for_each(|q| add(q.x, q.y, Kind::Endpoint, 100, None)),
+            Entity::Bspline { poles, closed, .. } => {
+                for (k, q) in poles.iter().enumerate() {
+                    let end = !closed && (k == 0 || k + 1 == poles.len());
+                    let (kind, priority) = if end { (Kind::Endpoint, 100) } else { (Kind::Control, 60) };
+                    add(q.x, q.y, kind, priority, None);
                 }
             }
             Entity::Point { id, x, y } => add(*x, *y, Kind::Endpoint, 110, pt(id, 0)),
@@ -83,6 +103,83 @@ pub fn candidates(entities: &[Entity]) -> Vec<Cand> {
     out
 }
 
+pub fn curves(entities: &[Entity]) -> Vec<Curve> {
+    let mut out = Vec::new();
+    for e in entities {
+        let entity = e.id().to_string();
+        match e {
+            Entity::Line { x1, y1, x2, y2, .. } => {
+                out.push(Curve::Line { entity, a: DVec2::new(*x1, *y1), b: DVec2::new(*x2, *y2) })
+            }
+            Entity::Circle { x, y, radius, .. } => {
+                out.push(Curve::Circle { entity, c: DVec2::new(*x, *y), r: *radius })
+            }
+            Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
+                let Some((c, r)) = e.as_round() else { continue };
+                let ang = |x: f64, y: f64| (y - c.y).atan2(x - c.x);
+                let ccw = (mx - x1) * (y2 - my) - (my - y1) * (x2 - mx) > 0.0;
+                let (a0, a1) = if ccw { (ang(*x1, *y1), ang(*x2, *y2)) } else { (ang(*x2, *y2), ang(*x1, *y1)) };
+                out.push(Curve::Arc { entity, c: DVec2::new(c.x, c.y), r, a0, a1 });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The nearest point of `cv` to `q`, None past an arc's ends.
+pub fn nearest_on_curve(cv: &Curve, q: DVec2) -> Option<DVec2> {
+    let (c, r) = match cv {
+        Curve::Line { a, b, .. } => {
+            let d = *b - *a;
+            let l2 = d.length_squared();
+            return (l2 >= 1e-18).then(|| *a + d * ((q - *a).dot(d) / l2).clamp(0.0, 1.0));
+        }
+        Curve::Circle { c, r, .. } | Curve::Arc { c, r, .. } => (*c, *r),
+    };
+    let v = q - c;
+    let len = v.length();
+    if len < 1e-12 || r.is_nan() || r <= 0.0 {
+        return None;
+    }
+    if let Curve::Arc { a0, a1, .. } = cv {
+        let tau = std::f64::consts::TAU;
+        if (v.y.atan2(v.x) - a0).rem_euclid(tau) > (a1 - a0).rem_euclid(tau) {
+            return None;
+        }
+    }
+    Some(c + v / len * r)
+}
+
+fn curve_entity(cv: &Curve) -> &str {
+    match cv {
+        Curve::Line { entity, .. } | Curve::Circle { entity, .. } | Curve::Arc { entity, .. } => entity,
+    }
+}
+
+/// Under Select only the anchors a click grabs get a marker, every other tool places a point and marks the lattice too.
+pub fn shows_marker(select: bool, kind: Kind) -> bool {
+    match kind {
+        Kind::Free => false,
+        _ if !select => true,
+        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
+    }
+}
+
+/// The name beside a snapped anchor or a point on a curve.
+pub fn tag(kind: Kind) -> Option<String> {
+    use crate::i18n::{t, t_with, Arg};
+    let named = |k: &str| t_with("sketch.snap.kind", &[("kind", Arg::Text(k.into()))]);
+    match kind {
+        Kind::Endpoint => Some(named("endpoint")),
+        Kind::Midpoint => Some(named("midpoint")),
+        Kind::Center => Some(named("center")),
+        Kind::Control => Some(named("control")),
+        Kind::Curve => Some(t("sketch.snap.onCurve")),
+        Kind::Free | Kind::Grid | Kind::Align => None,
+    }
+}
+
 /// The drawn grid's step, FundaCAD 1 snaps to the lattice on screen.
 pub fn grid_step(px_per_mm: f64) -> f64 {
     super::grid::snap_step(1.0 / px_per_mm.max(1e-9))
@@ -90,7 +187,7 @@ pub fn grid_step(px_per_mm: f64) -> f64 {
 
 /// The best snap of `raw` within `PIXEL_TOL` pixels: a point by priority then distance, else alignment with points,
 /// else the grid. `skip` leaves out the point a drag holds.
-pub fn snap(raw: DVec2, cands: &[Cand], px_per_mm: f64, grid: bool) -> Snap {
+pub fn snap(raw: DVec2, cands: &[Cand], curves: &[Curve], px_per_mm: f64, grid: bool) -> Snap {
     let tol = PIXEL_TOL / px_per_mm.max(1e-9);
     let mut best: Option<(&Cand, f64)> = None;
     let (mut ax, mut ay): (Option<(DVec2, f64)>, Option<(DVec2, f64)>) = (None, None);
@@ -118,6 +215,28 @@ pub fn snap(raw: DVec2, cands: &[Cand], px_per_mm: f64, grid: bool) -> Snap {
         (grid && (on - v).abs() <= tol).then_some(on)
     };
     let (gx, gy) = (g(raw.x), g(raw.y));
+    // On a curve ranks below points and above alignment; a lattice point on the curve is preferred over the foot, so a
+    // line along the grid keeps the grid's coordinates.
+    let on = curves
+        .iter()
+        .filter_map(|cv| Some((cv, nearest_on_curve(cv, raw)?)))
+        .map(|(cv, f)| (cv, f, f.distance(raw)))
+        .filter(|(_, _, d)| *d <= tol)
+        .min_by(|a, b| a.2.total_cmp(&b.2));
+    if let Some((cv, mut p, _)) = on {
+        if gx.is_some() || gy.is_some() {
+            let lattice = DVec2::new(gx.unwrap_or(p.x), gy.unwrap_or(p.y));
+            if nearest_on_curve(cv, lattice).is_some_and(|b| b.distance(lattice) <= 1e-9 * step.max(1.0)) {
+                p = lattice;
+            }
+        }
+        return Snap {
+            p,
+            kind: Kind::Curve,
+            r: Some(Ref::Curve { entity: curve_entity(cv).to_string() }),
+            guides: Vec::new(),
+        };
+    }
     if ax.is_some() || ay.is_some() {
         let p = DVec2::new(ax.map_or(gx.unwrap_or(raw.x), |(p, _)| p.x), ay.map_or(gy.unwrap_or(raw.y), |(p, _)| p.y));
         return Snap {
@@ -141,6 +260,7 @@ pub fn point_relation(id: &str, p: i64, r: &Option<Ref>) -> Option<Value> {
             Some(json!({"type": "coincident", "e1": id, "p1": p, "e2": entity, "p2": at, "snap": true}))
         }
         Ref::Mid { line } => Some(json!({"type": "midpoint", "e": id, "p": p, "line": line})),
+        Ref::Curve { entity } => Some(json!({"type": "pointOnCurve", "e": id, "p": p, "curve": entity})),
     }
 }
 
