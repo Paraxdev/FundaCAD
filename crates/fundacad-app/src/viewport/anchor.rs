@@ -133,13 +133,18 @@ impl Ctx<'_> {
         (t > 0.0 && depth <= 2.0 * self.cam.distance && self.in_front(depth)).then_some(depth)
     }
 
-    /// FundaCAD 1's centreDepth: how far in front of the eye the model or the plane lies at the middle of the view.
-    pub fn centre_depth(&self) -> Option<f32> {
-        let ray = self.ray(self.size * 0.5);
+    /// FundaCAD 1's depthUnder: how far in front of the eye the model or the plane lies under `at`.
+    pub fn depth_under(&self, at: Vec2) -> Option<f32> {
+        let ray = self.ray(at);
         match (self.cast)(ray.0, ray.1) {
             Some(hit) => Some(self.cam.depth(hit)),
             None => self.plane_depth(ray),
         }
+    }
+
+    /// FundaCAD 1's centreDepth.
+    pub fn centre_depth(&self) -> Option<f32> {
+        self.depth_under(self.size * 0.5)
     }
 
     /// FundaCAD 1's orbitPivot past the preference: the model under the pixel, the nearest model around it, the

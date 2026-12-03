@@ -644,6 +644,7 @@ impl Viewport {
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
         clip::set_content(&self.scene, self.stress_aabb());
+        self.motion.new_content();
         if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
             if !self.fitted {
@@ -821,7 +822,17 @@ impl Viewport {
     fn tick(&mut self, reduce: bool) -> bool {
         let now = std::time::Instant::now();
         self.isolate_watch(reduce);
-        let mut moving = self.motion.step(&mut self.camera, now, reduce);
+        // The look casts through the viewport while the motion moves the camera, so both are lent out for the step.
+        let (mut motion, mut cam) = (std::mem::take(&mut self.motion), self.camera.clone());
+        let depth_under = |c: &Camera, at: Vec2| self.nav_ctx_at(c, |x| x.depth_under(at));
+        let look = motion::snap::Look {
+            size: self.view_size(),
+            depth_under: &depth_under,
+            budget: motion::snap::RAY_BUDGET,
+            now: &std::time::Instant::now,
+        };
+        let mut moving = motion.step_looking(&mut cam, now, reduce, Some(&look));
+        (self.motion, self.camera) = (motion, cam);
         if self.nav.is_none() && self.motion.rest_due() {
             let (depth, ball) = (self.centre_depth(), self.scene.bounds());
             self.unsettled = false;

@@ -21,9 +21,9 @@ fn a_channel_hands_out_its_whole_goal_whatever_the_slicing() {
     b.add(0.8);
     let (mut sa, mut sb) = (0.0, 0.0);
     for _ in 0..200 {
-        sa += a.step(0.125, 1.0 / 60.0);
-        sb += b.step(0.125, 1.0 / 120.0);
-        sb += b.step(0.125, 1.0 / 120.0);
+        sa += a.step(0.125, 1.0 / 60.0, 0.0);
+        sb += b.step(0.125, 1.0 / 120.0, 0.0);
+        sb += b.step(0.125, 1.0 / 120.0, 0.0);
     }
     assert!(a.settled() && b.settled());
     assert!((sa - 0.8).abs() < 1e-5 && (sb - 0.8).abs() < 1e-5);

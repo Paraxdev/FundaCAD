@@ -104,6 +104,11 @@ pub fn set_content(scene: &Scene, stress: Option<Box3>) {
     set_boxes(parts);
 }
 
+/// Each body's box, or the whole model's when there are none, as FundaCAD 1's zoomSnap bounds a landing by.
+pub fn parts() -> Vec<Box3> {
+    CONTENT.with_borrow(|c| if c.parts.is_empty() { c.whole.into_iter().collect() } else { c.parts.clone() })
+}
+
 pub fn set_boxes(parts: Vec<Box3>) {
     CONTENT.with_borrow_mut(|c| {
         c.whole = parts.iter().copied().reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)));

@@ -9,6 +9,7 @@ use glam::{Vec2, Vec3};
 use super::{Anchor, Ctx};
 use crate::viewport::camera::Camera;
 use crate::viewport::clip;
+use crate::viewport::motion::snap::{Look, RAY_BUDGET};
 use crate::viewport::motion::{zoom_log, Motion};
 
 pub type Box3 = (Vec3, Vec3);
@@ -48,20 +49,41 @@ pub struct Sim {
     pub plane: Option<(Vec3, Vec3)>,
     /// Rays cast into the scene so far.
     pub rays: Cell<usize>,
+    /// Whether the frames look over the view to land a zoom early, as the viewport's do.
+    pub looks: bool,
+    /// What each ray costs on the look's clock, which moves only by rays.
+    pub ray_cost: Duration,
+    clock: Cell<Instant>,
     now: Instant,
+}
+
+fn cast_boxes(boxes: &[Box3], rays: &Cell<usize>, o: Vec3, d: Vec3) -> Option<Vec3> {
+    rays.set(rays.get() + 1);
+    let t = boxes.iter().filter_map(|b| ray_box(o, d, *b)).reduce(f32::min)?;
+    Some(o + d * t)
 }
 
 impl Sim {
     pub fn new(boxes: Vec<Box3>, cam: Camera, size: Vec2) -> Self {
         clip::set_boxes(boxes.clone());
         clip::set_view_height(size.y);
-        Self { cam, motion: Motion::default(), boxes, size, plane: None, rays: Cell::new(0), now: Instant::now() }
+        let now = Instant::now();
+        Self {
+            cam,
+            motion: Motion::default(),
+            boxes,
+            size,
+            plane: None,
+            rays: Cell::new(0),
+            looks: true,
+            ray_cost: Duration::ZERO,
+            clock: Cell::new(now),
+            now,
+        }
     }
 
     pub fn cast(&self, o: Vec3, d: Vec3) -> Option<Vec3> {
-        self.rays.set(self.rays.get() + 1);
-        let t = self.boxes.iter().filter_map(|b| ray_box(o, d, *b)).reduce(f32::min)?;
-        Some(o + d * t)
+        cast_boxes(&self.boxes, &self.rays, o, d)
     }
 
     pub fn ctx<R>(&self, f: impl FnOnce(&Ctx) -> R) -> R {
@@ -107,7 +129,23 @@ impl Sim {
 
     pub fn frame(&mut self) -> bool {
         self.now += Duration::from_secs_f64(1.0 / 60.0);
-        self.motion.step(&mut self.cam, self.now, false)
+        if !self.looks {
+            return self.motion.step(&mut self.cam, self.now, false);
+        }
+        let (boxes, rays, plane, size) = (&self.boxes, &self.rays, self.plane, self.size);
+        let (clock, cost) = (&self.clock, self.ray_cost);
+        let aabb = boxes.iter().copied().reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)));
+        let depth_under = |cam: &Camera, at: Vec2| {
+            let cast = |o: Vec3, d: Vec3| {
+                clock.set(clock.get() + cost);
+                cast_boxes(boxes, rays, o, d)
+            };
+            let ctx = Ctx { cam, size, ortho: cam.ortho_now(), cast: &cast, plane, aabb };
+            ctx.depth_under(at)
+        };
+        let now = || clock.get();
+        let look = Look { size, depth_under: &depth_under, budget: RAY_BUDGET, now: &now };
+        self.motion.step_looking(&mut self.cam, self.now, false, Some(&look))
     }
 
     /// Frames until the view rests, then Viewport::tick's rest reseat.
