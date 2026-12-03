@@ -25,6 +25,7 @@ pub mod fps;
 mod fps_tests;
 mod gesture;
 mod gizmo;
+mod gizmo_revolve;
 pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
@@ -55,6 +56,7 @@ pub mod refimages;
 mod renderer;
 mod resolve;
 pub mod scene;
+mod screw;
 mod select;
 mod session;
 mod shadow;
@@ -250,6 +252,7 @@ pub struct Viewport {
     blend_ask: Option<blend::Ask>,
     /// The Fillet / Chamfer tool's own size handle.
     blend_handle: blend_handle::Handle,
+    revolve: gizmo_revolve::Handles,
     carry: placing::Carry,
     carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
@@ -339,6 +342,7 @@ impl Viewport {
             blend_hot: false,
             blend_ask: None,
             blend_handle: Default::default(),
+            revolve: Default::default(),
             carry: Default::default(),
             carry_on: None,
             right: Default::default(),
@@ -826,7 +830,7 @@ impl Viewport {
             xray: self.display.xray,
             wireframe: self.display.wireframe,
             sketch_open: self.sketch.is_some(),
-            dragging: self.nav.is_some() || self.push.is_some() || self.gizmo_dragging(),
+            dragging: self.nav.is_some() || self.push.is_some() || self.gizmo_dragging() || self.revolve_held(),
             size: size(
                 DevicePixels((b.size.width.as_f32() * scale).round() as i32),
                 DevicePixels((b.size.height.as_f32() * scale).round() as i32),
@@ -1187,6 +1191,7 @@ impl Render for Viewport {
                         && !this.light_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, w, cx)
+                        && !this.revolve_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
                         && !this.area_knob_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
@@ -1215,6 +1220,7 @@ impl Render for Viewport {
                         || this.light_release()
                         || this.ref_release()
                         || this.carry_release(w, cx)
+                        || this.revolve_release(cx)
                     {
                         return;
                     }
@@ -1269,6 +1275,7 @@ impl Render for Viewport {
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
+                    this.revolve_release(cx);
                     this.gizmo_release(cx);
                     this.sketch_box_end();
                     this.area_end(cx);
@@ -1282,6 +1289,7 @@ impl Render for Viewport {
                     || this.light_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
+                    || this.revolve_move(e.position, e.modifiers.shift, cx)
                 {
                     return;
                 }
@@ -1303,6 +1311,7 @@ impl Render for Viewport {
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
+            .when_some(self.revolve_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
@@ -1337,6 +1346,7 @@ impl Render for Viewport {
                                 this.paint_edges(bounds, window);
                             }
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
+                            this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
                             this.paint_stress_rims(bounds, window);
