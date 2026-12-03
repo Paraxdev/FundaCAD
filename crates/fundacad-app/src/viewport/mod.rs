@@ -70,6 +70,9 @@ mod resolve;
 mod round_face;
 pub mod scene;
 #[cfg(test)]
+#[path = "scene_aabb_tests.rs"]
+mod scene_aabb_tests;
+#[cfg(test)]
 #[path = "scene_closed_tests.rs"]
 mod scene_closed_tests;
 #[cfg(test)]

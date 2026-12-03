@@ -28,6 +28,8 @@ pub struct SceneBody {
     pub source: Arc<Body>,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// The box around every vertex as built, so the scene box folds one box per body instead of every vertex.
+    extent: Option<(Vec3, Vec3)>,
     /// The padded box around every vertex, the cheap cull before the tree.
     pub(super) reach: Option<(Vec3, Vec3)>,
     /// Built on the first pick that reaches the body, so an import does not wait for trees it may never use.
@@ -61,11 +63,12 @@ impl SceneBody {
                 indices.push(index);
             }
         }
-        let reach = span(vertices.iter().map(Vertex::position)).map(|(lo, hi)| {
+        let extent = span(vertices.iter().map(Vertex::position));
+        let reach = extent.map(|(lo, hi)| {
             let pad = (hi - lo).max_element().max(lo.abs().max(hi.abs()).max_element()) * 1e-5 + 1e-12;
             (lo - Vec3::splat(pad), hi + Vec3::splat(pad))
         });
-        Self { source, vertices, indices, reach, tree: OnceLock::new() }
+        Self { source, vertices, indices, extent, reach, tree: OnceLock::new() }
     }
 
     pub(super) fn tree(&self) -> &super::bvh::Bvh {
@@ -157,7 +160,7 @@ impl Scene {
 
     /// The box around every vertex, min and max corners.
     pub fn aabb(&self) -> Option<(Vec3, Vec3)> {
-        span(self.bodies.iter().flat_map(|b| b.vertices.iter().map(Vertex::position)))
+        self.bodies.iter().filter_map(|b| b.extent).reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
     }
 }
 
