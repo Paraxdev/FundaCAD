@@ -23,6 +23,9 @@ const FAR_FACTOR: f32 = 8.0;
 const ORTHO_DEPTH_FACTOR: f32 = 30.0;
 /// anchor.ts visibleNearDepth widens the frustum this much, so a part on the edge still counts.
 const SEEN_SLACK: f32 = 1.02;
+/// limits.ts closest approach: MIN_PERSP_DIST with no content, never under MIN_DISTANCE_FLOOR with it.
+const MIN_PERSP_DIST: f32 = 0.02;
+const MIN_DISTANCE_FLOOR: f32 = 2e-3;
 
 type Box3 = (Vec3, Vec3);
 
@@ -46,6 +49,24 @@ struct Key {
 thread_local! {
     static CONTENT: RefCell<Content> = RefCell::default();
     static LAST: RefCell<Option<(Key, (f32, f32))>> = const { RefCell::new(None) };
+    static VIEW_HEIGHT: std::cell::Cell<f32> = const { std::cell::Cell::new(1000.0) };
+}
+
+/// The view's height in logical pixels, which the closest approach is measured in.
+pub fn set_view_height(px: f32) {
+    if px.is_finite() && px > 0.0 {
+        VIEW_HEIGHT.set(px);
+    }
+}
+
+/// How close the eye may come to what it zooms toward or reseats on, FundaCAD 1's limits.minDistance: one pixel
+/// spans at least ten f32 steps of the content's coordinates, so a view closer in does not shake as they round.
+pub fn min_distance() -> f32 {
+    let Some((lo, hi)) = CONTENT.with_borrow(|c| c.whole) else { return MIN_PERSP_DIST };
+    let m = lo.abs().max(hi.abs()).max_element();
+    let m = if m.is_finite() { m } else { 0.0 };
+    let quantum = m * 2f32.powi(-24);
+    MIN_DISTANCE_FLOOR.max(10.0 * quantum * VIEW_HEIGHT.get() / (2.0 * super::camera::half_tan()))
 }
 
 /// The bodies the planes fit, FundaCAD 1's setContentBox with the model's box and each body's, and the stress

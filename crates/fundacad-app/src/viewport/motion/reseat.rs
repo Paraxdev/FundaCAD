@@ -5,7 +5,7 @@
 use glam::Vec3;
 
 use super::super::camera::Camera;
-use super::{Motion, MIN_DISTANCE};
+use super::Motion;
 
 #[cfg(test)]
 #[path = "reseat_tests.rs"]
@@ -46,7 +46,7 @@ impl Motion {
 /// moved the camera's. A distance clamped at its least takes the rest of the step.
 pub fn shift_seat(pose: &mut Camera, step: f32, grow: f32) {
     let fwd = (pose.target - pose.eye()).normalize_or_zero();
-    let distance = (pose.distance + grow).max(MIN_DISTANCE);
+    let distance = (pose.distance + grow).max(super::super::clip::min_distance());
     let step = if grow == 0.0 { step } else { step + (distance - pose.distance - grow) };
     pose.target += fwd * step;
     pose.distance = distance;
