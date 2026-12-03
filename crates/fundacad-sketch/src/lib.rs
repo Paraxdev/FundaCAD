@@ -19,6 +19,8 @@ mod bspline_edit_tests;
 #[cfg(test)]
 mod bspline_fit_tests;
 #[cfg(test)]
+mod bspline_insert_tests;
+#[cfg(test)]
 mod bspline_tests;
 #[cfg(test)]
 mod solver_tests;

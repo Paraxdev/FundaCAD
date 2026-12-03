@@ -2893,6 +2893,7 @@
   "sketch.speech.walkEnd": "近くのスナップの終わり、カーソル位置 {coords}",
   "sketch.spline.degree": "{short, select, yes {{degree} 次、制御点が {poles} 個必要} other {{degree} 次}}",
   "sketch.status.dofLeft": "{n, plural, other {残り自由度 #}}",
+  "sketch.step.addControlPoint": "制御点を追加",
   "sketch.step.align": "{kind, select, horizontal {{name} を水平に} other {{name} を垂直に}}",
   "sketch.step.construction": "{on, select, yes {{name} を補助線に} other {{name} を通常線に}}",
   "sketch.step.dimension": "{name} の寸法",

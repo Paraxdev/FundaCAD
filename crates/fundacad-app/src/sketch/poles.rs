@@ -85,6 +85,43 @@ pub fn control_points(pts: &[DVec2]) -> Option<(Vec<DVec2>, bool)> {
     Some((fit.poles.iter().map(|p| DVec2::new(p.x, p.y)).collect(), closed))
 }
 
+/// The parameter a click on the control polygon stands for, between the leg's poles' Greville abscissae, from the
+/// nearest leg within `tol`.
+pub fn polygon_param(curve: &Bspline, click: DVec2, tol: f64) -> Option<f64> {
+    let g = curve.greville();
+    let (a, b) = curve.range();
+    let n = curve.poles.len();
+    let pole = |i: usize| DVec2::new(curve.poles[i % n].x, curve.poles[i % n].y);
+    let legs = if curve.closed { n } else { n.saturating_sub(1) };
+    let mut best: Option<(f64, f64)> = None;
+    for i in 0..legs.min(g.len()) {
+        let (p, q) = (pole(i), pole(i + 1));
+        let d = seg_dist(click, p, q);
+        if d > tol || best.is_some_and(|(bd, _)| d >= bd) {
+            continue;
+        }
+        let leg = q - p;
+        let s = if leg.length_squared() > 0.0 {
+            ((click - p).dot(leg) / leg.length_squared()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (g0, mut g1) = (g[i], g[(i + 1) % n]);
+        if curve.closed && g1 <= g0 {
+            g1 += b - a;
+        }
+        let mut t = g0 + (g1 - g0) * s;
+        // A closed curve's first Greville abscissae fall before the range, the same point one period on.
+        if curve.closed && t >= b {
+            t -= b - a;
+        } else if curve.closed && t < a {
+            t += b - a;
+        }
+        best = Some((d, t));
+    }
+    best.map(|(_, t)| t)
+}
+
 impl Editor {
     fn bspline_poles(&self, id: &str) -> Option<(Vec<DVec2>, bool)> {
         match self.solved.entities.iter().find(|e| e.id() == id)? {
@@ -212,6 +249,62 @@ impl Editor {
         self.resolve(false);
         Some(t("sketch.menu.deleteControlPoint"))
     }
+
+    /// Adds a pole where `p` lands on a control point spline, or on a selected one's control polygon, without moving
+    /// the curve. Selected curves go first. The curve ends up selected with the new pole nearest `p` picked; poles
+    /// the insertion blended lose their constraints, copied ones keep them.
+    pub fn insert_pole_at(&mut self, p: DVec2, tol: f64) -> Option<String> {
+        let mut order: Vec<(String, bool)> = self
+            .solved
+            .entities
+            .iter()
+            .filter(|e| matches!(e, Entity::Bspline { .. }))
+            .map(|e| (e.id().to_string(), self.is_selected(e.id())))
+            .collect();
+        order.sort_by_key(|(_, sel)| !sel);
+        let (id, curve, next, from) = order.into_iter().find_map(|(id, sel)| {
+            let curve = Bspline::of(self.solved_entity_of(&id)?)?;
+            if !curve.valid() {
+                return None;
+            }
+            let on_curve = || {
+                let x = curve.nearest_param(v(p.x, p.y));
+                let c = curve.point(x);
+                (DVec2::new(c.x, c.y).distance(p) <= tol).then_some(x)
+            };
+            let x = sel.then(|| polygon_param(&curve, p, tol)).flatten().or_else(on_curve)?;
+            let (next, from) = curve.insert_knot(x)?;
+            Some((id, curve, next, from))
+        })?;
+        let slot = self.entities.iter_mut().find(|e| e.get("id").and_then(Value::as_str) == Some(&id))?;
+        let old = slot.get("poles").and_then(Value::as_array).filter(|ps| ps.len() == curve.poles.len())?.clone();
+        let poles: Vec<Value> = next
+            .poles
+            .iter()
+            .zip(&from)
+            .map(|(q, f)| f.map_or_else(|| json!({"x": q.x, "y": q.y}), |j| old[j].clone()))
+            .collect();
+        let o = slot.as_object_mut()?;
+        o.insert("poles".into(), Value::Array(poles));
+        o.insert("knots".into(), json!(next.knots));
+        if next.degree != curve.degree {
+            o.insert("degree".into(), json!(next.degree));
+        }
+        let to: Vec<Option<usize>> = (0..curve.poles.len()).map(|j| from.iter().position(|f| *f == Some(j))).collect();
+        remap_pole_refs(&mut self.constraints, &id, curve.poles.len(), next.poles.len(), |j| {
+            to.get(j).copied().flatten()
+        });
+        let k = (0..next.poles.len())
+            .min_by(|&a, &b| {
+                let d = |i: usize| DVec2::new(next.poles[i].x, next.poles[i].y).distance(p);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap_or(0);
+        self.selected = vec![id.clone()];
+        self.pole = Some((id, k));
+        self.resolve(false);
+        Some(t("sketch.step.addControlPoint"))
+    }
 }
 
 #[cfg(test)]
@@ -221,3 +314,7 @@ mod tests;
 #[cfg(test)]
 #[path = "poles_delete_tests.rs"]
 mod delete_tests;
+
+#[cfg(test)]
+#[path = "poles_insert_tests.rs"]
+mod insert_tests;

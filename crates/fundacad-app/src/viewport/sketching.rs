@@ -315,6 +315,7 @@ impl Viewport {
     pub(super) fn sketch_press(
         &mut self,
         position: Point<Pixels>,
+        click_count: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -389,6 +390,13 @@ impl Viewport {
         let e = self.sketch.as_mut().expect("checked above");
         let tol = crate::sketch::snap::PIXEL_TOL / ppm;
         if e.tool == Tool::Select {
+            if click_count >= 2 {
+                if let Some(label) = e.insert_pole_at(p, tol) {
+                    self.commit_sketch(label, cx);
+                    cx.notify();
+                    return true;
+                }
+            }
             e.pole = e.pole_at(p, tol);
             // A press on a shown control polygon keeps it shown, the first half of a double click that adds a pole.
             if e.drag_start(p, tol) || e.on_polygon(p, tol) {

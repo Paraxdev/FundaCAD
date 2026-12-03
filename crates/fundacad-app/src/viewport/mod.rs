@@ -1218,7 +1218,7 @@ impl Render for Viewport {
                         && !this.rim_press(e.position, cx)
                         && !this.light_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
-                        && !this.sketch_press(e.position, w, cx)
+                        && !this.sketch_press(e.position, e.click_count, w, cx)
                         && !this.revolve_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)

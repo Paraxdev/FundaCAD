@@ -2893,6 +2893,7 @@
   "sketch.speech.walkEnd": "Ende der nächsten Fangpunkte, Cursor bei {coords}",
   "sketch.spline.degree": "{short, select, yes {Grad {degree}, braucht {poles} Kontrollpunkte} other {Grad {degree}}}",
   "sketch.status.dofLeft": "{n, plural, one {# Freiheitsgrad übrig} other {# Freiheitsgrade übrig}}",
+  "sketch.step.addControlPoint": "Kontrollpunkt hinzufügen",
   "sketch.step.align": "{kind, select, horizontal {{name} horizontal} other {{name} vertikal}}",
   "sketch.step.construction": "{on, select, yes {{name} als Hilfslinie} other {{name} normal}}",
   "sketch.step.dimension": "{name} bemaßen",

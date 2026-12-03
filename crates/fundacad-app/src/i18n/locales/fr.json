@@ -2893,6 +2893,7 @@
   "sketch.speech.walkEnd": "Fin des accrochages proches, curseur en {coords}",
   "sketch.spline.degree": "{short, select, yes {Degré {degree}, nécessite {poles} points de contrôle} other {Degré {degree}}}",
   "sketch.status.dofLeft": "{n, plural, one {# degré de liberté restant} other {# degrés de liberté restants}}",
+  "sketch.step.addControlPoint": "Ajouter un point de contrôle",
   "sketch.step.align": "{kind, select, horizontal {{name} horizontal} other {{name} vertical}}",
   "sketch.step.construction": "{on, select, yes {{name} de construction} other {{name} normal}}",
   "sketch.step.dimension": "Coter {name}",

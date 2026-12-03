@@ -25,13 +25,16 @@ impl Bspline {
         }
     }
 
-    /// The requested degree lowered to fit the pole count, as kernel::bspline_knots does.
-    pub fn degree(&self) -> usize {
-        let want = match self.degree {
+    fn requested_degree(&self) -> usize {
+        match self.degree {
             Some(d) if d.is_finite() => d.round().max(1.0) as usize,
             _ => DEFAULT_DEGREE,
-        };
-        want.min(self.poles.len().saturating_sub(1)).max(1)
+        }
+    }
+
+    /// The requested degree lowered to fit the pole count, as kernel::bspline_knots does.
+    pub fn degree(&self) -> usize {
+        self.requested_degree().min(self.poles.len().saturating_sub(1)).max(1)
     }
 
     pub fn valid(&self) -> bool {
@@ -123,6 +126,58 @@ impl Bspline {
             return Some(next);
         }
         Some(Self { knots: None, ..next })
+    }
+
+    /// Boehm knot insertion: one more pole, the same curve, with the old pole each new one copies (None where it was
+    /// blended). None outside the range or within 1e-9 of the span of an existing knot.
+    pub fn insert_knot(&self, x: f64) -> Option<(Self, Vec<Option<usize>>)> {
+        if !self.valid() {
+            return None;
+        }
+        let u = self.knots();
+        let p = self.degree();
+        let (a, b) = (u[0], u[u.len() - 1]);
+        let tol = 1e-9 * (b - a).abs().max(1.0);
+        if !(x > a + tol && x < b - tol) || u.iter().any(|&k| (k - x).abs() <= tol) {
+            return None;
+        }
+        let k = u.windows(2).position(|w| w[0] <= x && x < w[1])?;
+        let lerp = |s: V, e: V, f: f64| v((1.0 - f) * s.x + f * e.x, (1.0 - f) * s.y + f * e.y);
+        let mut knots = u.clone();
+        knots.insert(k + 1, x);
+        // A degree the pole count lowered stays lowered, or the extra pole would raise it and the curve would move.
+        let degree = if p != self.requested_degree() { Some(p as f64) } else { self.degree };
+        let n = self.poles.len();
+        let (poles, from): (Vec<V>, Vec<Option<usize>>) = if !self.closed {
+            let (t, pl, _) = self.flat();
+            (0..=n)
+                .map(|i| {
+                    if i <= k {
+                        (pl[i], Some(i))
+                    } else if i > k + p {
+                        (pl[i - 1], Some(i - 1))
+                    } else {
+                        (lerp(pl[i - 1], pl[i], (x - t[i]) / (t[i + p] - t[i])), None)
+                    }
+                })
+                .unzip()
+        } else {
+            let period = u[n] - u[0];
+            let tau = |j: isize| {
+                let w = j.div_euclid(n as isize);
+                u[(j - w * n as isize) as usize] + w as f64 * period
+            };
+            let pole = |i: usize| self.poles[i % n];
+            let (mut q, mut from): (Vec<V>, Vec<Option<usize>>) =
+                (0..=n).map(|i| if i <= k { (pole(i), Some(i)) } else { (pole(i - 1), Some(i - 1)) }).unzip();
+            for i in k + 1..=k + p {
+                let (lo, hi) = (tau(i as isize - p as isize), tau(i as isize));
+                q[i % (n + 1)] = lerp(pole(i + n - 1), pole(i), (x - lo) / (hi - lo));
+                from[i % (n + 1)] = None;
+            }
+            (q, from)
+        };
+        Some((Self { poles, degree, closed: self.closed, knots: Some(knots) }, from))
     }
 
     /// At least `segs_per_span` samples per knot span and per polygon leg; a closed curve repeats its first point.
