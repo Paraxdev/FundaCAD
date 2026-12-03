@@ -135,6 +135,10 @@ pub struct Gizmo {
     entered: Option<crate::tools::Doc>,
     /// Counts each time `entered` is taken, so the shell shows MOVE and ANGLE again from 0.
     based: u64,
+    /// Each Press/Pull face selector's edge rings, read off the mesh before the preview moved it.
+    push_rings: Vec<(Value, Option<Vec<super::sweep_outline::Ring>>)>,
+    /// The swept outline this frame's depth tested pass drew, for the through pass.
+    outline: Option<outline::Drawn>,
 }
 
 struct Drag {
@@ -719,6 +723,8 @@ impl Viewport {
                     self.gizmo.key = key;
                     self.gizmo.lever_axis = None;
                     self.gizmo.follow_from = None;
+                    self.gizmo.push_rings.clear();
+                    self.push_rings_take(&f);
                 }
                 if kind == Kind::Datum {
                     self.gizmo.turns = datum::turn_axes(&f).unwrap_or([Vec3::X, Vec3::Y, Vec3::Z]);

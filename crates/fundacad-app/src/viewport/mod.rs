@@ -45,6 +45,7 @@ pub mod navigate;
 mod over_trace;
 pub mod paint;
 mod pick;
+mod pick_color;
 mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
@@ -1362,7 +1363,7 @@ impl Render for Viewport {
                             if this.display.shows(OverlayKind::Edges) {
                                 this.paint_edges(bounds, window);
                             }
-                            this.paint_outline_through(picked, Hsla::from(t_error), window);
+                            this.paint_outline_through(window);
                             this.paint_gizmo([picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_revolve(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_radial(bounds, [picked, hover, Hsla::from(t_error), bg], window);

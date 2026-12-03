@@ -57,6 +57,7 @@ impl Viewport {
         let Some(f) = self.doc().and_then(|d| tools::feature(d, &id)) else { return false };
         let Some(next) = ctrl_push(f, face) else { return false };
         if let Some(next) = next {
+            self.push_rings_take(&next);
             if let Err(e) = self.edit(move |d| tools::replace(d, &id, next.clone()), cx) {
                 self.message = Some(e);
             }
