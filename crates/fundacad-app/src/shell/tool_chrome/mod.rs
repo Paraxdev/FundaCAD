@@ -91,7 +91,10 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
     });
     let prompt = match (own, run.arm.as_ref(), v.gizmo_prompt()) {
         (Some(line), _, _) => Prompt::parse(&line),
-        (None, Some(arm), _) => Prompt::parse(&super::tool_card::prompt(arm)),
+        (None, Some(arm), _) => {
+            let line = f.and_then(|f| crate::tools::build::pick_prompt(f, arm));
+            Prompt::parse(&line.unwrap_or_else(|| super::tool_card::prompt(arm)))
+        }
         (None, None, Some(line)) => Prompt::parse(&line),
         (None, None, None) => Prompt::default().key("Enter").key("Esc"),
     };

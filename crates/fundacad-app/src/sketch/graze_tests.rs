@@ -1,6 +1,6 @@
 use glam::{DVec2, DVec3};
 
-use super::{click_on, plane_facing, too_edge_on, MIN_PLANE_FACING};
+use super::{click_on, edge_on, plane_facing, too_edge_on, MIN_PLANE_FACING};
 use crate::sketch::plane::Plane;
 
 const Z: DVec3 = DVec3::Z;
@@ -111,4 +111,15 @@ fn a_camera_just_inside_the_threshold_still_clicks() {
     let eye = target - view * 130.0;
     let at = click_on(&p, eye.as_vec3(), view.as_vec3(), view).unwrap();
     assert!((at - DVec2::new(-3.0, 5.0)).length() < 1e-2, "{at}");
+}
+
+#[test]
+fn a_slanted_plane_is_edge_on_just_under_the_facing_floor_from_either_side() {
+    let n = glam::Vec3::new(1., 2., 2.) / 3.;
+    let plane = Plane::on_face(glam::Vec3::new(4., -7., 2.5), n);
+    let perp = DVec3::new(2., 1., -2.) / 3.;
+    let view = |c: f64| n.as_dvec3() * c + perp * (1. - c * c).sqrt();
+    let got: Vec<bool> =
+        [0.1001, 0.0999, -0.0999, -0.1001, 0.73].iter().map(|&c| edge_on(&plane, view(c) * 140.)).collect();
+    assert_eq!(got, vec![false, true, true, false, false]);
 }

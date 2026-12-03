@@ -75,6 +75,11 @@ pub fn opener(key: &str, ch: Option<&str>, single_keys: bool) -> bool {
     key == "enter" || (single_keys && ch.is_some_and(|c| matches!(c.as_bytes(), [b'0'..=b'9' | b'-' | b'.' | b'@'])))
 }
 
+/// @ in an untouched size field turns it into the X and Y box, typing a character is no single key shortcut.
+pub fn box_opener(key: &str, ch: Option<&str>, single_keys: bool, in_flight: bool) -> bool {
+    opener(key, ch, single_keys) || (in_flight && ch == Some("@"))
+}
+
 fn number(text: &str, unit: f64, mark: char) -> Result<f64, Problem> {
     let shown = text.trim();
     if shown.is_empty() {

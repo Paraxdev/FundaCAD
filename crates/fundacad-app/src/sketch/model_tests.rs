@@ -98,7 +98,7 @@ fn snapping_prefers_endpoints_then_alignment_then_the_grid() {
     e.set_tool(Tool::Line);
     e.click(p(0.0, 0.0), 10.0);
     e.click(p(25.0, 15.0), 10.0);
-    let cands = snap::candidates(&e.solved.entities);
+    let cands = snap::candidates(&e.solved.entities, &e.plane);
     let s = snap::snap(p(24.6, 15.3), &cands, &snap::curves(&e.solved.entities), 10.0, true);
     assert_eq!((s.kind, s.p), (snap::Kind::Endpoint, p(25.0, 15.0)));
     let s = snap::snap(p(12.4, 7.6), &cands, &snap::curves(&e.solved.entities), 10.0, true);
@@ -209,6 +209,30 @@ fn a_dragged_point_moves_through_the_solver_and_writes_back() {
     let l = &e.entities[0];
     assert!((l["y2"].as_f64().unwrap() - l["y1"].as_f64().unwrap()).abs() < 1e-6, "horizontal holds: {l}");
     assert!((l["x2"].as_f64().unwrap() - 40.0).abs() < 1e-6, "{l}");
+}
+
+#[test]
+fn a_select_drag_lands_on_another_shape_s_endpoint_but_not_its_own_unless_ctrl_is_held() {
+    let mut e = editor();
+    e.entities = vec![
+        json!({"id": "l0", "type": "line", "x1": 3.0, "y1": -2.0, "x2": 18.0, "y2": 9.0}),
+        json!({"id": "l1", "type": "line", "x1": 30.0, "y1": 4.0, "x2": 41.0, "y2": 15.0}),
+    ];
+    e.resolve(false);
+    let start = |e: &Editor| {
+        let l = &e.entities[1];
+        p(l["x1"].as_f64().unwrap(), l["y1"].as_f64().unwrap())
+    };
+    assert!(e.drag_start(p(30.2, 4.1), 1.0));
+    e.drag_snapped(p(18.4, 9.3), 10.0, false);
+    assert!(start(&e).distance(p(18.0, 9.0)) < 1e-6, "{:?}", e.entities[1]);
+    assert_eq!(e.cursor.as_ref().map(|c| c.kind), Some(snap::Kind::Endpoint));
+    e.drag_snapped(p(18.4, 9.3), 10.0, true);
+    assert!(start(&e).distance(p(18.4, 9.3)) < 1e-6, "{:?}", e.entities[1]);
+    assert_eq!(e.cursor.as_ref().map(|c| c.kind), Some(snap::Kind::Free));
+    e.drag_snapped(p(40.7, 15.4), 10.0, false);
+    assert!(start(&e).distance(p(40.7, 15.4)) < 1e-6, "{:?}", e.entities[1]);
+    assert!(e.drag_end().is_some());
 }
 
 #[test]

@@ -4,7 +4,7 @@
 mod busy;
 mod export;
 mod import;
-mod logic;
+pub(super) mod logic;
 mod picker;
 
 #[cfg(test)]

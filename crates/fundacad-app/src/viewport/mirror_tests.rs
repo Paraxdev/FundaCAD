@@ -1,8 +1,8 @@
 use serde_json::{json, Value};
 
 use super::{
-    enter_on, enter_step, face_mark, face_of, plane_exists, plane_label, plane_name, plane_set, plane_value, preview,
-    prune_datums, ready, with_origin_planes, MirrorView, Step,
+    enter_on, enter_step, face_mark, face_of, hover_lit, plane_exists, plane_label, plane_name, plane_set, plane_value,
+    preview, prune_datums, ready, with_origin_planes, Lit, MirrorView, Step,
 };
 use crate::tools::run::Run;
 use crate::tools::{Doc, MIRROR_BODIES, PLANE_PICK};
@@ -218,4 +218,21 @@ fn a_face_mark_is_its_triangles_in_the_pick_line_colour() {
     assert!(face_mark(&[a, b], 0xff79c6)
         .iter()
         .all(|v| v.color == crate::viewport::datums::draw::linear(0xff79c6, 0.6)));
+}
+
+#[test]
+fn the_objects_list_or_a_keep_modifier_lights_the_whole_body() {
+    for (plane_nearer, flat) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(hover_lit(false, false, plane_nearer, flat), Lit::Body);
+        assert_eq!(hover_lit(false, true, plane_nearer, flat), Lit::Body);
+        assert_eq!(hover_lit(true, true, plane_nearer, flat), Lit::Body);
+    }
+}
+
+#[test]
+fn the_plane_list_lights_a_nearer_plane_then_a_flat_face_and_never_a_curved_one() {
+    assert_eq!(hover_lit(true, false, true, true), Lit::Plane);
+    assert_eq!(hover_lit(true, false, true, false), Lit::Plane);
+    assert_eq!(hover_lit(true, false, false, true), Lit::Face);
+    assert_eq!(hover_lit(true, false, false, false), Lit::Nothing);
 }

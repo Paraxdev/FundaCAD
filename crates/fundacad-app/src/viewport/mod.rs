@@ -19,6 +19,7 @@ mod display;
 mod drag;
 pub(crate) mod dwell;
 mod edges;
+mod face_sets;
 pub mod fps;
 #[cfg(test)]
 #[path = "fps_tests.rs"]
@@ -87,6 +88,7 @@ mod thickness;
 pub mod thumbnail;
 pub mod trace;
 mod undo;
+mod view_override;
 mod view_step;
 mod views;
 mod visible;
@@ -213,6 +215,7 @@ pub struct Viewport {
     bounds: Bounds<Pixels>,
     backend: Option<String>,
     session: Option<Session>,
+    cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
     push: Option<Push>,
     mask_revision: u64,
@@ -313,6 +316,7 @@ impl Viewport {
             bounds: Bounds::default(),
             backend: None,
             session: None,
+            cube_pick: None,
             hover: None,
             push: None,
             mask_revision: 0,
@@ -541,7 +545,6 @@ impl Viewport {
     }
 
     /// "Undo Fillet 2" for the undo or redo button's tooltip.
-    #[allow(dead_code, reason = "fc2/shell titles its undo and redo buttons with it")]
     pub fn step_text(&self, undo: bool) -> String {
         let label = self.session.as_ref().and_then(|s| self.undo.label(undo, &s.doc));
         crate::timeline::labels::menu_text(undo, label.as_deref())
@@ -622,6 +625,7 @@ impl Viewport {
             parts.insert(0, s);
         }
         parts.extend(self.ref_status());
+        parts.extend(self.cube_pick_status());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -797,6 +801,9 @@ impl Viewport {
     /// What the cursor lights over `hit`. Under the default filter that is what a plain click would take: the whole
     /// body, or the face once it drills, and nothing but the edge when the click would take an edge.
     fn lit_under(&self, hit: &Hit, pushable: bool) -> Option<(usize, u32, bool)> {
+        if let Some(lit) = self.mirror_lit_under(hit, pushable) {
+            return lit;
+        }
         let face = (hit.body, hit.face, pushable);
         if self.picking.filter != crate::selection::Filter::Auto || self.arm().is_some() || self.inspect_takes_click() {
             return Some(face);
@@ -1105,6 +1112,8 @@ impl Viewport {
                 return;
             }
             self.hover_at(event.position, cx);
+            let keep = select::mods(&event.modifiers);
+            self.mirror_hover(event.position, keep.shift || keep.ctrl, cx);
             self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
             self.hover_edge_at(event.position, cx);
             self.hover_area_at(event.position, cx);
@@ -1195,6 +1204,9 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
+                    if this.cube_pick_press(e.position, cx) {
+                        return;
+                    }
                     let down = plugin_view::Pointer::Down { shift: e.modifiers.shift, alt: e.modifiers.alt };
                     if this.hook_pointer(down, e.position, cx) {
                         return;

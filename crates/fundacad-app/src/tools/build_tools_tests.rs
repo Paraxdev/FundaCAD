@@ -209,21 +209,71 @@ fn loft_takes_one_profile_per_sketch_and_waits_for_two() {
     assert!(r.finish(&mut now, true).unwrap().is_some());
 }
 
+fn slant_path(id: &str) -> Value {
+    json!({"id": id, "type": "sketch", "plane": "XZ",
+        "entities": [{"type": "line", "id": "l1", "x1": 7.5, "y1": -3, "x2": 19, "y2": 22.5}]})
+}
+
 #[test]
-fn sweep_follows_an_open_sketch_and_waits_for_a_path() {
+fn sweep_takes_the_only_profile_and_path_or_refuses_without_them() {
+    let err = started(tool("sweep").unwrap(), &doc(json!({})), &sel(vec![])).err();
+    assert_eq!(err, Some(t("tool.sweep.needProfile")));
+    let only_path = doc(json!({"features": [slant_path("p1")]}));
+    let err = started(tool("sweep").unwrap(), &only_path, &sel(vec![])).err();
+    assert_eq!(err, Some(t("tool.sweep.needProfile")));
+    let one = doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false)]}));
+    let (_, s) = started(tool("sweep").unwrap(), &one, &sel(vec![])).unwrap();
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "path": "p1"}));
+    assert_eq!(s.arm(), None);
     let lone = doc(json!({"features": [rect_sketch("s1", "XY", false)]}));
-    let (mut r, mut now, s) = run_of(&lone, "sweep", vec![]);
-    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new"}));
-    r.pick(&mut now, json!({"sketch": "s1", "point": [13.0, 5.0, 0.0]}), None).unwrap();
-    assert_eq!(last(&now)["profile"], "s1");
-    assert_eq!(r.missing(&now), Some("Draw a path sketch first".into()));
+    let err = started(tool("sweep").unwrap(), &lone, &sel(vec![])).err();
+    assert_eq!(err, Some(t("tool.sweep.needPath")));
+}
+
+#[test]
+fn sweep_asks_the_profile_in_the_view_then_the_path_when_several_could_be_it() {
     let d =
-        doc(json!({"features": [path_sketch("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
+        doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "YZ", false)]}));
+    let (mut r, mut now, s) = run_of(&d, "sweep", vec![]);
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new"}));
+    assert_eq!(r.arm, Some(PROFILE));
+    assert_eq!(pick_prompt(&s.feature, &PROFILE), Some(t("tool.sweep.pickProfile")));
+    r.pick(&mut now, json!({"sketch": "s2", "point": [0.0, 15.5, 7.25]}), None).unwrap();
+    assert_eq!(last(&now), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": null}));
+    assert_eq!(r.arm, Some(PATH));
+    assert_eq!(pick_prompt(&last(&now), &PATH), Some(t("tool.sweep.pickPath")));
+    let fid = r.feature.clone();
+    let own = Pick::Sketch { feature: "s2".into() };
+    assert_eq!(fits(&now, &fid, "path", &own), Err(t("tool.sweep.needPath")));
+    let other = Pick::Sketch { feature: "s1".into() };
+    assert_eq!(fits(&now, &fid, "path", &other), Ok(()));
+    r.pick(&mut now, crate::tools::entry(&other).unwrap(), None).unwrap();
+    assert_eq!(last(&now), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": "s1"}));
+    assert_eq!((r.arm, r.missing(&now)), (None, None));
+    assert_eq!(pick_prompt(&json!({"type": "loft"}), &PROFILE), None);
+}
+
+#[test]
+fn sweep_refuses_a_profile_with_no_other_sketch_and_keeps_a_picked_path() {
+    let pair = doc(json!({"features": [rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
+    let (mut r, mut now, _) = run_of(&pair, "sweep", vec![]);
+    let gone = doc(json!({"features": [rect_sketch("s1", "XY", false)]}));
+    let mut solo = gone.clone();
+    insert(&mut solo, json!({"id": "f2", "type": "sweep", "operation": "new"})).unwrap();
+    let mut alone = Run::new(gone, "sweep".into(), "Add sweep".into(), "f2".into(), vec![PROFILE, PATH]);
+    alone.set_arm(&mut solo, Some(PROFILE));
+    let err = alone.pick(&mut solo, json!({"sketch": "s1", "point": [13.0, 5.0, 0.0]}), None).unwrap_err();
+    assert_eq!(err, t("tool.sweep.needPath"));
+    assert_eq!(last(&solo), json!({"type": "sweep", "operation": "new"}));
+    r.pick(&mut now, json!({"sketch": "s1", "point": [13.0, 5.0, 0.0]}), None).unwrap();
+    assert_eq!(last(&now)["path"], "s2");
+    let d =
+        doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(vec![area("s2", [13.0, 0.0, 5.0])])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": "p1"}));
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2"}));
     let picks = vec![Pick::Sketch { feature: "s1".into() }, Pick::Sketch { feature: "s2".into() }];
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(picks)).unwrap();
-    assert_eq!(s.feature["path"], "s2");
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "path": "s2"}));
 }
 
 #[test]
