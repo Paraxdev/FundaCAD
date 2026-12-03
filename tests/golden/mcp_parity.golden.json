@@ -238,7 +238,7 @@
   {
    "args": {},
    "isError": false,
-   "text": "body1 \"Box\": 40.0 x 30.0 x 12.0 mm, vol 14400 mm3, 6 faces, 12 triangles\nbody2 \"Cylinder\": 20.0 x 20.0 x 30.0 mm, vol 9424.78 mm3, 3 faces, 276 triangles",
+   "text": "body1 \"Box\": 40.0 x 30.0 x 12.0 mm, vol 14400 mm3, 6 faces, 12 triangles\nbody2 \"Cylinder\": 20.0 x 20.0 x 30.0 mm, vol 9424.78 mm3, 3 faces, 500 triangles",
    "tool": "build"
   },
   {
