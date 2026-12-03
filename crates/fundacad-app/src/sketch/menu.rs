@@ -235,6 +235,10 @@ impl Editor {
                 let mut n = 0;
                 for e in curves {
                     e["closed"] = json!(closed);
+                    // The knot count depends on closure, so stored knots no longer fit, as in FundaCAD 1.
+                    if let Some(o) = e.as_object_mut() {
+                        o.remove("knots");
+                    }
                     n += 1;
                 }
                 if n == 0 {

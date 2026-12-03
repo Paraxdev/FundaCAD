@@ -2,6 +2,7 @@
 //! splines, control point curves and projected circles, arcs and polys. A point has no extent, so as in FundaCAD 1 a
 //! click never picks it, only a drag or a box does.
 
+use fundacad_sketch::bspline::Bspline;
 use fundacad_sketch::{Curve, Entity};
 use glam::DVec2;
 
@@ -17,9 +18,7 @@ fn d2(x: f64, y: f64) -> DVec2 {
 pub fn pick_path(e: &Entity) -> Option<Vec<DVec2>> {
     match e {
         Entity::Spline { points, .. } => Some(points.iter().map(|p| d2(p.x, p.y)).collect()),
-        Entity::Bspline { poles, closed, .. } => {
-            Some(bspline(&poles.iter().map(|p| d2(p.x, p.y)).collect::<Vec<_>>(), *closed))
-        }
+        Entity::Bspline { .. } => Bspline::of(e).map(|b| bspline(&b)),
         Entity::Projected { curve, .. } => match curve {
             Curve::Circle { x, y, r } => {
                 let c = d2(*x, *y);
@@ -39,37 +38,9 @@ pub fn pick_path(e: &Entity) -> Option<Vec<DVec2>> {
     }
 }
 
-/// A cubic (or lower for few poles) uniform B-spline, clamped when open and wrapped when closed.
-pub fn bspline(poles: &[DVec2], closed: bool) -> Vec<DVec2> {
-    let n = poles.len();
-    if n < 3 {
-        return poles.to_vec();
-    }
-    let p = 3.min(n - 1);
-    let ctrl: Vec<DVec2> = if closed { poles.iter().chain(&poles[..p]).copied().collect() } else { poles.to_vec() };
-    let m = ctrl.len();
-    let knots: Vec<f64> = if closed {
-        (0..=m + p).map(|i| i as f64).collect()
-    } else {
-        (0..=m + p).map(|i| i.saturating_sub(p).min(m - p) as f64).collect()
-    };
-    let (lo, hi) = (knots[p], knots[m]);
-    (0..=SEGS)
-        .map(|s| {
-            let t = lo + (hi - lo) * s as f64 / SEGS as f64;
-            let k = (p..m).rfind(|&i| knots[i] <= t).unwrap_or(p).min(m - 1);
-            let mut d: Vec<DVec2> = (0..=p).map(|j| ctrl[k - p + j]).collect();
-            for r in 1..=p {
-                for j in (r..=p).rev() {
-                    let i = k - p + j;
-                    let den = knots[i + p + 1 - r] - knots[i];
-                    let a = if den.abs() < 1e-12 { 0.0 } else { (t - knots[i]) / den };
-                    d[j] = d[j - 1] * (1.0 - a) + d[j] * a;
-                }
-            }
-            d[p]
-        })
-        .collect()
+/// The drawn curve of a control point spline, with its own degree and knots.
+pub fn bspline(b: &Bspline) -> Vec<DVec2> {
+    b.polyline(16).into_iter().map(|p| d2(p.x, p.y)).collect()
 }
 
 impl super::Editor {

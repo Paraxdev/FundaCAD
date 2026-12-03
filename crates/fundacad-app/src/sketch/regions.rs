@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
+use fundacad_sketch::bspline::Bspline;
 use fundacad_sketch::geom::{coinc_key, rect_corners};
 use fundacad_sketch::Entity;
 use glam::DVec2;
@@ -60,8 +61,8 @@ fn pts(ps: &[fundacad_sketch::geom::V]) -> Vec<DVec2> {
 
 /// A closed control point spline as an outline, which the engine fills like any closed shape.
 fn curve_loop(e: &Entity) -> Option<Vec<DVec2>> {
-    let Entity::Bspline { poles, closed: true, .. } = e else { return None };
-    let mut o = super::curves::bspline(&pts(poles), true);
+    let b = Bspline::of(e).filter(|b| b.closed)?;
+    let mut o = super::curves::bspline(&b);
     if o.len() > 1 && o[0].distance(o[o.len() - 1]) < 1e-9 {
         o.pop();
     }
@@ -72,7 +73,7 @@ fn curve_loop(e: &Entity) -> Option<Vec<DVec2>> {
 fn curve_path(e: &Entity) -> Option<Vec<DVec2>> {
     match e {
         Entity::Spline { points, .. } => Some(super::draw::spline_polyline(&pts(points))),
-        Entity::Bspline { poles, closed: false, .. } => Some(super::curves::bspline(&pts(poles), false)),
+        Entity::Bspline { closed: false, .. } => Bspline::of(e).map(|b| super::curves::bspline(&b)),
         _ => None,
     }
 }
