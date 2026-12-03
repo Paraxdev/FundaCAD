@@ -296,8 +296,7 @@ fn point_on_line_and_on_perpendicular_bisector() {
         };
         let r = ok(SolveInput { points, lines: vec![l], constraints: vec![k("k0", c)], ..Default::default() });
         let q = p(&r, "q");
-        let res =
-            if bisector { dist(q, (0.5, 1.0)) - dist(q, (9.0, 4.2)) } else { perp(q, (0.5, 1.0), (9.0, 4.2)) };
+        let res = if bisector { dist(q, (0.5, 1.0)) - dist(q, (9.0, 4.2)) } else { perp(q, (0.5, 1.0), (9.0, 4.2)) };
         assert!(res.abs() < EPS, "bisector {bisector}: {res}");
         assert_eq!(r.dof, 1);
     }

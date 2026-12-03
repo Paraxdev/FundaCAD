@@ -19,14 +19,14 @@ mod solver_tests;
 mod solver_variant_tests;
 
 #[cfg(test)]
-mod test_fixtures;
-#[cfg(test)]
-mod compile_tests;
+mod compile_curve_tests;
 #[cfg(test)]
 mod compile_guard_tests;
 #[cfg(test)]
 mod compile_rule_tests;
 #[cfg(test)]
-mod compile_curve_tests;
+mod compile_tests;
 #[cfg(test)]
 mod freedom_tests;
+#[cfg(test)]
+mod test_fixtures;
