@@ -5,20 +5,27 @@
 mod tests;
 
 use std::rc::Rc;
+use std::sync::Arc;
+
+use fundacad_tracer::PageMaterial;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
+use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::{edit, head, hint, row, slider, slider_frac, slider_value, Shell, DISABLED};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, S_4, S_6};
+use crate::theme::{
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, S_4, S_6, S_7,
+};
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Field, Finish};
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
+use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 
 #[derive(Default)]
@@ -130,6 +137,18 @@ fn ball(color: u32, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded(px(R_PILL)).bg(rgb(color))
 }
 
+fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> Div {
+    let frame = div().size(px(side)).flex_none().flex().items_center().justify_center();
+    match shown {
+        Shown::Image(i) | Shown::Held(i) => frame
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .squircle()
+            .overflow_hidden()
+            .child(img(i).size_full().rounded(px(FLOAT_CHIP_RADIUS)).object_fit(ObjectFit::Cover)),
+        Shown::Dot => frame.child(ball(color, dot)),
+    }
+}
+
 impl Shell {
     pub(super) fn material_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let v = self.viewport.read(cx);
@@ -141,6 +160,18 @@ impl Shell {
         let picked = picked(cx)
             .filter(|id| library.iter().any(|m| material::id_of(m) == Some(id.as_str())))
             .or_else(|| worn.clone());
+        let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
+        let looks: Vec<(String, String, PageMaterial)> = library
+            .iter()
+            .filter_map(|m| {
+                let f = material::finish_of(m)?;
+                let page = page_material(Some(&f));
+                Some((material::id_of(m)?.to_string(), appearance_key(&page), page))
+            })
+            .collect();
+        let picked_first = looks.iter().filter(|l| picked.as_deref() == Some(l.0.as_str()));
+        let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
+        previews::want(picked_first.chain(others).map(|l| (l.1.clone(), l.2.clone())).collect(), cx);
 
         let search = div()
             .flex()
@@ -157,9 +188,11 @@ impl Shell {
             .child(icon("search", S_4, t.text_mute))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
 
+        let key_of = |id: &str| looks.iter().find(|l| l.0 == id).map(|l| l.1.as_str()).unwrap_or_default();
         let tiles = library.iter().filter_map(|m| {
             let id = material::id_of(m)?.to_string();
             let f = material::finish_of(m)?;
+            let shown = previews::shown(scope, &id, key_of(&id), cx);
             let name = material::name_of(m).to_string();
             let words = finish_words(&f);
             let on = picked.as_deref() == Some(id.as_str());
@@ -179,7 +212,7 @@ impl Shell {
                     .border_color(if on { t.accent } else { t.line })
                     .bg(if on { t.accent_tint_2 } else { t.panel_2 })
                     .cursor_pointer()
-                    .child(ball(f.base_color, S_6))
+                    .child(preview(shown, f.base_color, S_7, S_6))
                     .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(words))
                     .child(text(t, FS_MICRO).w_full().text_center().truncate().child(name))
                     .when(is_worn, |d| d.child(icon("check", S_2 + S_1, t.accent_hot)))
@@ -204,7 +237,9 @@ impl Shell {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
             Some((m, material::finish_of(m)?))
         }) {
-            out.push(self.material_fields(t, m, &f, bloom_on).into_any_element());
+            let id = material::id_of(m).unwrap_or_default();
+            let shown = previews::shown(scope, id, key_of(id), cx);
+            out.push(self.material_fields(t, m, &f, shown, bloom_on).into_any_element());
         }
 
         let n = bodies.len();
@@ -272,13 +307,13 @@ impl Shell {
             .into_any_element()
     }
 
-    fn material_fields(&self, t: &Theme, m: &Value, f: &Finish, bloom_on: bool) -> Div {
+    fn material_fields(&self, t: &Theme, m: &Value, f: &Finish, shown: Shown<Arc<RenderImage>>, bloom_on: bool) -> Div {
         let id = material::id_of(m).unwrap_or_default().to_string();
         let colour = div()
             .flex()
             .items_center()
             .gap(px(S_2))
-            .child(ball(f.base_color, S_4))
+            .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
             .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
         let field_row = |field: Field, label: &str, slider_id: &'static str| {
             let vp = self.viewport.clone();

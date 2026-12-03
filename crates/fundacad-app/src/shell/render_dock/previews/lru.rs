@@ -22,12 +22,18 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
         Self { cap: cap.max(1), map: HashMap::new(), order: VecDeque::new() }
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
+    }
+
+    pub fn contains(&self, key: &K) -> bool {
+        self.map.contains_key(key)
     }
 
     pub fn get(&mut self, key: &K) -> Option<&V> {

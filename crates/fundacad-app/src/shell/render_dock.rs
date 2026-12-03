@@ -2,7 +2,7 @@
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
 mod materials;
-mod previews;
+pub(super) mod previews;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
