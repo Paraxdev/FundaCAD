@@ -149,7 +149,7 @@ fn pruning_one_folder_leaves_another_alone() {
 
 #[test]
 fn the_folder_override_wins_unless_empty() {
-    let local = PathBuf::from("C:/Users/someone/AppData/Local");
+    let local = PathBuf::from("C:/Users/user/AppData/Local");
     let over = PathBuf::from("D:/scratch/previews-run-3");
     assert_eq!(dir_from(Some(over.clone().into_os_string()), Some(local.clone())), Some(over));
     let real = local.join(crate::diag::logfile::APP_DIR).join("previews");
