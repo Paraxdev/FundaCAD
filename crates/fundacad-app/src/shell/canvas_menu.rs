@@ -290,6 +290,16 @@ impl Shell {
         let shell = cx.weak_entity();
         rows.push(act(&shell, i18n::t("ctx.hideBody"), hide(Category::Bodies, body)));
         rows.push(act(&shell, i18n::t("ctx.isolateBody"), Act::ShowOnly(Category::Bodies, vec![body.clone()])));
+        rows.push(MenuRow::Separator);
+        let target = pick.clone();
+        rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.face.delete"), move |_, cx| {
+            let target = target.clone();
+            v.update(cx, |v, cx| {
+                if v.edit(move |d| crate::tools::delete_face(d, &target).map(drop), cx).is_ok() {
+                    v.clear_selection(cx);
+                }
+            })
+        })));
         rows
     }
 
