@@ -120,7 +120,15 @@ pub fn prefs() -> PrefsGuard {
 /// What the overlay's question cannot hold: the export form and the busy dialog with its Cancel.
 enum Modal {
     Export(Box<export::ExportDialog>),
-    Busy { label: String, client: Arc<Client>, cancelling: bool, stop: Stop, token: u64 },
+    /// `stage` is what the rebuild after an import is doing and its percent, as FundaCAD 1's busyLine.
+    Busy {
+        label: String,
+        stage: Option<(String, u8)>,
+        client: Arc<Client>,
+        cancelling: bool,
+        stop: Stop,
+        token: u64,
+    },
 }
 
 pub struct Transfer {
@@ -172,8 +180,16 @@ impl Shell {
                 let (body, ok) = self.export_view(d, t, cx);
                 (tr!("export.title").into(), body, vec![cancel("export-cancel", cx), ok])
             }
-            Modal::Busy { label, cancelling, .. } => {
-                let body = note(t, tr!(if *cancelling { "files.busy.cancelling" } else { "files.busy.working" }));
+            Modal::Busy { label, stage, cancelling, .. } => {
+                let body = match stage {
+                    Some((what, pct)) if !*cancelling => div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(note(t, format!("{what} {pct}%")))
+                        .child(busy_bar(t, *pct)),
+                    _ => note(t, tr!(if *cancelling { "files.busy.cancelling" } else { "files.busy.working" })),
+                };
                 (label.clone().into(), body.into_any_element(), vec![cancel("busy-cancel", cx)])
             }
         };
@@ -208,9 +224,19 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> (u64, Stop) {
         let (token, stop) = (self.transfer.tokens.next(), Stop::default());
-        let busy = Modal::Busy { label: label.into(), client, cancelling: false, stop: stop.clone(), token };
+        let busy =
+            Modal::Busy { label: label.into(), stage: None, client, cancelling: false, stop: stop.clone(), token };
         self.open_modal(busy, window, cx);
         (token, stop)
+    }
+
+    fn busy_stage(&mut self, token: u64, now: Option<(String, u8)>, cx: &mut Context<Self>) {
+        if let Some(Modal::Busy { token: open, stage, .. }) = &mut self.transfer.modal {
+            if *open == token && *stage != now {
+                *stage = now;
+                cx.notify();
+            }
+        }
     }
 
     fn end_busy(&mut self, token: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -237,4 +263,10 @@ impl Shell {
         }
         link
     }
+}
+
+/// FundaCAD 1's .busy-bar: a 3px pill on the line colour, filled with the accent up to `pct`.
+fn busy_bar(t: &Theme, pct: u8) -> Div {
+    let fill = div().h_full().rounded_full().bg(t.accent).w(relative(f32::from(pct.min(100)) / 100.0));
+    div().w_full().h(px(3.0)).rounded_full().overflow_hidden().bg(t.line).child(fill)
 }

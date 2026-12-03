@@ -79,7 +79,7 @@ impl Viewport {
             return Some((Target::SketchCurve { sketch, entity }, None, None));
         }
         let silhouette = self.sketch_project.filter == project::Filter::Silhouette;
-        let (face, edge) = self.picks_at(position);
+        let (face, edge) = self.picks_at(position, super::select::EdgeReach::Tool);
         if let Some((bi, ei, Pick::Edge { body, mid, .. })) = edge {
             let t = if silhouette { Target::Silhouette { body } } else { Target::Edge { body, point: mid } };
             return Some((t, Some((bi, ei)), None));

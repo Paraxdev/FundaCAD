@@ -102,6 +102,27 @@ fn world_param(project: impl Fn(Vec3) -> Option<Vec2>, wa: Vec3, wb: Vec3, a: Ve
     (lo + hi) * 0.5
 }
 
+/// The box around every point of a body's edges, None for none.
+pub fn span_of(lines: &[Vec<Vec3>]) -> Option<(Vec3, Vec3)> {
+    super::scene::span(lines.iter().flatten().copied())
+}
+
+/// Whether anything in the box can land within `reach` pixels of `cursor`. A box with a corner behind the camera
+/// always can, since only a box wholly in front projects inside the hull of its corners.
+pub fn box_near(lo: Vec3, hi: Vec3, project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> bool {
+    let (mut a, mut b) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for k in 0..8 {
+        let corner = Vec3::new(
+            if k & 1 == 0 { lo.x } else { hi.x },
+            if k & 2 == 0 { lo.y } else { hi.y },
+            if k & 4 == 0 { lo.z } else { hi.z },
+        );
+        let Some(p) = project(corner) else { return true };
+        (a, b) = (a.min(p), b.max(p));
+    }
+    cursor.clamp(a, b).distance(cursor) <= reach + 0.5
+}
+
 pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Vec<Near> {
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -118,4 +139,69 @@ pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, curso
         out.extend(best);
     }
     out
+}
+
+/// FundaCAD 1's EDGE_GRAB_PX: how far from an edge on screen it is still a candidate, and all an edge tool asks.
+pub const GRAB_PX: f32 = 13.0;
+/// Over a face an edge is preferred only this close, less on a face too small on screen (FC1 edgeBand.ts).
+pub const NEAR_PX: f32 = 3.0;
+const BAND_FRACTION: f32 = 0.2;
+const BAND_MIN_PX: f32 = 0.75;
+const SHORT_MAX_PX: f32 = 15.0;
+const SHORT_BOOST_PX: f32 = 6.0;
+const SMOOTH_BAND_PX: f32 = 1.0;
+/// Of the model's box diagonal, the depth an edge may lie behind the surface on its sight line and still be seen;
+/// it absorbs tessellation error, a 100 x 100 x 2 plate gets 0.28 mm against 2 mm of material.
+const DEPTH_FRACTION: f32 = 0.002;
+/// Body tests the sight rays of one pick may spend, FC1's SIGHT_TEST_BUDGET.
+pub const SIGHT_BUDGET: usize = 24_000;
+
+pub fn band_px(face_extent_px: Option<f32>) -> f32 {
+    match face_extent_px.filter(|e| e.is_finite()) {
+        Some(e) => (e * BAND_FRACTION).clamp(BAND_MIN_PX, NEAR_PX),
+        None => NEAR_PX,
+    }
+}
+
+/// Added to the band of an edge foreshortened under SHORT_MAX_PX on screen, up to SHORT_BOOST_PX at zero length.
+pub fn short_boost_px(edge_len_px: Option<f32>) -> f32 {
+    match edge_len_px.filter(|l| l.is_finite() && *l < SHORT_MAX_PX) {
+        Some(l) => (1.0 - l.max(0.0) / SHORT_MAX_PX) * SHORT_BOOST_PX,
+        None => 0.0,
+    }
+}
+
+/// How close the cursor must be for this edge to be preferred over the face under it.
+pub fn band_for(face_band: f32, short_boost: f32, smooth: bool) -> f32 {
+    if smooth {
+        face_band.min(SMOOTH_BAND_PX)
+    } else {
+        face_band + short_boost
+    }
+}
+
+/// Whether an edge `edge_dist` along its sight line lies behind the first surface hit there, `diagonal` the model's.
+pub fn occluded(edge_dist: f32, face_dist: Option<f32>, diagonal: f32) -> bool {
+    let Some(face) = face_dist else { return false };
+    let s = if diagonal.is_finite() && diagonal > 0.0 { diagonal } else { 0.0 };
+    edge_dist.is_finite() && edge_dist > face + (s * DEPTH_FRACTION).max(1e-6)
+}
+
+/// `budget` indices spread across `0..total`, not a prefix: tessellator order is spatially coherent, so a prefix
+/// measures a couple of rows of a big face as a sliver.
+pub fn sample_indices(total: usize, budget: usize) -> Vec<usize> {
+    if total <= budget {
+        return (0..total).collect();
+    }
+    (0..budget).map(|k| k * total / budget).collect()
+}
+
+/// The (min, max) of a screen box's width and height, None when no point landed.
+pub fn screen_extent(points: impl IntoIterator<Item = Vec2>) -> Option<(f32, f32)> {
+    let (mut lo, mut hi) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for p in points.into_iter().filter(|p| p.is_finite()) {
+        (lo, hi) = (lo.min(p), hi.max(p));
+    }
+    let size = (lo.x <= hi.x).then(|| hi - lo)?;
+    Some((size.min_element(), size.max_element()))
 }

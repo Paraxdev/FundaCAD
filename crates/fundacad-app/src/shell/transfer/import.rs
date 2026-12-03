@@ -19,6 +19,7 @@ use super::logic::{append_features, insert_error_text, link_path, refreshable, s
 use super::{picker, prefs, Shell, Stop};
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
+use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
 
 type Baked = (String, LinkStat, Map<String, Value>);
 
@@ -44,6 +45,8 @@ fn read_and_bake(client: &Client, path: &str, blob_dir: &Path, stop: &Stop) -> R
     let _ = std::fs::remove_file(&temp);
     baked.map(|b| (text, stat, b))
 }
+
+const BUILD_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Shell {
     pub(super) fn start_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -95,7 +98,7 @@ impl Shell {
         };
         let (token, stop) = self.set_busy(label, link.client.clone(), window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let (mut added, mut failed) = (0, Vec::new());
+            let (mut added, mut failed, mut revision) = (0, Vec::new(), None);
             for path in paths {
                 if stop.is_set() {
                     break;
@@ -114,8 +117,37 @@ impl Shell {
                     }
                 };
                 match this.update(cx, |s, cx| s.add_imported(&reply, format, &path, cx)) {
-                    Ok(Ok(_)) => added += 1,
+                    Ok(Ok(r)) => {
+                        added += 1;
+                        revision = r.or(revision);
+                    }
                     Ok(Err(e)) => failed.push(tr!("import.failed", name = base_name(&path), error = e)),
+                    Err(_) => return,
+                }
+            }
+            let stopped = stop.is_set();
+            // FundaCAD 1 kept an import busy until the rebuild holding it landed, or the view sat empty meanwhile.
+            let wait = revision.filter(|_| !stopped).and_then(|revision| {
+                this.update(cx, |s, cx| BuildWait { opened: s.viewport.read(cx).build_seen().opened, revision }).ok()
+            });
+            while let Some(wait) = wait.filter(|_| !stop.is_set()) {
+                let state = this.update(cx, |s, cx| {
+                    let v = s.viewport.read(cx);
+                    let state = wait.state(v.build_seen());
+                    let stage = match &state {
+                        Waited::Building(report) => Some(build_progress(report, &v.step_names())),
+                        _ => None,
+                    };
+                    s.busy_stage(token, stage, cx);
+                    state
+                });
+                match state {
+                    Ok(Waited::Building(_)) => cx.background_executor().timer(BUILD_POLL).await,
+                    Ok(Waited::Failed(message)) => {
+                        failed.push(message);
+                        break;
+                    }
+                    Ok(Waited::Built | Waited::Gone) => break,
                     Err(_) => return,
                 }
             }
@@ -124,7 +156,7 @@ impl Shell {
                 if added > 0 {
                     overlay::toast(cx, Toast::info(tr!("import.doneFiles", n = added)));
                 }
-                if stop.is_set() {
+                if stopped {
                     overlay::toast(cx, Toast::info(tr!("import.stopped")));
                 }
                 for f in failed {
@@ -141,7 +173,7 @@ impl Shell {
         format: &str,
         path: &str,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<u64>, String> {
         let features = {
             let doc = self.viewport.read(cx).doc().ok_or_else(|| tr!("field.problem.noDocument"))?;
             import_features(reply, format, path, &feature_ids(doc))
@@ -149,7 +181,7 @@ impl Shell {
         if features.is_empty() {
             return Err(tr!("import.noGeometry"));
         }
-        self.viewport.update(cx, |v, cx| v.edit(move |d| append_features(d, &features), cx)).map(|_| ())
+        self.viewport.update(cx, |v, cx| v.edit(move |d| append_features(d, &features), cx))
     }
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {

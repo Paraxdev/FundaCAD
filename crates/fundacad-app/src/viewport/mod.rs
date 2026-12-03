@@ -8,6 +8,10 @@ mod blend_handle;
 pub mod blend_tool;
 mod bloom;
 mod blur;
+pub mod build_wait;
+#[cfg(test)]
+#[path = "build_wait_tests.rs"]
+mod build_wait_tests;
 mod camera;
 mod carry_on;
 mod choice;
@@ -32,6 +36,7 @@ mod gizmo_revolve;
 pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
+mod bvh;
 mod ground;
 mod highlight;
 pub mod inertia;
@@ -69,6 +74,8 @@ mod scene_closed_tests;
 #[cfg(test)]
 #[path = "scene_index_tests.rs"]
 mod scene_index_tests;
+#[path = "scene_set_tests.rs"]
+mod scene_set_tests;
 mod screw;
 mod select;
 mod session;
@@ -243,6 +250,7 @@ pub struct Viewport {
     /// What the last undo, redo or panel edit said, kept past the rebuild it starts.
     said: Option<String>,
     rebuild_ms: Option<f64>,
+    build_seen: build_wait::BuildSeen,
     pub fps: fps::FpsMeter,
     /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
     /// blink too, and only a frame showing something new counts, as FundaCAD 1 renders on demand.
@@ -270,7 +278,6 @@ pub struct Viewport {
     gizmo: gizmo::Gizmo,
     inspect: inspecting::Inspecting,
     blend: Option<blend::Blend>,
-    blend_hover: Option<(usize, usize)>,
     /// The cursor is over the edge drag's handle, which lights it.
     blend_hot: bool,
     blend_ask: Option<blend::Ask>,
@@ -344,6 +351,7 @@ impl Viewport {
             message: None,
             said: None,
             rebuild_ms: None,
+            build_seen: Default::default(),
             fps: fps::FpsMeter::default(),
             fps_drew: None,
             light: None,
@@ -366,7 +374,6 @@ impl Viewport {
             gizmo: Default::default(),
             inspect: Default::default(),
             blend: None,
-            blend_hover: None,
             blend_hot: false,
             blend_ask: None,
             blend_handle: Default::default(),
@@ -413,6 +420,7 @@ impl Viewport {
         };
         self.changes += 1;
         self.opened += 1;
+        self.build_seen = build_wait::BuildSeen { opened: self.opened, ..Default::default() };
         self.issues.clear();
         self.undo = UndoStack::default();
         self.push = None;
@@ -486,6 +494,20 @@ impl Viewport {
     /// A sketch or a tool is at work, which a version brought back would end without asking.
     pub fn busy(&self) -> bool {
         self.tool.is_some() || self.sketching()
+    }
+
+    pub fn build_seen(&self) -> &build_wait::BuildSeen {
+        &self.build_seen
+    }
+
+    /// The names the busy line gives the features by index, as History lists them.
+    pub fn step_names(&self) -> Vec<String> {
+        let features = self.doc().and_then(|d| d.get("features")).and_then(|f| f.as_array());
+        let name = |f: &serde_json::Value| {
+            let field = |k: &str| f.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty());
+            field("name").or_else(|| field("type")).unwrap_or_default().to_owned()
+        };
+        features.map(|list| list.iter().map(name).collect()).unwrap_or_default()
     }
 
     /// The engine link of the open document, with `path` its file, for requests that run beside the view.
@@ -687,10 +709,12 @@ impl Viewport {
         for event in events {
             match event {
                 Event::Mesh(mesh) => {
+                    self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.issues = issues::of_result(&mesh.result);
                     latest = Some(mesh);
                 }
                 Event::Failed { message, feature_id, revision } => {
+                    self.build_seen.failed = Some((revision, message.clone()));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
                     log::warn!("{message}");
@@ -706,7 +730,10 @@ impl Viewport {
                     self.message = Some(tr!("viewport.engineRestarted", cause = cause))
                 }
                 Event::WorkerStartFailed(e) => self.message = Some(tr!("viewport.engineFailed", error = e.to_string())),
-                Event::Progress { .. } => {}
+                Event::Progress { revision, phase, feature, meshed, mesh_total } => {
+                    let report = build_wait::BuildReport { phase, feature, meshed, mesh_total };
+                    self.build_seen.report = Some((revision, report));
+                }
             }
         }
         if let Some(mesh) = latest {

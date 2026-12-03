@@ -29,6 +29,32 @@ pub fn pick_where(
     allow: impl Fn(usize) -> bool,
     keep: impl Fn(Vec3) -> bool,
 ) -> Option<Hit> {
+    let inv = dir.recip();
+    let mut best: Option<(f32, Hit)> = None;
+    for (bi, body) in scene.bodies.iter().enumerate().filter(|(i, _)| allow(*i)) {
+        let limit = best.as_ref().map_or(f32::INFINITY, |(d, _)| *d);
+        let Some((lo, hi)) = body.reach else { continue };
+        if super::bvh::slab(origin, dir, inv, lo, hi).is_none_or(|entry| entry > limit) {
+            continue;
+        }
+        let Some(h) = body.tree().nearest(&body.vertices, &body.indices, origin, dir, limit, &keep) else { continue };
+        let i = h.tri as usize * 3;
+        let [a, b, c] = [i, i + 1, i + 2].map(|k| &body.vertices[body.indices[k] as usize]);
+        let normal = (a.normal() * (1.0 - h.u - h.v) + b.normal() * h.u + c.normal() * h.v).normalize_or_zero();
+        best = Some((h.t, Hit { body: bi, face: a.face, point: origin + dir * h.t, normal }));
+    }
+    best.map(|(_, hit)| hit)
+}
+
+/// The loop the tree replaced, kept as the reference the tree is checked against.
+#[cfg(test)]
+pub fn pick_where_brute(
+    scene: &Scene,
+    origin: Vec3,
+    dir: Vec3,
+    allow: impl Fn(usize) -> bool,
+    keep: impl Fn(Vec3) -> bool,
+) -> Option<Hit> {
     let mut best: Option<(f32, Hit)> = None;
     for (bi, body) in scene.bodies.iter().enumerate().filter(|(i, _)| allow(*i)) {
         for tri in body.indices.chunks_exact(3) {
@@ -46,12 +72,13 @@ pub fn pick_where(
     best.map(|(_, hit)| hit)
 }
 
-/// Möller and Trumbore: ray distance and barycentrics.
+/// Möller and Trumbore: ray distance and barycentrics. The guard is relative to the edges, since a sliver at a
+/// sphere pole has a det of f32 noise around 1e-7 of them and gave a hit far off the mesh.
 pub(super) fn intersect(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<(f32, f32, f32)> {
     let (e1, e2) = (b - a, c - a);
     let p = d.cross(e2);
     let det = e1.dot(p);
-    if det.abs() < 1e-12 {
+    if det.abs() <= (e1.length() * e2.length() * d.length() * 1e-6).max(1e-12) {
         return None;
     }
     let inv = 1.0 / det;
@@ -70,20 +97,5 @@ pub(super) fn intersect(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-    use crate::viewport::scene::tests::block;
-
-    #[test]
-    fn hits_the_near_face_of_a_block() {
-        let mut scene = Scene::default();
-        scene.set(&[Arc::new(block(Vec3::ZERO, Vec3::new(10.0, 10.0, 5.0), "ex1"))]);
-        let hit = pick(&scene, Vec3::new(3.0, 4.0, 50.0), -Vec3::Z).unwrap();
-        assert_eq!(hit.face, 5);
-        assert!((hit.point - Vec3::new(3.0, 4.0, 5.0)).length() < 1e-4);
-        assert_eq!(hit.normal, Vec3::Z);
-        assert!(pick(&scene, Vec3::new(30.0, 4.0, 50.0), -Vec3::Z).is_none());
-    }
-}
+#[path = "pick_tests.rs"]
+mod tests;
