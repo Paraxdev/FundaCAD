@@ -707,7 +707,7 @@ pub fn push_scale(model_diagonal: Option<f32>, world_per_px: f32) -> f32 {
 
 impl Viewport {
     /// The running tool's feature when it has handles, with its kind and where they sit.
-    fn gizmo_target(&mut self) -> Option<(Kind, Value, Vec3)> {
+    pub(super) fn gizmo_target(&mut self) -> Option<(Kind, Value, Vec3)> {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?.clone();
         let kind = arrow_kind(&f, self.round_push())?;
@@ -1029,7 +1029,7 @@ impl Viewport {
         }
         let Some(drag) = &self.gizmo.drag else {
             if e.pressed_button.is_none() {
-                let hover = self.gizmo_target().and_then(|(kind, f, at)| {
+                let hover = self.shown_gizmo().and_then(|(kind, f, at)| {
                     let shapes = self.gizmo_shapes(kind, &f, at)?;
                     self.gizmo_hit(kind, &shapes, at, e.position)
                 });

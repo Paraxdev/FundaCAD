@@ -1,3 +1,4 @@
+mod ambient;
 mod anchor;
 mod area;
 mod blend;
@@ -230,6 +231,8 @@ pub struct Viewport {
     mask_revision: u64,
     /// Counts every change to the open document, and `opened` every document opened, so watchers skip a redraw.
     changes: u64,
+    scene_revision: u64,
+    ambient: ambient::Ambient,
     opened: u64,
     background: [u8; 3],
     frosted: Vec<Frost>,
@@ -330,6 +333,8 @@ impl Viewport {
             push: None,
             mask_revision: 0,
             changes: 0,
+            scene_revision: 0,
+            ambient: Default::default(),
             opened: 0,
             background: [23, 26, 31],
             frosted: Vec::new(),
@@ -651,6 +656,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
+        self.scene_revision += 1;
         clip::set_content(&self.scene, self.stress_aabb());
         self.motion.new_content();
         if let Some((_, radius)) = self.scene.bounds() {
