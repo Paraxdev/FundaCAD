@@ -20,6 +20,9 @@ pub const MAX_AREA_OFF: f64 = 0.02;
 /// of that radius. Smooth rounds measured up to 0.006, rippled ones 0.03 to 1.
 pub const MAX_POKE: f64 = 0.015;
 const MESH_TOLERANCE: f64 = 0.01;
+/// The limits above were measured at mesh angle 0.18, kept apart from the viewport's: at its 0.1 BRepMesh meshed the
+/// G3 5 mm top round face of the gauge's loose face compound to no triangles at all.
+const MESH_PROFILE: crate::mesh::ViewportProfile = crate::mesh::ViewportProfile { size_scale: 1.0, angular: 0.18 };
 /// Within this many mm of a point where the faces turn tangent the round narrows to nothing, and its mesh normals
 /// bend there up to 30 times more than on the rest of a kernel round that is smooth.
 const APEX: f64 = 0.05;
@@ -150,7 +153,7 @@ fn bends(shape: &Shape, region: &[f64; 6], ends: &[DVec3], ball: Option<Ball>) -
         return Bends { worst: f64::INFINITY, flipped: 0, area_off: 0.0, slivers: 0, poke: f64::INFINITY };
     };
     let faces = kernel::subshapes(&copy, Kind::Face);
-    let view = crate::mesh::body_payload(&copy, "blend", "blend", MESH_TOLERANCE, crate::mesh::viewport_profile(1));
+    let view = crate::mesh::body_payload(&copy, "blend", "blend", MESH_TOLERANCE, MESH_PROFILE);
     let mesh = Mesh::of(&view);
     let curved: Vec<bool> = faces.iter().map(|f| !kernel::face_is_planar(f)).collect();
     let exact: Vec<f64> = faces.iter().map(|f| kernel::face_area_centre(f).map_or(0.0, |a| a[0])).collect();
