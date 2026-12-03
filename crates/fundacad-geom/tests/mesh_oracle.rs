@@ -1,4 +1,5 @@
-//! The viewport mesh against the Python engine's payload from tests/mesh_oracle/gen.py (legacy branch, OCCT 7.9.3).
+//! The viewport mesh against the frozen Python payloads in tests/mesh_oracle (legacy gen.py, OCCT 7.9.3), meshed
+//! at each fixture's recorded angle (0.18), not the shipping VIEWPORT_ANG_TOL, which mesh_profile.rs covers.
 //! The engine runs OCCT 7.8.1, so triangle counts are compared loosely and the topology exactly.
 
 use fundacad_geom::mesh;
@@ -46,7 +47,8 @@ fn viewport_mesh_matches_the_python_payload() {
         let want: Value =
             serde_json::from_str(&std::fs::read_to_string(dir().join(format!("{name}.json"))).unwrap()).unwrap();
         let shape = mesh_access::read_brep_str(&text).expect("fixture BREP reads");
-        let got = mesh::body_payload(&shape, name, name, f(&want["requested"]), mesh::viewport_profile(1));
+        let profile = mesh::ViewportProfile { size_scale: 1.0, angular: f(&want["angularTolerance"]) };
+        let got = mesh::body_payload(&shape, name, name, f(&want["requested"]), profile);
         let mut fail = |what: String| failures.push(format!("{name}: {what}"));
 
         let keys: Vec<&str> = got.fields.keys().skip(3).map(String::as_str).collect();
