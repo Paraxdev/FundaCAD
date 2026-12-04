@@ -36,6 +36,7 @@ fn main() {
         ("a_stream_for_a_replaced_document_shows_nothing", a_stream_for_a_replaced_document_shows_nothing),
         ("a_stopped_build_is_not_resent_until_an_edit", a_stopped_build_is_not_resent_until_an_edit),
         ("cancel_build_with_nothing_in_flight_sends_nothing", cancel_build_with_nothing_in_flight_sends_nothing),
+        ("an_edit_overtaking_a_young_build_cancels_it_once", an_edit_overtaking_a_young_build_cancels_it_once),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
@@ -552,6 +553,28 @@ fn cancel_build_with_nothing_in_flight_sends_nothing() {
     f.grow();
     assert_eq!(f.mesh().revision, 2, "an unstopped cancelled reply still resends");
     assert_eq!((cancels(&f).len(), f.sent().len()), (0, 3));
+}
+
+fn an_edit_overtaking_a_young_build_cancels_it_once() {
+    let f = fake("ok,slow,hold,hold");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    f.grow();
+    f.grow();
+    while f.sent().len() < 4 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(cancels(&f).len(), 1, "the build an edit overtook is cancelled");
+    assert_eq!(f.sent()[3], (4, None, true, true), "the newest goes whole in its place");
+    f.grow();
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!((cancels(&f).len(), f.sent().len()), (1, 4), "the replacement runs to the end");
+    f.client.hurry();
+    assert_eq!(f.mesh().revision, 5, "a hurry cancels even the replacement for the edit that ends a drag");
+    assert_eq!((cancels(&f).len(), f.sent()[4]), (2, (5, None, true, true)));
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
 fn only_importing_frames_of_a_request_become_stages() {

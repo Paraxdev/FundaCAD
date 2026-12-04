@@ -1206,6 +1206,13 @@ impl Viewport {
         cx.notify();
     }
 
+    /// A release ends any drag, so its last edit should not wait behind a stale rebuild.
+    fn hurry_build(&self) {
+        if let Some(s) = &self.session {
+            s.client.hurry();
+        }
+    }
+
     fn release(&mut self, cx: &mut Context<Self>) {
         self.area_end(cx);
         if let Some((at, mods)) = self.picking.pressed.take() {
@@ -1386,6 +1393,7 @@ impl Render for Viewport {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, w, cx| {
+                    this.hurry_build();
                     if this.hook_pointer(plugin_view::Pointer::Up, e.position, cx) {
                         return;
                     }
@@ -1452,6 +1460,7 @@ impl Render for Viewport {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    this.hurry_build();
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
