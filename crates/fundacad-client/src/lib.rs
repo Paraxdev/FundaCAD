@@ -191,6 +191,7 @@ impl Client {
             superseding: false,
             hurry: false,
             lone: false,
+            opening: false,
         };
         let driver = std::thread::Builder::new().name("engine-link".into()).spawn(move || d.run(rx));
         let driver = match driver {
@@ -373,6 +374,8 @@ struct Driver {
     hurry: bool,
     /// The first change not yet sent came while no rebuild ran.
     lone: bool,
+    /// No rebuild finished since a load, so the next one opens the document.
+    opening: bool,
 }
 
 impl Driver {
@@ -452,6 +455,9 @@ impl Driver {
                 self.loads += 1;
                 self.held = None;
                 self.revision += 1;
+                self.opening = true;
+                self.superseding = false;
+                self.build_time = None;
                 self.wanted();
                 let _ = reply.send(self.revision);
             }
@@ -628,11 +634,14 @@ impl Driver {
             // Refused before a byte was written: over the frame limit.
             if e.kind() == ErrorKind::InvalidInput {
                 self.dirty = false;
+                self.superseding = false;
                 let message = format!("the document is too large to send to the engine: {e}");
                 return self.emit(Event::Failed { revision: self.revision, message, feature_id: None });
             }
             // The reader reports the worker's end, which restarts it and sends this again.
             self.edit_at = Some(edit_at);
+            self.lone = false;
+            self.superseding = false;
             return;
         }
         self.held = Some(held);
@@ -683,6 +692,7 @@ impl Driver {
 
     /// Ends the current rebuild without a mesh and has the document sent again, at the revision it is at.
     fn retry(&mut self, whole: bool) {
+        self.hurry = false;
         if let Some(f) = self.flight.take() {
             self.edit_at = Some(self.edit_at.map_or(f.edit_at, |e| e.min(f.edit_at)));
         }
@@ -712,7 +722,12 @@ impl Driver {
                 let step = f.assembly.take_binary(&bytes, &self.cache);
                 f.decode += t0.elapsed();
                 match step {
-                    Ok(Step::More) if f.load == self.loads && f.assembly.bodies.len() > f.streamed => {
+                    Ok(Step::More)
+                        if f.load == self.loads
+                            && !f.superseded
+                            && !f.stopped
+                            && f.assembly.bodies.len() > f.streamed =>
+                    {
                         let bodies = f.assembly.bodies[f.streamed..].to_vec();
                         f.streamed = f.assembly.bodies.len();
                         let p = Event::Partial { revision: f.revision, bodies, total: f.assembly.manifest_len() };
@@ -793,9 +808,11 @@ impl Driver {
 
     fn finish(&mut self) {
         let Some(f) = self.flight.take() else { return };
+        self.hurry = false;
         if f.load != self.loads {
             return;
         }
+        let opened = std::mem::take(&mut self.opening);
         let a = f.assembly;
         if let (Some(ids), Some(doc)) = (a.result.get("bodyIds"), self.doc.as_mut()) {
             doc.insert("bodyIds".into(), ids.clone());
@@ -803,8 +820,8 @@ impl Driver {
         self.cache.replace(&a.bodies);
         self.crashed_on = None;
         let now = Instant::now();
-        // A whole send that replaces nothing opens a document, much longer than a drag's rebuild.
-        if !f.full || f.replaces {
+        // An open, or a whole resend after a crash or resync, takes much longer than a drag's rebuild.
+        if !opened && (!f.full || f.replaces) {
             let took = now - f.sent_at;
             self.build_time = Some(self.build_time.map_or(took, |b| (b * 3 + took) / 4));
         }
@@ -832,6 +849,7 @@ impl Driver {
         let (how, tail) = w.reap();
         let _ = writeln!(io::stderr(), "[client] worker ended: {how} ({why})");
         self.held = None;
+        self.superseding = false;
         for (_, r) in self.requests.drain() {
             let _ = r.send(Err(refused("the geometry kernel stopped while working on this")));
         }

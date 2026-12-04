@@ -37,6 +37,7 @@ fn main() {
         ("a_stopped_build_is_not_resent_until_an_edit", a_stopped_build_is_not_resent_until_an_edit),
         ("cancel_build_with_nothing_in_flight_sends_nothing", cancel_build_with_nothing_in_flight_sends_nothing),
         ("an_edit_overtaking_a_young_build_cancels_it_once", an_edit_overtaking_a_young_build_cancels_it_once),
+        ("a_load_forgets_how_long_builds_took", a_load_forgets_how_long_builds_took),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
@@ -574,6 +575,30 @@ fn an_edit_overtaking_a_young_build_cancels_it_once() {
     f.client.hurry();
     assert_eq!(f.mesh().revision, 5, "a hurry cancels even the replacement for the edit that ends a drag");
     assert_eq!((cancels(&f).len(), f.sent()[4]), (2, (5, None, true, true)));
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_load_forgets_how_long_builds_took() {
+    let f = fake("ok,slow,ok,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    f.client.load(doc("b")).unwrap();
+    assert_eq!(f.mesh().revision, 3);
+    f.grow();
+    f.grow();
+    while f.sent().len() < 4 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(cancels(&f).len(), 0, "no build time is known for the new document yet");
+    f.client.cancel_build();
+    match f.event() {
+        Event::Stopped { revision } => assert_eq!(revision, 4),
+        e => panic!("expected a stop, got {e:?}"),
+    }
+    assert_eq!(f.mesh().revision, 5);
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
