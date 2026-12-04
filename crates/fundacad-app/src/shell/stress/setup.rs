@@ -2,7 +2,6 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::model::{
     face_count_label, preset, Axis, Direction, LoadKind, Setup, SupportKind, CUSTOM, GRAVITY_COLOR, LOAD_COLOR,
@@ -108,7 +107,7 @@ impl StressPanel {
                     move |s, k| s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.kind = k),
                 )
                 .w(px(KIND_W))
-                .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx));
+                .tooltip(crate::ui::tooltip::text(hint));
             let head = div()
                 .flex()
                 .items_center()
@@ -212,7 +211,7 @@ impl StressPanel {
                     false,
                 )
                 .when(placing, |b| b.border_color(t.accent).bg(t.accent_wash))
-                .tooltip(|window, cx| Tooltip::new("Click the body to place a spot").build(window, cx))
+                .tooltip(crate::ui::tooltip::text("Click the body to place a spot"))
                 .on_click(cx.listener(move |this, _, _, cx| this.place(target, cx))),
             )
             .child(
@@ -310,7 +309,7 @@ impl StressPanel {
                     )
                     .flex_1()
                     .min_w_0()
-                    .tooltip(|window, cx| Tooltip::new("Direction").build(window, cx));
+                    .tooltip(crate::ui::tooltip::text("Direction"));
                 el = el.child(
                     labelled(t, "Force")
                         .child(self.field(t, Key::Force(id), Some("N"), NUM_W, window, cx))
@@ -355,7 +354,7 @@ impl StressPanel {
                 |s, a| s.gravity.direction = a,
             )
             .w(px(KIND_W))
-            .tooltip(|window, cx| Tooltip::new("Which way is down").build(window, cx));
+            .tooltip(crate::ui::tooltip::text("Which way is down"));
         div()
             .flex()
             .items_center()

@@ -12,7 +12,6 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::blend::{
     describe_profile, format_profile, fraction_from, profile_from, profile_on_track, scrub_fraction, section_points,
@@ -203,7 +202,7 @@ impl RenderOnce for Chip {
             .child(glyph(profile, CHIP_GLYPH_PX, Hsla::from(color), &t))
             .child(div().min_w(px(READOUT_W)).child(readout))
             .child(super::corner_caret(color))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                 cx.stop_propagation();
                 STATE.with_borrow_mut(|s| s.scrub = Some(Scrub::new(e.position.x.as_f32(), profile)));
@@ -314,7 +313,7 @@ impl RenderOnce for Panel {
             .child(Input::new(&input).appearance(false).bordered(false).focus_bordered(false).p_0())
             .map(|d| {
                 let why: SharedString = invalid.clone().unwrap_or_else(|| i18n::t("fillet.profile.valueTip")).into();
-                d.tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
+                d.tooltip(crate::ui::tooltip::text(why))
             });
         let head = div()
             .flex()
@@ -354,7 +353,7 @@ impl RenderOnce for Panel {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
                 .when(on, |d| d.bg(t.accent.mix(0.24, t.panel)))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .child(glyph(value, TILE_GLYPH_PX, Hsla::from(color), &t))
                 .child(label)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {

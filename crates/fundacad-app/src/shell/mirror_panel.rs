@@ -3,7 +3,6 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n::{self, tr};
@@ -75,7 +74,7 @@ impl Shell {
                     false => d.border_1().border_color(t.line_strong).text_color(t.text_dim),
                 })
                 .child(label)
-                .when_some(tip, |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                .when_some(tip, |d, tip| d.tooltip(crate::ui::tooltip::text(tip)));
             hover_bg(ElementId::Name(format!("{id}-bg").into()), el, rest, lit)
         };
         let actions = div()
@@ -144,7 +143,7 @@ impl Shell {
             .map(|d| match has {
                 true => d
                     .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.clearAllTip")).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(i18n::t("ui.pickList.clearAllTip")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.viewport.update(cx, |v, cx| v.mirror_clear(is_plane, cx));
                         cx.stop_propagation();
@@ -174,7 +173,7 @@ impl Shell {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .tooltip(|window, cx| Tooltip::new(i18n::t("ui.pickList.removeOne")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(i18n::t("ui.pickList.removeOne")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewport.update(cx, |v, cx| match is_plane {
                         true => v.mirror_unset(cx),

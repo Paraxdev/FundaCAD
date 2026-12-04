@@ -15,7 +15,6 @@ pub(super) mod widgets;
 use std::time::{Duration, Instant};
 
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::commands::{self, register, Group};
@@ -230,7 +229,7 @@ impl Shell {
             .text_size(px(FS_MICRO))
             .font_weight(W_SEMIBOLD)
             .cursor_pointer()
-            .tooltip(|window, cx| Tooltip::new("Grid and units").build(window, cx))
+            .tooltip(crate::ui::tooltip::text("Grid and units"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_ctl.toggle(Pop::Grid, Instant::now());
                 cx.notify();
@@ -424,7 +423,7 @@ impl Shell {
             let tip = crate::i18n::t("viewControls.display.realtimeMovingTip");
             rows.push(
                 toggle(t, "realtime-moving", crate::i18n::t("viewControls.display.realtimeMoving"), on, true)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(tip))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.display(cx, |d| d.trace.realtime_while_moving = !on)),
                     )
@@ -441,7 +440,7 @@ impl Shell {
                 };
                 let tip = m.label();
                 swatch(t, id, m.swatch(), m == d.matcap)
-                    .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                    .tooltip(crate::ui::tooltip::text(tip))
                     .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.matcap = m)))
             });
             rows.push(div().flex().gap(px(S_2)).px(px(S_2)).py(px(S_1)).children(balls).into_any_element());
@@ -520,10 +519,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) ->
         ))
     })
     .on(on);
-    div()
-        .id(SharedString::from(format!("vc-{glyph}")))
-        .child(el)
-        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+    div().id(SharedString::from(format!("vc-{glyph}"))).child(el).tooltip(crate::ui::tooltip::text(tip))
 }
 
 /// A column button greyed out with the reason in its tooltip, as FundaCAD 1 shows a blocked Path traced.
@@ -536,7 +532,7 @@ fn blocked_button(t: &Theme, glyph: &'static str, why: SharedString) -> Stateful
         .justify_center()
         .opacity(0.45)
         .child(icon(glyph, 18., t.text_dim))
-        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
+        .tooltip(crate::ui::tooltip::text(why))
 }
 
 fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) -> motion::Transition<Stateful<Div>> {

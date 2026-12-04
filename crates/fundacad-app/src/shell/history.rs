@@ -1,7 +1,6 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::history_menu::DragRow;
 use super::timeline::{self, FieldKind};
@@ -141,7 +140,7 @@ impl Shell {
                         d.bg(t.float_chip_bg).text_color(t.text_dim)
                     }
                 })
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.timeline.related_off = !this.timeline.related_off;
                     cx.notify();
@@ -152,7 +151,7 @@ impl Shell {
             pill("history-errors")
                 .bg(t.error_tint)
                 .text_color(t.error)
-                .tooltip(|window, cx| Tooltip::new(i18n::t("history.errors.tip")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(i18n::t("history.errors.tip")))
                 .on_click(cx.listener(|this, _, _, cx| this.next_failed(cx)))
                 .child(icon("warning", 11., t.error))
                 .child(failed.to_string())
@@ -234,7 +233,7 @@ impl Shell {
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_menu(&menu_key, ev.position, cx)),
                 )
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .when(renaming.is_none(), |d| {
                     d.on_drag(DragRow { id: id.to_owned(), glyph: f.glyph, name: name.clone() }, |row, _, _, cx| {
                         cx.new(|_| row.clone())

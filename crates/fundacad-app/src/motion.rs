@@ -15,6 +15,11 @@ pub fn pop_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E
     el.with_animation(id, eased(T_FAST), |el, p| el.opacity(p).top(px(-4. * (1. - p))))
 }
 
+/// A tooltip fading in over --t-fast once GPUI's 500 ms hover delay has run, as the OS tooltip of a `title` does.
+pub fn tip_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E) -> AnimationElement<E> {
+    el.with_animation(id, eased(T_FAST), |el, p| el.opacity(p))
+}
+
 /// `glass-in`: glass popovers and cards, a 4px slide from the left and a fade over --t-med.
 pub fn glass_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E) -> AnimationElement<E> {
     glass_in_after(id, Duration::ZERO, el)

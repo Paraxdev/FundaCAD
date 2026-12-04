@@ -76,9 +76,7 @@ fn wip_chip() -> Stateful<Div> {
         .id("wip-chip")
         .flex_none()
         .child(crate::ui::chip::Chip::badge(crate::i18n::t("shell.wip.label")).tone(crate::ui::chip::Tone::Error))
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t("shell.wip.tip")).build(window, cx)
-        })
+        .tooltip(crate::ui::tooltip::text(crate::i18n::t("shell.wip.tip")))
 }
 
 /// FundaCAD 1's context tab, "SKETCH" in the accent while a sketch is open and "SOLID" otherwise.

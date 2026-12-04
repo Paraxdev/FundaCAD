@@ -3,7 +3,6 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n::{self, tr};
@@ -95,7 +94,7 @@ impl Shell {
                 .cursor_pointer()
                 .text_color(t.text_mute)
                 .child(icon("close", 13., t.text_mute))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {

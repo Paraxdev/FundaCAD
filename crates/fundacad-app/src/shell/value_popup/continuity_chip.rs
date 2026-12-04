@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{json, Value};
 
 use crate::i18n::{self, tr};
@@ -223,7 +222,7 @@ impl RenderOnce for Chip {
             .child(level)
             .child(super::corner_caret(color))
             .when(flat, |d| d.opacity(0.5).cursor_default())
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(crate::ui::tooltip::text(tip))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 if flat {
@@ -282,7 +281,7 @@ impl RenderOnce for Panel {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
                 .when(on, |d| d.bg(t.accent.mix(0.24, t.panel)))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(tip))
                 .child(glyph(l, TILE_GLYPH_PX, Hsla::from(color)))
                 .child(l)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {

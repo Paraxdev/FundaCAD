@@ -23,7 +23,6 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 
 use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, R_SM, R_XS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
@@ -295,7 +294,7 @@ impl ValuePopup {
                 .map(|d| {
                     let tip = c.tip.clone().or_else(|| c.icon.map(|_| c.label.clone()));
                     match tip {
-                        Some(tip) => d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                        Some(tip) => d.tooltip(crate::ui::tooltip::text(tip)),
                         None => d,
                     }
                 });
@@ -320,7 +319,7 @@ impl ValuePopup {
         .w(px(BTN_W))
         .ml(px(GROUP_GAP))
         .justify_center()
-        .tooltip(|window, cx| Tooltip::new(crate::i18n::t("dim.confirm")).build(window, cx))
+        .tooltip(crate::ui::tooltip::text(crate::i18n::t("dim.confirm")))
         .child(icon("check", 15., t.ok))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
@@ -331,7 +330,7 @@ impl ValuePopup {
             hover_wash(ElementId::Name(format!("{}:cancel-wash", self.id).into()), cross, Wash::bg(t.error_tint))
                 .w(px(BTN_W))
                 .justify_center()
-                .tooltip(|window, cx| Tooltip::new(crate::i18n::t("common.cancel")).build(window, cx))
+                .tooltip(crate::ui::tooltip::text(crate::i18n::t("common.cancel")))
                 .child(icon("close", 15., t.error))
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     cx.stop_propagation();
