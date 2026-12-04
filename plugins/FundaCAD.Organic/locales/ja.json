@@ -3,6 +3,7 @@
   "check.number": "数値を入力してください",
   "check.radiusPositive": "半径は 0 より大きくしてください",
   "check.refused": "{label}: {why}",
+  "error.noNodes": "少なくとも 1 つのノードを追加してください",
   "error.prefix": "エラー: {message}",
   "feature.nodeBody": "ノードボディ",
   "field.axisCentre": "中心 {axis}",
@@ -40,6 +41,14 @@
   "panel.title": "ノードボディ",
   "panel.titleEdit": "ノードボディを編集",
   "panel.update": "更新",
+  "popup.move": "移動",
+  "popup.size": "拡大縮小",
+  "popup.turn": "角度",
+  "problem.drivenTurn": "このノードのパラメーター駆動の角度を評価できないため、回転できません",
+  "problem.needArrow": "距離を適用する方向の矢印をクリックしてください",
+  "problem.needCube": "拡大縮小する方向の立方体をクリックしてください",
+  "problem.needRing": "角度で回転する軸のリングをクリックしてください",
+  "problem.needScale": "立方体は拡大縮小します。倍率は「拡大縮小」に入力してください",
   "tool.nodeBody": "ノードボディ",
   "tool.prompt": "クリックでノードを配置 · Alt ドラッグで連結したノードを引き出し · Shift クリックで連結 · Del で削除 · Enter · Esc"
 }

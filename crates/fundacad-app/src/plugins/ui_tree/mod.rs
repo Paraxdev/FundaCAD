@@ -160,13 +160,15 @@ pub enum Kind {
         drag: bool,
         drag_label: Option<String>,
     },
-    /// `drag`: its items can be dragged onto the view, as a button's.
+    /// `drag`: its items can be dragged onto the view, as a button's. `remove`: each row has an X sending `remove`
+    /// with the item's id.
     List {
         items: Vec<Item>,
         selected: Option<String>,
         reorder: bool,
         grid: bool,
         drag: bool,
+        remove: bool,
     },
     Image {
         asset: String,
@@ -279,7 +281,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "target" => &["field", "pick", "min", "max", "empty", "hint"],
         "file" => &["field", "filter", "filterName"],
         "button" => &["style", "drag", "dragLabel"],
-        "list" | "grid" => &["items", "selected", "reorder", "drag"],
+        "list" | "grid" => &["items", "selected", "reorder", "drag", "remove"],
         "image" => &["asset"],
         "progress" => &["value"],
         "summary" => &["rows"],
@@ -563,6 +565,7 @@ impl Reader {
                     reorder: bool_of(o, "reorder", false, &at)?,
                     grid: ty == "grid",
                     drag: bool_of(o, "drag", false, &at)?,
+                    remove: bool_of(o, "remove", false, &at)?,
                 }
             }
             "image" => Kind::Image { asset: need_str(o, "asset", &at)? },

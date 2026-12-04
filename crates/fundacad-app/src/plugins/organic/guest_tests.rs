@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 
 use super::{form, session};
 use crate::plugins::logic::{Event, Logic, NoDocument, Outbox, Setup, UiEvent};
-use crate::plugins::view_hook::{value, ViewCamera};
+use crate::plugins::view_hook::{value, Tone, ViewCamera};
 
 fn package() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Organic")
@@ -35,7 +35,7 @@ fn organic_logic() -> &'static [u8] {
 
 fn load(grants: &[&str]) -> Result<Logic, String> {
     let setup = Setup {
-        id: super::ID.into(),
+        id: "FundaCAD.Organic".into(),
         grants: grants.iter().map(|g| g.to_string()).collect(),
         assets: None,
         settings: None,
@@ -205,6 +205,9 @@ fn the_plugin_places_links_and_moves_nodes_as_the_native_tool() {
     let mut want = f3.clone();
     form::link_nodes(&mut want, &n2, &n3);
     assert_eq!(f4, want, "Shift links the picked node to the one clicked");
+    let tree = l.render("nodes").unwrap();
+    assert!(tree.contains("\"chains\""), "{tree}");
+    crate::plugins::ui_tree::parse(&tree).expect("the host takes the list with no chain picked");
 
     let from = at(&f4, &n1);
     let to = [from[0] + 40., from[1] - 25.];
@@ -229,11 +232,16 @@ fn the_plugin_draws_the_nodes_and_chains_and_lights_the_picked_one() {
     let f0 = start();
     let f1 = click(&mut l, &s, [400., 300.], None, false, &f0);
     let f2 = click(&mut l, &s, [500., 300.], None, false, &f1);
+    let dots = |o: &crate::plugins::view_hook::Overlay| o.points.iter().filter(|p| p.radius == 6.).count();
     let o = send(&mut l, &s, "down", [10., 10.], None, (false, false), &f2).overlay.unwrap();
-    assert_eq!(o.points.len(), 2);
-    assert_eq!(o.lines.len(), 12 + 1, "the box's edges and one chain");
+    assert_eq!(dots(&o), 2);
+    let axes = o.lines.iter().filter(|l| matches!(l.tone, Tone::X | Tone::Y | Tone::Z)).count();
+    assert_eq!(o.lines.len() - axes, 12 + 1 + 3, "the box's edges, one chain and the picked node's three outlines");
+    assert_eq!(axes, 3 + 3, "the picked node's rings and arrows");
+    assert_eq!(o.points.iter().filter(|p| p.square).count(), 3, "and its cubes");
+    assert_eq!(o.labels.len(), 1, "its size by it");
     let o = send(&mut l, &s, "up", [10., 10.], None, (false, false), &f2);
-    assert_eq!(o.overlay.unwrap().points.len(), 3, "the release placed a third node");
+    assert_eq!(dots(&o.overlay.unwrap()), 3, "the release placed a third node");
 }
 
 #[test]
@@ -243,4 +251,159 @@ fn the_plugin_needs_document_read_for_the_view_and_write_to_edit() {
     let f0 = start();
     assert!(send(&mut l, &s, "down", [400., 300.], None, (false, false), &f0).claim);
     assert!(send(&mut l, &s, "up", [400., 300.], None, (false, false), &f0).tool_edit.is_none(), "tool.edit refused");
+}
+
+fn ray3(s: &Scene, at: [f32; 2]) -> (DVec3, DVec3) {
+    let (o, d) = s.ray(at);
+    (d3(o), d3(d))
+}
+
+/// A node placed and picked, its centre on screen and its world length per pixel.
+fn picked_node(l: &mut Logic, s: &Scene) -> (Map<String, Value>, String, DVec3) {
+    let f0 = start();
+    let f1 = click(l, s, [400., 300.], None, false, &f0);
+    let id = added(&f0, &f1);
+    let c = form::centre(form::node(&f1, &id).unwrap());
+    (f1, id, c)
+}
+
+fn handle_drag(
+    l: &mut Logic,
+    s: &Scene,
+    from: [f32; 2],
+    mid: [f32; 2],
+    to: [f32; 2],
+    f: &Map<String, Value>,
+) -> Outbox {
+    send(l, s, "down", from, None, (false, false), f);
+    let f = send(l, s, "drag", mid, None, (false, false), f).tool_edit.expect("a handle's drag edits");
+    let f = send(l, s, "drag", to, None, (false, false), &f).tool_edit.expect("a handle's drag edits");
+    let mut up = send(l, s, "up", to, None, (false, false), &f);
+    assert!(up.tool_edit.is_none());
+    up.tool_edit = Some(f);
+    up
+}
+
+#[test]
+fn the_picked_nodes_arrow_slides_it_on_the_native_step_and_the_popup_types_the_slide() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let (f, id, c) = picked_node(&mut l, &s);
+    let ax = form::axes(form::node(&f, &id).unwrap())[0];
+    let from = s.screen(c + ax * s.per_px(c) * 56. * 0.7);
+    let (mid, to) = ([from[0] + 15., from[1] + 2.], [from[0] + 47., from[1] - 3.]);
+    let up = handle_drag(&mut l, &s, from, mid, to, &f);
+    let (o0, d0) = ray3(&s, from);
+    let (o1, d1) = ray3(&s, to);
+    let t0 = session::axis_param(o0, d0, c, ax).unwrap();
+    let step = crate::viewport::move_step(s.per_px(c) as f32, false);
+    let slide = form::snap(session::axis_param(o1, d1, c, ax).unwrap() - t0, step);
+    let mut want = f.clone();
+    form::move_node(&mut want, &id, c + ax * slide, &|_| false);
+    let got = up.tool_edit.unwrap();
+    assert_eq!(got, want, "the arrow slides along the node's own X on the app's move step");
+    let p = up.popup.flatten().expect("the release shows the values");
+    assert_eq!(p.focus, Some(0), "Move is focused");
+    assert_eq!(p.fields[0].value, form::field_text(slide));
+    assert_eq!((p.fields[1].value.as_str(), p.fields[2].value.as_str()), ("0", "1"));
+
+    let typed = json!({"phase": "typed", "field": 0, "number": 10.0, "feature": {"id": "f1", "values": got},
+        "camera": {"clip": s.cam.clip, "size": s.cam.size, "eye": s.cam.eye.to_array(), "target": s.cam.target.to_array()}});
+    let e = UiEvent { surface: "view".into(), node: String::new(), action: "typed".into(), value: typed.to_string() };
+    l.on_view(&Event::Ui(e)).unwrap();
+    let out = l.take_outbox();
+    let typed = out.tool_edit.expect("a typed slide moves the node");
+    let moved = form::centre(form::node(&typed, &id).unwrap());
+    assert!(moved.distance(c + ax * 10.) < 1e-5, "the slide counts from where the drag began: {typed:?}");
+    assert_eq!(out.popup.flatten().unwrap().fields[0].value, "0", "the values count from the typed slide");
+
+    let e = UiEvent { surface: "view".into(), node: String::new(), action: "typed".into(),
+        value: json!({"phase": "typed", "field": 1, "number": 30.0, "feature": {"id": "f1", "values": typed},
+            "camera": {"clip": s.cam.clip, "size": s.cam.size, "eye": s.cam.eye.to_array(), "target": s.cam.target.to_array()}}).to_string() };
+    l.on_view(&Event::Ui(e)).unwrap();
+    let out = l.take_outbox();
+    assert!(out.tool_edit.is_none(), "a turn typed after an arrow means nothing");
+    assert_eq!(out.popup.flatten().unwrap().problem.as_deref(), Some("problem.needRing"));
+}
+
+#[test]
+fn the_picked_nodes_cube_stretches_and_its_ring_turns_it_as_the_native_tool() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let (f, id, c) = picked_node(&mut l, &s);
+    let n = form::node(&f, &id).unwrap().clone();
+    let ax = form::axes(&n);
+    let from = s.screen(c + ax[0] * s.per_px(c) * 70.);
+    let (mid, to) = ([from[0] + 10., from[1]], [from[0] + 30., from[1] + 1.]);
+    let up = handle_drag(&mut l, &s, from, mid, to, &f);
+    let (o0, d0) = ray3(&s, from);
+    let (o1, d1) = ray3(&s, to);
+    let k = form::scale_factor(
+        session::axis_param(o0, d0, c, ax[0]).unwrap(),
+        session::axis_param(o1, d1, c, ax[0]).unwrap(),
+    )
+    .unwrap();
+    let step = crate::viewport::move_step(s.per_px(c) as f32, false);
+    let k = crate::viewport::snap_scale_factor(k, 2. * form::radii(&n)[0], step);
+    let mut want = f.clone();
+    form::scale_node(&mut want, &id, &n, 0, k);
+    form::restore_bound(&mut want, &id, &n);
+    assert_eq!(up.tool_edit.unwrap(), want, "the cube stretches the X radius on the app's step");
+    assert_eq!(up.popup.flatten().unwrap().focus, Some(2), "Scale is focused");
+
+    let (mut l, k40) = (load(&["document.read", "document.write"]).unwrap(), s.per_px(c) * 40.);
+    let (f, id, c) = picked_node(&mut l, &s);
+    let on = |t: f64| s.screen(c + (ax[0] * t.cos() + ax[1] * t.sin()) * k40);
+    let (from, mid, to) = (on(0.8), on(1.2), on(1.9));
+    let up = handle_drag(&mut l, &s, from, mid, to, &f);
+    let angle = |at: [f32; 2]| {
+        let (o, d) = ray3(&s, at);
+        form::ring_angle(o, d, c, ax, 2).unwrap()
+    };
+    let (a0, a1, a2) = (angle(from), angle(mid), angle(to));
+    let total = form::angle_step(a0, a1) + form::angle_step(a1, a2);
+    let deg = form::snap(total.to_degrees(), form::turn_step(false));
+    let mut want = f.clone();
+    assert!(form::turn_node(&mut want, &id, &n, 2, deg.to_radians(), &Default::default()));
+    assert_eq!(up.tool_edit.unwrap(), want, "the Z ring turns the node in the app's 15 degree steps");
+    assert_eq!(up.popup.flatten().unwrap().fields[1].value, form::field_text(deg));
+}
+
+#[test]
+fn the_tool_opens_its_node_list_and_the_list_removes_the_picked_node() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let f0 = start();
+    let start_value = value("start", [0., 0.], (Vec3::ZERO, Vec3::ZERO), None, false, false, &s.cam, "f1", &f0);
+    l.on_view(&Event::Ui(UiEvent {
+        surface: "view".into(),
+        node: String::new(),
+        action: "start".into(),
+        value: start_value,
+    }))
+    .unwrap();
+    assert_eq!(l.take_outbox().panel, Some(("nodes".to_owned(), true)));
+    let tree = l.render("nodes").unwrap();
+    assert!(tree.contains("panel.placeFirst"), "{tree}");
+    crate::plugins::ui_tree::parse(&tree).unwrap();
+    let (f1, id, _) = picked_node(&mut l, &s);
+    crate::plugins::ui_tree::parse(&l.render("nodes").unwrap()).unwrap();
+    assert!(l.render("nodes").unwrap().contains(&format!("\"selected\":\"{id}\"")));
+    assert!(l.render("nodes").unwrap().contains("\"remove\":true"));
+    let press = UiEvent {
+        surface: "nodes".into(),
+        node: "nodes".into(),
+        action: "remove".into(),
+        value: json!(id).to_string(),
+    };
+    l.on_event(&Event::Ui(press)).unwrap();
+    let out = l.take_outbox();
+    let mut want = f1.clone();
+    form::remove_node(&mut want, &id);
+    assert_eq!(out.tool_edit, Some(want));
+    let end = UiEvent {
+        surface: "view".into(),
+        node: String::new(),
+        action: "end".into(),
+        value: json!({"phase": "end", "feature": {"id": "f1"}}).to_string(),
+    };
+    l.on_view(&Event::Ui(end)).unwrap();
+    assert_eq!(l.take_outbox().panel, Some(("nodes".to_owned(), false)));
 }

@@ -59,6 +59,11 @@ pub trait Broker: Send {
     fn selection_placement(&mut self) -> Result<Option<String>, String> {
         Ok(None)
     }
+    /// The feature type of the tool running in the view, None inside when none runs, None when this broker cannot
+    /// tell.
+    fn tool(&mut self) -> Option<Option<String>> {
+        None
+    }
 }
 
 /// No document open.
@@ -101,6 +106,8 @@ pub struct Outbox {
     pub claim: bool,
     pub overlay: Option<crate::plugins::view_hook::Overlay>,
     pub tool_edit: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The value popup asked for, None inside to close it.
+    pub popup: Option<Option<crate::plugins::view_hook::Popup>>,
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -193,6 +200,10 @@ pub struct State {
     next_timer: u64,
     next_request: u64,
     out: Outbox,
+    /// Feature types whose tool hands the plugin the view.
+    view_types: BTreeSet<String>,
+    /// Inside a view event, where the plugin's tool runs by the event's own word.
+    in_view: bool,
 }
 
 impl WasiView for State {
@@ -208,6 +219,18 @@ fn refused(grant: &str) -> Failure {
 impl State {
     fn has(&self, grant: &str) -> bool {
         self.setup.grants.contains(grant)
+    }
+
+    /// A tool edit or popup from outside a view event lands only while one of the plugin's tools runs.
+    fn tool_runs(&mut self) -> Result<(), Failure> {
+        if self.in_view {
+            return Ok(());
+        }
+        match self.setup.broker.tool() {
+            Some(Some(ty)) if self.view_types.contains(&ty) => Ok(()),
+            None => Ok(()),
+            _ => Err(Failure::Failed("none of the plugin's tools is running".into())),
+        }
     }
 
     fn save_settings(&mut self) {
@@ -469,6 +492,7 @@ impl wit::fundacad::app::host::Host for State {
             return Err(Failure::Failed(format!("`{}` is not a feature type", clip(feature_type))));
         }
         self.out.views.retain(|(t, _)| *t != feature_type);
+        self.view_types.insert(feature_type.clone());
         self.out.views.push((feature_type, hover));
         Ok(())
     }
@@ -490,6 +514,7 @@ impl wit::fundacad::app::host::Host for State {
         if values.len() > MAX_SHAPE_PARAMS {
             return Err(Failure::Failed(format!("the values are over {} KB", MAX_SHAPE_PARAMS >> 10)));
         }
+        self.tool_runs()?;
         match serde_json::from_str(&values) {
             Ok(serde_json::Value::Object(m)) => {
                 self.out.tool_edit = Some(m);
@@ -497,6 +522,18 @@ impl wit::fundacad::app::host::Host for State {
             }
             _ => Err(Failure::Failed("the values are not a JSON object".into())),
         }
+    }
+
+    fn view_popup(&mut self, popup: Option<String>) -> Result<(), Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        if popup.is_some() {
+            self.tool_runs()?;
+        }
+        let p = popup.map(|p| crate::plugins::view_hook::parse_popup(&p)).transpose();
+        self.out.popup = Some(p.map_err(|e| Failure::Failed(clip(e)))?);
+        Ok(())
     }
 
     fn mover_register(&mut self) -> Result<(), Failure> {
@@ -650,6 +687,8 @@ impl Logic {
             next_timer: 0,
             next_request: 0,
             out: Outbox::default(),
+            view_types: BTreeSet::new(),
+            in_view: false,
         };
         let mut store = Store::new(engine(), state);
         store.limiter(|s| &mut s.limits);
@@ -747,7 +786,10 @@ impl Logic {
     }
 
     pub fn on_view(&mut self, event: &Event) -> Result<(), String> {
-        self.call(VIEW_BUDGET, |w, s| w.call_on_event(s, event))
+        self.store.data_mut().in_view = true;
+        let r = self.call(VIEW_BUDGET, |w, s| w.call_on_event(s, event));
+        self.store.data_mut().in_view = false;
+        r
     }
 
     pub fn deactivate(&mut self) {

@@ -1,8 +1,10 @@
 use glam::DVec3;
 use serde_json::{json, Map, Value};
 
-use super::*;
-use crate::plugins::organic::session::Handle;
+use std::collections::HashMap;
+
+use super::form::*;
+use super::session::Handle;
 
 fn no_params() -> HashMap<String, f64> {
     HashMap::new()
@@ -104,14 +106,6 @@ fn a_body_with_no_node_or_a_flat_one_is_no_solid() {
     assert_eq!(problem(&empty), Some("organic.error.noNodes"));
     assert_eq!(problem(&body(json!({"id": "n1", "sx": 0}))), Some("organic.error.radius"));
     assert_eq!(problem(&body(json!({"id": "n1", "sx": 2, "sy": "r"}))), None);
-}
-
-#[test]
-fn the_geometrys_errors_read_in_the_locale() {
-    use super::super::issue_text;
-    assert_eq!(issue_text("add at least one node"), crate::i18n::t("organic.error.noNodes"));
-    assert_eq!(issue_text("node n2 sx must be greater than 0"), crate::i18n::t("organic.error.radius"));
-    assert!(issue_text("the chain n1 > n2: no limb").contains("the chain n1 > n2: no limb"));
 }
 
 #[test]

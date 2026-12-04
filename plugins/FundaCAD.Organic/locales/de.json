@@ -3,6 +3,7 @@
   "check.number": "Geben Sie eine Zahl ein",
   "check.radiusPositive": "Ein Radius muss größer als 0 sein",
   "check.refused": "{label}: {why}",
+  "error.noNodes": "Fügen Sie mindestens einen Knoten hinzu",
   "error.prefix": "Fehler: {message}",
   "feature.nodeBody": "Knotenkörper",
   "field.axisCentre": "Mittelpunkt {axis}",
@@ -40,6 +41,14 @@
   "panel.title": "Knotenkörper",
   "panel.titleEdit": "Knotenkörper bearbeiten",
   "panel.update": "Aktualisieren",
+  "popup.move": "Verschieben",
+  "popup.size": "Skalieren",
+  "popup.turn": "Winkel",
+  "problem.drivenTurn": "Ein gesteuerter Winkel dieses Knotens lässt sich nicht auswerten, daher kann er nicht gedreht werden",
+  "problem.needArrow": "Klicken Sie auf einen Pfeil, entlang dem der Abstand gelten soll",
+  "problem.needCube": "Klicken Sie auf einen Würfel, um die Richtung der Streckung festzulegen",
+  "problem.needRing": "Klicken Sie auf einen Ring, um die Drehachse für den Winkel festzulegen",
+  "problem.needScale": "Ein Würfel skaliert, geben Sie seinen Faktor unter Skalieren ein",
   "tool.nodeBody": "Knotenkörper",
   "tool.prompt": "Klicken setzt einen Knoten · Alt-Ziehen zieht einen verknüpften Knoten heraus · Umschalt-Klick verknüpft · Entf entfernt · Enter · Esc"
 }

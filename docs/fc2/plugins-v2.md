@@ -168,7 +168,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `target` | `field`, `pick` (faces, edges, bodies), `min`, `max` | `TargetField`, `pick-faces` |
 | `file` | `field`, `filter` | `FileField` (host dialog, plugin gets a handle, never a path) |
 | `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement) | actions |
-| `list` | `items` (id, label, detail, icon), `selected`, `reorder`, `drag` | node list, printers, catalogue |
+| `list` | `items` (id, label, detail, icon), `selected`, `reorder`, `drag`, `remove` (an X on each row, action `remove`) | node list, printers, catalogue |
 | `grid` | as `list` with thumbnails | fastener families |
 | `image` | asset name or bytes handle | camera snapshot, previews |
 | `progress` | `value`, `label` | print progress, long imports |

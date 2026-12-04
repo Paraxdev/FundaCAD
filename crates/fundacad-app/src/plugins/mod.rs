@@ -15,7 +15,7 @@ pub mod manifest;
 pub mod navigation;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod onshape;
-#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
+#[cfg(test)]
 mod organic;
 pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
@@ -31,6 +31,7 @@ pub mod spacemouse;
 mod tests;
 #[cfg(test)]
 mod texture;
+mod throttle;
 #[cfg(test)]
 #[allow(dead_code, reason = "the native as it was, which the package forms are held to")]
 mod toolbox;
@@ -93,8 +94,6 @@ const NATIVES: &[Native] = &[
     #[cfg(feature = "dev-plugins")]
     onshape::NATIVE,
     #[cfg(feature = "dev-plugins")]
-    organic::NATIVE,
-    #[cfg(feature = "dev-plugins")]
     printing::NATIVE,
     #[cfg(feature = "dev-plugins")]
     spacemouse::NATIVE,
@@ -110,6 +109,7 @@ pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.Texture", "texture", "texture"),
     ("FundaCAD.Screws", "fasteners", "fasteners"),
+    ("FundaCAD.Organic", "node-body", "node-body"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),
@@ -367,37 +367,15 @@ struct Host {
 
 impl Global for Host {}
 
-/// The switches for code that runs without the app at hand, the viewport's input and the settings readers.
-static OFF: std::sync::RwLock<BTreeSet<String>> = std::sync::RwLock::new(BTreeSet::new());
-/// The ids found, None until the host is installed.
-static FOUND: std::sync::RwLock<Option<BTreeSet<String>>> = std::sync::RwLock::new(None);
-
-fn mirror(off: &BTreeSet<String>) {
-    *OFF.write().unwrap_or_else(std::sync::PoisonError::into_inner) = off.clone();
-}
-
-fn mirror_found(found: &[Found]) {
-    let ids = found.iter().map(|f| f.manifest.id.to_ascii_lowercase()).collect();
-    *FOUND.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ids);
-}
-
-/// `enabled` without the app, every plugin on until the host is installed.
-pub fn on_now(id: &str) -> bool {
-    let found = FOUND.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-    found.as_ref().is_none_or(|f| f.contains(&id.to_ascii_lowercase()))
-        && !OFF.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|o| manifest::same_id(o, id))
-}
-
 /// Whether a History step of type `ty` reopens in a plugin's own tool, for its Edit item.
 pub fn reopens(ty: &str) -> bool {
-    (ty == organic::TYPE && on_now(organic::ID)) || forms::form(ty).is_some_and(|f| f.reopens) && view_hook::handles(ty)
+    forms::form(ty).is_some_and(|f| f.reopens) && view_hook::handles(ty)
 }
 
 /// Whether a step is a plugin tool's body still waiting for its first input, whose build error History leaves
 /// unmarked while that tool runs.
 pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
-    organic::waiting(f)
-        || f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.waiting(f))
+    f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.waiting(f))
 }
 
 /// Found and switched on. One that is not installed is off.
@@ -428,7 +406,6 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     let mut found = std::mem::take(&mut host.found);
     running::sync(&mut found, &off, cx);
     cx.default_global::<Host>().found = found;
-    mirror(&off);
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
     cx.refresh_windows();
@@ -508,7 +485,6 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if crate::safe_mode::active().is_some() {
         // Off rather than missing, so the rail tools and commands they would add stay hidden.
         let off = discover(&[], &natives).into_iter().map(|f| f.manifest.id).collect();
-        mirror_found(&[]);
         cx.set_global(Host { off, ..Default::default() });
         manager::install(window, cx);
         return;
@@ -530,8 +506,6 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
         crate::settings::set(cx, DISABLED_KEY, &off);
     }
     tell_engine(&off);
-    mirror(&off);
-    mirror_found(&found);
     cx.set_global(running::HostViewport(viewport.downgrade()));
     cx.set_global(Host { found: found.clone(), off: off.clone(), ..Default::default() });
     manager::install(window, cx);
@@ -564,8 +538,6 @@ pub fn rescan(cx: &mut App, removed: Option<&str>) {
     let host = cx.default_global::<Host>();
     host.off = off.clone();
     host.found = found.clone();
-    mirror(&off);
-    mirror_found(&found);
     crate::settings::set(cx, SEEN_KEY, &seen);
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);

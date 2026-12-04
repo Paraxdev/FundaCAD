@@ -3,6 +3,7 @@
   "check.number": "Saisissez un nombre",
   "check.radiusPositive": "Un rayon doit être supérieur à 0",
   "check.refused": "{label} : {why}",
+  "error.noNodes": "Ajoutez au moins un nœud",
   "error.prefix": "Erreur : {message}",
   "feature.nodeBody": "Corps à nœuds",
   "field.axisCentre": "Centre {axis}",
@@ -40,6 +41,14 @@
   "panel.title": "Corps à nœuds",
   "panel.titleEdit": "Modifier le corps à nœuds",
   "panel.update": "Mettre à jour",
+  "popup.move": "Déplacer",
+  "popup.size": "Mettre à l'échelle",
+  "popup.turn": "Angle",
+  "problem.drivenTurn": "Un angle piloté de ce nœud ne peut pas être évalué, il ne peut donc pas tourner",
+  "problem.needArrow": "Cliquez sur une flèche pour choisir l'axe de la distance",
+  "problem.needCube": "Cliquez sur un cube pour choisir l'axe de l'étirement",
+  "problem.needRing": "Cliquez sur un anneau pour choisir l'axe de rotation de l'angle",
+  "problem.needScale": "Un cube met à l'échelle, saisissez son facteur dans Mettre à l'échelle",
   "tool.nodeBody": "Corps à nœuds",
   "tool.prompt": "Clic pour placer un nœud · Alt-glisser pour en tirer un nœud relié · Maj-clic pour relier · Suppr supprime · Entrée · Échap"
 }

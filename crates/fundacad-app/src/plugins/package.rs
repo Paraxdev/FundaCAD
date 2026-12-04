@@ -19,7 +19,7 @@ use crate::i18n::{t, tr};
 pub const EXT: &str = "fplugin";
 pub const FORMAT: u64 = 1;
 /// The host API this build offers, `major.minor`. A package built against another major or a newer minor is refused.
-pub const HOST_API: (u64, u64) = (1, 1);
+pub const HOST_API: (u64, u64) = (1, 2);
 const MAX_FILE: u64 = 64 << 20;
 const MAX_UNPACKED: u64 = 256 << 20;
 const MAX_ENTRIES: usize = 4096;

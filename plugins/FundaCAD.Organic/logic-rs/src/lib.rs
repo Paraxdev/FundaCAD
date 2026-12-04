@@ -4,11 +4,9 @@
 #[cfg(target_arch = "wasm32")]
 wit_bindgen::generate!({ world: "app", path: "../../../crates/fundacad-app/wit" });
 
-// The app's node rules and press machine, shared so the plugin acts exactly as the compiled in tool.
-#[path = "../../../../crates/fundacad-app/src/plugins/organic/form.rs"]
+// The node rules and press machine; the app's tests include them too, to hold the wasm to them.
 #[allow(dead_code)]
 pub mod form;
-#[path = "../../../../crates/fundacad-app/src/plugins/organic/session.rs"]
 #[allow(dead_code)]
 pub mod session;
 pub mod tool;
@@ -29,19 +27,36 @@ mod guest {
 
     impl Guest for Organic {
         fn activate(_locale: String) -> Result<(), String> {
-            host::view_register(form::TYPE, false).map_err(|e| format!("{e:?}"))
+            host::command_register(tool::COMMAND, "tool.nodeBody").map_err(|e| format!("{e:?}"))?;
+            host::view_register(form::TYPE, true).map_err(|e| format!("{e:?}"))
         }
 
-        fn render(_surface: String) -> String {
-            String::new()
+        fn render(surface: String) -> String {
+            match surface.as_str() {
+                tool::PANEL => TOOL.with_borrow(|t| t.panel().to_string()),
+                _ => String::new(),
+            }
         }
 
         fn on_event(e: Event) {
-            let Event::Ui(u) = e else { return };
-            if u.surface != "view" {
-                return;
-            }
-            let a = TOOL.with_borrow_mut(|t| t.on_view(&u.value));
+            let u = match e {
+                Event::Ui(u) => u,
+                Event::Command(c) if c == tool::COMMAND => {
+                    if let Err(e) = host::tool_start(form::TYPE) {
+                        host::log(&format!("the node body tool did not start: {e:?}"));
+                    }
+                    return;
+                }
+                _ => return,
+            };
+            let a = match u.surface.as_str() {
+                "view" => TOOL.with_borrow_mut(|t| t.on_view(&u.value)),
+                tool::PANEL => {
+                    let doc = host::doc_read().ok();
+                    TOOL.with_borrow_mut(|t| t.on_panel(&u.node, &u.action, &u.value, doc.as_deref()))
+                }
+                _ => return,
+            };
             if a.claim {
                 host::view_claim();
             }
@@ -54,6 +69,21 @@ mod guest {
                 if let Err(e) = host::view_overlay(&o) {
                     host::log(&format!("the nodes are not drawn: {e:?}"));
                 }
+            }
+            if let Some(p) = a.popup {
+                if let Err(e) = host::view_popup(p.as_deref()) {
+                    host::log(&format!("the values are not shown: {e:?}"));
+                }
+            }
+            match a.panel {
+                Some(true) => {
+                    if let Err(e) = host::panel_open(tool::PANEL) {
+                        host::log(&format!("the node list is not shown: {e:?}"));
+                    }
+                }
+                Some(false) => host::panel_close(tool::PANEL),
+                None if a.invalidate => host::invalidate(tool::PANEL),
+                None => {}
             }
         }
 

@@ -16,7 +16,7 @@ fn dir() -> PathBuf {
 /// The package's form of `ty`, read and held as the host does when it finds the package.
 fn form(ty: &str) -> &'static FeatureKind {
     for r in forms::read(&dir(), &[ty.to_owned()], "en") {
-        forms::register(r.unwrap()).unwrap();
+        forms::register(r.unwrap());
     }
     forms::kind(ty).unwrap()
 }
@@ -101,7 +101,7 @@ fn every_form_checks_shows_and_reads_values_as_the_native_one() {
             for (field, _, _) in n.nums {
                 assert_eq!(f.applies(field, &v), (n.applies)(field, &v), "{} {field} {shape}", s.ty);
             }
-            assert_eq!(f.short(&v).map(str::to_owned), (n.short)(&v).map(t), "{} {shape}", s.ty);
+            assert_eq!(f.short(&v), (n.short)(&v).map(t), "{} {shape}", s.ty);
         }
     }
 }
@@ -243,11 +243,4 @@ fn the_package_logic_offers_each_rail_tool_and_starts_its_form() {
     logic.on_event(&Event::Command("texture".into())).unwrap();
     assert!(logic.take_outbox().tools.is_empty(), "another command starts nothing");
     assert!(!crate::plugins::running::may_start(&m.feature_types, "texture"), "nor a type it does not declare");
-}
-
-#[test]
-fn no_type_of_the_toolbox_is_compiled_in() {
-    for s in &SPECS {
-        assert!(crate::plugins::features::native(s.ty).is_none(), "{}", s.ty);
-    }
 }

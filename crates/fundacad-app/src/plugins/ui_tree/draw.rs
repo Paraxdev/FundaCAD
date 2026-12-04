@@ -193,7 +193,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .into_any_element();
             draggable(button, *drag && node.enabled, eid(s, node, "drag"), ghost, &s.emit, &node.id, None)
         }
-        Kind::List { items, selected, drag, .. } => div()
+        Kind::List { items, selected, drag, remove, .. } => div()
             .flex()
             .flex_col()
             .gap(px(S_1_5))
@@ -210,7 +210,24 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                     .into_any_element()
                     .pipe_detail(detail, t);
                 let at = eid(s, node, &format!("drag-{}", it.id));
-                draggable(row, *drag && node.enabled, at, text, &s.emit, &node.id, Some(&it.id))
+                let row = draggable(row, *drag && node.enabled, at, text, &s.emit, &node.id, Some(&it.id));
+                if !*remove {
+                    return row;
+                }
+                let gone = send("remove", json!(it.id));
+                let x = crate::ui::icon_button(
+                    t,
+                    eid(s, node, &format!("remove-{}", it.id)),
+                    "close",
+                    20.,
+                    12.,
+                    t.text_mute,
+                )
+                .on_click(move |_, w, cx| {
+                    cx.stop_propagation();
+                    gone(w, cx)
+                });
+                div().flex().items_center().gap(px(S_1)).child(div().flex_1().child(row)).child(x).into_any_element()
             }))
             .into_any_element(),
         Kind::Progress { value } => {

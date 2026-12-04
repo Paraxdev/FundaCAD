@@ -11,7 +11,7 @@ fn texture_kind() {
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Texture");
     for k in crate::plugins::forms::read(&dir, &["texture".to_owned()], "en") {
-        let _ = crate::plugins::forms::register(k.unwrap());
+        crate::plugins::forms::register(k.unwrap());
     }
 }
 

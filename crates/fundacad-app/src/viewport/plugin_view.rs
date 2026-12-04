@@ -33,6 +33,8 @@ pub trait ViewHook {
     fn key(&self, _ks: &Keystroke, _v: &mut Viewport, _window: &mut Window, _cx: &mut Context<Viewport>) -> bool {
         false
     }
+    /// OK or Cancel is about to end the running tool: a held edit goes in first.
+    fn finishing(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) {}
     /// Esc, true when the hook had something of its own to cancel.
     fn escape(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
         false
@@ -65,6 +67,13 @@ impl Viewport {
         hooks.iter().any(|h| h.key(ks, self, window, cx))
     }
 
+    pub(super) fn hook_finishing(&mut self, cx: &mut Context<Self>) {
+        let hooks = self.hooks.clone();
+        for h in &hooks {
+            h.finishing(self, cx);
+        }
+    }
+
     pub(super) fn hook_escape(&mut self, cx: &mut Context<Self>) -> bool {
         let hooks = self.hooks.clone();
         hooks.iter().any(|h| h.escape(self, cx))
@@ -82,12 +91,6 @@ impl Viewport {
 
     pub fn ray_through(&self, at: Point<Pixels>) -> (Vec3, Vec3) {
         self.ray_at(at)
-    }
-
-    /// The nearest point of a shown body under `at`.
-    pub fn surface_point(&self, at: Point<Pixels>) -> Option<Vec3> {
-        let (origin, dir) = self.ray_at(at);
-        self.pick_ray(origin, dir).map(|h| h.point)
     }
 
     /// The shown body under `at`: the point, its normal and the body's id.
@@ -115,23 +118,5 @@ impl Viewport {
 
     pub fn view_origin(&self) -> Point<Pixels> {
         self.bounds.origin
-    }
-
-    /// World length of one pixel at the depth of `p`, in either projection.
-    pub fn world_per_px_at(&self, p: Vec3) -> f32 {
-        let right = self.camera.view().row(0).truncate();
-        let s = self.screen();
-        match (s(p), s(p + right)) {
-            (Some(a), Some(b)) if a.distance(b) > 1e-6 => 1. / a.distance(b),
-            _ => self.camera.per_pixel(self.bounds.size.height.as_f32()),
-        }
-    }
-
-    pub fn look_dir(&self) -> Vec3 {
-        (self.camera.target - self.camera.eye()).normalize_or_zero()
-    }
-
-    pub fn orbit_target(&self) -> Vec3 {
-        self.camera.target
     }
 }
