@@ -390,3 +390,24 @@ mod tests {
         assert!(matches!(Assembly::default().take_binary(&frame, &cache), Err(ReplyError::StaleStub(_))));
     }
 }
+
+impl fundacad_core::face_prints::FaceMesh for Body {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn etag(&self) -> Option<&str> {
+        Some(&self.etag).filter(|e| !e.is_empty()).map(String::as_str)
+    }
+    fn positions(&self) -> &[f32] {
+        &self.positions
+    }
+    fn indices(&self) -> &[u32] {
+        &self.indices
+    }
+    fn face_ids(&self) -> &[u32] {
+        &self.face_ids
+    }
+    fn face_count(&self) -> Option<u64> {
+        self.fields.get("faceCount").and_then(Value::as_u64)
+    }
+}

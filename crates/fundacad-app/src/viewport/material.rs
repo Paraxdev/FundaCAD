@@ -18,7 +18,7 @@ pub const LIBRARY_KEY: &str = "materials";
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
-const PRINTS_KEY: &str = "facePrints";
+pub const PRINTS_KEY: &str = "facePrints";
 /// faceMaterials.ts FACE_KEY_SEP.
 const FACE_SEP: char = '#';
 
@@ -510,25 +510,6 @@ pub fn clear_faces(doc: &mut Doc, bodies: &[String]) {
     assign_faces(doc, &faces, None);
 }
 
-/// faceMaterials.ts resolveFaceMaterials, per body id: each dressed face and its finish, in face order. A key that
-/// names no face or a material gone from the library is left out, so that face wears its body's.
-pub fn face_finishes(doc: &Doc) -> HashMap<String, Vec<(u32, Finish)>> {
-    let Some(assigned) = doc.get(FACE_KEY).and_then(Value::as_object) else { return HashMap::new() };
-    let lib = library(Some(doc));
-    let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
-    let mut out: HashMap<String, Vec<(u32, Finish)>> = HashMap::new();
-    for (key, id) in assigned {
-        let (Some((body, face)), Some(f)) = (parse_face_key(key), id.as_str().and_then(|id| by_id.get(id))) else {
-            continue;
-        };
-        out.entry(body.to_string()).or_default().push((face, *f));
-    }
-    for faces in out.values_mut() {
-        faces.sort_by_key(|(face, _)| *face);
-    }
-    out
-}
-
 /// materials.ts normalizeMaterial's omit when default: a field set back to its default leaves the entry.
 pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Result<(), String> {
     let m = entry_mut(doc, material)?;
@@ -766,13 +747,15 @@ impl super::Viewport {
         }
     }
 
-    /// Each scene body's dressed faces and their rows, in scene order.
+    /// Each scene body's dressed faces and their rows, in scene order, where the build on screen has them.
     pub(super) fn face_finishes(&self) -> Vec<Vec<(u32, [[f32; 4]; 4])>> {
         let Some(doc) = self.doc().filter(|d| d.contains_key(FACE_KEY)) else { return Vec::new() };
-        let worn = face_finishes(doc);
+        let lib = library(Some(doc));
+        let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
+        let worn = self.worn_faces();
         let rows = |b: &super::scene::SceneBody| {
             let faces = worn.get(b.source.id.as_str()).map_or(&[][..], Vec::as_slice);
-            faces.iter().map(|(face, f)| (*face, gpu(Some(f)))).collect()
+            faces.iter().filter_map(|(face, id)| Some((*face, gpu(Some(by_id.get(id.as_str())?))))).collect()
         };
         self.scene.bodies.iter().map(rows).collect()
     }

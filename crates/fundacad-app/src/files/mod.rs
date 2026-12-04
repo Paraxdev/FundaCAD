@@ -220,7 +220,9 @@ impl Files {
             self.dirty
         } else {
             self.checked = Some(changes);
-            is_dirty(viewport.doc_for_save().as_deref(), self.saved.as_ref())
+            let doc = viewport.doc_for_save();
+            is_dirty(doc.as_deref(), self.saved.as_ref())
+                && !self.saved.as_ref().zip(doc.as_deref()).is_some_and(|(s, d)| viewport.faces_moved_only(d, s))
         };
         let title = window_title(&self.name(), dirty);
         if dirty != self.dirty || title != self.title {
