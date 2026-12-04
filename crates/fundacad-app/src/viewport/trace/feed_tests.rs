@@ -176,3 +176,15 @@ fn a_dressed_face_is_its_own_group_and_material_and_in_the_key() {
     let m = mesh_of(&b, &faces);
     assert_eq!(m.groups, vec![Group { start: 0, count: 3, slot: 0 }, Group { start: 3, count: 6, slot: 1 }]);
 }
+
+#[test]
+fn a_body_without_face_ids_numbers_its_faces_by_triangle() {
+    use crate::viewport::material::Finish;
+    use fundacad_tracer::material::Group;
+    let mut b = triangle(true);
+    b.positions.extend([1.0, 1.0, 0.0]);
+    b.normals.as_mut().unwrap().extend([0.0, 0.0, 1.0]);
+    b.indices = vec![0, 1, 2, 1, 3, 2];
+    let m = mesh_of(&b, &[(1, Finish::plain(0xff0000))]);
+    assert_eq!(m.groups, vec![Group { start: 0, count: 3, slot: 0 }, Group { start: 3, count: 3, slot: 1 }]);
+}
