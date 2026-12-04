@@ -407,3 +407,79 @@ fn the_tool_opens_its_node_list_and_the_list_removes_the_picked_node() {
     l.on_view(&Event::Ui(end)).unwrap();
     assert_eq!(l.take_outbox().panel, Some(("nodes".to_owned(), false)));
 }
+
+fn view_event(l: &mut Logic, s: &Scene, phase: &str, f: &Map<String, Value>, extra: Value) -> Outbox {
+    let mut v: Value =
+        serde_json::from_str(&value(phase, [0., 0.], (Vec3::ZERO, Vec3::ZERO), None, false, false, &s.cam, "f1", f))
+            .unwrap();
+    for (k, x) in extra.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    let e = UiEvent { surface: "view".into(), node: String::new(), action: phase.into(), value: v.to_string() };
+    l.on_view(&Event::Ui(e)).unwrap();
+    l.take_outbox()
+}
+
+#[test]
+fn delete_removes_the_picked_chain_else_the_picked_node_and_nothing_without_a_pick() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let (f1, _, _) = picked_node(&mut l, &s);
+    let f2 = click(&mut l, &s, [520., 300.], None, false, &f1);
+    assert_eq!(form::chains(&f2).len(), 1, "a new node links to the picked one");
+    let second = added(&f1, &f2);
+
+    let select = UiEvent {
+        surface: "nodes".into(),
+        node: "chains".into(),
+        action: "select".into(),
+        value: json!("c0").to_string(),
+    };
+    l.on_event(&Event::Ui(select)).unwrap();
+    l.take_outbox();
+    let out = view_event(&mut l, &s, "key", &f2, json!({"key": "delete"}));
+    let mut want = f2.clone();
+    form::remove_chain(&mut want, 0);
+    assert!(out.claim);
+    assert_eq!(out.tool_edit, Some(want.clone()));
+
+    let out = view_event(&mut l, &s, "key", &want, json!({"key": "delete"}));
+    assert!(out.claim);
+    let mut gone = want.clone();
+    form::remove_node(&mut gone, &second);
+    assert_eq!(out.tool_edit, Some(gone.clone()));
+
+    let out = view_event(&mut l, &s, "key", &gone, json!({"key": "delete"}));
+    assert!(!out.claim && out.tool_edit.is_none(), "nothing is picked any more");
+}
+
+#[test]
+fn the_node_list_says_the_geometrys_error_in_the_packages_words() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let (f1, _, _) = picked_node(&mut l, &s);
+    let tree = l.render("nodes").unwrap();
+    assert!(!tree.contains("\"id\":\"error\""), "{tree}");
+    let strings = crate::plugins::ui_tree::Strings::read(&package(), "en");
+    let line = |l: &mut Logic| {
+        let tree = crate::plugins::ui_tree::parse(&l.render("nodes").unwrap()).unwrap();
+        let mut found = None;
+        let mut walk = vec![&tree];
+        while let Some(n) = walk.pop() {
+            if n.id == "error" {
+                let crate::plugins::ui_tree::Kind::Help { text, tone } = &n.kind else { panic!() };
+                assert_eq!(*tone, crate::plugins::ui_tree::Tone::Error);
+                found = Some(strings.fill(text, &n.label_args));
+            }
+            walk.extend(n.children());
+        }
+        found
+    };
+    let out = view_event(&mut l, &s, "issue", &f1, json!({"issue": "Node body: node n1 sx must be greater than 0"}));
+    assert!(out.invalidated.contains("nodes"));
+    assert_eq!(line(&mut l).as_deref(), Some("A radius must be greater than 0"));
+    view_event(&mut l, &s, "issue", &f1, json!({"issue": "Node body: the chain n1 > n2: no limb"}));
+    let said = line(&mut l).unwrap();
+    assert_eq!(said, "Error: Node body: the chain n1 > n2: no limb");
+    let out = view_event(&mut l, &s, "issue", &f1, json!({"issue": null}));
+    assert!(out.invalidated.contains("nodes"));
+    assert_eq!(line(&mut l), None);
+}

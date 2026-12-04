@@ -44,7 +44,7 @@ pub(crate) mod tool_chrome;
 mod transfer;
 pub(crate) mod value_popup;
 mod view_controls;
-mod view_cube;
+pub(crate) mod view_cube;
 
 use std::collections::HashMap;
 
