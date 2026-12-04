@@ -541,3 +541,27 @@ fn a_second_plugin_naming_an_owned_exporter_or_shape_is_not_loaded() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_shipped_root_needs_no_records_and_follows_the_app_root() {
+    let app = temp_root("roots-app");
+    let shipped = temp_root("roots-shipped");
+    let roots = roots_from(Some(app.clone().into()), Some(shipped.clone().into()), None);
+    assert_eq!(
+        roots,
+        [PluginRoot { dir: app.clone(), records: true }, PluginRoot { dir: shipped.clone(), records: false }]
+    );
+    let gone = shipped.join("absent");
+    assert_eq!(
+        roots_from(Some(app.clone().into()), Some(gone.into()), None),
+        [PluginRoot { dir: app.clone(), records: true }]
+    );
+    assert_eq!(roots_from(Some(app.clone().into()), Some("".into()), None).len(), 1);
+    assert_eq!(
+        roots_from(None, Some(shipped.clone().into()), None),
+        [PluginRoot { dir: shipped.clone(), records: false }]
+    );
+    assert!(roots_from(Some("".into()), Some(shipped.clone().into()), None).is_empty(), "safe mode loads nothing");
+    let _ = std::fs::remove_dir_all(app);
+    let _ = std::fs::remove_dir_all(shipped);
+}

@@ -50,6 +50,8 @@ const SEEN_KEY: &str = "pluginsSeen";
 const DISABLED_FILE: &str = "disabled_ids.json";
 const RECORD_FILE: &str = "installed.json";
 const PLUGIN_DIR_ENV: &str = "FUNDACAD_PLUGIN_DIR";
+/// Where the engine reads the plugins shipped beside the exe, records free (fundacad-geom plugins/mod.rs).
+const SHIPPED_ENV: &str = "FUNDACAD_SHIPPED_PLUGIN_DIR";
 /// Set once the Navigation plugin's switch was carried over to Preferences, Navigation.
 const NAVIGATION_MOVED_KEY: &str = "navigationMoved";
 const NAVIGATION_ID: &str = "FundaCAD.Navigation";
@@ -157,25 +159,44 @@ fn checkout_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins")
 }
 
-/// The engine's order: FUNDACAD_PLUGIN_DIR, the user's folder, then a debug build's checkout plugins/, which holds only
-/// what FundaCAD ships and so needs no records.
+/// The engine's order: FUNDACAD_PLUGIN_DIR, the user's folder, a `dev-plugins` build's plugins/ beside its exe, then a
+/// debug build's checkout plugins/. The last two hold only what FundaCAD ships and so need no records.
 pub fn roots() -> Vec<Root> {
-    let mut out: Vec<Root> = Vec::new();
     let env = std::env::var_os(PLUGIN_DIR_ENV).filter(|d| !d.is_empty()).map(PathBuf::from);
+    let checkout = cfg!(debug_assertions).then(checkout_root);
+    roots_from(env.into_iter().chain(user_root()), shipped_root(), checkout)
+}
+
+fn roots_from(
+    dirs: impl IntoIterator<Item = PathBuf>,
+    shipped: Option<PathBuf>,
+    checkout: Option<PathBuf>,
+) -> Vec<Root> {
+    let mut out: Vec<Root> = Vec::new();
     let repo = checkout_root();
-    for dir in env.into_iter().chain(user_root()) {
+    for dir in dirs {
         if !out.iter().any(|r| same_dir(&r.dir, &dir)) {
             // The engine never reads the checkout's switches, its plugins/ holds only what FundaCAD ships.
             let records = !same_dir(&dir, &repo);
             out.push(Root { dir, records });
         }
     }
-    if cfg!(debug_assertions) {
-        if !out.iter().any(|r| same_dir(&r.dir, &repo)) {
-            out.push(Root { dir: repo, records: false });
+    for dir in shipped.into_iter().chain(checkout) {
+        if !out.iter().any(|r| same_dir(&r.dir, &dir)) {
+            out.push(Root { dir, records: false });
         }
     }
     out
+}
+
+/// The plugins/ folder beside the exe, which only a `dev-plugins` build reads.
+fn shipped_root() -> Option<PathBuf> {
+    shipped_beside(&std::env::current_exe().ok()?, cfg!(feature = "dev-plugins"))
+}
+
+fn shipped_beside(exe: &Path, compiled: bool) -> Option<PathBuf> {
+    let dir = exe.parent()?.join("plugins");
+    (compiled && dir.is_dir()).then_some(dir)
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
@@ -507,12 +528,17 @@ pub fn views(cx: &App) -> Vec<AnyView> {
     cx.try_global::<Host>().map(|h| h.views.clone()).unwrap_or_default()
 }
 
-/// Points a release engine at the user's plugins when nothing else names a folder, as the debug one reads the checkout.
+/// Points a release engine at the user's plugins when nothing else names a folder, as the debug one reads the checkout,
+/// and at the plugins shipped beside the exe.
 pub fn worker(cmd: WorkerCommand) -> WorkerCommand {
     if crate::safe_mode::active().is_some() {
         // Empty rather than unset: one inherited from the shell would load them.
         return cmd.env(PLUGIN_DIR_ENV, "");
     }
+    let cmd = match shipped_root() {
+        Some(dir) => cmd.env(SHIPPED_ENV, dir),
+        None => cmd,
+    };
     if std::env::var_os(PLUGIN_DIR_ENV).is_some_and(|d| !d.is_empty()) {
         return cmd;
     }

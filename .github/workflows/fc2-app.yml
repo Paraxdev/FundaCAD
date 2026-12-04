@@ -11,12 +11,14 @@ on:
       - "crates/**"
       - "third_party/gpui/**"
       - "packaging/fc2/**"
+      - "plugins/**"
       - ".github/workflows/fc2-app.yml"
   pull_request:
     paths:
       - "crates/**"
       - "third_party/gpui/**"
       - "packaging/fc2/**"
+      - "plugins/**"
       - ".github/workflows/fc2-app.yml"
   workflow_dispatch:
 
@@ -83,12 +85,22 @@ jobs:
         include:
           - os: windows-latest
             pkg: fundacad-2-experimental-windows-x64.zip
+            setup: fundacad-2-experimental-windows-x64-setup.exe
+          # A stopgap until the .fplugin host runs their window side: the plugins compiled in, their components beside.
+          - os: windows-latest
+            pkg: fundacad-2-experimental-windows-x64-plugins.zip
+            plugins: true
           - os: ubuntu-22.04
             pkg: fundacad-2-experimental-linux-x64.tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      APP_TARGET: ${{ matrix.plugins && 'target-fc2-plugins' || 'target-fc2' }}
+      DIR: ${{ matrix.plugins && 'FundaCAD-2-experimental-plugins' || 'FundaCAD-2-experimental' }}
+      # The plugins of the dev-plugins feature that own geometry, whose components the plugins zip carries.
+      SHIPPED: FundaCAD.Organic FundaCAD.PrintToolbox FundaCAD.Printing FundaCAD.Screws FundaCAD.Texture
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -105,30 +117,38 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+          targets: ${{ matrix.plugins && 'wasm32-wasip2' || '' }}
 
       - name: Cache Cargo
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: fc2-package
+          key: fc2-package${{ matrix.plugins && '-plugins' || '' }}
           workspaces: |
             . -> target
-            crates/fundacad-app -> ../../target-fc2
+            crates/fundacad-app -> ../../${{ env.APP_TARGET }}
           save-if: ${{ github.ref_type != 'tag' }}
 
       - name: Build the app, the engine and the MCP server
         shell: bash
+        env:
+          FEATURES: ${{ matrix.plugins && '--features dev-plugins' || '' }}
         run: |
-          CARGO_TARGET_DIR=target-fc2 cargo build --locked --release --manifest-path crates/fundacad-app/Cargo.toml
+          CARGO_TARGET_DIR=$APP_TARGET cargo build --locked --release $FEATURES --manifest-path crates/fundacad-app/Cargo.toml
           cargo build --locked --release -p fundacad-cli -p fundacad-mcp
+
+      - name: Build the plugin components
+        if: matrix.plugins
+        shell: bash
+        run: python scripts/build-plugin-wasm.py $SHIPPED
 
       - name: Package
         shell: bash
         run: |
           x=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
-          mkdir -p pkg/FundaCAD-2-experimental
-          cp "target-fc2/release/fundacad-app$x" "target/release/fundacad-engine$x" "target/release/fundacad-mcp$x" \
-            LICENSE pkg/FundaCAD-2-experimental/
-          cat > pkg/FundaCAD-2-experimental/README.txt <<'TXT'
+          mkdir -p "pkg/$DIR"
+          cp "$APP_TARGET/release/fundacad-app$x" "target/release/fundacad-engine$x" "target/release/fundacad-mcp$x" \
+            LICENSE "pkg/$DIR/"
+          cat > "pkg/$DIR/README.txt" <<'TXT'
           FundaCAD 2 EXPERIMENTAL, UNFINISHED WORK IN PROGRESS.
 
           Features are missing or broken and files may not open in later builds.
@@ -136,12 +156,33 @@ jobs:
 
           Start fundacad-app. Keep the three programs in the same folder.
           TXT
+          if [ "${{ matrix.plugins }}" = true ]; then
+            # The app finds these beside itself only when built with dev-plugins (crates/fundacad-app/src/plugins/mod.rs).
+            for id in $SHIPPED; do
+              mkdir -p "pkg/$DIR/plugins/$id"
+              cp "plugins/$id/manifest.json" "plugins/$id/geometry.wasm" "pkg/$DIR/plugins/$id/"
+            done
+            cat >> "pkg/$DIR/README.txt" <<'TXT'
+
+          This build has the bundled plugins compiled in, a temporary stopgap until
+          plugins install as .fplugin files. Keep the plugins folder beside the programs.
+          TXT
+          fi
           cd pkg
           if [ "$RUNNER_OS" = Windows ]; then
-            7z a -tzip "${{ matrix.pkg }}" FundaCAD-2-experimental >/dev/null
+            7z a -tzip "${{ matrix.pkg }}" "$DIR" >/dev/null
           else
-            tar czf "${{ matrix.pkg }}" FundaCAD-2-experimental
+            tar czf "${{ matrix.pkg }}" "$DIR"
           fi
+
+      - name: Installer
+        if: matrix.setup
+        shell: bash
+        env:
+          TOOLS: ${{ runner.temp }}/nsis-tools
+        run: |
+          bash packaging/fc2/windows/build-installer.sh "pkg/$DIR" "pkg/${{ matrix.setup }}" "experimental-${GITHUB_SHA::9}"
+          ls -lh "pkg/${{ matrix.setup }}"
 
       - name: AppImage
         if: runner.os == 'Linux'
@@ -157,6 +198,13 @@ jobs:
         with:
           name: ${{ matrix.pkg }}
           path: pkg/${{ matrix.pkg }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.setup
+        with:
+          name: ${{ matrix.setup }}
+          path: pkg/${{ matrix.setup }}
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -308,6 +356,8 @@ jobs:
             printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. This build never updates itself or a FundaCAD 1 install, and it is replaced by the `development` release once FundaCAD 2 is ready. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
             printf 'FundaCAD 2 experimental build, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
             printf -- '- **Windows**: unzip `fundacad-2-experimental-windows-x64.zip` and start `fundacad-app.exe`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so SmartScreen may warn on first start.\n'
+            printf -- '- **Windows installer**: `fundacad-2-experimental-windows-x64-setup.exe` installs the same app for your user only, with a Start menu entry, an uninstaller and Open With for `.funda`, `.fundab` and `.fplugin`. Unsigned.\n'
+            printf -- '- **Windows with plugins**: `fundacad-2-experimental-windows-x64-plugins.zip` is the portable app with the bundled plugins compiled in, a temporary stopgap until plugins install as `.fplugin` files. Keep its `plugins` folder beside the programs.\n'
             printf -- '- **Linux Flatpak**: `flatpak install --user FundaCAD-2-experimental-x86_64.flatpak`, built from source. It installs beside FundaCAD 1 as `dev.fundacad.Experimental` and takes its runtime from Flathub.\n'
             printf -- '- **Linux AppImage**: `chmod +x FundaCAD-2-experimental-x86_64.AppImage` and run it.\n'
             printf -- '- **Linux tar.gz**: unpack `fundacad-2-experimental-linux-x64.tar.gz` and start `fundacad-app`, with the other two programs left beside it.\n\n'

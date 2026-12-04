@@ -199,6 +199,8 @@ pub struct Overlay {
     pub accent: u32,
     /// Each body's material rows by scene index, [`super::material::gpu`].
     pub materials: Vec<[[f32; 4]; 4]>,
+    /// Per body, the faces that wear a material of their own and its rows, over the body's.
+    pub face_materials: Vec<Vec<(u32, [[f32; 4]; 4])>>,
     /// Each body's render flags by scene index, as the Realtime look draws them.
     pub flags: Vec<super::lights::Flags>,
     /// The scene's lights, which the Realtime look adds to its studio light.
@@ -270,6 +272,8 @@ struct Prepared {
     order: Vec<usize>,
     capped: Vec<bool>,
     glowing: Vec<bool>,
+    /// Per body, each face with a material of its own and the uniform slot drawn for it.
+    face_slots: Vec<Vec<(u32, usize)>>,
 }
 
 /// Stands for every face of the body in a hover's face slot.
@@ -300,6 +304,8 @@ struct GpuBody {
     vertex_count: usize,
     indices: wgpu::Buffer,
     index_count: u32,
+    /// The index ranges each face's triangles fill, in index order.
+    runs: Vec<(u32, std::ops::Range<u32>)>,
     /// The body's edges as wire::Segment instances.
     edges: wgpu::Buffer,
     edge_count: u32,
@@ -747,8 +753,19 @@ impl Renderer {
             self.selected_stale = true;
         }
         self.scene_revision = scene.revision;
-        if self.body_uniforms.as_ref().is_none_or(|(_, _, n)| *n < self.bodies.len()) {
-            let n = self.bodies.len().max(1).next_power_of_two();
+        self.ensure_body_slots(self.bodies.len());
+        if began.elapsed().as_millis() >= super::SLOW_MS {
+            log::info!(
+                "gpu upload of {} bodies took {:.0} ms",
+                self.bodies.len(),
+                began.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+
+    fn ensure_body_slots(&mut self, slots: usize) {
+        if self.body_uniforms.as_ref().is_none_or(|(_, _, n)| *n < slots) {
+            let n = slots.max(1).next_power_of_two();
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("viewport bodies"),
                 size: self.body_stride * n as u64,
@@ -768,13 +785,6 @@ impl Renderer {
                 }],
             });
             self.body_uniforms = Some((buffer, group, n));
-        }
-        if began.elapsed().as_millis() >= super::SLOW_MS {
-            log::info!(
-                "gpu upload of {} bodies took {:.0} ms",
-                self.bodies.len(),
-                began.elapsed().as_secs_f64() * 1000.0
-            );
         }
     }
 
@@ -805,6 +815,7 @@ impl Renderer {
             vertex_count: body.vertices.len().max(1),
             indices: init("body indices", bytemuck::cast_slice(&body.indices), wgpu::BufferUsages::INDEX),
             index_count: body.indices.len() as u32,
+            runs: face_runs(&body.vertices, &body.indices),
             edges: init("body edges", bytemuck::cast_slice(edges), wgpu::BufferUsages::VERTEX),
             edge_count: edge_count as u32,
             closed: body.closed,
@@ -1141,6 +1152,9 @@ impl Renderer {
         };
         let mut capped = vec![false; self.bodies.len()];
         let mut glowing = vec![false; self.bodies.len()];
+        let face_slots = face_slots(self.bodies.len(), &overlay.face_materials);
+        let slots = face_slots.iter().flatten().map(|(_, s)| s + 1).max().unwrap_or(0);
+        self.ensure_body_slots(slots.max(self.bodies.len()));
         if let Some((buffer, _, _)) = &self.body_uniforms {
             for (i, gpu) in self.bodies.iter().enumerate() {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
@@ -1183,6 +1197,11 @@ impl Renderer {
                 let u =
                     BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter, place };
                 self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
+                let worn = overlay.face_materials.get(i).into_iter().flatten();
+                for ((_, [paint, finish, optics, scatter]), (_, slot)) in worn.zip(&face_slots[i]) {
+                    let u = BodyUniforms { paint: *paint, finish: *finish, optics: *optics, scatter: *scatter, ..u };
+                    self.queue.write_buffer(buffer, self.body_stride * *slot as u64, bytemuck::bytes_of(&u));
+                }
             }
         }
 
@@ -1229,6 +1248,7 @@ impl Renderer {
             order,
             capped,
             glowing,
+            face_slots,
         };
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();
@@ -1317,12 +1337,14 @@ impl Renderer {
                     _ => shaded,
                 };
                 pass.set_pipeline(if over_trace && stretched != Some(i) { &self.mark_pipeline } else { pipeline });
-                pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                 pass.set_vertex_buffer(0, body.vertices.slice(..));
                 pass.set_vertex_buffer(1, body.mask.slice(..));
                 pass.set_vertex_buffer(2, body.selected.slice(..));
                 pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..body.index_count, 0, 0..1);
+                for (slot, range) in face_draws(i, body.index_count, &body.runs, &f.face_slots[i]) {
+                    pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
+                    pass.draw_indexed(range, 0, 0..1);
+                }
             }
             if f.glowing.contains(&true) {
                 pass.set_pipeline(&self.glow_pipeline);
@@ -1492,4 +1514,57 @@ impl Picture {
         self.buffer.unmap();
         Some(rgba)
     }
+}
+
+/// Runs of whole triangles that belong to one face, as index ranges.
+fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, std::ops::Range<u32>)> {
+    let mut out: Vec<(u32, std::ops::Range<u32>)> = Vec::new();
+    for (t, tri) in indices.chunks_exact(3).enumerate() {
+        let Some(face) = vertices.get(tri[0] as usize).map(|v| v.face) else { continue };
+        let at = (t * 3) as u32;
+        match out.last_mut() {
+            Some((f, r)) if *f == face && r.end == at => r.end = at + 3,
+            _ => out.push((face, at..at + 3)),
+        }
+    }
+    out
+}
+
+/// The uniform slot of each face that wears its own material, placed after the bodies' own slots.
+fn face_slots(bodies: usize, worn: &[Vec<(u32, [[f32; 4]; 4])>]) -> Vec<Vec<(u32, usize)>> {
+    let mut next = bodies;
+    (0..bodies)
+        .map(|i| {
+            let faces = worn.get(i).map_or(&[][..], Vec::as_slice);
+            faces
+                .iter()
+                .map(|(face, _)| {
+                    next += 1;
+                    (*face, next - 1)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// What to draw of body `body` and with which slot: the whole body in one draw when no face wears its own material,
+/// else run by run, merged while the slot stays the same.
+fn face_draws(
+    body: usize,
+    index_count: u32,
+    runs: &[(u32, std::ops::Range<u32>)],
+    slots: &[(u32, usize)],
+) -> Vec<(usize, std::ops::Range<u32>)> {
+    if slots.is_empty() {
+        return vec![(body, 0..index_count)];
+    }
+    let mut out: Vec<(usize, std::ops::Range<u32>)> = Vec::new();
+    for (face, range) in runs {
+        let slot = slots.iter().find(|(f, _)| f == face).map_or(body, |(_, s)| *s);
+        match out.last_mut() {
+            Some((s, r)) if *s == slot && r.end == range.start => r.end = range.end,
+            _ => out.push((slot, range.clone())),
+        }
+    }
+    out
 }
