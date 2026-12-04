@@ -228,6 +228,13 @@ pub struct DatumVertex {
 /// The overlays over the trace sit this far after the main texture index, past the trace's two frames.
 pub const OVER_TRACE: u32 = 3;
 
+pub(crate) const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// Whether a frame that uploaded `uploaded` bodies in `spent` takes one more; the first always goes, however big.
+pub(crate) fn upload_more(uploaded: usize, spent: std::time::Duration, budget: std::time::Duration) -> bool {
+    uploaded == 0 || spent < budget
+}
+
 /// What one frame's draws read, made once and recorded into each pass.
 struct Prepared {
     datums: Option<wgpu::Buffer>,
@@ -282,6 +289,7 @@ struct Drawn {
     camera: Camera,
     size: Size<DevicePixels>,
     scene_revision: u64,
+    uploaded: usize,
     overlay: Overlay,
     background: [u8; 3],
     frost: Vec<Panel>,
@@ -319,6 +327,12 @@ pub struct Renderer {
     body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
     bodies: Vec<GpuBody>,
     scene_revision: u64,
+    /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
+    spare: Vec<GpuBody>,
+    /// The scene holds bodies the budget left for a later frame.
+    behind: bool,
+    /// Indices uploaded since the last selection write.
+    fresh: Vec<usize>,
     masked: Option<(usize, u64)>,
     selected_revision: u64,
     /// Set by a rebuild, the new buffers need the selection written again.
@@ -622,6 +636,9 @@ impl Renderer {
             body_uniforms: None,
             bodies: Vec::new(),
             scene_revision: u64::MAX,
+            spare: Vec::new(),
+            behind: false,
+            fresh: Vec::new(),
             masked: None,
             selected_revision: u64::MAX,
             selected_stale: true,
@@ -648,30 +665,55 @@ impl Renderer {
         self.context_generation
     }
 
+    /// Uploads new bodies in scene order until `UPLOAD_BUDGET` is spent, the rest on later frames, so a large import
+    /// never stalls one frame (a 7.1M triangle upload took 2.7 s in one frame).
     fn sync(&mut self, scene: &Scene) {
-        if self.scene_revision == scene.revision {
+        if self.scene_revision == scene.revision && !self.behind {
             return;
         }
-        self.scene_revision = scene.revision;
         let began = std::time::Instant::now();
-        self.masked = None;
-        self.selected_stale = true;
-        let mut old: Vec<Option<GpuBody>> = std::mem::take(&mut self.bodies).into_iter().map(Some).collect();
+        if let Some(gpu) = self.masked.take().and_then(|(b, _)| self.bodies.get(b)) {
+            self.queue.write_buffer(&gpu.mask, 0, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
+        }
+        let mut old: Vec<Option<GpuBody>> =
+            std::mem::take(&mut self.bodies).into_iter().chain(std::mem::take(&mut self.spare)).map(Some).collect();
+        let before: Vec<*const Body> = old.iter().flatten().map(|g| Arc::as_ptr(&g.source)).collect();
+        let mut uploaded = 0;
+        let mut whole = true;
         for body in &scene.bodies {
             let kept = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, &body.source)));
-            let mut gpu = match kept.and_then(Option::take) {
-                Some(gpu) => {
-                    self.queue.write_buffer(&gpu.mask, 0, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
+            let gpu = match kept.and_then(Option::take) {
+                Some(gpu) => gpu,
+                None if upload_more(uploaded, began.elapsed(), UPLOAD_BUDGET) => {
+                    uploaded += 1;
+                    let mut gpu = self.upload(body);
+                    gpu.bounds = body.extent().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY));
+                    self.fresh.push(self.bodies.len());
                     gpu
                 }
-                None => self.upload(body),
+                None => {
+                    whole = false;
+                    break;
+                }
             };
-            gpu.bounds = body.vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), v| {
-                let p = Vec3::from(v.position);
-                (lo.min(p), hi.max(p))
-            });
             self.bodies.push(gpu);
         }
+        if self.behind && whole {
+            log::info!("gpu upload caught up at {} bodies", self.bodies.len());
+        }
+        self.behind = !whole;
+        if !whole {
+            self.spare = old.into_iter().flatten().collect();
+        }
+        let moved = self
+            .bodies
+            .iter()
+            .enumerate()
+            .any(|(i, g)| !self.fresh.contains(&i) && before.get(i).is_none_or(|&p| p != Arc::as_ptr(&g.source)));
+        if moved {
+            self.selected_stale = true;
+        }
+        self.scene_revision = scene.revision;
         if self.body_uniforms.as_ref().is_none_or(|(_, _, n)| *n < self.bodies.len()) {
             let n = self.bodies.len().max(1).next_power_of_two();
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -751,8 +793,16 @@ impl Renderer {
     fn set_selected(&mut self, scene: &Scene, selected: &[Selected], revision: u64) {
         let changed = self.selected_revision != revision;
         if !changed && !self.selected_stale {
+            for i in std::mem::take(&mut self.fresh) {
+                let (Some(gpu), Some(body)) = (self.bodies.get_mut(i), scene.bodies.get(i)) else { continue };
+                let mut pairs: Vec<[f32; 2]> = body.vertices.iter().map(|v| self.selection.pair(i, v.face)).collect();
+                pairs.resize(gpu.vertex_count, [0.0; 2]);
+                self.queue.write_buffer(&gpu.selected, 0, bytemuck::cast_slice(&pairs));
+                gpu.whole = self.selection.whole(i);
+            }
             return;
         }
+        self.fresh.clear();
         if changed {
             let shown = self.drawn.as_ref().map_or(1.0, |d| d.overlay.selection_fade);
             // A rebuild that is not mid fade shows the selection at once, its face ids may have moved.
@@ -955,6 +1005,7 @@ impl Renderer {
             camera: camera.clone(),
             size,
             scene_revision: scene.revision,
+            uploaded: self.bodies.len(),
             overlay: overlay.clone(),
             background: self.background,
             frost: self.frost.clone(),
@@ -1368,6 +1419,11 @@ impl Renderer {
     }
 
     /// The last frame drew the Realtime room without its env map, which lands on a later frame.
+    /// Bodies wait for a later frame's upload budget.
+    pub fn uploading(&self) -> bool {
+        self.behind
+    }
+
     pub fn env_pending(&self) -> bool {
         self.env_pending
     }

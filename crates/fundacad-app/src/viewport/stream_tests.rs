@@ -1,0 +1,105 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use glam::Vec3;
+
+use super::renderer::{upload_more, UPLOAD_BUDGET};
+use super::scene::tests::block;
+use super::scene::{Body, Scene, SceneBody};
+use super::stream::{fresh, on_mesh, OnMesh};
+
+fn slanted(i: usize, id: &str) -> Arc<Body> {
+    let at = Vec3::new(-41.5 + i as f32 * 3.25, 17.75 - i as f32 * 1.5, 6.125 + i as f32 * 0.75);
+    let mut b = block(at, at + Vec3::new(2.5, 1.25 + i as f32 * 0.2, 3.75), &format!("Import{i}"));
+    b.id = id.into();
+    Arc::new(b)
+}
+
+fn of_triangles(n: usize) -> Arc<Body> {
+    Arc::new(Body { id: format!("t{n}"), indices: vec![0; n * 3], ..Default::default() })
+}
+
+fn ids(scene: &Scene) -> Vec<String> {
+    scene.bodies.iter().map(|b| b.source.id.clone()).collect()
+}
+
+#[test]
+fn a_mesh_builds_off_the_ui_thread_from_the_parallel_size_and_applies_below_it() {
+    let small = of_triangles(199_999);
+    let large = of_triangles(200_000);
+    assert_eq!(on_mesh(None, 7, vec![small.clone()]), OnMesh::Apply);
+    assert_eq!(on_mesh(None, 7, vec![large.clone()]), OnMesh::Build(vec![large.clone()]));
+    assert_eq!(on_mesh(None, 7, vec![]), OnMesh::Apply);
+    let many: Vec<_> = (0..3).map(|_| of_triangles(66_667)).collect();
+    assert_eq!(on_mesh(None, 7, many.clone()), OnMesh::Build(many));
+}
+
+#[test]
+fn a_mesh_waits_for_its_own_stream_and_builds_what_the_stream_has_not() {
+    let small = of_triangles(36);
+    assert_eq!(on_mesh(Some((7, 2)), 7, vec![]), OnMesh::Wait);
+    assert_eq!(on_mesh(Some((7, 1)), 7, vec![small.clone()]), OnMesh::Build(vec![small.clone()]));
+    assert_eq!(on_mesh(Some((7, 0)), 7, vec![]), OnMesh::Apply);
+    assert_eq!(on_mesh(Some((6, 3)), 7, vec![small.clone()]), OnMesh::Apply);
+    assert_eq!(on_mesh(Some((6, 3)), 7, vec![]), OnMesh::Apply);
+}
+
+#[test]
+fn fresh_skips_bodies_shown_or_building() {
+    let bodies: Vec<_> = (0..4).map(|i| slanted(i, &format!("b{i}"))).collect();
+    let mut scene = Scene::default();
+    assert_eq!(fresh(&scene, &[], &[]), Vec::<Arc<Body>>::new());
+    scene.set(&bodies[..1]);
+    assert_eq!(fresh(&scene, &bodies[1..2], &bodies), bodies[2..].to_vec());
+    assert_eq!(fresh(&scene, &bodies[1..], &bodies), Vec::<Arc<Body>>::new());
+}
+
+#[test]
+fn streamed_bodies_join_after_the_shown_ones_and_a_replacement_waits_for_the_set() {
+    let old: Vec<_> = (0..2).map(|i| slanted(i, &format!("b{i}"))).collect();
+    let mut scene = Scene::default();
+    scene.set(&old);
+    let revision = scene.revision;
+    let edited = slanted(5, "b1");
+    let added: Vec<_> = (2..5).map(|i| slanted(i, &format!("b{i}"))).collect();
+    let built: Vec<SceneBody> =
+        std::iter::once(edited.clone()).chain(added.iter().cloned()).map(SceneBody::new).collect();
+    built[0].tree();
+    scene.append_or_stash(built);
+    assert_eq!(ids(&scene), ["b0", "b1", "b2", "b3", "b4"]);
+    assert_eq!(scene.revision, revision + 1);
+    assert!(Arc::ptr_eq(&scene.bodies[1].source, &old[1]));
+    assert_eq!(scene.body_index("b3"), Some(3));
+    assert!(scene.holds(&edited));
+
+    let next: Vec<_> = [old[0].clone(), edited.clone()].into_iter().chain(added.iter().cloned()).collect();
+    scene.set(&next);
+    assert_eq!(ids(&scene), ["b0", "b1", "b2", "b3", "b4"]);
+    assert!(Arc::ptr_eq(&scene.bodies[1].source, &edited));
+    assert!(scene.bodies[1].tree_built(), "the stashed build is reused, not built again");
+}
+
+#[test]
+fn nothing_streamed_for_one_document_leaks_into_the_next() {
+    let mut scene = Scene::default();
+    scene.set(&[slanted(0, "a0")]);
+    let stashed = slanted(1, "a0");
+    scene.append_or_stash(vec![SceneBody::new(stashed.clone())]);
+    scene.append_or_stash(vec![]);
+    assert!(scene.holds(&stashed));
+    scene.set(&[slanted(2, "c0"), slanted(3, "c1")]);
+    assert!(!scene.holds(&stashed));
+    assert_eq!(ids(&scene), ["c0", "c1"]);
+    scene.append_or_stash(vec![SceneBody::new(slanted(4, "c1"))]);
+    scene.unstash();
+    assert_eq!(fresh(&scene, &[], &[stashed.clone()]), vec![stashed]);
+}
+
+#[test]
+fn a_frame_uploads_at_least_one_body_and_stops_at_the_budget() {
+    assert!(upload_more(0, Duration::from_millis(2_726), UPLOAD_BUDGET));
+    assert!(upload_more(1, Duration::ZERO, UPLOAD_BUDGET));
+    assert!(upload_more(37, Duration::from_micros(7_999), UPLOAD_BUDGET));
+    assert!(!upload_more(37, Duration::from_millis(8), UPLOAD_BUDGET));
+    assert!(!upload_more(2, Duration::from_millis(31), UPLOAD_BUDGET));
+}

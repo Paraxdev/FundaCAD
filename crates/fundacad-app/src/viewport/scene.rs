@@ -80,13 +80,17 @@ impl SceneBody {
         self.tree.get().is_some()
     }
 
+    pub(super) fn extent(&self) -> Option<(Vec3, Vec3)> {
+        self.extent
+    }
+
     pub fn owner(&self, face: u32) -> Option<&str> {
         self.source.face_owners.get(face as usize)?.as_deref()
     }
 }
 
 /// Below this many triangles one thread is quicker than starting more.
-const PARALLEL_FROM: usize = 200_000;
+pub(super) const PARALLEL_FROM: usize = 200_000;
 
 /// How many threads build `bodies` new bodies of `triangles` in all, on a machine with `cores`.
 pub fn build_threads(bodies: usize, triangles: usize, cores: usize) -> usize {
@@ -121,11 +125,14 @@ pub struct Scene {
     /// Bumped on every change, so the renderer knows to sync.
     pub revision: u64,
     ids: HashMap<String, usize>,
+    /// Bodies built ahead for the next `set`, replacements for shown ones that must not show before it.
+    spare: Vec<SceneBody>,
 }
 
 impl Scene {
     pub fn set(&mut self, bodies: &[Arc<Body>]) {
         let mut old: Vec<Option<SceneBody>> = std::mem::take(&mut self.bodies).into_iter().map(Some).collect();
+        old.extend(std::mem::take(&mut self.spare).into_iter().map(Some));
         let mut slots: Vec<Option<SceneBody>> = bodies
             .iter()
             .map(|b| old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, b)))?.take())
@@ -141,6 +148,33 @@ impl Scene {
             self.ids.entry(b.source.id.clone()).or_insert(i);
         }
         self.revision += 1;
+    }
+
+    /// Adds bodies built off the UI thread after every body already shown, so no shown index moves.
+    pub fn append(&mut self, built: Vec<SceneBody>) {
+        if built.is_empty() {
+            return;
+        }
+        for b in built {
+            self.ids.entry(b.source.id.clone()).or_insert(self.bodies.len());
+            self.bodies.push(b);
+        }
+        self.revision += 1;
+    }
+
+    /// Bodies whose id is already shown wait for the next `set`, the rest join at once.
+    pub fn append_or_stash(&mut self, built: Vec<SceneBody>) {
+        let (stash, join): (Vec<_>, Vec<_>) = built.into_iter().partition(|b| self.ids.contains_key(&b.source.id));
+        self.spare.extend(stash);
+        self.append(join);
+    }
+
+    pub fn unstash(&mut self) {
+        self.spare.clear();
+    }
+
+    pub fn holds(&self, body: &Arc<Body>) -> bool {
+        self.bodies.iter().chain(&self.spare).any(|b| Arc::ptr_eq(&b.source, body))
     }
 
     pub fn body_index(&self, id: &str) -> Option<usize> {
