@@ -3961,6 +3961,14 @@
   "sketch.pattern.pickedCentre": "{n} elegidos · haz clic en más · haz clic en el centro · Esc",
   "fillet.profile.chamfer": "Chaflán",
   "fillet.profile.word.chamfer": "chaflán",
+  "inspect.pin.button": "Fijar como parámetro",
+  "inspect.pin.done": "Fijado como {name}, edítalo o renómbralo en Parámetros",
+  "inspect.pin.driven": "{name} ya controla esto",
+  "inspect.pin.edges": "Ningún campo controla aún una medida de aristas, mide entre caras para fijar",
+  "inspect.pin.noAngle": "Ningún campo controla este ángulo, aún no se puede fijar",
+  "inspect.pin.noDiameter": "Ningún campo controla este diámetro, solo se fija el de un cilindro o un agujero",
+  "inspect.pin.noDistance": "Ningún campo por sí solo separa estas caras, esta distancia no se puede fijar",
+  "inspect.pin.step": "Fijar {name}",
   "tool.fillet.continuity.chipTip": "{level}, haga clic para elegir",
   "tool.fillet.continuity.flatTip": "Un chaflán no tiene continuidad, redondee el perfil por encima de 0 para elegir una",
   "plugins.origin.core": "Integrado",
@@ -4023,5 +4031,6 @@
   "plugins.browse.source": "Dirección de la lista de plugins",
   "plugins.browse.sourceHint": "Una dirección web o un archivo de este equipo. Déjalo vacío para usar la lista de FundaCAD.",
   "plugins.browse.downloadFailed": "{name} no se descargó: {detail}",
-  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins."
+  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins.",
+  "viewport.chip.pin": "Fijar"
 }

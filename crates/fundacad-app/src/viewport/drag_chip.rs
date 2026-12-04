@@ -12,8 +12,8 @@ use gpui::*;
 
 use super::Viewport;
 use crate::i18n::{self, tr};
-use crate::plastic::{Driver, Grip};
-use crate::theme::{ActiveTheme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::plastic::{pin, Driver, Grip};
+use crate::theme::{ActiveTheme, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::timeline::labels::name_of;
 
 /// Screen offset from the face, so the chip never sits on the face the next drag grabs.
@@ -68,8 +68,19 @@ impl DragChip {
     fn what(&self, now: &Doc) -> String {
         match &self.first.driver {
             Driver::Field { feature, field } => format!("{} {field}", name_of(now, feature)),
-            Driver::Param(name) => name.clone(),
+            Driver::Param(name) | Driver::Pinned { name, .. } => name.clone(),
         }
+    }
+
+    /// What the chip's Pin binds to a new parameter, None when a parameter already drives the size or the drag cut
+    /// on past the extrude's start, where no one field holds it.
+    pub fn pin_target(&self, now: &Doc) -> Option<pin::Target> {
+        let g = if self.flipped { self.alt.as_ref()? } else { &self.first };
+        if !self.flipped && self.first.through.is_some() && self.value * self.first.start < 0.0 {
+            return None;
+        }
+        let t = pin::Target::of(now, g);
+        t.driven_by(now).is_none().then_some(t)
     }
 }
 
@@ -136,6 +147,13 @@ impl Viewport {
         cx.notify();
     }
 
+    pub(super) fn pin_chip(&mut self, cx: &mut Context<Self>) {
+        let t = self.live_chip().zip(self.doc()).and_then(|(c, now)| c.pin_target(now));
+        if let Some(t) = t {
+            self.pin(&t, cx);
+        }
+    }
+
     pub(super) fn chip_text(&self) -> Option<String> {
         Some(self.live_chip()?.text(self.doc()?))
     }
@@ -146,22 +164,13 @@ impl Viewport {
         let t = cx.theme().clone();
         let flip = c.alt.as_ref().map(|_| {
             let label = i18n::t(if c.flipped { "viewport.chip.toOriginal" } else { "viewport.chip.toDirect" });
-            div()
-                .id("drag-chip-flip")
-                .h(px(22.))
-                .px(px(S_2))
-                .flex()
-                .items_center()
-                .rounded(px(FLOAT_CHIP_RADIUS))
-                .bg(t.field_bg)
-                .text_color(t.accent)
-                .font_weight(W_SEMIBOLD)
-                .cursor_pointer()
-                .hover(|d| d.bg(t.control_edge))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)))
-                .child(label)
+            button(&t, "drag-chip-flip", label).on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)))
         });
+        let pin = c.pin_target(self.doc()?).map(|_| {
+            button(&t, "drag-chip-pin", i18n::t("viewport.chip.pin"))
+                .on_click(cx.listener(|this, _, _, cx| this.pin_chip(cx)))
+        });
+        let buttons = flip.is_some() || pin.is_some();
         Some(
             crate::ui::chip(&t)
                 .id("drag-chip")
@@ -170,7 +179,7 @@ impl Viewport {
                 .top(p.y + px(OFFSET.1))
                 .py(px(S_1))
                 .pl(px(S_3))
-                .pr(px(if flip.is_some() { S_1 } else { S_3 }))
+                .pr(px(if buttons { S_1 } else { S_3 }))
                 .flex()
                 .items_center()
                 .gap(px(S_2))
@@ -180,7 +189,25 @@ impl Viewport {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(c.text(self.doc()?))
                 .when_some(flip, |d, b| d.child(b))
+                .when_some(pin, |d, b| d.child(b))
                 .into_any_element(),
         )
     }
+}
+
+fn button(t: &Theme, id: &'static str, label: String) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(22.))
+        .px(px(S_2))
+        .flex()
+        .items_center()
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .bg(t.field_bg)
+        .text_color(t.accent)
+        .font_weight(W_SEMIBOLD)
+        .cursor_pointer()
+        .hover(|d| d.bg(t.control_edge))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(label)
 }

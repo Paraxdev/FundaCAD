@@ -49,6 +49,8 @@ impl Default for Shade {
 pub struct Inspecting {
     pub card: Option<Card>,
     pub probes: Vec<Probe>,
+    /// The face each probe came from, by body id and face index, None for an edge.
+    pub probe_faces: Vec<Option<(String, u32)>>,
     pub section: Option<Section>,
     /// A click picks the face the Section plane lies on.
     pub section_face: bool,
@@ -68,6 +70,7 @@ impl Inspecting {
     /// still running included.
     pub fn rebuilt(&mut self) {
         self.probes.clear();
+        self.probe_faces.clear();
         self.asked = None;
         self.ticket += 1;
     }
@@ -116,6 +119,7 @@ impl Viewport {
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
         i.probes.clear();
+        i.probe_faces.clear();
         i.section_face = false;
         if i.asked.as_ref().is_some_and(|(c, _)| Some(*c) != card) {
             i.asked = None;
@@ -278,19 +282,29 @@ impl Viewport {
             }
             return;
         }
-        let probe = match (edge, face) {
+        let (probe, from) = match (edge, face) {
             (Some((bi, ei, _)), _) => {
-                self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe)
+                (self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe), None)
             }
-            (None, Some(Pick::Face { body, face, .. })) => self
-                .scene
-                .body_index(&body)
-                .and_then(|bi| measure::face_probe(measure::face_triangles(&self.scene.bodies[bi], face))),
-            _ => None,
+            (None, Some(Pick::Face { body, face, .. })) => (
+                self.scene
+                    .body_index(&body)
+                    .and_then(|bi| measure::face_probe(measure::face_triangles(&self.scene.bodies[bi], face))),
+                Some((body, face)),
+            ),
+            _ => (None, None),
         };
+        let i = &mut self.inspect;
         match probe {
-            Some(p) => add_probe(&mut self.inspect.probes, p),
-            None => self.inspect.probes.clear(),
+            Some(p) => {
+                add_probe(&mut i.probes, p);
+                i.probe_faces.truncate(i.probes.len() - 1);
+                i.probe_faces.push(from);
+            }
+            None => {
+                i.probes.clear();
+                i.probe_faces.clear();
+            }
         }
         cx.notify();
     }

@@ -63,21 +63,37 @@ impl Shell {
     }
 
     fn measure_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let probes = &self.viewport.read(cx).inspecting().probes;
+        let v = self.viewport.read(cx);
+        let probes = &v.inspecting().probes;
         let shown = measure::rows(probes.first(), probes.get(1));
         let any = !probes.is_empty();
-        frame(t, &i18n::t("tool.measure"), "inspect-measure", cx).child(rows(t, &shown)).when(any, |d| {
-            d.child(div().flex().justify_end().child(
-                button(t, "measure:clear", i18n::t("tool.target.clear"), false).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.viewport.update(cx, |v, cx| {
-                            v.open_card(None, cx);
-                            v.open_card(Some(Card::Measure), cx);
+        let pin = v.measure_pin();
+        let why = pin.as_ref().and_then(|p| p.as_ref().err().cloned());
+        let can_pin = matches!(pin, Some(Ok(_)));
+        frame(t, &i18n::t("tool.measure"), "inspect-measure", cx)
+            .child(rows(t, &shown))
+            .when_some(why, |d, why| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(why)))
+            .when(any, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(S_2))
+                        .when(can_pin, |d| {
+                            d.child(button(t, "measure:pin", i18n::t("inspect.pin.button"), false).on_click(
+                                cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.pin_measure(cx))),
+                            ))
                         })
-                    },
-                )),
-            ))
-        })
+                        .child(button(t, "measure:clear", i18n::t("tool.target.clear"), false).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.viewport.update(cx, |v, cx| {
+                                    v.open_card(None, cx);
+                                    v.open_card(Some(Card::Measure), cx);
+                                })
+                            },
+                        ))),
+                )
+            })
     }
 
     fn section_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {

@@ -3961,6 +3961,14 @@
   "sketch.pattern.pickedCentre": "{n} 個選択 · クリックで追加 · 中心をクリック · Esc",
   "fillet.profile.chamfer": "面取り",
   "fillet.profile.word.chamfer": "面取り",
+  "inspect.pin.button": "パラメータとして固定",
+  "inspect.pin.done": "{name} として固定しました。パラメータで編集や名前の変更ができます",
+  "inspect.pin.driven": "{name} がすでにこれを制御しています",
+  "inspect.pin.edges": "エッジの計測を制御するフィールドはまだありません。固定するには面の間を計測してください",
+  "inspect.pin.noAngle": "この角度を制御するフィールドがないため、まだ固定できません",
+  "inspect.pin.noDiameter": "この直径を制御するフィールドがありません。固定できるのは円柱か穴だけです",
+  "inspect.pin.noDistance": "これらの面の間隔を決める単一のフィールドがないため、この距離は固定できません",
+  "inspect.pin.step": "{name} を固定",
   "tool.fillet.continuity.chipTip": "{level}、クリックで選択",
   "tool.fillet.continuity.flatTip": "面取りには連続性がありません。選ぶにはプロファイルを 0 より上に丸めてください",
   "plugins.origin.core": "組み込み",
@@ -4023,5 +4031,6 @@
   "plugins.browse.source": "プラグイン一覧のアドレス",
   "plugins.browse.sourceHint": "Web アドレスまたはこのコンピューター上のファイル。空欄なら FundaCAD の一覧を使います。",
   "plugins.browse.downloadFailed": "{name} をダウンロードできませんでした: {detail}",
-  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。"
+  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。",
+  "viewport.chip.pin": "固定"
 }

@@ -37,6 +37,7 @@ mod gesture;
 mod gizmo;
 mod gizmo_revolve;
 mod move_preview;
+mod pin;
 #[cfg(test)]
 pub use gizmo::feel::move_step;
 #[cfg(test)]
@@ -523,6 +524,8 @@ impl Viewport {
                 }));
                 if let Some(travel) = demo::travel() {
                     self._demo = Some(cx.spawn(async move |this, cx| demo::run(this, cx, travel).await));
+                } else if let Some(mode) = demo::measure_mode() {
+                    self._demo = Some(cx.spawn(async move |this, cx| demo::measure(this, cx, mode).await));
                 }
             }
         }

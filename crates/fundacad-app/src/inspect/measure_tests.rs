@@ -92,3 +92,27 @@ fn parallel_segments_and_points() {
     assert_eq!(on_triangle(Vec3::new(-1.0, -1.0, 0.0), &t), Vec3::ZERO);
     assert_eq!(on_triangle(Vec3::new(2.0, 0.0, 1.0), &t), Vec3::X);
 }
+
+/// The side of a cylinder of `r` about an axis through `c` along `axis`, `n` facets round, open on a `sweep` of turns.
+fn barrel(c: Vec3, axis: Vec3, r: f32, n: usize, sweep: f32) -> Vec<[Vec3; 3]> {
+    let (u, v) = axis.any_orthonormal_pair();
+    let at = |i: usize, h: f32| {
+        let a = sweep * std::f32::consts::TAU * i as f32 / n as f32;
+        c + (u * a.cos() + v * a.sin()) * r + axis * h
+    };
+    (0..n)
+        .flat_map(|i| [[at(i, 0.0), at(i + 1, 0.0), at(i + 1, 5.0)], [at(i, 0.0), at(i + 1, 5.0), at(i, 5.0)]])
+        .collect()
+}
+
+#[test]
+fn a_round_face_gives_its_diameter() {
+    let whole = face_probe(barrel(Vec3::new(2.0, 1.0, 0.0), Vec3::Z, 3.0, 48, 1.0)).unwrap();
+    assert!((diameter(&whole).unwrap() - 6.0).abs() < 1e-3);
+    assert_eq!(rows(Some(&whole), None)[1].0, "Diameter");
+    let tilted = Vec3::new(1.0, 1.0, 0.5).normalize();
+    let part = face_probe(barrel(Vec3::new(-4.0, 0.0, 9.0), tilted, 1.25, 12, 0.25)).unwrap();
+    assert!((diameter(&part).unwrap() - 2.5).abs() < 1e-3);
+    let top = face_probe(face_triangles(&body(), 5)).unwrap();
+    assert_eq!(diameter(&top), None);
+}

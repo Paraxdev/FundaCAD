@@ -5,6 +5,8 @@ use fundacad_client::Doc;
 use glam::Vec3;
 use serde_json::{json, Value};
 
+pub mod pin;
+
 const SNAP: f64 = 0.1;
 /// Steps of SNAP per mm, dividing by it keeps snapped values exact tenths in the file.
 const PER_MM: f64 = 10.0;
@@ -19,6 +21,11 @@ pub enum Driver {
     },
     /// Every feature bound to the parameter follows.
     Param(String),
+    /// A field that reads a pinned parameter times `scale`, see [`pin`].
+    Pinned {
+        name: String,
+        scale: f64,
+    },
 }
 
 impl Driver {
@@ -33,6 +40,15 @@ impl Driver {
                 Ok(())
             }
             Driver::Param(name) => fundacad_client::set_param(doc, name, value),
+            Driver::Pinned { name, scale } => fundacad_client::set_param(doc, name, value / scale),
+        }
+    }
+
+    /// The parameter it writes, if any.
+    pub fn param(&self) -> Option<&str> {
+        match self {
+            Driver::Field { .. } => None,
+            Driver::Param(name) | Driver::Pinned { name, .. } => Some(name),
         }
     }
 }
@@ -110,7 +126,7 @@ impl Grip {
     pub fn label(&self) -> String {
         match &self.driver {
             Driver::Field { feature, field } => format!("{feature} {field}"),
-            Driver::Param(name) => name.clone(),
+            Driver::Param(name) | Driver::Pinned { name, .. } => name.clone(),
         }
     }
 
@@ -498,31 +514,84 @@ fn primitive(doc: &Doc, from: &[Value], owner: &str, body: &str, normal: Vec3, a
             }
             let move_id = id(m).unwrap_or("?");
             let offset = ["dx", "dy", "dz"][k];
-            let (driver, start) = number(doc, move_id, offset, m.get(offset).or(Some(&Value::from(0))))?;
-            if let Driver::Param(name) = &driver {
-                if uses(doc, name) > 1 {
-                    return Err(format!("{name} places {owner} and other features too"));
+            let per_value = 0.5 * normal.dot(axis).signum() as f64;
+            let follows = driver.param().zip(bound(doc, move_id, offset)).and_then(|(name, (_, def))| {
+                let expr = def.get("expr").and_then(Value::as_str)?;
+                let at = |v: f64| fundacad_core::params::eval_expr(expr, &[(name, v)][..]).ok();
+                let scale = match &driver {
+                    Driver::Pinned { scale, .. } => *scale,
+                    _ => 1.0,
+                };
+                let (a, b, c) = (at(0.0)?, at(1.0)?, at(2.0)?);
+                if (b - a).abs() < 1e-12 && (c - b).abs() < 1e-12 {
+                    return None;
+                }
+                Some((name, (b - a) / scale, ((c - b) - (b - a)).abs() < 1e-9))
+            });
+            match follows {
+                Some((name, _, false)) => {
+                    return Err(format!("the move after {owner} follows {name} in a way a drag cannot keep"))
+                }
+                // A pin wrote the move as an expression of the size, so the face it was pinned from moves alone.
+                Some((_, slope, true)) if (slope - per_value).abs() < 1e-9 => None,
+                Some((name, ..)) => return Err(format!("{name} grows {owner} on its other side, push that face")),
+                None => {
+                    let (driver, start) = number(doc, move_id, offset, m.get(offset).or(Some(&Value::from(0))))?;
+                    if let Some(name) = driver.param() {
+                        if uses(doc, name) > 1 {
+                            return Err(format!("{name} places {owner} and other features too"));
+                        }
+                    }
+                    Some(Shift { driver, start, per_value })
                 }
             }
-            let per_value = 0.5 * normal.dot(axis).signum() as f64;
-            Some(Shift { driver, start, per_value })
         }
     };
-    let (rate, mirror) = match shift {
-        Some(_) => (1.0, None),
-        None => (2.0, Some(at - normal * (start as f32 * 0.5))),
+    let (rate, mirror) = match (shift.is_some(), placing.is_some()) {
+        (true, _) | (false, true) => (1.0, None),
+        (false, false) => (2.0, Some(at - normal * (start as f32 * 0.5))),
     };
     Ok(Grip { feature: owner.into(), driver, start, rate, shift, mirror, press_pull: None, through: None })
 }
 
-/// A field read as a literal or through a parameter.
+/// The model parameter bound to `feature`'s `field`, by name.
+fn bound<'a>(doc: &'a Doc, feature: &str, field: &str) -> Option<(&'a String, &'a Value)> {
+    doc.get("paramDefs")?.as_object()?.iter().find(|(_, d)| {
+        let t = |k: &str| d.get("target").and_then(|t| t.get(k)).and_then(Value::as_str);
+        t("kind") == Some("feature") && t("feature") == Some(feature) && t("field") == Some(field)
+    })
+}
+
+fn plain(expr: &str) -> bool {
+    expr.trim().parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+/// A field read as a literal or through a parameter. A field bound to a model parameter writes that parameter, or the
+/// pinned parameter it reads, so the next recompute does not undo the edit.
 fn number(doc: &Doc, feature: &str, field: &str, v: Option<&Value>) -> Result<(Driver, f64), String> {
+    if let Some((model, def)) = bound(doc, feature, field) {
+        let expr = def.get("expr").and_then(Value::as_str).unwrap_or_default();
+        let defs = doc.get("paramDefs").and_then(Value::as_object);
+        let value = |d: &Value| d.get("value").and_then(Value::as_f64).unwrap_or(0.0);
+        if plain(expr) {
+            return Ok((Driver::Param(model.clone()), value(def)));
+        }
+        let pinned = pin::read(expr).and_then(|(name, scale)| {
+            let d = defs?.get(name)?;
+            plain(d.get("expr")?.as_str()?).then(|| (Driver::Pinned { name: name.into(), scale }, value(d) * scale))
+        });
+        return pinned.ok_or_else(|| format!("{feature} {field} follows {expr}, change it in Parameters"));
+    }
     match v {
         Some(Value::Number(n)) => {
             let driver = Driver::Field { feature: feature.into(), field: field.into() };
             Ok((driver, n.as_f64().unwrap_or(0.0)))
         }
         Some(Value::String(name)) => {
+            let expr = doc.get("paramDefs").and_then(|d| d.get(name)).and_then(|d| d.get("expr")?.as_str());
+            if let Some(expr) = expr.filter(|e| !plain(e)) {
+                return Err(format!("{name} is {expr}, change it in Parameters"));
+            }
             let v = doc.get("parameters").and_then(|p| p.get(name)).and_then(Value::as_f64);
             Ok((Driver::Param(name.clone()), v.ok_or_else(|| format!("no parameter {name}"))?))
         }

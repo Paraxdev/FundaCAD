@@ -3961,6 +3961,14 @@
   "sketch.pattern.pickedCentre": "已选 {n} 个 · 单击添加更多 · 单击中心 · Esc",
   "fillet.profile.chamfer": "倒角",
   "fillet.profile.word.chamfer": "倒角",
+  "inspect.pin.button": "固定为参数",
+  "inspect.pin.done": "已固定为 {name}，可在参数中编辑或重命名",
+  "inspect.pin.driven": "{name} 已在控制此尺寸",
+  "inspect.pin.edges": "暂时没有字段控制边的测量，请在面之间测量以固定",
+  "inspect.pin.noAngle": "没有字段控制此角度，暂时无法固定",
+  "inspect.pin.noDiameter": "没有字段控制此直径，只有圆柱或孔可以固定",
+  "inspect.pin.noDistance": "没有单个字段决定这些面的间距，无法固定此距离",
+  "inspect.pin.step": "固定 {name}",
   "tool.fillet.continuity.chipTip": "{level}，点击选择",
   "tool.fillet.continuity.flatTip": "倒角没有连续性，将轮廓调到 0 以上才能选择",
   "plugins.origin.core": "内置",
@@ -4023,5 +4031,6 @@
   "plugins.browse.source": "插件列表地址",
   "plugins.browse.sourceHint": "网址或本机上的文件。留空则使用 FundaCAD 自己的列表。",
   "plugins.browse.downloadFailed": "{name} 未能下载：{detail}",
-  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。"
+  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。",
+  "viewport.chip.pin": "固定"
 }

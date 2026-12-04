@@ -76,3 +76,28 @@ fn the_chip_names_what_the_drag_did_each_way() {
     let added = c.text(&now);
     assert!(added.contains('8') && !added.contains("pp1"), "{added}");
 }
+
+#[test]
+fn the_chip_pins_what_the_drag_edited() {
+    let c = chip(18.0);
+    let mut now = c.before.clone();
+    c.first.apply(&mut now, 18.0).unwrap();
+    let t = c.pin_target(&now).unwrap();
+    assert_eq!(plastic::pin::pin(&mut now, &t).unwrap(), "distance1");
+    assert_eq!(now["paramDefs"]["distance1"]["expr"], "18");
+    fundacad_core::params::edit::set_param_expr(&mut now, "distance1", "40").unwrap();
+    assert_eq!(feature(&now, "ex1")["distance"], json!(40));
+    assert_eq!(c.pin_target(&now), None);
+}
+
+#[test]
+fn a_flipped_chip_pins_its_press_pull() {
+    let mut c = chip(18.0);
+    let mut now = c.flip_doc().unwrap();
+    c.flipped = true;
+    let t = c.pin_target(&now).unwrap();
+    plastic::pin::pin(&mut now, &t).unwrap();
+    fundacad_core::params::edit::set_param_expr(&mut now, "distance1", "3").unwrap();
+    assert_eq!(feature(&now, "pp1")["distance"], json!(3));
+    assert_eq!(feature(&now, "ex1")["distance"], json!(10));
+}

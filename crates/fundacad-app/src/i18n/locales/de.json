@@ -3961,6 +3961,14 @@
   "sketch.pattern.pickedCentre": "{n} gewählt · weitere anklicken · dann den Mittelpunkt · Esc",
   "fillet.profile.chamfer": "Fase",
   "fillet.profile.word.chamfer": "Fase",
+  "inspect.pin.button": "Als Parameter festhalten",
+  "inspect.pin.done": "Als {name} festgehalten, unter Parameter bearbeiten oder umbenennen",
+  "inspect.pin.driven": "{name} steuert das bereits",
+  "inspect.pin.edges": "Noch steuert kein Feld eine Kantenmessung, messen Sie zwischen Flächen, um festzuhalten",
+  "inspect.pin.noAngle": "Kein Feld steuert diesen Winkel, er lässt sich noch nicht festhalten",
+  "inspect.pin.noDiameter": "Kein Feld steuert diesen Durchmesser, nur ein Zylinder oder eine Bohrung lässt sich festhalten",
+  "inspect.pin.noDistance": "Kein einzelnes Feld bestimmt den Abstand dieser Flächen, er lässt sich nicht festhalten",
+  "inspect.pin.step": "{name} festhalten",
   "tool.fillet.continuity.chipTip": "{level}, Klick zum Wählen",
   "tool.fillet.continuity.flatTip": "Eine Fase hat keine Stetigkeit, runden Sie das Profil über 0, um eine zu wählen",
   "plugins.origin.core": "Eingebaut",
@@ -4023,5 +4031,6 @@
   "plugins.browse.source": "Adresse der Plugin-Liste",
   "plugins.browse.sourceHint": "Eine Webadresse oder eine Datei auf diesem Computer. Leer lassen für FundaCADs eigene Liste.",
   "plugins.browse.downloadFailed": "{name} wurde nicht heruntergeladen: {detail}",
-  "plugins.browse.busy": "Beantworte zuerst das Plugin, das auf der Plugins-Seite wartet."
+  "plugins.browse.busy": "Beantworte zuerst das Plugin, das auf der Plugins-Seite wartet.",
+  "viewport.chip.pin": "Festhalten"
 }
