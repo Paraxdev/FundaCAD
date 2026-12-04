@@ -10,7 +10,7 @@ How to build a FundaCAD 2 plugin: what goes in a `.fplugin` package, what the ma
 | Install by File, Open, by dropping on the window, or by starting FundaCAD with the file | built, consent on Preferences, Plugins |
 | Uninstall, switch on and off | built |
 | `geometry.wasm` (feature types, shape generators, exporters) | runs in the engine, world `fundacad:plugin` (`crates/fundacad-geom/wit/plugin.wit`) |
-| `logic.wasm` (commands, panels, tool cards, events) | runs in the app, world `fundacad:app@1` (`crates/fundacad-app/wit/app.wit`): commands, timers, notes, a settings section under the plugin's row, `tool.start` of a feature type the manifest declares and has a form for, `param.set` as one undo step, and `doc.read`, `param.get`, `selection.get` over the open document. Tool cards, panels and view handles are not hosted yet |
+| `logic.wasm` (commands, panels, tool cards, events) | runs in the app, world `fundacad:app@1` (`crates/fundacad-app/wit/app.wit`): commands, timers, notes, a settings section under the plugin's row, `tool.start` of a feature type the manifest declares and has a form for, a side panel per named surface (`panel.open`), `param.set` as one undo step, `shape.insert` of an engine generator's solid as one undo step, and `doc.read`, `param.get`, `selection.get` over the open document. Tool cards, dragging into the view, body menu rows and view handles are not hosted yet |
 | Declarative UI | the node schema is read and checked (`src/plugins/ui_tree`), the host draws trees a logic component renders, and a `ui/<featureType>.json` feature form becomes that feature's rows in the inspector and its tool |
 | FundaCAD publisher key | not minted yet, so no package shows "Published by FundaCAD" |
 | Template repo, `cargo xtask pack` | not published yet, the steps below do the same by hand |
@@ -74,7 +74,7 @@ Rules the installer enforces, any failure refuses the whole file:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | Package format, `1`. A higher number is refused. |
-| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.0` now). |
+| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.1` now: 1.1 added `panel.open`, `panel.close`, `shape.insert`, the `chips` choice and the `summary` node). |
 | `id` | yes | `Publisher.Name`. Each part starts with a letter, holds letters, digits and `-`, at most 31 characters. It is the install folder name, compared case blind. |
 | `name` | yes | One line. |
 | `version` | yes | Semver. |
@@ -127,11 +127,19 @@ A feature of a type the plugin declares is stored in the document as `{ "type": 
 
 ## Logic component
 
-`logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `list`, `grid`, `image`, `progress`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
+`logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `list`, `grid`, `image`, `progress`, `summary`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
 
 Each call runs under a 50 ms budget: past it the log warns, three overruns in a row unload the plugin, and a call ten budgets long is stopped. Memory is capped at 256 MB across all its memories, WASI has no files, network or environment, a plugin may not wait (`poll` and `pollable.block` trap, so a sleep unloads it), and a trap unloads the plugin. A plugin keeps at most 64 commands and 16 timers over its life, one call leaves at most 64 entries of each kind for the app with texts cut at 4 KB, and what it asks while rendering is dropped. Settings are capped at 1 MB, written whole through a temporary file at most every 5 s and when the plugin stops, and a file that does not read is kept as `settings.json.bad`. The install record keeps SHA-256 digests of manifest.json and the logic file (a plain relative `.wasm` path), and the app refuses to run a package whose files no longer match. A compiled check runs before the consent dialog, so a component that does not load or imports what the host does not offer is refused.
 
-The tree `render` returns is JSON, the same schema as `ui/*.json`. Every node has `type` and a unique `id`, and may have `visible`, `enabled`, `label`, `visibleWhen` and `labelWhen`; a node type or key the host does not know refuses the whole tree. `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file` and `button` need `label`. A condition is `{ "field", "is": [values], "not": [values] }`, or `{ "all": [conditions] }` or `{ "any": [conditions] }` on its own, at most 4 deep and 64 parts, `labelWhen` is a list of `{ "when": condition, "label": key }`, and field nodes take a `default`. Every text is a key into the package's `locales/<lang>.json`, then `en.json`; a text that is no key shows as written, so data the plugin holds (a printer's name, a count) needs none. A tree holds at most 2000 nodes, 24 levels and 1 MB.
+The tree `render` returns is JSON, the same schema as `ui/*.json`. Every node has `type` and a unique `id`, and may have `visible`, `enabled`, `label`, `visibleWhen` and `labelWhen`; a node type or key the host does not know refuses the whole tree. `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file` and `button` need `label`. A condition is `{ "field", "is": [values], "not": [values] }`, or `{ "all": [conditions] }` or `{ "any": [conditions] }` on its own, at most 4 deep and 64 parts, `labelWhen` is a list of `{ "when": condition, "label": key }`, and field nodes take a `default`. Every text is a key into the package's `locales/<lang>.json`, then `en.json`; a text that is no key shows as written, so data the plugin holds (a printer's name, a count) needs none. A tree holds at most 2000 nodes, 24 levels and 1 MB. A `choice` has `style` `dropdown`, `segmented` or `chips` (a wrapping row, for long lists such as sizes). A `summary` shows `rows` of `{ "label": key, "value": text }`, a spec read out line by line; each row counts as a node.
+
+### Panels
+
+`panel.open("<surface>")` shows the side panel drawn from `render("<surface>")`, beside the inspector; any surface name of lowercase letters, digits, `-`, `_` and `.` up to 64 bytes, except `settings`. One panel is open at a time, a later open replaces it. The root's `label` is the panel's title, the plugin's name without one. Open it from a command (a rail tool alias runs a command too), close it with `panel.close("<surface>")`, which closes only that surface. The host keeps the values of its fields as the settings section does, sends every change, press and select as a `ui` event, and a `ui` event with action `close` when the person closes it. The tree is rendered again after every event the plugin gets and after `invalidate("<surface>")`, otherwise the last one is drawn.
+
+### Shapes
+
+`shape.insert(generator, params, placement, label)` needs `document.write`. It runs `generator`, which must be one of the manifest's `shapeGenerators`, in the engine on the JSON object `params` (at most 64 KB) at `placement` (`{ "origin": [x, y, z], "zAxis": [x, y, z] }`, the origin along +Z without one), and inserts the solid as one `import` feature whose `generatedBy` is `{ plugin, generator, spec: params, placement }`, one undo step named after the `label` key. A call inserts at most 8 shapes. It returns a request id at once; the `reply` event with that id carries the new feature's id, or why there is none (the person also sees a note).
 
 ### Feature forms
 
@@ -198,5 +206,5 @@ For development, `FUNDACAD_PLUGIN_DIR=<folder holding your unpacked plugin folde
 
 1. Pick an id `Publisher.Name` and the fewest grants.
 2. Write the geometry crate against `plugin.wit`, test it with the engine's wasm host as the examples do.
-3. Write `manifest.json` with `format` 1, `hostApi` "1.0", every feature type the component builds, `geometryWasm`.
+3. Write `manifest.json` with `format` 1, `hostApi` "1.1" (or "1.0" when it calls nothing 1.1 added), every feature type the component builds, `geometryWasm`.
 4. Pack, then open the file in FundaCAD, accept, and use the feature. No warnings in the log, the row shows no problem line.

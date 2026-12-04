@@ -162,7 +162,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `label`, `help` | text key, `tone` (normal, dim, warn) | captions, warnings |
 | `number` | `field`, `kind` (length, angle, count), `min`, `max`, `step`, `bindable` | today's `inspector::Kind` rows, parameter binding |
 | `slider` | as `number` | ExtraParameters style controls |
-| `choice` | `field`, `options`, `style` (dropdown, segmented) | `ChoiceField` |
+| `choice` | `field`, `options`, `style` (dropdown, segmented, chips) | `ChoiceField`, catalogue chip rows |
 | `toggle` | `field` | `ToggleField` |
 | `text` | `field`, `secret` | API keys, names |
 | `target` | `field`, `pick` (faces, edges, bodies), `min`, `max` | `TargetField`, `pick-faces` |
@@ -172,6 +172,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `grid` | as `list` with thumbnails | fastener families |
 | `image` | asset name or bytes handle | camera snapshot, previews |
 | `progress` | `value`, `label` | print progress, long imports |
+| `summary` | `rows` (label key, value text) | a fastener's spec |
 
 Every node has `id`, `visible`, `enabled` and an accessible label. Static forms (feature types, settings) can be plain JSON in `ui/` with conditions (`visibleWhen`, `labelWhen`, `requires`, defaults), so the host can show a document's feature values in the plugin's words even while the plugin is disabled, as `FeatureKind` does now.
 
@@ -200,10 +201,10 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 | Call | Grant |
 | --- | --- |
 | `doc.read`, `param.get`, `inspect`, `selection.get` | document.read |
-| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label) | document.write |
+| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature) | document.write |
 | `build`, `generate-shape` preview | geometry.build (plus document.read) |
 | `export` with an own exporter | files.write (through the save dialog) |
-| `tool.start(feature-type)`, `command.register`, `command.run` | none |
+| `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)` | none |
 | `settings.get/set` (plugin-scoped) | none |
 | `assets.read(name)` | none |
 | `dialog.open-file`, `dialog.save-file` | files.read, files.write |
