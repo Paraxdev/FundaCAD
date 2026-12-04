@@ -173,6 +173,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `image` | asset name or bytes handle | camera snapshot, previews |
 | `progress` | `value`, `label` | print progress, long imports |
 | `summary` | `rows` (label key, value text) | a fastener's spec |
+| `repeat` | `field` (a list), `key`, `children` (number or slider rows, `labelArgs`) | a feature form's rows per item, `nodes.n3.sx` |
 
 Every node has `id`, `visible`, `enabled` and an accessible label. Static forms (feature types, settings) can be plain JSON in `ui/` with conditions (`visibleWhen`, `labelWhen`, `requires`, defaults), so the host can show a document's feature values in the plugin's words even while the plugin is disabled, as `FeatureKind` does now.
 
@@ -193,6 +194,8 @@ The host draws them in the viewport, the plugin only places them. This replaces 
 | `frame` | box corners, `dashed` | none |
 
 Snapping, step sizes (`viewport::move_step`, `snap_scale_factor`) and the undo grouping of a drag are the host's.
+
+Hosted now (hostApi 1.1): `view.register(featureType, hover)` sends the pointer to the logic as `ui` events on surface `view` (`down`, `drag`, `up`, `hover`) with the view pixel, the ray, the hit and the running feature, each under an 8 ms view budget; `view.claim()` in a `down` keeps the press and its drag from the view; `tool.edit(values)` rewrites the running feature; `view.overlay` draws `points`, `lines` (`dashed`) and `labels` in the host's view colours. The handle kinds above past these (`arrow`, `ring`, `ghost`, `frame`, host side drags) are not hosted yet.
 
 ### Document, geometry and app calls
 

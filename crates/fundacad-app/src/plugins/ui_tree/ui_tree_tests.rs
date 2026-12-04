@@ -361,3 +361,30 @@ fn a_drop_tells_where_it_landed_and_which_item() {
     assert_eq!(dropped(Some(at), None), json!({"placement": {"origin": [1.0, 2.0, 3.0], "zAxis": [0.0, 0.0, 1.0]}}));
     assert_eq!(dropped(None, Some("a")), json!({"placement": null, "item": "a"}));
 }
+
+#[test]
+fn a_repeat_holds_plain_number_rows_that_alone_may_carry_label_args() {
+    let row = r#"{"type":"number","id":"x","field":"x","label":"l","labelArgs":{"axis":"X"}}"#;
+    let tree =
+        parse(&format!(r#"{{"type":"repeat","id":"r","field":"nodes","key":"id","children":[{row}]}}"#)).unwrap();
+    let Kind::Repeat { field, key, children } = &tree.kind else { panic!("not a repeat") };
+    assert_eq!((field.as_str(), key.as_str()), ("nodes", "id"));
+    assert_eq!(children[0].label_args, [("axis".to_owned(), "X".to_owned())]);
+    assert!(tree.children().is_empty());
+    let column = parse(r#"{"type":"column","id":"c","children":[{"type":"repeat","id":"r","field":"n","key":"id"}]}"#);
+    let column = column.unwrap();
+    let mut found = Vec::new();
+    column.repeats(&mut found);
+    assert_eq!(found.len(), 1);
+    let bad = |children: &str, field: &str| {
+        parse(&format!(r#"{{"type":"repeat","id":"r","field":"{field}","key":"id","children":[{children}]}}"#))
+    };
+    assert!(bad(r#"{"type":"toggle","id":"t","field":"t","label":"l"}"#, "nodes").is_err());
+    assert!(bad(r#"{"type":"number","id":"t","field":"a.b","label":"l"}"#, "nodes").is_err());
+    assert!(bad("", "no.des").is_err());
+    assert!(bad(r#"{"type":"repeat","id":"q","field":"f","key":"id"}"#, "nodes").unwrap_err().contains("another"));
+    assert!(bad(r#"{"type":"number","id":"t","field":"t","label":"l","labelArgs":{"a":1}}"#, "nodes").is_err());
+    assert!(parse(r#"{"type":"number","id":"x","field":"x","label":"l","labelArgs":{"axis":"X"}}"#)
+        .unwrap_err()
+        .contains("unknown key"));
+}

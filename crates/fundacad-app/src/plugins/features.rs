@@ -64,6 +64,10 @@ impl FeatureKind {
         self.form.map_or_else(|| (self.rule)(field), |f| f.rule(field))
     }
 
+    pub fn more(&self, v: &Map<String, Value>) -> Vec<(String, String, Kind)> {
+        self.form.map_or_else(|| (self.more)(v), |f| f.more(v))
+    }
+
     pub fn short(&self, v: &Map<String, Value>) -> Option<&'static str> {
         self.form.map_or_else(|| (self.short)(v), |f| f.short(v))
     }

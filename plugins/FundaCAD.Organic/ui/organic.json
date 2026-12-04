@@ -1,0 +1,166 @@
+{
+  "type": "column",
+  "id": "organic",
+  "label": "feature.nodeBody",
+  "form": {
+    "glyph": "organic/nodeBody"
+  },
+  "children": [
+    {
+      "type": "number",
+      "id": "blend",
+      "field": "blend",
+      "label": "field.blend",
+      "kind": "length",
+      "min": 0,
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "choice",
+      "id": "operation",
+      "field": "operation",
+      "label": "field.operation",
+      "default": "new",
+      "options": [
+        {
+          "value": "new",
+          "label": "field.option.newBody"
+        },
+        {
+          "value": "join",
+          "label": "field.option.join"
+        },
+        {
+          "value": "cut",
+          "label": "field.option.cut"
+        },
+        {
+          "value": "intersect",
+          "label": "field.option.intersect"
+        }
+      ]
+    },
+    {
+      "type": "target",
+      "id": "targets",
+      "field": "targets",
+      "label": "selectionTarget.bodies",
+      "pick": "bodies",
+      "min": 0,
+      "max": 64,
+      "empty": "selectionTarget.empty.everyShownBody"
+    },
+    {
+      "type": "repeat",
+      "id": "nodes",
+      "field": "nodes",
+      "key": "id",
+      "default": [],
+      "children": [
+        {
+          "type": "number",
+          "id": "node-x",
+          "field": "x",
+          "label": "field.rowCentre",
+          "labelArgs": {
+            "axis": "X"
+          },
+          "kind": "length",
+          "bindable": true
+        },
+        {
+          "type": "number",
+          "id": "node-y",
+          "field": "y",
+          "label": "field.rowCentre",
+          "labelArgs": {
+            "axis": "Y"
+          },
+          "kind": "length",
+          "bindable": true
+        },
+        {
+          "type": "number",
+          "id": "node-z",
+          "field": "z",
+          "label": "field.rowCentre",
+          "labelArgs": {
+            "axis": "Z"
+          },
+          "kind": "length",
+          "bindable": true
+        },
+        {
+          "type": "number",
+          "id": "node-sx",
+          "field": "sx",
+          "label": "field.rowRadius",
+          "labelArgs": {
+            "axis": "X"
+          },
+          "kind": "length",
+          "bindable": true,
+          "positive": true
+        },
+        {
+          "type": "number",
+          "id": "node-sy",
+          "field": "sy",
+          "label": "field.rowRadius",
+          "labelArgs": {
+            "axis": "Y"
+          },
+          "kind": "length",
+          "bindable": true,
+          "positive": true
+        },
+        {
+          "type": "number",
+          "id": "node-sz",
+          "field": "sz",
+          "label": "field.rowRadius",
+          "labelArgs": {
+            "axis": "Z"
+          },
+          "kind": "length",
+          "bindable": true,
+          "positive": true
+        },
+        {
+          "type": "number",
+          "id": "node-rx",
+          "field": "rx",
+          "label": "field.rowTurn",
+          "labelArgs": {
+            "axis": "X"
+          },
+          "kind": "angle",
+          "bindable": true
+        },
+        {
+          "type": "number",
+          "id": "node-ry",
+          "field": "ry",
+          "label": "field.rowTurn",
+          "labelArgs": {
+            "axis": "Y"
+          },
+          "kind": "angle",
+          "bindable": true
+        },
+        {
+          "type": "number",
+          "id": "node-rz",
+          "field": "rz",
+          "label": "field.rowTurn",
+          "labelArgs": {
+            "axis": "Z"
+          },
+          "kind": "angle",
+          "bindable": true
+        }
+      ]
+    }
+  ]
+}

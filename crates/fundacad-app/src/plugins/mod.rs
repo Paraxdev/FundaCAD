@@ -35,6 +35,7 @@ mod texture;
 #[allow(dead_code, reason = "the native as it was, which the package forms are held to")]
 mod toolbox;
 pub mod ui_tree;
+pub mod view_hook;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -511,6 +512,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
         manager::install(window, cx);
         return;
     }
+    viewport.update(cx, |v, _| v.add_hook(std::rc::Rc::new(view_hook::Views)));
     let found = discover(&roots(), &natives);
     let disabled: Vec<String> = crate::settings::get(cx, DISABLED_KEY).unwrap_or_default();
     let migrated = crate::settings::get::<bool>(cx, NAVIGATION_MOVED_KEY).unwrap_or(false);

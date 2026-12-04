@@ -177,6 +177,13 @@ pub enum Kind {
     Summary {
         rows: Vec<SummaryRow>,
     },
+    /// A feature form's rows repeated for each item of the list in `field`, named by the item's `key` value: the
+    /// child `x` of the item whose key is `n3` is the field `<field>.n3.x`. Its children are number or slider rows.
+    Repeat {
+        field: String,
+        key: String,
+        children: Vec<Node>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,6 +199,8 @@ pub struct Node {
     pub value: Option<Value>,
     pub visible_when: Option<Cond>,
     pub label_when: Vec<(Cond, String)>,
+    /// A repeated row's label places besides the item's key, as data.
+    pub label_args: Vec<(String, String)>,
 }
 
 impl Node {
@@ -212,6 +221,16 @@ impl Node {
         match &self.kind {
             Kind::Column(c) | Kind::Row(c) | Kind::Section { children: c, .. } => c,
             _ => &[],
+        }
+    }
+
+    /// Every repeat in the tree, which `children` leaves out since its rows are not fields of their own.
+    pub fn repeats<'a>(&'a self, out: &mut Vec<&'a Node>) {
+        if matches!(self.kind, Kind::Repeat { .. }) {
+            out.push(self);
+        }
+        for c in self.children() {
+            c.repeats(out);
         }
     }
 
@@ -264,6 +283,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "image" => &["asset"],
         "progress" => &["value"],
         "summary" => &["rows"],
+        "repeat" => &["field", "key", "children", "default"],
         _ => return None,
     })
 }
@@ -274,6 +294,15 @@ const LABELLED: &[&str] = &["number", "slider", "choice", "toggle", "text", "tar
 struct Reader {
     nodes: usize,
     ids: BTreeSet<String>,
+    /// Inside a repeat, whose rows may carry `labelArgs`.
+    repeat: bool,
+}
+
+pub const MAX_LABEL_ARGS: usize = 8;
+
+/// A name that sits between the dots of a field path.
+pub fn plain(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn text_ok(s: &str, what: &str) -> Result<String, String> {
@@ -367,7 +396,11 @@ impl Reader {
         let o = v.as_object().ok_or_else(|| format!("{at} is not an object"))?;
         let ty = need_str(o, "type", at)?;
         let own = own_keys(&ty).ok_or_else(|| format!("{at} has an unknown type `{ty}`"))?;
-        if let Some(k) = o.keys().find(|k| !COMMON.contains(&k.as_str()) && !own.contains(&k.as_str())) {
+        let in_repeat = self.repeat && matches!(ty.as_str(), "number" | "slider");
+        if let Some(k) = o
+            .keys()
+            .find(|k| !COMMON.contains(&k.as_str()) && !own.contains(&k.as_str()) && !(in_repeat && *k == "labelArgs"))
+        {
             return Err(format!("{at} ({ty}) has an unknown key `{k}`"));
         }
         let id = need_str(o, "id", at)?;
@@ -558,6 +591,26 @@ impl Reader {
                 }
                 Kind::Summary { rows }
             }
+            "repeat" => {
+                if self.repeat {
+                    return Err(format!("{at}: a repeat cannot hold another"));
+                }
+                let (field, key) = (field()?, need_str(o, "key", &at)?);
+                if !plain(&field) || !plain(&key) {
+                    return Err(format!("{at}: field and key are plain names"));
+                }
+                self.repeat = true;
+                let rows = children(self);
+                self.repeat = false;
+                let rows = rows?;
+                for r in &rows {
+                    match &r.kind {
+                        Kind::Number { field, .. } | Kind::Slider { field, .. } if plain(field) => {}
+                        _ => return Err(format!("{at}: `{}` is not a number or slider with a plain field", r.id)),
+                    }
+                }
+                Kind::Repeat { field, key, children: rows }
+            }
             _ => unreachable!("own_keys knows every type"),
         };
         let label_when = match o.get("labelWhen") {
@@ -574,6 +627,17 @@ impl Reader {
                 .collect::<Result<_, String>>()?,
             Some(_) => return Err(format!("{at}.labelWhen is not a list")),
         };
+        let mut label_args = Vec::new();
+        match o.get("labelArgs") {
+            None => {}
+            Some(Value::Object(m)) if m.len() <= MAX_LABEL_ARGS => {
+                for (k, v) in m {
+                    let v = v.as_str().ok_or_else(|| format!("{at}.labelArgs.{k} is not a string"))?;
+                    label_args.push((text_ok(k, &at)?, text_ok(v, &at)?));
+                }
+            }
+            Some(_) => return Err(format!("{at}.labelArgs is not an object of at most {MAX_LABEL_ARGS} texts")),
+        }
         Ok(Node {
             id,
             kind,
@@ -584,6 +648,7 @@ impl Reader {
             value: o.get("value").cloned(),
             visible_when: o.get("visibleWhen").map(|c| cond(c, &format!("{at}.visibleWhen"))).transpose()?,
             label_when,
+            label_args,
         })
     }
 }
@@ -595,7 +660,7 @@ pub fn parse(json: &str) -> Result<Node, String> {
         return Err("the tree is larger than 1 MB".into());
     }
     let v: Value = serde_json::from_str(json).map_err(|e| format!("the tree is not JSON: {e}"))?;
-    Reader { nodes: 0, ids: BTreeSet::new() }.node(&v, 0, "root")
+    Reader { nodes: 0, ids: BTreeSet::new(), repeat: false }.node(&v, 0, "root")
 }
 
 /// A package's UI strings: its locale, then English, then the key itself, so a plugin can show data it holds

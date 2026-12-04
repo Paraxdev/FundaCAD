@@ -34,6 +34,8 @@ pub struct Form {
     ty: &'static str,
     /// Each field's node, for its condition, labels, default and rule.
     fields: BTreeMap<String, ui_tree::Node>,
+    /// Lists whose items each get the rows of a repeat, their fields in `fields` as `<list>.*.<row>`.
+    repeats: Vec<Repeat>,
     defaults: Map<String, Value>,
     strings: Strings,
     targets: Vec<Aim>,
@@ -54,6 +56,12 @@ struct Aim {
     optional: bool,
     many: bool,
     hint: Option<&'static str>,
+}
+
+struct Repeat {
+    field: &'static str,
+    key: String,
+    rows: Vec<ui_tree::Node>,
 }
 
 /// What the view can give a field when a tool starts.
@@ -148,12 +156,42 @@ impl Form {
         out
     }
 
+    /// A field's node, a repeated row's for `<list>.<key>.<row>`.
+    fn node(&self, field: &str) -> Option<&ui_tree::Node> {
+        self.fields.get(field).or_else(|| {
+            let mut parts = field.splitn(3, '.');
+            let (list, _, row) = (parts.next()?, parts.next()?, parts.next()?);
+            self.repeats.iter().any(|r| r.field == list).then(|| self.fields.get(&format!("{list}.*.{row}")))?
+        })
+    }
+
+    /// The repeated rows: each item's, in the list's order, as (path, spoken label, kind).
+    pub fn more(&self, v: &Map<String, Value>) -> Vec<(String, String, Kind)> {
+        let mut out = Vec::new();
+        for r in &self.repeats {
+            let items = v.get(r.field).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+            for key in items.iter().filter_map(|i| i.get(&r.key)?.as_str()).filter(|k| ui_tree::plain(k)) {
+                for row in &r.rows {
+                    let (Some(f), Node::Number { kind, .. } | Node::Slider { kind, .. }) = (row.field(), &row.kind)
+                    else {
+                        continue;
+                    };
+                    let mut args = row.label_args.clone();
+                    args.push((r.key.clone(), key.to_owned()));
+                    let label = row.label.as_deref().map_or_else(String::new, |l| self.strings.fill(l, &args));
+                    out.push((format!("{}.{key}.{f}", r.field), label, num_kind(*kind)));
+                }
+            }
+        }
+        out
+    }
+
     pub fn applies(&self, field: &str, v: &Map<String, Value>) -> bool {
-        self.fields.get(field).is_none_or(|n| n.shown(&self.with_defaults(v)))
+        self.node(field).is_none_or(|n| n.shown(&self.with_defaults(v)))
     }
 
     pub fn label(&self, field: &str, v: &Map<String, Value>) -> Option<&'static str> {
-        let n = self.fields.get(field)?;
+        let n = self.node(field)?;
         let values = self.with_defaults(v);
         n.label_when.iter().find(|(c, _)| c.holds(&values)).map(|(_, l)| text(self.strings.t(l)))
     }
@@ -185,12 +223,12 @@ impl Form {
     }
 
     pub fn absent(&self, field: &str) -> Option<f64> {
-        let n = self.fields.get(field)?;
+        let n = self.node(field)?;
         matches!(n.kind, Node::Number { .. } | Node::Slider { .. }).then(|| n.default.as_ref()?.as_f64())?
     }
 
     pub fn rule(&self, field: &str) -> Rule {
-        match self.fields.get(field).map(|n| &n.kind) {
+        match self.node(field).map(|n| &n.kind) {
             Some(
                 Node::Number { kind, min, max, step, positive, .. }
                 | Node::Slider { kind, min, max, step, positive, .. },
@@ -369,6 +407,25 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
             _ => {}
         }
     }
+    let mut repeats = Vec::new();
+    let mut found = Vec::new();
+    tree.repeats(&mut found);
+    for n in found {
+        let Node::Repeat { field, key, children } = &n.kind else { continue };
+        if fields.contains_key(field) || repeats.iter().any(|r: &Repeat| r.field == field) {
+            return Err(format!("ui/{ty}.json: the field `{field}` is used twice"));
+        }
+        for c in children {
+            let path = format!("{field}.*.{}", c.field().unwrap_or_default());
+            if fields.insert(path.clone(), c.clone()).is_some() {
+                return Err(format!("ui/{ty}.json: the field `{path}` is used twice"));
+            }
+        }
+        if let Some(d) = &n.default {
+            defaults.insert(field.clone(), d.clone());
+        }
+        repeats.push(Repeat { field: text(field), key: key.clone(), rows: children.clone() });
+    }
     if picks.iter().any(|a| a.many) && picks.iter().any(|a| a.pick == PickKind::Face) {
         return Err(format!("ui/{ty}.json: a bodies target taking many bodies cannot sit beside a faces target"));
     }
@@ -384,6 +441,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
     let form: &'static Form = Box::leak(Box::new(Form {
         ty,
         fields,
+        repeats,
         defaults,
         strings,
         targets: picks,

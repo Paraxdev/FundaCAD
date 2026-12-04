@@ -79,6 +79,20 @@ interface host {
     // shape-insert is, the body the feature's id.
     shape-replace: func(feature: string, generator: string, params: string, placement: string, label: string) -> result<u64, failure>;
     timer-every: func(ms: u32) -> u64;
+    // document.read. While this plugin's tool for `feature-type`, one its manifest declares, runs, the view's pointer
+    // reaches it as ui events: surface "view", node "", action down, drag, up, or hover with `hover`, value
+    // {"phase", "at": [x, y] view pixels, "ray": {"origin", "direction"}, "hit": {"point", "normal", "body"} or null,
+    // "shift", "alt", "feature": {"id", "values"}}. Each runs under the view budget, 8 ms.
+    view-register: func(feature-type: string, hover: bool) -> result<_, failure>;
+    // In a down event: the press, its drags and its release are the plugin's, not the view's.
+    view-claim: func();
+    // The points, lines and labels the host draws over the view while the tool runs, JSON
+    // {"points": [{"at", "radius", "tone"}], "lines": [{"points", "dashed", "tone"}], "labels": [{"at", "text"}]},
+    // in place of the last.
+    view-overlay: func(overlay: string) -> result<_, failure>;
+    // document.write. In a view event: the running tool's feature takes these values, a JSON object, its id and
+    // type kept.
+    tool-edit: func(values: string) -> result<_, failure>;
 }
 
 world app {

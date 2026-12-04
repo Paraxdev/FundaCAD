@@ -70,6 +70,9 @@ fn run(c: &str) {
             _ => says(host::menu_register(arg, "probe.menu"), |_| String::new()),
         },
         "mover" => says(host::mover_register(), |_| String::new()),
+        "view" => says(host::view_register(arg, arg == "hovers"), |_| String::new()),
+        "overlay" => says(host::view_overlay(arg), |_| String::new()),
+        "tool-edit" => says(host::tool_edit(arg), |_| String::new()),
         "replace" => {
             let feature = if arg == "bad" { "" } else { "f3" };
             let at = r#"{"origin":[1,2,3],"zAxis":[0,0,1]}"#;
@@ -215,7 +218,12 @@ impl Guest for Probe {
     fn on_event(e: Event) {
         match e {
             Event::Command(c) => run(&c),
-            Event::Ui(u) => set_last(format!("ui {} {} {} {}", u.surface, u.node, u.action, u.value)),
+            Event::Ui(u) => {
+                if u.surface == "view" && u.action == "down" {
+                    host::view_claim();
+                }
+                set_last(format!("ui {} {} {} {}", u.surface, u.node, u.action, u.value))
+            }
             Event::Timer(id) => set_last(format!("timer {id}")),
             Event::Reply(r) => set_last(format!("reply {} {} {}", r.request, r.ok, r.body)),
             Event::LocaleChanged(l) => set_last(format!("locale {l}")),

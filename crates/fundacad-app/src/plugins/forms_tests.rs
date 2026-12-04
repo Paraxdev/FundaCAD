@@ -223,3 +223,47 @@ fn an_optional_target_never_leaves_the_form_short_and_a_hint_names_what_to_pick(
     assert!(s.need.is_empty());
     assert!(k.form.unwrap().start(&Selection::default()).need.is_empty(), "none picked is the active body");
 }
+
+fn organic_form() -> FeatureKind {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Organic");
+    let json = std::fs::read_to_string(dir.join("ui/organic.json")).unwrap();
+    let (tree, meta) = super::parse(&json).unwrap();
+    build("organic", tree, meta, Strings::read(&dir, "en")).unwrap()
+}
+
+#[test]
+fn the_organic_form_repeats_the_native_rows_for_every_node() {
+    let (form, native) = (organic_form(), &super::super::organic::KIND);
+    assert_eq!(t(form.name), t(native.name));
+    assert_eq!(form.glyph, native.glyph);
+    let nums = |k: &FeatureKind| k.nums.iter().map(|(f, l, kind)| (f.to_string(), t(l), *kind)).collect::<Vec<_>>();
+    assert_eq!(nums(&form), nums(native));
+    let choice = |k: &FeatureKind| {
+        let c = &k.choices[0];
+        (c.field, t(c.label), c.fallback, c.options.iter().map(|(v, l)| (*v, t(l))).collect::<Vec<_>>())
+    };
+    assert_eq!(choice(&form), choice(native));
+    let targets = |k: &FeatureKind| {
+        k.targets.iter().map(|x| (x.field, t(x.label), x.kind, x.when_empty.map(t))).collect::<Vec<_>>()
+    };
+    assert_eq!(targets(&form), targets(native));
+    let f = json!({"nodes": [
+        {"id": "n1", "x": 0, "sx": 5}, {"id": "n7", "sx": 2}, {"x": 3}, {"id": "a.b"}, {"id": "n2"},
+    ]});
+    let f = f.as_object().unwrap();
+    let rows = form.more(f);
+    assert_eq!(rows, native.more(f).into_iter().filter(|r| !r.0.starts_with("nodes.a.b")).collect::<Vec<_>>());
+    assert_eq!(rows.len(), 27);
+    assert_eq!(rows[0].1, "n1 X");
+    assert!(form.more(&Map::new()).is_empty());
+    let fields: Vec<String> = ["blend", "operation", "targets", "nodes.n1.x", "nodes.n2.sy", "nodes.n7.rz", "nodes.x"]
+        .into_iter()
+        .map(String::from)
+        .chain(rows.iter().map(|r| r.0.clone()))
+        .collect();
+    for field in &fields {
+        assert_eq!(form.rule(field), native.rule(field), "{field}");
+        assert_eq!(form.absent(field), native.absent(field), "{field}");
+        assert_eq!(form.applies(field, f), native.applies(field, f), "{field}");
+    }
+}

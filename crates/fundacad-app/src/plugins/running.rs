@@ -97,6 +97,8 @@ pub struct Running {
     /// The body menu rows already offered, by id.
     menus: RefCell<BTreeSet<String>>,
     mover: Cell<bool>,
+    /// What the plugin last asked the view to draw while its tool runs.
+    overlay: RefCell<Option<Rc<super::view_hook::Overlay>>>,
 }
 
 impl Running {
@@ -112,6 +114,7 @@ impl Running {
             trees: RefCell::default(),
             menus: RefCell::default(),
             mover: Cell::new(false),
+            overlay: RefCell::default(),
         }
     }
 
@@ -125,7 +128,37 @@ impl Running {
         *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection, placement };
     }
 
-    fn stopped(&self) -> bool {
+    /// `see` from inside the view, which cannot be read through the app while it is being updated.
+    pub(super) fn see_view(&self, v: &crate::viewport::Viewport) {
+        let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
+        let placement = v.selected_placement().map(|p| p.json());
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) =
+            Snapshot { doc: v.doc().cloned(), selection: picks, placement };
+    }
+
+    /// A view event, under the view's budget.
+    pub(super) fn view_event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
+        let mut logic = self.logic.borrow_mut();
+        let l = logic.as_mut()?;
+        let result = l.on_view(event);
+        let out = l.take_outbox();
+        self.trees.borrow_mut().clear();
+        Some((result, out))
+    }
+
+    pub(super) fn overlay(&self) -> Option<Rc<super::view_hook::Overlay>> {
+        self.overlay.borrow().clone()
+    }
+
+    pub(super) fn set_overlay(&self, o: super::view_hook::Overlay) {
+        *self.overlay.borrow_mut() = Some(Rc::new(o));
+    }
+
+    pub(super) fn text(&self, key: &str) -> String {
+        self.strings.t(key).to_owned()
+    }
+
+    pub(super) fn stopped(&self) -> bool {
         self.logic.borrow().as_ref().is_none_or(|l| l.dead().is_some())
     }
 
@@ -290,6 +323,11 @@ fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
 pub fn send(r: &Rc<Running>, event: Event, cx: &mut App) {
     r.see(cx);
     let Some((result, out)) = r.event(&event) else { return };
+    applied(r, result, out, cx);
+}
+
+/// Does what a call asked of the app, after saying why the plugin stopped when it did.
+pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, cx: &mut App) {
     if let Err(why) = result {
         crate::overlay::toast(cx, crate::overlay::Toast::info(crate::i18n::tr!("plugins.logicStopped", why = why)));
     }
@@ -350,6 +388,20 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
     }
     if out.mover {
         add_mover(r, cx);
+    }
+    for (ty, hover) in out.views {
+        if may_start(&r.feature_types, &ty) {
+            super::view_hook::add(r, interned(ty), hover);
+        } else {
+            log::warn!("plugin {}: view.register({ty}) names a feature type it does not declare", r.id);
+        }
+    }
+    if let Some(o) = out.overlay {
+        r.set_overlay(o);
+        cx.refresh_windows();
+    }
+    if out.tool_edit.is_some() {
+        log::warn!("plugin {}: tool.edit outside a view event is ignored", r.id);
     }
     for ins in out.inserts {
         insert_shape(r, ins, cx);
