@@ -1,0 +1,21 @@
+[package]
+name = "logic-probe"
+description = "A logic.wasm that pokes every edge of the app's plugin host, for its tests"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Its own workspace: built for wasm32-wasip2 by the host's tests, never with the app.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.46"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

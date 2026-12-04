@@ -1,0 +1,128 @@
+use std::cell::{Cell, RefCell};
+
+wit_bindgen::generate!({ world: "app", path: "../../wit" });
+
+use fundacad::app::host;
+use fundacad::app::types::Failure;
+
+thread_local! {
+    static LAST: RefCell<String> = const { RefCell::new(String::new()) };
+    static COUNT: Cell<u32> = const { Cell::new(0) };
+}
+
+fn set_last(s: String) {
+    LAST.with(|l| *l.borrow_mut() = s);
+}
+
+fn says<T>(r: Result<T, Failure>, ok: impl FnOnce(T) -> String) -> String {
+    match r {
+        Ok(v) => format!("ok:{}", ok(v)),
+        Err(Failure::Refused(g)) => format!("refused:{g}"),
+        Err(Failure::Failed(m)) => format!("failed:{m}"),
+    }
+}
+
+fn spin_for(ms: u128) {
+    let start = std::time::Instant::now();
+    let mut x = 0u64;
+    while start.elapsed().as_millis() < ms {
+        x = std::hint::black_box(x.wrapping_add(1));
+    }
+}
+
+fn run(c: &str) {
+    let (verb, arg) = c.split_once(':').unwrap_or((c, ""));
+    let last = match verb {
+        "count" => {
+            COUNT.set(COUNT.get() + 1);
+            host::invalidate("panel");
+            return;
+        }
+        "spin" => loop {
+            std::hint::black_box(());
+        },
+        "slow" => {
+            spin_for(arg.parse().unwrap_or(80));
+            "slow".into()
+        }
+        "grow" => {
+            let v = vec![1u8; 300 << 20];
+            format!("grew {}", std::hint::black_box(v).len())
+        }
+        "doc" => says(host::doc_read(), |s| s),
+        "param" => says(host::param_get(arg), |s| s),
+        "selection" => says(host::selection_get(), |s| s),
+        "param-set" => says(host::param_set("width", "5"), |_| String::new()),
+        "tool" => says(host::tool_start(arg), |_| String::new()),
+        "asset" => says(host::assets_read(arg), |b| b.len().to_string()),
+        "file" => match std::fs::read_to_string(arg) {
+            Ok(_) => "file ok".into(),
+            Err(_) => "file err".into(),
+        },
+        "env" => format!("env {}", std::env::vars().count()),
+        "set" => {
+            let (k, v) = arg.split_once('=').unwrap_or((arg, ""));
+            says(host::settings_set(k, v), |_| String::new())
+        }
+        "get" => host::settings_get(arg).unwrap_or_else(|| "none".into()),
+        "many" => {
+            let mut said = "ok:".to_string();
+            for i in 0..300 {
+                if let Err(Failure::Failed(m)) = host::settings_set(&format!("k{i}"), "1") {
+                    said = format!("failed at {i}: {m}");
+                    break;
+                }
+            }
+            said
+        }
+        "big" => says(host::settings_set("big", &format!("\"{}\"", "x".repeat(70_000))), |_| String::new()),
+        "register" => says(host::command_register(arg, "probe.label"), |_| String::new()),
+        "timer" => host::timer_every(arg.parse().unwrap_or(1)).to_string(),
+        "notify" => {
+            host::notify(arg);
+            "notified".into()
+        }
+        other => format!("unknown {other}"),
+    };
+    set_last(last);
+}
+
+struct Probe;
+
+impl Guest for Probe {
+    fn activate(locale: String) -> Result<(), String> {
+        if locale == "fail" {
+            return Err("probe refuses".into());
+        }
+        host::command_register("probe.count", "probe.count").map_err(|_| "register failed".to_string())?;
+        set_last(format!("activated {locale}"));
+        Ok(())
+    }
+
+    fn render(surface: String) -> String {
+        match surface.as_str() {
+            "last" => LAST.with(|l| l.borrow().clone()),
+            "count" => COUNT.get().to_string(),
+            _ => format!(
+                r#"{{"type":"column","id":"root","children":[{{"type":"label","id":"n","text":"{}"}},{{"type":"button","id":"inc","label":"probe.inc"}}]}}"#,
+                COUNT.get()
+            ),
+        }
+    }
+
+    fn on_event(e: Event) {
+        match e {
+            Event::Command(c) => run(&c),
+            Event::Ui(u) => set_last(format!("ui {} {} {} {}", u.surface, u.node, u.action, u.value)),
+            Event::Timer(id) => set_last(format!("timer {id}")),
+            Event::LocaleChanged(l) => set_last(format!("locale {l}")),
+            _ => {}
+        }
+    }
+
+    fn deactivate() {
+        set_last("deactivated".into());
+    }
+}
+
+export!(Probe);

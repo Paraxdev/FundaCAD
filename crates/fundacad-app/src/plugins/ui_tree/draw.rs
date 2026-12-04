@@ -1,0 +1,221 @@
+//! Draws a checked tree with the app's own kit, theme tokens and states. Field values come from the surface: the
+//! feature's values for a feature form, the host's copy seeded from `default` for a logic panel.
+
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::{json, Map, Value};
+
+use super::{ButtonStyle, Kind, Node, Strings, Tone};
+use crate::theme::Theme;
+use crate::ui::button::{Button, Variant};
+use crate::ui::controls::{Segmented, Slider, SLIDER_TRACK};
+use crate::ui::look::Control as _;
+use crate::ui::section::SectionHeader;
+use crate::ui::toggle::Toggle;
+use crate::ui::tokens::*;
+
+/// What the person did to a node, sent to the plugin as a `ui` event.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub node: String,
+    pub action: &'static str,
+    pub value: Value,
+}
+
+pub type Emit = Rc<dyn Fn(Action, &mut Window, &mut App)>;
+
+pub struct Surface<'a> {
+    /// Prefixes element ids, so two surfaces of one plugin never share one.
+    pub key: &'a str,
+    pub strings: &'a Strings,
+    pub values: &'a Map<String, Value>,
+    pub emit: Emit,
+}
+
+/// The number a field holds, its default, its min or zero.
+pub fn number_of(node: &Node, values: &Map<String, Value>) -> f64 {
+    let min = match node.kind {
+        Kind::Number { min, .. } | Kind::Slider { min, .. } => min,
+        _ => None,
+    };
+    node.field().and_then(|f| values.get(f)).or(node.default.as_ref()).and_then(Value::as_f64).or(min).unwrap_or(0.0)
+}
+
+/// One step up or down, kept within min and max.
+pub fn stepped(v: f64, dir: f64, step: Option<f64>, min: Option<f64>, max: Option<f64>) -> f64 {
+    let n = v + dir * step.unwrap_or(1.0);
+    let n = min.map_or(n, |m| n.max(m));
+    max.map_or(n, |m| n.min(m))
+}
+
+fn caption(t: &Theme, s: &str, tone: Tone) -> Div {
+    let c = match tone {
+        Tone::Normal => t.text,
+        Tone::Dim => t.text_mute,
+        Tone::Warn => t.warn,
+    };
+    crate::ui::text(t, FS_12).text_color(c).child(SharedString::from(s.to_owned()))
+}
+
+fn eid(s: &Surface, node: &Node, part: &str) -> ElementId {
+    ElementId::Name(format!("plugin-ui:{}:{}:{part}", s.key, node.id).into())
+}
+
+pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
+    if !node.shown(s.values) {
+        return div().into_any_element();
+    }
+    let label = node.label_now(s.values).map(|k| s.strings.t(k).to_owned()).unwrap_or_default();
+    let kids = |d: Div| d.children(node.children().iter().map(|c| draw(t, c, s)));
+    let emit = s.emit.clone();
+    let id = node.id.clone();
+    let send = move |action: &'static str, value: Value| {
+        let (emit, id) = (emit.clone(), id.clone());
+        move |w: &mut Window, cx: &mut App| emit(Action { node: id.clone(), action, value: value.clone() }, w, cx)
+    };
+    let el: AnyElement = match &node.kind {
+        Kind::Column(_) => kids(div().flex().flex_col().gap(px(S_2))).into_any_element(),
+        Kind::Row(_) => kids(div().flex().flex_row().items_center().gap(px(S_2))).into_any_element(),
+        Kind::Section { title, collapsed, .. } => {
+            let head = title.as_deref().map(|k| SectionHeader::new(s.strings.t(k).to_owned()));
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_2))
+                .when_some(head, |d, h| d.child(h))
+                .when(!collapsed, kids)
+                .into_any_element()
+        }
+        Kind::Label { text, tone } => caption(t, s.strings.t(text), *tone).into_any_element(),
+        Kind::Help { text, tone } => {
+            let tone = if *tone == Tone::Normal { Tone::Dim } else { *tone };
+            caption(t, s.strings.t(text), tone).text_size(px(FS_11)).into_any_element()
+        }
+        Kind::Toggle { field } => {
+            let on = s.values.get(field).or(node.default.as_ref()).and_then(Value::as_bool).unwrap_or(false);
+            let f = send("change", json!(!on));
+            Toggle::new(eid(s, node, "toggle"), label, on)
+                .disabled(!node.enabled)
+                .on_click(move |_, w, cx| f(w, cx))
+                .into_any_element()
+        }
+        Kind::Choice { field, options, .. } => {
+            let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
+            let key = |v: &Value| SharedString::from(v.to_string());
+            let mut seg = Segmented::new(eid(s, node, "choice"), key(&now)).disabled(!node.enabled);
+            for (v, l) in options {
+                seg = seg.option(key(v), s.strings.t(l).to_owned());
+            }
+            let (emit, id, opts) = (s.emit.clone(), node.id.clone(), options.clone());
+            let seg = seg.on_change(move |picked, w, cx| {
+                if let Some((v, _)) = opts.iter().find(|(v, _)| key(v) == *picked) {
+                    emit(Action { node: id.clone(), action: "change", value: v.clone() }, w, cx);
+                }
+            });
+            div().flex().flex_col().gap(px(S_1_5)).child(caption(t, &label, Tone::Dim)).child(seg).into_any_element()
+        }
+        Kind::Number { min, max, step, .. } | Kind::Slider { min, max, step, .. } => {
+            let v = number_of(node, s.values);
+            let (down, up) = (stepped(v, -1.0, *step, *min, *max), stepped(v, 1.0, *step, *min, *max));
+            let (fd, fu) = (send("change", json!(down)), send("change", json!(up)));
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .child(caption(t, &label, Tone::Normal).flex_1())
+                .child(
+                    Button::new(eid(s, node, "down"), "\u{2212}")
+                        .variant(Variant::Secondary)
+                        .disabled(!node.enabled || down == v)
+                        .on_click(move |_, w, cx| fd(w, cx)),
+                )
+                .child(caption(t, &format_number(v), Tone::Normal))
+                .child(
+                    Button::new(eid(s, node, "up"), "+")
+                        .variant(Variant::Secondary)
+                        .disabled(!node.enabled || up == v)
+                        .on_click(move |_, w, cx| fu(w, cx)),
+                );
+            let slider = match (&node.kind, min, max) {
+                (Kind::Slider { .. }, Some(a), Some(b)) if b > a => {
+                    Some(Slider::new(eid(s, node, "slider"), ((v - a) / (b - a)) as f32).disabled(!node.enabled))
+                }
+                _ => None,
+            };
+            div().flex().flex_col().gap(px(S_1_5)).child(row).when_some(slider, |d, sl| d.child(sl)).into_any_element()
+        }
+        Kind::Button { style } => {
+            let variant = match style {
+                ButtonStyle::Primary => Variant::Primary,
+                ButtonStyle::Secondary => Variant::Secondary,
+                ButtonStyle::Danger => Variant::Danger,
+            };
+            let f = send("press", Value::Null);
+            Button::new(eid(s, node, "button"), label)
+                .variant(variant)
+                .disabled(!node.enabled)
+                .on_click(move |_, w, cx| f(w, cx))
+                .into_any_element()
+        }
+        Kind::List { items, selected, .. } => div()
+            .flex()
+            .flex_col()
+            .gap(px(S_1_5))
+            .children(items.iter().map(|it| {
+                let on = selected.as_deref() == Some(it.id.as_str());
+                let f = send("select", json!(it.id));
+                let text = s.strings.t(&it.label).to_owned();
+                let detail = it.detail.as_deref().map(|d| s.strings.t(d).to_owned());
+                Button::new(eid(s, node, &format!("item-{}", it.id)), text)
+                    .variant(if on { Variant::Primary } else { Variant::Plain })
+                    .full_width()
+                    .disabled(!node.enabled)
+                    .on_click(move |_, w, cx| f(w, cx))
+                    .into_any_element()
+                    .pipe_detail(detail, t)
+            }))
+            .into_any_element(),
+        Kind::Progress { value } => {
+            let bar =
+                div().w_full().h(px(SLIDER_TRACK)).rounded(px(crate::theme::tokens::R_PILL)).bg(t.text_mute).child(
+                    div().h_full().w(relative(*value as f32)).rounded(px(crate::theme::tokens::R_PILL)).bg(t.accent),
+                );
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_1_5))
+                .when(!label.is_empty(), |d| d.child(caption(t, &label, Tone::Dim)))
+                .child(bar)
+                .into_any_element()
+        }
+        // Text entry, picks, files and images reach the person in later slices; until then the row says what it is.
+        Kind::Text { .. } | Kind::Target { .. } | Kind::File { .. } | Kind::Image { .. } => {
+            caption(t, &label, Tone::Dim).into_any_element()
+        }
+    };
+    el
+}
+
+trait PipeDetail {
+    fn pipe_detail(self, detail: Option<String>, t: &Theme) -> AnyElement;
+}
+
+impl PipeDetail for AnyElement {
+    fn pipe_detail(self, detail: Option<String>, t: &Theme) -> AnyElement {
+        match detail {
+            None => self,
+            Some(d) => div().flex().flex_col().child(self).child(caption(t, &d, Tone::Dim)).into_any_element(),
+        }
+    }
+}
+
+/// A number as the row shows it: whole numbers bare, others to three places without trailing zeros.
+pub fn format_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        return format!("{}", v as i64);
+    }
+    let s = format!("{v:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}

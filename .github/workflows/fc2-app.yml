@@ -54,6 +54,8 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt
+          # The logic host's tests build plugin-fixtures/logic-probe as a component.
+          targets: wasm32-wasip2
 
       - name: Cache Cargo
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

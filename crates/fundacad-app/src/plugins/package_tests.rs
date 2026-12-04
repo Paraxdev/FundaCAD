@@ -277,3 +277,21 @@ fn sweep_clears_leftovers_and_restores_an_update_cut_short() {
     left.sort();
     assert_eq!(left, ["Acme.Gone", "Acme.Knurl"]);
 }
+
+#[test]
+fn a_logic_component_that_does_not_load_is_refused_before_consent() {
+    let m = json!({"format": 1, "hostApi": "1.0", "id": "Acme.Panel", "name": "Panel", "version": "1.0.0",
+                   "summary": "A panel", "grants": [], "logic": "logic.wasm"})
+    .to_string();
+    let entries = |wasm: &[u8]| -> BTreeMap<String, Vec<u8>> {
+        BTreeMap::from([
+            ("manifest.json".to_string(), m.as_bytes().to_vec()),
+            ("logic.wasm".to_string(), wasm.to_vec()),
+        ])
+    };
+    assert!(check_manifest(&entries(WASM)).unwrap_err().contains("does not load"));
+    assert_eq!(
+        check_manifest(&entries(crate::plugins::logic::tests::probe())).unwrap().logic.as_deref(),
+        Some("logic.wasm")
+    );
+}

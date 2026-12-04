@@ -1,0 +1,68 @@
+// The app side of a .fplugin: logic.wasm, one instance while the plugin is on (docs/fc2/plugins-v2.md section 4).
+package fundacad:app@1.0.0;
+
+interface types {
+    // A call outside the plugin's grants is refused with the grant it lacks, never a trap.
+    variant failure {
+        refused(string),
+        failed(string),
+    }
+
+    record ui-event {
+        surface: string,
+        node: string,
+        // change, press, select or reorder.
+        action: string,
+        // The new value as JSON.
+        value: string,
+    }
+
+    record reply {
+        request: u64,
+        ok: bool,
+        body: string,
+    }
+
+    variant event {
+        command(string),
+        ui(ui-event),
+        timer(u64),
+        selection-changed,
+        document-changed,
+        reply(reply),
+        locale-changed(string),
+    }
+}
+
+interface host {
+    use types.{failure};
+
+    log: func(message: string);
+    // Asks the host to call render(surface) again.
+    invalidate: func(surface: string);
+    notify: func(message: string);
+    command-register: func(id: string, label: string) -> result<_, failure>;
+    tool-start: func(feature-type: string) -> result<_, failure>;
+    // Plugin scoped, values are JSON.
+    settings-get: func(key: string) -> option<string>;
+    settings-set: func(key: string, value: string) -> result<_, failure>;
+    assets-read: func(name: string) -> result<list<u8>, failure>;
+    // document.read
+    doc-read: func() -> result<string, failure>;
+    param-get: func(name: string) -> result<string, failure>;
+    selection-get: func() -> result<string, failure>;
+    // document.write
+    param-set: func(name: string, value: string) -> result<_, failure>;
+    timer-every: func(ms: u32) -> u64;
+}
+
+world app {
+    use types.{event};
+    import host;
+
+    export activate: func(locale: string) -> result<_, string>;
+    // The UI tree of a surface as JSON, the schema of ui/*.json.
+    export render: func(surface: string) -> string;
+    export on-event: func(e: event);
+    export deactivate: func();
+}

@@ -187,6 +187,9 @@ pub fn check_manifest(entries: &BTreeMap<String, Vec<u8>>) -> Result<Manifest, S
             return Err(format!("{path} is not WebAssembly"));
         }
     }
+    if let Some(path) = m.logic.as_deref() {
+        super::logic::check(&entries[path]).map_err(|e| format!("{path} does not load: {e}"))?;
+    }
     Ok(m)
 }
 
