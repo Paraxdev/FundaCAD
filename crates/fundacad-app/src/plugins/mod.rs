@@ -31,7 +31,8 @@ pub mod spacemouse;
 mod tests;
 #[cfg(test)]
 mod texture;
-#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
+#[cfg(test)]
+#[allow(dead_code, reason = "the native as it was, which the package forms are held to")]
 mod toolbox;
 pub mod ui_tree;
 
@@ -95,8 +96,6 @@ const NATIVES: &[Native] = &[
     #[cfg(feature = "dev-plugins")]
     printing::NATIVE,
     #[cfg(feature = "dev-plugins")]
-    toolbox::NATIVE,
-    #[cfg(feature = "dev-plugins")]
     spacemouse::NATIVE,
     #[cfg(feature = "dev-plugins")]
     gamepad::NATIVE,
@@ -107,8 +106,18 @@ pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).
-pub const RAIL_ALIASES: &[(&str, &str, &str)] =
-    &[("FundaCAD.Texture", "texture", "texture"), ("FundaCAD.Screws", "fasteners", "fasteners")];
+pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
+    ("FundaCAD.Texture", "texture", "texture"),
+    ("FundaCAD.Screws", "fasteners", "fasteners"),
+    ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
+    ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
+    ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),
+    ("FundaCAD.PrintToolbox", "print-sacrificial-layer", "print-sacrificial-layer"),
+    ("FundaCAD.PrintToolbox", "print-thread-ribs", "print-thread-ribs"),
+    ("FundaCAD.PrintToolbox", "print-zip-tie-channel", "print-zip-tie-channel"),
+    ("FundaCAD.PrintToolbox", "print-elephant-foot-chamfer", "print-elephant-foot-chamfer"),
+    ("FundaCAD.PrintToolbox", "print-vertical-fillet", "print-vertical-fillet"),
+];
 
 /// The palette id of a package's command, the rail tool's own id when it stands in for one.
 pub fn command_id(plugin: &str, cmd: &str) -> String {

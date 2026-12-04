@@ -1,0 +1,48 @@
+{
+  "type": "column",
+  "id": "counterboreBridge",
+  "label": "tool.counterboreBridge",
+  "form": {
+    "glyph": "toolbox/counterboreBridge",
+    "addAtOnce": true
+  },
+  "children": [
+    {
+      "type": "number",
+      "id": "layerHeight",
+      "field": "layerHeight",
+      "label": "field.layerHeight",
+      "kind": "length",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "type": "number",
+      "id": "layers",
+      "field": "layers",
+      "label": "field.layers",
+      "kind": "count",
+      "default": 2,
+      "min": 1,
+      "max": 3,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.slotAngle",
+      "kind": "angle",
+      "default": 0
+    },
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "hint": "pick.counterbore"
+    }
+  ]
+}

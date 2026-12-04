@@ -1,7 +1,9 @@
 {
+  "format": 1,
+  "hostApi": "1.1",
   "id": "FundaCAD.PrintToolbox",
   "name": "3D Printing Toolbox",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "builtin",
   "summary": "Print-friendly holes without supports: teardrop and flat-roof holes, bridged counterbores, and sacrificial layers you drill out after printing.",
   "enabledByDefault": true,
@@ -21,6 +23,7 @@
     "verticalFillet"
   ],
   "geometryWasm": "geometry.wasm",
+  "logic": "logic.wasm",
   "translations": {
     "de": {
       "name": "3D-Druck-Werkzeugkasten",

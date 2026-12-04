@@ -1,0 +1,67 @@
+{
+  "type": "column",
+  "id": "elephantFootChamfer",
+  "label": "tool.elephantFootChamfer",
+  "form": {
+    "glyph": "toolbox/elephantFootChamfer",
+    "addAtOnce": true,
+    "fromView": {
+      "buildDir": "buildDirection"
+    }
+  },
+  "children": [
+    {
+      "type": "choice",
+      "id": "buildDir",
+      "field": "buildDir",
+      "label": "field.buildDir",
+      "options": [
+        {
+          "value": "+Z",
+          "label": "+Z"
+        },
+        {
+          "value": "-Z",
+          "label": "-Z"
+        },
+        {
+          "value": "+X",
+          "label": "+X"
+        },
+        {
+          "value": "-X",
+          "label": "-X"
+        },
+        {
+          "value": "+Y",
+          "label": "+Y"
+        },
+        {
+          "value": "-Y",
+          "label": "-Y"
+        }
+      ],
+      "default": "+Z"
+    },
+    {
+      "type": "number",
+      "id": "size",
+      "field": "size",
+      "label": "field.chamferSize",
+      "kind": "length",
+      "default": 0.4,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "type": "target",
+      "id": "bodies",
+      "field": "bodies",
+      "label": "selectionTarget.bodies",
+      "pick": "bodies",
+      "min": 0,
+      "max": 64,
+      "empty": "selectionTarget.empty.activeBody"
+    }
+  ]
+}

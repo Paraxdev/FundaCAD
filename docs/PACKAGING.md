@@ -167,8 +167,8 @@ the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows ther
   `locales/` and `assets/` (Fasteners reads its catalogue there). `scripts/build-plugin-wasm.py` builds both components, `geometry-rs/` to `geometry.wasm` and
   `logic-rs/` to `logic.wasm`. Only a `dev-plugins` build reads that folder, with no install records: it is part of the
   app's own install, so a package there runs its `logic.wasm` without the file digests a user installed `.fplugin`
-  needs, and the app hands the folder to the engine as `FUNDACAD_SHIPPED_PLUGIN_DIR`. Texture runs only as such a
-  package, its native window side is gone from every build. The plain zip ships no `.fplugin`: plugins are separate
+  needs, and the app hands the folder to the engine as `FUNDACAD_SHIPPED_PLUGIN_DIR`. Texture, Fasteners and the 3D
+  Printing Toolbox run only as such packages, their native window sides are gone from every build. The plain zip ships no `.fplugin`: plugins are separate
   downloads.
 
 ## Sizes

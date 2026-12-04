@@ -1,6 +1,5 @@
-//! FundaCAD.PrintToolbox: print-friendly holes and edges. The engine builds its eight feature types in the plugin's
-//! WebAssembly component; here are FundaCAD 1's tools (printForm.ts), their rows and their defaults. A face tool
-//! starts on the faces already picked, a body tool on the bodies picked or, with none, the active body.
+//! FundaCAD.PrintToolbox as it was compiled in, FundaCAD 1's tools (printForm.ts), their rows and their defaults,
+//! kept for the tests that hold the package's ui forms to them. The package ships it now.
 
 #[cfg(test)]
 #[path = "toolbox_tests.rs"]
@@ -8,25 +7,14 @@ mod tests;
 
 use std::cell::Cell;
 
-use gpui::*;
 use serde_json::{json, Map, Value};
 
 use super::features::FeatureKind;
-use super::Native;
-use crate::commands::Group;
 use crate::inspector::{ChoiceField, Kind, Rule, TargetField, TargetKind, ToggleField};
-use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind, Selection};
-use crate::tools::{Start, Target, Tool};
-use crate::viewport::Viewport;
+use crate::tools::{Start, Target};
 
 pub const ID: &str = "FundaCAD.PrintToolbox";
-
-pub const NATIVE: Native = Native {
-    manifest: include_str!("../../../../../plugins/FundaCAD.PrintToolbox/manifest.json"),
-    install,
-    settings: None,
-};
 
 thread_local! {
     /// The Overhang card's build direction when a tool starts, FC1's draftConfig.dir, which `Tool::start` cannot see.
@@ -39,7 +27,6 @@ pub fn set_build_dir(dir: &'static str) {
 
 /// What sets one tool apart, printForm.ts's PrintTool less its rows.
 pub struct Spec {
-    #[cfg_attr(not(test), allow(dead_code, reason = "the tests tie each spec to its tool"))]
     pub id: &'static str,
     pub ty: &'static str,
     pub bodies: bool,
@@ -105,45 +92,6 @@ pub const SPECS: [Spec; 8] = [
         defaults: || json!({"radius": 2}),
     },
 ];
-
-pub static TOOLS: [Tool; 8] = [
-    Tool { id: "print-teardrop", label: "toolbox.tool.teardrop", start: |_, s| start(&SPECS[0], s) },
-    Tool { id: "print-roof-bridge", label: "toolbox.tool.roofBridge", start: |_, s| start(&SPECS[1], s) },
-    Tool { id: "print-counterbore-bridge", label: "toolbox.tool.counterboreBridge", start: |_, s| start(&SPECS[2], s) },
-    Tool { id: "print-sacrificial-layer", label: "toolbox.tool.sacrificialLayer", start: |_, s| start(&SPECS[3], s) },
-    Tool { id: "print-thread-ribs", label: "toolbox.tool.threadRibs", start: |_, s| start(&SPECS[4], s) },
-    Tool { id: "print-zip-tie-channel", label: "toolbox.tool.zipTieChannel", start: |_, s| start(&SPECS[5], s) },
-    Tool {
-        id: "print-elephant-foot-chamfer",
-        label: "toolbox.tool.elephantFootChamfer",
-        start: |_, s| start(&SPECS[6], s),
-    },
-    Tool { id: "print-vertical-fillet", label: "toolbox.tool.verticalFillet", start: |_, s| start(&SPECS[7], s) },
-];
-
-fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
-    for tool in &TOOLS {
-        let v = viewport.clone();
-        super::command(cx, ID, tool.id, tool.label, Group::Tools, move |_, cx| {
-            if v.read(cx).doc().is_some() && v.read(cx).body_count() == 0 {
-                let why = crate::i18n::tr!("toolbox.status.createBody", tool = crate::i18n::t(tool.label));
-                return overlay::toast(cx, Toast::info(why));
-            }
-            let up = v.read(cx).inspecting().shade.up;
-            set_build_dir(crate::inspect::overhang::DIRECTIONS[up.min(5)]);
-            crate::shell::start_tool_at_once(&v, tool, cx);
-        });
-    }
-    cx.new(|_| Empty).into()
-}
-
-struct Empty;
-
-impl Render for Empty {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
 
 /// FaceTool.start and BodyTool.run with featureFor's defaults: the faces picked, else wait for them; the bodies
 /// picked, a face standing for its body, else none, which the engine reads as the active body.

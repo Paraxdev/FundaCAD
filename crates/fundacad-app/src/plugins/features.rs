@@ -77,5 +77,5 @@ pub fn kind(ty: &str) -> Option<&'static FeatureKind> {
 }
 
 pub fn native(ty: &str) -> Option<&'static FeatureKind> {
-    KINDS.iter().copied().chain(&super::toolbox::KINDS).find(|k| k.ty == ty)
+    KINDS.iter().copied().find(|k| k.ty == ty)
 }

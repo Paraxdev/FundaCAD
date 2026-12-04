@@ -228,7 +228,7 @@ Kept from today: document.read, document.write, document.history, geometry.build
 | Plugin | Fits v1 schema? | Needs |
 | --- | --- | --- |
 | Texture | yes | feature form with conditions, `file` row for the heightmap |
-| PrintToolbox | yes | 8 feature forms, `labelWhen`, start on picked faces or bodies |
+| PrintToolbox | yes, ported | 8 feature forms with `visibleWhen`, a `form` object for the rail icon, adding at once and the Overhang card's build direction, an optional bodies target taking every body picked, a `hint` per faces target; its eight commands keep the rail tool ids; the app carries no native toolbox any more |
 | Screws | yes, ported | chips and a summary in a side panel, a `drag` button with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
 | Onshape | mostly | `http.request` with headers (HMAC signing in wasm), `secret.*`, `doc.import` of STEP bytes with the link as source, modal surface |
 | Printing | mostly | `network.local`, `image` refreshed by bytes, `process.spawn` for the slicer, status pill, exporter stays in `geometry.wasm` |

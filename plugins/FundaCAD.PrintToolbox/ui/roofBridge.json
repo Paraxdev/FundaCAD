@@ -1,0 +1,64 @@
+{
+  "type": "column",
+  "id": "roofBridge",
+  "label": "tool.roofBridge",
+  "form": {
+    "glyph": "toolbox/roofBridge",
+    "addAtOnce": true,
+    "fromView": {
+      "buildDir": "buildDirection"
+    }
+  },
+  "children": [
+    {
+      "type": "choice",
+      "id": "buildDir",
+      "field": "buildDir",
+      "label": "field.buildDir",
+      "options": [
+        {
+          "value": "+Z",
+          "label": "+Z"
+        },
+        {
+          "value": "-Z",
+          "label": "-Z"
+        },
+        {
+          "value": "+X",
+          "label": "+X"
+        },
+        {
+          "value": "-X",
+          "label": "-X"
+        },
+        {
+          "value": "+Y",
+          "label": "+Y"
+        },
+        {
+          "value": "-Y",
+          "label": "-Y"
+        }
+      ],
+      "default": "+Z"
+    },
+    {
+      "type": "number",
+      "id": "height",
+      "field": "height",
+      "label": "field.extraHeight",
+      "kind": "length",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "hint": "pick.roofBridge"
+    }
+  ]
+}

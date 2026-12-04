@@ -1,10 +1,37 @@
+use std::path::{Path, PathBuf};
+
 use gpui::AssetSource as _;
 use serde_json::{json, Map, Value};
 
-use super::{applies, set_build_dir, start, KINDS, SPECS, TOOLS};
+use super::{set_build_dir, start, KINDS, SPECS};
 use crate::inspector::value_problem;
-use crate::plugins::features::kind;
+use crate::plugins::features::FeatureKind;
+use crate::plugins::forms;
 use crate::selection::{Pick, Selection};
+
+fn dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.PrintToolbox")
+}
+
+/// The package's form of `ty`, read and held as the host does when it finds the package.
+fn form(ty: &str) -> &'static FeatureKind {
+    for r in forms::read(&dir(), &[ty.to_owned()], "en") {
+        forms::register(r.unwrap()).unwrap();
+    }
+    forms::kind(ty).unwrap()
+}
+
+/// A native text: its toolbox keys left the app with it, the package holds them without the prefix.
+fn t(key: &str) -> String {
+    match key.strip_prefix("toolbox.") {
+        Some(own) => crate::plugins::ui_tree::Strings::read(&dir(), "en").t(own).to_owned(),
+        None => crate::i18n::t(key),
+    }
+}
+
+fn native(ty: &str) -> &'static FeatureKind {
+    KINDS.iter().find(|k| k.ty == ty).unwrap()
+}
 
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap()
@@ -18,118 +45,86 @@ fn spec(ty: &str) -> &'static super::Spec {
     SPECS.iter().find(|s| s.ty == ty).unwrap()
 }
 
-#[test]
-fn every_tool_has_its_kind_its_rail_entry_and_its_icon() {
-    assert_eq!(TOOLS.len(), 8);
-    for (tool, s) in TOOLS.iter().zip(&SPECS) {
-        assert_eq!(tool.id, s.id);
-        let k = kind(s.ty).unwrap();
-        assert_eq!(k.name, tool.label);
-        let item = crate::shell::rail::model::ribbon_tool(tool.id).unwrap();
-        assert_eq!((item.label, item.glyph), (tool.label, k.glyph));
-        let icon = crate::ui::icon_path(k.glyph);
-        assert!(crate::assets::Assets.load(&icon).ok().flatten().is_some(), "{icon}");
-        assert_ne!(crate::i18n::english(tool.label, &[]), tool.label);
-    }
-    assert_eq!(KINDS.map(|k| k.ty), SPECS.map(|s| s.ty));
+fn selections() -> Vec<Selection> {
+    vec![
+        Selection::default(),
+        Selection { picks: vec![face("b1", 1.), face("b2", 2.)] },
+        Selection { picks: vec![Pick::Body { body: "b3".into() }, face("b4", 1.), face("b3", 2.)] },
+    ]
 }
 
 #[test]
-fn faces_picked_first_fill_the_teardrop_with_fc1s_defaults() {
-    set_build_dir("-Y");
-    let sel = Selection { picks: vec![face("b1", 1.), face("b2", 2.)] };
-    let s = start(spec("teardropHole"), &sel).unwrap();
-    assert_eq!(s.feature["type"], json!("teardropHole"));
-    assert_eq!(s.feature["faces"].as_array().unwrap().len(), 2);
-    assert_eq!(s.feature["angle"], json!(45));
-    assert_eq!(s.feature["roof"], json!("pointed"));
-    assert_eq!(s.feature["buildDir"], json!("-Y"));
-    assert!(s.arm().is_none());
-    set_build_dir("+Z");
-}
-
-#[test]
-fn a_face_tool_with_nothing_picked_waits_for_faces() {
-    let s = start(spec("threadRibs"), &Selection::default()).unwrap();
-    let arm = s.arm().unwrap();
-    assert_eq!((arm.field, arm.many), ("faces", true));
-    assert!(s.feature.get("buildDir").is_none());
-    assert_eq!(s.feature["ribCount"], json!(3));
-    let f = s.feature.as_object().unwrap();
-    assert_eq!((kind("threadRibs").unwrap().short)(f), Some("toolbox.pick.threadRibs"));
-    let picked = obj(json!({"faces": [{"kind": "face"}]}));
-    assert_eq!((kind("threadRibs").unwrap().short)(&picked), None);
-}
-
-#[test]
-fn a_body_tool_takes_the_bodies_picked_or_leaves_the_active_one() {
-    let sel = Selection { picks: vec![Pick::Body { body: "b3".into() }, face("b4", 1.), face("b3", 2.)] };
-    let s = start(spec("elephantFootChamfer"), &sel).unwrap();
-    assert_eq!(s.feature["bodies"], json!(["b3", "b4"]));
-    assert_eq!(s.feature["size"], json!(0.4));
-    assert!(s.need.is_empty());
-    let none = start(spec("verticalFillet"), &Selection::default()).unwrap();
-    assert!(none.feature.get("bodies").is_none());
-    assert_eq!(none.feature["radius"], json!(2));
-    assert_eq!((kind("verticalFillet").unwrap().short)(&Map::new()), None);
-}
-
-#[test]
-fn every_default_is_what_the_engine_reads_when_left_out() {
+fn every_form_has_the_native_rows_name_and_icon() {
     for s in &SPECS {
-        let k = kind(s.ty).unwrap();
-        for (field, v) in (s.defaults)().as_object().unwrap() {
-            if let Some(n) = v.as_f64() {
-                assert_eq!((k.absent)(field), Some(n), "{} {field}", s.ty);
-                assert_eq!(value_problem("x", (k.rule)(field), n), None, "{} {field}", s.ty);
+        let (f, n) = (form(s.ty), native(s.ty));
+        assert_eq!(f.name, t(n.name), "{}", s.ty);
+        assert_eq!(f.glyph, n.glyph);
+        let icon = crate::ui::icon_path(f.glyph);
+        assert!(crate::assets::Assets.load(&icon).ok().flatten().is_some(), "{icon}");
+        let item = crate::shell::rail::model::ribbon_tool(s.id).unwrap();
+        assert_eq!((t(item.label), item.glyph), (f.name.to_owned(), f.glyph));
+        let nums = |k: &FeatureKind| k.nums.iter().map(|(f, l, kind)| (f.to_string(), t(l), *kind)).collect::<Vec<_>>();
+        assert_eq!(nums(f), nums(n), "{}", s.ty);
+        let choices = |k: &FeatureKind| {
+            k.choices
+                .iter()
+                .map(|c| {
+                    (c.field, t(c.label), c.fallback, c.options.iter().map(|(v, l)| (*v, t(l))).collect::<Vec<_>>())
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(choices(f), choices(n), "{}", s.ty);
+        let toggles = |k: &FeatureKind| k.toggles.iter().map(|x| (x.field, t(x.label), x.fallback)).collect::<Vec<_>>();
+        assert_eq!(toggles(f), toggles(n), "{}", s.ty);
+        let targets = |k: &FeatureKind| {
+            k.targets.iter().map(|x| (x.field, t(x.label), x.kind, x.region, x.when_empty.map(t))).collect::<Vec<_>>()
+        };
+        assert_eq!(targets(f), targets(n), "{}", s.ty);
+    }
+}
+
+#[test]
+fn every_form_checks_shows_and_reads_values_as_the_native_one() {
+    let values = [-1., 0., 0.005, 0.2, 1., 1.5, 2., 3., 4., 5., 6., 8., 9., 10., 25., 45., 80., 85., 150.];
+    let shapes = [json!({}), json!({"roof": "flat"}), json!({"roof": "pointed"}), json!({"faces": [{"kind": "face"}]})];
+    for s in &SPECS {
+        let (f, n) = (form(s.ty), native(s.ty));
+        for (field, _, _) in n.nums {
+            assert_eq!(f.absent(field), (n.absent)(field), "{} {field}", s.ty);
+            for v in values {
+                let (a, b) = (value_problem("X", f.rule(field), v), value_problem("X", (n.rule)(field), v));
+                assert_eq!(a, b, "{} {field} {v}", s.ty);
             }
+        }
+        for shape in &shapes {
+            let v = obj(shape.clone());
+            for (field, _, _) in n.nums {
+                assert_eq!(f.applies(field, &v), (n.applies)(field, &v), "{} {field} {shape}", s.ty);
+            }
+            assert_eq!(f.short(&v).map(str::to_owned), (n.short)(&v).map(t), "{} {shape}", s.ty);
         }
     }
 }
 
 #[test]
-fn values_the_engine_refuses_are_refused() {
-    let rule = |ty: &str, f: &str| (kind(ty).unwrap().rule)(f);
-    let refused = |ty: &str, f: &str, v: f64| value_problem("X", rule(ty, f), v);
-    assert_eq!(refused("teardropHole", "angle", 85.).as_deref(), Some("X must be at most 80"));
-    assert!(refused("teardropHole", "angle", 5.).is_some());
-    assert!(refused("zipTieChannel", "angle", 85.).is_none());
-    assert!(refused("counterboreBridge", "layers", 4.).is_some());
-    assert!(refused("sacrificialLayer", "layers", 4.).is_none());
-    assert!(refused("sacrificialLayer", "layers", 1.5).is_some());
-    assert!(refused("threadRibs", "ribCount", 2.).is_some());
-    assert!(refused("counterboreBridge", "layerHeight", 6.).is_some());
-    assert!(refused("zipTieChannel", "span", 0.).is_some());
-    assert!(refused("roofBridge", "height", -1.).is_some());
-    assert!(refused("verticalFillet", "radius", 150.).is_some());
-    assert!(refused("elephantFootChamfer", "size", 25.).is_some());
-}
-
-#[test]
-fn the_flat_height_shows_under_a_flat_roof() {
-    assert!(!applies("flatHeight", &obj(json!({"roof": "pointed"}))));
-    assert!(!applies("flatHeight", &Map::new()));
-    assert!(applies("flatHeight", &obj(json!({"roof": "flat"}))));
-    assert!(applies("angle", &Map::new()));
-}
-
-#[test]
-fn the_print_tile_lists_the_toolbox_ahead_of_the_printing_commands() {
-    use crate::shell::rail::model::print_family;
-    let hint = |_: &str| None;
-    let built = [("send-to-printer", "Send".into()), ("print-vertical-fillet", "Fillet".into())];
-    let f = print_family(&built, "Print".into(), &hint).unwrap();
-    let actions: Vec<&str> = f.items.iter().map(|e| e.key().as_ref()).collect();
-    assert_eq!(actions, ["print-vertical-fillet", "send-to-printer"]);
-}
-
-#[test]
-fn a_selection_offers_the_toolbox_by_what_it_consumes() {
-    use crate::shell::rail::model::{offers, Counts};
-    let faces = offers(Counts { face: 1, ..Default::default() });
-    assert!(faces.contains(&"print-teardrop") && !faces.contains(&"print-vertical-fillet"));
-    let bodies = offers(Counts { body: 1, ..Default::default() });
-    assert!(bodies.contains(&"print-elephant-foot-chamfer") && !bodies.contains(&"print-zip-tie-channel"));
+fn every_form_starts_as_the_native_tool_with_the_view_build_direction() {
+    for dir in ["+Z", "-Y"] {
+        set_build_dir(dir);
+        forms::set_build_direction(dir);
+        for s in &SPECS {
+            let f = form(s.ty).form.unwrap();
+            assert!(f.at_once, "{}", s.ty);
+            for sel in selections() {
+                let (a, b) = (f.start(&sel), start(spec(s.ty), &sel).unwrap());
+                assert_eq!(a.feature, b.feature, "{} {dir} {}", s.ty, sel.picks.len());
+                let need =
+                    |x: &crate::tools::Start| x.need.iter().map(|n| (n.field, n.kind, n.many)).collect::<Vec<_>>();
+                assert_eq!(need(&a), need(&b), "{}", s.ty);
+            }
+        }
+    }
+    set_build_dir("+Z");
+    forms::set_build_direction("+Z");
 }
 
 #[test]
@@ -138,9 +133,10 @@ fn a_tool_with_its_target_picked_is_added_as_one_step_and_each_later_edit_is_ano
     use crate::tools::run::Run;
     use crate::viewport::UndoStack;
 
+    let tool = &form("teardropHole").form.unwrap().tool;
     let doc = obj(json!({"features": [{"id": "box1", "type": "box"}]}));
     let sel = Selection { picks: vec![face("b1", 1.)] };
-    let (id, s) = crate::tools::started(&TOOLS[0], &doc, &sel).unwrap();
+    let (id, s) = crate::tools::started(tool, &doc, &sel).unwrap();
     assert!(crate::shell::tool_card_done_at_once(false, true, &s), "added at once, no OK to press");
     let mut now = doc.clone();
     crate::tools::insert(&mut now, s.feature.clone()).unwrap();
@@ -169,9 +165,89 @@ fn a_tool_with_its_target_picked_is_added_as_one_step_and_each_later_edit_is_ano
 #[test]
 fn a_face_tool_with_nothing_picked_still_waits_for_its_faces() {
     let doc = obj(json!({"features": []}));
-    let (_, s) = crate::tools::started(&TOOLS[0], &doc, &Selection::default()).unwrap();
+    let face_tool = &form("teardropHole").form.unwrap().tool;
+    let (_, s) = crate::tools::started(face_tool, &doc, &Selection::default()).unwrap();
     assert!(!crate::shell::tool_card_done_at_once(false, true, &s));
-    let (_, body) = crate::tools::started(&TOOLS[6], &doc, &Selection::default()).unwrap();
+    let body_tool = &form("elephantFootChamfer").form.unwrap().tool;
+    let (_, body) = crate::tools::started(body_tool, &doc, &Selection::default()).unwrap();
     assert!(crate::shell::tool_card_done_at_once(false, true, &body), "a body tool takes the active body");
     assert!(!crate::shell::tool_card_done_at_once(false, false, &body), "other tools keep their card");
+}
+
+#[test]
+fn the_print_tile_lists_the_toolbox_ahead_of_the_printing_commands() {
+    use crate::shell::rail::model::print_family;
+    let hint = |_: &str| None;
+    let built = [("send-to-printer", "Send".into()), ("print-vertical-fillet", "Fillet".into())];
+    let f = print_family(&built, "Print".into(), &hint).unwrap();
+    let actions: Vec<&str> = f.items.iter().map(|e| e.key().as_ref()).collect();
+    assert_eq!(actions, ["print-vertical-fillet", "send-to-printer"]);
+}
+
+#[test]
+fn a_selection_offers_the_toolbox_by_what_it_consumes() {
+    use crate::shell::rail::model::{offers, Counts};
+    let faces = offers(Counts { face: 1, ..Default::default() });
+    assert!(faces.contains(&"print-teardrop") && !faces.contains(&"print-vertical-fillet"));
+    let bodies = offers(Counts { body: 1, ..Default::default() });
+    assert!(bodies.contains(&"print-elephant-foot-chamfer") && !bodies.contains(&"print-zip-tie-channel"));
+}
+
+/// Builds plugins/FundaCAD.PrintToolbox/logic-rs for wasm32-wasip2 once per test run.
+fn toolbox_logic() -> &'static [u8] {
+    static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    WASM.get_or_init(|| {
+        let crate_dir = dir().join("logic-rs");
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| crate_dir.join("target"))
+            .join("printtoolbox-logic");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .args(["build", "--locked", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+            .arg(crate_dir.join("Cargo.toml"))
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "the toolbox logic builds (needs rustup target add wasm32-wasip2)");
+        std::fs::read(target.join("wasm32-wasip2").join("release").join("printtoolbox_logic.wasm")).unwrap()
+    })
+}
+
+#[test]
+fn the_package_logic_offers_each_rail_tool_and_starts_its_form() {
+    use crate::plugins::logic::{Event, Logic, Setup};
+    use crate::plugins::manifest::Manifest;
+    let m = Manifest::parse(&std::fs::read_to_string(dir().join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(m.logic.as_deref(), Some("logic.wasm"));
+    let setup = Setup {
+        id: m.id.clone(),
+        grants: m.grants.iter().cloned().collect(),
+        assets: None,
+        settings: None,
+        broker: Box::new(crate::plugins::logic::NoDocument),
+        generators: Default::default(),
+    };
+    let mut logic = Logic::load(toolbox_logic(), setup).unwrap();
+    logic.activate("en").unwrap();
+    let commands = logic.take_outbox().commands;
+    assert_eq!(commands.len(), SPECS.len());
+    let strings = crate::plugins::ui_tree::Strings::read(&dir(), "en");
+    for (s, (cmd, label)) in SPECS.iter().zip(&commands) {
+        assert_eq!(crate::plugins::command_id(&m.id, cmd), s.id, "the command keeps the rail tool's id");
+        assert_eq!(strings.t(label), form(s.ty).name);
+        assert!(crate::plugins::running::may_start(&m.feature_types, s.ty));
+        logic.on_event(&Event::Command(cmd.clone())).unwrap();
+        assert_eq!(logic.take_outbox().tools, [s.ty]);
+    }
+    logic.on_event(&Event::Command("texture".into())).unwrap();
+    assert!(logic.take_outbox().tools.is_empty(), "another command starts nothing");
+    assert!(!crate::plugins::running::may_start(&m.feature_types, "texture"), "nor a type it does not declare");
+}
+
+#[test]
+fn no_type_of_the_toolbox_is_compiled_in() {
+    for s in &SPECS {
+        assert!(crate::plugins::features::native(s.ty).is_none(), "{}", s.ty);
+    }
 }

@@ -1,0 +1,73 @@
+{
+  "type": "column",
+  "id": "verticalFillet",
+  "label": "tool.verticalFillet",
+  "form": {
+    "glyph": "toolbox/verticalFillet",
+    "addAtOnce": true,
+    "fromView": {
+      "buildDir": "buildDirection"
+    }
+  },
+  "children": [
+    {
+      "type": "choice",
+      "id": "buildDir",
+      "field": "buildDir",
+      "label": "field.buildDir",
+      "options": [
+        {
+          "value": "+Z",
+          "label": "+Z"
+        },
+        {
+          "value": "-Z",
+          "label": "-Z"
+        },
+        {
+          "value": "+X",
+          "label": "+X"
+        },
+        {
+          "value": "-X",
+          "label": "-X"
+        },
+        {
+          "value": "+Y",
+          "label": "+Y"
+        },
+        {
+          "value": "-Y",
+          "label": "-Y"
+        }
+      ],
+      "default": "+Z"
+    },
+    {
+      "type": "number",
+      "id": "radius",
+      "field": "radius",
+      "label": "field.radius",
+      "kind": "length",
+      "default": 2,
+      "min": 0.01,
+      "max": 100
+    },
+    {
+      "type": "toggle",
+      "id": "onlyConvex",
+      "field": "onlyConvex",
+      "label": "field.onlyConvex"
+    },
+    {
+      "type": "target",
+      "id": "bodies",
+      "field": "bodies",
+      "label": "selectionTarget.bodies",
+      "pick": "bodies",
+      "min": 0,
+      "max": 64,
+      "empty": "selectionTarget.empty.activeBody"
+    }
+  ]
+}
