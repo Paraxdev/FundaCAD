@@ -1,4 +1,4 @@
-//! Port of scr_spec.py. The required fields come from catalogue/fields.json, which the form and spec.ts read too, and
+//! Port of scr_spec.py. The required fields come from assets/catalogue/fields.json, which the form and spec.ts read too, and
 //! `sanity` mirrors spec.ts `sanityProblems`.
 
 use std::sync::OnceLock;
@@ -9,7 +9,7 @@ const INCH: f64 = 25.4;
 
 fn fields() -> &'static Value {
     static F: OnceLock<Value> = OnceLock::new();
-    F.get_or_init(|| serde_json::from_str(include_str!("../../catalogue/fields.json")).expect("fields.json parses"))
+    F.get_or_init(|| serde_json::from_str(include_str!("../../assets/catalogue/fields.json")).expect("fields.json parses"))
 }
 
 fn part_label(part: &str) -> &str {
