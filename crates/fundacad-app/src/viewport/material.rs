@@ -749,6 +749,10 @@ impl super::Viewport {
 
     /// Each scene body's dressed faces and their finishes, in scene order, where the build on screen has them.
     pub(super) fn face_finishes(&self) -> Vec<Vec<(u32, Finish)>> {
+        self.face_finishes_cached(|| self.read_face_finishes())
+    }
+
+    fn read_face_finishes(&self) -> Vec<Vec<(u32, Finish)>> {
         let Some(doc) = self.doc().filter(|d| d.contains_key(FACE_KEY)) else { return Vec::new() };
         let lib = library(Some(doc));
         let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();

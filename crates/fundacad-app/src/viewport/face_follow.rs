@@ -26,6 +26,8 @@ pub struct FaceFollow {
     /// Counts the builds put on screen, for the drawn faces' cache.
     pub(super) builds: u64,
     drawn: RefCell<Option<(Stamp, Worn)>>,
+    /// The drawn faces' finishes, read again only when the face keys, the library or the build change.
+    pub(super) finishes: RefCell<Option<(Stamp, Option<Value>, u64, FaceFinishes)>>,
     /// Lost faces whose key a found face took, kept until the document is saved.
     held: Held,
     /// The lost faces of the last follow, so a rebuild can tell the ones it lost.
@@ -34,6 +36,7 @@ pub struct FaceFollow {
 
 type Stamp = (Option<Value>, Option<Value>, u64, u64);
 pub type Worn = HashMap<String, Vec<(u32, String)>>;
+pub type FaceFinishes = Vec<Vec<(u32, super::material::Finish)>>;
 
 trait Owned {
     fn worn_owned(&self) -> Worn;
@@ -48,6 +51,13 @@ impl Owned for Followed {
 
 fn keys(doc: &Doc) -> (Option<Value>, Option<Value>) {
     (doc.get(FACE_KEY).cloned(), doc.get(PRINTS_KEY).cloned())
+}
+
+/// Whether `stamp` was taken of `doc`'s face keys at `builds` of document `opened`, read without a copy.
+fn stamped(stamp: &Stamp, doc: &Doc, builds: u64, opened: u64) -> bool {
+    stamp.0.as_ref() == doc.get(FACE_KEY)
+        && stamp.1.as_ref() == doc.get(PRINTS_KEY)
+        && (stamp.2, stamp.3) == (builds, opened)
 }
 
 fn object(v: Option<&Value>) -> Map<String, Value> {
@@ -79,11 +89,11 @@ impl FaceFollow {
     /// Each body's found faces and their material ids, for the build on screen.
     pub fn worn(&self, doc: Option<&Doc>, built: &[Arc<Body>], opened: u64) -> Worn {
         let Some(doc) = doc.filter(|d| d.contains_key(FACE_KEY)) else { return Worn::new() };
-        let (m, p) = keys(doc);
-        let stamp = (m, p, self.builds, opened);
-        if let Some((_, worn)) = self.drawn.borrow().as_ref().filter(|(at, _)| *at == stamp) {
+        if let Some((_, worn)) = self.drawn.borrow().as_ref().filter(|(at, _)| stamped(at, doc, self.builds, opened)) {
             return worn.clone();
         }
+        let (m, p) = keys(doc);
+        let stamp = (m, p, self.builds, opened);
         let (track, held) = match self.opened == opened {
             true => (self.track.as_ref(), &self.held),
             false => (None, &Held::default()),
@@ -102,14 +112,17 @@ impl super::Viewport {
     }
 
     /// Follows the face keys onto the build on screen and saves the result in the document, outside any undo step.
-    /// Returns how many dressed faces this follow lost that the one before still had.
-    pub(super) fn follow_faces(&mut self) -> usize {
+    /// Returns how many dressed faces this follow lost that the one before still had. The first follow of a
+    /// document only takes note of the faces its saved keys already lost, and a `quiet` one, of an empty or failed
+    /// build, keeps the lost faces of the follow before, so neither tells of a loss.
+    pub(super) fn follow_faces(&mut self, quiet: bool) -> usize {
         let opened = self.opened;
         if self.faces.opened != opened {
             self.faces = FaceFollow { opened, builds: self.faces.builds, ..Default::default() };
         }
         let Some(session) = self.session.as_mut() else { return 0 };
         let track = self.faces.track.take();
+        let first = track.is_none();
         let held = std::mem::take(&mut self.faces.held);
         let Some(f) = followed_held(&session.doc, &held, &self.built, track.as_ref()) else {
             self.faces.saved = Some(keys(&session.doc));
@@ -139,10 +152,16 @@ impl super::Viewport {
         }
         self.faces.saved = Some(keys(&session.doc));
         let newly = f.lost.iter().filter(|l| !self.faces.lost.contains(l)).count();
-        self.faces.lost = f.lost;
+        if first || !quiet {
+            self.faces.lost = f.lost;
+        }
         self.faces.held = f.held;
         self.faces.track = Some(f.track);
-        newly
+        if first || quiet {
+            0
+        } else {
+            newly
+        }
     }
 
     /// The document is on disk now, which keeps no lost face a found one shadows.
@@ -153,7 +172,7 @@ impl super::Viewport {
     /// An edit or undo of face keys joins the track on the build it was made on, as a fresh face takes its print.
     pub(super) fn follow_edited_faces(&mut self) {
         if self.faces_edited() {
-            self.follow_faces();
+            self.follow_faces(false);
         }
     }
 
@@ -169,6 +188,24 @@ impl super::Viewport {
         // A lost face cannot be compared on screen, so any edit that involves one counts as a real change.
         let on = |d: &Doc| followed(d, &self.built, None).filter(|f| !f.any_lost()).map(|f| f.worn_owned());
         matches!((on(doc), on(saved)), (Some(a), Some(b)) if a == b)
+    }
+
+    /// Each scene body's dressed faces and their finishes, as [`material::face_finishes`](super::material) reads them,
+    /// cached by the face keys, the library and the scene.
+    pub(super) fn face_finishes_cached(&self, read: impl FnOnce() -> FaceFinishes) -> FaceFinishes {
+        let Some(doc) = self.doc() else { return read() };
+        let library = doc.get(super::material::LIBRARY_KEY);
+        let (builds, opened, scene) = (self.faces.builds, self.opened, self.scene_revision);
+        let hit = |(at, lib, s, _): &&(Stamp, Option<Value>, u64, FaceFinishes)| {
+            stamped(at, doc, builds, opened) && lib.as_ref() == library && *s == scene
+        };
+        if let Some((.., out)) = self.faces.finishes.borrow().as_ref().filter(hit) {
+            return out.clone();
+        }
+        let out = read();
+        let (m, p) = keys(doc);
+        *self.faces.finishes.borrow_mut() = Some(((m, p, builds, opened), library.cloned(), scene, out.clone()));
+        out
     }
 
     pub(super) fn worn_faces(&self) -> Worn {
