@@ -53,6 +53,9 @@ pub trait Broker: Send {
     fn doc_read(&mut self) -> Result<String, String>;
     fn param_get(&mut self, name: &str) -> Result<String, String>;
     fn selection_get(&mut self) -> Result<String, String>;
+    fn selection_placement(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 /// No document open.
@@ -366,6 +369,13 @@ impl wit::fundacad::app::host::Host for State {
             return Err(refused("document.read"));
         }
         self.setup.broker.selection_get().map_err(Failure::Failed)
+    }
+
+    fn selection_placement(&mut self) -> Result<Option<String>, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.selection_placement().map_err(Failure::Failed)
     }
 
     fn param_set(&mut self, name: String, value: String) -> Result<(), Failure> {

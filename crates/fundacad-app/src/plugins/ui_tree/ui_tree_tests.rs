@@ -285,3 +285,25 @@ fn a_summary_row_needs_label_and_value_and_nothing_else() {
     let e = parse(&json!({"type": "summary", "id": "s", "rows": many}).to_string()).unwrap_err();
     assert!(e.contains("more than"), "rows count as nodes: {e}");
 }
+
+#[test]
+fn a_choice_value_the_logic_holds_wins_over_the_hosts_copy_and_a_default_does_not() {
+    let raw = |extra: &str| {
+        format!(
+            r#"{{"type":"column","id":"root","children":[{{"type":"choice","id":"size","label":"k","field":"size",
+            "style":"chips","options":[{{"value":"M3","label":"M3"}},{{"value":"M5","label":"M5"}}]{extra}}}]}}"#
+        )
+    };
+    let mut held = values(json!({"size": "M3"}));
+    let t = parse(&raw(r#","value":"M5""#)).unwrap();
+    t.defaults(&mut held);
+    t.held(&mut held);
+    assert_eq!(held["size"], "M5");
+    let mut kept = values(json!({"size": "M3"}));
+    let t = parse(&raw(r#","default":"M5""#)).unwrap();
+    t.defaults(&mut kept);
+    t.held(&mut kept);
+    assert_eq!(kept["size"], "M3");
+    let label = r#"{"type":"label","id":"n","text":"x","value":"M5"}"#;
+    assert!(parse(label).is_err(), "only a choice holds a value");
+}

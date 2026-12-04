@@ -200,7 +200,7 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 
 | Call | Grant |
 | --- | --- |
-| `doc.read`, `param.get`, `inspect`, `selection.get` | document.read |
+| `doc.read`, `param.get`, `inspect`, `selection.get`, `selection.placement` | document.read |
 | `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature) | document.write |
 | `build`, `generate-shape` preview | geometry.build (plus document.read) |
 | `export` with an own exporter | files.write (through the save dialog) |

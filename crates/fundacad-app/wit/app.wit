@@ -54,6 +54,9 @@ interface host {
     doc-read: func() -> result<string, failure>;
     param-get: func(name: string) -> result<string, failure>;
     selection-get: func() -> result<string, failure>;
+    // Where a shape inserted on the selection stands, {"origin": [x, y, z], "zAxis": [x, y, z]}, none without a face
+    // or edge picked.
+    selection-placement: func() -> result<option<string>, failure>;
     // document.write
     param-set: func(name: string, value: string) -> result<_, failure>;
     // Runs `generator`, one of the manifest's shapeGenerators, on the JSON object `params` at `placement`

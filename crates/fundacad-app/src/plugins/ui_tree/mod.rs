@@ -179,6 +179,8 @@ pub struct Node {
     /// The accessible label's key, also the caption of a field.
     pub label: Option<String>,
     pub default: Option<Value>,
+    /// The value the logic holds for a choice, which wins over the host's copy so the logic can move it.
+    pub value: Option<Value>,
     pub visible_when: Option<Cond>,
     pub label_when: Vec<(Cond, String)>,
 }
@@ -222,6 +224,15 @@ impl Node {
             c.defaults(into);
         }
     }
+
+    pub fn held(&self, into: &mut Map<String, Value>) {
+        if let (Kind::Choice { field, .. }, Some(v)) = (&self.kind, &self.value) {
+            into.insert(field.clone(), v.clone());
+        }
+        for c in self.children() {
+            c.held(into);
+        }
+    }
 }
 
 const COMMON: &[&str] = &["type", "id", "visible", "enabled", "label", "visibleWhen", "labelWhen"];
@@ -232,7 +243,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "section" => &["children", "title", "collapsed"],
         "label" | "help" => &["text", "tone"],
         "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "positive", "default"],
-        "choice" => &["field", "options", "style", "default"],
+        "choice" => &["field", "options", "style", "default", "value"],
         "toggle" => &["field", "default"],
         "text" => &["field", "secret", "default"],
         "target" => &["field", "pick", "min", "max", "empty"],
@@ -550,6 +561,7 @@ impl Reader {
             enabled: bool_of(o, "enabled", true, &at)?,
             label,
             default: o.get("default").cloned(),
+            value: o.get("value").cloned(),
             visible_when: o.get("visibleWhen").map(|c| cond(c, &format!("{at}.visibleWhen"))).transpose()?,
             label_when,
         })

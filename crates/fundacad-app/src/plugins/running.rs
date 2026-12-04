@@ -38,6 +38,8 @@ fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
 pub struct Snapshot {
     pub doc: Option<Map<String, Value>>,
     pub selection: Vec<Value>,
+    /// Where a shape set on the selection stands, as the native insert on a face reads it.
+    pub placement: Option<Value>,
 }
 
 pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
@@ -60,6 +62,10 @@ impl Broker for OpenDocument {
     fn selection_get(&mut self) -> Result<String, String> {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         serde_json::to_string(&s.selection).map_err(|e| e.to_string())
+    }
+    fn selection_placement(&mut self) -> Result<Option<String>, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(s.placement.as_ref().map(Value::to_string))
     }
 }
 
@@ -104,11 +110,12 @@ impl Running {
 
     /// Takes the document as it stands, for the call about to run.
     fn see(&self, cx: &App) {
-        let (doc, selection) = viewport(cx).map_or((None, Vec::new()), |v| {
+        let (doc, selection, placement) = viewport(cx).map_or((None, Vec::new(), None), |v| {
             let v = v.read(cx);
-            (v.doc().cloned(), v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect())
+            let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
+            (v.doc().cloned(), picks, v.selected_placement().map(|p| p.json()))
         });
-        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection };
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection, placement };
     }
 
     fn stopped(&self) -> bool {
@@ -531,6 +538,7 @@ pub fn settings(cx: &mut App, id: &str, t: &crate::theme::Theme) -> Option<AnyEl
 fn surface_element(r: &Rc<Running>, surface: &str, tree: &ui_tree::Node, t: &crate::theme::Theme) -> AnyElement {
     let mut values = r.values.borrow().get(surface).cloned().unwrap_or_default();
     tree.defaults(&mut values);
+    tree.held(&mut values);
     r.values.borrow_mut().insert(surface.into(), values.clone());
     let fields: BTreeMap<String, String> =
         collect_fields(tree).into_iter().map(|(node, field)| (node.to_owned(), field.to_owned())).collect();
