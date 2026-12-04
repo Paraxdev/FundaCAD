@@ -9,7 +9,9 @@ const INCH: f64 = 25.4;
 
 fn fields() -> &'static Value {
     static F: OnceLock<Value> = OnceLock::new();
-    F.get_or_init(|| serde_json::from_str(include_str!("../../assets/catalogue/fields.json")).expect("fields.json parses"))
+    F.get_or_init(|| {
+        serde_json::from_str(include_str!("../../assets/catalogue/fields.json")).expect("fields.json parses")
+    })
 }
 
 fn part_label(part: &str) -> &str {
