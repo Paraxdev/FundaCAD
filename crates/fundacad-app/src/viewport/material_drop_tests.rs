@@ -2,7 +2,7 @@ use glam::Vec3;
 use gpui::Modifiers;
 use serde_json::json;
 
-use super::{dress, drop_target, knows, scope_for, DropScope};
+use super::{dress, drop_target, face_band, knows, scope_for, DropScope};
 use crate::viewport::material;
 use crate::viewport::pick::Hit;
 use crate::viewport::renderer::WHOLE;
@@ -45,11 +45,11 @@ fn a_body_drop_dresses_only_the_body_it_lands_on() {
     let (a, b) = (starter(0), starter(1));
     let mut d = json!({}).as_object().unwrap().clone();
     material::assign(&mut d, &["b2".into()], Some(&b));
-    assert!(dress(&mut d, "b1", WHOLE, &a));
+    assert!(dress(&mut d, "b1", None, &a));
     assert_eq!(material::body_material(&d, "b1"), Some(a.clone()));
     assert_eq!(material::body_material(&d, "b2"), Some(b.clone()));
     assert_eq!(material::body_material(&d, "b3"), None);
-    assert!(dress(&mut d, "b2", WHOLE, &a));
+    assert!(dress(&mut d, "b2", None, &a));
     assert_eq!([material::body_material(&d, "b1"), material::body_material(&d, "b2")], [Some(a.clone()), Some(a)]);
     assert!(d.get(material::FACE_KEY).is_none());
 }
@@ -59,13 +59,36 @@ fn a_face_drop_dresses_that_face_and_leaves_the_body_and_its_other_faces() {
     let (a, b) = (starter(3), starter(5));
     let mut d = json!({}).as_object().unwrap().clone();
     material::assign(&mut d, &["b4".into()], Some(&b));
-    assert!(dress(&mut d, "b4", 6, &a));
+    assert!(dress(&mut d, "b4", Some(&[6]), &a));
     assert_eq!(material::face_material(&d, "b4", 6), Some(a.clone()));
     assert_eq!(material::face_material(&d, "b4", 7), None);
     assert_eq!(material::face_material(&d, "b9", 6), None);
     assert_eq!(material::body_material(&d, "b4"), Some(b.clone()));
-    assert!(dress(&mut d, "b4", WHOLE, &a));
+    assert!(dress(&mut d, "b4", None, &a));
     assert_eq!(material::face_material(&d, "b4", 6), Some(a), "a body drop keeps the face's own material");
+}
+
+#[test]
+fn a_face_drop_takes_the_whole_band_the_face_is_in() {
+    let fields = json!({"faceCount": 12, "faceBands": [[9, 3, 7], [1, 2]]});
+    let fields = fields.as_object().unwrap();
+    assert_eq!(face_band(fields, 7), [3, 7, 9]);
+    assert_eq!(face_band(fields, 2), [1, 2]);
+    assert_eq!(face_band(fields, 5), [5], "a face in no band is taken alone");
+    let a = starter(4);
+    let mut d = json!({}).as_object().unwrap().clone();
+    assert!(dress(&mut d, "b6", Some(&face_band(fields, 3)), &a));
+    assert_eq!(d[material::FACE_KEY], json!({"b6#3": a, "b6#7": a, "b6#9": a}));
+}
+
+#[test]
+fn a_band_reaching_past_the_body_or_of_one_face_is_ignored() {
+    let past = json!({"faceCount": 8, "faceBands": [[2, 8], [4]]});
+    assert_eq!(face_band(past.as_object().unwrap(), 2), [2]);
+    assert_eq!(face_band(past.as_object().unwrap(), 4), [4]);
+    let inside = json!({"faceCount": 9, "faceBands": [[2, 8]]});
+    assert_eq!(face_band(inside.as_object().unwrap(), 8), [2, 8]);
+    assert_eq!(face_band(json!({}).as_object().unwrap(), 6), [6]);
 }
 
 #[test]
@@ -76,9 +99,9 @@ fn a_material_missing_from_the_library_writes_nothing() {
     let before = d.clone();
     assert!(!knows(&d, "m-gone"));
     assert!(knows(&d, &a));
-    assert!(!dress(&mut d, "b1", WHOLE, "m-gone"));
-    assert!(!dress(&mut d, "b7", WHOLE, ""));
-    assert!(!dress(&mut d, "b1", 4, "m-gone"));
+    assert!(!dress(&mut d, "b1", None, "m-gone"));
+    assert!(!dress(&mut d, "b7", None, ""));
+    assert!(!dress(&mut d, "b1", Some(&[4]), "m-gone"));
     assert_eq!(d, before);
 }
 
