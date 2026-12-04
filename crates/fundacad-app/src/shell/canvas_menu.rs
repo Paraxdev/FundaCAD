@@ -349,6 +349,15 @@ impl Shell {
                 s.act(Act::Rename(format!("b:{id}")), w, cx)
             });
         })));
+        let dressed = v.read(cx).face_material_count(body);
+        if dressed > 0 {
+            let (cleared, viewport) = (body.to_string(), v.clone());
+            let label = i18n::t_with("items.material.clearFaces", &[("n", dressed.into())]);
+            rows.push(MenuRow::Item(MenuItem::call(label, move |_, cx| {
+                let cleared = cleared.clone();
+                viewport.update(cx, |v, cx| v.clear_face_materials(cleared, cx));
+            })));
+        }
         if let Some(doc) = self.source.clone() {
             let owners: Vec<String> = {
                 let mut owners: Vec<String> = Vec::new();

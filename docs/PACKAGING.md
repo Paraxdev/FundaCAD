@@ -150,6 +150,22 @@ and has no in-app updates, since the updater only replaces AppImages
 (`src-tauri/src/lib.rs`). A failed Flatpak build leaves it out of the
 release without holding the release back.
 
+## FundaCAD 2 experimental downloads
+
+`fc2-package` in [`.github/workflows/fc2-app.yml`](../.github/workflows/fc2-app.yml) builds the native app
+(`crates/fundacad-app`) with `fundacad-engine` and `fundacad-mcp` beside it, and `fc2-experimental` publishes them to
+the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows there are three:
+
+- `fundacad-2-experimental-windows-x64.zip`, the portable app with no plugins but the core ones.
+- `fundacad-2-experimental-windows-x64-setup.exe`, the same app as a per user NSIS install
+  (`packaging/fc2/windows/installer.nsi`, built by `build-installer.sh` with the NSIS pinned in `nsis.sha256`). It
+  installs to `%LOCALAPPDATA%\FundaCAD 2 Experimental`, adds a Start menu entry and an uninstaller, and registers Open
+  With as the table below says. Unsigned.
+- `fundacad-2-experimental-windows-x64-plugins.zip`, a temporary stopgap until the `.fplugin` host runs a plugin's
+  window side (docs/fc2/plugins-v2.md): the app built with the `dev-plugins` feature, and a `plugins/` folder beside
+  it holding each geometry plugin's `manifest.json` and `geometry.wasm`. Only a `dev-plugins` build reads that folder,
+  with no install records, and it hands the folder to the engine as `FUNDACAD_SHIPPED_PLUGIN_DIR`.
+
 ## Sizes
 
 Measured on Windows, 2026-09-17, against a sidecar build from `legacy`:
@@ -190,6 +206,7 @@ platform, `application/x-fundacad` and `application/x-fundacad-bundle`, and
 |---|---|---|
 | NSIS `.exe` (Windows) | `Software\Classes\.funda` and `.fundab` (under HKCU for a per user install, HKLM for all users) point at the ProgIDs `FundaCAD document` and `FundaCAD binary document`, whose description is the Explorer Type column, `DefaultIcon` is `fundacad.exe,0` (the app icon) and `shell\open\command` is `<install dir>\fundacad.exe "%1"`. The uninstaller removes them. | argv. The exe is unquoted in that command, so an install path with spaces reaches argv in pieces; only arguments that name a document are kept, so the pieces drop out. |
 | WiX `.msi` (Windows) | advertised ProgIDs `FundaCAD.funda` and `FundaCAD.fundab` with the description, and an `open` verb `"<install dir>\fundacad.exe" "%1"`. The template names no icon for them. | argv. |
+| FundaCAD 2 NSIS `setup.exe` (Windows) | the same keys under HKCU for `.funda`, `.fundab` and `.fplugin`, with ProgIDs of its own (`FundaCAD2Experimental.funda` and so on) so it installs beside FundaCAD 1, and the previous ProgID kept in `<ProgID>_backup`, which the uninstaller puts back. The command quotes the exe, `"<install dir>\fundacad-app.exe" "%1"`. | argv, the first argument. |
 | portable `fundacad.exe` | nothing. | Open With, Choose another app, still starts it with the path in argv. |
 | `.app` / `.dmg` (macOS) | `CFBundleDocumentTypes` in `Info.plist` with role Editor and rank Owner, and `UTExportedTypeDeclarations` for `dev.fundacad.app.funda` (conforms to `public.json`) and `dev.fundacad.app.fundab` (conforms to `public.data`), each with its extension and MIME type. Launch Services reads it when the app is first seen, in `/Applications` or anywhere else. No document icon: Tauri 2.9's config has no field for one, so Finder shows its generic document. | `RunEvent::Opened` with `file://` URLs, at start and while the app runs. argv carries no path on macOS. |
 | `.deb` / `.rpm` (Linux) | `MimeType=` in the desktop file (`packaging/fundacad.desktop.hbs`, which replaces Tauri's own) and the shared MIME info `/usr/share/mime/packages/dev.fundacad.app.xml`, which also knows a `.fundab` by its `FUNDACAD` magic. | `fundacad %F`, argv. |

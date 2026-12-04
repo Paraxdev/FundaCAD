@@ -26,13 +26,6 @@ pub enum DropScope {
     Body,
 }
 
-impl DropScope {
-    /// FC2 has no face material writer or renderer yet, so a face drop dresses the whole body and lights it.
-    pub fn stored(self) -> DropScope {
-        DropScope::Body
-    }
-}
-
 pub fn scope_for(m: &Modifiers) -> DropScope {
     if m.shift || m.alt {
         DropScope::Body
@@ -47,14 +40,36 @@ pub fn drop_target(hit: Option<&Hit>, scope: DropScope) -> Option<(usize, u32)> 
     Some((hit.body, if scope == DropScope::Face { hit.face } else { WHOLE }))
 }
 
-/// Writes `id` on `body`, false and untouched when the library has no such material, since `assign` takes an
-/// unknown id as a removal.
-pub fn dress(doc: &mut Doc, body: &str, id: &str) -> bool {
+/// Writes `id` on `faces` of `body`, or on the whole body for None. False and untouched when the library has no
+/// such material, since the writers take an unknown id as a removal. A body drop leaves its faces' own materials.
+pub fn dress(doc: &mut Doc, body: &str, faces: Option<&[u32]>, id: &str) -> bool {
     if !knows(doc, id) {
         return false;
     }
-    material::assign(doc, &[body.to_string()], Some(id));
+    match faces {
+        None => material::assign(doc, &[body.to_string()], Some(id)),
+        Some(faces) => {
+            let faces: Vec<(String, u32)> = faces.iter().map(|f| (body.to_string(), *f)).collect();
+            material::assign_faces(doc, &faces, Some(id));
+        }
+    }
     true
+}
+
+/// viewport.ts localFaceBand over faceBands.ts: the run of faces the engine found to be one surface that `face` is
+/// in, ascending, else `face` alone. A run reaching past the body's faces is ignored, as bandIndex drops it.
+pub fn face_band(fields: &serde_json::Map<String, serde_json::Value>, face: u32) -> Vec<u32> {
+    let count = fields.get("faceCount").and_then(serde_json::Value::as_u64);
+    let runs = fields.get("faceBands").and_then(serde_json::Value::as_array).into_iter().flatten();
+    for run in runs.filter_map(serde_json::Value::as_array) {
+        let ids: Option<Vec<u32>> =
+            run.iter().map(|v| v.as_u64().filter(|&i| count.is_none_or(|c| i < c)).map(|i| i as u32)).collect();
+        let Some(mut ids) = ids.filter(|ids| ids.len() >= 2 && ids.contains(&face)) else { continue };
+        ids.sort_unstable();
+        ids.dedup();
+        return ids;
+    }
+    vec![face]
 }
 
 pub fn knows(doc: &Doc, id: &str) -> bool {
@@ -115,7 +130,7 @@ impl Viewport {
             return None;
         }
         let (origin, dir) = self.ray_at(position);
-        drop_target(self.pick_ray(origin, dir).as_ref(), scope_for(m).stored())
+        drop_target(self.pick_ray(origin, dir).as_ref(), scope_for(m))
     }
 
     pub(super) fn material_over(&mut self, position: Point<Pixels>, m: &Modifiers, cx: &mut Context<Self>) {
@@ -136,8 +151,9 @@ impl Viewport {
     pub(super) fn material_drop(&mut self, c: &MaterialCarried, cx: &mut Context<Self>) {
         let aim = self.material_aim;
         self.material_aim_clear(cx);
-        let Some((body, _)) = aim else { return };
+        let Some((body, face)) = aim else { return };
         let Some(b) = self.scene.bodies.get(body) else { return };
+        let faces = (face != WHOLE).then(|| face_band(&b.source.fields, face));
         let (body, id) = (b.source.id.clone(), c.id.clone());
         if !self.doc().is_some_and(|d| knows(d, &id)) {
             return;
@@ -146,7 +162,7 @@ impl Viewport {
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                dress(d, &body, &id);
+                dress(d, &body, faces.as_deref(), &id);
                 Ok(())
             },
             cx,
