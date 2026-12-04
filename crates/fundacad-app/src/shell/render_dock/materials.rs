@@ -466,7 +466,7 @@ impl Shell {
         let (what, n) = match (faces.len(), bodies.len()) {
             (0, 0) => ("selection", 0),
             (0, n) => ("body", n),
-            (n, _) => ("face", n),
+            (_, _) => ("face", face_targets(v, &faces).len()),
         };
         let vp = self.viewport.clone();
         let target = picked.clone();

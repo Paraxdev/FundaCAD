@@ -290,8 +290,8 @@ struct Prepared {
     order: Vec<usize>,
     capped: Vec<bool>,
     glowing: Vec<bool>,
-    /// Per body, each face with a material of its own and the uniform slot drawn for it.
-    face_slots: Vec<Vec<(u32, usize)>>,
+    /// Per body, its draws by uniform slot and whether that slot's material is see through.
+    draws: Vec<Vec<(usize, std::ops::Range<u32>, bool)>>,
 }
 
 /// Stands for every face of the body in a hover's face slot.
@@ -1302,6 +1302,20 @@ impl Renderer {
         } else {
             (0..self.bodies.len()).collect()
         };
+        let draws = self
+            .bodies
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                face_draws(i, b.index_count, &b.runs, &face_slots[i])
+                    .into_iter()
+                    .map(|(slot, r)| {
+                        let glass = overlay.row(i, slot, &face_slots[i]).is_some_and(super::material::see_through);
+                        (slot, r, glass)
+                    })
+                    .collect()
+            })
+            .collect();
         let frame = Prepared {
             datums,
             sketch_grid,
@@ -1315,7 +1329,7 @@ impl Renderer {
             order,
             capped,
             glowing,
-            face_slots,
+            draws,
         };
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();
@@ -1358,9 +1372,9 @@ impl Renderer {
                     pass.set_vertex_buffer(1, body.mask.slice(..));
                     pass.set_vertex_buffer(2, body.selected.slice(..));
                     pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    for (slot, range) in face_draws(i, body.index_count, &body.runs, &frame.face_slots[i]) {
-                        pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
-                        pass.draw_indexed(range, 0, 0..1);
+                    for (slot, range, _) in &frame.draws[i] {
+                        pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
+                        pass.draw_indexed(range.clone(), 0, 0..1);
                     }
                 }
             });
@@ -1431,11 +1445,12 @@ impl Renderer {
             };
             let stretched = overlay.stretch.map(|(b, _)| b);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            let clear = |i: usize, slot: usize| {
-                studio.is_some() && overlay.row(i, slot, &f.face_slots[i]).is_some_and(super::material::see_through)
+            let parts = |i: usize, glass: bool| {
+                f.draws[i]
+                    .iter()
+                    .filter(move |(_, _, g)| (studio.is_some() && *g) == glass)
+                    .map(|(slot, r, _)| (*slot, r.clone()))
             };
-            let draws = |i: usize| face_draws(i, self.bodies[i].index_count, &self.bodies[i].runs, &f.face_slots[i]);
-            let parts = |i: usize, glass: bool| draws(i).into_iter().filter(move |(slot, _)| clear(i, *slot) == glass);
             for (i, draw) in
                 draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some())
             {

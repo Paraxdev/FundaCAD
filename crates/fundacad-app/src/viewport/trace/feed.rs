@@ -46,8 +46,8 @@ fn groups_of(b: &Body, faces: &[(u32, Finish)]) -> Vec<Group> {
     let tris = b.indices.len() / 3;
     let mut out: Vec<Group> = vec![];
     for t in 0..tris {
-        let face = b.face_ids.get(t).copied();
-        let slot = faces.iter().position(|(f, _)| Some(*f) == face).map_or(0, |k| k as u32 + 1);
+        let face = b.face_ids.get(t).copied().unwrap_or(t as u32);
+        let slot = faces.iter().position(|(f, _)| *f == face).map_or(0, |k| k as u32 + 1);
         match out.last_mut() {
             Some(g) if g.slot == slot => g.count += 3,
             _ => out.push(Group { start: t as u32 * 3, count: 3, slot }),

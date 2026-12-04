@@ -809,7 +809,8 @@ impl Viewport {
         self.follow_edited_faces();
         self.built = mesh.bodies.clone();
         self.faces.builds += 1;
-        let lost = self.follow_faces();
+        let failed = self.issues.iter().any(|i| !i.warning && !i.note);
+        let lost = self.follow_faces(mesh.bodies.is_empty() || failed);
         // A rolled back timeline hides later faces on purpose, so it says nothing.
         if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
