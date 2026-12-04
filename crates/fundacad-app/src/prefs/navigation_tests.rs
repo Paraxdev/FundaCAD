@@ -6,12 +6,12 @@ use super::*;
 fn stored_navigation_reads_field_by_field() {
     assert_eq!(Nav::parse(None), Nav::default());
     let n = Nav::parse(Some(
-        &json!({"smoothTime": 0.05, "wheelDevice": "mouse", "touchpadScroll": "pan", "orbitPivot": "selection"}),
+        &json!({"cameraSmoothing": "classic", "releaseInertia": false, "wheelDevice": "mouse", "touchpadScroll": "pan", "orbitPivot": "selection"}),
     ));
     assert_eq!(
         n,
         Nav {
-            smooth_time: 0.05,
+            smoothing: Smoothing::Classic,
             wheel: Wheel::Mouse,
             two_finger: TwoFinger::Pan,
             pivot: PivotPref::Selection,
@@ -19,10 +19,11 @@ fn stored_navigation_reads_field_by_field() {
         }
     );
     let junk = Nav::parse(Some(
-        &json!({"smoothTime": "slow", "wheelDevice": "trackball", "touchpadScroll": 3, "orbitPivot": "moon"}),
+        &json!({"cameraSmoothing": "slow", "releaseInertia": 1, "wheelDevice": "trackball", "touchpadScroll": 3, "orbitPivot": "moon"}),
     ));
     assert_eq!(junk, Nav::default());
-    assert_eq!(Nav::parse(Some(&json!({"smoothTime": 9}))).smooth_time, 0.5);
+    let fc1 = Nav::parse(Some(&json!({"smoothTime": 0.125, "inertia": false})));
+    assert_eq!((fc1.smoothing, fc1.inertia), (Smoothing::Off, true));
     assert_eq!(Nav::parse(Some(&json!("nope"))), Nav::default());
 }
 
@@ -37,16 +38,18 @@ fn the_old_scroll_pans_flag_means_a_touchpad_that_pans() {
 #[test]
 fn writing_keeps_the_fields_fundacad_2_does_not_use() {
     let n = Nav {
-        smooth_time: 0.1234,
+        smoothing: Smoothing::Classic,
         wheel: Wheel::Touchpad,
         two_finger: TwoFinger::Orbit,
         pivot: PivotPref::Origin,
         inertia: false,
     };
-    let v = n.merged(Some(json!({"orbitPivot": "selection", "inertia": true, "scrollPans": true, "dwell": 400})));
+    let v = n.merged(Some(
+        json!({"orbitPivot": "selection", "inertia": true, "smoothTime": 0.1, "scrollPans": true, "dwell": 400}),
+    ));
     assert_eq!(
         v,
-        json!({"orbitPivot": "origin", "inertia": false, "smoothTime": 0.123, "wheelDevice": "touchpad", "touchpadScroll": "orbit", "dwell": 400})
+        json!({"orbitPivot": "origin", "inertia": true, "releaseInertia": false, "smoothTime": 0.1, "cameraSmoothing": "classic", "wheelDevice": "touchpad", "touchpadScroll": "orbit", "dwell": 400})
     );
     assert_eq!(Nav::parse(Some(&v)).wheel, Wheel::Touchpad);
 }
@@ -81,11 +84,11 @@ fn the_orbit_pivot_is_read_from_the_navigation_object() {
 }
 
 #[test]
-fn inertia_is_off_unless_stored_on() {
-    assert!(!Nav::default().inertia);
-    assert!(Nav::parse(Some(&json!({"inertia": true}))).inertia);
-    assert!(!Nav::parse(Some(&json!({"inertia": "yes"}))).inertia);
-    let on = Nav { inertia: true, ..Nav::default() };
-    assert_eq!(on.merged(None)["inertia"], json!(true));
-    assert_eq!(Nav::parse(Some(&on.merged(None))), on);
+fn inertia_is_on_unless_stored_off() {
+    assert!(Nav::default().inertia);
+    assert!(!Nav::parse(Some(&json!({"releaseInertia": false}))).inertia);
+    assert!(Nav::parse(Some(&json!({"releaseInertia": "no"}))).inertia);
+    let off = Nav { inertia: false, ..Nav::default() };
+    assert_eq!(off.merged(None)["releaseInertia"], json!(false));
+    assert_eq!(Nav::parse(Some(&off.merged(None))), off);
 }

@@ -56,12 +56,12 @@ pub(super) struct NavDrag {
     pub kind: Nav,
     pub button: MouseButton,
     from: Point<Pixels>,
-    last: Point<Pixels>,
+    pub(super) last: Point<Pixels>,
     /// An orbit waits for the press to travel, a press that does not is the right click menu.
     started: bool,
     pub(super) orbited: bool,
     pub(super) pivot: Option<Vec3>,
-    grab: Option<Vec3>,
+    pub(super) grab: Option<Vec3>,
     pub(super) flick: super::inertia::Flick,
 }
 
@@ -226,14 +226,18 @@ impl Viewport {
         let delta = self.local(event.position) - self.local(drag.last);
         let size = self.view_size();
         if pan {
-            drag.pivot = None;
-            drag.flick.stop();
+            if drag.pivot.take().is_some() {
+                drag.flick.stop();
+            }
+            drag.flick.add(delta, dt);
             let from = drag.last;
             let grab = *drag.grab.get_or_insert_with(|| self.pan_grab(from));
             let cursor = self.local(event.position);
             self.motion.pan_to(&self.camera, grab, cursor, size);
         } else if !self.sketch_locked() {
-            drag.grab = None;
+            if drag.grab.take().is_some() {
+                drag.flick.stop();
+            }
             drag.orbited = true;
             let from = drag.last;
             let pivot = *drag.pivot.get_or_insert_with(|| self.orbit_pivot(from));

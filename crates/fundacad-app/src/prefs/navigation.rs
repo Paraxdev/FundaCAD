@@ -1,5 +1,5 @@
 //! FundaCAD 1's navigation preferences (ui/interactionPrefs.ts), one object under its key. FundaCAD 2 honours the
-//! smoothing, the orbit pivot, what a scroll does and orbit inertia.
+//! camera smoothing, the orbit pivot, what a scroll does and release inertia.
 
 use gpui::App;
 use serde_json::{Map, Value};
@@ -13,7 +13,35 @@ use crate::viewport::{inertia, motion};
 mod tests;
 
 const KEY: &str = "navigation";
-pub const MAX_SMOOTH: f32 = 0.3;
+const SMOOTHING_KEY: &str = "cameraSmoothing";
+/// Not FundaCAD 1's orbit only `inertia`, which it stored off, so the new default reaches everyone.
+const INERTIA_KEY: &str = "releaseInertia";
+
+/// Off follows the hand at once with a short eased zoom, Classic is FundaCAD 1's spring on every gesture. Its own key,
+/// so a smoothTime FundaCAD 1 wrote at its default does not bring the lag back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Smoothing {
+    Off,
+    Classic,
+}
+
+impl Smoothing {
+    pub const ALL: [Smoothing; 2] = [Smoothing::Off, Smoothing::Classic];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Smoothing::Off => "off",
+            Smoothing::Classic => "classic",
+        }
+    }
+
+    pub fn seconds(self) -> f32 {
+        match self {
+            Smoothing::Off => 0.0,
+            Smoothing::Classic => motion::SMOOTH_TIME,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wheel {
@@ -53,7 +81,7 @@ impl TwoFinger {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Nav {
-    pub smooth_time: f32,
+    pub smoothing: Smoothing,
     pub wheel: Wheel,
     pub two_finger: TwoFinger,
     pub pivot: PivotPref,
@@ -63,11 +91,11 @@ pub struct Nav {
 impl Default for Nav {
     fn default() -> Self {
         Self {
-            smooth_time: motion::SMOOTH_TIME,
+            smoothing: Smoothing::Off,
             wheel: Wheel::Auto,
             two_finger: TwoFinger::Orbit,
             pivot: PivotPref::Auto,
-            inertia: false,
+            inertia: true,
         }
     }
 }
@@ -82,9 +110,11 @@ impl Nav {
         let legacy = o.get("scrollPans") == Some(&Value::Bool(true))
             && !o.contains_key("wheelDevice")
             && !o.contains_key("touchpadScroll");
-        let smooth = o.get("smoothTime").and_then(Value::as_f64).filter(|t| t.is_finite());
         Nav {
-            smooth_time: smooth.map_or(d.smooth_time, |t| (t as f32).clamp(0.0, 0.5)),
+            smoothing: Smoothing::ALL
+                .into_iter()
+                .find(|m| Some(m.id()) == str_of(SMOOTHING_KEY))
+                .unwrap_or(d.smoothing),
             wheel: Wheel::ALL.into_iter().find(|w| Some(w.id()) == str_of("wheelDevice")).unwrap_or(if legacy {
                 Wheel::Touchpad
             } else {
@@ -95,7 +125,7 @@ impl Nav {
                 .find(|t| Some(t.id()) == str_of("touchpadScroll"))
                 .unwrap_or(if legacy { TwoFinger::Pan } else { d.two_finger }),
             pivot: PivotPref::parse(str_of("orbitPivot")),
-            inertia: o.get("inertia").and_then(Value::as_bool).unwrap_or(d.inertia),
+            inertia: o.get(INERTIA_KEY).and_then(Value::as_bool).unwrap_or(d.inertia),
         }
     }
 
@@ -105,12 +135,11 @@ impl Nav {
             Some(Value::Object(o)) => o,
             _ => Map::new(),
         };
-        let smooth = (f64::from(self.smooth_time) * 1000.).round() / 1000.;
-        o.insert("smoothTime".into(), smooth.into());
+        o.insert(SMOOTHING_KEY.into(), self.smoothing.id().into());
         o.insert("wheelDevice".into(), self.wheel.id().into());
         o.insert("touchpadScroll".into(), self.two_finger.id().into());
         o.insert("orbitPivot".into(), self.pivot.id().into());
-        o.insert("inertia".into(), self.inertia.into());
+        o.insert(INERTIA_KEY.into(), self.inertia.into());
         o.remove("scrollPans");
         Value::Object(o)
     }
@@ -142,7 +171,7 @@ pub fn current() -> Nav {
 /// Puts the stored smoothing and inertia on the view, at startup.
 pub fn apply() {
     let nav = current();
-    motion::set_smooth_time(nav.smooth_time);
+    motion::set_smooth_time(nav.smoothing.seconds());
     inertia::set_on(nav.inertia);
 }
 
@@ -150,7 +179,7 @@ pub fn set(cx: &mut App, f: impl FnOnce(&mut Nav)) {
     let mut nav = current();
     f(&mut nav);
     settings::write(KEY, &nav.merged(settings::read::<Value>(KEY)));
-    motion::set_smooth_time(nav.smooth_time);
+    motion::set_smooth_time(nav.smoothing.seconds());
     inertia::set_on(nav.inertia);
     cx.refresh_windows();
 }

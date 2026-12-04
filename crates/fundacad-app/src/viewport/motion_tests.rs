@@ -263,3 +263,147 @@ fn a_flight_keeps_to_the_content_limits_on_every_frame() {
         assert_eq!(cam.distance, lands, "{goal}");
     }
 }
+
+const FRAME: Duration = Duration::from_micros(16_667);
+
+fn steps(m: &mut Motion, cam: &mut Camera, look: Option<&snap::Look>, reduce: bool, most: usize) -> usize {
+    let t0 = Instant::now();
+    for i in 0..most {
+        if !m.step_looking(cam, t0 + FRAME * i as u32, reduce, look) {
+            return i;
+        }
+    }
+    most
+}
+
+fn direct() -> Motion {
+    Motion { smooth: Some(0.0), ..Default::default() }
+}
+
+fn view_look<'a>(depth: &'a dyn Fn(&Camera, glam::Vec2) -> Option<f32>) -> snap::Look<'a> {
+    snap::Look {
+        size: glam::Vec2::new(1200.0, 800.0),
+        depth_under: depth,
+        budget: snap::RAY_BUDGET,
+        now: &Instant::now,
+    }
+}
+
+#[test]
+fn with_no_smoothing_orbit_and_pan_follow_the_hand_on_the_next_frame() {
+    let size = glam::Vec2::new(1200.0, 800.0);
+    let start = Camera { target: Vec3::new(2.0, 1.0, 0.0), distance: 50.0, ..Default::default() };
+    let pivot = Vec3::new(10.0, 0.0, 3.0);
+    let (mut cam, mut want) = (start.clone(), start.clone());
+    let mut m = direct();
+    m.orbit_about(&cam, pivot, glam::Vec2::new(90.0, 30.0), size.y);
+    want.orbit_about(pivot, glam::Vec2::new(90.0, 30.0), size.y);
+    assert!(m.step(&mut cam, Instant::now(), false));
+    assert_eq!(cam, want);
+    assert!(!m.moving());
+
+    let grab = Vec3::new(1.0, 2.0, 3.0);
+    let cursor = cam.pixel(grab, size).unwrap() + glam::Vec2::new(-140.0, 60.0);
+    m.pan_to(&cam, grab, cursor, size);
+    m.step(&mut cam, Instant::now(), false);
+    assert!(cam.pixel(grab, size).unwrap().distance(cursor) < 0.01);
+    assert!(!m.moving());
+}
+
+#[test]
+fn a_flicked_orbit_glides_on_decaying_and_stops_under_half_a_pixel() {
+    let height = 800.0;
+    let mut cam = Camera::default();
+    let yaw0 = cam.yaw;
+    let mut m = direct();
+    let speed = glam::Vec2::new(2000.0, 0.0);
+    assert!(m.glide(&cam, Glide::Orbit { pivot: cam.target, height }, speed, false));
+    assert!(m.orbiting());
+    let (t0, mut last_step, mut frames) = (Instant::now(), f32::INFINITY, 0);
+    loop {
+        let before = cam.yaw;
+        if !m.step(&mut cam, t0 + FRAME * frames, false) {
+            break;
+        }
+        let turned = (cam.yaw - before).abs();
+        assert!(turned <= last_step + 1e-7, "frame {frames} turned more than the one before");
+        last_step = turned;
+        frames += 1;
+        assert!(frames < 200);
+    }
+    assert!(!m.gliding());
+    // ln(2000 * 0.22 / 0.5) time constants of 0.22 s at 60 frames a second.
+    assert!((80..100).contains(&frames), "{frames}");
+    let px = (cam.yaw - yaw0).abs() * height / std::f32::consts::TAU;
+    let whole = speed.x * GLIDE_S;
+    assert!(px < whole && px > whole - 1.0, "{px} of {whole}");
+}
+
+#[test]
+fn a_flicked_pan_glides_and_a_slow_release_stops_dead() {
+    let size = glam::Vec2::new(1200.0, 800.0);
+    let mut cam = Camera::default();
+    let grab = cam.target;
+    let at = cam.pixel(grab, size).unwrap();
+    let mut m = direct();
+    let slow = glam::Vec2::new(GLIDE_MIN_SPEED * 0.9, 0.0);
+    assert!(!m.glide(&cam, Glide::Pan { grab, cursor: at, size }, slow, false));
+    assert!(!m.moving());
+    assert!(m.glide(&cam, Glide::Pan { grab, cursor: at, size }, glam::Vec2::new(0.0, 900.0), false));
+    steps(&mut m, &mut cam, None, false, 200);
+    let moved = cam.pixel(grab, size).unwrap() - at;
+    assert!(moved.x.abs() < 0.01 && (moved.y - 900.0 * GLIDE_S).abs() < 1.0, "{moved}");
+}
+
+#[test]
+fn a_press_or_reduced_motion_stops_a_glide() {
+    let mut cam = Camera::default();
+    let start = cam.clone();
+    let mut m = direct();
+    let kind = Glide::Orbit { pivot: cam.target, height: 800.0 };
+    assert!(m.glide(&cam, kind, glam::Vec2::new(3000.0, 0.0), false));
+    assert_eq!(steps(&mut m, &mut cam, None, true, 10), 0);
+    assert_eq!(cam, start);
+    assert!(!m.glide(&cam, kind, glam::Vec2::new(3000.0, 0.0), true));
+    assert!(m.glide(&cam, kind, glam::Vec2::new(3000.0, 0.0), false));
+    m.step(&mut cam, Instant::now(), false);
+    m.halt_orbit(&cam);
+    assert!(!m.moving());
+}
+
+#[test]
+fn a_wheel_zoom_eases_briefly_when_the_hand_is_followed() {
+    let depth = |_: &Camera, _: glam::Vec2| None;
+    let look = view_look(&depth);
+    let mut cam = Camera { distance: 100.0, ..Default::default() };
+    let mut m = direct();
+    m.zoom(&cam, cam.target, zoom_log(100.0), |_| true);
+    let t0 = Instant::now();
+    m.step_looking(&mut cam, t0, false, Some(&look));
+    let goal = 100.0 * (-zoom_log(100.0)).exp();
+    assert!(cam.distance > goal + 1.0, "the first frame does not jump: {}", cam.distance);
+    let frames = 1 + steps(&mut m, &mut cam, Some(&look), false, 100);
+    assert!((cam.distance - goal).abs() < 1e-3 * goal);
+    // About 0.2 s at 60 frames a second, from a 17% notch to half a pixel.
+    assert!((5..16).contains(&frames), "{frames}");
+}
+
+#[test]
+fn classic_smoothing_settles_once_under_half_a_pixel_not_on_time() {
+    let depth = |_: &Camera, _: glam::Vec2| None;
+    let look = view_look(&depth);
+    let orbit = |look: Option<&snap::Look>| {
+        let mut cam = Camera { distance: 60.0, ..Default::default() };
+        let mut m = Motion { smooth: Some(SMOOTH_TIME), ..Default::default() };
+        m.orbit_about(&cam, cam.target, glam::Vec2::new(12.0, 0.0), 800.0);
+        let frames = steps(&mut m, &mut cam, look, false, 400);
+        (frames, cam)
+    };
+    let (by_time, _) = orbit(None);
+    let (by_pixel, cam) = orbit(Some(&look));
+    let mut want = Camera { distance: 60.0, ..Default::default() };
+    want.orbit_about(want.target, glam::Vec2::new(12.0, 0.0), 800.0);
+    assert_eq!(cam, want, "it lands on the goal");
+    assert!(by_pixel * 4 < by_time * 3, "{by_pixel} frames by pixel, {by_time} by time");
+    assert!(by_pixel < 34, "{by_pixel}");
+}
