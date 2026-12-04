@@ -2,7 +2,7 @@
 //! cap, FUNDA_PUSH_FEATURE=<id> picks its feature (else the latest pushable one), FUNDA_PUSH_PREVIEW_ONLY=1 sends
 //! nothing and holds the stretched cap for screenshots, FUNDA_PUSH_UNDO=1 pushes again and undoes once, which must
 //! bring back the first start, FUNDA_PUSH_PRESS=1 press pulls a flat face whose feature does not push (with UNDO the
-//! second drag edits that press-pull and the undo takes it out).
+//! second drag edits that press-pull and the undo takes it out), FUNDA_PUSH_FLIP=1 flips the drag's chip once it settles.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -28,6 +28,10 @@ pub async fn run(this: WeakEntity<Viewport>, cx: &mut AsyncApp, travel: f64) {
     let preview_only = std::env::var_os("FUNDA_PUSH_PREVIEW_ONLY").is_some();
     let press = std::env::var_os("FUNDA_PUSH_PRESS").is_some();
     let Some(first) = push(&this, cx, travel, wanted.as_deref(), preview_only, press).await else { return };
+    if std::env::var_os("FUNDA_PUSH_FLIP").is_some() {
+        flip(&this, cx).await;
+        return;
+    }
     if std::env::var_os("FUNDA_PUSH_UNDO").is_none() {
         return;
     }
@@ -62,6 +66,22 @@ pub async fn run(this: WeakEntity<Viewport>, cx: &mut AsyncApp, travel: f64) {
         }
     }
     log::error!("demo: one undo did not take both drags of {} back", first.label());
+}
+
+/// Flips the settled drag's chip and waits for the flipped document's mesh.
+async fn flip(this: &WeakEntity<Viewport>, cx: &mut AsyncApp) {
+    let Ok(said) = this.update(cx, |v, _| v.chip_text()) else { return };
+    log::info!("demo: chip reads {said:?}");
+    cx.background_executor().timer(HOLD).await;
+    let Ok(flipped) = this.update(cx, |v, cx| {
+        v.flip_chip(cx);
+        let ids = v.doc().and_then(|d| d["features"].as_array().cloned()).unwrap_or_default();
+        let ids: Vec<String> = ids.iter().filter_map(|f| f["id"].as_str().map(str::to_owned)).collect();
+        (v.chip_text(), ids.join(" "))
+    }) else {
+        return;
+    };
+    log::info!("demo: flipped, chip reads {:?}, features {}", flipped.0, flipped.1);
 }
 
 /// Pushes the candidate cap by `travel` and waits for it to settle. The grip it pushed.

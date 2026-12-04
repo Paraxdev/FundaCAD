@@ -34,6 +34,11 @@ impl UndoStack {
         self.open = key;
     }
 
+    /// The key the last step still folds changes into.
+    pub fn open_key(&self) -> Option<&str> {
+        self.open.as_deref()
+    }
+
     /// Ends the merge window.
     pub fn close(&mut self) {
         self.open = None;
