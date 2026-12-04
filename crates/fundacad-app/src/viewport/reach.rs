@@ -54,9 +54,10 @@ impl Reach {
     }
 
     /// A drag step to `next`, written as `revision` when the document changed.
+    /// A step the document refused writes nothing, and the cap stays at the last depth it took.
     pub fn step(&mut self, next: &Value, revision: Option<u64>) {
-        self.now = depth(next);
         if let Some(r) = revision {
+            self.now = depth(next);
             self.sent.push((r, self.now));
         }
     }
@@ -78,8 +79,13 @@ impl Reach {
     /// The build of `revision` failed. False when the preview should go and leave the last good mesh as it is.
     pub fn failed(&mut self, revision: u64) -> bool {
         let last = self.sent.last().is_some_and(|(r, _)| *r == revision);
+        !last && self.stopped(revision)
+    }
+
+    /// The build of `revision` stopped with no mesh. False when nothing newer is on its way.
+    pub fn stopped(&mut self, revision: u64) -> bool {
         self.sent.retain(|(r, _)| *r > revision);
-        !last && self.waiting()
+        self.waiting()
     }
 
     /// Finds the far cap in `bodies` as the mesh on screen builds it and masks what rides with it.
@@ -111,12 +117,18 @@ impl Reach {
         if self.lost {
             return None;
         }
-        let target = (self.pivot + self.normal * self.now as f32).dot(self.normal);
+        // Past the base plane the walls would turn inside out, the cap waits there for the flipped build.
+        let now = if self.now * self.built < 0.0 { 0.0 } else { self.now };
+        let target = (self.pivot + self.normal * now as f32).dot(self.normal);
         Some((self.body, self.normal * (target - self.mesh_plane)))
     }
 }
 
 impl super::Viewport {
+    pub(super) fn reach_stopped(&mut self, revision: u64) {
+        self.reach = self.reach.take().and_then(|mut r| r.stopped(revision).then_some(r));
+    }
+
     pub(super) fn reach_shown(&mut self, revision: u64) {
         let Some(r) = &mut self.reach else { return };
         if !r.shown(revision) {

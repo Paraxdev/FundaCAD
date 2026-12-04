@@ -804,6 +804,8 @@ impl Viewport {
                 Event::Partial { revision, bodies, .. } => self.stream_partial(revision, bodies, cx),
                 Event::Stopped { revision } => {
                     log::info!("rebuild r{revision} stopped");
+                    self.build_seen.stopped = self.build_seen.stopped.max(revision);
+                    self.reach_stopped(revision);
                     self.stream_drop(Some(revision));
                 }
             }

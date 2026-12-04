@@ -34,8 +34,34 @@ fn a_cut_floor_facing_back_is_found() {
     let mut r = Reach::new(&json!({"id": "ex1", "distance": -5.0}), Vec3::new(5.0, 5.0, 5.0), Vec3::Z);
     r.retarget(&tall(), 1e-3);
     assert!(!r.lost);
-    r.step(&json!({"id": "ex1", "distance": -4.0}), None);
+    r.step(&json!({"id": "ex1", "distance": -4.0}), Some(1));
     assert_eq!(r.stretch(), Some((0, Vec3::Z)));
+}
+
+#[test]
+fn a_refused_depth_leaves_the_cap_where_it_was() {
+    let mut r = Reach::new(&at(5.0), Vec3::new(5.0, 5.0, 0.0), Vec3::Z);
+    r.retarget(&tall(), 1e-3);
+    r.step(&at(7.0), Some(1));
+    r.step(&at(40.0), None);
+    assert_eq!(r.stretch(), Some((0, Vec3::Z * 2.0)));
+}
+
+#[test]
+fn a_pull_through_the_base_stops_the_cap_on_it() {
+    let mut r = Reach::new(&at(5.0), Vec3::new(5.0, 5.0, 0.0), Vec3::Z);
+    r.retarget(&tall(), 1e-3);
+    r.step(&at(-3.0), Some(1));
+    assert_eq!(r.stretch(), Some((0, Vec3::Z * -5.0)));
+}
+
+#[test]
+fn a_stopped_build_ends_the_preview_unless_a_newer_one_follows() {
+    let mut r = Reach::new(&at(5.0), Vec3::ZERO, Vec3::Z);
+    r.step(&at(6.0), Some(7));
+    r.step(&at(7.0), Some(8));
+    assert!(r.stopped(7), "superseded by 8");
+    assert!(!r.stopped(8));
 }
 
 #[test]

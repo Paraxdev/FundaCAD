@@ -1531,8 +1531,13 @@ impl Renderer {
             pass.set_bind_group(0, &self.bind_group, &[]);
             let hide_unseen = self.studio().is_some() && overlay.look.studio.is_some() && !over_trace;
             let Some((_, group, _)) = &self.body_uniforms else { return };
-            for (i, body) in
-                self.bodies.iter().enumerate().filter(|(i, b)| b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)))
+            // A stretched body's lines are the old mesh's, they would stay behind the moving cap.
+            let stretched = overlay.stretch.filter(|(_, o)| *o != Vec3::ZERO && !overlay.look.wire()).map(|(b, _)| b);
+            for (i, body) in self
+                .bodies
+                .iter()
+                .enumerate()
+                .filter(|(i, b)| b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)) && stretched != Some(*i))
             {
                 pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                 pass.set_vertex_buffer(0, body.edges.slice(..));
