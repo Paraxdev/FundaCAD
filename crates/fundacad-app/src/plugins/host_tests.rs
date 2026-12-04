@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::manifest::{self, Manifest};
-use super::{discover, screws, settle_disabled, write_disabled, Found, Root, DISABLED_FILE, NATIVES, RECORD_FILE};
+use super::{
+    discover, roots_from, screws, settle_disabled, shipped_beside, write_disabled, Found, Root, DISABLED_FILE, NATIVES,
+    RECORD_FILE,
+};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("funda-plugins-{name}-{}", std::process::id()));
@@ -153,4 +156,28 @@ fn a_fastener_is_stored_as_an_import_with_its_spec() {
 
 fn screws_spec() -> serde_json::Value {
     json!({"kind": "screw", "name": "ISO 4762 M3x5"})
+}
+
+#[test]
+fn only_a_plugins_build_reads_the_plugins_beside_its_exe() {
+    let install = temp("shipped");
+    let exe = install.join("fundacad-app.exe");
+    assert_eq!(shipped_beside(&exe, true), None, "no folder, no root");
+    std::fs::create_dir_all(install.join("plugins")).unwrap();
+    assert_eq!(shipped_beside(&exe, true), Some(install.join("plugins")));
+    assert_eq!(shipped_beside(&exe, false), None, "a build without the plugins ignores the folder");
+    let _ = std::fs::remove_dir_all(install);
+}
+
+#[test]
+fn the_shipped_root_needs_no_records_and_comes_after_the_user_root() {
+    let user = temp("roots-user");
+    let shipped = temp("roots-shipped");
+    let roots = roots_from([user.clone()], Some(shipped.clone()), None);
+    assert_eq!(roots, [Root { dir: user.clone(), records: true }, Root { dir: shipped.clone(), records: false }]);
+    let once = roots_from([shipped.clone()], Some(shipped.clone()), None);
+    assert_eq!(once, [Root { dir: shipped.clone(), records: true }], "a folder named twice is read once");
+    assert_eq!(roots_from([user.clone()], None, None), [Root { dir: user.clone(), records: true }]);
+    let _ = std::fs::remove_dir_all(user);
+    let _ = std::fs::remove_dir_all(shipped);
 }

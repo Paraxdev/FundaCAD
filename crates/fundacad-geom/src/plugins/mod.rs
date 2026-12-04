@@ -153,18 +153,34 @@ pub fn plugin_root(dir: PathBuf) -> PluginRoot {
     PluginRoot { records: !same_dir(&dir, &checkout_plugins()), dir }
 }
 
-/// FUNDACAD_PLUGIN_DIR, then a checkout's own plugins/. Set but empty, as the app's safe mode sets it, means none.
+/// FUNDACAD_PLUGIN_DIR, then the app's shipped plugins, then a checkout's own plugins/. Set but empty, as the app's safe
+/// mode sets it, means none.
 pub fn plugin_roots() -> Vec<PluginRoot> {
+    roots_from(
+        std::env::var_os("FUNDACAD_PLUGIN_DIR"),
+        std::env::var_os(SHIPPED_ENV),
+        cfg!(debug_assertions).then(checkout_plugins),
+    )
+}
+
+/// The plugins a `dev-plugins` app ships beside itself, which it names here. Like a checkout's, they hold only what
+/// FundaCAD ships and need no records.
+const SHIPPED_ENV: &str = "FUNDACAD_SHIPPED_PLUGIN_DIR";
+
+fn roots_from(
+    env: Option<std::ffi::OsString>,
+    shipped: Option<std::ffi::OsString>,
+    checkout: Option<PathBuf>,
+) -> Vec<PluginRoot> {
     let mut out: Vec<PluginRoot> = Vec::new();
-    match std::env::var_os("FUNDACAD_PLUGIN_DIR") {
+    match env {
         Some(dir) if dir.is_empty() => return out,
         Some(dir) => out.push(plugin_root(PathBuf::from(dir))),
         None => {}
     }
-    if cfg!(debug_assertions) {
-        let repo = checkout_plugins();
-        if !out.iter().any(|p| same_dir(&p.dir, &repo)) {
-            out.push(PluginRoot { dir: repo, records: false });
+    for dir in shipped.filter(|d| !d.is_empty()).map(PathBuf::from).into_iter().chain(checkout) {
+        if !out.iter().any(|p| same_dir(&p.dir, &dir)) {
+            out.push(PluginRoot { dir, records: false });
         }
     }
     out.into_iter().filter(|r| r.dir.is_dir()).collect()
