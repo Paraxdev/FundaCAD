@@ -41,6 +41,8 @@ pub struct Row {
     /// The shapes lit while the row is hovered.
     pub entities: Vec<String>,
     pub state: Option<State>,
+    /// A snap's soft relation, which an edit lets go of until it is kept.
+    pub soft: bool,
 }
 
 impl Row {
@@ -139,6 +141,7 @@ pub fn constraint_rows(
                 value: c.get("value").and_then(Value::as_f64).map(|v| value(v, kind == "angle", driven)),
                 entities: operands.iter().map(|o| o.split('~').next().unwrap_or(o).to_string()).collect(),
                 state,
+                soft: super::solve::is_soft(c),
             }
         })
         .collect()
@@ -219,6 +222,7 @@ pub fn implied_joins(
             value: None,
             entities: ids,
             state: None,
+            soft: false,
         })
         .collect()
 }

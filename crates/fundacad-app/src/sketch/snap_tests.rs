@@ -115,7 +115,10 @@ fn a_lattice_point_on_the_curve_is_preferred_over_the_foot() {
 #[test]
 fn a_point_on_a_curve_keeps_a_point_on_curve_relation() {
     let r = Some(Ref::Curve { entity: "c1".into() });
-    assert_eq!(point_relation("L2", 1, &r), Some(json!({"type": "pointOnCurve", "e": "L2", "p": 1, "curve": "c1"})));
+    assert_eq!(
+        point_relation("L2", 1, &r),
+        Some(json!({"type": "pointOnCurve", "e": "L2", "p": 1, "curve": "c1", "soft": true}))
+    );
 }
 
 #[test]

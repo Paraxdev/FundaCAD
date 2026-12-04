@@ -280,14 +280,18 @@ pub const MAX_PP_TAPER: f64 = 88.0;
 /// A number written where its row points: a parameter through the table, a feature field rounded to what it holds,
 /// and left out again when it is the value an absent field means.
 pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> Result<(), String> {
+    set_number_noting(doc, target, value).map(drop)
+}
+
+/// As `set_number`, with the names of the sketch's soft relations the new number let go.
+pub fn set_number_noting(doc: &mut Map<String, Value>, target: &Target, value: f64) -> Result<Vec<String>, String> {
     let Target::Field { feature, key } = target else {
         let value = match target {
             Target::Def(name) => def_stored(doc, name, value),
             _ => value,
         };
         crate::document::apply(doc, target, value)?;
-        crate::sketch::solve::resolve_sketches(doc);
-        return Ok(());
+        return Ok(crate::sketch::solve::resolve_sketches(doc));
     };
     if !value.is_finite() {
         return Err(format!("{value} is not a finite number"));
@@ -312,15 +316,15 @@ pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> 
     let next = (!left_out).then(|| crate::document::number(v));
     let was = fields::read_field(f, key).cloned();
     if was == next {
-        return Ok(());
+        return Ok(Vec::new());
     }
     if !fields::write_field(f, key, next) {
         return Err(format!("the document has no {key} on {feature}"));
     }
     if ty == "sketch" {
-        crate::sketch::solve::resolve_feature(doc, feature, Some(key));
+        return Ok(crate::sketch::solve::resolve_feature(doc, feature, Some(key)));
     }
-    Ok(())
+    Ok(Vec::new())
 }
 
 #[cfg(test)]

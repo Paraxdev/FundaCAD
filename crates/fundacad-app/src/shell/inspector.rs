@@ -217,10 +217,24 @@ impl Shell {
         let (target, value) = super::offset_total::untotal(target, value, self.offset_thickness(cx));
         let (target, value) = super::radial_size::unsize(target, value, self.radial_size(cx));
         let typed = super::move_scale::typed_of(&target);
+        let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let noted = let_go.clone();
         let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
-            _ => v.edit_step(None, label, move |d| model::set_number(d, &target, value), cx).map(|_| ()),
+            _ => {
+                let set = move |d: &mut _| {
+                    let names = model::set_number_noting(d, &target, value)?;
+                    *noted.lock().unwrap_or_else(|e| e.into_inner()) = names;
+                    Ok(())
+                };
+                let r = v.edit_step(None, label, set, cx).map(|_| ());
+                let names = std::mem::take(&mut *let_go.lock().unwrap_or_else(|e| e.into_inner()));
+                if let Some(line) = crate::sketch::solve::let_go_line(&names) {
+                    v.say(line, cx);
+                }
+                r
+            }
         });
         match edited {
             // Kept as typed, as moveTool.ts flags it, so a handle grabbed next and Enter enter it then.

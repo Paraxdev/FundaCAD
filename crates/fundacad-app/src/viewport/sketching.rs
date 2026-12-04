@@ -246,6 +246,7 @@ impl Viewport {
     }
 
     pub(super) fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
+        self.sketch_notice(cx);
         let Some(e) = &self.sketch else { return };
         let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
         let r = self.edit_step(
@@ -363,7 +364,12 @@ impl Viewport {
         }
         if let Some(i) = self.glyph_at(position) {
             self.sketch_ui.glyph_hover = None;
-            self.delete_sketch_constraint(i, cx);
+            let soft = self.sketch.as_ref().and_then(|e| e.constraints.get(i)).is_some_and(sketch::solve::is_soft);
+            if soft {
+                self.keep_sketch_constraint(i, cx);
+            } else {
+                self.delete_sketch_constraint(i, cx);
+            }
             return true;
         }
         if let Some(key) = self.dim_at(position) {
@@ -1076,6 +1082,10 @@ impl Viewport {
         });
     }
 
+    pub fn keep_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| e.promote(i));
+    }
+
     pub fn delete_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
         self.sketch_ui.lit.clear();
         self.sketch_ui.glyph_hover = None;
@@ -1211,9 +1221,11 @@ impl Viewport {
             let (line, ink) = match g.state {
                 Some(relations::State::Conflict) => (error, error.mix(0.6, text)),
                 Some(relations::State::Over) => (warn, warn.mix(0.6, text)),
+                None if g.soft => (if hovered { hot } else { accent.mix(0.45, text) }, text.mix(0.7, accent)),
                 None => (if hovered { hot } else { accent }, hot),
             };
-            let tip = SharedString::from(glyphs::title(g.state));
+            let tip = SharedString::from(glyphs::title(g.state, g.soft));
+            let soft = g.soft && g.state.is_none();
             layer = layer.child(
                 div()
                     .id(ElementId::Name(id.into()))
@@ -1229,6 +1241,7 @@ impl Viewport {
                     .bg(bg)
                     .border_1()
                     .border_color(line)
+                    .when(soft, |d| d.border_dashed())
                     .shadow(shadow.clone())
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))

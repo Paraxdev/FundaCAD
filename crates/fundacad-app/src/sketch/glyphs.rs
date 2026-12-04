@@ -19,6 +19,8 @@ pub struct Glyph {
     /// In sketch mm.
     pub pos: DVec2,
     pub state: Option<State>,
+    /// A snap's soft relation, a click keeps it for good instead of deleting it.
+    pub soft: bool,
 }
 
 fn mid(a: DVec2, b: DVec2) -> DVec2 {
@@ -84,7 +86,8 @@ pub fn constraint_glyphs(
                 "fix" => point(c, "e", "p"),
                 _ => None,
             }?;
-            Some(Glyph { index: i, icon: face(kind).0, pos, state: state_of(i, conflicts, over) })
+            let soft = super::solve::is_soft(c);
+            Some(Glyph { index: i, icon: face(kind).0, pos, state: state_of(i, conflicts, over), soft })
         })
         .collect()
 }
@@ -99,10 +102,11 @@ pub fn key(constraint: Option<&Value>, index: usize, nth: usize) -> String {
     }
 }
 
-pub fn title(state: Option<State>) -> String {
+pub fn title(state: Option<State>, soft: bool) -> String {
     t(match state {
         Some(State::Conflict) => "sketch.glyph.conflictDelete",
         Some(State::Over) => "sketch.glyph.overDelete",
+        None if soft => "sketch.glyph.softKeep",
         None => "sketch.glyph.delete",
     })
 }

@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 use fundacad_core::schema::sketch::SketchEntity;
 use fundacad_sketch::compile::constraint_index_of;
 use fundacad_sketch::geom::v;
+use fundacad_sketch::solver::SolveError;
 use fundacad_sketch::{
     compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragReq, Entity,
-    Freedom, SolveOpts,
+    Freedom, SolveOpts, SolvePass,
 };
 use glam::DVec2;
 use serde_json::{Map, Value};
@@ -21,6 +22,13 @@ pub struct Solved {
     pub conflicts: HashSet<usize>,
     pub over: HashSet<usize>,
     pub freedom: Option<HashMap<String, Freedom>>,
+    /// Soft relations this solve let go of, as indices into the constraints it was given.
+    pub released: Vec<usize>,
+}
+
+/// A relation a snap implied while drawing: kept while it holds, let go when an edit or a drag would break it.
+pub fn is_soft(c: &Value) -> bool {
+    c.get("soft").and_then(Value::as_bool) == Some(true)
 }
 
 pub fn params(doc: &Map<String, Value>) -> HashMap<String, f64> {
@@ -49,8 +57,9 @@ fn keys(ids: &[String]) -> HashSet<usize> {
 #[derive(Clone, Copy, Debug)]
 pub enum How {
     Plain,
-    /// The point at the first position dragged to the second.
-    Drag(DVec2, DVec2),
+    /// The point at the first position dragged to the second; a soft relation that keeps it further than the reach (mm)
+    /// from there lets go.
+    Drag(DVec2, DVec2, f64),
     /// After a typed number: drawn axes hold and the anchor stays put.
     Typed(Option<DVec2>),
 }
@@ -66,20 +75,32 @@ pub fn solve(
 ) -> (Vec<Value>, Solved) {
     let resolved = resolve(entities, params);
     let constraints = constraints(cs);
-    let pass = match how {
-        How::Plain => compile_and_solve(&resolved, &constraints, None, &SolveOpts::default()),
-        How::Drag(a, b) => {
-            let drag = DragReq { from: v(a.x, a.y), to: v(b.x, b.y) };
-            compile_and_solve(&resolved, &constraints, Some(drag), &SolveOpts::default())
+    let run = |mask: &[usize]| {
+        let cs: Vec<Constraint> = (constraints.iter().enumerate())
+            .map(|(i, c)| if mask.contains(&i) { Constraint::Unknown } else { c.clone() })
+            .collect();
+        match how {
+            How::Plain => compile_and_solve(&resolved, &cs, None, &SolveOpts::default()),
+            How::Drag(a, b, _) => {
+                let drag = DragReq { from: v(a.x, a.y), to: v(b.x, b.y) };
+                compile_and_solve(&resolved, &cs, Some(drag), &SolveOpts::default())
+            }
+            How::Typed(anchor) => solve_keeping_axes(&resolved, &cs, anchor.map(|a| v(a.x, a.y))),
         }
-        How::Typed(anchor) => solve_keeping_axes(&resolved, &constraints, anchor.map(|a| v(a.x, a.y))),
     };
-    let pass = match pass {
-        Ok(p) => p,
-        Err(e) => {
+    let (pass, released) = match run(&[]) {
+        Ok(p) => let_go(p, cs, &resolved, how, &run),
+        Err(e) => Err(e),
+    }
+    .map_or_else(
+        |e| {
             log::warn!("sketch solve: {e:?}");
-            return (entities.to_vec(), Solved { entities: resolved, ..Default::default() });
-        }
+            (None, Vec::new())
+        },
+        |(p, r)| (Some(p), r),
+    );
+    let Some(pass) = pass else {
+        return (entities.to_vec(), Solved { entities: resolved, ..Default::default() });
     };
     let out = entities
         .iter()
@@ -99,7 +120,9 @@ pub fn solve(
         })
         .collect();
     let freedom = if freedom && pass.ok && pass.conflicts.is_empty() {
-        shape_freedom(&pass.entities, &constraints)
+        let kept: Vec<Constraint> =
+            constraints.iter().enumerate().filter(|(i, _)| !released.contains(i)).map(|(_, c)| c.clone()).collect();
+        shape_freedom(&pass.entities, &kept)
     } else {
         None
     };
@@ -110,13 +133,125 @@ pub fn solve(
         over: keys(&pass.over_defined),
         entities: pass.entities,
         freedom,
+        released,
     };
     (out, solved)
 }
 
+/// A drag tries this many soft relations one at a time before all of them, it solves again on every frame.
+const MAX_SINGLE_TRIES: usize = 4;
+
+fn holds(p: &SolvePass) -> bool {
+    p.ok && p.conflicts.is_empty()
+}
+
+/// The first mask whose solve holds, with that solve, so a soft relation never blocks an edit.
+fn first_holding(
+    masks: Vec<Vec<usize>>,
+    run: &dyn Fn(&[usize]) -> Result<SolvePass, SolveError>,
+    reaches: &dyn Fn(&SolvePass) -> bool,
+) -> Option<(SolvePass, Vec<usize>)> {
+    let mut tried: Vec<Vec<usize>> = Vec::new();
+    for m in masks.into_iter().filter(|m| !m.is_empty()) {
+        if tried.contains(&m) {
+            continue;
+        }
+        if let Ok(p) = run(&m) {
+            if holds(&p) && reaches(&p) {
+                return Some((p, m));
+            }
+        }
+        tried.push(m);
+    }
+    None
+}
+
+/// Lets go of the soft relations a failing solve blames, else all of them, and on a drag of the ones that keep the
+/// grabbed point off the cursor: those touching a shape at the grabbed point, one at a time before all together.
+fn let_go(
+    pass: SolvePass,
+    cs: &[Value],
+    resolved: &[Entity],
+    how: How,
+    run: &dyn Fn(&[usize]) -> Result<SolvePass, SolveError>,
+) -> Result<(SolvePass, Vec<usize>), SolveError> {
+    let soft: Vec<usize> = cs.iter().enumerate().filter(|(_, c)| is_soft(c)).map(|(i, _)| i).collect();
+    if soft.is_empty() {
+        return Ok((pass, Vec::new()));
+    }
+    let touches = |i: usize, ids: &[String]| super::glyphs::shapes_of(&cs[i]).iter().any(|s| ids.contains(s));
+    if !holds(&pass) {
+        let blamed: HashSet<usize> = keys(&pass.conflicts).union(&keys(&pass.over_defined)).copied().collect();
+        let first: Vec<usize> = soft.iter().copied().filter(|i| blamed.contains(i)).collect();
+        let shapes: Vec<String> = blamed.iter().filter_map(|&i| cs.get(i)).flat_map(super::glyphs::shapes_of).collect();
+        let near: Vec<usize> = soft.iter().copied().filter(|&i| touches(i, &shapes)).collect();
+        return Ok(first_holding(vec![first, near, soft], run, &|_| true).unwrap_or((pass, Vec::new())));
+    }
+    let How::Drag(from, to, reach) = how else { return Ok((pass, Vec::new())) };
+    let grabbed: Vec<(String, i64)> = (resolved.iter())
+        .flat_map(|e| e.dim_ref_points().into_iter().map(move |(k, q)| (e.id().to_string(), k, q)))
+        .filter(|(_, _, q)| DVec2::new(q.x, q.y).distance(from) <= 1e-9)
+        .map(|(id, k, _)| (id, k))
+        .collect();
+    let ids: Vec<String> = grabbed.iter().map(|(id, _)| id.clone()).collect();
+    let near: Vec<usize> = soft.iter().copied().filter(|&i| touches(i, &ids)).collect();
+    if near.is_empty() {
+        return Ok((pass, Vec::new()));
+    }
+    // Shapes sharing the grabbed position need not have merged into one solver point, so any of them reaching counts.
+    let reaches = |p: &SolvePass| {
+        grabbed.iter().any(|(id, k)| {
+            let at = p.entities.iter().find(|e| e.id() == id).and_then(|e| e.ref_point(*k));
+            at.is_none_or(|q| DVec2::new(q.x, q.y).distance(to) <= reach)
+        })
+    };
+    if reaches(&pass) {
+        return Ok((pass, Vec::new()));
+    }
+    let mut masks: Vec<Vec<usize>> = near.iter().take(MAX_SINGLE_TRIES).map(|&i| vec![i]).collect();
+    masks.push(near);
+    Ok(first_holding(masks, run, &reaches).unwrap_or((pass, Vec::new())))
+}
+
+/// Drops the soft relations `solved` let go of from `cs` and returns them, renumbering the conflict and redundancy
+/// sets.
+pub fn drop_released(cs: &mut Vec<Value>, solved: &mut Solved) -> Vec<Value> {
+    if solved.released.is_empty() {
+        return Vec::new();
+    }
+    let mut gone = std::mem::take(&mut solved.released);
+    gone.sort_unstable();
+    let shift = |set: &HashSet<usize>| -> HashSet<usize> {
+        set.iter().filter(|i| !gone.contains(i)).map(|&i| i - gone.iter().filter(|&&g| g < i).count()).collect()
+    };
+    (solved.conflicts, solved.over) = (shift(&solved.conflicts), shift(&solved.over));
+    let mut out = Vec::new();
+    for &i in gone.iter().rev() {
+        if i < cs.len() {
+            out.push(cs.remove(i));
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// The names of relations, for a line saying they were let go.
+pub fn names_of(cs: &[Value]) -> Vec<String> {
+    cs.iter()
+        .map(|c| super::relations::face(c.get("type").and_then(Value::as_str).unwrap_or_default()).1)
+        .filter(|k| !k.is_empty())
+        .map(crate::i18n::t)
+        .collect()
+}
+
+/// The status line naming the soft relations let go, None when there are none.
+pub fn let_go_line(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| crate::i18n::tr!("sketch.soft.letGo", what = names.join(", ")))
+}
+
 /// The sketch feature `id` solved again and its entities rewritten, after one of its numbers changed.
-/// `key` names the dimension that changed, its first point stays put.
-pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>) {
+/// `key` names the dimension that changed, its first point stays put. The names of the soft relations it let go.
+pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>) -> Vec<String> {
     let params = params(doc);
     let Some(f) = doc
         .get_mut("features")
@@ -124,7 +259,7 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
         .and_then(|fs| fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)))
         .and_then(Value::as_object_mut)
     else {
-        return;
+        return Vec::new();
     };
     if let Some(es) = f.get_mut("entities").and_then(Value::as_array_mut) {
         super::dims::fold_diameters(es);
@@ -133,14 +268,21 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
     let (entities, cs) = (list("entities"), list("constraints"));
     let anchor =
         key.and_then(|k| super::dims::feature_dims(f, &params).into_iter().find(|d| d.key == k)).map(|d| d.from);
-    let (out, solved) = solve(&entities, &cs, &params, How::Typed(anchor), false);
+    let (out, mut solved) = solve(&entities, &cs, &params, How::Typed(anchor), false);
     if solved.ok {
         f.insert("entities".into(), Value::Array(out));
+        let mut cs = cs;
+        let gone = drop_released(&mut cs, &mut solved);
+        if !gone.is_empty() {
+            f.insert("constraints".into(), Value::Array(cs));
+            return names_of(&gone);
+        }
     }
+    Vec::new()
 }
 
 /// Every sketch with constraints solved again, after a parameter changed.
-pub fn resolve_sketches(doc: &mut Map<String, Value>) {
+pub fn resolve_sketches(doc: &mut Map<String, Value>) -> Vec<String> {
     let ids: Vec<String> = doc
         .get("features")
         .and_then(Value::as_array)
@@ -149,7 +291,5 @@ pub fn resolve_sketches(doc: &mut Map<String, Value>) {
         .filter(|f| f["type"] == "sketch" && f.get("constraints").is_some())
         .filter_map(|f| f["id"].as_str().map(String::from))
         .collect();
-    for id in ids {
-        resolve_feature(doc, &id, None);
-    }
+    ids.iter().flat_map(|id| resolve_feature(doc, id, None)).collect()
 }
