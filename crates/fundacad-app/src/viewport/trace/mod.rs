@@ -59,6 +59,8 @@ pub struct View<'a> {
     pub scale: f32,
     /// Each scene body's finish, in scene order.
     pub materials: Vec<Option<crate::viewport::material::Finish>>,
+    /// Each scene body's dressed faces and their finishes, in scene order.
+    pub faces: Vec<feed::Faces>,
     /// Each scene body's render flags, in scene order.
     pub flags: Vec<crate::viewport::lights::Flags>,
     pub lamps: fundacad_tracer::Lamps,
@@ -76,6 +78,7 @@ struct Slot {
 struct Sent {
     revision: Option<u64>,
     materials: Option<Vec<Option<crate::viewport::material::Finish>>>,
+    faces: Option<Vec<feed::Faces>>,
     flags: Option<Vec<crate::viewport::lights::Flags>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
@@ -273,15 +276,22 @@ impl Host {
         let mut changed = false;
         if self.sent.revision != Some(v.scene.revision)
             || self.sent.materials.as_ref() != Some(&v.materials)
+            || self.sent.faces.as_ref() != Some(&v.faces)
             || self.sent.flags.as_ref() != Some(&v.flags)
         {
             self.sent.revision = Some(v.scene.revision);
             self.sent.materials = Some(v.materials.clone());
+            self.sent.faces = Some(v.faces.clone());
             self.sent.flags = Some(v.flags.clone());
             let finish = |i: usize| v.materials.get(i).copied().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
             out.push(Cmd::Bodies(
-                v.scene.bodies.iter().enumerate().map(|(i, b)| (b.source.clone(), finish(i), flags(i))).collect(),
+                v.scene
+                    .bodies
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| (b.source.clone(), finish(i), flags(i), v.faces.get(i).cloned().unwrap_or_default()))
+                    .collect(),
             ));
             changed = true;
         }
@@ -318,7 +328,12 @@ impl Host {
         // FundaCAD 1 sizes the bloom from its canvas, which is at most one pixel per CSS pixel.
         let per_css = 1.0 / v.scale.max(1.0);
         let (bw, bh) = ((v.size.width.0 as f32 * per_css) as u32, (v.size.height.0 as f32 * per_css) as u32);
-        let bloomable = v.materials.iter().flatten().any(crate::viewport::material::is_shiny);
+        let bloomable = v
+            .materials
+            .iter()
+            .flatten()
+            .chain(v.faces.iter().flatten().map(|(_, f)| f))
+            .any(crate::viewport::material::is_shiny);
         let bloom = feed::bloom_of(v.prefs.bloom, background, bw.max(1), bh.max(1), bloomable);
         if self.sent.bloom != Some(bloom) {
             self.sent.bloom = Some(bloom);

@@ -1,4 +1,7 @@
-use super::{channel_frac, channel_write, depth_write, material, selected_bodies, shows_scatter, worn_by, Pick};
+use super::{
+    channel_frac, channel_write, depth_write, material, selected_bodies, selected_faces, shows_scatter, usage, worn_by,
+    worn_by_faces, Pick,
+};
 use serde_json::json;
 
 #[test]
@@ -65,4 +68,27 @@ fn the_tint_depth_writes_whole_mm_only_when_it_moves() {
     assert_eq!(depth_write(0.0, 0.002), None);
     assert_eq!(depth_write(0.0, 0.004), Some(2.0));
     assert_eq!(depth_write(37.0, 0.9), Some(180.0));
+}
+
+#[test]
+fn picked_faces_wear_their_own_material_or_their_body_s() {
+    let face = |body: &str, face| Pick::Face { body: body.into(), face, point: [0.0; 3], normal: [0.0, 0.0, 1.0] };
+    let picks = vec![face("b1", 2), Pick::Body { body: "b2".into() }, face("b1", 2), face("b1", 3)];
+    assert_eq!(selected_faces(&picks), [("b1".to_string(), 2), ("b1".to_string(), 3)]);
+    let mut d = json!({}).as_object().unwrap().clone();
+    material::assign(&mut d, &["b1".into()], Some("m-gold"));
+    material::assign(&mut d, &["b2".into()], Some("m-steel"));
+    material::assign_faces(&mut d, &[("b1".into(), 2)], Some("m-steel"));
+    let worn = |faces: &[(&str, u32)]| {
+        let faces: Vec<(String, u32)> = faces.iter().map(|(b, f)| (b.to_string(), *f)).collect();
+        worn_by_faces(Some(&d), &faces)
+    };
+    assert_eq!(worn(&[("b1", 2)]).as_deref(), Some("m-steel"));
+    assert_eq!(worn(&[("b1", 3)]).as_deref(), Some("m-gold"), "a face of its body's material wears that");
+    assert_eq!(worn(&[("b1", 2), ("b1", 3)]), None);
+    assert_eq!(worn(&[("b1", 2), ("b2", 7)]).as_deref(), Some("m-steel"));
+
+    let used = usage(Some(&d), ["b1", "b2", "b3"]);
+    assert_eq!(used.get("m-gold"), Some(&(1, 0)));
+    assert_eq!(used.get("m-steel"), Some(&(1, 1)), "bodies and faces are two counts");
 }

@@ -141,3 +141,23 @@ fn foreign_keys_ride_along() {
     assert_eq!(f.materials.get("body1#x"), Some(&json!("odd")));
     assert_eq!(f.materials.get("body1#2"), Some(&json!(7)));
 }
+
+#[test]
+fn a_lost_side_whose_number_a_found_side_takes_is_held_and_comes_back() {
+    let first = [boxy("a", LO, SIZE, &ORDER)];
+    let start = follow(&dressed(&[(5, "red"), (0, "blue")]), &Map::new(), &first, None);
+    let shuffled: [(usize, i8); 6] = [(0, 1), (1, -1), (1, 1), (2, -1), (2, -1), (0, -1)];
+    let topless = [boxy("b", LO, SIZE, &shuffled)];
+    let next = follow(&start.materials, &start.prints, &topless, Some(&start.track));
+    assert_eq!(worn_sides(&next, &shuffled), vec![((0, -1), "blue".into())]);
+    assert_eq!(next.materials.get("body1#5"), Some(&json!("blue")));
+    assert_eq!(next.held.materials.get("body1#5"), Some(&json!("red")));
+    assert_eq!(next.lost, vec![("body1#5".to_string(), json!("red"))]);
+
+    let back = follow_held(&next.materials, &next.prints, &next.held, &first, Some(&next.track));
+    assert_eq!(worn_sides(&back, &ORDER), vec![((0, -1), "blue".into()), ((2, 1), "red".into())]);
+    assert!(back.held.is_empty() && back.lost.is_empty());
+
+    let same = follow_held(&start.materials, &start.prints, &next.held, &first, None);
+    assert_eq!(worn_sides(&same, &ORDER), worn_sides(&start, &ORDER), "a held key the document holds again is one");
+}
