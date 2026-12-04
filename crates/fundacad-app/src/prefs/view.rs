@@ -180,6 +180,13 @@ impl PrefsWindow {
             if !crate::ui::select::close_open(cx) {
                 window.defer(cx, close);
             }
+        } else if k.key == "tab" && !(m.control || m.platform || m.alt) {
+            cx.stop_propagation();
+            if m.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
         }
     }
 
