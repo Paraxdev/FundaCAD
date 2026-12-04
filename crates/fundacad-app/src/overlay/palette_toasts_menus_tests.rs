@@ -68,10 +68,54 @@ fn the_same_toast_again_starts_its_time_again() {
 #[test]
 fn toast_hold_times_follow_kind_and_button() {
     let ms = |t: Toast| t.hold().as_millis();
-    assert_eq!(ms(Toast::info("a")), 3500);
-    assert_eq!(ms(Toast::warning("a")), 6000);
-    assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 9000);
-    assert_eq!(ms(Toast::warning("a").with_action("Undo", |_, _| {})), 9000);
+    assert_eq!(ms(Toast::info("a")), 5000);
+    assert_eq!(ms(Toast::warning("a")), 8000);
+    assert_eq!(ms(Toast::info("a").with_action("Undo", |_, _| {})), 15000);
+    assert_eq!(ms(Toast::warning("a").with_action("Undo", |_, _| {})), 15000);
+}
+
+fn hold_ms(arms: Vec<(u64, u64, std::time::Duration)>) -> Vec<(u64, u64, u128)> {
+    arms.into_iter().map(|(id, g, d)| (id, g, d.as_millis())).collect()
+}
+
+#[test]
+fn a_hovered_toast_pauses_the_stack_and_leaving_rearms_each_with_its_whole_hold() {
+    let mut s = Stack::default();
+    s.push(Toast::info("saved"));
+    s.push(Toast::warning("slow").with_action("Undo", |_, _| {}));
+    s.push(Toast::warning("check"));
+    assert!(hold_ms(s.hover(2, true)).is_empty());
+    assert!(!s.expire(1, 0, None));
+    assert!(!s.expire(3, 0, None));
+    assert_eq!(s.items.len(), 3);
+    // Leaving another card than the hovered one keeps the pause.
+    assert!(hold_ms(s.hover(3, false)).is_empty());
+    assert!(!s.expire(1, 0, None));
+    assert_eq!(hold_ms(s.hover(2, false)), vec![(1, 1, 5000), (2, 1, 15000), (3, 1, 8000)]);
+    assert!(!s.expire(1, 0, None));
+    assert!(s.expire(1, 1, None));
+    assert_eq!(s.items.iter().map(|i| i.id).collect::<Vec<_>>(), vec![2, 3]);
+    assert!(hold_ms(s.hover(2, false)).is_empty());
+}
+
+#[test]
+fn a_hovered_toast_that_goes_resumes_the_rest() {
+    let mut s = Stack::default();
+    s.push(Toast::info("one"));
+    s.push(Toast::info("two"));
+    s.hover(1, true);
+    assert!(s.dismiss(1));
+    assert_eq!(hold_ms(s.resume_due()), vec![(2, 1, 5000)]);
+    assert!(hold_ms(s.resume_due()).is_empty());
+    assert!(s.expire(2, 1, None));
+
+    let mut s = Stack::default();
+    for m in ["a", "b", "c"] {
+        s.push(Toast::info(m));
+    }
+    s.hover(1, true);
+    s.push(Toast::info("d"));
+    assert_eq!(hold_ms(s.resume_due()), vec![(2, 1, 5000), (3, 1, 5000), (4, 1, 5000)]);
 }
 
 fn row(label: &str, disabled: bool) -> MenuRow {

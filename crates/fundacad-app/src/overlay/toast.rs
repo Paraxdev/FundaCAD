@@ -53,13 +53,12 @@ impl Toast {
         self
     }
 
-    /// How long it stays, FundaCAD 1's ui/toast.ts: 9 s with an action, else 6 s for a warning and 3.5 s for info.
-    /// An error is the title bar notice instead.
+    /// FundaCAD 1's ui/noticeTime.ts at its normal notice time. An error is the title bar notice instead.
     pub fn hold(&self) -> Duration {
         let ms = match (self.action.is_some(), self.kind) {
-            (true, _) => 9000,
-            (false, Kind::Warning) => 6000,
-            (false, Kind::Info) => 3500,
+            (true, _) => 15000,
+            (false, Kind::Warning) => 8000,
+            (false, Kind::Info) => 5000,
             (false, Kind::Error) => super::notice::HOLD.as_millis() as u64,
         };
         Duration::from_millis(ms)
@@ -85,7 +84,13 @@ pub struct Stack {
     /// Gone from `items` and fading out, `.toast-out`, each with the place it held.
     leaving: Vec<(usize, Item, Leave)>,
     next: u64,
+    /// The card under the pointer, which holds every timer, as FundaCAD 1's stack pauses while hovered.
+    hovered: Option<u64>,
+    resume_due: bool,
 }
+
+/// A toast's id, generation and hold, for a timer to expire it by.
+pub type Arm = (u64, u64, Duration);
 
 fn clock(cx: &App) -> Instant {
     cx.background_executor().now()
@@ -132,6 +137,10 @@ impl Stack {
 
     fn leave(&mut self, at: usize, now: Option<Instant>) {
         let item = self.items.remove(at);
+        if self.hovered == Some(item.id) {
+            self.hovered = None;
+            self.resume_due = true;
+        }
         if let Some(now) = now {
             self.leaving.push((at, item, Leave::since(now)));
         }
@@ -144,6 +153,9 @@ impl Stack {
 
     /// Removes the toast if no later push of it started its time again.
     pub fn expire(&mut self, id: u64, generation: u64, cx: Option<&App>) -> bool {
+        if self.hovered.is_some() {
+            return false;
+        }
         match self.items.iter().position(|i| i.id == id && i.generation == generation) {
             Some(at) => {
                 self.leave(at, cx.map(clock));
@@ -154,7 +166,49 @@ impl Stack {
     }
 }
 
+impl Stack {
+    /// The timers to start when the pointer leaves the hovered card: each toast gets its whole hold again, as
+    /// FundaCAD 1's resume() arms them afresh.
+    pub fn hover(&mut self, id: u64, on: bool) -> Vec<Arm> {
+        if on {
+            self.hovered = Some(id);
+        } else if self.hovered == Some(id) {
+            self.hovered = None;
+            self.resume_due = true;
+        }
+        self.resume_due()
+    }
+
+    /// The timers to start once the hovered card went away under the pointer.
+    pub fn resume_due(&mut self) -> Vec<Arm> {
+        if !std::mem::take(&mut self.resume_due) || self.hovered.is_some() {
+            return Vec::new();
+        }
+        self.items
+            .iter_mut()
+            .map(|i| {
+                i.generation += 1;
+                (i.id, i.generation, i.toast.hold())
+            })
+            .collect()
+    }
+}
+
 impl super::Overlay {
+    pub(super) fn arm_toasts(&mut self, arms: Vec<Arm>, cx: &mut gpui::Context<Self>) {
+        for (id, generation, hold) in arms {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(hold).await;
+                let _ = this.update(cx, |o, cx| {
+                    if o.toasts.expire(id, generation, Some(&**cx)) {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     /// `.toast-stack`: bottom centre of the stretch the cards leave free, newest last. A toast pops in, `.toast`,
     /// and fades out where it stood.
     pub(super) fn render_toasts(
@@ -194,7 +248,11 @@ impl super::Overlay {
             .iter()
             .map(|item| {
                 let action = item.toast.action.clone();
-                let el = toast_card(t, item, action, cx);
+                let id = item.id;
+                let el = toast_card(t, item, action, cx).on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                    let arms = this.toasts.hover(id, *on);
+                    this.arm_toasts(arms, cx);
+                }));
                 crate::motion::pop_in(("toast-in", item.id), el).into_any_element()
             })
             .collect();
@@ -250,6 +308,8 @@ fn toast_card(
                 .child(a.label.clone())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.toasts.dismiss_fading(id, Some(&**cx));
+                    let arms = this.toasts.resume_due();
+                    this.arm_toasts(arms, cx);
                     cx.notify();
                     let run = a.run.clone();
                     window.defer(cx, move |window, cx| run(window, cx));
@@ -258,6 +318,8 @@ fn toast_card(
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             if this.toasts.dismiss_fading(id, Some(&**cx)) {
+                let arms = this.toasts.resume_due();
+                this.arm_toasts(arms, cx);
                 cx.notify();
             }
         }))
