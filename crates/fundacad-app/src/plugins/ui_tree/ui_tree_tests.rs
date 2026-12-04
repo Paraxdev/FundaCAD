@@ -167,6 +167,16 @@ fn strings_fall_back_to_english_then_the_key() {
 }
 
 #[test]
+fn a_note_fills_its_places_with_data_once() {
+    let en = BTreeMap::from([("insert.failed".to_owned(), "Could not insert {name}: {why}".to_owned())]);
+    let s = Strings::from_maps(BTreeMap::new(), en);
+    let args = [("name".to_owned(), "M5 {why}".to_owned()), ("why".to_owned(), "no engine".to_owned())];
+    assert_eq!(s.fill("insert.failed", &args), "Could not insert M5 {why}: no engine");
+    assert_eq!(s.fill("insert.failed", &[]), "Could not insert {name}: {why}", "a place without a value stays");
+    assert_eq!(s.fill("Odd { brace", &args), "Odd { brace", "a key with no text shows as written");
+}
+
+#[test]
 fn strings_read_the_package_locales() {
     let d = std::env::temp_dir().join(format!("fc2-ui-strings-{}", std::process::id()));
     std::fs::create_dir_all(d.join("locales")).unwrap();
@@ -255,6 +265,19 @@ fn form_keys_are_read() {
 }
 
 #[test]
+fn a_choice_caption_shows_unless_hidden_and_its_label_is_still_needed() {
+    let choice = |extra: &str| {
+        format!(r#"{{"type":"choice","id":"c","field":"c","label":"L","options":[{{"value":1,"label":"A"}}]{extra}}}"#)
+    };
+    assert!(matches!(parse(&choice("")).unwrap().kind, Kind::Choice { caption: true, .. }));
+    assert!(matches!(parse(&choice(r#","caption":false"#)).unwrap().kind, Kind::Choice { caption: false, .. }));
+    assert!(parse(&choice(r#","caption":"no""#)).is_err());
+    let unlabelled = r#"{"type":"choice","id":"c","field":"c","caption":false,"options":[{"value":1,"label":"A"}]}"#;
+    assert!(parse(unlabelled).is_err(), "a hidden caption still names the control");
+    assert!(parse(r#"{"type":"toggle","id":"t","field":"t","label":"T","caption":false}"#).is_err());
+}
+
+#[test]
 fn a_choice_reads_as_chips_and_a_summary_holds_label_value_rows() {
     let tree = json!({"type": "column", "id": "root", "children": [
         {"type": "choice", "id": "c", "label": "t.c", "field": "size", "style": "chips", "options": [{"value": "M3", "label": "M3"}]},
@@ -284,4 +307,26 @@ fn a_summary_row_needs_label_and_value_and_nothing_else() {
     let many: Vec<Value> = (0..MAX_NODES).map(|i| json!({"label": "a", "value": i.to_string()})).collect();
     let e = parse(&json!({"type": "summary", "id": "s", "rows": many}).to_string()).unwrap_err();
     assert!(e.contains("more than"), "rows count as nodes: {e}");
+}
+
+#[test]
+fn a_choice_value_the_logic_holds_wins_over_the_hosts_copy_and_a_default_does_not() {
+    let raw = |extra: &str| {
+        format!(
+            r#"{{"type":"column","id":"root","children":[{{"type":"choice","id":"size","label":"k","field":"size",
+            "style":"chips","options":[{{"value":"M3","label":"M3"}},{{"value":"M5","label":"M5"}}]{extra}}}]}}"#
+        )
+    };
+    let mut held = values(json!({"size": "M3"}));
+    let t = parse(&raw(r#","value":"M5""#)).unwrap();
+    t.defaults(&mut held);
+    t.held(&mut held);
+    assert_eq!(held["size"], "M5");
+    let mut kept = values(json!({"size": "M3"}));
+    let t = parse(&raw(r#","default":"M5""#)).unwrap();
+    t.defaults(&mut kept);
+    t.held(&mut kept);
+    assert_eq!(kept["size"], "M3");
+    let label = r#"{"type":"label","id":"n","text":"x","value":"M5"}"#;
+    assert!(parse(label).is_err(), "only a choice holds a value");
 }

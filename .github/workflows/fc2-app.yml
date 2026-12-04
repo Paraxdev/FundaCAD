@@ -163,7 +163,7 @@ jobs:
             for id in $SHIPPED; do
               mkdir -p "pkg/$DIR/plugins/$id"
               cp "plugins/$id/manifest.json" "pkg/$DIR/plugins/$id/"
-              for part in geometry.wasm logic.wasm ui locales; do
+              for part in geometry.wasm logic.wasm ui locales assets; do
                 if [ -e "plugins/$id/$part" ]; then cp -r "plugins/$id/$part" "pkg/$DIR/plugins/$id/"; fi
               done
             done

@@ -106,8 +106,10 @@ const NATIVES: &[Native] = &[
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 
-/// A package command that stands in for a rail tool: (plugin id, its command, the rail tool's command id).
-pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[("FundaCAD.Texture", "texture", "texture")];
+/// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
+/// find it: (plugin id, its command, that id).
+pub const RAIL_ALIASES: &[(&str, &str, &str)] =
+    &[("FundaCAD.Texture", "texture", "texture"), ("FundaCAD.Screws", "fasteners", "fasteners")];
 
 /// The palette id of a package's command, the rail tool's own id when it stands in for one.
 pub fn command_id(plugin: &str, cmd: &str) -> String {
@@ -519,17 +521,19 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     tell_engine(&off);
     mirror(&off);
     mirror_found(&found);
-    let mut found = found;
     cx.set_global(running::HostViewport(viewport.downgrade()));
-    running::sync(&mut found, &off, cx);
-    cx.set_global(Host { found, off, ..Default::default() });
+    cx.set_global(Host { found: found.clone(), off: off.clone(), ..Default::default() });
     manager::install(window, cx);
     let mut views = Vec::new();
     for n in NATIVES {
         views.push((n.install)(viewport, window, cx));
     }
     views.push(cx.new(|_| running::PanelHost).into());
-    cx.global_mut::<Host>().views = views;
+    // After the natives, so no package command takes an id one of them registered.
+    let mut found = found;
+    running::sync(&mut found, &off, cx);
+    let host = cx.global_mut::<Host>();
+    (host.found, host.views) = (found, views);
 }
 
 /// Finds the plugins again after an install or an uninstall. The engine sees the change on its own next look. The

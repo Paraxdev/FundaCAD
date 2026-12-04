@@ -350,7 +350,9 @@ pub fn pill(t: &Theme, id: impl Into<ElementId>, label: &str, on: bool) -> crate
         .rounded(px(R_MD))
         .text_color(if on { t.on_accent } else { t.text })
         .child(label.to_string());
-    crate::motion::hover_bg(id, el, if on { t.accent } else { t.raised }, t.raised_2)
+    // A picked chip keeps its fill under the pointer, the hover grey would wash its light text out.
+    let (rest, hover) = if on { (t.accent, t.accent) } else { (t.raised, t.raised_2) };
+    crate::motion::hover_bg(id, el, rest, hover)
 }
 
 fn section(t: &Theme, label: impl Into<SharedString>) -> Div {

@@ -128,6 +128,8 @@ pub enum Kind {
         field: String,
         options: Vec<(Value, String)>,
         style: ChoiceStyle,
+        /// Whether its label shows above it. Hidden, it still names the control to a screen reader.
+        caption: bool,
     },
     Toggle {
         field: String,
@@ -179,6 +181,8 @@ pub struct Node {
     /// The accessible label's key, also the caption of a field.
     pub label: Option<String>,
     pub default: Option<Value>,
+    /// The value the logic holds for a choice, which wins over the host's copy so the logic can move it.
+    pub value: Option<Value>,
     pub visible_when: Option<Cond>,
     pub label_when: Vec<(Cond, String)>,
 }
@@ -222,6 +226,15 @@ impl Node {
             c.defaults(into);
         }
     }
+
+    pub fn held(&self, into: &mut Map<String, Value>) {
+        if let (Kind::Choice { field, .. }, Some(v)) = (&self.kind, &self.value) {
+            into.insert(field.clone(), v.clone());
+        }
+        for c in self.children() {
+            c.held(into);
+        }
+    }
 }
 
 const COMMON: &[&str] = &["type", "id", "visible", "enabled", "label", "visibleWhen", "labelWhen"];
@@ -232,7 +245,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "section" => &["children", "title", "collapsed"],
         "label" | "help" => &["text", "tone"],
         "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "positive", "default"],
-        "choice" => &["field", "options", "style", "default"],
+        "choice" => &["field", "options", "style", "default", "value", "caption"],
         "toggle" => &["field", "default"],
         "text" => &["field", "secret", "default"],
         "target" => &["field", "pick", "min", "max", "empty"],
@@ -429,7 +442,7 @@ impl Reader {
                         ("chips", ChoiceStyle::Chips),
                     ],
                 )?;
-                Kind::Choice { field: field()?, options, style }
+                Kind::Choice { field: field()?, options, style, caption: bool_of(o, "caption", true, &at)? }
             }
             "toggle" => Kind::Toggle { field: field()? },
             "text" => Kind::Text { field: field()?, secret: bool_of(o, "secret", false, &at)? },
@@ -550,6 +563,7 @@ impl Reader {
             enabled: bool_of(o, "enabled", true, &at)?,
             label,
             default: o.get("default").cloned(),
+            value: o.get("value").cloned(),
             visible_when: o.get("visibleWhen").map(|c| cond(c, &format!("{at}.visibleWhen"))).transpose()?,
             label_when,
         })
@@ -593,6 +607,29 @@ impl Strings {
 
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
         self.lang.get(key).or_else(|| self.en.get(key)).map(String::as_str).unwrap_or(key)
+    }
+
+    /// The text of `key` with each `{name}` replaced by its value, in one pass so a value is never read as a place.
+    pub fn fill(&self, key: &str, args: &[(String, String)]) -> String {
+        let mut out = String::new();
+        let mut rest = self.t(key);
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            let hit = after.find('}').and_then(|close| Some((args.iter().find(|(k, _)| *k == after[..close])?, close)));
+            match hit {
+                Some(((_, v), close)) => {
+                    out.push_str(v);
+                    rest = &after[close + 1..];
+                }
+                None => {
+                    out.push('{');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
     }
 }
 
