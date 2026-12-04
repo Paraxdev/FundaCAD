@@ -100,6 +100,7 @@ fn discovery_needs_consent_in_a_recorded_root_and_the_first_id_wins() {
     assert_eq!(found[0].manifest.feature_types, ["knurl"], "a native takes its folder's engine part");
     assert_eq!(found[1].dir.as_deref(), Some(agreed.as_path()));
     assert!(found[1].problem.is_none() && found[2].problem.is_some());
+    assert!(!found[1].shipped && found[2].shipped, "only a root without records is the app's own");
     assert_eq!(found[1].engine_part().as_deref(), Some("features knurl"));
     let _ = std::fs::remove_dir_all(user);
     let _ = std::fs::remove_dir_all(repo);
@@ -109,7 +110,7 @@ fn discovery_needs_consent_in_a_recorded_root_and_the_first_id_wins() {
 fn off_by_default_switches_off_once_and_the_choice_then_holds() {
     let mut quiet = Manifest::parse(r#"{"id":"A.Pad","name":"Pad","version":"1","kind":"panel","grants":[]}"#).unwrap();
     quiet.enabled_by_default = false;
-    let found = vec![Found { manifest: quiet, dir: None, native: false, problem: None }];
+    let found = vec![Found { manifest: quiet, dir: None, native: false, problem: None, shipped: false }];
     let (off, seen) = settle_disabled(&found, &[], &[]);
     assert_eq!(off, BTreeSet::from(["A.Pad".to_owned()]));
     assert_eq!(seen, ["A.Pad"]);
@@ -191,12 +192,12 @@ fn a_package_with_logic_runs_when_its_component_is_there() {
         logic: Some("logic.wasm".into()),
         ..Default::default()
     };
-    let f = Found { manifest: m, dir: Some(dir.clone()), native: false, problem: None };
+    let f = Found { manifest: m, dir: Some(dir.clone()), native: false, problem: None, shipped: false };
     assert!(!f.runs());
     std::fs::write(dir.join("logic.wasm"), b"x").unwrap();
     assert!(f.runs());
     let bare = Manifest { id: "Acme.Bare".into(), kind: "package".into(), ..Default::default() };
-    assert!(!Found { manifest: bare, dir: Some(dir), native: false, problem: None }.runs());
+    assert!(!Found { manifest: bare, dir: Some(dir), native: false, problem: None, shipped: false }.runs());
 }
 
 #[test]

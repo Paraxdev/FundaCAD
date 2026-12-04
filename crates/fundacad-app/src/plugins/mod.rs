@@ -135,6 +135,8 @@ pub struct Found {
     pub native: bool,
     /// Why it does not load, shown in the list.
     pub problem: Option<String>,
+    /// From a root without records, so part of the app's own install: its logic runs without an install record.
+    pub shipped: bool,
 }
 
 impl Found {
@@ -244,7 +246,7 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
         .filter_map(|m| {
             Manifest::parse(m).map_err(|e| log::warn!("a native plugin's manifest does not read: {e}")).ok()
         })
-        .map(|manifest| Found { manifest, dir: None, native: true, problem: None })
+        .map(|manifest| Found { manifest, dir: None, native: true, problem: None, shipped: false })
         .collect();
     for root in roots {
         let Ok(rd) = std::fs::read_dir(&root.dir) else { continue };
@@ -269,7 +271,13 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                         enabled_by_default: true,
                         ..Default::default()
                     };
-                    out.push(Found { manifest: m, dir: Some(dir), native: false, problem: Some(why) });
+                    out.push(Found {
+                        manifest: m,
+                        dir: Some(dir),
+                        native: false,
+                        problem: Some(why),
+                        shipped: !root.records,
+                    });
                     continue;
                 }
             };
@@ -291,7 +299,7 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                     } else {
                         manifest.geometry_wasm.is_none().then(|| crate::i18n::t("plugins.engine.fc1Only"))
                     };
-                    out.push(Found { manifest, dir: Some(dir), native: false, problem });
+                    out.push(Found { manifest, dir: Some(dir), native: false, problem, shipped: !root.records });
                 }
             }
         }

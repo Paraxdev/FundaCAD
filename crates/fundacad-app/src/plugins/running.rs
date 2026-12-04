@@ -167,14 +167,22 @@ pub(super) fn interned(s: String) -> &'static str {
     leaked
 }
 
-fn start_one(f: &Found) -> Result<Running, String> {
-    let doc = Arc::new(Mutex::new(Snapshot::default()));
+/// The logic's bytes, from a user installed package only while its files are the ones its install agreed to.
+fn logic_bytes(f: &Found) -> Result<Vec<u8>, String> {
     let (Some(dir), Some(path)) = (&f.dir, &f.manifest.logic) else { return Err("no logic.wasm".into()) };
     if !super::package::logic_path_ok(path) {
         return Err(format!("{path} is not a plain .wasm path"));
     }
-    super::package::files_unchanged(dir, &f.manifest)?;
-    let bytes = std::fs::read(dir.join(path)).map_err(|e| format!("{path}: {e}"))?;
+    if !f.shipped {
+        super::package::files_unchanged(dir, &f.manifest)?;
+    }
+    std::fs::read(dir.join(path)).map_err(|e| format!("{path}: {e}"))
+}
+
+fn start_one(f: &Found) -> Result<Running, String> {
+    let doc = Arc::new(Mutex::new(Snapshot::default()));
+    let bytes = logic_bytes(f)?;
+    let Some(dir) = &f.dir else { return Err("no logic.wasm".into()) };
     let id = f.manifest.id.clone();
     let setup = Setup {
         id: id.clone(),
