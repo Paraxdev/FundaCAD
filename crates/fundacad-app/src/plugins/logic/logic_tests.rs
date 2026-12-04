@@ -332,3 +332,20 @@ fn settings_are_saved_whole_throttled_capped_and_a_bad_file_kept() {
     assert!(serde_json::from_str::<serde_json::Value>(&saved).is_ok());
     assert!(!root.join("settings.json.tmp").exists());
 }
+
+#[test]
+fn a_panel_opens_by_a_plain_surface_name_and_closes_only_itself() {
+    let mut l = started(setup(&[]));
+    l.take_outbox();
+    assert_eq!(cmd(&mut l, "panel:library"), "ok:");
+    assert_eq!(l.take_outbox().panel, Some(("library".into(), true)));
+    for bad in ["settings", "", "Lib", "a/b", &"x".repeat(65)] {
+        assert!(cmd(&mut l, &format!("panel:{bad}")).starts_with("failed:"), "{bad}");
+    }
+    assert_eq!(l.take_outbox().panel, None, "a refused surface opens nothing");
+    assert_eq!(cmd(&mut l, "panel-close:library"), "closed");
+    assert_eq!(l.take_outbox().panel, Some(("library".into(), false)));
+    cmd(&mut l, "panel:library");
+    cmd(&mut l, "panel-close:other");
+    assert_eq!(l.take_outbox().panel, Some(("library".into(), true)), "closing another surface keeps this one open");
+}

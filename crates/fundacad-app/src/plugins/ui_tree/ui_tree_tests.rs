@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 use super::draw::{format_number, number_of, stepped};
-use super::{flatten, parse, Kind, Node, NumKind, Strings, Tone, MAX_DEPTH, MAX_NODES, MAX_TREE_BYTES};
+use super::{
+    flatten, parse, ButtonStyle, ChoiceStyle, Kind, Node, NumKind, Strings, SummaryRow, Tone, MAX_DEPTH, MAX_NODES,
+    MAX_TREE_BYTES,
+};
 
 fn values(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
@@ -249,4 +252,36 @@ fn form_keys_are_read() {
     assert!(matches!(&c[1].kind, Kind::Target { empty: Some(e), .. } if e == "whole"));
     assert!(matches!(&c[2].kind, Kind::File { filter_name: Some(n), .. } if n == "Images"));
     assert!(parse(r#"{"type":"toggle","id":"t","field":"t","label":"T","positive":true}"#).is_err());
+}
+
+#[test]
+fn a_choice_reads_as_chips_and_a_summary_holds_label_value_rows() {
+    let tree = json!({"type": "column", "id": "root", "children": [
+        {"type": "choice", "id": "c", "label": "t.c", "field": "size", "style": "chips", "options": [{"value": "M3", "label": "M3"}]},
+        {"type": "summary", "id": "s", "rows": [{"label": "t.pitch", "value": "0.8 mm"}]},
+        {"type": "button", "id": "b", "label": "t.b", "style": "primary"}
+    ]});
+    let root = parse(&tree.to_string()).unwrap();
+    let Kind::Choice { style: ChoiceStyle::Chips, .. } = root.children()[0].kind else { panic!() };
+    let Kind::Summary { rows } = &root.children()[1].kind else { panic!() };
+    assert_eq!(rows, &vec![SummaryRow { label: "t.pitch".into(), value: "0.8 mm".into() }]);
+    let Kind::Button { style: ButtonStyle::Primary } = root.children()[2].kind else { panic!() };
+}
+
+#[test]
+fn a_summary_row_needs_label_and_value_and_nothing_else() {
+    for (rows, says) in [
+        (json!([{"label": "a"}]), "needs `value`"),
+        (json!([{"value": "a"}]), "needs `label`"),
+        (json!([{"label": "a", "value": "b", "tone": "warn"}]), "unknown key `tone`"),
+        (json!({"label": "a"}), "rows is not a list"),
+        (json!([{"label": "a", "value": 5}]), "is not a string"),
+    ] {
+        let tree = json!({"type": "summary", "id": "s", "rows": rows});
+        let e = parse(&tree.to_string()).unwrap_err();
+        assert!(e.contains(says), "{e}");
+    }
+    let many: Vec<Value> = (0..MAX_NODES).map(|i| json!({"label": "a", "value": i.to_string()})).collect();
+    let e = parse(&json!({"type": "summary", "id": "s", "rows": many}).to_string()).unwrap_err();
+    assert!(e.contains("more than"), "rows count as nodes: {e}");
 }

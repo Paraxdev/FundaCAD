@@ -11,7 +11,7 @@ interface types {
     record ui-event {
         surface: string,
         node: string,
-        // change, press, select or reorder.
+        // change, press, select, reorder, or close when the person closes a panel.
         action: string,
         // The new value as JSON.
         value: string,
@@ -43,6 +43,9 @@ interface host {
     notify: func(message: string);
     command-register: func(id: string, label: string) -> result<_, failure>;
     tool-start: func(feature-type: string) -> result<_, failure>;
+    // Shows the side panel drawn from render(surface), any surface but settings. One panel is open at a time.
+    panel-open: func(surface: string) -> result<_, failure>;
+    panel-close: func(surface: string);
     // Plugin scoped, values are JSON.
     settings-get: func(key: string) -> option<string>;
     settings-set: func(key: string, value: string) -> result<_, failure>;

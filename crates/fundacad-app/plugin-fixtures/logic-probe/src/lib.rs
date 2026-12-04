@@ -55,6 +55,11 @@ fn run(c: &str) {
         "selection" => says(host::selection_get(), |s| s),
         "param-set" => says(host::param_set("width", "5"), |_| String::new()),
         "tool" => says(host::tool_start(arg), |_| String::new()),
+        "panel" => says(host::panel_open(arg), |_| String::new()),
+        "panel-close" => {
+            host::panel_close(arg);
+            "closed".into()
+        }
         "asset" => says(host::assets_read(arg), |b| b.len().to_string()),
         "file" => match std::fs::read_to_string(arg) {
             Ok(_) => "file ok".into(),
@@ -133,6 +138,12 @@ impl Guest for Probe {
             "last" => LAST.with(|l| l.borrow().clone()),
             "count" => COUNT.get().to_string(),
             "renders" => RENDERS.get().to_string(),
+            "library" => r#"{"type":"column","id":"root","label":"probe.library","children":[
+                {"type":"choice","id":"size","label":"probe.size","field":"size","style":"chips","default":"M5",
+                 "options":[{"value":"M3","label":"M3"},{"value":"M5","label":"M5"}]},
+                {"type":"summary","id":"spec","rows":[{"label":"probe.pitch","value":"0.8 mm"}]},
+                {"type":"button","id":"insert","label":"probe.insert","style":"primary"}]}"#
+                .into(),
             "noisy" => {
                 host::notify("from render");
                 host::invalidate("panel");

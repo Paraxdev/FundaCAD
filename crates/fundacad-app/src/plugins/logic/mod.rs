@@ -77,6 +77,16 @@ pub struct Outbox {
     pub tools: Vec<String>,
     pub param_sets: Vec<(String, String)>,
     pub timers: Vec<(u64, u32)>,
+    /// The last panel.open or panel.close of the call that counts: the surface, and whether it opens.
+    pub panel: Option<(String, bool)>,
+}
+
+/// A panel's surface name: plain, short, and not the settings section.
+pub fn surface_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s != "settings"
+        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 pub struct Setup {
@@ -348,6 +358,20 @@ impl wit::fundacad::app::host::Host for State {
         }
         self.out.param_sets.push((name, value));
         Ok(())
+    }
+
+    fn panel_open(&mut self, surface: String) -> Result<(), Failure> {
+        if !surface_ok(&surface) {
+            return Err(Failure::Failed(format!("`{}` is not a panel surface", clip(surface))));
+        }
+        self.out.panel = Some((surface, true));
+        Ok(())
+    }
+
+    fn panel_close(&mut self, surface: String) {
+        if self.out.panel.as_ref().is_none_or(|(s, open)| !open || *s == surface) {
+            self.out.panel = Some((surface, false));
+        }
     }
 
     fn timer_every(&mut self, ms: u32) -> u64 {
