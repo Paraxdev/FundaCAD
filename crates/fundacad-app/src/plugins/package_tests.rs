@@ -372,9 +372,10 @@ fn texture_installs_as_a_package_and_its_command_starts_the_texture_tool() {
     files_unchanged(&to, &found[0].manifest).unwrap();
 
     assert_eq!(found[0].manifest.feature_types, ["texture"]);
-    let tree = super::super::ui_tree::parse(&std::fs::read_to_string(to.join("ui/texture.json")).unwrap()).unwrap();
+    let (tree, meta) =
+        super::super::forms::parse(&std::fs::read_to_string(to.join("ui/texture.json")).unwrap()).unwrap();
     let strings = super::super::ui_tree::Strings::read(&to, "en");
-    let form = super::super::forms::build("texture", tree, strings).unwrap();
+    let form = super::super::forms::build("texture", tree, meta, strings).unwrap();
     assert_eq!(form.ty, "texture");
     assert!(form.nums.iter().any(|n| n.0 == "depth"));
 
