@@ -160,6 +160,12 @@ struct BodyUniforms {
     place: [[f32; 4]; 3],
 }
 
+fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &BodyUniforms) {
+    let at = stride * index;
+    let body = bytemuck::bytes_of(uniform);
+    bytes[at..at + body.len()].copy_from_slice(body);
+}
+
 /// What one frame shows beyond the scene.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overlay {
@@ -317,6 +323,7 @@ pub struct Renderer {
     body_layout: wgpu::BindGroupLayout,
     body_stride: u64,
     body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
+    body_uniform_bytes: Vec<u8>,
     bodies: Vec<GpuBody>,
     scene_revision: u64,
     masked: Option<(usize, u64)>,
@@ -620,6 +627,7 @@ impl Renderer {
             body_layout,
             body_stride,
             body_uniforms: None,
+            body_uniform_bytes: Vec::new(),
             bodies: Vec::new(),
             scene_revision: u64::MAX,
             masked: None,
@@ -1062,6 +1070,8 @@ impl Renderer {
         let mut capped = vec![false; self.bodies.len()];
         let mut glowing = vec![false; self.bodies.len()];
         if let Some((buffer, _, _)) = &self.body_uniforms {
+            let stride = self.body_stride as usize;
+            self.body_uniform_bytes.resize(stride * self.bodies.len(), 0);
             for (i, gpu) in self.bodies.iter().enumerate() {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
                 for (slot, h) in overlay.hover.iter().enumerate() {
@@ -1102,7 +1112,10 @@ impl Renderer {
                 let offset = moved.extend(i as f32).into();
                 let u =
                     BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter, place };
-                self.queue.write_buffer(buffer, self.body_stride * i as u64, bytemuck::bytes_of(&u));
+                pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
+            }
+            if !self.body_uniform_bytes.is_empty() {
+                self.queue.write_buffer(buffer, 0, &self.body_uniform_bytes);
             }
         }
 

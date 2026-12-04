@@ -1,6 +1,7 @@
+use bytemuck::Zeroable;
 use glam::Vec3;
 
-use super::{body_cap, cap_quad, hatch, straddles, stretched, BodyUniforms, Overlay, Uniforms};
+use super::{body_cap, cap_quad, hatch, pack_body_uniform, straddles, stretched, BodyUniforms, Overlay, Uniforms};
 
 #[test]
 fn the_cap_sits_on_the_plane_and_covers_the_box() {
@@ -164,6 +165,24 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
     assert_eq!(span as usize, std::mem::size_of::<BodyUniforms>());
+}
+
+#[test]
+fn body_uniforms_are_packed_into_their_aligned_buffer_slots() {
+    let size = std::mem::size_of::<BodyUniforms>();
+    let stride = size.next_multiple_of(256);
+    let mut bytes = vec![0; stride * 2];
+    let mut first = BodyUniforms::zeroed();
+    first.offset = [1.0, 2.0, 3.0, 4.0];
+    let mut second = BodyUniforms::zeroed();
+    second.offset = [5.0, 6.0, 7.0, 8.0];
+
+    pack_body_uniform(&mut bytes, stride, 0, &first);
+    pack_body_uniform(&mut bytes, stride, 1, &second);
+
+    assert_eq!(&bytes[..size], bytemuck::bytes_of(&first));
+    assert_eq!(&bytes[stride..stride + size], bytemuck::bytes_of(&second));
+    assert!(bytes[size..stride].iter().all(|b| *b == 0));
 }
 
 #[test]
