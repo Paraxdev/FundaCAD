@@ -314,7 +314,9 @@ impl Tool {
         if phase == "start" {
             out.panel = Some(true);
         }
-        self.params = params(&v["params"]);
+        if let Some(p) = v.get("params") {
+            self.params = params(p);
+        }
         let mut f = f.clone();
         if self.session.selected.as_deref().is_some_and(|id| form::node(&f, id).is_none()) {
             self.session.selected = None;
@@ -401,17 +403,21 @@ impl Tool {
             ("chains", "select") => {
                 self.chain = value.as_str().and_then(|c| c.strip_prefix('c')?.parse().ok());
             }
-            ("remove-node", "press") => {
-                let Some(id) = self.session.selected.take() else { return out };
-                form::remove_node(&mut f, &id);
-                out.edit = Some(f.clone());
-                if self.last.take().is_some() {
-                    out.popup = Some(None);
+            ("nodes", "remove") => {
+                let Some(id) = value.as_str() else { return out };
+                form::remove_node(&mut f, id);
+                if self.session.selected.as_deref() == Some(id) {
+                    self.session.selected = None;
+                    if self.last.take().is_some() {
+                        out.popup = Some(None);
+                    }
                 }
+                out.edit = Some(f.clone());
             }
-            ("remove-chain", "press") => {
-                let Some(i) = self.chain.take() else { return out };
+            ("chains", "remove") => {
+                let Some(i) = value.as_str().and_then(|c| c.strip_prefix('c')?.parse().ok()) else { return out };
                 form::remove_chain(&mut f, i);
+                self.chain = None;
                 out.edit = Some(f.clone());
             }
             ("link-new", "change") => self.session.link_new = value.as_bool().unwrap_or(true),
@@ -437,11 +443,8 @@ impl Tool {
                 })
                 .collect();
             kids.push(json!({"type": "label", "id": "nodes-title", "text": "panel.nodes"}));
-            kids.push(json!({"type": "list", "id": "nodes", "label": "panel.nodes", "items": items, "selected": self.session.selected}));
-            kids.push(
-                json!({"type": "button", "id": "remove-node", "label": "panel.removePicked", "style": "secondary",
-                "enabled": self.session.selected.is_some()}),
-            );
+            kids.push(json!({"type": "list", "id": "nodes", "label": "panel.nodes", "items": items,
+                "selected": self.session.selected, "remove": true}));
         }
         let chains = form::chains(f);
         if !chains.is_empty() {
@@ -452,11 +455,7 @@ impl Tool {
                 .collect();
             kids.push(json!({"type": "label", "id": "chains-title", "text": "panel.chains"}));
             kids.push(json!({"type": "list", "id": "chains", "label": "panel.chains", "items": items,
-                "selected": self.chain.map(|i| format!("c{i}"))}));
-            kids.push(
-                json!({"type": "button", "id": "remove-chain", "label": "panel.removePickedChain", "style": "secondary",
-                "enabled": self.chain.is_some()}),
-            );
+                "selected": self.chain.map(|i| format!("c{i}")), "remove": true}));
         }
         kids.push(
             json!({"type": "toggle", "id": "link-new", "field": "linkNew", "label": "panel.linkNew", "default": true}),

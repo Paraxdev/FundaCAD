@@ -28,6 +28,12 @@ pub struct HostViewport(pub WeakEntity<crate::viewport::Viewport>);
 
 impl Global for HostViewport {}
 
+fn tool_of(v: &crate::viewport::Viewport) -> Option<String> {
+    let run = v.running().filter(|r| r.arm.is_none())?;
+    let f = crate::tools::feature(v.doc()?, &run.feature)?;
+    f.get("type")?.as_str().map(str::to_owned)
+}
+
 pub(super) fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
     cx.try_global::<HostViewport>()?.0.upgrade()
 }
@@ -40,6 +46,8 @@ pub struct Snapshot {
     pub selection: Vec<Value>,
     /// Where a shape set on the selection stands, as the native insert on a face reads it.
     pub placement: Option<Value>,
+    /// The feature type of the tool running in the view, picking nothing.
+    pub tool: Option<String>,
 }
 
 pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
@@ -64,6 +72,9 @@ impl Broker for OpenDocument {
     fn selection_get(&mut self) -> Result<String, String> {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         serde_json::to_string(&s.selection).map_err(|e| e.to_string())
+    }
+    fn tool(&mut self) -> Option<Option<String>> {
+        Some(self.0.lock().unwrap_or_else(|e| e.into_inner()).tool.clone())
     }
     fn selection_placement(&mut self) -> Result<Option<String>, String> {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -120,12 +131,12 @@ impl Running {
 
     /// Takes the document as it stands, for the call about to run.
     fn see(&self, cx: &App) {
-        let (doc, selection, placement) = viewport(cx).map_or((None, Vec::new(), None), |v| {
+        let (doc, selection, placement, tool) = viewport(cx).map_or((None, Vec::new(), None, None), |v| {
             let v = v.read(cx);
             let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
-            (v.doc().cloned(), picks, v.selected_placement().map(|p| p.json()))
+            (v.doc().cloned(), picks, v.selected_placement().map(|p| p.json()), tool_of(v))
         });
-        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection, placement };
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection, placement, tool };
     }
 
     /// `see` from inside the view, which cannot be read through the app while it is being updated.
@@ -133,7 +144,7 @@ impl Running {
         let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
         let placement = v.selected_placement().map(|p| p.json());
         *self.doc.lock().unwrap_or_else(|e| e.into_inner()) =
-            Snapshot { doc: v.doc().cloned(), selection: picks, placement };
+            Snapshot { doc: v.doc().cloned(), selection: picks, placement, tool: tool_of(v) };
     }
 
     /// A view event, under the view's budget.

@@ -35,8 +35,6 @@
   "panel.placeFirst": "在视图中单击以放置第一个节点。",
   "panel.removeChain": "移除链 {chain}",
   "panel.removeNode": "移除节点 {id}",
-  "panel.removePicked": "删除所选节点",
-  "panel.removePickedChain": "删除所选链",
   "panel.sizeBy": "{x} × {y} × {z}",
   "panel.spokenDiameter": "{id}，直径 {size} mm",
   "panel.spokenSize": "{id}，尺寸 {x} × {y} × {z} mm",

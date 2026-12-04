@@ -35,8 +35,6 @@
   "panel.placeFirst": "Klicken Sie in die Ansicht, um den ersten Knoten zu setzen.",
   "panel.removeChain": "Kette {chain} entfernen",
   "panel.removeNode": "Knoten {id} entfernen",
-  "panel.removePicked": "Gewählten Knoten entfernen",
-  "panel.removePickedChain": "Gewählte Kette entfernen",
   "panel.sizeBy": "{x} × {y} × {z}",
   "panel.spokenDiameter": "{id}, Durchmesser {size} mm",
   "panel.spokenSize": "{id}, Größe {x} mal {y} mal {z} mm",

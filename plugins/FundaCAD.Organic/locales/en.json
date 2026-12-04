@@ -35,8 +35,6 @@
   "panel.placeFirst": "Click in the view to place the first node.",
   "panel.removeChain": "Remove chain {chain}",
   "panel.removeNode": "Remove node {id}",
-  "panel.removePicked": "Remove picked node",
-  "panel.removePickedChain": "Remove picked chain",
   "panel.sizeBy": "{x} × {y} × {z}",
   "panel.spokenDiameter": "{id}, diameter {size} mm",
   "panel.spokenSize": "{id}, size {x} by {y} by {z} mm",

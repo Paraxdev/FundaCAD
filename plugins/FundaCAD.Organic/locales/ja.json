@@ -35,8 +35,6 @@
   "panel.placeFirst": "ビュー内をクリックして最初のノードを配置します。",
   "panel.removeChain": "チェーン {chain} を削除",
   "panel.removeNode": "ノード {id} を削除",
-  "panel.removePicked": "選んだノードを削除",
-  "panel.removePickedChain": "選んだチェーンを削除",
   "panel.sizeBy": "{x} × {y} × {z}",
   "panel.spokenDiameter": "{id}、直径 {size} mm",
   "panel.spokenSize": "{id}、サイズ {x} × {y} × {z} mm",

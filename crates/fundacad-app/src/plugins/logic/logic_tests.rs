@@ -487,3 +487,34 @@ fn a_view_event_runs_under_the_view_budget_and_may_claim_the_press() {
     assert_eq!(l.render("last").unwrap(), "ui view  hover {}");
     assert!(super::VIEW_BUDGET < super::EVENT_BUDGET);
 }
+
+struct Tooling(std::sync::Arc<std::sync::Mutex<Option<String>>>);
+
+impl Broker for Tooling {
+    fn doc_read(&mut self) -> Result<String, String> {
+        Ok(r#"{"features":[]}"#.into())
+    }
+    fn param_get(&mut self, _: &str) -> Result<String, String> {
+        Err("none".into())
+    }
+    fn selection_get(&mut self) -> Result<String, String> {
+        Ok("[]".into())
+    }
+    fn tool(&mut self) -> Option<Option<String>> {
+        Some(self.0.lock().unwrap().clone())
+    }
+}
+
+#[test]
+fn a_tool_edit_or_popup_outside_a_view_event_needs_one_of_the_plugins_tools_running() {
+    let tool = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let mut s = setup(&["document.read", "document.write"]);
+    s.broker = Box::new(Tooling(tool.clone()));
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "view:organic"), "ok:");
+    assert!(cmd(&mut l, "tool-edit:{}").starts_with("failed:"));
+    *tool.lock().unwrap() = Some("fillet".into());
+    assert!(cmd(&mut l, "tool-edit:{}").starts_with("failed:"));
+    *tool.lock().unwrap() = Some("organic".into());
+    assert_eq!(cmd(&mut l, "tool-edit:{}"), "ok:");
+}

@@ -373,11 +373,12 @@ pub(super) fn outside(r: &Rc<Running>, out: &mut Outbox, cx: &mut App) {
             .filter(|p| Weak::ptr_eq(&p.run, &weak))
             .find_map(|p| p.feature(v).map(|(id, _)| (p, id)))
         else {
-            log::warn!("plugin {}: tool.edit or view.popup while its tool is not running is ignored", r.id);
+            warn_dropped(&r.id);
             return;
         };
         if let Some(new) = edit {
             p.pending.borrow_mut().take();
+            p.throttle.borrow_mut().reset();
             p.put(id.clone(), edited(new, &id, p.ty), v, cx);
         }
         if let Some(popup) = popup {
@@ -385,6 +386,20 @@ pub(super) fn outside(r: &Rc<Running>, out: &mut Outbox, cx: &mut App) {
         }
         cx.notify();
     });
+}
+
+/// The logic refuses a tool edit while no tool of the plugin runs, so this is only a tool that ended between the
+/// call and now; said once in a while, not for every timer tick.
+fn warn_dropped(id: &str) {
+    thread_local! {
+        static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+    let now = Instant::now();
+    if LAST.with(|l| l.get()).is_some_and(|t| now.duration_since(t) < Duration::from_secs(5)) {
+        return;
+    }
+    LAST.with(|l| l.set(Some(now)));
+    log::warn!("plugin {id}: tool.edit or view.popup after its tool ended is ignored");
 }
 
 /// The one hook the view holds for every package's view.
@@ -422,6 +437,12 @@ impl ViewHook for Views {
     fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
         views().iter().any(|p| p.open_step(id, v, cx))
     }
+
+    fn finishing(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        for p in views() {
+            p.finishing(v, cx);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -448,6 +469,8 @@ pub struct PackageView {
     throttle: RefCell<Throttle>,
     /// The running feature the plugin was last told of, so it hears when its tool starts and ends.
     seen: RefCell<Option<String>>,
+    /// The camera of the last event, so a zoom or orbit without a pointer move still redraws the handles.
+    camera: Cell<ViewCamera>,
     typing: RefCell<Typing>,
     me: Weak<PackageView>,
 }
@@ -472,6 +495,7 @@ impl PackageView {
             pending: RefCell::default(),
             throttle: RefCell::default(),
             seen: RefCell::default(),
+            camera: Cell::default(),
             typing: RefCell::default(),
             me: me.clone(),
         })
@@ -528,7 +552,10 @@ impl PackageView {
     }
 
     fn flush(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
-        let Some((id, new)) = self.pending.borrow_mut().take() else { return };
+        let Some((id, new)) = self.pending.borrow_mut().take() else {
+            self.throttle.borrow_mut().reset();
+            return;
+        };
         self.throttle.borrow_mut().flushed(now_ms());
         if self.saved(v).is_some_and(|(now, _)| now == id) {
             self.put(id, new, v, cx);
@@ -539,7 +566,12 @@ impl PackageView {
     /// claimed the press.
     fn send(&self, phase: &str, mut value: Value, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
         let Some(r) = self.run.upgrade().filter(|r| !r.stopped()) else { return false };
-        value["params"] = json!(params(v));
+        if !matches!(phase, "hover" | "camera" | "end") {
+            value["params"] = json!(params(v));
+        }
+        if value.get("camera").is_some_and(|c| !c.is_null()) {
+            self.camera.set(v.view_camera());
+        }
         r.see_view(v);
         let e = UiEvent { surface: "view".into(), node: String::new(), action: phase.into(), value: value.to_string() };
         let Some((result, mut out)) = r.view_event(&Event::Ui(e)) else { return false };
@@ -560,7 +592,7 @@ impl PackageView {
         if let Some(o) = out.overlay.take() {
             r.set_overlay(o);
         }
-        if let Some(p) = out.popup.take() {
+        if let Some(p) = out.popup.take().filter(|p| running || p.is_none()) {
             self.set_popup(p, phase);
         }
         let claim = out.claim;
@@ -569,11 +601,17 @@ impl PackageView {
         claim
     }
 
+    /// Focuses the popup's field when it first shows, when the plugin moves its focus or after a release, never
+    /// again for the same popup refreshed by a timer or a drag.
     fn set_popup(&self, p: Option<Popup>, phase: &str) {
         let mut t = self.typing.borrow_mut();
         t.problem = None;
         t.rewrite = matches!(phase, "drag" | "typed" | "up");
-        t.focus = p.as_ref().and_then(|p| p.focus);
+        let want = p.as_ref().and_then(|p| p.focus);
+        let had = t.popup.as_ref().map(|p| p.focus);
+        if want.is_some() && (had != Some(want) || phase == "up") {
+            t.focus = want;
+        }
         t.popup = p;
     }
 
@@ -589,8 +627,7 @@ impl PackageView {
         if now == was {
             return;
         }
-        self.pending.borrow_mut().take();
-        self.throttle.borrow_mut().reset();
+        self.flush(v, cx);
         self.pressed.set(false);
         self.typing.borrow_mut().popup = None;
         if let Some(old) = was {
@@ -601,19 +638,25 @@ impl PackageView {
         }
     }
 
+    /// A zoom or orbit since the last event: the plugin redraws its handles at their pixel size for the new camera.
+    fn refresh_camera(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        if self.pressed.get() || self.camera.get() == v.view_camera() {
+            return;
+        }
+        if let Some(e) = self.event("camera", v) {
+            self.send("camera", e, v, cx);
+        }
+    }
+
     /// What popup field `i` holds goes to the plugin. False when it was refused, by the host or the plugin.
-    fn enter(&self, i: usize, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
-        let (input, field) = {
-            let t = self.typing.borrow();
-            let Some(p) = t.popup.as_ref() else { return false };
-            let (Some(input), Some(f)) = (t.fields.get(i), p.fields.get(i)) else { return false };
-            (input.clone(), f.clone())
+    fn enter(&self, i: usize, text: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        let Some(field) = self.typing.borrow().popup.as_ref().and_then(|p| p.fields.get(i)).cloned() else {
+            return false;
         };
         let Some(r) = self.run.upgrade() else { return false };
-        let text = input.read(cx).value().to_string();
         let label = r.text(&field.label);
         let rule = Rule { positive: field.positive, ..Rule::default() };
-        let x = crate::inspector::parse(field.kind, &text)
+        let x = crate::inspector::parse(field.kind, text)
             .and_then(|x| crate::inspector::value_problem(&label, rule, x).map_or(Ok(x), Err));
         let x = match x {
             Ok(x) => x,
@@ -631,16 +674,25 @@ impl PackageView {
         self.typing.borrow().popup.as_ref().is_some_and(|p| p.problem.is_none())
     }
 
+    /// Sends only the fields the person changed, read before the first goes: the plugin may answer one by
+    /// recomputing another, whose box still shows the old value.
     fn enter_all(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
         let mark = crate::i18n::decimal_mark();
-        let n = self.typing.borrow().fields.len();
-        for i in 0..n {
-            let (input, shown) = {
-                let t = self.typing.borrow();
-                let Some(f) = t.popup.as_ref().and_then(|p| p.fields.get(i)) else { return };
-                (t.fields[i].clone(), crate::i18n::show_stored(&f.value, mark))
-            };
-            if input.read(cx).value().trim() != shown && !self.enter(i, v, cx) {
+        let edited: Vec<(usize, String)> = {
+            let t = self.typing.borrow();
+            let Some(p) = t.popup.as_ref() else { return };
+            p.fields
+                .iter()
+                .zip(&t.fields)
+                .enumerate()
+                .filter_map(|(i, (f, input))| {
+                    let text = input.read(cx).value().trim().to_owned();
+                    (text != crate::i18n::show_stored(&f.value, mark)).then_some((i, text))
+                })
+                .collect()
+        };
+        for (i, text) in edited {
+            if !self.enter(i, &text, v, cx) {
                 return;
             }
         }
@@ -665,7 +717,10 @@ impl PackageView {
             let me = self.me.clone();
             subs.push(cx.subscribe_in(input, window, move |v, _, ev: &InputEvent, _, cx| {
                 if let (InputEvent::PressEnter { .. }, Some(me)) = (ev, me.upgrade()) {
-                    me.enter(i, v, cx);
+                    let text = me.typing.borrow().fields.get(i).map(|f| f.read(cx).value().to_string());
+                    if let Some(text) = text {
+                        me.enter(i, &text, v, cx);
+                    }
                 }
             }));
         }
@@ -697,6 +752,7 @@ impl ViewHook for PackageView {
             return false;
         };
         let Some(phase) = phase(e, self.pressed.get(), self.hover.get()) else { return false };
+        self.lifecycle(v, cx);
         let (shift, alt) = match e {
             Pointer::Down { shift, alt } => (shift, alt),
             Pointer::Move { shift } => (shift, false),
@@ -815,6 +871,7 @@ impl ViewHook for PackageView {
 
     fn popup(&self, v: &mut Viewport, window: &mut Window, cx: &mut Context<Viewport>) -> Option<AnyElement> {
         self.lifecycle(v, cx);
+        self.refresh_camera(v, cx);
         let Some(p) = self.typing.borrow().popup.clone() else {
             let held = std::mem::take(&mut self.typing.borrow_mut().held);
             let fields = self.typing.borrow().fields.clone();
@@ -888,8 +945,17 @@ impl ViewHook for PackageView {
         true
     }
 
+    fn finishing(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        if self.live(v).is_some() {
+            self.flush(v, cx);
+        }
+    }
+
     fn escape(&self, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
         if self.typing.borrow().popup.is_some() && self.live(v).is_some() {
+            self.pressed.set(false);
+            self.pending.borrow_mut().take();
+            self.throttle.borrow_mut().reset();
             self.dismiss(v, cx);
             return true;
         }

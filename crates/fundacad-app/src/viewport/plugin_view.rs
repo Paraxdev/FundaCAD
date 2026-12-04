@@ -33,6 +33,8 @@ pub trait ViewHook {
     fn key(&self, _ks: &Keystroke, _v: &mut Viewport, _window: &mut Window, _cx: &mut Context<Viewport>) -> bool {
         false
     }
+    /// OK or Cancel is about to end the running tool: a held edit goes in first.
+    fn finishing(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) {}
     /// Esc, true when the hook had something of its own to cancel.
     fn escape(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
         false
@@ -63,6 +65,13 @@ impl Viewport {
     pub(super) fn hook_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let hooks = self.hooks.clone();
         hooks.iter().any(|h| h.key(ks, self, window, cx))
+    }
+
+    pub(super) fn hook_finishing(&mut self, cx: &mut Context<Self>) {
+        let hooks = self.hooks.clone();
+        for h in &hooks {
+            h.finishing(self, cx);
+        }
     }
 
     pub(super) fn hook_escape(&mut self, cx: &mut Context<Self>) -> bool {

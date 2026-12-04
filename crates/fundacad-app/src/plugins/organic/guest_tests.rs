@@ -381,8 +381,13 @@ fn the_tool_opens_its_node_list_and_the_list_removes_the_picked_node() {
     assert!(tree.contains("panel.placeFirst"), "{tree}");
     let (f1, id, _) = picked_node(&mut l, &s);
     assert!(l.render("nodes").unwrap().contains(&format!("\"selected\":\"{id}\"")));
-    let press =
-        UiEvent { surface: "nodes".into(), node: "remove-node".into(), action: "press".into(), value: "null".into() };
+    assert!(l.render("nodes").unwrap().contains("\"remove\":true"));
+    let press = UiEvent {
+        surface: "nodes".into(),
+        node: "nodes".into(),
+        action: "remove".into(),
+        value: json!(id).to_string(),
+    };
     l.on_event(&Event::Ui(press)).unwrap();
     let out = l.take_outbox();
     let mut want = f1.clone();

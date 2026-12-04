@@ -278,6 +278,7 @@ impl Viewport {
 
     /// OK records what the tool did as one undo step, Cancel puts the document back. OK waits for the needed targets.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
+        self.hook_finishing(cx);
         self.move_preview_release(ok, cx);
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, still, companion) = self.unmoved_facts();

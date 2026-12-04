@@ -35,8 +35,6 @@
   "panel.placeFirst": "Cliquez dans la vue pour placer le premier nœud.",
   "panel.removeChain": "Retirer la chaîne {chain}",
   "panel.removeNode": "Retirer le nœud {id}",
-  "panel.removePicked": "Retirer le nœud choisi",
-  "panel.removePickedChain": "Retirer la chaîne choisie",
   "panel.sizeBy": "{x} × {y} × {z}",
   "panel.spokenDiameter": "{id}, diamètre {size} mm",
   "panel.spokenSize": "{id}, taille {x} par {y} par {z} mm",
