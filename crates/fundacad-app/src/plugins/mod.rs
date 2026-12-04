@@ -2,6 +2,8 @@
 //! in the engine as before; its window side, Vue in FundaCAD 1, is a native module here behind the same manifest, so
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
+pub mod browse;
+pub mod catalog;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod device_tick;
 pub(crate) mod extra_params;

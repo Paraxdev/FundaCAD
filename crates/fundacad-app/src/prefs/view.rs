@@ -569,23 +569,38 @@ impl PrefsWindow {
         vec![wide(live_card), wide(status), wide(connect)]
     }
 
-    fn plugins(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn plugins(&self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let browsing = crate::plugins::browse::showing(cx);
+        let tabs = crate::ui::Tabs::new("plugins-tabs", if browsing { "browse" } else { "installed" })
+            .tab("installed", t("plugins.tab.installed"), false)
+            .tab("browse", t("plugins.tab.browse"), false)
+            .on_change(|v, _, cx| crate::plugins::browse::show(v.as_ref() == "browse", cx));
+        let add = wide(
+            PrefsCard::new("pc-plugins-add", t("plugins.add.title"))
+                .hint(t("plugins.add.package"))
+                .child(crate::plugins::manager::add(t_, cx)),
+        );
+        let pending = crate::plugins::manager::pending(cx);
+        let mut cards = vec![wide(tabs)];
+        if browsing {
+            if pending {
+                cards.push(add);
+            }
+            cards.extend(crate::plugins::browse::view(t_, window, cx).into_iter().map(wide));
+            return cards;
+        }
         let installed = wide(
             PrefsCard::new("pc-plugins", t("plugins.title"))
                 .hint(t("plugins.installedHint"))
                 .child(crate::plugins::manager::list(t_, cx))
                 .child(prefs_card::hint(t_, t("plugins.offKeepsData"))),
         );
-        let add = wide(
-            PrefsCard::new("pc-plugins-add", t("plugins.add.title"))
-                .hint(t("plugins.add.package"))
-                .child(crate::plugins::manager::add(t_, cx)),
-        );
-        if crate::plugins::manager::pending(cx) {
-            vec![add, installed]
+        if pending {
+            cards.extend([add, installed]);
         } else {
-            vec![installed, add]
+            cards.extend([installed, add]);
         }
+        cards
     }
 
     fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
@@ -624,7 +639,7 @@ impl PrefsWindow {
 }
 
 impl Render for PrefsWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t_ = cx.theme().clone();
         let t_ = &t_;
         let mut context = KeyContext::default();
@@ -635,7 +650,7 @@ impl Render for PrefsWindow {
             Page::Navigation => self.navigation(t_),
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
-            Page::Plugins => self.plugins(t_, cx),
+            Page::Plugins => self.plugins(t_, window, cx),
             Page::Experimental => self.experimental(t_),
             Page::Shortcuts => Vec::new(),
         };

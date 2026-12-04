@@ -9,6 +9,7 @@ How to build a FundaCAD 2 plugin: what goes in a `.fplugin` package, what the ma
 | `.fplugin` read, checks, digest, ed25519 signature | built (`crates/fundacad-app/src/plugins/package.rs`) |
 | Install by File, Open, by dropping on the window, or by starting FundaCAD with the file | built, consent on Preferences, Plugins |
 | Uninstall, switch on and off | built |
+| Get plugins, a list of published packages to install or update | built, Preferences, Plugins, Get plugins, see [The plugin list](#the-plugin-list) |
 | `geometry.wasm` (feature types, shape generators, exporters) | runs in the engine, world `fundacad:plugin` (`crates/fundacad-geom/wit/plugin.wit`) |
 | `logic.wasm` (commands, panels, tool cards, events) | runs in the app, world `fundacad:app@1` (`crates/fundacad-app/wit/app.wit`): commands, timers, notes, a settings section under the plugin's row, `tool.start` of a feature type the manifest declares and has a form for, a side panel per named surface (`panel.open`), `param.set` as one undo step, `shape.insert` of an engine generator's solid as one undo step, and `doc.read`, `param.get`, `selection.get`, `selection.placement` over the open document. dragging a panel node onto the view, body menu rows on its own shapes and dragging those shapes to a new face. the view's pointer while its own tool runs, with points, lines and labels it asks the view to draw. Tool cards are not hosted yet |
 | Declarative UI | the node schema is read and checked (`src/plugins/ui_tree`), the host draws trees a logic component renders, and a `ui/<featureType>.json` feature form becomes that feature's rows in the inspector and its tool |
@@ -207,8 +208,24 @@ For development, `FUNDACAD_PLUGIN_DIR=<folder holding your unpacked plugin folde
 | `<config>/plugins/<Id>/` | the unpacked package, plus `installed.json` (id, version, digest, signer, consented grants and hosts, time, source file name) |
 | `<config>/plugins/.staging-*` | a package read and waiting for consent, deleted on Cancel and at the next start |
 | `<config>/plugins/disabled_ids.json` | ids switched off, read by the engine |
+| `<config>/plugin-index.json` | the last plugin list fetched, shown when offline |
+| `<config>/plugin-downloads/` | the last package downloaded from the list, before its consent |
 
 `<config>` is FundaCAD's settings folder (`FUNDA_CONFIG_DIR` overrides it, a `FUNDA_SHOT` run without it gets a throwaway folder in the temp dir). Remove on the plugin's row deletes its folder. Switching it off keeps it installed.
+
+## The plugin list
+
+Preferences, Plugins, Get plugins reads a list of packages, fetched only when the tab opens or Refresh is pressed. Its address is the `pluginIndexUrl` setting, editable on the same tab, and defaults to `fundacad-2-plugins.json` on the `v2-experimental` release of Paraxdev/FundaCAD. A web address or a local file both work, so a fork can publish its own, and a package `url` that is a relative path is read beside a local list.
+
+```json
+{"schema": 1, "generated": "2026-12-04T00:00:00Z", "plugins": [
+  {"id": "FundaCAD.Screws", "name": "Screws", "version": "1.0.0", "summary": "...", "author": "...",
+   "hostApi": "1.3", "file": "screws.fplugin", "url": "https://.../screws.fplugin",
+   "sha256": "<hex>", "size": 123, "intents": ["document.read"], "icon": null}
+]}
+```
+
+Unknown fields are ignored and an entry that does not read (bad id, no version, a `sha256` that is not 64 hex digits, no size) is skipped. A card offers Install, Update when the list has a newer version than the one installed, Installed, or Incompatible when its `hostApi` is another major or a newer minor than this FundaCAD offers. `intents` are grant names, shown in the consent's words. A download larger or different from `size` and `sha256` is refused, then the file goes through the same reading and consent as an opened one: the list never installs anything by itself.
 
 ## Checklist for an agent
 

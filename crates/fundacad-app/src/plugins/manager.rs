@@ -44,8 +44,10 @@ pub fn install(window: &mut Window, cx: &mut App) {
     if let Some(root) = super::user_root() {
         package::sweep(&root);
     }
-    // FUNDA_PANEL=plugins opens it at start, for captures.
-    if std::env::var("FUNDA_PANEL").is_ok_and(|p| p == "plugins") {
+    // FUNDA_PANEL=plugins opens it at start, plugins-browse on Get plugins, for captures.
+    let panel = std::env::var("FUNDA_PANEL").unwrap_or_default();
+    if panel == "plugins" || panel == "plugins-browse" {
+        super::browse::show(panel == "plugins-browse", cx);
         window.defer(cx, |w, cx| crate::prefs::open_at(crate::prefs::Page::Plugins, w, cx));
     }
     let start = AT_START.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();

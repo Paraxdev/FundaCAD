@@ -156,7 +156,7 @@ fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, Stri
     Ok(out)
 }
 
-fn host_api_ok(v: &str) -> bool {
+pub fn host_api_ok(v: &str) -> bool {
     let mut parts = v.split('.').map(str::parse::<u64>);
     match (parts.next(), parts.next()) {
         (Some(Ok(major)), Some(Ok(minor))) => major == HOST_API.0 && minor <= HOST_API.1,
