@@ -91,6 +91,8 @@ pub struct Outbox {
     pub inserts: Vec<Insert>,
     /// Body menu rows asked for: the id its event carries, and its label key.
     pub menus: Vec<(String, String)>,
+    /// Whether the plugin asked to move the bodies its shape inserts made.
+    pub mover: bool,
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -111,6 +113,8 @@ pub struct Insert {
     pub params: serde_json::Value,
     pub placement: Option<serde_json::Value>,
     pub label: String,
+    /// The feature a shape.replace swaps the solid of, None for a new one.
+    pub replaces: Option<String>,
 }
 
 /// A panel's surface name: plain, short, and not the settings section.
@@ -446,41 +450,32 @@ impl wit::fundacad::app::host::Host for State {
         placement: Option<String>,
         label: String,
     ) -> Result<u64, Failure> {
+        self.queue(generator, params, placement, label, None)
+    }
+
+    fn mover_register(&mut self) -> Result<(), Failure> {
         if !self.has("document.write") {
             return Err(refused("document.write"));
         }
-        let failed = |m: String| Err(Failure::Failed(m));
-        if !self.setup.generators.contains(&generator) {
-            return failed(format!("`{}` is not one of the plugin's shapeGenerators", clip(generator)));
+        self.out.mover = true;
+        Ok(())
+    }
+
+    fn shape_replace(
+        &mut self,
+        feature: String,
+        generator: String,
+        params: String,
+        placement: String,
+        label: String,
+    ) -> Result<u64, Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
         }
-        if params.len() > MAX_SHAPE_PARAMS {
-            return failed(format!("params are longer than {} KB", MAX_SHAPE_PARAMS >> 10));
+        if feature.is_empty() || feature.len() > 64 {
+            return Err(Failure::Failed(format!("`{}` is not a feature id", clip(feature))));
         }
-        let params: serde_json::Value =
-            serde_json::from_str(&params).map_err(|e| Failure::Failed(format!("params: {e}")))?;
-        if !params.is_object() {
-            return failed("params are not a JSON object".into());
-        }
-        let placement = match placement {
-            None => None,
-            Some(p) => {
-                let v = (p.len() <= MAX_PLACEMENT).then(|| serde_json::from_str(&p).ok()).flatten();
-                match v.filter(|v| crate::viewport::placing::Placement::from_json(v).is_some()) {
-                    Some(v) => Some(v),
-                    None => return failed("the placement is not {\"origin\": [x, y, z], \"zAxis\": [x, y, z]}".into()),
-                }
-            }
-        };
-        if label.len() > MAX_LABEL {
-            return failed(format!("the label is longer than {MAX_LABEL} bytes"));
-        }
-        if self.out.inserts.len() >= MAX_INSERTS {
-            return failed(format!("a call inserts at most {MAX_INSERTS} shapes"));
-        }
-        self.next_request += 1;
-        let request = self.next_request;
-        self.out.inserts.push(Insert { request, generator, params, placement, label });
-        Ok(request)
+        self.queue(generator, params, Some(placement), label, Some(feature))
     }
 
     fn timer_every(&mut self, ms: u32) -> u64 {
@@ -731,4 +726,52 @@ fn arm(store: &mut Store<State>, budget: Duration) {
     s.budget = budget;
     s.overran = false;
     store.set_epoch_deadline(1);
+}
+
+impl State {
+    /// The checks shape.insert and shape.replace share, then the request queued for the app.
+    fn queue(
+        &mut self,
+        generator: String,
+        params: String,
+        placement: Option<String>,
+        label: String,
+        replaces: Option<String>,
+    ) -> Result<u64, Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
+        }
+        let failed = |m: String| Err(Failure::Failed(m));
+        if !self.setup.generators.contains(&generator) {
+            return failed(format!("`{}` is not one of the plugin's shapeGenerators", clip(generator)));
+        }
+        if params.len() > MAX_SHAPE_PARAMS {
+            return failed(format!("params are longer than {} KB", MAX_SHAPE_PARAMS >> 10));
+        }
+        let params: serde_json::Value =
+            serde_json::from_str(&params).map_err(|e| Failure::Failed(format!("params: {e}")))?;
+        if !params.is_object() {
+            return failed("params are not a JSON object".into());
+        }
+        let placement = match placement {
+            None => None,
+            Some(p) => {
+                let v = (p.len() <= MAX_PLACEMENT).then(|| serde_json::from_str(&p).ok()).flatten();
+                match v.filter(|v| crate::viewport::placing::Placement::from_json(v).is_some()) {
+                    Some(v) => Some(v),
+                    None => return failed("the placement is not {\"origin\": [x, y, z], \"zAxis\": [x, y, z]}".into()),
+                }
+            }
+        };
+        if label.len() > MAX_LABEL {
+            return failed(format!("the label is longer than {MAX_LABEL} bytes"));
+        }
+        if self.out.inserts.len() >= MAX_INSERTS {
+            return failed(format!("a call inserts at most {MAX_INSERTS} shapes"));
+        }
+        self.next_request += 1;
+        let request = self.next_request;
+        self.out.inserts.push(Insert { request, generator, params, placement, label, replaces });
+        Ok(request)
+    }
 }

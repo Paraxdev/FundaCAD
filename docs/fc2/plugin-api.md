@@ -10,7 +10,7 @@ How to build a FundaCAD 2 plugin: what goes in a `.fplugin` package, what the ma
 | Install by File, Open, by dropping on the window, or by starting FundaCAD with the file | built, consent on Preferences, Plugins |
 | Uninstall, switch on and off | built |
 | `geometry.wasm` (feature types, shape generators, exporters) | runs in the engine, world `fundacad:plugin` (`crates/fundacad-geom/wit/plugin.wit`) |
-| `logic.wasm` (commands, panels, tool cards, events) | runs in the app, world `fundacad:app@1` (`crates/fundacad-app/wit/app.wit`): commands, timers, notes, a settings section under the plugin's row, `tool.start` of a feature type the manifest declares and has a form for, a side panel per named surface (`panel.open`), `param.set` as one undo step, `shape.insert` of an engine generator's solid as one undo step, and `doc.read`, `param.get`, `selection.get`, `selection.placement` over the open document. dragging a panel node onto the view, and body menu rows on its own shapes. Tool cards and view handles are not hosted yet |
+| `logic.wasm` (commands, panels, tool cards, events) | runs in the app, world `fundacad:app@1` (`crates/fundacad-app/wit/app.wit`): commands, timers, notes, a settings section under the plugin's row, `tool.start` of a feature type the manifest declares and has a form for, a side panel per named surface (`panel.open`), `param.set` as one undo step, `shape.insert` of an engine generator's solid as one undo step, and `doc.read`, `param.get`, `selection.get`, `selection.placement` over the open document. dragging a panel node onto the view, body menu rows on its own shapes and dragging those shapes to a new face. Tool cards and view handles are not hosted yet |
 | Declarative UI | the node schema is read and checked (`src/plugins/ui_tree`), the host draws trees a logic component renders, and a `ui/<featureType>.json` feature form becomes that feature's rows in the inspector and its tool |
 | FundaCAD publisher key | not minted yet, so no package shows "Published by FundaCAD" |
 | Template repo, `cargo xtask pack` | not published yet, the steps below do the same by hand |
@@ -74,7 +74,7 @@ Rules the installer enforces, any failure refuses the whole file:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | Package format, `1`. A higher number is refused. |
-| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.1` now: 1.1 added `panel.open`, `panel.close`, `shape.insert`, `selection.placement`, the `chips` choice, a choice's `value`, the `summary` node, a choice's `caption`, `notify.with`, a node's `drag` and `menu.register`). |
+| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.1` now: 1.1 added `panel.open`, `panel.close`, `shape.insert`, `selection.placement`, the `chips` choice, a choice's `value`, the `summary` node, a choice's `caption`, `notify.with`, a node's `drag`, `menu.register`, `mover.register` and `shape.replace`). |
 | `id` | yes | `Publisher.Name`. Each part starts with a letter, holds letters, digits and `-`, at most 31 characters. It is the install folder name, compared case blind. |
 | `name` | yes | One line. |
 | `version` | yes | Semver. |
@@ -140,6 +140,8 @@ The tree `render` returns is JSON, the same schema as `ui/*.json`. Every node ha
 ### Shapes
 
 `shape.insert(generator, params, placement, label)` needs `document.write`. It runs `generator`, which must be one of the manifest's `shapeGenerators`, in the engine on the JSON object `params` (at most 64 KB) at `placement` (`{ "origin": [x, y, z], "zAxis": [x, y, z] }`, the origin along +Z without one), and inserts the solid as one `import` feature whose `generatedBy` is `{ plugin, generator, spec: params, placement }`, one undo step named after the `label` key. A call inserts at most 8 shapes. It returns a request id at once; the `reply` event with that id carries the new feature's id, or why there is none, `cancelled` when the person stopped it. The host says nothing on a failure, the logic tells the person (a `notify.with` in its own words).
+
+`shape.replace(feature, generator, params, placement, label)` needs `document.write` and works only on a feature one of the plugin's own `shape.insert` calls made. It runs the generator again and swaps that feature's solid for the new one at `placement`, keeping its id and name, as one undo step named by the `label` key with `{name}` the feature's name; the reply is as `shape.insert`'s. `mover.register()`, also behind `document.write`, lets the person drag those bodies across the view: letting go sends a `ui` event with surface `""`, action `move` and value `{ "feature": id, "placement": where it landed or null }`, which the logic answers with a `shape.replace`.
 
 ### Body menu rows
 

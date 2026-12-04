@@ -201,7 +201,7 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 | Call | Grant |
 | --- | --- |
 | `doc.read`, `param.get`, `inspect`, `selection.get`, `selection.placement`, `menu.register` (a body menu row on its own shapes) | document.read |
-| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature) | document.write |
+| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature), `shape.replace` and `mover.register` (its own generated shapes only) | document.write |
 | `build`, `generate-shape` preview | geometry.build (plus document.read) |
 | `export` with an own exporter | files.write (through the save dialog) |
 | `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)` | none |

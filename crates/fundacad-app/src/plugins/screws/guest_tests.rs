@@ -324,3 +324,41 @@ fn the_fastener_specs_row_opens_the_panel_on_the_spec_the_body_was_made_from() {
     menu(&mut l, "f4");
     assert_eq!(l.take_outbox().panel, None);
 }
+
+fn move_to(l: &mut Logic, feature: &str, at: Value) {
+    let value = json!({"feature": feature, "placement": at}).to_string();
+    l.on_event(&Event::Ui(UiEvent { surface: "".into(), node: "".into(), action: "move".into(), value })).unwrap();
+}
+
+#[test]
+fn a_placed_fastener_dragged_elsewhere_is_made_again_there_as_one_move() {
+    let strings = crate::plugins::ui_tree::Strings::read(&package(), "en");
+    let spec = native::expand(&ItemChoice {
+        family: "iso4762".into(),
+        size: "M6".into(),
+        length: Some(20.0),
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = json!({"features": [{"id": "f4", "type": "import", "name": spec["name"], "generatedBy": {"plugin": super::ID, "spec": spec}}]});
+    let mut l = load_with(&["document.read", "document.write"], None, doc.clone());
+    assert!(l.take_outbox().mover);
+    let at = json!({"origin": [0.0, 0.0, 9.0], "zAxis": [0.0, 0.0, 1.0]});
+    move_to(&mut l, "f4", at.clone());
+    let out = l.take_outbox();
+    assert_eq!(out.inserts.len(), 1);
+    let ins = &out.inserts[0];
+    assert_eq!((ins.replaces.as_deref(), &ins.params, &ins.placement), (Some("f4"), &spec, &Some(at.clone())));
+    assert_eq!(strings.fill(&ins.label, &[("name".into(), "M6x20".into())]), "Move M6x20");
+    l.on_event(&Event::Reply(Reply { request: ins.request, ok: true, body: "f4".into() })).unwrap();
+    let said: Vec<String> = l.take_outbox().notes.iter().map(|n| strings.fill(&n.key, &n.args)).collect();
+    assert_eq!(said, [format!("Moved {}", spec["name"].as_str().unwrap())]);
+    move_to(&mut l, "f4", Value::Null);
+    let out = l.take_outbox();
+    assert!(out.inserts.is_empty() && out.notes[0].key == "place.dropHint");
+    let mut l = load_with(&["document.read"], None, doc);
+    assert!(!l.take_outbox().mover, "without document.write nothing moves");
+    move_to(&mut l, "f4", at);
+    let notes = l.take_outbox().notes;
+    assert!(notes.iter().any(|n| n.key == "place.couldNotWhy" && n.error), "{notes:?}");
+}

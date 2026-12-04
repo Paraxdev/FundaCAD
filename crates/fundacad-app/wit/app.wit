@@ -71,6 +71,13 @@ interface host {
     // import feature, one undo step named by the `label` key. The new feature's id, or why there is none, arrives
     // as a reply event carrying the returned request id.
     shape-insert: func(generator: string, params: string, placement: option<string>, label: string) -> result<u64, failure>;
+    // Lets a body one of this plugin's shape inserts made be dragged across the view. Letting go sends a ui event:
+    // surface "", node "", action move, value {"feature": id, "placement": where it landed, null off a face}.
+    mover-register: func() -> result<_, failure>;
+    // Runs `generator` again for `feature`, a shape this plugin inserted, and swaps its solid for the new one at
+    // `placement`, as one undo step named by the `label` key, whose {name} is the feature's name. Replied to as
+    // shape-insert is, the body the feature's id.
+    shape-replace: func(feature: string, generator: string, params: string, placement: string, label: string) -> result<u64, failure>;
     timer-every: func(ms: u32) -> u64;
 }
 

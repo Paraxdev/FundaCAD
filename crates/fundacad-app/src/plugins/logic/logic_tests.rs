@@ -427,3 +427,23 @@ fn a_body_menu_row_needs_document_read_a_plain_id_and_is_capped() {
     );
     assert_eq!(l.take_outbox().menus.len(), super::MAX_MENUS);
 }
+
+#[test]
+fn moving_and_replacing_a_shape_need_document_write() {
+    let mut l = started(setup(&["document.read"]));
+    assert_eq!(cmd(&mut l, "mover"), "refused:document.write");
+    assert_eq!(cmd(&mut l, "replace:ok"), "refused:document.write");
+    let out = l.take_outbox();
+    assert!(!out.mover && out.inserts.is_empty());
+    let mut l = started(setup(&["document.write"]));
+    assert_eq!(cmd(&mut l, "mover"), "ok:");
+    assert!(l.take_outbox().mover);
+    assert_eq!(cmd(&mut l, "replace:ok"), "ok:1");
+    let said = cmd(&mut l, "replace:bad");
+    assert!(said.starts_with("failed:") && said.contains("feature id"), "{said}");
+    let out = l.take_outbox().inserts;
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].replaces.as_deref(), Some("f3"));
+    assert_eq!(out[0].placement, Some(serde_json::json!({"origin": [1, 2, 3], "zAxis": [0, 0, 1]})));
+    assert_eq!((out[0].params.clone(), out[0].label.as_str()), (serde_json::json!({"size": 6}), "probe.move"));
+}

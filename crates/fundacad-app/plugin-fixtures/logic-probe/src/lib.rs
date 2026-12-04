@@ -69,6 +69,12 @@ fn run(c: &str) {
             }
             _ => says(host::menu_register(arg, "probe.menu"), |_| String::new()),
         },
+        "mover" => says(host::mover_register(), |_| String::new()),
+        "replace" => {
+            let feature = if arg == "bad" { "" } else { "f3" };
+            let at = r#"{"origin":[1,2,3],"zAxis":[0,0,1]}"#;
+            says(host::shape_replace(feature, "probe-gen", r#"{"size":6}"#, at, "probe.move"), |id| id.to_string())
+        }
         "panel-close" => {
             host::panel_close(arg);
             "closed".into()

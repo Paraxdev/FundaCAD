@@ -17,13 +17,17 @@ const NO_DOCUMENT: &str = "no document is open";
 const CANCELLED: &str = "cancelled";
 
 /// What the person is told when an insert's reply comes back: the key, its {name} values, and whether it failed.
-pub fn said(name: &str, ok: bool, body: &str) -> Option<(&'static str, Vec<(String, String)>, bool)> {
+/// What the person is told when an insert's or a move's reply comes back: the key, its {name} values, and whether
+/// it failed.
+pub fn said(name: &str, ok: bool, body: &str, moved: bool) -> Option<(&'static str, Vec<(String, String)>, bool)> {
     let named = vec![("name".to_owned(), name.to_owned())];
+    let (done, failed) =
+        if moved { ("move.moved", "place.couldNotWhy") } else { ("insert.inserted", "insert.couldNotWhy") };
     match (ok, body) {
-        (true, _) => Some(("insert.inserted", named, false)),
+        (true, _) => Some((done, named, false)),
         (false, NO_DOCUMENT) => Some(("insert.openDocumentFirst", Vec::new(), true)),
         (false, CANCELLED) => None,
-        (false, why) => Some(("insert.couldNotWhy", [named, vec![("why".to_owned(), why.to_owned())]].concat(), true)),
+        (false, why) => Some((failed, [named, vec![("why".to_owned(), why.to_owned())]].concat(), true)),
     }
 }
 
@@ -51,7 +55,8 @@ mod guest {
     thread_local! {
         static LIB: RefCell<Option<Library>> = const { RefCell::new(None) };
         static OPEN: Cell<bool> = const { Cell::new(false) };
-        static PENDING: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
+        /// The replies still out: request, fastener name, and whether it is a move.
+        static PENDING: RefCell<Vec<(u64, String, bool)>> = const { RefCell::new(Vec::new()) };
     }
 
     fn read(name: &str) -> Result<Vec<u8>, String> {
@@ -68,12 +73,30 @@ mod guest {
         let name = spec.get("name").and_then(serde_json::Value::as_str).unwrap_or("Fastener").to_owned();
         match host::shape_insert(GENERATOR, &spec.to_string(), Some(&at), &name) {
             Ok(id) => {
-                PENDING.set(Some((id, name)));
+                PENDING.with_borrow_mut(|p| p.push((id, name, false)));
                 l.busy = true;
             }
             Err(e) => {
                 let args = [("name".to_owned(), name), ("why".to_owned(), format!("{e:?}"))];
                 host::notify_with("insert.couldNotWhy", &args, host::NoteTone::Error)
+            }
+        }
+    }
+
+    /// Makes feature `id` again where it was dragged to.
+    fn moved(value: &str) {
+        let v: serde_json::Value = serde_json::from_str(value).unwrap_or_default();
+        let id = v.get("feature").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+        let Some(at) = landed(value) else {
+            return host::notify_with("place.dropHint", &[], host::NoteTone::Info);
+        };
+        let Some(spec) = host::doc_read().ok().and_then(|d| spec_of(&d, &id)) else { return };
+        let name = spec.get("name").and_then(serde_json::Value::as_str).unwrap_or("Fastener").to_owned();
+        match host::shape_replace(&id, GENERATOR, &spec.to_string(), &at, "move.step") {
+            Ok(request) => PENDING.with_borrow_mut(|p| p.push((request, name, true))),
+            Err(e) => {
+                let args = [("name".to_owned(), name), ("why".to_owned(), format!("{e:?}"))];
+                host::notify_with("place.couldNotWhy", &args, host::NoteTone::Error)
             }
         }
     }
@@ -85,6 +108,9 @@ mod guest {
             let [m, i, t] = CATALOGUE;
             let cat = super::catalogue::Catalogue::read(&read(m)?, &read(i)?, &read(t)?)?;
             LIB.set(Some(Library::new(cat)));
+            if let Err(e) = host::mover_register() {
+                host::log(&format!("placed fasteners do not move: {e:?}"));
+            }
             if let Err(e) = host::menu_register(SPECS_MENU, "context.fastenerSpecs") {
                 host::log(&format!("no Fastener Specs row: {e:?}"));
             }
@@ -122,6 +148,7 @@ mod guest {
                     }
                     host::invalidate(SURFACE);
                 }
+                Event::Ui(u) if u.surface.is_empty() && u.action == "move" => moved(&u.value),
                 Event::Ui(u) if u.surface == SURFACE => {
                     if u.action == "close" {
                         return OPEN.set(false);
@@ -144,10 +171,15 @@ mod guest {
                     });
                     host::invalidate(SURFACE);
                 }
-                Event::Reply(r) if PENDING.with_borrow(|p| p.as_ref().is_some_and(|(id, _)| *id == r.request)) => {
-                    let name = PENDING.take().map(|(_, n)| n).unwrap_or_default();
-                    LIB.with_borrow_mut(|l| l.iter_mut().for_each(|l| l.busy = false));
-                    if let Some((key, args, error)) = said(&name, r.ok, &r.body) {
+                Event::Reply(r) if PENDING.with_borrow(|p| p.iter().any(|(id, ..)| *id == r.request)) => {
+                    let (_, name, is_move) = PENDING.with_borrow_mut(|p| {
+                        let i = p.iter().position(|(id, ..)| *id == r.request).unwrap_or_default();
+                        p.remove(i)
+                    });
+                    if !is_move {
+                        LIB.with_borrow_mut(|l| l.iter_mut().for_each(|l| l.busy = false));
+                    }
+                    if let Some((key, args, error)) = said(&name, r.ok, &r.body, is_move) {
                         let tone = if error { host::NoteTone::Error } else { host::NoteTone::Info };
                         host::notify_with(key, &args, tone);
                     }
