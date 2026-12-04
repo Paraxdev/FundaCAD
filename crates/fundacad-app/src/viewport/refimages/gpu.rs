@@ -54,7 +54,6 @@ pub fn triangles(q: &RefQuad) -> [QuadVertex; 6] {
 }
 
 pub struct RefGpu {
-    pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     textures: HashMap<String, wgpu::BindGroup>,
@@ -67,17 +66,7 @@ pub struct Prepared {
 }
 
 impl RefGpu {
-    pub fn new(
-        device: &wgpu::Device,
-        uniforms: &wgpu::BindGroupLayout,
-        format: wgpu::TextureFormat,
-        depth: wgpu::TextureFormat,
-        samples: u32,
-    ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("reference images"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../refimage.wgsl").into()),
-        });
+    pub fn new(device: &wgpu::Device) -> Self {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -98,12 +87,35 @@ impl RefGpu {
                 entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("reference image"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        Self { layout, sampler, textures: HashMap::new() }
+    }
+
+    /// The pipeline drawing into the main pass at `samples` per pixel.
+    pub fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        uniforms: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        samples: u32,
+    ) -> wgpu::RenderPipeline {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("reference images"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../refimage.wgsl").into()),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("reference images"),
-            bind_group_layouts: &[Some(uniforms), Some(&layout)],
+            bind_group_layouts: &[Some(uniforms), Some(&self.layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("reference images"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -137,15 +149,7 @@ impl RefGpu {
             }),
             multiview_mask: None,
             cache: None,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("reference image"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
-        Self { pipeline, layout, sampler, textures: HashMap::new() }
+        })
     }
 
     fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, rgba: &Rgba) -> wgpu::BindGroup {
@@ -209,8 +213,14 @@ impl RefGpu {
         Some(Prepared { buffer, draws })
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, uniforms: &wgpu::BindGroup, p: &Prepared) {
-        pass.set_pipeline(&self.pipeline);
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        uniforms: &wgpu::BindGroup,
+        p: &Prepared,
+    ) {
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, uniforms, &[]);
         pass.set_vertex_buffer(0, p.buffer.slice(..));
         for (i, hash) in p.draws.iter().enumerate() {

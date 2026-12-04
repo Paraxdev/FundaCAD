@@ -55,6 +55,9 @@ pub fn set(mode: RenderMode, cx: &mut App) {
     for (key, on) in writes(mode) {
         settings::write(key, &on);
     }
+    if cx.has_global::<crate::theme::ThemeState>() {
+        crate::theme::update(cx, |s, _| s.glass = mode != RenderMode::Potato);
+    }
     cx.refresh_windows();
 }
 

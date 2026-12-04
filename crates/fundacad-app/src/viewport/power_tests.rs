@@ -28,10 +28,10 @@ fn each_mode_maps_to_its_fc1_tier() {
     assert_eq!(tier(RenderMode::Normal), (2.0, true, true, true, true, true, false, false));
     assert_eq!(tier(RenderMode::Performance), (1.0, false, false, false, true, true, false, true));
     assert_eq!(tier(RenderMode::Potato), (0.5, false, false, false, false, false, true, true));
-    let ui = |m| (of(m).frost, of(m).camera_flights);
+    let ui = |m| (of(m).frost, of(m).camera_flights, of(m).msaa);
     assert_eq!(
         [RenderMode::Normal, RenderMode::Performance, RenderMode::Potato].map(ui),
-        [(true, true), (true, true), (false, false)]
+        [(true, true, true), (true, true, true), (false, false, false)]
     );
 }
 
@@ -104,19 +104,19 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     let frame = |vp: &Viewport| {
         let mut o = Overlay { look: Look::of(&vp.display), ..Default::default() };
         let p = vp.power_overlay(&mut o);
-        (p.ratio(1.5), o.look.studio.map(|s| (s.shadows, s.floor, s.bloom)), o.thin_edges)
+        (p.ratio(1.5), o.look.studio.map(|s| (s.shadows, s.floor, s.bloom)), o.thin_edges, o.aliased)
     };
     app.update(|cx| render_mode::set(RenderMode::Normal, cx));
-    assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false));
+    assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false, false));
     app.update(|cx| render_mode::set(RenderMode::Performance, cx));
-    assert_eq!(frame(&vp), (1.0, Some((false, false, 0.65)), false));
+    assert_eq!(frame(&vp), (1.0, Some((false, false, 0.65)), false, false));
     let (mut cam, mut to) = (vp.camera.clone(), vp.camera.clone());
     to.yaw += 0.9;
     vp.motion.fly(&mut cam, to, false);
     assert!(vp.motion.moving());
-    assert_eq!(frame(&vp), (1.0, Some((false, false, 0.0)), true));
+    assert_eq!(frame(&vp), (1.0, Some((false, false, 0.0)), true, false));
     app.update(|cx| render_mode::set(RenderMode::Potato, cx));
-    assert_eq!(frame(&vp), (0.5, None, true));
+    assert_eq!(frame(&vp), (0.5, None, true, true));
 
     let mut pickable = Overlay { look: full, edges_pickable: true, ..Default::default() };
     vp.power_overlay(&mut pickable);
@@ -134,5 +134,5 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     }
     assert_eq!(now, was, "the look captures build is untouched");
     app.update(|cx| render_mode::set(RenderMode::Normal, cx));
-    assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false));
+    assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false, false));
 }

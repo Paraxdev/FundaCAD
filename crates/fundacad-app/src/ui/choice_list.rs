@@ -39,11 +39,17 @@ pub struct OptRow {
     label: SharedString,
     hint: Option<SharedString>,
     icon: Option<SharedString>,
+    keyed: bool,
 }
 
 impl OptRow {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        OptRow { ctl: Ctl::new(id), label: label.into(), hint: None, icon: None }
+        OptRow { ctl: Ctl::new(id), label: label.into(), hint: None, icon: None, keyed: false }
+    }
+    /// `.select-pop .opt-row.is-active`, the row the keyboard is on.
+    pub fn keyed(mut self, on: bool) -> Self {
+        self.keyed = on;
+        self
     }
     pub fn hint(mut self, h: impl Into<SharedString>) -> Self {
         self.hint = Some(h.into());
@@ -65,11 +71,14 @@ impl Control for OptRow {
 impl RenderOnce for OptRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let OptRow { ctl, label, hint, icon } = self;
+        let OptRow { ctl, label, hint, icon, keyed } = self;
         let mut el = ctl.root().w_full().flex();
         el = if icon.is_some() { el.flex_row().items_center().gap(px(S_2_5)) } else { el.flex_col().items_start() };
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
-            let l = row_look(&t, s);
+            let mut l = row_look(&t, s);
+            if keyed && !s.disabled {
+                l.bg = if s.on > 0. { t.accent_mix(0.2) } else { t.row_hover() };
+            }
             l.apply(d)
                 .when_some(icon.clone(), |d, i| d.child(super::icon(&i, S_4, lerp(t.text_dim, t.accent_hot, s.hot()))))
                 .child(label.clone())
@@ -111,11 +120,17 @@ pub struct ChoiceList {
     options: Vec<Choice>,
     value: SharedString,
     pick: Option<Pick>,
+    active: Option<usize>,
 }
 
 impl ChoiceList {
     pub fn new(id: impl Into<ElementId>, options: Vec<Choice>, value: impl Into<SharedString>) -> Self {
-        ChoiceList { id: id.into(), options, value: value.into(), pick: None }
+        ChoiceList { id: id.into(), options, value: value.into(), pick: None, active: None }
+    }
+    /// `:active`, the row the keyboard is on while focus stays on a Select's trigger.
+    pub fn active(mut self, i: Option<usize>) -> Self {
+        self.active = i;
+        self
     }
     /// `@update:modelValue`.
     pub fn on_change(mut self, f: impl Fn(&SharedString, &mut Window, &mut App) + 'static) -> Self {
@@ -126,9 +141,12 @@ impl ChoiceList {
 
 impl RenderOnce for ChoiceList {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let ChoiceList { id, options, value, pick } = self;
+        let ChoiceList { id, options, value, pick, active } = self;
         div().id(id.clone()).flex().flex_col().gap(px(S_0)).children(options.into_iter().enumerate().map(|(i, o)| {
-            let mut row = OptRow::new(child_id(&id, i), o.label).selected(o.value == value).disabled(o.disabled);
+            let mut row = OptRow::new(child_id(&id, i), o.label)
+                .selected(o.value == value)
+                .disabled(o.disabled)
+                .keyed(active == Some(i));
             if let Some(h) = o.hint {
                 row = row.hint(h);
             }

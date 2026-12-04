@@ -187,19 +187,24 @@ pub fn theme_from(
             _ => !os_reduces_motion,
         },
         large_targets: targets.unwrap_or(d.large_targets),
+        glass: d.glass,
     }
 }
 
 pub fn theme_settings() -> theme::Settings {
     let contrast: Option<String> = settings::read(CONTRAST_KEY);
     let animations: Option<String> = settings::read(ANIMATIONS_KEY);
-    theme_from(
-        settings::read(THEME_KEY),
-        contrast.as_deref(),
-        animations.as_deref(),
-        settings::read(TARGETS_KEY),
-        theme::read_os_reduces_motion(),
-    )
+    let glass = render_mode::current() != render_mode::RenderMode::Potato;
+    theme::Settings {
+        glass,
+        ..theme_from(
+            settings::read(THEME_KEY),
+            contrast.as_deref(),
+            animations.as_deref(),
+            settings::read(TARGETS_KEY),
+            theme::read_os_reduces_motion(),
+        )
+    }
 }
 
 /// Applies a theme change and stores it.
