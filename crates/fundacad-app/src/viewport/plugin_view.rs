@@ -90,6 +90,13 @@ impl Viewport {
         self.pick_ray(origin, dir).map(|h| h.point)
     }
 
+    /// The shown body under `at`: the point, its normal and the body's id.
+    pub fn surface_hit(&self, at: Point<Pixels>) -> Option<(Vec3, Vec3, String)> {
+        let (origin, dir) = self.ray_at(at);
+        let h = self.pick_ray(origin, dir)?;
+        Some((h.point, h.normal, self.scene.bodies.get(h.body)?.source.id.clone()))
+    }
+
     pub fn window_point(&self, p: Vec3) -> Option<Point<Pixels>> {
         self.to_screen(p)
     }

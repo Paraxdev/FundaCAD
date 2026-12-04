@@ -447,3 +447,43 @@ fn moving_and_replacing_a_shape_need_document_write() {
     assert_eq!(out[0].placement, Some(serde_json::json!({"origin": [1, 2, 3], "zAxis": [0, 0, 1]})));
     assert_eq!((out[0].params.clone(), out[0].label.as_str()), (serde_json::json!({"size": 6}), "probe.move"));
 }
+
+#[test]
+fn handing_the_view_needs_document_read_and_editing_the_tool_needs_document_write() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "view:organic"), "refused:document.read");
+    assert_eq!(cmd(&mut l, "tool-edit:{}"), "refused:document.write");
+    let out = l.take_outbox();
+    assert!(out.views.is_empty() && out.tool_edit.is_none());
+    let mut l = started(setup(&["document.read", "document.write"]));
+    assert_eq!(cmd(&mut l, "view:organic"), "ok:");
+    assert_eq!(cmd(&mut l, "view:hovers"), "ok:");
+    assert!(cmd(&mut l, "view:no.dots").starts_with("failed:"));
+    assert_eq!(l.take_outbox().views, [("organic".to_owned(), false), ("hovers".to_owned(), true)]);
+    assert_eq!(cmd(&mut l, r#"tool-edit:{"blend":2}"#), "ok:");
+    assert_eq!(l.take_outbox().tool_edit, serde_json::json!({"blend": 2}).as_object().cloned());
+    assert!(cmd(&mut l, "tool-edit:[1]").starts_with("failed:"));
+}
+
+#[test]
+fn an_overlay_is_checked_before_the_host_keeps_it() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, r#"overlay:{"points":[{"at":[1,2,3]}]}"#), "ok:");
+    assert_eq!(l.take_outbox().overlay.map(|o| o.points.len()), Some(1));
+    assert!(cmd(&mut l, r#"overlay:{"points":[{"at":[1,2]}]}"#).starts_with("failed:"));
+    assert_eq!(l.take_outbox().overlay, None);
+}
+
+#[test]
+fn a_view_event_runs_under_the_view_budget_and_may_claim_the_press() {
+    let mut l = started(setup(&["document.read"]));
+    let ui = |action: &str| {
+        Event::Ui(UiEvent { surface: "view".into(), node: String::new(), action: action.into(), value: "{}".into() })
+    };
+    l.on_view(&ui("down")).unwrap();
+    assert!(l.take_outbox().claim);
+    l.on_view(&ui("hover")).unwrap();
+    assert!(!l.take_outbox().claim);
+    assert_eq!(l.render("last").unwrap(), "ui view  hover {}");
+    assert!(super::VIEW_BUDGET < super::EVENT_BUDGET);
+}

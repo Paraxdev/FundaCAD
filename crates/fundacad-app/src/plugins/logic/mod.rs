@@ -25,6 +25,8 @@ pub use wit::fundacad::app::types::{Event, Failure, Reply, UiEvent};
 use wit::App as World;
 
 pub const EVENT_BUDGET: Duration = Duration::from_millis(50);
+/// A pointer event on the view, half a frame at 60 Hz.
+pub const VIEW_BUDGET: Duration = Duration::from_millis(8);
 /// A call this many budgets long is stopped, one past its budget only warns.
 const HARD_FACTOR: u32 = 10;
 /// Overruns in a row before the plugin is unloaded.
@@ -93,6 +95,12 @@ pub struct Outbox {
     pub menus: Vec<(String, String)>,
     /// Whether the plugin asked to move the bodies its shape inserts made.
     pub mover: bool,
+    /// Feature types whose tool hands the plugin the view, and whether it sees hovering.
+    pub views: Vec<(String, bool)>,
+    /// A down event's press is the plugin's.
+    pub claim: bool,
+    pub overlay: Option<crate::plugins::view_hook::Overlay>,
+    pub tool_edit: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -453,6 +461,44 @@ impl wit::fundacad::app::host::Host for State {
         self.queue(generator, params, placement, label, None)
     }
 
+    fn view_register(&mut self, feature_type: String, hover: bool) -> Result<(), Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        if !crate::plugins::forms::type_ok(&feature_type) || self.out.views.len() >= MAX_OUT {
+            return Err(Failure::Failed(format!("`{}` is not a feature type", clip(feature_type))));
+        }
+        self.out.views.retain(|(t, _)| *t != feature_type);
+        self.out.views.push((feature_type, hover));
+        Ok(())
+    }
+
+    fn view_claim(&mut self) {
+        self.out.claim = true;
+    }
+
+    fn view_overlay(&mut self, overlay: String) -> Result<(), Failure> {
+        let o = crate::plugins::view_hook::parse(&overlay).map_err(|e| Failure::Failed(clip(e)))?;
+        self.out.overlay = Some(o);
+        Ok(())
+    }
+
+    fn tool_edit(&mut self, values: String) -> Result<(), Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
+        }
+        if values.len() > MAX_SHAPE_PARAMS {
+            return Err(Failure::Failed(format!("the values are over {} KB", MAX_SHAPE_PARAMS >> 10)));
+        }
+        match serde_json::from_str(&values) {
+            Ok(serde_json::Value::Object(m)) => {
+                self.out.tool_edit = Some(m);
+                Ok(())
+            }
+            _ => Err(Failure::Failed("the values are not a JSON object".into())),
+        }
+    }
+
     fn mover_register(&mut self) -> Result<(), Failure> {
         if !self.has("document.write") {
             return Err(refused("document.write"));
@@ -698,6 +744,10 @@ impl Logic {
 
     pub fn on_event(&mut self, event: &Event) -> Result<(), String> {
         self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event))
+    }
+
+    pub fn on_view(&mut self, event: &Event) -> Result<(), String> {
+        self.call(VIEW_BUDGET, |w, s| w.call_on_event(s, event))
     }
 
     pub fn deactivate(&mut self) {

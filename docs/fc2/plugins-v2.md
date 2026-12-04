@@ -195,6 +195,8 @@ The host draws them in the viewport, the plugin only places them. This replaces 
 
 Snapping, step sizes (`viewport::move_step`, `snap_scale_factor`) and the undo grouping of a drag are the host's.
 
+Hosted now (hostApi 1.1): `view.register(featureType, hover)` sends the pointer to the logic as `ui` events on surface `view` (`down`, `drag`, `up`, `hover`) with the view pixel, the ray, the hit and the running feature, each under an 8 ms view budget; `view.claim()` in a `down` keeps the press and its drag from the view; `tool.edit(values)` rewrites the running feature; `view.overlay` draws `points`, `lines` (`dashed`) and `labels` in the host's view colours. The handle kinds above past these (`arrow`, `ring`, `ghost`, `frame`, host side drags) are not hosted yet.
+
 ### Document, geometry and app calls
 
 The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as FC1's broker decided: one broker, one grant check per op.
