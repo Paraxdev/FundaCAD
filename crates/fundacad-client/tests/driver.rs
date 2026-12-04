@@ -62,7 +62,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
         let req: Value = serde_json::from_str(&t).unwrap();
         if req["op"] == "cancel" && req["id"].as_str().is_some_and(|i| i.starts_with("cx")) {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log.with_extension("cx")).unwrap();
-            writeln!(f, "{}", req["target"]).unwrap();
+            f.write_all(format!("{}\n", req["target"]).as_bytes()).unwrap();
             if held.as_ref() == Some(&req["target"]) {
                 let id = held.take().unwrap();
                 let no = json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}});
@@ -88,7 +88,8 @@ fn fake_worker(script: &str, log: &PathBuf) {
             },
         });
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log).unwrap();
-        writeln!(f, "{entry}").unwrap();
+        // One write per line, the tests read this log while the worker appends to it.
+        f.write_all(format!("{entry}\n").as_bytes()).unwrap();
         drop(f);
         let id = &req["id"];
         let ok = json!({"id": id, "ok": true, "result": {
