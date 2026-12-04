@@ -5,6 +5,8 @@
 #[path = "power_tests.rs"]
 mod tests;
 
+use std::time::Instant;
+
 use super::look::{Look, Shading};
 use crate::prefs::render_mode::RenderMode;
 
@@ -15,6 +17,8 @@ pub const POTATO_RATIO: f32 = 0.5;
 
 /// realtimePipeline.ts 1px lines: half a device pixel either side.
 pub const THIN_HALF_WIDTH: f32 = 0.5;
+/// Seconds what motion lowers takes to fade back once the view stops, rather than popping back.
+pub const RETURN_S: f32 = 0.15;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Power {
@@ -84,7 +88,13 @@ impl Power {
         scale.min(self.ratio_cap)
     }
 
+    #[cfg(test)]
     pub fn look(self, look: Look, moving: bool) -> Look {
+        self.look_lowered(look, if moving { 1.0 } else { 0.0 })
+    }
+
+    /// `look` with what motion lowers lowered by `w`, 1 while moving, easing to 0 after.
+    pub fn look_lowered(self, look: Look, w: f32) -> Look {
         let shading = match look.shading {
             Shading::Matcap { .. } if !self.matcap => Shading::Lit,
             s => s,
@@ -92,8 +102,8 @@ impl Power {
         let studio = look.studio.filter(|_| self.studio).map(|mut s| {
             s.shadows &= self.shadows;
             s.floor &= self.floor;
-            if moving && !self.bloom_moving {
-                s.bloom = 0.0;
+            if !self.bloom_moving {
+                s.bloom *= 1.0 - w.clamp(0.0, 1.0);
             }
             s
         });
@@ -102,8 +112,51 @@ impl Power {
         Look { shading, studio, printed, ..look }
     }
 
+    #[cfg(test)]
     pub fn thin_edges(self, moving: bool) -> bool {
-        self.thin_edges || (moving && self.thin_edges_moving)
+        self.thin_weight(if moving { 1.0 } else { 0.0 }) > 0.0
+    }
+
+    /// How far toward thin lines the edges are drawn, 0 full width to 1 thin.
+    pub fn thin_weight(self, w: f32) -> f32 {
+        if self.thin_edges {
+            1.0
+        } else if self.thin_edges_moving {
+            w.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether motion lowers anything, so its return is worth fading.
+    pub fn lowers_moving(self) -> bool {
+        !self.bloom_moving || (self.thin_edges_moving && !self.thin_edges)
+    }
+}
+
+/// How lowered a frame still is after the view stopped: 1 while moving, back to 0 over RETURN_S.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lowered {
+    left: f32,
+    last: Option<Instant>,
+}
+
+impl Lowered {
+    /// Advances one frame, true while the frame is still coming back.
+    pub fn step(&mut self, moving: bool, fade: bool, now: Instant) -> bool {
+        if moving {
+            self.left = 1.0;
+            self.last = Some(now);
+            return false;
+        }
+        let dt = self.last.map_or(1.0 / 60.0, |l| now.saturating_duration_since(l).as_secs_f32()).min(0.05);
+        self.left = if fade { (self.left - dt / RETURN_S).max(0.0) } else { 0.0 };
+        self.last = (self.left > 0.0).then_some(now);
+        self.left > 0.0
+    }
+
+    pub fn weight(&self) -> f32 {
+        super::motion::ease(self.left)
     }
 }
 

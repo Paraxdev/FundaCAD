@@ -191,7 +191,8 @@ pub struct Overlay {
     /// A tool is asking for edges, so they draw wider and in the pickable colour.
     pub edges_pickable: bool,
     /// The edges draw one device pixel wide, the low power tiers' lines.
-    pub thin_edges: bool,
+    /// 0 full width edges to 1 thin ones.
+    pub thin_edges: f32,
     /// Drawn at one sample per pixel, Potato's frame without MSAA.
     pub aliased: bool,
     pub grid: Option<super::ground::Grid>,
@@ -1140,7 +1141,9 @@ impl Renderer {
                 size.width.0 as u32,
                 size.height.0 as u32,
             ) {
-                [_, ramp, w, h] if overlay.thin_edges => [super::power::THIN_HALF_WIDTH, ramp, w, h],
+                [half, ramp, w, h] if overlay.thin_edges > 0.0 => {
+                    [half + (super::power::THIN_HALF_WIDTH - half) * overlay.thin_edges.min(1.0), ramp, w, h]
+                }
                 line => line,
             },
             light: overlay.look.light(),

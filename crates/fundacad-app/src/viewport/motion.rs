@@ -1,5 +1,6 @@
 //! The view's motion, after FundaCAD 1's navigator: whole pose flights eased by smootherstep for the named views, fit
-//! and sketch entry, and every gesture eased onto its goal by a critically damped spring.
+//! and sketch entry. Orbit and pan follow the hand and glide on after a flick, a wheel zoom eases briefly. With the
+//! Classic camera smoothing every gesture eases onto its goal by FundaCAD 1's critically damped spring.
 
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
@@ -53,8 +54,17 @@ pub fn zoom_about(cam: &mut Camera, anchor: Vec3, log: f32) {
     zoom::scale_about(cam, anchor, f);
 }
 
-/// The smooth time of eased gestures, seconds, FundaCAD 1's default.
+/// The smooth time of eased gestures with the Classic smoothing, seconds, FundaCAD 1's default.
 pub const SMOOTH_TIME: f32 = 0.125;
+/// The smooth time of a wheel zoom while orbit and pan follow the hand, about 80 ms to nine tenths of a notch.
+pub const ZOOM_TIME: f32 = 0.04;
+/// How fast a glide after a flick dies away, the time constant of its exponential decay.
+pub const GLIDE_S: f32 = 0.22;
+/// A release slower than this, pixels a second, stops dead.
+pub const GLIDE_MIN_SPEED: f32 = 250.0;
+/// Screen pixels: a glide stops once what it has left to cover is under this, and an eased gesture settles once the
+/// view is this near its goal.
+pub const SETTLE_PX: f32 = 0.5;
 
 static SMOOTH_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SMOOTH_TIME.to_bits());
 
@@ -66,6 +76,15 @@ pub fn set_smooth_time(s: f32) {
 
 pub fn smooth_time() -> f32 {
     f32::from_bits(SMOOTH_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// A wheel zoom keeps a short ease when the rest follows the hand.
+fn zoom_time(tau: f32) -> f32 {
+    if tau < 1e-3 {
+        ZOOM_TIME
+    } else {
+        tau
+    }
 }
 /// Below this a move reads as a cut rather than a motion.
 const MIN_FLIGHT_S: f32 = 0.18;
@@ -252,6 +271,13 @@ impl Flight {
     }
 }
 
+/// What a flick released goes on doing, in screen pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Glide {
+    Orbit { pivot: Vec3, height: f32 },
+    Pan { grab: Vec3, cursor: glam::Vec2, size: glam::Vec2 },
+}
+
 /// Moves the camera on screen toward the one input asked for.
 #[derive(Debug, Default)]
 pub struct Motion {
@@ -261,6 +287,10 @@ pub struct Motion {
     flight: Option<Flight>,
     springs: [Spring; 6],
     zooms: Vec<zoom::Channel>,
+    /// A flicked orbit or pan going on, with its speed in pixels a second.
+    glide: Option<(Glide, glam::Vec2)>,
+    /// A smooth time of its own over the preference's, seconds.
+    pub smooth: Option<f32>,
     /// While an orbit eases, the pivot and how far the target still is off the arc about it.
     pivot: Option<(glam::Vec3, glam::Vec3)>,
     /// The pose a held orbit's next frame turns from, set when a view step turned the view under it.
@@ -286,11 +316,45 @@ pub struct Motion {
 impl Motion {
     /// An orbit is still turning, held or easing.
     pub fn orbiting(&self) -> bool {
-        self.pivot.is_some()
+        self.pivot.is_some() || matches!(self.glide, Some((Glide::Orbit { .. }, _)))
     }
 
     pub fn moving(&self) -> bool {
-        self.flight.is_some() || self.goal.is_some() || !self.zooms.is_empty()
+        self.flight.is_some() || self.goal.is_some() || !self.zooms.is_empty() || self.glide.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn gliding(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    /// A released flick of `speed` pixels a second glides on from `cam`, decaying, true when it does. A slow release
+    /// or reduced motion stops dead.
+    pub fn glide(&mut self, cam: &Camera, kind: Glide, speed: glam::Vec2, reduce: bool) -> bool {
+        self.adopt(cam);
+        if reduce || !speed.is_finite() || speed.length() < GLIDE_MIN_SPEED || self.flight.is_some() {
+            return false;
+        }
+        self.glide = Some((kind, speed));
+        self.shown = Some(cam.clone());
+        true
+    }
+
+    fn step_glide(&mut self, cam: &Camera, dt: f32) {
+        let Some((mut kind, v)) = self.glide.take() else { return };
+        let k = (-dt / GLIDE_S).exp();
+        let d = v * GLIDE_S * (1.0 - k);
+        match &mut kind {
+            Glide::Orbit { pivot, height } => self.orbit_about(cam, *pivot, d, *height),
+            Glide::Pan { grab, cursor, size } => {
+                *cursor += d;
+                self.pan_to(cam, *grab, *cursor, *size);
+            }
+        }
+        let v = v * k;
+        if v.length() * GLIDE_S >= SETTLE_PX {
+            self.glide = Some((kind, v));
+        }
     }
 
     /// Where the view is heading, a flight's landing or a gesture's goal, None at rest.
@@ -307,6 +371,7 @@ impl Motion {
             self.zooms.clear();
             self.resume = None;
             self.pan = None;
+            self.glide = None;
         }
     }
 
@@ -326,6 +391,7 @@ impl Motion {
     }
 
     fn step_zooms(&mut self, cam: &mut Camera, tau: f32, dt: f32, reduce: bool, look: Option<&snap::Look>) {
+        let px_log = look.map_or(0.0, |l| SETTLE_PX / l.size.length().max(1.0));
         self.zooms_together = self.zooms_together.max(self.zooms.len());
         let busy = self.goal.is_some() || self.pivot.is_some() || self.pan.is_some();
         for ch in &mut self.zooms {
@@ -334,7 +400,7 @@ impl Motion {
             } else {
                 let look = look.filter(|_| !busy && tau >= 1e-3);
                 let snap = zoom_snap(ch, cam, tau, dt, look, &mut self.ray_pace, &mut self.ray_pace_here);
-                ch.step(tau, dt, snap / self.zooms_together as f32)
+                ch.step(tau, dt, (snap / self.zooms_together as f32).max(px_log))
             };
             if want == 0.0 {
                 continue;
@@ -381,6 +447,7 @@ impl Motion {
     pub fn goal(&mut self, cam: &Camera) -> &mut Camera {
         self.adopt(cam);
         self.flight = None;
+        self.glide = None;
         self.pivot = None;
         self.resume = None;
         self.pan = None;
@@ -450,6 +517,7 @@ impl Motion {
     pub fn turned(&mut self, from: &Camera, to: &Camera, held: Option<Vec3>) {
         self.adopt(from);
         self.flight = None;
+        self.glide = None;
         if let Some(pivot) = held {
             let was = self.resume.take().unwrap_or_else(|| from.clone());
             let base = Camera { target: to.target_turned(pivot, was.yaw, was.pitch), distance: to.distance, ..was };
@@ -498,6 +566,7 @@ impl Motion {
     pub fn halt_orbit(&mut self, cam: &Camera) {
         self.adopt(cam);
         self.resume = None;
+        self.glide = None;
         if self.pivot.take().is_some() {
             self.goal = None;
             self.springs = Default::default();
@@ -538,6 +607,7 @@ impl Motion {
         self.zooms.clear();
         self.resume = None;
         self.pan = None;
+        self.glide = None;
         if dur > 0.0 {
             self.flight = Some(Flight { from: cam.clone(), to, t: 0.0, dur, hard });
         } else {
@@ -555,6 +625,13 @@ impl Motion {
     /// `step`, with a look over the view that lands a zoom early once the rest of it would move nothing on screen.
     pub fn step_looking(&mut self, cam: &mut Camera, now: Instant, reduce: bool, look: Option<&snap::Look>) -> bool {
         self.adopt(cam);
+        if reduce {
+            self.glide = None;
+        }
+        if self.glide.is_some() {
+            let dt = self.last.map_or(1.0 / 60.0, |l| now.saturating_duration_since(l).as_secs_f32());
+            self.step_glide(cam, dt.clamp(1e-4, MAX_DT) / slow());
+        }
         if self.goal.is_some() && self.pivot.is_some() {
             if let Some(r) = self.resume.take() {
                 *cam = r;
@@ -580,6 +657,7 @@ impl Motion {
         }
         self.last = Some(now);
         let dt = dt.clamp(1e-4, MAX_DT) / slow();
+        let tau = self.smooth.unwrap_or_else(smooth_time);
         self.rest_due |= self.flight.is_none();
         if let Some(f) = &mut self.flight {
             f.t += dt;
@@ -593,34 +671,42 @@ impl Motion {
             let s = &mut self.springs;
             let d = goal.distance.max(1e-6);
             let mut settled = true;
-            let tau = smooth_time();
+            // In view pixels a turn, a zoom or a shift of the target moves the picture by at most about this much.
+            let (turn_eps, share_eps, shift_eps, slack) = match look.map(|l| l.size) {
+                Some(size) => {
+                    let diag = size.length().max(1.0);
+                    let px = SETTLE_PX / diag;
+                    (px, px, SETTLE_PX * goal.per_pixel(size.y), 2.0 / tau.max(1e-3))
+                }
+                None => (SETTLE_ANGLE, SETTLE_SHARE, d * SETTLE_SHARE, 100.0),
+            };
             let mut settle = |spring: &mut Spring, x: &mut f32, to: f32, eps: f32| {
                 // Far from the origin f32 rounds the last step back to a few ulps short of the goal for good.
                 let eps = eps.max(to.abs() * 8.0 * f32::EPSILON);
                 *x = spring.follow(*x, to, tau, dt);
-                if (*x - to).abs() < eps && spring.v.abs() < eps * 100.0 {
+                if (*x - to).abs() < eps && spring.v.abs() < eps * slack {
                     *x = to;
                     spring.v = 0.0;
                 } else {
                     settled = false;
                 }
             };
-            settle(&mut s[0], &mut cam.yaw, goal.yaw, SETTLE_ANGLE);
-            settle(&mut s[1], &mut cam.pitch, goal.pitch, SETTLE_ANGLE);
-            settle(&mut s[2], &mut cam.distance, goal.distance, d * SETTLE_SHARE);
+            settle(&mut s[0], &mut cam.yaw, goal.yaw, turn_eps);
+            settle(&mut s[1], &mut cam.pitch, goal.pitch, turn_eps);
+            settle(&mut s[2], &mut cam.distance, goal.distance, d * share_eps);
             // A fast zoom stopped hard at the clamp can carry the spring past it.
             cam.distance = cam.distance.max(1e-3);
             match &mut self.pivot {
                 Some((pivot, off)) => {
-                    settle(&mut s[3], &mut off.x, 0.0, d * SETTLE_SHARE);
-                    settle(&mut s[4], &mut off.y, 0.0, d * SETTLE_SHARE);
-                    settle(&mut s[5], &mut off.z, 0.0, d * SETTLE_SHARE);
+                    settle(&mut s[3], &mut off.x, 0.0, shift_eps);
+                    settle(&mut s[4], &mut off.y, 0.0, shift_eps);
+                    settle(&mut s[5], &mut off.z, 0.0, shift_eps);
                     cam.target = goal.target_turned(*pivot, cam.yaw, cam.pitch) + *off;
                 }
                 None => {
-                    settle(&mut s[3], &mut cam.target.x, goal.target.x, d * SETTLE_SHARE);
-                    settle(&mut s[4], &mut cam.target.y, goal.target.y, d * SETTLE_SHARE);
-                    settle(&mut s[5], &mut cam.target.z, goal.target.z, d * SETTLE_SHARE);
+                    settle(&mut s[3], &mut cam.target.x, goal.target.x, shift_eps);
+                    settle(&mut s[4], &mut cam.target.y, goal.target.y, shift_eps);
+                    settle(&mut s[5], &mut cam.target.z, goal.target.z, shift_eps);
                 }
             }
             if settled {
@@ -631,7 +717,7 @@ impl Motion {
             }
         }
         if self.flight.is_none() && !self.zooms.is_empty() {
-            self.step_zooms(cam, smooth_time(), dt, reduce, look);
+            self.step_zooms(cam, zoom_time(tau), dt, reduce, look);
         }
         self.shown = Some(cam.clone());
         true

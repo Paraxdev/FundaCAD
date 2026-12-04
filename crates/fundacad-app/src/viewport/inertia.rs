@@ -1,11 +1,13 @@
-//! FundaCAD 1's orbit inertia (navigator.ts): with the Navigation preference on, an orbit let go while moving turns on
-//! by what the drag's velocity covers in INERTIA_S, about the same pivot. FundaCAD 1 gives a pan no inertia.
+//! Release inertia: with the Navigation preference on, an orbit or pan let go while moving glides on at the drag's
+//! speed and dies away. Under the Classic smoothing it is FundaCAD 1's (navigator.ts): an orbit turns on by what the
+//! drag's velocity covers in INERTIA_S, about the same pivot, and a pan stops.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use glam::Vec2;
 
+use super::motion::{self, Glide};
 use super::Viewport;
 
 #[cfg(test)]
@@ -67,10 +69,15 @@ impl Flick {
     /// The coast of a release at `now`. A held pointer sends no moves, so a pause before letting go would otherwise
     /// keep the speed the drag had before it stopped.
     pub fn coast_at(&self, now: Instant) -> Vec2 {
+        Flick { v: self.speed_at(now), ..*self }.coast()
+    }
+
+    /// The speed of a release at `now`, pixels a second.
+    pub fn speed_at(&self, now: Instant) -> Vec2 {
         if now.saturating_duration_since(self.at).as_secs_f32() > FOLLOW_S {
             return Vec2::ZERO;
         }
-        self.coast()
+        self.v
     }
 }
 
@@ -96,12 +103,24 @@ impl Viewport {
 
     pub(super) fn coast(&mut self, drag: &super::navigate::NavDrag) {
         self.motion.let_go();
-        let Some(pivot) = drag.pivot.filter(|_| on() && drag.orbited) else { return };
-        let d = drag.flick.coast_at(Instant::now());
-        if d == Vec2::ZERO || self.motion.locked() || self.sketch_locked() {
+        if !on() || self.motion.locked() {
             return;
         }
-        let height = self.bounds.size.height.as_f32().max(1.0);
-        self.motion.orbit_about(&self.camera, pivot, d, height);
+        let now = Instant::now();
+        let height = self.view_size().y;
+        if motion::smooth_time() >= 1e-3 {
+            let Some(pivot) = drag.pivot.filter(|_| drag.orbited) else { return };
+            let d = drag.flick.coast_at(now);
+            if d != Vec2::ZERO && !self.sketch_locked() {
+                self.motion.orbit_about(&self.camera, pivot, d, height);
+            }
+            return;
+        }
+        let kind = match (drag.pivot, drag.grab) {
+            (Some(pivot), _) if drag.orbited && !self.sketch_locked() => Glide::Orbit { pivot, height },
+            (None, Some(grab)) => Glide::Pan { grab, cursor: self.local(drag.last), size: self.view_size() },
+            _ => return,
+        };
+        self.motion.glide(&self.camera, kind, drag.flick.speed_at(now), false);
     }
 }

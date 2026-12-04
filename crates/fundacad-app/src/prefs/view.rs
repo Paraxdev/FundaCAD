@@ -7,7 +7,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::mcp::{self, Host};
-use super::navigation::{self, PivotPref, TwoFinger, Wheel};
+use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
 use super::render_mode::{self, RenderMode};
 use super::units::{self, Unit};
 use super::{Background, SIZES};
@@ -85,8 +85,6 @@ impl Page {
     }
 }
 
-/// The Smoothing steps, seconds, FundaCAD 1's slider from 0 to 0.3 at its default and a few stops either side.
-const SMOOTH_STEP: f32 = 0.005;
 /// FundaCAD 1's Experimental limits and their defaults, shown inert until the path tracer reads them.
 const LIMITS: [(&str, &str, bool); 7] = [
     ("envWidth", "2048", false),
@@ -438,14 +436,9 @@ impl PrefsWindow {
 
     fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
         let nav = navigation::current();
-        let set_smooth: Rc<dyn Fn(f32, &mut App)> = Rc::new(|f, cx| {
-            let s = slider_value(0., navigation::MAX_SMOOTH, SMOOTH_STEP, f);
-            if (s - navigation::current().smooth_time).abs() > 1e-6 {
-                navigation::set(cx, |n| n.smooth_time = s);
-            }
-        });
+        let smooths = Smoothing::ALL.map(|m| (m, t(&format!("prefs.smoothing.{}", m.id()))));
         let smooth =
-            slider(t_, "prefs-smoothing", slider_frac(0., navigation::MAX_SMOOTH, nav.smooth_time), Some(set_smooth));
+            seg("prefs-smoothing", smooths, nav.smoothing, |m, _, cx| navigation::set(cx, |n| n.smoothing = m));
         let wheels = Wheel::ALL.map(|w| (w, t(&format!("prefs.scrolling.{}", w.id()))));
         let wheels = seg("prefs-wheel-device", wheels, nav.wheel, |w, _, cx| navigation::set(cx, |n| n.wheel = w));
         let fingers = TwoFinger::ALL.map(|f| (f, t(&format!("prefs.twoFinger.{}", f.id()))));
@@ -453,15 +446,13 @@ impl PrefsWindow {
             seg("prefs-touchpad-scroll", fingers, nav.two_finger, |f, _, cx| navigation::set(cx, |n| n.two_finger = f));
         let pivots = PivotPref::ALL.map(|p| (p, t(&format!("prefs.orbitPivot.{}", p.id()))));
         let pivots = seg("prefs-orbit-pivot", pivots, nav.pivot, |p, _, cx| navigation::set(cx, |n| n.pivot = p));
-        let readout = format!("{} s", (nav.smooth_time * 1000.).round() / 1000.);
         let mouse =
             PrefsCard::new("pc-mouse-keys", t("prefs.mouseKeys.title")).child(crate::plugins::navigation::section(t_));
         vec![
             cell(
                 PrefsCard::new("pc-smoothing", t("prefs.smoothing.title"))
-                    .control(prefs_card::readout(t_, readout))
-                    .child(smooth)
-                    .child(prefs_card::hint(t_, t("prefs.smoothing.hint"))),
+                    .control(smooth)
+                    .hint(t("prefs.smoothing.hint")),
             ),
             cell(
                 PrefsCard::new("pc-orbit-pivot", t("prefs.orbitPivot.title"))
