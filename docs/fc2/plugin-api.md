@@ -74,7 +74,7 @@ Rules the installer enforces, any failure refuses the whole file:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | Package format, `1`. A higher number is refused. |
-| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.1` now: 1.1 added `panel.open`, `panel.close`, `shape.insert`, `selection.placement`, the `chips` choice, a choice's `value`, the `summary` node, a choice's `caption`, `notify.with`, a node's `drag`, `menu.register`, `mover.register`, `shape.replace`, the `repeat` node, `view.register`, `view.claim`, `view.overlay` and `tool.edit`). |
+| `hostApi` | yes | `major.minor` the plugin was built against. Refused when the major differs or the minor is newer than the host's (`1.2` now: 1.2 added `view.popup`, the view's `start`, `end`, `typed` and `dismiss` events and its `params`, `tool.edit` outside a view event, an overlay line's `width`, a point's `shape` and the axis tones, and the form's `waitsForHint`; 1.1 added `panel.open`, `panel.close`, `shape.insert`, `selection.placement`, the `chips` choice, a choice's `value`, the `summary` node, a choice's `caption`, `notify.with`, a node's `drag`, `menu.register`, `mover.register`, `shape.replace`, the `repeat` node, `view.register`, `view.claim`, `view.overlay` and `tool.edit`). |
 | `id` | yes | `Publisher.Name`. Each part starts with a letter, holds letters, digits and `-`, at most 31 characters. It is the install folder name, compared case blind. |
 | `name` | yes | One line. |
 | `version` | yes | Semver. |

@@ -46,6 +46,11 @@
   "popup.move": "移動",
   "popup.size": "拡大縮小",
   "popup.turn": "角度",
+  "problem.drivenTurn": "このノードのパラメーター駆動の角度を評価できないため、回転できません",
+  "problem.needArrow": "距離を適用する方向の矢印をクリックしてください",
+  "problem.needCube": "拡大縮小する方向の立方体をクリックしてください",
+  "problem.needRing": "角度で回転する軸のリングをクリックしてください",
+  "problem.needScale": "立方体は拡大縮小します。倍率は「拡大縮小」に入力してください",
   "tool.nodeBody": "ノードボディ",
   "tool.prompt": "クリックでノードを配置 · Alt ドラッグで連結したノードを引き出し · Shift クリックで連結 · Del で削除 · Enter · Esc"
 }

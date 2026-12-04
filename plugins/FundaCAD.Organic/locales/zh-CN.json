@@ -46,6 +46,11 @@
   "popup.move": "移动",
   "popup.size": "缩放",
   "popup.turn": "角度",
+  "problem.drivenTurn": "此节点的受驱动角度无法求值，因此无法旋转",
+  "problem.needArrow": "请点击一个箭头，指定距离沿哪个方向",
+  "problem.needCube": "请点击一个方块，指定沿哪个方向缩放",
+  "problem.needRing": "请点击一个圆环，指定绕哪条轴旋转",
+  "problem.needScale": "方块用于缩放，请在“缩放”中输入其系数",
   "tool.nodeBody": "节点实体",
   "tool.prompt": "单击放置节点 · Alt 拖动节点可拉出一个相连的节点 · Shift 单击可连接 · Del 删除 · Enter · Esc"
 }

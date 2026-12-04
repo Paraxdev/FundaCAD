@@ -46,6 +46,11 @@
   "popup.move": "Move",
   "popup.size": "Scale",
   "popup.turn": "Angle",
+  "problem.drivenTurn": "A driven angle of this node does not evaluate, so it cannot turn",
+  "problem.needArrow": "Click an arrow for the distance to run along",
+  "problem.needCube": "Click a cube for the scale to stretch along",
+  "problem.needRing": "Click a ring for the angle to turn about",
+  "problem.needScale": "A cube scales, type its factor in Scale",
   "tool.nodeBody": "Node Body",
   "tool.prompt": "Click to place a node · Alt-drag a node to pull a linked one out · Shift-click to link · Del removes · Enter · Esc"
 }

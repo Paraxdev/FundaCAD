@@ -46,6 +46,11 @@
   "popup.move": "Mover",
   "popup.size": "Escalar",
   "popup.turn": "Ángulo",
+  "problem.drivenTurn": "Un ángulo controlado de este nodo no se puede evaluar, así que no puede girar",
+  "problem.needArrow": "Haga clic en una flecha para elegir a lo largo de qué eje va la distancia",
+  "problem.needCube": "Haga clic en un cubo para elegir el eje del estiramiento",
+  "problem.needRing": "Haga clic en un anillo para elegir el eje del giro",
+  "problem.needScale": "Un cubo escala, escriba su factor en Escalar",
   "tool.nodeBody": "Cuerpo de nodos",
   "tool.prompt": "Clic para colocar un nodo · Alt-arrastrar para sacar un nodo vinculado · Mayús-clic para vincular · Supr elimina · Intro · Esc"
 }
