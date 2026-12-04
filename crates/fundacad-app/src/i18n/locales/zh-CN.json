@@ -3964,7 +3964,7 @@
   "inspect.pin.button": "固定为参数",
   "inspect.pin.done": "已固定为 {name}，可在参数中编辑或重命名",
   "inspect.pin.driven": "{name} 已在控制此尺寸",
-  "inspect.pin.faces": "选择两个面以固定它们之间的距离",
+  "inspect.pin.edges": "暂时没有字段控制边的测量，请在面之间测量以固定",
   "inspect.pin.noAngle": "没有字段控制此角度，暂时无法固定",
   "inspect.pin.noDiameter": "没有字段控制此直径，只有圆柱或孔可以固定",
   "inspect.pin.noDistance": "没有单个字段决定这些面的间距，无法固定此距离",

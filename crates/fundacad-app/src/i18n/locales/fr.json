@@ -3964,7 +3964,7 @@
   "inspect.pin.button": "Épingler comme paramètre",
   "inspect.pin.done": "Épinglé sous {name}, modifiez ou renommez le dans Paramètres",
   "inspect.pin.driven": "{name} pilote déjà cette cote",
-  "inspect.pin.faces": "Choisissez deux faces pour épingler leur distance",
+  "inspect.pin.edges": "Aucun champ ne pilote encore une mesure d’arêtes, mesurez entre des faces pour épingler",
   "inspect.pin.noAngle": "Aucun champ ne pilote cet angle, il ne peut pas encore être épinglé",
   "inspect.pin.noDiameter": "Aucun champ ne pilote ce diamètre, seuls un cylindre ou un perçage s’épinglent",
   "inspect.pin.noDistance": "Aucun champ seul n’écarte ces faces, cette distance ne peut pas être épinglée",

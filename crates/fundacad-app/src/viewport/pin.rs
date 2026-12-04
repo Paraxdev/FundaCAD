@@ -37,7 +37,7 @@ impl Viewport {
                     let d = (b.at - a.at).dot(a.normal).abs() as f64;
                     pin::distance(doc, &a, &b, d).ok_or_else(|| i18n::t("inspect.pin.noDistance"))
                 }
-                _ => Err(i18n::t("inspect.pin.faces")),
+                _ => Err(i18n::t("inspect.pin.edges")),
             },
             _ => return None,
         };

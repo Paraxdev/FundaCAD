@@ -182,3 +182,74 @@ fn pinned_expressions_read_back() {
     assert_eq!(read("w / 3"), None);
     assert_eq!(read("12"), None);
 }
+
+fn placed(move_expr: &str, length_expr: &str) -> Doc {
+    let mut d = doc(json!([
+        {"id": "b", "type": "box", "length": "L", "width": 6, "height": 2},
+        {"id": "m", "type": "move", "dx": 5, "dy": 0, "dz": 0, "rx": 0, "ry": 0, "rz": 0}
+    ]));
+    d.insert(
+        "paramDefs".into(),
+        json!({
+            "w": {"expr": "5", "value": 5, "unit": "mm"},
+            "L": {"expr": length_expr, "value": 10, "unit": "mm"},
+            "d4": {"expr": move_expr, "value": 5, "unit": "mm",
+                   "target": {"kind": "feature", "feature": "m", "field": "dx"}}
+        }),
+    );
+    d.insert("parameters".into(), json!({"w": 5, "L": 10}));
+    d
+}
+
+#[test]
+fn a_move_bound_to_a_literal_still_shifts_with_the_size() {
+    let d = placed("5", "10");
+    let g = grip(&d, "b", B1, -Vec3::X, Vec3::ZERO).unwrap();
+    assert_eq!(g.driver, Driver::Param("L".into()));
+    assert_eq!(g.shift.map(|s| (s.driver, s.per_value)), Some((Driver::Param("d4".into()), -0.5)));
+}
+
+#[test]
+fn a_move_that_follows_the_size_unevenly_refuses() {
+    let d = placed("L * L / 20", "10");
+    assert!(grip(&d, "b", B1, -Vec3::X, Vec3::ZERO).unwrap_err().contains("cannot keep"));
+}
+
+#[test]
+fn a_parameter_that_is_an_expression_does_not_drag() {
+    let d = placed("5", "2 * w");
+    assert!(grip(&d, "b", B1, -Vec3::X, Vec3::ZERO).unwrap_err().contains("L is 2 * w"));
+    let mut d = extrude(json!(12));
+    d.insert(
+        "paramDefs".into(),
+        json!({"w": {"expr": "6", "value": 6, "unit": "mm"},
+               "d1": {"expr": "2 * w", "value": 12, "unit": "mm",
+                      "target": {"kind": "feature", "feature": "ex1", "field": "distance"}}}),
+    );
+    let t = Target { driver: field("ex1"), scale: 1.0, shift: None, hint: "distance".into() };
+    assert_eq!(t.driven_by(&d).as_deref(), Some("w"));
+}
+
+fn field(feature: &str) -> Driver {
+    Driver::Field { feature: feature.into(), field: "distance".into() }
+}
+
+#[test]
+fn a_dragged_downward_extrude_pins_a_positive_value() {
+    let mut d = extrude(json!(-12));
+    let g = grip(&d, "ex1", B1, -Vec3::Z, Vec3::new(1.0, 1.0, -12.0)).unwrap();
+    let t = Target::of(&d, &g);
+    assert_eq!(t.scale, -1.0);
+    pin(&mut d, &t).unwrap();
+    assert_eq!((expr(&d, "distance1"), expr(&d, "d1")), ("12", "-distance1"));
+}
+
+#[test]
+fn an_issue_the_document_already_had_does_not_stop_a_pin() {
+    let mut d = extrude(json!(12));
+    d.insert("paramDefs".into(), json!({"broken": {"expr": "nope + 1", "value": 1, "unit": "mm"}}));
+    let top = face("ex1", Vec3::Z, Vec3::new(1.0, 1.0, 12.0));
+    let bottom = face("ex1", -Vec3::Z, Vec3::new(1.0, 1.0, 0.0));
+    let t = distance(&d, &bottom, &top, 12.0).unwrap();
+    assert_eq!(pin(&mut d, &t).unwrap(), "distance1");
+}

@@ -3964,7 +3964,7 @@
   "inspect.pin.button": "パラメータとして固定",
   "inspect.pin.done": "{name} として固定しました。パラメータで編集や名前の変更ができます",
   "inspect.pin.driven": "{name} がすでにこれを制御しています",
-  "inspect.pin.faces": "2 つの面を選ぶと、その間の距離を固定できます",
+  "inspect.pin.edges": "エッジの計測を制御するフィールドはまだありません。固定するには面の間を計測してください",
   "inspect.pin.noAngle": "この角度を制御するフィールドがないため、まだ固定できません",
   "inspect.pin.noDiameter": "この直径を制御するフィールドがありません。固定できるのは円柱か穴だけです",
   "inspect.pin.noDistance": "これらの面の間隔を決める単一のフィールドがないため、この距離は固定できません",

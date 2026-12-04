@@ -3964,7 +3964,7 @@
   "inspect.pin.button": "Fijar como parámetro",
   "inspect.pin.done": "Fijado como {name}, edítalo o renómbralo en Parámetros",
   "inspect.pin.driven": "{name} ya controla esto",
-  "inspect.pin.faces": "Elige dos caras para fijar la distancia entre ellas",
+  "inspect.pin.edges": "Ningún campo controla aún una medida de aristas, mide entre caras para fijar",
   "inspect.pin.noAngle": "Ningún campo controla este ángulo, aún no se puede fijar",
   "inspect.pin.noDiameter": "Ningún campo controla este diámetro, solo se fija el de un cilindro o un agujero",
   "inspect.pin.noDistance": "Ningún campo por sí solo separa estas caras, esta distancia no se puede fijar",

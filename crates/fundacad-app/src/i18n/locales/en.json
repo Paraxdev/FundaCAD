@@ -3964,7 +3964,7 @@
   "inspect.pin.button": "Pin as parameter",
   "inspect.pin.done": "Pinned as {name}, edit or rename it in Parameters",
   "inspect.pin.driven": "{name} already drives this",
-  "inspect.pin.faces": "Pick two faces to pin the distance between them",
+  "inspect.pin.edges": "No field drives an edge measurement yet, measure between faces to pin",
   "inspect.pin.noAngle": "No field drives this angle, so it cannot be pinned yet",
   "inspect.pin.noDiameter": "No field drives this diameter, only a cylinder or a hole pins",
   "inspect.pin.noDistance": "No single field sets these faces apart, so this distance cannot be pinned",

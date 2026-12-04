@@ -522,12 +522,19 @@ fn primitive(doc: &Doc, from: &[Value], owner: &str, body: &str, normal: Vec3, a
                     Driver::Pinned { scale, .. } => *scale,
                     _ => 1.0,
                 };
-                Some((name, (at(1.0)? - at(0.0)?) / scale))
+                let (a, b, c) = (at(0.0)?, at(1.0)?, at(2.0)?);
+                if (b - a).abs() < 1e-12 && (c - b).abs() < 1e-12 {
+                    return None;
+                }
+                Some((name, (b - a) / scale, ((c - b) - (b - a)).abs() < 1e-9))
             });
             match follows {
+                Some((name, _, false)) => {
+                    return Err(format!("the move after {owner} follows {name} in a way a drag cannot keep"))
+                }
                 // A pin wrote the move as an expression of the size, so the face it was pinned from moves alone.
-                Some((_, slope)) if (slope - per_value).abs() < 1e-9 => None,
-                Some((name, _)) => return Err(format!("{name} grows {owner} on its other side, push that face")),
+                Some((_, slope, true)) if (slope - per_value).abs() < 1e-9 => None,
+                Some((name, ..)) => return Err(format!("{name} grows {owner} on its other side, push that face")),
                 None => {
                     let (driver, start) = number(doc, move_id, offset, m.get(offset).or(Some(&Value::from(0))))?;
                     if let Some(name) = driver.param() {
@@ -581,6 +588,10 @@ fn number(doc: &Doc, feature: &str, field: &str, v: Option<&Value>) -> Result<(D
             Ok((driver, n.as_f64().unwrap_or(0.0)))
         }
         Some(Value::String(name)) => {
+            let expr = doc.get("paramDefs").and_then(|d| d.get(name)).and_then(|d| d.get("expr")?.as_str());
+            if let Some(expr) = expr.filter(|e| !plain(e)) {
+                return Err(format!("{name} is {expr}, change it in Parameters"));
+            }
             let v = doc.get("parameters").and_then(|p| p.get(name)).and_then(Value::as_f64);
             Ok((Driver::Param(name.clone()), v.ok_or_else(|| format!("no parameter {name}"))?))
         }

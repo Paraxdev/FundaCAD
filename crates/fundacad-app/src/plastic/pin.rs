@@ -43,7 +43,11 @@ impl Target {
             }
             d => d.clone(),
         };
-        Self { hint: hint(doc, &driver), driver, scale: 1.0, shift: g.shift.clone() }
+        let scale = match field_value(doc, &driver) {
+            Ok(v) if v < 0.0 && g.shift.is_none() => -1.0,
+            _ => 1.0,
+        };
+        Self { hint: hint(doc, &driver), driver, scale, shift: g.shift.clone() }
     }
 
     /// The parameter already driving the size, which pinning again would only duplicate.
@@ -51,7 +55,10 @@ impl Target {
         match &self.driver {
             Driver::Field { feature, field } => {
                 let expr = bound(doc, feature, field).and_then(|(_, d)| d.get("expr")?.as_str());
-                expr.filter(|e| !plain(e)).map(str::to_string)
+                expr.filter(|e| !plain(e)).map(|e| {
+                    let refs = fundacad_core::params::parse_expr(e).map(|n| fundacad_core::params::refs_of(&n));
+                    refs.ok().filter(|r| !r.is_empty()).map_or_else(|| e.to_string(), |r| r.join(", "))
+                })
             }
             Driver::Pinned { name, .. } => Some(name.clone()),
             Driver::Param(name) => (!is_model(doc, name)).then(|| name.clone()),
@@ -160,6 +167,7 @@ pub fn pin(doc: &mut Doc, t: &Target) -> Result<String, String> {
         return Err(format!("{name} already drives this"));
     }
     let mut trial = doc.clone();
+    let had = edit::recompute(&mut doc.clone()).issues;
     let now = field_value(&trial, &t.driver)?;
     let name = free_name(&edit::table(&trial), &t.hint);
     edit::add_param(&mut trial, &name, &spell(now / t.scale), "mm")?;
@@ -175,7 +183,7 @@ pub fn pin(doc: &mut Doc, t: &Target) -> Result<String, String> {
         bind(&mut trial, &s.driver, &format!("{} {sign} {} * {name}", spell(base), spell(k.abs())), at)?;
     }
     let r = edit::recompute(&mut trial);
-    if let Some((which, why)) = r.issues.into_iter().next() {
+    if let Some((which, why)) = r.issues.into_iter().find(|(k, why)| had.get(k) != Some(why)) {
         return Err(format!("{which}: {why}"));
     }
     *doc = trial;

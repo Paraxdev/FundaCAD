@@ -3964,7 +3964,7 @@
   "inspect.pin.button": "Als Parameter festhalten",
   "inspect.pin.done": "Als {name} festgehalten, unter Parameter bearbeiten oder umbenennen",
   "inspect.pin.driven": "{name} steuert das bereits",
-  "inspect.pin.faces": "Wählen Sie zwei Flächen, um ihren Abstand festzuhalten",
+  "inspect.pin.edges": "Noch steuert kein Feld eine Kantenmessung, messen Sie zwischen Flächen, um festzuhalten",
   "inspect.pin.noAngle": "Kein Feld steuert diesen Winkel, er lässt sich noch nicht festhalten",
   "inspect.pin.noDiameter": "Kein Feld steuert diesen Durchmesser, nur ein Zylinder oder eine Bohrung lässt sich festhalten",
   "inspect.pin.noDistance": "Kein einzelnes Feld bestimmt den Abstand dieser Flächen, er lässt sich nicht festhalten",
