@@ -25,9 +25,11 @@ use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
+use crate::viewport::material_drop::{self, MaterialCarried};
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
+use gpui_kit::component::tooltip::Tooltip;
 
 #[derive(Default)]
 struct Picked(Option<String>);
@@ -253,6 +255,7 @@ impl Shell {
             let on = picked.as_deref() == Some(id.as_str());
             let is_worn = worn.as_deref() == Some(id.as_str());
             let (vp, apply_to) = (self.viewport.clone(), bodies.clone());
+            let carried = MaterialCarried { id: id.clone(), name: name.clone().into(), color: f.base_color };
             Some(
                 div()
                     .id(SharedString::from(format!("rd-mat-{id}")))
@@ -277,6 +280,8 @@ impl Shell {
                             t.accent_hot,
                         )))
                     })
+                    .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
+                    .tooltip(|window, cx| Tooltip::new(t_("render.mat.tileDrag")).build(window, cx))
                     .on_click(move |e, _, cx| {
                         cx.set_global(Picked(Some(id.clone())));
                         if e.click_count() >= 2 {
