@@ -163,11 +163,16 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .justify_center()
         .border_1()
         .border_color(ring)
-        .when(implied, |d| d.border_dashed())
+        .when(implied || r.soft, |d| d.border_dashed())
         .rounded(px(R_SM))
         .child(icon(r.icon, 12., glyph));
-    let detail =
-        if implied { tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone()) } else { r.detail.clone() };
+    let detail = if implied {
+        tr!("sketchPalette.rel.impliedDetail", detail = r.detail.clone())
+    } else if r.soft {
+        tr!("sketchPalette.rel.softDetail", detail = r.detail.clone())
+    } else {
+        r.detail.clone()
+    };
     let head = div()
         .flex()
         .items_baseline()
@@ -183,7 +188,9 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .child(head)
         .child(text(t, 10.5).truncate().text_color(t.text_mute).child(detail));
     let group: SharedString = format!("rel-row-{i}").into();
-    let (lit, v1, v2, v3) = (r.entities.clone(), viewport.clone(), viewport.clone(), viewport.clone());
+    let (lit, v1, v2, v3, v4) =
+        (r.entities.clone(), viewport.clone(), viewport.clone(), viewport.clone(), viewport.clone());
+    let keep = r.index.filter(|_| r.soft);
     let first = r.entities.first().cloned();
     let row = div()
         .id(ElementId::Name(format!("rel:{i}").into()))
@@ -197,6 +204,28 @@ fn relation(t: &Theme, i: usize, r: Row, viewport: &Entity<crate::viewport::View
         .cursor_pointer()
         .child(sym)
         .child(words)
+        .when_some(keep, |d, index| {
+            d.child(
+                div()
+                    .id(ElementId::Name(format!("rel-keep:{i}").into()))
+                    .size(px(18.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.)
+                    .group_hover(group.clone(), |s| s.opacity(1.))
+                    .child(icon("fix", 12., t.text_mute))
+                    .tooltip(|window, cx| {
+                        let tip = crate::i18n::t("sketchPalette.rel.keep");
+                        gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                    })
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        v4.update(cx, |v, cx| v.keep_sketch_constraint(index, cx));
+                    }),
+            )
+        })
         .when_some(r.index, |d, index| {
             d.child(
                 div()

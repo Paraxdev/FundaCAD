@@ -350,14 +350,14 @@ pub fn drag_snap(raw: DVec2, cands: &[Cand], px_per_mm: f64) -> Option<Snap> {
     keep.then_some(s)
 }
 
-/// The relation a new shape's point `p` keeps with what it snapped to, FundaCAD 1's pointRelation.
+/// The soft relation a new shape's point `p` keeps with what it snapped to, FundaCAD 1's pointRelation.
 pub fn point_relation(id: &str, p: i64, r: &Option<Ref>) -> Option<Value> {
     match r.as_ref()? {
         Ref::Point { entity, at } => {
-            Some(json!({"type": "coincident", "e1": id, "p1": p, "e2": entity, "p2": at, "snap": true}))
+            Some(json!({"type": "coincident", "e1": id, "p1": p, "e2": entity, "p2": at, "snap": true, "soft": true}))
         }
-        Ref::Mid { line } => Some(json!({"type": "midpoint", "e": id, "p": p, "line": line})),
-        Ref::Curve { entity } => Some(json!({"type": "pointOnCurve", "e": id, "p": p, "curve": entity})),
+        Ref::Mid { line } => Some(json!({"type": "midpoint", "e": id, "p": p, "line": line, "soft": true})),
+        Ref::Curve { entity } => Some(json!({"type": "pointOnCurve", "e": id, "p": p, "curve": entity, "soft": true})),
     }
 }
 

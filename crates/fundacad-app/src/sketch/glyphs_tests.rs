@@ -67,9 +67,9 @@ fn a_conflict_outranks_redundant_and_titles_follow() {
     let g = constraint_glyphs(&solved(), &cs, &HashSet::from([1]), &HashSet::from([0, 1]));
     assert_eq!(g[0].state, Some(State::Over));
     assert_eq!(g[1].state, Some(State::Conflict));
-    assert_eq!(title(None), "Click to delete this constraint");
-    assert_eq!(title(Some(State::Conflict)), "Conflicting constraint, click to delete");
-    assert_eq!(title(Some(State::Over)), "Redundant (over-defined) constraint, click to delete");
+    assert_eq!(title(None, false), "Click to delete this constraint");
+    assert_eq!(title(Some(State::Conflict), false), "Conflicting constraint, click to delete");
+    assert_eq!(title(Some(State::Over), false), "Redundant (over-defined) constraint, click to delete");
 }
 
 #[test]

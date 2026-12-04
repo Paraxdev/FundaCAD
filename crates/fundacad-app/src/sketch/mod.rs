@@ -456,11 +456,41 @@ impl Editor {
 
     /// Solves the sketch, keeping the solved positions when `keep`.
     pub fn resolve(&mut self, keep: bool) {
-        let (out, solved) = solve::solve(&self.entities, &self.constraints, &self.params, How::Plain, true);
+        let (out, mut solved) = solve::solve(&self.entities, &self.constraints, &self.params, How::Plain, true);
         if keep && solved.ok {
             self.entities = out;
         }
+        self.let_go(&mut solved);
         self.solved = solved;
+    }
+
+    /// Drops the soft relations a solve let go of and says so once.
+    fn let_go(&mut self, solved: &mut Solved) {
+        let gone = solve::drop_released(&mut self.constraints, solved);
+        if gone.is_empty() {
+            return;
+        }
+        let names: Vec<String> = gone
+            .iter()
+            .map(|c| relations::face(c.get("type").and_then(Value::as_str).unwrap_or_default()).1)
+            .filter(|k| !k.is_empty())
+            .map(t)
+            .collect();
+        self.notice = Some(tr!("sketch.soft.letGo", what = names.join(", ")));
+    }
+
+    /// Makes the soft relation at `i` a hard constraint that an edit no longer lets go of.
+    pub fn promote(&mut self, i: usize) -> Option<String> {
+        let c = self.constraints.get_mut(i).filter(|c| solve::is_soft(c))?;
+        c.as_object_mut()?.remove("soft");
+        let rows = relations::constraint_rows(
+            &self.entities,
+            &self.constraints[i..=i],
+            &Default::default(),
+            &Default::default(),
+        );
+        self.resolve(false);
+        Some(tr!("sketch.step.keep", step = rows[0].name.clone()))
     }
 
     /// The sketch's entities and constraints written into its feature.
@@ -811,7 +841,7 @@ impl Editor {
                     self.relate(&id, 1, &at);
                 }
                 if let Some(k) = axis {
-                    self.constraints.push(json!({"type": k, "line": id}));
+                    self.constraints.push(json!({"type": k, "line": id, "soft": true}));
                 }
                 let closes = at.r.is_some();
                 self.clicks = if closes {
@@ -1056,7 +1086,7 @@ impl Editor {
             _ => item[field] = json!(value),
         }
         let anchor = self.dims(0.0).into_iter().find(|d| d.key == key).map(|d| d.from);
-        let (out, solved) = solve::solve(&es, &cs, &self.params, How::Typed(anchor), true);
+        let (out, mut solved) = solve::solve(&es, &cs, &self.params, How::Typed(anchor), true);
         if !solved.ok || !solved.conflicts.is_empty() {
             return Err(t("sketch.problem.conflicts"));
         }
@@ -1071,6 +1101,7 @@ impl Editor {
         }
         self.entities = out;
         self.constraints = cs;
+        self.let_go(&mut solved);
         self.solved = solved;
         Ok(tr!(
             "sketch.step.set",
@@ -1213,9 +1244,11 @@ impl Editor {
     pub fn drag_to(&mut self, p: DVec2) {
         let Some(d) = &mut self.drag else { return };
         d.moved = true;
-        let (out, solved) = solve::solve(&d.entities, &self.constraints, &self.params, How::Drag(d.from, p), false);
+        let how = How::Drag(d.from, p, self.pick_tol);
+        let (out, mut solved) = solve::solve(&d.entities, &self.constraints, &self.params, how, false);
         if solved.ok {
             self.entities = out;
+            self.let_go(&mut solved);
             let freedom = self.solved.freedom.take();
             self.solved = Solved { freedom, ..solved };
         }
@@ -1311,6 +1344,8 @@ mod point_entry_tests;
 mod relations_tests;
 #[cfg(test)]
 mod snap_tests;
+#[cfg(test)]
+mod soft_tests;
 #[cfg(test)]
 #[path = "model_tests.rs"]
 mod tests;

@@ -257,7 +257,7 @@ impl Editor {
                 let id = self.add_entity("arc", e);
                 self.relate(&id, 0, &a);
                 self.relate(&id, 1, &at);
-                self.constraints.push(json!({"type": "tangent2", "a": id, "b": prev}));
+                self.constraints.push(json!({"type": "tangent2", "a": id, "b": prev, "soft": true}));
                 self.finish(&id)
             }
             _ if n == 0 => {
