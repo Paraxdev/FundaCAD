@@ -3961,6 +3961,14 @@
   "sketch.pattern.pickedCentre": "{n} choisis · cliquez pour en ajouter · cliquez le centre · Échap",
   "fillet.profile.chamfer": "Chanfrein",
   "fillet.profile.word.chamfer": "chanfrein",
+  "inspect.pin.button": "Épingler comme paramètre",
+  "inspect.pin.done": "Épinglé sous {name}, modifiez ou renommez le dans Paramètres",
+  "inspect.pin.driven": "{name} pilote déjà cette cote",
+  "inspect.pin.faces": "Choisissez deux faces pour épingler leur distance",
+  "inspect.pin.noAngle": "Aucun champ ne pilote cet angle, il ne peut pas encore être épinglé",
+  "inspect.pin.noDiameter": "Aucun champ ne pilote ce diamètre, seuls un cylindre ou un perçage s’épinglent",
+  "inspect.pin.noDistance": "Aucun champ seul n’écarte ces faces, cette distance ne peut pas être épinglée",
+  "inspect.pin.step": "Épingler {name}",
   "tool.fillet.continuity.chipTip": "{level}, cliquez pour choisir",
   "tool.fillet.continuity.flatTip": "Un chanfrein n’a pas de continuité, arrondissez le profil au-dessus de 0 pour en choisir une",
   "plugins.origin.core": "Intégré",
@@ -4023,5 +4031,6 @@
   "plugins.browse.source": "Adresse de la liste des plugins",
   "plugins.browse.sourceHint": "Une adresse web ou un fichier de cet ordinateur. Laissez vide pour la liste de FundaCAD.",
   "plugins.browse.downloadFailed": "{name} n'a pas été téléchargé : {detail}",
-  "plugins.browse.busy": "Répondez d'abord au plugin qui attend sur la page Plugins."
+  "plugins.browse.busy": "Répondez d'abord au plugin qui attend sur la page Plugins.",
+  "viewport.chip.pin": "Épingler"
 }

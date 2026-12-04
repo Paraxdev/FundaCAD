@@ -3961,6 +3961,14 @@
   "sketch.pattern.pickedCentre": "{n} picked · click more to add · click the centre · Esc",
   "fillet.profile.chamfer": "Chamfer",
   "fillet.profile.word.chamfer": "chamfer",
+  "inspect.pin.button": "Pin as parameter",
+  "inspect.pin.done": "Pinned as {name}, edit or rename it in Parameters",
+  "inspect.pin.driven": "{name} already drives this",
+  "inspect.pin.faces": "Pick two faces to pin the distance between them",
+  "inspect.pin.noAngle": "No field drives this angle, so it cannot be pinned yet",
+  "inspect.pin.noDiameter": "No field drives this diameter, only a cylinder or a hole pins",
+  "inspect.pin.noDistance": "No single field sets these faces apart, so this distance cannot be pinned",
+  "inspect.pin.step": "Pin {name}",
   "tool.fillet.continuity.chipTip": "{level}, click to pick",
   "tool.fillet.continuity.flatTip": "A chamfer has no continuity, round the profile above 0 to pick one",
   "plugins.origin.core": "Built in",
@@ -4023,5 +4031,6 @@
   "plugins.browse.source": "Plugin list address",
   "plugins.browse.sourceHint": "A web address or a file on this computer. Leave it empty for FundaCAD's own list.",
   "plugins.browse.downloadFailed": "{name} was not downloaded: {detail}",
-  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first."
+  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first.",
+  "viewport.chip.pin": "Pin"
 }

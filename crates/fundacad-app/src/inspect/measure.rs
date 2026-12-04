@@ -67,6 +67,38 @@ pub fn halfway(line: &[Vec3]) -> Option<Vec3> {
     line.first().copied()
 }
 
+/// The diameter of a face that is part of a round cylinder, found from its tessellation, whose points all lie on it.
+pub fn diameter(p: &Probe) -> Option<f32> {
+    let Probe::Face { tris, .. } = p else { return None };
+    let normals: Vec<Vec3> = tris.iter().filter_map(|[a, b, c]| (*b - *a).cross(*c - *a).try_normalize()).collect();
+    let n0 = *normals.first()?;
+    let n1 = normals.iter().copied().min_by(|x, y| x.dot(n0).abs().total_cmp(&y.dot(n0).abs()))?;
+    let axis = n0.cross(n1).try_normalize().filter(|_| n0.dot(n1).abs() < 0.995)?;
+    if normals.iter().any(|n| n.dot(axis).abs() > 0.01) {
+        return None;
+    }
+    let (u, v) = axis.any_orthonormal_pair();
+    let flat: Vec<glam::Vec2> = tris.iter().flatten().map(|p| glam::Vec2::new(p.dot(u), p.dot(v))).collect();
+    let a = flat[0];
+    let b = *flat.iter().max_by(|x, y| x.distance(a).total_cmp(&y.distance(a)))?;
+    let ab = (b - a).try_normalize()?;
+    let off = |p: &glam::Vec2| (*p - a).perp_dot(ab).abs();
+    let c = *flat.iter().max_by(|x, y| off(x).total_cmp(&off(y)))?;
+    let centre = circumcentre(a, b, c)?;
+    let r = centre.distance(a);
+    flat.iter().all(|p| (p.distance(centre) - r).abs() <= 1e-3 + r * 1e-4).then_some(2.0 * r)
+}
+
+fn circumcentre(a: glam::Vec2, b: glam::Vec2, c: glam::Vec2) -> Option<glam::Vec2> {
+    let (b, c) = (b - a, c - a);
+    let d = 2.0 * b.perp_dot(c);
+    if d.abs() < 1e-9 {
+        return None;
+    }
+    let (bb, cc) = (b.length_squared(), c.length_squared());
+    Some(a + glam::Vec2::new(c.y * bb - b.y * cc, b.x * cc - c.x * bb) / d)
+}
+
 pub fn edge_probe(line: Vec<Vec3>) -> Option<Probe> {
     if line.len() < 2 {
         return None;
@@ -220,7 +252,8 @@ pub fn rows(a: Option<&Probe>, b: Option<&Probe>) -> Vec<Row> {
             }
             Probe::Edge { length, .. } => row(&t("field.length"), mm(*length)),
         };
-        return vec![size, row(&t("tool.measure.at"), xyz(a.point()))];
+        let round = diameter(a).map(|d| row(&t("field.diameter"), mm(d)));
+        return [Some(size), round, Some(row(&t("tool.measure.at"), xyz(a.point())))].into_iter().flatten().collect();
     };
     let near = closest(a, b);
     let mut out = vec![
