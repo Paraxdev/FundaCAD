@@ -123,7 +123,7 @@ enum Modal {
     /// `stage` is what the rebuild after an import is doing and its percent, as FundaCAD 1's busyLine.
     Busy {
         label: String,
-        stage: Option<(String, u8)>,
+        stage: Option<(String, Option<u8>)>,
         client: Arc<Client>,
         cancelling: bool,
         stop: Stop,
@@ -182,12 +182,13 @@ impl Shell {
             }
             Modal::Busy { label, stage, cancelling, .. } => {
                 let body = match stage {
-                    Some((what, pct)) if !*cancelling => div()
+                    Some((what, Some(pct))) if !*cancelling => div()
                         .flex()
                         .flex_col()
                         .gap_2()
                         .child(note(t, format!("{what} {pct}%")))
                         .child(busy_bar(t, *pct)),
+                    Some((what, None)) if !*cancelling => note(t, what.clone()),
                     _ => note(t, tr!(if *cancelling { "files.busy.cancelling" } else { "files.busy.working" })),
                 };
                 (label.clone().into(), body.into_any_element(), vec![cancel("busy-cancel", cx)])
@@ -230,7 +231,7 @@ impl Shell {
         (token, stop)
     }
 
-    fn busy_stage(&mut self, token: u64, now: Option<(String, u8)>, cx: &mut Context<Self>) {
+    fn busy_stage(&mut self, token: u64, now: Option<(String, Option<u8>)>, cx: &mut Context<Self>) {
         if let Some(Modal::Busy { token: open, stage, .. }) = &mut self.transfer.modal {
             if *open == token && *stage != now {
                 *stage = now;

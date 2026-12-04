@@ -15,7 +15,10 @@ use fundacad_client::{Client, Refused};
 use gpui::*;
 use serde_json::{Map, Value};
 
-use super::logic::{append_features, insert_error_text, link_path, refreshable, stale_count, stale_summary};
+use super::logic::{
+    append_features, import_cancel, import_stage, insert_error_text, link_path, refreshable, stale_count,
+    stale_summary, ImportCancel,
+};
 use super::{picker, prefs, Shell, Stop};
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
@@ -98,7 +101,8 @@ impl Shell {
         };
         let (token, stop) = self.set_busy(label, link.client.clone(), window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let (mut added, mut failed, mut revision) = (0, Vec::new(), None);
+            let (mut added, mut failed, mut revision, mut changes_after) = (0, Vec::new(), None, 0);
+            let names: Vec<String> = paths.iter().map(|p| base_name(p).to_owned()).collect();
             for path in paths {
                 if stop.is_set() {
                     break;
@@ -106,7 +110,23 @@ impl Shell {
                 let format = import_format(&path);
                 let fields = import_fields(&path, format, unit);
                 let client = link.client.clone();
-                let answer = cx.background_spawn(async move { client.request("import", fields) }).await;
+                let (tx, rx) = std::sync::mpsc::channel();
+                let _ = this.update(cx, |s, cx| s.viewport.update(cx, |v, _| v.forget_stage()));
+                cx.background_spawn(async move { tx.send(client.request("import", fields)) }).detach();
+                // The request's `importing` frames reach the viewport's event queue, the dialog polls the latest.
+                let answer = loop {
+                    if let Ok(a) = rx.try_recv() {
+                        break a;
+                    }
+                    let shown = this.update(cx, |s, cx| {
+                        let stage = s.viewport.read(cx).build_seen().stage.clone();
+                        s.busy_stage(token, stage.and_then(|(label, pct)| import_stage(&label, pct)), cx);
+                    });
+                    if shown.is_err() {
+                        return;
+                    }
+                    cx.background_executor().timer(BUILD_POLL).await;
+                };
                 let reply = match answer {
                     Ok(_) if stop.is_set() => break,
                     Ok(reply) => reply,
@@ -119,6 +139,7 @@ impl Shell {
                 match this.update(cx, |s, cx| s.add_imported(&reply, format, &path, cx)) {
                     Ok(Ok(r)) => {
                         added += 1;
+                        changes_after = this.update(cx, |s, cx| s.viewport.read(cx).changes()).unwrap_or(0);
                         revision = r.or(revision);
                     }
                     Ok(Err(e)) => failed.push(tr!("import.failed", name = base_name(&path), error = e)),
@@ -135,7 +156,10 @@ impl Shell {
                     let v = s.viewport.read(cx);
                     let state = wait.state(v.build_seen());
                     let stage = match &state {
-                        Waited::Building(report) => Some(build_progress(report, &v.step_names())),
+                        Waited::Building(report) => {
+                            let (what, pct) = build_progress(report, &v.step_names());
+                            Some((what, Some(pct)))
+                        }
                         _ => None,
                     };
                     s.busy_stage(token, stage, cx);
@@ -151,8 +175,21 @@ impl Shell {
                     Err(_) => return,
                 }
             }
+            let cancelled_build = wait.is_some() && stop.is_set();
             let _ = this.update_in(cx, |s, w, cx| {
                 s.end_busy(token, w, cx);
+                if cancelled_build {
+                    link.client.cancel_build();
+                    let toast = match import_cancel(added, changes_after, s.viewport.read(cx).changes()) {
+                        ImportCancel::Undo(n) => {
+                            s.viewport.update(cx, |v, cx| (0..n).for_each(|_| v.undo(cx)));
+                            tr!("import.cancelled", name = names.join(", "))
+                        }
+                        ImportCancel::RebuildOnly => tr!("import.rebuildCancelled"),
+                    };
+                    overlay::toast(cx, Toast::info(toast));
+                    return;
+                }
                 if added > 0 {
                     overlay::toast(cx, Toast::info(tr!("import.doneFiles", n = added)));
                 }

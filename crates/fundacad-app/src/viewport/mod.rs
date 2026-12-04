@@ -507,6 +507,10 @@ impl Viewport {
         self.tool.is_some() || self.sketching()
     }
 
+    pub fn forget_stage(&mut self) {
+        self.build_seen.stage = None;
+    }
+
     pub fn build_seen(&self) -> &build_wait::BuildSeen {
         &self.build_seen
     }
@@ -751,6 +755,9 @@ impl Viewport {
                     let report = build_wait::BuildReport { phase, feature, meshed, mesh_total };
                     self.build_seen.report = Some((revision, report));
                 }
+                Event::Stage { label, pct } => self.build_seen.stage = Some((label, pct)),
+                Event::Partial { .. } => {}
+                Event::Stopped { revision } => log::info!("rebuild r{revision} stopped"),
             }
         }
         if let Some(mesh) = latest {

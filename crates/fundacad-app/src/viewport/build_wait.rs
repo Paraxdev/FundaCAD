@@ -23,6 +23,8 @@ pub struct BuildSeen {
     pub built: Option<u64>,
     pub failed: Option<(u64, String)>,
     pub report: Option<(u64, BuildReport)>,
+    /// The latest `importing` frame of a one-shot request, its label and percent.
+    pub stage: Option<(String, i64)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
