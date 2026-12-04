@@ -21,7 +21,7 @@ mod wit {
     wasmtime::component::bindgen!({ world: "app", path: "wit" });
 }
 
-pub use wit::fundacad::app::types::{Event, Failure, UiEvent};
+pub use wit::fundacad::app::types::{Event, Failure, Reply, UiEvent};
 use wit::App as World;
 
 pub const EVENT_BUDGET: Duration = Duration::from_millis(50);
@@ -42,6 +42,11 @@ pub const MAX_TIMERS: usize = 16;
 pub const MAX_OUT: usize = 64;
 pub const MAX_TEXT: usize = 4096;
 pub const MIN_TIMER_MS: u32 = 16;
+pub const MAX_SHAPE_PARAMS: usize = 64 << 10;
+const MAX_PLACEMENT: usize = 1024;
+const MAX_LABEL: usize = 256;
+/// Shapes one call may ask for, each a round trip to the engine.
+pub const MAX_INSERTS: usize = 8;
 
 /// What the plugin may read of the open document. The app's side answers from the document as it stands.
 pub trait Broker: Send {
@@ -79,6 +84,17 @@ pub struct Outbox {
     pub timers: Vec<(u64, u32)>,
     /// The last panel.open or panel.close of the call that counts: the surface, and whether it opens.
     pub panel: Option<(String, bool)>,
+    pub inserts: Vec<Insert>,
+}
+
+/// A shape.insert the app runs once the call returns.
+#[derive(Debug, PartialEq)]
+pub struct Insert {
+    pub request: u64,
+    pub generator: String,
+    pub params: serde_json::Value,
+    pub placement: Option<serde_json::Value>,
+    pub label: String,
 }
 
 /// A panel's surface name: plain, short, and not the settings section.
@@ -97,6 +113,8 @@ pub struct Setup {
     /// `<config>/plugin-data/<Id>/settings.json`, None keeps settings in memory.
     pub settings: Option<PathBuf>,
     pub broker: Box<dyn Broker>,
+    /// The manifest's shapeGenerators, the only ones shape.insert runs.
+    pub generators: BTreeSet<String>,
 }
 
 /// StoreLimits caps each memory, this also caps the sum of all of them.
@@ -145,6 +163,7 @@ pub struct State {
     saved_at: Option<Instant>,
     commands: BTreeSet<String>,
     next_timer: u64,
+    next_request: u64,
     out: Outbox,
 }
 
@@ -374,6 +393,50 @@ impl wit::fundacad::app::host::Host for State {
         }
     }
 
+    fn shape_insert(
+        &mut self,
+        generator: String,
+        params: String,
+        placement: Option<String>,
+        label: String,
+    ) -> Result<u64, Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
+        }
+        let failed = |m: String| Err(Failure::Failed(m));
+        if !self.setup.generators.contains(&generator) {
+            return failed(format!("`{}` is not one of the plugin's shapeGenerators", clip(generator)));
+        }
+        if params.len() > MAX_SHAPE_PARAMS {
+            return failed(format!("params are longer than {} KB", MAX_SHAPE_PARAMS >> 10));
+        }
+        let params: serde_json::Value =
+            serde_json::from_str(&params).map_err(|e| Failure::Failed(format!("params: {e}")))?;
+        if !params.is_object() {
+            return failed("params are not a JSON object".into());
+        }
+        let placement = match placement {
+            None => None,
+            Some(p) => {
+                let v = (p.len() <= MAX_PLACEMENT).then(|| serde_json::from_str(&p).ok()).flatten();
+                match v.filter(|v| crate::viewport::placing::Placement::from_json(v).is_some()) {
+                    Some(v) => Some(v),
+                    None => return failed("the placement is not {\"origin\": [x, y, z], \"zAxis\": [x, y, z]}".into()),
+                }
+            }
+        };
+        if label.len() > MAX_LABEL {
+            return failed(format!("the label is longer than {MAX_LABEL} bytes"));
+        }
+        if self.out.inserts.len() >= MAX_INSERTS {
+            return failed(format!("a call inserts at most {MAX_INSERTS} shapes"));
+        }
+        self.next_request += 1;
+        let request = self.next_request;
+        self.out.inserts.push(Insert { request, generator, params, placement, label });
+        Ok(request)
+    }
+
     fn timer_every(&mut self, ms: u32) -> u64 {
         if self.next_timer >= MAX_TIMERS as u64 {
             return 0;
@@ -498,6 +561,7 @@ impl Logic {
             saved_at: None,
             commands: BTreeSet::new(),
             next_timer: 0,
+            next_request: 0,
             out: Outbox::default(),
         };
         let mut store = Store::new(engine(), state);

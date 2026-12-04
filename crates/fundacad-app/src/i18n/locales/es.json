@@ -4070,5 +4070,7 @@
   "sketch.pattern.sweepTitle": "Barrido",
   "sketch.pattern.arrows": "Arrastre las flechas o las fichas · clic para confirmar · Esc",
   "sketch.pattern.copies": "Copias",
-  "sketch.pattern.flipSweep": "Invertir el barrido"
+  "sketch.pattern.flipSweep": "Invertir el barrido",
+  "plugins.shape.step": "Insertar {name}",
+  "plugins.shape.failed": "No se pudo crear {name}: {why}"
 }

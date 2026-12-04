@@ -4070,5 +4070,7 @@
   "sketch.pattern.sweepTitle": "Sweep",
   "sketch.pattern.arrows": "Drag the arrows or the chips · click to commit · Esc",
   "sketch.pattern.copies": "Copies",
-  "sketch.pattern.flipSweep": "Reverse the sweep"
+  "sketch.pattern.flipSweep": "Reverse the sweep",
+  "plugins.shape.step": "Insert {name}",
+  "plugins.shape.failed": "{name} could not be made: {why}"
 }

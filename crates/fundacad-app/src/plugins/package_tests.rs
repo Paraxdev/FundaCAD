@@ -384,6 +384,7 @@ fn texture_installs_as_a_package_and_its_command_starts_the_texture_tool() {
         assets: None,
         settings: None,
         broker: Box::new(super::super::logic::NoDocument),
+        generators: Default::default(),
     };
     let mut logic = Logic::load(&std::fs::read(to.join("logic.wasm")).unwrap(), setup).unwrap();
     logic.activate("en").unwrap();

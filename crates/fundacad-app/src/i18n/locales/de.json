@@ -4070,5 +4070,7 @@
   "sketch.pattern.sweepTitle": "Winkel",
   "sketch.pattern.arrows": "Pfeile oder Chips ziehen · klicken zum Übernehmen · Esc",
   "sketch.pattern.copies": "Kopien",
-  "sketch.pattern.flipSweep": "Winkel umkehren"
+  "sketch.pattern.flipSweep": "Winkel umkehren",
+  "plugins.shape.step": "{name} einfügen",
+  "plugins.shape.failed": "{name} konnte nicht erzeugt werden: {why}"
 }

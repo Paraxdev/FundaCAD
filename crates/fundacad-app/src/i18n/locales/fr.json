@@ -4070,5 +4070,7 @@
   "sketch.pattern.sweepTitle": "Balayage",
   "sketch.pattern.arrows": "Faites glisser les flèches ou les pastilles · cliquez pour valider · Esc",
   "sketch.pattern.copies": "Copies",
-  "sketch.pattern.flipSweep": "Inverser le balayage"
+  "sketch.pattern.flipSweep": "Inverser le balayage",
+  "plugins.shape.step": "Insérer {name}",
+  "plugins.shape.failed": "Impossible de créer {name} : {why}"
 }

@@ -4070,5 +4070,7 @@
   "sketch.pattern.sweepTitle": "角度",
   "sketch.pattern.arrows": "拖动箭头或标签 · 单击确认 · Esc",
   "sketch.pattern.copies": "副本",
-  "sketch.pattern.flipSweep": "反转角度"
+  "sketch.pattern.flipSweep": "反转角度",
+  "plugins.shape.step": "插入 {name}",
+  "plugins.shape.failed": "无法创建 {name}：{why}"
 }

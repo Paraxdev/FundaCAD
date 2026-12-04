@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use std::sync::{Arc, Mutex};
 
-use super::logic::{Broker, Event, Logic, Outbox, Setup, UiEvent};
+use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Setup, UiEvent};
 use super::ui_tree::{self, draw, Strings};
 use super::{manifest, Found};
 use crate::commands::Group;
@@ -196,6 +196,7 @@ fn start_one(f: &Found) -> Result<Running, String> {
         assets: Some(dir.join("assets")).filter(|d| d.is_dir()),
         settings: crate::settings::config_dir().map(|c| c.join("plugin-data").join(&id).join("settings.json")),
         broker: Box::new(OpenDocument(doc.clone())),
+        generators: f.manifest.shape_generators.iter().cloned().collect(),
     };
     let mut logic = Logic::load(&bytes, setup)?;
     let lang = crate::i18n::language();
@@ -304,6 +305,9 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
         })
         .detach();
     }
+    for ins in out.inserts {
+        insert_shape(r, ins, cx);
+    }
     for surface in &out.invalidated {
         r.trees.borrow_mut().remove(surface);
     }
@@ -331,6 +335,106 @@ pub fn next_panel(
 
 fn id_name(id: &str) -> String {
     id.rsplit('.').next().unwrap_or(id).to_owned()
+}
+
+/// The import feature a generator's `reply` makes, put at the end of `doc`; its id.
+pub fn insert_generated(
+    doc: &mut Map<String, Value>,
+    plugin: &str,
+    name: &str,
+    ins: &Insert,
+    reply: &Map<String, Value>,
+) -> Result<String, String> {
+    let geom = reply.get("geom").filter(|g| !g.is_null()).ok_or("the generator made no geometry")?;
+    let id = crate::tools::next_id(doc);
+    let mut by = Map::new();
+    by.insert("plugin".into(), Value::from(plugin));
+    by.insert("generator".into(), Value::from(ins.generator.as_str()));
+    by.insert("spec".into(), ins.params.clone());
+    if let Some(p) = &ins.placement {
+        by.insert("placement".into(), p.clone());
+    }
+    let f = serde_json::json!({
+        "id": id,
+        "type": "import",
+        "format": "brep",
+        "name": name,
+        "geom": geom,
+        "solid": reply.get("solid").cloned().unwrap_or(Value::Bool(true)),
+        "generatedBy": by,
+    });
+    crate::tools::insert(doc, f)?;
+    Ok(id)
+}
+
+/// The generateShape request of a shape.insert, stored in the engine so the feature carries a handle.
+pub fn generate_request(ins: &Insert) -> Map<String, Value> {
+    let mut fields = Map::new();
+    fields.insert("generator".into(), Value::from(ins.generator.as_str()));
+    fields.insert("params".into(), ins.params.clone());
+    fields.insert("output".into(), Value::from("store"));
+    if let Some(p) = &ins.placement {
+        fields.insert("placement".into(), p.clone());
+    }
+    fields
+}
+
+/// Runs the generator in the engine, inserts its solid as one undo step, then tells the plugin how it went.
+fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
+    let weak = Rc::downgrade(r);
+    let reply = move |request: u64, result: Result<String, String>, cx: &mut App| {
+        let Some(r) = live(&weak) else { return };
+        let (ok, body) = match result {
+            Ok(id) => (true, id),
+            Err(why) => (false, why),
+        };
+        send(&r, Event::Reply(Reply { request, ok, body }), cx);
+    };
+    let name = if ins.label.is_empty() { ins.generator.clone() } else { r.strings.t(&ins.label).to_owned() };
+    let link = viewport(cx).and_then(|v| Some((v.read(cx).session_link(None)?, v)));
+    let Some((link, v)) = link else {
+        return reply(ins.request, Err(NO_DOCUMENT.into()), cx);
+    };
+    let fields = generate_request(&ins);
+    let plugin = r.id.clone();
+    cx.spawn(async move |cx| {
+        let client = link.client.clone();
+        let answer = cx.background_spawn(async move { client.request("generateShape", fields) }).await;
+        let _ = cx.update(|cx| {
+            let request = ins.request;
+            let made = match answer {
+                Ok(m) => m,
+                Err(e) => {
+                    let why = crate::i18n::tr!("plugins.shape.failed", name = &name, why = &e.message);
+                    if !e.cancelled {
+                        crate::overlay::toast(cx, crate::overlay::Toast::error(why));
+                    }
+                    return reply(request, Err(e.message), cx);
+                }
+            };
+            let label = crate::i18n::tr!("plugins.shape.step", name = &name);
+            let made_id = Arc::new(Mutex::new(String::new()));
+            let (got, n) = (made_id.clone(), name.clone());
+            let edit = move |d: &mut Map<String, Value>| {
+                let id = insert_generated(d, &plugin, &n, &ins, &made)?;
+                *got.lock().unwrap_or_else(|e| e.into_inner()) = id;
+                Ok(())
+            };
+            let edited = v.update(cx, |v, cx| v.edit_step(None, Some(label), edit, cx));
+            match edited {
+                Ok(_) => {
+                    let id = made_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    reply(request, Ok(id), cx)
+                }
+                Err(why) => {
+                    let note = crate::i18n::tr!("plugins.shape.failed", name = &name, why = &why);
+                    crate::overlay::toast(cx, crate::overlay::Toast::error(note));
+                    reply(request, Err(why), cx)
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 /// The panel on screen: the plugin's id and the surface its tree is rendered for.

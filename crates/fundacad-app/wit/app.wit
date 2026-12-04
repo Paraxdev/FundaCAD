@@ -56,6 +56,11 @@ interface host {
     selection-get: func() -> result<string, failure>;
     // document.write
     param-set: func(name: string, value: string) -> result<_, failure>;
+    // Runs `generator`, one of the manifest's shapeGenerators, on the JSON object `params` at `placement`
+    // ({"origin": [x, y, z], "zAxis": [x, y, z]}, the origin along +Z without one), and inserts the solid as one
+    // import feature, one undo step named by the `label` key. The new feature's id, or why there is none, arrives
+    // as a reply event carrying the returned request id.
+    shape-insert: func(generator: string, params: string, placement: option<string>, label: string) -> result<u64, failure>;
     timer-every: func(ms: u32) -> u64;
 }
 
