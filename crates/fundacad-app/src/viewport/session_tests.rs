@@ -53,3 +53,53 @@ fn a_viewport_click_settles_only_a_move_the_selection_gizmo_started() {
     run.ambient = true;
     assert!(click_settles(Some(&run)));
 }
+
+fn opened(features: serde_json::Value) -> crate::tools::Doc {
+    match json!({ "features": features }) {
+        serde_json::Value::Object(m) => m,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn only_an_added_move_that_moves_nothing_opens_without_a_build() {
+    use super::opens_still;
+    let base = json!({"id": "f1", "type": "box", "size": 12.5});
+    let still = json!({"id": "m3", "type": "move", "bodies": ["b2", "b9"], "dx": 0.0, "dy": 0.0, "rz": 0.0});
+    let before = opened(json!([base]));
+    let with = |f: serde_json::Value| opened(json!([base, f]));
+    let mut seen = Vec::new();
+    for (name, after) in [
+        ("still", with(still.clone())),
+        ("no fields", with(json!({"id": "m3", "type": "move", "bodies": ["b2"]}))),
+        ("tiny", with(json!({"id": "m3", "type": "move", "bodies": ["b2"], "dx": 1e-10, "ry": -1e-10}))),
+        ("moved", with(json!({"id": "m3", "type": "move", "bodies": ["b2", "b9"], "dx": 0.0, "dy": -2.5}))),
+        ("turned", with(json!({"id": "m3", "type": "move", "bodies": ["b2"], "rx": 15.0}))),
+        ("scaled", with(json!({"id": "m3", "type": "move", "bodies": ["b2"], "scale": 1.75}))),
+        ("unit scale", with(json!({"id": "m3", "type": "move", "bodies": ["b2"], "scale": 1.0}))),
+        ("no bodies", with(json!({"id": "m3", "type": "move", "bodies": []}))),
+        ("duplicate", with(json!({"id": "m3", "type": "duplicate", "bodies": ["b2"]}))),
+        ("with another", opened(json!([base, {"id": "p1", "type": "datumPlane"}, still]))),
+    ] {
+        seen.push((name, opens_still(&before, &after, "m3")));
+    }
+    seen.push(("already there", opens_still(&with(still.clone()), &with(still.clone()), "m3")));
+    seen.push(("other id", opens_still(&before, &with(still), "m4")));
+    assert_eq!(
+        seen,
+        vec![
+            ("still", true),
+            ("no fields", true),
+            ("tiny", true),
+            ("moved", false),
+            ("turned", false),
+            ("scaled", false),
+            ("unit scale", true),
+            ("no bodies", false),
+            ("duplicate", false),
+            ("with another", false),
+            ("already there", false),
+            ("other id", false),
+        ]
+    );
+}

@@ -5,7 +5,9 @@
 #[path = "fit_tests.rs"]
 mod tests;
 
-use std::sync::Arc;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use serde_json::{json, Value};
 
@@ -100,14 +102,45 @@ pub fn sources_extent(f: &Value, shown: &[Arc<Body>]) -> Option<([f32; 3], [f32;
     if !owners.is_empty() {
         return extent(&shown.iter().map(|b| &**b).collect::<Vec<_>>(), Some(&owners));
     }
-    let reached: Vec<&Body> = match named.is_empty() {
-        true => shown.last().map(|b| &**b).into_iter().collect(),
+    let reached: Vec<&Arc<Body>> = match named.is_empty() {
+        true => shown.last().into_iter().collect(),
         false => {
             let named: std::collections::HashSet<&str> = named.iter().map(String::as_str).collect();
-            shown.iter().filter(|b| named.contains(b.id.as_str())).map(|b| &**b).collect()
+            shown.iter().filter(|b| named.contains(b.id.as_str())).collect()
         }
     };
-    extent(&reached, None)
+    reached
+        .into_iter()
+        .filter_map(|b| body_box(b))
+        .reduce(|(lo, hi), (l, h)| (std::array::from_fn(|k| lo[k].min(l[k])), std::array::from_fn(|k| hi[k].max(h[k]))))
+}
+
+type Bounds = ([f32; 3], [f32; 3]);
+
+thread_local! {
+    /// Keyed by the body's address, kept unique by the Weak each entry holds.
+    static BOXES: RefCell<HashMap<usize, (Weak<Body>, Option<Bounds>)>> = RefCell::default();
+    static PRUNE_AT: Cell<usize> = const { Cell::new(4096) };
+}
+
+/// A body's box, walked once per body: a running Move asks every frame for the box of every body it moves, and a
+/// triangle walk over 1097 bodies of 7 M triangles took 45 ms.
+fn body_box(b: &Arc<Body>) -> Option<Bounds> {
+    let key = Arc::as_ptr(b) as usize;
+    BOXES.with_borrow_mut(|boxes| {
+        if let Some((_, got)) = boxes.get(&key) {
+            return *got;
+        }
+        if boxes.len() >= PRUNE_AT.get() {
+            boxes.retain(|_, (w, _)| w.strong_count() > 0);
+            PRUNE_AT.set((boxes.len() * 2).max(4096));
+        }
+        #[cfg(test)]
+        tests::WALKS.set(tests::WALKS.get() + 1);
+        let got = extent(&[&**b], None);
+        boxes.insert(key, (Arc::downgrade(b), got));
+        got
+    })
 }
 
 fn owner(shown: &[Arc<Body>], body: &str, face: u32) -> Option<String> {

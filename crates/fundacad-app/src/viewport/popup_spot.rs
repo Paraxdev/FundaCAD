@@ -199,16 +199,11 @@ impl Viewport {
         !through
     }
 
-    /// The window point the running tool's popup puts its top left at, None when the tool has no model point yet.
-    pub fn popup_spot(&self) -> Option<Point<Pixels>> {
+    /// The window point the running tool's popup puts its top left at, and the model point's window x, how far right
+    /// of it the popup starts and the view's left, for the shell to flip it left when the view controls are in the way.
+    pub fn popup_place(&self) -> Option<(Point<Pixels>, (f32, f32, f32))> {
         let (s, [dx, dy]) = self.popup_anchor()?;
-        Some(point(s.x + px(dx), s.y + px(dy)))
-    }
-
-    /// The model point's window x and how far right of it the popup starts, for the shell to flip it left of the
-    /// point when the view controls are in the way.
-    pub fn popup_beside(&self) -> Option<(f32, f32, f32)> {
-        self.popup_anchor().map(|(s, [dx, _])| (s.x.as_f32(), dx, self.bounds.origin.x.as_f32()))
+        Some((point(s.x + px(dx), s.y + px(dy)), (s.x.as_f32(), dx, self.bounds.origin.x.as_f32())))
     }
 
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {

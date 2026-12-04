@@ -53,10 +53,22 @@ impl Session {
         &mut self,
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
     ) -> Result<Option<u64>, String> {
+        self.edit_as(f, false)
+    }
+
+    /// `edit`, held back from the engine until the next edit when `held`, see `Client::edit_held`.
+    pub fn edit_as(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        held: bool,
+    ) -> Result<Option<u64>, String> {
         let f = Arc::new(f);
         let before = self.doc.clone();
         f(&mut self.doc)?;
-        let edited = self.client.edit(move |d| f(d));
+        let edited = match held {
+            true => self.client.edit_held(move |d| f(d)),
+            false => self.client.edit(move |d| f(d)),
+        };
         if edited.is_err() {
             self.doc = before;
         }

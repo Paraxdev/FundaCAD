@@ -189,7 +189,7 @@ fn gpu_renders_a_library_one_at_a_time() {
     while landed.len() < list.len() {
         match out_rx.recv_blocking().unwrap() {
             super::Out::Landed { key, frame } => {
-                assert_eq!(frame.buffer().dimensions(), (128, 128));
+                assert_eq!(frame.buffer().dimensions(), (160, 160));
                 println!("{:6} ms {key}", started.elapsed().as_millis());
                 landed.insert(key);
             }

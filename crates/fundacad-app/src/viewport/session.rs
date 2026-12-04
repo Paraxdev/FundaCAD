@@ -44,6 +44,19 @@ pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -
     ok && !(ambient && still && !companion)
 }
 
+/// Whether a tool opening `after` from `before` only added a Move that moves and scales nothing, which builds the
+/// same bodies, so the engine first builds it with the edit that moves them.
+pub(super) fn opens_still(before: &tools::Doc, after: &tools::Doc, feature: &str) -> bool {
+    let count = |d: &tools::Doc| d.get("features").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
+    let Some(f) = tools::feature(after, feature) else { return false };
+    let unscaled = f.get("scale").and_then(serde_json::Value::as_f64).is_none_or(|s| (s - 1.0).abs() <= 1e-9);
+    count(after) == count(before) + 1
+        && tools::feature(before, feature).is_none()
+        && super::move_preview::previews(f)
+        && super::gizmo::still_move(f)
+        && unscaled
+}
+
 pub(super) fn click_settles(run: Option<&ToolRun>) -> bool {
     run.is_some_and(|r| r.ambient)
 }
@@ -109,7 +122,9 @@ impl Viewport {
         self.blend_before_step(cx);
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
-        session.edit(f)?;
+        let mut opened = before.clone();
+        f(&mut opened)?;
+        session.edit_as(f, opens_still(&before, &opened, &feature))?;
         self.changes += 1;
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
