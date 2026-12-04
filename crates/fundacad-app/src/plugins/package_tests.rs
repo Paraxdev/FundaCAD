@@ -318,3 +318,79 @@ fn the_record_keeps_file_digests_and_a_changed_logic_is_refused() {
         assert!(!logic_path_ok(bad), "{bad}");
     }
 }
+
+/// Builds plugins/FundaCAD.Texture/logic-rs for wasm32-wasip2 once per test run.
+fn texture_logic() -> &'static [u8] {
+    static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    WASM.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Texture/logic-rs");
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dir.join("target"))
+            .join("texture-logic");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .args(["build", "--locked", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+            .arg(dir.join("Cargo.toml"))
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "the texture logic builds (needs rustup target add wasm32-wasip2)");
+        std::fs::read(target.join("wasm32-wasip2").join("release").join("texture_logic.wasm")).unwrap()
+    })
+}
+
+/// plugins/FundaCAD.Texture packed as an .fplugin, its built logic.wasm in and a stand in for geometry.wasm.
+fn texture_package(dir: &Path) -> PathBuf {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Texture");
+    let read = |p: &str| std::fs::read(src.join(p)).unwrap();
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("manifest.json".into(), read("manifest.json")),
+        ("logic.wasm".into(), texture_logic().to_vec()),
+        ("geometry.wasm".into(), WASM.to_vec()),
+        ("ui/texture.json".into(), read("ui/texture.json")),
+    ];
+    for l in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+        files.push((format!("locales/{l}.json"), read(&format!("locales/{l}.json"))));
+    }
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    write(dir, "FundaCAD.Texture-2.1.0.fplugin", &zip_of(&refs))
+}
+
+#[test]
+fn texture_installs_as_a_package_and_its_command_starts_the_texture_tool() {
+    use super::super::logic::{Event, Logic, Setup};
+    let dir = temp("texture");
+    let root = dir.join("plugins");
+    std::fs::create_dir_all(&root).unwrap();
+    let c = inspect(&texture_package(&dir), &root, &[]).unwrap();
+    assert_eq!(c.manifest.logic.as_deref(), Some("logic.wasm"));
+    let to = install(&c).unwrap();
+    let found = super::super::discover(&[super::super::Root { dir: root.clone(), records: true }], &[]);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].runs() && !found[0].native);
+    files_unchanged(&to, &found[0].manifest).unwrap();
+
+    assert_eq!(found[0].manifest.feature_types, ["texture"]);
+    let tree = super::super::ui_tree::parse(&std::fs::read_to_string(to.join("ui/texture.json")).unwrap()).unwrap();
+    let strings = super::super::ui_tree::Strings::read(&to, "en");
+    let form = super::super::forms::build("texture", tree, strings).unwrap();
+    assert_eq!(form.ty, "texture");
+    assert!(form.nums.iter().any(|n| n.0 == "depth"));
+
+    let setup = Setup {
+        id: found[0].manifest.id.clone(),
+        grants: found[0].manifest.grants.iter().cloned().collect(),
+        assets: None,
+        settings: None,
+        broker: Box::new(super::super::logic::NoDocument),
+    };
+    let mut logic = Logic::load(&std::fs::read(to.join("logic.wasm")).unwrap(), setup).unwrap();
+    logic.activate("en").unwrap();
+    assert_eq!(logic.take_outbox().commands, [("texture".to_owned(), "tool.texture".to_owned())]);
+    logic.on_event(&Event::Command("texture".into())).unwrap();
+    assert_eq!(logic.take_outbox().tools, ["texture"]);
+    logic.on_event(&Event::Command("other".into())).unwrap();
+    assert!(logic.take_outbox().tools.is_empty(), "another command starts nothing");
+    uninstall(&to).unwrap();
+}

@@ -1,0 +1,21 @@
+[package]
+name = "texture-logic"
+description = "Surface Texture's logic.wasm: registers the Texture command, which starts the texture tool"
+version = "2.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Its own workspace: built for wasm32-wasip2, never with the app.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.46"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"
