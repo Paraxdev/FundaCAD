@@ -79,17 +79,17 @@ fn the_filter_cycles_round_its_four_kinds() {
 
 /// Two blocks seen straight down the -Z axis, one pixel per millimetre, the first from 0 to 10 and the second from 20
 /// to 30 along X.
-fn two_blocks() -> (Vec<SceneBody>, Vec<Vec<Vec<Vec3>>>) {
+fn two_blocks() -> (Vec<SceneBody>, Vec<crate::viewport::edges::Lines>) {
     let a = SceneBody::new(Arc::new(block(Vec3::ZERO, Vec3::new(10.0, 10.0, 5.0), "ex1")));
     let b = SceneBody::new(Arc::new(block(Vec3::new(20.0, 0.0, 0.0), Vec3::new(30.0, 10.0, 5.0), "ex2")));
     let lines = vec![
-        vec![vec![Vec3::new(0.0, 0.0, 5.0), Vec3::new(10.0, 0.0, 5.0)]],
-        vec![vec![Vec3::new(20.0, 0.0, 5.0), Vec3::new(30.0, 0.0, 5.0)]],
+        Arc::new(vec![vec![Vec3::new(0.0, 0.0, 5.0), Vec3::new(10.0, 0.0, 5.0)]]),
+        Arc::new(vec![vec![Vec3::new(20.0, 0.0, 5.0), Vec3::new(30.0, 0.0, 5.0)]]),
     ];
     (vec![a, b], lines)
 }
 
-fn top_down(bodies: &[SceneBody], lines: &[Vec<Vec<Vec3>>]) -> Shot {
+fn top_down(bodies: &[SceneBody], lines: &[crate::viewport::edges::Lines]) -> Shot {
     shoot(bodies, lines, |p| Some(v(p.x, -p.y)), |_, n| n.dot(-Vec3::Z) < 0.0, |_| true, false)
 }
 

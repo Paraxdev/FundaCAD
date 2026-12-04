@@ -201,3 +201,36 @@ fn samples_spread_over_the_whole_range() {
         Some((5.0, 8.0))
     );
 }
+
+#[test]
+fn edges_found_group_by_group_match_the_whole_scan() {
+    let project = perspective();
+    let lines: Vec<Vec<Vec3>> = (0..100)
+        .map(|i| {
+            let a = Vec3::new((i % 10) as f32 * 1.3 - 6.0, (i / 10) as f32 * 1.1 - 5.0, (i % 7) as f32 * 0.4);
+            vec![a, a + Vec3::new(0.9, 0.3, 0.5), a + Vec3::new(1.2, 1.0, 0.2)]
+        })
+        .collect();
+    let groups = groups(&lines);
+    assert_eq!(groups.len(), 4);
+    let mut found = 0;
+    for i in 0..80 {
+        for j in 0..50 {
+            let cursor = Vec2::new(i as f32 * 20.3, j as f32 * 20.7);
+            let whole = within(&lines, &project, cursor, 8.0);
+            let mut grouped = Vec::new();
+            for g in &groups {
+                if !near_box(box_on_screen(g.lo, g.hi, &project), cursor, 8.0) {
+                    continue;
+                }
+                let part = &lines[g.lines.clone()];
+                let shot = on_screen(part, &project);
+                let near = within_on_screen(part, &shot, &project, cursor, 8.0);
+                grouped.extend(near.into_iter().map(|n| Near { edge: n.edge + g.lines.start, ..n }));
+            }
+            assert_eq!(grouped, whole, "{cursor}");
+            found += whole.len();
+        }
+    }
+    assert!(found > 50, "{found}");
+}

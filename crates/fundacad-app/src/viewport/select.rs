@@ -1,6 +1,9 @@
 //! Hover and click picking in the view, the selection it keeps and the edges it draws over the model.
 
-use glam::{Vec2, Vec3};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+use glam::{Mat4, Vec2, Vec3};
 use gpui::*;
 
 use super::blend_tool::EdgeHit;
@@ -46,17 +49,45 @@ pub struct Picking {
     pub hover_plane: Option<String>,
     pub mirror_keep: bool,
     /// Each scene body's edges.
-    lines: Vec<Vec<Vec<Vec3>>>,
+    lines: Vec<edges::Lines>,
     reach: Vec<Option<(Vec3, Vec3)>>,
+    groups: Vec<std::sync::Arc<Vec<edges::Group>>>,
     pub ghosts: super::blend_tool::Ghosts,
     pub revision: u64,
+    screen: RefCell<ScreenCache>,
+    /// The last ray `pick_ray` cast and its hit, since a hover asks the same ray for the face and again for the edges.
+    pub(super) last_ray: Cell<Option<(RayKey, Option<super::pick::Hit>)>>,
+}
+
+pub(super) type RayKey = (Vec3, Vec3, u64, Option<crate::inspect::section::Section>);
+
+/// What a still camera puts on screen, kept from one hover to the next.
+#[derive(Default)]
+struct ScreenCache {
+    camera: Option<(Mat4, Vec2)>,
+    /// Each body's edge box on screen, the outer None until a hover first asks.
+    boxes: Vec<Option<Option<(Vec2, Vec2)>>>,
+    groups: HashMap<usize, Vec<Option<Option<(Vec2, Vec2)>>>>,
+    lines: HashMap<(usize, usize), Vec<edges::ScreenLine>>,
+    face_extent: HashMap<(usize, u32), Option<f32>>,
+}
+
+impl ScreenCache {
+    fn hold(&mut self, camera: (Mat4, Vec2), bodies: usize) {
+        if self.camera != Some(camera) || self.boxes.len() != bodies {
+            *self = Self { camera: Some(camera), boxes: vec![None; bodies], ..Self::default() };
+        }
+    }
 }
 
 impl Picking {
     pub fn rescan(&mut self, scene: &Scene) {
-        self.lines = scene.bodies.iter().map(|b| edges::polylines(&b.source)).collect();
-        self.reach = self.lines.iter().map(|l| edges::span_of(l)).collect();
+        self.lines = scene.bodies.iter().map(|b| b.lines.clone()).collect();
+        self.reach = scene.bodies.iter().map(|b| b.lines_reach).collect();
+        self.groups = scene.bodies.iter().map(|b| b.line_groups.clone()).collect();
         self.hover_edge = None;
+        self.screen = RefCell::default();
+        self.last_ray.set(None);
         self.choice = None;
         self.lit_edge = None;
         self.held_target = None;
@@ -72,7 +103,17 @@ impl Picking {
         }
     }
 
-    pub fn lines(&self) -> &[Vec<Vec<Vec3>>] {
+    /// Takes the edges of scene body `i` alone, for a mesh swapped in place without a rebuild.
+    pub fn rescan_body(&mut self, scene: &Scene, i: usize) {
+        let (Some(b), Some(lines)) = (scene.bodies.get(i), self.lines.get_mut(i)) else { return };
+        *lines = b.lines.clone();
+        self.reach[i] = b.lines_reach;
+        self.groups[i] = b.line_groups.clone();
+        self.screen = RefCell::default();
+        self.last_ray.set(None);
+    }
+
+    pub fn lines(&self) -> &[edges::Lines] {
         &self.lines
     }
 
@@ -131,10 +172,14 @@ impl Viewport {
         self.set_selection(Vec::new(), cx);
     }
 
-    pub(super) fn screen(&self) -> impl Fn(Vec3) -> Option<Vec2> + '_ {
+    fn screen_camera(&self) -> (Mat4, Vec2) {
         let b = self.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        let m = self.camera.projection(w / h) * self.camera.view();
+        (self.camera.projection(w / h) * self.camera.view(), Vec2::new(w, h))
+    }
+
+    pub(super) fn screen(&self) -> impl Fn(Vec3) -> Option<Vec2> + '_ {
+        let (m, Vec2 { x: w, y: h }) = self.screen_camera();
         move |p: Vec3| {
             let c = m * p.extend(1.0);
             (c.w > 1e-6).then(|| Vec2::new((c.x / c.w + 1.0) * 0.5 * w, (1.0 - c.y / c.w) * 0.5 * h))
@@ -176,18 +221,34 @@ impl Viewport {
         let cursor = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let project = self.screen();
         let mut cands: Vec<(usize, edges::Near, f32)> = Vec::new();
+        let mut cache = self.picking.screen.borrow_mut();
+        cache.hold(self.screen_camera(), self.picking.lines.len());
+        let ScreenCache { boxes, groups: group_boxes, lines: shots, .. } = &mut *cache;
         for (bi, lines) in self.picking.lines.iter().enumerate() {
-            let reach = self.picking.reach.get(bi).copied().flatten();
-            if reach.is_some_and(|(lo, hi)| !edges::box_near(lo, hi, &project, cursor, edges::GRAB_PX)) {
+            let Some((lo, hi)) = self.picking.reach.get(bi).copied().flatten() else { continue };
+            let shot = *boxes[bi].get_or_insert_with(|| edges::box_on_screen(lo, hi, &project));
+            if !edges::near_box(shot, cursor, edges::GRAB_PX) {
                 continue;
             }
-            let smooth = &self.scene.bodies[bi].source.edges.smooth;
-            for n in edges::within(lines, &project, cursor, edges::GRAB_PX) {
-                if !self.clipped(n.point) {
-                    cands.push((bi, n, edges::rank(&n, smooth)));
+            let body = &self.scene.bodies[bi];
+            let line_groups = &self.picking.groups[bi];
+            let group_shots = group_boxes.entry(bi).or_insert_with(|| vec![None; line_groups.len()]);
+            for (gi, g) in line_groups.iter().enumerate() {
+                let shot = *group_shots[gi].get_or_insert_with(|| edges::box_on_screen(g.lo, g.hi, &project));
+                if !edges::near_box(shot, cursor, edges::GRAB_PX) {
+                    continue;
+                }
+                let part = &lines[g.lines.clone()];
+                let screen = shots.entry((bi, gi)).or_insert_with(|| edges::on_screen(part, &project));
+                for n in edges::within_on_screen(part, screen, &project, cursor, edges::GRAB_PX) {
+                    let n = edges::Near { edge: n.edge + g.lines.start, ..n };
+                    if !self.clipped(n.point) {
+                        cands.push((bi, n, edges::rank(&n, &body.source.edges.smooth)));
+                    }
                 }
             }
         }
+        drop(cache);
         cands.sort_by(|a, b| a.2.total_cmp(&b.2));
         let banded = reach == EdgeReach::View && hit.is_some();
         let mut face_band = None;
@@ -224,6 +285,16 @@ impl Viewport {
 
     /// The short side of the face's box on screen, from up to 256 of its triangles, FC1's faceScreenExtentPx.
     fn face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
+        let key = (hit.body, hit.face);
+        if let Some(known) = self.picking.screen.borrow().face_extent.get(&key) {
+            return *known;
+        }
+        let extent = self.measure_face_extent_px(hit);
+        self.picking.screen.borrow_mut().face_extent.insert(key, extent);
+        extent
+    }
+
+    fn measure_face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
         let body = self.scene.bodies.get(hit.body)?;
         let tris: Vec<usize> = (0..body.indices.len() / 3)
             .filter(|t| body.vertices[body.indices[t * 3] as usize].face == hit.face)

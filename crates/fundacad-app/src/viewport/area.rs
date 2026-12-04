@@ -184,7 +184,7 @@ pub struct Shot {
 /// turned away as much as to the one turned to you. `kept` drops what a Section cuts away.
 pub fn shoot(
     bodies: &[SceneBody],
-    lines: &[Vec<Vec<Vec3>>],
+    lines: &[super::edges::Lines],
     project: impl Fn(Vec3) -> Option<Vec2>,
     facing: impl Fn(Vec3, Vec3) -> bool,
     kept: impl Fn(Vec3) -> bool,

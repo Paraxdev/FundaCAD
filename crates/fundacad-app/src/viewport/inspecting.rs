@@ -233,10 +233,16 @@ impl Viewport {
 
     /// The nearest hit along a ray that the Section plane keeps.
     pub(super) fn pick_ray(&self, origin: Vec3, dir: Vec3) -> Option<Hit> {
-        match &self.inspect.section {
+        let key = (origin, dir, self.scene.revision, self.inspect.section);
+        if let Some((_, hit)) = self.picking.last_ray.get().filter(|(k, _)| *k == key) {
+            return hit;
+        }
+        let hit = match &self.inspect.section {
             Some(s) => pick::pick_kept(&self.scene, origin, dir, |p| s.keeps(p)),
             None => pick::pick(&self.scene, origin, dir),
-        }
+        };
+        self.picking.last_ray.set(Some((key, hit)));
+        hit
     }
 
     pub(super) fn clipped(&self, p: Vec3) -> bool {

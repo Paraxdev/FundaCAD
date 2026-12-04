@@ -132,6 +132,7 @@ impl Viewport {
         let done = stream.building == 0;
         let held = if done { stream.held.take() } else { None };
         self.scene.append_or_stash(built);
+        self.scene.warm_trees();
         if let Some(mesh) = held {
             self.stream = None;
             self.apply_mesh(mesh, cx);

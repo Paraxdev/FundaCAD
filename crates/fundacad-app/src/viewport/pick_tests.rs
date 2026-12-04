@@ -125,7 +125,14 @@ fn rays(scene: &Scene) -> Vec<(Vec3, Vec3)> {
 
 #[test]
 fn accelerated_pick_matches_brute_force() {
-    for (s, scene) in scenes().iter().enumerate() {
+    for (s, treed) in (0..scenes().len()).flat_map(|s| [(s, false), (s, true)]) {
+        let scene = &scenes().swap_remove(s);
+        if treed {
+            for b in &scene.bodies {
+                b.tree();
+            }
+        }
+        assert!(scene.bodies.iter().all(|b| b.ready_tree().is_some() == treed));
         let cut = scene.aabb().map(|(lo, hi)| lo.z + (hi.z - lo.z) * 0.55).unwrap();
         let (mut hits, mut misses) = (0, 0);
         for (origin, dir) in rays(scene) {
@@ -194,20 +201,28 @@ fn no_bodies_and_an_empty_body_pick_nothing() {
 }
 
 #[test]
-fn a_tree_is_built_once_per_mesh_and_only_when_a_ray_reaches_it() {
+fn a_tree_is_kept_per_mesh_and_built_in_the_background() {
     let (a, b) = (
         Arc::new(block(Vec3::new(1.0, 1.0, 0.5), Vec3::new(4.0, 3.0, 2.0), "ex1")),
         Arc::new(block(Vec3::new(20.0, 1.0, 0.5), Vec3::new(24.0, 3.0, 2.0), "ex2")),
     );
     let mut scene = Scene::default();
     scene.set(&[a.clone(), b.clone()]);
-    assert!(pick(&scene, Vec3::new(2.0, 2.0, 30.0), Vec3::new(0.01, 0.0, -1.0).normalize()).is_some());
-    assert_eq!(scene.bodies.iter().map(|s| s.tree_built()).collect::<Vec<_>>(), [true, false]);
-    let c = Arc::new(block(Vec3::new(1.0, 1.0, 0.5), Vec3::new(4.0, 3.0, 2.0), "ex1"));
+    assert!(scene.bodies.iter().all(|s| s.ready_tree().is_none()));
+    scene.warm_trees();
+    let started = std::time::Instant::now();
+    while !scene.bodies.iter().all(|s| s.ready_tree().is_some()) {
+        assert!(started.elapsed().as_secs() < 30, "the background trees never landed");
+        std::thread::yield_now();
+    }
+    let tree_of = |scene: &Scene, i: usize| scene.bodies[i].ready_tree().map(|t| t as *const _);
+    let a_tree = tree_of(&scene, 0);
     scene.set(&[b.clone(), a.clone()]);
-    assert_eq!(scene.bodies.iter().map(|s| s.tree_built()).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(tree_of(&scene, 1), a_tree);
+    let c = Arc::new(block(Vec3::new(1.0, 1.0, 0.5), Vec3::new(4.0, 3.0, 2.0), "ex1"));
     scene.set(&[c, b]);
-    assert_eq!(scene.bodies.iter().map(|s| s.tree_built()).collect::<Vec<_>>(), [false, false]);
+    assert!(scene.bodies[0].ready_tree().is_none(), "a new mesh gets a new tree");
+    assert!(scene.bodies[1].ready_tree().is_some());
 }
 
 /// Timing probe, not a pass or fail check: cargo test --bin fundacad-app hover_cost_per_move -- --ignored --nocapture

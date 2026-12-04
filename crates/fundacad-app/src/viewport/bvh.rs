@@ -27,12 +27,18 @@ pub struct TriHit {
 }
 
 impl Bvh {
-    pub fn build(vertices: &[Vertex], indices: &[u32]) -> Self {
-        let corners = |t: u32| {
+    /// Built from the engine's shared vertices, which sit where the scene's split ones do, so a background thread
+    /// needs only the body.
+    pub fn build_body(body: &super::scene::Body) -> Self {
+        let p = &body.positions;
+        let at = |v: u32| Vec3::new(p[v as usize * 3], p[v as usize * 3 + 1], p[v as usize * 3 + 2]);
+        Self::build_with(body.indices.len() / 3, |t| {
             let i = t as usize * 3;
-            [indices[i], indices[i + 1], indices[i + 2]].map(|v| vertices[v as usize].position())
-        };
-        let count = indices.len() / 3;
+            [body.indices[i], body.indices[i + 1], body.indices[i + 2]].map(at)
+        })
+    }
+
+    fn build_with(count: usize, corners: impl Fn(u32) -> [Vec3; 3]) -> Self {
         let mut boxes = Vec::with_capacity(count);
         let mut centres = Vec::with_capacity(count);
         for t in 0..count as u32 {
@@ -140,6 +146,26 @@ impl Bvh {
         }
         best
     }
+}
+
+/// `Bvh::nearest` without the tree, every triangle in order, for a body whose tree is still being built.
+pub fn nearest_brute(
+    vertices: &[Vertex],
+    indices: &[u32],
+    origin: Vec3,
+    dir: Vec3,
+    limit: f32,
+    keep: &impl Fn(Vec3) -> bool,
+) -> Option<TriHit> {
+    let mut best: Option<TriHit> = None;
+    for (t, tri) in indices.chunks_exact(3).enumerate() {
+        let [a, b, c] = [tri[0], tri[1], tri[2]].map(|v| vertices[v as usize].position());
+        let Some((d, u, v)) = super::pick::intersect(origin, dir, a, b, c) else { continue };
+        if d < best.as_ref().map_or(limit, |h| h.t) && keep(origin + dir * d) {
+            best = Some(TriHit { tri: t as u32, t: d, u, v });
+        }
+    }
+    best
 }
 
 /// Where the ray enters the box, None when it misses. Inclusive, so a ray along a face of the box still counts.

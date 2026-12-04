@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::Vec3;
 
@@ -32,10 +33,14 @@ pub struct SceneBody {
     extent: Option<(Vec3, Vec3)>,
     /// The padded box around every vertex, the cheap cull before the tree.
     pub(super) reach: Option<(Vec3, Vec3)>,
-    /// Built on the first pick that reaches the body, so an import does not wait for trees it may never use.
-    tree: OnceLock<super::bvh::Bvh>,
+    /// Built off the UI thread by `Scene::warm_trees`, a pick before then tests every triangle.
+    tree: Arc<OnceLock<super::bvh::Bvh>>,
+    tree_queued: Arc<AtomicBool>,
     /// Built here rather than at upload so a streamed import pays for them on its build threads, not the UI thread.
     pub(super) segments: Vec<super::wire::Segment>,
+    pub(super) lines: super::edges::Lines,
+    pub(super) lines_reach: Option<(Vec3, Vec3)>,
+    pub(super) line_groups: Arc<Vec<super::edges::Group>>,
     pub(super) closed: bool,
 }
 
@@ -73,11 +78,33 @@ impl SceneBody {
         });
         let segments = super::wire::segments(b);
         let closed = closed(b);
-        Self { source, vertices, indices, extent, reach, tree: OnceLock::new(), segments, closed }
+        let lines = Arc::new(super::edges::polylines(b));
+        let lines_reach = super::edges::span_of(&lines);
+        let line_groups = Arc::new(super::edges::groups(&lines));
+        Self {
+            source,
+            vertices,
+            indices,
+            extent,
+            reach,
+            tree: Arc::default(),
+            tree_queued: Arc::default(),
+            segments,
+            lines,
+            lines_reach,
+            line_groups,
+            closed,
+        }
     }
 
+    /// Waits for a build in flight rather than starting a second one.
+    #[cfg(test)]
     pub(super) fn tree(&self) -> &super::bvh::Bvh {
-        self.tree.get_or_init(|| super::bvh::Bvh::build(&self.vertices, &self.indices))
+        self.tree.get_or_init(|| super::bvh::Bvh::build_body(&self.source))
+    }
+
+    pub(super) fn ready_tree(&self) -> Option<&super::bvh::Bvh> {
+        self.tree.get()
     }
 
     #[cfg(test)]
@@ -172,6 +199,21 @@ impl Scene {
         let (stash, join): (Vec<_>, Vec<_>) = built.into_iter().partition(|b| self.ids.contains_key(&b.source.id));
         self.spare.extend(stash);
         self.append(join);
+    }
+
+    /// Builds the picking tree of every body without one on background threads. A body dropped before its turn is
+    /// skipped.
+    pub fn warm_trees(&self) {
+        let jobs: Vec<_> = self
+            .bodies
+            .iter()
+            .chain(&self.spare)
+            .filter(|b| b.tree.get().is_none() && !b.tree_queued.swap(true, Ordering::Relaxed))
+            .map(|b| TreeJob { body: b.source.clone(), tree: b.tree.clone(), queued: b.tree_queued.clone() })
+            .collect();
+        if !jobs.is_empty() {
+            TREES.add(jobs);
+        }
     }
 
     pub fn unstash(&mut self) {
@@ -321,5 +363,59 @@ pub(crate) mod tests {
         scene.set(&[a]);
         assert_eq!(scene.bodies[0].vertices.as_ptr(), first);
         assert_eq!(scene.revision, 2);
+    }
+}
+
+struct TreeJob {
+    body: Arc<Body>,
+    tree: Arc<OnceLock<super::bvh::Bvh>>,
+    queued: Arc<AtomicBool>,
+}
+
+/// One pool for every scene, so a streamed import that warms per chunk never runs more builders than cores.
+struct TreePool {
+    state: Mutex<(std::collections::VecDeque<TreeJob>, usize)>,
+}
+
+static TREES: TreePool = TreePool { state: Mutex::new((std::collections::VecDeque::new(), 0)) };
+
+impl TreePool {
+    fn add(&'static self, jobs: Vec<TreeJob>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.0.extend(jobs);
+        let triangles = state.0.iter().map(|j| j.body.indices.len() / 3).sum();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let want = build_threads(state.0.len(), triangles, cores);
+        while state.1 < want {
+            state.1 += 1;
+            if let Err(e) = std::thread::Builder::new().name("pick tree".into()).spawn(move || self.work()) {
+                log::warn!("pick tree thread: {e}");
+                state.1 -= 1;
+                if state.1 == 0 {
+                    for job in state.0.drain(..) {
+                        job.queued.store(false, Ordering::Relaxed);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    fn work(&self) {
+        loop {
+            let job = {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                match state.0.pop_front() {
+                    Some(job) => job,
+                    None => {
+                        state.1 -= 1;
+                        return;
+                    }
+                }
+            };
+            if Arc::strong_count(&job.tree) > 1 {
+                job.tree.get_or_init(|| super::bvh::Bvh::build_body(&job.body));
+            }
+        }
     }
 }
