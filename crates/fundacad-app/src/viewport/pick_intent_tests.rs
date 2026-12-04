@@ -241,3 +241,23 @@ fn edges_kept_on_screen_follow_the_camera_and_the_rebuild() {
     let v = reshow(v, vec![plate("a", CENTRE, U, W, &moved, &[2])]);
     assert_eq!(sweep(&v), fresh(&cam, &moved));
 }
+
+#[test]
+fn the_hover_comes_back_where_the_pointer_rests_after_a_rebuild() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = test_window(&mut app);
+    let (v, cursor, lines) = dense(4.5);
+    let v = cx.update(|_, cx| cx.new(|_| v));
+    let hovered = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.pointer = Some(cursor);
+            v.hover_at(cursor, cx);
+            assert!(v.hover.is_some());
+            v.hover = None;
+            v.show(&[Arc::new(plate("a", CENTRE, U, W, &lines, &[2]))]);
+            v.hover_again(cx);
+            v.hover.as_ref().map(|(h, _)| (h.body, h.face))
+        })
+    });
+    assert_eq!(hovered, Some((0, 0)));
+}

@@ -253,6 +253,8 @@ pub struct Viewport {
     session: Option<Session>,
     cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
+    /// Where the pointer last moved over the view, None once it left.
+    pointer: Option<Point<Pixels>>,
     material_aim: Option<(usize, u32)>,
     push: Option<Push>,
     move_preview: Option<move_preview::MovePreview>,
@@ -362,6 +364,7 @@ impl Viewport {
             session: None,
             cube_pick: None,
             hover: None,
+            pointer: None,
             material_aim: None,
             push: None,
             move_preview: None,
@@ -831,7 +834,19 @@ impl Viewport {
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
         self.apply_projection_updates(&mesh.result, cx);
         self.profiles_built(cx);
+        self.hover_again(cx);
         cx.notify();
+    }
+
+    /// Picks again where the pointer rests once a new mesh shows, so the hover stays lit through a rebuild.
+    fn hover_again(&mut self, cx: &mut Context<Self>) {
+        let Some(at) = self.pointer.filter(|p| self.bounds.contains(p)) else { return };
+        let busy = self.nav.is_some() || self.push.is_some() || self.picking.pressed.is_some();
+        if busy || self.picking.area.is_some() || self.blend_held() {
+            return;
+        }
+        self.hover_at(at, cx);
+        self.hover_edge_at(at, cx);
     }
 
     /// Finds the pushed cap in the mesh of `revision` and remasks it.
@@ -1238,6 +1253,7 @@ impl Viewport {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.pointer = Some(event.position);
         if event.pressed_button.is_some() {
             self.stop_dwell();
         }
@@ -1495,6 +1511,7 @@ impl Render for Viewport {
             }))
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if !*over {
+                    this.pointer = None;
                     this.stress_left(cx);
                     this.blend_left(cx);
                 }
