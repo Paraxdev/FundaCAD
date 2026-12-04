@@ -513,8 +513,13 @@ fn panel(cx: &mut App) -> Option<AnyElement> {
         .justify_between()
         .child(crate::ui::text(&t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(title))
         .child(close);
-    let scroll =
-        div().id(ElementId::Name(format!("plugin-panel:{id}:body").into())).min_h_0().overflow_y_scroll().child(body);
+    let scroll = div()
+        .id(ElementId::Name(format!("plugin-panel:{id}:body").into()))
+        .flex()
+        .flex_col()
+        .min_h_0()
+        .overflow_y_scroll()
+        .child(body);
     Some(
         div()
             .absolute()
