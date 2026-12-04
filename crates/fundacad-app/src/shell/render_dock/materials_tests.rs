@@ -1,4 +1,4 @@
-use super::{channel_frac, channel_write, material, selected_bodies, shows_scatter, worn_by, Pick};
+use super::{channel_frac, channel_write, depth_write, material, selected_bodies, shows_scatter, worn_by, Pick};
 use serde_json::json;
 
 #[test]
@@ -53,4 +53,16 @@ fn a_channel_slider_writes_only_a_changed_value() {
         channel_write(0.2, 0.25),
     ];
     assert_eq!(writes, [None, None, None, Some(0.98), Some(0.6), Some(0.01), None, None, Some(0.26)]);
+}
+
+#[test]
+fn the_tint_depth_writes_whole_mm_only_when_it_moves() {
+    assert_eq!(depth_write(20.0, 0.25), Some(51.0));
+    assert_eq!(depth_write(20.0, 19.0 / 199.0), None);
+    assert_eq!(depth_write(20.0, 20.0 / 199.0), Some(21.0));
+    assert_eq!(depth_write(350.0, 1.0), None, "a depth stored past the track reads at its end");
+    assert_eq!(depth_write(0.0, 0.0), None);
+    assert_eq!(depth_write(0.0, 0.002), None);
+    assert_eq!(depth_write(0.0, 0.004), Some(2.0));
+    assert_eq!(depth_write(37.0, 0.9), Some(180.0));
 }

@@ -10,6 +10,8 @@ pub mod card;
 pub mod chip;
 #[allow(dead_code)]
 pub mod choice_list;
+pub mod colour;
+pub mod colour_picker;
 #[allow(dead_code)]
 pub mod controls;
 #[allow(dead_code)]
