@@ -22,6 +22,7 @@ pub mod package;
 mod printing;
 mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
+#[cfg(test)]
 mod screws;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod spacemouse;
@@ -93,8 +94,6 @@ const NATIVES: &[Native] = &[
     organic::NATIVE,
     #[cfg(feature = "dev-plugins")]
     printing::NATIVE,
-    #[cfg(feature = "dev-plugins")]
-    screws::NATIVE,
     #[cfg(feature = "dev-plugins")]
     toolbox::NATIVE,
     #[cfg(feature = "dev-plugins")]

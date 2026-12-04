@@ -11,6 +11,8 @@ pub struct Library {
     pub category: String,
     pub choice: ItemChoice,
     pub busy: bool,
+    /// The spec of a fastener in the document, shown in place of the catalogue after its body menu row.
+    pub document: Option<Value>,
 }
 
 fn chips(id: &str, label: &str, options: Vec<(String, String)>, now: &str) -> Value {
@@ -49,7 +51,8 @@ pub fn spec_rows(spec: &Value) -> Vec<(&'static str, String)> {
 
 impl Library {
     pub fn new(cat: Catalogue) -> Library {
-        let mut l = Library { cat, category: String::new(), choice: ItemChoice::default(), busy: false };
+        let mut l =
+            Library { cat, category: String::new(), choice: ItemChoice::default(), busy: false, document: None };
         l.pick_category(CATEGORY_ORDER[0]);
         l
     }
@@ -103,6 +106,16 @@ impl Library {
     }
 
     pub fn tree(&self) -> Value {
+        if let Some(spec) = &self.document {
+            let name = spec.get("name").and_then(Value::as_str).unwrap_or_default();
+            let rows: Vec<Value> = spec_rows(spec).into_iter().map(|(k, v)| json!({"label": k, "value": v})).collect();
+            let kids = [
+                json!({"type": "label", "id": "name", "text": name}),
+                json!({"type": "summary", "id": "spec", "rows": rows}),
+                json!({"type": "button", "id": "catalogue", "label": "panel.catalogue"}),
+            ];
+            return json!({"type": "column", "id": "root", "label": "panel.title", "children": kids});
+        }
         let c = &self.cat;
         let mut kids = Vec::new();
         let present = CATEGORY_ORDER
@@ -150,10 +163,13 @@ impl Library {
                 let name = spec.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let rows: Vec<Value> =
                     spec_rows(&spec).into_iter().map(|(k, v)| json!({"label": k, "value": v})).collect();
-                kids.push(json!({"type": "label", "id": "name", "text": name}));
+                kids.push(json!({"type": "label", "id": "name", "text": &name}));
                 kids.push(json!({"type": "summary", "id": "spec", "rows": rows}));
                 let label = if self.busy { "panel.insertBusy" } else { "panel.insert" };
-                kids.push(json!({"type": "button", "id": "insert", "label": label, "style": "primary", "enabled": !self.busy}));
+                kids.push(json!({
+                    "type": "button", "id": "insert", "label": label, "style": "primary", "enabled": !self.busy,
+                    "drag": true, "dragLabel": name,
+                }));
             }
             Err(e) => kids.push(json!({"type": "label", "id": "problem", "text": e, "tone": "warn"})),
         }

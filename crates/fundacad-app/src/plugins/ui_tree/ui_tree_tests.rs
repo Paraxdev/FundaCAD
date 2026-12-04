@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
-use super::draw::{format_number, number_of, stepped};
+use super::draw::{dropped, format_number, number_of, stepped};
 use super::{
-    flatten, parse, ButtonStyle, ChoiceStyle, Kind, Node, NumKind, Strings, SummaryRow, Tone, MAX_DEPTH, MAX_NODES,
-    MAX_TREE_BYTES,
+    flatten, parse, ButtonStyle, ChoiceStyle, Kind, Node, NumKind, Strings, SummaryRow, Tone, MAX_DEPTH,
+    MAX_DRAG_LABEL, MAX_NODES, MAX_TREE_BYTES,
 };
 
 fn values(v: Value) -> Map<String, Value> {
@@ -288,7 +288,7 @@ fn a_choice_reads_as_chips_and_a_summary_holds_label_value_rows() {
     let Kind::Choice { style: ChoiceStyle::Chips, .. } = root.children()[0].kind else { panic!() };
     let Kind::Summary { rows } = &root.children()[1].kind else { panic!() };
     assert_eq!(rows, &vec![SummaryRow { label: "t.pitch".into(), value: "0.8 mm".into() }]);
-    let Kind::Button { style: ButtonStyle::Primary } = root.children()[2].kind else { panic!() };
+    let Kind::Button { style: ButtonStyle::Primary, drag: false, .. } = root.children()[2].kind else { panic!() };
 }
 
 #[test]
@@ -329,4 +329,35 @@ fn a_choice_value_the_logic_holds_wins_over_the_hosts_copy_and_a_default_does_no
     assert_eq!(kept["size"], "M3");
     let label = r#"{"type":"label","id":"n","text":"x","value":"M5"}"#;
     assert!(parse(label).is_err(), "only a choice holds a value");
+}
+
+#[test]
+fn a_button_or_list_drags_only_when_it_says_so_and_its_ghost_text_is_capped() {
+    let tree = json!({"type": "column", "id": "root", "children": [
+        {"type": "button", "id": "go", "label": "k.go", "drag": true, "dragLabel": "ISO 4762 M5x16"},
+        {"type": "button", "id": "plain", "label": "k.go"},
+        {"type": "list", "id": "rows", "label": "k.rows", "drag": true, "items": [{"id": "a", "label": "k.a"}]}
+    ]});
+    let root = parse(&tree.to_string()).unwrap();
+    let Kind::Button { drag: true, drag_label: Some(l), .. } = &root.children()[0].kind else { panic!() };
+    assert_eq!(l, "ISO 4762 M5x16");
+    let Kind::Button { drag: false, drag_label: None, .. } = &root.children()[1].kind else { panic!() };
+    let Kind::List { drag: true, .. } = &root.children()[2].kind else { panic!() };
+    for (node, says) in [
+        (json!({"type": "button", "id": "b", "label": "k", "drag": "yes"}), "drag"),
+        (json!({"type": "button", "id": "b", "label": "k", "dragLabel": "x".repeat(MAX_DRAG_LABEL + 1)}), "dragLabel"),
+        (json!({"type": "button", "id": "b", "label": "k", "dragLabel": 3}), "dragLabel"),
+        (json!({"type": "choice", "id": "c", "label": "k", "field": "f", "options": [], "drag": true}), "drag"),
+    ] {
+        let e = parse(&node.to_string()).unwrap_err();
+        assert!(e.contains(says), "{e}");
+    }
+}
+
+#[test]
+fn a_drop_tells_where_it_landed_and_which_item() {
+    use crate::viewport::placing::Placement;
+    let at = Placement { origin: glam::Vec3::new(1.0, 2.0, 3.0), z: glam::Vec3::Z };
+    assert_eq!(dropped(Some(at), None), json!({"placement": {"origin": [1.0, 2.0, 3.0], "zAxis": [0.0, 0.0, 1.0]}}));
+    assert_eq!(dropped(None, Some("a")), json!({"placement": null, "item": "a"}));
 }

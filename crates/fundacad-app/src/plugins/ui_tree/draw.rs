@@ -15,6 +15,7 @@ use crate::ui::look::Control as _;
 use crate::ui::section::SectionHeader;
 use crate::ui::toggle::Toggle;
 use crate::ui::tokens::*;
+use crate::viewport::placing::{Carried, Land, Placement};
 
 /// What the person did to a node, sent to the plugin as a `ui` event.
 #[derive(Clone, Debug, PartialEq)]
@@ -177,20 +178,22 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
             };
             div().flex().flex_col().gap(px(S_1_5)).child(row).when_some(slider, |d, sl| d.child(sl)).into_any_element()
         }
-        Kind::Button { style } => {
+        Kind::Button { style, drag, drag_label } => {
             let variant = match style {
                 ButtonStyle::Primary => Variant::Primary,
                 ButtonStyle::Secondary => Variant::Secondary,
                 ButtonStyle::Danger => Variant::Danger,
             };
             let f = send("press", Value::Null);
-            Button::new(eid(s, node, "button"), label)
+            let ghost = drag_label.clone().unwrap_or_else(|| label.clone());
+            let button = Button::new(eid(s, node, "button"), label)
                 .variant(variant)
                 .disabled(!node.enabled)
                 .on_click(move |_, w, cx| f(w, cx))
-                .into_any_element()
+                .into_any_element();
+            draggable(button, *drag && node.enabled, eid(s, node, "drag"), ghost, &s.emit, &node.id, None)
         }
-        Kind::List { items, selected, .. } => div()
+        Kind::List { items, selected, drag, .. } => div()
             .flex()
             .flex_col()
             .gap(px(S_1_5))
@@ -199,13 +202,15 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 let f = send("select", json!(it.id));
                 let text = s.strings.t(&it.label).to_owned();
                 let detail = it.detail.as_deref().map(|d| s.strings.t(d).to_owned());
-                Button::new(eid(s, node, &format!("item-{}", it.id)), text)
+                let row = Button::new(eid(s, node, &format!("item-{}", it.id)), text.clone())
                     .variant(if on { Variant::Primary } else { Variant::Plain })
                     .full_width()
                     .disabled(!node.enabled)
                     .on_click(move |_, w, cx| f(w, cx))
                     .into_any_element()
-                    .pipe_detail(detail, t)
+                    .pipe_detail(detail, t);
+                let at = eid(s, node, &format!("drag-{}", it.id));
+                draggable(row, *drag && node.enabled, at, text, &s.emit, &node.id, Some(&it.id))
             }))
             .into_any_element(),
         Kind::Progress { value } => {
@@ -239,6 +244,45 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
         }
     };
     el
+}
+
+/// The `drop` event's value: where the dragged node landed, null off a face, and which item of a list.
+pub fn dropped(placement: Option<Placement>, item: Option<&str>) -> Value {
+    let mut v = json!({"placement": placement.map(|p| p.json())});
+    if let Some(item) = item {
+        v["item"] = json!(item);
+    }
+    v
+}
+
+fn draggable(
+    el: AnyElement,
+    drag: bool,
+    id: ElementId,
+    ghost: String,
+    emit: &Emit,
+    node: &str,
+    item: Option<&str>,
+) -> AnyElement {
+    if !drag {
+        return el;
+    }
+    let (emit, node, item) = (emit.clone(), node.to_owned(), item.map(str::to_owned));
+    let land: Land = Rc::new(move |at: Option<Placement>, w: &mut Window, cx: &mut App| {
+        emit(Action { node: node.clone(), action: "drop", value: dropped(at, item.as_deref()) }, w, cx)
+    });
+    let carried = Carried { label: ghost.into(), land };
+    div().id(id).child(el).on_drag(carried, |c, _, _, cx| cx.new(|_| Ghost(c.label.clone()))).into_any_element()
+}
+
+/// What a node dragged from a plugin's panel looks like on its way to the view.
+pub struct Ghost(pub SharedString);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::theme::ActiveTheme as _;
+        crate::plugins::extra_params::pill(cx.theme(), "plugin-ghost", &self.0, true)
+    }
 }
 
 trait PipeDetail {

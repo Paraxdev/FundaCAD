@@ -152,14 +152,20 @@ pub enum Kind {
         filter: Vec<String>,
         filter_name: Option<String>,
     },
+    /// `drag`: it can be dragged onto the view, a `drop` event telling where it landed. `drag_label` is the text
+    /// that follows the pointer, data shown as given, the label's text without one.
     Button {
         style: ButtonStyle,
+        drag: bool,
+        drag_label: Option<String>,
     },
+    /// `drag`: its items can be dragged onto the view, as a button's.
     List {
         items: Vec<Item>,
         selected: Option<String>,
         reorder: bool,
         grid: bool,
+        drag: bool,
     },
     Image {
         asset: String,
@@ -237,6 +243,8 @@ impl Node {
     }
 }
 
+pub const MAX_DRAG_LABEL: usize = 256;
+
 const COMMON: &[&str] = &["type", "id", "visible", "enabled", "label", "visibleWhen", "labelWhen"];
 
 fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
@@ -250,8 +258,8 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "text" => &["field", "secret", "default"],
         "target" => &["field", "pick", "min", "max", "empty"],
         "file" => &["field", "filter", "filterName"],
-        "button" => &["style"],
-        "list" | "grid" => &["items", "selected", "reorder"],
+        "button" => &["style", "drag", "dragLabel"],
+        "list" | "grid" => &["items", "selected", "reorder", "drag"],
         "image" => &["asset"],
         "progress" => &["value"],
         "summary" => &["rows"],
@@ -481,6 +489,13 @@ impl Reader {
                         ("danger", ButtonStyle::Danger),
                     ],
                 )?,
+                drag: bool_of(o, "drag", false, &at)?,
+                drag_label: match str_of(o, "dragLabel", &at)? {
+                    Some(l) if l.len() > MAX_DRAG_LABEL => {
+                        return Err(format!("{at}.dragLabel is longer than {MAX_DRAG_LABEL} bytes"))
+                    }
+                    l => l,
+                },
             },
             "list" | "grid" => {
                 let raw = match o.get("items") {
@@ -512,6 +527,7 @@ impl Reader {
                     selected: str_of(o, "selected", &at)?,
                     reorder: bool_of(o, "reorder", false, &at)?,
                     grid: ty == "grid",
+                    drag: bool_of(o, "drag", false, &at)?,
                 }
             }
             "image" => Kind::Image { asset: need_str(o, "asset", &at)? },

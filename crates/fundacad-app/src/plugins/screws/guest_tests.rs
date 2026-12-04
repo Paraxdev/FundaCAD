@@ -90,11 +90,11 @@ pub fn screws_logic() -> &'static [u8] {
     })
 }
 
-struct Picked(Option<Value>);
+struct Picked(Option<Value>, Value);
 
 impl Broker for Picked {
     fn doc_read(&mut self) -> Result<String, String> {
-        Ok("{}".into())
+        Ok(self.1.to_string())
     }
     fn param_get(&mut self, _: &str) -> Result<String, String> {
         Err("none".into())
@@ -108,12 +108,16 @@ impl Broker for Picked {
 }
 
 fn load(grants: &[&str], placement: Option<Value>) -> Logic {
+    load_with(grants, placement, json!({}))
+}
+
+fn load_with(grants: &[&str], placement: Option<Value>, doc: Value) -> Logic {
     let setup = Setup {
         id: super::ID.into(),
         grants: grants.iter().map(|g| g.to_string()).collect(),
         assets: Some(package().join("assets")),
         settings: None,
-        broker: Box::new(Picked(placement)),
+        broker: Box::new(Picked(placement, doc)),
         generators: BTreeSet::from(["fastener".to_owned()]),
     };
     let mut l = Logic::load(screws_logic(), setup).unwrap();
@@ -253,4 +257,108 @@ fn the_reply_is_said_in_the_native_wording_and_a_cancel_is_not() {
             l.take_outbox().notes.iter().map(|n| (strings.fill(&n.key, &n.args), n.error)).collect();
         assert_eq!(said, want.into_iter().collect::<Vec<_>>(), "{body}");
     }
+}
+
+fn drop_at(l: &mut Logic, value: Value) {
+    let e =
+        UiEvent { surface: "library".into(), node: "insert".into(), action: "drop".into(), value: value.to_string() };
+    l.on_event(&Event::Ui(e)).unwrap();
+}
+
+#[test]
+fn a_fastener_dragged_onto_the_view_stands_where_it_landed_and_off_a_face_says_so() {
+    let mut l = load(&["document.read", "document.write"], None);
+    let t = tree(&mut l);
+    let insert = node(&t, "insert").unwrap();
+    assert_eq!((&insert["drag"], &insert["dragLabel"]), (&json!(true), &node(&t, "name").unwrap()["text"]));
+    l.take_outbox();
+    let at = json!({"origin": [4.0, 0.0, 2.5], "zAxis": [1.0, 0.0, 0.0]});
+    drop_at(&mut l, json!({"placement": at.clone()}));
+    let out = l.take_outbox();
+    assert_eq!(out.inserts.len(), 1);
+    assert_eq!(out.inserts[0].placement, Some(at.clone()));
+    l.on_event(&Event::Reply(Reply { request: out.inserts[0].request, ok: true, body: "f2".into() })).unwrap();
+    l.take_outbox();
+    drop_at(&mut l, json!({"placement": null}));
+    let out = l.take_outbox();
+    assert!(out.inserts.is_empty());
+    assert_eq!(out.notes.len(), 1);
+    assert!(out.notes[0].key == "place.dropHint" && !out.notes[0].error);
+    let mut l = load(&["document.read"], None);
+    drop_at(&mut l, json!({"placement": at}));
+    let notes = l.take_outbox().notes;
+    assert!(notes.iter().any(|n| n.key == "insert.couldNotWhy" && n.error), "without document.write: {notes:?}");
+}
+
+fn menu(l: &mut Logic, feature: &str) {
+    let e =
+        UiEvent { surface: "".into(), node: "specs".into(), action: "menu".into(), value: json!(feature).to_string() };
+    l.on_event(&Event::Ui(e)).unwrap();
+}
+
+#[test]
+fn the_fastener_specs_row_opens_the_panel_on_the_spec_the_body_was_made_from() {
+    let spec = native::expand(&ItemChoice {
+        family: "iso4762".into(),
+        size: "M6".into(),
+        length: Some(20.0),
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = json!({"features": [{"id": "f4", "type": "import", "generatedBy": {"plugin": super::ID, "spec": spec}}]});
+    let mut l = load_with(&["document.read", "document.write"], None, doc.clone());
+    assert_eq!(l.take_outbox().menus, [("specs".to_owned(), "context.fastenerSpecs".to_owned())]);
+    menu(&mut l, "f4");
+    assert_eq!(l.take_outbox().panel, Some(("library".to_owned(), true)));
+    let t = tree(&mut l);
+    assert_eq!(node(&t, "name").unwrap()["text"], spec["name"]);
+    assert!(node(&t, "insert").is_none() && node(&t, "spec").is_some());
+    let e =
+        UiEvent { surface: "library".into(), node: "catalogue".into(), action: "press".into(), value: "null".into() };
+    l.on_event(&Event::Ui(e)).unwrap();
+    assert!(node(&tree(&mut l), "insert").is_some(), "back to the catalogue");
+    menu(&mut l, "f9");
+    assert_eq!(l.take_outbox().panel, None, "a feature no longer there opens nothing");
+    let mut l = load_with(&["document.write"], None, doc);
+    assert!(l.take_outbox().menus.is_empty(), "without document.read there is no row");
+    menu(&mut l, "f4");
+    assert_eq!(l.take_outbox().panel, None);
+}
+
+fn move_to(l: &mut Logic, feature: &str, at: Value) {
+    let value = json!({"feature": feature, "placement": at}).to_string();
+    l.on_event(&Event::Ui(UiEvent { surface: "".into(), node: "".into(), action: "move".into(), value })).unwrap();
+}
+
+#[test]
+fn a_placed_fastener_dragged_elsewhere_is_made_again_there_as_one_move() {
+    let strings = crate::plugins::ui_tree::Strings::read(&package(), "en");
+    let spec = native::expand(&ItemChoice {
+        family: "iso4762".into(),
+        size: "M6".into(),
+        length: Some(20.0),
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = json!({"features": [{"id": "f4", "type": "import", "name": spec["name"], "generatedBy": {"plugin": super::ID, "spec": spec}}]});
+    let mut l = load_with(&["document.read", "document.write"], None, doc.clone());
+    assert!(l.take_outbox().mover);
+    let at = json!({"origin": [0.0, 0.0, 9.0], "zAxis": [0.0, 0.0, 1.0]});
+    move_to(&mut l, "f4", at.clone());
+    let out = l.take_outbox();
+    assert_eq!(out.inserts.len(), 1);
+    let ins = &out.inserts[0];
+    assert_eq!((ins.replaces.as_deref(), &ins.params, &ins.placement), (Some("f4"), &spec, &Some(at.clone())));
+    assert_eq!(strings.fill(&ins.label, &[("name".into(), "M6x20".into())]), "Move M6x20");
+    l.on_event(&Event::Reply(Reply { request: ins.request, ok: true, body: "f4".into() })).unwrap();
+    let said: Vec<String> = l.take_outbox().notes.iter().map(|n| strings.fill(&n.key, &n.args)).collect();
+    assert_eq!(said, [format!("Moved {}", spec["name"].as_str().unwrap())]);
+    move_to(&mut l, "f4", Value::Null);
+    let out = l.take_outbox();
+    assert!(out.inserts.is_empty() && out.notes[0].key == "place.dropHint");
+    let mut l = load_with(&["document.read"], None, doc);
+    assert!(!l.take_outbox().mover, "without document.write nothing moves");
+    move_to(&mut l, "f4", at);
+    let notes = l.take_outbox().notes;
+    assert!(notes.iter().any(|n| n.key == "place.couldNotWhy" && n.error), "{notes:?}");
 }

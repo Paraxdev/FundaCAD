@@ -5,7 +5,7 @@
 #[path = "running_tests.rs"]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -94,6 +94,9 @@ pub struct Running {
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
     /// The tree of each surface last rendered, a surface missing has to be rendered again.
     trees: RefCell<BTreeMap<String, Tree>>,
+    /// The body menu rows already offered, by id.
+    menus: RefCell<BTreeSet<String>>,
+    mover: Cell<bool>,
 }
 
 impl Running {
@@ -107,6 +110,8 @@ impl Running {
             strings,
             values: RefCell::default(),
             trees: RefCell::default(),
+            menus: RefCell::default(),
+            mover: Cell::new(false),
         }
     }
 
@@ -340,6 +345,12 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
         })
         .detach();
     }
+    for (menu, label) in out.menus {
+        add_menu(r, menu, label, cx);
+    }
+    if out.mover {
+        add_mover(r, cx);
+    }
     for ins in out.inserts {
         insert_shape(r, ins, cx);
     }
@@ -366,6 +377,109 @@ pub fn next_panel(
         return Some((id.to_owned(), surface));
     }
     open.filter(|(owner, s)| !(manifest::same_id(owner, id) && *s == surface))
+}
+
+/// The feature `plugin`'s shape inserts made that a body is, by the features that own its faces.
+pub fn generated_by(doc: &Map<String, Value>, owners: &[String], plugin: &str) -> Option<String> {
+    let features = doc.get("features")?.as_array()?;
+    owners.iter().find_map(|o| {
+        let f = features.iter().find(|f| f.get("id").and_then(Value::as_str) == Some(o.as_str()))?;
+        let by = f.get("generatedBy").filter(|_| f.get("type").and_then(Value::as_str) == Some("import"))?;
+        let made = by.get("plugin").and_then(Value::as_str).is_some_and(|p| manifest::same_id(p, plugin));
+        made.then(|| o.clone())
+    })
+}
+
+/// A body menu row for the bodies the plugin's shape inserts made, telling the plugin which feature on a click.
+fn add_menu(r: &Rc<Running>, menu: String, label: String, cx: &mut App) {
+    if !r.menus.borrow_mut().insert(menu.clone()) {
+        return;
+    }
+    let weak = Rc::downgrade(r);
+    super::add_body_menu(cx, interned(r.id.clone()), move |doc, owners, _| {
+        let Some(r) = live(&weak) else { return Vec::new() };
+        let Some(feature) = generated_by(doc, owners, &r.id) else { return Vec::new() };
+        let (weak, node) = (weak.clone(), menu.clone());
+        let run = move |_: &mut Window, cx: &mut App| {
+            let Some(r) = live(&weak) else { return };
+            let value = Value::from(feature.as_str()).to_string();
+            let e = UiEvent { surface: String::new(), node: node.clone(), action: "menu".into(), value };
+            send(&r, Event::Ui(e), cx);
+            cx.refresh_windows();
+        };
+        vec![super::MenuRow { label: r.strings.t(&label).to_owned().into(), run: Rc::new(run) }]
+    });
+}
+
+/// Lets the bodies the plugin's shape inserts made be dragged across the view, telling the plugin where one landed.
+fn add_mover(r: &Rc<Running>, cx: &mut App) {
+    if r.mover.replace(true) {
+        return;
+    }
+    let weak = Rc::downgrade(r);
+    crate::viewport::placing::add_mover(cx, move |doc, owners, cx| {
+        let r = live(&weak).filter(|r| super::ready(cx, interned(r.id.clone())))?;
+        let feature = generated_by(doc, owners, &r.id)?;
+        let from = placed_at(doc, &feature);
+        let weak = weak.clone();
+        let land: crate::viewport::placing::Land = Rc::new(move |at, _, cx| {
+            let Some(r) = live(&weak) else { return };
+            let value = serde_json::json!({"feature": feature, "placement": at.map(|p| p.json())}).to_string();
+            let e = UiEvent { surface: String::new(), node: String::new(), action: "move".into(), value };
+            send(&r, Event::Ui(e), cx);
+            cx.refresh_windows();
+        });
+        Some((land, from))
+    });
+}
+
+/// Where the generated feature `id` stands, None when it kept no placement.
+pub fn placed_at(doc: &Map<String, Value>, id: &str) -> Option<crate::viewport::placing::Placement> {
+    let f = doc.get("features")?.as_array()?.iter().find(|f| f.get("id").and_then(Value::as_str) == Some(id))?;
+    crate::viewport::placing::Placement::from_json(f.get("generatedBy")?.get("placement")?)
+}
+
+/// `doc` with the solid of feature `id`, one `plugin` generated, swapped for the one in `reply`, and its
+/// generatedBy telling what made it now.
+pub fn replace_generated(
+    doc: &mut Map<String, Value>,
+    plugin: &str,
+    id: &str,
+    ins: &Insert,
+    reply: &Map<String, Value>,
+) -> Result<String, String> {
+    let geom = reply.get("geom").filter(|g| !g.is_null()).ok_or("the generator made no geometry")?;
+    let features = doc.get_mut("features").and_then(Value::as_array_mut).ok_or("the document has no features")?;
+    let f = features
+        .iter_mut()
+        .find(|f| f.get("id").and_then(Value::as_str) == Some(id))
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| format!("{id} is no longer in the document"))?;
+    let own = f.get("type").and_then(Value::as_str) == Some("import")
+        && f.get("generatedBy")
+            .and_then(|b| b.get("plugin"))
+            .and_then(Value::as_str)
+            .is_some_and(|p| manifest::same_id(p, plugin));
+    if !own {
+        return Err(format!("{id} is not a shape this plugin made"));
+    }
+    f.insert("geom".into(), geom.clone());
+    f.insert("solid".into(), reply.get("solid").cloned().unwrap_or(Value::Bool(true)));
+    let mut by = Map::new();
+    by.insert("plugin".into(), Value::from(plugin));
+    by.insert("generator".into(), Value::from(ins.generator.as_str()));
+    by.insert("spec".into(), ins.params.clone());
+    if let Some(p) = &ins.placement {
+        by.insert("placement".into(), p.clone());
+    }
+    f.insert("generatedBy".into(), Value::Object(by));
+    Ok(id.to_owned())
+}
+
+/// The name of feature `id` in `doc`.
+fn feature_name(doc: &Map<String, Value>, id: &str) -> Option<String> {
+    let f = doc.get("features")?.as_array()?.iter().find(|f| f.get("id").and_then(Value::as_str) == Some(id))?;
+    Some(f.get("name")?.as_str()?.to_owned())
 }
 
 fn id_name(id: &str) -> String {
@@ -430,6 +544,18 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
     let Some((link, v)) = link else {
         return reply(ins.request, Err(NO_DOCUMENT.into()), cx);
     };
+    let replaced = match &ins.replaces {
+        None => None,
+        Some(id) => {
+            let doc = v.read(cx).doc();
+            if doc.and_then(|d| generated_by(d, std::slice::from_ref(id), &r.id)).is_none() {
+                v.update(cx, |v, cx| v.settle(cx));
+                return reply(ins.request, Err(format!("{id} is not a shape this plugin made")), cx);
+            }
+            let fname = doc.and_then(|d| feature_name(d, id)).unwrap_or_else(|| id.clone());
+            Some(r.strings.fill(&ins.label, &[("name".to_owned(), fname)]))
+        }
+    };
     let fields = generate_request(&ins);
     let plugin = r.id.clone();
     cx.spawn(async move |cx| {
@@ -439,13 +565,19 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
             let request = ins.request;
             let made = match answer {
                 Ok(m) => m,
-                Err(e) => return reply(request, Err(if e.cancelled { CANCELLED.into() } else { e.message }), cx),
+                Err(e) => {
+                    v.update(cx, |v, cx| v.settle(cx));
+                    return reply(request, Err(if e.cancelled { CANCELLED.into() } else { e.message }), cx);
+                }
             };
-            let label = crate::i18n::tr!("plugins.shape.step", name = &name);
+            let label = replaced.unwrap_or_else(|| crate::i18n::tr!("plugins.shape.step", name = &name));
             let made_id = Arc::new(Mutex::new(String::new()));
             let (got, n) = (made_id.clone(), name.clone());
             let edit = move |d: &mut Map<String, Value>| {
-                let id = insert_generated(d, &plugin, &n, &ins, &made)?;
+                let id = match &ins.replaces {
+                    Some(id) => replace_generated(d, &plugin, id, &ins, &made)?,
+                    None => insert_generated(d, &plugin, &n, &ins, &made)?,
+                };
                 *got.lock().unwrap_or_else(|e| e.into_inner()) = id;
                 Ok(())
             };
@@ -455,7 +587,10 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
                     let id = made_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     reply(request, Ok(id), cx)
                 }
-                Err(why) => reply(request, Err(why), cx),
+                Err(why) => {
+                    v.update(cx, |v, cx| v.settle(cx));
+                    reply(request, Err(why), cx)
+                }
             }
         });
     })

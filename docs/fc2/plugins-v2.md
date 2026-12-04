@@ -167,8 +167,8 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | `text` | `field`, `secret` | API keys, names |
 | `target` | `field`, `pick` (faces, edges, bodies), `min`, `max` | `TargetField`, `pick-faces` |
 | `file` | `field`, `filter` | `FileField` (host dialog, plugin gets a handle, never a path) |
-| `button` | `id`, `label`, `style` (primary, secondary, danger) | actions |
-| `list` | `items` (id, label, detail, icon), `selected`, `reorder` | node list, printers, catalogue |
+| `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement) | actions |
+| `list` | `items` (id, label, detail, icon), `selected`, `reorder`, `drag` | node list, printers, catalogue |
 | `grid` | as `list` with thumbnails | fastener families |
 | `image` | asset name or bytes handle | camera snapshot, previews |
 | `progress` | `value`, `label` | print progress, long imports |
@@ -200,8 +200,8 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 
 | Call | Grant |
 | --- | --- |
-| `doc.read`, `param.get`, `inspect`, `selection.get`, `selection.placement` | document.read |
-| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature) | document.write |
+| `doc.read`, `param.get`, `inspect`, `selection.get`, `selection.placement`, `menu.register` (a body menu row on its own shapes) | document.read |
+| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature), `shape.replace` and `mover.register` (its own generated shapes only) | document.write |
 | `build`, `generate-shape` preview | geometry.build (plus document.read) |
 | `export` with an own exporter | files.write (through the save dialog) |
 | `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)` | none |
@@ -229,7 +229,7 @@ Kept from today: document.read, document.write, document.history, geometry.build
 | --- | --- | --- |
 | Texture | yes | feature form with conditions, `file` row for the heightmap |
 | PrintToolbox | yes | 8 feature forms, `labelWhen`, start on picked faces or bodies |
-| Screws | mostly | `grid` with thumbnails, `ghost` handle following the cursor with face snap, re-place on drag |
+| Screws | yes, ported | chips and a summary in a side panel, a `drag` button with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
 | Onshape | mostly | `http.request` with headers (HMAC signing in wasm), `secret.*`, `doc.import` of STEP bytes with the link as source, modal surface |
 | Printing | mostly | `network.local`, `image` refreshed by bytes, `process.spawn` for the slicer, status pill, exporter stays in `geometry.wasm` |
 | Gamepad | not yet | `frame` events at display rate, `device.gamepads`, `view.fly`, `command.run`; the host keeps `gilrs` |
