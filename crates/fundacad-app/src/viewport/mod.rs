@@ -47,6 +47,7 @@ pub mod light_gizmo;
 pub mod lights;
 pub mod look;
 pub mod material;
+pub mod material_drop;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;
@@ -240,6 +241,7 @@ pub struct Viewport {
     session: Option<Session>,
     cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
+    material_aim: Option<(usize, u32)>,
     push: Option<Push>,
     move_preview: Option<move_preview::MovePreview>,
     mask_revision: u64,
@@ -344,6 +346,7 @@ impl Viewport {
             session: None,
             cube_pick: None,
             hover: None,
+            material_aim: None,
             push: None,
             move_preview: None,
             mask_revision: 0,
@@ -846,6 +849,9 @@ impl Viewport {
     }
 
     fn hover_key(&self) -> Option<(usize, u32, bool)> {
+        if let Some((body, face)) = self.material_aim {
+            return Some((body, face, false));
+        }
         match (&self.push, &self.hover) {
             (Some(_), _) => None,
             (None, Some((hit, grip))) => self.lit_under(hit, grip.is_ok()),
@@ -1419,6 +1425,10 @@ impl Render for Viewport {
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<placing::Carried>, _, cx| this.drag_over(e.event.position, cx)),
             )
+            .on_drop(cx.listener(|this, c: &material_drop::MaterialCarried, w, cx| this.material_drop(c, w, cx)))
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<material_drop::MaterialCarried>, _, cx| {
+                this.material_over(e.event.position, &e.event.modifiers, cx)
+            }))
             .child(
                 canvas(
                     |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -1434,6 +1444,9 @@ impl Render for Viewport {
                         entity.update(cx, |this, cx| {
                             let began = std::time::Instant::now();
                             this.ref_load(cx);
+                            if !dragging {
+                                this.material_aim_clear(cx);
+                            }
                             if this.tick(reduce) {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));

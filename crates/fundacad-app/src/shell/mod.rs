@@ -199,6 +199,7 @@ impl Shell {
         canvas_menu::install(&viewport, window, cx);
         value_popup::install(&viewport, window, cx);
         radial::install(&viewport, window, cx);
+        crate::viewport::material_drop::install(&viewport, cx);
         inspect::install(&viewport, cx);
         stress::install(&viewport, window, cx);
         ref_image::install(&viewport, cx);
