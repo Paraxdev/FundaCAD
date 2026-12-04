@@ -167,6 +167,11 @@ impl Assembly {
         }
     }
 
+    /// Bodies the stream's manifest announced, or those taken so far when no head came.
+    pub fn manifest_len(&self) -> usize {
+        self.manifest_len.unwrap_or(self.bodies.len())
+    }
+
     /// A text reply's result, inline arrays and all, which the worker sends when nothing was meshed.
     pub fn take_text(&mut self, mut result: Map<String, Value>, cache: &BodyCache) -> Result<(), ReplyError> {
         let bodies = match result.shift_remove("bodies") {
