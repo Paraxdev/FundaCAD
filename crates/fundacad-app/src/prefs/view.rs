@@ -85,7 +85,6 @@ impl Page {
     }
 }
 
-/// The Smoothing steps, seconds, FundaCAD 1's slider from 0 to 0.3 at its default and a few stops either side.
 /// FundaCAD 1's Experimental limits and their defaults, shown inert until the path tracer reads them.
 const LIMITS: [(&str, &str, bool); 7] = [
     ("envWidth", "2048", false),
