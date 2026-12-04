@@ -213,7 +213,7 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 | `http.request` to a private or link-local address | network.local |
 | `process.spawn(program-choice, args)`, program picked or confirmed once by the person | process.spawn |
 | `device.gamepads()`, `view.fly(velocity)` | device.input |
-| `timer.every(ms)`, `log`, `invalidate`, `notify` | none |
+| `timer.every(ms)`, `log`, `invalidate`, `notify`, `notify.with` | none |
 
 ### Events
 

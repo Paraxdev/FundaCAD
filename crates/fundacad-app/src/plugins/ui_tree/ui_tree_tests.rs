@@ -167,6 +167,16 @@ fn strings_fall_back_to_english_then_the_key() {
 }
 
 #[test]
+fn a_note_fills_its_places_with_data_once() {
+    let en = BTreeMap::from([("insert.failed".to_owned(), "Could not insert {name}: {why}".to_owned())]);
+    let s = Strings::from_maps(BTreeMap::new(), en);
+    let args = [("name".to_owned(), "M5 {why}".to_owned()), ("why".to_owned(), "no engine".to_owned())];
+    assert_eq!(s.fill("insert.failed", &args), "Could not insert M5 {why}: no engine");
+    assert_eq!(s.fill("insert.failed", &[]), "Could not insert {name}: {why}", "a place without a value stays");
+    assert_eq!(s.fill("Odd { brace", &args), "Odd { brace", "a key with no text shows as written");
+}
+
+#[test]
 fn strings_read_the_package_locales() {
     let d = std::env::temp_dir().join(format!("fc2-ui-strings-{}", std::process::id()));
     std::fs::create_dir_all(d.join("locales")).unwrap();

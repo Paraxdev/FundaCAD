@@ -41,6 +41,10 @@ interface host {
     // Asks the host to call render(surface) again.
     invalidate: func(surface: string);
     notify: func(message: string);
+    enum note-tone { info, error }
+    // Shows the `message` key with each {name} in its text replaced by that argument's value, which is data and is
+    // not looked up. At most 8 arguments.
+    notify-with: func(message: string, args: list<tuple<string, string>>, tone: note-tone);
     command-register: func(id: string, label: string) -> result<_, failure>;
     tool-start: func(feature-type: string) -> result<_, failure>;
     // Shows the side panel drawn from render(surface), any surface but settings. One panel is open at a time.

@@ -80,7 +80,7 @@ impl Broker for NoDocument {
 pub struct Outbox {
     pub commands: Vec<(String, String)>,
     pub invalidated: BTreeSet<String>,
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
     pub logs: Vec<String>,
     pub tools: Vec<String>,
     pub param_sets: Vec<(String, String)>,
@@ -89,6 +89,16 @@ pub struct Outbox {
     pub panel: Option<(String, bool)>,
     pub inserts: Vec<Insert>,
 }
+
+/// A notify: the message key, the values its {name} places take, and whether it reports a failure.
+#[derive(Debug, Default, PartialEq)]
+pub struct Note {
+    pub key: String,
+    pub args: Vec<(String, String)>,
+    pub error: bool,
+}
+
+pub const MAX_NOTE_ARGS: usize = 8;
 
 /// A shape.insert the app runs once the call returns.
 #[derive(Debug, PartialEq)]
@@ -279,8 +289,14 @@ impl wit::fundacad::app::host::Host for State {
     }
 
     fn notify(&mut self, message: String) {
+        self.notify_with(message, Vec::new(), wit::fundacad::app::host::NoteTone::Info);
+    }
+
+    fn notify_with(&mut self, message: String, args: Vec<(String, String)>, tone: wit::fundacad::app::host::NoteTone) {
         if self.out.notes.len() < MAX_OUT {
-            self.out.notes.push(clip(message));
+            let args = args.into_iter().take(MAX_NOTE_ARGS).map(|(k, v)| (clip(k), clip(v))).collect();
+            let error = matches!(tone, wit::fundacad::app::host::NoteTone::Error);
+            self.out.notes.push(Note { key: clip(message), args, error });
         }
     }
 

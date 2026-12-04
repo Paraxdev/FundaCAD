@@ -4071,6 +4071,5 @@
   "sketch.pattern.arrows": "矢印やチップをドラッグ · クリックで確定 · Esc",
   "sketch.pattern.copies": "コピー",
   "sketch.pattern.flipSweep": "角度を反転",
-  "plugins.shape.step": "{name} を挿入",
-  "plugins.shape.failed": "{name} を作成できませんでした: {why}"
+  "plugins.shape.step": "{name} を挿入"
 }

@@ -606,6 +606,29 @@ impl Strings {
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
         self.lang.get(key).or_else(|| self.en.get(key)).map(String::as_str).unwrap_or(key)
     }
+
+    /// The text of `key` with each `{name}` replaced by its value, in one pass so a value is never read as a place.
+    pub fn fill(&self, key: &str, args: &[(String, String)]) -> String {
+        let mut out = String::new();
+        let mut rest = self.t(key);
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            let hit = after.find('}').and_then(|close| Some((args.iter().find(|(k, _)| *k == after[..close])?, close)));
+            match hit {
+                Some(((_, v), close)) => {
+                    out.push_str(v);
+                    rest = &after[close + 1..];
+                }
+                None => {
+                    out.push('{');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
 }
 
 /// `{"a": {"b": "x"}}` as `a.b = x`, the shape of the app's own locale files.

@@ -117,6 +117,11 @@ fn run(c: &str) {
             host::notify(arg);
             "notified".into()
         }
+        "notify-with" => {
+            let args: Vec<(String, String)> = (0..12).map(|i| (format!("a{i}"), "v".repeat(10_000))).collect();
+            host::notify_with(arg, &args, host::NoteTone::Error);
+            "notified".into()
+        }
         "sleep" => {
             std::thread::sleep(std::time::Duration::from_secs(3600));
             "woke".into()

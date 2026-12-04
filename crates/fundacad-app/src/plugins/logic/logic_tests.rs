@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::{
     asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Reply, Setup, UiEvent, MAX_COMMANDS,
-    MAX_INSERTS, MAX_OUT, MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
+    MAX_INSERTS, MAX_NOTE_ARGS, MAX_OUT, MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
 };
 
 /// Builds plugin-fixtures/logic-probe for wasm32-wasip2 once per test run.
@@ -301,13 +301,19 @@ fn the_outbox_is_capped_and_a_render_leaves_nothing_in_it() {
     assert_eq!(cmd(&mut l, "notify:hi"), "notified");
     assert_eq!(l.render("noisy").unwrap(), "noisy");
     let out = l.take_outbox();
-    assert_eq!(out.notes, vec!["hi".to_string()], "the render's note is dropped, the event's kept");
+    let keys: Vec<&str> = out.notes.iter().map(|n| n.key.as_str()).collect();
+    assert_eq!(keys, ["hi"], "the render's note is dropped, the event's kept");
     assert!(out.invalidated.is_empty());
     assert_eq!(cmd(&mut l, "flood"), "flooded");
     let out = l.take_outbox();
     assert_eq!(out.notes.len(), MAX_OUT);
     assert_eq!(out.logs.len(), MAX_OUT);
-    assert!(out.notes.iter().chain(&out.logs).all(|s| s.len() <= MAX_TEXT));
+    assert!(out.notes.iter().map(|n| &n.key).chain(&out.logs).all(|s| s.len() <= MAX_TEXT));
+    assert_eq!(cmd(&mut l, "notify-with:insert.done"), "notified");
+    let note = &l.take_outbox().notes[0];
+    assert!(note.error && note.key == "insert.done");
+    assert_eq!(note.args.len(), MAX_NOTE_ARGS, "the arguments past the cap are dropped");
+    assert!(note.args.iter().all(|(k, v)| k.starts_with('a') && v.len() <= MAX_TEXT));
     assert!(out.invalidated.is_empty(), "surface names that long are dropped");
     assert!(out.tools.is_empty(), "tool names that long are refused");
 }

@@ -45,6 +45,8 @@ pub struct Snapshot {
 pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
 
 const NO_DOCUMENT: &str = "no document is open";
+/// The reply body of a shape.insert the person cancelled, which the logic leaves unsaid.
+const CANCELLED: &str = "cancelled";
 
 impl Broker for OpenDocument {
     fn doc_read(&mut self) -> Result<String, String> {
@@ -310,7 +312,9 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
         crate::commands::set_enabled(cx, full, move |cx| super::ready(cx, plugin) && live(&weak).is_some());
     }
     for note in out.notes {
-        crate::overlay::toast(cx, crate::overlay::Toast::info(r.strings.t(&note).to_owned()));
+        let text = r.strings.fill(&note.key, &note.args);
+        let toast = if note.error { crate::overlay::Toast::error(text) } else { crate::overlay::Toast::info(text) };
+        crate::overlay::toast(cx, toast);
     }
     for ty in out.tools {
         start_tool(r, &ty, cx);
@@ -435,13 +439,7 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
             let request = ins.request;
             let made = match answer {
                 Ok(m) => m,
-                Err(e) => {
-                    let why = crate::i18n::tr!("plugins.shape.failed", name = &name, why = &e.message);
-                    if !e.cancelled {
-                        crate::overlay::toast(cx, crate::overlay::Toast::error(why));
-                    }
-                    return reply(request, Err(e.message), cx);
-                }
+                Err(e) => return reply(request, Err(if e.cancelled { CANCELLED.into() } else { e.message }), cx),
             };
             let label = crate::i18n::tr!("plugins.shape.step", name = &name);
             let made_id = Arc::new(Mutex::new(String::new()));
@@ -457,11 +455,7 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
                     let id = made_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     reply(request, Ok(id), cx)
                 }
-                Err(why) => {
-                    let note = crate::i18n::tr!("plugins.shape.failed", name = &name, why = &why);
-                    crate::overlay::toast(cx, crate::overlay::Toast::error(note));
-                    reply(request, Err(why), cx)
-                }
+                Err(why) => reply(request, Err(why), cx),
             }
         });
     })

@@ -221,6 +221,28 @@ fn no_open_document_is_said_and_frees_the_button() {
     press(&mut l);
     let request = l.take_outbox().inserts[0].request;
     l.on_event(&Event::Reply(Reply { request, ok: false, body: "no document is open".into() })).unwrap();
-    assert_eq!(l.take_outbox().notes, ["insert.openDocumentFirst"]);
+    let notes = l.take_outbox().notes;
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].key == "insert.openDocumentFirst" && notes[0].error);
     assert_eq!(node(&tree(&mut l), "insert").unwrap()["enabled"], true);
+}
+
+#[test]
+fn the_reply_is_said_in_the_native_wording_and_a_cancel_is_not() {
+    let strings = crate::plugins::ui_tree::Strings::read(&package(), "en");
+    let mut l = load(&["document.read", "document.write"], None);
+    let name = node(&tree(&mut l), "name").unwrap()["text"].as_str().unwrap().to_owned();
+    for (ok, body, want) in [
+        (true, "f9", Some((format!("Inserted {name}"), false))),
+        (false, "the thread is too coarse", Some((format!("Could not insert {name}: the thread is too coarse"), true))),
+        (false, "cancelled", None),
+    ] {
+        l.take_outbox();
+        press(&mut l);
+        let request = l.take_outbox().inserts[0].request;
+        l.on_event(&Event::Reply(Reply { request, ok, body: body.into() })).unwrap();
+        let said: Vec<(String, bool)> =
+            l.take_outbox().notes.iter().map(|n| (strings.fill(&n.key, &n.args), n.error)).collect();
+        assert_eq!(said, want.into_iter().collect::<Vec<_>>(), "{body}");
+    }
 }

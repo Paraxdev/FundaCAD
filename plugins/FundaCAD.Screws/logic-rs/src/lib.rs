@@ -13,6 +13,18 @@ pub const GENERATOR: &str = "fastener";
 pub const HOME: &str = r#"{"origin":[0,0,0],"zAxis":[0,0,1]}"#;
 pub const CATALOGUE: [&str; 3] = ["catalogue/metric.json", "catalogue/inch.json", "catalogue/threads.json"];
 const NO_DOCUMENT: &str = "no document is open";
+const CANCELLED: &str = "cancelled";
+
+/// What the person is told when an insert's reply comes back: the key, its {name} values, and whether it failed.
+pub fn said(name: &str, ok: bool, body: &str) -> Option<(&'static str, Vec<(String, String)>, bool)> {
+    let named = vec![("name".to_owned(), name.to_owned())];
+    match (ok, body) {
+        (true, _) => Some(("insert.inserted", named, false)),
+        (false, NO_DOCUMENT) => Some(("insert.openDocumentFirst", Vec::new(), true)),
+        (false, CANCELLED) => None,
+        (false, why) => Some(("insert.couldNotWhy", [named, vec![("why".to_owned(), why.to_owned())]].concat(), true)),
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 mod guest {
@@ -25,7 +37,7 @@ mod guest {
     thread_local! {
         static LIB: RefCell<Option<Library>> = const { RefCell::new(None) };
         static OPEN: Cell<bool> = const { Cell::new(false) };
-        static PENDING: Cell<Option<u64>> = const { Cell::new(None) };
+        static PENDING: RefCell<Option<(u64, String)>> = const { RefCell::new(None) };
     }
 
     fn read(name: &str) -> Result<Vec<u8>, String> {
@@ -35,16 +47,19 @@ mod guest {
     fn insert(l: &mut Library) {
         let spec = match l.spec() {
             Ok(s) => s,
-            Err(e) => return host::notify(&e),
+            Err(e) => return host::notify_with(&e, &[], host::NoteTone::Error),
         };
         let at = host::selection_placement().ok().flatten().unwrap_or_else(|| HOME.to_owned());
         let name = spec.get("name").and_then(serde_json::Value::as_str).unwrap_or("Fastener").to_owned();
         match host::shape_insert(GENERATOR, &spec.to_string(), Some(&at), &name) {
             Ok(id) => {
-                PENDING.set(Some(id));
+                PENDING.set(Some((id, name)));
                 l.busy = true;
             }
-            Err(e) => host::notify(&format!("{e:?}")),
+            Err(e) => {
+                let args = [("name".to_owned(), name), ("why".to_owned(), format!("{e:?}"))];
+                host::notify_with("insert.couldNotWhy", &args, host::NoteTone::Error)
+            }
         }
     }
 
@@ -95,11 +110,12 @@ mod guest {
                     });
                     host::invalidate(SURFACE);
                 }
-                Event::Reply(r) if PENDING.get() == Some(r.request) => {
-                    PENDING.set(None);
+                Event::Reply(r) if PENDING.with_borrow(|p| p.as_ref().is_some_and(|(id, _)| *id == r.request)) => {
+                    let name = PENDING.take().map(|(_, n)| n).unwrap_or_default();
                     LIB.with_borrow_mut(|l| l.iter_mut().for_each(|l| l.busy = false));
-                    if !r.ok && r.body == NO_DOCUMENT {
-                        host::notify("insert.openDocumentFirst");
+                    if let Some((key, args, error)) = said(&name, r.ok, &r.body) {
+                        let tone = if error { host::NoteTone::Error } else { host::NoteTone::Info };
+                        host::notify_with(key, &args, tone);
                     }
                     host::invalidate(SURFACE);
                 }
