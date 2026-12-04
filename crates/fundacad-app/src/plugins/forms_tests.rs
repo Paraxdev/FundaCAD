@@ -7,6 +7,7 @@ use super::super::texture;
 use super::super::ui_tree::{self, Strings};
 use super::{build, type_ok};
 use crate::i18n::t;
+use crate::inspector::{Kind, Rule, TargetKind};
 use crate::selection::{Pick, Selection};
 
 fn texture_dir() -> PathBuf {
@@ -156,13 +157,6 @@ fn a_feature_type_names_a_plain_file() {
 }
 
 #[test]
-fn a_type_the_app_compiles_in_keeps_its_own_kind() {
-    let k = FeatureKind { ty: super::super::organic::KIND.ty, ..texture_form() };
-    assert!(super::register(k).is_err());
-    assert!(super::kind(super::super::organic::KIND.ty).is_none());
-}
-
-#[test]
 fn a_form_reads_its_icon_its_add_at_once_and_the_fields_the_view_gives() {
     let json = r#"{"type": "column", "id": "n", "label": "n", "form": {"glyph": "toolbox/teardrop", "addAtOnce": true,
         "fromView": {"up": "buildDirection"}}, "children": [{"type": "choice", "id": "c1", "label": "x", "field": "up",
@@ -232,39 +226,32 @@ fn organic_form() -> FeatureKind {
 }
 
 #[test]
-fn the_organic_form_repeats_the_native_rows_for_every_node() {
-    let (form, native) = (organic_form(), &super::super::organic::KIND);
-    assert_eq!(t(form.name), t(native.name));
-    assert_eq!(form.glyph, native.glyph);
-    let nums = |k: &FeatureKind| k.nums.iter().map(|(f, l, kind)| (f.to_string(), t(l), *kind)).collect::<Vec<_>>();
-    assert_eq!(nums(&form), nums(native));
-    let choice = |k: &FeatureKind| {
-        let c = &k.choices[0];
-        (c.field, t(c.label), c.fallback, c.options.iter().map(|(v, l)| (*v, t(l))).collect::<Vec<_>>())
-    };
-    assert_eq!(choice(&form), choice(native));
-    let targets = |k: &FeatureKind| {
-        k.targets.iter().map(|x| (x.field, t(x.label), x.kind, x.when_empty.map(t))).collect::<Vec<_>>()
-    };
-    assert_eq!(targets(&form), targets(native));
+fn the_organic_form_repeats_nine_rows_for_every_node_with_the_geometrys_rules() {
+    let form = organic_form();
+    assert_eq!(t(form.name), "Node body");
+    assert_eq!(form.glyph, "organic/nodeBody");
+    assert_eq!(form.nums.iter().map(|(f, _, kind)| (*f, *kind)).collect::<Vec<_>>(), [("blend", Kind::Length)]);
+    let c = &form.choices[0];
+    assert_eq!((c.field, c.fallback), ("operation", "new"));
+    assert_eq!(c.options.iter().map(|(v, _)| *v).collect::<Vec<_>>(), ["new", "join", "cut", "intersect"]);
+    assert_eq!(form.targets.iter().map(|x| (x.field, x.kind)).collect::<Vec<_>>(), [("targets", TargetKind::Body)]);
     let f = json!({"nodes": [
         {"id": "n1", "x": 0, "sx": 5}, {"id": "n7", "sx": 2}, {"x": 3}, {"id": "a.b"}, {"id": "n2"},
     ]});
     let f = f.as_object().unwrap();
     let rows = form.more(f);
-    assert_eq!(rows, native.more(f).into_iter().filter(|r| !r.0.starts_with("nodes.a.b")).collect::<Vec<_>>());
     assert_eq!(rows.len(), 27);
-    assert_eq!(rows[0].1, "n1 X");
+    assert_eq!((rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2), ("nodes.n1.x", "n1 X", Kind::Length));
+    assert!(rows.iter().all(|r| !r.0.starts_with("nodes.a.b")));
     assert!(form.more(&Map::new()).is_empty());
-    let fields: Vec<String> = ["blend", "operation", "targets", "nodes.n1.x", "nodes.n2.sy", "nodes.n7.rz", "nodes.x"]
-        .into_iter()
-        .map(String::from)
-        .chain(rows.iter().map(|r| r.0.clone()))
-        .collect();
-    for field in &fields {
-        assert_eq!(form.rule(field), native.rule(field), "{field}");
-        assert_eq!(form.absent(field), native.absent(field), "{field}");
-        assert_eq!(form.applies(field, f), native.applies(field, f), "{field}");
+    assert_eq!(form.rule("blend"), Rule { at_least: Some(0.), ..Rule::default() });
+    assert_eq!(form.absent("blend"), Some(0.));
+    for leaf in ["sx", "sy", "sz"] {
+        assert_eq!(form.rule(&format!("nodes.n7.{leaf}")), Rule { positive: true, ..Rule::default() }, "{leaf}");
+    }
+    for field in ["nodes.n1.x", "nodes.n2.rz"] {
+        assert_eq!(form.rule(field), Rule::default(), "{field}");
+        assert!(form.applies(field, f), "{field}");
     }
 }
 
@@ -273,15 +260,14 @@ fn a_form_reopens_its_steps_and_waits_while_its_list_is_empty() {
     let k = organic_form();
     let form = k.form.unwrap();
     assert!(form.reopens);
-    let native = super::super::organic::waiting;
-    for f in [
-        json!({"type": "organic", "nodes": []}),
-        json!({"type": "organic"}),
-        json!({"type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": 5}]}),
-        json!({"type": "extrude", "nodes": []}),
+    for (f, waits) in [
+        (json!({"type": "organic", "nodes": []}), true),
+        (json!({"type": "organic"}), true),
+        (json!({"type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": 5}]}), false),
+        (json!({"type": "extrude", "nodes": []}), false),
     ] {
         let f = f.as_object().unwrap();
-        assert_eq!(form.waiting(f), native(f), "{f:?}");
+        assert_eq!(form.waiting(f), waits, "{f:?}");
     }
     let plain = r#"{"type": "column", "id": "n", "label": "n"}"#;
     let (tree, meta) = super::parse(plain).unwrap();

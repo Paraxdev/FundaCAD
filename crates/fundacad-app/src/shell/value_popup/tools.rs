@@ -247,6 +247,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
 
 /// FundaCAD 1's line once the popup is up: what to drag or type, the keys the tool answers, Enter and Esc. `pinned`
 /// is an extrude whose operation Alt+O chose.
+#[cfg(test)]
 pub fn value_prompt(f: &Value, pinned: bool) -> Option<String> {
     carry_prompt(f, pinned, false)
 }

@@ -35,7 +35,7 @@ fn organic_logic() -> &'static [u8] {
 
 fn load(grants: &[&str]) -> Result<Logic, String> {
     let setup = Setup {
-        id: super::ID.into(),
+        id: "FundaCAD.Organic".into(),
         grants: grants.iter().map(|g| g.to_string()).collect(),
         assets: None,
         settings: None,

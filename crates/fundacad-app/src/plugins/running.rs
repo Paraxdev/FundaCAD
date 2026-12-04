@@ -273,8 +273,9 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
     for f in found.iter().filter(|f| !f.native) {
         let Some(dir) = &f.dir else { continue };
         for k in super::forms::read(dir, &f.manifest.feature_types, &lang) {
-            if let Err(why) = k.and_then(super::forms::register) {
-                log::warn!("plugin {}: a feature form is refused: {why}", f.manifest.id);
+            match k {
+                Ok(k) => super::forms::register(k),
+                Err(why) => log::warn!("plugin {}: a feature form is refused: {why}", f.manifest.id),
             }
         }
     }

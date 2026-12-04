@@ -93,12 +93,6 @@ impl Viewport {
         self.ray_at(at)
     }
 
-    /// The nearest point of a shown body under `at`.
-    pub fn surface_point(&self, at: Point<Pixels>) -> Option<Vec3> {
-        let (origin, dir) = self.ray_at(at);
-        self.pick_ray(origin, dir).map(|h| h.point)
-    }
-
     /// The shown body under `at`: the point, its normal and the body's id.
     pub fn surface_hit(&self, at: Point<Pixels>) -> Option<(Vec3, Vec3, String)> {
         let (origin, dir) = self.ray_at(at);
@@ -124,23 +118,5 @@ impl Viewport {
 
     pub fn view_origin(&self) -> Point<Pixels> {
         self.bounds.origin
-    }
-
-    /// World length of one pixel at the depth of `p`, in either projection.
-    pub fn world_per_px_at(&self, p: Vec3) -> f32 {
-        let right = self.camera.view().row(0).truncate();
-        let s = self.screen();
-        match (s(p), s(p + right)) {
-            (Some(a), Some(b)) if a.distance(b) > 1e-6 => 1. / a.distance(b),
-            _ => self.camera.per_pixel(self.bounds.size.height.as_f32()),
-        }
-    }
-
-    pub fn look_dir(&self) -> Vec3 {
-        (self.camera.target - self.camera.eye()).normalize_or_zero()
-    }
-
-    pub fn orbit_target(&self) -> Vec3 {
-        self.camera.target
     }
 }

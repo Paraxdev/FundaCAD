@@ -19,6 +19,7 @@ const CUBE_HIT_PX: f32 = 8.;
 const AXIS_TONES: [&str; 3] = ["x", "y", "z"];
 /// The panel listing the nodes and chains while the tool runs.
 pub const PANEL: &str = "nodes";
+pub const COMMAND: &str = "node-body";
 
 /// The view's camera as a view event gives it.
 #[derive(Clone, Copy, Debug)]

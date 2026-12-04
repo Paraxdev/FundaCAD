@@ -74,13 +74,7 @@ impl FeatureKind {
     }
 }
 
-const KINDS: &[&FeatureKind] = &[&super::organic::KIND];
-
-/// The compiled in kinds, then the forms packages describe.
+/// The kind a package's form describes.
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {
-    native(ty).or_else(|| super::forms::kind(ty))
-}
-
-pub fn native(ty: &str) -> Option<&'static FeatureKind> {
-    KINDS.iter().copied().find(|k| k.ty == ty)
+    super::forms::kind(ty)
 }

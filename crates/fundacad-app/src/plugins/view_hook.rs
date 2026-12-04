@@ -18,8 +18,8 @@ use serde_json::{json, Map, Value};
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::logic::{Event, Outbox, UiEvent};
-use super::organic::session::{Flush, Throttle};
 use super::running::{self, Running};
+use super::throttle::{Flush, Throttle};
 use crate::inspector::{Kind, Rule};
 use crate::shell::value_popup::{self, Field, ValuePopup};
 use crate::theme::ActiveTheme as _;
@@ -284,6 +284,7 @@ pub struct ViewCamera {
 
 /// What the plugin sees of one pointer event: where, the ray under it, what it hits, the camera and the running
 /// feature.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn value(
     phase: &str,

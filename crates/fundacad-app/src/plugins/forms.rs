@@ -562,15 +562,11 @@ pub fn read(dir: &Path, feature_types: &[String], lang: &str) -> Vec<Result<Feat
     out
 }
 
-/// Holds a package's form, in place of one read before. A type the app compiles in keeps its own.
-pub fn register(kind: FeatureKind) -> Result<(), String> {
-    if super::features::native(kind.ty).is_some() {
-        return Err(format!("the feature type `{}` is the app's own", kind.ty));
-    }
+/// Holds a package's form, in place of one read before.
+pub fn register(kind: FeatureKind) {
     let mut forms = FORMS.lock().unwrap_or_else(|e| e.into_inner());
     forms.retain(|k| k.ty != kind.ty);
     forms.push(Box::leak(Box::new(kind)));
-    Ok(())
 }
 
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {
