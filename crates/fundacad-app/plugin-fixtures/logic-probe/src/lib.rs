@@ -56,6 +56,19 @@ fn run(c: &str) {
         "param-set" => says(host::param_set("width", "5"), |_| String::new()),
         "tool" => says(host::tool_start(arg), |_| String::new()),
         "panel" => says(host::panel_open(arg), |_| String::new()),
+        "menu" => match arg {
+            "many" => {
+                let mut said = "ok".to_string();
+                for i in 0..20 {
+                    if let Err(Failure::Failed(m)) = host::menu_register(&format!("m{i}"), "probe.menu") {
+                        said = format!("failed at {i}: {m}");
+                        break;
+                    }
+                }
+                said
+            }
+            _ => says(host::menu_register(arg, "probe.menu"), |_| String::new()),
+        },
         "panel-close" => {
             host::panel_close(arg);
             "closed".into()

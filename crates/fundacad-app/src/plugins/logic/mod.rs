@@ -47,6 +47,7 @@ const MAX_PLACEMENT: usize = 1024;
 const MAX_LABEL: usize = 256;
 /// Shapes one call may ask for, each a round trip to the engine.
 pub const MAX_INSERTS: usize = 8;
+pub const MAX_MENUS: usize = 8;
 
 /// What the plugin may read of the open document. The app's side answers from the document as it stands.
 pub trait Broker: Send {
@@ -88,6 +89,8 @@ pub struct Outbox {
     /// The last panel.open or panel.close of the call that counts: the surface, and whether it opens.
     pub panel: Option<(String, bool)>,
     pub inserts: Vec<Insert>,
+    /// Body menu rows asked for: the id its event carries, and its label key.
+    pub menus: Vec<(String, String)>,
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -392,6 +395,23 @@ impl wit::fundacad::app::host::Host for State {
             return Err(refused("document.read"));
         }
         self.setup.broker.selection_placement().map_err(Failure::Failed)
+    }
+
+    fn menu_register(&mut self, id: String, label: String) -> Result<(), Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        if !command_id_ok(&id) {
+            return Err(Failure::Failed(format!("`{}` is not a menu id", clip(id))));
+        }
+        if label.len() > MAX_LABEL {
+            return Err(Failure::Failed(format!("the label is longer than {MAX_LABEL} bytes")));
+        }
+        if self.out.menus.len() >= MAX_MENUS {
+            return Err(Failure::Failed(format!("a call registers at most {MAX_MENUS} menu rows")));
+        }
+        self.out.menus.push((id, label));
+        Ok(())
     }
 
     fn param_set(&mut self, name: String, value: String) -> Result<(), Failure> {

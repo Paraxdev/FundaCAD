@@ -8,6 +8,7 @@ pub mod catalogue;
 pub mod library;
 
 pub const COMMAND: &str = "fasteners";
+pub const SPECS_MENU: &str = "specs";
 pub const GENERATOR: &str = "fastener";
 /// Where a fastener stands without a picked face, at the origin along +Z, kept in the feature as the native did.
 pub const HOME: &str = r#"{"origin":[0,0,0],"zAxis":[0,0,1]}"#;
@@ -30,6 +31,13 @@ pub fn said(name: &str, ok: bool, body: &str) -> Option<(&'static str, Vec<(Stri
 pub fn landed(value: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(value).ok()?;
     v.get("placement").filter(|p| p.is_object()).map(|p| p.to_string())
+}
+
+/// The spec feature `id` was generated from, in the document JSON `doc`.
+pub fn spec_of(doc: &str, id: &str) -> Option<serde_json::Value> {
+    let doc: serde_json::Value = serde_json::from_str(doc).ok()?;
+    let f = doc.get("features")?.as_array()?.iter().find(|f| f.get("id").and_then(|i| i.as_str()) == Some(id))?;
+    f.get("generatedBy")?.get("spec").cloned()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -77,6 +85,9 @@ mod guest {
             let [m, i, t] = CATALOGUE;
             let cat = super::catalogue::Catalogue::read(&read(m)?, &read(i)?, &read(t)?)?;
             LIB.set(Some(Library::new(cat)));
+            if let Err(e) = host::menu_register(SPECS_MENU, "context.fastenerSpecs") {
+                host::log(&format!("no Fastener Specs row: {e:?}"));
+            }
             host::command_register(COMMAND, "panel.title").map_err(|e| format!("{e:?}"))
         }
 
@@ -90,6 +101,7 @@ mod guest {
         fn on_event(e: Event) {
             match e {
                 Event::Command(c) if c == COMMAND => {
+                    LIB.with_borrow_mut(|l| l.iter_mut().for_each(|l| l.document = None));
                     let open = !OPEN.get();
                     OPEN.set(open);
                     if open {
@@ -100,6 +112,16 @@ mod guest {
                         host::panel_close(SURFACE);
                     }
                 }
+                Event::Ui(u) if u.surface.is_empty() && u.action == "menu" && u.node == SPECS_MENU => {
+                    let id: String = serde_json::from_str(&u.value).unwrap_or_default();
+                    let Some(spec) = host::doc_read().ok().and_then(|d| spec_of(&d, &id)) else { return };
+                    LIB.with_borrow_mut(|l| l.iter_mut().for_each(|l| l.document = Some(spec.clone())));
+                    OPEN.set(true);
+                    if let Err(e) = host::panel_open(SURFACE) {
+                        host::log(&format!("the library did not open: {e:?}"));
+                    }
+                    host::invalidate(SURFACE);
+                }
                 Event::Ui(u) if u.surface == SURFACE => {
                     if u.action == "close" {
                         return OPEN.set(false);
@@ -107,6 +129,7 @@ mod guest {
                     LIB.with_borrow_mut(|l| {
                         let Some(l) = l else { return };
                         match (u.node.as_str(), u.action.as_str()) {
+                            ("catalogue", "press") => l.document = None,
                             ("insert", "press") if !l.busy => insert(l, None),
                             ("insert", "drop") if !l.busy => match landed(&u.value) {
                                 Some(at) => insert(l, Some(at)),

@@ -94,6 +94,8 @@ pub struct Running {
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
     /// The tree of each surface last rendered, a surface missing has to be rendered again.
     trees: RefCell<BTreeMap<String, Tree>>,
+    /// The body menu rows already offered, by id.
+    menus: RefCell<BTreeSet<String>>,
 }
 
 impl Running {
@@ -107,6 +109,7 @@ impl Running {
             strings,
             values: RefCell::default(),
             trees: RefCell::default(),
+            menus: RefCell::default(),
         }
     }
 
@@ -340,6 +343,9 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
         })
         .detach();
     }
+    for (menu, label) in out.menus {
+        add_menu(r, menu, label, cx);
+    }
     for ins in out.inserts {
         insert_shape(r, ins, cx);
     }
@@ -366,6 +372,38 @@ pub fn next_panel(
         return Some((id.to_owned(), surface));
     }
     open.filter(|(owner, s)| !(manifest::same_id(owner, id) && *s == surface))
+}
+
+/// The feature `plugin`'s shape inserts made that a body is, by the features that own its faces.
+pub fn generated_by(doc: &Map<String, Value>, owners: &[String], plugin: &str) -> Option<String> {
+    let features = doc.get("features")?.as_array()?;
+    owners.iter().find_map(|o| {
+        let f = features.iter().find(|f| f.get("id").and_then(Value::as_str) == Some(o.as_str()))?;
+        let by = f.get("generatedBy").filter(|_| f.get("type").and_then(Value::as_str) == Some("import"))?;
+        let made = by.get("plugin").and_then(Value::as_str).is_some_and(|p| manifest::same_id(p, plugin));
+        made.then(|| o.clone())
+    })
+}
+
+/// A body menu row for the bodies the plugin's shape inserts made, telling the plugin which feature on a click.
+fn add_menu(r: &Rc<Running>, menu: String, label: String, cx: &mut App) {
+    if !r.menus.borrow_mut().insert(menu.clone()) {
+        return;
+    }
+    let weak = Rc::downgrade(r);
+    super::add_body_menu(cx, interned(r.id.clone()), move |doc, owners, _| {
+        let Some(r) = live(&weak) else { return Vec::new() };
+        let Some(feature) = generated_by(doc, owners, &r.id) else { return Vec::new() };
+        let (weak, node) = (weak.clone(), menu.clone());
+        let run = move |_: &mut Window, cx: &mut App| {
+            let Some(r) = live(&weak) else { return };
+            let value = Value::from(feature.as_str()).to_string();
+            let e = UiEvent { surface: String::new(), node: node.clone(), action: "menu".into(), value };
+            send(&r, Event::Ui(e), cx);
+            cx.refresh_windows();
+        };
+        vec![super::MenuRow { label: r.strings.t(&label).to_owned().into(), run: Rc::new(run) }]
+    });
 }
 
 fn id_name(id: &str) -> String {

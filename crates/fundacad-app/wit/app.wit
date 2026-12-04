@@ -61,6 +61,9 @@ interface host {
     // Where a shape inserted on the selection stands, {"origin": [x, y, z], "zAxis": [x, y, z]}, none without a face
     // or edge picked.
     selection-placement: func() -> result<option<string>, failure>;
+    // Offers a row, the `label` key, in the context menu of a body one of this plugin's shape inserts made. Choosing
+    // it sends a ui event: surface "", node `id`, action menu, value the feature's id as JSON. At most 8 rows.
+    menu-register: func(id: string, label: string) -> result<_, failure>;
     // document.write
     param-set: func(name: string, value: string) -> result<_, failure>;
     // Runs `generator`, one of the manifest's shapeGenerators, on the JSON object `params` at `placement`

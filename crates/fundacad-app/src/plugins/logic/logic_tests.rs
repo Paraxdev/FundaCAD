@@ -410,3 +410,20 @@ fn a_reply_reaches_the_plugin_with_its_request() {
     l.on_event(&Event::Reply(Reply { request: 3, ok: true, body: "f7".into() })).unwrap();
     assert_eq!(l.render("last").unwrap(), "reply 3 true f7");
 }
+
+#[test]
+fn a_body_menu_row_needs_document_read_a_plain_id_and_is_capped() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "menu:specs"), "refused:document.read");
+    assert!(l.take_outbox().menus.is_empty());
+    let mut l = started(setup(&["document.read"]));
+    assert_eq!(cmd(&mut l, "menu:specs"), "ok:");
+    assert_eq!(l.take_outbox().menus, [("specs".to_owned(), "probe.menu".to_owned())]);
+    let said = cmd(&mut l, "menu:Not Plain");
+    assert!(said.starts_with("failed:") && said.contains("menu id"), "{said}");
+    assert_eq!(
+        cmd(&mut l, "menu:many"),
+        format!("failed at {}: a call registers at most {} menu rows", super::MAX_MENUS, super::MAX_MENUS)
+    );
+    assert_eq!(l.take_outbox().menus.len(), super::MAX_MENUS);
+}
