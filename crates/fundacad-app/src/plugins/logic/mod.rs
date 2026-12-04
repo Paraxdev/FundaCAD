@@ -1,0 +1,598 @@
+//! The host of a package's logic.wasm, world `fundacad:app@1` (wit/app.wit): one instance while the plugin is on,
+//! every call under a time budget and a memory cap, every document call checked against the grants agreed to at
+//! install. WASI gives it no files, network or environment.
+
+#[cfg(test)]
+#[path = "logic_tests.rs"]
+pub(crate) mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+use std::thread::Thread;
+use std::time::{Duration, Instant};
+
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
+use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+mod wit {
+    wasmtime::component::bindgen!({ world: "app", path: "wit" });
+}
+
+pub use wit::fundacad::app::types::{Event, Failure, UiEvent};
+use wit::App as World;
+
+pub const EVENT_BUDGET: Duration = Duration::from_millis(50);
+/// A call this many budgets long is stopped, one past its budget only warns.
+const HARD_FACTOR: u32 = 10;
+/// Overruns in a row before the plugin is unloaded.
+pub const MAX_OVERRUNS: u32 = 3;
+pub const MEMORY_LIMIT: usize = 256 << 20;
+const MAX_ASSET: u64 = 64 << 20;
+const MAX_SETTINGS: usize = 256;
+const MAX_SETTING_BYTES: usize = 64 << 10;
+pub const MAX_SETTINGS_TOTAL: usize = 1 << 20;
+/// Settings changed in a call reach the disk at most this often, and when the plugin stops.
+pub const SAVE_EVERY: Duration = Duration::from_secs(5);
+pub const MAX_COMMANDS: usize = 64;
+pub const MAX_TIMERS: usize = 16;
+/// Entries of each kind one call may leave in the outbox, and the longest text of one entry.
+pub const MAX_OUT: usize = 64;
+pub const MAX_TEXT: usize = 4096;
+pub const MIN_TIMER_MS: u32 = 16;
+
+/// What the plugin may read of the open document. The app's side answers from the document as it stands.
+pub trait Broker: Send {
+    fn doc_read(&mut self) -> Result<String, String>;
+    fn param_get(&mut self, name: &str) -> Result<String, String>;
+    fn selection_get(&mut self) -> Result<String, String>;
+}
+
+/// No document open.
+pub struct NoDocument;
+
+impl Broker for NoDocument {
+    fn doc_read(&mut self) -> Result<String, String> {
+        Err("no document is open".into())
+    }
+    fn param_get(&mut self, _: &str) -> Result<String, String> {
+        Err("no document is open".into())
+    }
+    fn selection_get(&mut self) -> Result<String, String> {
+        Ok("[]".into())
+    }
+}
+
+/// What a call asked of the app, applied by the app after the call returns.
+#[derive(Debug, Default, PartialEq)]
+pub struct Outbox {
+    pub commands: Vec<(String, String)>,
+    pub invalidated: BTreeSet<String>,
+    pub notes: Vec<String>,
+    pub logs: Vec<String>,
+    pub tools: Vec<String>,
+    pub param_sets: Vec<(String, String)>,
+    pub timers: Vec<(u64, u32)>,
+}
+
+pub struct Setup {
+    pub id: String,
+    pub grants: BTreeSet<String>,
+    /// The package's assets folder, read only.
+    pub assets: Option<PathBuf>,
+    /// `<config>/plugin-data/<Id>/settings.json`, None keeps settings in memory.
+    pub settings: Option<PathBuf>,
+    pub broker: Box<dyn Broker>,
+}
+
+/// StoreLimits caps each memory, this also caps the sum of all of them.
+struct Limits {
+    each: StoreLimits,
+    memory: usize,
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(&mut self, current: usize, desired: usize, maximum: Option<usize>) -> wasmtime::Result<bool> {
+        let total = self.memory.saturating_sub(current).saturating_add(desired);
+        if total > MEMORY_LIMIT {
+            return Err(wasmtime::Error::msg(format!("the plugin asked for more than {} MB", MEMORY_LIMIT >> 20)));
+        }
+        let ok = self.each.memory_growing(current, desired, maximum)?;
+        if ok {
+            self.memory = total;
+        }
+        Ok(ok)
+    }
+    fn table_growing(&mut self, current: usize, desired: usize, maximum: Option<usize>) -> wasmtime::Result<bool> {
+        self.each.table_growing(current, desired, maximum)
+    }
+    fn instances(&self) -> usize {
+        self.each.instances()
+    }
+    fn tables(&self) -> usize {
+        self.each.tables()
+    }
+    fn memories(&self) -> usize {
+        self.each.memories()
+    }
+}
+
+pub struct State {
+    wasi: WasiCtx,
+    table: ResourceTable,
+    limits: Limits,
+    started: Instant,
+    budget: Duration,
+    overran: bool,
+    setup: Setup,
+    settings: BTreeMap<String, String>,
+    settings_bytes: usize,
+    settings_dirty: bool,
+    saved_at: Option<Instant>,
+    commands: BTreeSet<String>,
+    next_timer: u64,
+    out: Outbox,
+}
+
+impl WasiView for State {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView { ctx: &mut self.wasi, table: &mut self.table }
+    }
+}
+
+fn refused(grant: &str) -> Failure {
+    Failure::Refused(grant.to_owned())
+}
+
+impl State {
+    fn has(&self, grant: &str) -> bool {
+        self.setup.grants.contains(grant)
+    }
+
+    fn save_settings(&mut self) {
+        self.settings_dirty = false;
+        self.saved_at = Some(Instant::now());
+        let Some(path) = &self.setup.settings else { return };
+        if let Err(e) = write_settings(path, &self.settings) {
+            log::warn!("plugin {}: its settings were not saved: {e}", self.setup.id);
+        }
+    }
+}
+
+fn write_settings(path: &std::path::Path, settings: &BTreeMap<String, String>) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// The saved settings, empty when there are none. A file that does not read is kept as settings.json.bad.
+fn read_settings(path: Option<&std::path::Path>, id: &str) -> BTreeMap<String, String> {
+    let Some(path) = path else { return BTreeMap::new() };
+    let Ok(bytes) = std::fs::read(path) else { return BTreeMap::new() };
+    let read = serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok().filter(|m| {
+        m.len() <= MAX_SETTINGS && m.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>() <= MAX_SETTINGS_TOTAL
+    });
+    read.unwrap_or_else(|| {
+        let bad = path.with_extension("json.bad");
+        log::warn!("plugin {id}: its settings do not read, kept as {}", bad.display());
+        if let Err(e) = std::fs::rename(path, &bad) {
+            log::warn!("plugin {id}: {e}");
+        }
+        BTreeMap::new()
+    })
+}
+
+fn clip(mut s: String) -> String {
+    if s.len() > MAX_TEXT {
+        let mut end = MAX_TEXT;
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+    }
+    s
+}
+
+/// A plain relative name under assets/: segments of letters, digits, `.`, `_` and `-`, none starting with a dot and
+/// none a Windows device name.
+pub fn asset_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && name.split('/').all(|s| {
+            !s.is_empty()
+                && !s.starts_with('.')
+                && !device_name(s)
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+}
+
+fn device_name(segment: &str) -> bool {
+    let stem = segment.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+/// A command id the plugin names: lowercase letters, digits, `.` and `-`.
+pub fn command_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-'))
+}
+
+impl wit::fundacad::app::types::Host for State {}
+
+impl wit::fundacad::app::host::Host for State {
+    fn log(&mut self, message: String) {
+        if self.out.logs.len() < MAX_OUT {
+            let message = clip(message);
+            log::info!("plugin {}: {message}", self.setup.id);
+            self.out.logs.push(message);
+        }
+    }
+
+    fn invalidate(&mut self, surface: String) {
+        if surface.len() <= 64 && self.out.invalidated.len() < MAX_OUT {
+            self.out.invalidated.insert(surface);
+        }
+    }
+
+    fn notify(&mut self, message: String) {
+        if self.out.notes.len() < MAX_OUT {
+            self.out.notes.push(clip(message));
+        }
+    }
+
+    fn command_register(&mut self, id: String, label: String) -> Result<(), Failure> {
+        if !command_id_ok(&id) {
+            return Err(Failure::Failed(format!("`{id}` is not a command id")));
+        }
+        if !self.commands.contains(&id) && self.commands.len() >= MAX_COMMANDS {
+            return Err(Failure::Failed(format!("a plugin registers at most {MAX_COMMANDS} commands")));
+        }
+        self.commands.insert(id.clone());
+        self.out.commands.retain(|(c, _)| *c != id);
+        self.out.commands.push((id, clip(label)));
+        Ok(())
+    }
+
+    fn tool_start(&mut self, feature_type: String) -> Result<(), Failure> {
+        if feature_type.len() > 64 || self.out.tools.len() >= MAX_OUT {
+            return Err(Failure::Failed("too many or too long tool requests in one call".into()));
+        }
+        self.out.tools.push(feature_type);
+        Ok(())
+    }
+
+    fn settings_get(&mut self, key: String) -> Option<String> {
+        self.settings.get(&key).cloned()
+    }
+
+    fn settings_set(&mut self, key: String, value: String) -> Result<(), Failure> {
+        if key.len() + value.len() > MAX_SETTING_BYTES {
+            return Err(Failure::Failed("the setting is larger than 64 KB".into()));
+        }
+        if serde_json::from_str::<serde_json::Value>(&value).is_err() {
+            return Err(Failure::Failed("a setting's value is JSON".into()));
+        }
+        if !self.settings.contains_key(&key) && self.settings.len() >= MAX_SETTINGS {
+            return Err(Failure::Failed(format!("a plugin keeps at most {MAX_SETTINGS} settings")));
+        }
+        let old = self.settings.get(&key).map_or(0, |v| key.len() + v.len());
+        let total = self.settings_bytes - old + key.len() + value.len();
+        if total > MAX_SETTINGS_TOTAL {
+            return Err(Failure::Failed("a plugin keeps at most 1 MB of settings".into()));
+        }
+        self.settings_bytes = total;
+        self.settings.insert(key, value);
+        self.settings_dirty = true;
+        Ok(())
+    }
+
+    fn assets_read(&mut self, name: String) -> Result<Vec<u8>, Failure> {
+        if !asset_name_ok(&name) {
+            return Err(Failure::Failed(format!("`{name}` is not an asset name")));
+        }
+        let Some(dir) = &self.setup.assets else {
+            return Err(Failure::Failed("the package has no assets".into()));
+        };
+        let missing = || Failure::Failed(format!("no asset `{name}`"));
+        let root = dir.canonicalize().map_err(|_| missing())?;
+        let path = dir.join(&name).canonicalize().map_err(|_| missing())?;
+        if !path.starts_with(&root) {
+            return Err(missing());
+        }
+        let meta = std::fs::metadata(&path).map_err(|_| missing())?;
+        if !meta.is_file() || meta.len() > MAX_ASSET {
+            return Err(Failure::Failed(format!("no asset `{name}`")));
+        }
+        std::fs::read(&path).map_err(|e| Failure::Failed(e.to_string()))
+    }
+
+    fn doc_read(&mut self) -> Result<String, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.doc_read().map_err(Failure::Failed)
+    }
+
+    fn param_get(&mut self, name: String) -> Result<String, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.param_get(&name).map_err(Failure::Failed)
+    }
+
+    fn selection_get(&mut self) -> Result<String, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.selection_get().map_err(Failure::Failed)
+    }
+
+    fn param_set(&mut self, name: String, value: String) -> Result<(), Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
+        }
+        if name.len() > MAX_TEXT || value.len() > MAX_SETTING_BYTES || self.out.param_sets.len() >= MAX_OUT {
+            return Err(Failure::Failed("too many or too long parameter writes in one call".into()));
+        }
+        self.out.param_sets.push((name, value));
+        Ok(())
+    }
+
+    fn timer_every(&mut self, ms: u32) -> u64 {
+        if self.next_timer >= MAX_TIMERS as u64 {
+            return 0;
+        }
+        self.next_timer += 1;
+        self.out.timers.push((self.next_timer, ms.max(MIN_TIMER_MS)));
+        self.next_timer
+    }
+}
+
+fn engine() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let mut cfg = Config::new();
+        cfg.wasm_component_model(true).epoch_interruption(true);
+        Engine::new(&cfg).expect("the wasmtime configuration is valid")
+    })
+}
+
+/// Advances the epoch every millisecond while any call runs, parked otherwise.
+struct Ticker {
+    active: AtomicUsize,
+    thread: Thread,
+}
+
+fn ticker() -> &'static Ticker {
+    static TICKER: OnceLock<Ticker> = OnceLock::new();
+    TICKER.get_or_init(|| {
+        let handle = std::thread::Builder::new()
+            .name("plugin-epoch".into())
+            .spawn(|| loop {
+                if ticker().active.load(Ordering::Acquire) == 0 {
+                    std::thread::park();
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+                engine().increment_epoch();
+            })
+            .expect("the epoch thread starts");
+        Ticker { active: AtomicUsize::new(0), thread: handle.thread().clone() }
+    })
+}
+
+struct Ticking;
+
+impl Ticking {
+    fn start() -> Ticking {
+        let t = ticker();
+        t.active.fetch_add(1, Ordering::AcqRel);
+        t.thread.unpark();
+        Ticking
+    }
+}
+
+impl Drop for Ticking {
+    fn drop(&mut self) {
+        ticker().active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    format!("{e:#}")
+}
+
+/// Checks the component compiles and asks only for what the host offers, before consent is asked for it.
+pub fn check(bytes: &[u8]) -> Result<(), String> {
+    let component = Component::new(engine(), bytes).map_err(text)?;
+    linker()?.instantiate_pre(&component).map_err(text)?;
+    Ok(())
+}
+
+fn linker() -> Result<Linker<State>, String> {
+    let mut linker: Linker<State> = Linker::new(engine());
+    wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(text)?;
+    // A wait inside a host call is out of reach of epoch interruption and would freeze the app, so a plugin may not wait.
+    linker.allow_shadowing(true);
+    let mut poll = linker.instance("wasi:io/poll@0.2.12").map_err(text)?;
+    for name in ["poll", "[method]pollable.block"] {
+        poll.func_new(name, |_, _, _, _| {
+            Err(wasmtime::Error::msg("a plugin may not wait, it is called again by events and timers"))
+        })
+        .map_err(text)?;
+    }
+    linker.allow_shadowing(false);
+    World::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s).map_err(text)?;
+    Ok(linker)
+}
+
+pub struct Logic {
+    store: Store<State>,
+    world: World,
+    overruns: u32,
+    dead: Option<String>,
+}
+
+impl Logic {
+    pub fn load(bytes: &[u8], setup: Setup) -> Result<Logic, String> {
+        let component = Component::new(engine(), bytes).map_err(text)?;
+        let settings = read_settings(setup.settings.as_deref(), &setup.id);
+        let settings_bytes = settings.iter().map(|(k, v)| k.len() + v.len()).sum();
+        let wasi = WasiCtxBuilder::new().allow_tcp(false).allow_udp(false).allow_ip_name_lookup(false).build();
+        let each = StoreLimitsBuilder::new()
+            .memory_size(MEMORY_LIMIT)
+            .instances(64)
+            .tables(64)
+            .memories(8)
+            .table_elements(1 << 20)
+            .trap_on_grow_failure(true)
+            .build();
+        let limits = Limits { each, memory: 0 };
+        let state = State {
+            wasi,
+            table: ResourceTable::new(),
+            limits,
+            started: Instant::now(),
+            budget: EVENT_BUDGET,
+            overran: false,
+            setup,
+            settings,
+            settings_bytes,
+            settings_dirty: false,
+            saved_at: None,
+            commands: BTreeSet::new(),
+            next_timer: 0,
+            out: Outbox::default(),
+        };
+        let mut store = Store::new(engine(), state);
+        store.limiter(|s| &mut s.limits);
+        store.epoch_deadline_callback(|mut ctx| {
+            let s = ctx.data_mut();
+            let spent = s.started.elapsed();
+            if spent > s.budget * HARD_FACTOR {
+                return Err(wasmtime::Error::msg(format!(
+                    "the plugin ran past {} ms and was stopped",
+                    (s.budget * HARD_FACTOR).as_millis()
+                )));
+            }
+            if spent > s.budget {
+                s.overran = true;
+            }
+            Ok(UpdateDeadline::Continue(1))
+        });
+        let linker = linker()?;
+        let _t = Ticking::start();
+        arm(&mut store, EVENT_BUDGET);
+        let world = World::instantiate(&mut store, &component, &linker).map_err(text)?;
+        Ok(Logic { store, world, overruns: 0, dead: None })
+    }
+
+    /// Why it stopped running, a trap or repeated overruns. A dead instance answers every call with this.
+    pub fn dead(&self) -> Option<&str> {
+        self.dead.as_deref()
+    }
+
+    #[cfg(test)]
+    pub fn overruns(&self) -> u32 {
+        self.overruns
+    }
+
+    pub fn take_outbox(&mut self) -> Outbox {
+        std::mem::take(&mut self.store.data_mut().out)
+    }
+
+    fn call<R>(
+        &mut self,
+        budget: Duration,
+        f: impl FnOnce(&World, &mut Store<State>) -> wasmtime::Result<R>,
+    ) -> Result<R, String> {
+        if let Some(why) = &self.dead {
+            return Err(why.clone());
+        }
+        let _t = Ticking::start();
+        arm(&mut self.store, budget);
+        let result = f(&self.world, &mut self.store);
+        let id = self.store.data().setup.id.clone();
+        // Written once the call returns, so the disk's pace never counts against the plugin's budget.
+        let s = self.store.data_mut();
+        if s.settings_dirty && s.saved_at.is_none_or(|t| t.elapsed() >= SAVE_EVERY) {
+            s.save_settings();
+        }
+        match result {
+            Ok(r) => {
+                if std::mem::take(&mut self.store.data_mut().overran) {
+                    self.overruns += 1;
+                    log::warn!("plugin {id} ran past its {} ms budget", budget.as_millis());
+                    if self.overruns >= MAX_OVERRUNS {
+                        let why = format!("the plugin ran past its time budget {MAX_OVERRUNS} times and was stopped");
+                        log::warn!("plugin {id}: {why}");
+                        self.dead = Some(why);
+                    }
+                } else {
+                    self.overruns = 0;
+                }
+                Ok(r)
+            }
+            Err(e) => {
+                // A component instance that trapped may not be entered again.
+                let why = text(e);
+                log::warn!("plugin {id} stopped: {why}");
+                self.dead = Some(why.clone());
+                Err(why)
+            }
+        }
+    }
+
+    pub fn activate(&mut self, locale: &str) -> Result<(), String> {
+        self.call(EVENT_BUDGET, |w, s| w.call_activate(s, locale))?
+    }
+
+    /// What the plugin asks of the app while it renders is dropped, a render only draws.
+    pub fn render(&mut self, surface: &str) -> Result<String, String> {
+        let pending = self.take_outbox();
+        let tree = self.call(EVENT_BUDGET, |w, s| w.call_render(s, surface));
+        self.store.data_mut().out = pending;
+        tree
+    }
+
+    pub fn on_event(&mut self, event: &Event) -> Result<(), String> {
+        self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event))
+    }
+
+    pub fn deactivate(&mut self) {
+        let _ = self.call(EVENT_BUDGET, |w, s| w.call_deactivate(s));
+        self.flush();
+    }
+
+    /// Writes settings a throttled save left behind.
+    pub fn flush(&mut self) {
+        let s = self.store.data_mut();
+        if s.settings_dirty {
+            s.save_settings();
+        }
+    }
+}
+
+impl Drop for Logic {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+fn arm(store: &mut Store<State>, budget: Duration) {
+    let s = store.data_mut();
+    s.started = Instant::now();
+    s.budget = budget;
+    s.overran = false;
+    store.set_epoch_deadline(1);
+}

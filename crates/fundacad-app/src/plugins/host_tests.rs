@@ -181,3 +181,20 @@ fn the_shipped_root_needs_no_records_and_comes_after_the_user_root() {
     let _ = std::fs::remove_dir_all(user);
     let _ = std::fs::remove_dir_all(shipped);
 }
+
+#[test]
+fn a_package_with_logic_runs_when_its_component_is_there() {
+    let dir = temp("logic-runs");
+    let m = Manifest {
+        id: "Acme.Panel".into(),
+        kind: "package".into(),
+        logic: Some("logic.wasm".into()),
+        ..Default::default()
+    };
+    let f = Found { manifest: m, dir: Some(dir.clone()), native: false, problem: None };
+    assert!(!f.runs());
+    std::fs::write(dir.join("logic.wasm"), b"x").unwrap();
+    assert!(f.runs());
+    let bare = Manifest { id: "Acme.Bare".into(), kind: "package".into(), ..Default::default() };
+    assert!(!Found { manifest: bare, dir: Some(dir), native: false, problem: None }.runs());
+}

@@ -1,0 +1,334 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use super::{
+    asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Setup, UiEvent, MAX_COMMANDS, MAX_OUT,
+    MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
+};
+
+/// Builds plugin-fixtures/logic-probe for wasm32-wasip2 once per test run.
+pub(crate) fn probe() -> &'static [u8] {
+    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
+    WASM.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin-fixtures").join("logic-probe");
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dir.join("target"))
+            .join("logic-probe");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .args(["build", "--locked", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+            .arg(dir.join("Cargo.toml"))
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "the logic probe builds (needs rustup target add wasm32-wasip2)");
+        std::fs::read(target.join("wasm32-wasip2").join("release").join("logic_probe.wasm")).unwrap()
+    })
+}
+
+struct Doc;
+
+impl Broker for Doc {
+    fn doc_read(&mut self) -> Result<String, String> {
+        Ok(r#"{"features":[]}"#.into())
+    }
+    fn param_get(&mut self, name: &str) -> Result<String, String> {
+        Ok(format!("{name}=10"))
+    }
+    fn selection_get(&mut self) -> Result<String, String> {
+        Ok("[\"f1\"]".into())
+    }
+}
+
+fn temp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("fc2-logic-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn setup(grants: &[&str]) -> Setup {
+    Setup {
+        id: "Test.Probe".into(),
+        grants: grants.iter().map(|g| g.to_string()).collect::<BTreeSet<_>>(),
+        assets: None,
+        settings: None,
+        broker: Box::new(Doc),
+    }
+}
+
+fn started(s: Setup) -> Logic {
+    let mut l = Logic::load(probe(), s).expect("the probe loads");
+    l.activate("en").expect("the probe activates");
+    l
+}
+
+fn cmd(l: &mut Logic, c: &str) -> String {
+    l.on_event(&Event::Command(c.into())).unwrap();
+    l.render("last").unwrap()
+}
+
+#[test]
+fn activate_registers_its_commands_and_keeps_state() {
+    let mut l = started(setup(&[]));
+    assert_eq!(l.render("last").unwrap(), "activated en");
+    assert_eq!(l.take_outbox().commands, vec![("probe.count".to_string(), "probe.count".to_string())]);
+    l.on_event(&Event::Command("count".into())).unwrap();
+    l.on_event(&Event::Command("count".into())).unwrap();
+    assert_eq!(l.render("count").unwrap(), "2");
+    assert!(l.take_outbox().invalidated.contains("panel"));
+}
+
+#[test]
+fn an_activate_error_is_returned_and_the_instance_lives() {
+    let mut l = Logic::load(probe(), setup(&[])).unwrap();
+    assert_eq!(l.activate("fail"), Err("probe refuses".into()));
+    assert!(l.dead().is_none());
+    assert!(l.activate("de").is_ok());
+}
+
+#[test]
+fn ui_events_reach_the_plugin() {
+    let mut l = started(setup(&[]));
+    let e = UiEvent { surface: "panel".into(), node: "inc".into(), action: "press".into(), value: "null".into() };
+    l.on_event(&Event::Ui(e)).unwrap();
+    assert_eq!(l.render("last").unwrap(), "ui panel inc press null");
+    l.on_event(&Event::LocaleChanged("fr".into())).unwrap();
+    assert_eq!(l.render("last").unwrap(), "locale fr");
+}
+
+#[test]
+fn document_reads_need_document_read() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "doc"), "refused:document.read");
+    assert_eq!(cmd(&mut l, "param:width"), "refused:document.read");
+    assert_eq!(cmd(&mut l, "selection"), "refused:document.read");
+    let mut l = started(setup(&["document.read"]));
+    assert_eq!(cmd(&mut l, "doc"), r#"ok:{"features":[]}"#);
+    assert_eq!(cmd(&mut l, "param:width"), "ok:width=10");
+    assert_eq!(cmd(&mut l, "selection"), "ok:[\"f1\"]");
+}
+
+#[test]
+fn a_broker_failure_is_a_failure_not_a_refusal() {
+    let mut s = setup(&["document.read"]);
+    s.broker = Box::new(NoDocument);
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "doc"), "failed:no document is open");
+}
+
+#[test]
+fn parameter_writes_need_document_write() {
+    let mut l = started(setup(&["document.read"]));
+    assert_eq!(cmd(&mut l, "param-set"), "refused:document.write");
+    assert!(l.take_outbox().param_sets.is_empty());
+    let mut l = started(setup(&["document.write"]));
+    assert_eq!(cmd(&mut l, "param-set"), "ok:");
+    assert_eq!(l.take_outbox().param_sets, vec![("width".to_string(), "5".to_string())]);
+}
+
+#[test]
+fn a_call_that_never_returns_is_stopped_and_the_plugin_unloaded() {
+    let mut l = started(setup(&[]));
+    let t = Instant::now();
+    let err = l.on_event(&Event::Command("spin".into())).unwrap_err();
+    assert!(t.elapsed() < Duration::from_secs(5), "stopped in time, took {:?}", t.elapsed());
+    assert!(err.contains("was stopped"), "{err}");
+    assert!(l.dead().is_some());
+    assert_eq!(l.render("last").unwrap_err(), err);
+}
+
+#[test]
+fn an_overrun_warns_and_repeated_overruns_unload() {
+    let mut l = started(setup(&[]));
+    l.on_event(&Event::Command("slow:80".into())).unwrap();
+    assert_eq!(l.overruns(), 1);
+    assert!(l.dead().is_none());
+    l.on_event(&Event::Command("slow:1".into())).unwrap();
+    assert_eq!(l.overruns(), 0, "a call within budget resets the count");
+    for _ in 0..MAX_OVERRUNS {
+        l.on_event(&Event::Command("slow:80".into())).unwrap();
+    }
+    assert!(l.dead().unwrap().contains("time budget"));
+}
+
+#[test]
+fn memory_past_the_cap_stops_the_plugin() {
+    let mut l = started(setup(&[]));
+    assert!(l.on_event(&Event::Command("grow".into())).is_err());
+    assert!(l.dead().is_some());
+}
+
+#[test]
+fn wasi_gives_no_files_and_no_environment() {
+    std::env::set_var("FC2_LOGIC_PROBE_SECRET", "1");
+    let mut l = started(setup(&["files.read"]));
+    let here = std::env::current_exe().unwrap();
+    assert_eq!(cmd(&mut l, &format!("file:{}", here.display())), "file err");
+    assert_eq!(cmd(&mut l, "file:Cargo.toml"), "file err");
+    assert_eq!(cmd(&mut l, "env"), "env 0");
+}
+
+#[test]
+fn assets_are_read_by_plain_name_inside_the_package_only() {
+    let root = temp("assets");
+    std::fs::create_dir_all(root.join("assets/sub")).unwrap();
+    std::fs::write(root.join("assets/sub/table.json"), b"[1,2]").unwrap();
+    std::fs::write(root.join("secret.txt"), b"no").unwrap();
+    let mut s = setup(&[]);
+    s.assets = Some(root.join("assets"));
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "asset:sub/table.json"), "ok:5");
+    assert!(cmd(&mut l, "asset:../secret.txt").starts_with("failed:"));
+    assert!(cmd(&mut l, "asset:sub").starts_with("failed:"), "a folder is not an asset");
+    assert!(cmd(&mut l, "asset:missing.json").starts_with("failed:"));
+    let mut l = started(setup(&[]));
+    assert!(cmd(&mut l, "asset:sub/table.json").starts_with("failed:"), "no assets folder");
+}
+
+#[test]
+fn asset_names_refuse_escapes() {
+    for ok in ["a.json", "sub/b-1_c.png", "x"] {
+        assert!(asset_name_ok(ok), "{ok}");
+    }
+    for bad in [
+        "",
+        "../a",
+        "a/../b",
+        "/abs",
+        "C:/x",
+        "a\\b",
+        ".hidden",
+        "a//b",
+        "a/",
+        "sp ace",
+        "nul",
+        "CON.txt",
+        "sub/com1.png",
+        "lpt9",
+    ] {
+        assert!(!asset_name_ok(bad), "{bad}");
+    }
+}
+
+#[test]
+fn settings_are_json_capped_and_kept_in_plugin_data() {
+    let root = temp("settings");
+    let file = root.join("plugin-data/Test.Probe/settings.json");
+    let mut s = setup(&[]);
+    s.settings = Some(file.clone());
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "get:size"), "none");
+    assert_eq!(cmd(&mut l, "set:size=12"), "ok:");
+    assert_eq!(cmd(&mut l, "get:size"), "12");
+    assert!(cmd(&mut l, "set:size=not json").starts_with("failed:"));
+    assert!(cmd(&mut l, "big").starts_with("failed:"));
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\"size\""));
+    let mut s = setup(&[]);
+    s.settings = Some(file);
+    let mut again = started(s);
+    assert_eq!(cmd(&mut again, "get:size"), "12", "read back on the next load");
+    assert!(cmd(&mut again, "many").starts_with("failed at 255"), "{}", cmd(&mut again, "get:k0"));
+}
+
+#[test]
+fn command_ids_are_checked() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "register:probe.other"), "ok:");
+    assert!(cmd(&mut l, "register:Bad Id").starts_with("failed:"));
+    assert!(command_id_ok("a.b-c2"));
+    for bad in ["", "A", "a b", "a/b", &"a".repeat(65)] {
+        assert!(!command_id_ok(bad), "{bad}");
+    }
+}
+
+#[test]
+fn timers_are_clamped_to_a_frame() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "timer:1"), "1");
+    assert_eq!(cmd(&mut l, "timer:500"), "2");
+    assert_eq!(l.take_outbox().timers, vec![(1, 16), (2, 500)]);
+    l.on_event(&Event::Timer(1)).unwrap();
+    assert_eq!(l.render("last").unwrap(), "timer 1");
+}
+
+#[test]
+fn check_accepts_the_probe_and_refuses_what_does_not_compile() {
+    assert!(check(probe()).is_ok());
+    assert!(check(b"not wasm").is_err());
+    assert!(check(b"\0asm\x01\0\0\0").is_err(), "a core module is not a component");
+}
+
+#[test]
+fn deactivate_runs_and_the_instance_stays_usable() {
+    let mut l = started(setup(&[]));
+    l.deactivate();
+    assert_eq!(l.render("last").unwrap(), "deactivated");
+}
+
+#[test]
+fn a_plugin_may_not_wait_in_a_host_call() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "now"), "now 0", "reading the clock is fine");
+    let t = Instant::now();
+    assert!(l.on_event(&Event::Command("sleep".into())).is_err());
+    assert!(t.elapsed() < Duration::from_secs(5), "the sleep did not block the caller");
+    assert!(l.dead().is_some());
+}
+
+#[test]
+fn timers_and_commands_are_capped_over_the_plugin_life() {
+    let mut l = started(setup(&[]));
+    for i in 1..=MAX_TIMERS {
+        assert_eq!(cmd(&mut l, "timer:100"), i.to_string());
+    }
+    assert_eq!(cmd(&mut l, "timer:100"), "0", "a timer past the cap in a later call");
+    for i in 1..MAX_COMMANDS {
+        assert_eq!(cmd(&mut l, &format!("register:c{i}")), "ok:");
+    }
+    assert!(cmd(&mut l, "register:one-more").starts_with("failed:"));
+    assert_eq!(cmd(&mut l, "register:c1"), "ok:", "registering again is not counted");
+}
+
+#[test]
+fn the_outbox_is_capped_and_a_render_leaves_nothing_in_it() {
+    let mut l = started(setup(&["document.write"]));
+    l.take_outbox();
+    assert_eq!(cmd(&mut l, "notify:hi"), "notified");
+    assert_eq!(l.render("noisy").unwrap(), "noisy");
+    let out = l.take_outbox();
+    assert_eq!(out.notes, vec!["hi".to_string()], "the render's note is dropped, the event's kept");
+    assert!(out.invalidated.is_empty());
+    assert_eq!(cmd(&mut l, "flood"), "flooded");
+    let out = l.take_outbox();
+    assert_eq!(out.notes.len(), MAX_OUT);
+    assert_eq!(out.logs.len(), MAX_OUT);
+    assert!(out.notes.iter().chain(&out.logs).all(|s| s.len() <= MAX_TEXT));
+    assert!(out.invalidated.is_empty(), "surface names that long are dropped");
+    assert!(out.tools.is_empty(), "tool names that long are refused");
+}
+
+#[test]
+fn settings_are_saved_whole_throttled_capped_and_a_bad_file_kept() {
+    let root = temp("settings-save");
+    let file = root.join("settings.json");
+    std::fs::write(&file, "{ not json").unwrap();
+    let mut s = setup(&[]);
+    s.settings = Some(file.clone());
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "get:a"), "none");
+    assert_eq!(std::fs::read_to_string(root.join("settings.json.bad")).unwrap(), "{ not json");
+    assert_eq!(cmd(&mut l, "set:a=1"), "ok:");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\"a\""), "the first change is saved at once");
+    assert_eq!(cmd(&mut l, "set:b=2"), "ok:");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("\"b\""), "the next waits");
+    assert!(cmd(&mut l, "fill").starts_with("failed at"), "1 MB in all");
+    drop(l);
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("\"b\""), "saved when the plugin stops");
+    assert!(serde_json::from_str::<serde_json::Value>(&saved).is_ok());
+    assert!(!root.join("settings.json.tmp").exists());
+}

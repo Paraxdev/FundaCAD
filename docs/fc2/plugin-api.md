@@ -10,12 +10,12 @@ How to build a FundaCAD 2 plugin: what goes in a `.fplugin` package, what the ma
 | Install by File, Open, by dropping on the window, or by starting FundaCAD with the file | built, consent on Preferences, Plugins |
 | Uninstall, switch on and off | built |
 | `geometry.wasm` (feature types, shape generators, exporters) | runs in the engine, world `fundacad:plugin` (`crates/fundacad-geom/wit/plugin.wit`) |
-| `logic.wasm` (commands, panels, tool cards, events) | not built yet. A package that ships one installs, and its row says the host is missing |
-| Declarative UI in `ui/*.json` | not built yet |
+| `logic.wasm` (commands, panels, tool cards, events) | runs in the app, world `fundacad:app@1` (`crates/fundacad-app/wit/app.wit`): commands, timers, notes and a settings section under the plugin's row. `tool.start`, `param.set`, tool cards, panels and view handles are not hosted yet |
+| Declarative UI | the node schema is read and checked (`src/plugins/ui_tree`), the host draws trees a logic component renders. Static `ui/*.json` feature forms are not read yet |
 | FundaCAD publisher key | not minted yet, so no package shows "Published by FundaCAD" |
 | Template repo, `cargo xtask pack` | not published yet, the steps below do the same by hand |
 
-Write geometry plugins today. Write logic against this spec, it will not run until the logic host lands.
+Write geometry plugins today. Logic runs for commands and settings, the rest of section 4 lands slice by slice.
 
 ## Package layout
 
@@ -24,7 +24,7 @@ A `.fplugin` is a zip. Name it `<Id>-<version>.fplugin`, for example `Acme.Knurl
 ```
 manifest.json          required
 geometry.wasm          optional, engine side component, world fundacad:plugin
-logic.wasm             optional, app side component, world fundacad:app (host not built yet)
+logic.wasm             optional, app side component, world fundacad:app
 ui/*.json              optional, declarative forms and panels
 locales/<lang>.json    UI strings, en required when there is UI
 icons/icon.svg         list and consent
@@ -125,9 +125,14 @@ Ask for the fewest. The consent lists each in plain words.
 
 A feature of a type the plugin declares is stored in the document as `{ "type": "<featureType>", ... }` with its own fields. The engine calls the component with the feature, the solids it reads and the parameters, and the component returns the solid. A document whose plugin is missing keeps the feature and reports `unknown feature type`.
 
-## Logic component (host not built yet)
+## Logic component
 
 `logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `list`, `grid`, `image`, `progress`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
+
+Each call runs under a 50 ms budget: past it the log warns, three overruns in a row unload the plugin, and a call ten budgets long is stopped. Memory is capped at 256 MB across all its memories, WASI has no files, network or environment, a plugin may not wait (`poll` and `pollable.block` trap, so a sleep unloads it), and a trap unloads the plugin. A plugin keeps at most 64 commands and 16 timers over its life, one call leaves at most 64 entries of each kind for the app with texts cut at 4 KB, and what it asks while rendering is dropped. Settings are capped at 1 MB, written whole through a temporary file at most every 5 s and when the plugin stops, and a file that does not read is kept as `settings.json.bad`. The install record keeps SHA-256 digests of manifest.json and the logic file (a plain relative `.wasm` path), and the app refuses to run a package whose files no longer match. A compiled check runs before the consent dialog, so a component that does not load or imports what the host does not offer is refused.
+
+The tree `render` returns is JSON, the same schema as `ui/*.json`. Every node has `type` and a unique `id`, and may have `visible`, `enabled`, `label`, `visibleWhen` and `labelWhen`; a node type or key the host does not know refuses the whole tree. `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file` and `button` need `label`. A condition is `{ "field", "is": [values], "not": [values] }`, `labelWhen` is a list of `{ "when": condition, "label": key }`, and field nodes take a `default`. Every text is a key into the package's `locales/<lang>.json`, then `en.json`; a text that is no key shows as written, so data the plugin holds (a printer's name, a count) needs none. A tree holds at most 2000 nodes, 24 levels and 1 MB.
+
 
 ## Digest
 

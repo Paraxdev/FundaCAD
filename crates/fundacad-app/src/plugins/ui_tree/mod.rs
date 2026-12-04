@@ -1,0 +1,466 @@
+//! The declarative UI a package describes, the node table of docs/fc2/plugins-v2.md section 4: read from the JSON
+//! that logic.wasm renders or a `ui/*.json` file holds, checked before the host draws any of it. A plugin chooses no
+//! colours, sizes or fonts; every text is a key into its locales.
+
+#[cfg(test)]
+#[path = "ui_tree_tests.rs"]
+mod tests;
+
+pub mod draw;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+
+pub const MAX_NODES: usize = 2000;
+pub const MAX_DEPTH: usize = 24;
+pub const MAX_TEXT: usize = 4096;
+pub const MAX_TREE_BYTES: usize = 1 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Normal,
+    Dim,
+    Warn,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumKind {
+    Length,
+    Angle,
+    Count,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonStyle {
+    Primary,
+    Secondary,
+    Danger,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub id: String,
+    pub label: String,
+    pub detail: Option<String>,
+    pub icon: Option<String>,
+}
+
+/// A condition on another field's value: shown while it is one of `is`, or none of `not`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cond {
+    pub field: String,
+    pub is: Vec<Value>,
+    pub not: Vec<Value>,
+}
+
+impl Cond {
+    pub fn holds(&self, values: &Map<String, Value>) -> bool {
+        let v = values.get(&self.field).unwrap_or(&Value::Null);
+        (self.is.is_empty() || self.is.contains(v)) && !self.not.contains(v)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Column(Vec<Node>),
+    Row(Vec<Node>),
+    Section { title: Option<String>, collapsed: bool, children: Vec<Node> },
+    Label { text: String, tone: Tone },
+    Help { text: String, tone: Tone },
+    Number { field: String, kind: NumKind, min: Option<f64>, max: Option<f64>, step: Option<f64>, bindable: bool },
+    Slider { field: String, kind: NumKind, min: Option<f64>, max: Option<f64>, step: Option<f64>, bindable: bool },
+    Choice { field: String, options: Vec<(Value, String)>, segmented: bool },
+    Toggle { field: String },
+    Text { field: String, secret: bool },
+    Target { field: String, pick: String, min: Option<f64>, max: Option<f64> },
+    File { field: String, filter: Vec<String> },
+    Button { style: ButtonStyle },
+    List { items: Vec<Item>, selected: Option<String>, reorder: bool, grid: bool },
+    Image { asset: String },
+    Progress { value: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    pub id: String,
+    pub kind: Kind,
+    pub visible: bool,
+    pub enabled: bool,
+    /// The accessible label's key, also the caption of a field.
+    pub label: Option<String>,
+    pub default: Option<Value>,
+    pub visible_when: Option<Cond>,
+    pub label_when: Vec<(Cond, String)>,
+}
+
+impl Node {
+    pub fn field(&self) -> Option<&str> {
+        match &self.kind {
+            Kind::Number { field, .. }
+            | Kind::Slider { field, .. }
+            | Kind::Choice { field, .. }
+            | Kind::Toggle { field }
+            | Kind::Text { field, .. }
+            | Kind::Target { field, .. }
+            | Kind::File { field, .. } => Some(field),
+            _ => None,
+        }
+    }
+
+    pub fn children(&self) -> &[Node] {
+        match &self.kind {
+            Kind::Column(c) | Kind::Row(c) | Kind::Section { children: c, .. } => c,
+            _ => &[],
+        }
+    }
+
+    pub fn shown(&self, values: &Map<String, Value>) -> bool {
+        self.visible && self.visible_when.as_ref().is_none_or(|c| c.holds(values))
+    }
+
+    /// The label key that applies with these values.
+    pub fn label_now(&self, values: &Map<String, Value>) -> Option<&str> {
+        self.label_when.iter().find(|(c, _)| c.holds(values)).map(|(_, l)| l.as_str()).or(self.label.as_deref())
+    }
+
+    /// The defaults of every field in the tree, the values a surface starts with.
+    pub fn defaults(&self, into: &mut Map<String, Value>) {
+        if let (Some(f), Some(d)) = (self.field(), &self.default) {
+            into.entry(f.to_owned()).or_insert_with(|| d.clone());
+        }
+        for c in self.children() {
+            c.defaults(into);
+        }
+    }
+}
+
+const COMMON: &[&str] = &["type", "id", "visible", "enabled", "label", "visibleWhen", "labelWhen"];
+
+fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
+    Some(match ty {
+        "column" | "row" => &["children"],
+        "section" => &["children", "title", "collapsed"],
+        "label" | "help" => &["text", "tone"],
+        "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "default"],
+        "choice" => &["field", "options", "style", "default"],
+        "toggle" => &["field", "default"],
+        "text" => &["field", "secret", "default"],
+        "target" => &["field", "pick", "min", "max"],
+        "file" => &["field", "filter"],
+        "button" => &["style"],
+        "list" | "grid" => &["items", "selected", "reorder"],
+        "image" => &["asset"],
+        "progress" => &["value"],
+        _ => return None,
+    })
+}
+
+/// Types whose node must carry an accessible label.
+const LABELLED: &[&str] = &["number", "slider", "choice", "toggle", "text", "target", "file", "button"];
+
+struct Reader {
+    nodes: usize,
+    ids: BTreeSet<String>,
+}
+
+fn text_ok(s: &str, what: &str) -> Result<String, String> {
+    if s.len() > MAX_TEXT {
+        return Err(format!("{what} is longer than {MAX_TEXT} bytes"));
+    }
+    Ok(s.to_owned())
+}
+
+fn str_of(o: &Map<String, Value>, key: &str, at: &str) -> Result<Option<String>, String> {
+    match o.get(key) {
+        None => Ok(None),
+        Some(Value::String(s)) => text_ok(s, &format!("{at}.{key}")).map(Some),
+        Some(_) => Err(format!("{at}.{key} is not a string")),
+    }
+}
+
+fn need_str(o: &Map<String, Value>, key: &str, at: &str) -> Result<String, String> {
+    str_of(o, key, at)?.ok_or_else(|| format!("{at} needs `{key}`"))
+}
+
+fn bool_of(o: &Map<String, Value>, key: &str, fallback: bool, at: &str) -> Result<bool, String> {
+    match o.get(key) {
+        None => Ok(fallback),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("{at}.{key} is not true or false")),
+    }
+}
+
+fn num_of(o: &Map<String, Value>, key: &str, at: &str) -> Result<Option<f64>, String> {
+    match o.get(key) {
+        None => Ok(None),
+        Some(v) => v.as_f64().filter(|n| n.is_finite()).map(Some).ok_or_else(|| format!("{at}.{key} is not a number")),
+    }
+}
+
+fn one_of<T: Copy>(o: &Map<String, Value>, key: &str, at: &str, table: &[(&str, T)]) -> Result<T, String> {
+    let Some(s) = str_of(o, key, at)? else { return Ok(table[0].1) };
+    table.iter().find(|(k, _)| *k == s).map(|(_, v)| *v).ok_or_else(|| format!("{at}.{key} `{s}` is not known"))
+}
+
+fn cond(v: &Value, at: &str) -> Result<Cond, String> {
+    let o = v.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+    if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "field" | "is" | "not")) {
+        return Err(format!("{at} has an unknown key `{k}`"));
+    }
+    let list = |key: &str| -> Result<Vec<Value>, String> {
+        match o.get(key) {
+            None => Ok(vec![]),
+            Some(Value::Array(a)) => Ok(a.clone()),
+            Some(v) => Ok(vec![v.clone()]),
+        }
+    };
+    Ok(Cond { field: need_str(o, "field", at)?, is: list("is")?, not: list("not")? })
+}
+
+impl Reader {
+    fn node(&mut self, v: &Value, depth: usize, at: &str) -> Result<Node, String> {
+        if depth > MAX_DEPTH {
+            return Err(format!("the tree is deeper than {MAX_DEPTH} levels"));
+        }
+        self.nodes += 1;
+        if self.nodes > MAX_NODES {
+            return Err(format!("the tree has more than {MAX_NODES} nodes"));
+        }
+        let o = v.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+        let ty = need_str(o, "type", at)?;
+        let own = own_keys(&ty).ok_or_else(|| format!("{at} has an unknown type `{ty}`"))?;
+        if let Some(k) = o.keys().find(|k| !COMMON.contains(&k.as_str()) && !own.contains(&k.as_str())) {
+            return Err(format!("{at} ({ty}) has an unknown key `{k}`"));
+        }
+        let id = need_str(o, "id", at)?;
+        let at = format!("{at} `{id}`");
+        if !self.ids.insert(id.clone()) {
+            return Err(format!("{at}: the id is used twice"));
+        }
+        let label = str_of(o, "label", &at)?;
+        if LABELLED.contains(&ty.as_str()) && label.is_none() {
+            return Err(format!("{at} ({ty}) needs an accessible `label`"));
+        }
+        let children = |r: &mut Reader| -> Result<Vec<Node>, String> {
+            match o.get("children") {
+                None => Ok(vec![]),
+                Some(Value::Array(a)) => a.iter().map(|c| r.node(c, depth + 1, &at)).collect(),
+                Some(_) => Err(format!("{at}.children is not a list")),
+            }
+        };
+        let tone = || one_of(o, "tone", &at, &[("normal", Tone::Normal), ("dim", Tone::Dim), ("warn", Tone::Warn)]);
+        let num_kind = || {
+            one_of(o, "kind", &at, &[("length", NumKind::Length), ("angle", NumKind::Angle), ("count", NumKind::Count)])
+        };
+        let field = || need_str(o, "field", &at);
+        let kind = match ty.as_str() {
+            "column" => Kind::Column(children(self)?),
+            "row" => Kind::Row(children(self)?),
+            "section" => Kind::Section {
+                title: str_of(o, "title", &at)?,
+                collapsed: bool_of(o, "collapsed", false, &at)?,
+                children: children(self)?,
+            },
+            "label" => Kind::Label { text: need_str(o, "text", &at)?, tone: tone()? },
+            "help" => Kind::Help { text: need_str(o, "text", &at)?, tone: tone()? },
+            "number" | "slider" => {
+                let (min, max) = (num_of(o, "min", &at)?, num_of(o, "max", &at)?);
+                if let (Some(a), Some(b)) = (min, max) {
+                    if a > b {
+                        return Err(format!("{at}: min is above max"));
+                    }
+                }
+                let step = num_of(o, "step", &at)?;
+                if step.is_some_and(|s| s <= 0.0) {
+                    return Err(format!("{at}: step is not positive"));
+                }
+                let (field, kind, bindable) = (field()?, num_kind()?, bool_of(o, "bindable", false, &at)?);
+                if ty == "number" {
+                    Kind::Number { field, kind, min, max, step, bindable }
+                } else {
+                    if min.is_none() || max.is_none() {
+                        return Err(format!("{at}: a slider needs min and max"));
+                    }
+                    Kind::Slider { field, kind, min, max, step, bindable }
+                }
+            }
+            "choice" => {
+                let raw = o.get("options").and_then(Value::as_array).ok_or_else(|| format!("{at} needs `options`"))?;
+                let mut options = Vec::new();
+                for (i, opt) in raw.iter().enumerate() {
+                    let oo = opt.as_object().ok_or_else(|| format!("{at}.options[{i}] is not an object"))?;
+                    let value = oo.get("value").cloned().ok_or_else(|| format!("{at}.options[{i}] needs `value`"))?;
+                    if options.iter().any(|(v, _)| *v == value) {
+                        return Err(format!("{at}.options[{i}] repeats the value {value}"));
+                    }
+                    self.nodes += 1;
+                    if self.nodes > MAX_NODES {
+                        return Err(format!("the tree has more than {MAX_NODES} nodes"));
+                    }
+                    options.push((value, need_str(oo, "label", &format!("{at}.options[{i}]"))?));
+                }
+                if options.is_empty() {
+                    return Err(format!("{at} has no options"));
+                }
+                let segmented = one_of(o, "style", &at, &[("dropdown", false), ("segmented", true)])?;
+                Kind::Choice { field: field()?, options, segmented }
+            }
+            "toggle" => Kind::Toggle { field: field()? },
+            "text" => Kind::Text { field: field()?, secret: bool_of(o, "secret", false, &at)? },
+            "target" => {
+                let pick = str_of(o, "pick", &at)?.unwrap_or_else(|| "faces".into());
+                if !matches!(pick.as_str(), "faces" | "edges" | "bodies") {
+                    return Err(format!("{at}.pick `{pick}` is not known"));
+                }
+                Kind::Target { field: field()?, pick, min: num_of(o, "min", &at)?, max: num_of(o, "max", &at)? }
+            }
+            "file" => {
+                let filter = match o.get("filter") {
+                    None => vec![],
+                    Some(Value::Array(a)) => a
+                        .iter()
+                        .map(|e| e.as_str().map(str::to_owned).ok_or_else(|| format!("{at}.filter holds a non string")))
+                        .collect::<Result<_, _>>()?,
+                    Some(_) => return Err(format!("{at}.filter is not a list")),
+                };
+                Kind::File { field: field()?, filter }
+            }
+            "button" => Kind::Button {
+                style: one_of(
+                    o,
+                    "style",
+                    &at,
+                    &[
+                        ("secondary", ButtonStyle::Secondary),
+                        ("primary", ButtonStyle::Primary),
+                        ("danger", ButtonStyle::Danger),
+                    ],
+                )?,
+            },
+            "list" | "grid" => {
+                let raw = match o.get("items") {
+                    None => &vec![],
+                    Some(Value::Array(a)) => a,
+                    Some(_) => return Err(format!("{at}.items is not a list")),
+                };
+                let mut items = Vec::new();
+                for (i, it) in raw.iter().enumerate() {
+                    let at = format!("{at}.items[{i}]");
+                    let io = it.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+                    self.nodes += 1;
+                    if self.nodes > MAX_NODES {
+                        return Err(format!("the tree has more than {MAX_NODES} nodes"));
+                    }
+                    let id = need_str(io, "id", &at)?;
+                    if items.iter().any(|it: &Item| it.id == id) {
+                        return Err(format!("{at} repeats the id `{id}`"));
+                    }
+                    items.push(Item {
+                        id,
+                        label: need_str(io, "label", &at)?,
+                        detail: str_of(io, "detail", &at)?,
+                        icon: str_of(io, "icon", &at)?,
+                    });
+                }
+                Kind::List {
+                    items,
+                    selected: str_of(o, "selected", &at)?,
+                    reorder: bool_of(o, "reorder", false, &at)?,
+                    grid: ty == "grid",
+                }
+            }
+            "image" => Kind::Image { asset: need_str(o, "asset", &at)? },
+            "progress" => {
+                let value = num_of(o, "value", &at)?.unwrap_or(0.0);
+                Kind::Progress { value: value.clamp(0.0, 1.0) }
+            }
+            _ => unreachable!("own_keys knows every type"),
+        };
+        let label_when = match o.get("labelWhen") {
+            None => vec![],
+            Some(Value::Array(a)) => a
+                .iter()
+                .enumerate()
+                .map(|(i, e)| {
+                    let at = format!("{at}.labelWhen[{i}]");
+                    let eo = e.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+                    let when = eo.get("when").ok_or_else(|| format!("{at} needs `when`"))?;
+                    Ok((cond(when, &at)?, need_str(eo, "label", &at)?))
+                })
+                .collect::<Result<_, String>>()?,
+            Some(_) => return Err(format!("{at}.labelWhen is not a list")),
+        };
+        Ok(Node {
+            id,
+            kind,
+            visible: bool_of(o, "visible", true, &at)?,
+            enabled: bool_of(o, "enabled", true, &at)?,
+            label,
+            default: o.get("default").cloned(),
+            visible_when: o.get("visibleWhen").map(|c| cond(c, &format!("{at}.visibleWhen"))).transpose()?,
+            label_when,
+        })
+    }
+}
+
+/// Reads and checks a tree. Anything the host does not know is refused whole, so nothing half drawn reaches the
+/// person.
+pub fn parse(json: &str) -> Result<Node, String> {
+    if json.len() > MAX_TREE_BYTES {
+        return Err("the tree is larger than 1 MB".into());
+    }
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("the tree is not JSON: {e}"))?;
+    Reader { nodes: 0, ids: BTreeSet::new() }.node(&v, 0, "root")
+}
+
+/// A package's UI strings: its locale, then English, then the key itself, so a plugin can show data it holds
+/// (a printer's name, a count) without a key for it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Strings {
+    lang: BTreeMap<String, String>,
+    en: BTreeMap<String, String>,
+}
+
+impl Strings {
+    pub fn read(dir: &std::path::Path, lang: &str) -> Strings {
+        let load = |l: &str| -> BTreeMap<String, String> {
+            std::fs::read(dir.join("locales").join(format!("{l}.json")))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .map(|v| flatten(&v))
+                .unwrap_or_default()
+        };
+        Strings { lang: if lang == "en" { BTreeMap::new() } else { load(lang) }, en: load("en") }
+    }
+
+    #[cfg(test)]
+    pub fn from_maps(lang: BTreeMap<String, String>, en: BTreeMap<String, String>) -> Strings {
+        Strings { lang, en }
+    }
+
+    pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
+        self.lang.get(key).or_else(|| self.en.get(key)).map(String::as_str).unwrap_or(key)
+    }
+}
+
+/// `{"a": {"b": "x"}}` as `a.b = x`, the shape of the app's own locale files.
+pub fn flatten(v: &Value) -> BTreeMap<String, String> {
+    fn walk(v: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+        match v {
+            Value::Object(o) => {
+                for (k, c) in o {
+                    let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                    walk(c, &key, out);
+                }
+            }
+            Value::String(s) => {
+                out.insert(prefix.to_owned(), s.clone());
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(v, "", &mut out);
+    out
+}

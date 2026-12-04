@@ -8,6 +8,7 @@ pub(crate) mod extra_params;
 pub mod features;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod gamepad;
+pub mod logic;
 pub mod manager;
 pub mod manifest;
 pub mod navigation;
@@ -18,6 +19,7 @@ mod organic;
 pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod printing;
+mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod screws;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
@@ -29,6 +31,7 @@ mod tests;
 mod texture;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod toolbox;
+pub mod ui_tree;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -129,6 +132,7 @@ impl Found {
         match (&self.manifest.geometry_wasm, &self.dir) {
             (Some(wasm), Some(dir)) => dir.join(wasm).is_file(),
             (Some(_), None) => false,
+            (None, Some(dir)) if !self.native => self.manifest.logic.as_ref().is_some_and(|l| dir.join(l).is_file()),
             (None, _) => self.native,
         }
     }
@@ -271,7 +275,7 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                 Some(_) => {}
                 None => {
                     let problem = if manifest.kind == "package" {
-                        manifest.logic.is_some().then(|| crate::i18n::t("plugins.needsHost"))
+                        None
                     } else {
                         manifest.geometry_wasm.is_none().then(|| crate::i18n::t("plugins.engine.fc1Only"))
                     };
@@ -391,6 +395,9 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
         host.off.insert(id.to_owned());
     }
     let off = host.off.clone();
+    let mut found = std::mem::take(&mut host.found);
+    running::sync(&mut found, &off, cx);
+    cx.default_global::<Host>().found = found;
     mirror(&off);
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
@@ -440,12 +447,20 @@ pub fn add_settings(
 
 pub fn has_settings(cx: &App, plugin: &str) -> bool {
     cx.try_global::<Host>().is_some_and(|h| h.settings.iter().any(|(p, _)| manifest::same_id(p, plugin)))
+        || running::has_settings(cx, plugin)
 }
 
 /// The settings `plugin` adds under its row, while it is on.
 pub fn settings(cx: &mut App, plugin: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
-    let f = cx.try_global::<Host>()?.settings.iter().find(|(p, _)| manifest::same_id(p, plugin))?.1.clone();
-    enabled(cx, plugin).then(|| f(t, cx))
+    if !enabled(cx, plugin) {
+        return None;
+    }
+    let native =
+        cx.try_global::<Host>()?.settings.iter().find(|(p, _)| manifest::same_id(p, plugin)).map(|s| s.1.clone());
+    match native {
+        Some(f) => Some(f(t, cx)),
+        None => running::settings(cx, plugin, t),
+    }
 }
 
 /// The rows the running plugins add to the menu of a body whose faces `owners` made.
@@ -486,6 +501,8 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     tell_engine(&off);
     mirror(&off);
     mirror_found(&found);
+    let mut found = found;
+    running::sync(&mut found, &off, cx);
     cx.set_global(Host { found, off, ..Default::default() });
     manager::install(window, cx);
     let mut views = Vec::new();
@@ -507,6 +524,8 @@ pub fn rescan(cx: &mut App, removed: Option<&str>) {
         seen.retain(|s| !manifest::same_id(s, id));
     }
     let (off, seen) = settle_disabled(&found, &disabled, &seen);
+    let mut found = found;
+    running::sync(&mut found, &off, cx);
     let host = cx.default_global::<Host>();
     host.off = off.clone();
     host.found = found.clone();
