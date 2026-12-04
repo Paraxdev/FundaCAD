@@ -26,13 +26,6 @@ pub enum DropScope {
     Body,
 }
 
-impl DropScope {
-    /// FC2 has no face material writer or renderer yet, so a face drop dresses the whole body and lights it.
-    pub fn stored(self) -> DropScope {
-        DropScope::Body
-    }
-}
-
 pub fn scope_for(m: &Modifiers) -> DropScope {
     if m.shift || m.alt {
         DropScope::Body
@@ -47,13 +40,17 @@ pub fn drop_target(hit: Option<&Hit>, scope: DropScope) -> Option<(usize, u32)> 
     Some((hit.body, if scope == DropScope::Face { hit.face } else { WHOLE }))
 }
 
-/// Writes `id` on `body`, false and untouched when the library has no such material, since `assign` takes an
-/// unknown id as a removal.
-pub fn dress(doc: &mut Doc, body: &str, id: &str) -> bool {
+/// Writes `id` on `body`, or on its face `face` unless that is `WHOLE`. False and untouched when the library has no
+/// such material, since the writers take an unknown id as a removal. A body drop leaves its faces' own materials.
+pub fn dress(doc: &mut Doc, body: &str, face: u32, id: &str) -> bool {
     if !knows(doc, id) {
         return false;
     }
-    material::assign(doc, &[body.to_string()], Some(id));
+    if face == WHOLE {
+        material::assign(doc, &[body.to_string()], Some(id));
+    } else {
+        material::assign_faces(doc, &[(body.to_string(), face)], Some(id));
+    }
     true
 }
 
@@ -115,7 +112,7 @@ impl Viewport {
             return None;
         }
         let (origin, dir) = self.ray_at(position);
-        drop_target(self.pick_ray(origin, dir).as_ref(), scope_for(m).stored())
+        drop_target(self.pick_ray(origin, dir).as_ref(), scope_for(m))
     }
 
     pub(super) fn material_over(&mut self, position: Point<Pixels>, m: &Modifiers, cx: &mut Context<Self>) {
@@ -136,7 +133,7 @@ impl Viewport {
     pub(super) fn material_drop(&mut self, c: &MaterialCarried, cx: &mut Context<Self>) {
         let aim = self.material_aim;
         self.material_aim_clear(cx);
-        let Some((body, _)) = aim else { return };
+        let Some((body, face)) = aim else { return };
         let Some(b) = self.scene.bodies.get(body) else { return };
         let (body, id) = (b.source.id.clone(), c.id.clone());
         if !self.doc().is_some_and(|d| knows(d, &id)) {
@@ -146,7 +143,7 @@ impl Viewport {
             None,
             Some(t_("render.tab.material")),
             move |d| {
-                dress(d, &body, &id);
+                dress(d, &body, face, &id);
                 Ok(())
             },
             cx,

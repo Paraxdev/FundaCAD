@@ -16,7 +16,11 @@ pub type Doc = Map<String, Value>;
 
 pub const LIBRARY_KEY: &str = "materials";
 pub const ASSIGN_KEY: &str = "bodyMaterial";
-const FACE_KEY: &str = "faceMaterials";
+pub const FACE_KEY: &str = "faceMaterials";
+/// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
+const PRINTS_KEY: &str = "facePrints";
+/// faceMaterials.ts FACE_KEY_SEP.
+const FACE_SEP: char = '#';
 
 /// renderPrefs.ts MAX_EMISSIVE_INTENSITY: the Emission slider's 1 lights the colour four times over.
 pub const MAX_EMISSIVE_INTENSITY: f32 = 4.0;
@@ -404,8 +408,10 @@ pub fn finishes(doc: &Doc) -> HashMap<String, Finish> {
 
 /// store.ts toJSON: the library is written while a body or face wears one or it differs from the starter set.
 fn settle_library(doc: &mut Doc) {
-    if doc.get(ASSIGN_KEY).and_then(Value::as_object).is_some_and(Map::is_empty) {
-        doc.remove(ASSIGN_KEY);
+    for k in [ASSIGN_KEY, FACE_KEY, PRINTS_KEY] {
+        if doc.get(k).and_then(Value::as_object).is_some_and(Map::is_empty) {
+            doc.remove(k);
+        }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| *l == starter_json());
@@ -439,6 +445,88 @@ pub fn assign(doc: &mut Doc, bodies: &[String], material: Option<&str>) {
         };
     }
     settle_library(doc);
+}
+
+pub fn face_key(body: &str, face: u32) -> String {
+    format!("{body}{FACE_SEP}{face}")
+}
+
+/// faceMaterials.ts parseFaceKey: tolerant of a hand edited file, a key without a whole face number is no face.
+pub fn parse_face_key(key: &str) -> Option<(&str, u32)> {
+    let (body, face) = key.rsplit_once(FACE_SEP)?;
+    if body.is_empty() || face.is_empty() || !face.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((body, face.parse().ok()?))
+}
+
+/// store.ts faceMaterialId: the material a face wears of its own, None for one gone from the library.
+pub fn face_material(doc: &Doc, body: &str, face: u32) -> Option<String> {
+    let id = doc.get(FACE_KEY)?.get(face_key(body, face))?.as_str()?;
+    library(Some(doc)).iter().any(|m| id_of(m) == Some(id)).then(|| id.to_string())
+}
+
+/// store.ts setFacesMaterial: `material` None, or one not in the library, takes the faces' own material off so they
+/// wear their body's again. A face given a new material drops the print FundaCAD 1 found its old one at.
+pub fn assign_faces(doc: &mut Doc, faces: &[(String, u32)], material: Option<&str>) {
+    let target = material.filter(|id| library(Some(doc)).iter().any(|m| id_of(m) == Some(id)));
+    if target.is_some() {
+        library_mut(doc);
+    }
+    if !doc.get(FACE_KEY).is_some_and(Value::is_object) {
+        doc.insert(FACE_KEY.into(), Value::Object(Map::new()));
+    }
+    for (body, face) in faces {
+        let key = face_key(body, *face);
+        let map = doc.get_mut(FACE_KEY).and_then(Value::as_object_mut).expect("just written");
+        let changed = match target {
+            Some(id) => map.insert(key.clone(), json!(id)).is_none_or(|old| old != json!(id)),
+            None => map.remove(&key).is_some(),
+        };
+        if let Some(prints) = doc.get_mut(PRINTS_KEY).and_then(Value::as_object_mut).filter(|_| changed) {
+            prints.remove(&key);
+        }
+    }
+    settle_library(doc);
+}
+
+/// store.ts faceMaterialCount, summed over `bodies`: whether clearing faces is worth offering.
+pub fn face_material_count(doc: &Doc, bodies: &[String]) -> usize {
+    let Some(map) = doc.get(FACE_KEY).and_then(Value::as_object) else { return 0 };
+    map.keys().filter_map(|k| parse_face_key(k)).filter(|(b, _)| bodies.iter().any(|x| x == b)).count()
+}
+
+/// store.ts clearFaceMaterials: every face of `bodies` wears its body's material again.
+pub fn clear_faces(doc: &mut Doc, bodies: &[String]) {
+    let faces: Vec<(String, u32)> = doc
+        .get(FACE_KEY)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|m| m.keys())
+        .filter_map(|k| parse_face_key(k))
+        .filter(|(b, _)| bodies.iter().any(|x| x == b))
+        .map(|(b, f)| (b.to_string(), f))
+        .collect();
+    assign_faces(doc, &faces, None);
+}
+
+/// faceMaterials.ts resolveFaceMaterials, per body id: each dressed face and its finish, in face order. A key that
+/// names no face or a material gone from the library is left out, so that face wears its body's.
+pub fn face_finishes(doc: &Doc) -> HashMap<String, Vec<(u32, Finish)>> {
+    let Some(assigned) = doc.get(FACE_KEY).and_then(Value::as_object) else { return HashMap::new() };
+    let lib = library(Some(doc));
+    let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
+    let mut out: HashMap<String, Vec<(u32, Finish)>> = HashMap::new();
+    for (key, id) in assigned {
+        let (Some((body, face)), Some(f)) = (parse_face_key(key), id.as_str().and_then(|id| by_id.get(id))) else {
+            continue;
+        };
+        out.entry(body.to_string()).or_default().push((face, *f));
+    }
+    for faces in out.values_mut() {
+        faces.sort_by_key(|(face, _)| *face);
+    }
+    out
 }
 
 /// materials.ts normalizeMaterial's omit when default: a field set back to its default leaves the entry.
@@ -658,6 +746,37 @@ pub fn finish_label(f: &Finish) -> (&'static str, Option<&'static str>) {
 }
 
 impl super::Viewport {
+    pub fn face_material_count(&self, body: &str) -> usize {
+        self.doc().map_or(0, |d| face_material_count(d, &[body.to_string()]))
+    }
+
+    pub fn clear_face_materials(&mut self, body: String, cx: &mut gpui::Context<Self>) {
+        let label = crate::i18n::t("render.tab.material");
+        let edited = self.edit_step(
+            None,
+            Some(label),
+            move |d| {
+                clear_faces(d, std::slice::from_ref(&body));
+                Ok(())
+            },
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: faces not cleared: {e}");
+        }
+    }
+
+    /// Each scene body's dressed faces and their rows, in scene order.
+    pub(super) fn face_finishes(&self) -> Vec<Vec<(u32, [[f32; 4]; 4])>> {
+        let Some(doc) = self.doc().filter(|d| d.contains_key(FACE_KEY)) else { return Vec::new() };
+        let worn = face_finishes(doc);
+        let rows = |b: &super::scene::SceneBody| {
+            let faces = worn.get(b.source.id.as_str()).map_or(&[][..], Vec::as_slice);
+            faces.iter().map(|(face, f)| (*face, gpu(Some(f)))).collect()
+        };
+        self.scene.bodies.iter().map(rows).collect()
+    }
+
     /// Each scene body's finish, in scene order.
     pub(super) fn body_finishes(&self) -> Vec<Option<Finish>> {
         per_body(self.doc(), self.scene.bodies.iter().map(|b| b.source.id.as_str()))

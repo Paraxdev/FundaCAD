@@ -41,23 +41,31 @@ fn a_drop_aims_at_the_face_or_the_whole_body_and_at_nothing_on_a_miss() {
 }
 
 #[test]
-fn without_face_storage_both_scopes_dress_and_light_the_whole_body() {
-    assert_eq!(DropScope::Face.stored(), DropScope::Body);
-    assert_eq!(DropScope::Body.stored(), DropScope::Body);
-    assert_eq!(drop_target(Some(&hit(5, 9)), DropScope::Face.stored()), Some((5, WHOLE)));
-}
-
-#[test]
-fn a_drop_dresses_only_the_body_it_lands_on() {
+fn a_body_drop_dresses_only_the_body_it_lands_on() {
     let (a, b) = (starter(0), starter(1));
     let mut d = json!({}).as_object().unwrap().clone();
     material::assign(&mut d, &["b2".into()], Some(&b));
-    assert!(dress(&mut d, "b1", &a));
+    assert!(dress(&mut d, "b1", WHOLE, &a));
     assert_eq!(material::body_material(&d, "b1"), Some(a.clone()));
     assert_eq!(material::body_material(&d, "b2"), Some(b.clone()));
     assert_eq!(material::body_material(&d, "b3"), None);
-    assert!(dress(&mut d, "b2", &a));
+    assert!(dress(&mut d, "b2", WHOLE, &a));
     assert_eq!([material::body_material(&d, "b1"), material::body_material(&d, "b2")], [Some(a.clone()), Some(a)]);
+    assert!(d.get(material::FACE_KEY).is_none());
+}
+
+#[test]
+fn a_face_drop_dresses_that_face_and_leaves_the_body_and_its_other_faces() {
+    let (a, b) = (starter(3), starter(5));
+    let mut d = json!({}).as_object().unwrap().clone();
+    material::assign(&mut d, &["b4".into()], Some(&b));
+    assert!(dress(&mut d, "b4", 6, &a));
+    assert_eq!(material::face_material(&d, "b4", 6), Some(a.clone()));
+    assert_eq!(material::face_material(&d, "b4", 7), None);
+    assert_eq!(material::face_material(&d, "b9", 6), None);
+    assert_eq!(material::body_material(&d, "b4"), Some(b.clone()));
+    assert!(dress(&mut d, "b4", WHOLE, &a));
+    assert_eq!(material::face_material(&d, "b4", 6), Some(a), "a body drop keeps the face's own material");
 }
 
 #[test]
@@ -68,8 +76,9 @@ fn a_material_missing_from_the_library_writes_nothing() {
     let before = d.clone();
     assert!(!knows(&d, "m-gone"));
     assert!(knows(&d, &a));
-    assert!(!dress(&mut d, "b1", "m-gone"));
-    assert!(!dress(&mut d, "b7", ""));
+    assert!(!dress(&mut d, "b1", WHOLE, "m-gone"));
+    assert!(!dress(&mut d, "b7", WHOLE, ""));
+    assert!(!dress(&mut d, "b1", 4, "m-gone"));
     assert_eq!(d, before);
 }
 

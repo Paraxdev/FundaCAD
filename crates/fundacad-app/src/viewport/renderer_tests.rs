@@ -1,6 +1,8 @@
 use glam::Vec3;
 
-use super::{body_cap, cap_quad, hatch, straddles, stretched, BodyUniforms, Overlay, Uniforms};
+use super::{
+    body_cap, cap_quad, face_draws, face_runs, face_slots, hatch, straddles, stretched, BodyUniforms, Overlay, Uniforms,
+};
 
 #[test]
 fn the_cap_sits_on_the_plane_and_covers_the_box() {
@@ -224,4 +226,32 @@ fn a_carried_box_holds_every_carried_corner() {
     let empty = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     assert_eq!(placed(empty, m), empty);
     assert_eq!(placed(b, glam::Mat4::IDENTITY), b);
+}
+
+fn vertex(face: u32) -> crate::viewport::scene::Vertex {
+    crate::viewport::scene::Vertex { position: [4.5, -1.25, 7.0], normal: [0.0, 0.6, 0.8], face }
+}
+
+#[test]
+fn face_runs_follow_the_triangles_of_each_face_in_index_order() {
+    let v = [vertex(3), vertex(3), vertex(3), vertex(8), vertex(8), vertex(8)];
+    let idx = [0, 1, 2, 2, 1, 0, 3, 4, 5, 0, 2, 1];
+    assert_eq!(face_runs(&v, &idx), vec![(3, 0..6), (8, 6..9), (3, 9..12)]);
+    assert!(face_runs(&v, &[]).is_empty());
+}
+
+#[test]
+fn dressed_faces_take_slots_after_the_bodies() {
+    let rows = [[0.25; 4]; 4];
+    let worn = vec![vec![], vec![(5, rows), (9, rows)], vec![], vec![(2, rows)]];
+    assert_eq!(face_slots(4, &worn), vec![vec![], vec![(5, 4), (9, 5)], vec![], vec![(2, 6)]]);
+    assert_eq!(face_slots(3, &[]), vec![vec![], vec![], vec![]]);
+}
+
+#[test]
+fn a_body_without_dressed_faces_draws_whole_and_one_with_them_draws_by_slot() {
+    let runs = vec![(1, 0..9), (5, 9..15), (2, 15..21), (5, 21..24)];
+    assert_eq!(face_draws(3, 24, &runs, &[]), vec![(3, 0..24)]);
+    assert_eq!(face_draws(3, 24, &runs, &[(5, 11)]), vec![(3, 0..9), (11, 9..15), (3, 15..21), (11, 21..24)]);
+    assert_eq!(face_draws(3, 24, &runs, &[(40, 12)]), vec![(3, 0..24)], "a face past the body draws nothing apart");
 }

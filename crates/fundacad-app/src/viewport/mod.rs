@@ -848,6 +848,7 @@ impl Viewport {
             stress: self.stress_draw(),
             accent,
             materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
+            face_materials: self.face_finishes(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
