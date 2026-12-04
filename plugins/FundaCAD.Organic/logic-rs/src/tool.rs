@@ -151,6 +151,8 @@ pub struct Tool {
     /// The running feature's values as last seen, what the panel lists.
     values: Map<String, Value>,
     chain: Option<usize>,
+    /// The geometry's error for the running body, in its own words.
+    issue: Option<String>,
 }
 
 fn ray(v: &Value) -> Option<(DVec3, DVec3)> {
@@ -315,6 +317,13 @@ impl Tool {
         if phase == "start" {
             out.panel = Some(true);
         }
+        if let Some(i) = v.get("issue") {
+            let issue = i.as_str().map(str::to_owned);
+            if issue != self.issue {
+                self.issue = issue;
+                out.invalidate = true;
+            }
+        }
         if let Some(p) = v.get("params") {
             self.params = params(p);
         }
@@ -361,6 +370,18 @@ impl Tool {
                 out.popup = Some(self.typed(i as usize, x, &mut f, &mut out));
             }
             "dismiss" => self.last = None,
+            "key" if v["key"].as_str() == Some("delete") => {
+                if let Some(i) = self.chain.take() {
+                    form::remove_chain(&mut f, i);
+                } else if let Some(id) = self.session.selected.take() {
+                    form::remove_node(&mut f, &id);
+                } else {
+                    return out;
+                }
+                out.edit = Some(f.clone());
+                out.claim = true;
+                out.invalidate = true;
+            }
             _ => {}
         }
         if self.session.selected != picked_before {
@@ -444,6 +465,7 @@ impl Tool {
                 })
                 .collect();
             kids.push(json!({"type": "label", "id": "nodes-title", "text": "panel.nodes"}));
+            kids.extend(self.error());
             kids.push(list("nodes", items, self.session.selected.clone()));
         }
         let chains = form::chains(f);
@@ -460,6 +482,27 @@ impl Tool {
             json!({"type": "toggle", "id": "link-new", "field": "linkNew", "label": "panel.linkNew", "default": true}),
         );
         json!({"type": "column", "id": "root", "label": "panel.title", "children": kids})
+    }
+
+    /// Why the body does not build, as the geometry said it or as the nodes show it.
+    fn error(&self) -> Option<Value> {
+        let (key, message) = match (&self.issue, form::problem(&self.values)) {
+            (Some(m), _) => match form::issue_key(m) {
+                Some(k) => (k, None),
+                None => ("error.prefix", Some(m)),
+            },
+            (None, Some(k)) => (k, None),
+            (None, None) => return None,
+        };
+        let text = match key {
+            "organic.error.radius" => "check.radiusPositive",
+            k => k.strip_prefix("organic.").unwrap_or(k),
+        };
+        let mut n = json!({"type": "help", "id": "error", "text": text, "tone": "error"});
+        if let Some(m) = message {
+            n["labelArgs"] = json!({ "message": m });
+        }
+        Some(n)
     }
 
     fn popup(&self, f: &Map<String, Value>, focus: bool) -> Option<String> {

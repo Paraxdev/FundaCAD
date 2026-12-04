@@ -32,6 +32,7 @@ pub const MAX_LINE_POINTS: usize = 256;
 pub const MAX_LABELS: usize = 64;
 pub const MAX_LABEL_TEXT: usize = 256;
 pub const MAX_OVERLAY_BYTES: usize = 256 << 10;
+const MAX_ISSUE: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -435,6 +436,10 @@ impl ViewHook for Views {
         views().iter().any(|p| p.escape(v, cx))
     }
 
+    fn delete(&self, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        views().iter().any(|p| p.delete(v, cx))
+    }
+
     fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
         views().iter().any(|p| p.open_step(id, v, cx))
     }
@@ -472,6 +477,8 @@ pub struct PackageView {
     seen: RefCell<Option<String>>,
     /// The camera of the last event, so a zoom or orbit without a pointer move still redraws the handles.
     camera: Cell<ViewCamera>,
+    /// The running feature's build error as the plugin was last told it.
+    issue: RefCell<Option<String>>,
     typing: RefCell<Typing>,
     me: Weak<PackageView>,
 }
@@ -482,6 +489,11 @@ fn now_ms() -> u64 {
 }
 
 /// The document's parameter values, what a driven field evaluates against.
+fn issue_of(v: &Viewport, id: &str) -> Option<String> {
+    let i = v.feature_issues().iter().find(|i| i.feature_id == id && !i.warning && !i.message.is_empty())?;
+    Some(i.message.chars().take(MAX_ISSUE).collect())
+}
+
 fn params(v: &Viewport) -> HashMap<String, f64> {
     v.doc().map(crate::sketch::solve::params).unwrap_or_default()
 }
@@ -497,6 +509,7 @@ impl PackageView {
             throttle: RefCell::default(),
             seen: RefCell::default(),
             camera: Cell::default(),
+            issue: RefCell::default(),
             typing: RefCell::default(),
             me: me.clone(),
         })
@@ -569,6 +582,11 @@ impl PackageView {
         let Some(r) = self.run.upgrade().filter(|r| !r.stopped()) else { return false };
         if !matches!(phase, "hover" | "camera" | "end") {
             value["params"] = json!(params(v));
+        }
+        if phase != "end" {
+            let issue = value["feature"]["id"].as_str().and_then(|id| issue_of(v, id));
+            value["issue"] = json!(issue);
+            *self.issue.borrow_mut() = issue;
         }
         if value.get("camera").is_some_and(|c| !c.is_null()) {
             self.camera.set(v.view_camera());
@@ -646,6 +664,17 @@ impl PackageView {
         }
         if let Some(e) = self.event("camera", v) {
             self.send("camera", e, v, cx);
+        }
+    }
+
+    /// A rebuild since the last event failed the running feature or mended it: the plugin may show why.
+    fn refresh_issue(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {
+        let Some((_, id, _)) = self.live(v) else { return };
+        if self.pressed.get() || *self.issue.borrow() == issue_of(v, &id) {
+            return;
+        }
+        if let Some(e) = self.event("issue", v) {
+            self.send("issue", e, v, cx);
         }
     }
 
@@ -873,6 +902,7 @@ impl ViewHook for PackageView {
     fn popup(&self, v: &mut Viewport, window: &mut Window, cx: &mut Context<Viewport>) -> Option<AnyElement> {
         self.lifecycle(v, cx);
         self.refresh_camera(v, cx);
+        self.refresh_issue(v, cx);
         let Some(p) = self.typing.borrow().popup.clone() else {
             let held = std::mem::take(&mut self.typing.borrow_mut().held);
             let fields = self.typing.borrow().fields.clone();
@@ -907,7 +937,8 @@ impl ViewHook for PackageView {
         self.typing.borrow_mut().held = fields.iter().any(|i| i.focus_handle(cx).is_focused(window));
         let c = v.window_point(Vec3::new(p.at[0] as f32, p.at[1] as f32, p.at[2] as f32))?;
         let mut popup = ValuePopup::new(format!("plugin:{}", self.ty))
-            .at(Some(point(c.x + px(p.offset[0]), c.y + px(p.offset[1]))));
+            .at(Some(point(c.x + px(p.offset[0]), c.y + px(p.offset[1]))))
+            .beside(Some((c.x.as_f32(), p.offset[0], v.view_left())));
         for (f, input) in p.fields.iter().zip(&fields) {
             popup = popup.field(Field::new(r.text(&f.label), f.unit.clone()).input(input.clone()));
         }
@@ -944,6 +975,15 @@ impl ViewHook for PackageView {
         });
         cx.stop_propagation();
         true
+    }
+
+    fn delete(&self, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        if self.pressed.get() {
+            return false;
+        }
+        let Some(mut e) = self.event("key", v) else { return false };
+        e["key"] = json!("delete");
+        self.send("key", e, v, cx)
     }
 
     fn finishing(&self, v: &mut Viewport, cx: &mut Context<Viewport>) {

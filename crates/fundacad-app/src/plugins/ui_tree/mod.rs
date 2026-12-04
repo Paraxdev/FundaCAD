@@ -22,6 +22,7 @@ pub enum Tone {
     Normal,
     Dim,
     Warn,
+    Error,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,7 +297,7 @@ const LABELLED: &[&str] = &["number", "slider", "choice", "toggle", "text", "tar
 struct Reader {
     nodes: usize,
     ids: BTreeSet<String>,
-    /// Inside a repeat, whose rows may carry `labelArgs`.
+    /// Inside a repeat, whose number rows may carry `labelArgs` as texts always may.
     repeat: bool,
 }
 
@@ -398,10 +399,11 @@ impl Reader {
         let o = v.as_object().ok_or_else(|| format!("{at} is not an object"))?;
         let ty = need_str(o, "type", at)?;
         let own = own_keys(&ty).ok_or_else(|| format!("{at} has an unknown type `{ty}`"))?;
-        let in_repeat = self.repeat && matches!(ty.as_str(), "number" | "slider");
+        let args =
+            (self.repeat && matches!(ty.as_str(), "number" | "slider")) || matches!(ty.as_str(), "label" | "help");
         if let Some(k) = o
             .keys()
-            .find(|k| !COMMON.contains(&k.as_str()) && !own.contains(&k.as_str()) && !(in_repeat && *k == "labelArgs"))
+            .find(|k| !COMMON.contains(&k.as_str()) && !own.contains(&k.as_str()) && !(args && *k == "labelArgs"))
         {
             return Err(format!("{at} ({ty}) has an unknown key `{k}`"));
         }
@@ -421,7 +423,14 @@ impl Reader {
                 Some(_) => Err(format!("{at}.children is not a list")),
             }
         };
-        let tone = || one_of(o, "tone", &at, &[("normal", Tone::Normal), ("dim", Tone::Dim), ("warn", Tone::Warn)]);
+        let tone = || {
+            one_of(
+                o,
+                "tone",
+                &at,
+                &[("normal", Tone::Normal), ("dim", Tone::Dim), ("warn", Tone::Warn), ("error", Tone::Error)],
+            )
+        };
         let num_kind = || {
             one_of(o, "kind", &at, &[("length", NumKind::Length), ("angle", NumKind::Angle), ("count", NumKind::Count)])
         };

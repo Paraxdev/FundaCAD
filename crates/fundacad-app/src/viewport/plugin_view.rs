@@ -39,6 +39,10 @@ pub trait ViewHook {
     fn escape(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
         false
     }
+    /// Delete or Backspace, true when the hook removed something of its own.
+    fn delete(&self, _v: &mut Viewport, _cx: &mut Context<Viewport>) -> bool {
+        false
+    }
 }
 
 impl Viewport {
@@ -79,6 +83,11 @@ impl Viewport {
         hooks.iter().any(|h| h.escape(self, cx))
     }
 
+    pub(crate) fn hook_delete(&mut self, cx: &mut Context<Self>) -> bool {
+        let hooks = self.hooks.clone();
+        hooks.iter().any(|h| h.delete(self, cx))
+    }
+
     pub(super) fn paint_hooks(&self, window: &mut Window) {
         for h in &self.hooks {
             h.paint(self, window);
@@ -102,6 +111,11 @@ impl Viewport {
 
     pub fn window_point(&self, p: Vec3) -> Option<Point<Pixels>> {
         self.to_screen(p)
+    }
+
+    /// The view's left edge in window pixels, where a value popup may flip to.
+    pub fn view_left(&self) -> f32 {
+        self.bounds.origin.x.as_f32()
     }
 
     /// What a plugin projects with: clip from world, the view's size in pixels, the eye and the orbit target.

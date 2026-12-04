@@ -56,6 +56,7 @@ fn caption(t: &Theme, s: &str, tone: Tone) -> Div {
         Tone::Normal => t.text,
         Tone::Dim => t.text_mute,
         Tone::Warn => t.warn,
+        Tone::Error => t.error,
     };
     crate::ui::text(t, FS_12).text_color(c).child(SharedString::from(s.to_owned()))
 }
@@ -89,10 +90,10 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .when(!collapsed, kids)
                 .into_any_element()
         }
-        Kind::Label { text, tone } => caption(t, s.strings.t(text), *tone).into_any_element(),
+        Kind::Label { text, tone } => caption(t, &s.strings.fill(text, &node.label_args), *tone).into_any_element(),
         Kind::Help { text, tone } => {
             let tone = if *tone == Tone::Normal { Tone::Dim } else { *tone };
-            caption(t, s.strings.t(text), tone).text_size(px(FS_11)).into_any_element()
+            caption(t, &s.strings.fill(text, &node.label_args), tone).text_size(px(FS_11)).into_any_element()
         }
         Kind::Toggle { field } => {
             let on = s.values.get(field).or(node.default.as_ref()).and_then(Value::as_bool).unwrap_or(false);

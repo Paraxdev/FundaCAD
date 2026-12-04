@@ -669,18 +669,29 @@ impl Global for OpenPanel {}
 pub struct PanelHost;
 
 impl Render for PanelHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        panel(cx).unwrap_or_else(|| div().into_any_element())
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        panel(crate::shell::stage_w(window), cx).unwrap_or_else(|| div().into_any_element())
     }
 }
 
-fn panel(cx: &mut App) -> Option<AnyElement> {
-    use crate::theme::{ActiveTheme as _, FS_BODY, S_2, S_4, W_SEMIBOLD};
-    use crate::ui::tokens::{PLUGIN_PANEL_RIGHT, PLUGIN_PANEL_TOP, PLUGIN_PANEL_W};
+/// The open panel's top, right and width in a stage `stage_w` wide: under the view cube and left of the History
+/// card, where the stress panel stands, nearer the edge when the window is too narrow for both.
+pub fn panel_place(stage_w: f32) -> (f32, f32, f32) {
+    use crate::shell::params::place::RIGHT_CLEAR;
+    use crate::shell::view_cube::{MARGIN, SIZE};
+    use crate::theme::FLOAT_GAP;
+    let width = crate::ui::tokens::PLUGIN_PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
+    let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
+    (MARGIN + SIZE + FLOAT_GAP, right, width)
+}
+
+fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
+    use crate::theme::{ActiveTheme as _, FLOAT_GAP, FS_BODY, S_2, S_4, W_SEMIBOLD};
     let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
     let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
     let t = cx.theme().clone();
     let tree = r.tree(&surface)?;
+    let (top, right, width) = panel_place(stage_w);
     let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
     let body = surface_element(&r, &surface, &tree, &t);
     let rr = r.clone();
@@ -714,10 +725,10 @@ fn panel(cx: &mut App) -> Option<AnyElement> {
     Some(
         div()
             .absolute()
-            .top(px(PLUGIN_PANEL_TOP))
-            .right(px(PLUGIN_PANEL_RIGHT))
-            .bottom(px(PLUGIN_PANEL_TOP))
-            .w(px(PLUGIN_PANEL_W))
+            .top(px(top))
+            .right(px(right))
+            .bottom(crate::shell::status::reach() + px(FLOAT_GAP))
+            .w(px(width))
             .flex()
             .flex_col()
             .child(crate::ui::solid_card(&t).max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll))

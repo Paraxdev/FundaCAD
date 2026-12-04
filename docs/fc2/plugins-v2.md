@@ -159,7 +159,7 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 | Node | Fields | Covers |
 | --- | --- | --- |
 | `column`, `row`, `section` | children, `title`, `collapsed` | layout |
-| `label`, `help` | text key, `tone` (normal, dim, warn) | captions, warnings |
+| `label`, `help` | text key, `tone` (normal, dim, warn, error), `labelArgs` filling `{name}` with data | captions, warnings |
 | `number` | `field`, `kind` (length, angle, count), `min`, `max`, `step`, `bindable` | today's `inspector::Kind` rows, parameter binding |
 | `slider` | as `number` | ExtraParameters style controls |
 | `choice` | `field`, `options`, `style` (dropdown, segmented, chips) | `ChoiceField`, catalogue chip rows |
