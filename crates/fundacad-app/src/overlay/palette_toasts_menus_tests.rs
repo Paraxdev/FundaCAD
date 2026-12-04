@@ -1,6 +1,6 @@
 use super::confirm::{first_active, Choice};
 use super::menu::{step, MenuItem, MenuRow};
-use super::palette::{leads, rank, Hit};
+use super::palette::{leads, rank, row_paints, Hit, SCRIM};
 use super::score::score;
 use super::toast::{Kind, Stack, Toast, MAX};
 
@@ -226,4 +226,28 @@ fn the_palette_lists_tools_before_menu_commands() {
     use crate::commands::Group;
     assert!(leads(Group::Tools) && leads(Group::Sketch));
     assert!(![Group::File, Group::Edit, Group::View, Group::Go, Group::Help].into_iter().any(leads));
+}
+
+#[test]
+fn the_palette_scrim_dims_by_045_and_fades_in_with_the_card() {
+    use crate::theme::Rgb;
+    assert_eq!(SCRIM, Rgb { r: 0., g: 0., b: 0., a: 0.45 });
+    assert_eq!(SCRIM.fade(0.), Rgb::TRANSPARENT);
+    let half = SCRIM.fade(0.37);
+    assert!((half.a - 0.45 * 0.37).abs() < 1e-5 && half.r == 0. && half.g == 0. && half.b == 0., "{half:?}");
+}
+
+#[test]
+fn palette_rows_wash_under_the_pointer_and_tint_while_active_in_both_themes() {
+    use crate::theme::{OsAppearance, Rgb, Settings, ThemeState};
+    for dark in [true, false] {
+        let t = ThemeState::build(&Settings::default(), OsAppearance { dark, contrast: false }, &[]);
+        let [rest, hover, lit] = row_paints(&t);
+        let clear = Rgb::TRANSPARENT;
+        assert_eq!([rest.bg, rest.fg, rest.edge], [clear, t.text, clear]);
+        assert_eq!([hover.bg, hover.fg, hover.edge], [t.hover_wash, t.text, clear]);
+        assert_eq!([lit.bg, lit.fg, lit.edge], [t.accent_wash, t.accent_hot, clear]);
+        assert_ne!(hover.bg, clear, "dark {dark}: a hover with no wash shows nothing");
+        assert_ne!(hover.bg, lit.bg, "dark {dark}");
+    }
 }

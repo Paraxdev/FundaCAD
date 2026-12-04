@@ -37,6 +37,11 @@ pub fn prompt_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el
     el.with_animation(id, eased(T_MED), |el, p| el.opacity(p).top(px(-6. * (1. - p))))
 }
 
+/// A scrim easing in to `to` over --t-fast, alongside the `pop_in` of the card it sits behind.
+pub fn scrim_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E, to: Rgb) -> AnimationElement<E> {
+    el.with_animation(id, eased(T_FAST), move |el, p| el.bg(to.fade(p)))
+}
+
 /// `color-mix` of `from` toward `to` by `p`, premultiplied as a CSS transition blends.
 pub fn mix(from: impl Into<Rgb>, to: impl Into<Rgb>, p: f32) -> Hsla {
     let (from, to) = (from.into(), to.into());
