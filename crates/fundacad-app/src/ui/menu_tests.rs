@@ -16,3 +16,14 @@ fn menu_item_states_use_the_tokens() {
     assert_eq!(item_look(&t, false, Status::DISABLED).opacity, DISABLED);
     assert_eq!(menu_look(&t).min_w, Some(MENU_MIN_W));
 }
+
+#[test]
+fn a_pressed_menu_item_deepens_to_the_24_percent_accent() {
+    let t = theme(NOIR_ID);
+    let hover = item_look(&t, false, Status::HOVER);
+    assert_eq!(item_look(&t, false, Status::ACTIVE), Look { bg: t.accent_mix(0.24), ..hover });
+    let half = item_look(&t, false, Status { press: 0.5, ..Status::HOVER }).bg;
+    assert!(half != t.accent_mix(0.16) && half != t.accent_mix(0.24));
+    // `.ui-menu-item.is-danger:hover` outranks `:active`, a danger row keeps its tint.
+    assert_eq!(item_look(&t, true, Status::ACTIVE), item_look(&t, true, Status::HOVER));
+}

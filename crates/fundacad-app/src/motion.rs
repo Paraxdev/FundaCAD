@@ -59,6 +59,18 @@ pub fn layer(top: Rgb, base: Rgb) -> Rgb {
     Rgb { r: ch(top.r, base.r), g: ch(top.g, base.g), b: ch(top.b, base.b), a }
 }
 
+/// `:active { transform: scale(scale) }` eased by `press`.
+pub fn press_scale(scale: f32, press: f32) -> f32 {
+    1. - (1. - scale) * press.clamp(0., 1.)
+}
+
+/// The margin each side of a `w` by `h` box takes when shrunk to `scale` about its centre, so the layout keeps the
+/// box's place as a CSS transform does.
+pub fn press_inset(w: f32, h: f32, scale: f32) -> (f32, f32) {
+    let k = (1. - scale.clamp(0., 1.)) / 2.;
+    (w * k, h * k)
+}
+
 /// Where each eased state of a [`Transition`] is, 0 at rest and 1 fully on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Motion {

@@ -43,7 +43,8 @@ pub fn look(t: &Theme, card: bool, s: Status) -> Look {
         l.fg = if card { t.text_mute } else { t.text_dim };
         l.opacity = if card { DISABLED } else { DISABLED_ICON };
     }
-    l.focus_ring(t, s.focus)
+    // `.icon-btn:active`, `.float-card-close:active` and `.float-card-more:active`.
+    l.press(0.94, s).focus_ring(t, s.focus)
 }
 
 trait OverFloat {
