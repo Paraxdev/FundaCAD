@@ -57,6 +57,21 @@ pub enum Event {
         stderr_tail: Vec<String>,
     },
     WorkerStartFailed(String),
+    /// Bodies of a streamed rebuild as they arrive, in manifest order; the closing [`Event::Mesh`] still carries them all.
+    Partial {
+        revision: u64,
+        bodies: Vec<Arc<Body>>,
+        total: usize,
+    },
+    /// A rebuild [`Client::cancel_build`] stopped: its partial bodies are void and no mesh follows for it.
+    Stopped {
+        revision: u64,
+    },
+    /// An `importing` frame of a one-shot request; `pct` is -1 while the stage has no measure.
+    Stage {
+        label: String,
+        pct: i64,
+    },
 }
 
 pub struct Options {
@@ -98,6 +113,7 @@ enum Cmd {
     Rebuild,
     Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
     CancelRequests,
+    CancelBuild,
     KillWorker,
     Shutdown,
 }
@@ -252,6 +268,11 @@ impl Client {
         self.send(Cmd::CancelRequests);
     }
 
+    /// Stops the rebuild in flight without resending it; an edit made since builds next.
+    pub fn cancel_build(&self) {
+        self.send(Cmd::CancelBuild);
+    }
+
     /// Kills the worker as a crash would, for tests and the harness.
     pub fn kill_worker(&self) {
         self.send(Cmd::KillWorker);
@@ -282,6 +303,8 @@ struct Flight {
     edit_at: Instant,
     sent_at: Instant,
     full: bool,
+    stopped: bool,
+    streamed: usize,
     assembly: Assembly,
     bytes: usize,
     frames: usize,
@@ -406,6 +429,7 @@ impl Driver {
             }
             Cmd::Request { op, fields, with_doc, reply } => self.request(op, fields, with_doc, reply),
             Cmd::CancelRequests => self.cancel_requests(),
+            Cmd::CancelBuild => self.cancel_build(),
             Cmd::KillWorker => {
                 if let Some(w) = self.worker.as_mut() {
                     w.kill();
@@ -479,7 +503,15 @@ impl Driver {
         }
     }
 
-    /// A one-shot request's reply. Progress frames are skipped, the app shows its own busy state.
+    fn cancel_build(&mut self) {
+        let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut()) else { return };
+        f.stopped = true;
+        self.next_id += 1;
+        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
+        let _ = worker.send(text);
+    }
+
+    /// A one-shot request's reply. Only `importing` progress is passed on, as [`Event::Stage`].
     fn answer(&mut self, id: &str, m: Message) {
         let Message::Text(t) = m else { return };
         let v: Value = match serde_json::from_str(&t) {
@@ -491,7 +523,12 @@ impl Driver {
                 return;
             }
         };
-        if v.get("status").is_some() {
+        if let Some(status) = v.get("status") {
+            if status == "importing" {
+                let label = v.get("label").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let pct = v.get("pct").and_then(Value::as_i64).unwrap_or(-1);
+                self.emit(Event::Stage { label, pct });
+            }
             return;
         }
         let Some(r) = self.requests.remove(id) else { return };
@@ -568,6 +605,8 @@ impl Driver {
             edit_at,
             sent_at: Instant::now(),
             full,
+            stopped: false,
+            streamed: 0,
             assembly: Assembly::default(),
             bytes: 0,
             frames: 0,
@@ -605,6 +644,12 @@ impl Driver {
                 let step = f.assembly.take_binary(&bytes, &self.cache);
                 f.decode += t0.elapsed();
                 match step {
+                    Ok(Step::More) if f.load == self.loads && f.assembly.bodies.len() > f.streamed => {
+                        let bodies = f.assembly.bodies[f.streamed..].to_vec();
+                        f.streamed = f.assembly.bodies.len();
+                        let p = Event::Partial { revision: f.revision, bodies, total: f.assembly.manifest_len() };
+                        self.emit(p);
+                    }
                     Ok(Step::More) => {}
                     Ok(Step::Done) => self.finish(),
                     Err(e) => self.bad_reply(e),
@@ -631,6 +676,12 @@ impl Driver {
                 }
                 if v.get("ok").and_then(Value::as_bool) != Some(true) {
                     if v.get("cancelled").and_then(Value::as_bool) == Some(true) {
+                        if f.stopped {
+                            let revision = f.revision;
+                            self.flight = None;
+                            self.held = None;
+                            return self.emit(Event::Stopped { revision });
+                        }
                         return self.retry(true);
                     }
                     let revision = f.revision;

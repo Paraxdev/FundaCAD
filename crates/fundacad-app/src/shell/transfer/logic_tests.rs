@@ -151,3 +151,21 @@ fn a_preset_source_comes_before_the_sketches() {
     assert_eq!(with_preset(Vec::new(), Some(face.clone())), vec![face]);
     assert_eq!(with_preset(Vec::new(), None), Vec::new());
 }
+
+#[test]
+fn an_import_stage_shows_its_label_and_percent_only_when_measured() {
+    assert_eq!(import_stage("Reading STEP", 0), Some(("Reading STEP".to_owned(), Some(0))));
+    assert_eq!(import_stage("Healing", 37), Some(("Healing".to_owned(), Some(37))));
+    assert_eq!(import_stage("Healing", 100), Some(("Healing".to_owned(), Some(100))));
+    assert_eq!(import_stage("Healing", 140), Some(("Healing".to_owned(), Some(100))));
+    assert_eq!(import_stage("Meshing", -1), Some(("Meshing".to_owned(), None)));
+    assert_eq!(import_stage("", 37), None);
+}
+
+#[test]
+fn a_cancelled_import_is_undone_only_while_it_is_the_newest_change() {
+    assert_eq!(import_cancel(1, 7, 7), ImportCancel::Undo(1));
+    assert_eq!(import_cancel(3, 12, 12), ImportCancel::Undo(3));
+    assert_eq!(import_cancel(1, 7, 8), ImportCancel::RebuildOnly);
+    assert_eq!(import_cancel(0, 7, 7), ImportCancel::RebuildOnly);
+}

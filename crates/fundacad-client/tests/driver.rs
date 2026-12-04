@@ -32,6 +32,11 @@ fn main() {
             the_worker_builds_up_to_the_rollback_without_suppressed,
         ),
         ("one_shot_requests_answer_beside_rebuilds", one_shot_requests_answer_beside_rebuilds),
+        ("a_stream_shows_each_chunk_before_the_mesh", a_stream_shows_each_chunk_before_the_mesh),
+        ("a_stream_for_a_replaced_document_shows_nothing", a_stream_for_a_replaced_document_shows_nothing),
+        ("a_stopped_build_is_not_resent_until_an_edit", a_stopped_build_is_not_resent_until_an_edit),
+        ("cancel_build_with_nothing_in_flight_sends_nothing", cancel_build_with_nothing_in_flight_sends_nothing),
+        ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -50,8 +55,19 @@ fn fake_worker(script: &str, log: &PathBuf) {
     let actions: Vec<&str> = script.split(',').collect();
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
+    let mut held: Option<Value> = None;
     while let Ok(Some(Message::Text(t))) = read_message(&mut stdin) {
         let req: Value = serde_json::from_str(&t).unwrap();
+        if req["op"] == "cancel" && req["id"].as_str().is_some_and(|i| i.starts_with("cx")) {
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log.with_extension("cx")).unwrap();
+            writeln!(f, "{}", req["target"]).unwrap();
+            if held.as_ref() == Some(&req["target"]) {
+                let id = held.take().unwrap();
+                let no = json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}});
+                write_message(&mut stdout, &Message::Text(no.to_string())).unwrap();
+            }
+            continue;
+        }
         if req["op"] != "rebuild" {
             one_shot(&req, &mut stdout);
             continue;
@@ -94,6 +110,32 @@ fn fake_worker(script: &str, log: &PathBuf) {
                 json!({"id": id, "ok": true, "result": {"bodies": [{"id": "body1", "etag": "gone", "unchanged": true}]}})
             }
             "cancel" => json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}}),
+            "hold" => {
+                held = Some(id.clone());
+                continue;
+            }
+            "stream" | "slowstream" => {
+                if action == "slowstream" {
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+                let tri = |n: &str| json!({"id": n, "etag": n, "positions": [3, 1, 2, 5, 1.5, 2, 3.5, 4, 2.5], "indices": [0, 1, 2]});
+                let head = json!({"bodyIds": {"f1": "b1"}, "manifest": [{"id": "b1"}, {"id": "b2"}, {"id": "b3"}]});
+                let frames = [
+                    (0, false, head),
+                    (1, false, json!({"bodies": [tri("b1"), tri("b2")]})),
+                    (2, true, json!({"bodies": [tri("b3")]})),
+                ];
+                for (seq, fin, result) in frames {
+                    let mut env = json!({"id": id, "stream": {"sid": "s", "seq": seq, "final": fin}, "result": result});
+                    env[if fin { "ok" } else { "status" }] = if fin { json!(true) } else { json!("chunk") };
+                    let h = env.to_string().into_bytes();
+                    let mut frame = (h.len() as u32).to_le_bytes().to_vec();
+                    frame.extend_from_slice(&h);
+                    frame.resize(frame.len() + (4 - h.len() % 4) % 4, 0);
+                    write_message(&mut stdout, &Message::Binary(frame)).unwrap();
+                }
+                continue;
+            }
             "fail" => json!({"id": id, "ok": false, "error": {"message": "boom", "feature_id": "f1"}}),
             "garbage" => {
                 let head =
@@ -125,7 +167,9 @@ fn one_shot(req: &Value, out: &mut impl std::io::Write) {
             }}),
         ),
         "import" => {
-            say(out, json!({"id": id, "status": "importing", "phase": "read", "label": "", "pct": 10}));
+            say(out, json!({"id": id, "status": "queued"}));
+            say(out, json!({"id": id, "status": "importing", "phase": "read", "label": "Reading", "pct": 37}));
+            say(out, json!({"id": id, "status": "importing", "phase": "heal", "label": "Healing", "pct": -1}));
             say(out, json!({"id": id, "ok": true, "result": {"name": req["path"], "geom": {}}}));
         }
         "refuse" => say(out, json!({"id": id, "ok": false, "error": {"message": "no such body"}})),
@@ -165,7 +209,7 @@ impl Fake {
     fn event(&self) -> Event {
         loop {
             match self.rx.recv_timeout(Duration::from_secs(20)).expect("an event within 20 s") {
-                Event::Progress { .. } => {}
+                Event::Progress { .. } | Event::Partial { .. } | Event::Stage { .. } => {}
                 e => return e,
             }
         }
@@ -433,4 +477,96 @@ fn one_shot_requests_answer_beside_rebuilds() {
     f.mesh();
     let died = f.client.request("die", Map::new()).unwrap_err();
     assert!(died.message.contains("stopped"), "{died:?}");
+}
+
+fn ids(bodies: &[Arc<fundacad_client::Body>]) -> Vec<&str> {
+    bodies.iter().map(|b| b.id.as_str()).collect()
+}
+
+fn a_stream_shows_each_chunk_before_the_mesh() {
+    let f = fake("stream");
+    f.client.load(doc("a")).unwrap();
+    let mut seen = Vec::new();
+    let mesh = loop {
+        match f.rx.recv_timeout(Duration::from_secs(20)).unwrap() {
+            Event::Partial { revision, bodies, total } => seen.push((revision, ids(&bodies).join(","), total)),
+            Event::Mesh(m) => break m,
+            Event::Progress { .. } => {}
+            e => panic!("{e:?}"),
+        }
+    };
+    assert_eq!(seen, [(1, "b1,b2".to_owned(), 3)], "the final chunk closes with the mesh, not a partial");
+    assert_eq!(ids(&mesh.bodies), ["b1", "b2", "b3"]);
+    assert_eq!((mesh.revision, mesh.fresh), (1, 3));
+}
+
+fn a_stream_for_a_replaced_document_shows_nothing() {
+    let f = fake("slowstream,ok");
+    f.client.load(doc("a")).unwrap();
+    while f.sent().is_empty() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    f.client.load(doc("b")).unwrap();
+    let mut partials = 0;
+    let mesh = loop {
+        match f.rx.recv_timeout(Duration::from_secs(20)).unwrap() {
+            Event::Partial { .. } => partials += 1,
+            Event::Mesh(m) => break m,
+            _ => {}
+        }
+    };
+    assert_eq!((partials, mesh.revision, ids(&mesh.bodies)), (0, 2, vec!["body1"]));
+}
+
+fn cancels(f: &Fake) -> Vec<String> {
+    std::fs::read_to_string(f.log.with_extension("cx")).unwrap_or_default().lines().map(str::to_owned).collect()
+}
+
+fn a_stopped_build_is_not_resent_until_an_edit() {
+    let f = fake("ok,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    while f.sent().len() < 2 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    f.client.cancel_build();
+    match f.event() {
+        Event::Stopped { revision } => assert_eq!(revision, 2),
+        e => panic!("expected a stop, got {e:?}"),
+    }
+    assert_eq!(cancels(&f).len(), 1);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(f.sent().len(), 2, "a stopped build is not sent again on its own");
+    assert_eq!(f.grow(), Some(3));
+    assert_eq!(f.mesh().revision, 3);
+    assert_eq!(f.sent()[2], (3, None, true, true));
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn cancel_build_with_nothing_in_flight_sends_nothing() {
+    let f = fake("ok,cancel");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.cancel_build();
+    f.grow();
+    assert_eq!(f.mesh().revision, 2, "an unstopped cancelled reply still resends");
+    assert_eq!((cancels(&f).len(), f.sent().len()), (0, 3));
+}
+
+fn only_importing_frames_of_a_request_become_stages() {
+    let f = fake("ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    let mut imp = Map::new();
+    imp.insert("path".into(), json!("s.step"));
+    f.client.request("import", imp).unwrap();
+    let stages: Vec<(String, i64)> =
+        f.rx.try_iter()
+            .filter_map(|e| match e {
+                Event::Stage { label, pct } => Some((label, pct)),
+                _ => None,
+            })
+            .collect();
+    assert_eq!(stages, [("Reading".to_owned(), 37), ("Healing".to_owned(), -1)]);
 }

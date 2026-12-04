@@ -98,6 +98,10 @@ mod sketch_project;
 mod sketch_start;
 mod sketch_text;
 mod sketching;
+mod stream;
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod stream_tests;
 pub mod stress_overlay;
 pub mod studio;
 mod studio_env;
@@ -155,6 +159,9 @@ pub use refimages::Calibrating;
 pub use renderer::Picture;
 use renderer::{Overlay, Renderer};
 use scene::Scene;
+
+/// A UI thread step over this is logged, the stream's frame target.
+const SLOW_MS: u128 = 50;
 pub use session::ToolRun;
 pub(crate) use undo::UndoStack;
 pub use view_step::StepDir;
@@ -268,6 +275,8 @@ pub struct Viewport {
     light_drag: Option<light_gizmo::LightDrag>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
+    stream: Option<stream::Stream>,
+    stream_token: u64,
     highlight: Option<(String, u32)>,
     sketch: Option<crate::sketch::Editor>,
     sketch_ui: sketching::Ui,
@@ -367,6 +376,8 @@ impl Viewport {
             light: None,
             light_drag: None,
             built: Vec::new(),
+            stream: None,
+            stream_token: 0,
             highlight: None,
             sketch: None,
             sketch_ui: Default::default(),
@@ -431,6 +442,7 @@ impl Viewport {
         self.changes += 1;
         self.opened += 1;
         self.build_seen = build_wait::BuildSeen { opened: self.opened, ..Default::default() };
+        self.stream = None;
         self.issues.clear();
         self.undo = UndoStack::default();
         self.push = None;
@@ -505,6 +517,10 @@ impl Viewport {
     /// A sketch or a tool is at work, which a version brought back would end without asking.
     pub fn busy(&self) -> bool {
         self.tool.is_some() || self.sketching()
+    }
+
+    pub fn forget_stage(&mut self) {
+        self.build_seen.stage = None;
     }
 
     pub fn build_seen(&self) -> &build_wait::BuildSeen {
@@ -719,6 +735,14 @@ impl Viewport {
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
+        let began = std::time::Instant::now();
+        self.drain_events(cx);
+        if began.elapsed().as_millis() >= SLOW_MS {
+            log::info!("slow drain {:.0} ms", began.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+
+    fn drain_events(&mut self, cx: &mut Context<Self>) {
         let Some(session) = &self.session else { return };
         let events: Vec<Event> = session.events.try_iter().collect();
         let mut latest: Option<Arc<EngineMesh>> = None;
@@ -731,6 +755,7 @@ impl Viewport {
                 }
                 Event::Failed { message, feature_id, revision } => {
                     self.build_seen.failed = Some((revision, message.clone()));
+                    self.stream_drop(Some(revision));
                     self.move_preview = self.move_preview.take().and_then(|p| p.failed(revision));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
@@ -751,31 +776,42 @@ impl Viewport {
                     let report = build_wait::BuildReport { phase, feature, meshed, mesh_total };
                     self.build_seen.report = Some((revision, report));
                 }
+                Event::Stage { label, pct } => self.build_seen.stage = Some((label, pct)),
+                Event::Partial { revision, bodies, .. } => self.stream_partial(revision, bodies, cx),
+                Event::Stopped { revision } => {
+                    log::info!("rebuild r{revision} stopped");
+                    self.stream_drop(Some(revision));
+                }
             }
         }
-        if let Some(mesh) = latest {
-            log::info!("mesh {mesh}");
-            for i in &self.issues {
-                log::warn!("{}: {}", i.feature_id, i.message);
-            }
-            self.rebuild_ms = Some(mesh.timing.total.as_secs_f64() * 1000.0);
-            self.message = None;
-            self.hover = None;
-            self.built = mesh.bodies.clone();
-            self.carry.landing = None;
-            self.datums.mesh = Some(mesh.clone());
-            self.inspect.rebuilt();
-            let shown = std::time::Instant::now();
-            self.show_built();
-            if shown.elapsed().as_millis() >= 100 {
-                log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
-            }
-            self.retarget(mesh.revision);
-            self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
-            self.blend_reply(mesh.revision, Some(&mesh.result), cx);
-            self.apply_projection_updates(&mesh.result, cx);
-            self.profiles_built(cx);
+        if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
+            self.apply_mesh(mesh, cx);
         }
+        cx.notify();
+    }
+
+    fn apply_mesh(&mut self, mesh: Arc<EngineMesh>, cx: &mut Context<Self>) {
+        log::info!("mesh {mesh}");
+        for i in &self.issues {
+            log::warn!("{}: {}", i.feature_id, i.message);
+        }
+        self.rebuild_ms = Some(mesh.timing.total.as_secs_f64() * 1000.0);
+        self.message = None;
+        self.hover = None;
+        self.built = mesh.bodies.clone();
+        self.carry.landing = None;
+        self.datums.mesh = Some(mesh.clone());
+        self.inspect.rebuilt();
+        let shown = std::time::Instant::now();
+        self.show_built();
+        if shown.elapsed().as_millis() >= 100 {
+            log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
+        }
+        self.retarget(mesh.revision);
+        self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
+        self.blend_reply(mesh.revision, Some(&mesh.result), cx);
+        self.apply_projection_updates(&mesh.result, cx);
+        self.profiles_built(cx);
         cx.notify();
     }
 
@@ -1460,7 +1496,7 @@ impl Render for Viewport {
                             if this.paint(bounds, [accent, error, pick_line], window) {
                                 cx.notify();
                             }
-                            if this.renderer.as_ref().is_some_and(|r| r.env_pending()) {
+                            if this.renderer.as_ref().is_some_and(|r| r.env_pending() || r.uploading()) {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
@@ -1479,6 +1515,9 @@ impl Render for Viewport {
                             this.paint_area(bounds, picked, window);
                             this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
+                            if began.elapsed().as_millis() >= SLOW_MS {
+                                log::info!("slow paint {:.0} ms", began.elapsed().as_secs_f64() * 1000.0);
+                            }
                         });
                         if entity.read(cx).stress_drag_held() {
                             stress_overlay::capture_drag(entity.clone(), hitbox, window);

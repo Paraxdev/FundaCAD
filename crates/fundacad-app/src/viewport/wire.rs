@@ -29,9 +29,10 @@ pub struct Segment {
 
 /// Every edge of the body as segments.
 pub fn segments(body: &Body) -> Vec<Segment> {
+    let smooth: std::collections::HashSet<u32> = body.edges.smooth.iter().copied().collect();
     let mut out = Vec::new();
     for (i, line) in polylines(body).iter().enumerate() {
-        let faint = f32::from(u8::from(body.edges.smooth.contains(&(i as u32))));
+        let faint = f32::from(u8::from(smooth.contains(&(i as u32))));
         for w in line.windows(2) {
             out.push(Segment { a: w[0].into(), b: w[1].into(), faint });
         }

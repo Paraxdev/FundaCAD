@@ -172,3 +172,25 @@ pub fn stamp_now() -> Stamp {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     stamp_from_unix(secs, 0)
 }
+
+/// An engine `importing` frame as the busy dialog's stage line, no percent while the engine sends -1.
+pub fn import_stage(label: &str, pct: i64) -> Option<(String, Option<u8>)> {
+    (!label.is_empty()).then(|| (label.to_owned(), u8::try_from(pct).ok().map(|p| p.min(100))))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportCancel {
+    /// Undo this many import steps, nothing was edited after them.
+    Undo(u64),
+    /// Something else changed the document since, so the imports stay and only the rebuild stops.
+    RebuildOnly,
+}
+
+/// FundaCAD 1's undoIfTop: the imports are taken back only while they are still the newest change.
+pub fn import_cancel(added: u64, changes_after_import: u64, changes_now: u64) -> ImportCancel {
+    if added > 0 && changes_now == changes_after_import {
+        ImportCancel::Undo(added)
+    } else {
+        ImportCancel::RebuildOnly
+    }
+}
