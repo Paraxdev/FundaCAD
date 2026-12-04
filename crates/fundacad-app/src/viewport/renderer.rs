@@ -1375,8 +1375,6 @@ impl Renderer {
         self.texture_index
     }
 
-    /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
-    /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
     /// The overlays over a trace share the trace layer's MSAA, so a traced frame keeps it.
     fn set_samples(&mut self, aliased: bool) {
         self.samples = if aliased { 1 } else { SAMPLES };
@@ -1405,6 +1403,8 @@ impl Renderer {
         self.studio.as_ref().filter(|_| self.samples == SAMPLES)
     }
 
+    /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
+    /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
     fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool) {
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.

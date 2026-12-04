@@ -315,7 +315,8 @@ fn keys(
         let pick_active = (key == "up" && m.alt) || key == "enter" || (key == "space" && !buffering);
         if pick_active {
             set_open(&open, false, cx);
-            let chosen = nav.read(cx).active.filter(|&i| !disabled[i]).map(|i| values[i].clone());
+            let chosen =
+                nav.read(cx).active.filter(|&i| disabled.get(i) == Some(&false)).and_then(|i| values.get(i).cloned());
             if let (Some(v), Some(p)) = (chosen, &pick) {
                 p(&v, window, cx);
             }
