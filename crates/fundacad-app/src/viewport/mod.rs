@@ -25,6 +25,7 @@ mod display;
 mod drag;
 pub(crate) mod dwell;
 mod edges;
+mod face_follow;
 mod face_sets;
 pub mod fps;
 #[cfg(test)]
@@ -276,6 +277,7 @@ pub struct Viewport {
     light_drag: Option<light_gizmo::LightDrag>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
+    faces: face_follow::FaceFollow,
     stream: Option<stream::Stream>,
     stream_token: u64,
     highlight: Option<(String, u32)>,
@@ -377,6 +379,7 @@ impl Viewport {
             light: None,
             light_drag: None,
             built: Vec::new(),
+            faces: Default::default(),
             stream: None,
             stream_token: 0,
             highlight: None,
@@ -586,6 +589,7 @@ impl Viewport {
             self.settle_tool(cx);
             self.gizmo_settle_copy(cx);
             self.blend_handle_settle(cx);
+            self.follow_edited_faces();
         }
         self.hover = None;
         self.show_built();
@@ -654,6 +658,7 @@ impl Viewport {
             self.message = Some(e);
         }
         self.changes += 1;
+        self.follow_edited_faces();
         self.push = None;
         self.hover = None;
         self.light = None;
@@ -799,7 +804,10 @@ impl Viewport {
         self.rebuild_ms = Some(mesh.timing.total.as_secs_f64() * 1000.0);
         self.message = None;
         self.hover = None;
+        self.follow_edited_faces();
         self.built = mesh.bodies.clone();
+        self.faces.builds += 1;
+        self.follow_faces();
         self.carry.landing = None;
         self.datums.mesh = Some(mesh.clone());
         self.inspect.rebuilt();

@@ -480,18 +480,6 @@ fn a_redressed_face_drops_its_old_print_and_keeps_the_others() {
 }
 
 #[test]
-fn face_finishes_skip_bad_keys_and_gone_materials_in_face_order() {
-    let d = json!({
-        "materials": [{"id": "m-x", "name": "X", "color": "#ff0000", "metalness": 1}],
-        "faceMaterials": {"b1#9": "m-x", "b1#2": "m-x", "b1#4": "m-missing", "b1#": "m-x", "b2#1": 7}
-    });
-    let f = face_finishes(d.as_object().unwrap());
-    assert_eq!(f.len(), 1);
-    assert_eq!(f["b1"].iter().map(|(face, _)| *face).collect::<Vec<_>>(), [2, 9]);
-    assert_eq!(f["b1"][0].1.metallic, 1.0);
-}
-
-#[test]
 fn face_materials_round_trip_through_save_and_open_without_leaking_into_the_next_file() {
     let dir = std::env::temp_dir().join(format!("fc2-face-material-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -512,7 +500,7 @@ fn face_materials_round_trip_through_save_and_open_without_leaking_into_the_next
         crate::files::write(&other, &plain, None).unwrap();
         let text = fundacad_format::read_document(&other, &dir.join("blobs")).unwrap();
         let next: Doc = serde_json::from_str(&text).unwrap();
-        assert!(next.get(FACE_KEY).is_none() && face_finishes(&next).is_empty(), "{name}");
+        assert!(next.get(FACE_KEY).is_none(), "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
