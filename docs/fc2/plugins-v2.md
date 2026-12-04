@@ -229,7 +229,7 @@ Kept from today: document.read, document.write, document.history, geometry.build
 | --- | --- | --- |
 | Texture | yes | feature form with conditions, `file` row for the heightmap |
 | PrintToolbox | yes | 8 feature forms, `labelWhen`, start on picked faces or bodies |
-| Screws | mostly | `grid` with thumbnails, `ghost` handle following the cursor with face snap, re-place on drag |
+| Screws | yes, ported | chips and a summary in a side panel, a `drag` button with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
 | Onshape | mostly | `http.request` with headers (HMAC signing in wasm), `secret.*`, `doc.import` of STEP bytes with the link as source, modal surface |
 | Printing | mostly | `network.local`, `image` refreshed by bytes, `process.spawn` for the slicer, status pill, exporter stays in `geometry.wasm` |
 | Gamepad | not yet | `frame` events at display rate, `device.gamepads`, `view.fly`, `command.run`; the host keeps `gilrs` |
