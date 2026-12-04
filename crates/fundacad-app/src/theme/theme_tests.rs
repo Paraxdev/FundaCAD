@@ -215,3 +215,20 @@ fn accent_and_its_label_read_each_other() {
         }
     }
 }
+
+#[test]
+fn without_the_blur_raised_panels_fill_solid_with_the_panel() {
+    for id in [palette::NOIR_ID, palette::LIGHT_ID] {
+        let glass = theme(id, Settings::default());
+        assert!(glass.float_bg.a < 1., "{id} glass is see-through");
+        for s in [
+            Settings { glass: false, ..Default::default() },
+            Settings { contrast: Contrast::More, ..Default::default() },
+        ] {
+            let t = theme(id, s);
+            same(t.float_bg, t.panel);
+            same(t.float_bg_solid, t.panel);
+            assert_eq!((t.float_tile_bg.a, t.float_chip_bg.a), (1., 1.), "{id} tiles and chips fill solid");
+        }
+    }
+}

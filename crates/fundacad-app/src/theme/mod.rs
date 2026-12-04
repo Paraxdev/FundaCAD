@@ -37,11 +37,13 @@ pub struct Settings {
     pub contrast: Contrast,
     pub motion: bool,
     pub large_targets: bool,
+    /// The viewport blurs what lies under the glass panels, off in Potato.
+    pub glass: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { choice: SYSTEM_ID.into(), contrast: Contrast::Standard, motion: true, large_targets: false }
+        Self { choice: SYSTEM_ID.into(), contrast: Contrast::Standard, motion: true, large_targets: false, glass: true }
     }
 }
 
@@ -185,7 +187,7 @@ impl Theme {
             hit_min,
             motion: s.motion,
         };
-        match mode {
+        let theme = match mode {
             Mode::Dark => {
                 let float_bg = p.panel.fade(0.72);
                 let slab = |o: f32, a: f32| vec![shadow(o, o, 0., 0., Rgb::rgba(0, 0, 0, a))];
@@ -227,7 +229,27 @@ impl Theme {
                     ..base(p.text.fade(0.68))
                 }
             }
+        };
+        theme.solid_without_blur(s)
+    }
+
+    /// FundaCAD 1's `html.no-glass-blur`, on in Potato and with Solid panels, which More and Maximum contrast imply:
+    /// with nothing blurred behind it a panel fills solid, and what is drawn from its fill follows.
+    fn solid_without_blur(mut self, s: &Settings) -> Self {
+        if s.glass && s.contrast == Contrast::Standard {
+            return self;
         }
+        let p = self.palette;
+        self.float_bg = p.panel;
+        self.float_bg_solid = p.panel;
+        match self.mode {
+            Mode::Dark => {
+                self.float_tile_bg = Rgb::WHITE.mix(0.05, p.panel);
+                self.float_chip_bg = Rgb::WHITE.mix(0.10, p.panel);
+            }
+            Mode::Light => self.field_bg = p.text.mix(0.11, p.panel),
+        }
+        self
     }
 
     /// A control size or hit area, lifted to the minimum hit area, which Larger click targets raises.
