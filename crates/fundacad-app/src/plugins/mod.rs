@@ -390,13 +390,14 @@ pub fn on_now(id: &str) -> bool {
 
 /// Whether a History step of type `ty` reopens in a plugin's own tool, for its Edit item.
 pub fn reopens(ty: &str) -> bool {
-    ty == organic::TYPE && on_now(organic::ID)
+    (ty == organic::TYPE && on_now(organic::ID)) || forms::form(ty).is_some_and(|f| f.reopens) && view_hook::handles(ty)
 }
 
 /// Whether a step is a plugin tool's body still waiting for its first input, whose build error History leaves
 /// unmarked while that tool runs.
 pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
     organic::waiting(f)
+        || f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.waiting(f))
 }
 
 /// Found and switched on. One that is not installed is off.

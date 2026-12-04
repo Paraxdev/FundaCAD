@@ -207,6 +207,11 @@ pub fn add(run: &Rc<Running>, ty: &'static str, hover: bool) {
     });
 }
 
+/// Whether a running package holds the view for its tool of type `ty`.
+pub fn handles(ty: &str) -> bool {
+    views().iter().any(|p| p.ty == ty && p.run.upgrade().is_some_and(|r| !r.stopped()))
+}
+
 fn views() -> Vec<Rc<PackageView>> {
     VIEWS.with(|v| v.borrow().clone())
 }
@@ -232,6 +237,10 @@ impl ViewHook for Views {
 
     fn escape(&self, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
         views().iter().any(|p| p.escape(v, cx))
+    }
+
+    fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        views().iter().any(|p| p.open_step(id, v, cx))
     }
 }
 
@@ -354,6 +363,27 @@ impl ViewHook for PackageView {
                 window.paint_path(path, hsla(d.tone));
             }
         }
+    }
+
+    fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        let Some(form) = super::forms::form(self.ty).filter(|f| f.reopens) else { return false };
+        if !self.run.upgrade().is_some_and(|r| !r.stopped()) {
+            return false;
+        }
+        let Some(doc) = v.doc() else { return false };
+        let saved = crate::tools::feature(doc, id).and_then(|f| f.get("type")?.as_str().map(str::to_owned));
+        if saved.as_deref() != Some(self.ty) {
+            return false;
+        }
+        let label = crate::i18n::tr!("step.label.editStep", step = crate::timeline::labels::name_of(doc, id));
+        if let Err(why) = v.begin_tool(form.tool.label.to_owned(), label, id.to_owned(), Vec::new(), |_| Ok(()), cx) {
+            v.say(why, cx);
+            return true;
+        }
+        v.clear_selection(cx);
+        v.set_arm(None, cx);
+        cx.notify();
+        true
     }
 
     fn layer(&self, v: &Viewport) -> Option<AnyElement> {

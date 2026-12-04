@@ -45,6 +45,8 @@ pub struct Form {
     pub at_once: bool,
     /// Fields whose start value is read from the view, in place of their default.
     from_view: Vec<(&'static str, View)>,
+    pub reopens: bool,
+    waits_for: Option<&'static str>,
     pub tool: Tool,
 }
 
@@ -87,6 +89,10 @@ pub struct Meta {
     pub glyph: Option<String>,
     pub at_once: bool,
     pub from_view: Vec<(String, View)>,
+    /// History's Edit reopens a saved step in the tool, while the package's logic holds the view for the type.
+    pub reopens: bool,
+    /// A repeated list that leaves a step waiting for its first item while it is empty.
+    pub waits_for: Option<String>,
 }
 
 const MAX_FROM_VIEW: usize = 16;
@@ -115,6 +121,11 @@ pub fn parse(json: &str) -> Result<(ui_tree::Node, Meta), String> {
                     _ => return Err("root.form.glyph is not a plain icon name".into()),
                 },
                 "addAtOnce" => meta.at_once = x.as_bool().ok_or("root.form.addAtOnce is not true or false")?,
+                "reopens" => meta.reopens = x.as_bool().ok_or("root.form.reopens is not true or false")?,
+                "waitsFor" => match x.as_str() {
+                    Some(f) if !f.is_empty() && f.len() <= 64 => meta.waits_for = Some(f.to_owned()),
+                    _ => return Err("root.form.waitsFor is not a field name".into()),
+                },
                 "fromView" => {
                     let m = x.as_object().ok_or("root.form.fromView is not an object")?;
                     if m.len() > MAX_FROM_VIEW {
@@ -247,6 +258,11 @@ impl Form {
         let mut needed = self.targets.iter().filter(|t| !t.optional).peekable();
         let first = needed.peek()?.hint;
         needed.all(|t| blank(f.get(t.field))).then_some(first.unwrap_or(self.pick_target))
+    }
+
+    /// A step of the form's type whose `waitsFor` list is still empty, which cannot build yet.
+    pub fn waiting(&self, f: &Map<String, Value>) -> bool {
+        f.get("type").and_then(Value::as_str) == Some(self.ty) && self.waits_for.is_some_and(|w| blank(f.get(w)))
     }
 
     /// The tool's start with the form's defaults: the faces picked on the first body they reach, else the first body
@@ -436,6 +452,11 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
         }
         from_view.push((text(&field), view));
     }
+    let waits_for = match meta.waits_for {
+        Some(f) if repeats.iter().any(|r| r.field == f) => Some(text(&f)),
+        Some(f) => return Err(format!("ui/{ty}.json: form.waitsFor names `{f}`, which is not a repeated list")),
+        None => None,
+    };
     let one_body = text(&crate::i18n::tr!("plugins.form.oneBody", name = name));
     let pick_target = text(&crate::i18n::tr!("plugins.form.pickTarget", name = name));
     let form: &'static Form = Box::leak(Box::new(Form {
@@ -449,6 +470,8 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
         pick_target,
         at_once: meta.at_once,
         from_view,
+        reopens: meta.reopens,
+        waits_for,
         tool: Tool { id: ty, label: name, start: no_start },
     }));
     Ok(FeatureKind {
