@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use glam::Vec3;
@@ -32,8 +33,9 @@ pub struct SceneBody {
     extent: Option<(Vec3, Vec3)>,
     /// The padded box around every vertex, the cheap cull before the tree.
     pub(super) reach: Option<(Vec3, Vec3)>,
-    /// Built on the first pick that reaches the body, so an import does not wait for trees it may never use.
-    tree: OnceLock<super::bvh::Bvh>,
+    /// Built off the UI thread by `Scene::warm_trees`, a pick before then tests every triangle.
+    tree: Arc<OnceLock<super::bvh::Bvh>>,
+    tree_queued: AtomicBool,
     /// Built here rather than at upload so a streamed import pays for them on its build threads, not the UI thread.
     pub(super) segments: Vec<super::wire::Segment>,
     pub(super) closed: bool,
@@ -73,11 +75,27 @@ impl SceneBody {
         });
         let segments = super::wire::segments(b);
         let closed = closed(b);
-        Self { source, vertices, indices, extent, reach, tree: OnceLock::new(), segments, closed }
+        Self {
+            source,
+            vertices,
+            indices,
+            extent,
+            reach,
+            tree: Arc::default(),
+            tree_queued: AtomicBool::new(false),
+            segments,
+            closed,
+        }
     }
 
+    /// Waits for a build in flight rather than starting a second one.
+    #[cfg(test)]
     pub(super) fn tree(&self) -> &super::bvh::Bvh {
-        self.tree.get_or_init(|| super::bvh::Bvh::build(&self.vertices, &self.indices))
+        self.tree.get_or_init(|| super::bvh::Bvh::build_body(&self.source))
+    }
+
+    pub(super) fn ready_tree(&self) -> Option<&super::bvh::Bvh> {
+        self.tree.get()
     }
 
     #[cfg(test)]
@@ -172,6 +190,37 @@ impl Scene {
         let (stash, join): (Vec<_>, Vec<_>) = built.into_iter().partition(|b| self.ids.contains_key(&b.source.id));
         self.spare.extend(stash);
         self.append(join);
+    }
+
+    /// Builds the picking tree of every body without one on background threads. A body dropped before its turn is
+    /// skipped.
+    pub fn warm_trees(&self) {
+        let jobs: Vec<_> = self
+            .bodies
+            .iter()
+            .chain(&self.spare)
+            .filter(|b| b.tree.get().is_none() && !b.tree_queued.swap(true, Ordering::Relaxed))
+            .map(|b| (b.source.clone(), b.tree.clone()))
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let triangles = jobs.iter().map(|(b, _)| b.indices.len() / 3).sum();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let per = jobs.len().div_ceil(build_threads(jobs.len(), triangles, cores));
+        for part in jobs.chunks(per) {
+            let part = part.to_vec();
+            let spawned = std::thread::Builder::new().name("pick tree".into()).spawn(move || {
+                for (body, tree) in part {
+                    if Arc::strong_count(&tree) > 1 {
+                        tree.get_or_init(|| super::bvh::Bvh::build_body(&body));
+                    }
+                }
+            });
+            if let Err(e) = spawned {
+                log::warn!("pick tree thread: {e}");
+            }
+        }
     }
 
     pub fn unstash(&mut self) {

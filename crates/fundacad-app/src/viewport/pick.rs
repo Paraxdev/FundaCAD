@@ -37,7 +37,12 @@ pub fn pick_where(
         if super::bvh::slab(origin, dir, inv, lo, hi).is_none_or(|entry| entry > limit) {
             continue;
         }
-        let Some(h) = body.tree().nearest(&body.vertices, &body.indices, origin, dir, limit, &keep) else { continue };
+        let (vs, is) = (&body.vertices, &body.indices);
+        let found = match body.ready_tree() {
+            Some(tree) => tree.nearest(vs, is, origin, dir, limit, &keep),
+            None => super::bvh::nearest_brute(vs, is, origin, dir, limit, &keep),
+        };
+        let Some(h) = found else { continue };
         let i = h.tri as usize * 3;
         let [a, b, c] = [i, i + 1, i + 2].map(|k| &body.vertices[body.indices[k] as usize]);
         let normal = (a.normal() * (1.0 - h.u - h.v) + b.normal() * h.u + c.normal() * h.v).normalize_or_zero();

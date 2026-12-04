@@ -721,6 +721,7 @@ impl Viewport {
 
     fn show(&mut self, bodies: &[Arc<scene::Body>]) {
         self.scene.set(bodies);
+        self.scene.warm_trees();
         self.scene_revision += 1;
         clip::set_content(&self.scene, self.stress_aabb());
         self.motion.new_content();
