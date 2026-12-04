@@ -291,6 +291,13 @@ impl Reader {
                 for (i, opt) in raw.iter().enumerate() {
                     let oo = opt.as_object().ok_or_else(|| format!("{at}.options[{i}] is not an object"))?;
                     let value = oo.get("value").cloned().ok_or_else(|| format!("{at}.options[{i}] needs `value`"))?;
+                    if options.iter().any(|(v, _)| *v == value) {
+                        return Err(format!("{at}.options[{i}] repeats the value {value}"));
+                    }
+                    self.nodes += 1;
+                    if self.nodes > MAX_NODES {
+                        return Err(format!("the tree has more than {MAX_NODES} nodes"));
+                    }
                     options.push((value, need_str(oo, "label", &format!("{at}.options[{i}]"))?));
                 }
                 if options.is_empty() {
@@ -345,8 +352,12 @@ impl Reader {
                     if self.nodes > MAX_NODES {
                         return Err(format!("the tree has more than {MAX_NODES} nodes"));
                     }
+                    let id = need_str(io, "id", &at)?;
+                    if items.iter().any(|it: &Item| it.id == id) {
+                        return Err(format!("{at} repeats the id `{id}`"));
+                    }
                     items.push(Item {
-                        id: need_str(io, "id", &at)?,
+                        id,
                         label: need_str(io, "label", &at)?,
                         detail: str_of(io, "detail", &at)?,
                         icon: str_of(io, "icon", &at)?,

@@ -8,6 +8,7 @@ use fundacad::app::types::Failure;
 thread_local! {
     static LAST: RefCell<String> = const { RefCell::new(String::new()) };
     static COUNT: Cell<u32> = const { Cell::new(0) };
+    static RENDERS: Cell<u32> = const { Cell::new(0) };
 }
 
 fn set_last(s: String) {
@@ -82,6 +83,34 @@ fn run(c: &str) {
             host::notify(arg);
             "notified".into()
         }
+        "sleep" => {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            "woke".into()
+        }
+        "now" => {
+            let t = std::time::Instant::now();
+            format!("now {}", t.elapsed().as_secs())
+        }
+        "flood" => {
+            for _ in 0..5000 {
+                host::notify(&"n".repeat(10_000));
+                host::log(&"l".repeat(10_000));
+                host::invalidate(&"s".repeat(10_000));
+                let _ = host::tool_start(&"t".repeat(10_000));
+            }
+            "flooded".into()
+        }
+        "fill" => {
+            let mut said = "ok:".to_string();
+            for i in 0..40 {
+                let v = format!("\"{}\"", "x".repeat(60_000));
+                if let Err(Failure::Failed(m)) = host::settings_set(&format!("f{i}"), &v) {
+                    said = format!("failed at {i}: {m}");
+                    break;
+                }
+            }
+            said
+        }
         other => format!("unknown {other}"),
     };
     set_last(last);
@@ -103,10 +132,19 @@ impl Guest for Probe {
         match surface.as_str() {
             "last" => LAST.with(|l| l.borrow().clone()),
             "count" => COUNT.get().to_string(),
-            _ => format!(
-                r#"{{"type":"column","id":"root","children":[{{"type":"label","id":"n","text":"{}"}},{{"type":"button","id":"inc","label":"probe.inc"}}]}}"#,
-                COUNT.get()
-            ),
+            "renders" => RENDERS.get().to_string(),
+            "noisy" => {
+                host::notify("from render");
+                host::invalidate("panel");
+                "noisy".into()
+            }
+            _ => {
+                RENDERS.set(RENDERS.get() + 1);
+                format!(
+                    r#"{{"type":"column","id":"root","children":[{{"type":"label","id":"n","text":"{}"}},{{"type":"button","id":"inc","label":"probe.inc"}}]}}"#,
+                    COUNT.get()
+                )
+            }
         }
     }
 

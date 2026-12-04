@@ -14,7 +14,7 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 mod wit {
@@ -33,8 +33,14 @@ pub const MEMORY_LIMIT: usize = 256 << 20;
 const MAX_ASSET: u64 = 64 << 20;
 const MAX_SETTINGS: usize = 256;
 const MAX_SETTING_BYTES: usize = 64 << 10;
-const MAX_COMMANDS: usize = 64;
-const MAX_TIMERS: usize = 16;
+pub const MAX_SETTINGS_TOTAL: usize = 1 << 20;
+/// Settings changed in a call reach the disk at most this often, and when the plugin stops.
+pub const SAVE_EVERY: Duration = Duration::from_secs(5);
+pub const MAX_COMMANDS: usize = 64;
+pub const MAX_TIMERS: usize = 16;
+/// Entries of each kind one call may leave in the outbox, and the longest text of one entry.
+pub const MAX_OUT: usize = 64;
+pub const MAX_TEXT: usize = 4096;
 pub const MIN_TIMER_MS: u32 = 16;
 
 /// What the plugin may read of the open document. The app's side answers from the document as it stands.
@@ -81,16 +87,51 @@ pub struct Setup {
     pub broker: Box<dyn Broker>,
 }
 
+/// StoreLimits caps each memory, this also caps the sum of all of them.
+struct Limits {
+    each: StoreLimits,
+    memory: usize,
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(&mut self, current: usize, desired: usize, maximum: Option<usize>) -> wasmtime::Result<bool> {
+        let total = self.memory.saturating_sub(current).saturating_add(desired);
+        if total > MEMORY_LIMIT {
+            return Err(wasmtime::Error::msg(format!("the plugin asked for more than {} MB", MEMORY_LIMIT >> 20)));
+        }
+        let ok = self.each.memory_growing(current, desired, maximum)?;
+        if ok {
+            self.memory = total;
+        }
+        Ok(ok)
+    }
+    fn table_growing(&mut self, current: usize, desired: usize, maximum: Option<usize>) -> wasmtime::Result<bool> {
+        self.each.table_growing(current, desired, maximum)
+    }
+    fn instances(&self) -> usize {
+        self.each.instances()
+    }
+    fn tables(&self) -> usize {
+        self.each.tables()
+    }
+    fn memories(&self) -> usize {
+        self.each.memories()
+    }
+}
+
 pub struct State {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: Limits,
     started: Instant,
     budget: Duration,
     overran: bool,
     setup: Setup,
     settings: BTreeMap<String, String>,
+    settings_bytes: usize,
     settings_dirty: bool,
+    saved_at: Option<Instant>,
+    commands: BTreeSet<String>,
     next_timer: u64,
     out: Outbox,
 }
@@ -110,26 +151,73 @@ impl State {
         self.setup.grants.contains(grant)
     }
 
-    fn save_settings(&self) -> Result<(), Failure> {
-        let Some(path) = &self.setup.settings else { return Ok(()) };
-        let fail = |e: std::io::Error| Failure::Failed(e.to_string());
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(fail)?;
+    fn save_settings(&mut self) {
+        self.settings_dirty = false;
+        self.saved_at = Some(Instant::now());
+        let Some(path) = &self.setup.settings else { return };
+        if let Err(e) = write_settings(path, &self.settings) {
+            log::warn!("plugin {}: its settings were not saved: {e}", self.setup.id);
         }
-        let text = serde_json::to_string_pretty(&self.settings).map_err(|e| Failure::Failed(e.to_string()))?;
-        std::fs::write(path, text).map_err(fail)
     }
 }
 
-/// A plain relative name under assets/: segments of letters, digits, `.`, `_` and `-`, none starting with a dot.
+fn write_settings(path: &std::path::Path, settings: &BTreeMap<String, String>) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// The saved settings, empty when there are none. A file that does not read is kept as settings.json.bad.
+fn read_settings(path: Option<&std::path::Path>, id: &str) -> BTreeMap<String, String> {
+    let Some(path) = path else { return BTreeMap::new() };
+    let Ok(bytes) = std::fs::read(path) else { return BTreeMap::new() };
+    let read = serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok().filter(|m| {
+        m.len() <= MAX_SETTINGS && m.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>() <= MAX_SETTINGS_TOTAL
+    });
+    read.unwrap_or_else(|| {
+        let bad = path.with_extension("json.bad");
+        log::warn!("plugin {id}: its settings do not read, kept as {}", bad.display());
+        if let Err(e) = std::fs::rename(path, &bad) {
+            log::warn!("plugin {id}: {e}");
+        }
+        BTreeMap::new()
+    })
+}
+
+fn clip(mut s: String) -> String {
+    if s.len() > MAX_TEXT {
+        let mut end = MAX_TEXT;
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s.truncate(end);
+    }
+    s
+}
+
+/// A plain relative name under assets/: segments of letters, digits, `.`, `_` and `-`, none starting with a dot and
+/// none a Windows device name.
 pub fn asset_name_ok(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
         && name.split('/').all(|s| {
             !s.is_empty()
                 && !s.starts_with('.')
+                && !device_name(s)
                 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         })
+}
+
+fn device_name(segment: &str) -> bool {
+    let stem = segment.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit())
 }
 
 /// A command id the plugin names: lowercase letters, digits, `.` and `-`.
@@ -143,30 +231,42 @@ impl wit::fundacad::app::types::Host for State {}
 
 impl wit::fundacad::app::host::Host for State {
     fn log(&mut self, message: String) {
-        log::info!("plugin {}: {message}", self.setup.id);
-        self.out.logs.push(message);
+        if self.out.logs.len() < MAX_OUT {
+            let message = clip(message);
+            log::info!("plugin {}: {message}", self.setup.id);
+            self.out.logs.push(message);
+        }
     }
 
     fn invalidate(&mut self, surface: String) {
-        self.out.invalidated.insert(surface);
+        if surface.len() <= 64 && self.out.invalidated.len() < MAX_OUT {
+            self.out.invalidated.insert(surface);
+        }
     }
 
     fn notify(&mut self, message: String) {
-        self.out.notes.push(message);
+        if self.out.notes.len() < MAX_OUT {
+            self.out.notes.push(clip(message));
+        }
     }
 
     fn command_register(&mut self, id: String, label: String) -> Result<(), Failure> {
         if !command_id_ok(&id) {
             return Err(Failure::Failed(format!("`{id}` is not a command id")));
         }
-        if self.out.commands.len() >= MAX_COMMANDS {
+        if !self.commands.contains(&id) && self.commands.len() >= MAX_COMMANDS {
             return Err(Failure::Failed(format!("a plugin registers at most {MAX_COMMANDS} commands")));
         }
-        self.out.commands.push((id, label));
+        self.commands.insert(id.clone());
+        self.out.commands.retain(|(c, _)| *c != id);
+        self.out.commands.push((id, clip(label)));
         Ok(())
     }
 
     fn tool_start(&mut self, feature_type: String) -> Result<(), Failure> {
+        if feature_type.len() > 64 || self.out.tools.len() >= MAX_OUT {
+            return Err(Failure::Failed("too many or too long tool requests in one call".into()));
+        }
         self.out.tools.push(feature_type);
         Ok(())
     }
@@ -185,6 +285,12 @@ impl wit::fundacad::app::host::Host for State {
         if !self.settings.contains_key(&key) && self.settings.len() >= MAX_SETTINGS {
             return Err(Failure::Failed(format!("a plugin keeps at most {MAX_SETTINGS} settings")));
         }
+        let old = self.settings.get(&key).map_or(0, |v| key.len() + v.len());
+        let total = self.settings_bytes - old + key.len() + value.len();
+        if total > MAX_SETTINGS_TOTAL {
+            return Err(Failure::Failed("a plugin keeps at most 1 MB of settings".into()));
+        }
+        self.settings_bytes = total;
         self.settings.insert(key, value);
         self.settings_dirty = true;
         Ok(())
@@ -197,8 +303,13 @@ impl wit::fundacad::app::host::Host for State {
         let Some(dir) = &self.setup.assets else {
             return Err(Failure::Failed("the package has no assets".into()));
         };
-        let path = dir.join(&name);
-        let meta = std::fs::symlink_metadata(&path).map_err(|_| Failure::Failed(format!("no asset `{name}`")))?;
+        let missing = || Failure::Failed(format!("no asset `{name}`"));
+        let root = dir.canonicalize().map_err(|_| missing())?;
+        let path = dir.join(&name).canonicalize().map_err(|_| missing())?;
+        if !path.starts_with(&root) {
+            return Err(missing());
+        }
+        let meta = std::fs::metadata(&path).map_err(|_| missing())?;
         if !meta.is_file() || meta.len() > MAX_ASSET {
             return Err(Failure::Failed(format!("no asset `{name}`")));
         }
@@ -230,12 +341,15 @@ impl wit::fundacad::app::host::Host for State {
         if !self.has("document.write") {
             return Err(refused("document.write"));
         }
+        if name.len() > MAX_TEXT || value.len() > MAX_SETTING_BYTES || self.out.param_sets.len() >= MAX_OUT {
+            return Err(Failure::Failed("too many or too long parameter writes in one call".into()));
+        }
         self.out.param_sets.push((name, value));
         Ok(())
     }
 
     fn timer_every(&mut self, ms: u32) -> u64 {
-        if self.out.timers.len() >= MAX_TIMERS {
+        if self.next_timer >= MAX_TIMERS as u64 {
             return 0;
         }
         self.next_timer += 1;
@@ -308,6 +422,16 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
 fn linker() -> Result<Linker<State>, String> {
     let mut linker: Linker<State> = Linker::new(engine());
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(text)?;
+    // A wait inside a host call is out of reach of epoch interruption and would freeze the app, so a plugin may not wait.
+    linker.allow_shadowing(true);
+    let mut poll = linker.instance("wasi:io/poll@0.2.12").map_err(text)?;
+    for name in ["poll", "[method]pollable.block"] {
+        poll.func_new(name, |_, _, _, _| {
+            Err(wasmtime::Error::msg("a plugin may not wait, it is called again by events and timers"))
+        })
+        .map_err(text)?;
+    }
+    linker.allow_shadowing(false);
     World::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s).map_err(text)?;
     Ok(linker)
 }
@@ -322,14 +446,10 @@ pub struct Logic {
 impl Logic {
     pub fn load(bytes: &[u8], setup: Setup) -> Result<Logic, String> {
         let component = Component::new(engine(), bytes).map_err(text)?;
-        let settings = setup
-            .settings
-            .as_ref()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let settings = read_settings(setup.settings.as_deref(), &setup.id);
+        let settings_bytes = settings.iter().map(|(k, v)| k.len() + v.len()).sum();
         let wasi = WasiCtxBuilder::new().allow_tcp(false).allow_udp(false).allow_ip_name_lookup(false).build();
-        let limits = StoreLimitsBuilder::new()
+        let each = StoreLimitsBuilder::new()
             .memory_size(MEMORY_LIMIT)
             .instances(64)
             .tables(64)
@@ -337,6 +457,7 @@ impl Logic {
             .table_elements(1 << 20)
             .trap_on_grow_failure(true)
             .build();
+        let limits = Limits { each, memory: 0 };
         let state = State {
             wasi,
             table: ResourceTable::new(),
@@ -346,7 +467,10 @@ impl Logic {
             overran: false,
             setup,
             settings,
+            settings_bytes,
             settings_dirty: false,
+            saved_at: None,
+            commands: BTreeSet::new(),
             next_timer: 0,
             out: Outbox::default(),
         };
@@ -400,10 +524,9 @@ impl Logic {
         let result = f(&self.world, &mut self.store);
         let id = self.store.data().setup.id.clone();
         // Written once the call returns, so the disk's pace never counts against the plugin's budget.
-        if std::mem::take(&mut self.store.data_mut().settings_dirty) {
-            if let Err(Failure::Failed(e) | Failure::Refused(e)) = self.store.data().save_settings() {
-                log::warn!("plugin {id}: its settings were not saved: {e}");
-            }
+        let s = self.store.data_mut();
+        if s.settings_dirty && s.saved_at.is_none_or(|t| t.elapsed() >= SAVE_EVERY) {
+            s.save_settings();
         }
         match result {
             Ok(r) => {
@@ -434,8 +557,12 @@ impl Logic {
         self.call(EVENT_BUDGET, |w, s| w.call_activate(s, locale))?
     }
 
+    /// What the plugin asks of the app while it renders is dropped, a render only draws.
     pub fn render(&mut self, surface: &str) -> Result<String, String> {
-        self.call(EVENT_BUDGET, |w, s| w.call_render(s, surface))
+        let pending = self.take_outbox();
+        let tree = self.call(EVENT_BUDGET, |w, s| w.call_render(s, surface));
+        self.store.data_mut().out = pending;
+        tree
     }
 
     pub fn on_event(&mut self, event: &Event) -> Result<(), String> {
@@ -444,6 +571,21 @@ impl Logic {
 
     pub fn deactivate(&mut self) {
         let _ = self.call(EVENT_BUDGET, |w, s| w.call_deactivate(s));
+        self.flush();
+    }
+
+    /// Writes settings a throttled save left behind.
+    pub fn flush(&mut self) {
+        let s = self.store.data_mut();
+        if s.settings_dirty {
+            s.save_settings();
+        }
+    }
+}
+
+impl Drop for Logic {
+    fn drop(&mut self) {
+        self.flush();
     }
 }
 

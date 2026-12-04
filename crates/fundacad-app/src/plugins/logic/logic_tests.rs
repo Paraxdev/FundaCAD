@@ -3,7 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use super::{asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Setup, UiEvent, MAX_OVERRUNS};
+use super::{
+    asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Setup, UiEvent, MAX_COMMANDS, MAX_OUT,
+    MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
+};
 
 /// Builds plugin-fixtures/logic-probe for wasm32-wasip2 once per test run.
 pub(crate) fn probe() -> &'static [u8] {
@@ -16,7 +19,7 @@ pub(crate) fn probe() -> &'static [u8] {
             .join("logic-probe");
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let status = std::process::Command::new(cargo)
-            .args(["build", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+            .args(["build", "--locked", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
             .arg(dir.join("Cargo.toml"))
             .env("CARGO_TARGET_DIR", &target)
             .status()
@@ -191,7 +194,22 @@ fn asset_names_refuse_escapes() {
     for ok in ["a.json", "sub/b-1_c.png", "x"] {
         assert!(asset_name_ok(ok), "{ok}");
     }
-    for bad in ["", "../a", "a/../b", "/abs", "C:/x", "a\\b", ".hidden", "a//b", "a/", "sp ace"] {
+    for bad in [
+        "",
+        "../a",
+        "a/../b",
+        "/abs",
+        "C:/x",
+        "a\\b",
+        ".hidden",
+        "a//b",
+        "a/",
+        "sp ace",
+        "nul",
+        "CON.txt",
+        "sub/com1.png",
+        "lpt9",
+    ] {
         assert!(!asset_name_ok(bad), "{bad}");
     }
 }
@@ -249,4 +267,68 @@ fn deactivate_runs_and_the_instance_stays_usable() {
     let mut l = started(setup(&[]));
     l.deactivate();
     assert_eq!(l.render("last").unwrap(), "deactivated");
+}
+
+#[test]
+fn a_plugin_may_not_wait_in_a_host_call() {
+    let mut l = started(setup(&[]));
+    assert_eq!(cmd(&mut l, "now"), "now 0", "reading the clock is fine");
+    let t = Instant::now();
+    assert!(l.on_event(&Event::Command("sleep".into())).is_err());
+    assert!(t.elapsed() < Duration::from_secs(5), "the sleep did not block the caller");
+    assert!(l.dead().is_some());
+}
+
+#[test]
+fn timers_and_commands_are_capped_over_the_plugin_life() {
+    let mut l = started(setup(&[]));
+    for i in 1..=MAX_TIMERS {
+        assert_eq!(cmd(&mut l, "timer:100"), i.to_string());
+    }
+    assert_eq!(cmd(&mut l, "timer:100"), "0", "a timer past the cap in a later call");
+    for i in 1..MAX_COMMANDS {
+        assert_eq!(cmd(&mut l, &format!("register:c{i}")), "ok:");
+    }
+    assert!(cmd(&mut l, "register:one-more").starts_with("failed:"));
+    assert_eq!(cmd(&mut l, "register:c1"), "ok:", "registering again is not counted");
+}
+
+#[test]
+fn the_outbox_is_capped_and_a_render_leaves_nothing_in_it() {
+    let mut l = started(setup(&["document.write"]));
+    l.take_outbox();
+    assert_eq!(cmd(&mut l, "notify:hi"), "notified");
+    assert_eq!(l.render("noisy").unwrap(), "noisy");
+    let out = l.take_outbox();
+    assert_eq!(out.notes, vec!["hi".to_string()], "the render's note is dropped, the event's kept");
+    assert!(out.invalidated.is_empty());
+    assert_eq!(cmd(&mut l, "flood"), "flooded");
+    let out = l.take_outbox();
+    assert_eq!(out.notes.len(), MAX_OUT);
+    assert_eq!(out.logs.len(), MAX_OUT);
+    assert!(out.notes.iter().chain(&out.logs).all(|s| s.len() <= MAX_TEXT));
+    assert!(out.invalidated.is_empty(), "surface names that long are dropped");
+    assert!(out.tools.is_empty(), "tool names that long are refused");
+}
+
+#[test]
+fn settings_are_saved_whole_throttled_capped_and_a_bad_file_kept() {
+    let root = temp("settings-save");
+    let file = root.join("settings.json");
+    std::fs::write(&file, "{ not json").unwrap();
+    let mut s = setup(&[]);
+    s.settings = Some(file.clone());
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "get:a"), "none");
+    assert_eq!(std::fs::read_to_string(root.join("settings.json.bad")).unwrap(), "{ not json");
+    assert_eq!(cmd(&mut l, "set:a=1"), "ok:");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\"a\""), "the first change is saved at once");
+    assert_eq!(cmd(&mut l, "set:b=2"), "ok:");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("\"b\""), "the next waits");
+    assert!(cmd(&mut l, "fill").starts_with("failed at"), "1 MB in all");
+    drop(l);
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("\"b\""), "saved when the plugin stops");
+    assert!(serde_json::from_str::<serde_json::Value>(&saved).is_ok());
+    assert!(!root.join("settings.json.tmp").exists());
 }

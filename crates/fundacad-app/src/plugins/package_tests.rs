@@ -295,3 +295,26 @@ fn a_logic_component_that_does_not_load_is_refused_before_consent() {
         Some("logic.wasm")
     );
 }
+
+#[test]
+fn the_record_keeps_file_digests_and_a_changed_logic_is_refused() {
+    let dir = temp("digests");
+    let root = dir.join("plugins");
+    std::fs::create_dir_all(&root).unwrap();
+    let m = json!({"format": 1, "hostApi": "1.0", "id": "Acme.Panel", "name": "Panel", "version": "1.0.0",
+                   "summary": "A panel", "grants": [], "logic": "logic.wasm"})
+    .to_string();
+    let probe = crate::plugins::logic::tests::probe();
+    let file = write(&dir, "p.fplugin", &zip_of(&[("manifest.json", m.as_bytes()), ("logic.wasm", probe)]));
+    let c = inspect(&file, &root, &[]).unwrap();
+    let to = install(&c).unwrap();
+    assert!(files_unchanged(&to, &c.manifest).is_ok());
+    std::fs::write(to.join("logic.wasm"), [probe, b"x"].concat()).unwrap();
+    assert!(files_unchanged(&to, &c.manifest).unwrap_err().contains("changed"));
+    std::fs::write(to.join("installed.json"), "{}").unwrap();
+    assert!(files_unchanged(&to, &c.manifest).is_err(), "a record without digests");
+    assert!(logic_path_ok("bin/logic.wasm"));
+    for bad in ["../logic.wasm", "/logic.wasm", "logic.txt", "nul.wasm"] {
+        assert!(!logic_path_ok(bad), "{bad}");
+    }
+}

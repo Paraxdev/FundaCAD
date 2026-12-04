@@ -189,3 +189,19 @@ fn number_rows_step_within_their_limits() {
     assert_eq!(format_number(0.25), "0.25");
     assert_eq!(format_number(1.0 / 3.0), "0.333");
 }
+
+#[test]
+fn list_ids_and_choice_values_are_unique_and_counted() {
+    let opts = |vals: &[i64]| -> Vec<Value> { vals.iter().map(|v| json!({"value": v, "label": "x"})).collect() };
+    let choice = |o: Vec<Value>| json!({"type":"choice","id":"c","label":"l","field":"f","options": o}).to_string();
+    assert!(parse(&choice(opts(&[1, 2]))).is_ok());
+    assert!(parse(&choice(opts(&[1, 1]))).unwrap_err().contains("repeats"));
+    let many: Vec<i64> = (0..MAX_NODES as i64).collect();
+    assert!(parse(&choice(opts(&many))).unwrap_err().contains("more than"), "choice options count");
+    let list = |ids: &[&str]| {
+        let items: Vec<Value> = ids.iter().map(|i| json!({"id": i, "label": "x"})).collect();
+        json!({"type": "list", "id": "l", "items": items}).to_string()
+    };
+    assert!(parse(&list(&["a", "b"])).is_ok());
+    assert!(parse(&list(&["a", "a"])).unwrap_err().contains("repeats"));
+}
