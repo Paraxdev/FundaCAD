@@ -16,7 +16,11 @@ fn texture_dir() -> PathBuf {
 fn texture_form() -> FeatureKind {
     let dir = texture_dir();
     let json = std::fs::read_to_string(dir.join("ui/texture.json")).unwrap();
-    build("texture", ui_tree::parse(&json).unwrap(), Strings::read(&dir, "en")).unwrap()
+    {
+        let (tree, meta) = super::parse(&json).unwrap();
+        build("texture", tree, meta, Strings::read(&dir, "en"))
+    }
+    .unwrap()
 }
 
 fn face(body: &str, x: f32) -> Pick {
@@ -136,12 +140,12 @@ fn a_form_is_refused_when_it_names_a_field_twice_or_lacks_a_name() {
     let strings = Strings::default();
     let twice = r#"{"type":"column","id":"r","label":"X","children":[
         {"type":"toggle","id":"a","field":"f","label":"A"},{"type":"toggle","id":"b","field":"f","label":"B"}]}"#;
-    assert!(build("thing", ui_tree::parse(twice).unwrap(), strings.clone()).is_err());
+    assert!(build("thing", ui_tree::parse(twice).unwrap(), Default::default(), strings.clone()).is_err());
     let nameless = r#"{"type":"column","id":"r","children":[{"type":"toggle","id":"a","field":"f","label":"A"}]}"#;
-    assert!(build("thing", ui_tree::parse(nameless).unwrap(), strings.clone()).is_err());
+    assert!(build("thing", ui_tree::parse(nameless).unwrap(), Default::default(), strings.clone()).is_err());
     let fine =
         r#"{"type":"column","id":"r","label":"X","children":[{"type":"toggle","id":"a","field":"f","label":"A"}]}"#;
-    assert!(build("thing", ui_tree::parse(fine).unwrap(), strings).is_ok());
+    assert!(build("thing", ui_tree::parse(fine).unwrap(), Default::default(), strings).is_ok());
 }
 
 #[test]
@@ -153,7 +157,69 @@ fn a_feature_type_names_a_plain_file() {
 
 #[test]
 fn a_type_the_app_compiles_in_keeps_its_own_kind() {
-    let k = FeatureKind { ty: "teardropHole", ..texture_form() };
+    let k = FeatureKind { ty: super::super::organic::KIND.ty, ..texture_form() };
     assert!(super::register(k).is_err());
-    assert!(super::kind("teardropHole").is_none());
+    assert!(super::kind(super::super::organic::KIND.ty).is_none());
+}
+
+#[test]
+fn a_form_reads_its_icon_its_add_at_once_and_the_fields_the_view_gives() {
+    let json = r#"{"type": "column", "id": "n", "label": "n", "form": {"glyph": "toolbox/teardrop", "addAtOnce": true,
+        "fromView": {"up": "buildDirection"}}, "children": [{"type": "choice", "id": "c1", "label": "x", "field": "up",
+        "options": [{"value": "+Z", "label": "+Z"}, {"value": "-Z", "label": "-Z"}], "default": "+Z"}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    assert_eq!(meta.glyph.as_deref(), Some("toolbox/teardrop"));
+    assert!(meta.at_once);
+    assert_eq!(meta.from_view, [("up".to_owned(), super::View::BuildDirection)]);
+    let k = build("thing", tree, meta, Strings::default()).unwrap();
+    assert_eq!(k.glyph, "toolbox/teardrop");
+    super::set_build_direction("-X");
+    assert_eq!(k.form.unwrap().start(&Selection::default()).feature["up"], "-X");
+    super::set_build_direction("+Z");
+    let (_, plain) = super::parse(r#"{"type": "column", "id": "n", "label": "n"}"#).unwrap();
+    assert_eq!(plain, super::Meta::default());
+}
+
+#[test]
+fn a_form_refuses_settings_it_does_not_know() {
+    let with = |form: &str| format!(r#"{{"type": "column", "id": "n", "label": "n", "form": {form}}}"#);
+    for bad in [
+        r#"{"glyph": "../etc"}"#,
+        r#"{"glyph": "a/b/c"}"#,
+        r#"{"glyph": ""}"#,
+        r#"{"addAtOnce": 1}"#,
+        r#"{"fromView": {"up": "camera"}}"#,
+        r#"{"other": true}"#,
+        r#"[]"#,
+    ] {
+        assert!(super::parse(&with(bad)).is_err(), "{bad}");
+    }
+    let num = r#"{"type": "column", "id": "n", "label": "n", "form": {"fromView": {"d": "buildDirection"}},
+        "children": [{"type": "number", "id": "c2", "label": "x", "field": "d"}]}"#;
+    let (tree, meta) = super::parse(num).unwrap();
+    assert!(build("thing", tree, meta, Strings::default()).is_err(), "only a choice takes the build direction");
+    let both = r#"{"type": "column", "id": "n", "label": "n", "children": [{"type": "target", "id": "c3", "label": "x", "field": "f", "pick": "faces"},
+        {"type": "target", "id": "c4", "label": "x", "field": "b", "pick": "bodies", "max": 8}]}"#;
+    let (tree, meta) = super::parse(both).unwrap();
+    assert!(build("thing", tree, meta, Strings::default()).is_err(), "many bodies beside faces is refused");
+}
+
+#[test]
+fn an_optional_target_never_leaves_the_form_short_and_a_hint_names_what_to_pick() {
+    let json = r#"{"type": "column", "id": "n", "label": "n", "children": [
+        {"type": "target", "id": "c5", "label": "x", "field": "faces", "pick": "faces", "hint": "pick the hole"}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    let k = build("thing", tree, meta, Strings::default()).unwrap();
+    assert_eq!(k.short(&Map::new()), Some("pick the hole"));
+    let picked = json!({"faces": [{"kind": "face"}]});
+    assert_eq!(k.short(picked.as_object().unwrap()), None);
+    let json = r#"{"type": "column", "id": "n", "label": "n", "children": [
+        {"type": "target", "id": "c6", "label": "x", "field": "bodies", "pick": "bodies", "min": 0, "max": 64}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    let k = build("thing", tree, meta, Strings::default()).unwrap();
+    assert_eq!(k.short(&Map::new()), None);
+    let s = k.form.unwrap().start(&Selection { picks: vec![face("b1", 1.), Pick::Body { body: "b2".into() }] });
+    assert_eq!(s.feature["bodies"], json!(["b1", "b2"]));
+    assert!(s.need.is_empty());
+    assert!(k.form.unwrap().start(&Selection::default()).need.is_empty(), "none picked is the active body");
 }

@@ -138,13 +138,14 @@ pub enum Kind {
         field: String,
         secret: bool,
     },
-    /// `empty`: what an empty pick means, "the whole body".
+    /// `empty`: what an empty pick means, "the whole body". `hint`: what to pick, said while it is empty.
     Target {
         field: String,
         pick: String,
         min: Option<f64>,
         max: Option<f64>,
         empty: Option<String>,
+        hint: Option<String>,
     },
     /// `filter_name`: the name the file dialog gives the filter.
     File {
@@ -256,7 +257,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "choice" => &["field", "options", "style", "default", "value", "caption"],
         "toggle" => &["field", "default"],
         "text" => &["field", "secret", "default"],
-        "target" => &["field", "pick", "min", "max", "empty"],
+        "target" => &["field", "pick", "min", "max", "empty", "hint"],
         "file" => &["field", "filter", "filterName"],
         "button" => &["style", "drag", "dragLabel"],
         "list" | "grid" => &["items", "selected", "reorder", "drag"],
@@ -465,6 +466,7 @@ impl Reader {
                     min: num_of(o, "min", &at)?,
                     max: num_of(o, "max", &at)?,
                     empty: str_of(o, "empty", &at)?,
+                    hint: str_of(o, "hint", &at)?,
                 }
             }
             "file" => {

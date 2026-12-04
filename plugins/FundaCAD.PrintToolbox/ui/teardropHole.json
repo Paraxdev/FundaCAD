@@ -1,0 +1,97 @@
+{
+  "type": "column",
+  "id": "teardropHole",
+  "label": "tool.teardrop",
+  "form": {
+    "glyph": "toolbox/teardrop",
+    "addAtOnce": true,
+    "fromView": {
+      "buildDir": "buildDirection"
+    }
+  },
+  "children": [
+    {
+      "type": "choice",
+      "id": "buildDir",
+      "field": "buildDir",
+      "label": "field.buildDir",
+      "options": [
+        {
+          "value": "+Z",
+          "label": "+Z"
+        },
+        {
+          "value": "-Z",
+          "label": "-Z"
+        },
+        {
+          "value": "+X",
+          "label": "+X"
+        },
+        {
+          "value": "-X",
+          "label": "-X"
+        },
+        {
+          "value": "+Y",
+          "label": "+Y"
+        },
+        {
+          "value": "-Y",
+          "label": "-Y"
+        }
+      ],
+      "default": "+Z"
+    },
+    {
+      "type": "choice",
+      "id": "roof",
+      "field": "roof",
+      "label": "field.roof",
+      "options": [
+        {
+          "value": "pointed",
+          "label": "field.roof.pointed"
+        },
+        {
+          "value": "flat",
+          "label": "field.roof.flat"
+        }
+      ],
+      "default": "pointed"
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.roofAngle",
+      "kind": "angle",
+      "default": 45,
+      "min": 10,
+      "max": 80
+    },
+    {
+      "type": "number",
+      "id": "flatHeight",
+      "field": "flatHeight",
+      "label": "field.flatHeight",
+      "kind": "length",
+      "default": 0,
+      "min": 0,
+      "visibleWhen": {
+        "field": "roof",
+        "is": [
+          "flat"
+        ]
+      }
+    },
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "hint": "pick.teardrop"
+    }
+  ]
+}

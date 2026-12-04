@@ -1,0 +1,69 @@
+{
+  "type": "column",
+  "id": "zipTieChannel",
+  "label": "tool.zipTieChannel",
+  "form": {
+    "glyph": "toolbox/zipTieChannel",
+    "addAtOnce": true
+  },
+  "children": [
+    {
+      "type": "number",
+      "id": "channelWidth",
+      "field": "channelWidth",
+      "label": "field.channelWidth",
+      "kind": "length",
+      "default": 4,
+      "positive": true
+    },
+    {
+      "type": "number",
+      "id": "channelHeight",
+      "field": "channelHeight",
+      "label": "field.channelHeight",
+      "kind": "length",
+      "default": 2,
+      "positive": true
+    },
+    {
+      "type": "number",
+      "id": "insetDepth",
+      "field": "insetDepth",
+      "label": "field.insetDepth",
+      "kind": "length",
+      "default": 2,
+      "positive": true
+    },
+    {
+      "type": "number",
+      "id": "span",
+      "field": "span",
+      "label": "field.span",
+      "kind": "length",
+      "default": 10,
+      "positive": true
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.angle",
+      "kind": "angle",
+      "default": 0
+    },
+    {
+      "type": "toggle",
+      "id": "allowBreakthrough",
+      "field": "allowBreakthrough",
+      "label": "field.allowBreakthrough"
+    },
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "hint": "pick.zipTie"
+    }
+  ]
+}

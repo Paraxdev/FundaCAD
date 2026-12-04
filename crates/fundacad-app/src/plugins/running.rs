@@ -675,7 +675,13 @@ fn start_tool(r: &Running, ty: &str, cx: &mut App) {
         let note = crate::i18n::tr!("plugins.form.needBody", name = form.tool.label);
         return crate::overlay::toast(cx, crate::overlay::Toast::info(note));
     }
-    crate::shell::start_tool(&v, &form.tool, cx);
+    let up = v.read(cx).inspecting().shade.up;
+    super::forms::set_build_direction(crate::inspect::overhang::DIRECTIONS[up.min(5)]);
+    if form.at_once {
+        crate::shell::start_tool_at_once(&v, &form.tool, cx);
+    } else {
+        crate::shell::start_tool(&v, &form.tool, cx);
+    }
 }
 
 fn live(weak: &Weak<Running>) -> Option<Rc<Running>> {

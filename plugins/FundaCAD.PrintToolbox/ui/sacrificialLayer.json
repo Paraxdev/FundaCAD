@@ -1,0 +1,102 @@
+{
+  "type": "column",
+  "id": "sacrificialLayer",
+  "label": "tool.sacrificialLayer",
+  "form": {
+    "glyph": "toolbox/sacrificialLayer",
+    "addAtOnce": true,
+    "fromView": {
+      "buildDir": "buildDirection"
+    }
+  },
+  "children": [
+    {
+      "type": "choice",
+      "id": "buildDir",
+      "field": "buildDir",
+      "label": "field.buildDir",
+      "options": [
+        {
+          "value": "+Z",
+          "label": "+Z"
+        },
+        {
+          "value": "-Z",
+          "label": "-Z"
+        },
+        {
+          "value": "+X",
+          "label": "+X"
+        },
+        {
+          "value": "-X",
+          "label": "-X"
+        },
+        {
+          "value": "+Y",
+          "label": "+Y"
+        },
+        {
+          "value": "-Y",
+          "label": "-Y"
+        }
+      ],
+      "default": "+Z"
+    },
+    {
+      "type": "choice",
+      "id": "side",
+      "field": "side",
+      "label": "field.closeEnd",
+      "options": [
+        {
+          "value": "bottom",
+          "label": "field.closeEnd.bottom"
+        },
+        {
+          "value": "top",
+          "label": "field.closeEnd.top"
+        }
+      ],
+      "default": "bottom"
+    },
+    {
+      "type": "number",
+      "id": "layerHeight",
+      "field": "layerHeight",
+      "label": "field.layerHeight",
+      "kind": "length",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "type": "number",
+      "id": "layers",
+      "field": "layers",
+      "label": "field.layers",
+      "kind": "count",
+      "default": 1,
+      "min": 1,
+      "max": 5,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "id": "depth",
+      "field": "depth",
+      "label": "field.depth",
+      "kind": "length",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "hint": "pick.sacrificial"
+    }
+  ]
+}
