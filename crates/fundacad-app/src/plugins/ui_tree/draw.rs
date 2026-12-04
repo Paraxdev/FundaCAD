@@ -7,7 +7,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Map, Value};
 
-use super::{ButtonStyle, Kind, Node, Strings, Tone};
+use super::{ButtonStyle, ChoiceStyle, Kind, Node, Strings, Tone};
 use crate::theme::Theme;
 use crate::ui::button::{Button, Variant};
 use crate::ui::controls::{Segmented, Slider, SLIDER_TRACK};
@@ -101,6 +101,31 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .on_click(move |_, w, cx| f(w, cx))
                 .into_any_element()
         }
+        Kind::Choice { field, options, style: ChoiceStyle::Chips } => {
+            let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
+            let mut row = div().flex().flex_wrap().gap(px(S_1));
+            for (i, (v, l)) in options.iter().enumerate() {
+                let chip = crate::plugins::extra_params::pill(
+                    t,
+                    eid(s, node, &format!("chip-{i}")),
+                    s.strings.t(l),
+                    *v == now,
+                );
+                row = row.child(if node.enabled {
+                    let f = send("change", v.clone());
+                    chip.on_click(move |_, w, cx| f(w, cx)).into_any_element()
+                } else {
+                    chip.into_any_element()
+                });
+            }
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_1_5))
+                .when(!label.is_empty(), |d| d.child(caption(t, &label, Tone::Dim)))
+                .child(row)
+                .into_any_element()
+        }
         Kind::Choice { field, options, .. } => {
             let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
             let key = |v: &Value| SharedString::from(v.to_string());
@@ -190,6 +215,18 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .child(bar)
                 .into_any_element()
         }
+        Kind::Summary { rows } => div()
+            .flex()
+            .flex_col()
+            .gap(px(S_0))
+            .children(rows.iter().map(|r| {
+                div()
+                    .flex()
+                    .gap(px(S_3))
+                    .child(caption(t, s.strings.t(&r.label), Tone::Dim).text_size(px(FS_11)).w(px(READOUT_LABEL_W)))
+                    .child(caption(t, &r.value, Tone::Normal))
+            }))
+            .into_any_element(),
         // Text entry, picks, files and images reach the person in later slices; until then the row says what it is.
         Kind::Text { .. } | Kind::Target { .. } | Kind::File { .. } | Kind::Image { .. } => {
             caption(t, &label, Tone::Dim).into_any_element()

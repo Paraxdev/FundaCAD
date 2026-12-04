@@ -528,6 +528,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     for n in NATIVES {
         views.push((n.install)(viewport, window, cx));
     }
+    views.push(cx.new(|_| running::PanelHost).into());
     cx.global_mut::<Host>().views = views;
 }
 

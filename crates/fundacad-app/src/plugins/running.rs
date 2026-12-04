@@ -1,5 +1,5 @@
 //! The packages whose logic.wasm runs: one instance per installed plugin that is on, its commands in the palette and
-//! its settings section under its row in Preferences, drawn from the tree it renders.
+//! its settings section under its row in Preferences and its side panel, drawn from the trees it renders.
 
 #[cfg(test)]
 #[path = "running_tests.rs"]
@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use std::sync::{Arc, Mutex};
 
-use super::logic::{Broker, Event, Logic, Outbox, Setup, UiEvent};
+use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Setup, UiEvent};
 use super::ui_tree::{self, draw, Strings};
 use super::{manifest, Found};
 use crate::commands::Group;
@@ -82,21 +82,23 @@ pub struct Running {
     /// None once the plugin is stopped, which frees its instance even while a command or timer still holds this.
     logic: RefCell<Option<Logic>>,
     strings: Strings,
+    name: String,
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
-    /// The settings tree last rendered, None when it has to be rendered again.
-    tree: RefCell<Option<Tree>>,
+    /// The tree of each surface last rendered, a surface missing has to be rendered again.
+    trees: RefCell<BTreeMap<String, Tree>>,
 }
 
 impl Running {
     fn new(id: String, logic: Logic, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
         Running {
+            name: id_name(&id),
             id,
             feature_types: Vec::new(),
             doc,
             logic: RefCell::new(Some(logic)),
             strings,
             values: RefCell::default(),
-            tree: RefCell::default(),
+            trees: RefCell::default(),
         }
     }
 
@@ -118,7 +120,7 @@ impl Running {
         if let Some(mut l) = logic {
             l.deactivate();
         }
-        self.tree.replace(None);
+        self.trees.borrow_mut().clear();
     }
 
     fn take_outbox(&self) -> Outbox {
@@ -131,21 +133,25 @@ impl Running {
         let l = logic.as_mut()?;
         let result = l.on_event(event);
         let out = l.take_outbox();
-        self.tree.replace(None);
+        self.trees.borrow_mut().clear();
         Some((result, out))
     }
 
-    /// The settings tree the plugin renders, None when it renders nothing or something the host refuses.
     fn settings_tree(&self) -> Tree {
-        if let Some(tree) = self.tree.borrow().clone() {
-            return tree;
+        self.tree(SETTINGS_SURFACE)
+    }
+
+    /// The tree the plugin renders for `surface`, None when it renders nothing or something the host refuses.
+    fn tree(&self, surface: &str) -> Tree {
+        if let Some(tree) = self.trees.borrow().get(surface) {
+            return tree.clone();
         }
-        let json = self.logic.borrow_mut().as_mut().and_then(|l| l.render(SETTINGS_SURFACE).ok());
+        let json = self.logic.borrow_mut().as_mut().and_then(|l| l.render(surface).ok());
         let tree = json.filter(|j| !j.trim().is_empty()).and_then(|j| {
-            ui_tree::parse(&j).map_err(|e| log::warn!("plugin {}: its settings tree is refused: {e}", self.id)).ok()
+            ui_tree::parse(&j).map_err(|e| log::warn!("plugin {}: its {surface} tree is refused: {e}", self.id)).ok()
         });
         let tree = tree.map(Rc::new);
-        self.tree.replace(Some(tree.clone()));
+        self.trees.borrow_mut().insert(surface.to_owned(), tree.clone());
         tree
     }
 }
@@ -190,11 +196,13 @@ fn start_one(f: &Found) -> Result<Running, String> {
         assets: Some(dir.join("assets")).filter(|d| d.is_dir()),
         settings: crate::settings::config_dir().map(|c| c.join("plugin-data").join(&id).join("settings.json")),
         broker: Box::new(OpenDocument(doc.clone())),
+        generators: f.manifest.shape_generators.iter().cloned().collect(),
     };
     let mut logic = Logic::load(&bytes, setup)?;
     let lang = crate::i18n::language();
     logic.activate(&lang)?;
     let mut r = Running::new(id, logic, Strings::read(dir, &lang), doc);
+    r.name = f.manifest.name_in(&lang).to_owned();
     r.feature_types = f.manifest.feature_types.clone();
     Ok(r)
 }
@@ -297,12 +305,197 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
         })
         .detach();
     }
-    if out.invalidated.contains(SETTINGS_SURFACE) {
-        r.tree.replace(None);
+    for ins in out.inserts {
+        insert_shape(r, ins, cx);
     }
-    if !out.invalidated.is_empty() {
+    for surface in &out.invalidated {
+        r.trees.borrow_mut().remove(surface);
+    }
+    let panel_moved = out.panel.is_some();
+    if let Some(panel) = out.panel {
+        let open = &mut cx.default_global::<OpenPanel>().0;
+        *open = next_panel(open.take(), &r.id, panel);
+    }
+    if !out.invalidated.is_empty() || panel_moved {
         cx.refresh_windows();
     }
+}
+
+/// The panel open after plugin `id` asked to open or close `surface`: it closes only its own surface.
+pub fn next_panel(
+    open: Option<(String, String)>,
+    id: &str,
+    (surface, opens): (String, bool),
+) -> Option<(String, String)> {
+    if opens {
+        return Some((id.to_owned(), surface));
+    }
+    open.filter(|(owner, s)| !(manifest::same_id(owner, id) && *s == surface))
+}
+
+fn id_name(id: &str) -> String {
+    id.rsplit('.').next().unwrap_or(id).to_owned()
+}
+
+/// The import feature a generator's `reply` makes, put at the end of `doc`; its id.
+pub fn insert_generated(
+    doc: &mut Map<String, Value>,
+    plugin: &str,
+    name: &str,
+    ins: &Insert,
+    reply: &Map<String, Value>,
+) -> Result<String, String> {
+    let geom = reply.get("geom").filter(|g| !g.is_null()).ok_or("the generator made no geometry")?;
+    let id = crate::tools::next_id(doc);
+    let mut by = Map::new();
+    by.insert("plugin".into(), Value::from(plugin));
+    by.insert("generator".into(), Value::from(ins.generator.as_str()));
+    by.insert("spec".into(), ins.params.clone());
+    if let Some(p) = &ins.placement {
+        by.insert("placement".into(), p.clone());
+    }
+    let f = serde_json::json!({
+        "id": id,
+        "type": "import",
+        "format": "brep",
+        "name": name,
+        "geom": geom,
+        "solid": reply.get("solid").cloned().unwrap_or(Value::Bool(true)),
+        "generatedBy": by,
+    });
+    crate::tools::insert(doc, f)?;
+    Ok(id)
+}
+
+/// The generateShape request of a shape.insert, stored in the engine so the feature carries a handle.
+pub fn generate_request(ins: &Insert) -> Map<String, Value> {
+    let mut fields = Map::new();
+    fields.insert("generator".into(), Value::from(ins.generator.as_str()));
+    fields.insert("params".into(), ins.params.clone());
+    fields.insert("output".into(), Value::from("store"));
+    if let Some(p) = &ins.placement {
+        fields.insert("placement".into(), p.clone());
+    }
+    fields
+}
+
+/// Runs the generator in the engine, inserts its solid as one undo step, then tells the plugin how it went.
+fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
+    let weak = Rc::downgrade(r);
+    let reply = move |request: u64, result: Result<String, String>, cx: &mut App| {
+        let Some(r) = live(&weak) else { return };
+        let (ok, body) = match result {
+            Ok(id) => (true, id),
+            Err(why) => (false, why),
+        };
+        send(&r, Event::Reply(Reply { request, ok, body }), cx);
+    };
+    let name = if ins.label.is_empty() { ins.generator.clone() } else { r.strings.t(&ins.label).to_owned() };
+    let link = viewport(cx).and_then(|v| Some((v.read(cx).session_link(None)?, v)));
+    let Some((link, v)) = link else {
+        return reply(ins.request, Err(NO_DOCUMENT.into()), cx);
+    };
+    let fields = generate_request(&ins);
+    let plugin = r.id.clone();
+    cx.spawn(async move |cx| {
+        let client = link.client.clone();
+        let answer = cx.background_spawn(async move { client.request("generateShape", fields) }).await;
+        let _ = cx.update(|cx| {
+            let request = ins.request;
+            let made = match answer {
+                Ok(m) => m,
+                Err(e) => {
+                    let why = crate::i18n::tr!("plugins.shape.failed", name = &name, why = &e.message);
+                    if !e.cancelled {
+                        crate::overlay::toast(cx, crate::overlay::Toast::error(why));
+                    }
+                    return reply(request, Err(e.message), cx);
+                }
+            };
+            let label = crate::i18n::tr!("plugins.shape.step", name = &name);
+            let made_id = Arc::new(Mutex::new(String::new()));
+            let (got, n) = (made_id.clone(), name.clone());
+            let edit = move |d: &mut Map<String, Value>| {
+                let id = insert_generated(d, &plugin, &n, &ins, &made)?;
+                *got.lock().unwrap_or_else(|e| e.into_inner()) = id;
+                Ok(())
+            };
+            let edited = v.update(cx, |v, cx| v.edit_step(None, Some(label), edit, cx));
+            match edited {
+                Ok(_) => {
+                    let id = made_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    reply(request, Ok(id), cx)
+                }
+                Err(why) => {
+                    let note = crate::i18n::tr!("plugins.shape.failed", name = &name, why = &why);
+                    crate::overlay::toast(cx, crate::overlay::Toast::error(note));
+                    reply(request, Err(why), cx)
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+/// The panel on screen: the plugin's id and the surface its tree is rendered for.
+#[derive(Default)]
+pub struct OpenPanel(pub Option<(String, String)>);
+
+impl Global for OpenPanel {}
+
+/// Draws the open plugin panel over the workspace, beside the inspector.
+pub struct PanelHost;
+
+impl Render for PanelHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        panel(cx).unwrap_or_else(|| div().into_any_element())
+    }
+}
+
+fn panel(cx: &mut App) -> Option<AnyElement> {
+    use crate::theme::{ActiveTheme as _, FS_BODY, S_2, S_4, W_SEMIBOLD};
+    use crate::ui::tokens::{PLUGIN_PANEL_RIGHT, PLUGIN_PANEL_TOP, PLUGIN_PANEL_W};
+    let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
+    let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
+    let t = cx.theme().clone();
+    let tree = r.tree(&surface)?;
+    let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
+    let body = surface_element(&r, &surface, &tree, &t);
+    let rr = r.clone();
+    let close = crate::ui::icon_button(
+        &t,
+        ElementId::Name(format!("plugin-panel:{id}:close").into()),
+        "close",
+        28.,
+        14.,
+        t.text_mute,
+    )
+    .on_click(move |_, _, cx| {
+        cx.default_global::<OpenPanel>().0 = None;
+        let e = UiEvent { surface: surface.clone(), node: String::new(), action: "close".into(), value: "null".into() };
+        send(&rr, Event::Ui(e), cx);
+        cx.refresh_windows();
+    });
+    let head = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(crate::ui::text(&t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(title))
+        .child(close);
+    let scroll =
+        div().id(ElementId::Name(format!("plugin-panel:{id}:body").into())).min_h_0().overflow_y_scroll().child(body);
+    Some(
+        div()
+            .absolute()
+            .top(px(PLUGIN_PANEL_TOP))
+            .right(px(PLUGIN_PANEL_RIGHT))
+            .bottom(px(PLUGIN_PANEL_TOP))
+            .w(px(PLUGIN_PANEL_W))
+            .flex()
+            .flex_col()
+            .child(crate::ui::solid_card(&t).max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll))
+            .into_any_element(),
+    )
 }
 
 fn start_tool(r: &Running, ty: &str, cx: &mut App) {
@@ -331,27 +524,29 @@ pub fn has_settings(cx: &App, id: &str) -> bool {
 pub fn settings(cx: &mut App, id: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
     let r = running(cx, id)?;
     let tree = r.settings_tree()?;
-    let mut values = r.values.borrow().get(SETTINGS_SURFACE).cloned().unwrap_or_default();
+    Some(surface_element(&r, SETTINGS_SURFACE, &tree, t))
+}
+
+/// A surface's tree drawn over the host's copy of its values, every change sent to the plugin.
+fn surface_element(r: &Rc<Running>, surface: &str, tree: &ui_tree::Node, t: &crate::theme::Theme) -> AnyElement {
+    let mut values = r.values.borrow().get(surface).cloned().unwrap_or_default();
     tree.defaults(&mut values);
-    r.values.borrow_mut().insert(SETTINGS_SURFACE.into(), values.clone());
+    r.values.borrow_mut().insert(surface.into(), values.clone());
     let fields: BTreeMap<String, String> =
-        collect_fields(&tree).into_iter().map(|(node, field)| (node.to_owned(), field.to_owned())).collect();
+        collect_fields(tree).into_iter().map(|(node, field)| (node.to_owned(), field.to_owned())).collect();
     let rr = r.clone();
+    let sf = surface.to_owned();
     let emit: draw::Emit = Rc::new(move |a: draw::Action, _w, cx| {
         if let Some(field) = fields.get(&a.node).filter(|_| a.action == "change") {
-            rr.values.borrow_mut().entry(SETTINGS_SURFACE.into()).or_default().insert(field.clone(), a.value.clone());
+            rr.values.borrow_mut().entry(sf.clone()).or_default().insert(field.clone(), a.value.clone());
         }
-        let e = UiEvent {
-            surface: SETTINGS_SURFACE.into(),
-            node: a.node,
-            action: a.action.into(),
-            value: a.value.to_string(),
-        };
+        let e = UiEvent { surface: sf.clone(), node: a.node, action: a.action.into(), value: a.value.to_string() };
         send(&rr, Event::Ui(e), cx);
         cx.refresh_windows();
     });
-    let surface = draw::Surface { key: &r.id, strings: &r.strings, values: &values, emit };
-    Some(draw::draw(t, &tree, &surface))
+    let key = format!("{}:{surface}", r.id);
+    let surface = draw::Surface { key: &key, strings: &r.strings, values: &values, emit };
+    draw::draw(t, tree, &surface)
 }
 
 fn collect_fields(n: &ui_tree::Node) -> Vec<(&str, &str)> {

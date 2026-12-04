@@ -11,7 +11,7 @@ interface types {
     record ui-event {
         surface: string,
         node: string,
-        // change, press, select or reorder.
+        // change, press, select, reorder, or close when the person closes a panel.
         action: string,
         // The new value as JSON.
         value: string,
@@ -43,6 +43,9 @@ interface host {
     notify: func(message: string);
     command-register: func(id: string, label: string) -> result<_, failure>;
     tool-start: func(feature-type: string) -> result<_, failure>;
+    // Shows the side panel drawn from render(surface), any surface but settings. One panel is open at a time.
+    panel-open: func(surface: string) -> result<_, failure>;
+    panel-close: func(surface: string);
     // Plugin scoped, values are JSON.
     settings-get: func(key: string) -> option<string>;
     settings-set: func(key: string, value: string) -> result<_, failure>;
@@ -53,6 +56,11 @@ interface host {
     selection-get: func() -> result<string, failure>;
     // document.write
     param-set: func(name: string, value: string) -> result<_, failure>;
+    // Runs `generator`, one of the manifest's shapeGenerators, on the JSON object `params` at `placement`
+    // ({"origin": [x, y, z], "zAxis": [x, y, z]}, the origin along +Z without one), and inserts the solid as one
+    // import feature, one undo step named by the `label` key. The new feature's id, or why there is none, arrives
+    // as a reply event carrying the returned request id.
+    shape-insert: func(generator: string, params: string, placement: option<string>, label: string) -> result<u64, failure>;
     timer-every: func(ms: u32) -> u64;
 }
 

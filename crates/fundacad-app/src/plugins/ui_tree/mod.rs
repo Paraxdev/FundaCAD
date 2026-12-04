@@ -38,6 +38,23 @@ pub enum ButtonStyle {
     Danger,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChoiceStyle {
+    Dropdown,
+    Segmented,
+    /// A wrapping row of chips, for long option lists such as sizes.
+    Chips,
+}
+
+/// MAX_TEXT bounds each part, MAX_NODES counts each row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SummaryRow {
+    /// A key into the plugin's locales.
+    pub label: String,
+    /// Data the plugin shows as it is, a pitch or a length.
+    pub value: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub id: String,
@@ -110,7 +127,7 @@ pub enum Kind {
     Choice {
         field: String,
         options: Vec<(Value, String)>,
-        segmented: bool,
+        style: ChoiceStyle,
     },
     Toggle {
         field: String,
@@ -147,6 +164,9 @@ pub enum Kind {
     },
     Progress {
         value: f64,
+    },
+    Summary {
+        rows: Vec<SummaryRow>,
     },
 }
 
@@ -221,6 +241,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "list" | "grid" => &["items", "selected", "reorder"],
         "image" => &["asset"],
         "progress" => &["value"],
+        "summary" => &["rows"],
         _ => return None,
     })
 }
@@ -398,8 +419,17 @@ impl Reader {
                 if options.is_empty() {
                     return Err(format!("{at} has no options"));
                 }
-                let segmented = one_of(o, "style", &at, &[("dropdown", false), ("segmented", true)])?;
-                Kind::Choice { field: field()?, options, segmented }
+                let style = one_of(
+                    o,
+                    "style",
+                    &at,
+                    &[
+                        ("dropdown", ChoiceStyle::Dropdown),
+                        ("segmented", ChoiceStyle::Segmented),
+                        ("chips", ChoiceStyle::Chips),
+                    ],
+                )?;
+                Kind::Choice { field: field()?, options, style }
             }
             "toggle" => Kind::Toggle { field: field()? },
             "text" => Kind::Text { field: field()?, secret: bool_of(o, "secret", false, &at)? },
@@ -475,6 +505,27 @@ impl Reader {
             "progress" => {
                 let value = num_of(o, "value", &at)?.unwrap_or(0.0);
                 Kind::Progress { value: value.clamp(0.0, 1.0) }
+            }
+            "summary" => {
+                let raw = match o.get("rows") {
+                    None => &vec![],
+                    Some(Value::Array(a)) => a,
+                    Some(_) => return Err(format!("{at}.rows is not a list")),
+                };
+                let mut rows = Vec::new();
+                for (i, row) in raw.iter().enumerate() {
+                    let at = format!("{at}.rows[{i}]");
+                    let ro = row.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+                    if let Some(k) = ro.keys().find(|k| !matches!(k.as_str(), "label" | "value")) {
+                        return Err(format!("{at} has an unknown key `{k}`"));
+                    }
+                    self.nodes += 1;
+                    if self.nodes > MAX_NODES {
+                        return Err(format!("the tree has more than {MAX_NODES} nodes"));
+                    }
+                    rows.push(SummaryRow { label: need_str(ro, "label", &at)?, value: need_str(ro, "value", &at)? });
+                }
+                Kind::Summary { rows }
             }
             _ => unreachable!("own_keys knows every type"),
         };

@@ -55,6 +55,40 @@ fn run(c: &str) {
         "selection" => says(host::selection_get(), |s| s),
         "param-set" => says(host::param_set("width", "5"), |_| String::new()),
         "tool" => says(host::tool_start(arg), |_| String::new()),
+        "panel" => says(host::panel_open(arg), |_| String::new()),
+        "panel-close" => {
+            host::panel_close(arg);
+            "closed".into()
+        }
+        "insert" => {
+            let (generator, params, placement, label) = match arg {
+                "undeclared" => ("other", "{}".to_string(), None, "probe.shape"),
+                "big" => ("probe-gen", format!("{{\"x\":\"{}\"}}", "x".repeat(70_000)), None, "probe.shape"),
+                "array" => ("probe-gen", "[1]".to_string(), None, "probe.shape"),
+                "bad-json" => ("probe-gen", "{".to_string(), None, "probe.shape"),
+                "bad-place" => ("probe-gen", "{}".to_string(), Some(r#"{"origin":[0,0]}"#), "probe.shape"),
+                "label" => ("probe-gen", "{}".to_string(), None, &*"l".repeat(300).leak()),
+                "placed" => (
+                    "probe-gen",
+                    r#"{"size":5}"#.to_string(),
+                    Some(r#"{"origin":[1,2,3],"zAxis":[0,0,1]}"#),
+                    "probe.shape",
+                ),
+                "many" => {
+                    let mut said = "ok:".to_string();
+                    for i in 0..20 {
+                        if let Err(Failure::Failed(m)) = host::shape_insert("probe-gen", "{}", None, "probe.shape") {
+                            said = format!("failed at {i}: {m}");
+                            break;
+                        }
+                    }
+                    set_last(said);
+                    return;
+                }
+                _ => ("probe-gen", r#"{"size":5}"#.to_string(), None, "probe.shape"),
+            };
+            says(host::shape_insert(generator, &params, placement, label), |id| id.to_string())
+        }
         "asset" => says(host::assets_read(arg), |b| b.len().to_string()),
         "file" => match std::fs::read_to_string(arg) {
             Ok(_) => "file ok".into(),
@@ -133,6 +167,12 @@ impl Guest for Probe {
             "last" => LAST.with(|l| l.borrow().clone()),
             "count" => COUNT.get().to_string(),
             "renders" => RENDERS.get().to_string(),
+            "library" => r#"{"type":"column","id":"root","label":"probe.library","children":[
+                {"type":"choice","id":"size","label":"probe.size","field":"size","style":"chips","default":"M5",
+                 "options":[{"value":"M3","label":"M3"},{"value":"M5","label":"M5"}]},
+                {"type":"summary","id":"spec","rows":[{"label":"probe.pitch","value":"0.8 mm"}]},
+                {"type":"button","id":"insert","label":"probe.insert","style":"primary"}]}"#
+                .into(),
             "noisy" => {
                 host::notify("from render");
                 host::invalidate("panel");
@@ -153,6 +193,7 @@ impl Guest for Probe {
             Event::Command(c) => run(&c),
             Event::Ui(u) => set_last(format!("ui {} {} {} {}", u.surface, u.node, u.action, u.value)),
             Event::Timer(id) => set_last(format!("timer {id}")),
+            Event::Reply(r) => set_last(format!("reply {} {} {}", r.request, r.ok, r.body)),
             Event::LocaleChanged(l) => set_last(format!("locale {l}")),
             _ => {}
         }

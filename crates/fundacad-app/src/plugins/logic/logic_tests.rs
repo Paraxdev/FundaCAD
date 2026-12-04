@@ -4,8 +4,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use super::{
-    asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Setup, UiEvent, MAX_COMMANDS, MAX_OUT,
-    MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
+    asset_name_ok, check, command_id_ok, Broker, Event, Logic, NoDocument, Reply, Setup, UiEvent, MAX_COMMANDS,
+    MAX_INSERTS, MAX_OUT, MAX_OVERRUNS, MAX_TEXT, MAX_TIMERS,
 };
 
 /// Builds plugin-fixtures/logic-probe for wasm32-wasip2 once per test run.
@@ -57,6 +57,7 @@ fn setup(grants: &[&str]) -> Setup {
         assets: None,
         settings: None,
         broker: Box::new(Doc),
+        generators: ["probe-gen".to_string()].into(),
     }
 }
 
@@ -331,4 +332,75 @@ fn settings_are_saved_whole_throttled_capped_and_a_bad_file_kept() {
     assert!(saved.contains("\"b\""), "saved when the plugin stops");
     assert!(serde_json::from_str::<serde_json::Value>(&saved).is_ok());
     assert!(!root.join("settings.json.tmp").exists());
+}
+
+#[test]
+fn a_panel_opens_by_a_plain_surface_name_and_closes_only_itself() {
+    let mut l = started(setup(&[]));
+    l.take_outbox();
+    assert_eq!(cmd(&mut l, "panel:library"), "ok:");
+    assert_eq!(l.take_outbox().panel, Some(("library".into(), true)));
+    for bad in ["settings", "", "Lib", "a/b", &"x".repeat(65)] {
+        assert!(cmd(&mut l, &format!("panel:{bad}")).starts_with("failed:"), "{bad}");
+    }
+    assert_eq!(l.take_outbox().panel, None, "a refused surface opens nothing");
+    assert_eq!(cmd(&mut l, "panel-close:library"), "closed");
+    assert_eq!(l.take_outbox().panel, Some(("library".into(), false)));
+    cmd(&mut l, "panel:library");
+    cmd(&mut l, "panel-close:other");
+    assert_eq!(l.take_outbox().panel, Some(("library".into(), true)), "closing another surface keeps this one open");
+}
+
+#[test]
+fn shape_inserts_need_document_write_and_a_declared_generator() {
+    let mut l = started(setup(&["document.read"]));
+    assert_eq!(cmd(&mut l, "insert:ok"), "refused:document.write");
+    assert!(l.take_outbox().inserts.is_empty());
+    let mut l = started(setup(&["document.write"]));
+    assert_eq!(cmd(&mut l, "insert:ok"), "ok:1");
+    assert_eq!(cmd(&mut l, "insert:placed"), "ok:2");
+    let out = l.take_outbox().inserts;
+    assert_eq!(out.len(), 2);
+    assert_eq!(
+        (out[0].request, out[0].generator.as_str(), &out[0].params),
+        (1, "probe-gen", &serde_json::json!({"size": 5}))
+    );
+    assert_eq!(out[0].placement, None);
+    assert_eq!(out[1].placement, Some(serde_json::json!({"origin": [1, 2, 3], "zAxis": [0, 0, 1]})));
+    assert_eq!(out[1].label, "probe.shape");
+    let said = cmd(&mut l, "insert:undeclared");
+    assert!(said.starts_with("failed:") && said.contains("shapeGenerators"), "{said}");
+}
+
+#[test]
+fn shape_insert_params_placement_label_and_count_are_capped() {
+    let mut l = started(setup(&["document.write"]));
+    for (case, says) in [
+        ("big", "longer than 64 KB"),
+        ("array", "not a JSON object"),
+        ("bad-json", "params:"),
+        ("bad-place", "placement"),
+        ("label", "label is longer"),
+    ] {
+        let said = cmd(&mut l, &format!("insert:{case}"));
+        assert!(said.starts_with("failed:") && said.contains(says), "{case}: {said}");
+    }
+    assert!(l.take_outbox().inserts.is_empty());
+    assert_eq!(
+        cmd(&mut l, "insert:many"),
+        format!("failed at {MAX_INSERTS}: a call inserts at most {MAX_INSERTS} shapes")
+    );
+    assert_eq!(l.take_outbox().inserts.len(), MAX_INSERTS);
+    assert_eq!(
+        cmd(&mut l, "insert:ok"),
+        format!("ok:{}", MAX_INSERTS + 1),
+        "the cap is per call, request ids keep counting"
+    );
+}
+
+#[test]
+fn a_reply_reaches_the_plugin_with_its_request() {
+    let mut l = started(setup(&[]));
+    l.on_event(&Event::Reply(Reply { request: 3, ok: true, body: "f7".into() })).unwrap();
+    assert_eq!(l.render("last").unwrap(), "reply 3 true f7");
 }
