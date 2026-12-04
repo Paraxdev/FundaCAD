@@ -184,7 +184,7 @@ impl Viewport {
             }
             for (face, (point, normal)) in faces {
                 let owner = body.owner(face);
-                if wanted.is_some_and(|w| Some(w) != owner) || (!press && owner.is_none()) {
+                if (press && wanted.is_some_and(|w| Some(w) != owner)) || (!press && owner.is_none()) {
                     continue;
                 }
                 let grip = match press {
@@ -199,7 +199,12 @@ impl Viewport {
                         continue;
                     }
                 };
-                let rank = order.iter().position(|id| Some(*id) == owner).unwrap_or(0);
+                // A cap a later fillet trimmed still pushes the feature that made it, so that is what FEATURE names.
+                let made_by = if press { owner } else { Some(grip.feature.as_str()) };
+                if !press && wanted.is_some_and(|w| Some(w) != made_by) {
+                    continue;
+                }
+                let rank = order.iter().position(|id| Some(*id) == made_by).unwrap_or(0);
                 if best.as_ref().is_none_or(|(r, ..)| rank > *r) {
                     best = Some((rank, Hit { body: bi, face, point, normal }, grip));
                 }

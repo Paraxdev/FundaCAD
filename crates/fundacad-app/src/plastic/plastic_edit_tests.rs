@@ -299,3 +299,79 @@ fn only_a_one_sided_join_cap_cuts_on() {
     let both = grip(&d, "ex2", "body1", normal, at).unwrap();
     assert_eq!((both.through.is_none(), both.value(-40.0)), (true, 0.1));
 }
+
+fn bracket() -> Doc {
+    let v = json!({
+        "parameters": {"half": 12},
+        "features": [
+            {"id": "profile", "type": "sketch", "plane": "XZ", "entities": []},
+            {"id": "bracket", "type": "extrude", "sketch": "profile", "distance": "half", "symmetric": true, "operation": "new"},
+            {"id": "corner", "type": "fillet", "radius": 4},
+            {"id": "gProfile", "type": "sketch", "plane": "XZ", "entities": []},
+            {"id": "gusset", "type": "extrude", "sketch": "gProfile", "distance": 2.5, "symmetric": true, "operation": "join"},
+            {"id": "gEnds", "type": "fillet", "radius": 2}
+        ]
+    });
+    v.as_object().unwrap().clone()
+}
+
+#[test]
+fn a_cap_a_later_fillet_trimmed_pushes_the_extrude_that_made_it() {
+    let d = bracket();
+    let g = grip(&d, "corner", "body1", Vec3::Y, Vec3::new(30.0, 12.0, 58.0)).unwrap();
+    assert_eq!((g.feature.as_str(), g.driver.clone(), g.start), ("bracket", Driver::Param("half".into()), 12.0));
+    assert_eq!(g.mirror, Some(Vec3::ZERO));
+    let back = grip(&d, "gEnds", "body1", -Vec3::Y, Vec3::new(30.0, -12.0, 58.0)).unwrap();
+    assert_eq!(back.feature, "bracket");
+    let gusset = grip(&d, "gEnds", "body1", Vec3::Y, Vec3::new(20.0, 2.5, 45.0)).unwrap();
+    assert_eq!((gusset.feature.as_str(), gusset.driver.clone()), ("gusset", field("gusset", "distance")));
+}
+
+#[test]
+fn a_trimmed_face_off_every_earlier_cap_is_refused() {
+    let d = bracket();
+    let off = grip(&d, "corner", "body1", Vec3::Y, Vec3::new(30.0, 7.0, 58.0)).unwrap_err();
+    assert!(off.contains("fillet"), "{off}");
+    assert!(grip(&d, "corner", "body1", Vec3::X, Vec3::new(5.0, 0.0, 30.0)).is_err());
+    assert!(grip(&d, "gEnds", "body1", Vec3::Y, Vec3::new(20.0, 2.5, 45.0)).is_ok_and(|g| g.feature == "gusset"));
+    let p = pick(&d, Some("corner"), "body1", Vec3::Y, Vec3::new(30.0, 7.0, 58.0), true).unwrap();
+    assert!(p.adds());
+}
+
+#[test]
+fn a_join_on_a_cap_leaves_that_cap_to_the_feature_below() {
+    let d = bossed(10.0);
+    let g = grip(&d, "ex2", "body1", Vec3::Z, Vec3::new(-4.0, 1.0, 5.0));
+    assert_eq!(g.map(|g| g.feature), Ok("ex1".to_string()));
+}
+
+#[test]
+fn a_move_between_ends_the_search_unless_it_places_a_primitive() {
+    let mut d = bracket();
+    let shift = json!({"id": "m", "type": "move", "dx": 0, "dy": 3, "dz": 0});
+    d["features"].as_array_mut().unwrap().insert(2, shift);
+    assert!(grip(&d, "corner", "body1", Vec3::Y, Vec3::new(30.0, 12.0, 58.0)).is_err());
+
+    let d = boxed(json!([
+        {"id": "b", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "m", "type": "move", "dx": 0, "dy": 0, "dz": "lift"},
+        {"id": "c", "type": "chamfer", "distance": 1}
+    ]));
+    let top = grip(&d, "c", "body1", Vec3::Z, Vec3::new(1.0, 1.0, 5.0)).unwrap();
+    assert_eq!((top.feature.as_str(), top.driver.clone()), ("b", field("b", "height")));
+    assert!(grip(&d, "c", "body1", Vec3::Z, Vec3::new(1.0, 1.0, 1.0)).is_err());
+}
+
+#[test]
+fn a_trimmed_press_pull_face_pushes_its_distance() {
+    let d = boxed(json!([
+        {"id": "b", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "pp1", "type": "press-pull", "distance": 3, "operation": "join", "body": "body1",
+         "face": {"kind": "face", "by": "tracked", "point": [0, 0, 1], "normal": [0, 0, 1]}},
+        {"id": "f", "type": "fillet", "radius": 0.5}
+    ]));
+    let g = grip(&d, "f", "body1", Vec3::Z, Vec3::new(2.0, 1.0, 4.0)).unwrap();
+    assert_eq!((g.feature.as_str(), g.start), ("pp1", 3.0));
+    let box_top = grip(&d, "f", "body1", Vec3::Z, Vec3::new(2.0, 1.0, 1.0)).unwrap();
+    assert_eq!(box_top.feature, "b");
+}

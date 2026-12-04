@@ -209,11 +209,79 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
     })
 }
 
-/// The grip for a face of `owner` in `body` with outward `normal`, picked at `at`.
+/// The grip for a face of `owner` in `body` with outward `normal`, picked at `at`. A face `owner` only trimmed, as a
+/// fillet trims the caps it rounds, grips the earlier feature whose face lies where the picked one does.
 pub fn grip(doc: &Doc, owner: &str, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
     let features = doc.get("features").and_then(Value::as_array).ok_or("the document has no features")?;
     let index = features.iter().position(|f| id(f) == Some(owner)).ok_or_else(|| format!("no feature {owner}"))?;
+    let refused = match made(doc, features, index, body, normal, at) {
+        Ok(g) => return Ok(g),
+        Err(why) => why,
+    };
+    earlier(doc, features, index, body, normal, at).ok_or(refused)
+}
+
+/// The latest feature before `index` whose own face lies on the plane of the picked one. A move of the body in
+/// between ends the search, the faces before it sat elsewhere.
+fn earlier(doc: &Doc, features: &[Value], index: usize, body: &str, normal: Vec3, at: Vec3) -> Option<Grip> {
+    fn kind(f: &Value) -> &str {
+        f.get("type").and_then(Value::as_str).unwrap_or("?")
+    }
+    let moves = |f: &Value| {
+        kind(f) == "move"
+            && f.get("bodies").and_then(Value::as_array).is_none_or(|b| b.iter().any(|b| b.as_str() == Some(body)))
+    };
+    for i in (0..index).rev() {
+        let f = &features[i];
+        if moves(f) {
+            let placed = i.checked_sub(1).filter(|&p| matches!(kind(&features[p]), "box" | "cylinder"));
+            return placed.and_then(|p| {
+                made(doc, features, p, body, normal, at).ok().filter(|g| lies_on(features, p, g, normal, at))
+            });
+        }
+        if !matches!(kind(f), "extrude" | "box" | "cylinder" | "press-pull") {
+            continue;
+        }
+        if let Some(g) = made(doc, features, i, body, normal, at).ok().filter(|g| lies_on(features, i, g, normal, at)) {
+            return Some(g);
+        }
+    }
+    None
+}
+
+/// Whether the face of feature `index` that `g` pushes lies on the plane through `at` facing `normal`.
+fn lies_on(features: &[Value], index: usize, g: &Grip, normal: Vec3, at: Vec3) -> bool {
+    const TOL: f64 = 0.01;
     let f = &features[index];
+    let close = |a: f64, b: f64| (a - b).abs() <= TOL;
+    match f.get("type").and_then(Value::as_str) {
+        Some("extrude") => {
+            let sketch = f.get("sketch").and_then(Value::as_str);
+            let plane = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_plane);
+            plane.is_some_and(|(origin, axis)| close(((at - origin).dot(axis) as f64).abs(), g.start.abs()))
+        }
+        Some("box" | "cylinder") => {
+            let along = normal.dot(Vec3::X).abs().max(normal.dot(Vec3::Y).abs()).max(normal.dot(Vec3::Z).abs());
+            let k = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().position(|a| normal.dot(a).abs() == along).unwrap_or(2);
+            let centre = g.shift.as_ref().map_or(0.0, |s| s.start);
+            close((at[k] as f64 - centre).abs(), g.start * 0.5)
+        }
+        Some("press-pull") => {
+            let point = f.get("face").and_then(|face| face.get("point")).and_then(Value::as_array);
+            let point = point.and_then(|a| {
+                let n = |i: usize| a.get(i).and_then(Value::as_f64).map(|x| x as f32);
+                Some(Vec3::new(n(0)?, n(1)?, n(2)?))
+            });
+            point.is_some_and(|p| close((at - p).dot(normal) as f64, g.start))
+        }
+        _ => false,
+    }
+}
+
+/// The grip for a face feature `index` made itself.
+fn made(doc: &Doc, features: &[Value], index: usize, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
+    let f = &features[index];
+    let owner = id(f).unwrap_or("?");
     match f.get("type").and_then(Value::as_str).unwrap_or("?") {
         "extrude" => extrude(doc, features, f, owner, body, normal, at),
         "box" => primitive(doc, &features[index..], owner, body, normal, at),
