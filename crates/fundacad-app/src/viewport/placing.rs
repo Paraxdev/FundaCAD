@@ -293,8 +293,10 @@ impl Viewport {
         let Some(original) = h.original.clone() else { return };
         let body = to.map_or_else(|| original.clone(), |to| Arc::new(moved(&original, from, to)));
         h.ghost = Some(body.clone());
-        self.scene.bodies[h.body] = SceneBody::new(body);
+        let i = h.body;
+        self.scene.bodies[i] = SceneBody::new(body);
         self.scene.revision += 1;
+        self.picking.rescan_body(&self.scene, i);
     }
 
     /// Puts the built model back in place of a ghost a failed move left showing.

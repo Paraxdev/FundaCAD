@@ -51,6 +51,7 @@ pub struct Picking {
     /// Each scene body's edges.
     lines: Vec<edges::Lines>,
     reach: Vec<Option<(Vec3, Vec3)>>,
+    groups: Vec<std::sync::Arc<Vec<edges::Group>>>,
     pub ghosts: super::blend_tool::Ghosts,
     pub revision: u64,
     screen: RefCell<ScreenCache>,
@@ -83,6 +84,7 @@ impl Picking {
     pub fn rescan(&mut self, scene: &Scene) {
         self.lines = scene.bodies.iter().map(|b| b.lines.clone()).collect();
         self.reach = scene.bodies.iter().map(|b| b.lines_reach).collect();
+        self.groups = scene.bodies.iter().map(|b| b.line_groups.clone()).collect();
         self.hover_edge = None;
         self.screen = RefCell::default();
         self.last_ray.set(None);
@@ -99,6 +101,16 @@ impl Picking {
         if self.selection.picks != before {
             self.revision += 1;
         }
+    }
+
+    /// Takes the edges of scene body `i` alone, for a mesh swapped in place without a rebuild.
+    pub fn rescan_body(&mut self, scene: &Scene, i: usize) {
+        let (Some(b), Some(lines)) = (scene.bodies.get(i), self.lines.get_mut(i)) else { return };
+        *lines = b.lines.clone();
+        self.reach[i] = b.lines_reach;
+        self.groups[i] = b.line_groups.clone();
+        self.screen = RefCell::default();
+        self.last_ray.set(None);
     }
 
     pub fn lines(&self) -> &[edges::Lines] {
@@ -219,8 +231,9 @@ impl Viewport {
                 continue;
             }
             let body = &self.scene.bodies[bi];
-            let group_shots = group_boxes.entry(bi).or_insert_with(|| vec![None; body.line_groups.len()]);
-            for (gi, g) in body.line_groups.iter().enumerate() {
+            let line_groups = &self.picking.groups[bi];
+            let group_shots = group_boxes.entry(bi).or_insert_with(|| vec![None; line_groups.len()]);
+            for (gi, g) in line_groups.iter().enumerate() {
                 let shot = *group_shots[gi].get_or_insert_with(|| edges::box_on_screen(g.lo, g.hi, &project));
                 if !edges::near_box(shot, cursor, edges::GRAB_PX) {
                     continue;

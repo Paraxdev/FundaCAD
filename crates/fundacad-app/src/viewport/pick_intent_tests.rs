@@ -255,9 +255,44 @@ fn the_hover_comes_back_where_the_pointer_rests_after_a_rebuild() {
             assert!(v.hover.is_some());
             v.hover = None;
             v.show(&[Arc::new(plate("a", CENTRE, U, W, &lines, &[2]))]);
-            v.hover_again(cx);
+            v.hover_again(cursor, cx);
             v.hover.as_ref().map(|(h, _)| (h.body, h.face))
         })
     });
     assert_eq!(hovered, Some((0, 0)));
+}
+
+#[test]
+fn no_hover_comes_back_for_a_pointer_that_left_or_holds_a_button() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = test_window(&mut app);
+    let (v, cursor, _) = dense(4.5);
+    let v = cx.update(|_, cx| cx.new(|_| v));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.pointer = None;
+            v.hover_again(cursor, cx);
+            assert!(v.hover.is_none(), "the pointer left the view");
+            let held =
+                MouseMoveEvent { position: cursor, pressed_button: Some(MouseButton::Middle), ..Default::default() };
+            v.mouse_move(&held, cx);
+            v.hover = None;
+            v.hover_again(cursor, cx);
+            assert!(v.hover.is_none(), "a button is held");
+        })
+    });
+}
+
+#[test]
+fn a_mesh_swapped_in_place_is_picked_by_its_own_edges() {
+    let (mut v, _, lines) = dense(4.5);
+    let moved: Vec<Vec<Vec3>> = lines.iter().map(|l| l.iter().map(|p| *p + U * 0.05).collect()).collect();
+    let cam = v.camera.clone();
+    sweep(&v);
+    v.scene.bodies[0] = crate::viewport::scene::SceneBody::new(Arc::new(plate("a", CENTRE, U, W, &moved, &[2])));
+    v.scene.revision += 1;
+    v.picking.rescan_body(&v.scene, 0);
+    let mut fresh = view(vec![plate("a", CENTRE, U, W, &moved, &[2])]);
+    fresh.camera = cam;
+    assert_eq!(sweep(&v), sweep(&fresh));
 }

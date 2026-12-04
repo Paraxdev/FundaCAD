@@ -253,8 +253,10 @@ pub struct Viewport {
     session: Option<Session>,
     cube_pick: Option<view_override::CubePick>,
     hover: Option<(Hit, Result<Grip, String>)>,
-    /// Where the pointer last moved over the view, None once it left.
+    /// Where the pointer last moved over the view with no button held, None once it left or pressed.
     pointer: Option<Point<Pixels>>,
+    /// A new mesh landed, the next paint picks again under a resting pointer.
+    repick: bool,
     material_aim: Option<(usize, u32)>,
     push: Option<Push>,
     move_preview: Option<move_preview::MovePreview>,
@@ -365,6 +367,7 @@ impl Viewport {
             cube_pick: None,
             hover: None,
             pointer: None,
+            repick: false,
             material_aim: None,
             push: None,
             move_preview: None,
@@ -834,19 +837,32 @@ impl Viewport {
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
         self.apply_projection_updates(&mesh.result, cx);
         self.profiles_built(cx);
-        self.hover_again(cx);
+        self.repick = true;
         cx.notify();
     }
 
     /// Picks again where the pointer rests once a new mesh shows, so the hover stays lit through a rebuild.
-    fn hover_again(&mut self, cx: &mut Context<Self>) {
-        let Some(at) = self.pointer.filter(|p| self.bounds.contains(p)) else { return };
+    fn hover_again(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.pointer.is_none() || !self.bounds.contains(&at) || self.motion.locked() {
+            return;
+        }
         let busy = self.nav.is_some() || self.push.is_some() || self.picking.pressed.is_some();
         if busy || self.picking.area.is_some() || self.blend_held() {
             return;
         }
+        self.hover_all(at, self.picking.mirror_keep, cx);
+    }
+
+    fn hover_all(&mut self, at: Point<Pixels>, keep: bool, cx: &mut Context<Self>) {
+        if self.stress_hover(at, cx) {
+            return;
+        }
         self.hover_at(at, cx);
+        self.mirror_hover(at, keep, cx);
+        self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
         self.hover_edge_at(at, cx);
+        self.hover_area_at(at, cx);
+        self.blend_hover_at(at, cx);
     }
 
     /// Finds the pushed cap in the mesh of `revision` and remasks it.
@@ -1253,7 +1269,7 @@ impl Viewport {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        self.pointer = Some(event.position);
+        self.pointer = event.pressed_button.is_none().then_some(event.position);
         if event.pressed_button.is_some() {
             self.stop_dwell();
         }
@@ -1292,16 +1308,8 @@ impl Viewport {
             }
         } else if event.pressed_button.is_none() {
             self.picking.pressed = None;
-            if self.stress_hover(event.position, cx) {
-                return;
-            }
-            self.hover_at(event.position, cx);
             let keep = select::mods(&event.modifiers);
-            self.mirror_hover(event.position, keep.shift || keep.ctrl, cx);
-            self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
-            self.hover_edge_at(event.position, cx);
-            self.hover_area_at(event.position, cx);
-            self.blend_hover_at(event.position, cx);
+            self.hover_all(event.position, keep.shift || keep.ctrl, cx);
         }
     }
 
@@ -1547,6 +1555,13 @@ impl Render for Viewport {
                         let reduce = cx.reduce_motion();
                         entity.update(cx, |this, cx| {
                             let began = std::time::Instant::now();
+                            if std::mem::take(&mut this.repick)
+                                && !dragging
+                                && window.is_window_active()
+                                && hitbox.is_hovered(window)
+                            {
+                                this.hover_again(window.mouse_position(), cx);
+                            }
                             this.ref_load(cx);
                             if !dragging {
                                 this.material_aim_clear(cx);
