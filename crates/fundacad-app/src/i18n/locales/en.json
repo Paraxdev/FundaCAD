@@ -1602,7 +1602,7 @@
   "plugins.updating": "Updating…",
   "plugins.uses.hide": "Hide what it uses",
   "plugins.uses.show": "What it uses",
-  "plugins.version": "Version {version}.",
+  "plugins.version": "Version {version}",
   "plugins.willCan": "{name} will be able to",
   "prefs.access.hint": "Screen reader preset sets Announcements to Verbose and Notification time to Until dismissed, and turns Single key shortcuts off and Solid panels on, the setup that suits NVDA, VoiceOver and other screen readers. Reset to defaults clears every choice below, so Contrast and Animations follow the system again.",
   "prefs.access.preset": "Screen reader preset",
@@ -4017,5 +4017,6 @@
   "plugins.browse.asks": "It asks to",
   "plugins.browse.source": "Plugin list address",
   "plugins.browse.sourceHint": "A web address or a file on this computer. Leave it empty for FundaCAD's own list.",
-  "plugins.browse.downloadFailed": "{name} was not downloaded: {detail}"
+  "plugins.browse.downloadFailed": "{name} was not downloaded: {detail}",
+  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first."
 }

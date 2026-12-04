@@ -1602,7 +1602,7 @@
   "plugins.updating": "正在更新…",
   "plugins.uses.hide": "隐藏其使用的内容",
   "plugins.uses.show": "查看其使用的内容",
-  "plugins.version": "版本 {version}。",
+  "plugins.version": "版本 {version}",
   "plugins.willCan": "{name} 将能够",
   "prefs.access.hint": "屏幕阅读器预设会把“播报”设为“详细”，把“通知显示时间”设为“直到关闭”，并关闭“单键快捷键”、开启“实心面板”，这是适合 NVDA、VoiceOver 等屏幕阅读器的设置。“重置为默认值”会清除下面的每一项选择，因此对比度和动画会重新跟随系统。",
   "prefs.access.preset": "屏幕阅读器预设",
@@ -4017,5 +4017,6 @@
   "plugins.browse.asks": "它请求",
   "plugins.browse.source": "插件列表地址",
   "plugins.browse.sourceHint": "网址或本机上的文件。留空则使用 FundaCAD 自己的列表。",
-  "plugins.browse.downloadFailed": "{name} 未能下载：{detail}"
+  "plugins.browse.downloadFailed": "{name} 未能下载：{detail}",
+  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。"
 }

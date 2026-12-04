@@ -68,33 +68,29 @@ pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
     cx.refresh_windows();
     let path = path.to_owned();
     let natives = super::native_ids();
-    window
-        .spawn(cx, async move |cx| {
-            let read = cx
-                .background_spawn(async move {
-                    std::fs::create_dir_all(&root)
-                        .map_err(|e| e.to_string())
-                        .and_then(|_| package::inspect(&path, &root, &natives))
-                })
-                .await;
-            let shown = cx.update(|_, cx| {
-                let page = cx.default_global::<Page>();
-                page.checking = false;
-                match read {
-                    Ok(c) => {
-                        if let Some(old) = page.candidate.replace(c) {
-                            package::discard(&old);
-                        }
+    cx.spawn(async move |cx| {
+        let read = cx
+            .background_spawn(async move {
+                std::fs::create_dir_all(&root)
+                    .map_err(|e| e.to_string())
+                    .and_then(|_| package::inspect(&path, &root, &natives))
+            })
+            .await;
+        cx.update(|cx| {
+            let page = cx.default_global::<Page>();
+            page.checking = false;
+            match read {
+                Ok(c) => {
+                    if let Some(old) = page.candidate.replace(c) {
+                        package::discard(&old);
                     }
-                    Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = e))),
                 }
-                cx.refresh_windows();
-            });
-            if shown.is_err() {
-                log::warn!("the window closed while a plugin package was read");
+                Err(e) => overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = e))),
             }
-        })
-        .detach();
+            cx.refresh_windows();
+        });
+    })
+    .detach();
 }
 
 fn choose_file(window: &mut Window, cx: &mut App) {

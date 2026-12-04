@@ -1602,7 +1602,7 @@
   "plugins.updating": "Actualizando…",
   "plugins.uses.hide": "Ocultar lo que usa",
   "plugins.uses.show": "Lo que usa",
-  "plugins.version": "Versión {version}.",
+  "plugins.version": "Versión {version}",
   "plugins.willCan": "{name} podrá",
   "prefs.access.hint": "El ajuste predefinido para lector de pantalla pone «Anuncios» en «Detallado» y «Duración de las notificaciones» en «Hasta cerrarla», desactiva «Atajos de una sola tecla» y activa «Paneles opacos», la configuración que conviene a NVDA, VoiceOver y otros lectores de pantalla. «Restablecer valores predeterminados» borra cada elección de abajo, de modo que el contraste y las animaciones vuelven a seguir al sistema.",
   "prefs.access.preset": "Ajuste predefinido para lector de pantalla",
@@ -4017,5 +4017,6 @@
   "plugins.browse.asks": "Pide",
   "plugins.browse.source": "Dirección de la lista de plugins",
   "plugins.browse.sourceHint": "Una dirección web o un archivo de este equipo. Déjalo vacío para usar la lista de FundaCAD.",
-  "plugins.browse.downloadFailed": "{name} no se descargó: {detail}"
+  "plugins.browse.downloadFailed": "{name} no se descargó: {detail}",
+  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins."
 }

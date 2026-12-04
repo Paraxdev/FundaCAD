@@ -137,8 +137,7 @@ pub fn index_url() -> String {
 
 /// A local path for `file://` addresses and plain paths, None for http and https.
 fn local(url: &str) -> Option<PathBuf> {
-    let lower = url.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
+    if remote(url) {
         return None;
     }
     let path = url.strip_prefix("file:///").or_else(|| url.strip_prefix("file://")).unwrap_or(url);
@@ -147,18 +146,28 @@ fn local(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// A package address relative to the index, as a local list may name its files.
-pub fn resolve(index: &str, url: &str) -> String {
+fn remote(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("file:") {
-        return url.to_owned();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// Where a package is read from. A web list may only name web packages. A local list may name either, and a relative
+/// path is read beside it, never above it.
+pub fn resolve(index: &str, url: &str) -> Result<String, String> {
+    let refused = || format!("the list names a package at {url}, which it may not");
+    if remote(url) {
+        return Ok(url.to_owned());
     }
-    match local(index) {
-        Some(p) if Path::new(url).is_relative() => {
-            p.parent().map(|d| d.join(url).to_string_lossy().into_owned()).unwrap_or_else(|| url.to_owned())
-        }
-        _ => url.to_owned(),
+    let Some(list) = local(index) else { return Err(refused()) };
+    let path = local(url).ok_or_else(refused)?;
+    if path.is_absolute() {
+        return Ok(path.to_string_lossy().into_owned());
     }
+    if path.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        return Err(refused());
+    }
+    let dir = list.parent().ok_or_else(refused)?;
+    Ok(dir.join(path).to_string_lossy().into_owned())
 }
 
 fn fetch(url: &str, max: u64) -> Result<Vec<u8>, Fail> {
@@ -224,16 +233,21 @@ fn file_name(e: &Entry) -> String {
     let clean: String = base.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
     let stem = clean.trim_start_matches('.');
     let suffix = format!(".{}", package::EXT);
-    match stem {
+    let name = match stem {
         "" => format!("{}{suffix}", e.id),
         s if s.to_ascii_lowercase().ends_with(&suffix) => s.to_owned(),
         s => format!("{s}{suffix}"),
+    };
+    if manifest::reserved_device(&name) {
+        format!("plugin-{name}")
+    } else {
+        name
     }
 }
 
 /// Downloads and checks a package into the config folder's downloads, the previous download removed first.
 pub fn download(e: &Entry, index: &str, config: &Path) -> Result<PathBuf, String> {
-    let url = resolve(index, &e.url);
+    let url = resolve(index, &e.url)?;
     let bytes = fetch(&url, e.size.min(MAX_PACKAGE)).map_err(|f| f.detail().to_owned())?;
     verify(e, &bytes)?;
     let dir = config.join(DOWNLOADS);

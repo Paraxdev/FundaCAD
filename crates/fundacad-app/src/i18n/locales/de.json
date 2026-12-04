@@ -1602,7 +1602,7 @@
   "plugins.updating": "Wird aktualisiert…",
   "plugins.uses.hide": "Ausblenden, was es verwendet",
   "plugins.uses.show": "Was es verwendet",
-  "plugins.version": "Version {version}.",
+  "plugins.version": "Version {version}",
   "plugins.willCan": "{name} kann",
   "prefs.access.hint": "Die Voreinstellung für Screenreader setzt „Ansagen“ auf „Ausführlich“ und „Anzeigedauer von Meldungen“ auf „Bis zum Schließen“, schaltet „Einzeltasten-Kürzel“ aus und „Undurchsichtige Panels“ ein, die Einstellung für NVDA, VoiceOver und andere Screenreader. „Auf Standard zurücksetzen“ löscht jede Auswahl unten, sodass Kontrast und Animationen wieder dem System folgen.",
   "prefs.access.preset": "Voreinstellung für Screenreader",
@@ -4017,5 +4017,6 @@
   "plugins.browse.asks": "Es möchte",
   "plugins.browse.source": "Adresse der Plugin-Liste",
   "plugins.browse.sourceHint": "Eine Webadresse oder eine Datei auf diesem Computer. Leer lassen für FundaCADs eigene Liste.",
-  "plugins.browse.downloadFailed": "{name} wurde nicht heruntergeladen: {detail}"
+  "plugins.browse.downloadFailed": "{name} wurde nicht heruntergeladen: {detail}",
+  "plugins.browse.busy": "Beantworte zuerst das Plugin, das auf der Plugins-Seite wartet."
 }

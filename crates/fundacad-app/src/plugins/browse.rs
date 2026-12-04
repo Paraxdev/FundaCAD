@@ -39,7 +39,7 @@ pub fn show(on: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn refresh(window: &mut Window, cx: &mut App) {
+fn refresh(_: &mut Window, cx: &mut App) {
     let b = cx.default_global::<Browse>();
     if b.loading {
         return;
@@ -48,56 +48,67 @@ fn refresh(window: &mut Window, cx: &mut App) {
     b.fetched = true;
     let url = catalog::index_url();
     let dir = crate::settings::config_dir();
-    window
-        .spawn(cx, async move |cx| {
-            let got = cx
-                .background_spawn(async move {
-                    match catalog::fetch_index(&url, dir.as_deref()) {
-                        Ok(i) => (Some(i), None, false),
-                        Err(f) => (dir.as_deref().and_then(catalog::cached), Some(f), true),
-                    }
-                })
-                .await;
-            let _ = cx.update(|_, cx| {
-                let b = cx.default_global::<Browse>();
-                b.loading = false;
-                let (index, fail, stale) = got;
-                if index.is_some() || b.index.is_none() {
-                    b.index = index;
-                    b.stale = stale;
+    // Spawned on the app, not the window, so the flags are cleared whatever happens to the window meanwhile.
+    cx.spawn(async move |cx| {
+        let got = cx
+            .background_spawn(async move {
+                match catalog::fetch_index(&url, dir.as_deref()) {
+                    Ok(i) => (Some(i), None, false),
+                    Err(f) => (dir.as_deref().and_then(catalog::cached), Some(f), true),
                 }
-                b.fail = fail;
-                cx.refresh_windows();
-            });
-        })
-        .detach();
+            })
+            .await;
+        cx.update(|cx| {
+            let b = cx.default_global::<Browse>();
+            b.loading = false;
+            let (index, fail, stale) = got;
+            if index.is_some() || b.index.is_none() {
+                b.index = index;
+                b.stale = stale;
+            }
+            b.fail = fail;
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+fn busy(cx: &mut App) {
+    overlay::toast(cx, Toast::info(t("plugins.browse.busy")));
 }
 
 fn install(e: Entry, window: &mut Window, cx: &mut App) {
     let Some(config) = crate::settings::config_dir() else { return };
-    let b = cx.default_global::<Browse>();
-    if b.downloading.is_some() || super::manager::pending(cx) {
+    if cx.default_global::<Browse>().downloading.is_some() {
         return;
+    }
+    if super::manager::pending(cx) {
+        return busy(cx);
     }
     cx.default_global::<Browse>().downloading = Some(e.id.clone());
     cx.refresh_windows();
     let index = catalog::index_url();
-    window
-        .spawn(cx, async move |cx| {
-            let name = e.name.clone();
-            let got = cx.background_spawn(async move { catalog::download(&e, &index, &config) }).await;
-            let _ = cx.update(|w, cx| {
-                cx.default_global::<Browse>().downloading = None;
-                match got {
-                    Ok(path) => super::manager::open_package(&path, w, cx),
-                    Err(d) => {
-                        overlay::toast(cx, Toast::error(tr!("plugins.browse.downloadFailed", name = name, detail = d)))
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let name = e.name.clone();
+        let got = cx.background_spawn(async move { catalog::download(&e, &index, &config) }).await;
+        cx.update(|cx| {
+            cx.default_global::<Browse>().downloading = None;
+            match got {
+                Ok(_) if super::manager::pending(cx) => busy(cx),
+                Ok(path) => {
+                    if handle.update(cx, |_, w, cx| super::manager::open_package(&path, w, cx)).is_err() {
+                        log::warn!("the window closed while a plugin was downloaded");
                     }
                 }
-                cx.refresh_windows();
-            });
-        })
-        .detach();
+                Err(d) => {
+                    overlay::toast(cx, Toast::error(tr!("plugins.browse.downloadFailed", name = name, detail = d)))
+                }
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
 }
 
 fn input(

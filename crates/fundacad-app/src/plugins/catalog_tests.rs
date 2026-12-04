@@ -137,3 +137,34 @@ fn caches_the_list_it_fetched() {
     assert!(matches!(fetch_index(&dir.join("gone.json").to_string_lossy(), None), Err(Fail::Error(_))));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_download_never_takes_a_device_name() {
+    let mut e = entry("1.0.0", "1.3");
+    for (file, want) in [
+        ("nul.fplugin", "plugin-nul.fplugin"),
+        ("CON", "plugin-CON.fplugin"),
+        ("aux.tar.fplugin", "plugin-aux.tar.fplugin"),
+        ("com1.fplugin", "plugin-com1.fplugin"),
+        ("console.fplugin", "console.fplugin"),
+    ] {
+        e.file = file.into();
+        assert_eq!(file_name(&e), want, "{file}");
+    }
+}
+
+#[test]
+fn a_package_address_stays_where_the_list_allows() {
+    let web = "https://example.invalid/list.json";
+    assert_eq!(resolve(web, "https://example.invalid/x.fplugin").unwrap(), "https://example.invalid/x.fplugin");
+    assert!(resolve(web, "x.fplugin").is_err());
+    assert!(resolve(web, "file:///C:/x.fplugin").is_err());
+    assert!(resolve(web, "C:/x.fplugin").is_err());
+    let dir = std::env::temp_dir().join("lists");
+    let list = dir.join("list.json").to_string_lossy().into_owned();
+    assert_eq!(Path::new(&resolve(&list, "x.fplugin").unwrap()), dir.join("x.fplugin"));
+    assert_eq!(Path::new(&resolve(&list, "sub/x.fplugin").unwrap()), dir.join("sub/x.fplugin"));
+    assert!(resolve(&list, "../x.fplugin").is_err());
+    assert!(resolve(&list, "sub/../../x.fplugin").is_err());
+    assert!(resolve(&list, "https://example.invalid/x.fplugin").is_ok());
+}

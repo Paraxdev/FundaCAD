@@ -1602,7 +1602,7 @@
   "plugins.updating": "アップデート中…",
   "plugins.uses.hide": "使用するものを隠す",
   "plugins.uses.show": "使用するもの",
-  "plugins.version": "バージョン {version}。",
+  "plugins.version": "バージョン {version}",
   "plugins.willCan": "{name} は次のことができます",
   "prefs.access.hint": "スクリーンリーダー用プリセットは、「通知読み上げ」を「詳細」に、「通知の表示時間」を「閉じるまで」にし、「1 キーショートカット」をオフ、「不透明パネル」をオンにします。NVDA、VoiceOver などのスクリーンリーダーに合う設定です。「デフォルトにリセット」は下のすべての選択を消去するので、コントラストとアニメーションは再びシステムに従います。",
   "prefs.access.preset": "スクリーンリーダー用プリセット",
@@ -4017,5 +4017,6 @@
   "plugins.browse.asks": "求める権限",
   "plugins.browse.source": "プラグイン一覧のアドレス",
   "plugins.browse.sourceHint": "Web アドレスまたはこのコンピューター上のファイル。空欄なら FundaCAD の一覧を使います。",
-  "plugins.browse.downloadFailed": "{name} をダウンロードできませんでした: {detail}"
+  "plugins.browse.downloadFailed": "{name} をダウンロードできませんでした: {detail}",
+  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。"
 }
