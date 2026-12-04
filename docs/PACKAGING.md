@@ -154,22 +154,20 @@ release without holding the release back.
 
 `fc2-package` in [`.github/workflows/fc2-app.yml`](../.github/workflows/fc2-app.yml) builds the native app
 (`crates/fundacad-app`) with `fundacad-engine` and `fundacad-mcp` beside it, and `fc2-experimental` publishes them to
-the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows there are three:
+the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows there are two:
 
 - `fundacad-2-experimental-windows-x64.zip`, the portable app with no plugins but the core ones.
 - `fundacad-2-experimental-windows-x64-setup.exe`, the same app as a per user NSIS install
   (`packaging/fc2/windows/installer.nsi`, built by `build-installer.sh` with the NSIS pinned in `nsis.sha256`). It
   installs to `%LOCALAPPDATA%\FundaCAD 2 Experimental`, adds a Start menu entry and an uninstaller, and registers Open
   With as the table below says. Unsigned.
-- `fundacad-2-experimental-windows-x64-plugins.zip`, a temporary stopgap until the `.fplugin` host runs a plugin's
-  window side (docs/fc2/plugins-v2.md): the app built with the `dev-plugins` feature, and a `plugins/` folder beside
-  it holding each shipped plugin's `manifest.json` and, where the plugin has them, `geometry.wasm`, `logic.wasm`, `ui/`,
-  `locales/` and `assets/` (Fasteners reads its catalogue there). `scripts/build-plugin-wasm.py` builds both components, `geometry-rs/` to `geometry.wasm` and
-  `logic-rs/` to `logic.wasm`. Only a `dev-plugins` build reads that folder, with no install records: it is part of the
-  app's own install, so a package there runs its `logic.wasm` without the file digests a user installed `.fplugin`
-  needs, and the app hands the folder to the engine as `FUNDACAD_SHIPPED_PLUGIN_DIR`. Texture, Fasteners, the 3D
-  Printing Toolbox and Node Bodies run only as such packages, their native window sides are gone from every build. The plain zip ships no `.fplugin`: plugins are separate
-  downloads.
+
+Plugins are separate downloads, none ships inside the app. `fc2-fplugins` builds every plugin whose manifest has a
+`format` once, on Linux, as the packages are the same for every system: `scripts/build-plugin-wasm.py` builds its
+components, and `scripts/pack-fplugins.py` packs each into `<id>-<version>.fplugin` (docs/fc2/plugin-api.md) and writes
+`fundacad-2-plugins.json`, the index the app reads, with each package's download URL, sha256 and size. Its `--check`
+mode and `scripts/test_pack_fplugins.py` run in CI. `fc2-experimental` uploads the packages and the index with the
+app, and deletes any release asset this build did not make, so a plugin no longer built drops off the release.
 
 ## Sizes
 
