@@ -436,3 +436,92 @@ fn the_tint_depth_is_whole_mm_inside_its_range() {
     assert_eq!(depth(&d), json!(200));
     assert!(set_tint_depth(&mut d, "m-gone", 30.0).is_err());
 }
+
+#[test]
+fn face_keys_read_as_fundacad_1_parses_them() {
+    assert_eq!(face_key("b3", 17), "b3#17");
+    assert_eq!(parse_face_key("b3#17"), Some(("b3", 17)));
+    assert_eq!(parse_face_key("part:a#b#4"), Some(("part:a#b", 4)));
+    for bad in ["b3#", "#4", "b3", "b3#-1", "b3#1.5", "b3# 2"] {
+        assert_eq!(parse_face_key(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn dressing_faces_writes_fundacad_1s_keys_and_clearing_takes_them_back_out() {
+    let mut d = doc();
+    assign_faces(&mut d, &[("b2".into(), 5), ("b2".into(), 11)], Some("m-gold"));
+    assign_faces(&mut d, &[("b7".into(), 0)], Some("m-carpaint"));
+    assert_eq!(d[FACE_KEY], json!({"b2#5": "m-gold", "b2#11": "m-gold", "b7#0": "m-carpaint"}));
+    assert!(d.contains_key(LIBRARY_KEY), "a dressed face keeps the library written");
+    assert_eq!(face_material_count(&d, &["b2".into()]), 2);
+    assert_eq!(face_material_count(&d, &["b2".into(), "b7".into()]), 3);
+    assert_eq!(face_material_count(&d, &["b5".into()]), 0);
+    assign_faces(&mut d, &[("b2".into(), 5)], Some("m-gone"));
+    assert_eq!(face_material(&d, "b2", 5), None);
+    assert_eq!(face_material(&d, "b2", 11).as_deref(), Some("m-gold"));
+    clear_faces(&mut d, &["b2".into()]);
+    assert_eq!(d[FACE_KEY], json!({"b7#0": "m-carpaint"}));
+    clear_faces(&mut d, &["b7".into()]);
+    assert!(d.get(FACE_KEY).is_none() && d.get(LIBRARY_KEY).is_none(), "{d:?}");
+}
+
+#[test]
+fn a_redressed_face_drops_its_old_print_and_keeps_the_others() {
+    let mut d = doc();
+    d.insert(FACE_KEY.into(), json!({"b1#3": "m-gold", "b1#8": "m-gold"}));
+    d.insert(PRINTS_KEY.into(), json!({"b1#3": {"c": [1.5, -2.25, 4.0]}, "b1#8": {"c": [-6.5, 0.75, 3.0]}}));
+    assign_faces(&mut d, &[("b1".into(), 8)], Some("m-gold"));
+    assert_eq!(d[PRINTS_KEY]["b1#8"], json!({"c": [-6.5, 0.75, 3.0]}), "the same material keeps its print");
+    assign_faces(&mut d, &[("b1".into(), 3)], Some("m-carpaint"));
+    assert_eq!(d[PRINTS_KEY], json!({"b1#8": {"c": [-6.5, 0.75, 3.0]}}));
+    clear_faces(&mut d, &["b1".into()]);
+    assert!(d.get(PRINTS_KEY).is_none() && d.get(FACE_KEY).is_none(), "{d:?}");
+}
+
+#[test]
+fn face_finishes_skip_bad_keys_and_gone_materials_in_face_order() {
+    let d = json!({
+        "materials": [{"id": "m-x", "name": "X", "color": "#ff0000", "metalness": 1}],
+        "faceMaterials": {"b1#9": "m-x", "b1#2": "m-x", "b1#4": "m-missing", "b1#": "m-x", "b2#1": 7}
+    });
+    let f = face_finishes(d.as_object().unwrap());
+    assert_eq!(f.len(), 1);
+    assert_eq!(f["b1"].iter().map(|(face, _)| *face).collect::<Vec<_>>(), [2, 9]);
+    assert_eq!(f["b1"][0].1.metallic, 1.0);
+}
+
+#[test]
+fn face_materials_round_trip_through_save_and_open_without_leaking_into_the_next_file() {
+    let dir = std::env::temp_dir().join(format!("fc2-face-material-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut d = doc();
+    assign_faces(&mut d, &[("b3".into(), 14)], Some("m-emitter"));
+    d.insert(PRINTS_KEY.into(), json!({"b3#14": {"c": [2.5, -1.25, 9.0], "n": [0, 0, 1]}}));
+    let plain = doc();
+    for name in ["part.funda", "part.fundab"] {
+        let path = dir.join(name);
+        crate::files::write(&path, &d, None).unwrap();
+        let text = fundacad_format::read_document(&path, &dir.join("blobs")).unwrap();
+        let back: Doc = serde_json::from_str(&text).unwrap();
+        assert_eq!(back[FACE_KEY], json!({"b3#14": "m-emitter"}), "{name}");
+        assert_eq!(back[PRINTS_KEY], d[PRINTS_KEY], "{name}");
+        assert_eq!(face_material(&back, "b3", 14).as_deref(), Some("m-emitter"));
+        let other = dir.join(format!("other-{name}"));
+        crate::files::write(&other, &plain, None).unwrap();
+        let text = fundacad_format::read_document(&other, &dir.join("blobs")).unwrap();
+        let next: Doc = serde_json::from_str(&text).unwrap();
+        assert!(next.get(FACE_KEY).is_none() && face_finishes(&next).is_empty(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn face_material_edits_are_render_only() {
+    let before = doc();
+    let mut d = before.clone();
+    assign_faces(&mut d, &[("b1".into(), 2)], Some("m-gold"));
+    d.insert(PRINTS_KEY.into(), json!({"b1#2": {"c": [1, 2, 3]}}));
+    assert!(fundacad_client::builds_same(&before, &d));
+}
