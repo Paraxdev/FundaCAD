@@ -217,6 +217,7 @@
   "part.washer": "ワッシャー",
   "pitch.coarse": "{pitch} mm 並目",
   "pitch.fine": "{pitch} mm 細目",
+  "place.dropHint": "締結部品を面または穴にドロップしてください。",
   "preview.cutting": "ねじを切削中...",
   "preview.loading": "読み込み中...",
   "preview.needsEngine": "プレビューにはジオメトリエンジンが必要です",

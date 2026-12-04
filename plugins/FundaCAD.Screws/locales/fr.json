@@ -217,6 +217,7 @@
   "part.washer": "Rondelle",
   "pitch.coarse": "{pitch} mm normal",
   "pitch.fine": "{pitch} mm fin",
+  "place.dropHint": "Déposez la fixation sur une face ou dans un trou.",
   "preview.cutting": "Taillage du filetage...",
   "preview.loading": "Chargement...",
   "preview.needsEngine": "L'aperçu a besoin du moteur de géométrie",

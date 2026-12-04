@@ -26,6 +26,12 @@ pub fn said(name: &str, ok: bool, body: &str) -> Option<(&'static str, Vec<(Stri
     }
 }
 
+/// Where a drop landed, from its event value, None off a face.
+pub fn landed(value: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(value).ok()?;
+    v.get("placement").filter(|p| p.is_object()).map(|p| p.to_string())
+}
+
 #[cfg(target_arch = "wasm32")]
 mod guest {
     use std::cell::{Cell, RefCell};
@@ -44,12 +50,13 @@ mod guest {
         host::assets_read(name).map_err(|e| format!("{name}: {e:?}"))
     }
 
-    fn insert(l: &mut Library) {
+    /// Inserts the chosen fastener at `at`, or where the picked face says, at the origin without one.
+    fn insert(l: &mut Library, at: Option<String>) {
         let spec = match l.spec() {
             Ok(s) => s,
             Err(e) => return host::notify_with(&e, &[], host::NoteTone::Error),
         };
-        let at = host::selection_placement().ok().flatten().unwrap_or_else(|| HOME.to_owned());
+        let at = at.or_else(|| host::selection_placement().ok().flatten()).unwrap_or_else(|| HOME.to_owned());
         let name = spec.get("name").and_then(serde_json::Value::as_str).unwrap_or("Fastener").to_owned();
         match host::shape_insert(GENERATOR, &spec.to_string(), Some(&at), &name) {
             Ok(id) => {
@@ -100,7 +107,11 @@ mod guest {
                     LIB.with_borrow_mut(|l| {
                         let Some(l) = l else { return };
                         match (u.node.as_str(), u.action.as_str()) {
-                            ("insert", "press") if !l.busy => insert(l),
+                            ("insert", "press") if !l.busy => insert(l, None),
+                            ("insert", "drop") if !l.busy => match landed(&u.value) {
+                                Some(at) => insert(l, Some(at)),
+                                None => host::notify_with("place.dropHint", &[], host::NoteTone::Info),
+                            },
                             (node, "change") => {
                                 let v: serde_json::Value = serde_json::from_str(&u.value).unwrap_or_default();
                                 l.pick(node, v.as_str().unwrap_or_default());

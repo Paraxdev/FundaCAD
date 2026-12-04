@@ -254,3 +254,34 @@ fn the_reply_is_said_in_the_native_wording_and_a_cancel_is_not() {
         assert_eq!(said, want.into_iter().collect::<Vec<_>>(), "{body}");
     }
 }
+
+fn drop_at(l: &mut Logic, value: Value) {
+    let e =
+        UiEvent { surface: "library".into(), node: "insert".into(), action: "drop".into(), value: value.to_string() };
+    l.on_event(&Event::Ui(e)).unwrap();
+}
+
+#[test]
+fn a_fastener_dragged_onto_the_view_stands_where_it_landed_and_off_a_face_says_so() {
+    let mut l = load(&["document.read", "document.write"], None);
+    let t = tree(&mut l);
+    let insert = node(&t, "insert").unwrap();
+    assert_eq!((&insert["drag"], &insert["dragLabel"]), (&json!(true), &node(&t, "name").unwrap()["text"]));
+    l.take_outbox();
+    let at = json!({"origin": [4.0, 0.0, 2.5], "zAxis": [1.0, 0.0, 0.0]});
+    drop_at(&mut l, json!({"placement": at.clone()}));
+    let out = l.take_outbox();
+    assert_eq!(out.inserts.len(), 1);
+    assert_eq!(out.inserts[0].placement, Some(at.clone()));
+    l.on_event(&Event::Reply(Reply { request: out.inserts[0].request, ok: true, body: "f2".into() })).unwrap();
+    l.take_outbox();
+    drop_at(&mut l, json!({"placement": null}));
+    let out = l.take_outbox();
+    assert!(out.inserts.is_empty());
+    assert_eq!(out.notes.len(), 1);
+    assert!(out.notes[0].key == "place.dropHint" && !out.notes[0].error);
+    let mut l = load(&["document.read"], None);
+    drop_at(&mut l, json!({"placement": at}));
+    let notes = l.take_outbox().notes;
+    assert!(notes.iter().any(|n| n.key == "insert.couldNotWhy" && n.error), "without document.write: {notes:?}");
+}

@@ -217,6 +217,7 @@
   "part.washer": "垫圈",
   "pitch.coarse": "{pitch} mm 粗牙",
   "pitch.fine": "{pitch} mm 细牙",
+  "place.dropHint": "将紧固件放到面上或孔中。",
   "preview.cutting": "正在切制螺纹...",
   "preview.loading": "正在加载...",
   "preview.needsEngine": "预览需要几何引擎",

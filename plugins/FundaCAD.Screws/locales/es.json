@@ -217,6 +217,7 @@
   "part.washer": "Arandela",
   "pitch.coarse": "{pitch} mm normal",
   "pitch.fine": "{pitch} mm fino",
+  "place.dropHint": "Suelte el elemento de fijación en una cara o en un agujero.",
   "preview.cutting": "Cortando la rosca...",
   "preview.loading": "Cargando...",
   "preview.needsEngine": "La vista previa necesita el motor de geometría",

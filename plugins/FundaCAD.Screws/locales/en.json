@@ -217,6 +217,7 @@
   "part.washer": "Washer",
   "pitch.coarse": "{pitch} mm coarse",
   "pitch.fine": "{pitch} mm fine",
+  "place.dropHint": "Drop the fastener on a face or into a hole.",
   "preview.cutting": "Cutting the thread...",
   "preview.loading": "Loading...",
   "preview.needsEngine": "The preview needs the geometry engine",

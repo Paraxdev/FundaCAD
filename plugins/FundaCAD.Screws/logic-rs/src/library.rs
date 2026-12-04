@@ -150,10 +150,13 @@ impl Library {
                 let name = spec.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let rows: Vec<Value> =
                     spec_rows(&spec).into_iter().map(|(k, v)| json!({"label": k, "value": v})).collect();
-                kids.push(json!({"type": "label", "id": "name", "text": name}));
+                kids.push(json!({"type": "label", "id": "name", "text": &name}));
                 kids.push(json!({"type": "summary", "id": "spec", "rows": rows}));
                 let label = if self.busy { "panel.insertBusy" } else { "panel.insert" };
-                kids.push(json!({"type": "button", "id": "insert", "label": label, "style": "primary", "enabled": !self.busy}));
+                kids.push(json!({
+                    "type": "button", "id": "insert", "label": label, "style": "primary", "enabled": !self.busy,
+                    "drag": true, "dragLabel": name,
+                }));
             }
             Err(e) => kids.push(json!({"type": "label", "id": "problem", "text": e, "tone": "warn"})),
         }
