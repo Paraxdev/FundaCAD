@@ -239,7 +239,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
             }))
             .into_any_element(),
         // Text entry, picks, files and images reach the person in later slices; until then the row says what it is.
-        Kind::Text { .. } | Kind::Target { .. } | Kind::File { .. } | Kind::Image { .. } => {
+        Kind::Text { .. } | Kind::Target { .. } | Kind::File { .. } | Kind::Image { .. } | Kind::Repeat { .. } => {
             caption(t, &label, Tone::Dim).into_any_element()
         }
     };

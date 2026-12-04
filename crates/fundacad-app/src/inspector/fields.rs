@@ -152,7 +152,7 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String
         None => raw_num_fields(values),
     };
     if let Some(k) = crate::plugins::features::kind(ty) {
-        out.extend((k.more)(values).into_iter().map(|(key, label, kind)| NumField::new(key, label, kind)));
+        out.extend(k.more(values).into_iter().map(|(key, label, kind)| NumField::new(key, label, kind)));
     }
     if ty == "split" && !super::options::modify::split_takes_offset(values) {
         out.retain(|n| n.key != "offset");
