@@ -1,7 +1,7 @@
 use glam::Vec3;
 use serde_json::{json, Map, Value};
 
-use super::{edited, parse, phase, value, Dot, Line, Overlay, Pointer, Tag, Tone};
+use super::{edited, parse, phase, value, Dot, Line, Overlay, Pointer, Tag, Tone, ViewCamera};
 use super::{MAX_LABELS, MAX_LABEL_TEXT, MAX_LINE_POINTS, MAX_OVERLAY_BYTES, MAX_POINTS};
 
 #[test]
@@ -69,7 +69,10 @@ fn a_view_event_carries_the_ray_the_hit_and_the_running_feature() {
     values.insert("type".into(), json!("organic"));
     let ray = (Vec3::new(0., 0., 10.), Vec3::new(0., 0., -1.));
     let hit = Some((Vec3::new(0., 0., 1.), Vec3::Z, "b0".to_owned()));
-    let v: Value = serde_json::from_str(&value("down", [5., 6.], ray, hit, true, false, "f2", &values)).unwrap();
+    let mut clip = [0.; 16];
+    clip[0] = 2.;
+    let cam = ViewCamera { clip, size: [800., 600.], eye: Vec3::new(0., 0., 10.), target: Vec3::ZERO };
+    let v: Value = serde_json::from_str(&value("down", [5., 6.], ray, hit, true, false, &cam, "f2", &values)).unwrap();
     assert_eq!(
         v,
         json!({
@@ -77,10 +80,12 @@ fn a_view_event_carries_the_ray_the_hit_and_the_running_feature() {
             "ray": {"origin": [0., 0., 10.], "direction": [0., 0., -1.]},
             "hit": {"point": [0., 0., 1.], "normal": [0., 0., 1.], "body": "b0"},
             "shift": true, "alt": false,
+            "camera": {"clip": clip, "size": [800., 600.], "eye": [0., 0., 10.], "target": [0., 0., 0.]},
             "feature": {"id": "f2", "values": {"type": "organic"}},
         })
     );
-    let off: Value = serde_json::from_str(&value("hover", [0., 0.], ray, None, false, false, "f2", &values)).unwrap();
+    let off: Value =
+        serde_json::from_str(&value("hover", [0., 0.], ray, None, false, false, &cam, "f2", &values)).unwrap();
     assert!(off["hit"].is_null());
 }
 

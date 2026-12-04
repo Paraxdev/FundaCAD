@@ -101,6 +101,18 @@ impl Viewport {
         self.to_screen(p)
     }
 
+    /// What a plugin projects with: clip from world, the view's size in pixels, the eye and the orbit target.
+    pub fn view_camera(&self) -> crate::plugins::view_hook::ViewCamera {
+        let b = self.bounds;
+        let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
+        crate::plugins::view_hook::ViewCamera {
+            clip: (self.camera.projection(w / h) * self.camera.view()).to_cols_array(),
+            size: [w, h],
+            eye: self.camera.eye(),
+            target: self.camera.target,
+        }
+    }
+
     pub fn view_origin(&self) -> Point<Pixels> {
         self.bounds.origin
     }

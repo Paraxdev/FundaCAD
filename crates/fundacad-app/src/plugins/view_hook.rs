@@ -157,7 +157,18 @@ pub fn phase(e: Pointer, pressed: bool, hover: bool) -> Option<&'static str> {
     }
 }
 
-/// What the plugin sees of one pointer event: where, the ray under it, what it hits and the running feature.
+/// The camera of a view event. `clip` is column major; a point's view pixel is ((x/w + 1) / 2 * width,
+/// (1 - y/w) / 2 * height) of `clip * [p, 1]`, the same pixels as `at`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ViewCamera {
+    pub clip: [f32; 16],
+    pub size: [f32; 2],
+    pub eye: Vec3,
+    pub target: Vec3,
+}
+
+/// What the plugin sees of one pointer event: where, the ray under it, what it hits, the camera and the running
+/// feature.
 #[allow(clippy::too_many_arguments)]
 pub fn value(
     phase: &str,
@@ -166,6 +177,7 @@ pub fn value(
     hit: Option<(Vec3, Vec3, String)>,
     shift: bool,
     alt: bool,
+    camera: &ViewCamera,
     feature: &str,
     values: &Map<String, Value>,
 ) -> String {
@@ -178,6 +190,7 @@ pub fn value(
         "hit": hit,
         "shift": shift,
         "alt": alt,
+        "camera": {"clip": camera.clip, "size": camera.size, "eye": v3(camera.eye), "target": v3(camera.target)},
         "feature": {"id": feature, "values": values},
     })
     .to_string()
@@ -297,7 +310,7 @@ impl ViewHook for PackageView {
         let hit = v.surface_hit(at);
         let origin = v.view_origin();
         let local = [(at.x - origin.x).as_f32(), (at.y - origin.y).as_f32()];
-        let value = value(phase, local, ray, hit, shift, alt, &id, &values);
+        let value = value(phase, local, ray, hit, shift, alt, &v.view_camera(), &id, &values);
         r.see_view(v);
         let e = UiEvent { surface: "view".into(), node: String::new(), action: phase.into(), value };
         let Some((result, mut out)) = r.view_event(&Event::Ui(e)) else { return false };
