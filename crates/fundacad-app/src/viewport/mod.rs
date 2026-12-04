@@ -1184,7 +1184,8 @@ impl Viewport {
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
         let flat = drag::flat(body, hit.face, hit.normal);
-        plastic::pick(&s.doc, body.owner(hit.face), &body.source.id, hit.normal, hit.point, flat)
+        let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
+        plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, flat)
     }
 
     fn press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) {

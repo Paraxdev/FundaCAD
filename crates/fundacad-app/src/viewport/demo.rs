@@ -187,10 +187,11 @@ impl Viewport {
                 if (press && wanted.is_some_and(|w| Some(w) != owner)) || (!press && owner.is_none()) {
                     continue;
                 }
+                let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
                 let grip = match press {
-                    true => plastic::pick(doc, owner, &body.source.id, normal, point, drag::flat(body, face, normal))
+                    true => plastic::pick(doc, owner, faces, normal, point, drag::flat(body, face, normal))
                         .and_then(|g| if g.adds() { Ok(g) } else { Err("it pushes, no press pull".into()) }),
-                    false => plastic::grip(doc, owner.unwrap_or_default(), &body.source.id, normal, point),
+                    false => plastic::grip(doc, owner.unwrap_or_default(), faces, normal, point),
                 };
                 let grip = match grip {
                     Ok(grip) => grip,
