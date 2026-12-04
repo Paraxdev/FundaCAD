@@ -28,12 +28,17 @@ struct Uploaded {
     count: u32,
 }
 
-pub struct StressGpu {
+/// The stress pipelines for one sample count of the main pass.
+pub struct StressPipes {
     pipeline: wgpu::RenderPipeline,
     /// Blended over what is behind it with no depth written, while the bodies show see-through.
     see_through: wgpu::RenderPipeline,
     count: wgpu::RenderPipeline,
     cap_pipeline: wgpu::RenderPipeline,
+}
+
+pub struct StressGpu {
+    layout: wgpu::BindGroupLayout,
     opacity: f32,
     cap: [f32; 4],
     scale: wgpu::Buffer,
@@ -42,17 +47,7 @@ pub struct StressGpu {
 }
 
 impl StressGpu {
-    pub fn new(
-        device: &wgpu::Device,
-        uniforms: &wgpu::BindGroupLayout,
-        format: wgpu::TextureFormat,
-        depth: wgpu::TextureFormat,
-        samples: u32,
-    ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("stress"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../stress.wgsl").into()),
-        });
+    pub fn new(device: &wgpu::Device) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("stress"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -77,9 +72,24 @@ impl StressGpu {
             layout: &layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: scale.as_entire_binding() }],
         });
+        Self { layout, opacity: 1., cap: [0.; 4], scale, group, uploaded: None }
+    }
+
+    pub fn pipes(
+        &self,
+        device: &wgpu::Device,
+        uniforms: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        samples: u32,
+    ) -> StressPipes {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("stress"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../stress.wgsl").into()),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stress"),
-            bind_group_layouts: &[Some(uniforms), Some(&layout)],
+            bind_group_layouts: &[Some(uniforms), Some(&self.layout)],
             immediate_size: 0,
         });
         let depth_state = |write, compare, stencil| wgpu::DepthStencilState {
@@ -163,7 +173,7 @@ impl StressGpu {
             all,
             None,
         );
-        Self { pipeline, see_through, count, cap_pipeline, opacity: 1., cap: [0.; 4], scale, group, uploaded: None }
+        StressPipes { pipeline, see_through, count, cap_pipeline }
     }
 
     /// Uploads a mesh not seen before and writes the frame's scale, `opacity` and the cap on the section plane `clip`.
@@ -204,9 +214,9 @@ impl StressGpu {
         true
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, uniforms: &wgpu::BindGroup) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipes: &StressPipes, uniforms: &wgpu::BindGroup) {
         let Some(u) = &self.uploaded else { return };
-        pass.set_pipeline(if self.opacity < 1. { &self.see_through } else { &self.pipeline });
+        pass.set_pipeline(if self.opacity < 1. { &pipes.see_through } else { &pipes.pipeline });
         pass.set_bind_group(0, uniforms, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_vertex_buffer(0, u.vertices.slice(..));
@@ -214,9 +224,9 @@ impl StressGpu {
         pass.draw_indexed(0..u.count, 0, 0..1);
         if self.cap[3] > 0. {
             pass.set_stencil_reference(1);
-            pass.set_pipeline(&self.count);
+            pass.set_pipeline(&pipes.count);
             pass.draw_indexed(0..u.count, 0, 0..1);
-            pass.set_pipeline(&self.cap_pipeline);
+            pass.set_pipeline(&pipes.cap_pipeline);
             pass.draw(0..6, 0..1);
         }
     }

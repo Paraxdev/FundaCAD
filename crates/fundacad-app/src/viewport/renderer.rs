@@ -192,6 +192,8 @@ pub struct Overlay {
     pub edges_pickable: bool,
     /// The edges draw one device pixel wide, the low power tiers' lines.
     pub thin_edges: bool,
+    /// Drawn at one sample per pixel, Potato's frame without MSAA.
+    pub aliased: bool,
     pub grid: Option<super::ground::Grid>,
     /// The open sketch's grid, added onto what is under it and tested against the model's depth.
     pub sketch_grid: Vec<DatumVertex>,
@@ -300,7 +302,9 @@ pub type Selected = (usize, Option<Vec<u32>>);
 
 struct Targets {
     size: Size<DevicePixels>,
-    msaa: wgpu::TextureView,
+    samples: u32,
+    /// None at one sample, which draws straight into `resolve`.
+    msaa: Option<wgpu::TextureView>,
     depth: wgpu::TextureView,
     resolve: wgpu::TextureView,
     blur: Chain,
@@ -343,103 +347,44 @@ struct Drawn {
     traced: bool,
 }
 
-/// Draws the scene into a texture on GPUI's device, which GPUI then composites like any element.
-pub struct Renderer {
-    device: Arc<wgpu::Device>,
-    queue: Arc<wgpu::Queue>,
-    format: wgpu::TextureFormat,
-    pipeline: wgpu::RenderPipeline,
+/// The main pass's pipelines for one sample count.
+struct Pipelines {
+    body: wgpu::RenderPipeline,
     /// The bodies blended over what is behind them with no depth written, for x-ray and wireframe.
-    see_through_pipeline: wgpu::RenderPipeline,
-    glow_pipeline: wgpu::RenderPipeline,
+    see_through: wgpu::RenderPipeline,
+    glow: wgpu::RenderPipeline,
     /// Bodies filling depth, pushed back, and tinting their highlighted faces, for the overlays over the trace.
-    mark_pipeline: wgpu::RenderPipeline,
-    line_pipeline: wgpu::RenderPipeline,
-    grid_pipeline: wgpu::RenderPipeline,
-    count_pipeline: wgpu::RenderPipeline,
-    cap_pipeline: wgpu::RenderPipeline,
+    mark: wgpu::RenderPipeline,
+    line: wgpu::RenderPipeline,
+    grid: wgpu::RenderPipeline,
+    count: wgpu::RenderPipeline,
+    cap: wgpu::RenderPipeline,
     /// Datums tested against the model's depth, and over it.
-    datum_pipelines: [wgpu::RenderPipeline; 2],
-    sketch_pipeline: wgpu::RenderPipeline,
+    datums: [wgpu::RenderPipeline; 2],
+    sketch: wgpu::RenderPipeline,
     /// Datum triangles added onto the colour under them, tested against the model's depth.
-    additive_pipeline: wgpu::RenderPipeline,
-    ref_images: super::refimages::gpu::RefGpu,
-    stress: super::stress_overlay::gpu::StressGpu,
-    uniforms: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
-    body_layout: wgpu::BindGroupLayout,
-    body_stride: u64,
-    body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
-    bodies: Vec<GpuBody>,
-    scene_revision: u64,
-    /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
-    spare: Vec<GpuBody>,
-    /// The scene holds bodies the budget left for a later frame.
-    behind: bool,
-    /// Indices uploaded since the last selection write.
-    fresh: Vec<usize>,
-    masked: Option<(usize, u64)>,
-    selected_revision: u64,
-    /// Set by a rebuild, the new buffers need the selection written again.
-    selected_stale: bool,
-    selection: super::motion::selection::Blend,
-    targets: Option<Targets>,
-    texture_generation: u64,
-    drawn: Option<Drawn>,
-    context_generation: u64,
-    texture_index: u32,
-    background: [u8; 3],
-    blur: Blur,
-    frost: Vec<Panel>,
-    scale: f32,
-    traced: bool,
-    over_trace: Option<super::over_trace::OverTrace>,
-    layout: wgpu::BindGroupLayout,
-    studio: Option<super::shadow::StudioGpu>,
-    env_pending: bool,
-    bloom: Option<super::bloom::BloomGpu>,
+    additive: wgpu::RenderPipeline,
+    ref_images: wgpu::RenderPipeline,
+    stress: super::stress_overlay::gpu::StressPipes,
 }
 
-impl Renderer {
-    pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
-        let device = context.device.clone();
-        let format = context.color_texture_format();
+impl Pipelines {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        body_layout: &wgpu::BindGroupLayout,
+        ref_images: &super::refimages::gpu::RefGpu,
+        stress: &super::stress_overlay::gpu::StressGpu,
+        format: wgpu::TextureFormat,
+        samples: u32,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
-        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("viewport uniforms"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let uniform_entry = |dynamic: bool| wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: dynamic,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("viewport"),
-            entries: &[uniform_entry(false)],
-        });
-        let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("viewport body"),
-            entries: &[uniform_entry(true)],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("viewport"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
-        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport"),
-            bind_group_layouts: &[Some(&layout), Some(&body_layout)],
+            bind_group_layouts: &[Some(layout), Some(body_layout)],
             immediate_size: 0,
         });
         let buffers = [
@@ -471,7 +416,7 @@ impl Renderer {
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(depth),
-                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(fs),
@@ -568,7 +513,7 @@ impl Renderer {
         );
         let datum_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport datums"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(layout)],
             immediate_size: 0,
         });
         let datum_pipeline = |compare, blend, bias| {
@@ -587,7 +532,7 @@ impl Renderer {
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(wgpu::DepthStencilState { bias, ..depth(false, compare, Default::default()) }),
-                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_datum"),
@@ -621,12 +566,12 @@ impl Renderer {
             Default::default(),
         );
         let line_pipeline = super::wire::pipeline(
-            &device,
+            device,
             &pipeline_layout,
             &shader,
             format,
             depth(false, wgpu::CompareFunction::LessEqual, Default::default()),
-            SAMPLES,
+            samples,
         );
         let grid_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport grid"),
@@ -639,7 +584,7 @@ impl Renderer {
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(depth(false, wgpu::CompareFunction::LessEqual, Default::default())),
-            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+            multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_grid"),
@@ -653,25 +598,116 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        let ref_images = super::refimages::gpu::RefGpu::new(&device, &layout, format, DEPTH, SAMPLES);
-        let stress = super::stress_overlay::gpu::StressGpu::new(&device, &layout, format, DEPTH, SAMPLES);
+        Self {
+            body: pipeline,
+            see_through: see_through_pipeline,
+            glow: glow_pipeline,
+            mark: mark_pipeline,
+            line: line_pipeline,
+            grid: grid_pipeline,
+            count: count_pipeline,
+            cap: cap_pipeline,
+            datums: datum_pipelines,
+            sketch: sketch_pipeline,
+            additive: additive_pipeline,
+            ref_images: ref_images.pipeline(device, layout, format, DEPTH, samples),
+            stress: stress.pipes(device, layout, format, DEPTH, samples),
+        }
+    }
+}
+
+/// Draws the scene into a texture on GPUI's device, which GPUI then composites like any element.
+pub struct Renderer {
+    device: Arc<wgpu::Device>,
+    queue: Arc<wgpu::Queue>,
+    format: wgpu::TextureFormat,
+    /// The pipelines at `SAMPLES`, and at one sample once a frame drew without MSAA.
+    full: Pipelines,
+    single: Option<Pipelines>,
+    /// The sample count of the frame being drawn.
+    samples: u32,
+    ref_images: super::refimages::gpu::RefGpu,
+    stress: super::stress_overlay::gpu::StressGpu,
+    uniforms: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    body_layout: wgpu::BindGroupLayout,
+    body_stride: u64,
+    body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
+    bodies: Vec<GpuBody>,
+    scene_revision: u64,
+    /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
+    spare: Vec<GpuBody>,
+    /// The scene holds bodies the budget left for a later frame.
+    behind: bool,
+    /// Indices uploaded since the last selection write.
+    fresh: Vec<usize>,
+    masked: Option<(usize, u64)>,
+    selected_revision: u64,
+    /// Set by a rebuild, the new buffers need the selection written again.
+    selected_stale: bool,
+    selection: super::motion::selection::Blend,
+    targets: Option<Targets>,
+    texture_generation: u64,
+    drawn: Option<Drawn>,
+    context_generation: u64,
+    texture_index: u32,
+    background: [u8; 3],
+    blur: Blur,
+    frost: Vec<Panel>,
+    scale: f32,
+    traced: bool,
+    over_trace: Option<super::over_trace::OverTrace>,
+    layout: wgpu::BindGroupLayout,
+    studio: Option<super::shadow::StudioGpu>,
+    env_pending: bool,
+    bloom: Option<super::bloom::BloomGpu>,
+}
+
+impl Renderer {
+    pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
+        let device = context.device.clone();
+        let format = context.color_texture_format();
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewport uniforms"),
+            size: std::mem::size_of::<Uniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let uniform_entry = |dynamic: bool| wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: dynamic,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport"),
+            entries: &[uniform_entry(false)],
+        });
+        let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport body"),
+            entries: &[uniform_entry(true)],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("viewport"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() }],
+        });
+        let ref_images = super::refimages::gpu::RefGpu::new(&device);
+        let stress = super::stress_overlay::gpu::StressGpu::new(&device);
+        let full = Pipelines::new(&device, &layout, &body_layout, &ref_images, &stress, format, SAMPLES);
         let align = device.limits().min_uniform_buffer_offset_alignment as u64;
         let body_stride = (std::mem::size_of::<BodyUniforms>() as u64).div_ceil(align) * align;
         Self {
             device,
             queue: context.queue.clone(),
             format,
-            pipeline,
-            see_through_pipeline,
-            glow_pipeline,
-            mark_pipeline,
-            line_pipeline,
-            grid_pipeline,
-            count_pipeline,
-            cap_pipeline,
-            datum_pipelines,
-            sketch_pipeline,
-            additive_pipeline,
+            full,
+            single: None,
+            samples: SAMPLES,
             ref_images,
             stress,
             uniforms,
@@ -880,12 +916,12 @@ impl Renderer {
     }
 
     fn ensure_targets(&mut self, size: Size<DevicePixels>) {
-        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+        if self.targets.as_ref().is_some_and(|t| t.size == size && t.samples == self.samples) {
             return;
         }
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let resolve = self.texture("viewport resolve", size, usage).create_view(&Default::default());
-        let targets = self.targets_around(size, resolve);
+        let targets = self.targets_around(size, resolve, self.samples);
         self.texture_generation += 1;
         gpui_wgpu::register_external_texture(self.texture_index, targets.resolve.clone(), self.texture_generation);
         self.targets = Some(targets);
@@ -904,14 +940,14 @@ impl Renderer {
         })
     }
 
-    fn targets_around(&self, size: Size<DevicePixels>, resolve: wgpu::TextureView) -> Targets {
+    fn targets_around(&self, size: Size<DevicePixels>, resolve: wgpu::TextureView, samples: u32) -> Targets {
         let make = |label, format| {
             self.device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
                     size: extent(size),
                     mip_level_count: 1,
-                    sample_count: SAMPLES,
+                    sample_count: samples,
                     dimension: wgpu::TextureDimension::D2,
                     format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -922,7 +958,8 @@ impl Renderer {
         Targets {
             size,
             blur: self.blur.chain(&self.device, self.format, size, &resolve),
-            msaa: make("viewport msaa", self.format),
+            samples,
+            msaa: (samples > 1).then(|| make("viewport msaa", self.format)),
             depth: make("viewport depth", DEPTH),
             resolve,
         }
@@ -935,7 +972,7 @@ impl Renderer {
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC;
         let texture = self.texture("picture", size, usage);
-        let own = self.targets_around(size, texture.create_view(&Default::default()));
+        let own = self.targets_around(size, texture.create_view(&Default::default()), SAMPLES);
         let kept = self.targets.replace(own);
         let frost = std::mem::take(&mut self.frost);
         let scale = std::mem::replace(&mut self.scale, 1.0);
@@ -1051,6 +1088,7 @@ impl Renderer {
         selected: &[Selected],
         size: Size<DevicePixels>,
     ) -> u32 {
+        self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
         self.sync(scene);
         self.set_selected(scene, selected, overlay.selection_revision);
@@ -1281,15 +1319,24 @@ impl Renderer {
         };
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();
+        let scene_target = bloom_scene.as_ref().unwrap_or(&targets.resolve);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.msaa,
-                    depth_slice: None,
-                    resolve_target: Some(bloom_scene.as_ref().unwrap_or(&targets.resolve)),
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Discard },
+                color_attachments: &[Some(match &targets.msaa {
+                    Some(msaa) => wgpu::RenderPassColorAttachment {
+                        view: msaa,
+                        depth_slice: None,
+                        resolve_target: Some(scene_target),
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Discard },
+                    },
+                    None => wgpu::RenderPassColorAttachment {
+                        view: scene_target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+                    },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &targets.depth,
@@ -1330,16 +1377,45 @@ impl Renderer {
 
     /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
     /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
+    /// The overlays over a trace share the trace layer's MSAA, so a traced frame keeps it.
+    fn set_samples(&mut self, aliased: bool) {
+        self.samples = if aliased { 1 } else { SAMPLES };
+        if aliased && self.single.is_none() {
+            self.single = Some(Pipelines::new(
+                &self.device,
+                &self.layout,
+                &self.body_layout,
+                &self.ref_images,
+                &self.stress,
+                self.format,
+                1,
+            ));
+        }
+    }
+
+    fn pipes(&self) -> &Pipelines {
+        match &self.single {
+            Some(single) if self.samples == 1 => single,
+            _ => &self.full,
+        }
+    }
+
+    /// The studio pipelines are built at `SAMPLES` alone: Potato, the one tier without MSAA, has no studio.
+    fn studio(&self) -> Option<&super::shadow::StudioGpu> {
+        self.studio.as_ref().filter(|_| self.samples == SAMPLES)
+    }
+
     fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool) {
+        let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
         let grid_first = f.grid_first && !over_trace;
         let planes_first = f.planes_first && !over_trace;
         if overlay.grid.is_some() && grid_first {
-            pass.set_pipeline(&self.grid_pipeline);
+            pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
         }
-        let datum_pipeline = &self.datum_pipelines[usize::from(overlay.datums_on_top)];
+        let datum_pipeline = &p.datums[usize::from(overlay.datums_on_top)];
         if let Some(buffer) = f.datums.as_ref().filter(|_| planes_first && f.planes > 0) {
             pass.set_pipeline(datum_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
@@ -1347,11 +1423,11 @@ impl Renderer {
             pass.draw(0..f.planes, 0..1);
         }
         if let Some((_, group, _)) = &self.body_uniforms {
-            let studio = self.studio.as_ref().filter(|_| overlay.look.studio.is_some() && !over_trace);
+            let studio = self.studio().filter(|_| overlay.look.studio.is_some() && !over_trace);
             let shaded = match studio {
                 Some(s) => s.bodies(pass),
-                None if overlay.look.blended() => &self.see_through_pipeline,
-                None => &self.pipeline,
+                None if overlay.look.blended() => &p.see_through,
+                None => &p.body,
             };
             let stretched = overlay.stretch.map(|(b, _)| b);
             pass.set_bind_group(0, &self.bind_group, &[]);
@@ -1372,7 +1448,7 @@ impl Renderer {
                     (Some(s), Draw::GlassLight) => s.glass_light(),
                     _ => shaded,
                 };
-                pass.set_pipeline(if over_trace && stretched != Some(i) { &self.mark_pipeline } else { pipeline });
+                pass.set_pipeline(if over_trace && stretched != Some(i) { &p.mark } else { pipeline });
                 pass.set_vertex_buffer(0, body.vertices.slice(..));
                 pass.set_vertex_buffer(1, body.mask.slice(..));
                 pass.set_vertex_buffer(2, body.selected.slice(..));
@@ -1383,7 +1459,7 @@ impl Renderer {
                 }
             }
             if f.glowing.contains(&true) {
-                pass.set_pipeline(&self.glow_pipeline);
+                pass.set_pipeline(&p.glow);
                 for &i in f.order.iter().filter(|&&i| f.glowing[i] && !(studio.is_some() && overlay.unseen(i))) {
                     let body = &self.bodies[i];
                     pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
@@ -1397,14 +1473,14 @@ impl Renderer {
             if f.capped.contains(&true) && !over_trace {
                 pass.set_stencil_reference(1);
                 for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| f.capped[*i] && b.index_count > 0) {
-                    pass.set_pipeline(&self.count_pipeline);
+                    pass.set_pipeline(&p.count);
                     pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                     pass.set_vertex_buffer(0, body.vertices.slice(..));
                     pass.set_vertex_buffer(1, body.mask.slice(..));
                     pass.set_vertex_buffer(2, body.selected.slice(..));
                     pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..body.index_count, 0, 0..1);
-                    pass.set_pipeline(&self.cap_pipeline);
+                    pass.set_pipeline(&p.cap);
                     pass.draw(0..6, 0..1);
                 }
             }
@@ -1415,27 +1491,27 @@ impl Renderer {
             }
         }
         if f.stress && !over_trace {
-            self.stress.draw(pass, &self.bind_group);
+            self.stress.draw(pass, &p.stress, &self.bind_group);
         }
         if overlay.grid.is_some() && !grid_first {
-            pass.set_pipeline(&self.grid_pipeline);
+            pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
         }
         // After the grid, as quads.ts renderOrder -1 over the grid's -2, so an image on XY covers the grid.
-        if let Some(p) = &f.pictures {
-            self.ref_images.draw(pass, &self.bind_group, p);
+        if let Some(pictures) = &f.pictures {
+            self.ref_images.draw(pass, &p.ref_images, &self.bind_group, pictures);
         }
         if let Some(buffer) = f.sketch_grid.as_ref().filter(|_| !over_trace) {
-            pass.set_pipeline(&self.additive_pipeline);
+            pass.set_pipeline(&p.additive);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..overlay.sketch_grid.len() as u32, 0..1);
         }
         if overlay.look.wire() || overlay.edges {
-            pass.set_pipeline(&self.line_pipeline);
+            pass.set_pipeline(&p.line);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            let hide_unseen = self.studio.is_some() && overlay.look.studio.is_some() && !over_trace;
+            let hide_unseen = self.studio().is_some() && overlay.look.studio.is_some() && !over_trace;
             let Some((_, group, _)) = &self.body_uniforms else { return };
             for (i, body) in
                 self.bodies.iter().enumerate().filter(|(i, b)| b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)))
@@ -1446,8 +1522,8 @@ impl Renderer {
             }
         }
         if let Some(buffer) = &f.sketches {
-            let on_top = &self.datum_pipelines[1];
-            pass.set_pipeline(if overlay.sketches_on_top { on_top } else { &self.sketch_pipeline });
+            let on_top = &p.datums[1];
+            pass.set_pipeline(if overlay.sketches_on_top { on_top } else { &p.sketch });
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..overlay.sketches.len() as u32, 0..1);
@@ -1461,7 +1537,7 @@ impl Renderer {
         }
         for (i, buffer) in f.triad.iter().enumerate() {
             let Some(buffer) = buffer else { continue };
-            pass.set_pipeline(&self.datum_pipelines[1 - i]);
+            pass.set_pipeline(&p.datums[1 - i]);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..overlay.triad[i].len() as u32, 0..1);

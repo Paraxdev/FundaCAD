@@ -30,6 +30,8 @@ pub struct Power {
     /// The viewport blur behind the glass panels, ui/glassBlur.ts.
     pub frost: bool,
     pub camera_flights: bool,
+    /// potato.ts draws through a target without MSAA.
+    pub msaa: bool,
 }
 
 pub fn of(mode: RenderMode) -> Power {
@@ -45,6 +47,7 @@ pub fn of(mode: RenderMode) -> Power {
             thin_edges_moving: false,
             frost: true,
             camera_flights: true,
+            msaa: true,
         },
         RenderMode::Performance => Power {
             ratio_cap: LOW_RATIO,
@@ -65,6 +68,7 @@ pub fn of(mode: RenderMode) -> Power {
             thin_edges_moving: true,
             frost: false,
             camera_flights: false,
+            msaa: false,
         },
     }
 }

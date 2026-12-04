@@ -890,6 +890,7 @@ impl Viewport {
             edges: self.display.shows(OverlayKind::Edges),
             edges_pickable: self.arm().is_some_and(|a| a.kind == crate::selection::PickKind::Edge),
             thin_edges: false,
+            aliased: false,
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
             triad,
@@ -917,6 +918,7 @@ impl Viewport {
         overlay.look = power.look(overlay.look, moving);
         // A tool asking for edges keeps them wide enough to aim at.
         overlay.thin_edges = power.thin_edges(moving) && !overlay.edges_pickable;
+        overlay.aliased = !power.msaa;
         power
     }
 
