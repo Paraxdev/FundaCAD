@@ -601,6 +601,11 @@ pub struct Followed {
 }
 
 impl Followed {
+    /// Whether any face key found no face in the build.
+    pub fn any_lost(&self) -> bool {
+        self.track.refs.values().any(|(_, _, faces)| faces.is_empty())
+    }
+
     /// Each found face and its material, by body id.
     pub fn worn(&self) -> HashMap<&str, Vec<(u32, &str)>> {
         let mut out: HashMap<&str, Vec<(u32, &str)>> = HashMap::new();

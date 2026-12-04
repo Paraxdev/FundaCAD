@@ -143,8 +143,9 @@ impl super::Viewport {
         if rest(doc) != rest(saved) {
             return false;
         }
-        let on = |d: &Doc| followed(d, &self.built, None).map(|f| f.worn_owned());
-        on(doc) == on(saved)
+        // A lost face cannot be compared on screen, so any edit that involves one counts as a real change.
+        let on = |d: &Doc| followed(d, &self.built, None).filter(|f| !f.any_lost()).map(|f| f.worn_owned());
+        matches!((on(doc), on(saved)), (Some(a), Some(b)) if a == b)
     }
 
     pub(super) fn worn_faces(&self) -> Worn {
