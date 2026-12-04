@@ -86,8 +86,11 @@ const FILTERS: [(Filter, &str, Option<&str>); 3] = [
 
 /// The view commands the column and its keys share.
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    let edits: [(&'static str, &'static str, fn(&mut Display)); 5] = [
+    let edits: [(&'static str, &'static str, fn(&mut Display)); 8] = [
         ("toggle-xray", "X-Ray", |d| d.xray = !d.xray),
+        ("viewmode-matcap", "Matcap view", |d| d.view_mode = ViewMode::Matcap),
+        ("viewmode-realtime", "Realtime view", |d| d.view_mode = ViewMode::Realtime),
+        ("viewmode-pathtraced", "Path traced view", |d| d.view_mode = ViewMode::Pathtraced),
         ("toggle-wireframe", "Wireframe", |d| d.wireframe = !d.wireframe),
         ("clean-view", "Clean view", |d| d.overlays.on = !d.overlays.on),
         ("viewmode-cycle", "Next view mode", |d| d.view_mode = d.view_mode.cycle(false)),
