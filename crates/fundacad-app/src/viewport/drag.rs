@@ -81,8 +81,17 @@ pub fn cap(
     let mut mask = stretch_mask(body, owner, axis, plane, tolerance * 0.1);
     if let Some(origin) = mirror {
         let back = plane - 2.0 * origin.dot(axis);
-        if let Some(bp) = cap_plane(body, owner, -axis, back).filter(|p| (p - back).abs() <= tolerance) {
-            for (m, b) in mask.iter_mut().zip(stretch_mask(body, owner, -axis, bp, tolerance * 0.1)) {
+        // The back cap may be trimmed by another feature than the front one, so it is found by where it sits.
+        let on_back =
+            |v: &&Vertex| v.normal().dot(-axis) > PARALLEL && (v.position().dot(-axis) - back).abs() <= tolerance;
+        let back_owner = match cap_plane(body, owner, -axis, back).filter(|p| (p - back).abs() <= tolerance) {
+            Some(bp) => Some((owner, bp)),
+            None => {
+                body.vertices.iter().find(on_back).and_then(|v| Some((body.owner(v.face)?, v.position().dot(-axis))))
+            }
+        };
+        if let Some((bo, bp)) = back_owner {
+            for (m, b) in mask.iter_mut().zip(stretch_mask(body, bo, -axis, bp, tolerance * 0.1)) {
                 *m -= b;
             }
         }
@@ -147,5 +156,16 @@ mod tests {
         }
         let (_, one) = cap(&body, "ex1", Vec3::Z, 5.0, None, 1e-3).unwrap();
         assert!(one.iter().all(|m| *m >= 0.0));
+    }
+
+    #[test]
+    fn a_mirror_cap_another_feature_trimmed_still_rides() {
+        let mut src = block(Vec3::new(0.0, 0.0, -5.0), Vec3::new(10.0, 10.0, 5.0), "ex1");
+        src.face_owners[4] = Some("fillet".into());
+        let body = SceneBody::new(Arc::new(src));
+        let (_, mask) = cap(&body, "ex1", Vec3::Z, 5.0, Some(Vec3::ZERO), 1e-3).unwrap();
+        for (v, m) in body.vertices.iter().zip(&mask) {
+            assert_eq!(*m, v.position().z / 5.0, "{v:?}");
+        }
     }
 }

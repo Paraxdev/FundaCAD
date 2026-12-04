@@ -212,9 +212,19 @@ struct Push {
     key: String,
     /// The press-pull of the same face, which the chip can flip the drag to.
     alt: Option<Grip>,
+    /// The feature the grip edits and the one that owns its faces in the mesh, a later fillet for a trimmed cap.
+    faces: (String, String),
 }
 
 impl Push {
+    /// Whose faces in the mesh ride with the grip, which may since have flipped to its press-pull.
+    fn mesh_owner(&self) -> &str {
+        match self.grip.feature == self.faces.0 {
+            true => &self.faces.1,
+            false => &self.grip.feature,
+        }
+    }
+
     fn target_plane(&self) -> f32 {
         self.plane_at(self.value)
     }
@@ -900,7 +910,7 @@ impl Viewport {
                 let plane = drag::face_plane(body, hit.face, p.axis)?;
                 return Some((bi, plane, drag::face_mask(body, hit.face, p.axis, plane, tol * 0.1)));
             }
-            let (plane, mask) = drag::cap(body, &p.grip.feature, p.axis, expected, p.grip.mirror, tol)?;
+            let (plane, mask) = drag::cap(body, p.mesh_owner(), p.axis, expected, p.grip.mirror, tol)?;
             Some((bi, plane, mask))
         });
         p.lost = found.is_none();
@@ -1174,7 +1184,8 @@ impl Viewport {
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
         let flat = drag::flat(body, hit.face, hit.normal);
-        plastic::pick(&s.doc, body.owner(hit.face), &body.source.id, hit.normal, hit.point, flat)
+        let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
+        plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, flat)
     }
 
     fn press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) {
@@ -1205,10 +1216,11 @@ impl Viewport {
         let body = &self.scene.bodies[hit.body];
         let axis = hit.normal;
         let tol = self.radius * 1e-4;
+        let owner = body.owner(hit.face).filter(|_| !grip.adds()).unwrap_or(&grip.feature).to_string();
         let found = match grip.adds() {
             true => drag::face_plane(body, hit.face, axis)
                 .map(|plane| (plane, drag::face_mask(body, hit.face, axis, plane, tol * 0.1))),
-            false => drag::cap(body, &grip.feature, axis, hit.point.dot(axis), grip.mirror, tol),
+            false => drag::cap(body, &owner, axis, hit.point.dot(axis), grip.mirror, tol),
         };
         let Some((plane, mask)) = found else { return false };
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
@@ -1218,6 +1230,7 @@ impl Viewport {
         let alt = (!grip.adds() && grip.press_pull.is_none() && drag::flat(body, hit.face, axis))
             .then(|| plastic::press_pull(&before, &body.source.id, axis, hit.point).ok())
             .flatten();
+        let grip_feature = grip.feature.clone();
         self.push = Some(Push {
             value: grip.start,
             body: body.source.id.clone(),
@@ -1235,6 +1248,7 @@ impl Viewport {
             before,
             key,
             alt,
+            faces: (grip_feature, owner),
         });
         self.mask_revision += 1;
         true

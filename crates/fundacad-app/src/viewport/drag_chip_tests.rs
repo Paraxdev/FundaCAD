@@ -17,7 +17,9 @@ fn doc() -> Doc {
 
 fn chip(value: f64) -> DragChip {
     let before = doc();
-    let first = plastic::grip(&before, "ex1", "body1", Vec3::Z, Vec3::new(1.0, 1.0, 10.0)).unwrap();
+    let first =
+        plastic::grip(&before, "ex1", plastic::Faces { id: "body1", owners: &[] }, Vec3::Z, Vec3::new(1.0, 1.0, 10.0))
+            .unwrap();
     let alt = plastic::press_pull(&before, "body1", Vec3::Z, Vec3::new(1.0, 1.0, 10.0)).ok();
     DragChip { key: "k".into(), before, first, alt, value, flipped: false, at: Vec3::ZERO }
 }

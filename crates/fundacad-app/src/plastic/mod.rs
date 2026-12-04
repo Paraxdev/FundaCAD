@@ -158,9 +158,31 @@ impl Grip {
     }
 }
 
+/// A body by id, with the feature that owns each of its faces.
+#[derive(Clone, Copy, Debug)]
+pub struct Faces<'a> {
+    pub id: &'a str,
+    pub owners: &'a [Option<String>],
+}
+
+impl Faces<'_> {
+    /// Whether feature `f` built into this body: the body or targets it names, else a face of the body it owns.
+    fn made_by(&self, f: &Value) -> bool {
+        let named = match (f.get("body"), f.get("targets")) {
+            (Some(Value::String(b)), _) => Some(vec![b.as_str()]),
+            (_, Some(Value::Array(t))) if !t.is_empty() => Some(t.iter().filter_map(Value::as_str).collect()),
+            _ => None,
+        };
+        match named {
+            Some(bodies) => bodies.contains(&self.id),
+            None => self.owners.iter().flatten().any(|o| Some(o.as_str()) == id(f)),
+        }
+    }
+}
+
 /// The grip for a face of `body` picked at `at`: the value of `owner` where that pushes, otherwise a new press-pull
 /// when the face is `flat`.
-pub fn pick(doc: &Doc, owner: Option<&str>, body: &str, normal: Vec3, at: Vec3, flat: bool) -> Result<Grip, String> {
+pub fn pick(doc: &Doc, owner: Option<&str>, body: Faces, normal: Vec3, at: Vec3, flat: bool) -> Result<Grip, String> {
     let refused = match owner {
         Some(owner) => match grip(doc, owner, body, normal, at) {
             Ok(g) => return Ok(g),
@@ -171,7 +193,7 @@ pub fn pick(doc: &Doc, owner: Option<&str>, body: &str, normal: Vec3, at: Vec3, 
     if !flat {
         return Err(format!("{refused}, and a curved face does not press pull yet"));
     }
-    press_pull(doc, body, normal, at)
+    press_pull(doc, body.id, normal, at)
 }
 
 /// A press-pull of the flat face of `body` facing `normal` through `at`, added at the rollback marker.
@@ -209,11 +231,135 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
     })
 }
 
-/// The grip for a face of `owner` in `body` with outward `normal`, picked at `at`.
-pub fn grip(doc: &Doc, owner: &str, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
+/// The grip for a face of `owner` in `body` with outward `normal`, picked at `at`. A face `owner` only trimmed, as a
+/// fillet trims the caps it rounds, grips the earlier feature of the body whose face lies where the picked one does.
+pub fn grip(doc: &Doc, owner: &str, body: Faces, normal: Vec3, at: Vec3) -> Result<Grip, String> {
     let features = doc.get("features").and_then(Value::as_array).ok_or("the document has no features")?;
     let index = features.iter().position(|f| id(f) == Some(owner)).ok_or_else(|| format!("no feature {owner}"))?;
+    let refused = match made(doc, features, index, body.id, normal, at) {
+        Ok(g) => return Ok(g),
+        Err(why) => why,
+    };
+    if !trims(features, index, normal) {
+        return Err(refused);
+    }
+    earlier(doc, features, index, body, normal, at).ok_or(refused)
+}
+
+fn kind(f: &Value) -> &str {
+    f.get("type").and_then(Value::as_str).unwrap_or("?")
+}
+
+/// Whether feature `index` may own the face only by trimming an earlier one: not a face a pushable feature made itself,
+/// so an extrude's own wall, square to its sketch, or a primitive's face never hands over to another feature.
+fn trims(features: &[Value], index: usize, normal: Vec3) -> bool {
     let f = &features[index];
+    match kind(f) {
+        "box" | "cylinder" | "press-pull" => false,
+        "extrude" => {
+            let sketch = f.get("sketch").and_then(Value::as_str);
+            let plane = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_plane);
+            plane.is_some_and(|(_, axis)| normal.dot(axis).abs() > 1.0 - ALIGNED)
+        }
+        _ => true,
+    }
+}
+
+/// The latest feature of `body` before `index` whose own face lies on the plane of the picked one. A feature that
+/// moves, copies or reshapes bodies in between ends the search, the faces before it sat elsewhere.
+fn earlier(doc: &Doc, features: &[Value], index: usize, body: Faces, normal: Vec3, at: Vec3) -> Option<Grip> {
+    const ENDS: [&str; 13] = [
+        "scale",
+        "mirror",
+        "patternRect",
+        "patternLinear",
+        "patternCircular",
+        "shell",
+        "split",
+        "separate",
+        "boolean",
+        "duplicate",
+        "joint",
+        "mechanism",
+        "offsetFace",
+    ];
+    let suppressed: Vec<&str> =
+        doc.get("suppressed").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let live = |f: &Value| !id(f).is_some_and(|i| suppressed.contains(&i));
+    let moves = |f: &Value| {
+        kind(f) == "move"
+            && f.get("bodies").and_then(Value::as_array).is_none_or(|b| b.iter().any(|b| b.as_str() == Some(body.id)))
+    };
+    let fits = |i: usize| {
+        let f = &features[i];
+        (live(f) && body.made_by(f))
+            .then(|| made(doc, features, i, body.id, normal, at).ok())
+            .flatten()
+            .filter(|g| lies_on(features, i, g, normal, at))
+    };
+    for i in (0..index).rev() {
+        let f = &features[i];
+        if !live(f) {
+            continue;
+        }
+        if moves(f) {
+            let placed = i.checked_sub(1).filter(|&p| matches!(kind(&features[p]), "box" | "cylinder"));
+            return placed.and_then(fits);
+        }
+        if ENDS.contains(&kind(f)) {
+            return None;
+        }
+        if !matches!(kind(f), "extrude" | "box" | "cylinder" | "press-pull") {
+            continue;
+        }
+        if let Some(g) = fits(i) {
+            return Some(g);
+        }
+    }
+    None
+}
+
+/// Whether the face of feature `index` that `g` pushes lies on the plane through `at` facing `normal`.
+fn lies_on(features: &[Value], index: usize, g: &Grip, normal: Vec3, at: Vec3) -> bool {
+    const TOL: f64 = 0.01;
+    let f = &features[index];
+    let close = |a: f64, b: f64| (a - b).abs() <= TOL;
+    match f.get("type").and_then(Value::as_str) {
+        Some("extrude") => {
+            let sketch = f.get("sketch").and_then(Value::as_str);
+            let plane = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_plane);
+            let symmetric = f.get("symmetric").and_then(Value::as_bool) == Some(true);
+            plane.is_some_and(|(origin, axis)| {
+                let offset = (at - origin).dot(axis) as f64;
+                let side = normal.dot(axis).signum() as f64;
+                match symmetric {
+                    true => close(offset, side * g.start.abs()),
+                    false => close(offset, g.start) && side * g.start > 0.0,
+                }
+            })
+        }
+        Some("box" | "cylinder") => {
+            let along = normal.dot(Vec3::X).abs().max(normal.dot(Vec3::Y).abs()).max(normal.dot(Vec3::Z).abs());
+            let k = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().position(|a| normal.dot(a).abs() == along).unwrap_or(2);
+            let centre = g.shift.as_ref().map_or(0.0, |s| s.start);
+            close(at[k] as f64 - centre, normal[k].signum() as f64 * g.start * 0.5)
+        }
+        Some("press-pull") => {
+            let point = f.get("face").and_then(|face| face.get("point")).and_then(Value::as_array);
+            let point = point.and_then(|a| {
+                let n = |i: usize| a.get(i).and_then(Value::as_f64).map(|x| x as f32);
+                Some(Vec3::new(n(0)?, n(1)?, n(2)?))
+            });
+            point.is_some_and(|p| close((at - p).dot(normal) as f64, g.start))
+        }
+        _ => false,
+    }
+}
+
+/// The grip for a face feature `index` made itself.
+fn made(doc: &Doc, features: &[Value], index: usize, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
+    let f = &features[index];
+    let owner = id(f).unwrap_or("?");
     match f.get("type").and_then(Value::as_str).unwrap_or("?") {
         "extrude" => extrude(doc, features, f, owner, body, normal, at),
         "box" => primitive(doc, &features[index..], owner, body, normal, at),
@@ -412,7 +558,7 @@ fn sketch_plane(sketch: &Value) -> Option<(Vec3, Vec3)> {
     match sketch.get("plane")? {
         Value::String(s) => match s.as_str() {
             "XY" => Some((Vec3::ZERO, Vec3::Z)),
-            "XZ" => Some((Vec3::ZERO, Vec3::Y)),
+            "XZ" => Some((Vec3::ZERO, -Vec3::Y)),
             "YZ" => Some((Vec3::ZERO, Vec3::X)),
             _ => None,
         },
