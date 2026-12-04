@@ -3,7 +3,9 @@
   "id": "organic",
   "label": "feature.nodeBody",
   "form": {
-    "glyph": "organic/nodeBody"
+    "glyph": "organic/nodeBody",
+    "reopens": true,
+    "waitsFor": "nodes"
   },
   "children": [
     {

@@ -157,7 +157,18 @@ pub fn phase(e: Pointer, pressed: bool, hover: bool) -> Option<&'static str> {
     }
 }
 
-/// What the plugin sees of one pointer event: where, the ray under it, what it hits and the running feature.
+/// The camera of a view event. `clip` is column major; a point's view pixel is ((x/w + 1) / 2 * width,
+/// (1 - y/w) / 2 * height) of `clip * [p, 1]`, the same pixels as `at`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ViewCamera {
+    pub clip: [f32; 16],
+    pub size: [f32; 2],
+    pub eye: Vec3,
+    pub target: Vec3,
+}
+
+/// What the plugin sees of one pointer event: where, the ray under it, what it hits, the camera and the running
+/// feature.
 #[allow(clippy::too_many_arguments)]
 pub fn value(
     phase: &str,
@@ -166,6 +177,7 @@ pub fn value(
     hit: Option<(Vec3, Vec3, String)>,
     shift: bool,
     alt: bool,
+    camera: &ViewCamera,
     feature: &str,
     values: &Map<String, Value>,
 ) -> String {
@@ -178,6 +190,7 @@ pub fn value(
         "hit": hit,
         "shift": shift,
         "alt": alt,
+        "camera": {"clip": camera.clip, "size": camera.size, "eye": v3(camera.eye), "target": v3(camera.target)},
         "feature": {"id": feature, "values": values},
     })
     .to_string()
@@ -207,6 +220,11 @@ pub fn add(run: &Rc<Running>, ty: &'static str, hover: bool) {
     });
 }
 
+/// Whether a running package holds the view for its tool of type `ty`.
+pub fn handles(ty: &str) -> bool {
+    views().iter().any(|p| p.ty == ty && p.run.upgrade().is_some_and(|r| !r.stopped()))
+}
+
 fn views() -> Vec<Rc<PackageView>> {
     VIEWS.with(|v| v.borrow().clone())
 }
@@ -232,6 +250,10 @@ impl ViewHook for Views {
 
     fn escape(&self, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
         views().iter().any(|p| p.escape(v, cx))
+    }
+
+    fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        views().iter().any(|p| p.open_step(id, v, cx))
     }
 }
 
@@ -288,7 +310,7 @@ impl ViewHook for PackageView {
         let hit = v.surface_hit(at);
         let origin = v.view_origin();
         let local = [(at.x - origin.x).as_f32(), (at.y - origin.y).as_f32()];
-        let value = value(phase, local, ray, hit, shift, alt, &id, &values);
+        let value = value(phase, local, ray, hit, shift, alt, &v.view_camera(), &id, &values);
         r.see_view(v);
         let e = UiEvent { surface: "view".into(), node: String::new(), action: phase.into(), value };
         let Some((result, mut out)) = r.view_event(&Event::Ui(e)) else { return false };
@@ -354,6 +376,27 @@ impl ViewHook for PackageView {
                 window.paint_path(path, hsla(d.tone));
             }
         }
+    }
+
+    fn open_step(&self, id: &str, v: &mut Viewport, cx: &mut Context<Viewport>) -> bool {
+        let Some(form) = super::forms::form(self.ty).filter(|f| f.reopens) else { return false };
+        if !self.run.upgrade().is_some_and(|r| !r.stopped()) {
+            return false;
+        }
+        let Some(doc) = v.doc() else { return false };
+        let saved = crate::tools::feature(doc, id).and_then(|f| f.get("type")?.as_str().map(str::to_owned));
+        if saved.as_deref() != Some(self.ty) {
+            return false;
+        }
+        let label = crate::i18n::tr!("step.label.editStep", step = crate::timeline::labels::name_of(doc, id));
+        if let Err(why) = v.begin_tool(form.tool.label.to_owned(), label, id.to_owned(), Vec::new(), |_| Ok(()), cx) {
+            v.say(why, cx);
+            return true;
+        }
+        v.clear_selection(cx);
+        v.set_arm(None, cx);
+        cx.notify();
+        true
     }
 
     fn layer(&self, v: &Viewport) -> Option<AnyElement> {

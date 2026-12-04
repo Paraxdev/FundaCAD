@@ -1,0 +1,24 @@
+[package]
+name = "organic-logic"
+description = "Node Bodies' logic.wasm: places, picks, links and moves nodes in the view while the tool runs"
+version = "1.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Its own workspace: built for wasm32-wasip2, never with the app.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wit-bindgen = "0.46"
+glam = "0.30"
+fundacad-core = { path = "../../../crates/fundacad-core" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

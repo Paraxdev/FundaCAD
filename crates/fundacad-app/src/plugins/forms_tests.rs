@@ -267,3 +267,37 @@ fn the_organic_form_repeats_the_native_rows_for_every_node() {
         assert_eq!(form.applies(field, f), native.applies(field, f), "{field}");
     }
 }
+
+#[test]
+fn a_form_reopens_its_steps_and_waits_while_its_list_is_empty() {
+    let k = organic_form();
+    let form = k.form.unwrap();
+    assert!(form.reopens);
+    let native = super::super::organic::waiting;
+    for f in [
+        json!({"type": "organic", "nodes": []}),
+        json!({"type": "organic"}),
+        json!({"type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": 5}]}),
+        json!({"type": "extrude", "nodes": []}),
+    ] {
+        let f = f.as_object().unwrap();
+        assert_eq!(form.waiting(f), native(f), "{f:?}");
+    }
+    let plain = r#"{"type": "column", "id": "n", "label": "n"}"#;
+    let (tree, meta) = super::parse(plain).unwrap();
+    let k = build("thing", tree, meta, Strings::default()).unwrap();
+    assert!(!k.form.unwrap().reopens);
+    assert!(!k.form.unwrap().waiting(json!({"type": "thing"}).as_object().unwrap()), "no waitsFor never waits");
+}
+
+#[test]
+fn a_form_refuses_a_wait_on_a_field_that_is_not_a_repeated_list() {
+    for bad in [r#"{"reopens": "yes"}"#, r#"{"waitsFor": 3}"#, r#"{"waitsFor": ""}"#] {
+        let json = format!(r#"{{"type": "column", "id": "n", "label": "n", "form": {bad}}}"#);
+        assert!(super::parse(&json).is_err(), "{bad}");
+    }
+    let json = r#"{"type": "column", "id": "n", "label": "n", "form": {"waitsFor": "d"},
+        "children": [{"type": "number", "id": "c2", "label": "x", "field": "d"}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    assert!(build("thing", tree, meta, Strings::default()).is_err(), "a number is not a list");
+}
