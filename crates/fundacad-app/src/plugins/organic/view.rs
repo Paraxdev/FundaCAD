@@ -913,7 +913,7 @@ impl Render for Panel {
         let issue = self.viewport.read(cx).feature_issues().iter().find(|i| i.feature_id == fid && !i.warning);
         let error = match form::nodes(&f).is_empty() {
             true => None,
-            false => issue.map(|i| form::issue_text(&i.message)).or_else(|| form::problem(&f).map(i18n::t)),
+            false => issue.map(|i| super::issue_text(&i.message)).or_else(|| form::problem(&f).map(i18n::t)),
         };
         let title = if self.nodes.editing.get() { "organic.panel.titleEdit" } else { "organic.panel.title" };
         let t = cx.theme().clone();

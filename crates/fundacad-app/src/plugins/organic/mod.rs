@@ -3,6 +3,9 @@
 //! blend, the operation and every node's values; the view takes the clicks and drags while it runs.
 
 #[cfg(test)]
+#[path = "guest_tests.rs"]
+mod guest_tests;
+#[cfg(test)]
 #[path = "organic_tests.rs"]
 mod tests;
 
@@ -132,6 +135,14 @@ pub fn rule(field: &str) -> Rule {
 /// FC1 cancels a body with no node on OK, here OK says what keeps it from being a solid and writes nothing.
 fn short(f: &Map<String, Value>) -> Option<&'static str> {
     form::problem(f)
+}
+
+/// The geometry's own words for a failed node body, in the reader's language when it is one this plugin knows.
+pub fn issue_text(message: &str) -> String {
+    match form::issue_key(message) {
+        Some(k) => crate::i18n::t(k),
+        None => tr!("organic.error.engine", message = message),
+    }
 }
 
 /// A node body with no node yet, which FundaCAD 1 keeps out of the document until the first one is placed.

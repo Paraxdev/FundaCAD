@@ -394,19 +394,15 @@ pub fn problem(f: &Map<String, Value>) -> Option<&'static str> {
     list.iter().any(flat).then_some("organic.error.radius")
 }
 
-/// The geometry's own words for a failed node body, in the reader's language when it is one this plugin knows.
-pub fn issue_text(message: &str) -> String {
+/// The key of the geometry's own words for a failed node body, when it is one this plugin knows.
+pub fn issue_key(message: &str) -> Option<&'static str> {
     let m = message.to_ascii_lowercase();
-    let key = if m.contains("add at least one node") {
+    if m.contains("add at least one node") {
         Some("organic.error.noNodes")
     } else if m.contains("must be greater than 0") {
         Some("organic.error.radius")
     } else {
         None
-    };
-    match key {
-        Some(k) => crate::i18n::t(k),
-        None => crate::i18n::tr!("organic.error.engine", message = message),
     }
 }
 
