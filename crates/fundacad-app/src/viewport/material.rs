@@ -443,15 +443,8 @@ pub fn assign(doc: &mut Doc, bodies: &[String], material: Option<&str>) {
 
 /// materials.ts normalizeMaterial's omit when default: a field set back to its default leaves the entry.
 pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Result<(), String> {
-    let lib = library_mut(doc);
-    let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
-    let m = m.ok_or("the material is gone")?;
+    let m = entry_mut(doc, material)?;
     let legacy = m.get("id").and_then(Value::as_str).is_some_and(|id| LEGACY_GLASS.contains(&id));
-    // Note: a legacy glass with no transmission key reads as glass, so the first edit pins the migration.
-    if legacy && !m.contains_key(Field::Transmission.key()) && unit(m, "opacity", 1.0) < 1.0 {
-        m.remove("opacity");
-        m.insert(Field::Transmission.key().into(), number(1.0));
-    }
     let (lo, hi) = field.range();
     let v = (f64::from(value.clamp(lo, hi)) * 100.0).round() / 100.0;
     if (v - f64::from(field.default())).abs() < 1e-6 && !(legacy && field == Field::Transmission) {
@@ -517,6 +510,78 @@ pub fn set_subsurface_channel(doc: &mut Doc, material: &str, channel: usize, val
     } else {
         m.insert("subsurfaceRadius".into(), Value::Array(r.map(number).to_vec()));
     }
+    settle_library(doc);
+    Ok(())
+}
+
+/// RenderMaterials.vue TINT_DEPTH: the depth a first tint brings, in mm.
+pub const TINT_DEPTH: f64 = 20.0;
+pub const TINT_DEPTH_RANGE: (f32, f32) = (1.0, 200.0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Colour {
+    Base,
+    /// The glass tint, `attenuationColor`.
+    Tint,
+}
+
+impl Colour {
+    pub fn key(self) -> &'static str {
+        match self {
+            Colour::Base => "color",
+            Colour::Tint => "attenuationColor",
+        }
+    }
+}
+
+/// Whether the entry holds a tint of its own, for FC1's `v-if="selected.attenuationColor"`.
+pub fn has_tint(m: &Value) -> bool {
+    m.get(Colour::Tint.key()).and_then(as_hex).is_some()
+}
+
+fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String, Value>, String> {
+    let lib = library_mut(doc);
+    let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
+    let m = m.ok_or("the material is gone")?;
+    let legacy = m.get("id").and_then(Value::as_str).is_some_and(|id| LEGACY_GLASS.contains(&id));
+    // Note: a legacy glass with no transmission key reads as glass, so the first edit pins the migration.
+    if legacy && !m.contains_key(Field::Transmission.key()) && unit(m, "opacity", 1.0) < 1.0 {
+        m.remove("opacity");
+        m.insert(Field::Transmission.key().into(), number(1.0));
+    }
+    Ok(m)
+}
+
+/// RenderMaterials.vue set('color' | 'attenuationColor'): a first tint brings [`TINT_DEPTH`] when the entry has no
+/// depth, None clears the tint and keeps its depth. The base colour cannot be cleared.
+pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>) -> Result<(), String> {
+    if which == Colour::Base && rgb.is_none() {
+        return Err("a material keeps its colour".into());
+    }
+    let m = entry_mut(doc, material)?;
+    match rgb {
+        Some(c) => {
+            m.insert(which.key().into(), json!(format!("#{:06x}", c & 0xff_ffff)));
+            if which == Colour::Base {
+                m.remove("colour");
+                m.remove("hex");
+            } else if ranged(m, "attenuationDistance", 0.0, (0.0, f32::MAX)) <= 0.0 {
+                m.insert("attenuationDistance".into(), number(TINT_DEPTH));
+            }
+        }
+        None => {
+            m.remove(which.key());
+        }
+    }
+    settle_library(doc);
+    Ok(())
+}
+
+/// The tint depth slider: whole mm in [`TINT_DEPTH_RANGE`].
+pub fn set_tint_depth(doc: &mut Doc, material: &str, mm: f32) -> Result<(), String> {
+    let (lo, hi) = TINT_DEPTH_RANGE;
+    let m = entry_mut(doc, material)?;
+    m.insert("attenuationDistance".into(), number(f64::from(mm.clamp(lo, hi)).round()));
     settle_library(doc);
     Ok(())
 }

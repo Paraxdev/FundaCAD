@@ -576,6 +576,11 @@ impl Viewport {
         Ok(edited)
     }
 
+    /// Ends the merge window, so the next edit under the same key is a step of its own.
+    pub fn close_step(&mut self) {
+        self.undo.close();
+    }
+
     /// Puts a line in the status until the next change, for what a panel refused or warned of.
     pub fn say(&mut self, line: String, cx: &mut Context<Self>) {
         self.said = Some(line);

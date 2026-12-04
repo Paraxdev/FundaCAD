@@ -14,16 +14,17 @@ use gpui::*;
 use serde_json::Value;
 
 use super::previews::{self, key::appearance_key, Scope, Shown};
-use super::{edit, head, hint, row, slider, slider_frac, slider_value, Shell, DISABLED};
+use super::{chip, edit, head, hint, row, slider, slider_frac, slider_value, Shell, DISABLED};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
 use crate::theme::{
     Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_4, S_6, S_7,
 };
+use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
-use crate::viewport::material::{self, Field, Finish};
+use crate::viewport::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
 use crate::viewport::material_drop::{self, MaterialCarried};
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
@@ -118,6 +119,45 @@ fn set_radius(viewport: &Entity<Viewport>, id: String, channel: usize, value: f3
             log::warn!("material: subsurfaceRadius not set: {e}");
         }
     });
+}
+
+/// A drag writes under one key so it folds into one undo step, closed when the pick is done so the next is its own.
+fn set_colour(viewport: &Entity<Viewport>, id: String, which: Colour, rgb: Option<u32>, done: bool, cx: &mut App) {
+    viewport.update(cx, |v, cx| {
+        let edited = v.edit_step(
+            Some(format!("material:{id}:{}", which.key())),
+            Some(t_("render.tab.material")),
+            move |d| material::set_colour(d, &id, which, rgb),
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: {} not set: {e}", which.key());
+        }
+        if done {
+            v.close_step();
+        }
+    });
+}
+
+fn set_depth(viewport: &Entity<Viewport>, id: String, mm: f32, cx: &mut App) {
+    viewport.update(cx, |v, cx| {
+        let edited = v.edit_step(
+            Some(format!("material:{id}:attenuationDistance")),
+            Some(t_("render.tab.material")),
+            move |d| material::set_tint_depth(d, &id, mm),
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: attenuationDistance not set: {e}");
+        }
+    });
+}
+
+/// The tint depth slider's write for a press at `frac`, None when it lands on the depth shown.
+pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
+    let (lo, hi) = TINT_DEPTH_RANGE;
+    let v = slider_value(lo, hi, 1.0, frac);
+    ((v - stored.clamp(lo, hi)).abs() > 1e-4).then_some(v)
 }
 
 const SCATTER_MIN: f32 = 0.01;
@@ -333,6 +373,12 @@ impl Shell {
             .into_any_element()
     }
 
+    fn picker(&self, id: &str, which: Colour, value: u32) -> ColourPicker {
+        let (vp, id) = (self.viewport.clone(), id.to_string());
+        ColourPicker::new(SharedString::from(format!("rd-mat-{}-{id}", which.key())), value)
+            .on_change(move |rgb, done, cx| set_colour(&vp, id.clone(), which, Some(rgb), done, cx))
+    }
+
     fn material_fields(&self, t: &Theme, m: &Value, f: &Finish, shown: Shown<Arc<RenderImage>>, bloom_on: bool) -> Div {
         let id = material::id_of(m).unwrap_or_default().to_string();
         let colour = div()
@@ -340,7 +386,36 @@ impl Shell {
             .items_center()
             .gap(px(S_2))
             .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
+            .child(self.picker(&id, Colour::Base, f.base_color))
             .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
+        let tinted = material::has_tint(m);
+        let tint = |d: Div| {
+            let shown = if tinted { f.absorption_color } else { 0xffffff };
+            let (vp, mid) = (self.viewport.clone(), id.clone());
+            let clear = chip(t, "rd-mat-tint-clear", t_("render.mat.clearColour"), false, true)
+                .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx));
+            let control = div()
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .child(self.picker(&id, Colour::Tint, shown))
+                .when(tinted, |d| d.child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{shown:06x}"))))
+                .when(tinted, |d| d.child(clear));
+            let d = d.child(row(t, t_("render.mat.tint"), control, None));
+            if !tinted {
+                return d;
+            }
+            let (vp, mid) = (self.viewport.clone(), id.clone());
+            let now = f.absorption_distance;
+            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
+                if let Some(mm) = depth_write(now, frac) {
+                    set_depth(&vp, mid.clone(), mm, cx);
+                }
+            });
+            let (lo, hi) = TINT_DEPTH_RANGE;
+            let label = t_with("render.mat.tintDepth", &[("mm", format!("{}", now.clamp(lo, hi).round()).into())]);
+            d.child(row(t, label, slider(t, "rd-mat-tint-depth", slider_frac(lo, hi, now), Some(set)), None))
+        };
         let field_row = |field: Field, label: &str, slider_id: &'static str| {
             let vp = self.viewport.clone();
             let id = id.clone();
@@ -387,6 +462,7 @@ impl Shell {
             .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
             .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
             .when(f.transmission_weight > 0.0, |d| d.child(field_row(Field::Ior, "render.mat.iorLabel", "rd-mat-ior")))
+            .when(f.transmission_weight > 0.0, tint)
             .child(field_row(Field::Subsurface, "render.mat.subsurface", "rd-mat-subsurface"))
             .when(shows_scatter(f), scatter)
             .child(field_row(Field::Emission, "render.mat.emission", "rd-mat-emission"))

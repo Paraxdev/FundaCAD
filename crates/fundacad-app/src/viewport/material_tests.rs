@@ -339,3 +339,100 @@ fn the_scatter_swatch_is_the_radius_over_its_largest_channel_in_whole_bytes() {
     assert_eq!(scatter_swatch([0.75, 3.0, 1.5]), 0x40ff80);
     assert_eq!(scatter_swatch([2.0, 2.0, 2.0]), 0xffffff);
 }
+
+fn lib_doc(entries: Value) -> Doc {
+    json!({"version": 10, "parameters": {}, "features": [], "materials": entries}).as_object().unwrap().clone()
+}
+
+#[test]
+fn a_picked_colour_is_written_as_fc1_hex_and_drops_the_aliases() {
+    let mut d = lib_doc(json!([
+        {"id": "m-mine", "name": "Mine", "colour": "#ff0000", "hex": "#00ff00", "roughness": 0.3},
+        {"id": "m-other", "name": "Other", "color": "#123456"}
+    ]));
+    set_colour(&mut d, "m-mine", Colour::Base, Some(0x3a7bd5)).unwrap();
+    assert_eq!(starter_in(&d, "m-mine"), json!({"id": "m-mine", "name": "Mine", "color": "#3a7bd5", "roughness": 0.3}));
+    assert_eq!(finish_of(&starter_in(&d, "m-mine")).unwrap().base_color, 0x3a7bd5);
+    assert_eq!(starter_in(&d, "m-other"), json!({"id": "m-other", "name": "Other", "color": "#123456"}));
+    set_colour(&mut d, "m-mine", Colour::Base, Some(0x00010a)).unwrap();
+    assert_eq!(starter_in(&d, "m-mine")["color"], json!("#00010a"));
+    assert!(set_colour(&mut d, "m-mine", Colour::Base, None).is_err());
+    assert_eq!(starter_in(&d, "m-mine")["color"], json!("#00010a"));
+    assert!(set_colour(&mut d, "m-gone", Colour::Base, Some(0x3a7bd5)).is_err());
+}
+
+#[test]
+fn a_starter_colour_edit_keeps_the_library_in_the_document() {
+    let mut d = doc();
+    set_colour(&mut d, "m-carpaint", Colour::Base, Some(0x2b5c8a)).unwrap();
+    assert_eq!(starter_in(&d, "m-carpaint")["color"], json!("#2b5c8a"));
+    assert!(d.contains_key("materials"));
+    set_colour(&mut d, "m-carpaint", Colour::Base, Some(0xa51321)).unwrap();
+    assert!(!d.contains_key("materials"), "back to the starter set leaves the document clean");
+    let mut other = doc();
+    set_colour(&mut other, "m-gold", Colour::Base, Some(0x806020)).unwrap();
+    assert_eq!(starter_in(&other, "m-carpaint")["color"], json!("#a51321"), "a second document keeps its own");
+}
+
+#[test]
+fn a_first_tint_brings_a_depth_only_when_there_is_none() {
+    let mut d = lib_doc(json!([
+        {"id": "m-a", "name": "A", "color": "#ffffff", "transmissionWeight": 1},
+        {"id": "m-b", "name": "B", "color": "#ffffff", "transmissionWeight": 1, "attenuationDistance": 35},
+        {"id": "m-c", "name": "C", "color": "#ffffff", "transmissionWeight": 1, "attenuationDistance": -4}
+    ]));
+    assert!(!has_tint(&starter_in(&d, "m-a")));
+    set_colour(&mut d, "m-a", Colour::Tint, Some(0x2a8f6a)).unwrap();
+    set_colour(&mut d, "m-b", Colour::Tint, Some(0x8f2a6a)).unwrap();
+    set_colour(&mut d, "m-c", Colour::Tint, Some(0x6a2a8f)).unwrap();
+    let a = starter_in(&d, "m-a");
+    assert_eq!(
+        a,
+        json!({"id": "m-a", "name": "A", "color": "#ffffff", "transmissionWeight": 1, "attenuationColor": "#2a8f6a",
+            "attenuationDistance": 20})
+    );
+    assert!(has_tint(&a));
+    let f = finish_of(&a).unwrap();
+    assert_eq!((f.absorption_color, f.absorption_distance), (0x2a8f6a, 20.0));
+    assert_eq!(starter_in(&d, "m-b")["attenuationDistance"], json!(35));
+    assert_eq!(starter_in(&d, "m-c")["attenuationDistance"], json!(20));
+    set_colour(&mut d, "m-b", Colour::Tint, None).unwrap();
+    assert_eq!(
+        starter_in(&d, "m-b"),
+        json!({"id": "m-b", "name": "B", "color": "#ffffff", "transmissionWeight": 1, "attenuationDistance": 35})
+    );
+    assert_eq!(finish_of(&starter_in(&d, "m-b")).unwrap().absorption_color, 0xffffff);
+}
+
+#[test]
+fn a_tint_on_an_old_glass_pins_its_glass_first() {
+    let mut d = lib_doc(json!([
+        {"id": "m-glass", "name": "Glass", "color": "#ffffff", "roughness": 0.02, "opacity": 0.3}
+    ]));
+    set_colour(&mut d, "m-glass", Colour::Tint, Some(0x4a7b9d)).unwrap();
+    let g = starter_in(&d, "m-glass");
+    assert_eq!(
+        g,
+        json!({"id": "m-glass", "name": "Glass", "color": "#ffffff", "roughness": 0.02, "transmissionWeight": 1,
+            "attenuationColor": "#4a7b9d", "attenuationDistance": 20})
+    );
+    let f = finish_of(&g).unwrap();
+    assert_eq!((f.transmission_weight, f.alpha), (1.0, 1.0));
+}
+
+#[test]
+fn the_tint_depth_is_whole_mm_inside_its_range() {
+    let mut d = lib_doc(json!([{"id": "m-a", "name": "A", "color": "#ffffff", "attenuationColor": "#2a8f6a"}]));
+    let depth = |d: &Doc| starter_in(d, "m-a")["attenuationDistance"].clone();
+    set_tint_depth(&mut d, "m-a", 47.6).unwrap();
+    assert_eq!(depth(&d), json!(48));
+    set_tint_depth(&mut d, "m-a", 0.4).unwrap();
+    assert_eq!(depth(&d), json!(1));
+    set_tint_depth(&mut d, "m-a", 1.0).unwrap();
+    assert_eq!(depth(&d), json!(1));
+    set_tint_depth(&mut d, "m-a", 200.0).unwrap();
+    assert_eq!(depth(&d), json!(200));
+    set_tint_depth(&mut d, "m-a", 731.0).unwrap();
+    assert_eq!(depth(&d), json!(200));
+    assert!(set_tint_depth(&mut d, "m-gone", 30.0).is_err());
+}
