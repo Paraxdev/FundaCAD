@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Map};
 
 use super::super::features::FeatureKind;
 use super::super::texture;

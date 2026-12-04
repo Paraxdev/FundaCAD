@@ -69,11 +69,7 @@ impl FeatureKind {
     }
 }
 
-const KINDS: &[&FeatureKind] = &[
-    #[cfg(feature = "dev-plugins")]
-    &super::texture::KIND,
-    &super::organic::KIND,
-];
+const KINDS: &[&FeatureKind] = &[&super::organic::KIND];
 
 /// The compiled in kinds, then the forms packages describe.
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {

@@ -3327,7 +3327,6 @@
   "texture.option.triplanar": "3平面",
   "texture.sharp.facet": "平坦部",
   "texture.sharp.round": "シャープ",
-  "texture.status.needBody": "テクスチャ: 先にボディを作成またはインポートしてください",
   "texture.status.oneBody": "テクスチャ: 1つのボディ上の面を選択してください",
   "texture.status.pickTarget": "テクスチャ: 面を選択するか、全体に適用するボディを選択してください",
   "texture.tool.texture": "テクスチャ",

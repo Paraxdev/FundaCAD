@@ -3327,7 +3327,6 @@
   "texture.option.triplanar": "Triplanar",
   "texture.sharp.facet": "Plateau",
   "texture.sharp.round": "Schärfe",
-  "texture.status.needBody": "Textur: Erstellen oder importieren Sie zuerst einen Körper",
   "texture.status.oneBody": "Textur: Wählen Sie Flächen auf einem einzigen Körper",
   "texture.status.pickTarget": "Textur: Wählen Sie Flächen oder einen Körper für die ganze Oberfläche",
   "texture.tool.texture": "Textur",

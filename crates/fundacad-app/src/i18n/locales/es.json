@@ -3327,7 +3327,6 @@
   "texture.option.triplanar": "Triplanar",
   "texture.sharp.facet": "Meseta",
   "texture.sharp.round": "Nitidez",
-  "texture.status.needBody": "Textura: cree o importe primero un cuerpo",
   "texture.status.oneBody": "Textura: elija caras de un solo cuerpo",
   "texture.status.pickTarget": "Textura: elija caras, o un cuerpo para texturizarlo entero",
   "texture.tool.texture": "Textura",

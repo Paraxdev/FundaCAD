@@ -28,7 +28,7 @@ pub mod spacemouse;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
-#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
+#[cfg(test)]
 mod texture;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod toolbox;
@@ -95,8 +95,6 @@ const NATIVES: &[Native] = &[
     printing::NATIVE,
     #[cfg(feature = "dev-plugins")]
     screws::NATIVE,
-    #[cfg(feature = "dev-plugins")]
-    texture::NATIVE,
     #[cfg(feature = "dev-plugins")]
     toolbox::NATIVE,
     #[cfg(feature = "dev-plugins")]
