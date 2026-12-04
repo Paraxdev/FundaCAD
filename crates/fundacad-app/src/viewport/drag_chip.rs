@@ -85,11 +85,20 @@ impl Viewport {
     }
 
     fn live_chip(&self) -> Option<&DragChip> {
-        self.chip.as_ref().filter(|c| self.push.is_none() && self.undo.open_key() == Some(c.key.as_str()))
+        // A run that added a press-pull and dragged it back to zero has nothing left to name.
+        self.chip.as_ref().filter(|c| {
+            self.push.is_none()
+                && self.undo.open_key() == Some(c.key.as_str())
+                && (c.flipped || !c.first.adds() || c.value != 0.0)
+        })
     }
 
     /// Redoes the run the other way, folded into the run's undo step.
     pub(super) fn flip_chip(&mut self, cx: &mut Context<Self>) {
+        self.blend_settle();
+        if self.blend.is_some() || self.tool.is_some() {
+            return;
+        }
         let Some(c) = self.live_chip() else { return };
         let doc = match c.flip_doc() {
             Ok(doc) => doc,
