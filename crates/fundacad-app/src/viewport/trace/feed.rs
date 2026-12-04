@@ -29,22 +29,49 @@ pub fn fill_direction() -> [f32; 3] {
     unit([-50.0, 40.0, 20.0])
 }
 
-/// A mesh is built once per key, so a body's etag is in it.
-pub fn mesh_key(b: &Body) -> String {
-    format!("{}@{}", b.id, b.etag)
+pub type Faces = Vec<(u32, Finish)>;
+
+/// A mesh is built once per key, so a body's etag is in it, and the faces dressed apart since they are its groups.
+pub fn mesh_key(b: &Body, faces: &[(u32, Finish)]) -> String {
+    let mut key = format!("{}@{}", b.id, b.etag);
+    if !faces.is_empty() {
+        let ids: Vec<String> = faces.iter().map(|(f, _)| f.to_string()).collect();
+        key = format!("{key}#{}", ids.join(","));
+    }
+    key
 }
 
-pub fn body_desc(b: &Body, finish: Option<&Finish>, flags: Flags) -> BodyDesc {
+/// The triangles of each dressed face drawn with its own material, slot 0 the body's and face `faces[k]` slot k + 1.
+fn groups_of(b: &Body, faces: &[(u32, Finish)]) -> Vec<Group> {
+    let tris = b.indices.len() / 3;
+    let mut out: Vec<Group> = vec![];
+    for t in 0..tris {
+        let face = b.face_ids.get(t).copied();
+        let slot = faces.iter().position(|(f, _)| Some(*f) == face).map_or(0, |k| k as u32 + 1);
+        match out.last_mut() {
+            Some(g) if g.slot == slot => g.count += 3,
+            _ => out.push(Group { start: t as u32 * 3, count: 3, slot }),
+        }
+    }
+    if out.is_empty() {
+        out.push(Group { start: 0, count: 0, slot: 0 });
+    }
+    out
+}
+
+pub fn body_desc(b: &Body, finish: Option<&Finish>, flags: Flags, faces: &[(u32, Finish)]) -> BodyDesc {
     let mut matrix = [0.0; 16];
     for i in 0..4 {
         matrix[i * 5] = 1.0;
     }
     BodyDesc {
         id: b.id.clone(),
-        key: mesh_key(b),
+        key: mesh_key(b, faces),
         matrix,
         visible: true,
-        materials: vec![page_material(finish)],
+        materials: std::iter::once(page_material(finish))
+            .chain(faces.iter().map(|(_, f)| page_material(Some(f))))
+            .collect(),
         cast_shadow: flags.cast_shadow,
         receive_shadow: flags.receive_shadow,
         camera: flags.camera,
@@ -90,9 +117,12 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
 }
 
 /// The body's triangles, split per triangle with its flat normal where the mesh sent none, as the viewport draws it.
-pub fn mesh_of(b: &Body) -> Mesh {
+pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
     let tris = b.indices.len() / 3;
-    let group = vec![Group { start: 0, count: tris as u32 * 3, slot: 0 }];
+    let group = match faces {
+        [] => vec![Group { start: 0, count: tris as u32 * 3, slot: 0 }],
+        _ => groups_of(b, faces),
+    };
     let at = |v: u32| {
         let i = v as usize * 3;
         [b.positions[i], b.positions[i + 1], b.positions[i + 2]]

@@ -809,7 +809,11 @@ impl Viewport {
         self.follow_edited_faces();
         self.built = mesh.bodies.clone();
         self.faces.builds += 1;
-        self.follow_faces();
+        let lost = self.follow_faces();
+        // A rolled back timeline hides later faces on purpose, so it says nothing.
+        if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
+            crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
+        }
         self.carry.landing = None;
         self.datums.mesh = Some(mesh.clone());
         self.inspect.rebuilt();
@@ -896,7 +900,11 @@ impl Viewport {
             stress: self.stress_draw(),
             accent,
             materials: self.body_finishes().iter().map(|f| material::gpu(f.as_ref())).collect(),
-            face_materials: self.face_finishes(),
+            face_materials: self
+                .face_finishes()
+                .iter()
+                .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
+                .collect(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
@@ -1002,6 +1010,7 @@ impl Viewport {
             ),
             scale,
             materials: self.body_finishes(),
+            faces: self.face_finishes(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lamps: lights::lamps(self.doc()),
         };

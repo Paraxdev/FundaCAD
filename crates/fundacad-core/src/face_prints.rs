@@ -503,6 +503,7 @@ struct Located<'a> {
 fn locate<'a>(
     materials: &'a Map<String, Value>,
     prints: &Map<String, Value>,
+    held: Option<&'a Held>,
     mesh: &[impl FaceMesh],
     track: Option<&FaceTrack>,
 ) -> Located<'a> {
@@ -516,6 +517,15 @@ fn locate<'a>(
             }
             None => foreign.push(key),
         }
+    }
+    for (key, material) in held.into_iter().flat_map(|h| &h.materials) {
+        let held_print = held.and_then(|h| h.prints.get(key));
+        let Some((body, face)) = parse_face_key(key).filter(|_| material.is_string()) else { continue };
+        if materials.get(key) == Some(material) && prints.get(key) == held_print {
+            continue;
+        }
+        let at = held_print.and_then(Print::from_value);
+        refs.push(Ref { key, body, face, material, at, on: vec![] });
     }
     let mut ids: Vec<&str> = vec![];
     for r in &refs {
@@ -588,7 +598,7 @@ pub fn placed<'a>(
     prints: &Map<String, Value>,
     mesh: &[impl FaceMesh],
 ) -> Vec<Placed<'a>> {
-    let refs = locate(materials, prints, mesh, None).refs;
+    let refs = locate(materials, prints, None, mesh, None).refs;
     refs.into_iter().map(|r| Placed { body: r.body, face: r.face, material: r.material, on: r.on }).collect()
 }
 
@@ -598,12 +608,29 @@ pub struct Followed {
     pub materials: Map<String, Value>,
     pub prints: Map<String, Value>,
     pub track: FaceTrack,
+    /// Every lost face's key where it was last seen and its material.
+    pub lost: Vec<(String, Value)>,
+    /// The lost faces whose key a found face took, which the saved form cannot hold, for the next follow to place.
+    pub held: Held,
+}
+
+/// Lost face keys kept outside the saved form, as faceRefs.ts kept a FaceRef in memory with no key of its own.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Held {
+    pub materials: Map<String, Value>,
+    pub prints: Map<String, Value>,
+}
+
+impl Held {
+    pub fn is_empty(&self) -> bool {
+        self.materials.is_empty()
+    }
 }
 
 impl Followed {
     /// Whether any face key found no face in the build.
     pub fn any_lost(&self) -> bool {
-        self.track.refs.values().any(|(_, _, faces)| faces.is_empty())
+        !self.lost.is_empty()
     }
 
     /// Each found face and its material, by body id.
@@ -628,13 +655,35 @@ pub fn follow(
     mesh: &[impl FaceMesh],
     track: Option<&FaceTrack>,
 ) -> Followed {
-    let Located { refs, foreign, bodies } = locate(materials, prints, mesh, track);
+    follow_held(materials, prints, &Held::default(), mesh, track)
+}
+
+/// `follow` with the lost faces an earlier follow held back placed too.
+pub fn follow_held(
+    materials: &Map<String, Value>,
+    prints: &Map<String, Value>,
+    held: &Held,
+    mesh: &[impl FaceMesh],
+    track: Option<&FaceTrack>,
+) -> Followed {
+    let Located { refs, foreign, bodies } = locate(materials, prints, Some(held), mesh, track);
     let mut out_materials = Map::new();
     let mut out_prints = Map::new();
     let mut next = FaceTrack::default();
-    // Lost refs first: a ref found on a face wins that key.
+    let mut lost = vec![];
+    let mut out_held = Held::default();
+    let found: HashSet<String> = refs.iter().flat_map(|r| r.on.iter().map(|f| face_key(r.body, *f as u64))).collect();
+    // A ref found on a face wins that key, a lost one it shadows is held back.
     for r in refs.iter().filter(|r| r.on.is_empty()) {
         let key = face_key(r.body, r.face);
+        lost.push((key.clone(), r.material.clone()));
+        if found.contains(&key) || out_materials.contains_key(&key) {
+            out_held.materials.insert(key.clone(), r.material.clone());
+            if let Some(at) = &r.at {
+                out_held.prints.insert(key, at.to_value());
+            }
+            continue;
+        }
         out_materials.insert(key.clone(), r.material.clone());
         match &r.at {
             Some(at) => out_prints.insert(key, at.to_value()),
@@ -663,7 +712,7 @@ pub fn follow(
     for (key, (_, at, _)) in next.refs.iter_mut() {
         *at = out_prints.get(key).and_then(Print::from_value);
     }
-    Followed { materials: out_materials, prints: out_prints, track: next }
+    Followed { materials: out_materials, prints: out_prints, track: next, lost, held: out_held }
 }
 
 /// `faceMaterials` and `facePrints` as the app saves them after a first build of `mesh`.

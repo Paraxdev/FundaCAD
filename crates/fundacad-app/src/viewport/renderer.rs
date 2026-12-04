@@ -111,9 +111,14 @@ pub(crate) enum Draw {
     GlassLight,
 }
 
-/// The opaque bodies in `order`, then each see through one in `order` with its tint pass before its light pass.
-pub(crate) fn draw_list(order: &[usize], clear: impl Fn(usize) -> bool) -> Vec<(usize, Draw)> {
-    let opaque = order.iter().filter(|&&i| !clear(i)).map(|&i| (i, Draw::Shaded));
+/// The bodies in `order` with `solid` faces, then each with see through faces in `order` with its tint pass before its
+/// light pass.
+pub(crate) fn draw_list(
+    order: &[usize],
+    solid: impl Fn(usize) -> bool,
+    clear: impl Fn(usize) -> bool,
+) -> Vec<(usize, Draw)> {
+    let opaque = order.iter().filter(|&&i| solid(i)).map(|&i| (i, Draw::Shaded));
     let glass = order.iter().filter(|&&i| clear(i)).flat_map(|&i| [(i, Draw::GlassTint), (i, Draw::GlassLight)]);
     opaque.chain(glass).collect()
 }
@@ -210,6 +215,15 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    /// The material rows drawn with `slot` of body `i`, its own slot or one of its dressed faces'.
+    fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&[[f32; 4]; 4]> {
+        if slot == i {
+            return self.materials.get(i);
+        }
+        let at = slots.iter().position(|(_, s)| *s == slot)?;
+        self.face_materials.get(i)?.get(at).map(|(_, rows)| rows)
+    }
+
     /// Whether body `i` is left out of the main pass, as the Realtime look has it when not visible to the camera.
     fn unseen(&self, i: usize) -> bool {
         self.flags.get(i).is_some_and(|f| !f.camera)
@@ -1288,12 +1302,14 @@ impl Renderer {
                 studio.bind(pass);
                 let Some((_, group, _)) = &self.body_uniforms else { return };
                 for (i, body) in frame.order.iter().map(|&i| (i, &self.bodies[i])).filter(|(_, b)| b.index_count > 0) {
-                    pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
                     pass.set_vertex_buffer(0, body.vertices.slice(..));
                     pass.set_vertex_buffer(1, body.mask.slice(..));
                     pass.set_vertex_buffer(2, body.selected.slice(..));
                     pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..body.index_count, 0, 0..1);
+                    for (slot, range) in face_draws(i, body.index_count, &body.runs, &frame.face_slots[i]) {
+                        pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
+                        pass.draw_indexed(range, 0, 0..1);
+                    }
                 }
             });
         }
@@ -1334,9 +1350,14 @@ impl Renderer {
             };
             let stretched = overlay.stretch.map(|(b, _)| b);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            let clear =
-                |i: usize| studio.is_some() && overlay.materials.get(i).is_some_and(super::material::see_through);
-            for (i, draw) in draw_list(&f.order, clear) {
+            let clear = |i: usize, slot: usize| {
+                studio.is_some() && overlay.row(i, slot, &f.face_slots[i]).is_some_and(super::material::see_through)
+            };
+            let draws = |i: usize| face_draws(i, self.bodies[i].index_count, &self.bodies[i].runs, &f.face_slots[i]);
+            let parts = |i: usize, glass: bool| draws(i).into_iter().filter(move |(slot, _)| clear(i, *slot) == glass);
+            for (i, draw) in
+                draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some())
+            {
                 let body = &self.bodies[i];
                 if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) {
                     continue;
@@ -1351,7 +1372,7 @@ impl Renderer {
                 pass.set_vertex_buffer(1, body.mask.slice(..));
                 pass.set_vertex_buffer(2, body.selected.slice(..));
                 pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                for (slot, range) in face_draws(i, body.index_count, &body.runs, &f.face_slots[i]) {
+                for (slot, range) in parts(i, draw != Draw::Shaded) {
                     pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
                     pass.draw_indexed(range, 0, 0..1);
                 }

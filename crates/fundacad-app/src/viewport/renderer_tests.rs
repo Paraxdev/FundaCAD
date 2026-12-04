@@ -186,15 +186,15 @@ fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
 #[test]
 fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
     use super::{draw_list, Draw};
-    let glass = |set: &'static [usize]| move |i: usize| set.contains(&i);
-    assert!(draw_list(&[], glass(&[])).is_empty());
-    assert_eq!(draw_list(&[2, 0, 1], glass(&[])), vec![(2, Draw::Shaded), (0, Draw::Shaded), (1, Draw::Shaded)]);
+    let list = |order: &[usize], set: &[usize]| draw_list(order, |i| !set.contains(&i), |i| set.contains(&i));
+    assert!(list(&[], &[]).is_empty());
+    assert_eq!(list(&[2, 0, 1], &[]), vec![(2, Draw::Shaded), (0, Draw::Shaded), (1, Draw::Shaded)]);
     assert_eq!(
-        draw_list(&[1, 3, 0], glass(&[3])),
+        list(&[1, 3, 0], &[3]),
         vec![(1, Draw::Shaded), (0, Draw::Shaded), (3, Draw::GlassTint), (3, Draw::GlassLight)]
     );
     assert_eq!(
-        draw_list(&[4, 1, 0, 2, 3], glass(&[4, 2, 3])),
+        list(&[4, 1, 0, 2, 3], &[4, 2, 3]),
         vec![
             (1, Draw::Shaded),
             (0, Draw::Shaded),
@@ -207,8 +207,13 @@ fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
         ]
     );
     assert_eq!(
-        draw_list(&[5, 6], glass(&[5, 6])),
+        list(&[5, 6], &[5, 6]),
         vec![(5, Draw::GlassTint), (5, Draw::GlassLight), (6, Draw::GlassTint), (6, Draw::GlassLight)]
+    );
+    assert_eq!(
+        draw_list(&[0, 1], |_| true, |i| i == 1),
+        vec![(0, Draw::Shaded), (1, Draw::Shaded), (1, Draw::GlassTint), (1, Draw::GlassLight)],
+        "a body with a glass face draws its solid faces first and the glass ones with the see through bodies"
     );
 }
 

@@ -747,17 +747,17 @@ impl super::Viewport {
         }
     }
 
-    /// Each scene body's dressed faces and their rows, in scene order, where the build on screen has them.
-    pub(super) fn face_finishes(&self) -> Vec<Vec<(u32, [[f32; 4]; 4])>> {
+    /// Each scene body's dressed faces and their finishes, in scene order, where the build on screen has them.
+    pub(super) fn face_finishes(&self) -> Vec<Vec<(u32, Finish)>> {
         let Some(doc) = self.doc().filter(|d| d.contains_key(FACE_KEY)) else { return Vec::new() };
         let lib = library(Some(doc));
         let by_id: HashMap<&str, Finish> = lib.iter().filter_map(|m| Some((id_of(m)?, finish_of(m)?))).collect();
         let worn = self.worn_faces();
-        let rows = |b: &super::scene::SceneBody| {
+        let finishes = |b: &super::scene::SceneBody| {
             let faces = worn.get(b.source.id.as_str()).map_or(&[][..], Vec::as_slice);
-            faces.iter().filter_map(|(face, id)| Some((*face, gpu(Some(by_id.get(id.as_str())?))))).collect()
+            faces.iter().filter_map(|(face, id)| Some((*face, *by_id.get(id.as_str())?))).collect()
         };
-        self.scene.bodies.iter().map(rows).collect()
+        self.scene.bodies.iter().map(finishes).collect()
     }
 
     /// Each scene body's finish, in scene order.

@@ -37,7 +37,7 @@ pub enum Run {
 }
 
 pub enum Cmd {
-    Bodies(Vec<(Arc<Body>, Option<Finish>, Flags)>),
+    Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
     Camera(Camera),
     Look(Look),
     Room(Room),
@@ -148,7 +148,7 @@ fn refused(r: &Refusal) -> Avail {
 
 #[derive(Default)]
 struct Wanted {
-    bodies: Vec<(Arc<Body>, Option<Finish>, Flags)>,
+    bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
     camera: Option<Camera>,
     look: Option<Look>,
     room: Room,
@@ -503,15 +503,17 @@ impl Loop {
     }
 }
 
-fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags)]) {
-    let missing = t.set_bodies(bodies.iter().map(|(b, f, r)| feed::body_desc(b, f.as_ref(), *r)).collect());
+fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags, feed::Faces)]) {
+    let missing =
+        t.set_bodies(bodies.iter().map(|(b, f, r, faces)| feed::body_desc(b, f.as_ref(), *r, faces)).collect());
     if missing.is_empty() {
         return;
     }
-    let by_key: HashMap<String, &Arc<Body>> = bodies.iter().map(|(b, ..)| (feed::mesh_key(b), b)).collect();
+    let by_key: HashMap<String, (&Arc<Body>, &feed::Faces)> =
+        bodies.iter().map(|(b, _, _, faces)| (feed::mesh_key(b, faces), (b, faces))).collect();
     for key in missing {
-        if let Some(b) = by_key.get(&key) {
-            t.add_mesh(&key, feed::mesh_of(b));
+        if let Some((b, faces)) = by_key.get(&key) {
+            t.add_mesh(&key, feed::mesh_of(b, faces));
         }
     }
 }

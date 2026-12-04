@@ -17,7 +17,7 @@ fn triangle(normals: bool) -> Body {
 #[test]
 fn a_mesh_is_keyed_by_body_and_etag() {
     let b = triangle(true);
-    let d = body_desc(&b, None, Default::default());
+    let d = body_desc(&b, None, Default::default(), &[]);
     assert_eq!(d.key, "b1@e7");
     assert_eq!(d.id, "b1");
     assert_eq!(d.xf(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
@@ -27,11 +27,11 @@ fn a_mesh_is_keyed_by_body_and_etag() {
 
 #[test]
 fn a_mesh_without_normals_gets_flat_ones() {
-    let m = mesh_of(&triangle(false));
+    let m = mesh_of(&triangle(false), &[]);
     assert_eq!(m.positions.len(), 3);
     assert_eq!(m.normals, vec![[0.0, 0.0, 1.0]; 3]);
     assert_eq!(m.tri_count(), 1);
-    let given = mesh_of(&triangle(true));
+    let given = mesh_of(&triangle(true), &[]);
     assert_eq!(given.indices, vec![0, 1, 2]);
 }
 
@@ -158,4 +158,21 @@ fn a_frame_with_an_unsampled_band_is_held_back() {
 fn a_one_pixel_frame_is_checked_at_that_pixel() {
     assert!(every_pixel_sampled(&[9, 9, 9, 255], 1, 1));
     assert!(!every_pixel_sampled(&[9, 9, 9, 0], 1, 1));
+}
+
+#[test]
+fn a_dressed_face_is_its_own_group_and_material_and_in_the_key() {
+    use crate::viewport::material::Finish;
+    use fundacad_tracer::material::Group;
+    let mut b = triangle(true);
+    b.positions.extend([1.0, 1.0, 0.0]);
+    b.normals.as_mut().unwrap().extend([0.0, 0.0, 1.0]);
+    b.indices = vec![0, 1, 2, 1, 3, 2, 0, 1, 3];
+    b.face_ids = vec![0, 4, 4];
+    let faces = vec![(4, Finish::plain(0xff0000))];
+    let d = body_desc(&b, None, Default::default(), &faces);
+    assert_eq!(d.key, "b1@e7#4");
+    assert_eq!(d.materials.len(), 2);
+    let m = mesh_of(&b, &faces);
+    assert_eq!(m.groups, vec![Group { start: 0, count: 3, slot: 0 }, Group { start: 3, count: 6, slot: 1 }]);
 }

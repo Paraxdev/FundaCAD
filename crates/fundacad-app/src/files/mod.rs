@@ -260,6 +260,7 @@ impl Files {
 
     /// The document shown now is the one on disk at `path`.
     fn mark_saved(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.viewport.update(cx, |v, _| v.faces_saved());
         self.saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
         self.path = path;
         self.checked = None;

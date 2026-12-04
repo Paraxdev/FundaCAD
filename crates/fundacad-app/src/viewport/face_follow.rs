@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use fundacad_core::face_prints::{follow, FaceTrack, Followed};
+use fundacad_core::face_prints::{follow_held, FaceTrack, Followed, Held};
 use serde_json::{Map, Value};
 
 use super::material::{Doc, FACE_KEY, PRINTS_KEY};
@@ -26,6 +26,10 @@ pub struct FaceFollow {
     /// Counts the builds put on screen, for the drawn faces' cache.
     pub(super) builds: u64,
     drawn: RefCell<Option<(Stamp, Worn)>>,
+    /// Lost faces whose key a found face took, kept until the document is saved.
+    held: Held,
+    /// The lost faces of the last follow, so a rebuild can tell the ones it lost.
+    lost: Vec<(String, Value)>,
 }
 
 type Stamp = (Option<Value>, Option<Value>, u64, u64);
@@ -52,8 +56,12 @@ fn object(v: Option<&Value>) -> Map<String, Value> {
 
 /// The document's face keys followed onto `built`, None when it has none.
 pub fn followed(doc: &Doc, built: &[Arc<Body>], track: Option<&FaceTrack>) -> Option<Followed> {
+    followed_held(doc, &Held::default(), built, track)
+}
+
+pub fn followed_held(doc: &Doc, held: &Held, built: &[Arc<Body>], track: Option<&FaceTrack>) -> Option<Followed> {
     let materials = doc.get(FACE_KEY).and_then(Value::as_object)?;
-    Some(follow(materials, &object(doc.get(PRINTS_KEY)), built, track))
+    Some(follow_held(materials, &object(doc.get(PRINTS_KEY)), held, built, track))
 }
 
 /// `doc` with `f`'s saved form in place of its face keys.
@@ -76,8 +84,11 @@ impl FaceFollow {
         if let Some((_, worn)) = self.drawn.borrow().as_ref().filter(|(at, _)| *at == stamp) {
             return worn.clone();
         }
-        let track = self.track.as_ref().filter(|_| self.opened == opened);
-        let worn: Worn = followed(doc, built, track).map(|f| f.worn_owned()).unwrap_or_default();
+        let (track, held) = match self.opened == opened {
+            true => (self.track.as_ref(), &self.held),
+            false => (None, &Held::default()),
+        };
+        let worn: Worn = followed_held(doc, held, built, track).map(|f| f.worn_owned()).unwrap_or_default();
         *self.drawn.borrow_mut() = Some((stamp, worn.clone()));
         worn
     }
@@ -91,16 +102,19 @@ impl super::Viewport {
     }
 
     /// Follows the face keys onto the build on screen and saves the result in the document, outside any undo step.
-    pub(super) fn follow_faces(&mut self) {
+    /// Returns how many dressed faces this follow lost that the one before still had.
+    pub(super) fn follow_faces(&mut self) -> usize {
         let opened = self.opened;
         if self.faces.opened != opened {
             self.faces = FaceFollow { opened, builds: self.faces.builds, ..Default::default() };
         }
-        let Some(session) = self.session.as_mut() else { return };
+        let Some(session) = self.session.as_mut() else { return 0 };
         let track = self.faces.track.take();
-        let Some(f) = followed(&session.doc, &self.built, track.as_ref()) else {
+        let held = std::mem::take(&mut self.faces.held);
+        let Some(f) = followed_held(&session.doc, &held, &self.built, track.as_ref()) else {
             self.faces.saved = Some(keys(&session.doc));
-            return;
+            self.faces.lost.clear();
+            return 0;
         };
         let mut next = session.doc.clone();
         write(&mut next, &f);
@@ -124,7 +138,16 @@ impl super::Viewport {
             }
         }
         self.faces.saved = Some(keys(&session.doc));
+        let newly = f.lost.iter().filter(|l| !self.faces.lost.contains(l)).count();
+        self.faces.lost = f.lost;
+        self.faces.held = f.held;
         self.faces.track = Some(f.track);
+        newly
+    }
+
+    /// The document is on disk now, which keeps no lost face a found one shadows.
+    pub fn faces_saved(&mut self) {
+        self.faces.held = Held::default();
     }
 
     /// An edit or undo of face keys joins the track on the build it was made on, as a fresh face takes its print.
