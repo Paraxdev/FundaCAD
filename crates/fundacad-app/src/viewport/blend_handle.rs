@@ -254,6 +254,11 @@ impl Viewport {
             (false, true) => hot,
             (false, false) => idle,
         };
+        if self.blend_handle_held() && f.value > 0.0 && self.engine_behind() {
+            let entries = self.doc().map(|d| tools::entries(d, id, "edges")).unwrap_or_default();
+            let lines: Vec<&Vec<Vec3>> = entries.iter().filter_map(|e| self.picking.ghosts.line_vec(e)).collect();
+            self.paint_band(lines, f.value, bounds, hot, window);
+        }
         let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
         super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(f.anchor), color, bg);
     }

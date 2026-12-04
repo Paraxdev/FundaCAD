@@ -38,6 +38,8 @@ pub(super) enum Ask {
 pub(super) struct Blend {
     id: String,
     edges: Vec<Value>,
+    /// The edges' lines as the drag found them, before the blend rounds them away.
+    lines: Vec<Vec<Vec3>>,
     /// The feature as it was, and its index, when the drag resizes one.
     original: Option<(usize, Value)>,
     anchor: Vec3,
@@ -304,7 +306,7 @@ fn tab_switch(
 }
 
 impl Viewport {
-    fn project(&self, p: Vec3) -> Option<Vec2> {
+    pub(super) fn project(&self, p: Vec3) -> Option<Vec2> {
         let b = self.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
         let c = self.camera.projection(w / h) * self.camera.view() * p.extend(1.0);
@@ -482,6 +484,7 @@ impl Viewport {
         self.blend = Some(Blend {
             id: id.to_string(),
             edges,
+            lines: Vec::new(),
             original: Some((at, f)),
             anchor,
             tangent: None,
@@ -579,6 +582,7 @@ impl Viewport {
         let axis = self.handle_axis(t.anchor, t.tangent);
         Blend {
             id: tools::next_id(&before),
+            lines: self.entry_lines(&t.edges),
             edges: t.edges,
             original: None,
             anchor: t.anchor,
@@ -1061,6 +1065,14 @@ impl Viewport {
         };
         if let Some(e) = self.blend.as_ref().and_then(|b| b.edit.as_ref()) {
             self.paint_ghost(&e.ghost, bounds, idle.opacity(0.55), window);
+        }
+        if let Some(b) = self.blend.as_ref().filter(|b| b.grab.is_some() && !b.neutral()) {
+            let ghost = b.edit.as_ref().map(|e| e.ghost.as_slice()).unwrap_or_default();
+            // A refused size holds the last one that built on screen, the band shows the one the hand asks for.
+            let color = if refused { Some(cut) } else { self.engine_behind().then_some(hot) };
+            if let Some(color) = color {
+                self.paint_band(b.lines.iter().chain(ghost), b.value(), bounds, color, window);
+            }
         }
         let Some((a, k)) = self.handle_px(anchor, axis) else { return };
         let color = match (refused, held || self.blend_hot) {

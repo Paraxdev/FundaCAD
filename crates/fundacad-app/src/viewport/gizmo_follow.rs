@@ -119,6 +119,10 @@ impl Viewport {
         if kind == Kind::OffsetFace {
             depth = super::snap(f64::from(depth), super::feel::move_step(wpp, false)) as f32;
         }
-        self.gizmo_apply(&followed(&f, depth), cx);
+        let next = followed(&f, depth);
+        let revision = self.gizmo_apply(&next, cx);
+        if super::super::reach::stretches(&f) {
+            self.reach_step(&f, &next, revision, [pivot, normal]);
+        }
     }
 }

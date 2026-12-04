@@ -807,6 +807,7 @@ impl Viewport {
     /// Drops the cached pivot and takes it again from the bodies as they stand, before the tool's feature builds.
     pub(super) fn gizmo_reset(&mut self) {
         self.gizmo = Gizmo::default();
+        self.reach = None;
         self.move_preview = self.move_preview.take().and_then(|p| if p.dragging { p.released(None) } else { Some(p) });
         self.gizmo_target();
     }
@@ -1036,6 +1037,7 @@ impl Viewport {
         let stale = self.gizmo.drag.as_ref().is_some_and(|d| self.drag_stale(d));
         if stale {
             self.gizmo.drag = None;
+            self.reach = None;
             self.move_preview =
                 self.move_preview.take().and_then(|p| if p.dragging { p.released(None) } else { Some(p) });
             cx.notify();
@@ -1120,7 +1122,12 @@ impl Viewport {
             _ => dragged(kind, &drag.start, self.gizmo.pivot, handle, drag.travel, step, fine),
         };
         let start = drag.start.clone();
-        self.gizmo_step(&start, &next, cx);
+        let id = start.get("id").and_then(Value::as_str).unwrap_or_default();
+        let shown = self.doc().and_then(|d| tools::feature(d, id)).cloned();
+        let revision = self.gizmo_step(&start, &next, cx);
+        if let Some(shown) = shown.filter(|f| matches!(handle, Handle::Push(_)) && super::reach::stretches(f)) {
+            self.reach_step(&shown, &next, revision, [self.gizmo.pivot, self.gizmo.normal]);
+        }
         true
     }
 
@@ -1268,6 +1275,9 @@ impl Viewport {
         let Some(drag) = self.gizmo.drag.take() else { return };
         let stale = self.drag_stale(&drag);
         self.move_preview_release(!stale, cx);
+        if stale {
+            self.reach = None;
+        }
         if !stale && typed::rebases(drag.handle, drag.pressed.as_ref(), self.doc()) {
             self.move_released();
         }
