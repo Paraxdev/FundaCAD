@@ -1,6 +1,7 @@
 {
   "field.amplitude": "Amplitude",
   "field.angle": "Winkel",
+  "field.body": "Körper",
   "field.depth": "Tiefe",
   "field.direction": "Richtung",
   "field.direction.title": "Ob das Muster aus der Oberfläche hervortritt, in sie hineingeschnitten wird oder auf ihr zentriert liegt.",

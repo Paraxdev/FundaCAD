@@ -1,0 +1,159 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Map, Value};
+
+use super::super::features::FeatureKind;
+use super::super::texture;
+use super::super::ui_tree::{self, Strings};
+use super::{build, type_ok};
+use crate::i18n::t;
+use crate::selection::{Pick, Selection};
+
+fn texture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Texture")
+}
+
+fn texture_form() -> FeatureKind {
+    let dir = texture_dir();
+    let json = std::fs::read_to_string(dir.join("ui/texture.json")).unwrap();
+    build("texture", ui_tree::parse(&json).unwrap(), Strings::read(&dir, "en")).unwrap()
+}
+
+fn face(body: &str, x: f32) -> Pick {
+    Pick::Face { body: body.into(), face: 0, point: [x, 0., 0.], normal: [0., 0., 1.] }
+}
+
+#[test]
+fn the_texture_form_has_the_native_rows_in_order() {
+    let (form, native) = (texture_form(), &texture::KIND);
+    assert_eq!(t(form.name), t(native.name));
+    assert_eq!(form.glyph, native.glyph);
+    let nums = |k: &FeatureKind| k.nums.iter().map(|(f, l, kind)| (f.to_string(), t(l), *kind)).collect::<Vec<_>>();
+    assert_eq!(nums(&form), nums(native));
+    let choices = |k: &FeatureKind| {
+        k.choices
+            .iter()
+            .map(|c| (c.field, t(c.label), c.fallback, c.options.iter().map(|(v, l)| (*v, t(l))).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(choices(&form), choices(native));
+    let toggles = |k: &FeatureKind| k.toggles.iter().map(|x| (x.field, t(x.label), x.fallback)).collect::<Vec<_>>();
+    assert_eq!(toggles(&form), toggles(native));
+    let files = |k: &FeatureKind| {
+        k.files.iter().map(|x| (x.field, t(x.label), t(x.filter.0), x.filter.1.to_vec())).collect::<Vec<_>>()
+    };
+    assert_eq!(files(&form), files(native));
+    let targets = |k: &FeatureKind| {
+        k.targets.iter().map(|x| (x.field, t(x.label), x.kind, x.region, x.when_empty.map(t))).collect::<Vec<_>>()
+    };
+    assert_eq!(targets(&form), targets(native));
+}
+
+#[test]
+fn the_texture_form_shows_names_and_checks_what_the_native_one_does() {
+    let (form, native) = (texture_form(), &texture::KIND);
+    let fields: Vec<&str> = native
+        .nums
+        .iter()
+        .map(|n| n.0)
+        .chain(native.choices.iter().map(|c| c.field))
+        .chain(["invert", "imagePath", "faces", "body"])
+        .collect();
+    let mut kinds: Vec<Option<&str>> = native.choices[0].options.iter().map(|o| Some(o.0)).collect();
+    kinds.push(None);
+    for kind in kinds {
+        for profile in [Some("facet"), Some("round"), None] {
+            for projection in [Some("triplanar"), Some("box"), Some("auto"), None] {
+                let mut v = Map::new();
+                for (k, x) in [("kind", kind), ("profile", profile), ("projection", projection)] {
+                    if let Some(x) = x {
+                        v.insert(k.into(), json!(x));
+                    }
+                }
+                for f in &fields {
+                    assert_eq!(form.applies(f, &v), native.applies(f, &v), "{f} with {v:?}");
+                    assert_eq!(form.label(f, &v).map(t), native.label(f, &v).map(t), "{f} with {v:?}");
+                }
+            }
+        }
+    }
+    for (f, ..) in native.nums {
+        assert_eq!(form.rule(f), native.rule(f), "{f}");
+        if *f != "seed" {
+            assert_eq!(form.absent(f), native.absent(f), "{f}");
+        }
+    }
+    assert_eq!(form.rule("kind"), native.rule("kind"));
+}
+
+#[test]
+fn the_texture_form_keeps_faces_on_one_body_as_the_native_one() {
+    let (form, native) = (texture_form(), &texture::KIND);
+    let face = |b: &str| json!({"body": b, "face": 1});
+    for k in [&form, native] {
+        let mut f = Map::new();
+        assert_eq!(k.short(&f).map(t), native.short(&f).map(t));
+        k.placed(&mut f, "faces", &face("b1")).unwrap();
+        assert_eq!(f["body"], "b1", "a face names its body");
+        f.insert("faces".into(), json!([face("b1")]));
+        assert_eq!(k.short(&f), None);
+        let refused = k.placed(&mut f, "faces", &face("b2")).unwrap_err();
+        assert_eq!(t(refused), t(native.placed(&mut f.clone(), "faces", &face("b2")).unwrap_err()));
+        k.placed(&mut f, "body", &json!("b1")).unwrap();
+        assert!(f.contains_key("faces"), "the same body keeps the faces");
+        k.placed(&mut f, "body", &json!("b2")).unwrap();
+        assert!(!f.contains_key("faces"), "another body lets go of them");
+    }
+}
+
+#[test]
+fn the_texture_form_starts_as_the_native_tool() {
+    let form = texture_form();
+    let form = form.form.unwrap();
+    let doc = Map::new();
+    let sels = [
+        Selection::default(),
+        Selection { picks: vec![Pick::Body { body: "b3".into() }] },
+        Selection { picks: vec![face("b4", 1.), face("b3", 2.), face("b4", 3.)] },
+    ];
+    for sel in sels {
+        let (ours, native) = (form.start(&sel), texture::start(&doc, &sel).unwrap());
+        assert_eq!(ours.need, native.need, "{sel:?}");
+        for (k, v) in native.feature.as_object().unwrap() {
+            assert_eq!(ours.feature[k].as_f64().map_or(ours.feature[k].clone(), |x| json!(x)), {
+                v.as_f64().map_or(v.clone(), |x| json!(x))
+            });
+        }
+        let ours = ours.feature.as_object().unwrap();
+        for k in ["faces", "body"] {
+            assert_eq!(ours.get(k), native.feature.get(k), "{k} for {sel:?}");
+        }
+    }
+}
+
+#[test]
+fn a_form_is_refused_when_it_names_a_field_twice_or_lacks_a_name() {
+    let strings = Strings::default();
+    let twice = r#"{"type":"column","id":"r","label":"X","children":[
+        {"type":"toggle","id":"a","field":"f","label":"A"},{"type":"toggle","id":"b","field":"f","label":"B"}]}"#;
+    assert!(build("thing", ui_tree::parse(twice).unwrap(), strings.clone()).is_err());
+    let nameless = r#"{"type":"column","id":"r","children":[{"type":"toggle","id":"a","field":"f","label":"A"}]}"#;
+    assert!(build("thing", ui_tree::parse(nameless).unwrap(), strings.clone()).is_err());
+    let fine =
+        r#"{"type":"column","id":"r","label":"X","children":[{"type":"toggle","id":"a","field":"f","label":"A"}]}"#;
+    assert!(build("thing", ui_tree::parse(fine).unwrap(), strings).is_ok());
+}
+
+#[test]
+fn a_feature_type_names_a_plain_file() {
+    assert!(type_ok("texture") && type_ok("print-teardrop") && type_ok("node_body"));
+    assert!(!type_ok("") && !type_ok("../texture") && !type_ok("a/b") && !type_ok("a.b"));
+    assert!(!type_ok(&"x".repeat(65)));
+}
+
+#[test]
+fn a_type_the_app_compiles_in_keeps_its_own_kind() {
+    let k = FeatureKind { ty: "teardropHole", ..texture_form() };
+    assert!(super::register(k).is_err());
+    assert!(super::kind("teardropHole").is_none());
+}

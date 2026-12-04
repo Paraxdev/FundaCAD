@@ -46,18 +46,28 @@ pub struct Item {
     pub icon: Option<String>,
 }
 
-/// A condition on another field's value: shown while it is one of `is`, or none of `not`.
+/// Conditions nest at most this deep and hold at most this many parts in all.
+pub const MAX_COND_DEPTH: usize = 4;
+pub const MAX_COND_PARTS: usize = 64;
+
+/// A condition on other fields' values: one field is one of `is` and none of `not`, or `all` or `any` of a list.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Cond {
-    pub field: String,
-    pub is: Vec<Value>,
-    pub not: Vec<Value>,
+pub enum Cond {
+    Field { field: String, is: Vec<Value>, not: Vec<Value> },
+    All(Vec<Cond>),
+    Any(Vec<Cond>),
 }
 
 impl Cond {
     pub fn holds(&self, values: &Map<String, Value>) -> bool {
-        let v = values.get(&self.field).unwrap_or(&Value::Null);
-        (self.is.is_empty() || self.is.contains(v)) && !self.not.contains(v)
+        match self {
+            Cond::Field { field, is, not } => {
+                let v = values.get(field).unwrap_or(&Value::Null);
+                (is.is_empty() || is.contains(v)) && !not.contains(v)
+            }
+            Cond::All(c) => c.iter().all(|c| c.holds(values)),
+            Cond::Any(c) => c.iter().any(|c| c.holds(values)),
+        }
     }
 }
 
@@ -65,20 +75,79 @@ impl Cond {
 pub enum Kind {
     Column(Vec<Node>),
     Row(Vec<Node>),
-    Section { title: Option<String>, collapsed: bool, children: Vec<Node> },
-    Label { text: String, tone: Tone },
-    Help { text: String, tone: Tone },
-    Number { field: String, kind: NumKind, min: Option<f64>, max: Option<f64>, step: Option<f64>, bindable: bool },
-    Slider { field: String, kind: NumKind, min: Option<f64>, max: Option<f64>, step: Option<f64>, bindable: bool },
-    Choice { field: String, options: Vec<(Value, String)>, segmented: bool },
-    Toggle { field: String },
-    Text { field: String, secret: bool },
-    Target { field: String, pick: String, min: Option<f64>, max: Option<f64> },
-    File { field: String, filter: Vec<String> },
-    Button { style: ButtonStyle },
-    List { items: Vec<Item>, selected: Option<String>, reorder: bool, grid: bool },
-    Image { asset: String },
-    Progress { value: f64 },
+    Section {
+        title: Option<String>,
+        collapsed: bool,
+        children: Vec<Node>,
+    },
+    Label {
+        text: String,
+        tone: Tone,
+    },
+    Help {
+        text: String,
+        tone: Tone,
+    },
+    /// `positive`: only a value above zero means anything, a depth or a scale.
+    Number {
+        field: String,
+        kind: NumKind,
+        min: Option<f64>,
+        max: Option<f64>,
+        step: Option<f64>,
+        bindable: bool,
+        positive: bool,
+    },
+    Slider {
+        field: String,
+        kind: NumKind,
+        min: Option<f64>,
+        max: Option<f64>,
+        step: Option<f64>,
+        bindable: bool,
+        positive: bool,
+    },
+    Choice {
+        field: String,
+        options: Vec<(Value, String)>,
+        segmented: bool,
+    },
+    Toggle {
+        field: String,
+    },
+    Text {
+        field: String,
+        secret: bool,
+    },
+    /// `empty`: what an empty pick means, "the whole body".
+    Target {
+        field: String,
+        pick: String,
+        min: Option<f64>,
+        max: Option<f64>,
+        empty: Option<String>,
+    },
+    /// `filter_name`: the name the file dialog gives the filter.
+    File {
+        field: String,
+        filter: Vec<String>,
+        filter_name: Option<String>,
+    },
+    Button {
+        style: ButtonStyle,
+    },
+    List {
+        items: Vec<Item>,
+        selected: Option<String>,
+        reorder: bool,
+        grid: bool,
+    },
+    Image {
+        asset: String,
+    },
+    Progress {
+        value: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -142,12 +211,12 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "column" | "row" => &["children"],
         "section" => &["children", "title", "collapsed"],
         "label" | "help" => &["text", "tone"],
-        "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "default"],
+        "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "positive", "default"],
         "choice" => &["field", "options", "style", "default"],
         "toggle" => &["field", "default"],
         "text" => &["field", "secret", "default"],
-        "target" => &["field", "pick", "min", "max"],
-        "file" => &["field", "filter"],
+        "target" => &["field", "pick", "min", "max", "empty"],
+        "file" => &["field", "filter", "filterName"],
         "button" => &["style"],
         "list" | "grid" => &["items", "selected", "reorder"],
         "image" => &["asset"],
@@ -204,7 +273,32 @@ fn one_of<T: Copy>(o: &Map<String, Value>, key: &str, at: &str, table: &[(&str, 
 }
 
 fn cond(v: &Value, at: &str) -> Result<Cond, String> {
+    let mut parts = 0;
+    cond_in(v, at, 1, &mut parts)
+}
+
+fn cond_in(v: &Value, at: &str, depth: usize, parts: &mut usize) -> Result<Cond, String> {
+    *parts += 1;
+    if *parts > MAX_COND_PARTS {
+        return Err(format!("{at}: a condition has more than {MAX_COND_PARTS} parts"));
+    }
+    if depth > MAX_COND_DEPTH {
+        return Err(format!("{at}: conditions nest deeper than {MAX_COND_DEPTH}"));
+    }
     let o = v.as_object().ok_or_else(|| format!("{at} is not an object"))?;
+    for (key, all) in [("all", true), ("any", false)] {
+        let Some(list) = o.get(key) else { continue };
+        if o.len() != 1 {
+            return Err(format!("{at}: `{key}` stands alone"));
+        }
+        let list = list.as_array().filter(|l| !l.is_empty()).ok_or_else(|| format!("{at}.{key} is not a list"))?;
+        let c = list
+            .iter()
+            .enumerate()
+            .map(|(i, c)| cond_in(c, &format!("{at}.{key}[{i}]"), depth + 1, parts))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(if all { Cond::All(c) } else { Cond::Any(c) });
+    }
     if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "field" | "is" | "not")) {
         return Err(format!("{at} has an unknown key `{k}`"));
     }
@@ -215,7 +309,7 @@ fn cond(v: &Value, at: &str) -> Result<Cond, String> {
             Some(v) => Ok(vec![v.clone()]),
         }
     };
-    Ok(Cond { field: need_str(o, "field", at)?, is: list("is")?, not: list("not")? })
+    Ok(Cond::Field { field: need_str(o, "field", at)?, is: list("is")?, not: list("not")? })
 }
 
 impl Reader {
@@ -276,13 +370,14 @@ impl Reader {
                     return Err(format!("{at}: step is not positive"));
                 }
                 let (field, kind, bindable) = (field()?, num_kind()?, bool_of(o, "bindable", false, &at)?);
+                let positive = bool_of(o, "positive", false, &at)?;
                 if ty == "number" {
-                    Kind::Number { field, kind, min, max, step, bindable }
+                    Kind::Number { field, kind, min, max, step, bindable, positive }
                 } else {
                     if min.is_none() || max.is_none() {
                         return Err(format!("{at}: a slider needs min and max"));
                     }
-                    Kind::Slider { field, kind, min, max, step, bindable }
+                    Kind::Slider { field, kind, min, max, step, bindable, positive }
                 }
             }
             "choice" => {
@@ -313,7 +408,13 @@ impl Reader {
                 if !matches!(pick.as_str(), "faces" | "edges" | "bodies") {
                     return Err(format!("{at}.pick `{pick}` is not known"));
                 }
-                Kind::Target { field: field()?, pick, min: num_of(o, "min", &at)?, max: num_of(o, "max", &at)? }
+                Kind::Target {
+                    field: field()?,
+                    pick,
+                    min: num_of(o, "min", &at)?,
+                    max: num_of(o, "max", &at)?,
+                    empty: str_of(o, "empty", &at)?,
+                }
             }
             "file" => {
                 let filter = match o.get("filter") {
@@ -324,7 +425,7 @@ impl Reader {
                         .collect::<Result<_, _>>()?,
                     Some(_) => return Err(format!("{at}.filter is not a list")),
                 };
-                Kind::File { field: field()?, filter }
+                Kind::File { field: field()?, filter, filter_name: str_of(o, "filterName", &at)? }
             }
             "button" => Kind::Button {
                 style: one_of(

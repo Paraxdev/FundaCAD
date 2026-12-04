@@ -6,6 +6,7 @@
 mod device_tick;
 pub(crate) mod extra_params;
 pub mod features;
+pub mod forms;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod gamepad;
 pub mod logic;
@@ -502,6 +503,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     mirror(&off);
     mirror_found(&found);
     let mut found = found;
+    cx.set_global(running::HostViewport(viewport.downgrade()));
     running::sync(&mut found, &off, cx);
     cx.set_global(Host { found, off, ..Default::default() });
     manager::install(window, cx);

@@ -1,0 +1,452 @@
+{
+  "type": "column",
+  "id": "texture",
+  "label": "tool.texture",
+  "children": [
+    {
+      "type": "choice",
+      "id": "kind",
+      "field": "kind",
+      "label": "field.pattern",
+      "options": [
+        {
+          "value": "knurl",
+          "label": "kind.knurl"
+        },
+        {
+          "value": "hex",
+          "label": "kind.hex"
+        },
+        {
+          "value": "waves",
+          "label": "kind.waves"
+        },
+        {
+          "value": "ribs",
+          "label": "kind.ribs"
+        },
+        {
+          "value": "stripes",
+          "label": "kind.stripes"
+        },
+        {
+          "value": "grid",
+          "label": "kind.grid"
+        },
+        {
+          "value": "dots",
+          "label": "kind.dots"
+        },
+        {
+          "value": "brick",
+          "label": "kind.brick"
+        },
+        {
+          "value": "isogrid",
+          "label": "kind.isogrid"
+        },
+        {
+          "value": "basket",
+          "label": "kind.basket"
+        },
+        {
+          "value": "carbon",
+          "label": "kind.carbon"
+        },
+        {
+          "value": "voronoi",
+          "label": "kind.voronoi"
+        },
+        {
+          "value": "noise",
+          "label": "kind.noise"
+        },
+        {
+          "value": "leather",
+          "label": "kind.leather"
+        },
+        {
+          "value": "grip",
+          "label": "kind.grip"
+        },
+        {
+          "value": "image",
+          "label": "kind.image"
+        }
+      ],
+      "default": "knurl"
+    },
+    {
+      "type": "choice",
+      "id": "profile",
+      "field": "profile",
+      "label": "field.surface",
+      "options": [
+        {
+          "value": "facet",
+          "label": "option.faceted"
+        },
+        {
+          "value": "round",
+          "label": "option.smooth"
+        }
+      ],
+      "default": "facet",
+      "style": "segmented"
+    },
+    {
+      "type": "choice",
+      "id": "direction",
+      "field": "direction",
+      "label": "field.direction",
+      "options": [
+        {
+          "value": "out",
+          "label": "option.emboss"
+        },
+        {
+          "value": "in",
+          "label": "option.deboss"
+        },
+        {
+          "value": "both",
+          "label": "option.symmetric"
+        }
+      ],
+      "default": "out",
+      "style": "segmented"
+    },
+    {
+      "type": "choice",
+      "id": "projection",
+      "field": "projection",
+      "label": "field.projection",
+      "options": [
+        {
+          "value": "triplanar",
+          "label": "option.triplanar"
+        },
+        {
+          "value": "box",
+          "label": "option.box"
+        },
+        {
+          "value": "auto",
+          "label": "option.planar"
+        }
+      ],
+      "default": "triplanar",
+      "style": "segmented",
+      "visibleWhen": {
+        "field": "kind",
+        "not": [
+          "image"
+        ]
+      }
+    },
+    {
+      "type": "toggle",
+      "id": "invert",
+      "field": "invert",
+      "label": "field.invert",
+      "default": false,
+      "visibleWhen": {
+        "field": "kind",
+        "is": [
+          "image"
+        ]
+      }
+    },
+    {
+      "type": "file",
+      "id": "imagePath",
+      "field": "imagePath",
+      "label": "field.heightmap",
+      "filter": [
+        "png",
+        "jpg",
+        "jpeg",
+        "bmp"
+      ],
+      "filterName": "file.images",
+      "visibleWhen": {
+        "field": "kind",
+        "is": [
+          "image"
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "depth",
+      "field": "depth",
+      "label": "field.depth",
+      "kind": "length",
+      "default": 0.4,
+      "positive": true
+    },
+    {
+      "type": "number",
+      "id": "scale",
+      "field": "scale",
+      "label": "field.scale",
+      "kind": "length",
+      "default": 2,
+      "positive": true
+    },
+    {
+      "type": "number",
+      "id": "angle",
+      "field": "angle",
+      "label": "field.angle",
+      "kind": "angle",
+      "default": 0,
+      "visibleWhen": {
+        "field": "kind",
+        "is": [
+          "knurl",
+          "hex",
+          "waves",
+          "ribs",
+          "stripes",
+          "grid",
+          "dots",
+          "brick",
+          "basket",
+          "carbon",
+          "isogrid",
+          "grip"
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "offset",
+      "field": "offset",
+      "label": "field.offset",
+      "kind": "length",
+      "default": 0
+    },
+    {
+      "type": "number",
+      "id": "sharpness",
+      "field": "sharpness",
+      "label": "field.sharpness",
+      "kind": "count",
+      "default": 0.5,
+      "visibleWhen": {
+        "all": [
+          {
+            "field": "kind",
+            "is": [
+              "knurl",
+              "hex",
+              "waves",
+              "ribs",
+              "stripes",
+              "grid",
+              "dots",
+              "brick",
+              "basket",
+              "carbon",
+              "isogrid",
+              "grip"
+            ]
+          },
+          {
+            "any": [
+              {
+                "field": "profile",
+                "not": [
+                  "facet"
+                ]
+              },
+              {
+                "field": "kind",
+                "not": [
+                  "waves"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "labelWhen": [
+        {
+          "when": {
+            "field": "profile",
+            "is": [
+              "round"
+            ]
+          },
+          "label": "sharp.round"
+        },
+        {
+          "when": {
+            "field": "profile",
+            "not": [
+              "round"
+            ]
+          },
+          "label": "sharp.facet"
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "id": "boundaryInset",
+      "field": "boundaryInset",
+      "label": "field.edgeBlend",
+      "kind": "length",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "grime",
+      "field": "grime",
+      "label": "field.grime",
+      "kind": "count",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "smooth",
+      "field": "smooth",
+      "label": "field.soften",
+      "kind": "count",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "seamBlend",
+      "field": "seamBlend",
+      "label": "field.seamBlend",
+      "kind": "count",
+      "default": 0.5,
+      "min": 0,
+      "visibleWhen": {
+        "all": [
+          {
+            "field": "kind",
+            "not": [
+              "image"
+            ]
+          },
+          {
+            "field": "projection",
+            "is": [
+              "triplanar"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "seamBand",
+      "field": "seamBand",
+      "label": "field.seamBand",
+      "kind": "count",
+      "default": 0.5,
+      "min": 0,
+      "visibleWhen": {
+        "all": [
+          {
+            "field": "kind",
+            "not": [
+              "image"
+            ]
+          },
+          {
+            "field": "projection",
+            "is": [
+              "box"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "number",
+      "id": "amplitude",
+      "field": "amplitude",
+      "label": "field.amplitude",
+      "kind": "count",
+      "default": 1,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "slopeMin",
+      "field": "slopeMin",
+      "label": "field.slopeMin",
+      "kind": "angle",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "slopeMax",
+      "field": "slopeMax",
+      "label": "field.slopeMax",
+      "kind": "angle",
+      "default": 180,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "targetEdge",
+      "field": "targetEdge",
+      "label": "field.meshDetail",
+      "kind": "length",
+      "default": 0,
+      "min": 0
+    },
+    {
+      "type": "number",
+      "id": "triBudget",
+      "field": "triBudget",
+      "label": "field.maxTriangles",
+      "kind": "count",
+      "default": 0,
+      "min": 0,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "id": "seed",
+      "field": "seed",
+      "label": "field.seed",
+      "kind": "count",
+      "default": 1,
+      "step": 1,
+      "visibleWhen": {
+        "field": "kind",
+        "is": [
+          "voronoi",
+          "noise",
+          "leather"
+        ]
+      }
+    },
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "field.faces",
+      "pick": "faces",
+      "empty": "field.facesEmpty"
+    },
+    {
+      "type": "target",
+      "id": "body",
+      "field": "body",
+      "label": "field.body",
+      "pick": "bodies",
+      "empty": "selectionTarget.empty.activeBody"
+    }
+  ]
+}

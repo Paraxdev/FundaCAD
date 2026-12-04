@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 use super::draw::{format_number, number_of, stepped};
-use super::{flatten, parse, Kind, NumKind, Strings, Tone, MAX_DEPTH, MAX_NODES, MAX_TREE_BYTES};
+use super::{flatten, parse, Kind, Node, NumKind, Strings, Tone, MAX_DEPTH, MAX_NODES, MAX_TREE_BYTES};
 
 fn values(v: Value) -> Map<String, Value> {
     v.as_object().unwrap().clone()
@@ -204,4 +204,49 @@ fn list_ids_and_choice_values_are_unique_and_counted() {
     };
     assert!(parse(&list(&["a", "b"])).is_ok());
     assert!(parse(&list(&["a", "a"])).unwrap_err().contains("repeats"));
+}
+
+fn with_cond(c: &str) -> Result<Node, String> {
+    parse(&format!(
+        r#"{{"type":"column","id":"r","children":[{{"type":"toggle","id":"t","field":"t","label":"T","visibleWhen":{c}}}]}}"#
+    ))
+}
+
+#[test]
+fn conditions_take_all_and_any() {
+    let c =
+        r#"{"all":[{"field":"kind","is":["a","b"]},{"any":[{"field":"p","not":["x"]},{"field":"kind","not":["b"]}]}]}"#;
+    let root = with_cond(c).unwrap();
+    let t = &root.children()[0];
+    let v = |kind: &str, p: &str| serde_json::json!({"kind": kind, "p": p}).as_object().cloned().unwrap();
+    assert!(t.shown(&v("a", "x")) && t.shown(&v("b", "y")));
+    assert!(!t.shown(&v("b", "x")) && !t.shown(&v("c", "y")));
+}
+
+#[test]
+fn conditions_are_capped_and_all_or_any_stands_alone() {
+    let nest = |n: usize| (0..n).fold(r#"{"field":"k","is":1}"#.to_string(), |c, _| format!(r#"{{"all":[{c}]}}"#));
+    assert!(with_cond(&nest(super::MAX_COND_DEPTH - 1)).is_ok());
+    assert!(with_cond(&nest(super::MAX_COND_DEPTH)).is_err());
+    let many = |n: usize| format!(r#"{{"any":[{}]}}"#, vec![r#"{"field":"k","is":1}"#; n].join(","));
+    assert!(with_cond(&many(super::MAX_COND_PARTS - 1)).is_ok());
+    assert!(with_cond(&many(super::MAX_COND_PARTS)).is_err());
+    assert!(with_cond(r#"{"all":[{"field":"k","is":1}],"field":"k"}"#).is_err());
+    assert!(with_cond(r#"{"all":[]}"#).is_err());
+}
+
+#[test]
+fn form_keys_are_read() {
+    let root = parse(
+        r#"{"type":"column","id":"r","children":[
+        {"type":"number","id":"d","field":"d","label":"D","positive":true},
+        {"type":"target","id":"f","field":"f","label":"F","empty":"whole"},
+        {"type":"file","id":"i","field":"i","label":"I","filter":["png"],"filterName":"Images"}]}"#,
+    )
+    .unwrap();
+    let c = root.children();
+    assert!(matches!(c[0].kind, Kind::Number { positive: true, .. }));
+    assert!(matches!(&c[1].kind, Kind::Target { empty: Some(e), .. } if e == "whole"));
+    assert!(matches!(&c[2].kind, Kind::File { filter_name: Some(n), .. } if n == "Images"));
+    assert!(parse(r#"{"type":"toggle","id":"t","field":"t","label":"T","positive":true}"#).is_err());
 }

@@ -13,7 +13,9 @@ use std::time::Duration;
 use gpui::*;
 use serde_json::{Map, Value};
 
-use super::logic::{Event, Logic, NoDocument, Outbox, Setup, UiEvent};
+use std::sync::{Arc, Mutex};
+
+use super::logic::{Broker, Event, Logic, Outbox, Setup, UiEvent};
 use super::ui_tree::{self, draw, Strings};
 use super::{manifest, Found};
 use crate::commands::Group;
@@ -21,10 +23,62 @@ use crate::i18n::Label;
 
 pub const SETTINGS_SURFACE: &str = "settings";
 
+/// The workspace's viewport, whose document the plugins read and write.
+pub struct HostViewport(pub WeakEntity<crate::viewport::Viewport>);
+
+impl Global for HostViewport {}
+
+fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
+    cx.try_global::<HostViewport>()?.0.upgrade()
+}
+
+/// The open document and selection as they stood when the call began, what `doc.read`, `param.get` and
+/// `selection.get` answer from inside it.
+#[derive(Default)]
+pub struct Snapshot {
+    pub doc: Option<Map<String, Value>>,
+    pub selection: Vec<Value>,
+}
+
+pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
+
+const NO_DOCUMENT: &str = "no document is open";
+
+impl Broker for OpenDocument {
+    fn doc_read(&mut self) -> Result<String, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let doc = s.doc.as_ref().ok_or(NO_DOCUMENT)?;
+        serde_json::to_string(doc).map_err(|e| e.to_string())
+    }
+    fn param_get(&mut self, name: &str) -> Result<String, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let doc = s.doc.as_ref().ok_or(NO_DOCUMENT)?;
+        let table = fundacad_core::params::edit::table(doc);
+        let def = table.get(name).ok_or_else(|| format!("no parameter is named {name}"))?;
+        serde_json::to_string(def).map_err(|e| e.to_string())
+    }
+    fn selection_get(&mut self) -> Result<String, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::to_string(&s.selection).map_err(|e| e.to_string())
+    }
+}
+
+/// `param.set` as the person's own edit: the expression must read and the parameter must be there.
+pub fn set_param(doc: &mut Map<String, Value>, name: &str, value: &str) -> Result<(), String> {
+    fundacad_core::params::edit::set_param_expr(doc, name, value).map(|_| ())
+}
+
+/// A plugin starts the tools of the feature types its manifest declares, no other.
+pub fn may_start(own: &[String], ty: &str) -> bool {
+    own.iter().any(|t| t == ty)
+}
+
 type Tree = Option<Rc<ui_tree::Node>>;
 
 pub struct Running {
     pub id: String,
+    feature_types: Vec<String>,
+    doc: Arc<Mutex<Snapshot>>,
     /// None once the plugin is stopped, which frees its instance even while a command or timer still holds this.
     logic: RefCell<Option<Logic>>,
     strings: Strings,
@@ -34,8 +88,25 @@ pub struct Running {
 }
 
 impl Running {
-    fn new(id: String, logic: Logic, strings: Strings) -> Running {
-        Running { id, logic: RefCell::new(Some(logic)), strings, values: RefCell::default(), tree: RefCell::default() }
+    fn new(id: String, logic: Logic, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
+        Running {
+            id,
+            feature_types: Vec::new(),
+            doc,
+            logic: RefCell::new(Some(logic)),
+            strings,
+            values: RefCell::default(),
+            tree: RefCell::default(),
+        }
+    }
+
+    /// Takes the document as it stands, for the call about to run.
+    fn see(&self, cx: &App) {
+        let (doc, selection) = viewport(cx).map_or((None, Vec::new()), |v| {
+            let v = v.read(cx);
+            (v.doc().cloned(), v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect())
+        });
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection };
     }
 
     fn stopped(&self) -> bool {
@@ -85,7 +156,7 @@ struct Packages(Vec<Rc<Running>>);
 impl Global for Packages {}
 
 /// Command ids live for the whole run, and a plugin started again names the same ones.
-fn interned(s: String) -> &'static str {
+pub(super) fn interned(s: String) -> &'static str {
     static SEEN: std::sync::Mutex<BTreeSet<&'static str>> = std::sync::Mutex::new(BTreeSet::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(s) = seen.get(s.as_str()) {
@@ -97,6 +168,7 @@ fn interned(s: String) -> &'static str {
 }
 
 fn start_one(f: &Found) -> Result<Running, String> {
+    let doc = Arc::new(Mutex::new(Snapshot::default()));
     let (Some(dir), Some(path)) = (&f.dir, &f.manifest.logic) else { return Err("no logic.wasm".into()) };
     if !super::package::logic_path_ok(path) {
         return Err(format!("{path} is not a plain .wasm path"));
@@ -109,18 +181,29 @@ fn start_one(f: &Found) -> Result<Running, String> {
         grants: f.manifest.grants.iter().cloned().collect(),
         assets: Some(dir.join("assets")).filter(|d| d.is_dir()),
         settings: crate::settings::config_dir().map(|c| c.join("plugin-data").join(&id).join("settings.json")),
-        broker: Box::new(NoDocument),
+        broker: Box::new(OpenDocument(doc.clone())),
     };
     let mut logic = Logic::load(&bytes, setup)?;
     let lang = crate::i18n::language();
     logic.activate(&lang)?;
-    Ok(Running::new(id, logic, Strings::read(dir, &lang)))
+    let mut r = Running::new(id, logic, Strings::read(dir, &lang), doc);
+    r.feature_types = f.manifest.feature_types.clone();
+    Ok(r)
 }
 
 /// Starts the packages that are on and not running, stops the ones switched off or gone. A package whose logic does
 /// not start says why on its row.
 pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
     let safe = crate::safe_mode::active().is_some();
+    let lang = crate::i18n::language();
+    for f in found.iter().filter(|f| !f.native) {
+        let Some(dir) = &f.dir else { continue };
+        for k in super::forms::read(dir, &f.manifest.feature_types, &lang) {
+            if let Err(why) = k.and_then(super::forms::register) {
+                log::warn!("plugin {}: a feature form is refused: {why}", f.manifest.id);
+            }
+        }
+    }
     let wanted = |f: &Found| !safe && !f.native && f.manifest.logic.is_some() && !off.contains(&f.manifest.id);
     let mut keep = Vec::new();
     for r in std::mem::take(&mut cx.default_global::<Packages>().0) {
@@ -157,6 +240,7 @@ fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
 
 /// Sends an event, then does what the call asked of the app.
 pub fn send(r: &Rc<Running>, event: Event, cx: &mut App) {
+    r.see(cx);
     let Some((result, out)) = r.event(&event) else { return };
     if let Err(why) = result {
         crate::overlay::toast(cx, crate::overlay::Toast::info(crate::i18n::tr!("plugins.logicStopped", why = why)));
@@ -181,12 +265,20 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
     for note in out.notes {
         crate::overlay::toast(cx, crate::overlay::Toast::info(r.strings.t(&note).to_owned()));
     }
-    // tool.start and param.set reach the document with feature forms (plugins-v2.md migration slice 6).
     for ty in out.tools {
-        log::warn!("plugin {}: tool.start({ty}) is not hosted yet", r.id);
+        start_tool(r, &ty, cx);
     }
-    for (name, _) in out.param_sets {
-        log::warn!("plugin {}: param.set({name}) is not hosted yet", r.id);
+    for (name, value) in out.param_sets {
+        let Some(v) = viewport(cx) else {
+            log::warn!("plugin {}: param.set({name}) with no workspace", r.id);
+            continue;
+        };
+        let label = crate::i18n::tr!("extraParams.step.set", name = &name);
+        let n = name.clone();
+        let done = v.update(cx, |v, cx| v.edit_step(None, Some(label), move |d| set_param(d, &n, &value), cx));
+        if let Err(why) = done {
+            crate::overlay::toast(cx, crate::overlay::Toast::error(format!("{name}: {why}")));
+        }
     }
     for (timer, ms) in out.timers {
         let weak = Rc::downgrade(r);
@@ -203,6 +295,21 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
     if !out.invalidated.is_empty() {
         cx.refresh_windows();
     }
+}
+
+fn start_tool(r: &Running, ty: &str, cx: &mut App) {
+    if !may_start(&r.feature_types, ty) {
+        return log::warn!("plugin {}: tool.start({ty}) names a feature type it does not declare", r.id);
+    }
+    let Some(form) = super::forms::form(ty) else {
+        return log::warn!("plugin {}: tool.start({ty}) has no ui/{ty}.json form", r.id);
+    };
+    let Some(v) = viewport(cx) else { return };
+    if form.needs_body() && v.read(cx).doc().is_some() && v.read(cx).body_count() == 0 {
+        let note = crate::i18n::tr!("plugins.form.needBody", name = form.tool.label);
+        return crate::overlay::toast(cx, crate::overlay::Toast::info(note));
+    }
+    crate::shell::start_tool(&v, &form.tool, cx);
 }
 
 fn live(weak: &Weak<Running>) -> Option<Rc<Running>> {

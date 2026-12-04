@@ -1,6 +1,7 @@
 {
   "field.amplitude": "振幅",
   "field.angle": "角度",
+  "field.body": "实体",
   "field.depth": "深度",
   "field.direction": "方向",
   "field.direction.title": "图案是凸出于表面、刻入表面，还是以表面为中心。",

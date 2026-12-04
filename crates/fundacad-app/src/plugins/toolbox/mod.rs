@@ -237,6 +237,7 @@ const fn kind(
         absent,
         rule,
         short,
+        form: None,
     }
 }
 

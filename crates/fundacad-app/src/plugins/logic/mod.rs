@@ -51,8 +51,10 @@ pub trait Broker: Send {
 }
 
 /// No document open.
+#[cfg(test)]
 pub struct NoDocument;
 
+#[cfg(test)]
 impl Broker for NoDocument {
     fn doc_read(&mut self) -> Result<String, String> {
         Err("no document is open".into())

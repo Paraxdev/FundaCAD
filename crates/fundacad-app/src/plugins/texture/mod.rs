@@ -164,6 +164,7 @@ pub const KIND: FeatureKind = FeatureKind {
     absent,
     rule,
     short,
+    form: None,
 };
 
 fn text<'a>(v: &'a Map<String, Value>, key: &str, default: &'a str) -> &'a str {

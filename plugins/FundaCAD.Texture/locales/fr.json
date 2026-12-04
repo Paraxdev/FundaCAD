@@ -1,6 +1,7 @@
 {
   "field.amplitude": "Amplitude",
   "field.angle": "Angle",
+  "field.body": "Corps",
   "field.depth": "Profondeur",
   "field.direction": "Direction",
   "field.direction.title": "Indique si le motif ressort de la surface, y est creusé ou y est centré.",

@@ -4,6 +4,17 @@ use super::{applies, label, placed, rule, short, start};
 use crate::inspector::{self, Row};
 use crate::selection::{Pick, Selection};
 
+/// The inspector reads texture from the compiled in kind with dev-plugins, else from the package's ui/texture.json.
+fn texture_kind() {
+    if crate::plugins::features::kind("texture").is_some() {
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/FundaCAD.Texture");
+    for k in crate::plugins::forms::read(&dir, &["texture".to_owned()], "en") {
+        let _ = crate::plugins::forms::register(k.unwrap());
+    }
+}
+
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap()
 }
@@ -93,6 +104,7 @@ fn a_body_alone_is_enough_to_finish() {
 
 #[test]
 fn values_the_engine_refuses_are_refused() {
+    texture_kind();
     assert!(rule("depth").positive && rule("scale").positive);
     assert!(rule("triBudget").integer && rule("grime").at_least == Some(0.));
     let doc = obj(json!({"features": [{"id": "f1", "type": "texture", "kind": "knurl"}]}));
@@ -102,6 +114,7 @@ fn values_the_engine_refuses_are_refused() {
 
 #[test]
 fn the_inspector_shows_the_texture_rows() {
+    texture_kind();
     let doc = obj(json!({"features": [
         {"id": "f1", "type": "box"},
         {"id": "f2", "type": "texture", "kind": "image", "depth": 0.4, "scale": 2, "imagePath": "C:/a/b.png"}
@@ -111,6 +124,7 @@ fn the_inspector_shows_the_texture_rows() {
     assert!(rows.iter().any(|r| matches!(r, Row::Toggle { field: "invert", .. })));
     assert!(rows.iter().any(|r| matches!(r, Row::Choice(c) if c.field == "kind" && c.current == "image")));
     assert!(!rows.iter().any(|r| matches!(r, Row::Number(n) if n.field == "angle")));
-    assert!(rows.iter().any(|r| matches!(r, Row::Target { label: "texture.field.faces", .. })));
+    let faces = crate::i18n::t("texture.field.faces");
+    assert!(rows.iter().any(|r| matches!(r, Row::Target { label, .. } if crate::i18n::t(label) == faces)));
     assert_eq!(crate::document::meta(&doc["features"][1].as_object().cloned().unwrap()).0, "texture/texture");
 }

@@ -1,6 +1,7 @@
 {
   "field.amplitude": "振幅",
   "field.angle": "角度",
+  "field.body": "ボディ",
   "field.depth": "深さ",
   "field.direction": "方向",
   "field.direction.title": "パターンを表面から盛り上げるか、表面に彫り込むか、表面を中心に配置するかを選びます。",
