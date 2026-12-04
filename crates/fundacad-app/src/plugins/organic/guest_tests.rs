@@ -205,6 +205,9 @@ fn the_plugin_places_links_and_moves_nodes_as_the_native_tool() {
     let mut want = f3.clone();
     form::link_nodes(&mut want, &n2, &n3);
     assert_eq!(f4, want, "Shift links the picked node to the one clicked");
+    let tree = l.render("nodes").unwrap();
+    assert!(tree.contains("\"chains\""), "{tree}");
+    crate::plugins::ui_tree::parse(&tree).expect("the host takes the list with no chain picked");
 
     let from = at(&f4, &n1);
     let to = [from[0] + 40., from[1] - 25.];
@@ -379,7 +382,9 @@ fn the_tool_opens_its_node_list_and_the_list_removes_the_picked_node() {
     assert_eq!(l.take_outbox().panel, Some(("nodes".to_owned(), true)));
     let tree = l.render("nodes").unwrap();
     assert!(tree.contains("panel.placeFirst"), "{tree}");
+    crate::plugins::ui_tree::parse(&tree).unwrap();
     let (f1, id, _) = picked_node(&mut l, &s);
+    crate::plugins::ui_tree::parse(&l.render("nodes").unwrap()).unwrap();
     assert!(l.render("nodes").unwrap().contains(&format!("\"selected\":\"{id}\"")));
     assert!(l.render("nodes").unwrap().contains("\"remove\":true"));
     let press = UiEvent {

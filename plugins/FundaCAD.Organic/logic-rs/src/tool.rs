@@ -444,8 +444,7 @@ impl Tool {
                 })
                 .collect();
             kids.push(json!({"type": "label", "id": "nodes-title", "text": "panel.nodes"}));
-            kids.push(json!({"type": "list", "id": "nodes", "label": "panel.nodes", "items": items,
-                "selected": self.session.selected, "remove": true}));
+            kids.push(list("nodes", items, self.session.selected.clone()));
         }
         let chains = form::chains(f);
         if !chains.is_empty() {
@@ -455,8 +454,7 @@ impl Tool {
                 .map(|(i, c)| json!({"id": format!("c{i}"), "label": c.join(" \u{2192} ")}))
                 .collect();
             kids.push(json!({"type": "label", "id": "chains-title", "text": "panel.chains"}));
-            kids.push(json!({"type": "list", "id": "chains", "label": "panel.chains", "items": items,
-                "selected": self.chain.map(|i| format!("c{i}")), "remove": true}));
+            kids.push(list("chains", items, self.chain.map(|i| format!("c{i}"))));
         }
         kids.push(
             json!({"type": "toggle", "id": "link-new", "field": "linkNew", "label": "panel.linkNew", "default": true}),
@@ -712,4 +710,13 @@ fn place_point(cam: &Camera, (o, d): (DVec3, DVec3), picked: Option<DVec3>) -> O
     let (view, target) = (cam.look(), cam.target.as_dvec3());
     let (normal, through) = session::place_plane(view, picked, target);
     session::plane_hit(o, d, normal, through).or_else(|| session::plane_hit(o, d, view, target))
+}
+
+/// The host refuses a list whose `selected` is not a string, so none picked leaves it out.
+fn list(id: &str, items: Vec<Value>, selected: Option<String>) -> Value {
+    let mut l = json!({"type": "list", "id": id, "label": format!("panel.{id}"), "items": items, "remove": true});
+    if let Some(s) = selected {
+        l["selected"] = json!(s);
+    }
+    l
 }

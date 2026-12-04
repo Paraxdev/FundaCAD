@@ -359,9 +359,10 @@ impl Form {
         Start { feature: Value::Object(feature), need }
     }
 
-    /// Whether a tool start on this document can build at all: a form that picks on bodies needs one.
+    /// Whether a tool start on this document can build at all: a form that picks on bodies needs one, unless its
+    /// bodies are optional and it builds from its own `waitsFor` items.
     pub fn needs_body(&self) -> bool {
-        !self.targets.is_empty()
+        self.targets.iter().any(|t| !t.optional) || (!self.targets.is_empty() && self.waits_for.is_none())
     }
 }
 

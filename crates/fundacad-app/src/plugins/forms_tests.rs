@@ -216,6 +216,7 @@ fn an_optional_target_never_leaves_the_form_short_and_a_hint_names_what_to_pick(
     assert_eq!(s.feature["bodies"], json!(["b1", "b2"]));
     assert!(s.need.is_empty());
     assert!(k.form.unwrap().start(&Selection::default()).need.is_empty(), "none picked is the active body");
+    assert!(k.form.unwrap().needs_body(), "optional bodies still need one to act on");
 }
 
 fn organic_form() -> FeatureKind {
@@ -260,6 +261,7 @@ fn a_form_reopens_its_steps_and_waits_while_its_list_is_empty() {
     let k = organic_form();
     let form = k.form.unwrap();
     assert!(form.reopens);
+    assert!(!form.needs_body(), "a node body starts on an empty document");
     for (f, waits) in [
         (json!({"type": "organic", "nodes": []}), true),
         (json!({"type": "organic"}), true),
