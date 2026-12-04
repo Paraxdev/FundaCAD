@@ -19,7 +19,7 @@ use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
 use crate::theme::{
-    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, S_4, S_6, S_7,
+    Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_4, S_6, S_7,
 };
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::Control as _;
@@ -190,6 +190,20 @@ fn preview(shown: Shown<Arc<RenderImage>>, color: u32, side: f32, dot: f32) -> D
     }
 }
 
+/// As FC1's library tile, the preview fills the tile's width; without a render it is a flat colour square, not an
+/// empty box that reads as a failed image.
+fn tile_preview(shown: Shown<Arc<RenderImage>>, color: u32, t: &Theme) -> Div {
+    let frame = div().w_full().aspect_square().flex_none().rounded(px(R_SM)).squircle().overflow_hidden();
+    match shown {
+        Shown::Image(i) | Shown::Held(i) => {
+            frame.bg(rgb(BALL_BACKDROP)).child(img(i).size_full().rounded(px(R_SM)).object_fit(ObjectFit::Cover))
+        }
+        Shown::Dot => frame.border_1().border_color(t.line).bg(rgb(color)),
+    }
+}
+
+const BALL_BACKDROP: u32 = 0x24272b;
+
 impl Shell {
     pub(super) fn material_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let v = self.viewport.read(cx);
@@ -242,9 +256,9 @@ impl Shell {
             Some(
                 div()
                     .id(SharedString::from(format!("rd-mat-{id}")))
+                    .relative()
                     .flex()
                     .flex_col()
-                    .items_center()
                     .gap(px(S_0))
                     .p(px(S_1))
                     .border_1()
@@ -253,10 +267,16 @@ impl Shell {
                     .border_color(if on { t.accent } else { t.line })
                     .bg(if on { t.accent_tint_2 } else { t.panel_2 })
                     .cursor_pointer()
-                    .child(preview(shown, f.base_color, S_7, S_6))
-                    .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(words))
-                    .child(text(t, FS_MICRO).w_full().text_center().truncate().child(name))
-                    .when(is_worn, |d| d.child(icon("check", S_2 + S_1, t.accent_hot)))
+                    .child(tile_preview(shown, f.base_color, t))
+                    .child(text(t, FS_MICRO).w_full().truncate().text_color(t.text_mute).child(words))
+                    .child(text(t, FS_SMALL).w_full().truncate().child(name))
+                    .when(is_worn, |d| {
+                        d.child(div().absolute().top(px(S_2)).right(px(S_2)).child(icon(
+                            "check",
+                            S_2 + S_1,
+                            t.accent_hot,
+                        )))
+                    })
                     .on_click(move |e, _, cx| {
                         cx.set_global(Picked(Some(id.clone())));
                         if e.click_count() >= 2 {
@@ -266,7 +286,7 @@ impl Shell {
                     }),
             )
         });
-        let grid = div().grid().grid_cols(3).gap(px(S_1)).children(tiles);
+        let grid = div().grid().grid_cols(2).gap(px(S_2)).children(tiles);
         let lib_head = head(t, format!("{} {}", t_("render.mat.library"), library.len()));
         let mut out = vec![
             search.into_any_element(),
