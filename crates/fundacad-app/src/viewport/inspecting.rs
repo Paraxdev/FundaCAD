@@ -198,7 +198,7 @@ impl Viewport {
                 self.inspect.isolate = before;
                 log::info!("isolate was not applied: {why}");
             }
-            Ok(_) if ends => self.isolate_ended(cx.reduce_motion()),
+            Ok(_) if ends => self.isolate_ended(super::power::snap(cx)),
             Ok(_) => {
                 if let Some(b) = kept {
                     self.frame_isolated(b, cx);

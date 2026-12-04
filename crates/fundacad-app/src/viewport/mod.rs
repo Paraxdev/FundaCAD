@@ -61,6 +61,7 @@ mod pick_scope;
 pub mod placing;
 pub mod plugin_view;
 mod popup_spot;
+pub mod power;
 mod profile_walk;
 mod profiles;
 mod push_faces;
@@ -874,6 +875,7 @@ impl Viewport {
             look: look::Look::of(&self.display),
             edges: self.display.shows(OverlayKind::Edges),
             edges_pickable: self.arm().is_some_and(|a| a.kind == crate::selection::PickKind::Edge),
+            thin_edges: false,
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
             triad,
@@ -888,6 +890,16 @@ impl Viewport {
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
+    }
+
+    /// Lowers the frame's look for the rendering mode; captures go through `overlay` alone and keep full quality.
+    fn power_overlay(&self, overlay: &mut Overlay) -> power::Power {
+        let power = power::of(crate::prefs::render_mode::current());
+        let moving = self.motion.moving() || self.nav.is_some();
+        overlay.look = power.look(overlay.look, moving);
+        // A tool asking for edges keeps them wide enough to aim at.
+        overlay.thin_edges = power.thin_edges(moving) && !overlay.edges_pickable;
+        power
     }
 
     fn hover_key(&self) -> Option<(usize, u32, bool)> {
@@ -1010,12 +1022,13 @@ impl Viewport {
         self.bounds = bounds;
         clip::set_view_height(bounds.size.height.as_f32());
         let had_backend = self.backend.clone();
-        let scale = window.scale_factor();
+        let mut overlay = self.overlay(accent);
+        let power = self.power_overlay(&mut overlay);
+        let scale = power.ratio(window.scale_factor());
         let size = size(
             DevicePixels((bounds.size.width.as_f32() * scale).round() as i32),
             DevicePixels((bounds.size.height.as_f32() * scale).round() as i32),
         );
-        let mut overlay = self.overlay(accent);
         overlay.sketches = self.profile_triangles(accent);
         overlay.sketches.extend(self.outline_triangles(accent, error));
         overlay.sketches.extend(self.mirror_face_mark(pick_line));
@@ -1028,7 +1041,10 @@ impl Viewport {
         let camera = held.as_ref().unwrap_or(&self.camera);
         let renderer = self.renderer.as_mut().expect("made above");
         renderer.set_background(self.background);
-        let panels = self.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect();
+        let panels = match power.frost {
+            true => self.frosted.iter().map(|f| blur::Panel::new(f, bounds.origin, scale)).collect(),
+            false => Vec::new(),
+        };
         renderer.set_frost(panels, scale);
         renderer.set_traced(self.trace.shown());
         let index = renderer.render(&self.scene, camera, &overlay, mask, &tint, size);

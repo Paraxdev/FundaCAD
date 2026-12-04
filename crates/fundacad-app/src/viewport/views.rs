@@ -56,7 +56,7 @@ impl View {
 
 impl Viewport {
     pub(super) fn fly_to(&mut self, to: Camera, cx: &mut Context<Self>) {
-        let reduce = cx.reduce_motion();
+        let reduce = super::power::snap(cx);
         self.motion.fly(&mut self.camera, to, reduce);
         self.unsettled = false;
         cx.notify();
