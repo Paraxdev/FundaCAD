@@ -82,9 +82,9 @@ It reaches no network.
 
 | | |
 | --- | --- |
-| `catalogue/metric.json`, `catalogue/inch.json` | the families: standard, sizes, dimensions, lengths |
-| `catalogue/threads.json` | thread pitches, clearance and tap drill holes, length series |
-| `catalogue/fields.json` | which numbers each kind, head, drive, point, nut, washer and insert needs |
+| `assets/catalogue/metric.json`, `assets/catalogue/inch.json` | the families: standard, sizes, dimensions, lengths |
+| `assets/catalogue/threads.json` | thread pitches, clearance and tap drill holes, length series |
+| `assets/catalogue/fields.json` | which numbers each kind, head, drive, point, nut, washer and insert needs |
 | `catalogue.ts` | a family, size, length and drive expanded into a complete spec, and the spec table |
 | `spec.ts` | the spec, and the completeness and sanity checks |
 | `search.ts`, `library.ts`, `state.ts` | the list and its filters, your own fasteners, the window state |

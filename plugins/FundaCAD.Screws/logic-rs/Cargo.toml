@@ -1,0 +1,22 @@
+[package]
+name = "screws-logic"
+description = "Fasteners' logic.wasm: the Library panel over the standards catalogue, inserting the chosen fastener"
+version = "1.2.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Its own workspace: built for wasm32-wasip2, never with the app.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wit-bindgen = "0.46"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

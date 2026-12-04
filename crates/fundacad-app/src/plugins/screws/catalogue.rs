@@ -9,9 +9,9 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 
-const METRIC: &str = include_str!("../../../../../plugins/FundaCAD.Screws/catalogue/metric.json");
-const INCH: &str = include_str!("../../../../../plugins/FundaCAD.Screws/catalogue/inch.json");
-const THREADS: &str = include_str!("../../../../../plugins/FundaCAD.Screws/catalogue/threads.json");
+const METRIC: &str = include_str!("../../../../../plugins/FundaCAD.Screws/assets/catalogue/metric.json");
+const INCH: &str = include_str!("../../../../../plugins/FundaCAD.Screws/assets/catalogue/inch.json");
+const THREADS: &str = include_str!("../../../../../plugins/FundaCAD.Screws/assets/catalogue/threads.json");
 
 pub const CATEGORY_ORDER: [&str; 9] = [
     "Socket screws",

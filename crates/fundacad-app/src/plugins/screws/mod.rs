@@ -3,6 +3,9 @@
 //! with fasteners builds where this plugin was never installed.
 
 mod catalogue;
+#[cfg(test)]
+#[path = "guest_tests.rs"]
+mod guest_tests;
 mod place;
 
 use fundacad_client::Doc;

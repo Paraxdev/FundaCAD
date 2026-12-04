@@ -1,7 +1,9 @@
 {
+  "format": 1,
+  "hostApi": "1.1",
   "id": "FundaCAD.Screws",
   "name": "Fasteners",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "builtin",
   "summary": "A library of standard screws, bolts, nuts, washers and heat-set inserts, metric and inch, with your own alongside. Preview one, read its specs, and drop it into the model as a solid body.",
   "enabledByDefault": true,
@@ -16,6 +18,7 @@
     "fastener"
   ],
   "geometryWasm": "geometry.wasm",
+  "logic": "logic.wasm",
   "translations": {
     "de": {
       "name": "Verbindungselemente",

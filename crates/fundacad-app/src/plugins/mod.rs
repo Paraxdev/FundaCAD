@@ -106,8 +106,10 @@ const NATIVES: &[Native] = &[
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 
-/// A package command that stands in for a rail tool: (plugin id, its command, the rail tool's command id).
-pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[("FundaCAD.Texture", "texture", "texture")];
+/// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
+/// find it: (plugin id, its command, that id).
+pub const RAIL_ALIASES: &[(&str, &str, &str)] =
+    &[("FundaCAD.Texture", "texture", "texture"), ("FundaCAD.Screws", "fasteners", "fasteners")];
 
 /// The palette id of a package's command, the rail tool's own id when it stands in for one.
 pub fn command_id(plugin: &str, cmd: &str) -> String {
