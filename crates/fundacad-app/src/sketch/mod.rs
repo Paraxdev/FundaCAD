@@ -207,6 +207,8 @@ impl Tool {
 #[derive(Clone, Debug)]
 pub struct Drag {
     pub entities: Vec<Value>,
+    /// The constraints as they were, a drag can let soft ones go and Esc brings them back.
+    pub constraints: Vec<Value>,
     pub from: DVec2,
     pub moved: bool,
     /// Snap anchors less those on shapes holding the grabbed point, which move with it.
@@ -470,13 +472,7 @@ impl Editor {
         if gone.is_empty() {
             return;
         }
-        let names: Vec<String> = gone
-            .iter()
-            .map(|c| relations::face(c.get("type").and_then(Value::as_str).unwrap_or_default()).1)
-            .filter(|k| !k.is_empty())
-            .map(t)
-            .collect();
-        self.notice = Some(tr!("sketch.soft.letGo", what = names.join(", ")));
+        self.notice = solve::let_go_line(&solve::names_of(&gone));
     }
 
     /// Makes the soft relation at `i` a hard constraint that an edit no longer lets go of.
@@ -607,7 +603,8 @@ impl Editor {
         match escape::action(self.escape_state()) {
             escape::Action::CancelDrag => {
                 if let Some(d) = self.drag.take() {
-                    self.entities = d.entities;
+                    (self.entities, self.constraints) = (d.entities, d.constraints);
+                    self.notice = None;
                     self.resolve(false);
                 }
             }
@@ -709,8 +706,15 @@ impl Editor {
 
     fn relate(&mut self, id: &str, p: i64, at: &Snap) {
         if let Some(c) = point_relation(id, p, &at.r) {
-            self.constraints.push(c);
+            self.push_soft(c);
         }
+    }
+
+    /// Records a snap's soft relation under an id of its own, so its glyph keeps its key as others come and go.
+    pub(super) fn push_soft(&mut self, mut c: Value) {
+        c["id"] = json!(fresh_id("r", &self.taken()));
+        c["soft"] = json!(true);
+        self.constraints.push(c);
     }
 
     /// The shape the clicks so far and the cursor make, as document JSON without an id.
@@ -841,7 +845,7 @@ impl Editor {
                     self.relate(&id, 1, &at);
                 }
                 if let Some(k) = axis {
-                    self.constraints.push(json!({"type": k, "line": id, "soft": true}));
+                    self.push_soft(json!({"type": k, "line": id}));
                 }
                 let closes = at.r.is_some();
                 self.clicks = if closes {
@@ -1227,7 +1231,8 @@ impl Editor {
             .cloned()
             .collect();
         let anchors = snap::candidates(&still, &self.plane);
-        self.drag = Some(Drag { entities: self.entities.clone(), from, moved: false, anchors });
+        let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
+        self.drag = Some(Drag { entities, constraints, from, moved: false, anchors });
         true
     }
 
@@ -1258,7 +1263,7 @@ impl Editor {
     pub fn drag_end(&mut self) -> Option<String> {
         let d = self.drag.take()?;
         self.resolve(false);
-        (d.moved && d.entities != self.entities).then(|| t("sketch.step.drag"))
+        (d.moved && (d.entities != self.entities || d.constraints != self.constraints)).then(|| t("sketch.step.drag"))
     }
 }
 
@@ -1266,9 +1271,9 @@ impl Editor {
 fn with_ids(mut cs: Vec<Value>) -> Vec<Value> {
     let mut taken: Vec<String> =
         cs.iter().filter_map(|c| c.get("id").and_then(Value::as_str).map(String::from)).collect();
-    for c in cs.iter_mut().filter(|c| c.get("value").is_some() && c.get("id").is_none()) {
+    for c in cs.iter_mut().filter(|c| (c.get("value").is_some() || solve::is_soft(c)) && c.get("id").is_none()) {
         let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
-        let id = fresh_id("d", &refs);
+        let id = fresh_id(if solve::is_soft(c) { "r" } else { "d" }, &refs);
         c["id"] = json!(id);
         taken.push(id);
     }

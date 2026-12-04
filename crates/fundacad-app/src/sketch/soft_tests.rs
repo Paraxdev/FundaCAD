@@ -53,7 +53,7 @@ fn held(e: &str, p: i64) -> Value {
 fn on_curve(soft: bool) -> Value {
     let mut c = json!({"type": "pointOnCurve", "e": "l2", "p": 1, "curve": "l1"});
     if soft {
-        c["soft"] = json!(true);
+        (c["id"], c["soft"]) = (json!("r1"), json!(true));
     }
     c
 }
@@ -76,6 +76,9 @@ fn a_snap_while_drawing_records_a_soft_relation() {
     assert!(kinds.contains(&("horizontal", true)), "{kinds:?}");
     assert!(kinds.contains(&("vertical", true)), "{kinds:?}");
     assert!(kinds.iter().all(|(_, soft)| *soft), "{kinds:?}");
+    let ids: Vec<&str> = e.constraints.iter().filter_map(|c| c["id"].as_str()).collect();
+    assert_eq!(ids.len(), e.constraints.len(), "{:?}", e.constraints);
+    assert!(ids.iter().enumerate().all(|(i, id)| !ids[..i].contains(id)), "{ids:?}");
 }
 
 #[test]
@@ -116,13 +119,13 @@ fn dragging_against_a_soft_relation_lets_it_go() {
             {"id": "l2", "type": "line", "x1": 10.0, "y1": 20.0, "x2": 25.0, "y2": 0.0},
             {"id": "l3", "type": "line", "x1": 0.0, "y1": 30.0, "x2": 40.0, "y2": 30.0},
         ]),
-        json!([held("l1", 0), held("l1", 1), on_curve(true), {"type": "horizontal", "line": "l3", "soft": true}]),
+        json!([held("l1", 0), held("l1", 1), on_curve(true), {"type": "horizontal", "line": "l3", "id": "r2", "soft": true}]),
     );
     assert!(e.drag_start(p(25.0, 0.0), 0.5));
     e.drag_to(p(25.0, 8.0));
     assert!(e.drag_end().is_some());
     assert!(end(&e, "l2").distance(p(25.0, 8.0)) < 1e-6, "{:?}", end(&e, "l2"));
-    assert_eq!(e.constraints[2], json!({"type": "horizontal", "line": "l3", "soft": true}));
+    assert_eq!(e.constraints[2], json!({"type": "horizontal", "line": "l3", "id": "r2", "soft": true}));
     assert_eq!(e.constraints.len(), 3);
     assert!(e.notice.is_some());
 }
@@ -189,4 +192,77 @@ fn dropping_released_relations_renumbers_what_the_solve_blamed() {
     assert_eq!(solved.conflicts, [2].into_iter().collect());
     assert_eq!(solved.over, [0, 1].into_iter().collect());
     assert!(solved.released.is_empty());
+}
+
+fn standing_free() -> Editor {
+    editor_with(
+        json!([
+            {"id": "l4", "type": "line", "x1": 40.0, "y1": 20.0, "x2": 25.0, "y2": 0.0},
+            {"id": "l1", "type": "line", "x1": 0.0, "y1": 0.0, "x2": 40.0, "y2": 0.0},
+            {"id": "l2", "type": "line", "x1": 10.0, "y1": 20.0, "x2": 25.0, "y2": 0.0},
+        ]),
+        json!([held("l1", 0), held("l1", 1), on_curve(true)]),
+    )
+}
+
+#[test]
+fn esc_during_a_drag_brings_back_the_relation_it_let_go() {
+    let mut e = standing_free();
+    let before = (e.entities.clone(), e.constraints.clone());
+    assert!(e.drag_start(p(25.0, 0.0), 0.5));
+    e.drag_to(p(25.0, 8.0));
+    assert_eq!(e.constraints.len(), 2, "let go mid drag");
+    assert!(e.escape());
+    assert!(e.drag.is_none());
+    assert_eq!((e.entities.clone(), e.constraints.clone()), before);
+    assert_eq!(e.notice, None);
+}
+
+#[test]
+fn a_drag_that_lets_go_and_comes_back_is_still_an_undo_step() {
+    let mut e = standing_free();
+    let entities = e.entities.clone();
+    assert!(e.drag_start(p(25.0, 0.0), 0.5));
+    e.drag_to(p(25.0, 8.0));
+    e.drag_to(p(25.0, 0.0));
+    let xy = |es: &[Value]| -> Vec<f64> {
+        es.iter().flat_map(|l| ["x1", "y1", "x2", "y2"].map(|k| l[k].as_f64().unwrap())).collect()
+    };
+    assert!(xy(&e.entities).iter().zip(xy(&entities)).all(|(a, b)| (a - b).abs() < 1e-6), "{:?}", e.entities);
+    assert_eq!(e.drag_end().as_deref(), Some("Drag sketch point"));
+    assert_eq!(e.constraints.len(), 2);
+}
+
+#[test]
+fn a_drag_of_an_endpoint_two_shapes_share_lets_go_of_either_one_s_relation() {
+    let mut e = standing_free();
+    assert!(e.drag_start(p(25.0, 0.0), 0.5));
+    e.drag_to(p(25.0, 8.0));
+    e.drag_end();
+    assert_eq!(e.constraints, vec![held("l1", 0), held("l1", 1)]);
+    assert!(end(&e, "l2").distance(p(25.0, 8.0)) < 1e-6, "{:?}", end(&e, "l2"));
+    assert!(end(&e, "l4").distance(p(25.0, 8.0)) < 1e-6, "{:?}", end(&e, "l4"));
+}
+
+#[test]
+fn a_parameter_change_names_the_soft_relations_it_let_go() {
+    let mut d = doc_with(
+        json!([
+            {"id": "l1", "type": "line", "x1": 0.0, "y1": 0.0, "x2": 40.0, "y2": 0.0},
+            {"id": "l2", "type": "line", "x1": 25.0, "y1": 20.0, "x2": 25.0, "y2": 0.0},
+        ]),
+        json!([
+            held("l1", 0),
+            held("l1", 1),
+            held("l2", 0),
+            {"type": "vertical", "line": "l2"},
+            {"type": "distance", "id": "d1", "line": "l2", "value": 30.0},
+            on_curve(true),
+        ]),
+    );
+    let names = solve::resolve_feature(&mut d, "sketch1", Some("constraints.d1.value"));
+    assert_eq!(names, ["On curve"]);
+    let f = feature(&d, "sketch1").unwrap();
+    assert!(!f["constraints"].as_array().unwrap().iter().any(|c| c["type"] == "pointOnCurve"));
+    assert_eq!(solve::let_go_line(&names).as_deref(), Some("Let go of On curve, the edit pulled it apart"));
 }

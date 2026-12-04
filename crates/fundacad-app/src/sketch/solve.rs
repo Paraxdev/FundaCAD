@@ -138,6 +138,9 @@ pub fn solve(
     (out, solved)
 }
 
+/// A drag tries this many soft relations one at a time before all of them, it solves again on every frame.
+const MAX_SINGLE_TRIES: usize = 4;
+
 fn holds(p: &SolvePass) -> bool {
     p.ok && p.conflicts.is_empty()
 }
@@ -176,10 +179,13 @@ fn let_go(
     if soft.is_empty() {
         return Ok((pass, Vec::new()));
     }
+    let touches = |i: usize, ids: &[String]| super::glyphs::shapes_of(&cs[i]).iter().any(|s| ids.contains(s));
     if !holds(&pass) {
         let blamed: HashSet<usize> = keys(&pass.conflicts).union(&keys(&pass.over_defined)).copied().collect();
         let first: Vec<usize> = soft.iter().copied().filter(|i| blamed.contains(i)).collect();
-        return Ok(first_holding(vec![first, soft], run, &|_| true).unwrap_or((pass, Vec::new())));
+        let shapes: Vec<String> = blamed.iter().filter_map(|&i| cs.get(i)).flat_map(super::glyphs::shapes_of).collect();
+        let near: Vec<usize> = soft.iter().copied().filter(|&i| touches(i, &shapes)).collect();
+        return Ok(first_holding(vec![first, near, soft], run, &|_| true).unwrap_or((pass, Vec::new())));
     }
     let How::Drag(from, to, reach) = how else { return Ok((pass, Vec::new())) };
     let grabbed: Vec<(String, i64)> = (resolved.iter())
@@ -187,18 +193,22 @@ fn let_go(
         .filter(|(_, _, q)| DVec2::new(q.x, q.y).distance(from) <= 1e-9)
         .map(|(id, k, _)| (id, k))
         .collect();
-    let Some((id, k)) = grabbed.first().cloned() else { return Ok((pass, Vec::new())) };
+    let ids: Vec<String> = grabbed.iter().map(|(id, _)| id.clone()).collect();
+    let near: Vec<usize> = soft.iter().copied().filter(|&i| touches(i, &ids)).collect();
+    if near.is_empty() {
+        return Ok((pass, Vec::new()));
+    }
+    // Shapes sharing the grabbed position need not have merged into one solver point, so any of them reaching counts.
     let reaches = |p: &SolvePass| {
-        let at = p.entities.iter().find(|e| e.id() == id).and_then(|e| e.ref_point(k));
-        at.is_none_or(|q| DVec2::new(q.x, q.y).distance(to) <= reach)
+        grabbed.iter().any(|(id, k)| {
+            let at = p.entities.iter().find(|e| e.id() == id).and_then(|e| e.ref_point(*k));
+            at.is_none_or(|q| DVec2::new(q.x, q.y).distance(to) <= reach)
+        })
     };
     if reaches(&pass) {
         return Ok((pass, Vec::new()));
     }
-    let near: Vec<usize> = (soft.iter().copied())
-        .filter(|&i| super::glyphs::shapes_of(&cs[i]).iter().any(|s| grabbed.iter().any(|(g, _)| g == s)))
-        .collect();
-    let mut masks: Vec<Vec<usize>> = near.iter().map(|&i| vec![i]).collect();
+    let mut masks: Vec<Vec<usize>> = near.iter().take(MAX_SINGLE_TRIES).map(|&i| vec![i]).collect();
     masks.push(near);
     Ok(first_holding(masks, run, &reaches).unwrap_or((pass, Vec::new())))
 }
@@ -225,9 +235,23 @@ pub fn drop_released(cs: &mut Vec<Value>, solved: &mut Solved) -> Vec<Value> {
     out
 }
 
+/// The names of relations, for a line saying they were let go.
+pub fn names_of(cs: &[Value]) -> Vec<String> {
+    cs.iter()
+        .map(|c| super::relations::face(c.get("type").and_then(Value::as_str).unwrap_or_default()).1)
+        .filter(|k| !k.is_empty())
+        .map(crate::i18n::t)
+        .collect()
+}
+
+/// The status line naming the soft relations let go, None when there are none.
+pub fn let_go_line(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| crate::i18n::tr!("sketch.soft.letGo", what = names.join(", ")))
+}
+
 /// The sketch feature `id` solved again and its entities rewritten, after one of its numbers changed.
-/// `key` names the dimension that changed, its first point stays put.
-pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>) {
+/// `key` names the dimension that changed, its first point stays put. The names of the soft relations it let go.
+pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>) -> Vec<String> {
     let params = params(doc);
     let Some(f) = doc
         .get_mut("features")
@@ -235,7 +259,7 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
         .and_then(|fs| fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)))
         .and_then(Value::as_object_mut)
     else {
-        return;
+        return Vec::new();
     };
     if let Some(es) = f.get_mut("entities").and_then(Value::as_array_mut) {
         super::dims::fold_diameters(es);
@@ -248,14 +272,17 @@ pub fn resolve_feature(doc: &mut Map<String, Value>, id: &str, key: Option<&str>
     if solved.ok {
         f.insert("entities".into(), Value::Array(out));
         let mut cs = cs;
-        if !drop_released(&mut cs, &mut solved).is_empty() {
+        let gone = drop_released(&mut cs, &mut solved);
+        if !gone.is_empty() {
             f.insert("constraints".into(), Value::Array(cs));
+            return names_of(&gone);
         }
     }
+    Vec::new()
 }
 
 /// Every sketch with constraints solved again, after a parameter changed.
-pub fn resolve_sketches(doc: &mut Map<String, Value>) {
+pub fn resolve_sketches(doc: &mut Map<String, Value>) -> Vec<String> {
     let ids: Vec<String> = doc
         .get("features")
         .and_then(Value::as_array)
@@ -264,7 +291,5 @@ pub fn resolve_sketches(doc: &mut Map<String, Value>) {
         .filter(|f| f["type"] == "sketch" && f.get("constraints").is_some())
         .filter_map(|f| f["id"].as_str().map(String::from))
         .collect();
-    for id in ids {
-        resolve_feature(doc, &id, None);
-    }
+    ids.iter().flat_map(|id| resolve_feature(doc, id, None)).collect()
 }
