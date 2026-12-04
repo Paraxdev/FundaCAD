@@ -23,6 +23,10 @@ impl Levels {
         Self { bodies }
     }
 
+    pub fn touches(&self, body: usize) -> bool {
+        self.bodies.contains_key(&body)
+    }
+
     pub fn all(&self, body: usize) -> f32 {
         self.bodies.get(&body).map_or(0.0, |(all, _)| *all)
     }
@@ -70,6 +74,10 @@ impl Blend {
         let to = Levels::of(selected);
         self.from = if snap { to.clone() } else { self.from.blend(&self.to, shown) };
         self.to = to;
+    }
+
+    pub fn touches(&self, body: usize) -> bool {
+        self.from.touches(body) || self.to.touches(body)
     }
 
     pub fn pair(&self, body: usize, face: u32) -> [f32; 2] {

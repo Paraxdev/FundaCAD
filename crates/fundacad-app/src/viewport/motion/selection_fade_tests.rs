@@ -46,3 +46,19 @@ fn a_cleared_blend_selects_nothing_and_matches_an_empty_selection() {
     assert_eq!(b.pair(0, 4), [0.0, 0.0]);
     assert_eq!(b.whole(0), [0.0, 0.0]);
 }
+
+#[test]
+fn only_bodies_a_fade_touches_can_show_any_selection() {
+    let mut b = Blend::default();
+    assert!((0..4).all(|i| !b.touches(i)));
+    b.retarget(&[(3, Some(vec![17, 5])), (7, None)], 1.0, true);
+    b.retarget(&[(2, Some(vec![9]))], 0.25, false);
+    let touched: Vec<usize> = (0..9).filter(|&i| b.touches(i)).collect();
+    assert_eq!(touched, vec![2, 3, 7]);
+    for i in (0..9).filter(|i| !touched.contains(i)) {
+        assert!([0, 5, 9, 17, 40].iter().all(|&f| b.pair(i, f) == [0.0, 0.0]), "body {i}");
+    }
+    assert_eq!(b.pair(3, 17), [1.0, 0.0]);
+    assert_eq!(b.pair(7, 40), [1.0, 0.0]);
+    assert_eq!(b.pair(2, 9), [0.0, 1.0]);
+}

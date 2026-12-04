@@ -7,6 +7,7 @@ use super::renderer::{upload_more, UPLOAD_BUDGET};
 use super::scene::tests::block;
 use super::scene::{Body, Scene, SceneBody};
 use super::stream::{fresh, on_mesh, OnMesh};
+use super::wire::Segment;
 
 fn slanted(i: usize, id: &str) -> Arc<Body> {
     let at = Vec3::new(-41.5 + i as f32 * 3.25, 17.75 - i as f32 * 1.5, 6.125 + i as f32 * 0.75);
@@ -102,4 +103,33 @@ fn a_frame_uploads_at_least_one_body_and_stops_at_the_budget() {
     assert!(upload_more(37, Duration::from_micros(7_999), UPLOAD_BUDGET));
     assert!(!upload_more(37, Duration::from_millis(8), UPLOAD_BUDGET));
     assert!(!upload_more(2, Duration::from_millis(31), UPLOAD_BUDGET));
+}
+
+#[test]
+fn a_built_body_carries_its_edges_and_closedness_so_the_upload_does_not_work_them_out() {
+    let mut whole = (*slanted(2, "whole")).clone();
+    whole.edges.points =
+        vec![-35.0, 14.5, 7.5, -33.5, 14.5, 7.5, -33.5, 15.75, 8.25, -35.0, 15.75, 11.25, -34.25, 16.0, 11.25];
+    whole.edges.counts = vec![3, 2];
+    whole.edges.smooth = vec![1];
+    let whole = Arc::new(whole);
+    let mut open = (*slanted(5, "open")).clone();
+    open.indices.truncate(open.indices.len() - 6);
+    open.face_ids.truncate(open.indices.len() / 3);
+    let open = Arc::new(open);
+    let built = super::scene::build_all(vec![whole.clone(), open.clone()]);
+    assert_eq!(
+        built.iter().map(|b| (b.closed, b.segments.clone())).collect::<Vec<_>>(),
+        vec![
+            (
+                true,
+                vec![
+                    Segment { a: [-35.0, 14.5, 7.5], b: [-33.5, 14.5, 7.5], faint: 0.0 },
+                    Segment { a: [-33.5, 14.5, 7.5], b: [-33.5, 15.75, 8.25], faint: 0.0 },
+                    Segment { a: [-35.0, 15.75, 11.25], b: [-34.25, 16.0, 11.25], faint: 1.0 },
+                ]
+            ),
+            (false, vec![])
+        ]
+    );
 }

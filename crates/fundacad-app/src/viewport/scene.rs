@@ -34,6 +34,9 @@ pub struct SceneBody {
     pub(super) reach: Option<(Vec3, Vec3)>,
     /// Built on the first pick that reaches the body, so an import does not wait for trees it may never use.
     tree: OnceLock<super::bvh::Bvh>,
+    /// Built here rather than at upload so a streamed import pays for them on its build threads, not the UI thread.
+    pub(super) segments: Vec<super::wire::Segment>,
+    pub(super) closed: bool,
 }
 
 impl SceneBody {
@@ -68,7 +71,9 @@ impl SceneBody {
             let pad = (hi - lo).max_element().max(lo.abs().max(hi.abs()).max_element()) * 1e-5 + 1e-12;
             (lo - Vec3::splat(pad), hi + Vec3::splat(pad))
         });
-        Self { source, vertices, indices, extent, reach, tree: OnceLock::new() }
+        let segments = super::wire::segments(b);
+        let closed = closed(b);
+        Self { source, vertices, indices, extent, reach, tree: OnceLock::new(), segments, closed }
     }
 
     pub(super) fn tree(&self) -> &super::bvh::Bvh {

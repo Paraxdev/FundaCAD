@@ -235,6 +235,27 @@ pub(crate) fn upload_more(uploaded: usize, spent: std::time::Duration, budget: s
     uploaded == 0 || spent < budget
 }
 
+/// Rewrites body `i`'s per vertex selection, skipped while it stays all zeros: rewriting all 7.1M vertices of a large
+/// import on every rebuild cost tens of ms a frame.
+fn write_selected(
+    queue: &wgpu::Queue,
+    selection: &super::motion::selection::Blend,
+    i: usize,
+    gpu: &mut GpuBody,
+    body: &super::scene::SceneBody,
+) {
+    gpu.whole = selection.whole(i);
+    let touched = selection.touches(i);
+    if !touched && !gpu.lit {
+        return;
+    }
+    let mut pairs: Vec<[f32; 2]> =
+        if touched { body.vertices.iter().map(|v| selection.pair(i, v.face)).collect() } else { Vec::new() };
+    pairs.resize(gpu.vertex_count, [0.0; 2]);
+    queue.write_buffer(&gpu.selected, 0, bytemuck::cast_slice(&pairs));
+    gpu.lit = touched;
+}
+
 /// What one frame's draws read, made once and recorded into each pass.
 struct Prepared {
     datums: Option<wgpu::Buffer>,
@@ -273,6 +294,8 @@ struct GpuBody {
     selected: wgpu::Buffer,
     /// What `selected` holds as now.
     whole: [f32; 2],
+    /// Whether `selected` holds anything but zeros.
+    lit: bool,
     bounds: (Vec3, Vec3),
     vertex_count: usize,
     indices: wgpu::Buffer,
@@ -686,7 +709,17 @@ impl Renderer {
                 Some(gpu) => gpu,
                 None if upload_more(uploaded, began.elapsed(), UPLOAD_BUDGET) => {
                     uploaded += 1;
+                    let one = std::time::Instant::now();
                     let mut gpu = self.upload(body);
+                    if one.elapsed().as_millis() >= super::SLOW_MS {
+                        log::info!(
+                            "slow body upload {:.0} ms: {} vertices, {} triangles, {} edges",
+                            one.elapsed().as_secs_f64() * 1000.0,
+                            body.vertices.len(),
+                            body.indices.len() / 3,
+                            gpu.edge_count
+                        );
+                    }
                     gpu.bounds = body.extent().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY));
                     self.fresh.push(self.bodies.len());
                     gpu
@@ -736,7 +769,7 @@ impl Renderer {
             });
             self.body_uniforms = Some((buffer, group, n));
         }
-        if began.elapsed().as_millis() >= 100 {
+        if began.elapsed().as_millis() >= super::SLOW_MS {
             log::info!(
                 "gpu upload of {} bodies took {:.0} ms",
                 self.bodies.len(),
@@ -749,30 +782,32 @@ impl Renderer {
         let init = |label, contents: &[u8], usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
         };
-        let mut edges = super::wire::segments(&body.source);
-        let edge_count = edges.len();
-        edges.resize(edge_count.max(1), Default::default());
+        // wgpu hands out new buffers zeroed, so the mask and selection need no CPU side zeros.
+        let zeroed = |label, size| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let edge_count = body.segments.len();
+        let none = [super::wire::Segment::default()];
+        let edges = if body.segments.is_empty() { &none[..] } else { &body.segments[..] };
         GpuBody {
             source: body.source.clone(),
             vertices: init("body vertices", bytemuck::cast_slice(&body.vertices), wgpu::BufferUsages::VERTEX),
-            mask: init(
-                "body mask",
-                bytemuck::cast_slice(&vec![0f32; body.vertices.len().max(1)]),
-                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            ),
-            selected: init(
-                "body selection",
-                bytemuck::cast_slice(&vec![0f32; body.vertices.len().max(1) * 2]),
-                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            ),
+            mask: zeroed("body mask", 4 * body.vertices.len().max(1) as u64),
+            selected: zeroed("body selection", 8 * body.vertices.len().max(1) as u64),
             whole: [0.0; 2],
+            lit: false,
             bounds: (Vec3::INFINITY, Vec3::NEG_INFINITY),
             vertex_count: body.vertices.len().max(1),
             indices: init("body indices", bytemuck::cast_slice(&body.indices), wgpu::BufferUsages::INDEX),
             index_count: body.indices.len() as u32,
-            edges: init("body edges", bytemuck::cast_slice(&edges), wgpu::BufferUsages::VERTEX),
+            edges: init("body edges", bytemuck::cast_slice(edges), wgpu::BufferUsages::VERTEX),
             edge_count: edge_count as u32,
-            closed: super::scene::closed(&body.source),
+            closed: body.closed,
         }
     }
 
@@ -795,10 +830,7 @@ impl Renderer {
         if !changed && !self.selected_stale {
             for i in std::mem::take(&mut self.fresh) {
                 let (Some(gpu), Some(body)) = (self.bodies.get_mut(i), scene.bodies.get(i)) else { continue };
-                let mut pairs: Vec<[f32; 2]> = body.vertices.iter().map(|v| self.selection.pair(i, v.face)).collect();
-                pairs.resize(gpu.vertex_count, [0.0; 2]);
-                self.queue.write_buffer(&gpu.selected, 0, bytemuck::cast_slice(&pairs));
-                gpu.whole = self.selection.whole(i);
+                write_selected(&self.queue, &self.selection, i, gpu, body);
             }
             return;
         }
@@ -816,10 +848,7 @@ impl Renderer {
         self.selected_stale = false;
         for (i, gpu) in self.bodies.iter_mut().enumerate() {
             let Some(body) = scene.bodies.get(i) else { continue };
-            let mut pairs: Vec<[f32; 2]> = body.vertices.iter().map(|v| self.selection.pair(i, v.face)).collect();
-            pairs.resize(gpu.vertex_count, [0.0; 2]);
-            self.queue.write_buffer(&gpu.selected, 0, bytemuck::cast_slice(&pairs));
-            gpu.whole = self.selection.whole(i);
+            write_selected(&self.queue, &self.selection, i, gpu, body);
         }
     }
 
