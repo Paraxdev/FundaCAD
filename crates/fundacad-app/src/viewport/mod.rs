@@ -23,6 +23,7 @@ mod demo;
 pub mod device;
 mod display;
 mod drag;
+mod drag_chip;
 pub(crate) mod dwell;
 mod edge_band;
 mod edges;
@@ -209,6 +210,8 @@ struct Push {
     before: Doc,
     /// Drags of the same face under the same driver merge into one undo step.
     key: String,
+    /// The press-pull of the same face, which the chip can flip the drag to.
+    alt: Option<Grip>,
 }
 
 impl Push {
@@ -263,6 +266,7 @@ pub struct Viewport {
     push: Option<Push>,
     move_preview: Option<move_preview::MovePreview>,
     reach: Option<reach::Reach>,
+    chip: Option<drag_chip::DragChip>,
     mask_revision: u64,
     /// Counts every change to the open document, and `opened` every document opened, so watchers skip a redraw.
     changes: u64,
@@ -375,6 +379,7 @@ impl Viewport {
             push: None,
             move_preview: None,
             reach: None,
+            chip: None,
             mask_revision: 0,
             changes: 0,
             scene_revision: 0,
@@ -1210,6 +1215,9 @@ impl Viewport {
         // Adding 0.0 turns -0.0 into 0.0, so a face hit from the other side keys the same.
         let r = |v: f32| (v * 100.0).round() / 100.0 + 0.0;
         let key = format!("{} {} {} {}", grip.label(), r(axis.x), r(axis.y), r(axis.z));
+        let alt = (!grip.adds() && grip.press_pull.is_none() && drag::flat(body, hit.face, axis))
+            .then(|| plastic::press_pull(&before, &body.source.id, axis, hit.point).ok())
+            .flatten();
         self.push = Some(Push {
             value: grip.start,
             body: body.source.id.clone(),
@@ -1226,6 +1234,7 @@ impl Viewport {
             released: false,
             before,
             key,
+            alt,
         });
         self.mask_revision += 1;
         true
@@ -1280,11 +1289,28 @@ impl Viewport {
         self.blend_release(cx);
         if let Some(p) = self.push.as_mut().filter(|p| !p.released) {
             p.released = true;
+            let mut run = None;
             if self.session.as_ref().is_some_and(|s| s.doc != p.before) {
+                let merged = self.undo.open_key() == Some(p.key.as_str());
                 self.undo.record(p.before.clone(), Some(p.key.clone()), None);
+                run = Some((
+                    merged,
+                    drag_chip::DragChip {
+                        key: p.key.clone(),
+                        before: p.before.clone(),
+                        first: p.grip.clone(),
+                        alt: p.alt.clone(),
+                        value: p.value,
+                        flipped: false,
+                        at: p.anchor + p.axis * p.grip.travel(p.value),
+                    },
+                ));
             }
             if p.settled() {
                 self.push = None;
+            }
+            if let Some((merged, chip)) = run {
+                self.chip_after_drag(merged, chip);
             }
         }
         cx.notify();
@@ -1631,6 +1657,7 @@ impl Render for Viewport {
             .children(pattern_popup)
             .children(text_popup)
             .children(project_chips)
+            .children(self.chip_layer(cx))
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
             .children(self.stress_layer())

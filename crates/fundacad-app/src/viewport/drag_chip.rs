@@ -1,0 +1,186 @@
+//! The chip a face drag leaves beside the face: what the drag changed, and one click to flip between editing the
+//! feature behind the face and adding a press-pull of that face instead.
+
+#[cfg(test)]
+#[path = "drag_chip_tests.rs"]
+mod tests;
+
+use fundacad_client::Doc;
+use glam::Vec3;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+
+use super::Viewport;
+use crate::i18n::{self, tr};
+use crate::plastic::{Driver, Grip};
+use crate::theme::{ActiveTheme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::timeline::labels::name_of;
+
+/// Screen offset from the face, so the chip never sits on the face the next drag grabs.
+const OFFSET: (f32, f32) = (28.0, -40.0);
+
+/// One run of merged drags of a face.
+pub(super) struct DragChip {
+    /// The undo merge key of the run, the chip lives while that step is still open.
+    pub key: String,
+    /// The document before the run's first drag.
+    pub before: Doc,
+    pub first: Grip,
+    /// The press-pull of the same face, when the drag edited a feature and the face is flat.
+    pub alt: Option<Grip>,
+    pub value: f64,
+    pub flipped: bool,
+    /// Where the face sat when the drag was let go.
+    pub at: Vec3,
+}
+
+impl DragChip {
+    fn travel(&self) -> f32 {
+        self.first.travel(self.value)
+    }
+
+    /// The document with the run done the other way: from `before`, as a press-pull when it edited the original,
+    /// and back again.
+    pub fn flip_doc(&self) -> Result<Doc, String> {
+        let mut doc = self.before.clone();
+        match (self.flipped, &self.alt) {
+            (true, _) => self.first.apply(&mut doc, self.value)?,
+            (false, Some(alt)) => alt.apply(&mut doc, alt.value(self.travel()))?,
+            (false, None) => return Err(i18n::t("viewport.chip.noDirect")),
+        }
+        Ok(doc)
+    }
+
+    /// The chip's words, naming features as they are in `now`.
+    pub fn text(&self, now: &Doc) -> String {
+        let shown = if self.flipped { self.alt.as_ref() } else { None };
+        match shown {
+            Some(alt) => {
+                tr!("viewport.chip.added", feature = name_of(now, &alt.feature), mm = alt.value(self.travel()))
+            }
+            None if self.first.adds() => {
+                tr!("viewport.chip.added", feature = name_of(now, &self.first.feature), mm = self.value)
+            }
+            None => tr!("viewport.chip.edited", what = self.what(now), from = self.first.start, to = self.value),
+        }
+    }
+
+    fn what(&self, now: &Doc) -> String {
+        match &self.first.driver {
+            Driver::Field { feature, field } => format!("{} {field}", name_of(now, feature)),
+            Driver::Param(name) => name.clone(),
+        }
+    }
+}
+
+impl Viewport {
+    /// After a released drag changed the document: a new chip, or the run's chip updated when the drag merged.
+    pub(super) fn chip_after_drag(&mut self, merged: bool, run: DragChip) {
+        if let Some(c) = self.chip.as_mut().filter(|c| merged && c.key == run.key && !c.flipped) {
+            c.value = run.value;
+            c.at = run.at;
+            return;
+        }
+        self.chip = Some(run);
+    }
+
+    fn live_chip(&self) -> Option<&DragChip> {
+        // A run that added a press-pull and dragged it back to zero has nothing left to name.
+        self.chip.as_ref().filter(|c| {
+            self.push.is_none()
+                && self.undo.open_key() == Some(c.key.as_str())
+                && (c.flipped || !c.first.adds() || c.value != 0.0)
+        })
+    }
+
+    /// Redoes the run the other way, folded into the run's undo step.
+    pub(super) fn flip_chip(&mut self, cx: &mut Context<Self>) {
+        self.blend_settle();
+        if self.blend.is_some() || self.tool.is_some() {
+            return;
+        }
+        let Some(c) = self.live_chip() else { return };
+        let doc = match c.flip_doc() {
+            Ok(doc) => doc,
+            Err(e) => {
+                self.message = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        let key = c.key.clone();
+        let Some(session) = self.session.as_mut() else { return };
+        let before = session.doc.clone();
+        match session.edit(move |d| {
+            d.clone_from(&doc);
+            Ok(())
+        }) {
+            Ok(Some(_)) => {
+                self.changes += 1;
+                self.undo.record(before, Some(key), None);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                self.message = Some(e);
+                cx.notify();
+                return;
+            }
+        }
+        if let Some(c) = self.chip.as_mut() {
+            c.flipped = !c.flipped;
+        }
+        self.message = None;
+        self.follow_edited_faces();
+        self.reach = None;
+        self.hover = None;
+        cx.notify();
+    }
+
+    pub(super) fn chip_text(&self) -> Option<String> {
+        Some(self.live_chip()?.text(self.doc()?))
+    }
+
+    pub(super) fn chip_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let c = self.live_chip()?;
+        let p = self.to_screen(c.at)? - self.bounds.origin;
+        let t = cx.theme().clone();
+        let flip = c.alt.as_ref().map(|_| {
+            let label = i18n::t(if c.flipped { "viewport.chip.toOriginal" } else { "viewport.chip.toDirect" });
+            div()
+                .id("drag-chip-flip")
+                .h(px(22.))
+                .px(px(S_2))
+                .flex()
+                .items_center()
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .bg(t.field_bg)
+                .text_color(t.accent)
+                .font_weight(W_SEMIBOLD)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.control_edge))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)))
+                .child(label)
+        });
+        Some(
+            crate::ui::chip(&t)
+                .id("drag-chip")
+                .absolute()
+                .left(p.x + px(OFFSET.0))
+                .top(p.y + px(OFFSET.1))
+                .py(px(S_1))
+                .pl(px(S_3))
+                .pr(px(if flip.is_some() { S_1 } else { S_3 }))
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .text_size(px(FS_SMALL))
+                .text_color(t.text)
+                .whitespace_nowrap()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(c.text(self.doc()?))
+                .when_some(flip, |d, b| d.child(b))
+                .into_any_element(),
+        )
+    }
+}
