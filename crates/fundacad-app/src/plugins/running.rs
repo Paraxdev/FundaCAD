@@ -227,7 +227,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
             }
         }
     }
-    let wanted = |f: &Found| !safe && !f.native && f.manifest.logic.is_some() && !off.contains(&f.manifest.id);
+    let wanted = |f: &Found| runs(f, off, safe);
     let mut keep = Vec::new();
     for r in std::mem::take(&mut cx.default_global::<Packages>().0) {
         if found.iter().any(|f| wanted(f) && manifest::same_id(&f.manifest.id, &r.id)) {
@@ -257,6 +257,24 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
     }
 }
 
+/// Whether a found plugin's logic runs. A package whose id a native plugin carries lends that native its engine part
+/// and never runs, so the two never both claim its commands.
+pub fn runs(f: &Found, off: &BTreeSet<String>, safe: bool) -> bool {
+    !safe && !f.native && f.manifest.logic.is_some() && !off.contains(&f.manifest.id)
+}
+
+/// The palette ids package commands took, and which plugin took each.
+#[derive(Default)]
+struct Claimed(BTreeMap<&'static str, String>);
+
+impl Global for Claimed {}
+
+/// A package command takes a palette id nobody has, or one the same plugin took before. The app's and the native
+/// plugins' commands are registered first and keep theirs.
+pub fn may_claim(registered: bool, owner: Option<&str>, plugin: &str) -> bool {
+    !registered || owner.is_some_and(|o| manifest::same_id(o, plugin))
+}
+
 fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
     cx.try_global::<Packages>()?.0.iter().find(|r| manifest::same_id(&r.id, id)).cloned()
 }
@@ -275,6 +293,12 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
     let plugin = interned(r.id.clone());
     for (cmd, label) in out.commands {
         let full = interned(super::command_id(&r.id, &cmd));
+        let owner = cx.try_global::<Claimed>().and_then(|c| c.0.get(full).cloned());
+        if !may_claim(crate::commands::registered(cx, full), owner.as_deref(), &r.id) {
+            log::warn!("plugin {}: the command {full} is the app's or another plugin's, refused", r.id);
+            continue;
+        }
+        cx.default_global::<Claimed>().0.insert(full, r.id.clone());
         let text: SharedString = r.strings.t(&label).to_owned().into();
         let weak = Rc::downgrade(r);
         crate::commands::register(cx, full, Label::Text(text), Group::Tools, move |_, cx| {
