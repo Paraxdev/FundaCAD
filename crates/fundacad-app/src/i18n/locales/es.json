@@ -2308,7 +2308,6 @@
   "render.mat.tile": "{name}, {finish}",
   "render.mat.tileDrag": "Arrástrelo sobre un cuerpo para revestirlo, o haga doble clic para la selección",
   "render.mat.tileHowto": "Espacio lo selecciona o lo suelta para editarlo abajo, Intro lo aplica a la selección.",
-  "render.mat.tileTitle": "{name}, {finish}. Haga clic para previsualizarlo aquí, doble clic o Aplicar abajo para usarlo. Arrástrelo a una cara, mantenga Shift para todo el cuerpo.",
   "render.mat.tileTitleWorn": "{name}, {finish}. Ya aplicado a la selección.",
   "render.mat.tileWorn": "{name}, {finish}, aplicado a la selección",
   "render.mat.tint": "Tinte",

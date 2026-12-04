@@ -2308,7 +2308,6 @@
   "render.mat.tile": "{name}，{finish}",
   "render.mat.tileDrag": "拖到实体上即可应用，或双击应用到所选实体",
   "render.mat.tileHowto": "按空格键选择或取消选择以在下方编辑，按 Enter 键将其应用到所选内容。",
-  "render.mat.tileTitle": "{name}，{finish}。单击可在此预览，双击或使用下方的“应用”即可使用。拖到面上，按住 Shift 可应用到整个实体。",
   "render.mat.tileTitleWorn": "{name}，{finish}。已应用到所选内容。",
   "render.mat.tileWorn": "{name}，{finish}，已应用到所选内容",
   "render.mat.tint": "色调",

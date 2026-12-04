@@ -1425,7 +1425,7 @@ impl Render for Viewport {
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<placing::Carried>, _, cx| this.drag_over(e.event.position, cx)),
             )
-            .on_drop(cx.listener(|this, c: &material_drop::MaterialCarried, w, cx| this.material_drop(c, w, cx)))
+            .on_drop(cx.listener(|this, c: &material_drop::MaterialCarried, _, cx| this.material_drop(c, cx)))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<material_drop::MaterialCarried>, _, cx| {
                 this.material_over(e.event.position, &e.event.modifiers, cx)
             }))

@@ -2308,7 +2308,6 @@
   "render.mat.tile": "{name}, {finish}",
   "render.mat.tileDrag": "Faites glisser sur un corps pour l'habiller, ou double-cliquez pour la sélection",
   "render.mat.tileHowto": "Espace le sélectionne ou le désélectionne pour le modifier ci-dessous, Entrée l'applique à la sélection.",
-  "render.mat.tileTitle": "{name}, {finish}. Cliquez pour un aperçu ici, double-cliquez ou utilisez Appliquer ci-dessous pour l'utiliser. Faites-le glisser sur une face, maintenez Shift pour tout le corps.",
   "render.mat.tileTitleWorn": "{name}, {finish}. Déjà appliqué à la sélection.",
   "render.mat.tileWorn": "{name}, {finish}, appliqué à la sélection",
   "render.mat.tint": "Teinte",

@@ -2308,7 +2308,6 @@
   "render.mat.tile": "{name}, {finish}",
   "render.mat.tileDrag": "Drag onto a body to dress it, or double-click to dress the selection",
   "render.mat.tileHowto": "Space picks or drops it to edit below, Enter applies it to the selection.",
-  "render.mat.tileTitle": "{name}, {finish}. Click to preview here, double-click or Apply below to use it. Drag onto a face, hold Shift for the whole body.",
   "render.mat.tileTitleWorn": "{name}, {finish}. Already applied to the selection.",
   "render.mat.tileWorn": "{name}, {finish}, applied to the selection",
   "render.mat.tint": "Tint",

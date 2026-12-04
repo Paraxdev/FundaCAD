@@ -81,15 +81,27 @@ impl Render for Ghost {
     }
 }
 
-pub fn ghost(c: &MaterialCarried, cx: &mut App) -> Entity<Ghost> {
-    cx.new(|_| Ghost(c.clone()))
+thread_local! {
+    /// The active drag holds the only strong handle, so this upgrades exactly while a material drag runs.
+    static IN_FLIGHT: std::cell::RefCell<Option<WeakEntity<Ghost>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Esc drops a drag in flight; keys go to the focused dock, not the view, so this listens app wide.
+pub fn ghost(c: &MaterialCarried, cx: &mut App) -> Entity<Ghost> {
+    let g = cx.new(|_| Ghost(c.clone()));
+    IN_FLIGHT.set(Some(g.downgrade()));
+    g
+}
+
+pub fn in_flight() -> bool {
+    IN_FLIGHT.with_borrow(|w| w.as_ref().is_some_and(|w| w.upgrade().is_some()))
+}
+
+/// Esc drops a material drag in flight; keys go to the focused dock, not the view, so this listens app wide.
 pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     let v = viewport.downgrade();
     cx.intercept_keystrokes(move |e, window, cx| {
-        if e.keystroke.key == "escape" && cx.stop_active_drag(window) {
+        if e.keystroke.key == "escape" && in_flight() && cx.stop_active_drag(window) {
+            cx.stop_propagation();
             v.update(cx, |v, cx| v.material_aim_clear(cx)).ok();
             window.refresh();
         }
@@ -120,8 +132,9 @@ impl Viewport {
         }
     }
 
-    pub(super) fn material_drop(&mut self, c: &MaterialCarried, window: &mut Window, cx: &mut Context<Self>) {
-        let aim = self.material_aim_at(window.mouse_position(), &window.modifiers());
+    /// Lands on the aim the drag moves last lit, so what the drop dresses is what the highlight showed.
+    pub(super) fn material_drop(&mut self, c: &MaterialCarried, cx: &mut Context<Self>) {
+        let aim = self.material_aim;
         self.material_aim_clear(cx);
         let Some((body, _)) = aim else { return };
         let Some(b) = self.scene.bodies.get(body) else { return };

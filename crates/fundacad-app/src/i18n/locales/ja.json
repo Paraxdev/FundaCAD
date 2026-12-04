@@ -2308,7 +2308,6 @@
   "render.mat.tile": "{name}、{finish}",
   "render.mat.tileDrag": "ボディにドラッグして適用、またはダブルクリックで選択範囲に適用",
   "render.mat.tileHowto": "Space キーで下で編集する対象として選択または解除し、Enter キーで選択に適用します。",
-  "render.mat.tileTitle": "{name}、{finish}。クリックでここにプレビュー、ダブルクリックするか下の「適用」で使用します。面にドラッグします。Shift を押したままにするとボディ全体に適用します。",
   "render.mat.tileTitleWorn": "{name}、{finish}。選択に適用済みです。",
   "render.mat.tileWorn": "{name}、{finish}、選択に適用済み",
   "render.mat.tint": "色味",

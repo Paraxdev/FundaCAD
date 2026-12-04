@@ -2308,7 +2308,6 @@
   "render.mat.tile": "{name}, {finish}",
   "render.mat.tileDrag": "Auf einen Körper ziehen, um ihn einzukleiden, oder doppelklicken für die Auswahl",
   "render.mat.tileHowto": "Leertaste wählt es zum Bearbeiten unten aus oder hebt die Auswahl auf, Enter wendet es auf die Auswahl an.",
-  "render.mat.tileTitle": "{name}, {finish}. Klicken Sie für eine Vorschau hier, doppelklicken Sie oder klicken Sie unten auf Anwenden, um es zu verwenden. Ziehen Sie es auf eine Fläche, halten Sie Shift für den ganzen Körper.",
   "render.mat.tileTitleWorn": "{name}, {finish}. Bereits auf die Auswahl angewendet.",
   "render.mat.tileWorn": "{name}, {finish}, auf die Auswahl angewendet",
   "render.mat.tint": "Tönung",

@@ -83,12 +83,20 @@ mod window {
         Window,
     };
 
-    use super::super::{ghost, install, MaterialCarried};
+    use super::super::{ghost, in_flight, install, MaterialCarried};
     use crate::viewport::Viewport;
 
     type Got = Rc<RefCell<Vec<String>>>;
 
     struct Bench(Got);
+
+    struct Other;
+
+    impl Render for Other {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(10.))
+        }
+    }
 
     impl Render for Bench {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -104,6 +112,15 @@ mod window {
                         .top(px(30.))
                         .size(px(60.))
                         .on_drag(carried, |c, _, _, cx| ghost(c, cx)),
+                )
+                .child(
+                    div()
+                        .id("other")
+                        .absolute()
+                        .left(px(20.))
+                        .top(px(130.))
+                        .size(px(60.))
+                        .on_drag(Other, |_, _, _, cx| cx.new(|_| Other)),
                 )
                 .child(
                     div()
@@ -147,6 +164,7 @@ mod window {
         cx.simulate_mouse_up(point(px(311.), px(147.)), MouseButton::Left, Modifiers::default());
         assert_eq!(*got.borrow(), ["m-brass"]);
         assert!(!cx.update(|_, cx| cx.has_active_drag()));
+        assert!(!in_flight());
     }
 
     #[test]
@@ -178,9 +196,25 @@ mod window {
         let mut app = TestAppContext::single();
         let (got, cx) = bench(&mut app);
         lift(cx);
+        assert!(in_flight());
         cx.simulate_keystrokes("escape");
         assert!(!cx.update(|_, cx| cx.has_active_drag()));
         cx.simulate_mouse_up(point(px(311.), px(147.)), MouseButton::Left, Modifiers::default());
         assert!(got.borrow().is_empty());
+    }
+
+    #[test]
+    fn escape_leaves_a_drag_that_carries_no_material_running() {
+        let mut app = TestAppContext::single();
+        let (_, cx) = bench(&mut app);
+        let none = Modifiers::default();
+        cx.simulate_mouse_down(point(px(47.), px(161.)), MouseButton::Left, none);
+        cx.simulate_mouse_move(point(px(133.), px(173.)), MouseButton::Left, none);
+        cx.simulate_mouse_move(point(px(260.), px(187.)), MouseButton::Left, none);
+        assert!(cx.update(|_, cx| cx.has_active_drag()));
+        assert!(!in_flight());
+        cx.simulate_keystrokes("escape");
+        assert!(cx.update(|_, cx| cx.has_active_drag()));
+        cx.simulate_mouse_up(point(px(260.), px(187.)), MouseButton::Left, none);
     }
 }
