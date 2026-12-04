@@ -22,6 +22,8 @@ pub struct BuildSeen {
     pub opened: u64,
     pub built: Option<u64>,
     pub failed: Option<(u64, String)>,
+    /// The newest rebuild stopped with no mesh, cancelled or superseded.
+    pub stopped: u64,
     pub report: Option<(u64, BuildReport)>,
     /// The latest `importing` frame of a one-shot request, its label and percent.
     pub stage: Option<(String, i64)>,

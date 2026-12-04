@@ -125,14 +125,14 @@ impl super::Viewport {
     }
 
     /// The drag's step: a previewed move only carries the meshes, anything else is written at once.
-    pub(super) fn gizmo_step(&mut self, start: &Value, next: &Value, cx: &mut gpui::Context<Self>) {
+    pub(super) fn gizmo_step(&mut self, start: &Value, next: &Value, cx: &mut gpui::Context<Self>) -> Option<u64> {
         if !previews(start) {
-            self.gizmo_apply(next, cx);
-            return;
+            return self.gizmo_apply(next, cx);
         }
         let held = self.move_preview.take();
         self.move_preview = Some(MovePreview::step(held, start, next));
         cx.notify();
+        None
     }
 
     /// Writes the drag's preview once, the release moveTool.ts commits on. `write` false drops it unwritten.

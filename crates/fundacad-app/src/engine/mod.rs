@@ -26,6 +26,8 @@ pub struct Session {
     pub events: Receiver<Event>,
     pub doc: Doc,
     pub blob_dir: PathBuf,
+    /// The revision of the latest edit handed to the engine.
+    pub sent: u64,
 }
 
 /// What work beside the view needs of the open document: its engine link, its file and where its blobs unpack.
@@ -69,8 +71,10 @@ impl Session {
             true => self.client.edit_held(move |d| f(d)),
             false => self.client.edit(move |d| f(d)),
         };
-        if edited.is_err() {
-            self.doc = before;
+        match &edited {
+            Ok(Some(r)) => self.sent = self.sent.max(*r),
+            Ok(None) => {}
+            Err(_) => self.doc = before,
         }
         edited
     }
@@ -118,5 +122,5 @@ fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
     client.load(doc.clone())?;
-    Ok(Session { client: Arc::new(client), events, doc, blob_dir })
+    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent: 0 })
 }

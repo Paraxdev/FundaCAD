@@ -24,6 +24,7 @@ pub mod device;
 mod display;
 mod drag;
 pub(crate) mod dwell;
+mod edge_band;
 mod edges;
 mod face_follow;
 mod face_sets;
@@ -69,6 +70,7 @@ mod profile_walk;
 mod profiles;
 mod push_faces;
 mod radial_drag;
+mod reach;
 pub mod refimages;
 mod renderer;
 mod resolve;
@@ -260,6 +262,7 @@ pub struct Viewport {
     material_aim: Option<(usize, u32)>,
     push: Option<Push>,
     move_preview: Option<move_preview::MovePreview>,
+    reach: Option<reach::Reach>,
     mask_revision: u64,
     /// Counts every change to the open document, and `opened` every document opened, so watchers skip a redraw.
     changes: u64,
@@ -371,6 +374,7 @@ impl Viewport {
             material_aim: None,
             push: None,
             move_preview: None,
+            reach: None,
             mask_revision: 0,
             changes: 0,
             scene_revision: 0,
@@ -473,6 +477,7 @@ impl Viewport {
         self.stress = Default::default();
         self.carry = Default::default();
         self.move_preview = None;
+        self.reach = None;
         self.message = None;
         self.rebuild_ms = None;
         self.fitted = false;
@@ -670,6 +675,7 @@ impl Viewport {
         self.changes += 1;
         self.follow_edited_faces();
         self.push = None;
+        self.reach = None;
         self.hover = None;
         self.light = None;
         self.show_built();
@@ -774,6 +780,7 @@ impl Viewport {
                     self.build_seen.failed = Some((revision, message.clone()));
                     self.stream_drop(Some(revision));
                     self.move_preview = self.move_preview.take().and_then(|p| p.failed(revision));
+                    self.reach = self.reach.take().and_then(|mut r| r.failed(revision).then_some(r));
                     self.carry.landing = None;
                     self.blend_reply(revision, None, cx);
                     log::warn!("{message}");
@@ -797,6 +804,8 @@ impl Viewport {
                 Event::Partial { revision, bodies, .. } => self.stream_partial(revision, bodies, cx),
                 Event::Stopped { revision } => {
                     log::info!("rebuild r{revision} stopped");
+                    self.build_seen.stopped = self.build_seen.stopped.max(revision);
+                    self.reach_stopped(revision);
                     self.stream_drop(Some(revision));
                 }
             }
@@ -833,6 +842,7 @@ impl Viewport {
             log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
         }
         self.retarget(mesh.revision);
+        self.reach_shown(mesh.revision);
         self.move_preview = self.move_preview.take().and_then(|p| p.shown(mesh.revision));
         self.blend_reply(mesh.revision, Some(&mesh.result), cx);
         self.apply_projection_updates(&mesh.result, cx);
@@ -907,8 +917,10 @@ impl Viewport {
         let (datums, datum_planes, datums_on_top) =
             if self.display.shows(OverlayKind::Origin) { self.datum_triangles() } else { Default::default() };
         let (grid, triad) = self.ground(accent);
-        let stretch =
-            self.push.as_ref().filter(|p| !p.lost).map(|p| (p.mask_body, p.axis * (p.target_plane() - p.mesh_plane)));
+        let stretch = match &self.push {
+            Some(p) => (!p.lost).then(|| (p.mask_body, p.axis * (p.target_plane() - p.mesh_plane))),
+            None => self.reach.as_ref().and_then(reach::Reach::stretch),
+        };
         Overlay {
             hover,
             stretch,
@@ -1095,7 +1107,10 @@ impl Viewport {
         if self.renderer().is_none() {
             return false;
         }
-        let mask = self.push.as_ref().filter(|p| !p.lost).map(|p| p.mask.as_slice());
+        let mask = match &self.push {
+            Some(p) => (!p.lost).then_some(p.mask.as_slice()),
+            None => self.reach.as_ref().filter(|r| !r.lost).map(|r| r.mask.as_slice()),
+        };
         let tint = if self.display.shows(OverlayKind::Highlight) { self.tint() } else { Vec::new() };
         let held = self.trace.frame_camera();
         let camera = held.as_ref().unwrap_or(&self.camera);

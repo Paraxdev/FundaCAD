@@ -280,6 +280,7 @@ impl Viewport {
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
         self.hook_finishing(cx);
         self.move_preview_release(ok, cx);
+        self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, still, companion) = self.unmoved_facts();
         let ok = finish_ok(ok, ambient, still, companion);
