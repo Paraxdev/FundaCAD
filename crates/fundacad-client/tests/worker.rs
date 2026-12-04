@@ -24,7 +24,7 @@ fn edits_rebuild_and_a_killed_worker_comes_back() {
         eprintln!("skipped: no fundacad-engine binary");
         return;
     };
-    let plate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/templates/plate.funda");
+    let plate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/templates/plate.funda");
     let (client, rx) = Client::spawn(cmd, Options::default()).unwrap();
     assert_eq!(client.open(&plate).unwrap(), 1);
     let mut restarts = 0;

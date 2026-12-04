@@ -36,6 +36,8 @@ fn main() {
         ("a_stream_for_a_replaced_document_shows_nothing", a_stream_for_a_replaced_document_shows_nothing),
         ("a_stopped_build_is_not_resent_until_an_edit", a_stopped_build_is_not_resent_until_an_edit),
         ("cancel_build_with_nothing_in_flight_sends_nothing", cancel_build_with_nothing_in_flight_sends_nothing),
+        ("an_edit_overtaking_a_young_build_cancels_it_once", an_edit_overtaking_a_young_build_cancels_it_once),
+        ("a_load_forgets_how_long_builds_took", a_load_forgets_how_long_builds_took),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
@@ -60,7 +62,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
         let req: Value = serde_json::from_str(&t).unwrap();
         if req["op"] == "cancel" && req["id"].as_str().is_some_and(|i| i.starts_with("cx")) {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log.with_extension("cx")).unwrap();
-            writeln!(f, "{}", req["target"]).unwrap();
+            f.write_all(format!("{}\n", req["target"]).as_bytes()).unwrap();
             if held.as_ref() == Some(&req["target"]) {
                 let id = held.take().unwrap();
                 let no = json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}});
@@ -86,7 +88,8 @@ fn fake_worker(script: &str, log: &PathBuf) {
             },
         });
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log).unwrap();
-        writeln!(f, "{entry}").unwrap();
+        // One write per line, the tests read this log while the worker appends to it.
+        f.write_all(format!("{entry}\n").as_bytes()).unwrap();
         drop(f);
         let id = &req["id"];
         let ok = json!({"id": id, "ok": true, "result": {
@@ -552,6 +555,52 @@ fn cancel_build_with_nothing_in_flight_sends_nothing() {
     f.grow();
     assert_eq!(f.mesh().revision, 2, "an unstopped cancelled reply still resends");
     assert_eq!((cancels(&f).len(), f.sent().len()), (0, 3));
+}
+
+fn an_edit_overtaking_a_young_build_cancels_it_once() {
+    let f = fake("ok,slow,hold,hold");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    f.grow();
+    f.grow();
+    while f.sent().len() < 4 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(cancels(&f).len(), 1, "the build an edit overtook is cancelled");
+    assert_eq!(f.sent()[3], (4, None, true, true), "the newest goes whole in its place");
+    f.grow();
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!((cancels(&f).len(), f.sent().len()), (1, 4), "the replacement runs to the end");
+    f.client.hurry();
+    assert_eq!(f.mesh().revision, 5, "a hurry cancels even the replacement for the edit that ends a drag");
+    assert_eq!((cancels(&f).len(), f.sent()[4]), (2, (5, None, true, true)));
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_load_forgets_how_long_builds_took() {
+    let f = fake("ok,slow,ok,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    f.client.load(doc("b")).unwrap();
+    assert_eq!(f.mesh().revision, 3);
+    f.grow();
+    f.grow();
+    while f.sent().len() < 4 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(cancels(&f).len(), 0, "no build time is known for the new document yet");
+    f.client.cancel_build();
+    match f.event() {
+        Event::Stopped { revision } => assert_eq!(revision, 4),
+        e => panic!("expected a stop, got {e:?}"),
+    }
+    assert_eq!(f.mesh().revision, 5);
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
 fn only_importing_frames_of_a_request_become_stages() {
