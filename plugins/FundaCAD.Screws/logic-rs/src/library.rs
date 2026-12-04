@@ -16,7 +16,10 @@ pub struct Library {
 fn chips(id: &str, label: &str, options: Vec<(String, String)>, now: &str) -> Value {
     let options: Vec<Value> =
         options.into_iter().map(|(label, value)| json!({"value": value, "label": label})).collect();
-    json!({"type": "choice", "id": id, "label": label, "field": id, "style": "chips", "value": now, "options": options})
+    // Only Length is captioned, the chips of the other rows say what they are.
+    let caption = id == "length";
+    json!({"type": "choice", "id": id, "label": label, "field": id, "style": "chips", "value": now, "options": options,
+           "caption": caption})
 }
 
 fn same(a: f64, b: f64) -> bool {

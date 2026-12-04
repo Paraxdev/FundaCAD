@@ -265,6 +265,19 @@ fn form_keys_are_read() {
 }
 
 #[test]
+fn a_choice_caption_shows_unless_hidden_and_its_label_is_still_needed() {
+    let choice = |extra: &str| {
+        format!(r#"{{"type":"choice","id":"c","field":"c","label":"L","options":[{{"value":1,"label":"A"}}]{extra}}}"#)
+    };
+    assert!(matches!(parse(&choice("")).unwrap().kind, Kind::Choice { caption: true, .. }));
+    assert!(matches!(parse(&choice(r#","caption":false"#)).unwrap().kind, Kind::Choice { caption: false, .. }));
+    assert!(parse(&choice(r#","caption":"no""#)).is_err());
+    let unlabelled = r#"{"type":"choice","id":"c","field":"c","caption":false,"options":[{"value":1,"label":"A"}]}"#;
+    assert!(parse(unlabelled).is_err(), "a hidden caption still names the control");
+    assert!(parse(r#"{"type":"toggle","id":"t","field":"t","label":"T","caption":false}"#).is_err());
+}
+
+#[test]
 fn a_choice_reads_as_chips_and_a_summary_holds_label_value_rows() {
     let tree = json!({"type": "column", "id": "root", "children": [
         {"type": "choice", "id": "c", "label": "t.c", "field": "size", "style": "chips", "options": [{"value": "M3", "label": "M3"}]},

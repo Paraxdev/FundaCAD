@@ -101,7 +101,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .on_click(move |_, w, cx| f(w, cx))
                 .into_any_element()
         }
-        Kind::Choice { field, options, style: ChoiceStyle::Chips } => {
+        Kind::Choice { field, options, style: ChoiceStyle::Chips, caption: shown } => {
             let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
             let mut row = div().flex().flex_wrap().gap(px(S_1));
             for (i, (v, l)) in options.iter().enumerate() {
@@ -122,11 +122,11 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap(px(S_1_5))
-                .when(!label.is_empty(), |d| d.child(caption(t, &label, Tone::Dim)))
+                .when(*shown && !label.is_empty(), |d| d.child(caption(t, &label, Tone::Dim)))
                 .child(row)
                 .into_any_element()
         }
-        Kind::Choice { field, options, .. } => {
+        Kind::Choice { field, options, caption: shown, .. } => {
             let now = s.values.get(field).or(node.default.as_ref()).cloned().unwrap_or(Value::Null);
             let key = |v: &Value| SharedString::from(v.to_string());
             let mut seg = Segmented::new(eid(s, node, "choice"), key(&now)).disabled(!node.enabled);
@@ -139,7 +139,13 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
                     emit(Action { node: id.clone(), action: "change", value: v.clone() }, w, cx);
                 }
             });
-            div().flex().flex_col().gap(px(S_1_5)).child(caption(t, &label, Tone::Dim)).child(seg).into_any_element()
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S_1_5))
+                .when(*shown, |d| d.child(caption(t, &label, Tone::Dim)))
+                .child(seg)
+                .into_any_element()
         }
         Kind::Number { min, max, step, .. } | Kind::Slider { min, max, step, .. } => {
             let v = number_of(node, s.values);

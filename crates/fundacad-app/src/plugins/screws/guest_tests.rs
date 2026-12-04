@@ -160,6 +160,14 @@ fn the_command_toggles_the_library_panel_and_its_tree_reads() {
     assert_eq!(t["label"], "panel.title");
     assert_eq!(node(&t, "category").unwrap()["value"], native::CATEGORY_ORDER[0]);
     assert!(node(&t, "spec").is_some() && node(&t, "insert").unwrap()["enabled"] == true);
+    let captioned: Vec<&str> = t["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["type"] == "choice" && n["caption"] != false)
+        .map(|n| n["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(captioned, ["length"], "as the native, only Length is captioned");
 }
 
 #[test]

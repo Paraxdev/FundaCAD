@@ -128,6 +128,8 @@ pub enum Kind {
         field: String,
         options: Vec<(Value, String)>,
         style: ChoiceStyle,
+        /// Whether its label shows above it. Hidden, it still names the control to a screen reader.
+        caption: bool,
     },
     Toggle {
         field: String,
@@ -243,7 +245,7 @@ fn own_keys(ty: &str) -> Option<&'static [&'static str]> {
         "section" => &["children", "title", "collapsed"],
         "label" | "help" => &["text", "tone"],
         "number" | "slider" => &["field", "kind", "min", "max", "step", "bindable", "positive", "default"],
-        "choice" => &["field", "options", "style", "default", "value"],
+        "choice" => &["field", "options", "style", "default", "value", "caption"],
         "toggle" => &["field", "default"],
         "text" => &["field", "secret", "default"],
         "target" => &["field", "pick", "min", "max", "empty"],
@@ -440,7 +442,7 @@ impl Reader {
                         ("chips", ChoiceStyle::Chips),
                     ],
                 )?;
-                Kind::Choice { field: field()?, options, style }
+                Kind::Choice { field: field()?, options, style, caption: bool_of(o, "caption", true, &at)? }
             }
             "toggle" => Kind::Toggle { field: field()? },
             "text" => Kind::Text { field: field()?, secret: bool_of(o, "secret", false, &at)? },
