@@ -427,7 +427,7 @@ pub fn then(doc: &Doc, id: &str, field: &str) -> Option<&'static str> {
 /// What OK waits for beyond the needed fields.
 pub fn short(doc: &Doc, id: &str) -> Option<String> {
     if let Some(k) = crate::plugins::features::kind(ty(doc, id)) {
-        return k.short(feature(doc, id)?.as_object()?).map(t);
+        return k.short(feature(doc, id)?.as_object()?);
     }
     match ty(doc, id) {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),

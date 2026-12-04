@@ -93,6 +93,11 @@ interface host {
     // document.write. In a view event: the running tool's feature takes these values, a JSON object, its id and
     // type kept.
     tool-edit: func(values: string) -> result<_, failure>;
+    // While the tool runs: the value popup by a point of the view, JSON {"at": [x, y, z], "offset": [dx, dy] pixels,
+    // "fields": [{"label": key, "unit", "value": text, "kind": length, angle or count, "positive"}], at most 4,
+    // "focus": index or null, "problem": key or null}, none to close it. A value typed in and taken comes back as a
+    // view event, action typed, value {"field", "number", ...}; closing it with Esc or Cancel as action dismiss.
+    view-popup: func(popup: option<string>) -> result<_, failure>;
 }
 
 world app {

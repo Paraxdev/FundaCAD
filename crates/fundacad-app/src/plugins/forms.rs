@@ -47,6 +47,8 @@ pub struct Form {
     from_view: Vec<(&'static str, View)>,
     pub reopens: bool,
     waits_for: Option<&'static str>,
+    /// What OK says while the `waitsFor` list is empty, which it then refuses.
+    waits_hint: Option<&'static str>,
     pub tool: Tool,
 }
 
@@ -93,6 +95,8 @@ pub struct Meta {
     pub reopens: bool,
     /// A repeated list that leaves a step waiting for its first item while it is empty.
     pub waits_for: Option<String>,
+    /// A key into the package's locales, said by OK while the `waitsFor` list is empty.
+    pub waits_hint: Option<String>,
 }
 
 const MAX_FROM_VIEW: usize = 16;
@@ -125,6 +129,10 @@ pub fn parse(json: &str) -> Result<(ui_tree::Node, Meta), String> {
                 "waitsFor" => match x.as_str() {
                     Some(f) if !f.is_empty() && f.len() <= 64 => meta.waits_for = Some(f.to_owned()),
                     _ => return Err("root.form.waitsFor is not a field name".into()),
+                },
+                "waitsForHint" => match x.as_str() {
+                    Some(k) if !k.is_empty() && k.len() <= 128 => meta.waits_hint = Some(k.to_owned()),
+                    _ => return Err("root.form.waitsForHint is not a locale key".into()),
                 },
                 "fromView" => {
                     let m = x.as_object().ok_or("root.form.fromView is not an object")?;
@@ -253,11 +261,35 @@ impl Form {
         }
     }
 
-    /// Short while every target that may not stay empty is empty, saying the first one's `hint`.
-    pub fn short(&self, f: &Map<String, Value>) -> Option<&'static str> {
+    /// Short while every target that may not stay empty is empty, saying the first one's `hint`; then while the
+    /// `waitsFor` list is empty, when the form says what to tell; then while a repeated row that must be above zero
+    /// is not.
+    pub fn short(&self, f: &Map<String, Value>) -> Option<String> {
         let mut needed = self.targets.iter().filter(|t| !t.optional).peekable();
-        let first = needed.peek()?.hint;
-        needed.all(|t| blank(f.get(t.field))).then_some(first.unwrap_or(self.pick_target))
+        if let Some(first) = needed.peek().map(|t| t.hint) {
+            if needed.all(|t| blank(f.get(t.field))) {
+                return Some(first.unwrap_or(self.pick_target).to_owned());
+            }
+        }
+        if let (Some(w), Some(hint)) = (self.waits_for, self.waits_hint) {
+            if blank(f.get(w)) {
+                return Some(hint.to_owned());
+            }
+        }
+        self.more(f).into_iter().find_map(|(path, label, _)| {
+            let rule = self.rule(&path);
+            let x = self.repeat_value(f, &path)?;
+            rule.positive.then(|| crate::inspector::value_problem(&label, rule, x)).flatten()
+        })
+    }
+
+    /// The number a repeated row `<list>.<key>.<row>` holds, None for a bound or missing one.
+    fn repeat_value(&self, f: &Map<String, Value>, path: &str) -> Option<f64> {
+        let mut parts = path.splitn(3, '.');
+        let (list, key, row) = (parts.next()?, parts.next()?, parts.next()?);
+        let r = self.repeats.iter().find(|r| r.field == list)?;
+        let items = f.get(list)?.as_array()?;
+        items.iter().find(|i| i.get(&r.key).and_then(Value::as_str) == Some(key))?.get(row)?.as_f64()
     }
 
     /// A step of the form's type whose `waitsFor` list is still empty, which cannot build yet.
@@ -457,6 +489,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
         Some(f) => return Err(format!("ui/{ty}.json: form.waitsFor names `{f}`, which is not a repeated list")),
         None => None,
     };
+    let waits_hint = meta.waits_hint.as_deref().map(|k| text(strings.t(k)));
     let one_body = text(&crate::i18n::tr!("plugins.form.oneBody", name = name));
     let pick_target = text(&crate::i18n::tr!("plugins.form.pickTarget", name = name));
     let form: &'static Form = Box::leak(Box::new(Form {
@@ -472,6 +505,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
         from_view,
         reopens: meta.reopens,
         waits_for,
+        waits_hint,
         tool: Tool { id: ty, label: name, start: no_start },
     }));
     Ok(FeatureKind {

@@ -1,7 +1,7 @@
 use glam::Vec3;
 use serde_json::{json, Map, Value};
 
-use super::{edited, parse, phase, value, Dot, Line, Overlay, Pointer, Tag, Tone, ViewCamera};
+use super::{edited, parse, parse_popup, phase, value, Dot, Line, Overlay, Pointer, Tag, Tone, ViewCamera};
 use super::{MAX_LABELS, MAX_LABEL_TEXT, MAX_LINE_POINTS, MAX_OVERLAY_BYTES, MAX_POINTS};
 
 #[test]
@@ -12,9 +12,9 @@ fn an_overlay_reads_points_lines_and_labels() {
             "labels": [{"at": [0, 0, 1], "text": "n1"}]}"#,
     )
     .unwrap();
-    assert_eq!(o.points[0], Dot { at: [1., 2., 3.], radius: 4., tone: Tone::Normal });
+    assert_eq!(o.points[0], Dot { at: [1., 2., 3.], radius: 4., tone: Tone::Normal, square: false });
     assert_eq!((o.points[1].radius, o.points[1].tone), (8., Tone::Accent));
-    assert_eq!(o.lines[0], Line { points: vec![[0.; 3], [1.; 3]], dashed: true, tone: Tone::Dim });
+    assert_eq!(o.lines[0], Line { points: vec![[0.; 3], [1.; 3]], dashed: true, tone: Tone::Dim, width: 1.5 });
     assert_eq!(o.labels[0], Tag { at: [0., 0., 1.], text: "n1".into() });
     assert_eq!(parse("{}").unwrap(), Overlay::default());
 }
@@ -97,4 +97,34 @@ fn a_tool_edit_keeps_the_features_id_and_type() {
     values.insert("blend".into(), json!(2));
     let e = edited(values, "f2", "organic");
     assert_eq!(e, json!({"id": "f2", "type": "organic", "blend": 2}));
+}
+
+#[test]
+fn handles_draw_wide_lines_squares_and_axis_colours() {
+    let o = parse(
+        r#"{"points": [{"at": [0, 0, 0], "radius": 4.5, "shape": "square", "tone": "x"}],
+            "lines": [{"points": [[0, 0, 0], [1, 0, 0]], "width": 2.5, "tone": "z"}]}"#,
+    )
+    .unwrap();
+    assert!(o.points[0].square);
+    assert_eq!(o.points[0].tone, Tone::X);
+    assert_eq!((o.lines[0].width, o.lines[0].tone), (2.5, Tone::Z));
+    assert!(parse(r#"{"lines": [{"points": [[0, 0, 0], [1, 0, 0]], "width": 20}]}"#).is_err());
+    assert!(parse(r#"{"points": [{"at": [0, 0, 0], "shape": "star"}]}"#).is_err());
+}
+
+#[test]
+fn a_popup_holds_typed_fields_by_a_point() {
+    let p = parse_popup(
+        r#"{"at": [1, 2, 3], "offset": [80, -16], "focus": 1, "problem": null,
+            "fields": [{"label": "popup.move", "unit": "mm", "value": "2.5", "kind": "length"},
+                       {"label": "popup.size", "value": "1", "kind": "count", "positive": true}]}"#,
+    )
+    .unwrap();
+    assert_eq!((p.at, p.offset, p.focus), ([1., 2., 3.], [80., -16.], Some(1)));
+    assert_eq!(p.fields[1].kind, crate::inspector::Kind::Count);
+    assert!(p.fields[1].positive && !p.fields[0].positive);
+    assert!(parse_popup(r#"{"at": [0, 0, 0], "fields": []}"#).is_err());
+    assert!(parse_popup(r#"{"at": [0, 0, 0], "fields": [{"label": "a", "kind": "length"}], "focus": 3}"#).is_err());
+    assert!(parse_popup(r#"{"at": [0, 0, 0], "fields": [{"label": "a", "kind": "mass"}]}"#).is_err());
 }

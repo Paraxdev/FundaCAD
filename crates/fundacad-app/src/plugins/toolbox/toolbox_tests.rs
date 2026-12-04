@@ -101,7 +101,7 @@ fn every_form_checks_shows_and_reads_values_as_the_native_one() {
             for (field, _, _) in n.nums {
                 assert_eq!(f.applies(field, &v), (n.applies)(field, &v), "{} {field} {shape}", s.ty);
             }
-            assert_eq!(f.short(&v).map(str::to_owned), (n.short)(&v).map(t), "{} {shape}", s.ty);
+            assert_eq!(f.short(&v), (n.short)(&v).map(t), "{} {shape}", s.ty);
         }
     }
 }

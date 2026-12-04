@@ -96,7 +96,7 @@ fn the_texture_form_keeps_faces_on_one_body_as_the_native_one() {
     let face = |b: &str| json!({"body": b, "face": 1});
     for k in [&form, native] {
         let mut f = Map::new();
-        assert_eq!(k.short(&f).map(t), native.short(&f).map(t));
+        assert_eq!(k.short(&f), native.short(&f));
         k.placed(&mut f, "faces", &face("b1")).unwrap();
         assert_eq!(f["body"], "b1", "a face names its body");
         f.insert("faces".into(), json!([face("b1")]));
@@ -210,7 +210,7 @@ fn an_optional_target_never_leaves_the_form_short_and_a_hint_names_what_to_pick(
         {"type": "target", "id": "c5", "label": "x", "field": "faces", "pick": "faces", "hint": "pick the hole"}]}"#;
     let (tree, meta) = super::parse(json).unwrap();
     let k = build("thing", tree, meta, Strings::default()).unwrap();
-    assert_eq!(k.short(&Map::new()), Some("pick the hole"));
+    assert_eq!(k.short(&Map::new()).as_deref(), Some("pick the hole"));
     let picked = json!({"faces": [{"kind": "face"}]});
     assert_eq!(k.short(picked.as_object().unwrap()), None);
     let json = r#"{"type": "column", "id": "n", "label": "n", "children": [
@@ -300,4 +300,19 @@ fn a_form_refuses_a_wait_on_a_field_that_is_not_a_repeated_list() {
         "children": [{"type": "number", "id": "c2", "label": "x", "field": "d"}]}"#;
     let (tree, meta) = super::parse(json).unwrap();
     assert!(build("thing", tree, meta, Strings::default()).is_err(), "a number is not a list");
+}
+
+#[test]
+fn the_organic_form_refuses_ok_with_no_node_or_a_flat_one() {
+    let k = organic_form();
+    let short = |f: serde_json::Value| k.short(f.as_object().unwrap());
+    assert_eq!(short(json!({"type": "organic", "nodes": []})).as_deref(), Some("Add at least one node"));
+    let n = |sx: serde_json::Value| json!({"type": "organic", "nodes": [{"id": "n1", "x": 0, "y": 0, "z": 0, "sx": sx, "sy": 2, "sz": 2}]});
+    let flat = short(n(json!(0))).expect("a radius of 0 is refused");
+    assert!(flat.contains("n1 Radius X"), "{flat}");
+    assert!(short(n(json!(-1))).is_some());
+    assert_eq!(short(n(json!(3))), None);
+    assert_eq!(short(n(json!("r * 2"))), None, "a bound radius is the engine's to judge");
+    let bad = r#"{"type": "column", "id": "n", "label": "n", "form": {"waitsForHint": 3}}"#;
+    assert!(super::parse(bad).is_err());
 }

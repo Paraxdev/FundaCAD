@@ -5,7 +5,8 @@
   "form": {
     "glyph": "organic/nodeBody",
     "reopens": true,
-    "waitsFor": "nodes"
+    "waitsFor": "nodes",
+    "waitsForHint": "error.noNodes"
   },
   "children": [
     {

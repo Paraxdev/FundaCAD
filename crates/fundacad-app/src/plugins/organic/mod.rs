@@ -10,7 +10,7 @@ mod guest_tests;
 mod tests;
 
 mod form;
-mod session;
+pub(crate) mod session;
 mod view;
 
 use gpui::*;

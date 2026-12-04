@@ -101,6 +101,8 @@ pub struct Outbox {
     pub claim: bool,
     pub overlay: Option<crate::plugins::view_hook::Overlay>,
     pub tool_edit: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The value popup asked for, None inside to close it.
+    pub popup: Option<Option<crate::plugins::view_hook::Popup>>,
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -497,6 +499,12 @@ impl wit::fundacad::app::host::Host for State {
             }
             _ => Err(Failure::Failed("the values are not a JSON object".into())),
         }
+    }
+
+    fn view_popup(&mut self, popup: Option<String>) -> Result<(), Failure> {
+        let p = popup.map(|p| crate::plugins::view_hook::parse_popup(&p)).transpose();
+        self.out.popup = Some(p.map_err(|e| Failure::Failed(clip(e)))?);
+        Ok(())
     }
 
     fn mover_register(&mut self) -> Result<(), Failure> {

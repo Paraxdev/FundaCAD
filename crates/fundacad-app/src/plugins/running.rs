@@ -28,7 +28,7 @@ pub struct HostViewport(pub WeakEntity<crate::viewport::Viewport>);
 
 impl Global for HostViewport {}
 
-fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
+pub(super) fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
     cx.try_global::<HostViewport>()?.0.upgrade()
 }
 
@@ -334,7 +334,8 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
     apply(r, out, cx);
 }
 
-fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
+fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
+    super::view_hook::outside(r, &mut out, cx);
     let plugin = interned(r.id.clone());
     for (cmd, label) in out.commands {
         let full = interned(super::command_id(&r.id, &cmd));
@@ -399,9 +400,6 @@ fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
     if let Some(o) = out.overlay {
         r.set_overlay(o);
         cx.refresh_windows();
-    }
-    if out.tool_edit.is_some() {
-        log::warn!("plugin {}: tool.edit outside a view event is ignored", r.id);
     }
     for ins in out.inserts {
         insert_shape(r, ins, cx);

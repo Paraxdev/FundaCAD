@@ -68,8 +68,9 @@ impl FeatureKind {
         self.form.map_or_else(|| (self.more)(v), |f| f.more(v))
     }
 
-    pub fn short(&self, v: &Map<String, Value>) -> Option<&'static str> {
-        self.form.map_or_else(|| (self.short)(v), |f| f.short(v))
+    /// What OK waits for, in the reader's language.
+    pub fn short(&self, v: &Map<String, Value>) -> Option<String> {
+        self.form.map_or_else(|| (self.short)(v).map(crate::i18n::t), |f| f.short(v))
     }
 }
 
