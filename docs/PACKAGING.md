@@ -163,8 +163,13 @@ the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows ther
   With as the table below says. Unsigned.
 - `fundacad-2-experimental-windows-x64-plugins.zip`, a temporary stopgap until the `.fplugin` host runs a plugin's
   window side (docs/fc2/plugins-v2.md): the app built with the `dev-plugins` feature, and a `plugins/` folder beside
-  it holding each geometry plugin's `manifest.json` and `geometry.wasm`. Only a `dev-plugins` build reads that folder,
-  with no install records, and it hands the folder to the engine as `FUNDACAD_SHIPPED_PLUGIN_DIR`.
+  it holding each shipped plugin's `manifest.json` and, where the plugin has them, `geometry.wasm`, `logic.wasm`, `ui/`
+  and `locales/`. `scripts/build-plugin-wasm.py` builds both components, `geometry-rs/` to `geometry.wasm` and
+  `logic-rs/` to `logic.wasm`. Only a `dev-plugins` build reads that folder, with no install records: it is part of the
+  app's own install, so a package there runs its `logic.wasm` without the file digests a user installed `.fplugin`
+  needs, and the app hands the folder to the engine as `FUNDACAD_SHIPPED_PLUGIN_DIR`. Texture runs only as such a
+  package, its native window side is gone from every build. The plain zip ships no `.fplugin`: plugins are separate
+  downloads.
 
 ## Sizes
 

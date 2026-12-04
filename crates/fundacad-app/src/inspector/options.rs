@@ -384,14 +384,14 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
                 && text(v, "mode").unwrap_or("auto") == "auto"
                 && text(v, "direction") != Some("axis")
         }
-        _ => crate::plugins::features::kind(ty).is_none_or(|k| (k.applies)(field, v)),
+        _ => crate::plugins::features::kind(ty).is_none_or(|k| k.applies(field, v)),
     }
 }
 
 /// The label of a row whose meaning changes with another field.
 pub fn field_label(ty: &str, field: &str, v: &Map<String, Value>) -> Option<&'static str> {
     if let Some(k) = crate::plugins::features::kind(ty) {
-        return (k.label)(field, v);
+        return k.label(field, v);
     }
     (ty == "fillet" && field == "radius" && text(v, "sizeType") == Some("chord")).then_some("field.chordLength")
 }

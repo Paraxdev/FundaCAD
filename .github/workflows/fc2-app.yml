@@ -101,7 +101,7 @@ jobs:
     env:
       APP_TARGET: ${{ matrix.plugins && 'target-fc2-plugins' || 'target-fc2' }}
       DIR: ${{ matrix.plugins && 'FundaCAD-2-experimental-plugins' || 'FundaCAD-2-experimental' }}
-      # The plugins of the dev-plugins feature that own geometry, whose components the plugins zip carries.
+      # The plugins the plugins zip carries beside the app: their components, and a package's ui/ and locales/.
       SHIPPED: FundaCAD.Organic FundaCAD.PrintToolbox FundaCAD.Printing FundaCAD.Screws FundaCAD.Texture
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -162,7 +162,10 @@ jobs:
             # The app finds these beside itself only when built with dev-plugins (crates/fundacad-app/src/plugins/mod.rs).
             for id in $SHIPPED; do
               mkdir -p "pkg/$DIR/plugins/$id"
-              cp "plugins/$id/manifest.json" "plugins/$id/geometry.wasm" "pkg/$DIR/plugins/$id/"
+              cp "plugins/$id/manifest.json" "pkg/$DIR/plugins/$id/"
+              for part in geometry.wasm logic.wasm ui locales; do
+                if [ -e "plugins/$id/$part" ]; then cp -r "plugins/$id/$part" "pkg/$DIR/plugins/$id/"; fi
+              done
             done
             cat >> "pkg/$DIR/README.txt" <<'TXT'
 

@@ -1,6 +1,7 @@
 {
   "field.amplitude": "Amplitude",
   "field.angle": "Angle",
+  "field.body": "Body",
   "field.depth": "Depth",
   "field.direction": "Direction",
   "field.direction.title": "Whether the pattern stands out of the surface, is cut into it, or is centred on it.",

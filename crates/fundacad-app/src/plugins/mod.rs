@@ -6,6 +6,7 @@
 mod device_tick;
 pub(crate) mod extra_params;
 pub mod features;
+pub mod forms;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod gamepad;
 pub mod logic;
@@ -27,7 +28,7 @@ pub mod spacemouse;
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod tests;
-#[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
+#[cfg(test)]
 mod texture;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod toolbox;
@@ -95,8 +96,6 @@ const NATIVES: &[Native] = &[
     #[cfg(feature = "dev-plugins")]
     screws::NATIVE,
     #[cfg(feature = "dev-plugins")]
-    texture::NATIVE,
-    #[cfg(feature = "dev-plugins")]
     toolbox::NATIVE,
     #[cfg(feature = "dev-plugins")]
     spacemouse::NATIVE,
@@ -106,6 +105,17 @@ const NATIVES: &[Native] = &[
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
+
+/// A package command that stands in for a rail tool: (plugin id, its command, the rail tool's command id).
+pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[("FundaCAD.Texture", "texture", "texture")];
+
+/// The palette id of a package's command, the rail tool's own id when it stands in for one.
+pub fn command_id(plugin: &str, cmd: &str) -> String {
+    RAIL_ALIASES
+        .iter()
+        .find(|(p, c, _)| manifest::same_id(p, plugin) && *c == cmd)
+        .map_or_else(|| format!("{plugin}.{cmd}"), |(_, _, rail)| (*rail).to_owned())
+}
 
 /// The settings a native plugin draws under its row.
 pub fn settings_of(id: &str) -> Option<fn(&crate::theme::Theme, &App) -> AnyElement> {
@@ -123,6 +133,8 @@ pub struct Found {
     pub native: bool,
     /// Why it does not load, shown in the list.
     pub problem: Option<String>,
+    /// From a root without records, so part of the app's own install: its logic runs without an install record.
+    pub shipped: bool,
 }
 
 impl Found {
@@ -232,7 +244,7 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
         .filter_map(|m| {
             Manifest::parse(m).map_err(|e| log::warn!("a native plugin's manifest does not read: {e}")).ok()
         })
-        .map(|manifest| Found { manifest, dir: None, native: true, problem: None })
+        .map(|manifest| Found { manifest, dir: None, native: true, problem: None, shipped: false })
         .collect();
     for root in roots {
         let Ok(rd) = std::fs::read_dir(&root.dir) else { continue };
@@ -257,7 +269,13 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                         enabled_by_default: true,
                         ..Default::default()
                     };
-                    out.push(Found { manifest: m, dir: Some(dir), native: false, problem: Some(why) });
+                    out.push(Found {
+                        manifest: m,
+                        dir: Some(dir),
+                        native: false,
+                        problem: Some(why),
+                        shipped: !root.records,
+                    });
                     continue;
                 }
             };
@@ -279,7 +297,7 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
                     } else {
                         manifest.geometry_wasm.is_none().then(|| crate::i18n::t("plugins.engine.fc1Only"))
                     };
-                    out.push(Found { manifest, dir: Some(dir), native: false, problem });
+                    out.push(Found { manifest, dir: Some(dir), native: false, problem, shipped: !root.records });
                 }
             }
         }
@@ -502,6 +520,7 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     mirror(&off);
     mirror_found(&found);
     let mut found = found;
+    cx.set_global(running::HostViewport(viewport.downgrade()));
     running::sync(&mut found, &off, cx);
     cx.set_global(Host { found, off, ..Default::default() });
     manager::install(window, cx);

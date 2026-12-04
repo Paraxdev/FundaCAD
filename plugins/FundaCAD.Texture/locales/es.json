@@ -1,6 +1,7 @@
 {
   "field.amplitude": "Amplitud",
   "field.angle": "Ángulo",
+  "field.body": "Cuerpo",
   "field.depth": "Profundidad",
   "field.direction": "Dirección",
   "field.direction.title": "Si el patrón sobresale de la superficie, está tallado en ella o queda centrado sobre ella.",

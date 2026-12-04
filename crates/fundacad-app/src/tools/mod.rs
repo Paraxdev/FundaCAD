@@ -192,7 +192,10 @@ pub fn bodies(sel: &Selection) -> Vec<String> {
 /// The feature `start` makes, given its id, and the field to pick into.
 pub fn started(tool: &Tool, doc: &Doc, sel: &Selection) -> Result<(String, Start), String> {
     let id = next_id(doc);
-    let mut start = (tool.start)(doc, sel)?;
+    let mut start = match crate::plugins::forms::form(tool.id) {
+        Some(f) => f.start(sel),
+        None => (tool.start)(doc, sel)?,
+    };
     let mut f = Map::new();
     f.insert("id".into(), json!(id));
     f.extend(start.feature.as_object().cloned().unwrap_or_default());

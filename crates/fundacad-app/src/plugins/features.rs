@@ -36,10 +36,46 @@ pub struct FeatureKind {
     pub rule: fn(&str) -> Rule,
     /// The key of why OK must wait, when the feature still lacks what it is built on.
     pub short: fn(&Map<String, Value>) -> Option<&'static str>,
+    /// Set for a form a package describes in `ui/<type>.json`, which answers in place of the functions above.
+    pub form: Option<&'static super::forms::Form>,
 }
 
-const KINDS: &[&FeatureKind] = &[&super::texture::KIND, &super::organic::KIND];
+impl FeatureKind {
+    pub fn applies(&self, field: &str, v: &Map<String, Value>) -> bool {
+        self.form.map_or_else(|| (self.applies)(field, v), |f| f.applies(field, v))
+    }
 
+    pub fn label(&self, field: &str, v: &Map<String, Value>) -> Option<&'static str> {
+        self.form.map_or_else(|| (self.label)(field, v), |f| f.label(field, v))
+    }
+
+    pub fn placed(&self, f: &mut Map<String, Value>, field: &str, value: &Value) -> Result<(), &'static str> {
+        match self.form {
+            Some(form) => form.placed(f, field, value),
+            None => (self.placed)(f, field, value),
+        }
+    }
+
+    pub fn absent(&self, field: &str) -> Option<f64> {
+        self.form.map_or_else(|| (self.absent)(field), |f| f.absent(field))
+    }
+
+    pub fn rule(&self, field: &str) -> Rule {
+        self.form.map_or_else(|| (self.rule)(field), |f| f.rule(field))
+    }
+
+    pub fn short(&self, v: &Map<String, Value>) -> Option<&'static str> {
+        self.form.map_or_else(|| (self.short)(v), |f| f.short(v))
+    }
+}
+
+const KINDS: &[&FeatureKind] = &[&super::organic::KIND];
+
+/// The compiled in kinds, then the forms packages describe.
 pub fn kind(ty: &str) -> Option<&'static FeatureKind> {
+    native(ty).or_else(|| super::forms::kind(ty))
+}
+
+pub fn native(ty: &str) -> Option<&'static FeatureKind> {
     KINDS.iter().copied().chain(&super::toolbox::KINDS).find(|k| k.ty == ty)
 }

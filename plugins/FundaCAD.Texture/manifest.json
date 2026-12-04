@@ -1,4 +1,6 @@
 {
+  "format": 1,
+  "hostApi": "1.0",
   "id": "FundaCAD.Texture",
   "name": "Surface Texture",
   "version": "2.1.0",
@@ -14,6 +16,7 @@
     "texture"
   ],
   "geometryWasm": "geometry.wasm",
+  "logic": "logic.wasm",
   "translations": {
     "de": {
       "name": "Oberflächentextur",

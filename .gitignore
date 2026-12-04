@@ -8,7 +8,9 @@ src-tauri/target/
 /target/
 # a plugin's geometry component: built by scripts/build-plugin-wasm.py, never committed
 plugins/*/geometry-rs/target/
+plugins/*/logic-rs/target/
 plugins/*/geometry.wasm
+plugins/*/logic.wasm
 src-tauri/gen/
 
 # python bytecode, and the retired Python engine's venv and bundled runtime,

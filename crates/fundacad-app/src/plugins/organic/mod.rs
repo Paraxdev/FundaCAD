@@ -91,6 +91,7 @@ pub const KIND: FeatureKind = FeatureKind {
     absent,
     rule,
     short,
+    form: None,
 };
 
 /// nodeNumFields past the blend: each node's centre, radii and turn, addressed by the node's id.

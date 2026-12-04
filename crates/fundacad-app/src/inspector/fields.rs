@@ -256,7 +256,7 @@ pub fn write_field(root: &mut Map<String, Value>, path: &str, value: Option<Valu
 /// it out, as a datum plane leaves out a pose it does not take.
 pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     if let Some(k) = crate::plugins::features::kind(ty) {
-        return (k.absent)(field);
+        return k.absent(field);
     }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
     ((ty == "fillet" && field == "profile") || (ty == "split" && field == "offset") || pose).then_some(0.)
@@ -312,7 +312,7 @@ pub struct Rule {
 
 pub fn value_rule(ty: &str, field: &str) -> Rule {
     if let Some(k) = crate::plugins::features::kind(ty) {
-        return (k.rule)(field);
+        return k.rule(field);
     }
     let positive = matches!(
         (ty, field),

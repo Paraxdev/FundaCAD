@@ -1,49 +1,19 @@
-//! FundaCAD.Texture: a printed relief on picked faces or a whole body. The engine's `texture` feature, the plugin's
-//! WebAssembly component, displaces the surface; here is FundaCAD 1's tool and its rows. A body picked before the tool
+//! FundaCAD.Texture's FundaCAD 1 tool and rows, kept only as the reference its package's ui/texture.json form is tested
+//! against. The app runs Texture from its package alone. A body picked before the tool
 //! starts is textured whole, as FC1's Whole Body mode, picked faces texture only themselves.
 
 #[cfg(test)]
 #[path = "texture_tests.rs"]
 mod tests;
 
-use gpui::*;
 use serde_json::{json, Map, Value};
 
 use super::features::{FeatureKind, FileField};
-use super::Native;
-use crate::commands::Group;
 use crate::inspector::{ChoiceField, Kind, Opt, Rule, TargetField, TargetKind, ToggleField};
-use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind, Selection};
-use crate::tools::{Doc, Start, Target, Tool};
-use crate::viewport::Viewport;
+use crate::tools::{Doc, Start, Target};
 
-pub const ID: &str = "FundaCAD.Texture";
 pub const TYPE: &str = "texture";
-
-pub const NATIVE: Native =
-    Native { manifest: include_str!("../../../../../plugins/FundaCAD.Texture/manifest.json"), install, settings: None };
-
-pub static TOOL: Tool = Tool { id: "texture", label: "texture.tool.texture", start };
-
-fn install(viewport: &Entity<Viewport>, _window: &mut Window, cx: &mut App) -> AnyView {
-    let v = viewport.clone();
-    super::command(cx, ID, TOOL.id, TOOL.label, Group::Tools, move |_, cx| {
-        if v.read(cx).doc().is_some() && v.read(cx).body_count() == 0 {
-            return overlay::toast(cx, Toast::info(crate::i18n::t("texture.status.needBody")));
-        }
-        crate::shell::start_tool(&v, &TOOL, cx);
-    });
-    cx.new(|_| Empty).into()
-}
-
-struct Empty;
-
-impl Render for Empty {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
 
 const ANGLE_KINDS: &[&str] =
     &["knurl", "hex", "waves", "ribs", "stripes", "grid", "dots", "brick", "basket", "carbon", "isogrid", "grip"];
@@ -164,6 +134,7 @@ pub const KIND: FeatureKind = FeatureKind {
     absent,
     rule,
     short,
+    form: None,
 };
 
 fn text<'a>(v: &'a Map<String, Value>, key: &str, default: &'a str) -> &'a str {
