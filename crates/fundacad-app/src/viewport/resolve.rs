@@ -11,7 +11,7 @@ use super::edges;
 use super::scene::Scene;
 use crate::selection::Pick;
 
-pub fn resolve(scene: &Scene, lines: &[Vec<Vec<Vec3>>], entry: &Value) -> Option<Pick> {
+pub fn resolve(scene: &Scene, lines: &[edges::Lines], entry: &Value) -> Option<Pick> {
     if let Some(id) = entry.as_str() {
         return scene.body_index(id).map(|_| Pick::Body { body: id.into() });
     }

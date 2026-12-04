@@ -12,12 +12,12 @@ fn scene() -> Scene {
     s
 }
 
-fn lines() -> Vec<Vec<Vec<Vec3>>> {
-    vec![vec![
+fn lines() -> Vec<crate::viewport::edges::Lines> {
+    vec![Arc::new(vec![
         vec![Vec3::new(2.0, -1.0, 5.0), Vec3::new(7.0, -1.0, 5.0)],
         vec![Vec3::new(7.0, -1.0, 5.0), Vec3::new(7.0, 4.0, 5.0)],
         vec![Vec3::new(2.0, 4.0, 3.0), Vec3::new(2.0, 4.0, 4.0), Vec3::new(2.0, 4.0, 5.0)],
-    ]]
+    ])]
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn an_edge_selector_finds_the_nearest_edge_and_its_midpoint() {
     );
     let bent = json!({"kind": "edge", "by": "nearest", "point": [2.1, 4.0, 3.25], "body": "body1"});
     assert!(matches!(resolve(&scene(), &lines(), &bent), Some(Pick::Edge { edge: 2, .. })));
-    assert_eq!(resolve(&scene(), &[vec![]], &at), None);
+    assert_eq!(resolve(&scene(), &[Arc::new(vec![])], &at), None);
 }
 
 #[test]

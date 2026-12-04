@@ -38,6 +38,9 @@ pub struct SceneBody {
     tree_queued: AtomicBool,
     /// Built here rather than at upload so a streamed import pays for them on its build threads, not the UI thread.
     pub(super) segments: Vec<super::wire::Segment>,
+    pub(super) lines: super::edges::Lines,
+    pub(super) lines_reach: Option<(Vec3, Vec3)>,
+    pub(super) line_groups: Vec<super::edges::Group>,
     pub(super) closed: bool,
 }
 
@@ -75,6 +78,9 @@ impl SceneBody {
         });
         let segments = super::wire::segments(b);
         let closed = closed(b);
+        let lines = Arc::new(super::edges::polylines(b));
+        let lines_reach = super::edges::span_of(&lines);
+        let line_groups = super::edges::groups(&lines);
         Self {
             source,
             vertices,
@@ -84,6 +90,9 @@ impl SceneBody {
             tree: Arc::default(),
             tree_queued: AtomicBool::new(false),
             segments,
+            lines,
+            lines_reach,
+            line_groups,
             closed,
         }
     }

@@ -4,6 +4,7 @@ use glam::Vec3;
 
 use super::scene::tests::block;
 use super::scene::{build_all, build_threads, Body, Scene, SceneBody};
+use super::select::Picking;
 
 #[test]
 fn small_builds_stay_on_one_thread_and_large_ones_spread_up_to_eight() {
@@ -53,4 +54,28 @@ fn set_keeps_bodies_it_already_holds_and_builds_the_rest_in_place() {
     assert_eq!(scene.bodies[1].vertices.as_ptr(), held);
     assert_eq!(flat(&scene.bodies[2]), flat(&SceneBody::new(next[2].clone())));
     assert_eq!(scene.revision, 2);
+}
+
+#[test]
+fn a_rescan_keeps_the_edges_of_unchanged_bodies_and_reads_a_changed_one_afresh() {
+    let edged = |i: usize| {
+        let mut b = (*heavy(i, 1)).clone();
+        b.edges.points = vec![0.0, 0.0, 0.0, 1.0, 0.0, i as f32];
+        b.edges.counts = vec![2];
+        Arc::new(b)
+    };
+    let (a, b) = (edged(0), edged(1));
+    let mut scene = Scene::default();
+    scene.set(&[a.clone(), b.clone()]);
+    let mut picking = Picking::default();
+    picking.rescan(&scene);
+    let kept = picking.lines()[0].clone();
+    let mut edited = (*b).clone();
+    edited.edges.points.iter_mut().for_each(|c| *c += 1.0);
+    let edited = Arc::new(edited);
+    scene.set(&[a.clone(), edited.clone()]);
+    picking.rescan(&scene);
+    assert!(Arc::ptr_eq(&picking.lines()[0], &kept));
+    assert_eq!(*picking.lines()[1], super::edges::polylines(&edited));
+    assert_ne!(*picking.lines()[1], super::edges::polylines(&b));
 }

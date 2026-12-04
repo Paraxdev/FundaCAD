@@ -7,6 +7,9 @@ mod tests;
 use fundacad_client::Body;
 use glam::{Vec2, Vec3};
 
+/// A body's edge polylines, shared between the scene body that built them and every rescan that keeps the body.
+pub type Lines = std::sync::Arc<Vec<Vec<Vec3>>>;
+
 /// Each edge's points, in the order the engine listed them.
 pub fn polylines(body: &Body) -> Vec<Vec<Vec3>> {
     let pts = &body.edges.points;
@@ -109,7 +112,34 @@ pub fn span_of(lines: &[Vec<Vec3>]) -> Option<(Vec3, Vec3)> {
 
 /// Whether anything in the box can land within `reach` pixels of `cursor`. A box with a corner behind the camera
 /// always can, since only a box wholly in front projects inside the hull of its corners.
+#[cfg(test)]
 pub fn box_near(lo: Vec3, hi: Vec3, project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> bool {
+    near_box(box_on_screen(lo, hi, project), cursor, reach)
+}
+
+/// Lines per group, each group culled on screen by its world box before its points are projected.
+const GROUP: usize = 32;
+
+pub struct Group {
+    pub lines: std::ops::Range<usize>,
+    pub lo: Vec3,
+    pub hi: Vec3,
+}
+
+/// Runs of `GROUP` lines in order with their boxes, a run with no points left out.
+pub fn groups(lines: &[Vec<Vec3>]) -> Vec<Group> {
+    (0..lines.len())
+        .step_by(GROUP)
+        .filter_map(|start| {
+            let range = start..(start + GROUP).min(lines.len());
+            let (lo, hi) = span_of(&lines[range.clone()])?;
+            Some(Group { lines: range, lo, hi })
+        })
+        .collect()
+}
+
+/// The screen box of a world box's corners, None when a corner lies behind the camera.
+pub fn box_on_screen(lo: Vec3, hi: Vec3, project: impl Fn(Vec3) -> Option<Vec2>) -> Option<(Vec2, Vec2)> {
     let (mut a, mut b) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
     for k in 0..8 {
         let corner = Vec3::new(
@@ -117,18 +147,57 @@ pub fn box_near(lo: Vec3, hi: Vec3, project: impl Fn(Vec3) -> Option<Vec2>, curs
             if k & 2 == 0 { lo.y } else { hi.y },
             if k & 4 == 0 { lo.z } else { hi.z },
         );
-        let Some(p) = project(corner) else { return true };
+        let p = project(corner)?;
         (a, b) = (a.min(p), b.max(p));
     }
-    cursor.clamp(a, b).distance(cursor) <= reach + 0.5
+    Some((a, b))
+}
+
+/// `box_near` for a box `box_on_screen` gave.
+pub fn near_box(screen: Option<(Vec2, Vec2)>, cursor: Vec2, reach: f32) -> bool {
+    screen.is_none_or(|(a, b)| cursor.clamp(a, b).distance(cursor) <= reach + 0.5)
+}
+
+/// A polyline put on screen once for every hover while the camera holds still.
+pub struct ScreenLine {
+    points: Vec<Option<Vec2>>,
+    /// The box around the points on screen, None when none landed.
+    bounds: Option<(Vec2, Vec2)>,
+}
+
+pub fn on_screen(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>) -> Vec<ScreenLine> {
+    lines
+        .iter()
+        .map(|line| {
+            let points: Vec<Option<Vec2>> = line.iter().map(|p| project(*p)).collect();
+            let bounds = points
+                .iter()
+                .flatten()
+                .fold(None, |b: Option<(Vec2, Vec2)>, p| Some(b.map_or((*p, *p), |(lo, hi)| (lo.min(*p), hi.max(*p)))));
+            ScreenLine { points, bounds }
+        })
+        .collect()
 }
 
 pub fn within(lines: &[Vec<Vec3>], project: impl Fn(Vec3) -> Option<Vec2>, cursor: Vec2, reach: f32) -> Vec<Near> {
+    within_on_screen(lines, &on_screen(lines, &project), project, cursor, reach)
+}
+
+/// `within` with the points already on screen, `screen` from `on_screen(lines, project)`.
+pub fn within_on_screen(
+    lines: &[Vec<Vec3>],
+    screen: &[ScreenLine],
+    project: impl Fn(Vec3) -> Option<Vec2>,
+    cursor: Vec2,
+    reach: f32,
+) -> Vec<Near> {
     let mut out = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        let screen: Vec<Option<Vec2>> = line.iter().map(|p| project(*p)).collect();
+    for (i, (line, shot)) in lines.iter().zip(screen).enumerate() {
+        if !shot.bounds.is_some_and(|b| near_box(Some(b), cursor, reach)) {
+            continue;
+        }
         let mut best: Option<Near> = None;
-        for (w, world) in screen.windows(2).zip(line.windows(2)) {
+        for (w, world) in shot.points.windows(2).zip(line.windows(2)) {
             let (Some(a), Some(b)) = (w[0], w[1]) else { continue };
             let (d, t) = to_segment(cursor, a, b);
             if d <= reach && best.is_none_or(|n| d < n.distance) {
