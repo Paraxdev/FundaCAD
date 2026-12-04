@@ -108,6 +108,17 @@ const NATIVES: &[Native] = &[
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
 pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
 
+/// A package command that stands in for a rail tool: (plugin id, its command, the rail tool's command id).
+pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[("FundaCAD.Texture", "texture", "texture")];
+
+/// The palette id of a package's command, the rail tool's own id when it stands in for one.
+pub fn command_id(plugin: &str, cmd: &str) -> String {
+    RAIL_ALIASES
+        .iter()
+        .find(|(p, c, _)| manifest::same_id(p, plugin) && *c == cmd)
+        .map_or_else(|| format!("{plugin}.{cmd}"), |(_, _, rail)| (*rail).to_owned())
+}
+
 /// The settings a native plugin draws under its row.
 pub fn settings_of(id: &str) -> Option<fn(&crate::theme::Theme, &App) -> AnyElement> {
     NATIVES

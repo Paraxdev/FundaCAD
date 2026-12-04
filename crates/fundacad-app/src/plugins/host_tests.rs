@@ -198,3 +198,15 @@ fn a_package_with_logic_runs_when_its_component_is_there() {
     let bare = Manifest { id: "Acme.Bare".into(), kind: "package".into(), ..Default::default() };
     assert!(!Found { manifest: bare, dir: Some(dir), native: false, problem: None }.runs());
 }
+
+#[test]
+fn a_rail_alias_names_a_rail_tool_and_other_package_commands_keep_their_plugin_prefix() {
+    for (plugin, cmd, rail) in super::RAIL_ALIASES {
+        assert!(super::RAIL_TOOLS.contains(rail), "{rail} is a rail tool");
+        assert!(crate::shell::rail::model::ribbon_tool(rail).is_some(), "the rail draws {rail}");
+        assert_eq!(super::command_id(plugin, cmd), *rail);
+        assert_eq!(super::command_id(&plugin.to_lowercase(), cmd), *rail);
+    }
+    assert_eq!(super::command_id("FundaCAD.Texture", "other"), "FundaCAD.Texture.other");
+    assert_eq!(super::command_id("Some.Plugin", "texture"), "Some.Plugin.texture");
+}

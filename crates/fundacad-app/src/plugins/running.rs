@@ -251,7 +251,7 @@ pub fn send(r: &Rc<Running>, event: Event, cx: &mut App) {
 fn apply(r: &Rc<Running>, out: Outbox, cx: &mut App) {
     let plugin = interned(r.id.clone());
     for (cmd, label) in out.commands {
-        let full = interned(format!("{}.{cmd}", r.id));
+        let full = interned(super::command_id(&r.id, &cmd));
         let text: SharedString = r.strings.t(&label).to_owned().into();
         let weak = Rc::downgrade(r);
         crate::commands::register(cx, full, Label::Text(text), Group::Tools, move |_, cx| {

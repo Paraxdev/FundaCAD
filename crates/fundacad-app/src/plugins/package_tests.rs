@@ -388,6 +388,8 @@ fn texture_installs_as_a_package_and_its_command_starts_the_texture_tool() {
     let mut logic = Logic::load(&std::fs::read(to.join("logic.wasm")).unwrap(), setup).unwrap();
     logic.activate("en").unwrap();
     assert_eq!(logic.take_outbox().commands, [("texture".to_owned(), "tool.texture".to_owned())]);
+    let id = super::super::command_id(&found[0].manifest.id, "texture");
+    assert!(super::super::RAIL_TOOLS.contains(&id.as_str()), "its command stands in for the rail tool");
     logic.on_event(&Event::Command("texture".into())).unwrap();
     assert_eq!(logic.take_outbox().tools, ["texture"]);
     logic.on_event(&Event::Command("other".into())).unwrap();
