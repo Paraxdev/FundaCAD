@@ -234,6 +234,7 @@ pub struct Viewport {
     hooks: Vec<std::rc::Rc<dyn plugin_view::ViewHook>>,
     motion: motion::Motion,
     hover_fade: motion::Fade<(usize, u32, bool)>,
+    lowered: power::Lowered,
     select_fade: motion::Ramp,
     scene: Scene,
     radius: f32,
@@ -345,6 +346,7 @@ impl Viewport {
             hooks: Vec::new(),
             motion: Default::default(),
             hover_fade: Default::default(),
+            lowered: Default::default(),
             select_fade: Default::default(),
             scene: Scene::default(),
             radius: 1.0,
@@ -890,7 +892,7 @@ impl Viewport {
             look: look::Look::of(&self.display),
             edges: self.display.shows(OverlayKind::Edges),
             edges_pickable: self.arm().is_some_and(|a| a.kind == crate::selection::PickKind::Edge),
-            thin_edges: false,
+            thin_edges: 0.0,
             aliased: false,
             grid: grid.filter(|_| self.sketch.is_none()),
             sketch_grid: self.sketch_grid(),
@@ -916,9 +918,10 @@ impl Viewport {
     fn power_overlay(&self, overlay: &mut Overlay) -> power::Power {
         let power = power::of(crate::prefs::render_mode::current());
         let moving = self.motion.moving() || self.nav.is_some();
-        overlay.look = power.look(overlay.look, moving);
+        let w = if moving { 1.0 } else { self.lowered.weight() };
+        overlay.look = power.look_lowered(overlay.look, w);
         // A tool asking for edges keeps them wide enough to aim at.
-        overlay.thin_edges = power.thin_edges(moving) && !overlay.edges_pickable;
+        overlay.thin_edges = if overlay.edges_pickable { 0.0 } else { power.thin_weight(w) };
         overlay.aliased = !power.msaa;
         power
     }
@@ -984,7 +987,10 @@ impl Viewport {
         self.hover_fade.set(self.hover_key(), reduce);
         let selecting = self.select_fade.step(self.picking.revision, reduce, now);
         let tracing = self.trace_update();
-        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | tracing
+        let lowers = power::of(crate::prefs::render_mode::current()).lowers_moving();
+        let still_moving = self.motion.moving() || self.nav.is_some();
+        let returning = self.lowered.step(still_moving, lowers && !reduce, now);
+        self.hover_fade.step(now) | moving | selecting | self.stress.playing() | tracing | returning
     }
 
     fn trace_update(&mut self) -> bool {

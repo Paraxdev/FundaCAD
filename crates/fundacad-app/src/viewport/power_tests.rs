@@ -104,7 +104,7 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     let frame = |vp: &Viewport| {
         let mut o = Overlay { look: Look::of(&vp.display), ..Default::default() };
         let p = vp.power_overlay(&mut o);
-        (p.ratio(1.5), o.look.studio.map(|s| (s.shadows, s.floor, s.bloom)), o.thin_edges, o.aliased)
+        (p.ratio(1.5), o.look.studio.map(|s| (s.shadows, s.floor, s.bloom)), o.thin_edges == 1.0, o.aliased)
     };
     app.update(|cx| render_mode::set(RenderMode::Normal, cx));
     assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false, false));
@@ -120,7 +120,7 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
 
     let mut pickable = Overlay { look: full, edges_pickable: true, ..Default::default() };
     vp.power_overlay(&mut pickable);
-    assert!(!pickable.thin_edges, "edges a tool aims at stay wide");
+    assert_eq!(pickable.thin_edges, 0.0, "edges a tool aims at stay wide");
     // Note: the key direction can come back a last bit off on Linux runners, so it is compared within a tolerance.
     let (mut now, mut was) = (Look::of(&vp.display), full);
     let keys = (now.studio.map(|s| s.key), was.studio.map(|s| s.key));
@@ -135,4 +135,30 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     assert_eq!(now, was, "the look captures build is untouched");
     app.update(|cx| render_mode::set(RenderMode::Normal, cx));
     assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false, false));
+}
+
+#[test]
+fn the_lowered_frame_fades_back_after_motion_rather_than_popping() {
+    let p = of(RenderMode::Performance);
+    assert!(p.lowers_moving() && !of(RenderMode::Normal).lowers_moving());
+    let mut l = Lowered::default();
+    let t0 = std::time::Instant::now();
+    let frame = std::time::Duration::from_micros(16_667);
+    assert!(!l.step(true, true, t0));
+    assert_eq!(l.weight(), 1.0);
+    let mut frames = 0;
+    let mut last = 1.0;
+    while l.step(false, true, t0 + frame * (frames + 1)) {
+        assert!(l.weight() < last);
+        last = l.weight();
+        frames += 1;
+    }
+    assert_eq!(l.weight(), 0.0);
+    assert!((7..11).contains(&frames), "{frames}");
+    assert_eq!(p.thin_weight(0.5), 0.5);
+    assert_eq!(of(RenderMode::Potato).thin_weight(0.0), 1.0);
+
+    l.step(true, true, t0);
+    assert!(!l.step(false, false, t0 + frame), "reduced motion comes back at once");
+    assert_eq!(l.weight(), 0.0);
 }
