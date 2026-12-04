@@ -353,6 +353,61 @@ pub fn tinted<E: Styled + IntoElement + 'static>(
     .on(on)
 }
 
+/// The colours a native `.hover()` would set. [`hover_wash`] eases each from what the element was given.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wash {
+    pub bg: Option<Rgb>,
+    pub fg: Option<Rgb>,
+    pub edge: Option<Rgb>,
+}
+
+impl Wash {
+    pub fn bg(bg: impl Into<Rgb>) -> Self {
+        Self { bg: Some(bg.into()), ..Self::default() }
+    }
+
+    pub fn fg(self, fg: impl Into<Rgb>) -> Self {
+        Self { fg: Some(fg.into()), ..self }
+    }
+
+    pub fn edge(self, edge: impl Into<Rgb>) -> Self {
+        Self { edge: Some(edge.into()), ..self }
+    }
+}
+
+/// GPUI's native hover style eased over --t-fast: the background, text and border run from their rest colours to `to`.
+pub fn hover_wash<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, el: E, to: Wash) -> Transition<E> {
+    hover(id, el, move |mut d, m| {
+        wash(&mut d, to, m.hover);
+        d
+    })
+}
+
+/// At rest `d` is left untouched. An unset background or border rests transparent, an inherited text colour is
+/// unknown here, so it switches halfway.
+pub fn wash(d: &mut impl Styled, to: Wash, p: f32) {
+    if p <= 0. {
+        return;
+    }
+    if let Some(bg) = to.bg {
+        let from = base_bg(d);
+        d.style().background = Some(mix(from, bg, p).into());
+    }
+    if let Some(fg) = to.fg {
+        let at = match d.style().text.color {
+            Some(from) => Some(mix(from, fg, p)),
+            None => (p >= 0.5).then(|| fg.into()),
+        };
+        if at.is_some() {
+            d.style().text.color = at;
+        }
+    }
+    if let Some(edge) = to.edge {
+        let from = d.style().border_color.map_or(Rgb::TRANSPARENT, Rgb::from);
+        d.style().border_color = Some(mix(from, edge, p));
+    }
+}
+
 /// The solid background `d` was given before the animator runs, transparent without one.
 pub fn base_bg(d: &mut impl Styled) -> Rgb {
     d.style().background.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid()).map_or(Rgb::TRANSPARENT, Rgb::from)
@@ -389,3 +444,7 @@ impl Leave {
         Some(1. - ease(t))
     }
 }
+
+#[cfg(test)]
+#[path = "motion_tests.rs"]
+mod tests;

@@ -7,7 +7,7 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n::{self, tr};
-use crate::motion::hover_bg;
+use crate::motion::{hover_bg, hover_wash, Wash};
 use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, icon, text};
 use crate::viewport::blend_tool::Members;
@@ -80,35 +80,37 @@ impl Shell {
         let rows =
             row_labels(&m.resolved).into_iter().zip(m.resolved.iter().copied()).enumerate().map(|(i, (label, ok))| {
                 let tip = SharedString::from(tr!("fillet.remove", label = label.clone()));
-                let remove = div()
-                    .id(ElementId::Name(format!("blend-remove:{i}").into()))
-                    .size(px(22.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(R_SM))
-                    .cursor_pointer()
-                    .text_color(t.text_mute)
-                    .hover(|s| s.bg(t.error_tint))
-                    .child(icon("close", 13., t.text_mute))
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.viewport.update(cx, |v, cx| v.drop_blend_edge(i, cx));
-                        }),
-                    );
+                let remove = div().id(ElementId::Name(format!("blend-remove:{i}").into()));
+                let remove = hover_wash(
+                    ElementId::Name(format!("blend-remove-wash:{i}").into()),
+                    remove,
+                    Wash::bg(t.error_tint),
+                )
+                .size(px(22.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(R_SM))
+                .cursor_pointer()
+                .text_color(t.text_mute)
+                .child(icon("close", 13., t.text_mute))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.viewport.update(cx, |v, cx| v.drop_blend_edge(i, cx));
+                    }),
+                );
                 let mark = if ok { t.accent } else { t.warn };
-                text(t, 12.)
-                    .id(ElementId::Name(format!("blend-edge:{i}").into()))
+                let row = text(t, 12.).id(ElementId::Name(format!("blend-edge:{i}").into()));
+                hover_wash(ElementId::Name(format!("blend-edge-wash:{i}").into()), row, Wash::bg(t.raised))
                     .flex()
                     .items_center()
                     .gap(px(S_2))
                     .p(px(S_1))
                     .rounded(px(R_SM))
-                    .hover(|s| s.bg(t.raised))
                     .child(icon(if ok { "edge" } else { "warning" }, 15., mark))
                     .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
                     .child(remove)

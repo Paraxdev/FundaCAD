@@ -7,7 +7,7 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::i18n::{self, tr};
-use crate::motion::{hover_bg, pop_in};
+use crate::motion::{hover_bg, hover_wash, pop_in, Wash};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_SM, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{chip, clear_button, remove_button, text};
 
@@ -170,21 +170,24 @@ impl Shell {
                     cx.stop_propagation();
                 }));
             let remove = remove_button(remove_id, t, remove);
-            text(t, FS_SMALL)
-                .id(ElementId::Name(format!("mirror-item:{key}:{i}").into()))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(S_2))
-                .px(px(S_2))
-                .py(px(S_1))
-                .rounded(px(R_SM))
-                .border_1()
-                .border_color(transparent_black())
-                .hover(|s| s.bg(t.accent_tint).border_color(t.accent))
-                .child(div().min_w_0().truncate().child(r.clone()))
-                .child(remove)
-                .into_any_element()
+            let row = text(t, FS_SMALL).id(ElementId::Name(format!("mirror-item:{key}:{i}").into()));
+            hover_wash(
+                ElementId::Name(format!("mirror-item-wash:{key}:{i}").into()),
+                row,
+                Wash::bg(t.accent_tint).edge(t.accent),
+            )
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S_2))
+            .px(px(S_2))
+            .py(px(S_1))
+            .rounded(px(R_SM))
+            .border_1()
+            .border_color(transparent_black())
+            .child(div().min_w_0().truncate().child(r.clone()))
+            .child(remove)
+            .into_any_element()
         });
         let none = (!has).then(|| text(t, FS_SMALL).p(px(S_2)).italic().text_color(t.text_mute).child(empty));
         div()

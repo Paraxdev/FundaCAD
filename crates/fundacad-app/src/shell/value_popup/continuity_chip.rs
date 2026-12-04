@@ -14,6 +14,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{json, Value};
 
 use crate::i18n::{self, tr};
+use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{ActiveTheme, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::tokens::FS_10_5;
 
@@ -181,13 +182,13 @@ pub fn wrap(
     level: &'static str,
     flat: bool,
     set: SetContinuity,
-) -> impl Fn(Stateful<Div>) -> AnyElement {
+) -> impl Fn(Transition<Stateful<Div>>) -> AnyElement {
     move |d| Chip { d, id: id.clone(), level, flat, set: set.clone() }.into_any_element()
 }
 
 #[derive(IntoElement)]
 struct Chip {
-    d: Stateful<Div>,
+    d: Transition<Stateful<Div>>,
     id: SharedString,
     level: &'static str,
     flat: bool,
@@ -265,8 +266,9 @@ impl RenderOnce for Panel {
             let on = l == level;
             let color = if on { t.accent_hot } else { t.text_dim };
             let tip: SharedString = level_tip(l).into();
-            div()
-                .id(ElementId::Name(format!("continuity:{l}").into()))
+            let wash = if on { Wash::default() } else { Wash::bg(t.hover_wash).fg(t.text) };
+            let tile = div().id(ElementId::Name(format!("continuity:{l}").into()));
+            hover_wash(ElementId::Name(format!("continuity-wash:{l}").into()), tile, wash)
                 .w(px(TILE_W))
                 .flex()
                 .flex_col()
@@ -279,10 +281,7 @@ impl RenderOnce for Panel {
                 .text_size(px(FS_10_5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
-                .map(|d| match on {
-                    true => d.bg(t.accent.mix(0.24, t.panel)),
-                    false => d.hover(|s| s.text_color(t.text).bg(t.hover_wash)),
-                })
+                .when(on, |d| d.bg(t.accent.mix(0.24, t.panel)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .child(glyph(l, TILE_GLYPH_PX, Hsla::from(color)))
                 .child(l)
