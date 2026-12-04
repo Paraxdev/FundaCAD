@@ -185,6 +185,8 @@ pub struct Overlay {
     pub edges: bool,
     /// A tool is asking for edges, so they draw wider and in the pickable colour.
     pub edges_pickable: bool,
+    /// The edges draw one device pixel wide, the low power tiers' lines.
+    pub thin_edges: bool,
     pub grid: Option<super::ground::Grid>,
     /// The open sketch's grid, added onto what is under it and tested against the model's depth.
     pub sketch_grid: Vec<DatumVertex>,
@@ -989,7 +991,15 @@ impl Renderer {
             grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
-            line: super::wire::uniform(self.scale, overlay.edges_pickable, size.width.0 as u32, size.height.0 as u32),
+            line: match super::wire::uniform(
+                self.scale,
+                overlay.edges_pickable,
+                size.width.0 as u32,
+                size.height.0 as u32,
+            ) {
+                [_, ramp, w, h] if overlay.thin_edges => [super::power::THIN_HALF_WIDTH, ramp, w, h],
+                line => line,
+            },
             light: overlay.look.light(),
             hover_colour: look::linear(highlight::HOVER, highlight::FACE_OVER_GLOW),
             select_colour: look::linear(highlight::SELECT, 1.0),

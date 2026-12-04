@@ -1,5 +1,5 @@
 //! FundaCAD 1's Rendering mode (renderPrefs.ts): one choice over its two stored flags, performanceMode and
-//! potatoMode, so a person never sets both. Nothing in FundaCAD 2's renderer reads them yet.
+//! potatoMode, so a person never sets both. The viewport reads it each frame, viewport/power.rs.
 
 use gpui::App;
 

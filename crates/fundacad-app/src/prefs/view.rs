@@ -399,7 +399,7 @@ impl PrefsWindow {
             .hint(t("prefs.performance.hint"))
             .child(prefs_card::hint(t_, t("prefs.potato.hint")));
         vec![
-            cell(off(mode_card)),
+            cell(mode_card),
             cell(
                 PrefsCard::new("pc-reflections", t("prefs.reflections.title"))
                     .control(rooms)
