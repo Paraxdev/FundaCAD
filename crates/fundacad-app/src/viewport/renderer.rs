@@ -1122,7 +1122,12 @@ impl Renderer {
             let [r, g, b] = self.background;
             let [r, g, b, _] = look::linear(u32::from_be_bytes([0, r, g, b]), 1.0);
             let glows =
-                overlay.materials.iter().zip(&self.bodies).any(|(m, b)| b.index_count > 0 && super::material::glows(m));
+                overlay.materials.iter().zip(&self.bodies).any(|(m, b)| b.index_count > 0 && super::material::glows(m))
+                    || overlay
+                        .face_materials
+                        .iter()
+                        .zip(&self.bodies)
+                        .any(|(faces, b)| b.index_count > 0 && faces.iter().any(|(_, m)| super::material::glows(m)));
             super::trace::feed::realtime_bloom_of(l.bloom, [r, g, b], w, h, glows).map(|b| (b, device, (w, h)))
         });
         self.env_pending = false;
