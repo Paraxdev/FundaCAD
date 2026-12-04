@@ -1,9 +1,11 @@
-//! RenderMaterials.vue: the library's tiles, the picked material's fields and Apply for the selected bodies.
+//! RenderMaterials.vue: the materials on the model, the library's tiles, the picked material's fields and Apply for
+//! the selected faces or bodies.
 
 #[cfg(test)]
 #[path = "materials_tests.rs"]
 mod tests;
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -51,6 +53,104 @@ pub fn selected_bodies(picks: &[Pick]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The faces the selection holds, once each, as FundaCAD 1's viewport.getSelectedFaceIds.
+pub fn selected_faces(picks: &[Pick]) -> Vec<(String, u32)> {
+    let mut out: Vec<(String, u32)> = Vec::new();
+    for p in picks {
+        if let Pick::Face { body, face, .. } = p {
+            if !out.iter().any(|(b, f)| b == body && f == face) {
+                out.push((body.clone(), *face));
+            }
+        }
+    }
+    out
+}
+
+/// The material every selected face wears, its own or else its body's, None when they differ or wear none.
+pub fn worn_by_faces(doc: Option<&material::Doc>, faces: &[(String, u32)]) -> Option<String> {
+    let doc = doc?;
+    let wears =
+        |(b, f): &(String, u32)| material::face_material(doc, b, *f).or_else(|| material::body_material(doc, b));
+    let first = wears(faces.first()?)?;
+    faces.iter().all(|x| wears(x).as_deref() == Some(first.as_str())).then_some(first)
+}
+
+/// Bodies and faces wearing each material, two facts: six bodies is the part's plastic, two faces a dressed detail.
+pub fn usage<'a>(
+    doc: Option<&material::Doc>,
+    bodies: impl IntoIterator<Item = &'a str>,
+) -> HashMap<String, (usize, usize)> {
+    let mut out: HashMap<String, (usize, usize)> = HashMap::new();
+    let Some(doc) = doc else { return out };
+    for b in bodies {
+        if let Some(m) = material::body_material(doc, b) {
+            out.entry(m).or_default().0 += 1;
+        }
+    }
+    let faces = doc.get(material::FACE_KEY).and_then(Value::as_object).into_iter().flatten();
+    for (key, id) in faces {
+        let (Some((b, f)), Some(_)) = (material::parse_face_key(key), id.as_str()) else { continue };
+        if let Some(m) = material::face_material(doc, b, f) {
+            out.entry(m).or_default().1 += 1;
+        }
+    }
+    out
+}
+
+/// The faces of the selection a material lands on, each through the run the engine found to be one surface, so a
+/// cylinder the kernel split in two is dressed whole.
+fn face_targets(v: &Viewport, faces: &[(String, u32)]) -> Vec<(String, u32)> {
+    let mut out: Vec<(String, u32)> = Vec::new();
+    for (body, face) in faces {
+        let band = match v.bodies().iter().find(|b| &b.id == body) {
+            Some(b) => material_drop::face_band(&b.fields, *face),
+            None => vec![*face],
+        };
+        for f in band {
+            if !out.iter().any(|(b, x)| b == body && *x == f) {
+                out.push((body.clone(), f));
+            }
+        }
+    }
+    out
+}
+
+fn apply_faces(viewport: &Entity<Viewport>, faces: Vec<(String, u32)>, id: Option<String>, cx: &mut App) {
+    if faces.is_empty() {
+        return;
+    }
+    viewport.update(cx, |v, cx| {
+        let faces = face_targets(v, &faces);
+        let edited = v.edit_step(
+            None,
+            Some(t_("render.tab.material")),
+            move |d| {
+                material::assign_faces(d, &faces, id.as_deref());
+                Ok(())
+            },
+            cx,
+        );
+        if let Err(e) = edited {
+            log::warn!("material: not applied to faces: {e}");
+        }
+    });
+}
+
+/// Faces when any are picked, else the whole bodies, as FundaCAD 1's applyToSelection.
+fn apply_picks(
+    viewport: &Entity<Viewport>,
+    faces: Vec<(String, u32)>,
+    bodies: Vec<String>,
+    id: Option<String>,
+    cx: &mut App,
+) {
+    if faces.is_empty() {
+        apply(viewport, bodies, id, cx);
+    } else {
+        apply_faces(viewport, faces, id, cx);
+    }
 }
 
 /// The material every selected body wears, None when they differ or wear none.
@@ -212,7 +312,9 @@ impl Shell {
         let doc = v.doc();
         let library = material::library(doc);
         let bodies = selected_bodies(&v.selection().picks);
-        let worn = worn_by(doc, &bodies);
+        let faces = selected_faces(&v.selection().picks);
+        let worn = if faces.is_empty() { worn_by(doc, &bodies) } else { worn_by_faces(doc, &faces) };
+        let usage = usage(doc, v.bodies().iter().map(|b| b.id.as_str()));
         let bloom_on = v.display().trace.bloom > 0.0;
         let picked = picked(cx)
             .filter(|id| library.iter().any(|m| material::id_of(m) == Some(id.as_str())))
@@ -254,7 +356,7 @@ impl Shell {
             let words = finish_words(&f);
             let on = picked.as_deref() == Some(id.as_str());
             let is_worn = worn.as_deref() == Some(id.as_str());
-            let (vp, apply_to) = (self.viewport.clone(), bodies.clone());
+            let (vp, apply_to, apply_faces_to) = (self.viewport.clone(), bodies.clone(), faces.clone());
             let carried = MaterialCarried { id: id.clone(), name: name.clone().into(), color: f.base_color };
             Some(
                 div()
@@ -285,7 +387,7 @@ impl Shell {
                     .on_click(move |e, _, cx| {
                         cx.set_global(Picked(Some(id.clone())));
                         if e.click_count() >= 2 {
-                            apply(&vp, apply_to.clone(), Some(id.clone()), cx);
+                            apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), Some(id.clone()), cx);
                         }
                         cx.refresh_windows();
                     }),
@@ -293,11 +395,64 @@ impl Shell {
         });
         let grid = div().grid().grid_cols(2).gap(px(S_2)).children(tiles);
         let lib_head = head(t, format!("{} {}", t_("render.mat.library"), library.len()));
-        let mut out = vec![
-            search.into_any_element(),
-            div().flex().flex_col().child(lib_head).child(grid).into_any_element(),
-            hint(t, t_("render.mat.howto")).into_any_element(),
-        ];
+        let used: Vec<AnyElement> = library
+            .iter()
+            .filter_map(|m| {
+                let id = material::id_of(m)?.to_string();
+                let &(n_bodies, n_faces) = usage.get(&id)?;
+                let f = material::finish_of(m)?;
+                let on = picked.as_deref() == Some(id.as_str());
+                let mut counts = div().flex().flex_col().items_end().flex_none().text_color(t.text_mute);
+                if n_bodies > 0 {
+                    counts = counts.child(t_with("render.mat.usedBodies", &[("n", n_bodies.into())]));
+                }
+                if n_faces > 0 {
+                    counts = counts.child(t_with("render.mat.usedFaces", &[("n", n_faces.into())]));
+                }
+                let carried = MaterialCarried {
+                    id: id.clone(),
+                    name: material::name_of(m).to_string().into(),
+                    color: f.base_color,
+                };
+                let shown = previews::shown(scope, &id, key_of(&id), cx);
+                let text_col = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
+                    .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
+                Some(
+                    div()
+                        .id(SharedString::from(format!("rd-used-{id}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(S_2))
+                        .px(px(S_1))
+                        .py(px(S_0))
+                        .rounded(px(FLOAT_CHIP_RADIUS))
+                        .squircle()
+                        .when(on, |d| d.bg(t.accent_tint_2))
+                        .cursor_pointer()
+                        .child(preview(shown, f.base_color, S_7, S_4))
+                        .child(text_col)
+                        .child(text(t, FS_MICRO).child(counts))
+                        .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
+                        .on_click(move |_, _, cx| {
+                            cx.set_global(Picked(Some(id.clone())));
+                            cx.refresh_windows();
+                        })
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        let mut out = vec![search.into_any_element()];
+        if !used.is_empty() {
+            let used_head = head(t, format!("{} {}", t_("render.mat.inDocument"), used.len()));
+            out.push(div().flex().flex_col().gap(px(S_0)).child(used_head).children(used).into_any_element());
+        }
+        out.push(div().flex().flex_col().child(lib_head).child(grid).into_any_element());
+        out.push(hint(t, t_("render.mat.howto")).into_any_element());
 
         if let Some((m, f)) = picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
@@ -308,24 +463,35 @@ impl Shell {
             out.push(self.material_fields(t, m, &f, shown, bloom_on).into_any_element());
         }
 
-        let n = bodies.len();
+        let (what, n) = match (faces.len(), bodies.len()) {
+            (0, 0) => ("selection", 0),
+            (0, n) => ("body", n),
+            (n, _) => ("face", n),
+        };
         let vp = self.viewport.clone();
         let target = picked.clone();
-        let apply_to = bodies.clone();
+        let (apply_to, apply_faces_to) = (bodies.clone(), faces.clone());
         let mut apply_button =
-            Button::new("rd-mat-apply", t_with("render.mat.applyTo", &[("what", "body".into()), ("n", n.into())]))
+            Button::new("rd-mat-apply", t_with("render.mat.applyTo", &[("what", what.into()), ("n", n.into())]))
                 .primary()
                 .full_width();
         apply_button = if n > 0 && target.is_some() {
-            apply_button.on_click(move |_, _, cx| apply(&vp, apply_to.clone(), target.clone(), cx))
+            apply_button.on_click(move |_, _, cx| {
+                apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), target.clone(), cx)
+            })
         } else {
             apply_button.disabled(true)
         };
         let vp = self.viewport.clone();
-        let clear_from = bodies.clone();
+        let (clear_from, clear_faces) = (bodies.clone(), faces.clone());
         let mut clear = Button::new("rd-mat-clear", t_("render.mat.clearSelection"));
-        clear = if bodies.iter().any(|b| doc.is_some_and(|d| material::body_material(d, b).is_some())) {
-            clear.on_click(move |_, _, cx| apply(&vp, clear_from.clone(), None, cx))
+        let clearable = match doc {
+            Some(d) if !faces.is_empty() => faces.iter().any(|(b, f)| material::face_material(d, b, *f).is_some()),
+            Some(d) => bodies.iter().any(|b| material::body_material(d, b).is_some()),
+            None => false,
+        };
+        clear = if clearable {
+            clear.on_click(move |_, _, cx| apply_picks(&vp, clear_faces.clone(), clear_from.clone(), None, cx))
         } else {
             clear.disabled(true)
         };
