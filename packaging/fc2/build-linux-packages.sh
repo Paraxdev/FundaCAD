@@ -50,9 +50,10 @@ cat > "$deb/DEBIAN/control" <<CTL
 Package: $name
 Version: $version
 Architecture: $deb_arch
-Maintainer: Paraxdev <https://github.com/Paraxdev/FundaCAD/issues>
+Maintainer: FundaCAD <29353794+Paraxdev@users.noreply.github.com>
 Installed-Size: $size
 Depends: $depends
+Recommends: libvulkan1, libwayland-client0, libwayland-cursor0, libxkbcommon-x11-0, libx11-xcb1, libxcb1, libgl1, libegl1
 Section: graphics
 Priority: optional
 Homepage: https://fundacad.dev/
@@ -73,6 +74,8 @@ Summary: FundaCAD 2 experimental, parametric CAD for 3D printing
 License: AGPL-3.0-only
 URL: https://fundacad.dev/
 AutoReqProv: yes
+# Loaded at run time, so AutoReq does not see them.
+Recommends: (vulkan-loader or libvulkan1), libwayland-client, libwayland-cursor, libxkbcommon-x11, libX11-xcb, libxcb, libglvnd-egl
 
 %description
 Unfinished preview of FundaCAD 2, the native app with its geometry engine

@@ -119,7 +119,8 @@ jobs:
             new: true
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.new == true }}
-    timeout-minutes: 150
+    # The release waits for every leg, so a new one that hangs gives up sooner.
+    timeout-minutes: ${{ matrix.new && 120 || 150 }}
     permissions:
       contents: read
     env:
@@ -246,8 +247,10 @@ jobs:
             target/release/fundacad-mcp "pkg/${{ matrix.appimage }}"
           ls -lh "pkg/${{ matrix.appimage }}"
 
+      # New too, so on Linux x64 a failure here keeps that leg's other downloads in the release.
       - name: Deb and rpm
         if: matrix.linux-short
+        continue-on-error: true
         shell: bash
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fundacad-app/Cargo.toml | head -1)
@@ -289,7 +292,7 @@ jobs:
           path: |
             pkg/fundacad-2-experimental-linux-${{ matrix.linux-short }}.deb
             pkg/fundacad-2-experimental-linux-${{ matrix.linux-short }}.rpm
-          if-no-files-found: error
+          if-no-files-found: warn
 
   # Every plugin that ships as a package, OS independent, so built once. The
   # components are rebuilt from source and packed reproducibly, with the index
@@ -489,9 +492,15 @@ jobs:
             printf -- '- **Linux Flatpak**: `flatpak install --user FundaCAD-2-experimental-x86_64.flatpak`, built from source. It installs beside FundaCAD 1 as `dev.fundacad.Experimental` and takes its runtime from Flathub.\n'
             printf -- '- **Linux AppImage**: `chmod +x FundaCAD-2-experimental-x86_64.AppImage` and run it.\n'
             printf -- '- **Linux tar.gz**: unpack `fundacad-2-experimental-linux-x64.tar.gz` and start `fundacad-app`, with the other two programs left beside it.\n'
-            printf -- '- **Linux .deb and .rpm**: `sudo apt install ./fundacad-2-experimental-linux-x64.deb` or `sudo dnf install ./fundacad-2-experimental-linux-x64.rpm`, it starts as `fundacad-2-experimental`.\n'
-            printf -- '- **ARM64**: the Linux and Windows downloads named `arm64` or `aarch64` are the same builds for 64 bit ARM, when that build succeeded.\n'
-            printf -- '- **macOS (Apple silicon)**: open `fundacad-2-experimental-macos-arm64.dmg` and drag FundaCAD 2 to Applications. It is signed ad hoc only, so run `xattr -dr com.apple.quarantine "/Applications/FundaCAD 2.app"` once before the first start.\n'
+            if [ -f fundacad-2-experimental-linux-x64.deb ]; then
+              printf -- '- **Linux .deb and .rpm**: `sudo apt install ./fundacad-2-experimental-linux-x64.deb` or `sudo dnf install ./fundacad-2-experimental-linux-x64.rpm`, it starts as `fundacad-2-experimental`.\n'
+            fi
+            if compgen -G '*arm64*' >/dev/null || compgen -G '*aarch64*' >/dev/null; then
+              printf -- '- **ARM64**: the Linux and Windows downloads named `arm64` or `aarch64` are the same builds for 64 bit ARM.\n'
+            fi
+            if [ -f fundacad-2-experimental-macos-arm64.dmg ]; then
+              printf -- '- **macOS (Apple silicon)**: open `fundacad-2-experimental-macos-arm64.dmg` and drag FundaCAD 2 to Applications. It is signed ad hoc only, so run `xattr -dr com.apple.quarantine "/Applications/FundaCAD 2.app"` once before the first start.\n'
+            fi
             printf -- '- **Plugins**: each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2 or drop it on the window, and it asks before it installs. `fundacad-2-plugins.json` lists them.\n\n'
             printf 'Check a download against `SHA256SUMS.txt`.\n'
           } > notes.md
@@ -516,5 +525,10 @@ jobs:
           # The release holds this build's files only, so a renamed download or a plugin no longer built goes.
           keep=" ${files[*]} "
           gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name' | while read -r a; do
-            case "$keep" in *" $a "*) ;; *) gh release delete-asset "$TAG" "$a" --repo "$R" --yes ;; esac
+            case "$keep" in
+              *" $a "*) ;;
+              # A new platform's leg may have failed this time, its last good download stays.
+              *arm64* | *aarch64* | *macos* | *.deb | *.rpm) ;;
+              *) gh release delete-asset "$TAG" "$a" --repo "$R" --yes ;;
+            esac
           done

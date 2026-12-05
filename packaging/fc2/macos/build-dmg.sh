@@ -19,7 +19,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # The app finds the engine and the MCP server beside its own executable.
 cp "$1" "$2" "$3" "$app/Contents/MacOS/"
 cp "$repo/LICENSE" "$app/Contents/Resources/"
-sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
+# The bundle versions take numbers only, so 2.0.0-indev.0 is 2.0.0 there and whole in FundaCADVersion.
+sed -e "s/@VERSION@/$version/g" -e "s/@SHORT_VERSION@/${version%%-*}/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 set="$work/FundaCAD.iconset"
