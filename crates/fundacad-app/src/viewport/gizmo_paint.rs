@@ -119,6 +119,11 @@ impl Viewport {
         if kind == super::Kind::Extrude {
             self.paint_taper_guide(&f, window);
         }
+        let hidden = if kind == super::Kind::Extrude && self.hidden_by_model(at) {
+            super::outline::HIDDEN_HANDLE_OPACITY
+        } else {
+            1.0
+        };
         for (h, line) in &shapes {
             let on = lit == Some(*h);
             match (*h, line.as_slice()) {
@@ -173,7 +178,7 @@ impl Viewport {
                         (false, true) => cut,
                         (false, false) => idle,
                     };
-                    drag_handle(window, root, tip, scale, color, bg);
+                    drag_handle(window, root, tip, scale, color.opacity(hidden), bg.opacity(hidden));
                 }
                 (Handle::Taper, arc) if arc.len() >= 2 => {
                     // Red once the walls undercut, a negative taper no mould can draw.
@@ -183,7 +188,7 @@ impl Viewport {
                         (false, true) => cut,
                         (false, false) => idle,
                     };
-                    taper_arc(window, arc, color);
+                    taper_arc(window, arc, color.opacity(hidden));
                 }
                 _ => {}
             }

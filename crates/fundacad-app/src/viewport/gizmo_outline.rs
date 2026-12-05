@@ -1,5 +1,5 @@
 //! toolOutline.ts: the volume a running Extrude or Press/Pull sweeps, drawn over the opaque body, a full line where
-//! the body does not hide it and a faint one through it.
+//! the body does not hide it and a faint dashed one through it.
 
 use glam::{DVec3, Vec2, Vec3};
 use gpui::{Hsla, Window};
@@ -18,6 +18,9 @@ use crate::viewport::Viewport;
 const OUTLINE_PX: f32 = 1.8;
 const THROUGH_OPACITY: f32 = 0.35;
 const THROUGH_OPACITY_CUT: f32 = 0.6;
+const THROUGH_DASH_PX: f32 = 6.0;
+/// The push and taper handles' opacity while the body hides their root, so a cut's far end does not read as on top.
+pub const HIDDEN_HANDLE_OPACITY: f32 = 0.45;
 
 pub struct Drawn {
     lines: Vec<Vec<DVec3>>,
@@ -118,7 +121,18 @@ impl Viewport {
         out
     }
 
-    /// The faint pass through the body, painted over the frame without a depth test.
+    /// Whether the body stands between the eye and `p`.
+    pub(in crate::viewport) fn hidden_by_model(&self, p: Vec3) -> bool {
+        let Some(at) = self.to_screen(p) else { return false };
+        let (o, d) = self.ray_at(at);
+        let Some(hit) = self.pick_ray(o, d) else { return false };
+        // A few pixels too, so a point on a tessellated curved face is not hidden by its own facet.
+        let slack = (self.radius.max(1.0) * 1e-3).max(self.world_per_px(p).unwrap_or(0.0) * 3.0);
+        self.camera.depth(hit.point) < self.camera.depth(p) - slack
+    }
+
+    /// The faint dashed pass through the body, painted over the frame without a depth test. Over the solid front pass
+    /// the dashes vanish, so only the hidden stretches read as dashed.
     pub(in crate::viewport) fn paint_outline_through(&mut self, window: &mut Window) {
         let Some(drawn) = self.gizmo.outline.as_ref() else { return };
         let opacity = if drawn.cut { THROUGH_OPACITY_CUT } else { THROUGH_OPACITY };
@@ -127,7 +141,7 @@ impl Viewport {
             let screen: Option<Vec<Vec2>> =
                 l.iter().map(|p| self.to_screen(p.as_vec3()).map(|s| Vec2::new(s.x.as_f32(), s.y.as_f32()))).collect();
             if let Some(pts) = screen {
-                super::paint::shape(window, &pts, Some((OUTLINE_PX, 0.0)), color);
+                super::paint::shape(window, &pts, Some((OUTLINE_PX, THROUGH_DASH_PX)), color);
             }
         }
     }
