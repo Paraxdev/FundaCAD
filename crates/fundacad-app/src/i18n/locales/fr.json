@@ -2788,6 +2788,7 @@
   "sketch.offset.chainOff": "Sélection de chaîne désactivée, seule la courbe cliquée est décalée",
   "sketch.offset.chainOn": "Sélection de chaîne activée, tout le profil connecté est décalé d'un bloc",
   "sketch.offset.collapse": "Décaler : cette distance ferait s'effondrer la forme",
+  "sketch.offset.edgeEmpty": "Décaler : cette arête n'a aucune courbe dans le plan de l'esquisse",
   "sketch.offset.flip": "Inverser",
   "sketch.offset.noPoint": "Décaler nécessite une ligne ou une courbe, pas un point",
   "sketch.offset.noText": "Décaler ne fonctionne pas sur le texte d'esquisse",

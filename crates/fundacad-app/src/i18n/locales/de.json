@@ -2788,6 +2788,7 @@
   "sketch.offset.chainOff": "Kettenauswahl aus, nur die angeklickte Kurve wird versetzt",
   "sketch.offset.chainOn": "Kettenauswahl an, das ganze verbundene Profil wird als Einheit versetzt",
   "sketch.offset.collapse": "Versetzen: Bei diesem Abstand würde die Form in sich zusammenfallen",
+  "sketch.offset.edgeEmpty": "Versetzen: Diese Kante hat keine Kurve in der Skizzenebene",
   "sketch.offset.flip": "Umkehren",
   "sketch.offset.noPoint": "Versetzen braucht eine Linie oder Kurve, keinen Punkt",
   "sketch.offset.noText": "Versetzen funktioniert nicht bei Skizzentext",

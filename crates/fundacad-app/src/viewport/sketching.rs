@@ -40,6 +40,8 @@ const PROJECTED_STALE: u32 = 0xd9a24d;
 /// FundaCAD 1's red for the shape a modify tool would act on.
 const HOT: u32 = 0xff5555;
 const PROJECT_HOVER: u32 = 0x33aaff;
+/// sketchFaceMarker.ts's outline opacity.
+const OUTLINE_ALPHA: f32 = 0.85;
 /// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
 const GLYPH: (f32, f32) = (20., 16.);
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
@@ -162,6 +164,7 @@ impl Viewport {
         }
         self.look_at_plane(&editor.plane, super::power::snap(cx));
         self.sketch = Some(editor);
+        self.sync_plane_edges();
         self.light = None;
         self.flat_pending = true;
         self.apply_sketch_switches();
@@ -419,6 +422,9 @@ impl Viewport {
         self.sketch_box_arm(position, p, &mods);
         let e = self.sketch.as_mut().expect("checked above");
         let label = e.click_with(p, ppm, mods.shift);
+        if let Some(chain) = e.edge_ask.take() {
+            self.offset_edges_request(chain, cx);
+        }
         self.sketch_notice(cx);
         if let Some(label) = label {
             self.commit_sketch(label, cx);
@@ -516,6 +522,7 @@ impl Viewport {
         }
         self.hover_glyph(event.position, cx);
         self.project_hover(event.position, cx);
+        self.sync_plane_edges();
         let Some(p) = self.sketch_point(event.position) else { return self.sketch.is_some() };
         let ppm = self.px_per_mm();
         let Some(e) = self.sketch.as_mut() else { return false };
@@ -537,7 +544,9 @@ impl Viewport {
         let Some(doc) = self.session.as_ref().map(|s| &s.doc) else { return };
         if self.sketch.as_mut().is_some_and(|e| !e.reload(doc)) {
             self.finish_sketch(cx);
+            return;
         }
+        self.sync_plane_edges();
     }
 
     /// Typing a dimension, digits and Enter.
@@ -1351,7 +1360,7 @@ impl Viewport {
     }
 
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
-    pub(super) fn paint_sketch(&self, window: &mut Window) {
+    pub(super) fn paint_sketch(&self, accent: u32, window: &mut Window) {
         self.paint_sketch_box(rgb(ACCENT).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
@@ -1408,6 +1417,13 @@ impl Viewport {
         }
         let Some(e) = &self.sketch else { return };
         let plane = e.plane;
+        // FundaCAD 1's sketch face marker: the host face's outline in the accent over the dimmed model.
+        for x in &e.plane_edges {
+            line(&x.poly, &plane, 1.5, rgb_a(accent, OUTLINE_ALPHA), false, window);
+        }
+        for x in e.edge_hot.iter().filter_map(|&k| e.plane_edges.get(k)) {
+            line(&x.poly, &plane, 3.0, rgb(PROJECT_HOVER).into(), false, window);
+        }
         if self.display.sketch.profile {
             for r in e.regions() {
                 fill(&r, &plane, rgb_a(FILL, 0.18), window);

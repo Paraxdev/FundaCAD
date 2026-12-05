@@ -2788,6 +2788,7 @@
   "sketch.offset.chainOff": "Chain Selection off, only the clicked curve offsets",
   "sketch.offset.chainOn": "Chain Selection on, the whole connected profile offsets as a unit",
   "sketch.offset.collapse": "Offset: that distance would collapse the shape",
+  "sketch.offset.edgeEmpty": "Offset: that edge has no curve in the sketch plane",
   "sketch.offset.flip": "Flip",
   "sketch.offset.noPoint": "Offset needs a line or curve, not a point",
   "sketch.offset.noText": "Offset does not work on sketch text",

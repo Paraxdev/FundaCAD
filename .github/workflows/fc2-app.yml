@@ -25,12 +25,6 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch supersedes an older run, which only reaches the experimental release if it is not
-# cancelled first.
-concurrency:
-  group: fc2-app-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
-
 jobs:
   fc2-app:
     strategy:
@@ -38,6 +32,10 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
+    # A newer push supersedes the checks of an older one.
+    concurrency:
+      group: fc2-app-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
     # A cold cache after a lock file change builds for about 40 minutes on Windows.
     timeout-minutes: 90
     permissions:
@@ -119,6 +117,11 @@ jobs:
             new: true
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.new == true }}
+    # Packages run past an hour on a cold cache and only save it when they finish, so a newer push queues behind a
+    # running leg instead of cancelling it, and only the newest queued one runs next.
+    concurrency:
+      group: fc2-package-${{ github.ref }}-${{ matrix.os }}-${{ matrix.pkg }}
+      cancel-in-progress: false
     # The release waits for every leg, so a new one that hangs gives up sooner.
     timeout-minutes: ${{ matrix.new && 120 || 150 }}
     permissions:
@@ -301,6 +304,9 @@ jobs:
     needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-22.04
+    concurrency:
+      group: fc2-fplugins-${{ github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 45
     permissions:
       contents: read
@@ -350,6 +356,9 @@ jobs:
     needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
+    concurrency:
+      group: fc2-flatpak-${{ github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 240
     permissions:
       contents: read

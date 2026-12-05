@@ -39,6 +39,9 @@ pub(super) fn install(cx: &mut Context<Shell>) {
         }
         let stack = window.context_stack();
         let flipped = shell.update(cx, |s, cx| {
+            if s.viewport.read(cx).area_open() {
+                return false;
+            }
             let Some(popup) = s.tool_popup(cx) else { return false };
             let reach = super::value_popup::keys_reach(popup.focused(window, cx).is_some(), &stack);
             let flip = reach && super::value_popup::popup_blend(s, cx);

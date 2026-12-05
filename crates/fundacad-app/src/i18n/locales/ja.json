@@ -2788,6 +2788,7 @@
   "sketch.offset.chainOff": "チェーン選択オフ。クリックした曲線だけをオフセットします",
   "sketch.offset.chainOn": "チェーン選択オン。つながったプロファイル全体をまとめてオフセットします",
   "sketch.offset.collapse": "オフセット: その距離では形状がつぶれてしまいます",
+  "sketch.offset.edgeEmpty": "オフセット: そのエッジにはスケッチ平面上の曲線がありません",
   "sketch.offset.flip": "反転",
   "sketch.offset.noPoint": "オフセットには点ではなく線か曲線が必要です",
   "sketch.offset.noText": "オフセットはスケッチのテキストには使えません",

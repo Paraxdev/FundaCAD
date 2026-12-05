@@ -1181,7 +1181,7 @@ impl Viewport {
             self.fps_drew = drew;
             self.fps.frame(std::time::Instant::now());
         }
-        self.paint_sketch(window);
+        self.paint_sketch(accent, window);
         self.paint_sketch_gizmo(window);
         self.paint_lights(accent, window);
         self.paint_key_aim(window);
