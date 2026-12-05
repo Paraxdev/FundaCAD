@@ -244,9 +244,9 @@ mod dispatch {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui::{SharedString, TestAppContext};
+    use gpui::{AppContext as _, SharedString, TestAppContext};
 
-    use super::super::{available, enabled, last, register, run, set_enabled, Group};
+    use super::super::{available, enabled, last, register, run, run_later, set_enabled, Group};
     use crate::overlay::{test_window, toasts};
 
     #[test]
@@ -337,5 +337,22 @@ mod dispatch {
         allowed.set(true);
         cx.update(|window, cx| run("chamfer", window, cx));
         assert_eq!(last(cx), Some("chamfer"));
+    }
+
+    struct Host(u32);
+
+    #[test]
+    fn a_command_run_later_from_inside_its_owners_update_updates_the_owner_after() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = test_window(&mut app);
+        let host = cx.update(|_, cx| cx.new(|_| Host(0)));
+        let weak = host.downgrade();
+        cx.update(|_, cx| {
+            register(cx, "insert-document", "Insert Document", Group::File, move |_, cx| {
+                weak.update(cx, |h, _| h.0 += 1).expect("the host is not being updated when its command runs");
+            });
+        });
+        cx.update(|window, cx| host.update(cx, |_, cx| run_later("insert-document", window, cx)));
+        assert_eq!(cx.update(|_, cx| host.read(cx).0), 1);
     }
 }

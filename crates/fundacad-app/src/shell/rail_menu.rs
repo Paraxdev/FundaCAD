@@ -218,7 +218,7 @@ impl Shell {
         self.close_flyout(cx);
         match act {
             Act::Run(a) if a == "sketch-on-face" => self.viewport.update(cx, |v, cx| v.sketch_on_selection(cx)),
-            Act::Run(a) => crate::commands::run(&a, window, cx),
+            Act::Run(a) => crate::commands::run_later(a, window, cx),
             Act::Deselect => self.viewport.update(cx, |v, cx| v.clear_selection(cx)),
             Act::ExitSketch => self.viewport.update(cx, |v, cx| v.finish_sketch(cx)),
             Act::CancelTool => self.viewport.update(cx, |v, cx| v.finish(false, cx)),
