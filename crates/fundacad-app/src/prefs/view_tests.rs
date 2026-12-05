@@ -95,6 +95,17 @@ fn shows(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     cx.debug_bounds(selector).is_some()
 }
 
+/// A click with a painted frame between press and release, which a Button's on_click needs.
+fn press(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center();
     cx.simulate_click(at, gpui::Modifiers::none());
@@ -146,4 +157,51 @@ fn escape_closes_the_open_rendering_mode_list_before_preferences() {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(cx.update(|_, cx| view(cx).is_none()), "a second Esc closes Preferences");
+}
+
+#[test]
+fn the_experimental_limits_show_what_is_stored() {
+    use crate::viewport::trace::limits::{self, Limit};
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+    });
+    let (_host, cx) = app.add_window_view(|_, _| Host);
+    limits::set(Limit::Bounces, 9.0);
+    cx.update(|window, cx| open_at(Page::Experimental, window, cx));
+    assert!(shows(cx, "prefs-x-sampleCap"));
+    assert!(!shows(cx, "prefs-x-batterySampleCap"), "no battery cap without a battery reading");
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let prefs = view(cx).expect("Preferences open");
+            prefs.read(cx).limits.iter().map(|(k, i, _)| (k.id(), i.read(cx).value().to_string())).collect::<Vec<_>>()
+        })
+    };
+    let fields = shown(cx);
+    assert_eq!(
+        fields,
+        [("sampleCap", "256"), ("bounces", "9"), ("firefly", "10"), ("traceScale", "")]
+            .map(|(k, v)| (k, v.to_string()))
+    );
+    assert!(shows(cx, "prefs-experimental-reset"));
+    // The pane scrolls, and Reset sits below its fold in the test window.
+    let pane = cx.debug_bounds("prefs-x-sampleCap").expect("a limit drawn").center();
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: pane,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-400.))),
+        ..Default::default()
+    });
+    assert!(shows(cx, "prefs-experimental-reset"));
+    press(cx, "prefs-experimental-reset");
+    assert_eq!(limits::current(), limits::DEFAULT, "Reset clears a changed limit");
+    assert!(shows(cx, "prefs-x-bounces"));
+    assert_eq!(shown(cx)[1].1, "6", "a field not being typed in follows the stored value");
+    crate::settings::write(limits::KEY, &serde_json::json!({ "envWidth": 4096 }));
+    press(cx, "prefs-experimental-reset");
+    assert_eq!(
+        crate::settings::read::<serde_json::Value>(limits::KEY),
+        Some(serde_json::json!({ "envWidth": 4096 })),
+        "with nothing changed Reset does nothing"
+    );
 }

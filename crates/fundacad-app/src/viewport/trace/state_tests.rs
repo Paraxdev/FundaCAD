@@ -31,9 +31,21 @@ fn with_realtime_while_moving_off_a_move_keeps_tracing() {
 
 #[test]
 fn the_trace_is_rendered_smaller_on_dense_or_tall_screens() {
-    assert_eq!(render_scale(1.0, 900.0), 0.75);
-    assert_eq!(render_scale(2.0, 700.0), 0.5);
-    assert_eq!(render_scale(1.0, 1500.0), 0.5);
+    assert_eq!(render_scale(1.0, 900.0, 0.0), 0.75);
+    assert_eq!(render_scale(2.0, 700.0, 0.0), 0.5);
+    assert_eq!(render_scale(1.0, 1500.0, 0.0), 0.5);
+}
+
+#[test]
+fn a_stored_trace_scale_replaces_the_automatic_one() {
+    assert_eq!(render_scale(2.0, 700.0, 0.9), 0.9);
+    assert_eq!(render_scale(1.0, 900.0, 0.3), 0.3);
+}
+
+#[test]
+fn the_stored_sample_cap_is_where_the_trace_settles() {
+    assert_eq!(cap(512), 512);
+    assert_eq!(cap(0), 1);
 }
 
 #[test]
