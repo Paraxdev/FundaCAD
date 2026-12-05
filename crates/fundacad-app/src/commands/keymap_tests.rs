@@ -1,5 +1,5 @@
 use super::keymap::{apply, conflicts, resolve, Problem, UserKey};
-use super::keys::{table, Combo, Ctx};
+use super::keys::{table, Combo, Ctx, PRIMARY};
 use super::{live, predicate, summary};
 
 fn user(id: &str, key: &str) -> UserKey {
@@ -12,12 +12,13 @@ fn combo(text: &str) -> Combo {
 
 #[test]
 fn combos_read_and_write_as_fundacad_1_shows_them() {
+    let (shift_h, plus) = (format!("{PRIMARY}shift-h"), format!("{PRIMARY}+"));
     let cases = [
-        ("Ctrl+Shift+H", Combo::new("h", true, true), "Ctrl+Shift+H", "ctrl-shift-h"),
+        ("Ctrl+Shift+H", Combo::new("h", true, true), "Ctrl+Shift+H", shift_h.as_str()),
         ("home", Combo::new("home", false, false), "Home", "home"),
         ("Left", Combo::new("arrowleft", false, false), "Left", "left"),
         ("shift+F6", Combo::new("f6", true, false), "Shift+F6", "shift-f6"),
-        ("Ctrl++", Combo::new("+", false, true), "Ctrl++", "ctrl-+"),
+        ("Ctrl++", Combo::new("+", false, true), "Ctrl++", plus.as_str()),
         ("?", Combo::new("?", false, false), "?", "?"),
         ("Esc", Combo::new("escape", false, false), "Escape", "escape"),
     ];
@@ -206,10 +207,10 @@ fn ctrl_shift_digits_fold_the_items_and_history_cards_in_both_workspaces() {
     assert_eq!(
         got,
         vec![
-            ("ctrl-shift-1".to_string(), global("toggle-items"), global("toggle-items")),
-            ("ctrl-shift-2".to_string(), global("toggle-history"), global("toggle-history")),
-            ("ctrl-1".to_string(), front.clone(), front),
-            ("ctrl-shift-3".to_string(), None, None),
+            (format!("{PRIMARY}shift-1"), global("toggle-items"), global("toggle-items")),
+            (format!("{PRIMARY}shift-2"), global("toggle-history"), global("toggle-history")),
+            (format!("{PRIMARY}1"), front.clone(), front),
+            (format!("{PRIMARY}shift-3"), None, None),
         ]
     );
 }

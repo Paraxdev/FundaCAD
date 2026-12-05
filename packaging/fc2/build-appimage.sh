@@ -16,13 +16,15 @@ id=dev.fundacad.Experimental
 tools=${TOOLS:-$(mktemp -d)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+arch=$(uname -m)
+case "$arch" in x86_64 | aarch64) ;; *) echo "no AppImage tools for $arch" >&2; exit 1 ;; esac
 
-pins="$here/appimage-tools.sha256"
+pins=$(grep -v -e '^#' -e '^[[:space:]]*$' "$here/appimage-tools.sha256" | grep -E "^[0-9a-f]+  [^ ]+-$arch(\.AppImage)?  ")
 mkdir -p "$tools"
 while read -r sha file url; do
   [ -f "$tools/$file" ] || curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$tools/$file" "$url"
-done < <(grep -v -e '^#' -e '^[[:space:]]*$' "$pins")
-(cd "$tools" && grep -v -e '^#' -e '^[[:space:]]*$' "$pins" | awk '{ print $1 "  " $2 }' | sha256sum -c --strict --quiet -)
+done <<< "$pins"
+(cd "$tools" && awk '{ print $1 "  " $2 }' <<< "$pins" | sha256sum -c --strict --quiet -)
 chmod +x "$tools"/*.AppImage
 
 appdir="$work/AppDir"
@@ -34,7 +36,7 @@ install -Dm644 "$repo/LICENSE" "$appdir/usr/share/licenses/$id/LICENSE"
 # keeps out glibc, the GPU, Vulkan and X11 core stack a desktop always has.
 # Extract and run, so neither tool needs FUSE on the build machine.
 export APPIMAGE_EXTRACT_AND_RUN=1
-(cd "$work" && "$tools/linuxdeploy-x86_64.AppImage" --appdir "$appdir" \
+(cd "$work" && "$tools/linuxdeploy-$arch.AppImage" --appdir "$appdir" \
   -e "$app" -e "$engine" -e "$mcp" \
   -d "$here/$id.desktop" -i "$work/$id.svg")
 
@@ -46,4 +48,4 @@ echo "bundled libraries:"
 ls "$appdir/usr/lib" 2>/dev/null || echo "  none"
 
 mkdir -p "$(dirname "$out")"
-ARCH=x86_64 "$tools/appimagetool-x86_64.AppImage" --no-appstream --runtime-file "$tools/runtime-x86_64" "$appdir" "$out"
+ARCH=$arch "$tools/appimagetool-$arch.AppImage" --no-appstream --runtime-file "$tools/runtime-$arch" "$appdir" "$out"

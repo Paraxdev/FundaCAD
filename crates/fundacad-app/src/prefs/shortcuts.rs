@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use super::view::{foot, frame, nav_column};
 use crate::commands::keymap::{self, Clash, Problem};
-use crate::commands::keys::{Combo, Ctx, Shortcut};
+use crate::commands::keys::{self, Combo, Ctx, Shortcut};
 use crate::commands::{self, MODAL};
 use crate::i18n::{t, tr};
 use crate::theme::{ActiveTheme as _, Theme};
@@ -42,7 +42,7 @@ impl Group {
 }
 
 fn fixed(key: impl Into<String>, label: String) -> Row {
-    Row { key: key.into(), label, changed: false, id: None }
+    Row { key: keys::shown(&key.into()), label, changed: false, id: None }
 }
 
 fn gesture(button: &str, kind: &str) -> String {
@@ -71,7 +71,7 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey])
             .iter()
             .filter(|r| r.context == ctx)
             .map(|r| Row {
-                key: r.combo.as_ref().map(Combo::to_string).unwrap_or_default(),
+                key: r.combo.as_ref().map(|c| keys::shown(&c.to_string())).unwrap_or_default(),
                 label: r.label.to_owned(),
                 changed: user.iter().any(|u| u.id == r.id),
                 id: (!r.fixed).then(|| r.id.clone()),
@@ -229,12 +229,12 @@ impl ShortcutsWindow {
             None => return self.commit(&id, Some(&combo), None, cx),
             Some(Clash::Taken { by }) => Some(Pending {
                 id,
-                words: tr!("shortcuts.problem.taken", keys = combo.to_string(), action = by),
+                words: tr!("shortcuts.problem.taken", keys = keys::shown(&combo.to_string()), action = by),
                 replace: None,
             }),
             Some(Clash::Used { by, id: other }) => Some(Pending {
                 id,
-                words: tr!("shortcuts.problem.used", keys = combo.to_string(), action = by),
+                words: tr!("shortcuts.problem.used", keys = keys::shown(&combo.to_string()), action = by),
                 replace: Some((combo, other)),
             }),
         };

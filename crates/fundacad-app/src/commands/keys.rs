@@ -3,6 +3,30 @@
 
 use std::fmt;
 
+/// The modifier bound where a combo says Ctrl: Cmd on macOS.
+pub const PRIMARY: &str = if cfg!(target_os = "macos") { "cmd-" } else { "ctrl-" };
+
+/// A static keystroke with `PRIMARY` in front, as `KeyBinding::new` takes: `primary!("shift-s")`.
+#[macro_export]
+macro_rules! primary {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+
+/// A combo as shown to a person, Ctrl reads Cmd on macOS. Saved keymaps keep Ctrl so they move between systems.
+pub fn shown(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        text.replace("Ctrl+", "Cmd+")
+    } else {
+        text.to_string()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ctx {
     Model,
@@ -80,7 +104,7 @@ impl Combo {
     /// layout decides which key and shift make it.
     pub fn keystroke(&self) -> String {
         let key = self.key.strip_prefix("arrow").unwrap_or(&self.key);
-        format!("{}{}{key}", if self.ctrl { "ctrl-" } else { "" }, if self.shift { "shift-" } else { "" })
+        format!("{}{}{key}", if self.ctrl { PRIMARY } else { "" }, if self.shift { "shift-" } else { "" })
     }
 }
 

@@ -84,7 +84,11 @@ fn app() {
         home::init(cx, home::welcome::shows_at_launch(path.is_some(), home::welcome::on_startup()));
         files::set_startup(cx, path);
         live::install(cx);
-        cx.bind_keys([KeyBinding::new("ctrl-alt-p", shell::OpenParameters, Some(commands::workspace_predicate()))]);
+        cx.bind_keys([KeyBinding::new(
+            crate::primary!("alt-p"),
+            shell::OpenParameters,
+            Some(commands::workspace_predicate()),
+        )]);
         let start_size = size(px(1440.), px(900.));
         #[cfg(feature = "shot")]
         let start_size = shot::window_size().unwrap_or(start_size);
