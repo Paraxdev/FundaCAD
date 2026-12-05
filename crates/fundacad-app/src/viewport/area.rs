@@ -405,13 +405,23 @@ impl Viewport {
 
     /// Tab while a box is open cycles what it takes, FundaCAD 1's area filter.
     pub(super) fn area_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
-        let Some(d) = &mut self.picking.area else { return false };
-        if e.keystroke.key != "tab" {
+        if e.keystroke.key != "tab" || !self.area_tab(cx) {
             return false;
         }
+        cx.stop_propagation();
+        true
+    }
+
+    pub fn area_open(&self) -> bool {
+        self.picking.area.is_some()
+    }
+
+    /// Steps an open box to what it takes next, false with no box open. The shell calls it before dispatch, as a
+    /// focused panel field would otherwise walk focus on Tab.
+    pub fn area_tab(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(d) = &mut self.picking.area else { return false };
         d.takes = d.takes.next();
         self.area_update(cx);
-        cx.stop_propagation();
         true
     }
 

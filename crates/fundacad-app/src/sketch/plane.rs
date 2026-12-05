@@ -38,7 +38,7 @@ impl Plane {
         Some(Self { origin, u, v: n.cross(u).normalize(), n })
     }
 
-    /// A plane on a flat face at `point`, its X along the world axis that lies flattest in it.
+    /// A plane on a flat face through `point`, its X along the world axis that lies flattest in it.
     pub fn on_face(point: Vec3, normal: Vec3) -> Self {
         let n = normal.as_dvec3().normalize();
         let axis = [DVec3::X, DVec3::Y, DVec3::Z]
@@ -47,7 +47,13 @@ impl Plane {
             .unwrap_or(DVec3::X);
         let u = (axis - n * axis.dot(n)).normalize();
         let round = |v: DVec3| (v * 1e6).round() / 1e6;
-        Self { origin: round(point.as_dvec3()), u, v: n.cross(u), n }
+        Self { origin: round(n * n.dot(point.as_dvec3())), u, v: n.cross(u), n }
+    }
+
+    /// The engine re-anchors a sketch that follows a face at the world origin projected onto the face, whatever origin
+    /// was stored, so the sketch has to be drawn there too or every profile lands shifted.
+    pub fn following_face(self) -> Self {
+        Self { origin: self.n * self.n.dot(self.origin), ..self }
     }
 
     pub fn spec(&self) -> Value {
