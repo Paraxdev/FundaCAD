@@ -56,6 +56,9 @@ pub enum Kind {
     Split,
     Draft,
     OffsetFace,
+    /// faceOffsetTool.ts's shell mode: the arrow points into the body off the first opening and stays there, the thickness it
+    /// drags never goes under 0.
+    Shell,
     /// A datum plane's offset along the normal of the plane it is taken from, datumPoseTool.ts's arrow.
     Datum,
     /// extrudeTool.ts's depth arrow off the picked areas along the sketch normal, with its taper handle beside it.
@@ -64,7 +67,7 @@ pub enum Kind {
 
 impl Kind {
     pub fn along_normal(self) -> bool {
-        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Datum | Kind::Extrude)
+        matches!(self, Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Shell | Kind::Datum | Kind::Extrude)
     }
 }
 
@@ -222,6 +225,7 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "draft" => (Kind::Draft, &["angle"]),
         // pressPullTool.ts pushes its one face along the normal as an offset face does, with the same arrow.
         "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),
+        "shell" => (Kind::Shell, &["thickness"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
         }
@@ -533,6 +537,7 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
             }
         }
         Kind::OffsetFace => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
+        Kind::Shell => f["thickness"] = json!(snap(num(start, "thickness") + travel, step).max(0.0) + 0.0),
         // extrudeTool.ts drags the depth free, kept to a thousandth as buildFeature writes it.
         Kind::Extrude => f["distance"] = json!(((num(start, "distance") + travel) * 1000.0).round() / 1000.0 + 0.0),
         Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
@@ -686,6 +691,15 @@ pub fn split_sources(f: &Value) -> Value {
     }
 }
 
+/// Which way a face tool's arrow points off a face whose outward normal is `normal`: a shell's into the body.
+pub fn face_arrow(kind: Kind, normal: Vec3) -> Vec3 {
+    if kind == Kind::Shell {
+        -normal
+    } else {
+        normal
+    }
+}
+
 /// Where a normal arrow stands, none for a draft whose face lies on its neutral plane.
 pub fn arrow_at(kind: Kind, f: &Value, base: Vec3, normal: Vec3, lever: f32) -> Option<Vec3> {
     if kind == Kind::Draft && lever <= 1e-3 {
@@ -788,7 +802,7 @@ impl Viewport {
         let Some(crate::selection::Pick::Face { normal, .. }) = super::resolve::resolve(&self.scene, &[], first) else {
             return None;
         };
-        Some((point, Vec3::from(normal).try_normalize()?))
+        Some((point, face_arrow(kind, Vec3::from(normal).try_normalize()?)))
     }
 
     /// A draft face's height above the low side of its body along `axis`.
