@@ -34,7 +34,9 @@ dirs = "6"
 rfd = "0.17"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 rust-embed = "8.14"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr", "exr"] }
+# FundaCAD 1 documents carry their panorama as a deflated Radiance file.
+flate2 = "1"
 # Plain HTTP to printers on the local network, and HTTPS to the hosts a plugin's manifest names (Onshape), no proxy.
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 # Onshape: its request signature, and its keys in the system's credential store as FundaCAD 1 kept them.

@@ -1,6 +1,7 @@
 //! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
+mod custom_env;
 mod materials;
 pub(super) mod previews;
 #[cfg(test)]
@@ -514,9 +515,13 @@ impl Shell {
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let studio = self.viewport.read(cx).display().studio;
         let trace = self.viewport.read(cx).display().trace;
+        let own = self.viewport.read(cx).doc_env().is_some();
         let tiles = ENVIRONMENTS.into_iter().zip(Room::ALL).map(|(e, r)| {
             let v = self.viewport.clone();
-            tile(t, e, r == trace.room).on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.room = r))
+            tile(t, e, r == trace.room && !own).on_click(move |_, _, cx| {
+                edit(&v, cx, |d| d.trace.room = r);
+                let _ = v.update(cx, |v, cx| v.set_env(None, None, None, cx));
+            })
         });
         let v = self.viewport.clone();
         let set_bloom: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
@@ -583,18 +588,7 @@ impl Shell {
                 "render.studio.title",
                 vec![div().grid().grid_cols(2).gap(px(S_2)).mb(px(S_2)).children(tiles).into_any_element()],
             ),
-            section(
-                t,
-                "render.custom.title",
-                vec![
-                    chips([
-                        chip(t, "rd-env-import", t_("render.import"), false, false),
-                        chip(t, "rd-env-save", t_("render.saveAs"), false, false),
-                    ])
-                    .into_any_element(),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
-                ],
-            ),
+            section(t, "render.custom.title", self.custom_env_rows(t, cx)),
             section(
                 t,
                 "prefs.brightness.title",
