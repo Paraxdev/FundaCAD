@@ -142,7 +142,7 @@ def layout(*, root: str, title: str, description: str, current: str, body: str, 
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:url" content="{site}{path}">
-<meta property="og:image" content="{site}static/social.jpg">
+<meta property="og:image" content="{site}static/social-fc2.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}static/mark.png">
 <link rel="alternate" type="application/atom+xml" title="FundaCAD news" href="{root}news/feed.xml">
@@ -265,7 +265,7 @@ def landing(posts: list[Post]) -> str:
 {dim("240.00 mm")}
 <figure class="fc-shot fc-glass">
 <div class="fc-shot-bar" aria-hidden="true"><span>Capsule holder</span><span>FundaCAD 2</span></div>
-<img src="static/hero.jpg" width="1600" height="1000" alt="The FundaCAD 2 window with a red screw top capsule holder and its grey cap">
+<img src="static/hero-fc2.jpg" width="1600" height="1000" alt="The FundaCAD 2 window with a red screw top capsule holder and its grey cap">
 </figure>
 {dim("134.00 mm", vertical=True)}
 </div>
@@ -362,8 +362,8 @@ def build(out: Path, site: str) -> list[str]:
     shutil.copyfile(HOME / "home.css", static / "home.css")
     shutil.copyfile(HOME / "home.js", static / "home.js")
     shutil.copyfile(HOME / "mark.png", static / "mark.png")
-    shutil.copyfile(HOME / "hero-fc2.jpg", static / "hero.jpg")
-    shutil.copyfile(HOME / "social-fc2.jpg", static / "social.jpg")
+    shutil.copyfile(HOME / "hero-fc2.jpg", static / "hero-fc2.jpg")
+    shutil.copyfile(HOME / "social-fc2.jpg", static / "social-fc2.jpg")
     for name in SHOTS:
         shutil.copyfile(MANUAL / "docs" / "img" / name, static / name)
     if (HOME / "news" / "img").is_dir():
