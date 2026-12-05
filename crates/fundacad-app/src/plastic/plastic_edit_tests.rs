@@ -261,6 +261,7 @@ fn a_join_cap_pushed_past_its_sketch_cuts_on_with_a_press_pull() {
         "face": {"kind": "face", "by": "tracked", "point": p, "normal": n},
         "distance": -11.0,
         "operation": "cut",
+        "mode": "cut",
         "body": "body1",
         "keepBlends": true,
     });
@@ -457,4 +458,59 @@ fn a_trimmed_press_pull_face_pushes_its_distance() {
     assert_eq!((g.feature.as_str(), g.start), ("pp1", 3.0));
     assert_eq!(grip(&d, "f", body, Vec3::Z, Vec3::new(2.0, 1.0, 1.0)).map(|g| g.feature), Ok("b".into()));
     assert!(grip(&d, "f", Faces { id: "body2", owners: &owners }, Vec3::Z, Vec3::new(2.0, 1.0, 4.0)).is_err());
+}
+
+/// A boss on a sketch that follows the top face of a box 5 tall.
+fn face_boss() -> Doc {
+    let v = json!({
+        "features": [
+            {"id": "sk1", "type": "sketch", "plane": "XY", "entities": []},
+            {"id": "ex1", "type": "extrude", "sketch": "sk1", "distance": 5, "operation": "new"},
+            {"id": "sk2", "type": "sketch", "plane": {"origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, 1.0]},
+             "face": {"kind": "face", "by": "nearest", "point": [0.0, 0.0, 5.0], "body": "body1"}, "entities": []},
+            {"id": "ex2", "type": "extrude", "sketch": "sk2", "distance": 4, "operation": "join"}
+        ]
+    });
+    v.as_object().unwrap().clone()
+}
+
+#[test]
+fn a_boss_on_a_face_cuts_on_from_its_top() {
+    let d = face_boss();
+    let top = Vec3::new(1.0, 1.0, 9.0);
+    let g = pick(&d, Some("ex2"), B1, Vec3::Z, top, true).unwrap();
+    assert_eq!((g.feature.as_str(), g.through.is_some()), ("ex2", true));
+    let mut e = d.clone();
+    g.apply(&mut e, g.value(-7.0)).unwrap();
+    assert_eq!(e["features"][3]["distance"], json!(4.0));
+    assert_eq!(
+        (e["features"][4]["distance"].as_f64(), e["features"][4]["operation"].as_str()),
+        (Some(-7.0), Some("cut"))
+    );
+}
+
+#[test]
+fn a_wall_of_a_boss_on_a_face_press_pulls_in_as_a_cut() {
+    let d = face_boss();
+    assert!(grip(&d, "ex2", B1, Vec3::X, Vec3::new(2.0, 0.0, 7.0)).is_err());
+    let g = pick(&d, Some("ex2"), B1, Vec3::X, Vec3::new(2.0, 0.0, 7.0), true).unwrap();
+    assert!(g.adds());
+    let mut e = d.clone();
+    g.apply(&mut e, g.value(-1.5)).unwrap();
+    let pp = &e["features"][4];
+    assert_eq!(
+        (pp["type"].as_str(), pp["distance"].as_f64(), pp["operation"].as_str()),
+        (Some("press-pull"), Some(-1.5), Some("cut"))
+    );
+    assert_eq!(e["features"][3]["distance"], json!(4), "the boss is left as it was");
+}
+
+#[test]
+fn the_base_of_a_boss_on_a_face_is_not_its_cap() {
+    let mut d = face_boss();
+    d["features"][3]["operation"] = json!("new");
+    let err = grip(&d, "ex2", B1, -Vec3::Z, Vec3::new(1.0, 1.0, 5.0)).unwrap_err();
+    assert!(err.contains("sits on the sketch"), "{err}");
+    let err = grip(&d, "ex2", B1, Vec3::Z, Vec3::new(8.0, 1.0, 5.0)).unwrap_err();
+    assert!(err.contains("sits on the sketch"), "the top of the box around the boss is no cap of it: {err}");
 }

@@ -274,8 +274,8 @@ fn trims(features: &[Value], index: usize, normal: Vec3) -> bool {
         "box" | "cylinder" | "press-pull" => false,
         "extrude" => {
             let sketch = f.get("sketch").and_then(Value::as_str);
-            let plane = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_plane);
-            plane.is_some_and(|(_, axis)| normal.dot(axis).abs() > 1.0 - ALIGNED)
+            let axis = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_axis);
+            axis.is_some_and(|axis| normal.dot(axis).abs() > 1.0 - ALIGNED)
         }
         _ => true,
     }
@@ -452,13 +452,20 @@ fn extrude(
     let sketch = f.get("sketch").and_then(Value::as_str);
     let sketch = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s)));
     let plane = sketch.and_then(sketch_plane);
-    if let Some((origin, axis)) = plane {
-        if normal.dot(axis).abs() < ALIGNED {
-            return Err("a wall of an extrude does not push yet, push an end".into());
+    let axis = sketch.and_then(sketch_axis);
+    if axis.is_some_and(|axis| normal.dot(axis).abs() < ALIGNED) {
+        return Err("a wall of an extrude does not push yet, push an end".into());
+    }
+    let near = |(origin, axis): (Vec3, Vec3)| (((at - origin).dot(axis)) as f64).abs() < start.abs() * 0.5;
+    let on_sketch = match plane {
+        Some(p) => near(p),
+        None => {
+            axis.is_some_and(|axis| (normal.dot(axis) as f64) * start < 0.0)
+                || sketch.and_then(plane_def).is_some_and(near)
         }
-        if !symmetric && (((at - origin).dot(axis)) as f64).abs() < start.abs() * 0.5 {
-            return Err("this end sits on the sketch, push the far end".into());
-        }
+    };
+    if !symmetric && on_sketch {
+        return Err("this end sits on the sketch, push the far end".into());
     }
     let mirror = match (symmetric, plane) {
         (false, _) => None,
@@ -468,7 +475,14 @@ fn extrude(
     let rate = if start < 0.0 { -1.0 } else { 1.0 };
     // FundaCAD 1 cuts a face pushed in past where its extrude starts, a join extrude has a body below to pocket.
     let through = match (operation, symmetric) {
-        ("join", false) => Some(Box::new(press_pull(doc, body, normal, at)?)),
+        ("join", false) => {
+            let mut pp = press_pull(doc, body, normal, at)?;
+            // An offset of the cap moves it no further than the boss is tall, a cut prism goes on into the body.
+            if let Some(p) = pp.press_pull.as_mut() {
+                p.feature["mode"] = json!("cut");
+            }
+            Some(Box::new(pp))
+        }
         _ => None,
     };
     Ok(Grip { feature: owner.into(), driver, start, rate, shift: None, mirror, press_pull: None, through })
@@ -621,7 +635,20 @@ fn uses(doc: &Doc, name: &str) -> usize {
 
 /// Origin and unit normal of a sketch drawn on a world plane or a given one. None for a datum or a face.
 fn sketch_plane(sketch: &Value) -> Option<(Vec3, Vec3)> {
-    if sketch.get("face").is_some() || sketch.get("planeId").is_some() {
+    if sketch.get("face").is_some() {
+        return None;
+    }
+    plane_def(sketch)
+}
+
+/// The normal of a sketch's plane. A sketch that follows a face keeps the plane it was drawn on, whose origin may have
+/// moved with the face since but whose normal still tells a wall from a cap.
+fn sketch_axis(sketch: &Value) -> Option<Vec3> {
+    plane_def(sketch).map(|(_, axis)| axis)
+}
+
+fn plane_def(sketch: &Value) -> Option<(Vec3, Vec3)> {
+    if sketch.get("planeId").is_some() {
         return None;
     }
     match sketch.get("plane")? {
