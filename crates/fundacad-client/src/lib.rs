@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::io::{self, ErrorKind, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -36,6 +36,13 @@ const HEALTHY_AFTER: Duration = Duration::from_secs(30);
 const SUPERSEDE_COST: Duration = Duration::from_millis(4);
 
 pub type Doc = Map<String, Value>;
+
+static TIMING: AtomicBool = AtomicBool::new(false);
+
+/// Asks the engine for its build and mesh times on every rebuild from now on, for [`Timing::engine_build`].
+pub fn set_timing(on: bool) {
+    TIMING.store(on, Ordering::Relaxed);
+}
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -335,6 +342,8 @@ struct Flight {
     bytes: usize,
     frames: usize,
     decode: Duration,
+    /// The first frame of the answer, past any progress frames.
+    answer_at: Option<Instant>,
 }
 
 struct Driver {
@@ -608,6 +617,9 @@ impl Driver {
             req.insert("known".into(), self.cache.known());
             req.insert("binary".into(), json!(true));
             req.insert("chunked".into(), json!(true));
+            if TIMING.load(Ordering::Relaxed) {
+                req.insert("timing".into(), json!(true));
+            }
         };
         let delta = self.held.as_ref().and_then(|h| Some((h.revision, h.delta_to(doc)?)));
         let mut req = Map::new();
@@ -666,6 +678,7 @@ impl Driver {
             bytes: 0,
             frames: 0,
             decode: Duration::ZERO,
+            answer_at: None,
         });
     }
 
@@ -719,6 +732,7 @@ impl Driver {
         match m {
             Message::Binary(bytes) => {
                 f.answering = true;
+                f.answer_at.get_or_insert(t0);
                 let step = f.assembly.take_binary(&bytes, &self.cache);
                 f.decode += t0.elapsed();
                 match step {
@@ -754,6 +768,7 @@ impl Driver {
                     };
                     return self.emit(p);
                 }
+                f.answer_at.get_or_insert(t0);
                 if v.get("status").is_some() {
                     return;
                 }
@@ -825,6 +840,12 @@ impl Driver {
             let took = now - f.sent_at;
             self.build_time = Some(self.build_time.map_or(took, |b| (b * 3 + took) / 4));
         }
+        let answer_at = f.answer_at.unwrap_or(now);
+        let engine_ms = |k: &str| {
+            let ms = a.result.get("engineTiming")?.get(k)?.as_f64()?;
+            Duration::try_from_secs_f64(ms / 1000.0).ok()
+        };
+        let (engine_build, engine_mesh) = (engine_ms("buildMs"), engine_ms("meshMs"));
         let mesh = Mesh {
             revision: f.revision,
             bodies: a.bodies,
@@ -838,6 +859,10 @@ impl Driver {
                 bytes: f.bytes,
                 frames: f.frames,
                 full_send: f.full,
+                first_byte: answer_at.saturating_duration_since(f.sent_at),
+                transfer: now.saturating_duration_since(answer_at),
+                engine_build,
+                engine_mesh,
             },
         };
         let _ = writeln!(io::stderr(), "[client] {mesh}");

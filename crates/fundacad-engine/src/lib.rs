@@ -23,8 +23,8 @@ use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 static BUILD: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
@@ -65,6 +65,9 @@ pub struct Progress {
     stage_done: AtomicI64,
     stage_total: AtomicI64,
     beats: AtomicU64,
+    /// The request asked for `engineTiming`, so meshing notes when it began.
+    timed: AtomicBool,
+    mesh_at: OnceLock<Instant>,
 }
 
 impl Progress {
@@ -93,6 +96,9 @@ impl Progress {
         if phase != build_phase::MESHING {
             self.meshed.store(-1, Ordering::Relaxed);
             self.mesh_total.store(-1, Ordering::Relaxed);
+        }
+        if phase == build_phase::MESHING && self.timed.load(Ordering::Relaxed) {
+            let _ = self.mesh_at.set(Instant::now());
         }
         self.phase.store(phase, Ordering::Relaxed);
         self.tick();
@@ -622,6 +628,8 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     }
 
     let progress = Arc::new(Progress::default());
+    let timed = matches!(op.as_str(), "rebuild" | "computeAll") && truthy(req.get("timing"));
+    progress.timed.store(timed, Ordering::Relaxed);
     progress.reset();
     let ctx = JobContext { cancel: cancel.clone(), progress: progress.clone() };
     let claimed = Arc::new(AtomicBool::new(false));
@@ -663,6 +671,7 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     if pool.opts.test_ops {
         supervise::test_hold(&op, &ctx);
     }
+    let job_at = Instant::now();
     let dispatched = catch_unwind(AssertUnwindSafe(|| match op.as_str() {
         _ if cancel.is_cancelled() => error_result("cancelled"),
         "rebuild" | "computeAll" => {
@@ -707,6 +716,7 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     } else {
         result
     };
+    let result = if timed { with_timing(result, job_at, ctx.progress.mesh_at.get().copied()) } else { result };
     let opts = ReplyOptions { binary: truthy(req.get("binary")), chunked: truthy(req.get("chunked")) };
     let encoded = catch_unwind(AssertUnwindSafe(|| {
         let mut reply = send_reply(id.clone(), result, opts, Some(cancel), Limits::default());
@@ -725,6 +735,26 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     if let Err(panic) = encoded {
         let mut reply = send_reply(id, panicked(&op, &*panic), ReplyOptions::default(), None, Limits::default());
         let _ = out.send(&mut std::iter::from_fn(|| reply.next()));
+    }
+}
+
+/// `engineTiming` on a rebuild's result, asked for with `"timing": true`: milliseconds building features and meshing
+/// with assembly after.
+fn with_timing(result: JobResult, job_at: Instant, mesh_at: Option<Instant>) -> JobResult {
+    let end = Instant::now();
+    let mesh_at = mesh_at.unwrap_or(end).clamp(job_at, end);
+    let ms = |d: Duration| (d.as_secs_f64() * 1e5).round() / 100.0;
+    let timing = json!({"buildMs": ms(mesh_at - job_at), "meshMs": ms(end - mesh_at)});
+    match result {
+        JobResult::Mesh(mut m) => {
+            m.fields.insert("engineTiming".into(), timing);
+            JobResult::Mesh(m)
+        }
+        JobResult::Json(mut m) if !m.contains_key("error") => {
+            m.insert("engineTiming".into(), timing);
+            JobResult::Json(m)
+        }
+        other => other,
     }
 }
 

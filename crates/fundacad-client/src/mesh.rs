@@ -50,6 +50,13 @@ pub struct Timing {
     pub bytes: usize,
     pub frames: usize,
     pub full_send: bool,
+    /// Request written to the answer's first frame, progress frames aside.
+    pub first_byte: Duration,
+    /// The answer's first frame to its last.
+    pub transfer: Duration,
+    /// Building features and meshing in the engine, when [`crate::set_timing`] asked for them.
+    pub engine_build: Option<Duration>,
+    pub engine_mesh: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Default)]

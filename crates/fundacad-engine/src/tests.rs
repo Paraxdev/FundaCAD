@@ -778,3 +778,17 @@ fn ending_every_document_keeps_the_ended_ones_gone_and_dropping_the_client_forge
     assert_eq!(gone(&engine), vec![(b.id, "S".to_string())]);
     drop(gate_tx);
 }
+
+#[test]
+fn a_rebuild_reports_its_engine_timing_only_when_asked() {
+    let (e, rx, _) = engine(None);
+    send(&e, json!({"id": "plain", "op": "rebuild", "document": {"features": [{}]}}));
+    let plain = text(next(&rx));
+    assert_eq!(plain["ok"], true, "{plain}");
+    assert!(plain["result"].get("engineTiming").is_none(), "{plain}");
+    send(&e, json!({"id": "timed", "op": "rebuild", "timing": true, "document": {"features": [{}]}}));
+    let timed = text(next(&rx));
+    let t = &timed["result"]["engineTiming"];
+    assert!(t["buildMs"].as_f64().is_some_and(|v| v >= 0.0), "{timed}");
+    assert!(t["meshMs"].as_f64().is_some_and(|v| v >= 0.0), "{timed}");
+}

@@ -651,6 +651,8 @@ pub struct Renderer {
     spare: Vec<GpuBody>,
     /// The scene holds bodies the budget left for a later frame.
     behind: bool,
+    /// The time, bodies and bytes this scene's upload took so far, across the frames a budgeted upload spans.
+    upload_tally: (std::time::Duration, usize, usize),
     /// Indices uploaded since the last selection write.
     fresh: Vec<usize>,
     masked: Option<(usize, u64)>,
@@ -732,6 +734,7 @@ impl Renderer {
             scene_revision: u64::MAX,
             spare: Vec::new(),
             behind: false,
+            upload_tally: Default::default(),
             fresh: Vec::new(),
             masked: None,
             selected_revision: u64::MAX,
@@ -766,6 +769,9 @@ impl Renderer {
             return;
         }
         let began = std::time::Instant::now();
+        if self.scene_revision != scene.revision {
+            self.upload_tally = Default::default();
+        }
         if let Some(gpu) = self.masked.take().and_then(|(b, _)| self.bodies.get(b)) {
             self.queue.write_buffer(&gpu.mask, 0, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
         }
@@ -792,6 +798,10 @@ impl Renderer {
                         );
                     }
                     gpu.bounds = body.extent().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY));
+                    self.upload_tally.1 += 1;
+                    self.upload_tally.2 += std::mem::size_of_val(&body.vertices[..])
+                        + std::mem::size_of_val(&body.indices[..])
+                        + std::mem::size_of_val(&body.segments[..]);
                     self.fresh.push(self.bodies.len());
                     gpu
                 }
@@ -819,6 +829,11 @@ impl Renderer {
         }
         self.scene_revision = scene.revision;
         self.ensure_body_slots(self.bodies.len());
+        self.upload_tally.0 += began.elapsed();
+        if whole && super::build_log::on() {
+            let (spent, bodies, bytes) = self.upload_tally;
+            super::build_log::uploaded(scene.revision, spent, bodies, bytes);
+        }
         if began.elapsed().as_millis() >= super::SLOW_MS {
             log::info!(
                 "gpu upload of {} bodies took {:.0} ms",
