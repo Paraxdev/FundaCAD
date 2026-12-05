@@ -18,7 +18,7 @@ struct Uniforms {
   hover_colour: vec4<f32>,
   select_colour: vec4<f32>,
   glow: vec4<f32>,
-  glow_view: vec4<f32>,
+  view_axis: vec4<f32>,
   print: vec4<f32>,
 }
 
@@ -381,6 +381,15 @@ fn hover_amount(face: u32) -> f32 {
   return a;
 }
 
+// An orthographic view looks along one axis, and its eye point is only the pivot distance out, so aiming at that
+// point turns the chords near a silhouette away from the view and shades them as back faces.
+fn to_eye(world: vec3<f32>) -> vec3<f32> {
+  if (u.view_axis.w > 0.5) {
+    return u.view_axis.xyz;
+  }
+  return normalize(u.eye.xyz - world);
+}
+
 @fragment
 fn fs(in: Varying) -> @location(0) vec4<f32> {
   // The triangle's own normal, taken before any discard so the derivatives stay in uniform control flow.
@@ -397,7 +406,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   }
   let raw = normalize(in.normal);
   var n = raw;
-  let view_dir = normalize(u.eye.xyz - in.world);
+  let view_dir = to_eye(in.world);
   // Back facing is decided per triangle, as a per pixel test flips the smooth normals of a curved face's chords
   // near its silhouette and stripes the fillet.
   let toward = select(-facet, facet, dot(facet, view_dir) >= 0.0);
@@ -468,10 +477,7 @@ fn fs_glow(in: Varying) -> @location(0) vec4<f32> {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
-  var v = normalize(u.eye.xyz - in.world);
-  if (u.glow_view.w > 0.5) {
-    v = u.glow_view.xyz;
-  }
+  let v = to_eye(in.world);
   let facing = dot(normalize(in.normal), v);
   // Seen through, nothing else hides the far side, which would take the full rim. FundaCAD 1 culls it.
   if (u.look.w < 1.0 && facing < 0.0) {
