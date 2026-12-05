@@ -1169,6 +1169,7 @@ dependencies = [
  "fontdb",
  "fundacad-core",
  "fundacad-engine",
+ "fundacad-isolated-test",
  "fundacad-protocol",
  "glam 0.24.2",
  "ifc-lite-core",
@@ -1191,6 +1192,14 @@ dependencies = [
  "wasmtime-wasi",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "fundacad-isolated-test"
+version = "0.2.0"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

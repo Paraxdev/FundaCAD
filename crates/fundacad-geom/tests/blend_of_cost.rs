@@ -1,5 +1,6 @@
 //! Times what finding a fillet blend costs where the app asks for it: faceAxis when a round face is selected, and
-//! each preview tick of a Press/Pull drag. Run with `--ignored --nocapture`, FUNDACAD_DISK_CACHE=0.
+//! each preview tick of a Press/Pull drag. Run with
+//! `FUNDACAD_DISK_CACHE=0 cargo test -p fundacad-geom --features research-tests --test blend_of_cost -- --ignored --nocapture`.
 
 use std::time::Instant;
 

@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+#[cfg(test)]
+mod tests;
+
 pub type Vec3 = [f64; 3];
 pub type Rgb = [u8; 3];
 

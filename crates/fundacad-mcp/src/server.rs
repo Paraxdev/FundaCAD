@@ -18,6 +18,9 @@ use rmcp::{tool, tool_router, ErrorData as McpError, RoleServer, ServerHandler};
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 
+#[cfg(test)]
+mod tool_hints_tests;
+
 use crate::budget::{self, Page};
 use crate::describe;
 use crate::docfile;
@@ -64,7 +67,7 @@ pub const NO_DOCUMENT: &[&str] =
     &["schema", "ui_open", "ui_do", "ui_read", "ui_shot", "ui_close", "guide_highlight", "guide_wait", "guide_clear"];
 
 /// Kept SHORT and ordered by what a mistake costs, since hosts cut server instructions (Claude Code keeps 2048
-/// characters). The full working order is in the `schema` tool; `tests/schema.rs` holds both under the limit.
+/// characters). The full working order is in the `schema` tool; the schema module's tests hold both under the limit.
 pub const INSTRUCTIONS: &str = "Rules that save most failed builds:
 - Z is up. A sketch on XY is a floor plan, on XZ a side elevation.
 - box, cylinder, cone, sphere and torus are CENTRED ON THE ORIGIN. Place them with `move`.

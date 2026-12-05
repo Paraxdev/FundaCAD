@@ -1,9 +1,12 @@
 //! The feature reference an agent reads before it authors JSON, served as an MCP resource and by `schema`.
-//! The entries in `schema.json` are the Python server's tables verbatim; `tests/schema.rs` holds them to the core.
+//! The entries in `schema.json` are the Python server's tables verbatim; this module's tests hold them to the core.
 
 use std::sync::OnceLock;
 
 use serde_json::Value;
+
+#[cfg(test)]
+mod tests;
 
 const SOURCE: &str = include_str!("schema.json");
 

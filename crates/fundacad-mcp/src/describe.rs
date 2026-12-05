@@ -3,6 +3,9 @@
 
 use serde_json::Value;
 
+#[cfg(test)]
+mod tests;
+
 /// Python's `f"{round(x, places):g}"`: the shorter of fixed and exponential, no trailing zeros.
 pub fn fmt(x: Option<&Value>, places: i32) -> String {
     match x {

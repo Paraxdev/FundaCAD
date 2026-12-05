@@ -1,4 +1,4 @@
-"""Writes the SVG fixtures tests/import_svg.rs reads, synthetic shapes only.
+"""Writes the SVG fixtures tests/file_exchange/import_svg.rs reads, synthetic shapes only.
 
     python crates/fundacad-geom/tests/svg/gen_svg.py
 

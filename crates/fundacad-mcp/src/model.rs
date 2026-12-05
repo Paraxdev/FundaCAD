@@ -9,6 +9,9 @@ use fundacad_core::params::{eval_node, is_reserved_name, parse_expr, refs_of, Ex
 use fundacad_core::schema::Feature;
 use serde_json::{json, Map, Value};
 
+#[cfg(test)]
+mod tests;
+
 pub type Doc = Map<String, Value>;
 
 pub const FORMAT_VERSION: i64 = fundacad_core::schema::DOCUMENT_VERSION as i64;
