@@ -6,6 +6,7 @@ use gpui::{point, px, size, AppContext as _, Bounds, MouseButton, MouseMoveEvent
 
 use super::EdgeReach;
 use crate::overlay::test_window;
+use crate::prefs::direct_edit::DirectEdit;
 use crate::selection::{Mods, Pick};
 use crate::viewport::{edges, Viewport};
 
@@ -295,4 +296,40 @@ fn a_mesh_swapped_in_place_is_picked_by_its_own_edges() {
     let mut fresh = view(vec![plate("a", CENTRE, U, W, &moved, &[2])]);
     fresh.camera = cam;
     assert_eq!(sweep(&v), sweep(&fresh));
+}
+
+#[test]
+fn with_edge_drag_off_a_selected_edge_shows_no_handle() {
+    let (mut v, cursor, _) = dense(2.0);
+    v.picking.selection.picks = vec![v.edge_pick(0, 0).unwrap()];
+    DirectEdit { edge_drag: false, ..DirectEdit::default() }.put();
+    assert!(v.blend_target().is_none());
+    assert!(v.press_target(cursor).is_none());
+    DirectEdit::default().put();
+    assert!(v.blend_target().is_some());
+}
+
+#[test]
+fn with_face_drag_off_a_face_press_makes_no_grip_and_says_nothing() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = test_window(&mut app);
+    let (v, cursor, _) = dense(5.5);
+    let v = cx.update(|_, cx| cx.new(|_| v));
+    let (grip, pushed, prompt) = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.press(cursor, false, cx);
+            let grip = v.hover.as_ref().map(|(_, g)| g.clone().err());
+            (grip, v.push.is_some(), v.prompt())
+        })
+    });
+    assert_eq!((grip, pushed, prompt), (Some(Some(String::new())), false, None));
+    DirectEdit { face_drag: true, ..DirectEdit::default() }.put();
+    let grip = cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.press(cursor, false, cx);
+            v.hover.as_ref().map(|(_, g)| g.clone().err())
+        })
+    });
+    DirectEdit::default().put();
+    assert!(grip.flatten().is_some_and(|why| !why.is_empty()), "on, the face is read for a grip");
 }

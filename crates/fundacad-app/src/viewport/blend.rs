@@ -368,7 +368,8 @@ impl Viewport {
 
     /// The edges a handle shows for while nothing is dragged: the picked ones only, as FC1 edgeNudge.
     pub(super) fn blend_target(&self) -> Option<Target> {
-        if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
+        let busy = self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some();
+        if busy || !crate::prefs::direct_edit::edge_drag() {
             return None;
         }
         let picked: Vec<&Pick> =

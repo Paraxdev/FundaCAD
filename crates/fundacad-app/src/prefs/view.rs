@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::direct_edit;
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
 use super::render_mode::{self, RenderMode};
@@ -423,6 +424,7 @@ impl PrefsWindow {
 
     fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
         let nav = navigation::current();
+        let edit = direct_edit::current();
         let smooths = Smoothing::ALL.map(|m| (m, t(&format!("prefs.smoothing.{}", m.id()))));
         let smooth =
             seg("prefs-smoothing", smooths, nav.smoothing, |m, _, cx| navigation::set(cx, |n| n.smoothing = m));
@@ -448,6 +450,12 @@ impl PrefsWindow {
             ),
             cell(switch_card("inertia", t("prefs.inertia.title"), t("prefs.inertia.hint"), nav.inertia, |cx| {
                 navigation::set(cx, |n| n.inertia = !n.inertia)
+            })),
+            cell(switch_card("face-drag", t("prefs.faceDrag.title"), t("prefs.faceDrag.hint"), edit.face_drag, |cx| {
+                direct_edit::set(cx, |d| d.face_drag = !d.face_drag)
+            })),
+            cell(switch_card("edge-drag", t("prefs.edgeDrag.title"), t("prefs.edgeDrag.hint"), edit.edge_drag, |cx| {
+                direct_edit::set(cx, |d| d.edge_drag = !d.edge_drag)
             })),
             cell(
                 PrefsCard::new("pc-scrolling", t("prefs.scrolling.title"))
