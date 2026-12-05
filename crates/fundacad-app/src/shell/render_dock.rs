@@ -180,6 +180,12 @@ fn tab_now(cx: &App) -> Tab {
     cx.try_global::<DockState>().map(|s| s.tab).unwrap_or_default()
 }
 
+pub(super) fn ensure_search(window: &mut Window, cx: &mut App) {
+    if tab_now(cx) == Tab::Material {
+        materials::ensure_search(window, cx);
+    }
+}
+
 fn dock_state(cx: &mut App) -> &mut DockState {
     cx.default_global::<DockState>()
 }
