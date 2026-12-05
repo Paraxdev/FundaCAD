@@ -110,6 +110,8 @@ impl Shell {
             .bg(t.panel)
             .w(px(WIDTH))
             .max_h_full()
+            // Captured, since a field under the pointer takes the press for itself before it would bubble here.
+            .capture_any_mouse_down(cx.listener(|this, ev, window, cx| this.history_press(ev, window, cx)))
             .child(self.history_head(t, related.map(|r| r.len()), &marks, cx))
             .child(transport)
             .child(list)

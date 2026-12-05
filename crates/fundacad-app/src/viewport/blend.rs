@@ -977,6 +977,11 @@ impl Viewport {
         self.blend.as_ref().is_some_and(|b| b.live() && b.typing.is_some())
     }
 
+    /// The feature the blend makes or edits, until it is let go.
+    pub(super) fn blend_editing(&self) -> Option<&str> {
+        self.blend.as_ref().filter(|b| !b.released).map(|b| b.id.as_str())
+    }
+
     pub(super) fn blend_open(&self) -> bool {
         self.blend.as_ref().is_some_and(|b| b.open)
     }

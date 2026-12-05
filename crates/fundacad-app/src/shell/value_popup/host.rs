@@ -267,6 +267,20 @@ impl Shell {
         ))
     }
 
+    /// Enters what the running tool's popup fields hold, as Enter would before the tool ends. False when a value was
+    /// refused, so the tool keeps running.
+    pub(in crate::shell) fn popup_enter_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((_, keys)) = self.popup_parts(cx) else { return true };
+        for key in &keys {
+            self.commit(key, window, cx);
+        }
+        let ok = !keys.iter().any(|k| self.inspector_problem(k).is_some());
+        if !ok {
+            cx.notify();
+        }
+        ok
+    }
+
     /// Commits what each field holds, then the tool, unless a value was refused. An Enter or the tick that gave a
     /// body move a value keeps it running, as moveTool.ts settleTyped reopens.
     fn popup_commit(&mut self, step: bool, window: &mut Window, cx: &mut Context<Self>) {

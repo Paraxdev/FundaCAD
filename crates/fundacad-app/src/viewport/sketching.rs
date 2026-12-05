@@ -6,6 +6,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::session::StepOpen;
 use super::sketch_start::{Route, Target};
 use super::{drag, pick, Viewport};
 use crate::commands::{self, Group, Mode};
@@ -184,8 +185,14 @@ impl Viewport {
         is_sketch
     }
 
-    /// What a double click on step `id` opens in History or Items, false when it has no edit.
+    /// What a double click on step `id` opens in History or Items, false when it has no edit. The edit of another
+    /// step that runs ends first, as Enter would end it.
     pub fn open_step(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match super::session::step_open(id, self.editing_step()) {
+            StepOpen::AlreadyOpen => return true,
+            StepOpen::EndThenOpen if !self.end_editing(cx) => return false,
+            StepOpen::EndThenOpen | StepOpen::Open => {}
+        }
         self.open_sketch_step(id, cx) || self.open_blend_step(id, window, cx) || self.open_hook_step(id, cx)
     }
 

@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{menu, pick, related, shown, typed_edit, Act, Entry, FieldKind};
+use super::{menu, pick, related, shown, typed_edit, Act, Clicks, Entry, FieldKind, RowClick};
 use crate::timeline::fixture::{doc, strings};
 use crate::timeline::rows::Rows;
 
@@ -129,4 +129,77 @@ fn a_node_body_step_offers_edit_only_while_its_package_runs() {
     let m = menu(d.as_object().unwrap(), &strings(&["nb"]));
     assert!(!m.contains(&on(Act::Edit, "Edit")));
     assert!(!menu(&doc(), &strings(&["bore"])).contains(&on(Act::Edit, "Edit")));
+}
+
+/// One click as gpui delivers it: the press reaches the card's capture first and stops there when it opens a row,
+/// else the release over `row` clicks it. Returns the row opened, or what the release did.
+fn click(c: &mut Clicks, count: usize, row: Option<&str>, editing: Option<&str>) -> Result<String, Option<RowClick>> {
+    if let Some(open) = c.down(count) {
+        return Ok(open);
+    }
+    Err(row.map(|id| c.up(count, false, id, editing)))
+}
+
+#[test]
+fn a_double_click_opens_the_row_its_first_click_landed_on_though_the_list_moved() {
+    for editing in [None, Some("fillet1"), Some("sketch1")] {
+        let mut c = Clicks::default();
+        assert_eq!(click(&mut c, 1, Some("fillet2"), editing), Err(Some(RowClick::Pick)));
+        // The edited row's values folded, so the second press lands on the row below, or in the values just opened.
+        for under in [Some("extrude3"), None] {
+            let mut c2 = Clicks::default();
+            click(&mut c2, 1, Some("fillet2"), editing).unwrap_err();
+            assert_eq!(click(&mut c2, 2, under, editing), Ok("fillet2".into()), "{editing:?} {under:?}");
+        }
+        assert_eq!(click(&mut c, 2, Some("fillet2"), editing), Ok("fillet2".into()));
+    }
+}
+
+#[test]
+fn a_double_click_on_the_row_being_edited_keeps_the_edit() {
+    let mut c = Clicks::default();
+    assert_eq!(click(&mut c, 1, Some("fillet2"), Some("fillet2")), Err(Some(RowClick::CloseLater)));
+    assert_eq!(c.closing.as_deref(), Some("fillet2"));
+    assert_eq!(click(&mut c, 2, Some("fillet2"), Some("fillet2")), Ok("fillet2".into()));
+    assert_eq!(c.closing, None, "the second click cancels the close");
+}
+
+#[test]
+fn a_single_click_on_the_row_being_edited_closes_it_once_no_other_click_follows() {
+    let mut c = Clicks::default();
+    assert_eq!(click(&mut c, 1, Some("fillet2"), Some("fillet2")), Err(Some(RowClick::CloseLater)));
+    assert_eq!(c.closing.as_deref(), Some("fillet2"));
+    assert_eq!(click(&mut c, 1, None, Some("fillet2")), Err(None));
+    assert_eq!(c.closing, None, "a press elsewhere on the card cancels the close");
+    assert_eq!(c.up(1, true, "fillet2", Some("fillet2")), RowClick::Pick, "a ctrl or shift click only picks");
+    assert_eq!(c.up(1, false, "fillet1", Some("fillet2")), RowClick::Pick);
+}
+
+#[test]
+fn clicks_in_a_rows_values_go_to_the_control_only() {
+    let mut c = Clicks::default();
+    click(&mut c, 1, Some("fillet2"), None).unwrap_err();
+    // A single and then a double click on the Radius field: no row hears either, so nothing folds or is picked.
+    assert_eq!(click(&mut c, 1, None, None), Err(None));
+    assert_eq!(click(&mut c, 2, None, None), Err(None));
+    assert_eq!(click(&mut c, 3, None, None), Err(None));
+    // Had the list moved a row under the field's second press, the row ignores it too.
+    let mut c = Clicks::default();
+    click(&mut c, 1, None, None).unwrap_err();
+    assert_eq!(click(&mut c, 2, Some("extrude3"), None), Err(Some(RowClick::Ignore)));
+}
+
+#[test]
+fn a_triple_click_opens_the_row_once() {
+    let mut c = Clicks::default();
+    click(&mut c, 1, Some("fillet2"), None).unwrap_err();
+    assert!(click(&mut c, 2, Some("fillet2"), None).is_ok());
+    assert_eq!(click(&mut c, 3, Some("fillet2"), Some("fillet2")), Err(Some(RowClick::Ignore)));
+}
+
+#[test]
+fn a_plain_click_on_the_open_row_folds_it() {
+    let order = strings(&["a", "b", "c"]);
+    assert_eq!(pick(&rows(&["b"]), &order, "b", false, false), Rows::default());
+    assert_eq!(pick(&rows(&["a"]), &order, "b", false, false), rows(&["b"]));
 }

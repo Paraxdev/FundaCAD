@@ -27,6 +27,9 @@ pub(super) struct Timeline {
     pub reveal: Cell<Option<String>>,
     /// The document the rows were drawn from, shared with the drag callbacks.
     pub doc: Rc<Doc>,
+    pub clicks: Clicks,
+    /// Closes the edited row once the double click time has passed with no second click.
+    pub closer: Option<Task<()>>,
 }
 
 pub(super) struct Menu {
@@ -143,6 +146,62 @@ pub(super) fn pick(rows: &Rows, order: &[String], id: &str, toggle: bool, range:
     rows.click(order, id, toggle, range)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowClick {
+    /// The second click of a pair, which the press already handled.
+    Ignore,
+    Pick,
+    /// Closes the edit running on the row unless a second click follows.
+    CloseLater,
+}
+
+/// The History card's clicks, kept so the second click of a pair goes to the row the first one landed on, whatever
+/// moved under the pointer between them.
+#[derive(Default)]
+pub(super) struct Clicks {
+    pressed: Option<String>,
+    pub closing: Option<String>,
+}
+
+impl Clicks {
+    /// A left press anywhere on the card, before the element under it hears it: the row to open when it is the second
+    /// click of a pair begun on a row, and the press then goes no further.
+    pub fn down(&mut self, clicks: usize) -> Option<String> {
+        if clicks < 2 {
+            self.pressed = None;
+            self.closing = None;
+            return None;
+        }
+        let id = self.pressed.take()?;
+        self.closing = None;
+        Some(id)
+    }
+
+    /// A click released on row `id` while the edit of `editing` runs.
+    pub fn up(&mut self, clicks: usize, modified: bool, id: &str, editing: Option<&str>) -> RowClick {
+        if clicks >= 2 {
+            return RowClick::Ignore;
+        }
+        self.pressed = Some(id.to_owned());
+        if !modified && editing == Some(id) {
+            self.closing = Some(id.to_owned());
+            return RowClick::CloseLater;
+        }
+        RowClick::Pick
+    }
+}
+
+#[cfg(windows)]
+fn double_click_time() -> std::time::Duration {
+    let ms = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
+    std::time::Duration::from_millis(ms.into())
+}
+
+#[cfg(not(windows))]
+fn double_click_time() -> std::time::Duration {
+    std::time::Duration::from_millis(500)
+}
+
 /// The rows drawn: all of them, or what the steps behind the viewport pick relate to while the filter is on. Picked
 /// rows never seed it, so picking rows hides none.
 pub(super) fn shown(doc: &Doc, seeds: &[String], related_off: bool) -> Vec<String> {
@@ -214,18 +273,80 @@ impl Shell {
         })
     }
 
+    /// A left press on the History card: the second click of a pair opens the row the first one landed on.
+    pub(super) fn history_press(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if ev.button != MouseButton::Left {
+            return;
+        }
+        let Some(id) = self.timeline.clicks.down(ev.click_count) else { return };
+        cx.stop_propagation();
+        self.timeline.closer = None;
+        self.timeline.menu = None;
+        let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        // The edit that stays keeps its row open, the first click of the pair having picked the other one.
+        let open = match self.open_step_after_edit(&id, window, cx) {
+            Some(_) => Some(id).filter(|id| !self.timeline.rows.keys.contains(id)),
+            None => editing,
+        };
+        if let Some(id) = open {
+            self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id) };
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
-        let order = shown(&self.timeline.doc, &self.related_seeds(), self.timeline.related_off);
-        let order = if self.source.is_some() { order } else { self.row_ids() };
-        self.timeline.rows = pick(&self.timeline.rows, &order, id, m.control || m.platform, m.shift);
+        let (toggle, range) = (m.control || m.platform, m.shift);
+        let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        match self.timeline.clicks.up(ev.click_count(), toggle || range, id, editing.as_deref()) {
+            RowClick::Ignore => return,
+            RowClick::CloseLater => {
+                self.timeline.closer = Some(cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(double_click_time()).await;
+                    let _ = this.update_in(cx, |s, window, cx| s.close_edited(window, cx));
+                }));
+            }
+            RowClick::Pick => {
+                self.timeline.closer = None;
+                let order = shown(&self.timeline.doc, &self.related_seeds(), self.timeline.related_off);
+                let order = if self.source.is_some() { order } else { self.row_ids() };
+                self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
+            }
+        }
         self.timeline.menu = None;
         window.focus(&self.focus, cx);
-        if ev.click_count() >= 2 {
-            let id = id.to_string();
-            self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx));
+        cx.notify();
+    }
+
+    /// A single click on the edited row ends its edit as Enter would and folds it.
+    fn close_edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.timeline.closer = None;
+        let Some(id) = self.timeline.clicks.closing.take() else { return };
+        if self.viewport.read(cx).editing_step() != Some(id.as_str()) || !self.popup_enter_fields(window, cx) {
+            return cx.notify();
+        }
+        if self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+            self.timeline.rows = Rows::default();
         }
         cx.notify();
+    }
+
+    /// Opens step `id` for editing once another running edit has ended as Enter would. None while that edit stays,
+    /// as when a value was refused.
+    pub(super) fn open_step_after_edit(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
+        let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        if editing.as_deref().is_some_and(|e| e != id) {
+            if !self.popup_enter_fields(window, cx) || !self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+                return None;
+            }
+        }
+        Some(self.viewport.update(cx, |v, cx| v.open_step(id, window, cx)))
     }
 
     pub(super) fn open_menu(&mut self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
