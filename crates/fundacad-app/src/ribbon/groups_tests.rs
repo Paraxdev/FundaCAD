@@ -32,6 +32,7 @@ fn the_rail_has_seven_categories_after_sketch() {
     assert_eq!(actions("Combine"), ["boolean-union", "boolean-subtract", "boolean-intersect", "split", "separate"]);
     assert_eq!(&actions("Transform")[..3], ["move", "scale", "mirror"]);
     assert_eq!(actions("Assemble"), ["joint", "mechanism", "parameters"]);
+    assert_eq!(&actions("Insert")[..4], ["import", "insert-document", "insert-reference-image", "fasteners"]);
 }
 
 #[test]

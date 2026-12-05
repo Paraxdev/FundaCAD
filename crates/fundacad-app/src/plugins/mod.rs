@@ -104,7 +104,7 @@ const NATIVES: &[Native] = &[
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture", "node-body"];
+pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).

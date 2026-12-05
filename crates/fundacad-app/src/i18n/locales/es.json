@@ -2406,6 +2406,7 @@
   "safeMode.why.env": "porque FUNDACAD_SAFE_MODE está definida.",
   "safeMode.why.failedStarts": "{n, plural, one {porque el último inicio no terminó.} other {porque los últimos # inicios no terminaron.}}",
   "safeMode.why.flag": "porque se inició con --safe-mode.",
+  "screws.tool.fasteners": "Elementos de fijación",
   "selection.count.item": "{n, plural, one {# elemento} other {# elementos}}",
   "selection.roundFace": "Cara redonda seleccionada ({size}), arrastre el tirador para cambiar su tamaño{full, select, yes { · arrástrelo hasta cero para eliminarla} other {}} · Esc para deseleccionar",
   "selection.said.added": "{name} añadido, {n, plural, one {# seleccionado} other {# seleccionados}}",

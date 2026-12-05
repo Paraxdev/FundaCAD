@@ -2406,6 +2406,7 @@
   "safeMode.why.env": "Grund: FUNDACAD_SAFE_MODE ist gesetzt.",
   "safeMode.why.failedStarts": "{n, plural, one {Grund: Der letzte Start wurde nicht abgeschlossen.} other {Grund: Die letzten # Starts wurden nicht abgeschlossen.}}",
   "safeMode.why.flag": "Grund: FundaCAD wurde mit --safe-mode gestartet.",
+  "screws.tool.fasteners": "Verbindungselemente",
   "selection.count.item": "{n, plural, one {# Element} other {# Elemente}}",
   "selection.roundFace": "Runde Fläche ausgewählt ({size}), ziehen Sie den Griff, um die Größe zu ändern{full, select, yes { · ganz wegziehen entfernt sie} other {}} · Esc hebt die Auswahl auf",
   "selection.said.added": "{name} hinzugefügt, {n, plural, one {# ausgewählt} other {# ausgewählt}}",
