@@ -22,6 +22,13 @@ pub fn band_px(value: f64, mm_per_px: f64) -> f32 {
 /// than the band is wide or bent tighter than half of it: there the band would fold over itself into a fan or an
 /// hourglass, as an oversize round on a hole rim does.
 pub fn ribbon(pts: &[Vec2], width: f32) -> Option<Vec<Vec2>> {
+    let mut kept: Vec<Vec2> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if kept.last().is_none_or(|q| q.distance(*p) > 1e-3) {
+            kept.push(*p);
+        }
+    }
+    let pts = &kept[..];
     let length: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
     if pts.len() < 2 || length < width {
         return None;
@@ -30,9 +37,14 @@ pub fn ribbon(pts: &[Vec2], width: f32) -> Option<Vec<Vec2>> {
     let side: Vec<Vec2> = (0..pts.len()).map(|i| dir(i).perp() * (width / 2.0)).collect();
     let folds = (0..pts.len() - 1).any(|i| {
         let along = pts[i + 1] - pts[i];
+        // Note: a sub pixel segment, such as a closed curve's seam remainder, turns its side vectors by its
+        // neighbours' chord turn and can reverse without any visible fold, an oversize band folds on long segments.
+        if along.length() < 1.0 {
+            return false;
+        }
         let left = (pts[i + 1] + side[i + 1]) - (pts[i] + side[i]);
         let right = (pts[i + 1] - side[i + 1]) - (pts[i] - side[i]);
-        along.dot(left) <= 0.0 || along.dot(right) <= 0.0
+        along.dot(left) < 0.0 || along.dot(right) < 0.0
     });
     if folds {
         return None;
@@ -129,6 +141,15 @@ mod tests {
         assert!(ribbon(&rim, 20.0).is_some());
         assert!(ribbon(&rim, 90.0).is_none(), "an oversize round folds the band into an hourglass");
         assert!(ribbon(&rim, 2080.0).is_none());
+    }
+
+    #[test]
+    fn a_repeated_point_or_a_tiny_seam_keeps_a_valid_band() {
+        let line = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(20.0, 0.0)];
+        assert!(ribbon(&line, 4.0).is_some());
+        let mut rim = circle(40.0, 64);
+        rim.push(Vec2::from_angle(0.01) * 40.0);
+        assert!(ribbon(&rim, 20.0).is_some());
     }
 
     #[test]
