@@ -2747,7 +2747,6 @@
   "sketch.mode.patternPickFirst": "单击要阵列的曲线或轮廓 · Esc",
   "sketch.mode.patternsRemoved": "源图元已不存在，已移除 {n, number} 个阵列",
   "sketch.mode.pointFixed": "该点已固定，请删除其“固定”约束后再移动",
-  "sketch.mode.referenceNotYet": "长度和直径暂时不能作为参考尺寸，已将此尺寸设为驱动尺寸",
   "sketch.mode.referenceProjected": "两侧都是投影几何，无法移动，因此这是参考尺寸",
   "sketch.mode.solverAxisWait": "约束当前无法工作，因此两个形状之间的水平和垂直距离会等到约束恢复后再应用",
   "sketch.mode.solverDirect": "约束当前无法工作，因此此数值只会修改一次形状，不会保留为实时尺寸",

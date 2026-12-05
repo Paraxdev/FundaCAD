@@ -2747,7 +2747,6 @@
   "sketch.mode.patternPickFirst": "Click the curves or profile to pattern · Esc",
   "sketch.mode.patternsRemoved": "{n, plural, =1 {A pattern was removed: its source entity no longer exists} other {# patterns were removed: their source entities no longer exist}}",
   "sketch.mode.pointFixed": "That point is fixed, delete its Fix constraint to move it",
-  "sketch.mode.referenceNotYet": "Lengths and diameters can't be reference dimensions yet, made this one driving",
   "sketch.mode.referenceProjected": "Both sides are projected geometry and can't move, so this is a reference dimension",
   "sketch.mode.solverAxisWait": "Constraints are not working right now, so horizontal and vertical distances between two shapes wait until they are",
   "sketch.mode.solverDirect": "Constraints are not working right now, so this value changes the shape once and is not kept as a live dimension",
