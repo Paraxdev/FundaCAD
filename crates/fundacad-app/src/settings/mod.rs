@@ -27,13 +27,19 @@ pub fn config_dir() -> Option<PathBuf> {
     dir_from(std::env::var_os(DIR_ENV), std::env::var_os("FUNDA_SHOT").is_some(), portable, os_config_dir())
 }
 
-/// A file named `portable` beside the executable keeps the settings, logs and previews in `data` beside it.
+/// In a `portable` build, a file named `portable` beside the executable keeps the settings, logs and previews in
+/// `data` beside it. A folder where `data` cannot be made, such as Program Files, falls back to the OS folders.
 pub fn portable_root() -> Option<PathBuf> {
-    if cfg!(test) {
+    if cfg!(test) || !cfg!(feature = "portable") {
         return None;
     }
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    dir.join("portable").is_file().then(|| dir.join("data"))
+    static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        let data = dir.join("data");
+        (dir.join("portable").is_file() && std::fs::create_dir_all(&data).is_ok()).then_some(data)
+    })
+    .clone()
 }
 
 /// The folder of the person's own files, languages, palettes, thumbnails and the start page picture, None in safe mode.

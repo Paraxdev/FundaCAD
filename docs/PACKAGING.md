@@ -166,7 +166,9 @@ the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows ther
   and dispatches on the first argument: `--engine --stdio` is the app's worker, `--engine --ws` the MCP server's
   private engine, `--mcp` the MCP server, anything else the app. The app starts its engine from its own exe, still as a
   separate sandboxed process. An empty file named `portable` beside it keeps settings, logs and previews in `data`
-  beside it instead of the user's profile. Dev builds and `cargo test` leave the feature off and never link OpenCASCADE.
+  beside it instead of the user's profile, unless `data` cannot be made there. Dev builds and `cargo test` leave the
+  feature off and never link OpenCASCADE. The exe is a GUI subsystem binary, so `--engine` and `--mcp` print nothing
+  when run by hand in a console, they only work over pipes as the app and MCP hosts run them.
 
 Plugins are separate downloads, none ships inside the app. `fc2-fplugins` builds every plugin whose manifest has a
 `format` once, on Linux, as the packages are the same for every system: `scripts/build-plugin-wasm.py` builds its
