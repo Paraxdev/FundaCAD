@@ -9,8 +9,9 @@ mod tests;
 use glam::Vec3;
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
+use super::panorama::{self, PanoLook};
 use super::trace::rooms::{self, Room};
 
 pub const SIZE: (u32, u32) = (512, 256);
@@ -93,12 +94,17 @@ fn prefilter(src: &[[f32; 4]], src_size: (u32, u32), (w, h): (u32, u32), alpha: 
 }
 
 fn bake(room: Room) -> Vec<Vec<[f32; 4]>> {
+    bake_with(|d| rooms::radiance(room, d.into()))
+}
+
+/// Mip 0 of `radiance` then the GGX blurred mips below it.
+pub fn bake_with(radiance: impl Fn(Vec3) -> [f32; 3]) -> Vec<Vec<[f32; 4]>> {
     let (w, h) = SIZE;
     let mut levels = vec![(0..h)
         .flat_map(|row| (0..w).map(move |col| (col, row)))
         .map(|(col, row)| {
             let d = direction((col as f32 + 0.5) / w as f32, (row as f32 + 0.5) / h as f32);
-            let [r, g, b] = rooms::radiance(room, d.into());
+            let [r, g, b] = radiance(d);
             [r, g, b, 1.0]
         })
         .collect::<Vec<_>>()];
@@ -162,4 +168,48 @@ pub fn half(x: f32) -> u16 {
 
 pub fn halves(level: &[[f32; 4]]) -> Vec<u16> {
     level.iter().flat_map(|t| t.map(half)).collect()
+}
+
+type Levels = Arc<Vec<Vec<u16>>>;
+
+static PANO: Mutex<Option<(PanoLook, Levels)>> = Mutex::new(None);
+static PANO_BAKING: Mutex<Option<PanoLook>> = Mutex::new(None);
+
+/// The imported panorama's mips for `look` once [`request_pano`] has baked them, never blocks.
+pub fn pano_ready(look: PanoLook) -> Option<Levels> {
+    let held = PANO.lock().unwrap_or_else(|e| e.into_inner());
+    held.as_ref().filter(|(l, _)| *l == look).map(|(_, m)| m.clone())
+}
+
+pub fn bake_pano(p: &panorama::Pano, look: PanoLook) -> Vec<Vec<u16>> {
+    bake_with(|d| panorama::radiance(p, look, d)).iter().map(|l| halves(l)).collect()
+}
+
+/// Bakes the newest look asked for on its own thread, one at a time, so a slider drag bakes only where it settles.
+pub fn request_pano(look: PanoLook) {
+    if pano_ready(look).is_some() {
+        return;
+    }
+    let mut baking = PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner());
+    let idle = baking.is_none();
+    *baking = Some(look);
+    drop(baking);
+    if !idle {
+        return;
+    }
+    let run = || loop {
+        let Some(look) = *PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+        if let Some(held) = panorama::held(look.id) {
+            let levels = Arc::new(bake_pano(&held.light, look));
+            *PANO.lock().unwrap_or_else(|e| e.into_inner()) = Some((look, levels));
+        }
+        let mut baking = PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner());
+        if *baking == Some(look) {
+            *baking = None;
+            return;
+        }
+    };
+    if std::thread::Builder::new().name("panorama bake".into()).spawn(run).is_err() {
+        run();
+    }
 }

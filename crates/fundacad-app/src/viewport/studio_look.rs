@@ -32,6 +32,8 @@ const CONTACT_BLUR_TEXELS: f32 = 8.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioLook {
     pub room: Room,
+    /// An imported panorama lights in place of the room, on its own as FundaCAD 1's hdrAlone: no key and no fill.
+    pub pano: Option<super::panorama::PanoLook>,
     /// Toward the key light.
     pub key: [f32; 3],
     pub shadows: bool,
@@ -179,6 +181,21 @@ pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
     &all[at]
 }
 
+/// The panorama's diffuse light, worked out again only when its look changes. None while it is not decoded.
+pub fn pano_sh(look: super::panorama::PanoLook) -> Option<[[f32; 3]; 9]> {
+    static LAST: std::sync::Mutex<Option<(super::panorama::PanoLook, [[f32; 3]; 9])>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((l, sh)) = *last {
+        if l == look {
+            return Some(sh);
+        }
+    }
+    let held = super::panorama::held(look.id)?;
+    let sh = irradiance_sh(|d| super::panorama::radiance(&held.light, look, d));
+    *last = Some((look, sh));
+    Some(sh)
+}
+
 /// studio.wgsl's Studio uniform.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -204,7 +221,9 @@ pub struct StudioUniforms {
 
 /// Everything the studio pipelines read, for the model box `lo` to `hi`.
 pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniforms {
-    let sh = room_sh(look.room).map(|[r, g, b]| [r, g, b, 0.0]);
+    let alone = look.pano.and_then(pano_sh);
+    let sh = alone.unwrap_or(*room_sh(look.room)).map(|[r, g, b]| [r, g, b, 0.0]);
+    let rig = if alone.is_some() { 0.0 } else { 1.0 };
     let fill = Vec3::from(FILL_DIRECTION).normalize();
     let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
     let floor = bounds.and_then(|(lo, hi)| floor_of(lo, hi));
@@ -215,8 +234,8 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
         key_view_proj: key_view_proj.to_cols_array_2d(),
         contact_view_proj: contact.to_cols_array_2d(),
         sh,
-        key: key.extend(KEY_INTENSITY).into(),
-        fill: fill.extend(FILL_INTENSITY).into(),
+        key: key.extend(KEY_INTENSITY * rig).into(),
+        fill: fill.extend(FILL_INTENSITY * rig).into(),
         floor: [f.centre[0], f.centre[1], f.z, f.extent * 0.5],
         params: [f32::from(u8::from(look.shadows)), texel, CONTACT_BLUR_TEXELS / CONTACT_MAP as f32, f.reach()],
         catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, 0.0],
