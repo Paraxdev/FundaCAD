@@ -299,6 +299,7 @@ impl ThemeState {
     fn new(settings: Settings, os: OsAppearance, custom: Vec<Custom>) -> Self {
         let custom = sanitize(custom);
         let theme = Arc::new(Self::build(&settings, os, &custom));
+        crate::ui::set_icon_accent(theme.accent, theme.on_accent);
         Self { settings, os, custom, theme }
     }
 
