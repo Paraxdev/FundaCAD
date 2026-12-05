@@ -1422,9 +1422,10 @@ impl Renderer {
                 })
             })
             .map(|l| l.refraction);
+        let backdrop = self.clear();
         if let (Some(mode), Some(studio)) = (refraction, self.studio.as_mut()) {
             let device = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
-            studio.refract_mut().prepare(&self.device, &self.queue, device, mode, !self.format.is_srgb());
+            studio.refract_mut().prepare(&self.device, &self.queue, device, mode, !self.format.is_srgb(), backdrop);
         }
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();

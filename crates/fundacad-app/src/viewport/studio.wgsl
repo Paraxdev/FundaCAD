@@ -349,6 +349,8 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let here = screen_uv(in.world);
   var at = here;
   var travel = 0.0;
+  var out_dir = -v;
+  var inside = false;
   if (solid && body.optics.x > 0.0) {
     var thick = body.glow.w;
     var hit = false;
@@ -365,15 +367,19 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
     let r1 = normalize(refract(-v, n, 1.0 / ior));
     var p = in.world + r1 * thick;
     travel = thick;
+    out_dir = r1;
     if (hit) {
       let exit = in.world + r1 * (thick / max(dot(r1, -v), 0.2));
       let eb = back_at(screen_uv(exit));
       let ne = select(back_n, unoct(eb.xy), abs(eb.w - body.offset.w) < 0.5);
-      var r2 = refract(r1, -ne, ior);
+      let r2 = refract(r1, -ne, ior);
       if (dot(r2, r2) < 1e-6) {
-        r2 = r1;
+        inside = true;
+        out_dir = reflect(r1, -ne);
+      } else {
+        out_dir = normalize(r2);
       }
-      p = exit + (normalize(r2) + v) * thick;
+      p = exit + (out_dir + v) * thick;
       travel = length(exit - in.world);
     }
     at = screen_uv(p);
@@ -381,8 +387,15 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let rough = body.finish.y;
   let levels = f32(textureNumLevels(behind));
   let lod = min(log2(f32(textureDimensions(behind).x)) * rough * clamp(ior * 2.0 - 2.0, 0.0, 1.0), levels - 1.0);
-  let seen = textureSampleLevel(behind, behind_smp, at, lod).rgb;
-  let straight = textureSampleLevel(behind, behind_smp, here, 0.0).rgb;
+  // Off screen, on the empty background and past the critical angle the ray leaves for the room.
+  let room = neutral(env_light(out_dir, rough) * u.light.x);
+  var seen = room;
+  if (!inside && all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
+    let s = textureSampleLevel(behind, behind_smp, at, lod);
+    seen = s.rgb + (1.0 - s.a) * room;
+  }
+  let s0 = textureSampleLevel(behind, behind_smp, here, 0.0);
+  let straight = s0.rgb + (1.0 - s0.a) * studio.back.rgb;
   let k = (ior - 1.0) / (ior + 1.0);
   let nv = max(dot(n, v), 0.0);
   let fr = env_brdf(vec3<f32>(k * k), nv, max(rough, 0.0525));
@@ -392,7 +405,9 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   }
   let through = (vec3<f32>(1.0) - fr) * body.paint.rgb * absorbed * seen;
   let a = body.optics.w;
-  let c = neutral(a * studio_light(in, foot)) + a * body.optics.x * through + (1.0 - a) * straight;
+  // studio_light holds the room's reflection at full alpha, the rest of it comes back here so clear glass reflects.
+  let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
+  let c = neutral(a * studio_light(in, foot) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
 }
 

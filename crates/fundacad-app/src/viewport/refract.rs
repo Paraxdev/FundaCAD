@@ -81,7 +81,7 @@ pub struct RefractGpu {
     back: wgpu::RenderPipeline,
     no_back: wgpu::TextureView,
     sized: Option<Sized>,
-    decode: Option<bool>,
+    params: Option<[f32; 4]>,
 }
 
 fn tex_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
@@ -301,7 +301,7 @@ impl RefractGpu {
             back,
             no_back,
             sized: None,
-            decode: None,
+            params: None,
         }
     }
 
@@ -313,11 +313,12 @@ impl RefractGpu {
         size: (u32, u32),
         mode: Refraction,
         decode: bool,
+        clear: wgpu::Color,
     ) {
-        if self.decode != Some(decode) {
-            let p = ChainParams { decode: [f32::from(u8::from(decode)), 0.0, 0.0, 0.0] };
-            queue.write_buffer(&self.chain_params, 0, bytemuck::bytes_of(&p));
-            self.decode = Some(decode);
+        let params = [f32::from(u8::from(decode)), clear.r as f32, clear.g as f32, clear.b as f32];
+        if self.params != Some(params) {
+            queue.write_buffer(&self.chain_params, 0, bytemuck::bytes_of(&ChainParams { decode: params }));
+            self.params = Some(params);
         }
         let key = (size, mode);
         if self.sized.as_ref().is_some_and(|s| s.key == key) {

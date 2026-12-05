@@ -2,7 +2,7 @@
 // mip chain, so a rough glass reads a blurred level as three's transmission target does.
 
 struct Chain {
-  // x: 1 when the source holds values the shader sRGB encoded.
+  // x: 1 when the source holds values the shader sRGB encoded. yzw: the clear colour as the source holds it.
   decode: vec4<f32>,
 }
 
@@ -27,6 +27,10 @@ fn vs_full(@builtin(vertex_index) i: u32) -> Quad {
 @fragment
 fn fs_first(in: Quad) -> @location(0) vec4<f32> {
   let c = textureSampleLevel(src, smp, in.uv, 0.0).rgb;
+  // The empty background goes transparent, premultiplied, so the glass sees the room there as a render would.
+  if (all(abs(c - chain.decode.yzw) < vec3<f32>(0.002))) {
+    return vec4<f32>(0.0);
+  }
   return vec4<f32>(select(c, pow(c, vec3<f32>(2.2)), chain.decode.x > 0.5), 1.0);
 }
 
@@ -34,9 +38,9 @@ fn fs_first(in: Quad) -> @location(0) vec4<f32> {
 @fragment
 fn fs_down(in: Quad) -> @location(0) vec4<f32> {
   let t = 1.0 / vec2<f32>(textureDimensions(src));
-  var c = textureSampleLevel(src, smp, in.uv + vec2<f32>(-t.x, -t.y), 0.0).rgb;
-  c += textureSampleLevel(src, smp, in.uv + vec2<f32>(t.x, -t.y), 0.0).rgb;
-  c += textureSampleLevel(src, smp, in.uv + vec2<f32>(-t.x, t.y), 0.0).rgb;
-  c += textureSampleLevel(src, smp, in.uv + vec2<f32>(t.x, t.y), 0.0).rgb;
-  return vec4<f32>(c * 0.25, 1.0);
+  var c = textureSampleLevel(src, smp, in.uv + vec2<f32>(-t.x, -t.y), 0.0);
+  c += textureSampleLevel(src, smp, in.uv + vec2<f32>(t.x, -t.y), 0.0);
+  c += textureSampleLevel(src, smp, in.uv + vec2<f32>(-t.x, t.y), 0.0);
+  c += textureSampleLevel(src, smp, in.uv + vec2<f32>(t.x, t.y), 0.0);
+  return c * 0.25;
 }
