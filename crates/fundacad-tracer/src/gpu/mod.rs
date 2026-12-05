@@ -391,15 +391,16 @@ fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
 }
 
 /// The software adapter among `backends`, else the one wgpu falls back to. Note: WARP runs the kernels FXC
-/// compiles wrong (every sample comes out white), so on Windows it gets DXC, and without dxcompiler.dll there is
-/// no software tracer.
+/// compiles wrong (every sample comes out white), so on Windows it gets DXC, and without dxcompiler.dll and
+/// dxil.dll there is no software tracer.
 fn software_adapter(backends: wgpu::Backends) -> Result<wgpu::Adapter, Refusal> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backends;
     if cfg!(windows) {
         let dxc = dxc_path().ok_or_else(|| {
             Refusal::Device(
-                "the software adapter needs the DirectX shader compiler, dxcompiler.dll, which is missing".into(),
+                "the software adapter needs the DirectX shader compiler, dxcompiler.dll and dxil.dll, which are missing"
+                    .into(),
             )
         })?;
         desc.backends &= wgpu::Backends::DX12;
@@ -421,7 +422,8 @@ fn software_adapter(backends: wgpu::Backends) -> Result<wgpu::Adapter, Refusal> 
     choose_cpu(std::slice::from_ref(&c)).map(|_| adapter)
 }
 
-/// dxcompiler.dll beside the app, on PATH, or in the newest Windows SDK.
+/// dxcompiler.dll beside the app, on PATH, or in the newest Windows SDK, with dxil.dll in the same folder: DXC
+/// loads it to sign the shaders, and a folder without it fails only at the first pipeline.
 fn dxc_path() -> Option<std::path::PathBuf> {
     const DLL: &str = "dxcompiler.dll";
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(DLL)));
@@ -440,7 +442,7 @@ fn dxc_path() -> Option<std::path::PathBuf> {
         .collect();
     sdks.sort();
     let sdk = sdks.into_iter().rev().map(|d| d.join(arch).join(DLL));
-    beside.into_iter().chain(on_path).chain(sdk).find(|p| p.is_file())
+    beside.into_iter().chain(on_path).chain(sdk).find(|p| p.is_file() && p.with_file_name("dxil.dll").is_file())
 }
 
 impl Tracer {

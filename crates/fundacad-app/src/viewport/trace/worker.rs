@@ -237,8 +237,12 @@ struct Loop {
     pref: TracerPref,
     /// A tracer choice came, so the machine is probed again.
     reprobe: bool,
-    /// The GPU failed its self check under Auto, so later tracers are made on the CPU.
-    gpu_failed: bool,
+    /// The choice the last probe ran for, so toggling back and forth before it starts probes nothing.
+    probed: Option<TracerPref>,
+    /// The GPU failed its self check under Auto, so tracers are made on the CPU until the GPU is tried again.
+    use_cpu: bool,
+    /// The GPU is tried again after an idle dispose, and given up for the session once it failed twice.
+    gpu_fails: u8,
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
@@ -275,11 +279,25 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
         moved_at: None,
         pref,
         reprobe: true,
-        gpu_failed: false,
+        probed: None,
+        use_cpu: false,
+        gpu_fails: 0,
     };
     loop {
         if std::mem::take(&mut l.reprobe) {
-            l.probe();
+            let mut cmds = Vec::new();
+            rx.try_iter().for_each(|c| flatten(c, &mut cmds));
+            cmds.into_iter().for_each(|c| l.take(c));
+            if l.probed != Some(l.pref) {
+                l.probed = Some(l.pref);
+                if let Err(p) = catch_unwind(AssertUnwindSafe(|| l.probe())) {
+                    l.tracer = None;
+                    l.spare = None;
+                    let r = Refusal::Device(format!("the tracer panicked while starting: {}", panic_text(p.as_ref())));
+                    log::warn!("tracer: {r}");
+                    avail::set(refused(&r));
+                }
+            }
             continue;
         }
         let wait = l.wait();
@@ -415,7 +433,8 @@ impl Loop {
         self.tracer = None;
         self.spare = None;
         self.checked = false;
-        self.gpu_failed = false;
+        self.use_cpu = false;
+        self.gpu_fails = 0;
         self.faults = 0;
         self.published = None;
         *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -447,10 +466,20 @@ impl Loop {
     fn step(&mut self) {
         if !self.running {
             if self.off_since.is_some_and(|t| t.elapsed().as_secs_f64() * 1e3 > IDLE_DISPOSE_MS) {
+                self.off_since = None;
+                let retry = self.use_cpu && self.gpu_fails < 2;
+                let on_cpu = self.tracer.as_ref().or(self.spare.as_ref()).is_some_and(Tracer::on_cpu);
+                // A new software tracer would compile its kernels again for half a minute, so it is kept.
+                if on_cpu && !retry {
+                    return;
+                }
                 self.tracer = None;
                 self.spare = None;
-                self.off_since = None;
                 *self.shared.frame.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                if retry {
+                    self.use_cpu = false;
+                    self.checked = false;
+                }
             }
             return;
         }
@@ -532,7 +561,7 @@ impl Loop {
     fn open(&mut self) -> bool {
         let made = match self.spare.take() {
             Some(t) => Ok(t),
-            None => create(CREATE_LIMIT, if self.gpu_failed { TracerPref::Cpu } else { self.pref }),
+            None => create(CREATE_LIMIT, if self.use_cpu { TracerPref::Cpu } else { self.pref }),
         };
         let t = match made {
             Ok(t) => t,
@@ -543,6 +572,7 @@ impl Loop {
             }
         };
         let Some(mut t) = self.check(t) else { return false };
+        self.note_adapter(&t);
         let w = &self.wanted;
         t.set_cap(super::state::cap());
         t.set_denoise(w.denoise);
@@ -565,20 +595,22 @@ impl Loop {
         true
     }
 
-    /// The session's self check, once a probe. Under Auto a GPU that fails it gives way to the CPU. None when
-    /// refused.
-    fn check(&mut self, t: Tracer) -> Option<Tracer> {
+    /// The self check, once a probe and again when the GPU is retried. Under Auto a GPU that fails it gives way to
+    /// the CPU. A software tracer checks on itself, so its kernels compile once. None when refused.
+    fn check(&mut self, mut t: Tracer) -> Option<Tracer> {
         if self.checked {
             return Some(t);
         }
         self.checked = true;
-        match t.self_check() {
+        let c = if t.on_cpu() { t.self_check_here() } else { t.self_check() };
+        match c {
             Ok(c) if !c.passed && cpu_after_self_check(self.pref, &t) => {
                 log::warn!("tracer: self check failed on the GPU, {} over {}, trying the CPU", c.diff, c.threshold);
                 drop(t);
+                self.gpu_fails += 1;
                 match create(CREATE_LIMIT, TracerPref::Cpu) {
                     Ok(cpu) => {
-                        self.gpu_failed = true;
+                        self.use_cpu = true;
                         self.checked = false;
                         self.note_adapter(&cpu);
                         self.check(cpu)
