@@ -69,6 +69,8 @@ pub struct TracePrefs {
     pub focus_blur: f32,
     /// The f-stop the depth of field is drawn at, one of APERTURE_STOPS.
     pub aperture: f32,
+    /// The open document's imported panorama once decoded, which lights in place of the room. Never saved.
+    pub pano: Option<crate::viewport::panorama::PanoLook>,
 }
 
 /// renderPrefs.ts APERTURE_STOPS.
@@ -92,6 +94,7 @@ impl Default for TracePrefs {
             realtime_while_moving: true,
             focus_blur: 0.0,
             aperture: DEFAULT_APERTURE,
+            pano: None,
         }
     }
 }
@@ -115,6 +118,7 @@ impl TracePrefs {
             realtime_while_moving: settings::read(MOVING_KEY).unwrap_or(d.realtime_while_moving),
             focus_blur: settings::read::<f64>(FOCUS_BLUR_KEY).map_or(d.focus_blur, |b| (b as f32).clamp(0.0, 1.0)),
             aperture: settings::read::<f64>(APERTURE_KEY).filter(|f| f.is_finite()).map_or(d.aperture, aperture_of),
+            pano: None,
         }
     }
 

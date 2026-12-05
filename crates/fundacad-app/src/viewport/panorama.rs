@@ -1,0 +1,404 @@
+//! Imported panoramas, FundaCAD 1's environmentImport.ts: an .hdr or .exr equirect kept at most STORED_WIDTH wide as
+//! a Radiance file in the blob store, which a save embeds. The document names it under `environment` with FundaCAD 1's
+//! docEnvironment.ts fields, and a FundaCAD 1 document's inline panorama is read too.
+
+#[cfg(test)]
+#[path = "panorama_tests.rs"]
+mod tests;
+
+use std::io::Read;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use fundacad_client::Doc;
+use glam::Vec3;
+use serde_json::{json, Map, Value};
+use std::f32::consts::PI;
+
+pub const KEY: &str = "environment";
+/// FundaCAD 1's hdrStoredWidth.
+pub const STORED_WIDTH: u32 = 2048;
+/// The copy the realtime light bakes from, studio_env.rs SIZE.
+pub const LIGHT_WIDTH: u32 = 512;
+pub const MAX_BYTES: u64 = 1 << 30;
+/// A FundaCAD 1 document's inline panorama is 2k wide, about 12 MiB as a flat Radiance file.
+pub const MAX_INLINE: u64 = 64 << 20;
+pub const EXTENSIONS: [&str; 2] = ["hdr", "exr"];
+pub const MIN_EXPOSURE: f32 = -4.0;
+pub const MAX_EXPOSURE: f32 = 4.0;
+const PREFIX: &str = "hdr:";
+const KEEP: usize = 3;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pano {
+    pub width: u32,
+    pub height: u32,
+    /// Linear light, rows from the top, the top row looking straight up.
+    pub rgb: Vec<[f32; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Type,
+    TooLarge,
+    /// More pixels than can be unpacked whole in memory, its width and height.
+    TooBig(u32, u32),
+    Unreadable,
+    NotSaved,
+}
+
+impl Refusal {
+    pub fn message(self, name: &str) -> String {
+        use crate::i18n::tr;
+        match self {
+            Refusal::Type => tr!("render.hdr.notPanoramaFile", path = name),
+            Refusal::TooLarge => tr!("render.hdr.fileTooLarge", path = name, mb = MAX_BYTES / (1024 * 1024)),
+            Refusal::TooBig(width, height) => tr!("render.hdr.exrTooBig", name = name, width = width, height = height),
+            Refusal::Unreadable => tr!("render.hdr.unreadable", name = name),
+            Refusal::NotSaved => tr!("refImage.error.notSaved"),
+        }
+    }
+}
+
+/// How the light is turned and scaled, what the realtime bake and the tracer are keyed by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanoLook {
+    pub id: u64,
+    /// Degrees about the up axis.
+    pub turn: f32,
+    /// Stops.
+    pub exposure: f32,
+}
+
+impl PanoLook {
+    pub fn gain(self) -> f32 {
+        self.exposure.exp2()
+    }
+}
+
+/// A blob store hash, or FundaCAD 1's sha256 of its inline panorama, safe to name a file by.
+pub fn is_hash(s: &str) -> bool {
+    matches!(s.len(), 32 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A file's name without its extension, what a tile shows.
+pub fn shown_name(file: &str) -> String {
+    let p = Path::new(file);
+    p.file_stem().map_or_else(|| file.to_string(), |s| s.to_string_lossy().to_string())
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Pano, Refusal> {
+    use image::ImageFormat;
+    let format = match image::guess_format(bytes) {
+        Ok(f @ (ImageFormat::Hdr | ImageFormat::OpenExr)) => f,
+        _ => return Err(Refusal::Type),
+    };
+    let reader = || image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let (width, height) = reader().into_dimensions().map_err(|_| Refusal::Unreadable)?;
+    if width < 2 || height < 1 || width < height {
+        return Err(Refusal::Unreadable);
+    }
+    let img = reader().decode().map_err(|e| match e {
+        image::ImageError::Limits(_) => Refusal::TooBig(width, height),
+        _ => Refusal::Unreadable,
+    })?;
+    let mut raw = img.into_rgb32f().into_raw();
+    for v in raw.iter_mut() {
+        *v = if v.is_finite() { v.max(0.0) } else { 0.0 };
+    }
+    raw.shrink_to_fit();
+    // Note: reinterpreted in place where the allocation allows, so a big file is never held twice.
+    let rgb = bytemuck::allocation::try_cast_vec(raw)
+        .unwrap_or_else(|(_, raw)| raw.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect());
+    Ok(Pano { width, height, rgb })
+}
+
+/// Each output texel the mean of the source span it covers, as fractions at the edges.
+fn spans(src: u32, dst: u32) -> Vec<Vec<(usize, f32)>> {
+    let k = src as f64 / dst as f64;
+    (0..dst)
+        .map(|i| {
+            let (a, b) = (i as f64 * k, (i + 1) as f64 * k);
+            let mut out = Vec::new();
+            let mut j = a.floor() as u32;
+            while (j as f64) < b && j < src {
+                let w = (b.min(j as f64 + 1.0) - a.max(j as f64)) / (b - a);
+                if w > 0.0 {
+                    out.push((j as usize, w as f32));
+                }
+                j += 1;
+            }
+            out
+        })
+        .collect()
+}
+
+/// Resampled to `width` by half as tall, the equirect's own shape, by area.
+pub fn fit(p: &Pano, width: u32) -> Pano {
+    let width = width.max(2);
+    let height = (width / 2).max(1);
+    if p.width == width && p.height == height {
+        return p.clone();
+    }
+    let (cols, rows) = (spans(p.width, width), spans(p.height, height));
+    let mut across = vec![[0.0f32; 3]; (width * p.height) as usize];
+    for y in 0..p.height as usize {
+        for (x, span) in cols.iter().enumerate() {
+            let mut c = [0.0; 3];
+            for &(j, w) in span {
+                let s = p.rgb[y * p.width as usize + j];
+                (0..3).for_each(|i| c[i] += s[i] * w);
+            }
+            across[y * width as usize + x] = c;
+        }
+    }
+    let mut rgb = vec![[0.0f32; 3]; (width * height) as usize];
+    for (y, span) in rows.iter().enumerate() {
+        for x in 0..width as usize {
+            let mut c = [0.0; 3];
+            for &(j, w) in span {
+                let s = across[j * width as usize + x];
+                (0..3).for_each(|i| c[i] += s[i] * w);
+            }
+            rgb[y * width as usize + x] = c;
+        }
+    }
+    Pano { width, height, rgb }
+}
+
+/// The size it is kept at: no wider than STORED_WIDTH, and 2:1.
+pub fn stored_width(p: &Pano) -> u32 {
+    p.width.min(STORED_WIDTH)
+}
+
+/// A Radiance file of the panorama, what the blob store keeps.
+pub fn encode(p: &Pano) -> Result<Vec<u8>, Refusal> {
+    let px: Vec<image::Rgb<f32>> = p.rgb.iter().map(|c| image::Rgb(*c)).collect();
+    let mut out = Vec::new();
+    image::codecs::hdr::HdrEncoder::new(&mut out)
+        .encode(&px, p.width as usize, p.height as usize)
+        .map_err(|_| Refusal::NotSaved)?;
+    Ok(out)
+}
+
+/// The image's coordinates for a world direction, Z up, seen from inside so the picture is not mirrored, turned
+/// `turn` degrees about Z.
+pub fn uv(d: Vec3, turn: f32) -> (f32, f32) {
+    let u = (-d.y).atan2(d.x) / (2.0 * PI) + 0.5 - turn / 360.0;
+    (u - u.floor(), d.z.clamp(-1.0, 1.0).acos() / PI)
+}
+
+/// Bilinear, repeating across and clamped at the poles.
+pub fn sample(p: &Pano, (u, v): (f32, f32)) -> [f32; 3] {
+    let (w, h) = (p.width as i64, p.height as i64);
+    let x = u * w as f32 - 0.5;
+    let y = (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let at = |cx: i64, cy: i64| p.rgb[(cy.clamp(0, h - 1) * w + cx.rem_euclid(w)) as usize];
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let (a, b, c, e) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+    [0, 1, 2].map(|i| {
+        let top = a[i] + (b[i] - a[i]) * fx;
+        top + (c[i] + (e[i] - c[i]) * fx - top) * fy
+    })
+}
+
+pub fn radiance(p: &Pano, look: PanoLook, d: Vec3) -> [f32; 3] {
+    let g = look.gain();
+    sample(p, uv(d, look.turn)).map(|c| c * g)
+}
+
+/// A panorama decoded and ready to light with.
+pub struct Held {
+    pub full: Pano,
+    pub light: Pano,
+    /// The tile's colours, sRGB hex, the upper and the lower half's mean.
+    pub tint: (u32, u32),
+}
+
+static HELD: Mutex<Vec<(u64, Arc<Held>)>> = Mutex::new(Vec::new());
+
+/// A document's panorama hash as the bake and the tracer key it.
+pub fn id_of(hash: &str) -> u64 {
+    let h = hash.get(..16).and_then(|s| u64::from_str_radix(s, 16).ok());
+    h.unwrap_or_else(|| {
+        hash.bytes().fold(0xcbf2_9ce4_8422_2325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    })
+}
+
+fn srgb_hex(c: [f32; 3]) -> u32 {
+    let peak = c.iter().copied().fold(1.0f32, f32::max);
+    c.map(|v| {
+        let v = (v / peak).clamp(0.0, 1.0);
+        let s = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        (s * 255.0).round() as u32
+    })
+    .into_iter()
+    .fold(0, |a, b| a << 8 | b)
+}
+
+/// The mean colour of the upper and the lower half, for a tile.
+pub fn tint(p: &Pano) -> (u32, u32) {
+    let half = (p.height as usize / 2).max(1) * p.width as usize;
+    let mean = |px: &[[f32; 3]]| {
+        let n = px.len().max(1) as f32;
+        px.iter().fold([0.0; 3], |a, c| [a[0] + c[0] / n, a[1] + c[1] / n, a[2] + c[2] / n])
+    };
+    let (top, bottom) = p.rgb.split_at(half.min(p.rgb.len()));
+    (srgb_hex(mean(top)), srgb_hex(mean(if bottom.is_empty() { top } else { bottom })))
+}
+
+pub fn hold(id: u64, full: Pano) -> Arc<Held> {
+    let light = fit(&full, LIGHT_WIDTH);
+    let h = Arc::new(Held { tint: tint(&light), full, light });
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    held.retain(|(i, _)| *i != id);
+    held.push((id, h.clone()));
+    if held.len() > KEEP {
+        held.remove(0);
+    }
+    h
+}
+
+pub fn held(id: u64) -> Option<Arc<Held>> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(i, _)| *i == id).map(|(_, h)| h.clone())
+}
+
+/// What the document says lights it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocEnv {
+    /// The blob store hash of the Radiance file, or FundaCAD 1's sha256 of its inline one.
+    pub hash: String,
+    pub name: String,
+    pub turn: f32,
+    pub exposure: f32,
+    /// The saved environment's name, when it came from the library.
+    pub saved: Option<String>,
+}
+
+impl DocEnv {
+    pub fn look(&self) -> PanoLook {
+        PanoLook { id: id_of(&self.hash), turn: self.turn, exposure: self.exposure }
+    }
+}
+
+fn finite(v: Option<&Value>) -> Option<f32> {
+    v.and_then(Value::as_f64).filter(|f| f.is_finite()).map(|f| f as f32)
+}
+
+pub fn read(doc: &Doc) -> Option<DocEnv> {
+    let e = doc.get(KEY)?.as_object()?;
+    let s = e.get("settings")?.as_object()?;
+    let hash = s.get("environment")?.as_str()?.strip_prefix(PREFIX)?;
+    if !is_hash(hash) {
+        return None;
+    }
+    let hdr = e.get("hdr").and_then(Value::as_object);
+    let name = hdr.and_then(|h| h.get("name")).and_then(Value::as_str).unwrap_or("environment.hdr");
+    Some(DocEnv {
+        hash: hash.to_ascii_lowercase(),
+        name: name.to_string(),
+        turn: finite(s.get("envRotation")).unwrap_or(0.0).rem_euclid(360.0),
+        exposure: finite(s.get("envExposure")).unwrap_or(0.0).clamp(MIN_EXPOSURE, MAX_EXPOSURE),
+        saved: e.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).map(str::to_string),
+    })
+}
+
+/// Sets the document's panorama, the fields this build does not know kept; None puts a built in room back.
+pub fn write(doc: &mut Doc, env: Option<&DocEnv>, size: Option<(u32, u32)>) {
+    let Some(env) = env else {
+        doc.remove(KEY);
+        return;
+    };
+    let entry = doc.entry(KEY).or_insert_with(|| json!({}));
+    if !entry.is_object() {
+        *entry = json!({});
+    }
+    let e = entry.as_object_mut().expect("an object");
+    let same = e
+        .get("settings")
+        .and_then(|s| s.get("environment"))
+        .and_then(Value::as_str)
+        .is_some_and(|h| h.strip_prefix(PREFIX) == Some(env.hash.as_str()));
+    let settings = e.entry("settings").or_insert_with(|| json!({}));
+    if !settings.is_object() {
+        *settings = json!({});
+    }
+    let s = settings.as_object_mut().expect("an object");
+    s.insert("environment".into(), json!(format!("{PREFIX}{}", env.hash)));
+    s.insert("envRotation".into(), json!(env.turn));
+    s.insert("envExposure".into(), json!(env.exposure));
+    match &env.saved {
+        Some(n) => e.insert("name".into(), json!(n)),
+        None => e.remove("name"),
+    };
+    if !same {
+        let mut hdr = Map::new();
+        hdr.insert("name".into(), json!(env.name));
+        if let Some((w, h)) = size {
+            hdr.insert("width".into(), json!(w));
+            hdr.insert("height".into(), json!(h));
+        }
+        hdr.insert("image".into(), json!(env.hash));
+        e.insert("hdr".into(), Value::Object(hdr));
+    }
+}
+
+/// The panorama's Radiance bytes: the blob the document names, or FundaCAD 1's inline deflated copy.
+pub fn bytes_of(doc: &Doc, blob_dir: Option<&Path>, hash: &str) -> Option<Vec<u8>> {
+    let hdr = doc.get(KEY)?.get("hdr")?;
+    if let (Some(dir), Some(image)) = (blob_dir, hdr.get("image").and_then(Value::as_str)) {
+        let b = Some(image).filter(|h| crate::refimage::is_hash(h)).map(|h| crate::refimage::blob_path(dir, h));
+        if let Some(Ok(b)) = b.map(std::fs::read) {
+            return Some(b);
+        }
+    }
+    let inline = hdr.get("data").and_then(Value::as_str)?;
+    if hdr.get("encoding").and_then(Value::as_str) != Some("rgbe-deflate-base64")
+        || hdr.get("sha256").and_then(Value::as_str) != Some(hash)
+    {
+        return None;
+    }
+    inflate_base64(inline)
+}
+
+pub fn inflate_base64(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let packed = base64::engine::general_purpose::STANDARD.decode(text.trim()).ok()?;
+    let mut out = Vec::new();
+    flate2::read::ZlibDecoder::new(packed.as_slice()).take(MAX_INLINE + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= MAX_INLINE).then_some(out)
+}
+
+/// What an import keeps: the panorama at its stored size, its Radiance bytes and their blob hash.
+pub struct Imported {
+    pub pano: Pano,
+    pub hash: String,
+    /// The file's own size when it was kept smaller.
+    pub shrunk_from: Option<(u32, u32)>,
+}
+
+/// Reads, decodes, shrinks and stores a picked file, off the UI thread.
+pub fn import(path: &Path, blob_dir: &Path) -> Result<Imported, Refusal> {
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if !ext.is_some_and(|e| EXTENSIONS.contains(&e.as_str())) {
+        return Err(Refusal::Type);
+    }
+    let len = std::fs::metadata(path).map_err(|_| Refusal::Unreadable)?.len();
+    if len > MAX_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    let bytes = std::fs::read(path).map_err(|_| Refusal::Unreadable)?;
+    import_bytes(&bytes, blob_dir)
+}
+
+pub fn import_bytes(bytes: &[u8], blob_dir: &Path) -> Result<Imported, Refusal> {
+    let source = decode(bytes)?;
+    let width = stored_width(&source);
+    let shrunk_from = (width < source.width).then_some((source.width, source.height));
+    let pano = fit(&source, width);
+    let rgbe = encode(&pano)?;
+    let hash = crate::refimage::store_blob(blob_dir, &rgbe).map_err(|_| Refusal::NotSaved)?;
+    Ok(Imported { pano, hash, shrunk_from })
+}

@@ -101,6 +101,7 @@ fn every_room_lights_and_the_flat_one_keeps_fundacad_1s_y_up_hemisphere() {
 fn the_uniform_carries_the_switches_and_lights() {
     let look = StudioLook {
         room: Room::Studio,
+        pano: None,
         key: [0.0, 0.0, 2.0],
         shadows: true,
         floor: true,
@@ -116,4 +117,31 @@ fn the_uniform_carries_the_switches_and_lights() {
     let off = uniforms(StudioLook { shadows: false, ..look }, None);
     assert_eq!(off.params[0], 0.0);
     assert_eq!(off.floor[3], 0.0);
+}
+
+#[test]
+fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
+    use super::super::panorama::{hold, Pano, PanoLook};
+    let id = 0x5eed_0000_0000_0001;
+    let sky = (0..8).map(|i| if i < 4 { [2.0, 2.0, 2.0] } else { [0.0; 3] }).collect();
+    hold(id, Pano { width: 4, height: 2, rgb: sky });
+    let pano = PanoLook { id, turn: 0.0, exposure: 1.0 };
+    let look = StudioLook {
+        room: Room::Studio,
+        pano: Some(pano),
+        key: [0.0, 0.0, 1.0],
+        shadows: true,
+        floor: true,
+        bloom: 0.0,
+        refraction: Default::default(),
+    };
+    let u = uniforms(look, None);
+    assert_eq!((u.key[3], u.fill[3]), (0.0, 0.0));
+    let sh = super::pano_sh(pano).unwrap();
+    let up = eval_sh(&sh, Vec3::Z)[0];
+    let down = eval_sh(&sh, -Vec3::Z)[0];
+    // A white sky of radiance 4 above an unlit ground: about 4 lighting a face turned up, little a face turned down.
+    assert!((up - 4.0).abs() < 0.5 && down < 0.5, "{up} {down}");
+    let unknown = PanoLook { id: id + 1, ..pano };
+    assert_eq!(uniforms(StudioLook { pano: Some(unknown), ..look }, None).key[3], KEY_INTENSITY);
 }

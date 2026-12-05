@@ -91,3 +91,18 @@ fn the_shader_reflects_the_sh_room_until_the_map_lands() {
     let guard = body.find("if (studio.lamp_count.y < 0.5) {\n    return sh_light(d);").expect("SH fallback");
     assert!(guard < body.find("textureSampleLevel").expect("map read"));
 }
+
+#[test]
+fn a_turned_panorama_keeps_its_old_map_while_the_new_one_bakes() {
+    use super::panorama::PanoLook;
+    use super::shadow::env_stands_in;
+    use super::trace::rooms::Room;
+    let p = PanoLook { id: 7, turn: 0.0, exposure: 0.0 };
+    let turned = PanoLook { turn: 90.0, ..p };
+    let other = PanoLook { id: 8, ..p };
+    assert!(env_stands_in(Some((Room::Studio, Some(p))), (Room::Studio, Some(turned))));
+    assert!(!env_stands_in(Some((Room::Studio, Some(p))), (Room::Studio, Some(other))));
+    assert!(!env_stands_in(Some((Room::Studio, None)), (Room::Studio, Some(p))));
+    assert!(!env_stands_in(Some((Room::Studio, Some(p))), (Room::Studio, None)));
+    assert!(!env_stands_in(None, (Room::Warm, None)));
+}

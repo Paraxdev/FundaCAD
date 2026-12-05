@@ -30,6 +30,8 @@ mod edge_band;
 mod edge_drag;
 mod edge_sharp;
 mod edges;
+pub mod env_library;
+mod environment;
 mod face_follow;
 mod face_sets;
 pub mod fps;
@@ -65,6 +67,7 @@ pub mod navigate;
 mod origin_tiles;
 mod over_trace;
 pub mod paint;
+pub mod panorama;
 mod pick;
 mod pick_color;
 mod pick_scope;
@@ -321,6 +324,7 @@ pub struct Viewport {
     profiles: profiles::Profiles,
     datums: datums::Datums,
     ref_images_state: refimages::RefImages,
+    env_state: environment::EnvState,
     stress: stress_overlay::StressView,
     picking: select::Picking,
     dwell: dwell::Dwell,
@@ -428,6 +432,7 @@ impl Viewport {
             profiles: Default::default(),
             datums: Default::default(),
             ref_images_state: Default::default(),
+            env_state: Default::default(),
             stress: Default::default(),
             picking: Default::default(),
             dwell: Default::default(),
@@ -498,6 +503,7 @@ impl Viewport {
         self.light_drag = None;
         self.key_aim = None;
         self.ref_images_state = Default::default();
+        self.env_state = Default::default();
         self.stress = Default::default();
         self.carry = Default::default();
         self.move_preview = None;
@@ -1661,6 +1667,7 @@ impl Render for Viewport {
                                 this.hover_again(window.mouse_position(), cx);
                             }
                             this.ref_load(cx);
+                            this.env_load(cx);
                             if !dragging {
                                 this.material_aim_clear(cx);
                             }

@@ -1,0 +1,90 @@
+//! The open document's imported panorama: decoded off the UI thread once the document names it, then handed to the
+//! light as the display's `trace.pano`.
+
+use std::path::PathBuf;
+
+use fundacad_client::Doc;
+use gpui::*;
+
+use super::panorama::{self, DocEnv};
+use super::Viewport;
+use crate::i18n::t;
+
+#[derive(Default)]
+pub struct EnvState {
+    loading: Option<u64>,
+    /// Panoramas the document names whose pixels are nowhere, a file saved without them.
+    missing: Vec<u64>,
+}
+
+impl Viewport {
+    pub fn doc_env(&self) -> Option<DocEnv> {
+        self.doc().and_then(panorama::read)
+    }
+
+    /// True when the document names a panorama this build could not find or read.
+    pub fn env_missing(&self) -> bool {
+        self.doc_env().is_some_and(|e| {
+            let id = e.look().id;
+            self.env_state.missing.contains(&id) && panorama::held(id).is_none()
+        })
+    }
+
+    pub(super) fn env_load(&mut self, cx: &mut Context<Self>) {
+        let env = self.doc_env();
+        let want = env.as_ref().map(DocEnv::look).filter(|l| panorama::held(l.id).is_some());
+        if self.display.trace.pano != want {
+            self.display.trace.pano = want;
+            cx.notify();
+        }
+        self.env_state.missing.retain(|m| panorama::held(*m).is_none());
+        let Some(env) = env else { return };
+        let id = env.look().id;
+        if want.is_some() || self.env_state.loading == Some(id) || self.env_state.missing.contains(&id) {
+            return;
+        }
+        self.env_state.loading = Some(id);
+        let mut entry = Doc::new();
+        if let Some(e) = self.doc().and_then(|d| d.get(panorama::KEY)) {
+            entry.insert(panorama::KEY.into(), e.clone());
+        }
+        let dir: Option<PathBuf> = self.blob_dir().map(Into::into);
+        cx.spawn(async move |this, cx| {
+            let decoded = cx
+                .background_spawn(async move {
+                    let bytes = panorama::bytes_of(&entry, dir.as_deref(), &env.hash)?;
+                    let pano = panorama::decode(&bytes).ok()?;
+                    Some(panorama::hold(id, pano))
+                })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if v.env_state.loading == Some(id) {
+                    v.env_state.loading = None;
+                }
+                if decoded.is_none() {
+                    v.env_state.missing.push(id);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Lights the document with `env`, or with the built in room for None, as one undo step folding into the last of
+    /// the same `key`.
+    pub fn set_env(
+        &mut self,
+        env: Option<DocEnv>,
+        size: Option<(u32, u32)>,
+        key: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.doc_env() == env {
+            return Ok(());
+        }
+        let label = Some(t("render.undo.environment"));
+        let key = key.map(|k| format!("environment:{k}"));
+        self.edit_step(key, label, move |d| Ok(panorama::write(d, env.as_ref(), size)), cx)?;
+        Ok(())
+    }
+}

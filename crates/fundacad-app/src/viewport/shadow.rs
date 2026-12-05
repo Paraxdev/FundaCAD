@@ -6,6 +6,7 @@ use glam::Vec3;
 use gpui_wgpu::wgpu;
 
 use super::lights::Light;
+use super::panorama::PanoLook;
 use super::scene::Vertex;
 use super::studio_env;
 use super::studio_lamps;
@@ -100,7 +101,7 @@ pub struct StudioGpu {
     env: wgpu::Texture,
     env_view: wgpu::TextureView,
     env_smp: wgpu::Sampler,
-    env_room: Option<Room>,
+    env_room: Option<EnvKey>,
     env_waiting: bool,
     bind_group: wgpu::BindGroup,
     written: Option<StudioUniforms>,
@@ -114,7 +115,19 @@ pub(crate) enum EnvStep {
     Wait,
 }
 
-pub(crate) fn env_step(uploaded: Option<Room>, want: Room, ready: bool) -> EnvStep {
+/// The room, or the imported panorama's look that lights in its place.
+pub(crate) type EnvKey = (Room, Option<PanoLook>);
+
+/// True while the map uploaded may stand in for the one wanted: the same panorama, turned or exposed anew, bakes.
+pub(crate) fn env_stands_in(uploaded: Option<EnvKey>, want: EnvKey) -> bool {
+    match (uploaded, want) {
+        (Some(u), w) if u == w => true,
+        (Some((_, Some(u))), (_, Some(w))) => u.id == w.id,
+        _ => false,
+    }
+}
+
+pub(crate) fn env_step<T: PartialEq>(uploaded: Option<T>, want: T, ready: bool) -> EnvStep {
     match (uploaded == Some(want), ready) {
         (true, _) => EnvStep::Keep,
         (false, true) => EnvStep::Upload,
@@ -488,11 +501,19 @@ impl StudioGpu {
             self.key_map = Some(map);
             self.baked = None;
         }
-        let levels = studio_env::ready(look.room);
-        let step = env_step(self.env_room, look.room, levels.is_some());
+        let want: EnvKey = (look.room, look.pano.filter(|p| super::panorama::held(p.id).is_some()));
+        let pano = want.1.and_then(studio_env::pano_ready);
+        let levels = match want.1 {
+            Some(_) => pano.as_deref().map(Vec::as_slice),
+            None => studio_env::ready(look.room),
+        };
+        let step = env_step(self.env_room, want, levels.is_some());
         match (step, levels) {
-            (EnvStep::Upload, Some(levels)) => self.write_env(queue, look.room, levels),
-            (EnvStep::Wait, _) => studio_env::request(look.room),
+            (EnvStep::Upload, Some(levels)) => self.write_env(queue, want, levels),
+            (EnvStep::Wait, _) => match want.1 {
+                Some(p) => studio_env::request_pano(p),
+                None => studio_env::request(look.room),
+            },
             _ => {}
         }
         self.env_waiting = step == EnvStep::Wait;
@@ -500,7 +521,7 @@ impl StudioGpu {
         u.catcher[2] = bloom_threshold;
         u.back = scene.background;
         (u.lamp_count[0], u.lamps) = studio_lamps::pack(scene.lights);
-        u.lamp_count[1] = if self.env_room == Some(look.room) { 1.0 } else { 0.0 };
+        u.lamp_count[1] = if env_stands_in(self.env_room, want) { 1.0 } else { 0.0 };
         if self.written != Some(u) {
             queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
             self.written = Some(u);
@@ -571,7 +592,7 @@ impl StudioGpu {
         self.env_waiting
     }
 
-    fn write_env(&mut self, queue: &wgpu::Queue, room: Room, levels: &[Vec<u16>]) {
+    fn write_env(&mut self, queue: &wgpu::Queue, key: EnvKey, levels: &[Vec<u16>]) {
         for (level, texels) in levels.iter().enumerate() {
             let (width, height) = studio_env::level_size(level as u32);
             queue.write_texture(
@@ -586,7 +607,7 @@ impl StudioGpu {
                 wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             );
         }
-        self.env_room = Some(room);
+        self.env_room = Some(key);
     }
 
     /// A see through body's first pass, drawn after [`Self::bodies`] bound the light.

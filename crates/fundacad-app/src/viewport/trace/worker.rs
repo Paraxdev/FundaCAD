@@ -4,7 +4,6 @@
 use super::avail::{self, Avail};
 use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
-use super::rooms::Room;
 use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
@@ -43,7 +42,7 @@ pub enum Cmd {
     Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
     Camera(Camera),
     Look(Look),
-    Room(Room),
+    Room(feed::Lighting),
     Denoise(Quality),
     Bloom(Option<Bloom>),
     /// The samples a still view settles at, kept with the samples so far.
@@ -210,7 +209,7 @@ struct Wanted {
     bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
     camera: Option<Camera>,
     look: Option<Look>,
-    room: Room,
+    room: feed::Lighting,
     denoise: Quality,
     bloom: Option<Bloom>,
     cap: u32,
