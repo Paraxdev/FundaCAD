@@ -744,7 +744,8 @@ impl Viewport {
                 parts.push(i18n::t("viewport.status.pressPull"))
             }
             (None, Some((_, Ok(g)))) => parts.push(tr!("viewport.status.push", grip = g.label(), mm = g.start)),
-            (None, Some((_, Err(why)))) => parts.push(why.clone()),
+            (None, Some((_, Err(why)))) if !why.is_empty() => parts.push(why.clone()),
+            (None, Some((_, Err(_)))) => {}
             (None, None) => {}
         }
         parts.extend(self.area_status());
@@ -1210,7 +1211,11 @@ impl Viewport {
         cx.notify();
     }
 
+    /// An empty Err while face drags are off in Preferences, so the face only selects and nothing is said.
     fn grip_at(&self, hit: &Hit) -> Result<Grip, String> {
+        if !crate::prefs::direct_edit::face_drag() {
+            return Err(String::new());
+        }
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
         let flat = drag::flat(body, hit.face, hit.normal);

@@ -38,7 +38,7 @@ impl Viewport {
     }
 
     fn edge_drag_open(&self) -> bool {
-        self.area_allowed() && self.picking.filter != Filter::Bodies
+        crate::prefs::direct_edit::edge_drag() && self.area_allowed() && self.picking.filter != Filter::Bodies
     }
 
     /// The bare edge under `position` that a drag across turns into a fillet. A selected edge has its handle instead.
