@@ -42,6 +42,7 @@ pub struct SceneBody {
     pub(super) lines_reach: Option<(Vec3, Vec3)>,
     pub(super) line_groups: Arc<Vec<super::edges::Group>>,
     pub(super) closed: bool,
+    sharp: Arc<OnceLock<super::edge_sharp::Sharpness>>,
 }
 
 impl SceneBody {
@@ -94,6 +95,7 @@ impl SceneBody {
             lines_reach,
             line_groups,
             closed,
+            sharp: Arc::default(),
         }
     }
 
@@ -114,6 +116,22 @@ impl SceneBody {
 
     pub(super) fn extent(&self) -> Option<(Vec3, Vec3)> {
         self.extent
+    }
+
+    /// Which of the body's edges drag into a fillet, read on first ask.
+    pub(super) fn sharpness(&self) -> &super::edge_sharp::Sharpness {
+        self.sharp.get_or_init(|| {
+            let corner = |i: u32| {
+                let v = &self.vertices[i as usize];
+                (v.position(), v.normal())
+            };
+            let tris: Vec<(u32, super::edge_sharp::Tri)> = self
+                .indices
+                .chunks_exact(3)
+                .map(|t| (self.vertices[t[0] as usize].face, [corner(t[0]), corner(t[1]), corner(t[2])]))
+                .collect();
+            super::edge_sharp::Sharpness::build(&tris, &self.lines, &self.source.edges.smooth)
+        })
     }
 
     pub fn owner(&self, face: u32) -> Option<&str> {
