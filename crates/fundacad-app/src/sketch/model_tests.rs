@@ -456,3 +456,11 @@ fn an_fc1_bspline_file_solves_and_writes_back_unchanged_and_leaks_nothing_into_t
     e.write(&mut plain).unwrap();
     assert_eq!(plain, before);
 }
+
+#[test]
+fn a_face_plane_takes_the_engines_origin_wherever_the_face_was_clicked() {
+    let face = Plane::on_face(Vec3::new(30.0, -20.0, 5.0), Vec3::Z);
+    assert_eq!(face.origin, DVec3::new(0.0, 0.0, 5.0));
+    let stored = Plane { origin: DVec3::new(30.0, -20.0, 5.0), ..face };
+    assert_eq!(stored.following_face(), face);
+}
