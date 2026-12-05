@@ -7,6 +7,7 @@ use super::Overlay;
 use crate::motion::{hover_bg, Transition};
 use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_MD, S_1, S_2, S_3, S_5, W_MEDIUM};
 use crate::ui::text;
+use crate::ui::tokens::Z_MODAL;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChoiceKind {
@@ -104,19 +105,17 @@ impl Overlay {
             .shadow(t.float_shadow.clone())
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
             .child(row);
-        Some(
-            div()
-                .id("confirm-scrim")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.scrim)
-                .occlude()
-                .child(crate::motion::glass_in("confirm-in", card))
-                .into_any_element(),
-        )
+        let scrim = div()
+            .id("confirm-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.scrim)
+            .occlude()
+            .child(crate::motion::glass_in("confirm-in", card));
+        Some(deferred(scrim).with_priority(Z_MODAL).into_any_element())
     }
 }
 
@@ -147,5 +146,7 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .cursor_pointer()
         .child(choice.label.clone())
         .when_some(choice.hint.clone(), |d, h| d.child(text(t, FS_MICRO).text_color(fg.opacity(0.8)).child(h)));
+    #[cfg(test)]
+    let el = el.debug_selector(move || format!("confirm-choice-{i}"));
     hover_bg(("choice-bg", i), el, bg, hover)
 }

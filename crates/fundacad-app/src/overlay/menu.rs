@@ -10,7 +10,7 @@ use super::Overlay;
 use crate::commands;
 use crate::motion::{self, mix};
 use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4};
-use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS};
+use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS, Z_MENU};
 use crate::ui::{icon, text};
 
 #[derive(Clone)]
@@ -260,7 +260,11 @@ impl Overlay {
             At::Bar(i) => format!("menu-pop:bar{i}").into(),
         };
         let popup = motion::pop_in(key, div().child(self.popup(t, cx)));
-        Some(deferred(anchored().position(position).snap_to_window_with_margin(px(4.)).child(popup)).into_any_element())
+        Some(
+            deferred(anchored().position(position).snap_to_window_with_margin(px(4.)).child(popup))
+                .with_priority(Z_MENU)
+                .into_any_element(),
+        )
     }
 
     /// The open menu's card, its submenu beside it.

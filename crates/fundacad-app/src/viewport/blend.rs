@@ -1080,9 +1080,7 @@ impl Viewport {
         }
         if let Some(b) = self.blend.as_ref().filter(|b| b.grab.is_some() && !b.neutral()) {
             let ghost = b.edit.as_ref().map(|e| e.ghost.as_slice()).unwrap_or_default();
-            // A refused size holds the last one that built on screen, the band shows the one the hand asks for.
-            let color = if refused { Some(cut) } else { self.engine_behind().then_some(hot) };
-            if let Some(color) = color {
+            if let Some(color) = super::edge_band::band_colour(refused, self.engine_behind(), hot) {
                 self.paint_band(b.lines.iter().chain(ghost), b.value(), bounds, color, window);
             }
         }
