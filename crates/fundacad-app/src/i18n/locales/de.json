@@ -1667,7 +1667,6 @@
   "prefs.experimental.group.modelSize": "Modellgröße",
   "prefs.experimental.group.pathTraced": "Pfadverfolgung",
   "prefs.experimental.locked": "Im abgesicherten Modus gilt für jede Grenze der Standardwert. Starten Sie normal neu, um sie zu ändern.",
-  "prefs.experimental.lockedReason": "Der abgesicherte Modus belässt jede Grenze auf ihrem Standardwert",
   "prefs.experimental.logLevel.error": "Fehler",
   "prefs.experimental.logLevel.hint": "Wie viel die Konsole zeigt. Die Protokolldatei behält mindestens Info, damit ein Problembericht weiterhin alles Nötige enthält. Ausführlich fügt für jeden Neuaufbau eine Zeile hinzu, wo die Zeit geblieben ist, um langsame Aufbauten aufzuspüren.",
   "prefs.experimental.logLevel.info": "Info",

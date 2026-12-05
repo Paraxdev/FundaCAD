@@ -95,6 +95,17 @@ fn shows(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     cx.debug_bounds(selector).is_some()
 }
 
+/// A click with a painted frame between press and release, which a Button's on_click needs.
+fn press(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn")).center();
     cx.simulate_click(at, gpui::Modifiers::none());
@@ -174,7 +185,23 @@ fn the_experimental_limits_show_what_is_stored() {
             .map(|(k, v)| (k, v.to_string()))
     );
     assert!(shows(cx, "prefs-experimental-reset"));
-    limits::reset();
+    // The pane scrolls, and Reset sits below its fold in the test window.
+    let pane = cx.debug_bounds("prefs-x-sampleCap").expect("a limit drawn").center();
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: pane,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-400.))),
+        ..Default::default()
+    });
+    assert!(shows(cx, "prefs-experimental-reset"));
+    press(cx, "prefs-experimental-reset");
+    assert_eq!(limits::current(), limits::DEFAULT, "Reset clears a changed limit");
     assert!(shows(cx, "prefs-x-bounces"));
     assert_eq!(shown(cx)[1].1, "6", "a field not being typed in follows the stored value");
+    crate::settings::write(limits::KEY, &serde_json::json!({ "envWidth": 4096 }));
+    press(cx, "prefs-experimental-reset");
+    assert_eq!(
+        crate::settings::read::<serde_json::Value>(limits::KEY),
+        Some(serde_json::json!({ "envWidth": 4096 })),
+        "with nothing changed Reset does nothing"
+    );
 }

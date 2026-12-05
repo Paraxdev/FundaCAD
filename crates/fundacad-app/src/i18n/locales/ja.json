@@ -1667,7 +1667,6 @@
   "prefs.experimental.group.modelSize": "モデルのサイズ",
   "prefs.experimental.group.pathTraced": "パストレース",
   "prefs.experimental.locked": "セーフモードでは、すべての制限がデフォルト値で動作します。変更するには、通常どおり再起動してください。",
-  "prefs.experimental.lockedReason": "セーフモードでは、すべての制限がデフォルト値のままです",
   "prefs.experimental.logLevel.error": "エラー",
   "prefs.experimental.logLevel.hint": "コンソールに表示する量です。問題報告に必要な情報が残るよう、ログファイルには常に情報以上を記録します。詳細では再構築ごとに時間の内訳を1行追加し、遅い再構築を突き止められます。",
   "prefs.experimental.logLevel.info": "情報",

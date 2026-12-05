@@ -616,9 +616,7 @@ impl PrefsWindow {
                         if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                             return;
                         }
-                        if let Some(v) = k.parse(&input.read(cx).value()) {
-                            limits::set(k, v);
-                        }
+                        limits::commit(k, &input.read(cx).value());
                         let text = k.text(&limits::current());
                         input.update(cx, |s, cx| s.set_value(text, window, cx));
                         cx.refresh_windows();
@@ -688,14 +686,15 @@ impl PrefsWindow {
             .hint(h);
             cards.push(if locked { cell(off(card)) } else { cell(card) });
         }
-        let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset"))
-            .variant(Variant::Secondary)
-            .on_click(|_, _, cx| {
+        let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
+        cards.push(if locked || !limits::changed() {
+            wide(off(div().flex().child(reset)))
+        } else {
+            wide(div().flex().child(reset.on_click(|_, _, cx| {
                 limits::reset();
                 cx.refresh_windows();
-            });
-        let reset = div().flex().child(reset);
-        cards.push(if locked || !limits::changed() { wide(off(reset)) } else { wide(reset) });
+            })))
+        });
         cards
     }
 }

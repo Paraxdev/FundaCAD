@@ -1667,7 +1667,6 @@
   "prefs.experimental.group.modelSize": "Model size",
   "prefs.experimental.group.pathTraced": "Path traced",
   "prefs.experimental.locked": "Safe mode runs with every limit at its default. Restart normally to change them.",
-  "prefs.experimental.lockedReason": "Safe mode keeps every limit at its default",
   "prefs.experimental.logLevel.error": "Error",
   "prefs.experimental.logLevel.hint": "How much the console shows. The log file keeps Info at least, so a problem report still has what it needs. Verbose adds a line for each rebuild with where the time went, for tracking down slow builds.",
   "prefs.experimental.logLevel.info": "Info",

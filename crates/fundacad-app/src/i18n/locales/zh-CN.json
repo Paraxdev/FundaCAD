@@ -1667,7 +1667,6 @@
   "prefs.experimental.group.modelSize": "模型大小",
   "prefs.experimental.group.pathTraced": "路径追踪",
   "prefs.experimental.locked": "安全模式下所有限制都使用默认值。若要更改，请正常重新启动。",
-  "prefs.experimental.lockedReason": "安全模式会让每个限制保持默认值",
   "prefs.experimental.logLevel.error": "错误",
   "prefs.experimental.logLevel.hint": "控制台显示的内容多少。日志文件至少保留信息级别，以便问题报告仍包含所需内容。详细会为每次重建添加一行耗时明细，便于找出缓慢的重建。",
   "prefs.experimental.logLevel.info": "信息",

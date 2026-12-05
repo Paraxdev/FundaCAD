@@ -89,13 +89,19 @@ impl Limit {
         if self == Limit::TraceScale && v == 0.0 {
             return String::new();
         }
-        let s = format!("{:.3}", v);
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
+        // Every value is held as an f32 or a small count, so f32's shortest form never shows float noise.
+        format!("{}", v as f32)
     }
 
-    /// What was typed, read as FundaCAD 1's field did: empty is 0, which for the trace scale is Auto.
+    /// What was typed, read as FundaCAD 1's field did: empty is 0, which for the trace scale is Auto. A lone comma
+    /// with one or two digits after it is a decimal comma, any other comma is too ambiguous to read.
     pub fn parse(self, s: &str) -> Option<f64> {
-        let s = s.trim().replace(',', ".");
+        let s = s.trim();
+        let s = match s.split_once(',') {
+            None => s.to_string(),
+            Some((a, b)) if !s.contains('.') && !b.contains(',') && (1..3).contains(&b.len()) => format!("{a}.{b}"),
+            Some(_) => return None,
+        };
         if s.is_empty() {
             return self.narrow(0.0);
         }
@@ -115,34 +121,46 @@ pub fn from_value(v: Option<&Value>) -> Limits {
     out
 }
 
-/// Only the fields changed from their defaults, as FundaCAD 1 stored them.
-pub fn to_value(l: &Limits) -> Value {
-    let mut o = Map::new();
-    for k in Limit::ALL {
-        let v = k.get(l);
-        if v != k.get(&DEFAULT) {
-            o.insert(k.id().to_string(), serde_json::json!(v));
-        }
-    }
-    Value::Object(o)
-}
-
 /// The stored limits. Safe mode's store holds none, so it runs on the defaults as FundaCAD 1's did.
 pub fn current() -> Limits {
     from_value(settings::read::<Value>(KEY).as_ref())
 }
 
-/// Stores `v` for `k`, narrowed, returning the value kept.
+fn stored() -> Map<String, Value> {
+    match settings::read::<Value>(KEY) {
+        Some(Value::Object(o)) => o,
+        _ => Map::new(),
+    }
+}
+
+/// Stores `v` for `k`, narrowed, returning the value kept. Only a field changed from its default is kept, as
+/// FundaCAD 1 stored them, and fields this build has no card for, such as FundaCAD 1's envWidth, stay as they were.
 pub fn set(k: Limit, v: f64) -> Option<f64> {
     let v = k.narrow(v)?;
-    let mut l = current();
-    k.put(&mut l, v);
-    settings::write(KEY, &to_value(&l));
+    let mut o = stored();
+    if v == k.get(&DEFAULT) {
+        o.remove(k.id());
+    } else {
+        let n = if k.whole() { serde_json::json!(v as u64) } else { serde_json::json!(v) };
+        o.insert(k.id().to_string(), n);
+    }
+    settings::write(KEY, &Value::Object(o));
     Some(v)
 }
 
+/// What was typed into `k`'s field, stored when it reads as a value other than the current one. Returns the value
+/// written.
+pub fn commit(k: Limit, typed: &str) -> Option<f64> {
+    let now = k.get(&current());
+    k.parse(typed).filter(|v| *v != now).and_then(|v| set(k, v))
+}
+
+/// Clears the limits this build has a card for, leaving any other stored field alone.
 pub fn reset() {
-    settings::write(KEY, &to_value(&DEFAULT));
+    let mut o = stored();
+    if Limit::ALL.iter().fold(false, |any, k| o.remove(k.id()).is_some() || any) {
+        settings::write(KEY, &Value::Object(o));
+    }
 }
 
 pub fn changed() -> bool {

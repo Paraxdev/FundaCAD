@@ -33,7 +33,7 @@ fn only_changed_fields_are_stored_and_a_reset_clears_them() {
     assert_eq!(set(Limit::Bounces, 12.0), Some(12.0));
     assert_eq!(set(Limit::SampleCap, 1e9), Some(65536.0));
     assert_eq!(set(Limit::Firefly, f64::NAN), None);
-    assert_eq!(crate::settings::read::<serde_json::Value>(KEY), Some(json!({ "bounces": 12.0, "sampleCap": 65536.0 })));
+    assert_eq!(crate::settings::read::<serde_json::Value>(KEY), Some(json!({ "bounces": 12, "sampleCap": 65536 })));
     assert_eq!(current(), Limits { bounces: 12, sample_cap: 65536, ..DEFAULT });
     assert!(changed());
     reset();
@@ -52,6 +52,11 @@ fn a_typed_value_reads_as_fundacad_1s_field() {
     assert_eq!(Limit::TraceScale.text(&DEFAULT), "");
     assert_eq!(Limit::Firefly.text(&Limits { firefly: 2.5, ..DEFAULT }), "2.5");
     assert_eq!(Limit::SampleCap.text(&DEFAULT), "256");
+    assert_eq!(Limit::Firefly.text(&Limits { firefly: 0.0004, ..DEFAULT }), "0.0004");
+    assert_eq!(Limit::Firefly.parse("1,000"), None, "a thousands comma is not read as a decimal");
+    assert_eq!(Limit::Firefly.parse("1,5,0"), None);
+    assert_eq!(Limit::Firefly.parse("1.5,0"), None);
+    assert_eq!(Limit::Firefly.parse("2,25"), Some(2.25));
 }
 
 #[test]
@@ -67,4 +72,30 @@ fn the_tracer_reads_the_stored_limits() {
     assert_eq!(state::render_scale(2.0, 700.0, l.trace_scale), 1.0);
     reset();
     assert_eq!(state::render_scale(2.0, 700.0, current().trace_scale), 0.5);
+}
+
+#[test]
+fn fields_without_a_card_survive_a_set_and_a_reset() {
+    crate::settings::write(KEY, &json!({ "envWidth": 4096, "batterySampleCap": 32, "bounces": 9 }));
+    set(Limit::SampleCap, 512.0);
+    let kept = json!({ "envWidth": 4096, "batterySampleCap": 32, "bounces": 9, "sampleCap": 512 });
+    assert_eq!(crate::settings::read::<serde_json::Value>(KEY), Some(kept));
+    set(Limit::Bounces, 6.0);
+    let kept = json!({ "envWidth": 4096, "batterySampleCap": 32, "sampleCap": 512 });
+    assert_eq!(crate::settings::read::<serde_json::Value>(KEY), Some(kept), "back at its default, a field is dropped");
+    reset();
+    assert_eq!(
+        crate::settings::read::<serde_json::Value>(KEY),
+        Some(json!({ "envWidth": 4096, "batterySampleCap": 32 }))
+    );
+}
+
+#[test]
+fn a_commit_writes_only_a_value_that_differs() {
+    assert_eq!(commit(Limit::Bounces, "6"), None, "the default again is no write");
+    assert_eq!(crate::settings::read::<serde_json::Value>(KEY), None);
+    assert_eq!(commit(Limit::Bounces, "8"), Some(8.0));
+    assert_eq!(commit(Limit::Bounces, "8.2"), None, "rounds to the value it has");
+    assert_eq!(commit(Limit::Bounces, "many"), None);
+    assert_eq!(current().bounces, 8);
 }

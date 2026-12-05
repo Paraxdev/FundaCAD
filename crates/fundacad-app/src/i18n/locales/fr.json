@@ -1667,7 +1667,6 @@
   "prefs.experimental.group.modelSize": "Taille du modèle",
   "prefs.experimental.group.pathTraced": "Tracé de chemins",
   "prefs.experimental.locked": "Le mode sans échec s'exécute avec chaque limite à sa valeur par défaut. Redémarrez normalement pour les modifier.",
-  "prefs.experimental.lockedReason": "Le mode sans échec garde chaque limite à sa valeur par défaut",
   "prefs.experimental.logLevel.error": "Erreur",
   "prefs.experimental.logLevel.hint": "Ce qu'affiche la console. Le fichier journal garde au moins Info, pour qu'un rapport de problème ait toujours ce qu'il faut. Détaillé ajoute une ligne par reconstruction indiquant où le temps est passé, pour repérer les reconstructions lentes.",
   "prefs.experimental.logLevel.info": "Info",
