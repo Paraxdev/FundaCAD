@@ -253,7 +253,7 @@ pub fn follow_armed(entries: &[Entry], chosen: &mut HashMap<SharedString, Shared
 /// A flyout row's height, the kit's dense menu row.
 pub const FLYOUT_ROW: f32 = crate::ui::tokens::MENU_DENSE_ROW;
 /// What a card adds around its rows, its padding and the gap to the next card.
-pub const FLYOUT_CARD: f32 = 2. * crate::ui::menu::MENU_PAD + 2. + 6.;
+pub const FLYOUT_CARD: f32 = 2. * crate::ui::tokens::FLOAT_LIST_PAD + 2. + 6.;
 
 /// Rows one flyout column holds in a window this tall, at least one.
 pub fn flyout_rows(window_h: f32) -> usize {

@@ -835,7 +835,7 @@ impl Shell {
         })?;
         let row = self.rail.nests.borrow().iter().find(|(k, _)| k == sub).map(|(_, b)| *b)?;
         let fly = self.rail.fly.get()?;
-        let edge = crate::ui::menu::MENU_PAD + 1.;
+        let edge = crate::ui::tokens::FLOAT_LIST_PAD + 1.;
         let cols = model::pack(&[nest.items.len()], model::flyout_rows(rail_h));
         let tallest = cols.iter().flatten().map(|(_, from, to)| to - from).max().unwrap_or(0);
         let h = tallest as f32 * model::FLYOUT_ROW + model::FLYOUT_CARD;
