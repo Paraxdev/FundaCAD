@@ -305,6 +305,11 @@ impl RefractGpu {
         }
     }
 
+    /// Drops the copy and the pre pass targets once no glass is drawn.
+    pub fn release(&mut self) {
+        self.sized = None;
+    }
+
     /// Sizes the copy and the pre pass for a view of `size` device pixels.
     pub fn prepare(
         &mut self,

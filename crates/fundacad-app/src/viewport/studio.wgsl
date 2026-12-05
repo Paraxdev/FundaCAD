@@ -288,6 +288,10 @@ fn ray_depth(p: vec3<f32>) -> f32 {
 
 fn screen_uv(p: vec3<f32>) -> vec2<f32> {
   let c = u.view_proj * vec4<f32>(p, 1.0);
+  // Behind the eye, as with the camera inside a body, w is not positive and the point is off screen.
+  if (c.w <= 1e-6) {
+    return vec2<f32>(-1.0);
+  }
   return c.xy / c.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
 }
 
