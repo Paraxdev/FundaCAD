@@ -386,7 +386,10 @@ impl Editor {
         if f.get("type").and_then(Value::as_str) != Some("sketch") {
             return None;
         }
-        let plane = Plane::from_spec(f.get("plane")?)?;
+        let mut plane = Plane::from_spec(f.get("plane")?)?;
+        if f.get("face").is_some_and(|v| !v.is_null()) {
+            plane = plane.following_face();
+        }
         let constraints = with_ids(list(f, "constraints"));
         let mut e = Self {
             feature: id.to_string(),
