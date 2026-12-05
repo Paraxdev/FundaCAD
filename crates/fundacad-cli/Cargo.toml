@@ -1,6 +1,6 @@
 [package]
 name = "fundacad-cli"
-description = "FundaCAD engine command line: the WebSocket and stdio servers and one-shot rebuilds"
+description = "FundaCAD engine command line: the WebSocket and stdio servers and one-shot rebuilds and exports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,14 +16,12 @@ base64 = "0.22"
 flate2 = "1"
 sha2 = "0.10"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+fundacad-core = { path = "../fundacad-core" }
 fundacad-engine = { path = "../fundacad-engine", features = ["ws"] }
 fundacad-format = { path = "../fundacad-format" }
 fundacad-geom = { path = "../fundacad-geom", features = ["plugins"] }
 fundacad-protocol = { path = "../fundacad-protocol" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-
-[dev-dependencies]
-fundacad-core = { path = "../fundacad-core" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 libc = "0.2"
