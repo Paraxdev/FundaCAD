@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -110,7 +110,7 @@ pub fn tail(dir: &Path, max: u64) -> Option<String> {
 }
 
 /// How much the log keeps, set by `logLevel` in settings.json or the FUNDA_LOG override.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     Error,
     #[default]
@@ -162,6 +162,11 @@ impl Level {
         record <= self.filter()
     }
 
+    /// The file keeps Info at least, so a problem report still carries slow builds, uploads and plugin loads.
+    pub fn file(self) -> Level {
+        self.max(Level::Info)
+    }
+
     /// A readable override wins over the stored setting, anything unreadable falls back to the default.
     pub fn chosen(env: Option<&str>, stored: Option<&str>) -> Level {
         env.and_then(Level::parse).or_else(|| stored.and_then(Level::parse)).unwrap_or_default()
@@ -169,15 +174,28 @@ impl Level {
 }
 
 static LEVEL: AtomicU8 = AtomicU8::new(Level::Warning as u8);
+static OVERRIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// FUNDA_LOG set a readable level for this run, so a choice in Preferences is not stored.
+pub fn overridden() -> bool {
+    OVERRIDDEN.load(Ordering::Relaxed)
+}
+
+/// Why a level that was given cannot be read, None when it reads or was not given.
+pub fn unreadable(source: &str, value: Option<&str>) -> Option<String> {
+    let v = value.filter(|v| Level::parse(v).is_none())?;
+    Some(format!("{source} {v:?} is not a log level, it takes error, warning, info or verbose"))
+}
 
 pub fn level() -> Level {
     Level::ALL.get(usize::from(LEVEL.load(Ordering::Relaxed))).copied().unwrap_or_default()
 }
 
-/// Applies at once: the file, the console and stderr all follow, and the engine reports its times only at Verbose.
+/// Applies at once: the console and stderr follow it, the file at Info at least, and the engine reports its times
+/// only at Verbose.
 pub fn set_level(level: Level) {
     LEVEL.store(level as u8, Ordering::Relaxed);
-    log::set_max_level(level.filter());
+    log::set_max_level(level.file().filter());
     fundacad_client::set_timing(level == Level::Verbose);
 }
 
@@ -214,22 +232,25 @@ static WRITTEN: AtomicUsize = AtomicUsize::new(0);
 
 impl log::Log for Logger {
     fn enabled(&self, m: &log::Metadata) -> bool {
-        level().passes(m.level(), m.target())
+        level().file().passes(m.level(), m.target())
     }
 
     fn log(&self, r: &log::Record) {
         if !self.enabled(r.metadata()) {
             return;
         }
+        let shown = level().passes(r.level(), r.target());
         let text = format!("{:>8.3} [{}] {}", self.start.elapsed().as_secs_f64(), r.level(), r.args());
-        // Note: a windows_subsystem build has no stderr, writing to it then fails and that is fine.
-        let _ = writeln!(io::stderr(), "{text}");
+        if shown {
+            // Note: a windows_subsystem build has no stderr, writing to it then fails and that is fine.
+            let _ = writeln!(io::stderr(), "{text}");
+        }
         if let Some(mut file) = guard(&self.file) {
             if let Some(f) = file.as_mut() {
                 let _ = f.write_line(&text);
             }
         }
-        if let Some(mut ring) = guard(&self.ring) {
+        if let Some(mut ring) = guard(&self.ring).filter(|_| shown) {
             if ring.len() == RING {
                 ring.pop_front();
             }
@@ -252,9 +273,16 @@ pub fn start() {
         ring: Mutex::new(VecDeque::new()),
     });
     let env = std::env::var(LEVEL_ENV).ok();
-    let chosen = Level::chosen(env.as_deref(), stored_level().as_deref());
+    let stored = stored_level();
+    let chosen = Level::chosen(env.as_deref(), stored.as_deref());
+    OVERRIDDEN.store(env.as_deref().and_then(Level::parse).is_some(), Ordering::Relaxed);
     if log::set_logger(logger).is_ok() {
         set_level(chosen);
+    }
+    let bad =
+        [unreadable(LEVEL_ENV, env.as_deref()), unreadable(&format!("{SETTING} in settings.json"), stored.as_deref())];
+    for why in bad.into_iter().flatten() {
+        log::warn!("{why}");
     }
     match (dir, opened) {
         (Some(d), true) => log::info!("FundaCAD {} log in {}", env!("CARGO_PKG_VERSION"), d.display()),

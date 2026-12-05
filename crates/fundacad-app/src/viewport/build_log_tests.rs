@@ -55,3 +55,17 @@ fn a_body_line_has_its_triangles_and_bytes() {
     assert_eq!(body_line(&m.bodies[0]), "body Box (b1): 1 triangles, 0.1 KiB");
     assert_eq!(gpu_text(Duration::from_micros(1500), 2, 4096), "gpu upload 1.5 ms for 2 bodies (4.0 KiB)");
 }
+
+#[test]
+fn only_new_bodies_get_a_line_and_a_large_build_is_capped() {
+    let m = mesh(true);
+    assert_eq!(body_lines(&m, &m.bodies), Vec::<String>::new());
+    assert_eq!(body_lines(&m, &[]).len(), 1);
+    let many = Mesh {
+        bodies: (0..BODY_LINES + 5).map(|i| Arc::new(Body { id: format!("b{i}"), ..Body::default() })).collect(),
+        ..Mesh::default()
+    };
+    let lines = body_lines(&many, &many.bodies[..2]);
+    assert_eq!(lines.len(), BODY_LINES + 1);
+    assert_eq!(lines.last().unwrap(), "and 3 more new bodies");
+}

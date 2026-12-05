@@ -65,6 +65,8 @@ pub struct Progress {
     stage_done: AtomicI64,
     stage_total: AtomicI64,
     beats: AtomicU64,
+    /// The request asked for `engineTiming`, so meshing notes when it began.
+    timed: AtomicBool,
     mesh_at: OnceLock<Instant>,
 }
 
@@ -95,7 +97,7 @@ impl Progress {
             self.meshed.store(-1, Ordering::Relaxed);
             self.mesh_total.store(-1, Ordering::Relaxed);
         }
-        if phase == build_phase::MESHING {
+        if phase == build_phase::MESHING && self.timed.load(Ordering::Relaxed) {
             let _ = self.mesh_at.set(Instant::now());
         }
         self.phase.store(phase, Ordering::Relaxed);
@@ -626,6 +628,8 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     }
 
     let progress = Arc::new(Progress::default());
+    let timed = matches!(op.as_str(), "rebuild" | "computeAll") && truthy(req.get("timing"));
+    progress.timed.store(timed, Ordering::Relaxed);
     progress.reset();
     let ctx = JobContext { cancel: cancel.clone(), progress: progress.clone() };
     let claimed = Arc::new(AtomicBool::new(false));
@@ -712,11 +716,7 @@ fn run_one<J: Jobs>(pool: &Arc<Pool<J>>, jobs: &mut J, docs: &mut Docs, q: Queue
     } else {
         result
     };
-    let result = if matches!(op.as_str(), "rebuild" | "computeAll") && truthy(req.get("timing")) {
-        with_timing(result, job_at, ctx.progress.mesh_at.get().copied())
-    } else {
-        result
-    };
+    let result = if timed { with_timing(result, job_at, ctx.progress.mesh_at.get().copied()) } else { result };
     let opts = ReplyOptions { binary: truthy(req.get("binary")), chunked: truthy(req.get("chunked")) };
     let encoded = catch_unwind(AssertUnwindSafe(|| {
         let mut reply = send_reply(id.clone(), result, opts, Some(cancel), Limits::default());

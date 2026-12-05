@@ -844,6 +844,7 @@ impl Viewport {
         self.message = None;
         self.hover = None;
         self.follow_edited_faces();
+        let before = build_log::on().then(|| std::mem::take(&mut self.built));
         self.built = mesh.bodies.clone();
         self.faces.builds += 1;
         let failed = self.issues.iter().any(|i| !i.warning && !i.note);
@@ -857,8 +858,8 @@ impl Viewport {
         self.inspect.rebuilt();
         let shown = std::time::Instant::now();
         self.show_built();
-        if build_log::on() {
-            build_log::hold(&mesh, shown.elapsed(), self.scene.revision);
+        if let Some(before) = before {
+            build_log::hold(&mesh, &before, shown.elapsed(), self.scene.revision);
         }
         if shown.elapsed().as_millis() >= 100 {
             log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);

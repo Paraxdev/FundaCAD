@@ -609,13 +609,17 @@ impl PrefsWindow {
         let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
         let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
             logfile::set_level(l);
-            crate::settings::write(logfile::SETTING, &l.id());
+            if !logfile::overridden() {
+                crate::settings::write(logfile::SETTING, &l.id());
+            }
             cx.refresh_windows();
         });
+        let mut hint = t("prefs.experimental.logLevel.hint");
+        if logfile::overridden() {
+            hint = format!("{hint} {}", t("prefs.experimental.logLevel.overridden"));
+        }
         cards.push(wide(
-            PrefsCard::new("pc-log-level", t("prefs.experimental.logLevel.title"))
-                .control(level)
-                .hint(t("prefs.experimental.logLevel.hint")),
+            PrefsCard::new("pc-log-level", t("prefs.experimental.logLevel.title")).control(level).hint(hint),
         ));
         let widths = ["2048", "4096", "8192", "16384", "GPU maximum"].map(|w| (w, w.to_string()));
         cards.push(wide(off(PrefsCard::new("pc-env-width", t("prefs.experimental.envWidth.title"))

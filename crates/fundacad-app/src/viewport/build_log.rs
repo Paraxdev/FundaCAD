@@ -5,7 +5,8 @@
 #[path = "build_log_tests.rs"]
 mod tests;
 
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fundacad_client::{Body, Mesh};
@@ -64,11 +65,25 @@ pub fn body_line(b: &Body) -> String {
     format!("body {} ({}): {} triangles, {:.1} KiB", b.name, b.id, b.indices.len() / 3, kib(body_bytes(b)))
 }
 
-/// Logs one build: its bodies now and its stages once `scene_revision` is on the GPU. A build still waiting is logged
-/// as it stands, without a GPU time.
-pub fn hold(mesh: &Mesh, scene: Duration, scene_revision: u64) {
-    for b in &mesh.bodies {
-        log::debug!("{}", body_line(b));
+/// Most body lines one build logs, so a large document does not crowd the log tail a problem report carries.
+pub const BODY_LINES: usize = 20;
+
+/// A line for each body new in this build, the bodies of `before` being the ones kept.
+pub fn body_lines(mesh: &Mesh, before: &[Arc<Body>]) -> Vec<String> {
+    let kept: HashSet<*const Body> = before.iter().map(Arc::as_ptr).collect();
+    let fresh: Vec<&Arc<Body>> = mesh.bodies.iter().filter(|b| !kept.contains(&Arc::as_ptr(b))).collect();
+    let mut lines: Vec<String> = fresh.iter().take(BODY_LINES).map(|b| body_line(b)).collect();
+    if fresh.len() > BODY_LINES {
+        lines.push(format!("and {} more new bodies", fresh.len() - BODY_LINES));
+    }
+    lines
+}
+
+/// Logs one build: its new bodies now and its stages once `scene_revision` is on the GPU. A build still waiting is
+/// logged as it stands, without a GPU time.
+pub fn hold(mesh: &Mesh, before: &[Arc<Body>], scene: Duration, scene_revision: u64) {
+    for line in body_lines(mesh, before) {
+        log::debug!("{line}");
     }
     let line = stages(mesh, scene);
     let before = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).replace((scene_revision, line));

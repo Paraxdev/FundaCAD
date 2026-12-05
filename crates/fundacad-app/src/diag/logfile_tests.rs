@@ -111,3 +111,23 @@ fn each_level_keeps_what_is_at_least_as_severe() {
     assert!(!Level::Verbose.passes(R::Debug, "wgpu_core::device"));
     assert!(!Level::Verbose.passes(R::Trace, app));
 }
+
+#[test]
+fn the_file_keeps_info_at_least_whatever_the_console_shows() {
+    assert_eq!(Level::Error.file(), Level::Info);
+    assert_eq!(Level::Warning.file(), Level::Info);
+    assert_eq!(Level::Info.file(), Level::Info);
+    assert_eq!(Level::Verbose.file(), Level::Verbose);
+    assert!(Level::Warning.file().passes(log::Level::Info, "fundacad_app"));
+    assert!(!Level::Warning.passes(log::Level::Info, "fundacad_app"));
+}
+
+#[test]
+fn an_unreadable_level_is_named_and_a_readable_or_missing_one_is_not() {
+    assert_eq!(
+        unreadable("FUNDA_LOG", Some("loud")).as_deref(),
+        Some("FUNDA_LOG \"loud\" is not a log level, it takes error, warning, info or verbose")
+    );
+    assert_eq!(unreadable("FUNDA_LOG", Some("Verbose")), None);
+    assert_eq!(unreadable("FUNDA_LOG", None), None);
+}
