@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{menu, pick, related, shown, typed_edit, Act, Entry, FieldKind};
+use super::{menu, pick, related, row_click, shown, typed_edit, Act, Entry, FieldKind, RowClick};
 use crate::timeline::fixture::{doc, strings};
 use crate::timeline::rows::Rows;
 
@@ -129,4 +129,36 @@ fn a_node_body_step_offers_edit_only_while_its_package_runs() {
     let m = menu(d.as_object().unwrap(), &strings(&["nb"]));
     assert!(!m.contains(&on(Act::Edit, "Edit")));
     assert!(!menu(&doc(), &strings(&["bore"])).contains(&on(Act::Edit, "Edit")));
+}
+
+#[test]
+fn a_double_click_opens_any_row_whatever_edit_runs() {
+    for editing in [None, Some("fillet1"), Some("fillet2"), Some("sketch1")] {
+        assert_eq!(row_click(2, false, "fillet2", editing, Some("fillet2")), RowClick::Open, "{editing:?}");
+        assert_eq!(row_click(2, true, "fillet2", editing, Some("fillet2")), RowClick::Open, "{editing:?}");
+    }
+}
+
+#[test]
+fn a_single_click_on_the_row_being_edited_closes_the_edit() {
+    assert_eq!(row_click(1, false, "fillet2", Some("fillet2"), None), RowClick::Close);
+    assert_eq!(row_click(1, true, "fillet2", Some("fillet2"), None), RowClick::Pick);
+    assert_eq!(row_click(1, false, "fillet1", Some("fillet2"), Some("fillet2")), RowClick::Pick);
+    assert_eq!(row_click(1, false, "fillet1", None, None), RowClick::Pick);
+}
+
+#[test]
+fn the_second_click_of_a_pair_begun_in_a_rows_values_changes_nothing() {
+    // A press in the open row's values clears what the rows were pressed on, the list may move before the next.
+    assert_eq!(row_click(2, false, "extrude3", None, None), RowClick::Ignore);
+    assert_eq!(row_click(2, false, "fillet2", None, None), RowClick::Ignore);
+    assert_eq!(row_click(2, false, "extrude3", Some("fillet2"), Some("fillet2")), RowClick::Ignore);
+    assert_eq!(row_click(3, false, "extrude3", None, Some("fillet2")), RowClick::Ignore);
+}
+
+#[test]
+fn a_plain_click_on_the_open_row_folds_it() {
+    let order = strings(&["a", "b", "c"]);
+    assert_eq!(pick(&rows(&["b"]), &order, "b", false, false), Rows::default());
+    assert_eq!(pick(&rows(&["a"]), &order, "b", false, false), rows(&["b"]));
 }

@@ -27,6 +27,8 @@ pub(super) struct Timeline {
     pub reveal: Cell<Option<String>>,
     /// The document the rows were drawn from, shared with the drag callbacks.
     pub doc: Rc<Doc>,
+    /// The row the last single click landed on, None once a press lands in a row's values.
+    pub pressed: Option<String>,
 }
 
 pub(super) struct Menu {
@@ -143,6 +145,33 @@ pub(super) fn pick(rows: &Rows, order: &[String], id: &str, toggle: bool, range:
     rows.click(order, id, toggle, range)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowClick {
+    /// The second click of a pair that began elsewhere, as when the list moved under the pointer between them.
+    Ignore,
+    Pick,
+    /// Ends the edit running on the row and folds it.
+    Close,
+    /// Opens the row's step for editing, ending any other edit first.
+    Open,
+}
+
+/// What a click on History row `id` does besides picking, while the edit of `editing` runs.
+pub(super) fn row_click(
+    clicks: usize,
+    modified: bool,
+    id: &str,
+    editing: Option<&str>,
+    pressed: Option<&str>,
+) -> RowClick {
+    match clicks {
+        2.. if pressed != Some(id) => RowClick::Ignore,
+        2.. => RowClick::Open,
+        _ if !modified && editing == Some(id) => RowClick::Close,
+        _ => RowClick::Pick,
+    }
+}
+
 /// The rows drawn: all of them, or what the steps behind the viewport pick relate to while the filter is on. Picked
 /// rows never seed it, so picking rows hides none.
 pub(super) fn shown(doc: &Doc, seeds: &[String], related_off: bool) -> Vec<String> {
@@ -216,14 +245,37 @@ impl Shell {
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
+        let (toggle, range) = (m.control || m.platform, m.shift);
+        let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        let click =
+            row_click(ev.click_count(), toggle || range, id, editing.as_deref(), self.timeline.pressed.as_deref());
+        if click == RowClick::Ignore {
+            return;
+        }
+        if ev.click_count() < 2 {
+            self.timeline.pressed = Some(id.to_owned());
+        }
         let order = shown(&self.timeline.doc, &self.related_seeds(), self.timeline.related_off);
         let order = if self.source.is_some() { order } else { self.row_ids() };
-        self.timeline.rows = pick(&self.timeline.rows, &order, id, m.control || m.platform, m.shift);
+        self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
         self.timeline.menu = None;
+        if click != RowClick::Pick && editing.is_some() {
+            // Before focus leaves a popup field, whose blur would enter it once the tool is gone.
+            self.popup_enter_fields(window, cx);
+        }
         window.focus(&self.focus, cx);
-        if ev.click_count() >= 2 {
-            let id = id.to_string();
-            self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx));
+        match click {
+            RowClick::Ignore | RowClick::Pick => {}
+            RowClick::Close => {
+                self.viewport.update(cx, |v, cx| v.end_editing(cx));
+                self.timeline.rows = Rows::default();
+            }
+            RowClick::Open => {
+                let id = id.to_string();
+                // The first click of the pair picked the row, so the second one would fold it again.
+                self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+                self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx));
+            }
         }
         cx.notify();
     }

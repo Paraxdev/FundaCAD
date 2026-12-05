@@ -96,6 +96,8 @@ impl Shell {
                 drawn += 1;
             }
             if let Some(rows) = self.inspector(t, i, window, cx) {
+                // Captured, since a field takes the press for itself before it would bubble here.
+                let rows = rows.capture_any_mouse_down(cx.listener(|this, _, _, _| this.timeline.pressed = None));
                 list = list.child(rows);
                 drawn += 1;
             }

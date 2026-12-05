@@ -103,3 +103,30 @@ fn only_an_added_move_that_moves_nothing_opens_without_a_build() {
         ]
     );
 }
+
+#[test]
+fn a_double_click_ends_another_steps_edit_before_it_opens_and_keeps_its_own() {
+    use super::{step_open, StepOpen};
+    assert_eq!(step_open("fillet2", None), StepOpen::Open);
+    assert_eq!(step_open("fillet2", Some("fillet1")), StepOpen::EndThenOpen);
+    assert_eq!(step_open("fillet2", Some("fillet2")), StepOpen::AlreadyOpen);
+}
+
+#[test]
+fn a_double_click_on_the_step_the_tool_edits_keeps_the_tool_running() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::{ToolRun, Viewport};
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|w, cx| {
+        v.update(cx, |v, cx| {
+            assert_eq!(v.editing_step(), None);
+            v.tool = Some(ToolRun::new(Default::default(), "Fillet".into(), "Fillet".into(), "fillet1".into(), vec![]));
+            assert_eq!(v.editing_step(), Some("fillet1"));
+            assert!(v.open_step("fillet1", w, cx));
+            assert_eq!(v.editing_step(), Some("fillet1"));
+        })
+    });
+}

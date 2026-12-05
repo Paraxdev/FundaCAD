@@ -61,9 +61,49 @@ pub(super) fn click_settles(run: Option<&ToolRun>) -> bool {
     run.is_some_and(|r| r.ambient)
 }
 
+/// What a double click on the History step `id` does while the edit of `editing` runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StepOpen {
+    Open,
+    EndThenOpen,
+    AlreadyOpen,
+}
+
+pub(super) fn step_open(id: &str, editing: Option<&str>) -> StepOpen {
+    match editing {
+        None => StepOpen::Open,
+        Some(e) if e == id => StepOpen::AlreadyOpen,
+        Some(_) => StepOpen::EndThenOpen,
+    }
+}
+
 impl Viewport {
     pub fn running(&self) -> Option<&ToolRun> {
         self.tool.as_ref()
+    }
+
+    /// The step whose edit runs: a blend on the handle or opened from History, a tool, or the open sketch.
+    pub fn editing_step(&self) -> Option<&str> {
+        self.blend_editing()
+            .or_else(|| self.tool.as_ref().map(|t| t.feature.as_str()))
+            .or_else(|| self.sketch.as_ref().map(|e| e.feature.as_str()))
+    }
+
+    /// Ends the running edit as Enter would, so History can open another step: the blend's box and a tool commit,
+    /// one that has changed nothing writes nothing, a tool still missing a target is cancelled, a sketch finishes.
+    pub fn end_editing(&mut self, cx: &mut Context<Self>) {
+        self.blend_away(cx);
+        self.blend_settle();
+        let missing = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| t.missing(d).is_some());
+        if self.tool.is_some() {
+            self.finish(!missing, cx);
+        }
+        if self.tool.is_some() {
+            self.finish(false, cx);
+        }
+        if self.sketch.is_some() {
+            self.finish_sketch(cx);
+        }
     }
 
     pub fn mark_ambient(&mut self, on: bool) {
