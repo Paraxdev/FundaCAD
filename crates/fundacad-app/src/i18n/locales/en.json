@@ -4041,6 +4041,5 @@
   "plugins.browse.source": "Plugin list address",
   "plugins.browse.sourceHint": "A web address or a file on this computer. Leave it empty for FundaCAD's own list.",
   "plugins.browse.downloadFailed": "{name} was not downloaded: {detail}",
-  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first.",
-  "viewport.chip.pin": "Pin"
+  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first."
 }

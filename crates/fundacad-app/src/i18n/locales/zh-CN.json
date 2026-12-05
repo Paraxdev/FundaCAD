@@ -4041,6 +4041,5 @@
   "plugins.browse.source": "插件列表地址",
   "plugins.browse.sourceHint": "网址或本机上的文件。留空则使用 FundaCAD 自己的列表。",
   "plugins.browse.downloadFailed": "{name} 未能下载：{detail}",
-  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。",
-  "viewport.chip.pin": "固定"
+  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。"
 }

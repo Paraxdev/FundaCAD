@@ -1,5 +1,5 @@
-//! The chip a face drag leaves beside the face: what the drag changed, and one click to flip between editing the
-//! feature behind the face and adding a press-pull of that face instead.
+//! The toast a face drag leaves at the bottom centre: what the drag changed, and one click to flip between editing
+//! the feature behind the face and adding a press-pull of that face instead.
 
 #[cfg(test)]
 #[path = "drag_chip_tests.rs"]
@@ -15,9 +15,6 @@ use crate::i18n::{self, tr};
 use crate::plastic::{pin, Driver, Grip};
 use crate::theme::{ActiveTheme, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::timeline::labels::name_of;
-
-/// Screen offset from the face, so the chip never sits on the face the next drag grabs.
-const OFFSET: (f32, f32) = (28.0, -40.0);
 
 /// One run of merged drags of a face.
 pub(super) struct DragChip {
@@ -158,38 +155,43 @@ impl Viewport {
         Some(self.live_chip()?.text(self.doc()?))
     }
 
-    pub(super) fn chip_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Sits where toasts do, in the free stretch above the status line, so it never covers the face the next drag grabs.
+    pub(super) fn chip_layer(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = self.live_chip()?;
-        let p = self.to_screen(c.at)? - self.bounds.origin;
         let t = cx.theme().clone();
         let flip = c.alt.as_ref().map(|_| {
             let label = i18n::t(if c.flipped { "viewport.chip.toOriginal" } else { "viewport.chip.toDirect" });
             button(&t, "drag-chip-flip", label).on_click(cx.listener(|this, _, _, cx| this.flip_chip(cx)))
         });
-        let pin = c.pin_target(self.doc()?).map(|_| {
-            button(&t, "drag-chip-pin", i18n::t("viewport.chip.pin"))
-                .on_click(cx.listener(|this, _, _, cx| this.pin_chip(cx)))
-        });
-        let buttons = flip.is_some() || pin.is_some();
+        let win = window.viewport_size();
+        let b = self.bounds;
+        let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
+        let right = right + crate::shell::dock_reserved();
+        let clear = crate::shell::tool_chrome::pill::prompt_clear(win.height / px(1.));
+        let bottom = px(64.).max(crate::shell::status::reach()).max(px(clear));
+        let chip = crate::ui::chip(&t)
+            .id("drag-chip")
+            .py(px(S_1))
+            .pl(px(S_3))
+            .pr(px(if flip.is_some() { S_1 } else { S_3 }))
+            .flex()
+            .items_center()
+            .gap(px(S_2))
+            .text_size(px(FS_SMALL))
+            .text_color(t.text)
+            .whitespace_nowrap()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(c.text(self.doc()?))
+            .when_some(flip, |d, b| d.child(b));
         Some(
-            crate::ui::chip(&t)
-                .id("drag-chip")
+            div()
                 .absolute()
-                .left(p.x + px(OFFSET.0))
-                .top(p.y + px(OFFSET.1))
-                .py(px(S_1))
-                .pl(px(S_3))
-                .pr(px(if buttons { S_1 } else { S_3 }))
+                .left(px(left) - b.origin.x)
+                .right(px(right) - (win.width - b.origin.x - b.size.width))
+                .bottom(bottom - (win.height - b.origin.y - b.size.height))
                 .flex()
-                .items_center()
-                .gap(px(S_2))
-                .text_size(px(FS_SMALL))
-                .text_color(t.text)
-                .whitespace_nowrap()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(c.text(self.doc()?))
-                .when_some(flip, |d, b| d.child(b))
-                .when_some(pin, |d, b| d.child(b))
+                .justify_center()
+                .child(chip)
                 .into_any_element(),
         )
     }

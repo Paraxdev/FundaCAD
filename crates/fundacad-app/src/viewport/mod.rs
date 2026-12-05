@@ -1685,7 +1685,7 @@ impl Render for Viewport {
             .children(pattern_popup)
             .children(text_popup)
             .children(project_chips)
-            .children(self.chip_layer(cx))
+            .children(self.chip_layer(window, cx))
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
             .children(self.stress_layer())

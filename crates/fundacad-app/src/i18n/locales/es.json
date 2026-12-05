@@ -4041,6 +4041,5 @@
   "plugins.browse.source": "Dirección de la lista de plugins",
   "plugins.browse.sourceHint": "Una dirección web o un archivo de este equipo. Déjalo vacío para usar la lista de FundaCAD.",
   "plugins.browse.downloadFailed": "{name} no se descargó: {detail}",
-  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins.",
-  "viewport.chip.pin": "Fijar"
+  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins."
 }

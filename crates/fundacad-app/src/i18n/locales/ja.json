@@ -4041,6 +4041,5 @@
   "plugins.browse.source": "プラグイン一覧のアドレス",
   "plugins.browse.sourceHint": "Web アドレスまたはこのコンピューター上のファイル。空欄なら FundaCAD の一覧を使います。",
   "plugins.browse.downloadFailed": "{name} をダウンロードできませんでした: {detail}",
-  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。",
-  "viewport.chip.pin": "固定"
+  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。"
 }
