@@ -51,6 +51,9 @@ pub mod tooltip;
 #[path = "frost_tests.rs"]
 mod frost_tests;
 #[cfg(test)]
+#[path = "icon_tests.rs"]
+mod icon_tests;
+#[cfg(test)]
 #[path = "ratchet_tests.rs"]
 mod ratchet_tests;
 
@@ -78,6 +81,7 @@ pub use {
 };
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::*;
 
@@ -151,9 +155,52 @@ pub fn icon_path(name: &str) -> String {
     crate::prefs::icons::path_for(name, crate::prefs::icons::current(), crate::assets::ships)
 }
 
-/// An svg does not inherit the text colour, so an icon takes its own.
-pub fn icon(name: &str, size: f32, color: impl Into<Hsla>) -> Svg {
-    svg().path(SharedString::from(icon_path(name))).size(px(size)).flex_none().text_color(color)
+/// `{name}.accent.svg` beside an icon holds the part a tool changes, painted over the base in the theme accent.
+pub fn accent_path(path: &str) -> Option<String> {
+    path.strip_suffix(".svg").map(|stem| format!("{stem}.accent.svg"))
+}
+
+/// The theme's accent and on-accent ink as packed rgb, 0 until a theme is built.
+static ICON_ACCENT: AtomicU64 = AtomicU64::new(0);
+
+fn pack(c: Rgb) -> u64 {
+    c.bytes().iter().fold(0, |v, b| v << 8 | *b as u64)
+}
+
+pub fn set_icon_accent(accent: Rgb, on_accent: Rgb) {
+    ICON_ACCENT.store(1 << 48 | pack(accent) << 24 | pack(on_accent), Ordering::Relaxed);
+}
+
+fn icon_accent_ink(ink: Hsla) -> Hsla {
+    match ICON_ACCENT.load(Ordering::Relaxed) {
+        0 => ink,
+        v => accent_ink(ink, Rgb::hex((v >> 24) as u32 & 0xff_ffff), Rgb::hex(v as u32 & 0xff_ffff)),
+    }
+}
+
+/// A neutral ink takes the accent at its own alpha. A coloured ink (lit, error, warning) and the ink drawn on an
+/// accent fill keep the whole icon in that ink, so state colours still read and nothing vanishes on the fill.
+pub fn accent_ink(ink: Hsla, accent: Rgb, on_accent: Rgb) -> Hsla {
+    let c = Rgba::from(ink);
+    let chroma = c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b);
+    if chroma > 0.2 || pack(Rgb { r: c.r, g: c.g, b: c.b, a: 1. }) == pack(on_accent) {
+        return ink;
+    }
+    Hsla { a: ink.a, ..Hsla::from(accent) }
+}
+
+/// An svg does not inherit the text colour, so an icon takes its own. gpui paints an svg as an alpha mask in one
+/// colour, so the accent part of a tool icon is a second svg stacked on the base.
+pub fn icon(name: &str, size: f32, color: impl Into<Hsla>) -> Div {
+    let ink = color.into();
+    let path = icon_path(name);
+    let accent = accent_path(&path).filter(|p| crate::assets::ships(p));
+    let layer = |p: String| svg().path(SharedString::from(p)).size(px(size)).text_color(ink);
+    let base = div().relative().flex_none().size(px(size)).child(layer(path));
+    match accent {
+        Some(p) => base.child(layer(p).absolute().top_0().left_0().text_color(icon_accent_ink(ink))),
+        None => base,
+    }
 }
 
 /// `.float-card`: a glass card over the 3D view.
