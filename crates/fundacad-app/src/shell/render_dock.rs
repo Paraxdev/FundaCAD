@@ -200,10 +200,9 @@ fn dock_state(cx: &mut App) -> &mut DockState {
     cx.default_global::<DockState>()
 }
 
-/// The Picture section's size line, the view at `scale` in whole pixels.
-pub fn shot_size_text((w, h): (f32, f32), scale: u8) -> String {
-    let s = f32::from(scale);
-    format!("{} × {}", (w * s).round() as i64, (h * s).round() as i64)
+/// The Picture section's size line, the picture's size in pixels.
+pub fn shot_size_text((w, h): (u32, u32)) -> String {
+    format!("{w} × {h}")
 }
 
 fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
@@ -692,7 +691,12 @@ impl Shell {
         });
         let pixels = crate::i18n::t_with(
             "render.camera.pixels",
-            &[("size", crate::i18n::Arg::Text(shot_size_text(self.viewport.read(cx).view_size().into(), scale)))],
+            &[(
+                "size",
+                crate::i18n::Arg::Text(shot_size_text(
+                    self.viewport.read(cx).still_size(f32::from(scale)).unwrap_or_default(),
+                )),
+            )],
         );
         let v = self.viewport.clone();
         let save = text(t, FS_SMALL)

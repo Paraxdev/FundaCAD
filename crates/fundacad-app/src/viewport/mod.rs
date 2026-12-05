@@ -724,6 +724,11 @@ impl Viewport {
         )
     }
 
+    /// A text field in the view owns the keys.
+    fn typing(&self) -> bool {
+        self.sketch_typing() || self.blend_typing() || self.text_form_open()
+    }
+
     /// FundaCAD 1's prompt banner: what the armed tool or the face under the pointer wants next.
     pub fn prompt(&self) -> Option<String> {
         let mut parts = Vec::new();
@@ -1455,14 +1460,14 @@ impl Render for Viewport {
             .id("viewport")
             .size_full()
             .track_focus(&focus)
-            .when(self.sketch_typing() || self.blend_typing() || self.text_form_open(), |d| d.key_context("Input"))
+            .when(self.typing(), |d| d.key_context("Input"))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
-                if !this.key_aim_key(e, cx)
-                    && !this.area_key(e, cx)
+                if !this.area_key(e, cx)
                     && !this.blend_key(e, cx)
                     && !this.pattern_tab(&e.keystroke, w, cx)
                     && !this.hook_key(&e.keystroke, w, cx)
                     && !this.text_key(&e.keystroke, w, cx)
+                    && !this.key_aim_key(e, cx)
                 {
                     this.sketch_key(e, cx)
                 }

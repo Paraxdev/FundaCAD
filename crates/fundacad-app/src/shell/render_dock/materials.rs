@@ -37,13 +37,19 @@ use gpui_kit::component::tooltip::Tooltip;
 #[derive(Default)]
 struct Picked(Option<String>);
 
-struct Search(Entity<InputState>, #[allow(dead_code)] Subscription);
+struct Search(Entity<InputState>, #[allow(dead_code)] Subscription, String);
 
 impl Global for Search {}
 
-/// Makes the search box once, it needs a window.
+/// Makes the search box once, it needs a window, and keeps its placeholder in the language shown.
 pub(in crate::shell) fn ensure_search(window: &mut Window, cx: &mut App) {
-    if cx.has_global::<Search>() {
+    let language = crate::i18n::language();
+    if let Some(s) = cx.try_global::<Search>() {
+        if s.2 != language {
+            let input = s.0.clone();
+            input.update(cx, |i, cx| i.set_placeholder(t_("render.mat.search"), window, cx));
+            cx.global_mut::<Search>().2 = language;
+        }
         return;
     }
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(t_("render.mat.search")));
@@ -52,7 +58,7 @@ pub(in crate::shell) fn ensure_search(window: &mut Window, cx: &mut App) {
             cx.refresh_windows();
         }
     });
-    cx.set_global(Search(input, sub));
+    cx.set_global(Search(input, sub, language));
 }
 
 fn query(cx: &App) -> String {

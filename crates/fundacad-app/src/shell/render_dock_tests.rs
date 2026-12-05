@@ -122,9 +122,8 @@ fn the_brightness_help_names_the_model_workspace_floor() {
 }
 
 #[test]
-fn the_picture_size_is_the_view_times_the_scale_in_whole_pixels() {
-    assert_eq!(shot_size_text((800.4, 600.), 2), "1601 × 1200");
-    assert_eq!(shot_size_text((1000., 500.), 1), "1000 × 500");
+fn the_picture_size_reads_width_by_height() {
+    assert_eq!(shot_size_text((1601, 1200)), "1601 × 1200");
 }
 
 #[test]

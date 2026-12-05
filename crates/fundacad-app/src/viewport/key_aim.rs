@@ -24,6 +24,8 @@ const FINE: f32 = 1.0;
 #[derive(Clone, Debug, Default)]
 pub(super) struct KeyAim {
     before: (f32, f32),
+    /// The angles the aim last wrote, so Esc leaves alone a key reset or edited elsewhere meanwhile.
+    wrote: Option<(f32, f32)>,
     foot: Vec3,
     /// The angles and the unit point on the sphere at the press, while the sun is dragged.
     drag: Option<((f32, f32), Vec3)>,
@@ -121,7 +123,10 @@ impl Viewport {
 
     pub fn cancel_key_aim(&mut self, cx: &mut Context<Self>) {
         if let Some(aim) = self.key_aim.take() {
-            self.set_key(aim.before, cx);
+            let s = self.display.studio;
+            if aim.wrote == Some((s.key_azimuth, s.key_elevation)) {
+                self.set_key(aim.before, cx);
+            }
             cx.notify();
         }
     }
@@ -180,7 +185,11 @@ impl Viewport {
         } else {
             STEP
         };
-        self.set_key(aimed(start, from, now, step), cx);
+        let angles = aimed(start, from, now, step);
+        self.set_key(angles, cx);
+        if let Some(aim) = self.key_aim.as_mut() {
+            aim.wrote = Some(angles);
+        }
         true
     }
 
@@ -199,7 +208,7 @@ impl Viewport {
     }
 
     pub(super) fn key_aim_key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
-        if self.key_aim.is_none() {
+        if self.key_aim.is_none() || self.tool.is_some() || self.sketch.is_some() || self.typing() {
             return false;
         }
         match e.keystroke.key.as_str() {

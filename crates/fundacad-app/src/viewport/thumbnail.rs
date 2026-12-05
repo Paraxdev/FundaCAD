@@ -48,9 +48,35 @@ pub fn unpad(data: &[u8], row: u32, width: u32, height: u32, bgra: bool) -> Vec<
     out
 }
 
-/// The picture's scale, `scale` brought down until its `longest` side fits `max_side`, at least 1.
-pub fn still_scale(scale: f32, longest: f32, max_side: u32) -> f32 {
-    scale.min(max_side as f32 / longest.max(1.)).max(1.)
+/// The most pixels a still has: with 4x MSAA colour and depth, the resolve and the readback, about 40 bytes each.
+pub const STILL_PIXELS: u64 = 4096 * 4096;
+
+/// The size in device pixels of a still of a `w` by `h` view at `scale`, brought down until its texture fits
+/// `max_side`, its padded readback fits `max_buffer` and it holds at most STILL_PIXELS. None when nothing fits.
+pub fn still_size(w: f32, h: f32, scale: f32, (max_side, max_buffer): (u32, u64)) -> Option<(u32, u32)> {
+    if !(w >= 1. && h >= 1. && scale > 0.) {
+        return None;
+    }
+    let side = max_side as f32;
+    let area = w * h;
+    let budget = STILL_PIXELS.min(max_buffer / 4) as f32;
+    let mut k = scale.min(side / w).min(side / h).min((budget / area).sqrt());
+    let fits = |pw: u32, ph: u32| {
+        pw >= 1
+            && ph >= 1
+            && pw <= max_side
+            && ph <= max_side
+            && u64::from(pw) * u64::from(ph) <= STILL_PIXELS
+            && u64::from(padded_row(pw)) * u64::from(ph) <= max_buffer
+    };
+    for _ in 0..64 {
+        let (pw, ph) = ((w * k).round() as u32, (h * k).round() as u32);
+        if fits(pw, ph) {
+            return Some((pw, ph));
+        }
+        k *= 0.98;
+    }
+    None
 }
 
 impl Viewport {
@@ -110,10 +136,17 @@ impl Viewport {
         let background = self.background;
         self.renderer()?;
         let renderer = self.renderer.as_mut()?;
-        let k = still_scale(scale, w.max(h), renderer.max_side());
+        let (pw, ph) = still_size(w, h, scale, renderer.picture_limits())?;
         renderer.set_background(background);
-        let px = size(DevicePixels((w * k).round() as i32), DevicePixels((h * k).round() as i32));
+        let px = size(DevicePixels(pw as i32), DevicePixels(ph as i32));
         Some(renderer.picture(&self.scene, &self.camera, &overlay, px))
+    }
+
+    /// The size Save picture writes at `scale`, as the GPU will allow once it is known.
+    pub fn still_size(&self, scale: f32) -> Option<(u32, u32)> {
+        let s = self.bounds.size;
+        let limits = self.renderer.as_ref().map_or((u32::MAX, u64::MAX), |r| r.picture_limits());
+        still_size(s.width.as_f32(), s.height.as_f32(), scale, limits)
     }
 
     /// The first build of the open document is on screen.

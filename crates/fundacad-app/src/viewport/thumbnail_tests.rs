@@ -57,8 +57,15 @@ fn unpad_drops_the_padding_and_swaps_bgra() {
 }
 
 #[test]
-fn a_still_shrinks_to_fit_the_gpu_but_never_below_the_view() {
-    assert_eq!(still_scale(4., 1000., 8192), 4.);
-    assert_eq!(still_scale(4., 4096., 8192), 2.);
-    assert_eq!(still_scale(3., 9000., 8192), 1.);
+fn a_still_shrinks_to_fit_the_texture_the_readback_and_the_pixel_budget() {
+    let big = (u32::MAX, u64::MAX);
+    assert_eq!(still_size(1000., 500., 2., big), Some((2000, 1000)));
+    let (w, h) = still_size(2000., 1000., 4., (4096, u64::MAX)).unwrap();
+    assert!(w <= 4096 && h <= 4096 && w >= 4000, "{w} {h}");
+    let buffer = 256 << 20;
+    let (w, h) = still_size(3000., 1700., 4., (16384, buffer)).unwrap();
+    assert!(u64::from(padded_row(w)) * u64::from(h) <= buffer && u64::from(w) * u64::from(h) <= STILL_PIXELS);
+    let (w, _) = still_size(9000., 100., 1., (8192, u64::MAX)).unwrap();
+    assert!(w <= 8192, "an oversize view is brought below its own size rather than let through");
+    assert_eq!(still_size(0., 100., 1., big), None);
 }
