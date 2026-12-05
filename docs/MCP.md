@@ -253,6 +253,14 @@ that it is visible and revocable, not that it is small.
 
 ### The window's half
 
+In FundaCAD 2 (`crates/fundacad-app/src/live`) the window starts a `fundacad-engine --ws` of its own on a loopback
+port the OS picks, with a random token, writes `session.json` under `dev.fundacad.app` (or at
+`FUNDACAD_SESSION_FILE`), and hosts its open document on that engine over the same socket, polling for proposals.
+An assistant's edit goes through the window's own edit path, so it is one undo step and the timeline and viewport
+follow. The settings are `mcpReach` and `mcpLive` in its `settings.json`; with nothing chosen a development build
+allows edits and a release build asks on the first edit. Turning either off stops the engine and removes the file,
+as quitting does. The rest of this section describes FundaCAD 1.
+
 **Let AI assistants reach this window** is on by default. Off, the engine worker
 is started with an empty live token, so it opens no port, runs no live session
 thread and the app writes no `session.json`; an assistant falls back to a

@@ -14,6 +14,7 @@ mod i18n;
 mod inspect;
 mod inspector;
 mod items;
+mod live;
 mod motion;
 mod overlay;
 mod plastic;
@@ -71,6 +72,7 @@ fn main() {
         diag::init(cx);
         home::init(cx, home::welcome::shows_at_launch(path.is_some(), home::welcome::on_startup()));
         files::set_startup(cx, path);
+        live::install(cx);
         cx.bind_keys([KeyBinding::new("ctrl-alt-p", shell::OpenParameters, Some(commands::workspace_predicate()))]);
         let start_size = size(px(1440.), px(900.));
         #[cfg(feature = "shot")]
