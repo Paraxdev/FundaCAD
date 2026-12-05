@@ -272,8 +272,21 @@ fn settings(amount: f32, background: [f32; 3], width: u32, height: u32) -> Optio
     })
 }
 
-pub fn environment_of(room: rooms::Room) -> fundacad_tracer::Environment {
-    rooms::environment(room)
+/// The room, or the imported panorama that lights in its place.
+pub type Lighting = (rooms::Room, Option<crate::viewport::panorama::PanoLook>);
+
+pub fn environment_of((room, pano): Lighting) -> fundacad_tracer::Environment {
+    use crate::viewport::panorama;
+    use fundacad_tracer::env::{self, Environment, Up};
+    let Some((look, held)) = pano.and_then(|p| Some((p, panorama::held(p.id)?))) else {
+        return rooms::environment(room);
+    };
+    let p = &held.full;
+    let key = format!("pano|{:016x}|{}|{}", look.id, look.turn, look.exposure);
+    Environment::from_rgb(&key, p.width, p.height, Up::Z, |col, row| {
+        let d = env::direction(Up::Z, (col as f32 + 0.5) / p.width as f32, (row as f32 + 0.5) / p.height as f32);
+        panorama::radiance(p, look, d.into())
+    })
 }
 
 /// Bands are whole rows, so a coarse grid that takes in the last row and column finds them.

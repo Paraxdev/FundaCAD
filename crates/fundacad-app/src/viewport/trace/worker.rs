@@ -43,7 +43,7 @@ pub enum Cmd {
     Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
     Camera(Camera),
     Look(Look),
-    Room(Room),
+    Room(feed::Lighting),
     Denoise(Quality),
     Bloom(Option<Bloom>),
     /// The samples a still view settles at, kept with the samples so far.
@@ -210,7 +210,7 @@ struct Wanted {
     bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
     camera: Option<Camera>,
     look: Option<Look>,
-    room: Room,
+    room: feed::Lighting,
     denoise: Quality,
     bloom: Option<Bloom>,
     cap: u32,

@@ -90,7 +90,7 @@ struct Sent {
     flags: Option<Vec<crate::viewport::lights::Flags>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
-    room: Option<rooms::Room>,
+    room: Option<feed::Lighting>,
     denoise: Option<prefs::Denoise>,
     bloom: Option<Option<fundacad_tracer::Bloom>>,
     cap: Option<u32>,
@@ -324,9 +324,10 @@ impl Host {
             out.push(Cmd::Look(look));
             changed = true;
         }
-        if self.sent.room != Some(v.prefs.room) {
-            self.sent.room = Some(v.prefs.room);
-            out.push(Cmd::Room(v.prefs.room));
+        let lighting = (v.prefs.room, v.prefs.pano);
+        if self.sent.room != Some(lighting) {
+            self.sent.room = Some(lighting);
+            out.push(Cmd::Room(lighting));
             changed = true;
         }
         // Denoise and bloom keep the samples, so they keep the mark and the picture up.
