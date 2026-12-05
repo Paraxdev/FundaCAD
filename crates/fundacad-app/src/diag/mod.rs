@@ -77,7 +77,7 @@ pub fn init(cx: &mut App) {
     register(cx, "check-updates", Label::Command("menu.help.checkUpdates"), Group::Help, |_, cx| {
         check_updates(true, cx)
     });
-    cx.bind_keys([KeyBinding::new("ctrl-`", Run::new("console"), None)]);
+    cx.bind_keys([KeyBinding::new(crate::primary!("`"), Run::new("console"), None)]);
 
     let shot = std::env::var_os("FUNDA_SHOT").is_some();
     let auto = crate::settings::get::<bool>(cx, update::SETTING).unwrap_or(true);

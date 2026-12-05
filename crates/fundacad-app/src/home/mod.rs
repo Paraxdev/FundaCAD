@@ -148,7 +148,7 @@ pub fn init(cx: &mut App, shown: bool) {
     });
     // Home's own context is deeper than the workspace's, so these win over Find and the Cancel command.
     cx.bind_keys([
-        KeyBinding::new("ctrl-f", FocusSearch, Some(CONTEXT)),
+        KeyBinding::new(crate::primary!("f"), FocusSearch, Some(CONTEXT)),
         KeyBinding::new("escape", Back, Some(CONTEXT)),
     ]);
     crate::commands::register(cx, "home", Label::Key("home.title"), crate::commands::Group::View, |_, cx| {

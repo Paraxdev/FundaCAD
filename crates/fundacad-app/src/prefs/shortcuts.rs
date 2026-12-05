@@ -42,7 +42,7 @@ impl Group {
 }
 
 fn fixed(key: impl Into<String>, label: String) -> Row {
-    Row { key: key.into(), label, changed: false, id: None }
+    Row { key: crate::commands::keys::shown(&key.into()), label, changed: false, id: None }
 }
 
 fn gesture(button: &str, kind: &str) -> String {

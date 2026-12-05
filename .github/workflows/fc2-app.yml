@@ -89,6 +89,7 @@ jobs:
   # Every green push to dev republishes `v2-experimental`, a temporary pre-release
   # until FundaCAD 2 can take over `development`. It carries no latest.json and is
   # never the latest release, so no FundaCAD 1 install updates to it.
+  # The platforms marked `new` have not shipped a green build yet, so their failure keeps the others' release.
   fc2-package:
     needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
@@ -102,7 +103,22 @@ jobs:
             portable: fundacad-2-experimental-windows-x64-portable.exe
           - os: ubuntu-22.04
             pkg: fundacad-2-experimental-linux-x64.tar.gz
+            appimage: FundaCAD-2-experimental-x86_64.AppImage
+            linux-short: x64
+          - os: ubuntu-22.04-arm
+            pkg: fundacad-2-experimental-linux-arm64.tar.gz
+            appimage: FundaCAD-2-experimental-aarch64.AppImage
+            linux-short: arm64
+            new: true
+          - os: macos-15
+            pkg: fundacad-2-experimental-macos-arm64.dmg
+            new: true
+          - os: windows-11-arm
+            pkg: fundacad-2-experimental-windows-arm64.zip
+            setup: fundacad-2-experimental-windows-arm64-setup.exe
+            new: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.new == true }}
     timeout-minutes: 150
     permissions:
       contents: read
@@ -114,12 +130,31 @@ jobs:
         with:
           persist-credentials: false
 
+      # cmake builds OpenCASCADE, the arm64 image does not always carry it; dpkg-dev and rpm make the .deb and .rpm.
       - name: Install the GPUI system libraries
         if: runner.os == 'Linux'
         run: |
           bash scripts/ci-apt-update.sh -qq
           sudo timeout -k 10 900 apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev libdbus-1-dev pkg-config
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev libudev-dev libdbus-1-dev pkg-config \
+            cmake dpkg-dev rpm
+
+      # gpui's build compiles its Metal shaders with xcrun metal, which Xcode 26 no longer carries by default.
+      - name: Install the macOS build tools
+        if: runner.os == 'macOS'
+        run: |
+          xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+          brew install librsvg
+          command -v cmake
+
+      # ring builds its aarch64 Windows assembly with clang only.
+      - name: Put clang on the path
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          llvm="/c/Program Files/LLVM/bin"
+          test -x "$llvm/clang.exe" || choco install llvm -y --no-progress
+          echo "C:\\Program Files\\LLVM\\bin" >> "$GITHUB_PATH"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -134,6 +169,16 @@ jobs:
             . -> target
             crates/fundacad-app -> ../../${{ env.APP_TARGET }}
           save-if: ${{ github.ref_type != 'tag' }}
+
+      # Both workspaces build against the one static kernel in target/OCCT (.cargo/config.toml). Kept after rust-cache,
+      # which would otherwise restore over it.
+      - name: Cache the static OpenCASCADE build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/OCCT
+            !target/OCCT/build
+          key: occt-fc2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/opencascade-rs/crates/occt-sys/src/lib.rs', 'third_party/opencascade-rs/crates/opencascade-sys/build.rs', 'third_party/opencascade-rs/crates/opencascade-sys/Cargo.toml') }}
 
       - name: Build the app, the engine and the MCP server
         shell: bash
@@ -159,9 +204,18 @@ jobs:
           cd pkg
           if [ "$RUNNER_OS" = Windows ]; then
             7z a -tzip "${{ matrix.pkg }}" "$DIR" >/dev/null
-          else
+          elif [ "$RUNNER_OS" = Linux ]; then
             tar czf "${{ matrix.pkg }}" "$DIR"
           fi
+
+      - name: Disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fundacad-app/Cargo.toml | head -1)
+          bash packaging/fc2/macos/build-dmg.sh "$APP_TARGET/release/fundacad-app" target/release/fundacad-engine \
+            target/release/fundacad-mcp "$version" "pkg/${{ matrix.pkg }}"
+          ls -lh "pkg/${{ matrix.pkg }}"
 
       - name: Installer
         if: matrix.setup
@@ -183,14 +237,23 @@ jobs:
           ls -lh "pkg/${{ matrix.portable }}"
 
       - name: AppImage
-        if: runner.os == 'Linux'
+        if: matrix.appimage
         shell: bash
         env:
           TOOLS: ${{ runner.temp }}/appimage-tools
         run: |
           bash packaging/fc2/build-appimage.sh target-fc2/release/fundacad-app target/release/fundacad-engine \
-            target/release/fundacad-mcp pkg/FundaCAD-2-experimental-x86_64.AppImage
-          ls -lh pkg/FundaCAD-2-experimental-x86_64.AppImage
+            target/release/fundacad-mcp "pkg/${{ matrix.appimage }}"
+          ls -lh "pkg/${{ matrix.appimage }}"
+
+      - name: Deb and rpm
+        if: matrix.linux-short
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fundacad-app/Cargo.toml | head -1)
+          bash packaging/fc2/build-linux-packages.sh target-fc2/release/fundacad-app target/release/fundacad-engine \
+            target/release/fundacad-mcp "$version" pkg
+          ls -lh pkg/*.deb pkg/*.rpm
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -213,10 +276,19 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Linux'
+        if: matrix.appimage
         with:
-          name: FundaCAD-2-experimental-x86_64.AppImage
-          path: pkg/FundaCAD-2-experimental-x86_64.AppImage
+          name: ${{ matrix.appimage }}
+          path: pkg/${{ matrix.appimage }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.linux-short
+        with:
+          name: fundacad-2-experimental-linux-${{ matrix.linux-short }}-packages
+          path: |
+            pkg/fundacad-2-experimental-linux-${{ matrix.linux-short }}.deb
+            pkg/fundacad-2-experimental-linux-${{ matrix.linux-short }}.rpm
           if-no-files-found: error
 
   # Every plugin that ships as a package, OS independent, so built once. The
@@ -417,6 +489,9 @@ jobs:
             printf -- '- **Linux Flatpak**: `flatpak install --user FundaCAD-2-experimental-x86_64.flatpak`, built from source. It installs beside FundaCAD 1 as `dev.fundacad.Experimental` and takes its runtime from Flathub.\n'
             printf -- '- **Linux AppImage**: `chmod +x FundaCAD-2-experimental-x86_64.AppImage` and run it.\n'
             printf -- '- **Linux tar.gz**: unpack `fundacad-2-experimental-linux-x64.tar.gz` and start `fundacad-app`, with the other two programs left beside it.\n'
+            printf -- '- **Linux .deb and .rpm**: `sudo apt install ./fundacad-2-experimental-linux-x64.deb` or `sudo dnf install ./fundacad-2-experimental-linux-x64.rpm`, it starts as `fundacad-2-experimental`.\n'
+            printf -- '- **ARM64**: the Linux and Windows downloads named `arm64` or `aarch64` are the same builds for 64 bit ARM, when that build succeeded.\n'
+            printf -- '- **macOS (Apple silicon)**: open `fundacad-2-experimental-macos-arm64.dmg` and drag FundaCAD 2 to Applications. It is signed ad hoc only, so run `xattr -dr com.apple.quarantine "/Applications/FundaCAD 2.app"` once before the first start.\n'
             printf -- '- **Plugins**: each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2 or drop it on the window, and it asks before it installs. `fundacad-2-plugins.json` lists them.\n\n'
             printf 'Check a download against `SHA256SUMS.txt`.\n'
           } > notes.md

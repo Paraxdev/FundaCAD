@@ -343,7 +343,7 @@ pub fn hint(cx: &App, id: &str) -> Option<SharedString> {
         Mode::Sketch => Ctx::Sketch,
     };
     let row = r.rows.iter().find(|s| s.action == id && s.combo.is_some() && s.context.overlaps(ctx))?;
-    row.combo.as_ref().map(|c| SharedString::from(c.to_string()))
+    row.combo.as_ref().map(|c| SharedString::from(keys::shown(&c.to_string())))
 }
 
 /// Every command the palette offers now: registered, enabled and live in the current mode.

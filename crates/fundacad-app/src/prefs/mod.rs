@@ -252,12 +252,12 @@ pub fn install(cx: &mut App) {
         });
     }
     let keys = [
-        ("ctrl-=", "interface-larger"),
-        ("ctrl-+", "interface-larger"),
-        ("ctrl-shift-=", "interface-larger"),
-        ("ctrl-shift-+", "interface-larger"),
-        ("ctrl--", "interface-smaller"),
-        ("ctrl-0", "interface-reset"),
+        (crate::primary!("="), "interface-larger"),
+        (crate::primary!("+"), "interface-larger"),
+        (crate::primary!("shift-="), "interface-larger"),
+        (crate::primary!("shift-+"), "interface-larger"),
+        (crate::primary!("-"), "interface-smaller"),
+        (crate::primary!("0"), "interface-reset"),
     ];
     let pred = commands::workspace_predicate();
     cx.bind_keys(keys.map(|(k, id)| KeyBinding::new(k, Run::new(id), Some(pred))));
