@@ -4,7 +4,6 @@
 use super::avail::{self, Avail};
 use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
-use super::rooms::Room;
 use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;

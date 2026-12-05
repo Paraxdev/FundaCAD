@@ -30,6 +30,7 @@ mod edge_band;
 mod edge_drag;
 mod edge_sharp;
 mod edges;
+pub mod env_library;
 mod environment;
 mod face_follow;
 mod face_sets;

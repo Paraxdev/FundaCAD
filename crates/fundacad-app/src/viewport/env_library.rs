@@ -1,0 +1,124 @@
+//! Saved environments, FundaCAD 1's environmentLibrary.ts: a name, the panorama's turn and exposure and its Radiance
+//! file by hash, kept on this computer beside the settings so every document can light with them.
+
+#[cfg(test)]
+#[path = "env_library_tests.rs"]
+mod tests;
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use super::panorama::DocEnv;
+
+const LIST: &str = "library.json";
+pub const MAX_NAME: usize = 60;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    pub name: String,
+    /// The blob hash of the Radiance file, which is also its file name here.
+    pub hash: String,
+    /// The imported file's name.
+    pub file: String,
+    pub turn: f32,
+    pub exposure: f32,
+    /// The tile's colours.
+    pub tint: (u32, u32),
+}
+
+impl Saved {
+    pub fn env(&self) -> DocEnv {
+        DocEnv {
+            hash: self.hash.clone(),
+            name: self.file.clone(),
+            turn: self.turn,
+            exposure: self.exposure,
+            saved: Some(self.name.clone()),
+        }
+    }
+
+    /// True when `env` is this saved look as it was saved.
+    pub fn is(&self, env: &DocEnv) -> bool {
+        env.saved.as_deref() == Some(self.name.as_str()) && env.hash == self.hash
+    }
+}
+
+pub fn dir() -> Option<PathBuf> {
+    crate::settings::config_dir().map(|d| d.join("environments"))
+}
+
+pub fn file_of(dir: &Path, hash: &str) -> PathBuf {
+    dir.join(format!("{hash}.hdr"))
+}
+
+pub fn read(dir: &Path) -> Vec<Saved> {
+    std::fs::read(dir.join(LIST)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write(dir: &Path, list: &[Saved]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{LIST}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_vec_pretty(list)?)?;
+    std::fs::rename(&tmp, dir.join(LIST))
+}
+
+/// `base`, or `base 2`, `base 3` and on when a saved look has it already.
+pub fn unique_name(list: &[Saved], base: &str) -> String {
+    let base: String = base.trim().chars().take(MAX_NAME).collect();
+    let base = if base.is_empty() { "Environment".to_string() } else { base };
+    let taken = |n: &str| list.iter().any(|s| s.name.eq_ignore_ascii_case(n));
+    if !taken(&base) {
+        return base;
+    }
+    (2..).map(|i| format!("{base} {i}")).find(|n| !taken(n)).expect("a free name")
+}
+
+/// Keeps `env` under a fresh name with its Radiance bytes, the panorama stored once however many looks use it.
+pub fn save(dir: &Path, env: &DocEnv, rgbe: &[u8], tint: (u32, u32)) -> std::io::Result<Saved> {
+    let mut list = read(dir);
+    let base = env.saved.clone().unwrap_or_else(|| super::panorama::shown_name(&env.name));
+    let saved = Saved {
+        name: unique_name(&list, &base),
+        hash: env.hash.clone(),
+        file: env.name.clone(),
+        turn: env.turn,
+        exposure: env.exposure,
+        tint,
+    };
+    std::fs::create_dir_all(dir)?;
+    let file = file_of(dir, &env.hash);
+    if !file.is_file() {
+        let tmp = dir.join(format!("{}.tmp-{}", env.hash, std::process::id()));
+        std::fs::write(&tmp, rgbe)?;
+        std::fs::rename(&tmp, &file)?;
+    }
+    list.push(saved.clone());
+    write(dir, &list)?;
+    Ok(saved)
+}
+
+/// Deletes the saved look `name`, and its panorama once no other look uses it.
+pub fn remove(dir: &Path, name: &str) -> std::io::Result<()> {
+    let mut list = read(dir);
+    let Some(at) = list.iter().position(|s| s.name == name) else { return Ok(()) };
+    let gone = list.remove(at);
+    write(dir, &list)?;
+    if list.iter().all(|s| s.hash != gone.hash) {
+        let _ = std::fs::remove_file(file_of(dir, &gone.hash));
+    }
+    Ok(())
+}
+
+static SHOWN: Mutex<Option<Vec<Saved>>> = Mutex::new(None);
+
+/// The saved looks the dock shows, read once.
+pub fn shown() -> Vec<Saved> {
+    let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    shown.get_or_insert_with(|| dir().map(|d| read(&d)).unwrap_or_default()).clone()
+}
+
+pub fn forget_shown() {
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
