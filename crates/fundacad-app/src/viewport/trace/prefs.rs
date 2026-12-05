@@ -65,6 +65,21 @@ pub struct TracePrefs {
     pub denoise: Denoise,
     pub tracer: TracerPref,
     pub realtime_while_moving: bool,
+    /// Depth of field, 0 for none to 1.
+    pub focus_blur: f32,
+    /// The f-stop the depth of field is drawn at, one of APERTURE_STOPS.
+    pub aperture: f32,
+}
+
+/// renderPrefs.ts APERTURE_STOPS.
+pub const APERTURE_STOPS: [f32; 9] = [1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0, 22.0];
+pub const DEFAULT_APERTURE: f32 = 4.0;
+pub const FOCUS_BLUR_STEP: f32 = 0.02;
+
+/// A stored f-stop, the nearest of APERTURE_STOPS.
+pub fn aperture_of(stored: f64) -> f32 {
+    let f = stored as f32;
+    APERTURE_STOPS.into_iter().min_by(|a, b| (a - f).abs().total_cmp(&(b - f).abs())).unwrap_or(DEFAULT_APERTURE)
 }
 
 impl Default for TracePrefs {
@@ -75,6 +90,8 @@ impl Default for TracePrefs {
             denoise: Denoise::Standard,
             tracer: TracerPref::Auto,
             realtime_while_moving: true,
+            focus_blur: 0.0,
+            aperture: DEFAULT_APERTURE,
         }
     }
 }
@@ -84,6 +101,8 @@ const BLOOM_KEY: &str = "bloom";
 const DENOISE_KEY: &str = "denoise";
 const TRACER_KEY: &str = "tracer";
 const MOVING_KEY: &str = "realtimeWhileMoving";
+const FOCUS_BLUR_KEY: &str = "focusBlur";
+const APERTURE_KEY: &str = "aperture";
 
 impl TracePrefs {
     pub fn load() -> Self {
@@ -94,6 +113,8 @@ impl TracePrefs {
             denoise: settings::read(DENOISE_KEY).unwrap_or(d.denoise),
             tracer: settings::read(TRACER_KEY).unwrap_or(d.tracer),
             realtime_while_moving: settings::read(MOVING_KEY).unwrap_or(d.realtime_while_moving),
+            focus_blur: settings::read::<f64>(FOCUS_BLUR_KEY).map_or(d.focus_blur, |b| (b as f32).clamp(0.0, 1.0)),
+            aperture: settings::read::<f64>(APERTURE_KEY).filter(|f| f.is_finite()).map_or(d.aperture, aperture_of),
         }
     }
 
@@ -103,5 +124,7 @@ impl TracePrefs {
         settings::write(DENOISE_KEY, &self.denoise);
         settings::write(TRACER_KEY, &self.tracer);
         settings::write(MOVING_KEY, &self.realtime_while_moving);
+        settings::write(FOCUS_BLUR_KEY, &self.focus_blur);
+        settings::write(APERTURE_KEY, &self.aperture);
     }
 }

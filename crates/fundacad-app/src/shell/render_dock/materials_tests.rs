@@ -1,6 +1,6 @@
 use super::{
-    channel_frac, channel_write, depth_write, material, selected_bodies, selected_faces, shows_scatter, usage, worn_by,
-    worn_by_faces, Pick,
+    channel_frac, channel_write, depth_write, matches, material, selected_bodies, selected_faces, shows_scatter, usage,
+    worn_by, worn_by_faces, Pick,
 };
 use serde_json::json;
 
@@ -91,4 +91,13 @@ fn picked_faces_wear_their_own_material_or_their_body_s() {
     let used = usage(Some(&d), ["b1", "b2", "b3"]);
     assert_eq!(used.get("m-gold"), Some(&(1, 0)));
     assert_eq!(used.get("m-steel"), Some(&(1, 1)), "bodies and faces are two counts");
+}
+
+#[test]
+fn the_search_finds_a_material_by_name_finish_or_colour_in_any_case() {
+    assert!(matches("", "Steel", "Glossy metallic", 0x8a8f96));
+    assert!(matches("  STEEL ", "Brushed steel", "Glossy", 0));
+    assert!(matches("metal", "Steel", "Glossy metallic", 0));
+    assert!(matches("#ff0000", "Red", "Matte", 0xff0000));
+    assert!(!matches("brass", "Steel", "Glossy metallic", 0));
 }

@@ -5,7 +5,7 @@ use crate::viewport::camera::Camera as ViewCamera;
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
+use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
 
 /// FundaCAD 1's render.ts BASE_COLOR and FINISH, the plain body's material.
 pub const BODY_COLOR: u32 = 0x9aa7b4;
@@ -168,6 +168,19 @@ pub fn camera_of(cam: &ViewCamera, aspect: f32) -> Camera {
         ortho,
         lens: None,
     }
+}
+
+/// pathtrace/camera.ts lensFor: a thin lens focused at the orbit target, sized so the traced blur matches the
+/// Realtime bokeh's, None with no blur or on a straight-on view, which has no lens.
+pub fn lens_of(cam: &ViewCamera, aspect: f32, f_stop: f32, focus_blur: f32) -> Option<Lens> {
+    let focus = cam.distance;
+    if cam.ortho_now() || focus_blur <= 0.0 || focus <= 0.0 || f_stop <= 0.0 {
+        return None;
+    }
+    let half_width = (crate::viewport::camera::fov_y() / 2.0).tan() * aspect;
+    let slope = 0.4 * (0.006 / f_stop) * 2.0 * focus * focus * half_width;
+    let cap = 3.0 * 0.4 * 0.012 * focus_blur * 2.0 * focus * half_width;
+    Some(Lens { focus_distance: focus, aperture_radius: slope.min(cap) })
 }
 
 const START: f32 = 0.8 - 0.04;

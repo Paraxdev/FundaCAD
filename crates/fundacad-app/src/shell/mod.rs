@@ -372,6 +372,9 @@ impl Render for Shell {
         self.ensure_fields(window, cx);
         self.suppressible.set(!self.timeline.rows.keys.is_empty());
         self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));
+        if self.workspace(cx) == crate::viewport::studio::Workspace::Render {
+            render_dock::ensure_search(window, cx);
+        }
         let dock = self.render_dock(t, cx);
 
         let left = div()

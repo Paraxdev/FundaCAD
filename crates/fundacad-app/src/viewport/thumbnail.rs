@@ -48,6 +48,37 @@ pub fn unpad(data: &[u8], row: u32, width: u32, height: u32, bgra: bool) -> Vec<
     out
 }
 
+/// The most pixels a still has: with 4x MSAA colour and depth, the resolve and the readback, about 40 bytes each.
+pub const STILL_PIXELS: u64 = 4096 * 4096;
+
+/// The size in device pixels of a still of a `w` by `h` view at `scale`, brought down until its texture fits
+/// `max_side`, its padded readback fits `max_buffer` and it holds at most STILL_PIXELS. None when nothing fits.
+pub fn still_size(w: f32, h: f32, scale: f32, (max_side, max_buffer): (u32, u64)) -> Option<(u32, u32)> {
+    if !(w >= 1. && h >= 1. && scale > 0.) {
+        return None;
+    }
+    let side = max_side as f32;
+    let area = w * h;
+    let budget = STILL_PIXELS.min(max_buffer / 4) as f32;
+    let mut k = scale.min(side / w).min(side / h).min((budget / area).sqrt());
+    let fits = |pw: u32, ph: u32| {
+        pw >= 1
+            && ph >= 1
+            && pw <= max_side
+            && ph <= max_side
+            && u64::from(pw) * u64::from(ph) <= STILL_PIXELS
+            && u64::from(padded_row(pw)) * u64::from(ph) <= max_buffer
+    };
+    for _ in 0..64 {
+        let (pw, ph) = ((w * k).round() as u32, (h * k).round() as u32);
+        if fits(pw, ph) {
+            return Some((pw, ph));
+        }
+        k *= 0.98;
+    }
+    None
+}
+
 impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
@@ -80,6 +111,42 @@ impl Viewport {
         let renderer = self.renderer.as_mut()?;
         renderer.set_background(background);
         Some(renderer.picture(&self.scene, &self.camera, &overlay, size(DevicePixels(w), DevicePixels(h))))
+    }
+
+    /// Render's Save picture: the view at `scale` times its size, as large as the GPU allows, without the grid, the
+    /// origin, the sketches and the hover, as FundaCAD 1's renderStill. None with no GPU or before the first frame.
+    pub fn render_still(&mut self, scale: f32, accent: u32, edges: bool, references: bool) -> Option<Picture> {
+        let s = self.bounds.size;
+        let (w, h) = (s.width.as_f32(), s.height.as_f32());
+        if w < 1. || h < 1. {
+            return None;
+        }
+        let mut overlay = self.overlay(accent);
+        overlay.hover = Default::default();
+        overlay.edges = edges;
+        overlay.edges_pickable = false;
+        overlay.grid = None;
+        overlay.sketch_grid.clear();
+        overlay.triad = Default::default();
+        overlay.datums.clear();
+        overlay.datum_planes = 0;
+        if !references {
+            overlay.ref_images.clear();
+        }
+        let background = self.background;
+        self.renderer()?;
+        let renderer = self.renderer.as_mut()?;
+        let (pw, ph) = still_size(w, h, scale, renderer.picture_limits())?;
+        renderer.set_background(background);
+        let px = size(DevicePixels(pw as i32), DevicePixels(ph as i32));
+        Some(renderer.picture(&self.scene, &self.camera, &overlay, px))
+    }
+
+    /// The size Save picture writes at `scale`, as the GPU will allow once it is known.
+    pub fn still_size(&self, scale: f32) -> Option<(u32, u32)> {
+        let s = self.bounds.size;
+        let limits = self.renderer.as_ref().map_or((u32::MAX, u64::MAX), |r| r.picture_limits());
+        still_size(s.width.as_f32(), s.height.as_f32(), scale, limits)
     }
 
     /// The first build of the open document is on screen.

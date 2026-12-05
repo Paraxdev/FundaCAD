@@ -7,7 +7,8 @@ pub(super) mod previews;
 #[path = "render_dock_tests.rs"]
 mod tests;
 
-use crate::viewport::trace::{prefs::Denoise, rooms::Room};
+use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
+use crate::viewport::trace::rooms::Room;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -19,6 +20,7 @@ use super::Shell;
 use crate::i18n::{t as t_, Label};
 use crate::motion::{self, tinted, Paint, Transition};
 use crate::prefs::Background;
+use crate::theme::ActiveTheme as _;
 use crate::theme::{
     Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
     S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
@@ -119,6 +121,15 @@ pub fn scene_lights_only(brightness: f32) -> bool {
     brightness <= 0.
 }
 
+/// The Blur readout, FundaCAD 1's "off" at zero and two decimals above.
+pub fn blur_text(b: f32) -> String {
+    if b <= 0. {
+        t_("render.camera.blurOff")
+    } else {
+        format!("{b:.2}")
+    }
+}
+
 pub fn fov_text(deg: f32) -> String {
     format!("{}°", deg.round() as i32)
 }
@@ -158,15 +169,74 @@ const ENVIRONMENTS: [(&str, u32, u32, f32); 6] = [
     ("flat", 0x6a727b, 0x4a5058, 160.),
 ];
 
-#[derive(Default)]
 struct DockState {
     tab: Tab,
+    /// How many times the view's own size the saved picture is, FundaCAD 1's 1x to 4x.
+    scale: u8,
+    edges: bool,
+    references: bool,
+    saving: bool,
+}
+
+impl Default for DockState {
+    fn default() -> Self {
+        DockState { tab: Tab::default(), scale: 2, edges: false, references: false, saving: false }
+    }
 }
 
 impl Global for DockState {}
 
 fn tab_now(cx: &App) -> Tab {
     cx.try_global::<DockState>().map(|s| s.tab).unwrap_or_default()
+}
+
+pub(super) fn ensure_search(window: &mut Window, cx: &mut App) {
+    if tab_now(cx) == Tab::Material {
+        materials::ensure_search(window, cx);
+    }
+}
+
+fn dock_state(cx: &mut App) -> &mut DockState {
+    cx.default_global::<DockState>()
+}
+
+/// The Picture section's size line, the picture's size in pixels.
+pub fn shot_size_text((w, h): (u32, u32)) -> String {
+    format!("{w} × {h}")
+}
+
+fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
+    let (scale, edges, references, saving) = {
+        let s = dock_state(cx);
+        (s.scale, s.edges, s.references, s.saving)
+    };
+    if saving {
+        return;
+    }
+    let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
+    let picture = viewport.update(cx, |v, _| v.render_still(f32::from(scale), accent, edges, references));
+    let Some(picture) = picture else {
+        return crate::overlay::toast(cx, crate::overlay::Toast::warning(t_("render.picture.notDrawn")));
+    };
+    dock_state(cx).saving = true;
+    cx.refresh_windows();
+    super::view_controls::capture::save_png(picture, Some("render"), cx, |written, cx| {
+        dock_state(cx).saving = false;
+        use crate::i18n::Arg;
+        match written {
+            Some(Ok(path)) => {
+                let saved =
+                    crate::i18n::t_with("render.camera.saved", &[("path", Arg::Text(path.display().to_string()))]);
+                crate::overlay::toast(cx, crate::overlay::Toast::info(saved));
+            }
+            Some(Err(why)) => {
+                let failed = crate::i18n::t_with("render.picture.failed", &[("reason", Arg::Text(why))]);
+                crate::overlay::toast(cx, crate::overlay::Toast::error(failed));
+            }
+            None => {}
+        }
+        cx.refresh_windows();
+    });
 }
 
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
@@ -368,6 +438,9 @@ impl Shell {
             return None;
         }
         if !dock_open(workspace, crate::home::is_shown(cx), sketching) {
+            if self.viewport.read(cx).key_aiming() {
+                self.viewport.update(cx, |v, cx| v.finish_key_aim(cx));
+            }
             return None;
         }
         RESERVED.set(DOCK_W + S_3);
@@ -493,9 +566,14 @@ impl Shell {
                 })
             },
         );
+        let aiming = self.viewport.read(cx).key_aiming();
+        let v = self.viewport.clone();
+        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true).on_click(move |_, _, cx| {
+            v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
+        });
         let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
         let angles = crate::i18n::t_with(
-            "render.keyLight.anglesNoAim",
+            "render.keyLight.angles",
             &[("azimuth", crate::i18n::Arg::Text(azimuth)), ("elevation", crate::i18n::Arg::Text(elevation))],
         );
         vec![
@@ -549,10 +627,7 @@ impl Shell {
             section(
                 t,
                 "render.keyLight.title",
-                vec![
-                    chips([chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false), reset]).into_any_element(),
-                    hint(t, angles).into_any_element(),
-                ],
+                vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()],
             ),
             section(
                 t,
@@ -589,12 +664,43 @@ impl Shell {
                 cx.refresh_windows();
             }
         });
-        let edge_toggle = widgets::toggle(t, "rd-edges", t_("render.camera.edges"), false, false).mx(px(-S_2));
+        let state = cx.try_global::<DockState>();
+        let (scale, edges, references, saving) =
+            state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
+        let edge_toggle =
+            widgets::toggle(t, "rd-edges", t_("render.camera.edges"), edges, true).mx(px(-S_2)).on_click(|_, _, cx| {
+                let s = dock_state(cx);
+                s.edges = !s.edges;
+                cx.refresh_windows();
+            });
         // FundaCAD 1 offers it only while the document has a reference image, off by default as they are for drawing over.
-        let references = (!self.viewport.read(cx).ref_images().is_empty())
-            .then(|| widgets::toggle(t, "rd-references", t_("render.camera.references"), false, false).mx(px(-S_2)));
-        let scales = [1usize, 2, 3, 4].map(|s| chip(t, ("rd-scale", s), format!("{s}×"), s == 2, false));
+        let references = (!self.viewport.read(cx).ref_images().is_empty()).then(|| {
+            widgets::toggle(t, "rd-references", t_("render.camera.references"), references, true).mx(px(-S_2)).on_click(
+                |_, _, cx| {
+                    let s = dock_state(cx);
+                    s.references = !s.references;
+                    cx.refresh_windows();
+                },
+            )
+        });
+        let scales = [1u8, 2, 3, 4].map(|s| {
+            chip(t, ("rd-scale", s as usize), format!("{s}×"), s == scale, true).on_click(move |_, _, cx| {
+                dock_state(cx).scale = s;
+                cx.refresh_windows();
+            })
+        });
+        let pixels = crate::i18n::t_with(
+            "render.camera.pixels",
+            &[(
+                "size",
+                crate::i18n::Arg::Text(shot_size_text(
+                    self.viewport.read(cx).still_size(f32::from(scale)).unwrap_or_default(),
+                )),
+            )],
+        );
+        let v = self.viewport.clone();
         let save = text(t, FS_SMALL)
+            .id("rd-take-picture")
             .mt(px(S_3))
             .h(px(28.))
             .px(px(S_4))
@@ -606,12 +712,43 @@ impl Shell {
             .bg(t.accent)
             .text_color(t.on_accent)
             .font_weight(W_MEDIUM)
-            .opacity(DISABLED)
-            .child(t_("render.picture.save"));
-        let mut picture = vec![chips(scales).into_any_element(), edge_toggle.into_any_element()];
+            .when(saving, |d| d.opacity(DISABLED))
+            .when(!saving, |d| d.cursor_pointer().on_click(move |_, _, cx| save_picture(&v, cx)))
+            .child(t_(if saving { "render.picture.saving" } else { "render.picture.save" }));
+        let mut picture = vec![
+            chips(scales).mb(px(S_1)).into_any_element(),
+            hint(t, pixels).mb(px(S_2)).into_any_element(),
+            edge_toggle.into_any_element(),
+        ];
         picture.extend(references.map(IntoElement::into_any_element));
         picture.push(div().flex().child(save).into_any_element());
-        picture.push(hint(t, t_("prefs.notYet")).mt(px(S_2)).into_any_element());
+        picture.push(hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element());
+        let trace = self.viewport.read(cx).display().trace;
+        let v = self.viewport.clone();
+        let set_blur: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+            let b = slider_value(0., 1., FOCUS_BLUR_STEP, f);
+            if v.read(cx).display().trace.focus_blur != b {
+                edit(&v, cx, |d| d.trace.focus_blur = b);
+            }
+        });
+        let blurred = trace.focus_blur > 0.;
+        let stops = APERTURE_STOPS.map(|f| {
+            let v = self.viewport.clone();
+            chip(t, ("rd-aperture", (f * 10.) as usize), format!("f/{f}"), f == trace.aperture, blurred)
+                .when(blurred, |c| c.on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.aperture = f)))
+        });
+        let depth_of_field = vec![
+            row(
+                t,
+                t_("render.camera.blur"),
+                slider(t, "rd-blur", trace.focus_blur, Some(set_blur)),
+                Some(blur_text(trace.focus_blur)),
+            ),
+            row(t, t_("render.camera.aperture"), chips(stops).mb_0(), None),
+            hint(t, t_("render.camera.apertureReason")).when(blurred, |d| d.hidden()).into_any_element(),
+            hint(t, t_("render.camera.focusHint")).into_any_element(),
+            hint(t, t_("render.camera.blurTraced")).into_any_element(),
+        ];
         vec![
             section(
                 t,
@@ -626,20 +763,7 @@ impl Shell {
                     hint(t, t_("render.camera.lensHint")).into_any_element(),
                 ],
             ),
-            section(
-                t,
-                "render.camera.depthOfField",
-                vec![
-                    row(t, t_("render.camera.blur"), slider(t, "rd-blur", 0., None), Some(t_("render.camera.blurOff"))),
-                    row(
-                        t,
-                        t_("render.camera.aperture"),
-                        chips([chip(t, "rd-aperture", "f/4".into(), false, false)]).mb_0(),
-                        None,
-                    ),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
-                ],
-            ),
+            section(t, "render.camera.depthOfField", depth_of_field),
             section(t, "render.camera.picture", picture),
         ]
     }

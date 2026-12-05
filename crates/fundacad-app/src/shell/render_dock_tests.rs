@@ -1,7 +1,7 @@
 use super::{
-    backdrop_key, brightness_hint, brightness_text, command_target, dock_open, fov_text, key_angles_text,
-    scene_lights_only, shadows_key, slider_frac, slider_value, Background, Tab, Workspace, BRIGHTNESS_STEP,
-    DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX, FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
+    backdrop_key, blur_text, brightness_hint, brightness_text, command_target, dock_open, fov_text, key_angles_text,
+    scene_lights_only, shadows_key, shot_size_text, slider_frac, slider_value, Background, Tab, Workspace,
+    BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX, FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
 
 #[test]
@@ -119,4 +119,15 @@ fn the_brightness_help_names_the_model_workspace_floor() {
     let help = brightness_hint();
     assert!(help.contains("0.40x"), "{help}");
     assert!(!help.contains("{floor}"), "{help}");
+}
+
+#[test]
+fn the_picture_size_reads_width_by_height() {
+    assert_eq!(shot_size_text((1601, 1200)), "1601 × 1200");
+}
+
+#[test]
+fn blur_reads_off_at_zero_and_two_decimals_above() {
+    assert_eq!(blur_text(0.), crate::i18n::t("render.camera.blurOff"));
+    assert_eq!(blur_text(0.5), "0.50");
 }

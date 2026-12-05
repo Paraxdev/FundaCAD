@@ -16,7 +16,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::previews::{self, key::appearance_key, Scope, Shown};
-use super::{chip, edit, head, hint, row, slider, slider_frac, slider_value, Shell, DISABLED};
+use super::{chip, edit, head, hint, row, slider, slider_frac, slider_value, Shell};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
@@ -31,10 +31,45 @@ use crate::viewport::material_drop::{self, MaterialCarried};
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 
 #[derive(Default)]
 struct Picked(Option<String>);
+
+struct Search(Entity<InputState>, #[allow(dead_code)] Subscription, String);
+
+impl Global for Search {}
+
+/// Makes the search box once, it needs a window, and keeps its placeholder in the language shown.
+pub(in crate::shell) fn ensure_search(window: &mut Window, cx: &mut App) {
+    let language = crate::i18n::language();
+    if let Some(s) = cx.try_global::<Search>() {
+        if s.2 != language {
+            let input = s.0.clone();
+            input.update(cx, |i, cx| i.set_placeholder(t_("render.mat.search"), window, cx));
+            cx.global_mut::<Search>().2 = language;
+        }
+        return;
+    }
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(t_("render.mat.search")));
+    let sub = cx.subscribe(&input, |_, e: &InputEvent, cx| {
+        if matches!(e, InputEvent::Change) {
+            cx.refresh_windows();
+        }
+    });
+    cx.set_global(Search(input, sub, language));
+}
+
+fn query(cx: &App) -> String {
+    cx.try_global::<Search>().map(|s| s.0.read(cx).value().to_string()).unwrap_or_default()
+}
+
+/// RenderMaterials.vue matches: the query, trimmed and in any case, anywhere in the name, the finish or the colour.
+pub fn matches(query: &str, name: &str, words: &str, color: u32) -> bool {
+    let q = query.trim().to_lowercase();
+    q.is_empty() || format!("{name} {words} #{color:06x}").to_lowercase().contains(&q)
+}
 
 impl Global for Picked {}
 
@@ -332,23 +367,30 @@ impl Shell {
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
         previews::want(picked_first.chain(others).map(|l| (l.1.clone(), l.2.clone())).collect(), cx);
 
+        let q = query(cx);
+        let shows = |m: &Value| {
+            material::finish_of(m).is_some_and(|f| matches(&q, material::name_of(m), &finish_words(&f), f.base_color))
+        };
         let search = div()
             .flex()
             .items_center()
             .gap(px(S_1))
             .px(px(S_2))
-            .py(px(S_1))
             .border_1()
             .border_color(t.line)
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()
             .bg(t.panel_2)
-            .opacity(DISABLED)
             .child(icon("search", S_4, t.text_mute))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(t_("render.mat.search")));
+            .children(cx.try_global::<Search>().map(|s| {
+                div().flex_1().min_w_0().child(
+                    Input::new(&s.0).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
+                )
+            }));
 
         let key_of = |id: &str| looks.iter().find(|l| l.0 == id).map(|l| l.1.as_str()).unwrap_or_default();
-        let tiles = library.iter().filter_map(|m| {
+        let shown_count = library.iter().filter(|m| shows(m)).count();
+        let tiles = library.iter().filter(|m| shows(m)).filter_map(|m| {
             let id = material::id_of(m)?.to_string();
             let f = material::finish_of(m)?;
             let shown = previews::shown(scope, &id, key_of(&id), cx);
@@ -397,6 +439,7 @@ impl Shell {
         let lib_head = head(t, format!("{} {}", t_("render.mat.library"), library.len()));
         let used: Vec<AnyElement> = library
             .iter()
+            .filter(|m| shows(m))
             .filter_map(|m| {
                 let id = material::id_of(m)?.to_string();
                 let &(n_bodies, n_faces) = usage.get(&id)?;
@@ -452,6 +495,10 @@ impl Shell {
             out.push(div().flex().flex_col().gap(px(S_0)).child(used_head).children(used).into_any_element());
         }
         out.push(div().flex().flex_col().child(lib_head).child(grid).into_any_element());
+        if shown_count == 0 {
+            let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
+            out.push(hint(t, t_(empty)).into_any_element());
+        }
         out.push(hint(t, t_("render.mat.howto")).into_any_element());
 
         if let Some((m, f)) = picked.as_ref().and_then(|id| {

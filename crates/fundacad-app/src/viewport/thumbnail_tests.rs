@@ -55,3 +55,17 @@ fn unpad_drops_the_padding_and_swaps_bgra() {
     assert_eq!(unpad(&data, row as u32, 2, 2, false), [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
     assert_eq!(unpad(&data, row as u32, 2, 2, true)[..4], [3, 2, 1, 255]);
 }
+
+#[test]
+fn a_still_shrinks_to_fit_the_texture_the_readback_and_the_pixel_budget() {
+    let big = (u32::MAX, u64::MAX);
+    assert_eq!(still_size(1000., 500., 2., big), Some((2000, 1000)));
+    let (w, h) = still_size(2000., 1000., 4., (4096, u64::MAX)).unwrap();
+    assert!(w <= 4096 && h <= 4096 && w >= 4000, "{w} {h}");
+    let buffer = 256 << 20;
+    let (w, h) = still_size(3000., 1700., 4., (16384, buffer)).unwrap();
+    assert!(u64::from(padded_row(w)) * u64::from(h) <= buffer && u64::from(w) * u64::from(h) <= STILL_PIXELS);
+    let (w, _) = still_size(9000., 100., 1., (8192, u64::MAX)).unwrap();
+    assert!(w <= 8192, "an oversize view is brought below its own size rather than let through");
+    assert_eq!(still_size(0., 100., 1., big), None);
+}
