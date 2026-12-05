@@ -28,6 +28,10 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if same_file(&args.doc, &args.out) {
+        eprintln!("fundacad-engine: export: --out {} is the input document, choose another file", args.out);
+        return ExitCode::from(2);
+    }
     match export(&args) {
         Ok(warnings) => {
             for w in warnings {
@@ -48,7 +52,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
     let mut bodies = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut value = |flag: &str| it.next().cloned().ok_or_else(|| format!("{flag} needs a value"));
+        let mut value = |flag: &str| {
+            it.next().filter(|v| !v.starts_with('-')).cloned().ok_or_else(|| format!("{flag} needs a value"))
+        };
         match a.as_str() {
             "--out" | "-o" => out = Some(value("--out")?),
             "--format" => format = Some(value("--format")?.to_lowercase()),
@@ -84,10 +90,40 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(Args { doc, out, format, bodies, tolerance, blob_dir })
 }
 
+fn same_file(doc: &str, out: &str) -> bool {
+    match (std::fs::canonicalize(doc), std::fs::canonicalize(out)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// A blob store of its own for this run, removed when dropped.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(parent: &Path, tag: &str) -> Result<TempDir, String> {
+        let dir = parent.join(format!(".fundacad-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        Ok(TempDir(dir))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn export(args: &Args) -> Result<Vec<String>, String> {
     // Imported geometry resolves through the blob store, so the document's embedded blobs go where the rebuild reads.
+    let mut _own_blobs = None;
     if let Some(dir) = &args.blob_dir {
         std::env::set_var("FUNDACAD_BLOB_DIR", dir);
+    } else if std::env::var_os("FUNDACAD_BLOB_DIR").is_none_or(|d| d.is_empty()) {
+        let dir = TempDir::new(&std::env::temp_dir(), "export-blobs")?;
+        std::env::set_var("FUNDACAD_BLOB_DIR", &dir.0);
+        _own_blobs = Some(dir);
     }
     let blob_dir = fundacad_geom::import::blobstore::default_root();
     std::fs::create_dir_all(&blob_dir).map_err(|e| format!("cannot create {}: {e}", blob_dir.display()))?;
@@ -134,12 +170,26 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
         req.insert("bodies".into(), Value::Array(ids));
     }
     if let Some(t) = args.tolerance {
+        if args.format == "step" {
+            warnings.push("--tolerance is ignored for STEP, which keeps exact geometry".into());
+        } else if !(1e-4..=10.0).contains(&t) {
+            warnings.push(format!("--tolerance {t} is outside 0.0001 to 10, it is clamped to that range"));
+        }
         req.insert("mesh".into(), json!({ "surfaceDeviation": t }));
     }
-    let reply = export::export_built(&req, &raw, &args.format, &args.out, &built.bodies, &built.errors);
+    // Written beside --out under the same file name, since STEP names its root product after the file, then
+    // renamed over it, so a failure partway leaves no truncated file and an earlier one intact.
+    let out = Path::new(&args.out);
+    let file_name = out.file_name().ok_or_else(|| format!("--out {} names no file", args.out))?;
+    let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let stage = TempDir::new(parent, "export")?;
+    let staged = stage.0.join(file_name);
+    let staged_str = staged.to_string_lossy();
+    let reply = export::export_built(&req, &raw, &args.format, &staged_str, &built.bodies, &built.errors);
     if let Some(e) = reply.get("error") {
-        return Err(e["message"].as_str().unwrap_or("the export failed").to_string());
+        return Err(e["message"].as_str().unwrap_or("the export failed").replace(&*staged_str, &args.out));
     }
+    std::fs::rename(&staged, out).map_err(|e| format!("cannot write {}: {e}", args.out))?;
     warnings.extend(
         reply
             .get("warnings")

@@ -23,7 +23,8 @@ const USAGE: &str = "usage:
                                           from the extension unless --format names it;
                                           --bodies takes body names or ids, comma separated,
                                           default every body; --tolerance is the mesh surface
-                                          deviation for STL and 3MF (default 0.02)
+                                          deviation for STL and 3MF (default 0.02); any
+                                          feature that fails to rebuild fails the export
   fundacad-engine rebuild <doc.json> [--json] [--tolerance <t>]
                                           rebuild one document; --json prints the whole reply
   fundacad-engine doc-json <file> [--blob-dir <dir>]

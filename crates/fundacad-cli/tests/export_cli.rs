@@ -121,3 +121,38 @@ fn an_unknown_format_and_a_failed_rebuild_exit_nonzero_with_one_line() {
     assert!(last.starts_with("fundacad-engine: export: rebuild failed at feature f"), "{err}");
     assert!(!out.exists());
 }
+
+#[test]
+fn an_out_that_is_the_input_is_refused_and_the_document_kept() {
+    let dir = scratch("same");
+    let doc = two_bodies(&dir);
+    let before = std::fs::read(&doc).unwrap();
+    let r = engine(
+        &dir,
+        &[doc.to_str().unwrap(), "--out", dir.join(".").join("part.funda").to_str().unwrap(), "--format", "step"],
+    );
+    assert_eq!(r.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("is the input document"));
+    assert_eq!(std::fs::read(&doc).unwrap(), before);
+}
+
+#[test]
+fn a_flag_with_no_value_is_a_usage_error() {
+    let dir = scratch("novalue");
+    let doc = two_bodies(&dir);
+    let r = engine(&dir, &[doc.to_str().unwrap(), "-o", "--format", "step"]);
+    assert_eq!(r.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("--out needs a value"));
+}
+
+#[test]
+fn an_upper_case_stp_extension_is_step_and_leaves_no_stage_behind() {
+    let dir = scratch("stp");
+    let doc = two_bodies(&dir);
+    let out = dir.join("PART.STP");
+    std::fs::write(&out, "an earlier export").unwrap();
+    ok(&engine(&dir, &[doc.to_str().unwrap(), "--out", out.to_str().unwrap()]));
+    assert!(std::fs::read_to_string(&out).unwrap().starts_with("ISO-10303-21;"));
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.iter().all(|n| !n.to_string_lossy().starts_with(".fundacad-")), "{left:?}");
+}
