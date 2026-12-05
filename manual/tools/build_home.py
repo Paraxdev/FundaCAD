@@ -3,7 +3,7 @@
     python manual/tools/build_home.py --out <dir>
 
 News posts are YYYY-MM-DD-slug.md files in the news folder of manual/home, with title, date and summary in front
-matter. The pages share the manual's colours and header (manual/docs/stylesheets/site.css) and link it at beta/.
+matter. A post's pictures go in news/img and are linked as ../img/name. The pages share the manual's colours and header (manual/docs/stylesheets/site.css) and link it at beta/.
 """
 from __future__ import annotations
 
@@ -142,7 +142,7 @@ def layout(*, root: str, title: str, description: str, current: str, body: str, 
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:url" content="{site}{path}">
-<meta property="og:image" content="{site}static/hero.jpg">
+<meta property="og:image" content="{site}static/social.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}static/mark.png">
 <link rel="alternate" type="application/atom+xml" title="FundaCAD news" href="{root}news/feed.xml">
@@ -233,9 +233,9 @@ STEPS = (
     ("Sketch", "Draw a flat shape, then pin it down with constraints and exact sizes.", "sketch/start/",
      "sketch-constraints.png", 860, 730, "A 40 by 20 mm rectangle in a sketch, fully defined"),
     ("Model", "Extrude, fillet, shell and pattern. Change a number later and the part rebuilds.", "model/extrude/",
-     "fillet-edge.png", 860, 640, "A box with one edge being rounded by a 6 mm fillet"),
-    ("Print", "See overhangs and bed fit before you slice, then export STL or 3MF.", "inspect/overhang/",
-     "overhang-red.png", 850, 440, "A T shaped part with its overhangs painted red by the overhang analysis"),
+     "parameters-fc2.jpg", 1600, 1000, "A capsule holder with its parameters, expressions and values in the side panel"),
+    ("Print", "Export STL or 3MF with the bodies and units you want, ready for your slicer.", "files/export/",
+     "export-3mf-fc2.jpg", 1600, 1000, "The export dialog with 3MF picked over a screw top capsule holder"),
 )
 SHOTS = [s[3] for s in STEPS]
 
@@ -264,8 +264,8 @@ def landing(posts: list[Post]) -> str:
 <div class="fc-shot-wrap fc-rise" style="--i:2">
 {dim("240.00 mm")}
 <figure class="fc-shot fc-glass">
-<div class="fc-shot-bar" aria-hidden="true"><span>Planetary gearbox</span><span>FundaCAD 1 beta</span></div>
-<img src="static/hero.jpg" width="1200" height="630" alt="The FundaCAD window with an exploded planetary gearbox">
+<div class="fc-shot-bar" aria-hidden="true"><span>Capsule holder</span><span>FundaCAD 2</span></div>
+<img src="static/hero.jpg" width="1600" height="1000" alt="The FundaCAD 2 window with a red screw top capsule holder and its grey cap">
 </figure>
 {dim("134.00 mm", vertical=True)}
 </div>
@@ -362,9 +362,12 @@ def build(out: Path, site: str) -> list[str]:
     shutil.copyfile(HOME / "home.css", static / "home.css")
     shutil.copyfile(HOME / "home.js", static / "home.js")
     shutil.copyfile(HOME / "mark.png", static / "mark.png")
-    shutil.copyfile(MANUAL / "docs" / "img" / "social-card.jpg", static / "hero.jpg")
+    shutil.copyfile(HOME / "hero-fc2.jpg", static / "hero.jpg")
+    shutil.copyfile(HOME / "social-fc2.jpg", static / "social.jpg")
     for name in SHOTS:
         shutil.copyfile(MANUAL / "docs" / "img" / name, static / name)
+    if (HOME / "news" / "img").is_dir():
+        shutil.copytree(HOME / "news" / "img", out / "news" / "img", dirs_exist_ok=True)
     return list(pages)
 
 
