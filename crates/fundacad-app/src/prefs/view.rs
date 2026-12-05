@@ -399,11 +399,11 @@ impl PrefsWindow {
         .disable_last(true);
         let denoiser = crate::viewport::trace::denoiser_line();
         let modes = RenderMode::ALL.into_iter().map(|m| (m, t(&format!("prefs.renderMode.{}", m.id())))).collect();
-        let mode = select("prefs-render-mode", modes, &render_mode::current(), |m, _, cx| render_mode::set(m, cx));
+        let now = render_mode::current();
+        let mode = select("prefs-render-mode", modes, &now, |m, _, cx| render_mode::set(m, cx));
         let mode_card = PrefsCard::new("pc-render-mode", t("prefs.renderMode.title"))
             .control(mode)
-            .hint(t("prefs.performance.hint"))
-            .child(prefs_card::hint(t_, t("prefs.potato.hint")));
+            .hint(t(&format!("prefs.renderMode.{}.hint", now.id())));
         vec![
             cell(mode_card),
             cell(

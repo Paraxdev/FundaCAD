@@ -9,7 +9,8 @@ use gpui::*;
 use super::Overlay;
 use crate::commands;
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4};
+use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4};
+use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS};
 use crate::ui::{icon, text};
 
 #[derive(Clone)]
@@ -413,7 +414,7 @@ pub fn card(t: &Theme) -> Div {
         .flex()
         .flex_col()
         .min_w(px(168.))
-        .p(px(5.))
+        .p(px(FLOAT_LIST_PAD))
         .rounded(px(FLOAT_TILE_RADIUS))
         .bg(t.panel)
         .border_1()
@@ -423,9 +424,9 @@ pub fn card(t: &Theme) -> Div {
         .occlude()
 }
 
-/// The title bar's menus are FundaCAD 1's `.menu-popup`: wider, on a 4 px inset.
+/// The title bar's menus are FundaCAD 1's `.menu-popup`, wider.
 fn bar_card(card: Div, bar: bool) -> Div {
-    card.when(bar, |c| c.min_w(px(220.)).p(px(S_1)))
+    card.when(bar, |c| c.min_w(px(220.)))
 }
 
 /// `.menu-item`: 12 by 16 px of padding, and a 36 px gap so a label and its keys read as two columns.
@@ -453,7 +454,7 @@ fn row_element(
         .gap(px(S_3))
         .px(px(S_4))
         .py(px(S_2 - 2.))
-        .rounded(px(FLOAT_CHIP_RADIUS))
+        .rounded(px(MENU_ITEM_RADIUS))
         .whitespace_nowrap()
         .when(disabled, |d| d.opacity(0.45))
         .when_some(checked, |d, on| {

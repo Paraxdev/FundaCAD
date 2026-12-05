@@ -9,17 +9,14 @@ use super::look::*;
 use super::tokens::*;
 use crate::theme::{ActiveTheme, Rgb, Theme, FLOAT_TILE_RADIUS};
 
-/// `.context-menu { padding: 5px }` under the glass finish.
-pub const MENU_PAD: f32 = 5.;
-
 pub fn menu_look(t: &Theme) -> Look {
     let mut l = Look::new(t);
-    l.bg = glass_solid(t);
+    l.bg = crate::motion::layer(glass_solid(t), t.panel);
     l.edge = t.float_line();
     l.edge_w = BORDER;
     l.radius = FLOAT_TILE_RADIUS;
     l.squircle = true;
-    l.pad = Pad::yx(MENU_PAD, MENU_PAD);
+    l.pad = Pad::yx(FLOAT_LIST_PAD, FLOAT_LIST_PAD);
     l.min_w = Some(MENU_MIN_W);
     l.shadow = glass_inset();
     l.shadow.extend(t.float_shadow.iter().cloned());
@@ -29,7 +26,7 @@ pub fn menu_look(t: &Theme) -> Look {
 pub fn item_look(t: &Theme, danger: bool, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(S_3, S_4);
-    l.radius = FLOAT_CHIP_RADIUS;
+    l.radius = MENU_ITEM_RADIUS;
     l.squircle = true;
     l.text = FS_12_5;
     let hot = s.hot().max(s.on);

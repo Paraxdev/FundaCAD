@@ -13,7 +13,7 @@ use crate::theme::{ActiveTheme, Rgb, Theme};
 pub fn row_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(OPT_ROW_PAD_Y, S_3);
-    l.radius = FLOAT_CHIP_RADIUS;
+    l.radius = OPT_ROW_RADIUS;
     l.squircle = true;
     l.text = FS_12_5;
     l.weight = W_500;
