@@ -526,12 +526,17 @@ impl Editor {
     /// The closed areas, cut where curves cross as the engine subdivides them, and again along `cuts`, the lines
     /// where the model under the sketch ends.
     pub fn regions_on(&self, cuts: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
-        let cons = self.construction_ids();
-        let polygons: Vec<Vec<DVec2>> =
-            self.polygons().into_iter().filter(|(id, _)| !cons.contains(id)).map(|(_, p)| p).collect();
-        let mut out = regions::regions(&self.solved.entities, &cons);
+        let (copies, copied_polygons, copied_cons) = self.derived_bounds();
+        let mut cons = self.construction_ids();
+        cons.extend(copied_cons);
+        let entities: Vec<fundacad_sketch::Entity> = self.solved.entities.iter().cloned().chain(copies).collect();
+        let polygons: Vec<Vec<DVec2>> = (self.polygons().into_iter().chain(copied_polygons))
+            .filter(|(id, _)| !cons.contains(id))
+            .map(|(_, p)| p)
+            .collect();
+        let mut out = regions::regions(&entities, &cons);
         out.extend(polygons.iter().cloned());
-        let mut groups: Vec<arrange::Group> = regions::curves(&self.solved.entities, &cons)
+        let mut groups: Vec<arrange::Group> = regions::curves(&entities, &cons)
             .iter()
             .map(|(l, curved)| if *curved { arrange::Group::curved(l) } else { arrange::Group::of(l) })
             .collect();

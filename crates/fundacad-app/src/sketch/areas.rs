@@ -155,6 +155,18 @@ pub fn shown_cut(
                 p.extend(p.first().copied());
                 lines.push((p, ink(&id, false)));
             }
+            let (copies, copied_polygons, copied_cons) = e.derived_bounds();
+            let copy_ink = |id: &str| if copied_cons.iter().any(|c| c == id) { Ink::Construction } else { Ink::Plain };
+            for x in &copies {
+                if let Some(pts) = super::loose::polyline(x).or_else(|| super::curves::pick_path(x)) {
+                    lines.push((pts, copy_ink(x.id())));
+                }
+                marks.extend(centre(x).map(|c| (c, copy_ink(x.id()))));
+            }
+            for (id, mut p) in copied_polygons {
+                p.extend(p.first().copied());
+                lines.push((p, copy_ink(&id)));
+            }
             let cut = cuts.get(&e.feature).map_or(&[][..], Vec::as_slice);
             let areas = of_outlines(&e.feature, e.plane, &e.regions_on(cut));
             Shown { sketch: e.feature.clone(), plane: e.plane, lines, marks, areas }
