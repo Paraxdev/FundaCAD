@@ -2747,7 +2747,6 @@
   "sketch.mode.patternPickFirst": "Kurven oder Profil für das Muster anklicken · Esc",
   "sketch.mode.patternsRemoved": "{n, plural, =1 {Ein Muster wurde entfernt: sein Quellelement existiert nicht mehr} other {# Muster wurden entfernt: ihre Quellelemente existieren nicht mehr}}",
   "sketch.mode.pointFixed": "Dieser Punkt ist fixiert, löschen Sie seine Abhängigkeit „Fixieren“, um ihn zu verschieben",
-  "sketch.mode.referenceNotYet": "Längen und Durchmesser können noch keine Referenzbemaßungen sein, diese wurde steuernd angelegt",
   "sketch.mode.referenceProjected": "Beide Seiten sind projizierte Geometrie und können sich nicht bewegen, daher ist dies eine Referenzbemaßung",
   "sketch.mode.solverAxisWait": "Abhängigkeiten funktionieren gerade nicht, daher warten horizontale und vertikale Abstände zwischen zwei Formen, bis sie wieder funktionieren",
   "sketch.mode.solverDirect": "Abhängigkeiten funktionieren gerade nicht, daher ändert dieser Wert die Form einmalig und wird nicht als aktive Bemaßung behalten",

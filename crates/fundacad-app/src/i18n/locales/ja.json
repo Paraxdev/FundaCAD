@@ -2747,7 +2747,6 @@
   "sketch.mode.patternPickFirst": "パターン化する曲線かプロファイルをクリック · Esc",
   "sketch.mode.patternsRemoved": "元の要素がなくなったため、パターンを {n, number} 件削除しました",
   "sketch.mode.pointFixed": "その点は固定されています。動かすには「固定」拘束を削除してください",
-  "sketch.mode.referenceNotYet": "長さと直径はまだ参照寸法にできないため、この寸法は駆動寸法にしました",
   "sketch.mode.referenceProjected": "両側とも投影ジオメトリで動かせないため、これは参照寸法です",
   "sketch.mode.solverAxisWait": "現在、拘束が機能していないため、2 つの形状間の水平・垂直距離は拘束が戻るまで保留されます",
   "sketch.mode.solverDirect": "現在、拘束が機能していないため、この値は形状を一度だけ変更し、有効な寸法としては残りません",

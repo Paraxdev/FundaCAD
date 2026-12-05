@@ -76,6 +76,26 @@ fn a_reference_distance_between_parallel_lines_holds_nothing_parallel() {
 }
 
 #[test]
+fn a_reference_length_and_diameter_are_driven_and_hold_no_shape() {
+    for id in ["l1", "c1"] {
+        let mut e = editor();
+        e.reference = true;
+        e.selected = vec![id.into()];
+        e.arm(Tool::Dimension);
+        let dim = e.constraints.last_mut().unwrap();
+        assert_eq!(dim["driven"], true, "{id}");
+        dim["value"] = json!(50.0);
+        e.resolve(false);
+        let size = match e.solved.entities.iter().find(|x| x.id() == id).unwrap() {
+            fundacad_sketch::Entity::Line { x1, y1, x2, y2, .. } => (x2 - x1).hypot(y2 - y1),
+            fundacad_sketch::Entity::Circle { radius, .. } => radius * 2.0,
+            _ => unreachable!(),
+        };
+        assert!((size - 50.0).abs() > 1.0, "{id} was resized to its reference value");
+    }
+}
+
+#[test]
 fn parallel_lines_already_both_horizontal_take_no_parallel() {
     let mut e = editor();
     e.constraints.push(json!({"type": "horizontal", "line": "l1"}));

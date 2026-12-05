@@ -2747,7 +2747,6 @@
   "sketch.mode.patternPickFirst": "Cliquez sur les courbes ou le profil à répéter en réseau · Esc",
   "sketch.mode.patternsRemoved": "{n, plural, =1 {Un réseau a été supprimé : son entité source n'existe plus} other {# réseaux ont été supprimés : leurs entités sources n'existent plus}}",
   "sketch.mode.pointFixed": "Ce point est fixé, supprimez sa contrainte « Fixer » pour le déplacer",
-  "sketch.mode.referenceNotYet": "Les longueurs et les diamètres ne peuvent pas encore être des cotes de référence, celle-ci est donc pilotante",
   "sketch.mode.referenceProjected": "Les deux côtés sont de la géométrie projetée et ne peuvent pas bouger, c'est donc une cote de référence",
   "sketch.mode.solverAxisWait": "Les contraintes ne fonctionnent pas pour le moment, les distances horizontales et verticales entre deux formes attendent donc qu'elles fonctionnent à nouveau",
   "sketch.mode.solverDirect": "Les contraintes ne fonctionnent pas pour le moment, cette valeur modifie donc la forme une seule fois et n'est pas gardée comme cote active",
