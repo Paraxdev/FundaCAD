@@ -54,7 +54,8 @@ impl Host {
     ) -> Result<Host, String> {
         let token = session_file::mint_token()?;
         let mut cmd = Command::new(&engine.exe);
-        cmd.arg("--ws")
+        cmd.args(&engine.args)
+            .arg("--ws")
             .env("FUNDACAD_ENGINE_PORT", "0")
             .env("FUNDACAD_ENGINE_TOKEN", &token)
             .stdin(Stdio::null())

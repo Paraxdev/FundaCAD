@@ -266,8 +266,7 @@ fn tick(cx: &mut App) {
         let gate = live.generation.clone();
         let mine = *gate.lock().unwrap_or_else(|p| p.into_inner());
         std::thread::spawn(move || {
-            let started = fundacad_client::WorkerCommand::locate()
-                .map_err(|e| e.to_string())
+            let started = live_engine()
                 .map(crate::plugins::worker)
                 .and_then(|engine| host::Host::start(engine, session_file::path(), shared, &gate, mine));
             // A host nobody waits for any more is dropped here, which removes the file it wrote.
@@ -379,4 +378,19 @@ fn take(
         Ok(_) => state.applied(&id),
         Err(why) => state.refused(&id, &why),
     }
+}
+
+/// The portable exe is its own engine, a split build runs the sibling `fundacad-engine`.
+fn live_engine() -> Result<fundacad_client::WorkerCommand, String> {
+    #[cfg(feature = "portable")]
+    if std::env::var_os("FUNDACAD_ENGINE_EXE").is_none() {
+        if let Ok(exe) = std::env::current_exe() {
+            let mut command = fundacad_client::WorkerCommand::new(exe);
+            command.args = vec!["--engine".into()];
+            return Ok(command);
+        }
+    }
+    let mut command = fundacad_client::WorkerCommand::locate().map_err(|e| e.to_string())?;
+    command.args.clear();
+    Ok(command)
 }
