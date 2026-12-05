@@ -1,6 +1,6 @@
 use glam::{Vec2, Vec3};
 
-use super::{intent, Intent, Sharpness, Surface, Tri, DRAG_PX};
+use super::{intent, surface, Intent, Sharpness, Surface, Tri, DRAG_PX};
 
 /// A quad split in two, `n` the face's outward normal at each corner.
 fn quad(face: u32, p: [Vec3; 4], n: [Vec3; 4]) -> Vec<(u32, Tri)> {
@@ -164,7 +164,7 @@ fn a_round_boss_edge_drags() {
 
 #[test]
 fn a_press_becomes_a_fillet_only_past_the_threshold_and_across_the_edge() {
-    let along = Some(Vec2::Y);
+    let along = Some(Vec2::Y * 40.0);
     assert_eq!(intent(Vec2::new(3.0, 0.0), along), Intent::Wait, "a click's jitter");
     assert_eq!(intent(Vec2::new(DRAG_PX - 0.5, 0.0), along), Intent::Wait);
     assert_eq!(intent(Vec2::new(DRAG_PX + 0.5, 0.0), along), Intent::Blend);
@@ -173,4 +173,33 @@ fn a_press_becomes_a_fillet_only_past_the_threshold_and_across_the_edge() {
     assert_eq!(intent(Vec2::new(3.0, 9.0), along), Intent::Pass);
     assert_eq!(intent(Vec2::new(1.0, 1.5), along), Intent::Wait, "too short to read a direction");
     assert_eq!(intent(Vec2::new(12.0, 0.0), None), Intent::Pass, "an edge seen end on");
+}
+
+#[test]
+fn an_edge_seen_end_on_never_blends() {
+    let across = Vec2::new(0.0, 30.0);
+    assert_eq!(intent(across, Some(Vec2::new(2.0, 0.0))), Intent::Pass);
+    assert_eq!(intent(across, Some(Vec2::new(40.0, 0.0))), Intent::Blend);
+}
+
+#[test]
+fn a_cone_sliver_is_not_a_cylinder() {
+    let ring = |r: f32, z: f32, a: f32| Vec3::new(r * a.cos(), r * a.sin(), z);
+    let cone = |a: f32| Vec3::new(a.cos(), a.sin(), 0.2).normalize();
+    let (a0, a1) = (0.0f32, 0.3f32);
+    let corners = [
+        (ring(10.0, 0.0, a0), cone(a0)),
+        (ring(10.0, 0.0, a1), cone(a1)),
+        (ring(9.8, 1.0, a1), cone(a1)),
+        (ring(9.8, 1.0, a0), cone(a0)),
+    ];
+    assert_eq!(surface(&corners), Surface::Other);
+    let straight = |a: f32| Vec3::new(a.cos(), a.sin(), 0.0);
+    let cylinder = [
+        (ring(10.0, 0.0, a0), straight(a0)),
+        (ring(10.0, 0.0, a1), straight(a1)),
+        (ring(10.0, 1.0, a1), straight(a1)),
+        (ring(10.0, 1.0, a0), straight(a0)),
+    ];
+    assert_eq!(surface(&cylinder), Surface::Cylinder);
 }

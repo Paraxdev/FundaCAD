@@ -118,20 +118,14 @@ impl SceneBody {
         self.extent
     }
 
-    /// Which of the body's edges drag into a fillet, read on first ask.
-    pub(super) fn sharpness(&self) -> &super::edge_sharp::Sharpness {
-        self.sharp.get_or_init(|| {
-            let corner = |i: u32| {
-                let v = &self.vertices[i as usize];
-                (v.position(), v.normal())
-            };
-            let tris: Vec<(u32, super::edge_sharp::Tri)> = self
-                .indices
-                .chunks_exact(3)
-                .map(|t| (self.vertices[t[0] as usize].face, [corner(t[0]), corner(t[1]), corner(t[2])]))
-                .collect();
-            super::edge_sharp::Sharpness::build(&tris, &self.lines, &self.source.edges.smooth)
-        })
+    /// Which of the body's edges drag into a fillet, once `Scene::warm_trees` has read them beside the picking tree.
+    pub(super) fn sharpness(&self) -> Option<&super::edge_sharp::Sharpness> {
+        self.sharp.get()
+    }
+
+    #[cfg(test)]
+    pub(super) fn warm_sharpness(&self) {
+        self.sharp.get_or_init(|| super::edge_sharp::of_body(&self.source, &self.lines));
     }
 
     pub fn owner(&self, face: u32) -> Option<&str> {
@@ -219,7 +213,7 @@ impl Scene {
         self.append(join);
     }
 
-    /// Builds the picking tree of every body without one on background threads. A body dropped before its turn is
+    /// Builds the picking tree and the edge sharpness of every body without them on background threads. A body dropped before its turn is
     /// skipped.
     pub fn warm_trees(&self) {
         let jobs: Vec<_> = self
@@ -227,7 +221,13 @@ impl Scene {
             .iter()
             .chain(&self.spare)
             .filter(|b| b.tree.get().is_none() && !b.tree_queued.swap(true, Ordering::Relaxed))
-            .map(|b| TreeJob { body: b.source.clone(), tree: b.tree.clone(), queued: b.tree_queued.clone() })
+            .map(|b| TreeJob {
+                body: b.source.clone(),
+                tree: b.tree.clone(),
+                queued: b.tree_queued.clone(),
+                sharp: b.sharp.clone(),
+                lines: b.lines.clone(),
+            })
             .collect();
         if !jobs.is_empty() {
             TREES.add(jobs);
@@ -388,6 +388,8 @@ struct TreeJob {
     body: Arc<Body>,
     tree: Arc<OnceLock<super::bvh::Bvh>>,
     queued: Arc<AtomicBool>,
+    sharp: Arc<OnceLock<super::edge_sharp::Sharpness>>,
+    lines: super::edges::Lines,
 }
 
 /// One pool for every scene, so a streamed import that warms per chunk never runs more builders than cores.
@@ -433,6 +435,9 @@ impl TreePool {
             };
             if Arc::strong_count(&job.tree) > 1 {
                 job.tree.get_or_init(|| super::bvh::Bvh::build_body(&job.body));
+            }
+            if Arc::strong_count(&job.sharp) > 1 {
+                job.sharp.get_or_init(|| super::edge_sharp::of_body(&job.body, &job.lines));
             }
         }
     }

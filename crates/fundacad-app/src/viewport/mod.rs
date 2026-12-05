@@ -1297,6 +1297,7 @@ impl Viewport {
 
     fn release(&mut self, cx: &mut Context<Self>) {
         self.area_end(cx);
+        self.picking.edge_press = None;
         if let Some((at, mods)) = self.picking.pressed.take() {
             if self.blend_open() {
                 self.blend_away(cx);
@@ -1304,6 +1305,7 @@ impl Viewport {
                 self.blend_press(at, mods.shift, cx);
             } else {
                 self.click(at, mods, cx);
+                self.edge_drag_hover(cx);
             }
         }
         self.blend_release(cx);
@@ -1345,7 +1347,7 @@ impl Viewport {
             return;
         }
         if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
-            if !self.edge_drag_move(at, event.position, mods.shift, cx) && Self::dragged(at, event.position) {
+            if !self.edge_drag_move(at, event.position, mods, cx) && Self::dragged(at, event.position) {
                 self.picking.pressed = None;
                 self.press(at, mods.shift, cx);
                 if self.area_allowed() {

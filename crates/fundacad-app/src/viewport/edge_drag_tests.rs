@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
 use fundacad_client::Body;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
+use gpui::{point, px, size, AppContext as _, Bounds, Pixels, Point, TestAppContext};
 
+use super::may_start;
+use crate::selection::Mods;
 use crate::viewport::Viewport;
 
 /// A 10 mm cube as the engine sends it: four vertices per face with its normal, and its twelve edges.
@@ -44,6 +47,7 @@ fn cube() -> Body {
 fn every_edge_of_a_cube_drags_into_a_fillet() {
     let mut v = Viewport::new();
     v.show(&[Arc::new(cube())]);
+    v.scene.bodies[0].warm_sharpness();
     for ei in 0..12 {
         assert!(v.edge_drags(0, ei), "edge {ei}");
     }
@@ -55,6 +59,7 @@ fn a_cube_edge_the_engine_marks_smooth_does_not() {
     body.edges.smooth = vec![3];
     let mut v = Viewport::new();
     v.show(&[Arc::new(body)]);
+    v.scene.bodies[0].warm_sharpness();
     assert!(!v.edge_drags(0, 3));
     assert!(v.edge_drags(0, 4));
 }
@@ -63,6 +68,71 @@ fn a_cube_edge_the_engine_marks_smooth_does_not() {
 fn without_a_document_no_edge_starts_a_drag() {
     let mut v = Viewport::new();
     v.show(&[Arc::new(cube())]);
+    v.scene.bodies[0].warm_sharpness();
     let centre = v.bounds.origin;
     assert!(v.drag_edge_at(centre).is_none());
+}
+
+#[test]
+fn until_its_sharpness_is_built_no_edge_drags() {
+    let mut v = Viewport::new();
+    v.show(&[Arc::new(cube())]);
+    assert!(!v.edge_drags(0, 0));
+}
+
+fn pixel(v: &Viewport, s: Vec2) -> Point<Pixels> {
+    v.bounds.origin + point(px(s.x), px(s.y))
+}
+
+#[test]
+fn a_press_just_off_the_silhouette_starts_no_edge_drag_but_one_just_inside_does() {
+    let mut v = Viewport::new();
+    v.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
+    v.show(&[Arc::new(cube())]);
+    v.scene.bodies[0].warm_sharpness();
+    let lines = v.picking.lines()[0].clone();
+    let project = v.screen();
+    let centre = project(Vec3::ZERO).unwrap();
+    let spots: Vec<(Vec2, Vec2)> = lines
+        .iter()
+        .map(|l| {
+            let mid = project((l[0] + l[1]) * 0.5).unwrap();
+            let inward = (centre - mid).normalize();
+            (mid - inward * 4.0, mid + inward * 1.5)
+        })
+        .collect();
+    drop(project);
+    let mut silhouettes = 0;
+    for (outside, inside) in spots {
+        let (face, edge) = v.picks_at(pixel(&v, outside), super::EdgeReach::View);
+        if face.is_some() || edge.is_none() {
+            continue;
+        }
+        silhouettes += 1;
+        assert!(v.edge_under(pixel(&v, outside)).is_none(), "off the model at {outside}");
+        assert!(v.edge_under(pixel(&v, inside)).is_some(), "on the face at {inside}");
+    }
+    assert!(silhouettes > 0, "the edge reach takes some silhouette from off the model");
+}
+
+#[test]
+fn a_press_on_a_knob_or_with_shift_or_ctrl_never_starts_an_edge_drag() {
+    assert!(may_start(false, Mods::default()));
+    assert!(!may_start(true, Mods::default()));
+    assert!(!may_start(false, Mods { shift: true, ..Mods::default() }));
+    assert!(!may_start(false, Mods { ctrl: true, ..Mods::default() }));
+}
+
+#[test]
+fn letting_go_forgets_the_press() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.picking.edge_press = Some((point(px(5.0), px(5.0)), None));
+            v.release(cx);
+            assert!(v.picking.edge_press.is_none());
+        })
+    });
 }

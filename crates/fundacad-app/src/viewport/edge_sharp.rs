@@ -5,7 +5,7 @@
 #[path = "edge_sharp_tests.rs"]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::{IVec3, Vec2, Vec3};
 
@@ -20,6 +20,8 @@ const ALONG_DEG: f32 = 45.0;
 const MAX_TRIANGLES: usize = 400_000;
 const TANGENT_DEG: f32 = 8.0;
 const SQUARE_DEG: f32 = 10.0;
+/// An edge whose screen direction near the press spans less than this is seen end on.
+pub const END_ON_PX: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
@@ -55,6 +57,23 @@ struct Corner {
     inside: Vec3,
 }
 
+/// What the engine sent, as `build` reads it: positions with their normals, or the flat triangle's when none came.
+pub fn of_body(body: &fundacad_client::Body, lines: &[Vec<Vec3>]) -> Sharpness {
+    let at = |v: u32| Vec3::from_slice(body.positions.get(v as usize * 3..v as usize * 3 + 3).unwrap_or(&[0.0; 3]));
+    let given = |v: u32| body.normals.as_ref()?.get(v as usize * 3..v as usize * 3 + 3).map(Vec3::from_slice);
+    let tris: Vec<(u32, Tri)> = body
+        .indices
+        .chunks_exact(3)
+        .enumerate()
+        .map(|(t, tri)| {
+            let flat = (at(tri[1]) - at(tri[0])).cross(at(tri[2]) - at(tri[0])).normalize_or_zero();
+            let c = |v: u32| (at(v), given(v).unwrap_or(flat));
+            (body.face_ids.get(t).copied().unwrap_or(t as u32), [c(tri[0]), c(tri[1]), c(tri[2])])
+        })
+        .collect();
+    Sharpness::build(&tris, lines, &body.edges.smooth)
+}
+
 /// One face of a triangle mesh: the triangles' corners as (position, normal), three per triangle.
 pub type Tri = [(Vec3, Vec3); 3];
 
@@ -73,7 +92,7 @@ impl Sharpness {
         let cell = ((hi - lo).length() * 1e-5).max(1e-9);
         let key = |p: Vec3| (p / cell).round().as_ivec3();
         let mut grid: HashMap<IVec3, Vec<Corner>> = HashMap::new();
-        let mut normals: Vec<Vec<Vec3>> = vec![Vec::new(); faces];
+        let mut normals: Vec<Vec<(Vec3, Vec3)>> = vec![Vec::new(); faces];
         for (face, t) in tris {
             let inside = (t[0].0 + t[1].0 + t[2].0) / 3.0;
             for &(at, normal) in t {
@@ -81,7 +100,7 @@ impl Sharpness {
                 if !cells.iter().any(|c| c.face == *face && c.at == at) {
                     cells.push(Corner { face: *face, at, normal, inside });
                 }
-                normals[*face as usize].push(normal);
+                normals[*face as usize].push((at, normal));
             }
         }
         let near = |p: Vec3| -> Vec<Corner> {
@@ -103,6 +122,7 @@ impl Sharpness {
         };
         let meets: Vec<Option<Meet>> = lines.iter().map(|line| meet(line, &near)).collect();
         let surfaces = normals.iter().map(|n| surface(n)).collect();
+        let smooth: HashSet<u32> = smooth.iter().copied().collect();
         let mut oblique = vec![0; faces];
         let mut tangent = vec![false; faces];
         for (i, m) in meets.iter().enumerate() {
@@ -160,14 +180,26 @@ fn meet(line: &[Vec3], near: &impl Fn(Vec3) -> Vec<Corner>) -> Option<Meet> {
     Some(Meet { faces: (a.face.min(b.face), a.face.max(b.face)), angle })
 }
 
-fn surface(normals: &[Vec3]) -> Surface {
-    let Some(&first) = normals.first() else { return Surface::Other };
-    let Some(&far) = normals.iter().min_by(|a, b| a.dot(first).total_cmp(&b.dot(first))) else { return Surface::Other };
-    if far.dot(first) > 0.9995 {
+/// A plane when every normal agrees, a cylinder when every normal is square to one axis and every point lies one
+/// radius along its normal from that axis, so a cone's sliver is not taken for one.
+fn surface(corners: &[(Vec3, Vec3)]) -> Surface {
+    let Some(&(p0, n0)) = corners.first() else { return Surface::Other };
+    let Some(&(p1, n1)) = corners.iter().min_by(|a, b| a.1.dot(n0).total_cmp(&b.1.dot(n0))) else {
+        return Surface::Other;
+    };
+    if n1.dot(n0) > 0.9995 {
         return Surface::Plane;
     }
-    let Some(axis) = first.cross(far).try_normalize() else { return Surface::Other };
-    if normals.iter().all(|n| n.dot(axis).abs() < 0.02) {
+    let Some(axis) = n0.cross(n1).try_normalize() else { return Surface::Other };
+    if corners.iter().any(|(_, n)| n.dot(axis).abs() > 0.005) {
+        return Surface::Other;
+    }
+    let flat = |v: Vec3| v.reject_from_normalized(axis);
+    let dn = flat(n0 - n1);
+    let radius = flat(p0 - p1).dot(dn) / dn.length_squared();
+    let centre = flat(p0 - n0 * radius);
+    let tol = radius.abs() * 2e-4 + 1e-5;
+    if corners.iter().all(|(p, n)| flat(*p - *n * radius).distance(centre) <= tol) {
         Surface::Cylinder
     } else {
         Surface::Other
@@ -186,7 +218,9 @@ pub enum Intent {
 /// What a press on a dragging edge becomes after `travel` px on screen, `along` the edge's screen direction there.
 pub fn intent(travel: Vec2, along: Option<Vec2>) -> Intent {
     let len = travel.length();
-    let Some(along) = along.and_then(Vec2::try_normalize) else { return Intent::Pass };
+    let Some(along) = along.filter(|a| a.length() >= END_ON_PX).and_then(Vec2::try_normalize) else {
+        return Intent::Pass;
+    };
     if len <= f32::EPSILON {
         return Intent::Wait;
     }

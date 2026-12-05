@@ -10,9 +10,10 @@ use gpui::*;
 
 use super::blend::Target;
 use super::edge_sharp::{self, Intent};
+use super::select::EdgeReach;
 use super::Viewport;
 use crate::edgedrag::Treatment;
-use crate::selection::{Filter, Pick};
+use crate::selection::{Filter, Mods, Pick};
 
 /// The edge a press landed on, by scene body and edge index, and its pick.
 #[derive(Clone)]
@@ -33,7 +34,7 @@ impl Viewport {
             kind.and_then(Treatment::of).is_some()
         };
         let smooth = body.source.edges.smooth.contains(&(ei as u32));
-        body.sharpness().drags(ei, smooth, blend_owned)
+        body.sharpness().is_some_and(|s| s.drags(ei, smooth, blend_owned))
     }
 
     fn edge_drag_open(&self) -> bool {
@@ -45,7 +46,15 @@ impl Viewport {
         if !self.edge_drag_open() {
             return None;
         }
-        let (bi, ei, pick) = self.picks_at(position, self.edge_reach()).1?;
+        self.edge_under(position)
+    }
+
+    /// The press must land on the model, where only the narrow band over a face takes an edge, so a box select
+    /// started just off a silhouette stays one.
+    pub(super) fn edge_under(&self, position: Point<Pixels>) -> Option<Grab> {
+        let (face, edge) = self.picks_at(position, EdgeReach::View);
+        face?;
+        let (bi, ei, pick) = edge?;
         if self.picking.selection.has(&pick) || !self.edge_drags(bi, ei) {
             return None;
         }
@@ -57,7 +66,7 @@ impl Viewport {
         let next = self
             .picking
             .hover_edge
-            .filter(|_| self.edge_drag_open())
+            .filter(|_| self.edge_drag_open() && self.hover.is_some())
             .filter(|&(bi, ei)| self.edge_drags(bi, ei))
             .filter(|&(bi, ei)| self.edge_pick(bi, ei).is_none_or(|p| !self.picking.selection.has(&p)));
         if next != self.picking.drag_edge {
@@ -75,8 +84,8 @@ impl Viewport {
     fn edge_spot(&self, bi: usize, ei: usize, at: Vec2) -> Option<(Vec3, Vec3, Vec2)> {
         let line = self.picking.lines().get(bi)?.get(ei)?;
         let project = self.screen();
-        let mut best: Option<(f32, Vec3, Vec3, Vec2)> = None;
-        for w in line.windows(2) {
+        let mut best: Option<(f32, usize, Vec3, Vec3)> = None;
+        for (i, w) in line.windows(2).enumerate() {
             let (Some(a), Some(b)) = (project(w[0]), project(w[1])) else { continue };
             let ab = b - a;
             let t =
@@ -84,10 +93,14 @@ impl Viewport {
             let d = at.distance(a + ab * t);
             if best.is_none_or(|(bd, ..)| d < bd) {
                 let Some(tangent) = (w[1] - w[0]).try_normalize() else { continue };
-                best = Some((d, w[0].lerp(w[1], t), tangent, ab));
+                best = Some((d, i, w[0].lerp(w[1], t), tangent));
             }
         }
-        best.map(|(_, p, t, s)| (p, t, s))
+        let (_, i, p, t) = best?;
+        // A curved edge's own segments can be shorter on screen than the end on test, so its direction spans a few.
+        let (a, b) = (i.saturating_sub(2), (i + 3).min(line.len() - 1));
+        let screen = project(line[b]).zip(project(line[a])).map_or(Vec2::ZERO, |(b, a)| b - a);
+        Some((p, t, screen))
     }
 
     /// A held press on a bare square edge, once it has moved to `to`: waits, starts the fillet, or hands the press back
@@ -96,13 +109,14 @@ impl Viewport {
         &mut self,
         at: Point<Pixels>,
         to: Point<Pixels>,
-        single: bool,
+        mods: Mods,
         cx: &mut Context<Self>,
     ) -> bool {
         let grab = match &self.picking.edge_press {
             Some((p, g)) if *p == at => g.clone(),
             _ => {
-                let g = self.drag_edge_at(at);
+                let on_knob = self.blend_on_knob(at) || self.area_on_knob(at);
+                let g = may_start(on_knob, mods).then(|| self.drag_edge_at(at)).flatten();
                 self.picking.edge_press = Some((at, g.clone()));
                 g
             }
@@ -121,11 +135,17 @@ impl Viewport {
                 self.picking.pressed = None;
                 self.picking.edge_press = None;
                 let t = Target { edges: grab.pick.selector().into_iter().collect(), anchor, tangent: Some(tangent) };
-                if self.blend_start(t, at, single, cx) {
+                if self.blend_start(t, at, false, cx) {
                     self.blend_to(to, false, cx);
                 }
                 true
             }
         }
     }
+}
+
+/// Whether a press may become an edge drag at all: never on a handle's knob, which keeps its own drag, nor with Shift
+/// or Ctrl, which add to or toggle a box select.
+pub(super) fn may_start(on_knob: bool, mods: Mods) -> bool {
+    !on_knob && !mods.shift && !mods.ctrl
 }
