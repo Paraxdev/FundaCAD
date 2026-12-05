@@ -5,6 +5,9 @@
 mod confirm;
 mod menu;
 mod menubar;
+#[cfg(test)]
+#[path = "modal_layer_tests.rs"]
+mod modal_layer_tests;
 mod notice;
 #[cfg(test)]
 #[path = "notice_tests.rs"]

@@ -19,7 +19,8 @@ pub fn band_px(value: f64, mm_per_px: f64) -> f32 {
 }
 
 /// The band's outline around the screen polyline `pts`, `width` across with square ends, None for a line shorter
-/// than the band is wide: a short tangent arc at a chain's end would fold a wide band into a fan.
+/// than the band is wide or bent tighter than half of it: there the band would fold over itself into a fan or an
+/// hourglass, as an oversize round on a hole rim does.
 pub fn ribbon(pts: &[Vec2], width: f32) -> Option<Vec<Vec2>> {
     let length: f32 = pts.windows(2).map(|w| w[0].distance(w[1])).sum();
     if pts.len() < 2 || length < width {
@@ -27,9 +28,24 @@ pub fn ribbon(pts: &[Vec2], width: f32) -> Option<Vec<Vec2>> {
     }
     let dir = |i: usize| (pts[(i + 1).min(pts.len() - 1)] - pts[i.saturating_sub(1)]).normalize_or_zero();
     let side: Vec<Vec2> = (0..pts.len()).map(|i| dir(i).perp() * (width / 2.0)).collect();
+    let folds = (0..pts.len() - 1).any(|i| {
+        let along = pts[i + 1] - pts[i];
+        let left = (pts[i + 1] + side[i + 1]) - (pts[i] + side[i]);
+        let right = (pts[i + 1] - side[i + 1]) - (pts[i] - side[i]);
+        along.dot(left) <= 0.0 || along.dot(right) <= 0.0
+    });
+    if folds {
+        return None;
+    }
     let left = pts.iter().zip(&side).map(|(p, s)| *p + *s);
     let right = pts.iter().zip(&side).rev().map(|(p, s)| *p - *s);
     Some(left.chain(right).collect())
+}
+
+/// The band's colour: `hot` while the engine has yet to show the size, none once it refused it, since the handle and
+/// the readout already say so in the error colour and a band of a size that cannot build is no preview of anything.
+pub fn band_colour<C>(refused: bool, behind: bool, hot: C) -> Option<C> {
+    (!refused && behind).then_some(hot)
 }
 
 impl Viewport {
@@ -84,7 +100,7 @@ impl Viewport {
 
 #[cfg(test)]
 mod tests {
-    use super::{band_px, ribbon};
+    use super::{band_colour, band_px, ribbon};
     use glam::Vec2;
 
     #[test]
@@ -101,5 +117,25 @@ mod tests {
         assert_eq!(r[2], Vec2::new(20.0, 2.0));
         assert_eq!(r[3], Vec2::new(20.0, -2.0));
         assert!(ribbon(&[Vec2::ZERO, Vec2::new(1.0, 1.0), Vec2::new(2.0, 0.0)], 8.0).is_none());
+    }
+
+    fn circle(r: f32, n: usize) -> Vec<Vec2> {
+        (0..=n).map(|i| Vec2::from_angle(i as f32 / n as f32 * std::f32::consts::TAU) * r).collect()
+    }
+
+    #[test]
+    fn a_band_wider_than_its_rim_bends_draws_nothing() {
+        let rim = circle(40.0, 64);
+        assert!(ribbon(&rim, 20.0).is_some());
+        assert!(ribbon(&rim, 90.0).is_none(), "an oversize round folds the band into an hourglass");
+        assert!(ribbon(&rim, 2080.0).is_none());
+    }
+
+    #[test]
+    fn a_refused_size_draws_no_band() {
+        assert_eq!(band_colour(false, true, 1), Some(1));
+        assert_eq!(band_colour(false, false, 1), None);
+        assert_eq!(band_colour(true, true, 1), None);
+        assert_eq!(band_colour(true, false, 1), None);
     }
 }

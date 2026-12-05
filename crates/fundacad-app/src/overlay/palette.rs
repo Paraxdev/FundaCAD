@@ -8,6 +8,7 @@ use super::{score, Overlay};
 use crate::commands;
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, S_5};
 use crate::ui::text;
+use crate::ui::tokens::Z_MODAL;
 
 actions!(palette, [Up, Down, Pick, Close]);
 
@@ -156,21 +157,19 @@ impl Overlay {
                     Input::new(&p.input).appearance(false).bordered(false).focus_bordered(false).text_size(px(15.)),
                 ))
                 .child(list);
-        Some(
-            div()
-                .id("palette-scrim")
-                .absolute()
-                .inset_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
-                .child(crate::motion::pop_in(
-                    "palette-in",
-                    card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-                ))
-                .into_any_element(),
-        )
+        let scrim = div()
+            .id("palette-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
+            .child(crate::motion::pop_in(
+                "palette-in",
+                card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+            ));
+        Some(deferred(scrim).with_priority(Z_MODAL).into_any_element())
     }
 }
