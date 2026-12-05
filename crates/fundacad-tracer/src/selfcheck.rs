@@ -178,8 +178,8 @@ impl Tracer {
 
     pub fn self_check_against(&self, reference: &Reference) -> Result<SelfCheck, String> {
         let start = Instant::now();
-        let mut t = Tracer::new(TracerOptions { software: self.path() == Path::Software, ..Default::default() })
-            .map_err(|e| e.to_string())?;
+        let opts = TracerOptions { software: self.path() == Path::Software, cpu: self.on_cpu(), ..Default::default() };
+        let mut t = Tracer::new(opts).map_err(|e| e.to_string())?;
         build_golden(&mut t);
         t.set_cap(SPP);
         t.render_samples(SPP / 2);

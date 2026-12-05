@@ -19,7 +19,7 @@ use crate::denoise::{self, Denoiser, Quality};
 use crate::scene::{BodyDesc, Commit, Mesh, Scene};
 
 use accel::{make_tlas, GpuAccel};
-pub use adapter::{adapter_label, choose, Candidate, Refusal};
+pub use adapter::{adapter_label, choose, choose_cpu, Candidate, Refusal};
 use envmap::EnvMap;
 pub use picture::{encode_png, picture_refusal, Picture};
 pub(crate) use pipelines::pipeline_at;
@@ -38,6 +38,8 @@ pub struct TracerOptions {
     pub backends: wgpu::Backends,
     /// Never take ray queries even when the adapter has them.
     pub software: bool,
+    /// Only the system's software adapter (WARP, llvmpipe), on the software path.
+    pub cpu: bool,
 }
 
 impl Default for TracerOptions {
@@ -47,6 +49,7 @@ impl Default for TracerOptions {
         TracerOptions {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12 | wgpu::Backends::METAL,
             software: false,
+            cpu: false,
         }
     }
 }
@@ -105,6 +108,8 @@ pub const MAX_LIGHTS: usize = 4;
 /// Windows resets a GPU that runs one dispatch past about 2 s, so a band that
 /// has not finished by this is stuck behind another process or a lost device.
 pub const WAIT_LIMIT: Duration = Duration::from_secs(10);
+/// A software adapter compiles each kernel at its first dispatch, which can take a minute.
+pub const CPU_WAIT_LIMIT: Duration = Duration::from_secs(120);
 
 /// Up to MAX_LIGHTS lights, held inline so a Look stays Copy. A longer list
 /// keeps its strongest; a dark light or one with no direction is left out,
@@ -265,6 +270,7 @@ pub struct Tracer {
     queue: wgpu::Queue,
     path: Path,
     adapter: String,
+    cpu: bool,
     scene: Scene<GpuAccel>,
     pipes: Pipelines,
     uniform: wgpu::Buffer,
@@ -384,13 +390,71 @@ fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
     }
 }
 
+/// The software adapter among `backends`, else the one wgpu falls back to. Note: WARP runs the kernels FXC
+/// compiles wrong (every sample comes out white), so on Windows it gets DXC, and without dxcompiler.dll there is
+/// no software tracer.
+fn software_adapter(backends: wgpu::Backends) -> Result<wgpu::Adapter, Refusal> {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    if cfg!(windows) {
+        let dxc = dxc_path().ok_or_else(|| {
+            Refusal::Device(
+                "the software adapter needs the DirectX shader compiler, dxcompiler.dll, which is missing".into(),
+            )
+        })?;
+        desc.backends &= wgpu::Backends::DX12;
+        desc.backend_options.dx12.shader_compiler =
+            wgpu::Dx12Compiler::DynamicDxc { dxc_path: dxc.to_string_lossy().into_owned() };
+    }
+    let backends = desc.backends;
+    let instance = wgpu::Instance::new(desc);
+    let mut adapters = futures_executor::block_on(instance.enumerate_adapters(backends));
+    let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
+    if let Ok(i) = choose_cpu(&found) {
+        return Ok(adapters.swap_remove(i));
+    }
+    let adapter = futures_executor::block_on(
+        instance.request_adapter(&wgpu::RequestAdapterOptions { force_fallback_adapter: true, ..Default::default() }),
+    )
+    .map_err(|_| Refusal::NoAdapter)?;
+    let c = Candidate::of(&adapter);
+    choose_cpu(std::slice::from_ref(&c)).map(|_| adapter)
+}
+
+/// dxcompiler.dll beside the app, on PATH, or in the newest Windows SDK.
+fn dxc_path() -> Option<std::path::PathBuf> {
+    const DLL: &str = "dxcompiler.dll";
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(DLL)));
+    let on_path: Vec<_> =
+        std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join(DLL)).collect()).unwrap_or_default();
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    let kits = std::env::var_os("ProgramFiles(x86)")
+        .map(|p| std::path::PathBuf::from(p).join("Windows Kits").join("10").join("bin"));
+    let mut sdks: Vec<_> = kits
+        .and_then(|k| std::fs::read_dir(k).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("10.")))
+        .collect();
+    sdks.sort();
+    let sdk = sdks.into_iter().rev().map(|d| d.join(arch).join(DLL));
+    beside.into_iter().chain(on_path).chain(sdk).find(|p| p.is_file())
+}
+
 impl Tracer {
     pub fn new(opts: TracerOptions) -> Result<Tracer, Refusal> {
-        let mut adapters = enumerate(opts.backends);
-        let allow_cpu = std::env::var_os("FUNDACAD_TRACER_ALLOW_CPU").is_some();
-        let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
-        let adapter = adapters.swap_remove(choose(&found, allow_cpu)?);
-        let hw = !opts.software && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let adapter = if opts.cpu {
+            software_adapter(opts.backends)?
+        } else {
+            let mut adapters = enumerate(opts.backends);
+            let allow_cpu = std::env::var_os("FUNDACAD_TRACER_ALLOW_CPU").is_some();
+            let found: Vec<Candidate> = adapters.iter().map(Candidate::of).collect();
+            adapters.swap_remove(choose(&found, allow_cpu)?)
+        };
+        let cpu = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+        let hw = !opts.software && !cpu && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
         let profiled = prof::wanted();
         let timestamps =
             if profiled { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() };
@@ -478,6 +542,7 @@ impl Tracer {
             queue,
             path,
             adapter: adapter_label(&info.name, info.backend, info.device_type),
+            cpu,
             scene: Scene::new(accel),
             pipes,
             uniform,
@@ -521,6 +586,10 @@ impl Tracer {
 
     pub fn path(&self) -> Path {
         self.path
+    }
+    /// Runs on a software adapter.
+    pub fn on_cpu(&self) -> bool {
+        self.cpu
     }
     /// Why the GPU stopped: a lost device, else the first error wgpu raised.
     /// Once set, frames are black and no GPU work follows.

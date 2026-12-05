@@ -192,7 +192,7 @@ impl Worker {
 
     fn render(&mut self, k: String, m: PageMaterial) {
         if self.tracer.is_none() {
-            match create(CREATE_LIMIT) {
+            match create(CREATE_LIMIT, crate::viewport::trace::worker::pref()) {
                 Ok(t) => self.tracer = Some(t),
                 Err(e) => {
                     log::info!("previews: no tracer, {e}");
