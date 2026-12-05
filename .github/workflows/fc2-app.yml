@@ -25,6 +25,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch supersedes an older run, which only reaches the experimental release if it is not
+# cancelled first.
+concurrency:
+  group: fc2-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
+
 jobs:
   fc2-app:
     strategy:
