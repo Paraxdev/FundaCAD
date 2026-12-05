@@ -26,6 +26,8 @@ mod drag;
 mod drag_chip;
 pub(crate) mod dwell;
 mod edge_band;
+mod edge_drag;
+mod edge_sharp;
 mod edges;
 mod face_follow;
 mod face_sets;
@@ -889,6 +891,7 @@ impl Viewport {
         self.mirror_hover(at, keep, cx);
         self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
         self.hover_edge_at(at, cx);
+        self.edge_drag_hover(cx);
         self.hover_area_at(at, cx);
         self.blend_hover_at(at, cx);
     }
@@ -1294,6 +1297,7 @@ impl Viewport {
 
     fn release(&mut self, cx: &mut Context<Self>) {
         self.area_end(cx);
+        self.picking.edge_press = None;
         if let Some((at, mods)) = self.picking.pressed.take() {
             if self.blend_open() {
                 self.blend_away(cx);
@@ -1301,6 +1305,7 @@ impl Viewport {
                 self.blend_press(at, mods.shift, cx);
             } else {
                 self.click(at, mods, cx);
+                self.edge_drag_hover(cx);
             }
         }
         self.blend_release(cx);
@@ -1342,7 +1347,7 @@ impl Viewport {
             return;
         }
         if let Some((at, mods)) = self.picking.pressed.filter(|_| event.pressed_button == Some(MouseButton::Left)) {
-            if Self::dragged(at, event.position) {
+            if !self.edge_drag_move(at, event.position, mods, cx) && Self::dragged(at, event.position) {
                 self.picking.pressed = None;
                 self.press(at, mods.shift, cx);
                 if self.area_allowed() {
@@ -1595,6 +1600,7 @@ impl Render for Viewport {
             .when_some(self.stress_arrow_cursor(), |d, c| d.cursor(c))
             .when_some(self.revolve_cursor(), |d, c| d.cursor(c))
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
+            .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(

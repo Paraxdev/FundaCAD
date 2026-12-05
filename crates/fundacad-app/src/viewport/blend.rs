@@ -406,8 +406,8 @@ impl Viewport {
         self.blend_target().and_then(|t| self.target_reach(&t, at)).is_some_and(|r| r <= 0.0)
     }
 
-    /// What a press starts a blend on: only the knob of the selected edges' handle, as FC1, so a press or a slip on a
-    /// bare edge or a face selects or box selects and never takes a blend's size.
+    /// What a press starts a blend on: only the knob of the selected edges' handle, as FC1. A bare square edge starts
+    /// one only once dragged across it, see `edge_drag`, so a press or a slip still selects.
     pub(super) fn press_target(&self, position: Point<Pixels>) -> Option<Target> {
         let at = self.local(position);
         self.blend_target().filter(|t| self.target_reach(t, at).is_some_and(|r| r <= 0.0))
@@ -430,6 +430,17 @@ impl Viewport {
             return false;
         }
         let Some(t) = self.press_target(position) else { return false };
+        self.blend_start(t, position, single, cx)
+    }
+
+    /// Starts the blend on `t` held at `position`, after the checks `blend_press` makes. True when the press is spent.
+    pub(super) fn blend_start(
+        &mut self,
+        t: Target,
+        position: Point<Pixels>,
+        single: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let t = Target { edges: self.with_chains(&t.edges, single), ..t };
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
         match ed::edge_gate(t.edges.len()) {

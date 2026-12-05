@@ -33,6 +33,10 @@ pub struct Picking {
     pub filter: Filter,
     /// The edge under the cursor, by scene body and edge index.
     pub hover_edge: Option<(usize, usize)>,
+    /// The hovered edge when a drag across it would start a fillet, which shows the drag cursor.
+    pub drag_edge: Option<(usize, usize)>,
+    /// Where the held press went down and the bare edge it landed on, if one that drags into a fillet.
+    pub(super) edge_press: Option<(Point<Pixels>, Option<super::edge_drag::Grab>)>,
     /// Where the left button went down, while it has not moved far enough to drag.
     pub pressed: Option<(Point<Pixels>, Mods)>,
     /// A box select being dragged.
@@ -86,6 +90,8 @@ impl Picking {
         self.reach = scene.bodies.iter().map(|b| b.lines_reach).collect();
         self.groups = scene.bodies.iter().map(|b| b.line_groups.clone()).collect();
         self.hover_edge = None;
+        self.drag_edge = None;
+        self.edge_press = None;
         self.screen = RefCell::default();
         self.last_ray.set(None);
         self.choice = None;
