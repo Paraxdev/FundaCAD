@@ -16,6 +16,8 @@ pub struct OffsetPick {
     pub id: String,
     pub side: f64,
     pub mag: f64,
+    /// The projected shapes added for this offset from plane edges, gone again if it is cancelled.
+    pub added: Vec<String>,
 }
 
 /// A Mirror run: what to mirror, the mirror line (its shape id, None for an origin axis, and two points on it) and
@@ -67,7 +69,10 @@ fn curve_json(c: &Curve) -> Option<Value> {
         Curve::Arc { x1, y1, x2, y2, mx, my } => {
             json!({"type": "arc", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "mx": mx, "my": my})
         }
-        Curve::Poly(_) => return None,
+        // FundaCAD 1's breakLink: a projected B-spline or tessellated edge offsets as the spline through its points.
+        Curve::Poly(pts) => {
+            json!({"type": "spline", "points": pts.iter().map(|p| json!({"x": p.x, "y": p.y})).collect::<Vec<_>>()})
+        }
     })
 }
 
@@ -342,12 +347,18 @@ impl Editor {
                 if self.offset.is_some() {
                     return self.commit_offset();
                 }
-                let id = hit?;
+                let Some(id) = hit else {
+                    let chain = self.plane_edge_pick(at, tol);
+                    if !chain.is_empty() {
+                        self.edge_ask = Some(chain);
+                    }
+                    return None;
+                };
                 match self.shape(&id).as_ref().and_then(|s| s.get("type")).and_then(Value::as_str) {
                     Some("point") => self.notice = Some(t("sketch.offset.noPoint")),
                     Some("text") => self.notice = Some(t("sketch.offset.noText")),
                     Some(_) => {
-                        self.offset = Some(OffsetPick { id, side: 1.0, mag: 0.0 });
+                        self.offset = Some(OffsetPick { id, side: 1.0, mag: 0.0, added: Vec::new() });
                         self.entry = Some(String::new());
                         self.offset_follow(at);
                     }
@@ -614,6 +625,10 @@ impl Editor {
             self.cancel_modify();
             return None;
         };
+        // The projected sources stay with their copies, the offset pairs name them.
+        if let Some(o) = self.offset.as_mut() {
+            o.added.clear();
+        }
         self.cancel_modify();
         let mut pairs: Vec<Value> = Vec::new();
         for (src, copy, flip) in copies {
@@ -829,7 +844,11 @@ impl Editor {
     pub fn cancel_modify(&mut self) {
         self.entry = None;
         self.point_box = None;
-        self.offset = None;
+        if let Some(o) = self.offset.take().filter(|o| !o.added.is_empty()) {
+            self.entities
+                .retain(|e| !e.get("id").and_then(Value::as_str).is_some_and(|id| o.added.iter().any(|a| a == id)));
+            self.resolve(false);
+        }
         self.fillet = None;
         if let Some(m) = &mut self.mirror {
             *m = Mirror::default();

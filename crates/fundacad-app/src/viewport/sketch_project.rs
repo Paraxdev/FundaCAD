@@ -2,11 +2,12 @@
 //! asks the engine to project it onto the sketch plane, and each rebuild's projection refresh patches the curves.
 
 use gpui::*;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 use super::Viewport;
 use crate::i18n::{self, tr};
 use crate::selection::Pick;
+use crate::sketch::plane_edges;
 use crate::sketch::project::{self, Target};
 use crate::sketch::Tool;
 
@@ -28,6 +29,8 @@ pub(super) struct ProjectUi {
     since: u64,
     pub(super) filter: project::Filter,
     shown: std::cell::RefCell<project::Shown>,
+    /// The open sketch and the scene's edge lists its plane edges were read from.
+    edges_from: Option<(String, Vec<usize>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -217,18 +220,80 @@ impl Viewport {
         ))
     }
 
-    /// Asks the engine to project `target` onto the open sketch's plane.
-    pub(super) fn project_request(&mut self, target: Target, cx: &mut Context<Self>) {
-        let (Some(session), Some(e)) = (self.session.as_ref(), self.sketch.as_ref()) else { return };
+    /// The `projectGeometry` fields that project `sources` onto the open sketch's plane.
+    fn project_fields(&self, sources: Vec<Value>) -> Option<Map<String, Value>> {
+        let (session, e) = (self.session.as_ref()?, self.sketch.as_ref()?);
         let doc = project::prefix_doc(&session.doc, &e.feature);
         let plane = crate::sketch::feature(&session.doc, &e.feature)
             .and_then(|f| f.get("plane").cloned())
             .unwrap_or_else(|| e.plane.spec());
-        let source = target.source();
         let mut fields = Map::new();
         fields.insert("document".into(), Value::Object(doc));
         fields.insert("plane".into(), plane);
-        fields.insert("sources".into(), json!([source.clone()]));
+        fields.insert("sources".into(), Value::Array(sources));
+        Some(fields)
+    }
+
+    /// Reads the model edges lying in the open sketch's plane again when the sketch or the scene changed.
+    pub(super) fn sync_plane_edges(&mut self) {
+        let Some(e) = self.sketch.as_ref() else { return };
+        let ptrs: Vec<usize> = self.scene.bodies.iter().map(|b| std::sync::Arc::as_ptr(&b.lines) as usize).collect();
+        if self.sketch_project.edges_from.as_ref().is_some_and(|(f, p)| *f == e.feature && *p == ptrs) {
+            return;
+        }
+        let meshes = self.session.as_ref().map(|s| plane_edges::mesh_imports(&s.doc)).unwrap_or_default();
+        let bodies = self.scene.bodies.iter().map(|b| plane_edges::BodyEdges {
+            id: &b.source.id,
+            lines: &b.lines,
+            mesh: b.source.face_owners.iter().flatten().any(|o| meshes.contains(o)),
+        });
+        let found = plane_edges::plane_edges(bodies, &e.plane, (self.radius * 2.0) as f64);
+        let feature = e.feature.clone();
+        if let Some(e) = self.sketch.as_mut() {
+            e.plane_edges = found;
+            e.edge_hot.clear();
+        }
+        self.sketch_project.edges_from = Some((feature, ptrs));
+    }
+
+    /// FundaCAD 1's offsetModelEdges: the plane edges an Offset click took are projected, then the offset starts on
+    /// the clicked one as on a sketch curve.
+    pub(super) fn offset_edges_request(&mut self, chain: Vec<usize>, cx: &mut Context<Self>) {
+        let Some(e) = self.sketch.as_ref() else { return };
+        let sources: Vec<Value> = chain.iter().filter_map(|&k| e.plane_edges.get(k)).map(|x| x.source()).collect();
+        if sources.is_empty() {
+            return;
+        }
+        let Some(fields) = self.project_fields(sources.clone()) else { return };
+        let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
+        let sketch = e.feature.clone();
+        if let Some(e) = self.sketch.as_mut() {
+            e.edge_wait = true;
+        }
+        cx.spawn(async move |this, cx| {
+            let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
+            let _ = this.update(cx, |v, cx| {
+                let Some(e) = v.sketch.as_mut().filter(|e| e.feature == sketch) else { return };
+                match projected_curves(answer.map_err(|r| r.message), sources.len()) {
+                    Ok(curves) => {
+                        e.offset_from_edges(&sources.into_iter().zip(curves).collect::<Vec<_>>());
+                    }
+                    Err(m) => {
+                        e.edge_wait = false;
+                        v.say(m, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Asks the engine to project `target` onto the open sketch's plane.
+    pub(super) fn project_request(&mut self, target: Target, cx: &mut Context<Self>) {
+        let source = target.source();
+        let (Some(session), Some(e)) = (self.session.as_ref(), self.sketch.as_ref()) else { return };
+        let Some(fields) = self.project_fields(vec![source.clone()]) else { return };
         let client = session.client.clone();
         let sketch = e.feature.clone();
         self.sketch_project.busy = true;
@@ -240,18 +305,7 @@ impl Viewport {
                 if !v.sketch.as_ref().is_some_and(|e| e.feature == sketch && e.tool == Tool::Project) {
                     return;
                 }
-                let r = match answer {
-                    Ok(m) => m
-                        .get("results")
-                        .and_then(|r| r.get(0))
-                        .cloned()
-                        .ok_or_else(|| m.get("error").map_or_else(|| i18n::t("sketch.project.failed"), error_text)),
-                    Err(r) => Err(r.message),
-                };
-                let r = r.and_then(|r| match r.get("ok").and_then(Value::as_bool) {
-                    Some(true) => Ok(r["curves"].as_array().cloned().unwrap_or_default()),
-                    _ => Err(r.get("error").map_or_else(|| i18n::t("sketch.project.failed"), error_text)),
-                });
+                let r = projected_curves(answer.map_err(|r| r.message), 1).map(|mut c| c.remove(0));
                 match r {
                     Ok(curves) => v.sketch_do(cx, |e| e.add_projected(&source, &curves)),
                     Err(m) => v.say(m, cx),
@@ -297,6 +351,24 @@ impl Viewport {
 /// ProjectFilterBar.vue's place: 10 px under the view's top, centred on it by the bar's laid out width `w`.
 pub(super) fn chips_at(view: Bounds<Pixels>, w: f32) -> Point<Pixels> {
     point(view.center().x - px(w / 2.), view.origin.y + px(10.))
+}
+
+/// Each source's curves from a `projectGeometry` answer for `n` sources, or the message of the first that failed.
+pub(super) fn projected_curves(
+    answer: Result<Map<String, Value>, String>,
+    n: usize,
+) -> Result<Vec<Vec<Value>>, String> {
+    let m = answer?;
+    let Some(results) = m.get("results").and_then(Value::as_array).filter(|r| r.len() >= n) else {
+        return Err(m.get("error").map_or_else(|| i18n::t("sketch.project.failed"), error_text));
+    };
+    results[..n]
+        .iter()
+        .map(|r| match r.get("ok").and_then(Value::as_bool) {
+            Some(true) => Ok(r["curves"].as_array().cloned().unwrap_or_default()),
+            _ => Err(r.get("error").map_or_else(|| i18n::t("sketch.project.failed"), error_text)),
+        })
+        .collect()
 }
 
 fn error_text(e: &Value) -> String {

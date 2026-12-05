@@ -28,6 +28,7 @@ pub mod pattern;
 pub mod picks;
 pub mod place;
 pub mod plane;
+pub mod plane_edges;
 pub mod point_entry;
 pub mod poles;
 pub mod project;
@@ -275,6 +276,14 @@ pub struct Editor {
     pub gizmo: Option<modify::Similarity>,
     /// The picked control point, entity id and pole index; it counts only through `selected_pole`.
     pub pole: Option<(String, usize)>,
+    /// The model edges lying in the sketch plane, the host face's outline, set by the view from its scene.
+    pub plane_edges: Vec<plane_edges::PlaneEdge>,
+    /// The plane edges an Offset click would take, lit under the cursor.
+    pub edge_hot: Vec<usize>,
+    /// Plane edges an Offset click took, waiting for the view to project them.
+    pub edge_ask: Option<Vec<usize>>,
+    /// That projection is out, a second click would race it.
+    pub edge_wait: bool,
 }
 
 pub type Feature = Map<String, Value>;
@@ -427,6 +436,10 @@ impl Editor {
             label_drag: None,
             gizmo: None,
             pole: None,
+            plane_edges: Vec::new(),
+            edge_hot: Vec::new(),
+            edge_ask: None,
+            edge_wait: false,
         };
         e.resolve(false);
         Some(e)
@@ -445,6 +458,11 @@ impl Editor {
             self.patterns = ps;
         }
         if es != self.entities || cs != self.constraints || params != self.params {
+            // Plane edges an offset projected for itself live only in the editor, the document has none of them.
+            if self.offset.as_ref().is_some_and(|o| !o.added.is_empty()) {
+                self.offset = None;
+                self.entry = None;
+            }
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
             self.pole = None;
@@ -573,6 +591,7 @@ impl Editor {
         self.points.clear();
         self.selected.clear();
         self.hot = None;
+        self.edge_hot.clear();
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
         // FC1's flushPending: a pattern still being placed or edited is kept, an edited one is out of the list.
@@ -642,6 +661,7 @@ impl Editor {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
                 .then(|| self.nearest(raw, snap::PIXEL_TOL / px_per_mm))
                 .flatten();
+            self.edge_hot = self.plane_edge_pick(raw, snap::PIXEL_TOL / px_per_mm);
             self.offset_follow(raw);
         }
         // A held gizmo handle follows the pointer itself, a snap to the copies it moves would make it jump.
