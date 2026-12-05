@@ -202,6 +202,7 @@ pub const MODEL: &[Group] = &[
             one("import", "tool.importMesh", "import"),
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
+            one("fasteners", "screws.tool.fasteners", "screws/fasteners"),
             Item::Gap,
             Item::Family {
                 id: "light",

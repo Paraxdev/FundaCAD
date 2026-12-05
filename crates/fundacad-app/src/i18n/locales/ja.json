@@ -2406,6 +2406,7 @@
   "safeMode.why.env": "FUNDACAD_SAFE_MODE が設定されているためです。",
   "safeMode.why.failedStarts": "{n, plural, other {直前の # 回の起動が完了しなかったためです。}}",
   "safeMode.why.flag": "--safe-mode を付けて起動されたためです。",
+  "screws.tool.fasteners": "締結部品",
   "selection.count.item": "{n, plural, other {# 個の項目}}",
   "selection.roundFace": "円形の面を選択しました（{size}）。ハンドルをドラッグしてサイズを変更{full, select, yes { · ゼロまでドラッグすると削除} other {}} · Esc で選択解除",
   "selection.said.added": "{name}を追加しました。{n, plural, other {# 個を選択中}}",

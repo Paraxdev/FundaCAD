@@ -2406,6 +2406,7 @@
   "safeMode.why.env": "原因是设置了 FUNDACAD_SAFE_MODE。",
   "safeMode.why.failedStarts": "{n, plural, other {原因是最近 # 次启动未能完成。}}",
   "safeMode.why.flag": "原因是启动时带有 --safe-mode。",
+  "screws.tool.fasteners": "紧固件",
   "selection.count.item": "{n, plural, other {# 个项目}}",
   "selection.roundFace": "已选择圆形面（{size}），拖动手柄可调整大小{full, select, yes { · 拖到零即可删除} other {}} · 按 Esc 取消选择",
   "selection.said.added": "已添加{name}，已选择 {n, plural, other {# 个}}",
