@@ -171,6 +171,42 @@ fn a_texture_displaces_its_face_and_only_its_face() {
     }
 }
 
+/// A cancel stops a face mid displacement, which took seconds on a knurled cylinder and held every edit after it,
+/// and the face is left flat without a pass failure.
+#[test]
+fn a_cancel_stops_a_texture_displacing() {
+    if !built("FundaCAD.Texture") {
+        return;
+    }
+    let mut f = block(20.0, 20.0, 5.0);
+    f.push(json!({"id": "t", "type": "texture", "kind": "knurl", "depth": 0.4, "scale": 2.0,
+                  "faces": {"kind": "face", "by": "normal", "dir": [0, 0, 1]}}));
+    let r = build(f);
+    let body = &r.bodies[0];
+    let params = fundacad_geom::mesh::MeshParams {
+        linear: 0.1,
+        angular: 0.5,
+        relative: true,
+        display: true,
+        force_remesh: true,
+    };
+    let triangles = |cancel: bool| {
+        let token = fundacad_protocol::CancelToken::new();
+        let _installed = fundacad_geom::cancel::install(Some(token.clone()));
+        let claims = fundacad_geom::mesh::PassClaims::resolve(&body.shape, &body.mesh_passes);
+        assert!(!claims.is_empty());
+        if cancel {
+            token.cancel();
+        }
+        let access = opencascade::mesh_access::MeshAccess::new(&body.shape);
+        let t = claims.tessellate(&body.shape, &access, params, fundacad_geom::mesh::VIEWPORT_DENSITY_CAP);
+        assert!(claims.failures().is_empty(), "{:?}", claims.failures());
+        t.indices.len() / 3
+    };
+    let (displaced, stopped) = (triangles(false), triangles(true));
+    assert!(displaced > 10 * stopped, "{displaced} vs {stopped}");
+}
+
 fn rebuilt(features: &[Value]) -> fundacad_protocol::MeshResult {
     let doc = json!({"parameters": {}, "features": features});
     match fundacad_geom::jobs::rebuild_result(&doc, 0.1, &Default::default(), &NoWatch) {

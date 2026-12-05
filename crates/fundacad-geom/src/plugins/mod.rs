@@ -683,6 +683,7 @@ pub fn claim_faces(
     shape: &opencascade::primitives::Shape,
     faces: &[opencascade::primitives::Shape],
     specs: &[Value],
+    cancel: Option<&CancelToken>,
 ) -> (HashMap<usize, PassClaim>, Vec<PassFailure>) {
     let mut out = HashMap::new();
     let mut failed = Vec::new();
@@ -695,7 +696,7 @@ pub fn claim_faces(
         let Loaded::Ready(c) = &reg.entries[i].loaded else {
             continue;
         };
-        match c.resolve_pass(name, shape, spec) {
+        match c.resolve_pass(name, shape, spec, cancel.cloned()) {
             Ok(hits) => {
                 for (hit, tag) in hits {
                     if let Some(k) = faces.iter().position(|f| kernel_api::is_same(f, &hit)) {
@@ -703,6 +704,7 @@ pub fn claim_faces(
                     }
                 }
             }
+            Err(_) if cancel.is_some_and(CancelToken::is_cancelled) => break,
             Err(e) => {
                 eprintln!("[plugin-geometry] resolving {name:?} failed: {e}");
                 failed.push(PassFailure::of(spec, e));
@@ -712,14 +714,15 @@ pub fn claim_faces(
     (out, failed)
 }
 
-/// Or why it could not be, leaving the face as the kernel meshed it. The face must be freshly meshed,
-/// as the pass reads its stored triangulation.
+/// Or why it could not be, leaving the face as the kernel meshed it, None when `cancel` stopped it. The face
+/// must be freshly meshed, as the pass reads its stored triangulation.
 pub fn displace_face(
     face: &opencascade::primitives::Shape,
     claim: &PassClaim,
     density_cap: u32,
     split_creases: bool,
-) -> Result<FaceMesh, PassFailure> {
+    cancel: Option<&CancelToken>,
+) -> Result<FaceMesh, Option<PassFailure>> {
     let name = claim.spec.get("pass").and_then(Value::as_str).unwrap_or("");
     let fail = |e: String| {
         eprintln!("[{name}] a face fell back to flat: {e}");
@@ -732,11 +735,11 @@ pub fn displace_face(
             Loaded::Ready(c) => Some(c.clone()),
             _ => None,
         });
-        loaded.ok_or_else(|| fail(format!("no loaded plugin serves the {name:?} mesh pass")))?
+        loaded.ok_or_else(|| Some(fail(format!("no loaded plugin serves the {name:?} mesh pass"))))?
     };
-    c.displace(name, face, &claim.spec, &claim.tag, density_cap, split_creases)
+    c.displace(name, face, &claim.spec, &claim.tag, density_cap, split_creases, cancel.cloned())
         .map(|m| FaceMesh { positions: m.positions, indices: m.indices, normals: m.normals })
-        .map_err(fail)
+        .map_err(|e| (!cancel.is_some_and(CancelToken::is_cancelled)).then(|| fail(e)))
 }
 
 #[cfg(test)]

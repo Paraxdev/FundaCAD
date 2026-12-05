@@ -33,6 +33,9 @@ fn main() {
         .include(root.join("src"))
         .include(&lib)
         .warnings(false)
+        // cc takes the package's opt level, and a debug build at 0 left every texture edit's Delaunay about a fifth
+        // slower. The arithmetic is the same at any level under the float flags below.
+        .opt_level(3)
         .define("_CRT_SECURE_NO_WARNINGS", None);
     if b.get_compiler().is_like_msvc() {
         // no contraction into fused multiply adds: the arithmetic must be the
