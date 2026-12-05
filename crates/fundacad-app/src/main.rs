@@ -15,6 +15,8 @@ mod inspect;
 mod inspector;
 mod items;
 mod motion;
+#[cfg(feature = "portable")]
+mod multicall;
 mod overlay;
 mod plastic;
 mod plugins;
@@ -41,7 +43,16 @@ use gpui::*;
 /// The Flatpak app id, and the Wayland app id and X11 class the .desktop files match.
 pub const APP_ID: &str = "dev.fundacad.Experimental";
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    #[cfg(feature = "portable")]
+    if let Some(code) = multicall::dispatch() {
+        return code;
+    }
+    app();
+    std::process::ExitCode::SUCCESS
+}
+
+fn app() {
     diag::start();
     safe_mode::start();
     let mut path =

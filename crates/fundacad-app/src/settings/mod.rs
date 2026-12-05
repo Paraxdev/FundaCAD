@@ -23,7 +23,17 @@ const FILE: &str = "settings.json";
 
 /// The folder the settings live in, None when the OS names no config folder.
 pub fn config_dir() -> Option<PathBuf> {
-    dir_from(std::env::var_os(DIR_ENV), std::env::var_os("FUNDA_SHOT").is_some(), os_config_dir())
+    let portable = portable_root().map(|d| d.join("config"));
+    dir_from(std::env::var_os(DIR_ENV), std::env::var_os("FUNDA_SHOT").is_some(), portable, os_config_dir())
+}
+
+/// A file named `portable` beside the executable keeps the settings, logs and previews in `data` beside it.
+pub fn portable_root() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    dir.join("portable").is_file().then(|| dir.join("data"))
 }
 
 /// The folder of the person's own files, languages, palettes, thumbnails and the start page picture, None in safe mode.
@@ -42,11 +52,11 @@ fn os_config_dir() -> Option<PathBuf> {
     None
 }
 
-fn dir_from(env: Option<OsString>, shot_run: bool, os: Option<PathBuf>) -> Option<PathBuf> {
+fn dir_from(env: Option<OsString>, shot_run: bool, portable: Option<PathBuf>, os: Option<PathBuf>) -> Option<PathBuf> {
     match env.filter(|v| !v.is_empty()) {
         Some(dir) => Some(PathBuf::from(dir)),
         None if shot_run => Some(std::env::temp_dir().join(format!("fundacad-shot-{}", std::process::id()))),
-        None => os.map(|d| d.join(APP_DIR)),
+        None => portable.or_else(|| os.map(|d| d.join(APP_DIR))),
     }
 }
 

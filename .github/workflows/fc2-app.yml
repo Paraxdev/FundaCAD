@@ -98,6 +98,7 @@ jobs:
           - os: windows-latest
             pkg: fundacad-2-experimental-windows-x64.zip
             setup: fundacad-2-experimental-windows-x64-setup.exe
+            portable: fundacad-2-experimental-windows-x64-portable.exe
           - os: ubuntu-22.04
             pkg: fundacad-2-experimental-linux-x64.tar.gz
     runs-on: ${{ matrix.os }}
@@ -170,6 +171,16 @@ jobs:
           bash packaging/fc2/windows/build-installer.sh "pkg/$DIR" "pkg/${{ matrix.setup }}" "experimental-${GITHUB_SHA::9}"
           ls -lh "pkg/${{ matrix.setup }}"
 
+      # After Package and Installer: it rebuilds fundacad-app in the same target dir, with the engine and the MCP
+      # server linked in (the `portable` feature), so the one exe is all three.
+      - name: Portable
+        if: matrix.portable
+        shell: bash
+        run: |
+          CARGO_TARGET_DIR=$APP_TARGET cargo build --locked --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
+          cp "$APP_TARGET/release/fundacad-app.exe" "pkg/${{ matrix.portable }}"
+          ls -lh "pkg/${{ matrix.portable }}"
+
       - name: AppImage
         if: runner.os == 'Linux'
         shell: bash
@@ -191,6 +202,13 @@ jobs:
         with:
           name: ${{ matrix.setup }}
           path: pkg/${{ matrix.setup }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.portable
+        with:
+          name: ${{ matrix.portable }}
+          path: pkg/${{ matrix.portable }}
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -394,6 +412,8 @@ jobs:
             printf 'FundaCAD 2 experimental build, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
             printf -- '- **Windows**: unzip `fundacad-2-experimental-windows-x64.zip` and start `fundacad-app.exe`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so SmartScreen may warn on first start.\n'
             printf -- '- **Windows installer**: `fundacad-2-experimental-windows-x64-setup.exe` installs the same app for your user only, with a Start menu entry, an uninstaller and Open With for `.funda`, `.fundab` and `.fplugin`. Unsigned.\n'
+            printf -- '- **Windows portable**: `fundacad-2-experimental-windows-x64-portable.exe` is the app, its engine and the MCP server in one file (`--mcp`). Put an empty file named `portable` beside it to keep settings and logs in a `data` folder there. Unsigned.
+'
             printf -- '- **Linux Flatpak**: `flatpak install --user FundaCAD-2-experimental-x86_64.flatpak`, built from source. It installs beside FundaCAD 1 as `dev.fundacad.Experimental` and takes its runtime from Flathub.\n'
             printf -- '- **Linux AppImage**: `chmod +x FundaCAD-2-experimental-x86_64.AppImage` and run it.\n'
             printf -- '- **Linux tar.gz**: unpack `fundacad-2-experimental-linux-x64.tar.gz` and start `fundacad-app`, with the other two programs left beside it.\n'

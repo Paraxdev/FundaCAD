@@ -116,9 +116,24 @@ fn session_blob_dir() -> PathBuf {
     std::env::temp_dir().join("fundacad-app-blobs").join(format!("{}-{n}", std::process::id()))
 }
 
-fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> Result<Session, String> {
+/// A `portable` build is its own engine, any other finds `fundacad-engine` beside it. FUNDACAD_ENGINE_EXE beats both.
+fn worker_command() -> Result<WorkerCommand, String> {
+    #[cfg(feature = "portable")]
+    if std::env::var_os("FUNDACAD_ENGINE_EXE").is_none() {
+        if let Ok(exe) = std::env::current_exe() {
+            let mut command = WorkerCommand::new(exe);
+            command.args = vec!["--engine".into(), "--stdio".into()];
+            log::info!("engine: {} --engine --stdio", command.exe.display());
+            return Ok(command);
+        }
+    }
     let command = WorkerCommand::locate().map_err(|e| format!("no engine: {e}, set FUNDACAD_ENGINE_EXE"))?;
-    let command = crate::plugins::worker(command);
+    log::info!("engine: {}", command.exe.display());
+    Ok(command)
+}
+
+fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> Result<Session, String> {
+    let command = crate::plugins::worker(worker_command()?);
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
     client.load(doc.clone())?;

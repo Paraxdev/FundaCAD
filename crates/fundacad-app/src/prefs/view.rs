@@ -525,7 +525,7 @@ impl PrefsWindow {
                 });
                 let hosts = Host::ALL.map(|h| (h, t(&format!("prefs.mcp.host.{}", h.key()))));
                 let hosts = seg("prefs-mcp-host", hosts, now, move |h, w, cx| pick(&h, w, cx));
-                let snippet = mcp::setup(now, &server.to_string_lossy());
+                let snippet = mcp::setup(now, &server.to_string_lossy(), mcp::ARGS);
                 let host_hint = match now {
                     Host::Other => t("prefs.mcp.hint.otherServer"),
                     h => t(&format!("prefs.mcp.hint.{}", h.key())),

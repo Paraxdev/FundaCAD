@@ -154,13 +154,19 @@ release without holding the release back.
 
 `fc2-package` in [`.github/workflows/fc2-app.yml`](../.github/workflows/fc2-app.yml) builds the native app
 (`crates/fundacad-app`) with `fundacad-engine` and `fundacad-mcp` beside it, and `fc2-experimental` publishes them to
-the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows there are two:
+the rolling `v2-experimental` pre-release with `SHA256SUMS.txt`. On Windows there are three:
 
 - `fundacad-2-experimental-windows-x64.zip`, the portable app with no plugins but the core ones.
 - `fundacad-2-experimental-windows-x64-setup.exe`, the same app as a per user NSIS install
   (`packaging/fc2/windows/installer.nsi`, built by `build-installer.sh` with the NSIS pinned in `nsis.sha256`). It
   installs to `%LOCALAPPDATA%\FundaCAD 2 Experimental`, adds a Start menu entry and an uninstaller, and registers Open
   With as the table below says. Unsigned.
+- `fundacad-2-experimental-windows-x64-portable.exe`, one file that is the app, its engine and the MCP server. It is
+  `fundacad-app` built with the `portable` feature, which links `fundacad-geom` (so OpenCASCADE) and `fundacad-mcp` in
+  and dispatches on the first argument: `--engine --stdio` is the app's worker, `--engine --ws` the MCP server's
+  private engine, `--mcp` the MCP server, anything else the app. The app starts its engine from its own exe, still as a
+  separate sandboxed process. An empty file named `portable` beside it keeps settings, logs and previews in `data`
+  beside it instead of the user's profile. Dev builds and `cargo test` leave the feature off and never link OpenCASCADE.
 
 Plugins are separate downloads, none ships inside the app. `fc2-fplugins` builds every plugin whose manifest has a
 `format` once, on Linux, as the packages are the same for every system: `scripts/build-plugin-wasm.py` builds its
