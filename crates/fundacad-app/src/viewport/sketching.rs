@@ -190,8 +190,8 @@ impl Viewport {
     pub fn open_step(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match super::session::step_open(id, self.editing_step()) {
             StepOpen::AlreadyOpen => return true,
-            StepOpen::EndThenOpen => self.end_editing(cx),
-            StepOpen::Open => {}
+            StepOpen::EndThenOpen if !self.end_editing(cx) => return false,
+            StepOpen::EndThenOpen | StepOpen::Open => {}
         }
         self.open_sketch_step(id, cx) || self.open_blend_step(id, window, cx) || self.open_hook_step(id, cx)
     }

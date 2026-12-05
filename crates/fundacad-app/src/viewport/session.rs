@@ -91,19 +91,24 @@ impl Viewport {
 
     /// Ends the running edit as Enter would, so History can open another step: the blend's box and a tool commit,
     /// one that has changed nothing writes nothing, a tool still missing a target is cancelled, a sketch finishes.
-    pub fn end_editing(&mut self, cx: &mut Context<Self>) {
+    /// False while the edit stays, as when its value waits on the engine or was refused, which the status says.
+    pub fn end_editing(&mut self, cx: &mut Context<Self>) -> bool {
         self.blend_away(cx);
         self.blend_settle();
-        let missing = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| t.missing(d).is_some());
-        if self.tool.is_some() {
-            self.finish(!missing, cx);
+        if self.blend_editing().is_some() {
+            return false;
         }
         if self.tool.is_some() {
-            self.finish(false, cx);
+            let missing = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| t.missing(d).is_some());
+            self.finish(!missing, cx);
+            if self.tool.is_some() {
+                return false;
+            }
         }
         if self.sketch.is_some() {
             self.finish_sketch(cx);
         }
+        self.editing_step().is_none()
     }
 
     pub fn mark_ambient(&mut self, on: bool) {

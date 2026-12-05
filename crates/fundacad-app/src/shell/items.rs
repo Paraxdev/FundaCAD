@@ -296,7 +296,7 @@ impl Shell {
             }
             Act::Rename(key) => self.start_rename(&key, window, cx),
             Act::Edit(id) => {
-                self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx));
+                self.open_step_after_edit(&id, window, cx);
             }
             Act::Filter(f) => self.items.filter = f,
             Act::Plugin(run) => run(window, cx),
@@ -335,7 +335,7 @@ impl Shell {
         let m = mods(&ev.modifiers());
         if ev.click_count() >= 2 && !m.toggle && !m.range {
             match items::double_click(node) {
-                DoubleClick::Open(id) if self.viewport.update(cx, |v, cx| v.open_step(&id, window, cx)) => {
+                DoubleClick::Open(id) if self.open_step_after_edit(&id, window, cx) != Some(false) => {
                     cx.notify();
                     return;
                 }

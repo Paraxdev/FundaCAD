@@ -130,3 +130,21 @@ fn a_double_click_on_the_step_the_tool_edits_keeps_the_tool_running() {
         })
     });
 }
+
+#[test]
+fn a_tool_that_cannot_finish_stays_and_opens_no_other_step() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::{ToolRun, Viewport};
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|w, cx| {
+        v.update(cx, |v, cx| {
+            v.tool = Some(ToolRun::new(Default::default(), "Fillet".into(), "Fillet".into(), "fillet1".into(), vec![]));
+            assert!(!v.end_editing(cx));
+            assert!(!v.open_step("sketch1", w, cx));
+            assert_eq!(v.editing_step(), Some("fillet1"));
+        })
+    });
+}
