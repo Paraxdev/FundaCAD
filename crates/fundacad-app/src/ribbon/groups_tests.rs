@@ -3,19 +3,66 @@ use gpui::AssetSource as _;
 use super::*;
 use crate::assets::Assets;
 
+fn actions(label: &str) -> Vec<&'static str> {
+    leaves(group(label).unwrap()).iter().map(|t| t.action).collect()
+}
+
 #[test]
-fn the_groups_are_ribbon_defs_model() {
+fn the_rail_has_seven_categories_after_sketch() {
     let labels: Vec<&str> = MODEL.iter().map(|g| g.label).collect();
-    assert_eq!(labels, ["Create", "Modify", "Construct", "Inspect", "Insert"]);
+    assert_eq!(labels, ["Create", "Modify", "Combine", "Transform", "Assemble", "Inspect", "Insert"]);
     assert!(group("Print").is_none());
-    let construct: Vec<&str> = leaves(group("Construct").unwrap()).iter().map(|t| t.action).collect();
-    assert_eq!(construct.first(), Some(&"offset-plane"));
-    assert_eq!(construct.len(), 12);
+    assert_eq!(&actions("Create")[..4], ["extrude", "revolve", "sweep", "loft"]);
+    assert_eq!(
+        actions("Modify"),
+        [
+            "presspull",
+            "fillet",
+            "chamfer",
+            "shell",
+            "draft",
+            "offset-face",
+            "thicken",
+            "hole",
+            "thread",
+            "text-on-face",
+            "texture"
+        ]
+    );
+    assert_eq!(actions("Combine"), ["boolean-union", "boolean-subtract", "boolean-intersect", "split", "separate"]);
+    assert_eq!(&actions("Transform")[..3], ["move", "scale", "mirror"]);
+    assert_eq!(actions("Assemble"), ["joint", "mechanism", "parameters"]);
+}
+
+#[test]
+fn no_flyout_runs_long_and_gaps_only_sit_between_cards() {
+    for g in MODEL {
+        let rows = g.items.iter().filter(|i| !matches!(i, Item::Gap)).count();
+        assert!(rows <= 11, "{} has {rows} rows", g.label);
+        assert!(!matches!(g.items.first(), Some(Item::Gap)) && !matches!(g.items.last(), Some(Item::Gap)));
+        assert!(!g.items.windows(2).any(|w| matches!(w, [Item::Gap, Item::Gap])), "{}", g.label);
+        for i in g.items {
+            if let Item::Family { children, .. } = i {
+                assert!(children.len() >= 2 && children.len() <= 8, "{}", g.label);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_tool_sits_in_one_place_only() {
+    let mut all: Vec<&str> = MODEL.iter().flat_map(leaves).map(|t| t.action).collect();
+    all.push(SKETCH.action);
+    let n = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), n, "a tool listed twice");
 }
 
 #[test]
 fn every_tool_this_lane_built_is_on_the_rail() {
-    let all: Vec<&str> = MODEL.iter().flat_map(leaves).map(|t| t.action).collect();
+    let mut all: Vec<&str> = MODEL.iter().flat_map(leaves).map(|t| t.action).collect();
+    all.push(SKETCH.action);
     let missing: Vec<&str> =
         crate::tools::TOOLS.iter().map(|t| t.id).filter(|id| *id != "primitive" && !all.contains(id)).collect();
     assert!(missing.is_empty(), "not on the rail: {missing:?}");
@@ -38,7 +85,7 @@ fn every_label_is_a_catalog_line_and_a_tool_reads_as_its_table_entry() {
     let mut keys: Vec<&str> = MODEL.iter().map(|g| g.heading).collect();
     for g in MODEL {
         for i in g.items {
-            if let Item::Split { label, .. } | Item::Family { label, .. } = i {
+            if let Item::Family { label, .. } = i {
                 keys.push(label);
             }
         }
@@ -51,7 +98,7 @@ fn every_label_is_a_catalog_line_and_a_tool_reads_as_its_table_entry() {
             assert_eq!(item.label, tool.label, "{}", item.action);
         }
     }
-    let construct = leaves(group("Construct").unwrap());
+    let construct = leaves(group("Create").unwrap());
     let named = |action: &str| english(construct.iter().find(|t| t.action == action).unwrap().label);
     assert_eq!(named("plane-points"), "Plane, 3 Pts");
     assert_eq!(named("plane-two-edges"), "Plane, 2 Edges");

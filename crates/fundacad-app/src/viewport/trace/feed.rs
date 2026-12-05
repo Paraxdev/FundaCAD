@@ -225,6 +225,11 @@ pub fn look_of(
     }
 }
 
+/// `look` with the Experimental bounces and firefly clamp, as FundaCAD 1's traceLook.
+pub fn traced_look(look: Look, limits: &super::limits::Limits) -> Look {
+    Look { bounces: limits.bounces, firefly: limits.firefly, ..look }
+}
+
 pub const DEFAULT_BLOOM: f32 = 0.4;
 
 /// FundaCAD 1's tracePost.ts: the bloom at `amount`, None when it would show nothing. renderPrefs.ts bloomWanted

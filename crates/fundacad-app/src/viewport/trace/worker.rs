@@ -46,6 +46,8 @@ pub enum Cmd {
     Room(Room),
     Denoise(Quality),
     Bloom(Option<Bloom>),
+    /// The samples a still view settles at, kept with the samples so far.
+    Cap(u32),
     Size(u32, u32),
     Run(Run),
     /// Tags the frames traced after the commands before it.
@@ -211,6 +213,7 @@ struct Wanted {
     room: Room,
     denoise: Quality,
     bloom: Option<Bloom>,
+    cap: u32,
     size: (u32, u32),
 }
 
@@ -264,7 +267,7 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
         shared,
         tracer: None,
         spare: None,
-        wanted: Wanted::default(),
+        wanted: Wanted { cap: super::state::CAP, ..Default::default() },
         running: false,
         poked: false,
         mark: 0,
@@ -403,6 +406,12 @@ impl Loop {
                 }
                 // A held frame keeps its key through a bloom change, so it has to go out again.
                 self.published = None;
+            }
+            Cmd::Cap(c) => {
+                self.wanted.cap = c;
+                if let Some(t) = t {
+                    t.set_cap(c);
+                }
             }
             Cmd::Size(w, h) => self.wanted.size = (w.max(1), h.max(1)),
             Cmd::Run(r) => {
@@ -574,7 +583,7 @@ impl Loop {
         let Some(mut t) = self.check(t) else { return false };
         self.note_adapter(&t);
         let w = &self.wanted;
-        t.set_cap(super::state::cap());
+        t.set_cap(w.cap);
         t.set_denoise(w.denoise);
         t.set_bloom(w.bloom);
         t.set_environment(Some(feed::environment_of(w.room)));

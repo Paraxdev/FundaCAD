@@ -1092,6 +1092,7 @@ impl Viewport {
             faces: self.face_finishes(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lamps: lights::lamps(self.doc()),
+            limits: trace::limits::current(),
         };
         let more = self.trace.update(&view);
         if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {
@@ -1685,7 +1686,7 @@ impl Render for Viewport {
             .children(pattern_popup)
             .children(text_popup)
             .children(project_chips)
-            .children(self.chip_layer(cx))
+            .children(self.chip_layer(window, cx))
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
             .children(self.stress_layer())

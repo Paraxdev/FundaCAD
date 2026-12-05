@@ -24,12 +24,15 @@ use crate::ui::field::Kind as FieldKind;
 use crate::ui::prefs_card::{self, NavButton};
 use crate::ui::toggle::SwitchKind;
 use crate::ui::tokens::*;
+use gpui_kit::component::input::{InputEvent, InputState};
+
 use crate::ui::{
     card, icon, text, Choice as Opt, Control as _, Field, IconButton, PrefsCard, Segmented, Select, Switch,
 };
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
+use crate::viewport::trace::limits::{self, Limit};
 use crate::viewport::trace::prefs::{TracePrefs, TracerPref};
 use crate::viewport::trace::rooms::Room;
 
@@ -86,18 +89,6 @@ impl Page {
     }
 }
 
-/// FundaCAD 1's Experimental limits and their defaults, shown inert until the path tracer reads them.
-const LIMITS: [(&str, &str, bool); 7] = [
-    ("envWidth", "2048", false),
-    ("sampleCap", "256", true),
-    ("batterySampleCap", "64", true),
-    ("bounces", "6", true),
-    ("firefly", "10", true),
-    ("traceScale", "Auto", true),
-    ("pictureMegapixels", "8.3", true),
-];
-const TRIANGLES: (&str, &str) = ("triangleBudget", "3");
-
 /// The Hover delay steps, milliseconds, FundaCAD 1's slider from 0.2 to 2 s at its default and a few stops either side.
 const DWELLS: [u64; 6] = [dwell::MIN_DWELL_MS, 400, 600, 800, 1200, dwell::MAX_DWELL_MS];
 
@@ -114,6 +105,8 @@ pub struct PrefsWindow {
     /// Why the last Home picture was refused.
     home_image_error: Option<String>,
     host: Host,
+    /// The Experimental limit fields, made when the page is first drawn.
+    limits: Vec<(Limit, Entity<InputState>, Subscription)>,
 }
 
 #[derive(Default)]
@@ -153,6 +146,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         theme_error: None,
         home_image_error: None,
         host: Host::ClaudeCode,
+        limits: Vec::new(),
     });
     let focus = entity.read(cx).focus.clone();
     cx.set_global(Open(Some(entity)));
@@ -596,7 +590,37 @@ impl PrefsWindow {
         cards
     }
 
-    fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
+    /// Each limit's field, a value stored when it is left or Enter is pressed and shown again as kept.
+    fn limit_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<(Limit, Entity<InputState>)> {
+        if self.limits.is_empty() {
+            self.limits = Limit::ALL
+                .into_iter()
+                .map(|k| {
+                    let input = cx.new(|cx| {
+                        let s = InputState::new(window, cx);
+                        if k == Limit::TraceScale {
+                            s.placeholder(t("prefs.experimental.auto"))
+                        } else {
+                            s
+                        }
+                    });
+                    let sub = cx.subscribe_in(&input, window, move |_, input, e: &InputEvent, window, cx| {
+                        if !matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                            return;
+                        }
+                        limits::commit(k, &input.read(cx).value());
+                        let text = k.text(&limits::current());
+                        input.update(cx, |s, cx| s.set_value(text, window, cx));
+                        cx.refresh_windows();
+                    });
+                    (k, input, sub)
+                })
+                .collect();
+        }
+        self.limits.iter().map(|(k, i, _)| (*k, i.clone())).collect()
+    }
+
+    fn experimental(&mut self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
         let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
         let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
@@ -613,35 +637,56 @@ impl PrefsWindow {
         cards.push(wide(
             PrefsCard::new("pc-log-level", t("prefs.experimental.logLevel.title")).control(level).hint(hint),
         ));
-        let widths = ["2048", "4096", "8192", "16384", "GPU maximum"].map(|w| (w, w.to_string()));
-        cards.push(wide(off(PrefsCard::new("pc-env-width", t("prefs.experimental.envWidth.title"))
-            .control(seg("prefs-env-width", widths, "2048", |_, _, _| {}))
-            .hint(t("prefs.experimental.envWidth.hint")))));
-        for (key, value, unit) in LIMITS.into_iter().chain([(TRIANGLES.0, TRIANGLES.1, true)]) {
-            if key == "envWidth" {
-                continue;
+        let locked = crate::safe_mode::active().is_some();
+        if locked {
+            cards.push(wide(prefs_card::warning(t_, t("prefs.experimental.locked"))));
+        }
+        let now = limits::current();
+        for (k, input) in self.limit_inputs(window, cx) {
+            let key = k.id();
+            let text = k.text(&now);
+            if !input.focus_handle(cx).is_focused(window) && input.read(cx).value() != text.as_str() {
+                input.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
             }
+            let id = SharedString::from(format!("prefs-x-{key}"));
+            let field = if locked {
+                Field::new(id).kind(FieldKind::Pref).value(k.text(&limits::DEFAULT))
+            } else {
+                Field::new(id).kind(FieldKind::Pref).input(input)
+            };
+            let auto = k == Limit::TraceScale && text.is_empty();
             let field = div()
                 .flex()
                 .items_center()
                 .gap(px(S_2))
-                .child(Field::new(SharedString::from(format!("prefs-x-{key}"))).kind(FieldKind::Pref).value(value))
-                .when(unit && value != "Auto", |d| {
-                    d.child(prefs_card::readout(t_, t(&format!("prefs.experimental.{key}.unit"))))
-                });
+                .child(field)
+                .when(!auto, |d| d.child(prefs_card::readout(t_, t(&format!("prefs.experimental.{key}.unit")))));
+            let default = match k.text(&limits::DEFAULT) {
+                d if d.is_empty() => t("prefs.experimental.auto"),
+                d => d,
+            };
             let h = format!(
                 "{} {}",
                 t(&format!("prefs.experimental.{key}.hint")),
-                tr!("prefs.experimental.default", value = value)
+                tr!("prefs.experimental.default", value = default)
             );
-            let id = SharedString::from(format!("pc-x-{key}"));
-            cards.push(cell(off(PrefsCard::new(id, t(&format!("prefs.experimental.{key}.title")))
-                .control(field)
-                .hint(h))));
+            let card = PrefsCard::new(
+                SharedString::from(format!("pc-x-{key}")),
+                t(&format!("prefs.experimental.{key}.title")),
+            )
+            .control(field)
+            .hint(h);
+            cards.push(if locked { cell(off(card)) } else { cell(card) });
         }
-        cards.push(wide(off(div().flex().child(
-            Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary),
-        ))));
+        let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
+        cards.push(if locked || !limits::changed() {
+            wide(off(div().flex().child(reset)))
+        } else {
+            wide(div().flex().child(reset.on_click(|_, _, cx| {
+                limits::reset();
+                cx.refresh_windows();
+            })))
+        });
         cards
     }
 }
@@ -659,7 +704,7 @@ impl Render for PrefsWindow {
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
-            Page::Experimental => self.experimental(t_),
+            Page::Experimental => self.experimental(t_, window, cx),
             Page::Shortcuts => Vec::new(),
         };
         let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {

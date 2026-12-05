@@ -16,12 +16,12 @@ pub const FIRST_SAMPLE_TIMEOUT_MS: f64 = 10_000.0;
 pub const IDLE_DISPOSE_MS: f64 = 60_000.0;
 pub const CAP: u32 = 256;
 
-/// The samples a still view settles at, CAP unless FUNDACAD_TRACE_CAP asks for another count (gallery renders).
-pub fn cap() -> u32 {
-    static CAP_ENV: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *CAP_ENV.get_or_init(|| {
-        std::env::var("FUNDACAD_TRACE_CAP").ok().and_then(|v| v.parse().ok()).filter(|c| *c > 0).unwrap_or(CAP)
-    })
+/// The samples a still view settles at, `stored` unless FUNDACAD_TRACE_CAP asks for another count (gallery renders).
+pub fn cap(stored: u32) -> u32 {
+    static CAP_ENV: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    CAP_ENV
+        .get_or_init(|| std::env::var("FUNDACAD_TRACE_CAP").ok().and_then(|v| v.parse().ok()).filter(|c| *c > 0))
+        .unwrap_or(stored.max(1))
 }
 
 fn scale_env() -> Option<f32> {
@@ -76,11 +76,14 @@ pub fn trace_state(i: &Inputs) -> TraceState {
     TraceState::Trace
 }
 
-/// The share of the view's device pixels traced: FundaCAD 1 traces at three quarters, half on a dense or tall
-/// screen.
-pub fn render_scale(dpr: f32, css_height: f32) -> f32 {
+/// The share of the view's device pixels traced: `stored` when above 0, else FundaCAD 1's three quarters, half on a
+/// dense or tall screen.
+pub fn render_scale(dpr: f32, css_height: f32, stored: f32) -> f32 {
     if let Some(k) = scale_env() {
         return k;
+    }
+    if stored > 0.0 {
+        return stored.min(1.0);
     }
     if dpr > 1.5 || css_height * dpr > 1440.0 {
         0.5

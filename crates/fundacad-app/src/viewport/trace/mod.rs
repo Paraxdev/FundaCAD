@@ -3,6 +3,7 @@
 
 pub mod avail;
 pub mod feed;
+pub mod limits;
 pub mod prefs;
 pub mod prof;
 pub mod rooms;
@@ -16,6 +17,8 @@ mod avail_tests;
 mod cameras_tests;
 #[cfg(test)]
 mod feed_tests;
+#[cfg(test)]
+mod limits_tests;
 #[cfg(test)]
 mod prefs_tests;
 #[cfg(test)]
@@ -68,6 +71,7 @@ pub struct View<'a> {
     /// Each scene body's render flags, in scene order.
     pub flags: Vec<crate::viewport::lights::Flags>,
     pub lamps: fundacad_tracer::Lamps,
+    pub limits: limits::Limits,
 }
 
 struct Slot {
@@ -89,6 +93,7 @@ struct Sent {
     room: Option<rooms::Room>,
     denoise: Option<prefs::Denoise>,
     bloom: Option<Option<fundacad_tracer::Bloom>>,
+    cap: Option<u32>,
     size: Option<(u32, u32)>,
 }
 
@@ -157,7 +162,7 @@ impl Host {
 
     /// The traced picture's size in pixels for a view `size` device pixels big.
     fn trace_size(v: &View) -> (u32, u32) {
-        let k = state::render_scale(v.scale, v.size.height.0 as f32 / v.scale.max(0.1));
+        let k = state::render_scale(v.scale, v.size.height.0 as f32 / v.scale.max(0.1), v.limits.trace_scale);
         let k = if worker().status().cpu { k * CPU_SCALE } else { k };
         let w = (v.size.width.0.max(1) as f32 * k).round().max(1.0) as u32;
         let h = (v.size.height.0.max(1) as f32 * k).round().max(1.0) as u32;
@@ -240,7 +245,7 @@ impl Host {
             dragging: v.dragging,
             editing: now - self.edited_at < STILL_MS,
             samples: frame.as_ref().map_or(0, |f| f.samples),
-            cap: state::cap(),
+            cap: state::cap(v.limits.sample_cap),
         };
         let s = state::trace_state(&inputs);
         if !matches!(s, TraceState::Trace | TraceState::Done) {
@@ -312,7 +317,7 @@ impl Host {
         }
         let background = feed::background_of(v.background);
         let floor = v.scene.aabb().filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
-        let look = feed::look_of(v.brightness, background, floor, v.lamps);
+        let look = feed::traced_look(feed::look_of(v.brightness, background, floor, v.lamps), &v.limits);
         if self.sent.look != Some(look) {
             self.sent.look = Some(look);
             out.push(Cmd::Look(look));
@@ -328,6 +333,12 @@ impl Host {
         if self.sent.denoise != Some(v.prefs.denoise) {
             self.sent.denoise = Some(v.prefs.denoise);
             out.push(Cmd::Denoise(v.prefs.denoise.quality()));
+            kept = true;
+        }
+        let cap = state::cap(v.limits.sample_cap);
+        if self.sent.cap != Some(cap) {
+            self.sent.cap = Some(cap);
+            out.push(Cmd::Cap(cap));
             kept = true;
         }
         // FundaCAD 1 sizes the bloom from its canvas, which is at most one pixel per CSS pixel.

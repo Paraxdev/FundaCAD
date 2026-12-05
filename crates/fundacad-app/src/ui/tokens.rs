@@ -109,6 +109,8 @@ pub const FLOAT_LIST_PAD: f32 = S_2;
 pub const OPT_ROW_RADIUS: f32 = FLOAT_RADIUS - FLOAT_LIST_PAD - BORDER;
 pub const MENU_ITEM_RADIUS: f32 = FLOAT_TILE_RADIUS - FLOAT_LIST_PAD - BORDER;
 pub const MENU_MIN_W: f32 = 168.;
+/// A dense menu row, as the tool rail's flyouts list their tools.
+pub const MENU_DENSE_ROW: f32 = 32.;
 /// `opacity` of a disabled control: `.float-card-more:disabled`, `.opt-row.disabled`, `.ctx-item.disabled`,
 /// `.float-tab:disabled`, `.rail-btn.disabled`.
 pub const DISABLED: f32 = 0.45;

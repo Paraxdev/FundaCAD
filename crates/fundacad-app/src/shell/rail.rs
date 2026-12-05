@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, S_0, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, W_SEMIBOLD};
 use crate::ui::{chip, icon, text, tile};
 
 pub(crate) mod model;
@@ -15,47 +15,38 @@ pub(super) const COMPACT_GAP: f32 = 4.;
 /// `.rail-list`'s room for the tile shadows, padded in and cancelled by a negative margin, as the list clips its box.
 pub(super) const SHADOW_ROOM: f32 = 32.;
 
-/// FundaCAD 1's ToolRail measureFit: smaller tiles and no sub labels once the full tiles no longer fit the height, and
-/// a scrolling list once even the compact ones do not.
+/// Smaller tiles once the full ones no longer fit the height, and a scrolling list once even the compact ones do not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Fit {
     pub compact: bool,
     pub scrolls: bool,
 }
 
-/// A section header's height over the list: its divider and caps label, or only the divider on compact tiles.
-pub(super) const SECTION: f32 = 15.;
-pub(super) const COMPACT_SECTION: f32 = 1.;
+/// The gap between two groups of tiles, over the list's own gap either side.
+pub(super) const RAIL_GAP: f32 = 5.;
+pub(super) const COMPACT_RAIL_GAP: f32 = 3.;
 
-/// `rows` counts the list's buttons above the foot, `sections` its headers, `foot` the foot's buttons.
-pub(super) fn fit(height: f32, rows: usize, sections: usize, foot: usize) -> Fit {
-    let need = |tile: f32, gap: f32, head: f32| {
+/// `rows` counts the list's buttons above the foot, `gaps` its group gaps, `foot` the foot's buttons.
+pub(super) fn fit(height: f32, rows: usize, gaps: usize, foot: usize) -> Fit {
+    let need = |tile: f32, gap: f32, split: f32| {
         let span = |n: usize| n as f32 * tile + n.saturating_sub(1) as f32 * gap;
-        span(rows) + sections as f32 * (head + gap) + gap + SEP + FLOAT_GAP + span(foot)
+        span(rows) + gaps as f32 * (split + gap) + gap + SEP + FLOAT_GAP + span(foot)
     };
-    let compact = need(RAIL_TILE, GAP, SECTION) > height;
-    Fit { compact, scrolls: compact && need(COMPACT_TILE, COMPACT_GAP, COMPACT_SECTION) > height }
+    let compact = need(RAIL_TILE, GAP, RAIL_GAP) > height;
+    Fit { compact, scrolls: compact && need(COMPACT_TILE, COMPACT_GAP, COMPACT_RAIL_GAP) > height }
 }
 
-/// A section's thin divider, then its name in small caps while the tiles are full size. The first has no divider.
-pub(super) fn section(t: &Theme, label: &str, first: bool, compact: bool) -> Div {
-    let size = if compact { COMPACT_TILE } else { RAIL_TILE };
+/// A group gap: a short centred hairline in a little room of its own.
+pub(super) fn gap(t: &Theme, compact: bool) -> Div {
+    let (size, h) = if compact { (COMPACT_TILE, COMPACT_RAIL_GAP) } else { (RAIL_TILE, RAIL_GAP) };
     div()
         .flex_none()
+        .w(px(size))
+        .h(px(h))
         .flex()
-        .flex_col()
-        .gap(px(S_0))
-        .when(!first, |d| d.child(div().w(px(size)).h(px(COMPACT_SECTION)).bg(t.line)))
-        .when(!compact, |d| {
-            d.child(
-                text(t, FS_MICRO)
-                    .font_weight(W_SEMIBOLD)
-                    .line_height(px(SECTION - COMPACT_SECTION - S_0))
-                    .whitespace_nowrap()
-                    .text_color(t.text_mute)
-                    .child(label.to_uppercase()),
-            )
-        })
+        .items_center()
+        .justify_center()
+        .child(div().w(px(size * 0.4)).h(px(1.)).rounded_full().bg(t.line))
 }
 
 /// Whether a press lands on the rail or on a flyout tile, the gap between tiles counted in. The flyout's box is not
@@ -100,7 +91,7 @@ impl Foot {
     }
 }
 
-/// FundaCAD 1's RailButton: a glass tile and the pill with its name, keys and sub label.
+/// A glass tile and, while the rail is hovered, the pill with its name, keys and sub label.
 pub(super) struct Button {
     pub id: SharedString,
     pub glyph: SharedString,
@@ -113,7 +104,7 @@ pub(super) struct Button {
     pub menu: bool,
     /// No handler in this build yet.
     pub muted: bool,
-    /// Keeps its sub label on compact tiles, as the head's sketch name and selection count.
+    /// Keeps its pill and sub label at rest and on compact tiles, as the head's sketch name and selection count.
     pub keep_sub: bool,
 }
 
@@ -137,7 +128,8 @@ pub(super) fn key_chips(t: &Theme, keys: &str) -> Div {
     }))
 }
 
-pub(super) fn button(t: &Theme, b: Button, compact: bool) -> Div {
+/// `labels` shows the pill, a head button keeps it either way.
+pub(super) fn button(t: &Theme, b: Button, compact: bool, labels: bool) -> Div {
     let size = if compact { COMPACT_TILE } else { RAIL_TILE };
     let corner = t.text_mute;
     let ink = match (b.lit, b.muted) {
@@ -168,6 +160,17 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool) -> Div {
         )
     });
     let label_color = ink;
+    // A fixed height keeps the column still while the hover labels come and go.
+    let row = div().flex().items_center().gap(px(6.)).when(!b.keep_sub, |d| d.h(px(size))).child(rail_tile(
+        t,
+        b.id.clone(),
+        b.lit,
+        size,
+        tile,
+    ));
+    if !labels && !b.keep_sub {
+        return row;
+    }
     let pill = chip(t)
         .min_h(px(if compact { 24. } else { 28. }))
         .px(px(if compact { 7. } else { 9. }))
@@ -190,10 +193,11 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool) -> Div {
                 )
                 .when_some(b.keys, |d, k| d.child(key_chips(t, &k))),
         )
-        .when_some(b.sub.filter(|_| !compact || b.keep_sub), |d, sub| {
+        .when_some(b.sub, |d, sub| {
             d.child(text(t, FS_MICRO).line_height(px(13.)).whitespace_nowrap().text_color(t.text_mute).child(sub))
         });
-    div().flex().items_center().gap(px(6.)).child(rail_tile(t, b.id, b.lit, size, tile)).child(pill)
+    let glide = ElementId::Name(format!("rail-label:{}", b.id).into());
+    row.child(if b.keep_sub { pill.into_any_element() } else { motion::glass_in(glide, pill).into_any_element() })
 }
 
 /// `.rail-tile`'s transition: the hover wash and a 1px lift, the press shrinks it to 0.94, and the accent wash of an
