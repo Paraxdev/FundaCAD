@@ -172,6 +172,13 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// For a caller inside an entity's update, whose command may update that same entity, as the File commands
+/// update the shell. Running it there would panic on the re-entry.
+pub fn run_later(id: impl Into<SharedString>, window: &Window, cx: &mut App) {
+    let id = id.into();
+    window.defer(cx, move |window, cx| run(&id, window, cx));
+}
+
 /// FC1 actionTables.ts NON_REPEATABLE plus FC2's own ids: file, view, navigation and step commands.
 #[rustfmt::skip]
 const NOT_REPEATED: &[&str] = &[
