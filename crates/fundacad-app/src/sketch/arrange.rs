@@ -83,21 +83,35 @@ fn on_interior(p: DVec2, s: Seg, tol: f64) -> bool {
     t > 1e-6 && t < 1.0 - 1e-6 && (s.0 + r * t).distance_squared(p) <= tol * tol
 }
 
-/// Whether two curves cross or one ends on another, where joining at shared ends alone misses a cell.
+/// Whether more than two edges meet at one point, as pattern copies about a shared centre or side by side do, where
+/// the chain walk stops and only the arrangement finds the cells.
+fn junction(groups: &[Group]) -> bool {
+    let key = |p: DVec2| ((p.x / EPS).round() as i64, (p.y / EPS).round() as i64);
+    let mut ends: HashMap<(i64, i64), u32> = HashMap::new();
+    groups.iter().flat_map(|g| &g.segs).filter(|s| key(s.0) != key(s.1)).flat_map(|s| [s.0, s.1]).any(|p| {
+        let n = ends.entry(key(p)).or_default();
+        *n += 1;
+        *n > 2
+    })
+}
+
+/// Whether two curves cross, one ends on another, or more than two meet at a point, where joining at shared ends
+/// alone misses a cell.
 pub fn crossing(groups: &[Group]) -> bool {
-    groups.iter().enumerate().any(|(i, gi)| {
-        groups[i + 1..].iter().filter(|gj| gi.bx.meets(&gj.bx)).any(|gj| {
-            gi.segs.iter().any(|&a| {
-                gj.segs.iter().any(|&b| {
-                    cross(a, b).is_some()
-                        || on_interior(b.0, a, gi.tol)
-                        || on_interior(b.1, a, gi.tol)
-                        || on_interior(a.0, b, gj.tol)
-                        || on_interior(a.1, b, gj.tol)
+    junction(groups)
+        || groups.iter().enumerate().any(|(i, gi)| {
+            groups[i + 1..].iter().filter(|gj| gi.bx.meets(&gj.bx)).any(|gj| {
+                gi.segs.iter().any(|&a| {
+                    gj.segs.iter().any(|&b| {
+                        cross(a, b).is_some()
+                            || on_interior(b.0, a, gi.tol)
+                            || on_interior(b.1, a, gi.tol)
+                            || on_interior(a.0, b, gj.tol)
+                            || on_interior(a.1, b, gj.tol)
+                    })
                 })
             })
         })
-    })
 }
 
 /// Every segment split where another curve crosses it or ends on it.

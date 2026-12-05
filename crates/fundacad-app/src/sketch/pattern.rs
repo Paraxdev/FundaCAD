@@ -683,6 +683,17 @@ impl Editor {
             .collect()
     }
 
+    /// The copies as shapes that bound areas, FundaCAD 1's resolveEntities.
+    pub fn derived_bounds(&self) -> super::regions::Copies {
+        let derived = self.derived();
+        let id = |d: &Value| d.get("id").and_then(Value::as_str).map(String::from);
+        let construction = derived.iter().filter(|d| d["construction"] == true).filter_map(id).collect();
+        let (shapes, curves): (Vec<Value>, Vec<Value>) =
+            derived.into_iter().partition(|d| matches!(d["type"].as_str(), Some("polygon" | "slot")));
+        let polygons = shapes.iter().filter_map(|d| Some((id(d)?, super::polygon_points(d, &self.params)?))).collect();
+        super::regions::Copies { entities: super::solve::resolve(&curves, &self.params), polygons, construction }
+    }
+
     /// The pattern badges, a pattern's id and icon at its spot.
     pub fn pattern_badges(&self) -> Vec<(String, DVec2, &'static str)> {
         self.patterns

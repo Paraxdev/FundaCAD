@@ -1,6 +1,6 @@
 //! The closed areas of a sketch, as outlines to fill: closed shapes, and chains of lines and arcs whose ends meet.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
 use fundacad_sketch::bspline::Bspline;
@@ -78,9 +78,26 @@ fn curve_path(e: &Entity) -> Option<Vec<DVec2>> {
     }
 }
 
+/// A sketch's pattern copies as shapes that bound areas: the curves resolved like the sketch's own, the polygon and
+/// slot outlines apart, and the ids of the construction copies.
+#[derive(Clone, Debug, Default)]
+pub struct Copies {
+    pub entities: Vec<Entity>,
+    pub polygons: Vec<(String, Vec<DVec2>)>,
+    pub construction: HashSet<String>,
+}
+
+/// A sketch's closed areas with what they were cut from, which a face's footprint cuts again.
+#[derive(Clone, Default)]
+pub struct Arrangement {
+    pub copies: Copies,
+    pub groups: Vec<super::arrange::Group>,
+    pub regions: Vec<Vec<DVec2>>,
+}
+
 /// Every closed outline among `entities`, skipping the ids in `construction`.
-pub fn regions(entities: &[Entity], construction: &[String]) -> Vec<Vec<DVec2>> {
-    let live: Vec<&Entity> = entities.iter().filter(|e| !construction.iter().any(|c| c == e.id())).collect();
+pub fn regions(entities: &[Entity], construction: &HashSet<String>) -> Vec<Vec<DVec2>> {
+    let live: Vec<&Entity> = entities.iter().filter(|e| !construction.contains(e.id())).collect();
     let mut out: Vec<Vec<DVec2>> = live.iter().filter_map(|e| outline(e).or_else(|| curve_loop(e))).collect();
     let paths: Vec<Vec<DVec2>> =
         live.iter().filter_map(|e| path(e).or_else(|| curve_path(e))).filter(|p| p.len() >= 2).collect();
@@ -127,10 +144,10 @@ pub fn regions(entities: &[Entity], construction: &[String]) -> Vec<Vec<DVec2>> 
 
 /// Every curve that can bound an area as a polyline, closed ones repeating their first point, skipping `construction`,
 /// each marked when it samples a curve rather than following straight edges.
-pub fn curves(entities: &[Entity], construction: &[String]) -> Vec<(Vec<DVec2>, bool)> {
+pub fn curves(entities: &[Entity], construction: &HashSet<String>) -> Vec<(Vec<DVec2>, bool)> {
     entities
         .iter()
-        .filter(|e| !construction.iter().any(|c| c == e.id()))
+        .filter(|e| !construction.contains(e.id()))
         .filter_map(|e| {
             let curved = !matches!(e, Entity::Line { .. } | Entity::Rectangle { .. });
             let closed = outline(e).or_else(|| curve_loop(e)).map(|mut o| {

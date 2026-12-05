@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use glam::DVec2;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::*;
 use crate::sketch::{add_sketch, Editor, Tool};
@@ -315,4 +315,138 @@ fn a_symmetric_pattern_repeats_its_copies_on_the_other_side() {
     assert_eq!(expand(&ring(360.), &src, &none()).len(), 2, "a full turn has no other side");
     assert_eq!(xs(ring(180.)), [-10., 0., 10.], "a half turn's two ends meet in one copy");
     assert_eq!(ring_steps(4, 90., true), [1, 2, 3], "every back step of a 270 sweep lands on a forward one");
+}
+
+fn patterned(source: Value, pat: Value) -> Map<String, Value> {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let id = add_sketch(&mut d, json!("XY")).unwrap();
+    let f = crate::sketch::feature_mut(&mut d, &id).unwrap();
+    f.insert("entities".into(), if source.is_array() { source } else { json!([source]) });
+    if !pat.is_null() {
+        f.insert("patterns".into(), json!([pat]));
+    }
+    d
+}
+
+fn ring_of_six(source: &str) -> Value {
+    ring_of_six_of(&[source])
+}
+
+fn ring_of_six_of(sources: &[&str]) -> Value {
+    json!({"id": "p", "type": "patternCircular", "sources": sources, "cx": 0, "cy": 0, "count": 6, "angle": 360})
+}
+
+fn regions_of(d: &Map<String, Value>) -> usize {
+    Editor::open(d, d["features"][0]["id"].as_str().unwrap()).unwrap().regions().len()
+}
+
+/// Two lines from the centre and the arc between them, `deg` wide.
+fn wedge(deg: f64) -> Value {
+    let at = |a: f64| DVec2::from_angle(a.to_radians()) * 10.;
+    let (b, m) = (at(deg), at(deg / 2.));
+    json!([
+        {"type": "line", "id": "l1", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"type": "line", "id": "l2", "x1": 0, "y1": 0, "x2": b.x, "y2": b.y},
+        {"type": "arc", "id": "a", "x1": 10, "y1": 0, "x2": b.x, "y2": b.y, "mx": m.x, "my": m.y},
+    ])
+}
+
+fn hole() -> Value {
+    json!({"type": "circle", "id": "c", "x": 10, "y": 0, "radius": 2})
+}
+
+/// The areas after the sketch closes, alone and cut by a face outline that holds every copy.
+fn closed_areas(d: &Map<String, Value>) -> (usize, usize) {
+    let sketch = d["features"][0]["id"].as_str().unwrap().to_string();
+    let face = vec![DVec2::new(-30., -30.), DVec2::new(30., -30.), DVec2::new(30., 30.), DVec2::new(-30., 30.)];
+    let cuts = HashMap::from([(sketch, vec![face.iter().chain(face.first()).copied().collect()])]);
+    let n = |s: Vec<crate::sketch::areas::Shown>| s.iter().map(|s| s.areas.len()).sum();
+    (n(crate::sketch::areas::shown(d, true, None)), n(crate::sketch::areas::shown_cut(d, true, None, &cuts)))
+}
+
+#[test]
+fn every_copy_of_a_circular_pattern_fills_in_the_sketch_and_after_it_closes() {
+    let d = patterned(hole(), ring_of_six("c"));
+    let e = Editor::open(&d, d["features"][0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(e.regions().len(), 6);
+    assert_eq!(e.fill_points().len(), 6);
+    assert_eq!(closed_areas(&d), (6, 6));
+    let shown = crate::sketch::areas::shown(&d, true, None);
+    let circles = shown[0].lines.iter().filter(|(l, _)| l.len() > 8).count();
+    assert_eq!(circles, 6, "every copy is drawn once the sketch closes");
+}
+
+#[test]
+fn a_pending_pattern_fills_its_copies_while_it_is_placed() {
+    let d = patterned(hole(), Value::Null);
+    let mut e = Editor::open(&d, d["features"][0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(e.regions().len(), 1);
+    e.pattern = Some(Pending {
+        pat: ring_of_six("c"),
+        centre: DVec2::ZERO,
+        original: None,
+        sweep: None,
+        typed: Vec::new(),
+        slot: None,
+        centre_drag: false,
+        grip: None,
+        keep_step: false,
+    });
+    assert_eq!(e.regions().len(), 6);
+}
+
+#[test]
+fn every_copy_of_a_rect_pattern_fills_and_a_turned_rectangle_too() {
+    let grid = json!({"id": "p", "type": "patternRect", "sources": ["c"], "countX": 3, "countY": 2, "spacingX": 8,
+        "spacingY": 8});
+    let d = patterned(hole(), grid);
+    let e = Editor::open(&d, d["features"][0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(e.regions().len(), 6);
+    assert_eq!(closed_areas(&d), (6, 6));
+    let rect = json!({"type": "rectangle", "id": "r", "x": 10, "y": 0, "width": 4, "height": 2});
+    let d = patterned(rect, ring_of_six("r"));
+    let e = Editor::open(&d, d["features"][0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(e.regions().len(), 6);
+    assert_eq!(closed_areas(&d), (6, 6));
+}
+
+#[test]
+fn construction_copies_bound_no_area() {
+    let mut c = hole();
+    c["construction"] = json!(true);
+    let d = patterned(c, ring_of_six("c"));
+    let e = Editor::open(&d, d["features"][0]["id"].as_str().unwrap()).unwrap();
+    assert!(e.regions().is_empty());
+}
+
+#[test]
+fn a_ring_of_wedges_about_their_shared_corner_fills_every_wedge() {
+    assert_eq!(regions_of(&patterned(wedge(30.), Value::Null)), 1);
+    let apart = patterned(wedge(30.), ring_of_six_of(&["l1", "l2", "a"]));
+    assert_eq!(regions_of(&apart), 6);
+    assert_eq!(closed_areas(&apart), (6, 6));
+    let touching = patterned(wedge(60.), ring_of_six_of(&["l1", "l2", "a"]));
+    assert_eq!(regions_of(&touching), 6);
+    assert_eq!(closed_areas(&touching), (6, 6));
+}
+
+#[test]
+fn rectangles_of_lines_patterned_side_by_side_fill_every_cell() {
+    let square = json!([
+        {"type": "line", "id": "a", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"type": "line", "id": "b", "x1": 10, "y1": 0, "x2": 10, "y2": 5},
+        {"type": "line", "id": "c", "x1": 10, "y1": 5, "x2": 0, "y2": 5},
+        {"type": "line", "id": "d", "x1": 0, "y1": 5, "x2": 0, "y2": 0},
+    ]);
+    let grid = json!({"id": "p", "type": "patternRect", "sources": ["a", "b", "c", "d"], "countX": 3, "countY": 2,
+        "spacingX": 10, "spacingY": 5});
+    let d = patterned(square, grid);
+    assert_eq!(regions_of(&d), 6);
+    assert_eq!(closed_areas(&d), (6, 6));
+}
+
+#[test]
+fn copies_of_a_point_get_their_marks_after_the_sketch_closes() {
+    let d = patterned(json!({"type": "point", "id": "c", "x": 10, "y": 0}), ring_of_six("c"));
+    assert_eq!(crate::sketch::areas::shown(&d, true, None)[0].marks.len(), 6);
 }
