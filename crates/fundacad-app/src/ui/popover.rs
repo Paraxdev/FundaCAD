@@ -30,8 +30,10 @@ pub fn look(t: &Theme, kind: Kind) -> Look {
             l.min_w = Some(POPOVER_MIN_W);
         }
         Kind::Select => {
-            l.pad = Pad::yx(SELECT_POP_PAD, SELECT_POP_PAD);
+            l.pad = Pad::yx(FLOAT_LIST_PAD, FLOAT_LIST_PAD);
             l.min_w = Some(SELECT_POP_MIN_W);
+            // The list draws over cards and their text, which bled through the glass.
+            l.bg = crate::motion::layer(l.bg, t.panel);
         }
     }
     l
