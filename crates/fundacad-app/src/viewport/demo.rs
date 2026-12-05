@@ -1,8 +1,8 @@
-//! Pushes that run by themselves, so they can be timed without a hand on the mouse. FUNDA_PUSH_DEMO=<mm> pushes a
-//! cap, FUNDA_PUSH_FEATURE=<id> picks its feature (else the latest pushable one), FUNDA_PUSH_PREVIEW_ONLY=1 sends
-//! nothing and holds the stretched cap for screenshots, FUNDA_PUSH_UNDO=1 pushes again and undoes once, which must
-//! bring back the first start, FUNDA_PUSH_PRESS=1 press pulls a flat face whose feature does not push (with UNDO the
-//! second drag edits that press-pull and the undo takes it out), FUNDA_PUSH_FLIP=1 flips its chip, PIN=1 pins it.
+//! Pushes that run by themselves. FUNDA_PUSH_DEMO=<mm> pushes a cap, FUNDA_PUSH_FEATURE=<id> picks its feature (else
+//! the latest pushable one), FUNDA_PUSH_PREVIEW_ONLY=1 sends nothing and holds the stretched cap for screenshots,
+//! FUNDA_PUSH_UNDO=1 pushes again and undoes once, which must bring back the first start, FUNDA_PUSH_PRESS=1 press pulls
+//! a flat face whose feature does not push (with UNDO the second drag edits that press-pull and the undo takes it out),
+//! FLIP=1 flips its chip, PIN=1 pins it, NORMAL=<x>,<y>,<z> takes only a face facing that way.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -242,6 +242,10 @@ impl Viewport {
             .and_then(|f| f.as_array())
             .map(|fs| fs.iter().filter_map(|f| f.get("id").and_then(|i| i.as_str())).collect())
             .unwrap_or_default();
+        let facing = std::env::var("FUNDA_PUSH_NORMAL").ok().and_then(|v| {
+            let n: Vec<f32> = v.split(',').filter_map(|c| c.trim().parse().ok()).collect();
+            (n.len() == 3).then(|| Vec3::new(n[0], n[1], n[2]).normalize_or_zero())
+        });
         let mut best: Option<(usize, Hit, Grip)> = None;
         let mut refused: std::collections::BTreeSet<(String, String)> = Default::default();
         for (bi, body) in self.scene.bodies.iter().enumerate() {
@@ -252,6 +256,9 @@ impl Viewport {
                 faces.entry(a.face).or_insert(((a.position() + b.position() + c.position()) / 3.0, a.normal()));
             }
             for (face, (point, normal)) in faces {
+                if facing.is_some_and(|n| normal.dot(n) < 0.99) {
+                    continue;
+                }
                 let owner = body.owner(face);
                 if (press && wanted.is_some_and(|w| Some(w) != owner)) || (!press && owner.is_none()) {
                     continue;

@@ -265,7 +265,12 @@ impl Shell {
     }
 
     pub(super) fn apply_option(&mut self, id: String, field: &'static str, value: Value, cx: &mut Context<Self>) {
-        let edited = self.viewport.update(cx, |v, cx| v.edit(move |d| model::set_option(d, &id, field, &value), cx));
+        let edited = self.viewport.update(cx, |v, cx| {
+            if field == "operation" && v.running().is_some_and(|t| t.feature == id) {
+                v.pin_operation();
+            }
+            v.edit(move |d| model::set_option(d, &id, field, &value), cx)
+        });
         if let Err(why) = edited {
             log::info!("the change was not applied: {why}");
         }

@@ -153,10 +153,16 @@ impl Grip {
                 }
                 Some(_) => {}
             }
+            // A set mode keeps its operation, so the face stops where it starts to cut or add instead of crossing it.
+            let (value, op) = match pp.feature.get("mode").and_then(Value::as_str) {
+                Some("cut") => (value.min(0.0), "cut"),
+                Some("join") => (value.max(0.0), "join"),
+                _ => (value, if value < 0.0 { "cut" } else { "join" }),
+            };
             self.driver.set(doc, value)?;
             let f = features_mut(doc).and_then(|fs| fs.iter_mut().find(|f| id(f) == Some(&self.feature)));
             if let Some(f) = f.and_then(Value::as_object_mut).filter(|f| f.contains_key("operation")) {
-                f.insert("operation".into(), Value::from(if value < 0.0 { "cut" } else { "join" }));
+                f.insert("operation".into(), Value::from(op));
             }
             return Ok(());
         }
@@ -274,8 +280,8 @@ fn trims(features: &[Value], index: usize, normal: Vec3) -> bool {
         "box" | "cylinder" | "press-pull" => false,
         "extrude" => {
             let sketch = f.get("sketch").and_then(Value::as_str);
-            let plane = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_plane);
-            plane.is_some_and(|(_, axis)| normal.dot(axis).abs() > 1.0 - ALIGNED)
+            let axis = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s))).and_then(sketch_axis);
+            axis.is_some_and(|axis| normal.dot(axis).abs() > 1.0 - ALIGNED)
         }
         _ => true,
     }
@@ -393,7 +399,7 @@ fn pressed(doc: &Doc, f: &Value, index: usize, owner: &str, normal: Vec3) -> Res
     if f.get("direction").and_then(Value::as_str) == Some("axis") {
         return Err("a press pull along an axis does not push yet".into());
     }
-    if f.get("mode").and_then(Value::as_str).is_some_and(|m| !m.is_empty() && m != "auto") {
+    if f.get("mode").and_then(Value::as_str).is_some_and(|m| !["", "auto", "cut", "join"].contains(&m)) {
         return Err("a press pull with a set mode does not push yet".into());
     }
     if f.get("taper").is_some_and(|t| !t.is_null() && t.as_f64() != Some(0.0)) {
@@ -452,13 +458,20 @@ fn extrude(
     let sketch = f.get("sketch").and_then(Value::as_str);
     let sketch = sketch.and_then(|s| features.iter().find(|f| id(f) == Some(s)));
     let plane = sketch.and_then(sketch_plane);
-    if let Some((origin, axis)) = plane {
-        if normal.dot(axis).abs() < ALIGNED {
-            return Err("a wall of an extrude does not push yet, push an end".into());
+    let axis = sketch.and_then(sketch_axis);
+    if axis.is_some_and(|axis| normal.dot(axis).abs() < ALIGNED) {
+        return Err("a wall of an extrude does not push yet, push an end".into());
+    }
+    let near = |(origin, axis): (Vec3, Vec3)| (((at - origin).dot(axis)) as f64).abs() < start.abs() * 0.5;
+    let on_sketch = match plane {
+        Some(p) => near(p),
+        None => {
+            axis.is_some_and(|axis| (normal.dot(axis) as f64) * start < 0.0)
+                || sketch.and_then(plane_def).is_some_and(near)
         }
-        if !symmetric && (((at - origin).dot(axis)) as f64).abs() < start.abs() * 0.5 {
-            return Err("this end sits on the sketch, push the far end".into());
-        }
+    };
+    if !symmetric && on_sketch {
+        return Err("this end sits on the sketch, push the far end".into());
     }
     let mirror = match (symmetric, plane) {
         (false, _) => None,
@@ -468,7 +481,14 @@ fn extrude(
     let rate = if start < 0.0 { -1.0 } else { 1.0 };
     // FundaCAD 1 cuts a face pushed in past where its extrude starts, a join extrude has a body below to pocket.
     let through = match (operation, symmetric) {
-        ("join", false) => Some(Box::new(press_pull(doc, body, normal, at)?)),
+        ("join", false) => {
+            let mut pp = press_pull(doc, body, normal, at)?;
+            // An offset of the cap moves it no further than the boss is tall, a cut prism goes on into the body.
+            if let Some(p) = pp.press_pull.as_mut() {
+                p.feature["mode"] = json!("cut");
+            }
+            Some(Box::new(pp))
+        }
         _ => None,
     };
     Ok(Grip { feature: owner.into(), driver, start, rate, shift: None, mirror, press_pull: None, through })
@@ -621,7 +641,20 @@ fn uses(doc: &Doc, name: &str) -> usize {
 
 /// Origin and unit normal of a sketch drawn on a world plane or a given one. None for a datum or a face.
 fn sketch_plane(sketch: &Value) -> Option<(Vec3, Vec3)> {
-    if sketch.get("face").is_some() || sketch.get("planeId").is_some() {
+    if sketch.get("face").is_some() {
+        return None;
+    }
+    plane_def(sketch)
+}
+
+/// The normal of a sketch's plane. A sketch that follows a face keeps the plane it was drawn on, whose origin may have
+/// moved with the face since but whose normal still tells a wall from a cap.
+fn sketch_axis(sketch: &Value) -> Option<Vec3> {
+    plane_def(sketch).map(|(_, axis)| axis)
+}
+
+fn plane_def(sketch: &Value) -> Option<(Vec3, Vec3)> {
+    if sketch.get("planeId").is_some() {
         return None;
     }
     match sketch.get("plane")? {

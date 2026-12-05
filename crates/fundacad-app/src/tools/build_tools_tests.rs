@@ -445,3 +445,40 @@ fn a_stop_face_drops_the_taper_the_engine_would_ignore_and_other_picks_keep_it()
     after_pick(&mut now, "p", "upTo", &stop);
     assert_eq!(now["features"][0], json!({"id": "p", "type": "press-pull", "distance": 6}));
 }
+
+#[test]
+fn a_new_join_extrude_cuts_while_its_depth_is_under_zero() {
+    let before = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 20, "operation": "new"}]}));
+    let mut d = before.clone();
+    d["features"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "e2", "type": "extrude", "distance": 0, "operation": "join"}));
+    let rule = SignedOp::for_run(&before, &d, "e2").expect("a new join extrude follows its sign");
+    let op = |d: &Doc| d["features"][1]["operation"].as_str().unwrap().to_owned();
+    d["features"][1]["distance"] = json!(-4.5);
+    rule.apply(&mut d);
+    assert_eq!(op(&d), "cut");
+    d["features"][1]["distance"] = json!(3);
+    rule.apply(&mut d);
+    assert_eq!(op(&d), "join");
+    assert_eq!(d["features"][0]["operation"], "new");
+}
+
+#[test]
+fn a_depth_bound_to_a_parameter_leaves_the_operation_alone() {
+    let before = doc(json!({"features": []}));
+    let mut d = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 0, "operation": "join"}]}));
+    let rule = SignedOp::for_run(&before, &d, "e1").expect("a new join extrude follows its sign");
+    d["features"][0]["distance"] = json!("-depth");
+    rule.apply(&mut d);
+    assert_eq!(d["features"][0]["operation"], "join");
+}
+
+#[test]
+fn an_edited_or_first_extrude_keeps_its_operation() {
+    let first = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 0, "operation": "new"}]}));
+    assert_eq!(SignedOp::for_run(&doc(json!({"features": []})), &first, "e1"), None);
+    let edited = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 5, "operation": "join"}]}));
+    assert_eq!(SignedOp::for_run(&edited, &edited, "e1"), None);
+}
