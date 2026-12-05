@@ -40,7 +40,7 @@ fn the_prompts_are_fc1s() {
     assert_eq!(pick_prompt(&offset, &arm).as_deref(), Some("Select a plane or face to offset from"));
     assert!(value_prompt(&datum, false).unwrap().starts_with("Drag the arrow to offset, a ring to tilt or spin"));
     let line = value_prompt(&json!({"type": "move"}), false).unwrap();
-    assert!(line.starts_with("Drag an arrow to slide") && line.contains("a cube to resize"));
+    assert!(line.starts_with("Arrows slide") && line.contains("cubes resize"));
     assert!(!value_prompt(&json!({"type": "duplicate"}), false).unwrap().contains("cube"));
     assert_eq!(
         value_prompt(&json!({"type": "split"}), false).as_deref(),

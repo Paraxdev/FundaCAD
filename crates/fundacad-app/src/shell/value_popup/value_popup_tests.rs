@@ -65,7 +65,7 @@ fn a_pinned_extrude_names_its_operation_and_alt_o() {
     let cut = json!({"type": "extrude", "operation": "cut", "distance": 4.5, "symmetric": true});
     let pinned = value_prompt(&cut, true).unwrap();
     assert!(pinned.starts_with("Cut · Alt+O operation"), "{pinned}");
-    assert!(pinned.contains("both ways (Alt+S)") && !pinned.contains("negative cuts"), "{pinned}");
+    assert!(pinned.contains("Alt+S both ways") && !pinned.contains("negative cuts"), "{pinned}");
     let guessed = value_prompt(&cut, false).unwrap();
     assert!(guessed.contains("negative cuts") && !guessed.contains("Alt+O"), "{guessed}");
     let other = json!({"type": "shell", "faces": ["f1"]});
@@ -93,9 +93,7 @@ fn the_prompts_are_fc1s_lines() {
     let shell = json!({"type": "shell", "faces": [{}]});
     assert_eq!(value_prompt(&shell, false).unwrap(), "Type a thickness · click to commit · Esc");
     let circ = json!({"type": "patternCircular", "count": 4, "angle": 360, "axis": "Z"});
-    assert!(value_prompt(&circ, false)
-        .unwrap()
-        .starts_with("4 copies over 360° about Z, through the origin · click an edge"));
+    assert!(value_prompt(&circ, false).unwrap().starts_with("4 copies over 360° about Z, origin · click an edge"));
 }
 
 #[test]
