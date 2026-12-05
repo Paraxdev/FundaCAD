@@ -1,8 +1,8 @@
 //! Every tool says what it does to the world, so a host can ask before a write
 //! and run a read without asking. A new tool fails here until it is classified.
 
-use fundacad_mcp::link::EngineLink;
-use fundacad_mcp::server::FundaCad;
+use super::FundaCad;
+use crate::link::EngineLink;
 
 /// (read only, destructive, idempotent, open world)
 const TABLE: &[(&str, (bool, bool, bool, bool))] = &[
@@ -64,14 +64,5 @@ fn every_tool_carries_the_hints_of_the_table() {
             "{}: (readOnly, destructive, idempotent, openWorld)",
             tool.name
         );
-    }
-}
-
-#[test]
-fn the_file_writers_are_never_read_only() {
-    let tools = FundaCad::with_link(EngineLink::private()).with_ui().tools();
-    for name in ["doc_save", "export", "ui_do"] {
-        let tool = tools.iter().find(|t| t.name == name).expect("offered");
-        assert_eq!(tool.annotations.as_ref().and_then(|a| a.read_only_hint), Some(false), "{name}");
     }
 }

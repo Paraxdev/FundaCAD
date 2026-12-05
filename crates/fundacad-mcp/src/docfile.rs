@@ -9,6 +9,9 @@ use base64::Engine as _;
 use blake2::digest::{Update, VariableOutput};
 use serde_json::{Map, Value};
 
+#[cfg(test)]
+mod segmented_tests;
+
 pub const BINARY_EXT: &str = "fundab";
 pub const TEXT_EXT: &str = "funda";
 pub const GEOMETRY_KEY: &str = "geometry";

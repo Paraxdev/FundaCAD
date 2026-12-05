@@ -1,7 +1,7 @@
 //! The numbers an `inspect` report prints, matching Python's `round()` (ties to even) and `%g` (six significant
 //! digits, trailing zeros trimmed, negative zero kept), since a difference in a measurement goes unnoticed.
 
-use fundacad_mcp::describe::{describe, fmt, g_format};
+use super::{describe, fmt, g_format};
 use serde_json::json;
 
 #[test]

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use super as s;
 use fundacad_core::schema::Feature;
-use fundacad_mcp::schema as s;
 use serde_json::Value;
 
 /// Types a PLUGIN owns outright (docs/PLUGINS.md): unknown to the core schema, so not in `Feature::KNOWN`.
@@ -151,12 +151,12 @@ fn the_working_order_says_the_things_that_are_easy_to_get_wrong() {
 fn the_import_tool_still_says_what_to_do_when_there_is_no_path() {
     // The tool description is a literal and the refusals quote a constant, so the two can drift,
     // and the sentence that stops an agent modelling against a made up part must be in both.
-    let tool = fundacad_mcp::server::FundaCad::with_link(fundacad_mcp::link::EngineLink::private());
+    let tool = crate::server::FundaCad::with_link(crate::link::EngineLink::private());
     let router = tool.tools();
     let doc_import = router.iter().find(|t| t.name == "doc_import").expect("doc_import is offered");
     let description = doc_import.description.clone().unwrap_or_default();
     assert!(
-        description.contains(fundacad_mcp::upload::ASK_FOR_A_PATH),
+        description.contains(crate::upload::ASK_FOR_A_PATH),
         "doc_import no longer says what to do when there is no path"
     );
 }
@@ -204,7 +204,7 @@ fn every_plugin_feature_type_is_listed_here() {
 #[test]
 fn the_server_instructions_survive_a_host_that_keeps_2048_characters() {
     // Claude Code cuts server instructions off at 2048 characters.
-    use fundacad_mcp::server::instructions_for;
+    use crate::server::instructions_for;
     for live in [false, true] {
         let text = instructions_for(live);
         assert!(text.chars().count() <= 2048, "live={live}: {} characters", text.chars().count());
@@ -243,7 +243,7 @@ fn a_type_quotes_a_shared_note_by_its_first_line_and_the_lines_naming_it() {
 
 #[test]
 fn the_tool_list_has_no_space_runs_no_empty_required_and_stays_small() {
-    let tools = fundacad_mcp::server::FundaCad::with_link(fundacad_mcp::link::EngineLink::private()).with_ui().tools();
+    let tools = crate::server::FundaCad::with_link(crate::link::EngineLink::private()).with_ui().tools();
     let mut total = 0;
     for tool in &tools {
         let json = serde_json::to_string(tool).expect("a tool serialises");
@@ -260,7 +260,7 @@ fn the_tool_list_has_no_space_runs_no_empty_required_and_stays_small() {
 
 #[test]
 fn material_patterns_are_read_from_schema_and_stay_out_of_the_tool_list() {
-    let tools = fundacad_mcp::server::FundaCad::with_link(fundacad_mcp::link::EngineLink::private()).tools();
+    let tools = crate::server::FundaCad::with_link(crate::link::EngineLink::private()).tools();
     let set = tools.iter().find(|t| t.name == "material_set").expect("material_set");
     let fields = set.input_schema["properties"].as_object().expect("the fields").clone();
     let set = serde_json::to_string(set).expect("a tool serialises");
@@ -268,7 +268,7 @@ fn material_patterns_are_read_from_schema_and_stay_out_of_the_tool_list() {
     assert!(!set.contains("colorramp") && !set.contains("voronoi"), "{set}");
 
     let text = s::schema_text(Some("material"));
-    let words = fundacad_mcp::materials::NODE_TYPES.iter().chain(&fundacad_mcp::materials::SURFACE_KINDS);
+    let words = crate::materials::NODE_TYPES.iter().chain(&crate::materials::SURFACE_KINDS);
     for word in words {
         assert!(text.contains(word), "{word} is missing: {text}");
     }
@@ -277,15 +277,15 @@ fn material_patterns_are_read_from_schema_and_stay_out_of_the_tool_list() {
     }
     let (_, example) = text.split_once("Example:").expect("an example");
     let args = serde_json::from_str::<Value>(example.trim()).expect("the example is JSON");
-    let mut doc = fundacad_mcp::model::new_document();
-    let done = fundacad_mcp::materials_doc::set(&mut doc, args.as_object().expect("the arguments")).expect("accepted");
+    let mut doc = crate::model::new_document();
+    let done = crate::materials_doc::set(&mut doc, args.as_object().expect("the arguments")).expect("accepted");
     assert_eq!(done.notes, Vec::<String>::new(), "the example is taken as written");
     assert_eq!(done.material["surfaceGraph"], args["surfaceGraph"]);
 }
 
 #[test]
 fn a_tool_that_folds_or_pages_says_in_its_description_how_to_ask_for_more() {
-    let tools = fundacad_mcp::server::FundaCad::with_link(fundacad_mcp::link::EngineLink::private()).tools();
+    let tools = crate::server::FundaCad::with_link(crate::link::EngineLink::private()).tools();
     let mut checked = 0;
     for tool in &tools {
         let description = tool.description.clone().unwrap_or_default();

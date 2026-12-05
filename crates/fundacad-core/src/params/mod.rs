@@ -16,6 +16,9 @@ pub use parse::{
     ExprError,
 };
 
+#[cfg(test)]
+mod tests;
+
 use crate::schema::{CadDocument, ParamCheck, ParamDef, Real};
 
 /// The table evaluated: every parameter's value (the cached one where it could

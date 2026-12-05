@@ -127,8 +127,8 @@ host's approval of `doc_save` and `export` (`destructiveHint`) is the guard.
 Each tool also carries MCP's `readOnlyHint`, `destructiveHint`,
 `idempotentHint` and `openWorldHint`, so a host can run `inspect`, `measure`,
 `view` and the other checks without asking and ask before `doc_save` or
-`export` writes a file. None opens the network. `tests/tool_hints.rs` holds the
-table, and a new tool fails it until it is classified.
+`export` writes a file. None opens the network. `src/server/tool_hints_tests.rs`
+holds the table, and a new tool fails it until it is classified.
 
 ### An install that had the old MCP plugin
 

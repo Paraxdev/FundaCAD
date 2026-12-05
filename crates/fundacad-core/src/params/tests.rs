@@ -1,7 +1,7 @@
 //! The parameter expressions through `fundacad-core::params`, held to `src/params/{parse,eval}.ts`: an agent's
 //! `hub_d/2 - wall` and the app opening that file must get the same number.
 
-use fundacad_core::params::{eval_expr, is_reserved_name, parse_expr, refs_of, Scope};
+use super::{eval_expr, is_reserved_name, parse_expr, refs_of, Scope};
 
 struct Vals(Vec<(&'static str, f64)>);
 

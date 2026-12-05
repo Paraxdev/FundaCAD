@@ -1,9 +1,7 @@
 //! A long document through `doc_get` and back through `doc_set`: folded `bodyIds` and an import's left out
 //! assembly lists come back whole, and `full` still hands out the document as stored.
 
-mod common;
-
-use common::{is_error, text_of, FakeEngine};
+use crate::common::{is_error, text_of, FakeEngine};
 use fundacad_mcp::server::FundaCad;
 use serde_json::{json, Map, Value};
 

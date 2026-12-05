@@ -1,9 +1,7 @@
 //! A document whose `features`, `parameters` or `paramDefs` has the wrong type is refused where it
 //! comes in, so no later edit meets a shape it cannot work on.
 
-mod common;
-
-use common::{is_error, text_of, FakeEngine};
+use crate::common::{is_error, text_of, FakeEngine};
 use fundacad_mcp::docfile;
 use fundacad_mcp::server::FundaCad;
 use serde_json::{json, Map, Value};

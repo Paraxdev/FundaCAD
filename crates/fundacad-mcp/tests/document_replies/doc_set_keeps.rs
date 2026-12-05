@@ -1,11 +1,9 @@
 //! `doc_get` hands out only the geometry, so a `doc_set` of what it gave must not drop the rest of the open
 //! document. In live mode the app loads the pushed document with a replacing load, which would lose it.
 
-mod common;
-
 use std::path::Path;
 
-use common::{is_error, text_of, FakeEngine};
+use crate::common::{is_error, text_of, FakeEngine};
 use fundacad_mcp::server::FundaCad;
 use serde_json::{json, Map, Value};
 

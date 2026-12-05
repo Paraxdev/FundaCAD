@@ -1,9 +1,9 @@
 //! A model of a few bodies reads as it always did: below FOLD_FROM rows nothing folds into ranges or pages.
 //! Spawns the engine.
 
-mod common;
-
 use std::collections::BTreeMap;
+
+mod common;
 
 use common::Mcp;
 use serde_json::{json, Value};
