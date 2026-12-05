@@ -2788,6 +2788,7 @@
   "sketch.offset.chainOff": "Selección de cadena desactivada, solo se desfasa la curva en la que hizo clic",
   "sketch.offset.chainOn": "Selección de cadena activada, todo el perfil conectado se desfasa como una unidad",
   "sketch.offset.collapse": "Desfasar: esa distancia haría colapsar la forma",
+  "sketch.offset.edgeEmpty": "Desfasar: esa arista no tiene ninguna curva en el plano del boceto",
   "sketch.offset.flip": "Invertir",
   "sketch.offset.noPoint": "Desfasar necesita una línea o una curva, no un punto",
   "sketch.offset.noText": "Desfasar no funciona con el texto del boceto",

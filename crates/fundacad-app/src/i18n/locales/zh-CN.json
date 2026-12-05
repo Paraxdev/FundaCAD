@@ -2788,6 +2788,7 @@
   "sketch.offset.chainOff": "链选择已关闭，仅偏移所单击的曲线",
   "sketch.offset.chainOn": "链选择已开启，整个相连轮廓作为一个整体偏移",
   "sketch.offset.collapse": "偏移：该距离会使形状塌缩",
+  "sketch.offset.edgeEmpty": "偏移：该边在草图平面上没有曲线",
   "sketch.offset.flip": "翻转",
   "sketch.offset.noPoint": "偏移需要直线或曲线，而不是点",
   "sketch.offset.noText": "偏移不适用于草图文字",

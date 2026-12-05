@@ -1,0 +1,117 @@
+use glam::{DVec2, DVec3, Vec3};
+use serde_json::json;
+
+use super::*;
+
+/// A face plane off the origin with its X turned 30 degrees about a tilted normal.
+fn plane() -> Plane {
+    let n = DVec3::new(0.2, -0.3, 1.0).normalize();
+    let a = 30f64.to_radians();
+    let x = DVec3::new(a.cos(), a.sin(), 0.0);
+    let u = (x - n * x.dot(n)).normalize();
+    Plane { origin: DVec3::new(3.5, -2.25, 7.0), u, v: n.cross(u), n }
+}
+
+fn world(pl: &Plane, pts: &[(f64, f64)]) -> Vec<Vec3> {
+    pts.iter().map(|&(x, y)| pl.to_3d(DVec2::new(x, y)).as_vec3()).collect()
+}
+
+/// The face's boundary, a 20 by 10 rectangle with one rounded corner, plus a side edge leaving the face and an edge
+/// on a parallel face 2 mm below.
+fn box_lines(pl: &Plane) -> Vec<Vec<Vec3>> {
+    let arc: Vec<(f64, f64)> = (0..=8)
+        .map(|i| (i as f64) * 90f64.to_radians() / 8.0)
+        .map(|t| (16.0 + 4.0 * t.cos(), 6.0 + 4.0 * t.sin()))
+        .collect();
+    let mut side = world(pl, &[(0.0, 0.0)]);
+    side.push(side[0] - pl.n.as_vec3() * 5.0);
+    let below: Vec<Vec3> =
+        world(pl, &[(0.0, 0.0), (20.0, 0.0)]).into_iter().map(|q| q - pl.n.as_vec3() * 2.0).collect();
+    vec![
+        world(pl, &[(0.0, 0.0), (20.0, 0.0)]),
+        world(pl, &[(20.0, 0.0), (20.0, 6.0)]),
+        world(pl, &arc),
+        world(pl, &[(16.0, 10.0), (0.0, 10.0)]),
+        world(pl, &[(0.0, 10.0), (0.0, 0.0)]),
+        side,
+        below,
+    ]
+}
+
+fn edges(pl: &Plane, lines: &[Vec<Vec3>], mesh: bool) -> Vec<PlaneEdge> {
+    plane_edges([BodyEdges { id: "b1", lines, mesh }], pl, 60.0)
+}
+
+#[test]
+fn only_the_edges_lying_in_the_plane_are_the_outline() {
+    let pl = plane();
+    let found = edges(&pl, &box_lines(&pl), false);
+    assert_eq!(found.len(), 5, "the side edge and the face below are left out");
+    assert!(found.iter().all(|e| e.body == "b1"));
+    let first = &found[0].poly;
+    assert!(first[0].distance(DVec2::ZERO) < 1e-4 && first[1].distance(DVec2::new(20.0, 0.0)) < 1e-4);
+    assert_eq!(found[2].poly.len(), 9, "the rounded corner keeps its samples");
+}
+
+#[test]
+fn a_datum_plane_cutting_through_the_body_outlines_nothing() {
+    let pl = plane();
+    let lines = box_lines(&pl);
+    let mid = Plane { origin: pl.origin - pl.n * 1.0, ..pl };
+    assert!(edges(&mid, &lines, false).is_empty());
+}
+
+#[test]
+fn a_mesh_imports_straight_facet_sides_are_left_out_and_its_curves_kept() {
+    let pl = plane();
+    let found = edges(&pl, &box_lines(&pl), true);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].poly.len(), 9);
+    let doc = json!({"features": [
+        {"id": "i1", "type": "import", "format": "STL"},
+        {"id": "i2", "type": "import", "format": "step"}
+    ]});
+    assert_eq!(mesh_imports(doc.as_object().unwrap()), ["i1"]);
+}
+
+#[test]
+fn the_probe_is_the_middle_segments_midpoint_and_the_source_names_it() {
+    let pts = [Vec3::new(1.0, 2.0, 3.0), Vec3::new(5.0, 2.0, 3.0)];
+    assert_eq!(probe_point(&pts), Some([3.0, 2.0, 3.0]));
+    let three = [Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), Vec3::new(2.0, 4.0, 0.0)];
+    assert_eq!(probe_point(&three), Some([2.0, 2.0, 0.0]));
+    assert_eq!(probe_point(&[]), None);
+    let e = PlaneEdge { body: "b1".into(), probe: [3.0, 2.0, 3.0], poly: Vec::new() };
+    assert_eq!(
+        e.source(),
+        json!({"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [3.0, 2.0, 3.0]}})
+    );
+}
+
+#[test]
+fn a_pick_finds_the_nearest_edge_and_the_chain_walks_its_loop_clicked_first() {
+    let pl = plane();
+    let found = edges(&pl, &box_lines(&pl), false);
+    assert_eq!(pick_plane_edge(&found, DVec2::new(8.0, 0.3), 0.5), Some(0));
+    assert_eq!(pick_plane_edge(&found, DVec2::new(8.0, 3.0), 0.5), None);
+    let chain = plane_edge_chain(&found, 3, EDGE_JOIN_TOL);
+    assert_eq!(chain[0], 3);
+    let mut sorted = chain.clone();
+    sorted.sort();
+    assert_eq!(sorted, [0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn a_closed_edge_is_its_own_chain_and_a_junction_answers_with_the_clicked_edge() {
+    let ring: Vec<DVec2> =
+        (0..=12).map(|i| i as f64 * 30f64.to_radians()).map(|t| DVec2::new(t.cos(), t.sin()) * 3.0).collect();
+    let e = |poly: Vec<DVec2>| PlaneEdge { body: "b1".into(), probe: [0.0; 3], poly };
+    let lines = vec![
+        e(ring),
+        e(vec![DVec2::new(10.0, 0.0), DVec2::new(20.0, 0.0)]),
+        e(vec![DVec2::new(20.0, 0.0), DVec2::new(20.0, 10.0)]),
+        e(vec![DVec2::new(20.0, 0.0), DVec2::new(30.0, 0.0)]),
+    ];
+    assert_eq!(plane_edge_chain(&lines, 0, EDGE_JOIN_TOL), [0]);
+    assert_eq!(plane_edge_chain(&lines, 1, EDGE_JOIN_TOL), [1]);
+}
