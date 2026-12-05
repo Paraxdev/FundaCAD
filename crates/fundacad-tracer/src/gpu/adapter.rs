@@ -114,6 +114,13 @@ pub fn choose(c: &[Candidate], allow_cpu: bool) -> Result<usize, Refusal> {
     }
 }
 
+/// The best software adapter with the storage the tracer binds.
+pub fn choose_cpu(c: &[Candidate]) -> Result<usize, Refusal> {
+    let cpu: Vec<Candidate> = c.iter().filter(|a| a.cpu()).cloned().collect();
+    let i = choose(&cpu, true)?;
+    c.iter().position(|a| a.cpu() && a.name == cpu[i].name && a.backend == cpu[i].backend).ok_or(Refusal::NoAdapter)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +133,20 @@ mod tests {
             "Apple Paravirtual device (Metal, integrated GPU)"
         );
         assert_eq!(adapter_label("llvmpipe", Backend::Vulkan, DeviceType::Cpu), "llvmpipe (Vulkan, software)");
+    }
+
+    #[test]
+    fn the_cpu_choice_takes_only_a_software_adapter() {
+        let a = |name: &str, device_type, storage_buffers| Candidate {
+            name: name.into(),
+            backend: Backend::Dx12,
+            device_type,
+            storage_buffers,
+        };
+        let gpu = a("GPU", DeviceType::DiscreteGpu, 64);
+        let warp = a("Microsoft Basic Render Driver", DeviceType::Cpu, 64);
+        assert_eq!(choose_cpu(&[gpu.clone(), warp.clone()]), Ok(1));
+        assert_eq!(choose_cpu(&[gpu]), Err(Refusal::NoAdapter));
+        assert!(matches!(choose_cpu(&[a("WARP", DeviceType::Cpu, 4)]), Err(Refusal::Limits { .. })));
     }
 }

@@ -371,26 +371,18 @@ impl PrefsWindow {
             Some((now, s)) => (now, s),
             None => (1., slider(t_, "prefs-brightness", slider_frac(MIN_BRIGHTNESS, MAX_BRIGHTNESS, 1.), None)),
         };
-        let trace =
-            crate::files::current(cx).map(|f| f.read(cx).viewport().read(cx).display().trace).unwrap_or_default();
+        let trace = crate::files::current(cx)
+            .map(|f| f.read(cx).viewport().read(cx).display().trace)
+            .unwrap_or_else(TracePrefs::load);
         let rooms = Room::ALL.into_iter().map(|r| (r, t(r.label_key()))).collect();
         let rooms = select("prefs-environment", rooms, &trace.room, |r, _, cx| edit_trace(cx, |p| p.room = r));
         let set_bloom: Rc<dyn Fn(f32, &mut App)> =
             Rc::new(|f, cx| edit_trace(cx, |p| p.bloom = (f * 20.).round() / 20.));
-        let tracers = [TracerPref::Auto, TracerPref::Native, TracerPref::Webgpu].map(|k| {
-            let id = match k {
-                TracerPref::Auto => "auto",
-                TracerPref::Native => "native",
-                TracerPref::Webgpu => "webgpu",
-            };
-            (k, t(&format!("prefs.tracer.{id}")))
-        });
+        let tracers = TracerPref::ALL.map(|k| (k, t(&format!("prefs.tracer.{}", k.id()))));
         let tracer = seg("prefs-tracer", tracers, trace.tracer, |k, _, cx| {
-            if k != TracerPref::Webgpu {
-                edit_trace(cx, |p| p.tracer = k)
-            }
-        })
-        .disable_last(true);
+            edit_trace(cx, |p| p.tracer = k);
+            crate::viewport::trace::worker::set_pref(k);
+        });
         let denoiser = crate::viewport::trace::denoiser_line();
         let modes = RenderMode::ALL.into_iter().map(|m| (m, t(&format!("prefs.renderMode.{}", m.id())))).collect();
         let now = render_mode::current();
@@ -966,7 +958,13 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
 
 /// Changes the render preferences the tracer backs on the open viewport, which saves them.
 fn edit_trace(cx: &mut App, f: impl FnOnce(&mut TracePrefs)) {
-    let Some(v) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) else { return };
+    let Some(v) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) else {
+        let mut p = TracePrefs::load();
+        f(&mut p);
+        p.save();
+        cx.refresh_windows();
+        return;
+    };
     v.update(cx, |v, cx| {
         let mut d = v.display().clone();
         f(&mut d.trace);

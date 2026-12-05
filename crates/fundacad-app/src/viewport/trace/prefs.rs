@@ -33,14 +33,29 @@ impl Denoise {
     }
 }
 
-/// Auto and Native both trace natively; WebGPU has no tracer in FundaCAD 2.
+/// Where the tracer runs: Auto takes the GPU and falls back to the software adapter when the GPU is refused.
+/// FundaCAD 1 stored "native" and "webgpu".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TracerPref {
     #[default]
+    #[serde(alias = "webgpu")]
     Auto,
-    Native,
-    Webgpu,
+    #[serde(alias = "native")]
+    Gpu,
+    Cpu,
+}
+
+impl TracerPref {
+    pub const ALL: [TracerPref; 3] = [TracerPref::Auto, TracerPref::Gpu, TracerPref::Cpu];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            TracerPref::Auto => "auto",
+            TracerPref::Gpu => "gpu",
+            TracerPref::Cpu => "cpu",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,7 +92,7 @@ impl TracePrefs {
             room: settings::read(ENVIRONMENT_KEY).unwrap_or(d.room),
             bloom: settings::read::<f64>(BLOOM_KEY).map_or(d.bloom, |b| (b as f32).clamp(0.0, 1.0)),
             denoise: settings::read(DENOISE_KEY).unwrap_or(d.denoise),
-            tracer: settings::read::<TracerPref>(TRACER_KEY).filter(|t| *t != TracerPref::Webgpu).unwrap_or(d.tracer),
+            tracer: settings::read(TRACER_KEY).unwrap_or(d.tracer),
             realtime_while_moving: settings::read(MOVING_KEY).unwrap_or(d.realtime_while_moving),
         }
     }

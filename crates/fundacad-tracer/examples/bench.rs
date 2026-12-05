@@ -1,4 +1,4 @@
-//! Samples per second, one JSON line per run. Env: BENCH_PATH rq|sw, BENCH_SCENE small|many|big|sss|<tests/common scene>,
+//! Samples per second, one JSON line per run. Env: BENCH_PATH rq|sw|cpu, BENCH_SCENE small|many|big|sss|<tests/common scene>,
 //! BENCH_W, BENCH_H, BENCH_SPP, BENCH_BUDGET, BENCH_RMSE, BENCH_ORBIT=<frames>, BENCH_MOVING=1, BENCH_SSS_ALBEDO, BENCH_SSS_SCALE.
 
 #[path = "../tests/common/mod.rs"]
@@ -72,6 +72,7 @@ fn orbit(t: &mut Tracer, eye: [f32; 3], w: u32, h: u32, frames: u32) {
 
 fn main() {
     let software = env("BENCH_PATH", "rq") == "sw";
+    let cpu = env("BENCH_PATH", "rq") == "cpu";
     let name = env("BENCH_SCENE", "small");
     let target: Option<f64> = std::env::var("BENCH_RMSE").ok().map(|v| v.parse().unwrap());
     let shared = common::REF_SCENES.contains(&name.as_str()) || name == "assembly";
@@ -81,7 +82,7 @@ fn main() {
     };
     let spp: u32 = env("BENCH_SPP", "256").parse().unwrap();
     let t0 = Instant::now();
-    let mut t = Tracer::new(TracerOptions { software, ..Default::default() }).expect("adapter");
+    let mut t = Tracer::new(TracerOptions { software, cpu, ..Default::default() }).expect("adapter");
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
     t.resize(w, h);
     t.set_cap(spp);

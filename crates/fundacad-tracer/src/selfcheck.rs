@@ -178,9 +178,23 @@ impl Tracer {
 
     pub fn self_check_against(&self, reference: &Reference) -> Result<SelfCheck, String> {
         let start = Instant::now();
-        let mut t = Tracer::new(TracerOptions { software: self.path() == Path::Software, ..Default::default() })
-            .map_err(|e| e.to_string())?;
-        build_golden(&mut t);
+        let opts = TracerOptions { software: self.path() == Path::Software, cpu: self.on_cpu(), ..Default::default() };
+        let mut t = Tracer::new(opts).map_err(|e| e.to_string())?;
+        t.check_against(reference, start)
+    }
+
+    /// The self check traced on this tracer, so a software adapter compiles its kernels once. Its scene is left
+    /// empty after, the caller sets everything again.
+    pub fn self_check_here(&mut self) -> Result<SelfCheck, String> {
+        let r = self.check_against(&Reference::golden(), Instant::now());
+        self.set_bodies(Vec::new());
+        self.apply();
+        r
+    }
+
+    fn check_against(&mut self, reference: &Reference, start: Instant) -> Result<SelfCheck, String> {
+        let t = self;
+        build_golden(t);
         t.set_cap(SPP);
         t.render_samples(SPP / 2);
         let first = t.read_hdr();
@@ -188,7 +202,7 @@ impl Tracer {
         let all = t.read_hdr();
         let picture = t.resolve();
         if let Some(f) = t.fault() {
-            return Err(format!("the self check's own tracer failed: {f}"));
+            return Err(format!("the self check tracer failed: {f}"));
         }
         let (diff, noise) = judge(&picture, &first, &all, reference);
         let threshold = NOISE_FACTOR * noise + FLOOR;
