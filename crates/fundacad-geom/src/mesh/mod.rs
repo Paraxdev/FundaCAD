@@ -257,6 +257,9 @@ pub struct PassClaims {
     claims: std::collections::HashMap<usize, crate::plugins::PassClaim>,
     #[cfg(feature = "plugins")]
     failures: std::sync::Mutex<Vec<crate::plugins::PassFailure>>,
+    /// The job's cancel, taken on the thread that resolved, since the faces displace on the pool's threads.
+    #[cfg(feature = "plugins")]
+    cancel: Option<fundacad_protocol::CancelToken>,
 }
 
 impl PassClaims {
@@ -264,11 +267,17 @@ impl PassClaims {
         #[cfg(feature = "plugins")]
         {
             if specs.is_empty() {
-                return PassClaims { faces: Vec::new(), claims: Default::default(), failures: Default::default() };
+                return PassClaims {
+                    faces: Vec::new(),
+                    claims: Default::default(),
+                    failures: Default::default(),
+                    cancel: None,
+                };
             }
+            let cancel = crate::cancel::token();
             let faces = crate::kernel::subshapes(shape, crate::kernel::Kind::Face);
-            let (claims, failed) = crate::plugins::claim_faces(shape, &faces, specs);
-            PassClaims { faces, claims, failures: std::sync::Mutex::new(failed) }
+            let (claims, failed) = crate::plugins::claim_faces(shape, &faces, specs, cancel.as_ref());
+            PassClaims { faces, claims, failures: std::sync::Mutex::new(failed), cancel }
         }
         #[cfg(not(feature = "plugins"))]
         {
@@ -306,9 +315,16 @@ impl PassClaims {
         #[cfg(feature = "plugins")]
         {
             let claim = self.claims.get(&k)?;
-            match crate::plugins::displace_face(self.faces.get(k)?, claim, density_cap, split_creases) {
+            match crate::plugins::displace_face(
+                self.faces.get(k)?,
+                claim,
+                density_cap,
+                split_creases,
+                self.cancel.as_ref(),
+            ) {
                 Ok(m) => Some(m),
-                Err(f) => {
+                Err(None) => None,
+                Err(Some(f)) => {
                     if let Ok(mut all) = self.failures.lock() {
                         all.push(f);
                     }
@@ -566,6 +582,7 @@ fn built_payloads(
             return None;
         }
         let _beat = crate::heartbeat::install(beat.clone());
+        let _cancel = crate::cancel::install(token.clone());
         let i = misses[k];
         let body = &bodies[i];
         let shape = body.shape.expect("a miss has a shape");
@@ -589,15 +606,15 @@ fn built_payloads(
     } else {
         (0..misses.len()).map(|k| (k, mesh_one(k))).collect()
     };
+    // A body meshed past a cancel may hold faces a pass left flat, which must not be cached.
+    if stopped() {
+        return out.iter().map(|_| None).collect();
+    }
     for (k, (full, took)) in made.into_iter().filter_map(|(k, m)| Some((k, m?))) {
         let i = misses[k];
         let tag = full.fields.get("etag").and_then(Value::as_str).unwrap_or_default();
         cache.put(&bodies[i], tolerance, profiles[i], strip_envelope(&full), tag, took);
         out[i] = Some(Built::Fresh(full));
-    }
-    // A pass stopped part way answers no body rather than some of them.
-    if stopped() {
-        out.iter_mut().for_each(|b| *b = None);
     }
     out
 }

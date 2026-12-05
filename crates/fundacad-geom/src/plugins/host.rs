@@ -232,6 +232,10 @@ impl Component {
         cancel: Option<CancelToken>,
         f: impl FnOnce(&Plugin, &mut Store<State>) -> wasmtime::Result<R>,
     ) -> Result<R, String> {
+        // The epoch ticks every TICK, which a short call can finish inside of.
+        if cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
+            return Err("the plugin ran out of time or was cancelled".into());
+        }
         let mut store = Store::new(engine(), State::new(scope, cancel.clone(), self.files_read));
         store.limiter(|s| &mut s.limits);
         let started = Instant::now();
@@ -307,8 +311,14 @@ impl Component {
     }
 
     /// The faces one spec claims, each with the tag that goes back with it.
-    pub fn resolve_pass(&self, pass: &str, body: &Shape, spec: &Value) -> Result<Vec<(Shape, String)>, String> {
-        self.call(Scope::None, super::MESH_PASS_BUDGET, None, |p, s| {
+    pub fn resolve_pass(
+        &self,
+        pass: &str,
+        body: &Shape,
+        spec: &Value,
+        cancel: Option<CancelToken>,
+    ) -> Result<Vec<(Shape, String)>, String> {
+        self.call(Scope::None, super::MESH_PASS_BUDGET, cancel, |p, s| {
             let h = s.data_mut().own(body.clone())?;
             let r = p.call_resolve_pass(&mut *s, pass, h, &spec.to_string())?;
             Ok(match r {
@@ -326,8 +336,9 @@ impl Component {
         tag: &str,
         density_cap: u32,
         split_creases: bool,
+        cancel: Option<CancelToken>,
     ) -> Result<MeshData, String> {
-        self.call(Scope::None, super::MESH_PASS_BUDGET, None, |p, s| {
+        self.call(Scope::None, super::MESH_PASS_BUDGET, cancel, |p, s| {
             let h = s.data_mut().own(face.clone())?;
             let options = DisplaceOptions { density_cap, split_creases };
             p.call_displace(&mut *s, pass, h, &spec.to_string(), tag, options)
