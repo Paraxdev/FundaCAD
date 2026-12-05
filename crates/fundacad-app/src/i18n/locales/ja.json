@@ -2085,7 +2085,6 @@
   "render.amount": "量",
   "render.backdrop": "背景",
   "render.backdrop.label": "背景色",
-  "render.backdropHint": "モデルの背後の色です。モデルの影だけを映す床は、まだ FundaCAD 2 にありません。",
   "render.background.grey": "ミディアムグレー",
   "render.behind.colour": "背後は背景色",
   "render.behind.group": "モデルの背後のパノラマ",

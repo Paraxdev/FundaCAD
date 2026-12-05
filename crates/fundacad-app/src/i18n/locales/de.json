@@ -2085,7 +2085,6 @@
   "render.amount": "Stärke",
   "render.backdrop": "Hintergrund",
   "render.backdrop.label": "Hintergrundfarbe",
-  "render.backdropHint": "Die Farbe hinter dem Modell. Der Boden, der nur den Schatten des Modells zeigt, ist in FundaCAD 2 noch nicht verfügbar.",
   "render.background.grey": "Mittelgrau",
   "render.behind.colour": "Hintergrundfarbe dahinter",
   "render.behind.group": "Panorama hinter dem Modell",

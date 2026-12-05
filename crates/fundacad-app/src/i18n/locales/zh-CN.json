@@ -2085,7 +2085,6 @@
   "render.amount": "强度",
   "render.backdrop": "背景",
   "render.backdrop.label": "背景颜色",
-  "render.backdropHint": "模型后方的颜色。仅显示模型阴影的地面在 FundaCAD 2 中暂不支持。",
   "render.background.grey": "中灰色",
   "render.behind.colour": "后方为背景色",
   "render.behind.group": "模型后方的全景图",

@@ -2085,7 +2085,6 @@
   "render.amount": "Intensité",
   "render.backdrop": "Arrière-plan",
   "render.backdrop.label": "Couleur d'arrière-plan",
-  "render.backdropHint": "La couleur derrière le modèle. Le sol qui n'affiche que l'ombre du modèle n'est pas encore dans FundaCAD 2.",
   "render.background.grey": "Gris moyen",
   "render.behind.colour": "Couleur d'arrière-plan derrière",
   "render.behind.group": "Panorama derrière le modèle",

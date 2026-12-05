@@ -2085,7 +2085,6 @@
   "render.amount": "Amount",
   "render.backdrop": "Backdrop",
   "render.backdrop.label": "Backdrop colour",
-  "render.backdropHint": "The colour behind the model. The floor that shows only the model's shadow is not in FundaCAD 2 yet.",
   "render.background.grey": "Mid grey",
   "render.brightness.hint": "How strongly the model is lit in the shaded views. The Model workspace keeps at least {floor}.",
   "render.brightness.sceneLightsOnly": "Only scene lights light the model now.",

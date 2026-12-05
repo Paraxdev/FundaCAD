@@ -2085,7 +2085,6 @@
   "render.amount": "Cantidad",
   "render.backdrop": "Fondo",
   "render.backdrop.label": "Color de fondo",
-  "render.backdropHint": "El color detrás del modelo. El suelo que solo muestra la sombra del modelo aún no está en FundaCAD 2.",
   "render.background.grey": "Gris medio",
   "render.behind.colour": "Color de fondo detrás",
   "render.behind.group": "Panorama detrás del modelo",
