@@ -78,6 +78,30 @@ fn thin_wall(doc: &Doc, sketch: &str) -> Option<Value> {
     })
 }
 
+/// extrudeTool.ts drawsAsCut: a new extrude that would join cuts while its depth is under zero, until the user picks
+/// an operation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignedOp {
+    pub feature: String,
+}
+
+impl SignedOp {
+    /// For a run that added `id`, a join extrude, to `before`.
+    pub fn for_run(before: &Doc, after: &Doc, id: &str) -> Option<Self> {
+        let f = feature(after, id)?;
+        let s = |k: &str| f.get(k).and_then(Value::as_str);
+        let fresh = feature(before, id).is_none();
+        (fresh && s("type") == Some("extrude") && s("operation") == Some("join"))
+            .then(|| SignedOp { feature: id.to_owned() })
+    }
+
+    pub fn apply(&self, doc: &mut Doc) {
+        let Ok(f) = super::feature_mut(doc, &self.feature) else { return };
+        let Some(d) = f.get("distance").and_then(Value::as_f64) else { return };
+        f.insert("operation".into(), json!(if d < 0.0 { "cut" } else { "join" }));
+    }
+}
+
 /// Extrude on a sketch or its areas, a thin wall on a sketch with no closed area, Press/Pull on a face, else an
 /// extrude that waits for areas, refused when no sketch has one.
 pub fn extrude(doc: &Doc, s: &Selection) -> Result<Start, String> {

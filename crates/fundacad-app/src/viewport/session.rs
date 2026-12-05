@@ -84,6 +84,9 @@ impl Viewport {
         if let Some(t) = self.tool.as_mut() {
             t.pinned = true;
         }
+        if let Some(s) = self.session.as_mut() {
+            s.signed = None;
+        }
     }
 
     /// The bodies the latest build made, hidden ones included.
@@ -125,6 +128,7 @@ impl Viewport {
         let mut opened = before.clone();
         f(&mut opened)?;
         session.edit_as(f, opens_still(&before, &opened, &feature))?;
+        session.signed = tools::build::SignedOp::for_run(&before, &opened, &feature);
         self.changes += 1;
         self.undo.close();
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
@@ -291,6 +295,9 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         self.tool = None;
+        if let Some(s) = self.session.as_mut() {
+            s.signed = None;
+        }
         self.blend_handle_reset();
         self.move_forget_entered();
         self.picking.ghosts = Default::default();

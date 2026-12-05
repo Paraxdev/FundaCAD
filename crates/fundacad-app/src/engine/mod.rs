@@ -28,6 +28,8 @@ pub struct Session {
     pub blob_dir: PathBuf,
     /// The revision of the latest edit handed to the engine.
     pub sent: u64,
+    /// Follows every edit while a new extrude's operation goes by the sign of its depth.
+    pub signed: Option<crate::tools::build::SignedOp>,
 }
 
 /// What work beside the view needs of the open document: its engine link, its file and where its blobs unpack.
@@ -64,7 +66,14 @@ impl Session {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         held: bool,
     ) -> Result<Option<u64>, String> {
-        let f = Arc::new(f);
+        let signed = self.signed.clone();
+        let f = Arc::new(move |d: &mut Doc| {
+            f(d)?;
+            if let Some(s) = &signed {
+                s.apply(d);
+            }
+            Ok(())
+        });
         let before = self.doc.clone();
         f(&mut self.doc)?;
         let edited = match held {
@@ -137,5 +146,5 @@ fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
     client.load(doc.clone())?;
-    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent: 0 })
+    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent: 0, signed: None })
 }
