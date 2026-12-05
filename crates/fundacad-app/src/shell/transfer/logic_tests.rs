@@ -118,7 +118,10 @@ fn a_flat_face_is_a_flat_source_in_the_plane_a_sketch_on_it_takes() {
     };
     assert_eq!(face, json!({"kind": "face", "by": "nearest", "point": [12.5, -3.25, 40.0], "body": "b7"}));
     let xdir = plane["xdir"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
-    assert_eq!(plane["origin"], json!([12.5, -3.25, 40.0]));
+    let origin = plane["origin"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    for (got, want) in origin.iter().zip([23.7, 0.0, 31.6]) {
+        assert!((got - want).abs() < 1e-4, "origin is the world origin projected onto the face: {origin:?}");
+    }
     assert!((plane["normal"][0].as_f64().unwrap() - 0.6).abs() < 1e-6);
     assert!((plane["normal"][2].as_f64().unwrap() - 0.8).abs() < 1e-6);
     assert!((xdir[0] * 0.6 + xdir[2] * 0.8).abs() < 1e-9, "xdir lies in the face: {xdir:?}");
