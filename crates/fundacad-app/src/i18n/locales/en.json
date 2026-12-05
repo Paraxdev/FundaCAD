@@ -2096,6 +2096,7 @@
   "render.camera.apertureReason": "Turn Blur up from zero to pick an aperture",
   "render.camera.blur": "Blur",
   "render.camera.blurOff": "off",
+  "render.camera.blurTraced": "Blur shows in the path traced view.",
   "render.camera.depthOfField": "Depth of field",
   "render.camera.edges": "Edge lines",
   "render.camera.failed": "The traced picture failed. {reason}",

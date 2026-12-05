@@ -2096,6 +2096,7 @@
   "render.camera.apertureReason": "Erhöhen Sie die Unschärfe über null, um eine Blende zu wählen",
   "render.camera.blur": "Unschärfe",
   "render.camera.blurOff": "aus",
+  "render.camera.blurTraced": "Die Unschärfe ist in der pfadverfolgten Ansicht zu sehen.",
   "render.camera.depthOfField": "Schärfentiefe",
   "render.camera.edges": "Kantenlinien",
   "render.camera.failed": "Das pfadverfolgte Bild konnte nicht erstellt werden. {reason}",

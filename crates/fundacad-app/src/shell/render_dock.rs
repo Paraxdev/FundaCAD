@@ -7,7 +7,8 @@ pub(super) mod previews;
 #[path = "render_dock_tests.rs"]
 mod tests;
 
-use crate::viewport::trace::{prefs::Denoise, rooms::Room};
+use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
+use crate::viewport::trace::rooms::Room;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -118,6 +119,15 @@ pub fn brightness_hint() -> String {
 
 pub fn scene_lights_only(brightness: f32) -> bool {
     brightness <= 0.
+}
+
+/// The Blur readout, FundaCAD 1's "off" at zero and two decimals above.
+pub fn blur_text(b: f32) -> String {
+    if b <= 0. {
+        t_("render.camera.blurOff")
+    } else {
+        format!("{b:.2}")
+    }
 }
 
 pub fn fov_text(deg: f32) -> String {
@@ -709,6 +719,32 @@ impl Shell {
         picture.extend(references.map(IntoElement::into_any_element));
         picture.push(div().flex().child(save).into_any_element());
         picture.push(hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element());
+        let trace = self.viewport.read(cx).display().trace;
+        let v = self.viewport.clone();
+        let set_blur: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+            let b = slider_value(0., 1., FOCUS_BLUR_STEP, f);
+            if v.read(cx).display().trace.focus_blur != b {
+                edit(&v, cx, |d| d.trace.focus_blur = b);
+            }
+        });
+        let blurred = trace.focus_blur > 0.;
+        let stops = APERTURE_STOPS.map(|f| {
+            let v = self.viewport.clone();
+            chip(t, ("rd-aperture", (f * 10.) as usize), format!("f/{f}"), f == trace.aperture, blurred)
+                .when(blurred, |c| c.on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.aperture = f)))
+        });
+        let depth_of_field = vec![
+            row(
+                t,
+                t_("render.camera.blur"),
+                slider(t, "rd-blur", trace.focus_blur, Some(set_blur)),
+                Some(blur_text(trace.focus_blur)),
+            ),
+            row(t, t_("render.camera.aperture"), chips(stops).mb_0(), None),
+            hint(t, t_("render.camera.apertureReason")).when(blurred, |d| d.hidden()).into_any_element(),
+            hint(t, t_("render.camera.focusHint")).into_any_element(),
+            hint(t, t_("render.camera.blurTraced")).into_any_element(),
+        ];
         vec![
             section(
                 t,
@@ -723,20 +759,7 @@ impl Shell {
                     hint(t, t_("render.camera.lensHint")).into_any_element(),
                 ],
             ),
-            section(
-                t,
-                "render.camera.depthOfField",
-                vec![
-                    row(t, t_("render.camera.blur"), slider(t, "rd-blur", 0., None), Some(t_("render.camera.blurOff"))),
-                    row(
-                        t,
-                        t_("render.camera.aperture"),
-                        chips([chip(t, "rd-aperture", "f/4".into(), false, false)]).mb_0(),
-                        None,
-                    ),
-                    hint(t, t_("prefs.notYet")).into_any_element(),
-                ],
-            ),
+            section(t, "render.camera.depthOfField", depth_of_field),
             section(t, "render.camera.picture", picture),
         ]
     }

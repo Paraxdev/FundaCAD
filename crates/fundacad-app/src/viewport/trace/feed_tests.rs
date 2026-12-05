@@ -188,3 +188,14 @@ fn a_body_without_face_ids_numbers_its_faces_by_triangle() {
     let m = mesh_of(&b, &[(1, Finish::plain(0xff0000))]);
     assert_eq!(m.groups, vec![Group { start: 0, count: 3, slot: 0 }, Group { start: 3, count: 3, slot: 1 }]);
 }
+
+#[test]
+fn the_lens_focuses_on_the_target_and_only_with_blur_on_a_perspective_view() {
+    let cam = crate::viewport::camera::Camera::default();
+    assert!(lens_of(&cam, 1.5, 4.0, 0.0).is_none());
+    let lens = lens_of(&cam, 1.5, 4.0, 0.5).unwrap();
+    assert_eq!(lens.focus_distance, cam.distance);
+    assert!(lens.aperture_radius > 0.0);
+    let wide = lens_of(&cam, 1.5, 1.4, 1.0).unwrap();
+    assert!(wide.aperture_radius >= lens.aperture_radius);
+}

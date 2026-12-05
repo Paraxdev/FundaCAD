@@ -2096,6 +2096,7 @@
   "render.camera.apertureReason": "絞りを選ぶには、ぼかしを 0 より大きくしてください",
   "render.camera.blur": "ぼかし",
   "render.camera.blurOff": "オフ",
+  "render.camera.blurTraced": "ぼかしはパストレースのビューで表示されます。",
   "render.camera.depthOfField": "被写界深度",
   "render.camera.edges": "エッジ線",
   "render.camera.failed": "パストレース画像の作成に失敗しました。{reason}",

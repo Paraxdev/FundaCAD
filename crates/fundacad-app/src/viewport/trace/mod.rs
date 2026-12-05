@@ -220,7 +220,8 @@ impl Host {
             return false;
         }
         let (w, h) = Self::trace_size(v);
-        let camera = feed::camera_of(v.camera, w as f32 / h as f32);
+        let mut camera = feed::camera_of(v.camera, w as f32 / h as f32);
+        camera.lens = feed::lens_of(v.camera, w as f32 / h as f32, v.prefs.aperture, v.prefs.focus_blur);
         if self.seen_camera != Some(camera) {
             self.seen_camera = Some(camera);
             self.moved_at = now;

@@ -2096,6 +2096,7 @@
   "render.camera.apertureReason": "请先将模糊调到大于零，再选择光圈",
   "render.camera.blur": "模糊",
   "render.camera.blurOff": "关",
+  "render.camera.blurTraced": "模糊在路径追踪视图中显示。",
   "render.camera.depthOfField": "景深",
   "render.camera.edges": "边线",
   "render.camera.failed": "路径追踪图片生成失败。{reason}",

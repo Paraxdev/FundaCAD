@@ -43,3 +43,11 @@ fn a_refused_auto_greys_the_mode_for_the_gpu_unless_only_software_was_found() {
     assert_eq!(reason(vec![cpu.clone()]), cpu);
     assert_eq!(reason(vec![]), Refusal::NoAdapter);
 }
+
+#[test]
+fn a_stored_aperture_reads_as_the_nearest_stop() {
+    use super::prefs::aperture_of;
+    assert_eq!(aperture_of(4.0), 4.0);
+    assert_eq!(aperture_of(3.0), 2.8);
+    assert_eq!(aperture_of(100.0), 22.0);
+}

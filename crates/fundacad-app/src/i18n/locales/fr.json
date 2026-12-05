@@ -2096,6 +2096,7 @@
   "render.camera.apertureReason": "Augmentez le flou au-dessus de zéro pour choisir une ouverture",
   "render.camera.blur": "Flou",
   "render.camera.blurOff": "désactivé",
+  "render.camera.blurTraced": "Le flou apparaît dans la vue en lancer de chemins.",
   "render.camera.depthOfField": "Profondeur de champ",
   "render.camera.edges": "Lignes d'arêtes",
   "render.camera.failed": "L'image en tracé de chemins a échoué. {reason}",

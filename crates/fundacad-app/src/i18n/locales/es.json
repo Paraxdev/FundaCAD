@@ -2096,6 +2096,7 @@
   "render.camera.apertureReason": "Suba el desenfoque por encima de cero para elegir una apertura",
   "render.camera.blur": "Desenfoque",
   "render.camera.blurOff": "desactivado",
+  "render.camera.blurTraced": "El desenfoque se ve en la vista con trazado de rutas.",
   "render.camera.depthOfField": "Profundidad de campo",
   "render.camera.edges": "Líneas de aristas",
   "render.camera.failed": "La imagen con trazado de trayectorias falló. {reason}",
