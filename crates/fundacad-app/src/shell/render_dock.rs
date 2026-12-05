@@ -429,6 +429,9 @@ impl Shell {
             return None;
         }
         if !dock_open(workspace, crate::home::is_shown(cx), sketching) {
+            if self.viewport.read(cx).key_aiming() {
+                self.viewport.update(cx, |v, cx| v.finish_key_aim(cx));
+            }
             return None;
         }
         RESERVED.set(DOCK_W + S_3);
@@ -554,9 +557,14 @@ impl Shell {
                 })
             },
         );
+        let aiming = self.viewport.read(cx).key_aiming();
+        let v = self.viewport.clone();
+        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true).on_click(move |_, _, cx| {
+            v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
+        });
         let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
         let angles = crate::i18n::t_with(
-            "render.keyLight.anglesNoAim",
+            "render.keyLight.angles",
             &[("azimuth", crate::i18n::Arg::Text(azimuth)), ("elevation", crate::i18n::Arg::Text(elevation))],
         );
         vec![
@@ -610,10 +618,7 @@ impl Shell {
             section(
                 t,
                 "render.keyLight.title",
-                vec![
-                    chips([chip(t, "rd-key-aim", t_("render.keyLight.aim"), false, false), reset]).into_any_element(),
-                    hint(t, angles).into_any_element(),
-                ],
+                vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()],
             ),
             section(
                 t,

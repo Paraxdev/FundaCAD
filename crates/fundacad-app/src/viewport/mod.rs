@@ -52,6 +52,7 @@ mod highlight;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
+pub mod key_aim;
 pub mod light_gizmo;
 pub mod lights;
 pub mod look;
@@ -304,6 +305,7 @@ pub struct Viewport {
     /// The selected scene light, and the drag that moves it.
     light: Option<String>,
     light_drag: Option<light_gizmo::LightDrag>,
+    key_aim: Option<key_aim::KeyAim>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
     faces: face_follow::FaceFollow,
@@ -412,6 +414,7 @@ impl Viewport {
             fps_drew: None,
             light: None,
             light_drag: None,
+            key_aim: None,
             built: Vec::new(),
             faces: Default::default(),
             stream: None,
@@ -493,6 +496,7 @@ impl Viewport {
         self.picking = Default::default();
         self.light = None;
         self.light_drag = None;
+        self.key_aim = None;
         self.ref_images_state = Default::default();
         self.stress = Default::default();
         self.carry = Default::default();
@@ -739,6 +743,7 @@ impl Viewport {
         }
         parts.extend(self.ref_status());
         parts.extend(self.cube_pick_status());
+        parts.extend(self.key_aim_prompt());
         parts.extend(self.message.clone());
         parts.extend(self.said.clone());
         (!parts.is_empty()).then(|| parts.join(" · "))
@@ -1167,6 +1172,7 @@ impl Viewport {
         self.paint_sketch(window);
         self.paint_sketch_gizmo(window);
         self.paint_lights(accent, window);
+        self.paint_key_aim(window);
         had_backend != self.backend
     }
 
@@ -1451,7 +1457,8 @@ impl Render for Viewport {
             .track_focus(&focus)
             .when(self.sketch_typing() || self.blend_typing() || self.text_form_open(), |d| d.key_context("Input"))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
-                if !this.area_key(e, cx)
+                if !this.key_aim_key(e, cx)
+                    && !this.area_key(e, cx)
                     && !this.blend_key(e, cx)
                     && !this.pattern_tab(&e.keystroke, w, cx)
                     && !this.hook_key(&e.keystroke, w, cx)
@@ -1471,6 +1478,9 @@ impl Render for Viewport {
                         return;
                     }
                     if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
+                        return;
+                    }
+                    if this.key_aim_press(e.position, cx) {
                         return;
                     }
                     if !this.arrow_press(e.position, cx)
@@ -1504,7 +1514,8 @@ impl Render for Viewport {
                         cx.notify();
                         return;
                     }
-                    if this.arrow_release(cx)
+                    if this.key_aim_release(e.position, cx)
+                        || this.arrow_release(cx)
                         || this.rim_release(cx)
                         || this.light_release()
                         || this.ref_release()
@@ -1563,6 +1574,7 @@ impl Render for Viewport {
                 cx.listener(|this, e: &MouseUpEvent, _, cx| {
                     this.hurry_build();
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
+                    this.key_aim_release(e.position, cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
@@ -1576,6 +1588,7 @@ impl Render for Viewport {
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
                 this.area_grab_resume(e, cx);
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
+                    || this.key_aim_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.light_move(e, cx)
