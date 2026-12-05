@@ -466,6 +466,16 @@ fn a_new_join_extrude_cuts_while_its_depth_is_under_zero() {
 }
 
 #[test]
+fn a_depth_bound_to_a_parameter_leaves_the_operation_alone() {
+    let before = doc(json!({"features": []}));
+    let mut d = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 0, "operation": "join"}]}));
+    let rule = SignedOp::for_run(&before, &d, "e1").expect("a new join extrude follows its sign");
+    d["features"][0]["distance"] = json!("-depth");
+    rule.apply(&mut d);
+    assert_eq!(d["features"][0]["operation"], "join");
+}
+
+#[test]
 fn an_edited_or_first_extrude_keeps_its_operation() {
     let first = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 0, "operation": "new"}]}));
     assert_eq!(SignedOp::for_run(&doc(json!({"features": []})), &first, "e1"), None);

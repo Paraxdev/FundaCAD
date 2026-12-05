@@ -153,10 +153,16 @@ impl Grip {
                 }
                 Some(_) => {}
             }
+            // A set mode keeps its operation, so the face stops where it starts to cut or add instead of crossing it.
+            let (value, op) = match pp.feature.get("mode").and_then(Value::as_str) {
+                Some("cut") => (value.min(0.0), "cut"),
+                Some("join") => (value.max(0.0), "join"),
+                _ => (value, if value < 0.0 { "cut" } else { "join" }),
+            };
             self.driver.set(doc, value)?;
             let f = features_mut(doc).and_then(|fs| fs.iter_mut().find(|f| id(f) == Some(&self.feature)));
             if let Some(f) = f.and_then(Value::as_object_mut).filter(|f| f.contains_key("operation")) {
-                f.insert("operation".into(), Value::from(if value < 0.0 { "cut" } else { "join" }));
+                f.insert("operation".into(), Value::from(op));
             }
             return Ok(());
         }
@@ -393,7 +399,7 @@ fn pressed(doc: &Doc, f: &Value, index: usize, owner: &str, normal: Vec3) -> Res
     if f.get("direction").and_then(Value::as_str) == Some("axis") {
         return Err("a press pull along an axis does not push yet".into());
     }
-    if f.get("mode").and_then(Value::as_str).is_some_and(|m| !m.is_empty() && m != "auto") {
+    if f.get("mode").and_then(Value::as_str).is_some_and(|m| !["", "auto", "cut", "join"].contains(&m)) {
         return Err("a press pull with a set mode does not push yet".into());
     }
     if f.get("taper").is_some_and(|t| !t.is_null() && t.as_f64() != Some(0.0)) {

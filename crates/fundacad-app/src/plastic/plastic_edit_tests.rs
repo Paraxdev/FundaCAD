@@ -201,7 +201,7 @@ fn a_second_drag_edits_the_press_pull_and_skips_zero() {
 }
 
 #[test]
-fn a_float_marker_comes_back_equal_and_set_modes_do_not_push() {
+fn a_float_marker_comes_back_equal_and_new_or_intersect_modes_do_not_push() {
     let mut d = doc(json!(12));
     d.insert("rollback".into(), json!(2.0));
     let g = press_pull(&d, "body1", Vec3::Z, Vec3::ZERO).unwrap();
@@ -211,7 +211,9 @@ fn a_float_marker_comes_back_equal_and_set_modes_do_not_push() {
     g.apply(&mut e, 0.0).unwrap();
     assert_eq!(e, d);
     g.apply(&mut e, 3.0).unwrap();
-    e["features"][2]["mode"] = json!("join");
+    e["features"][2]["mode"] = json!("new");
+    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, false).is_err());
+    e["features"][2]["mode"] = json!("intersect");
     assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, false).is_err());
     e["features"][2]["mode"] = json!("auto");
     e["features"][2]["taper"] = json!(5);
@@ -487,6 +489,24 @@ fn a_boss_on_a_face_cuts_on_from_its_top() {
         (e["features"][4]["distance"].as_f64(), e["features"][4]["operation"].as_str()),
         (Some(-7.0), Some("cut"))
     );
+}
+
+#[test]
+fn the_floor_of_a_pushed_in_boss_top_moves_its_cut_again() {
+    let d = face_boss();
+    let g = pick(&d, Some("ex2"), B1, Vec3::Z, Vec3::new(1.0, 1.0, 9.0), true).unwrap();
+    let mut e = d.clone();
+    g.apply(&mut e, g.value(-7.0)).unwrap();
+    let floor = Vec3::new(1.0, 1.0, 2.0);
+    let g = pick(&e, Some("pp1"), B1, Vec3::Z, floor, true).unwrap();
+    assert_eq!((g.feature.as_str(), g.adds()), ("pp1", false));
+    let pp = |e: &Doc| (e["features"][4]["distance"].as_f64(), e["features"][4]["mode"].clone());
+    g.apply(&mut e, g.value(2.0)).unwrap();
+    assert_eq!(pp(&e), (Some(-5.0), json!("cut")));
+    assert_eq!(e["features"].as_array().unwrap().len(), 5, "no second press pull");
+    g.apply(&mut e, g.value(10.0)).unwrap();
+    assert_eq!(pp(&e), (Some(0.0), json!("cut")), "a cut stops at the face it starts from");
+    assert_eq!(e["features"][4]["operation"], "cut");
 }
 
 #[test]
