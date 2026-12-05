@@ -38,7 +38,8 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A cold cache after a lock file change builds for about 40 minutes on Windows.
+    timeout-minutes: 90
     permissions:
       contents: read
     env:
