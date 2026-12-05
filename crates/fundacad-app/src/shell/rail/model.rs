@@ -34,11 +34,20 @@ pub struct Tool {
     pub label: SharedString,
     pub glyph: SharedString,
     pub keys: Option<SharedString>,
+    /// The short name inside its family, "Center" under Rectangle, None to use the label.
+    pub variant: Option<SharedString>,
+}
+
+impl Tool {
+    pub fn short(&self) -> &SharedString {
+        self.variant.as_ref().unwrap_or(&self.label)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
-    /// Runs the variant on its face and remembers the last one picked, a hold or right click shows the rest.
+    /// On the rail it runs the variant on its face and remembers the last one picked, a hold, right click or its corner
+    /// shows the rest. Inside a category it is a row that opens them as a second column.
     Variants,
     /// Only opens its flyout.
     Category,
@@ -51,19 +60,14 @@ pub struct Family {
     pub glyph: SharedString,
     pub style: Style,
     pub items: Vec<Entry>,
-    /// The flyout's column height, None to fit the window.
-    pub rows: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Tool(Tool),
     Family(Family),
-    /// A small header over the entries after it, `id` its catalog key.
-    Section {
-        id: SharedString,
-        label: SharedString,
-    },
+    /// A small gap that splits the entries into groups, its id only a key.
+    Gap(SharedString),
 }
 
 impl Entry {
@@ -71,7 +75,7 @@ impl Entry {
         match self {
             Entry::Tool(t) => &t.action,
             Entry::Family(f) => &f.id,
-            Entry::Section { id, .. } => id,
+            Entry::Gap(id) => id,
         }
     }
 }
@@ -79,7 +83,13 @@ impl Entry {
 pub type Hint<'a> = &'a dyn Fn(&str) -> Option<SharedString>;
 
 pub fn tool(t: &ToolItem, hint: Hint) -> Tool {
-    Tool { action: t.action.into(), label: crate::i18n::t(t.label).into(), glyph: t.glyph.into(), keys: hint(t.action) }
+    Tool {
+        action: t.action.into(),
+        label: crate::i18n::t(t.label).into(),
+        glyph: t.glyph.into(),
+        keys: hint(t.action),
+        variant: None,
+    }
 }
 
 fn variants(id: &str, label: &str, glyph: &str, children: &[ToolItem], hint: Hint) -> Family {
@@ -89,12 +99,9 @@ fn variants(id: &str, label: &str, glyph: &str, children: &[ToolItem], hint: Hin
         glyph: glyph.into(),
         style: Style::Variants,
         items: children.iter().map(|c| Entry::Tool(tool(c, hint))).collect(),
-        rows: None,
     }
 }
 
-/// The model rail with nothing selected: Sketch on its own, then each ribbon group as a category of its tools, a split
-/// family flattened and a kept family as one variants tile.
 /// FundaCAD.Printing's commands on the Print tile, as `(id, glyph)`.
 pub const PRINT_TOOLS: [(&str, &str); 4] = [
     ("open-in-slicer", "export"),
@@ -111,7 +118,13 @@ pub fn print_family(built: &[(&str, SharedString)], label: SharedString, hint: H
         .chain(PRINT_TOOLS)
         .filter_map(|(id, glyph)| {
             let (_, text) = built.iter().find(|(b, _)| *b == id)?;
-            Some(Entry::Tool(Tool { action: id.into(), label: text.clone(), glyph: glyph.into(), keys: hint(id) }))
+            Some(Entry::Tool(Tool {
+                action: id.into(),
+                label: text.clone(),
+                glyph: glyph.into(),
+                keys: hint(id),
+                variant: None,
+            }))
         })
         .collect();
     (!items.is_empty()).then(|| Family {
@@ -120,75 +133,83 @@ pub fn print_family(built: &[(&str, SharedString)], label: SharedString, hint: H
         glyph: "printing/print".into(),
         style: Style::Category,
         items,
-        rows: None,
     })
 }
 
-/// The rail less the tools `off` names, and any family left empty.
+/// The rail less the tools `off` names, any family left empty, and any gap left at an end or beside another.
 pub fn without(entries: Vec<Entry>, off: &dyn Fn(&str) -> bool) -> Vec<Entry> {
-    entries
-        .into_iter()
-        .filter_map(|e| match e {
-            Entry::Tool(t) if off(&t.action) => None,
-            Entry::Tool(t) => Some(Entry::Tool(t)),
-            s @ Entry::Section { .. } => Some(s),
-            Entry::Family(f) => {
-                let items = without(f.items, off);
-                (!items.is_empty()).then_some(Entry::Family(Family { items, ..f }))
-            }
-        })
-        .collect()
-}
-
-pub fn model_rail(hint: Hint) -> Vec<Entry> {
-    let mut out = Vec::new();
-    for g in ribbon::MODEL {
-        let mut items = Vec::new();
-        for item in g.items {
-            match item {
-                Item::Tool(t) if t.action == "sketch" => out.push(Entry::Tool(tool(t, hint))),
-                Item::Tool(t) => items.push(Entry::Tool(tool(t, hint))),
-                Item::Split { children, .. } => items.extend(children.iter().map(|c| Entry::Tool(tool(c, hint)))),
-                Item::Family { id, label, glyph, children } => {
-                    items.push(Entry::Family(variants(id, label, glyph, children, hint)))
-                }
-            }
+    let kept = entries.into_iter().filter_map(|e| match e {
+        Entry::Tool(t) if off(&t.action) => None,
+        Entry::Tool(t) => Some(Entry::Tool(t)),
+        g @ Entry::Gap(_) => Some(g),
+        Entry::Family(f) => {
+            let items = without(f.items, off);
+            (!items.is_empty()).then_some(Entry::Family(Family { items, ..f }))
         }
-        if items.is_empty() {
+    });
+    let mut out: Vec<Entry> = Vec::new();
+    for e in kept {
+        let gap = matches!(e, Entry::Gap(_));
+        if gap && out.last().is_none_or(|l| matches!(l, Entry::Gap(_))) {
             continue;
         }
+        out.push(e);
+    }
+    if matches!(out.last(), Some(Entry::Gap(_))) {
+        out.pop();
+    }
+    out
+}
+
+/// The model rail with nothing selected: Sketch on its own, then each ribbon group as a category, a nested family as
+/// one row that opens its variants beside it.
+pub fn model_rail(hint: Hint) -> Vec<Entry> {
+    let mut out = vec![Entry::Tool(tool(&ribbon::SKETCH, hint))];
+    for g in ribbon::MODEL {
+        let items: Vec<Entry> = g
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| match item {
+                Item::Tool(t) => Entry::Tool(tool(t, hint)),
+                Item::Gap => Entry::Gap(format!("gap:{}:{i}", g.label).into()),
+                Item::Family { id, label, glyph, children } => {
+                    Entry::Family(variants(id, label, glyph, children, hint))
+                }
+            })
+            .collect();
         out.push(Entry::Family(Family {
             id: g.label.into(),
             label: crate::i18n::t(g.heading).into(),
             glyph: g.glyph.into(),
             style: Style::Category,
             items,
-            rows: None,
         }));
     }
     out
 }
 
-/// The drawing tools inside a sketch, FundaCAD 1's sketchRail: each family one variants tile.
+/// The drawing tools inside a sketch: one flat column, each family one variants tile.
 pub fn sketch_rail(hint: Hint) -> Vec<Entry> {
     let tool = |t: &super::sketch::Tool| Tool {
         action: t.action.into(),
         label: crate::i18n::t(t.label).into(),
         glyph: t.glyph.into(),
         keys: hint(t.action),
+        variant: t.variant.map(|k| crate::i18n::t(k).into()),
     };
     super::sketch::SLOTS
         .iter()
-        .map(|s| match s {
-            Slot::Section(key) => Entry::Section { id: (*key).into(), label: crate::i18n::t(key).into() },
+        .enumerate()
+        .map(|(i, s)| match s {
+            Slot::Gap => Entry::Gap(format!("gap:sketch:{i}").into()),
             Slot::Tool(t) => Entry::Tool(tool(t)),
-            Slot::Family { id, label, rows, items } => Entry::Family(Family {
+            Slot::Family { id, label, items } => Entry::Family(Family {
                 id: format!("sketch:{id}").into(),
                 label: crate::i18n::t(label).into(),
                 glyph: items[0].glyph.into(),
                 style: Style::Variants,
                 items: items.iter().map(|t| Entry::Tool(tool(t))).collect(),
-                rows: (*rows > 0).then_some(*rows),
             }),
         })
         .collect()
@@ -229,21 +250,58 @@ pub fn follow_armed(entries: &[Entry], chosen: &mut HashMap<SharedString, Shared
     }
 }
 
-/// Rows per flyout column: a list taller than the window wraps into columns, `want` asks for shorter ones.
-pub fn flyout_rows(n: usize, want: Option<usize>, window_h: f32) -> usize {
-    const ROW: f32 = 46.;
-    let fit = ((window_h - 64.) / ROW).floor().max(0.) as usize;
-    n.min(want.unwrap_or(n)).min(fit).max(1)
+/// A flyout row's height, the kit's dense menu row.
+pub const FLYOUT_ROW: f32 = crate::ui::tokens::MENU_DENSE_ROW;
+/// What a card adds around its rows, its padding and the gap to the next card.
+pub const FLYOUT_CARD: f32 = 2. * crate::ui::menu::MENU_PAD + 2. + 6.;
+
+/// Rows one flyout column holds in a window this tall, at least one.
+pub fn flyout_rows(window_h: f32) -> usize {
+    let fit = ((window_h - 2. * FLYOUT_CARD) / FLYOUT_ROW).floor().max(0.) as usize;
+    fit.max(1)
 }
 
-/// How many section headers the entries carry, the rail fit counts their height.
-pub fn sections(entries: &[Entry]) -> usize {
-    entries.iter().filter(|e| matches!(e, Entry::Section { .. })).count()
+/// The entries split at their gaps into cards, empty ones dropped.
+pub fn cards(entries: &[Entry]) -> Vec<&[Entry]> {
+    entries.split(|e| matches!(e, Entry::Gap(_))).filter(|c| !c.is_empty()).collect()
 }
 
-/// The entries that take a rail row, so not the section headers.
+/// Cards of these row counts packed into as few columns as fit `rows` each: one column whenever the window allows, a
+/// card moves whole to the next column, and a card taller than a column is cut. Each column lists (card, from, to).
+pub fn pack(cards: &[usize], rows: usize) -> Vec<Vec<(usize, usize, usize)>> {
+    let rows = rows.max(1);
+    let over = FLYOUT_CARD / FLYOUT_ROW;
+    let cap = rows as f32 + over;
+    let mut cols: Vec<Vec<(usize, usize, usize)>> = vec![Vec::new()];
+    let mut used = 0f32;
+    for (i, &n) in cards.iter().enumerate() {
+        let mut from = 0;
+        while from < n {
+            let room = (cap - used - over).floor().max(0.) as usize;
+            let left = n - from;
+            if used > 0. && (room == 0 || (left as f32 + over > cap - used && left <= rows)) {
+                cols.push(Vec::new());
+                used = 0.;
+                continue;
+            }
+            let take = left.min(room.max(1));
+            cols.last_mut().expect("pushed above").push((i, from, from + take));
+            used += take as f32 + over;
+            from += take;
+        }
+    }
+    cols.retain(|c| !c.is_empty());
+    cols
+}
+
+/// How many gaps the entries carry, the rail fit counts their height.
+pub fn gaps(entries: &[Entry]) -> usize {
+    entries.iter().filter(|e| matches!(e, Entry::Gap(_))).count()
+}
+
+/// The entries that take a rail row, so not the gaps.
 pub fn rows(entries: &[Entry]) -> usize {
-    entries.len() - sections(entries)
+    entries.len() - gaps(entries)
 }
 
 /// A click (about 80 to 150 ms) never trips it, the touch convention of about 500 ms is too slow for a toolbar.
@@ -455,9 +513,8 @@ pub fn summary(c: Counts) -> Option<String> {
 
 /// A ribbon tool by command id, for an offer's name and icon.
 pub fn ribbon_tool(action: &str) -> Option<ToolItem> {
-    ribbon::MODEL
-        .iter()
-        .flat_map(|g| ribbon::leaves(g))
+    std::iter::once(ribbon::SKETCH)
+        .chain(ribbon::MODEL.iter().flat_map(|g| ribbon::leaves(g)))
         .chain(ribbon::PRINT.iter().copied())
         .find(|t| t.action == action)
 }

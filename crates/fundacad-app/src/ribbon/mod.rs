@@ -1,5 +1,5 @@
-//! The model tools by group, ui/ribbonDefs.ts's MODEL, which the rail's family tiles open. A split family is listed
-//! is flattened into its group's flyout. Primitive stays one family, its face the shape last picked.
+//! The model tools by group, which the rail's category tiles open as one column. A gap splits a group into cards, a
+//! family nests its variants in a second column.
 
 #[cfg(test)]
 #[path = "groups_tests.rs"]
@@ -16,12 +16,9 @@ pub struct ToolItem {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Item {
     Tool(ToolItem),
-    /// `label` is a catalog key.
-    Split {
-        label: &'static str,
-        children: &'static [ToolItem],
-    },
-    /// One tile in the flyout that runs its last picked child, a hold shows the rest.
+    /// Splits the flyout into its next card.
+    Gap,
+    /// One row in the flyout that opens its children as a second column.
     Family {
         id: &'static str,
         label: &'static str,
@@ -48,14 +45,20 @@ const fn one(action: &'static str, label: &'static str, glyph: &'static str) -> 
     Item::Tool(tool(action, label, glyph))
 }
 
+/// Sketch stands alone on the rail, ahead of the categories.
+pub const SKETCH: ToolItem = tool("sketch", "tool.sketch", "sketch");
+
 pub const MODEL: &[Group] = &[
     Group {
         label: "Create",
         heading: "tool.group.create",
-        glyph: "primitive",
+        glyph: "extrude",
         items: &[
-            one("sketch", "tool.sketch", "sketch"),
             one("extrude", "tool.extrude", "extrude"),
+            one("revolve", "tool.revolve", "revolve"),
+            one("sweep", "tool.sweep", "sweep"),
+            one("loft", "tool.loft", "loft"),
+            Item::Gap,
             Item::Family {
                 id: "primitive",
                 label: "tool.primitive",
@@ -68,15 +71,34 @@ pub const MODEL: &[Group] = &[
                     tool("primitive-torus", "feature.torus", "torus"),
                 ],
             },
-            Item::Split {
-                label: "tool.revolve",
+            one("node-body", "organic.tool.nodeBody", "organic/nodeBody"),
+            Item::Gap,
+            Item::Family {
+                id: "plane",
+                label: "tool.family.plane",
+                glyph: "datumPlane",
                 children: &[
-                    tool("revolve", "tool.revolve", "revolve"),
-                    tool("loft", "tool.loft", "loft"),
-                    tool("sweep", "tool.sweep", "sweep"),
+                    tool("offset-plane", "tool.offsetPlane", "offsetPlane"),
+                    tool("datum-plane", "tool.datumPlane", "datumPlane"),
+                    tool("midplane", "tool.midplane", "midplane"),
+                    tool("plane-points", "tool.planePoints", "planePoints"),
+                    tool("plane-normal-edge", "tool.normalToEdge", "datumPlane"),
+                    tool("plane-two-edges", "tool.planeTwoEdges", "datumPlane"),
+                    tool("plane-angle", "tool.planeAtAngle", "datumPlane"),
                 ],
             },
-            one("node-body", "organic.tool.nodeBody", "organic/nodeBody"),
+            Item::Family {
+                id: "axis",
+                label: "tool.family.axis",
+                glyph: "datumAxis",
+                children: &[
+                    tool("datum-axis", "tool.datumAxis", "datumAxis"),
+                    tool("datum-axis-edge", "tool.axisOnEdge", "datumAxis"),
+                    tool("axis-cylinder", "tool.axisOfCylinder", "datumAxis"),
+                    tool("axis-planes", "tool.axisTwoPlanes", "datumAxis"),
+                ],
+            },
+            one("datum-point", "tool.datumPoint", "datumPoint"),
         ],
     },
     Group {
@@ -87,72 +109,61 @@ pub const MODEL: &[Group] = &[
             one("presspull", "tool.pressPull", "presspull"),
             one("fillet", "tool.fillet", "fillet"),
             one("chamfer", "tool.chamfer", "chamfer"),
+            Item::Gap,
+            one("shell", "tool.shell", "shell"),
+            one("draft", "tool.draft", "draft"),
+            one("offset-face", "tool.offsetFace", "offsetFace"),
+            one("thicken", "tool.thicken", "thicken"),
+            Item::Gap,
             one("hole", "tool.hole", "hole"),
-            Item::Split {
-                label: "tool.move",
+            one("thread", "tool.thread", "thread"),
+            one("text-on-face", "tool.textOnFace", "text"),
+            one("texture", "texture.tool.texture", "texture/texture"),
+        ],
+    },
+    Group {
+        label: "Combine",
+        heading: "tool.group.combine",
+        glyph: "booleanUnion",
+        items: &[
+            one("boolean-union", "tool.union", "booleanUnion"),
+            one("boolean-subtract", "tool.subtract", "booleanSubtract"),
+            one("boolean-intersect", "tool.intersect", "booleanIntersect"),
+            Item::Gap,
+            one("split", "tool.splitBody", "split"),
+            one("separate", "tool.separate", "split"),
+        ],
+    },
+    Group {
+        label: "Transform",
+        heading: "tool.group.transform",
+        glyph: "move",
+        items: &[
+            one("move", "tool.move", "move"),
+            one("scale", "tool.scale", "scale"),
+            one("mirror", "tool.mirror", "mirror"),
+            Item::Gap,
+            Item::Family {
+                id: "pattern",
+                label: "tool.family.pattern",
+                glyph: "patternLinear",
                 children: &[
-                    tool("move", "tool.move", "move"),
-                    tool("scale", "tool.scale", "scale"),
-                    tool("mirror", "tool.mirror", "mirror"),
-                    tool("joint", "tool.joint", "assembly"),
-                    tool("mechanism", "tool.mechanism", "mechanism"),
                     tool("pattern-linear", "tool.linearPattern", "patternLinear"),
                     tool("pattern-circular", "tool.circularPattern", "patternCircular"),
                     tool("pattern-rect", "tool.rectPattern", "patternRect"),
                 ],
             },
-            Item::Split {
-                label: "tool.family.boolean",
-                children: &[
-                    tool("boolean-union", "tool.union", "booleanUnion"),
-                    tool("boolean-subtract", "tool.subtract", "booleanSubtract"),
-                    tool("boolean-intersect", "tool.intersect", "booleanIntersect"),
-                ],
-            },
-            one("split", "tool.splitBody", "split"),
-            one("separate", "tool.separate", "split"),
-            Item::Split {
-                label: "tool.shell",
-                children: &[
-                    tool("shell", "tool.shell", "shell"),
-                    tool("draft", "tool.draft", "draft"),
-                    tool("thread", "tool.thread", "thread"),
-                    tool("text-on-face", "tool.textOnFace", "text"),
-                    tool("offset-face", "tool.offsetFace", "offsetFace"),
-                    tool("thicken", "tool.thicken", "thicken"),
-                ],
-            },
-            one("parameters", "tool.parameters", "parameters"),
-            one("texture", "texture.tool.texture", "texture/texture"),
         ],
     },
     Group {
-        label: "Construct",
-        heading: "tool.group.construct",
-        glyph: "datumPlane",
+        label: "Assemble",
+        heading: "tool.group.assemble",
+        glyph: "assembly",
         items: &[
-            one("offset-plane", "tool.offsetPlane", "offsetPlane"),
-            Item::Split {
-                label: "tool.family.plane",
-                children: &[
-                    tool("datum-plane", "tool.datumPlane", "datumPlane"),
-                    tool("midplane", "tool.midplane", "midplane"),
-                    tool("plane-points", "tool.planePoints", "planePoints"),
-                    tool("plane-normal-edge", "tool.normalToEdge", "datumPlane"),
-                    tool("plane-two-edges", "tool.planeTwoEdges", "datumPlane"),
-                    tool("plane-angle", "tool.planeAtAngle", "datumPlane"),
-                ],
-            },
-            Item::Split {
-                label: "tool.family.datum",
-                children: &[
-                    tool("datum-point", "tool.datumPoint", "datumPoint"),
-                    tool("datum-axis", "tool.datumAxis", "datumAxis"),
-                    tool("datum-axis-edge", "tool.axisOnEdge", "datumAxis"),
-                    tool("axis-cylinder", "tool.axisOfCylinder", "datumAxis"),
-                    tool("axis-planes", "tool.axisTwoPlanes", "datumAxis"),
-                ],
-            },
+            one("joint", "tool.joint", "assembly"),
+            one("mechanism", "tool.mechanism", "mechanism"),
+            Item::Gap,
+            one("parameters", "tool.parameters", "parameters"),
         ],
     },
     Group {
@@ -162,20 +173,24 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("measure", "tool.measure", "measure"),
             one("section", "tool.section", "section"),
-            Item::Split {
+            one("properties", "tool.properties", "properties"),
+            one("interference", "tool.interference", "interference"),
+            Item::Gap,
+            Item::Family {
+                id: "analyze",
                 label: "tool.family.analyze",
+                glyph: "stress",
                 children: &[
-                    tool("properties", "tool.properties", "properties"),
-                    tool("interference", "tool.interference", "interference"),
                     tool("stress", "tool.stress", "stress"),
                     tool("draft-analysis", "tool.overhang", "draftAnalysis"),
                     tool("printability", "inspect.printability", "check"),
                     tool("bed-fit", "inspect.bedFit", "printing/print"),
-                    tool("zebra", "tool.zebra", "zebra"),
-                    tool("curvature", "tool.curvature", "curvature"),
-                    tool("component-colors", "tool.bodyColors", "componentColors"),
                 ],
             },
+            one("zebra", "tool.zebra", "zebra"),
+            one("curvature", "tool.curvature", "curvature"),
+            one("component-colors", "tool.bodyColors", "componentColors"),
+            Item::Gap,
             one("materials", "tool.materials", "material"),
         ],
     },
@@ -187,8 +202,11 @@ pub const MODEL: &[Group] = &[
             one("import", "tool.importMesh", "import"),
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
-            Item::Split {
+            Item::Gap,
+            Item::Family {
+                id: "light",
                 label: "tool.family.light",
+                glyph: "lightPoint",
                 children: &[
                     tool("insert-light-point", "light.point", "lightPoint"),
                     tool("insert-light-spot", "light.spot", "lightSpot"),
@@ -196,6 +214,7 @@ pub const MODEL: &[Group] = &[
                     tool("insert-light-sun", "light.sun", "lightSun"),
                 ],
             },
+            Item::Gap,
             one("simplify-mesh", "tool.simplifyMesh", "simplifyMesh"),
             one("clean-up", "tool.cleanUp", "cleanUp"),
             one("compute-all", "tool.computeAll", "computeAll"),
@@ -226,7 +245,8 @@ pub fn leaves(g: &Group) -> Vec<ToolItem> {
         .iter()
         .flat_map(|i| match i {
             Item::Tool(t) => vec![*t],
-            Item::Split { children, .. } | Item::Family { children, .. } => children.to_vec(),
+            Item::Gap => Vec::new(),
+            Item::Family { children, .. } => children.to_vec(),
         })
         .collect()
 }

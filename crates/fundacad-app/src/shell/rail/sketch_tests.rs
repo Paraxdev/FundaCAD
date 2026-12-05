@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use super::model::{face_of, family_of, find, follow_armed, rows, sections, sketch_rail, Entry, Style};
-use super::sketch::{tools, SLOTS};
+use super::model::{face_of, family_of, find, follow_armed, gaps, rows, sketch_rail, Entry, Style};
+use super::sketch::tools;
 
 fn rail() -> Vec<Entry> {
     sketch_rail(&|_: &str| None)
@@ -12,53 +12,78 @@ fn actions(rail: &[Entry], id: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_rail_keeps_every_tool_once_in_about_a_dozen_rows() {
+fn the_rail_keeps_every_tool_once_in_one_flat_column() {
     let actions: Vec<&str> = tools().map(|t| t.action).collect();
     assert_eq!(actions.len(), actions.iter().collect::<HashSet<_>>().len());
     assert_eq!(actions.len(), 43);
-    assert_eq!(SLOTS.len(), 16);
     let rail = rail();
-    assert_eq!(rows(&rail), 13);
-    assert_eq!(sections(&rail), 3);
+    assert_eq!(rows(&rail), 17);
+    assert_eq!(gaps(&rail), 3);
+    assert!(rail.iter().all(|e| !matches!(e, Entry::Family(f) if f.style != Style::Variants)), "no categories");
 }
 
 #[test]
-fn the_rail_reads_draw_then_modify_then_constrain() {
+fn the_rail_reads_draw_then_modify_then_transform_then_constrain() {
     let rail = rail();
-    let heads: Vec<&str> =
-        rail.iter().filter_map(|e| if let Entry::Section { id, .. } = e { Some(id.as_ref()) } else { None }).collect();
-    assert_eq!(heads, ["rail.sketch.draw", "rail.sketch.modify", "rail.sketch.constrain"]);
-    assert!(matches!(&rail[0], Entry::Section { .. }), "a header opens the list");
-    let keys: Vec<&str> = rail.iter().map(|e| e.key().as_ref()).collect();
-    let at = |k: &str| keys.iter().position(|x| *x == k).expect(k);
-    assert!(at("sketch:curve") < at("rail.sketch.modify"));
-    assert!(at("rail.sketch.modify") < at("trim") && at("sketch:pattern") < at("rail.sketch.constrain"));
-    assert!(at("rail.sketch.constrain") < at("dimension") && at("tie-loose-ends") == keys.len() - 1);
+    let keys: Vec<&str> = rail.iter().filter(|e| !matches!(e, Entry::Gap(_))).map(|e| e.key().as_ref()).collect();
+    assert_eq!(
+        keys,
+        [
+            "sketch:line",
+            "arc",
+            "sketch:spline",
+            "sketch:rectangle",
+            "sketch:circle",
+            "polygon",
+            "slot",
+            "text",
+            "project",
+            "sketch:offset",
+            "trim",
+            "sketch:corner",
+            "move-sketch",
+            "mirror-sketch",
+            "sketch:pattern",
+            "dimension",
+            "sketch:constrain",
+        ]
+    );
+    assert!(!matches!(rail.first(), Some(Entry::Gap(_))) && !matches!(rail.last(), Some(Entry::Gap(_))));
 }
 
 #[test]
-fn curve_and_shape_fold_the_drawing_variants() {
+fn rectangle_and_circle_name_their_variants_short() {
     let rail = rail();
-    assert_eq!(actions(&rail, "sketch:curve"), ["line", "arc", "spline", "bspline"]);
-    let shape = actions(&rail, "sketch:shape");
-    for a in ["rectangle", "circle", "polygon", "slot"] {
-        assert!(shape.contains(&a.to_string()), "{a} in Shape");
-    }
-    for id in ["sketch:curve", "sketch:shape"] {
+    assert_eq!(actions(&rail, "sketch:rectangle"), ["rectangle", "centerRectangle", "rectangle3"]);
+    assert_eq!(actions(&rail, "sketch:circle"), ["circle", "circle2", "circle3"]);
+    let short = |id: &str| -> Vec<String> {
+        find(&rail, id)
+            .unwrap()
+            .items
+            .iter()
+            .filter_map(|e| if let Entry::Tool(t) = e { Some(t.short().to_string()) } else { None })
+            .collect()
+    };
+    assert_eq!(short("sketch:rectangle"), ["Corner", "Center", "3 Point"]);
+    assert_eq!(short("sketch:circle"), ["Center", "2 Point", "3 Point"]);
+    assert_eq!(
+        short("sketch:spline"),
+        ["Spline", "Control Point Spline"],
+        "a variant without a short name keeps its label"
+    );
+    for id in ["sketch:rectangle", "sketch:circle", "sketch:spline"] {
         assert_eq!(find(&rail, id).unwrap().style, Style::Variants);
     }
-    assert_eq!(find(&rail, "sketch:shape").unwrap().rows, Some(3), "rectangles, circles and the rest in columns");
-    assert_eq!(find(&rail, "sketch:curve").unwrap().rows, None);
 }
 
 #[test]
 fn a_familys_face_is_the_variant_last_picked_else_its_first() {
     let rail = rail();
-    let shape = find(&rail, "sketch:shape").expect("shape family");
-    assert_eq!(face_of(shape, None, |_| true).map(|t| t.action.as_ref()), Some("rectangle"));
-    assert_eq!(face_of(shape, Some("circle3"), |_| true).map(|t| t.action.as_ref()), Some("circle3"));
+    let rect = find(&rail, "sketch:rectangle").expect("rectangle family");
+    assert_eq!(face_of(rect, None, |_| true).map(|t| t.action.as_ref()), Some("rectangle"));
+    assert_eq!(face_of(rect, Some("rectangle3"), |_| true).map(|t| t.action.as_ref()), Some("rectangle3"));
     assert_eq!(
-        face_of(shape, Some("line"), |_| true).map(|t| t.action.as_ref()),
+        face_of(rect, Some("circle"), |_| true).map(|t| t.action.as_ref()),
         Some("rectangle"),
         "a tool from another family leaves the face"
     );
@@ -67,12 +92,12 @@ fn a_familys_face_is_the_variant_last_picked_else_its_first() {
 #[test]
 fn a_face_passes_over_a_variant_this_build_cannot_run() {
     let rail = rail();
-    let shape = find(&rail, "sketch:shape").expect("shape family");
-    let face = |chosen, built: &[&str]| face_of(shape, chosen, |a| built.contains(&a)).map(|t| t.action.to_string());
-    assert_eq!(face(None, &["circle", "slot"]).as_deref(), Some("circle"), "an unbuilt first variant is skipped");
-    assert_eq!(face(Some("polygon"), &["circle", "slot"]).as_deref(), Some("circle"), "and an unbuilt pick");
-    assert_eq!(face(Some("slot"), &["circle", "slot"]).as_deref(), Some("slot"));
-    assert_eq!(face(None, &[]).as_deref(), Some("rectangle"), "none built keeps the first");
+    let circle = find(&rail, "sketch:circle").expect("circle family");
+    let face = |chosen, built: &[&str]| face_of(circle, chosen, |a| built.contains(&a)).map(|t| t.action.to_string());
+    assert_eq!(face(None, &["circle2", "circle3"]).as_deref(), Some("circle2"), "an unbuilt first variant is skipped");
+    assert_eq!(face(Some("circle"), &["circle2", "circle3"]).as_deref(), Some("circle2"), "and an unbuilt pick");
+    assert_eq!(face(Some("circle3"), &["circle2", "circle3"]).as_deref(), Some("circle3"));
+    assert_eq!(face(None, &[]).as_deref(), Some("circle"), "none built keeps the first");
 }
 
 #[test]
@@ -83,12 +108,15 @@ fn a_hotkey_switches_its_familys_remembered_variant() {
         let f = find(&rail, id).unwrap();
         face_of(f, chosen.get(&f.id).map(|s: &gpui::SharedString| s.as_ref()), |_| true).unwrap().action.to_string()
     };
-    for (key, id) in [("arc", "sketch:curve"), ("circle", "sketch:shape"), ("line", "sketch:curve")] {
+    for (key, id) in
+        [("circle3", "sketch:circle"), ("centerRectangle", "sketch:rectangle"), ("circle", "sketch:circle")]
+    {
         follow_armed(&rail, &mut chosen, key);
         assert_eq!(face(&chosen, id), key);
     }
-    assert_eq!(face(&chosen, "sketch:shape"), "circle", "a key on Curve leaves Shape's face");
+    assert_eq!(face(&chosen, "sketch:rectangle"), "centerRectangle", "a key on Circle leaves Rectangle's face");
     follow_armed(&rail, &mut chosen, "trim");
+    follow_armed(&rail, &mut chosen, "arc");
     assert_eq!(chosen.len(), 2, "a tool on its own row has no face to move");
 }
 
@@ -104,8 +132,10 @@ fn the_shipped_sketch_keys_still_name_tools_on_the_rail() {
         assert!(keyed.contains(&a), "{a} keeps its key");
     }
     let rail = rail();
-    assert_eq!(family_of(&rail, "centerRectangle").map(|f| f.id.as_ref()), Some("sketch:shape"));
-    assert_eq!(family_of(&rail, "arc").map(|f| f.id.as_ref()), Some("sketch:curve"));
+    assert_eq!(family_of(&rail, "centerRectangle").map(|f| f.id.as_ref()), Some("sketch:rectangle"));
+    assert_eq!(family_of(&rail, "circle2").map(|f| f.id.as_ref()), Some("sketch:circle"));
     assert_eq!(family_of(&rail, "fix").map(|f| f.id.as_ref()), Some("sketch:constrain"));
-    assert!(family_of(&rail, "trim").is_none());
+    assert_eq!(family_of(&rail, "point").map(|f| f.id.as_ref()), Some("sketch:line"));
+    assert_eq!(family_of(&rail, "tie-loose-ends").map(|f| f.id.as_ref()), Some("sketch:constrain"));
+    assert!(family_of(&rail, "trim").is_none() && family_of(&rail, "arc").is_none());
 }

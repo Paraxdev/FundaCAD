@@ -1,6 +1,7 @@
-//! The tool rail as FundaCAD 1's ToolRail.vue: its content follows the mode (model, selection, sketch, a running
-//! tool), a category opens a flyout grid of tiles, a variants family runs its face and shows the rest on a hold or a
-//! right click.
+//! The tool rail: a narrow column of icons whose content follows the mode (model, selection, sketch, a running tool).
+//! Hovering it shows each icon's name and keys beside it. A category opens one column of tool rows, a nested family
+//! opens a second column beside its row, a variants tile runs its face and shows the rest on a hold, right click or
+//! its corner.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -14,8 +15,8 @@ use super::rail::model::{self, Effect, Entry, Family, Hold, HoldEvent, Mode, Sty
 use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP, SHADOW_ROOM};
 use super::Shell;
 use crate::i18n::t;
-use crate::motion::glass_in_after;
-use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE, T_STAGGER};
+use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE};
+use crate::ui::{Control as _, Menu, MenuItem};
 
 type Spots = Rc<RefCell<Vec<(SharedString, Bounds<Pixels>)>>>;
 type Spot = Rc<Cell<Option<Bounds<Pixels>>>>;
@@ -46,14 +47,26 @@ pub(super) struct RailState {
     shown: Spots,
     /// The rail's family tiles, to hang the flyout off.
     tiles: Spots,
-    /// The flyout's tool tiles, what a hold is released over.
+    /// The flyout's tool rows, what a hold is released over.
     picks: Spots,
+    /// The flyout's nested family rows, to hang their second column off.
+    nests: Spots,
+    /// The flyout as drawn.
+    fly: Spot,
+    /// The nested family whose second column is up.
+    sub: Option<SharedString>,
+    /// The pointer is over the rail, so the labels show.
+    hover: bool,
     list: ScrollHandle,
 }
 
 impl RailState {
     fn unhover(&mut self) {
         (self.by_hover, self.left, self.linger) = (false, None, None);
+    }
+
+    fn labels(&self) -> bool {
+        self.hover && self.open.is_none()
     }
 }
 
@@ -149,6 +162,7 @@ impl Shell {
                         label: crate::i18n::tr!("rail.look.isolate", n = counts.body).into(),
                         glyph: "isolate".into(),
                         keys: None,
+                        variant: None,
                     }));
                 }
                 out
@@ -223,9 +237,10 @@ impl Shell {
         let r = &mut self.rail;
         r.unhover();
         if r.open.is_some() || r.hold != Hold::Idle {
-            (r.open, r.hold, r.pressed, r.timer) = (None, Hold::Idle, false, None);
+            (r.open, r.sub, r.hold, r.pressed, r.timer) = (None, None, Hold::Idle, false, None);
             r.picks.borrow_mut().clear();
             r.shown.borrow_mut().clear();
+            r.nests.borrow_mut().clear();
             cx.notify();
         }
     }
@@ -249,7 +264,11 @@ impl Shell {
             self.rail.pressed = false;
         }
         cx.notify();
-        let entries = self.rail_entries(self.rail_mode(cx), cx);
+        let entries = if matches!(effect, Effect::RunDefault(_)) {
+            self.rail_entries(self.rail_mode(cx), cx)
+        } else {
+            Vec::new()
+        };
         if matches!(effect, Effect::Open(_) | Effect::Close) {
             self.rail.unhover();
         }
@@ -257,8 +276,7 @@ impl Shell {
             Effect::None => {}
             Effect::Open(id) => self.rail.open = Some(id),
             Effect::Close => {
-                // Closing a family kept inside a category leaves the category up.
-                self.rail.open = self.rail.open.as_ref().and_then(|o| parent_of(&entries, o));
+                (self.rail.open, self.rail.sub) = (None, None);
                 self.rail.picks.borrow_mut().clear();
             }
             Effect::RunDefault(id) => {
@@ -270,6 +288,7 @@ impl Shell {
                     self.rail_act(Act::Run(face), window, cx);
                 }
             }
+            Effect::Pick { action, .. } if self.muted(&action) => self.close_flyout(cx),
             Effect::Pick { group, action } => {
                 self.rail.chosen.insert(group, action.clone());
                 self.rail_act(Act::Run(action), window, cx);
@@ -308,9 +327,12 @@ impl Shell {
         }
     }
 
-    /// Esc closes an open flyout, and is kept from everything else when the flyout was pressed open and no field has
-    /// focus. Returns whether it was kept.
+    /// Esc closes an open nested column first, then the flyout, and is kept from everything else when the flyout was
+    /// pressed open and no field has focus. Returns whether it was kept.
     pub(super) fn rail_escape(&mut self, typing: bool, cx: &mut Context<Self>) -> bool {
+        if !typing && self.rail.open.is_some() && self.close_sub(cx) {
+            return true;
+        }
         let (_, swallow) = model::escape(self.rail.open.is_some(), self.rail.by_hover, typing);
         self.rail_cancel(cx);
         swallow
@@ -324,6 +346,11 @@ impl Shell {
 
     /// A hover opened flyout closes once the pointer has been off its tile and the flyout for the grace time.
     fn rail_hover(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let over = self.rail.rail.get().is_some_and(|b| b.contains(&at));
+        if over != self.rail.hover {
+            self.rail.hover = over;
+            cx.notify();
+        }
         if !self.rail.by_hover || self.rail.open.is_none() {
             return;
         }
@@ -356,40 +383,52 @@ impl Shell {
         let (next, _) = model::hold_step(&self.rail.hold, HoldEvent::Cancel);
         self.close_flyout(cx);
         self.rail.hold = next;
+        self.rail.hover = false;
+    }
+
+    /// Opens a nested family's second column, in place of any other.
+    fn open_sub(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        if self.rail.sub.as_ref() != Some(&id) {
+            self.rail.sub = Some(id);
+            cx.notify();
+        }
+    }
+
+    fn close_sub(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.rail.sub.take().is_some();
+        if open {
+            self.rail.nests.borrow_mut().clear();
+            cx.notify();
+        }
+        open
     }
 
     fn rail_button(&self, t: &Theme, b: Button, act: Act, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let id = ElementId::Name(format!("rail:{}", b.id).into());
         // The tile and the pill occlude the view, which would hide the row's own hitbox, so a cover on top takes the click.
-        let cover = div()
-            .id(id)
-            .absolute()
-            .inset_0()
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| this.rail_act(act.clone(), window, cx)));
-        rail::button(t, b, compact).relative().child(cover).into_any_element()
+        let cover = div().id(id).absolute().inset_0();
+        let cover = if b.muted {
+            cover
+        } else {
+            cover
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| this.rail_act(act.clone(), window, cx)))
+        };
+        rail::button(t, b, compact, self.rail.labels()).relative().child(cover).into_any_element()
     }
 
-    fn family_button(
-        &self,
-        t: &Theme,
-        f: &Family,
-        compact: bool,
-        in_flyout: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn family_button(&self, t: &Theme, f: &Family, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let open = self.rail.open.as_ref();
         let holding = self.rail.hold.group() == Some(&f.id);
-        let nested_open = open.is_some_and(|o| model::find(&f.items, o).is_some());
         let chosen = self.rail.chosen.get(&f.id).map(|s| s.as_ref());
         let face = if f.style == Style::Variants { model::face_of(f, chosen, |a| !self.muted(a)) } else { None };
         let b = Button {
             id: f.id.clone(),
             glyph: face.map_or(f.glyph.clone(), |t| t.glyph.clone()),
             label: f.label.clone(),
-            sub: face.filter(|t| t.label != f.label).map(|t| t.label.clone()),
+            sub: face.map(|t| t.short()).filter(|s| **s != f.label).cloned(),
             keys: face.and_then(|t| t.keys.clone()),
-            lit: open == Some(&f.id) || holding || nested_open || face.is_some_and(|t| self.armed(&t.action)),
+            lit: open == Some(&f.id) || holding || face.is_some_and(|t| self.armed(&t.action)),
             menu: f.style == Style::Category,
             muted: face.is_some_and(|t| self.muted(&t.action)),
             keep_sub: false,
@@ -427,13 +466,12 @@ impl Shell {
                     )
             }
         };
-        let el = rail::button(t, b, compact).relative().child(cover);
+        let el = rail::button(t, b, compact, self.rail.labels()).relative().child(cover);
         let el = match f.style {
             Style::Variants => el.child(self.caret(t, f, size, cx)),
             Style::Category => el,
         };
-        let el = if in_flyout { el } else { el.child(measure(self.rail.tiles.clone(), f.id.clone())) };
-        el.into_any_element()
+        el.child(measure(self.rail.tiles.clone(), f.id.clone())).into_any_element()
     }
 
     /// A variants tile's corner caret: a hover on it shows the variants until the pointer leaves, a press pins them or
@@ -484,8 +522,8 @@ impl Shell {
                 let b = Button { lit: self.armed(&tool.action), muted: self.muted(&tool.action), ..tool_button(tool) };
                 self.rail_button(t, b, Act::Run(tool.action.clone()), compact, cx)
             }
-            Entry::Family(f) => self.family_button(t, f, compact, false, cx),
-            Entry::Section { label, .. } => rail::section(t, label, false, compact).into_any_element(),
+            Entry::Family(f) => self.family_button(t, f, compact, cx),
+            Entry::Gap(_) => rail::gap(t, compact).into_any_element(),
         }
     }
 
@@ -497,6 +535,9 @@ impl Shell {
             self.rail.tiles.borrow_mut().clear();
         }
         let entries = self.rail_entries(mode, cx);
+        if self.rail.open.as_ref().is_some_and(|id| model::find(&entries, id).is_none_or(|f| f.items.is_empty())) {
+            self.close_flyout(cx);
+        }
         self.rail.armed = self.viewport.read(cx).sketch_rail().and_then(|(_, a, _)| a).map(SharedString::from);
         self.rail.built = match mode {
             Mode::Sketch => crate::commands::available(cx).into_iter().map(|c| SharedString::from(c.id)).collect(),
@@ -525,8 +566,8 @@ impl Shell {
         };
 
         let height = self.rail.rail.get().map_or(f32::MAX, |b| b.size.height / px(1.));
-        let rows = 1 + usize::from(head.is_some()) + model::rows(&entries);
-        let rail::Fit { compact, scrolls } = rail::fit(height, rows, model::sections(&entries), foot.len());
+        let rows = usize::from(mode != Mode::Sketch) + usize::from(head.is_some()) + model::rows(&entries);
+        let rail::Fit { compact, scrolls } = rail::fit(height, rows, model::gaps(&entries), foot.len());
         let gap = if compact { COMPACT_GAP } else { GAP };
 
         let search = Button {
@@ -540,19 +581,18 @@ impl Shell {
             muted: false,
             keep_sub: false,
         };
-        let mut list: Vec<AnyElement> = vec![self.rail_button(t, search, Act::Run("find".into()), compact, cx)];
-        list.extend(head.map(|h| self.rail_button(t, h.button, h.act, compact, cx)));
+        let search = self.rail_button(t, search, Act::Run("find".into()), compact, cx);
+        let head = head.map(|h| self.rail_button(t, h.button, h.act, compact, cx));
+        // Exit sketch heads the sketch rail on its own, Search keeps its key there to save a row.
+        let mut list: Vec<AnyElement> = match mode {
+            Mode::Sketch => head.into_iter().collect(),
+            _ => [search].into_iter().chain(head).collect(),
+        };
         list.push(div().flex_none().h(px(SEP)).into_any_element());
-        let first = entries.iter().position(|e| matches!(e, Entry::Section { .. }));
-        list.extend(entries.iter().enumerate().map(|(i, e)| match e {
-            Entry::Section { label, .. } if Some(i) == first => {
-                rail::section(t, label, true, compact).into_any_element()
-            }
-            e => self.entry(t, e, compact, cx),
-        }));
+        list.extend(entries.iter().map(|e| self.entry(t, e, compact, cx)));
         let foot: Vec<AnyElement> = foot.into_iter().map(|(b, act)| self.rail_button(t, b, act, compact, cx)).collect();
 
-        let flyout = self.flyout(t, &entries, compact, window, cx);
+        let flyout = self.flyout(&entries, compact, window, cx);
         let e = cx.entity().downgrade();
         let listen = canvas(
             |_, _, _| {},
@@ -640,11 +680,10 @@ impl Shell {
             .children(flyout)
     }
 
-    /// The open family's tools as FundaCAD 1's rail flyout: a grid of rail tiles filled down then across, each gliding
-    /// in after the one before it.
+    /// The open family as one column of cards split at its gaps, wrapped into more columns only when the window is too
+    /// short, and a nested family's variants as a second column beside its row.
     fn flyout(
         &mut self,
-        t: &Theme,
         entries: &[Entry],
         compact: bool,
         window: &Window,
@@ -655,66 +694,168 @@ impl Shell {
         if family.items.is_empty() {
             return None;
         }
-        let top_id = top_of(entries, &id).unwrap_or(id.clone());
-        self.rail.anchor = Some(top_id.clone());
-        let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == top_id).map(|(_, b)| b.origin.y);
+        self.rail.anchor = Some(id.clone());
+        let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == id).map(|(_, b)| b.origin.y);
         let rail = self.rail.rail.get();
-        let win_h = window.viewport_size().height / px(1.);
-        let rows = model::flyout_rows(family.items.len(), family.rows, win_h);
-        let tile = if compact { COMPACT_TILE } else { RAIL_TILE };
-        let grid_h = rows as f32 * tile + rows.saturating_sub(1) as f32 * GAP;
-        let rail_h = rail.map_or(win_h, |b| b.size.height / px(1.));
+        let rail_h = rail.map_or(window.viewport_size().height / px(1.), |b| b.size.height / px(1.));
+        let cards = model::cards(&family.items);
+        let cols = model::pack(&cards.iter().map(|c| c.len()).collect::<Vec<_>>(), model::flyout_rows(rail_h));
+        let col_h = |col: &Vec<(usize, usize, usize)>| {
+            col.iter().map(|(_, from, to)| (to - from) as f32 * model::FLYOUT_ROW + model::FLYOUT_CARD).sum::<f32>()
+        };
+        let tallest = cols.iter().map(col_h).fold(0f32, f32::max);
         let top = match (anchor, rail) {
-            (Some(a), Some(r)) => ((a - r.origin.y) / px(1.)).min(rail_h - grid_h).max(0.),
+            (Some(a), Some(r)) => ((a - r.origin.y) / px(1.)).min(rail_h - tallest).max(0.),
             _ => 0.,
         };
         self.rail.picks.borrow_mut().clear();
         self.rail.shown.borrow_mut().clear();
-        let mut cols: Vec<Vec<AnyElement>> = Vec::new();
-        for (i, e) in family.items.iter().enumerate() {
-            let el = match e {
-                Entry::Tool(tool) => {
-                    let (fam, action) = (family.clone(), tool.action.clone());
-                    let pick = ElementId::Name(format!("rail-pick:{action}").into());
-                    let cover = div().id(pick).absolute().inset_0().cursor_pointer().on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            if fam.style == Style::Variants {
-                                this.rail.chosen.insert(fam.id.clone(), action.clone());
-                            }
-                            this.rail_act(Act::Run(action.clone()), window, cx);
-                        },
-                    ));
-                    let b =
-                        Button { lit: self.armed(&tool.action), muted: self.muted(&tool.action), ..tool_button(tool) };
-                    rail::button(t, b, compact)
-                        .relative()
-                        .child(cover)
-                        .child(measure(self.rail.picks.clone(), tool.action.clone()))
-                        .into_any_element()
-                }
-                Entry::Family(f) => self.family_button(t, f, compact, true, cx),
-                Entry::Section { .. } => continue,
-            };
-            let glide = ElementId::Name(format!("rail-fly-in:{id}:{}", e.key()).into());
-            if i % rows == 0 {
-                cols.push(Vec::new());
-            }
-            let el = div().relative().child(el).child(measure(self.rail.shown.clone(), e.key().clone()));
-            let el = glass_in_after(glide, T_STAGGER * i as u32, el).into_any_element();
-            cols.last_mut().expect("pushed above").push(el);
-        }
-        let grid = div()
+        let columns: Vec<AnyElement> = cols
+            .iter()
+            .map(|col| {
+                let col_cards = col.iter().map(|&(c, from, to)| {
+                    let rows = cards[c][from..to].iter().map(|e| self.flyout_row(&family, e, cx));
+                    self.rail_card(format!("{id}:{c}:{from}"), rows.collect())
+                });
+                div().flex().flex_col().gap(px(6.)).children(col_cards).into_any_element()
+            })
+            .collect();
+        let sub = self.sub_column(&family, rail, rail_h, cx);
+        let fly = self.rail.fly.clone();
+        let size = if compact { COMPACT_TILE } else { RAIL_TILE };
+        let flyout = div()
             .id(ElementId::Name(format!("rail-flyout:{id}").into()))
             .absolute()
-            .left_full()
+            .left(px(size + 8.))
             .top(px(top))
-            .ml(px(6.))
             .flex()
             .items_start()
-            .gap(px(14.))
+            .gap(px(6.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(cols.into_iter().map(|c| div().flex().flex_col().items_start().gap(px(GAP)).children(c)));
-        Some(grid.into_any_element())
+            .child(canvas(move |b, _, _| fly.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
+            .children(columns)
+            .children(sub);
+        Some(flyout.into_any_element())
+    }
+
+    /// One card of the flyout, measured so a press on it stays inside.
+    fn rail_card(&self, key: String, rows: Vec<AnyElement>) -> AnyElement {
+        let id = ElementId::Name(format!("rail-card:{key}").into());
+        div()
+            .relative()
+            .child(Menu::new(id).children(rows))
+            .child(measure(self.rail.shown.clone(), key.into()))
+            .into_any_element()
+    }
+
+    /// A tool row that runs it, or a nested family's row that opens its variants beside it.
+    fn flyout_row(&self, family: &Family, e: &Entry, cx: &mut Context<Self>) -> AnyElement {
+        match e {
+            Entry::Tool(tool) => self.tool_row(family, tool, cx),
+            Entry::Family(f) => {
+                let open = self.rail.sub.as_ref() == Some(&f.id);
+                let chosen = self.rail.chosen.get(&f.id).map(|s| s.as_ref());
+                let glyph = model::face_of(f, chosen, |a| !self.muted(a)).map_or(f.glyph.clone(), |t| t.glyph.clone());
+                let item = MenuItem::new(ElementId::Name(format!("rail-nest:{}", f.id).into()), f.label.clone())
+                    .dense()
+                    .icon(glyph)
+                    .submenu()
+                    .selected(open);
+                let (hover, press) = (f.id.clone(), f.id.clone());
+                div()
+                    .id(ElementId::Name(format!("rail-nest-row:{}", f.id).into()))
+                    .relative()
+                    .cursor_pointer()
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        if *on {
+                            this.open_sub(hover.clone(), cx);
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_sub(press.clone(), cx)))
+                    .child(item)
+                    .child(measure(self.rail.nests.clone(), f.id.clone()))
+                    .into_any_element()
+            }
+            Entry::Gap(_) => div().into_any_element(),
+        }
+    }
+
+    fn tool_row(&self, family: &Family, tool: &Tool, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = self.rail.chosen.get(&family.id).map(|s| s.as_ref());
+        let face = family.style == Style::Variants
+            && model::face_of(family, chosen, |a| !self.muted(a)).is_some_and(|f| f.action == tool.action);
+        let mut item = MenuItem::new(ElementId::Name(format!("rail-row:{}", tool.action).into()), tool.short().clone())
+            .dense()
+            .icon(tool.glyph.clone())
+            .selected(self.armed(&tool.action) || face)
+            .disabled(self.muted(&tool.action));
+        if let Some(k) = &tool.keys {
+            item = item.keys(k.clone());
+        }
+        let (fam, action) = (family.clone(), tool.action.clone());
+        let top = self.rail.open.as_ref() == Some(&family.id);
+        div()
+            .id(ElementId::Name(format!("rail-pick:{action}").into()))
+            .relative()
+            .cursor_pointer()
+            .when(top, |d| {
+                d.on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    if *on {
+                        this.close_sub(cx);
+                    }
+                }))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if this.muted(&action) {
+                    return;
+                }
+                if fam.style == Style::Variants {
+                    this.rail.chosen.insert(fam.id.clone(), action.clone());
+                }
+                this.rail_act(Act::Run(action.clone()), window, cx);
+            }))
+            .child(item)
+            .child(measure(self.rail.picks.clone(), tool.action.clone()))
+            .into_any_element()
+    }
+
+    /// The open nested family's variants beside its row's column, level with the row, and wrapped and clamped so all of
+    /// it stays within the rail's height.
+    fn sub_column(
+        &self,
+        family: &Family,
+        rail: Option<Bounds<Pixels>>,
+        rail_h: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let sub = self.rail.sub.as_ref()?;
+        let nest = family.items.iter().find_map(|e| match e {
+            Entry::Family(f) if f.id == *sub => Some(f.clone()),
+            _ => None,
+        })?;
+        let row = self.rail.nests.borrow().iter().find(|(k, _)| k == sub).map(|(_, b)| *b)?;
+        let fly = self.rail.fly.get()?;
+        let edge = crate::ui::menu::MENU_PAD + 1.;
+        let cols = model::pack(&[nest.items.len()], model::flyout_rows(rail_h));
+        let tallest = cols.iter().flatten().map(|(_, from, to)| to - from).max().unwrap_or(0);
+        let h = tallest as f32 * model::FLYOUT_ROW + model::FLYOUT_CARD;
+        let ceiling = rail.map_or(0., |r| r.origin.y / px(1.));
+        let floor = ceiling + rail_h;
+        let at = ((row.origin.y / px(1.)) - edge).min(floor - h).max(ceiling);
+        let left = (row.right() - fly.origin.x) / px(1.) + edge + 6.;
+        let cards = cols.iter().flatten().map(|&(_, from, to)| {
+            let rows = nest.items[from..to].iter().map(|e| self.flyout_row(&nest, e, cx)).collect();
+            self.rail_card(format!("{}:sub:{from}", nest.id), rows)
+        });
+        let column = div()
+            .absolute()
+            .left(px(left))
+            .top(px(at - fly.origin.y / px(1.)))
+            .flex()
+            .items_start()
+            .gap(px(6.))
+            .children(cards.collect::<Vec<_>>());
+        Some(column.into_any_element())
     }
 }
 
@@ -748,20 +889,4 @@ fn foot_button(id: &str, glyph: &str, label: &'static str, on: Option<bool>) -> 
 
 fn press_inside(rail: &Spot, shown: &Spots, at: Point<Pixels>) -> bool {
     rail::press_inside(rail.get(), shown.borrow().iter().map(|(_, b)| *b), at)
-}
-
-/// The category a family kept inside it belongs to.
-fn parent_of(entries: &[Entry], id: &str) -> Option<SharedString> {
-    entries.iter().find_map(|e| match e {
-        Entry::Family(f) if f.items.iter().any(|i| matches!(i, Entry::Family(c) if c.id == id)) => Some(f.id.clone()),
-        _ => None,
-    })
-}
-
-/// The rail tile a family hangs off: its own, or its category's.
-fn top_of(entries: &[Entry], id: &str) -> Option<SharedString> {
-    entries.iter().find_map(|e| match e {
-        Entry::Family(f) if f.id == id || model::find(&f.items, id).is_some() => Some(f.id.clone()),
-        _ => None,
-    })
 }

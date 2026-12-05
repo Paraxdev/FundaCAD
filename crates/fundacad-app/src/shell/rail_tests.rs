@@ -11,7 +11,7 @@ fn the_foot_toggles_read_their_own_state_and_measure_is_no_toggle() {
 
 #[test]
 fn the_rail_compacts_before_it_scrolls() {
-    // The sketch rail: Search, Exit Sketching and 18 entries over the Construction foot.
+    // Search and 19 entries over the Construction foot.
     let at = |h| fit(h, 20, 0, 1);
     assert_eq!(at(1000.), Fit { compact: false, scrolls: false });
     assert_eq!(at(800.), Fit { compact: true, scrolls: false });
@@ -19,11 +19,12 @@ fn the_rail_compacts_before_it_scrolls() {
 }
 
 #[test]
-fn section_headers_count_toward_the_fit() {
-    // The grouped sketch rail: Search, Exit Sketching and 13 rows under 3 headers.
-    assert_eq!(fit(780., 15, 0, 1), Fit { compact: false, scrolls: false });
-    assert!(fit(780., 15, 3, 1).compact, "the headers' height tips it to compact");
-    assert_eq!(fit(640., 15, 3, 1), Fit { compact: true, scrolls: false });
+fn group_gaps_count_toward_the_fit() {
+    // The sketch rail: Exit Sketching and 17 tools split by 3 gaps.
+    assert_eq!(fit(915., 18, 0, 1), Fit { compact: false, scrolls: false });
+    assert!(fit(915., 18, 3, 1).compact, "the gaps tip it to compact");
+    assert_eq!(fit(760., 18, 3, 1), Fit { compact: true, scrolls: false });
+    assert!(fit(710., 18, 3, 1).scrolls);
 }
 
 #[test]
@@ -179,12 +180,82 @@ mod model {
     }
 
     #[test]
-    fn a_long_flyout_wraps_into_columns() {
-        assert_eq!(flyout_rows(5, None, 900.), 5);
-        assert_eq!(flyout_rows(30, None, 64. + 46. * 10.), 10);
-        assert_eq!(flyout_rows(4, None, 10.), 1);
-        assert_eq!(flyout_rows(9, Some(3), 900.), 3, "Shape asks for three a column");
-        assert_eq!(flyout_rows(9, Some(3), 64. + 46. * 2.), 2, "and the window still wins");
+    fn a_flyout_is_one_column_unless_the_window_is_too_short() {
+        let modify = [3, 4, 4];
+        assert_eq!(pack(&modify, flyout_rows(900.)), vec![vec![(0, 0, 3), (1, 0, 4), (2, 0, 4)]]);
+        let short = flyout_rows(2. * FLYOUT_CARD + 8. * FLYOUT_ROW);
+        assert_eq!(short, 8);
+        let cols = pack(&modify, short);
+        assert_eq!(cols, vec![vec![(0, 0, 3), (1, 0, 4)], vec![(2, 0, 4)]], "a card moves whole to the next column");
+        assert_eq!(pack(&[7], 3), vec![vec![(0, 0, 3)], vec![(0, 3, 6)], vec![(0, 6, 7)]], "a card too tall is cut");
+        assert_eq!(flyout_rows(10.), 1);
+        assert_eq!(pack(&[2, 2], 1), vec![vec![(0, 0, 1)], vec![(0, 1, 2)], vec![(1, 0, 1)], vec![(1, 1, 2)]]);
+    }
+
+    #[test]
+    fn the_cards_split_at_the_gaps() {
+        let none = |_: &str| None;
+        let rail = model_rail(&none);
+        let modify = find(&rail, "Modify").unwrap();
+        let sizes: Vec<usize> = cards(&modify.items).iter().map(|c| c.len()).collect();
+        assert_eq!(sizes, [3, 4, 4]);
+    }
+
+    #[test]
+    fn the_part_rail_is_sketch_then_seven_categories() {
+        let none = |_: &str| None;
+        let rail = model_rail(&none);
+        let keys: Vec<&str> = rail.iter().map(|e| e.key().as_ref()).collect();
+        assert_eq!(keys, ["sketch", "Create", "Modify", "Combine", "Transform", "Assemble", "Inspect", "Insert"]);
+        assert!(rail[1..].iter().all(|e| matches!(e, Entry::Family(f) if f.style == Style::Category)));
+    }
+
+    fn leaves(entries: &[Entry], out: &mut Vec<String>) {
+        for e in entries {
+            match e {
+                Entry::Tool(t) => out.push(t.action.to_string()),
+                Entry::Family(f) => leaves(&f.items, out),
+                Entry::Gap(_) => {}
+            }
+        }
+    }
+
+    #[test]
+    fn every_ribbon_tool_is_reachable_from_the_rail_once() {
+        let none = |_: &str| None;
+        let mut on_rail = Vec::new();
+        leaves(&model_rail(&none), &mut on_rail);
+        let mut want: Vec<String> = crate::ribbon::MODEL
+            .iter()
+            .flat_map(crate::ribbon::leaves)
+            .map(|t| t.action.to_string())
+            .chain(["sketch".to_string()])
+            .collect();
+        let n = on_rail.len();
+        on_rail.sort();
+        on_rail.dedup();
+        assert_eq!(on_rail.len(), n, "no tool twice");
+        want.sort();
+        assert_eq!(on_rail, want);
+        for id in ["fam:primitive", "fam:plane", "fam:axis", "fam:pattern", "fam:analyze", "fam:light"] {
+            assert_eq!(find(&model_rail(&none), id).map(|f| f.style), Some(Style::Variants), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_tool_left_out_takes_its_gap_with_it() {
+        let none = |_: &str| None;
+        let gone = ["boolean-union", "boolean-subtract", "boolean-intersect", "zebra", "curvature"];
+        let rail = without(model_rail(&none), &|a| gone.contains(&a));
+        let combine = find(&rail, "Combine").unwrap();
+        assert!(combine.items.iter().all(|e| !matches!(e, Entry::Gap(_))), "no leading gap");
+        let rail = without(model_rail(&none), &|a| a.starts_with("print") || a == "materials");
+        let inspect = find(&rail, "Inspect").unwrap();
+        assert!(!matches!(inspect.items.last(), Some(Entry::Gap(_))), "no trailing gap");
+        let rail = without(model_rail(&none), &|a| a.starts_with("insert-"));
+        let insert = find(&rail, "Insert").unwrap();
+        let keys: Vec<&str> = insert.items.iter().map(|e| e.key().as_ref()).collect();
+        assert_eq!(keys.iter().filter(|k| k.starts_with("gap:")).count(), 1, "two gaps in a row fold into one");
     }
 
     #[test]
