@@ -812,7 +812,7 @@ impl Viewport {
         self.gizmo_target();
     }
 
-    fn world_per_px(&self, at: Vec3) -> Option<f32> {
+    pub(in crate::viewport) fn world_per_px(&self, at: Vec3) -> Option<f32> {
         let right = self.camera.view().row(0).truncate().normalize();
         let (a, b) = (self.to_screen(at)?, self.to_screen(at + right)?);
         let d = ((b.x - a.x).as_f32().powi(2) + (b.y - a.y).as_f32().powi(2)).sqrt();

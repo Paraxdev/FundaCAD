@@ -126,7 +126,8 @@ impl Viewport {
         let Some(at) = self.to_screen(p) else { return false };
         let (o, d) = self.ray_at(at);
         let Some(hit) = self.pick_ray(o, d) else { return false };
-        let slack = self.radius.max(1.0) * 1e-3;
+        // A few pixels too, so a point on a tessellated curved face is not hidden by its own facet.
+        let slack = (self.radius.max(1.0) * 1e-3).max(self.world_per_px(p).unwrap_or(0.0) * 3.0);
         self.camera.depth(hit.point) < self.camera.depth(p) - slack
     }
 
