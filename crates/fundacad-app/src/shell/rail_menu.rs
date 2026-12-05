@@ -65,8 +65,9 @@ impl RailState {
         (self.by_hover, self.left, self.linger) = (false, None, None);
     }
 
+    /// A selected face's tools and a sketch's tools keep their names, the model rail shows them on hover.
     fn labels(&self) -> bool {
-        self.hover && self.open.is_none()
+        self.open.is_none() && (self.hover || matches!(self.mode, Some(Mode::Selection | Mode::Sketch)))
     }
 }
 
@@ -890,3 +891,7 @@ fn foot_button(id: &str, glyph: &str, label: &'static str, on: Option<bool>) -> 
 fn press_inside(rail: &Spot, shown: &Spots, at: Point<Pixels>) -> bool {
     rail::press_inside(rail.get(), shown.borrow().iter().map(|(_, b)| *b), at)
 }
+
+#[cfg(test)]
+#[path = "rail_menu_tests.rs"]
+mod tests;
