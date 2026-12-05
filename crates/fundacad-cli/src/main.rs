@@ -1,6 +1,8 @@
 //! `fundacad-engine`, the Rust engine outside the app. `--ws` serves browsers, the e2e scripts and the protocol
-//! suites, `--stdio` is the app's `fundacad --engine` worker, and `rebuild`, `doc-json` and `golden-check` serve CI.
+//! suites, `--stdio` is the app's `fundacad --engine` worker, and `export` writes a saved document as STEP, STL or 3MF, and
+//! `rebuild`, `doc-json` and `golden-check` serve CI.
 
+mod export;
 mod golden;
 
 use fundacad_engine::{sandbox, Engine, Outbox};
@@ -15,6 +17,13 @@ use std::sync::{Arc, Mutex};
 const USAGE: &str = "usage:
   fundacad-engine --ws                    serve over WebSocket on 127.0.0.1 (FUNDACAD_ENGINE_PORT, default 8765)
   fundacad-engine --stdio                 serve the worker protocol on stdin and stdout
+  fundacad-engine export <doc> --out <file> [--format step|stl|3mf] [--bodies <names>] [--tolerance <mm>] [--blob-dir <dir>]
+                                          rebuild a saved document (.funda, JSON or container,
+                                          or .fundab) and write it to --out; the format comes
+                                          from the extension unless --format names it;
+                                          --bodies takes body names or ids, comma separated,
+                                          default every body; --tolerance is the mesh surface
+                                          deviation for STL and 3MF (default 0.02)
   fundacad-engine rebuild <doc.json> [--json] [--tolerance <t>]
                                           rebuild one document; --json prints the whole reply
   fundacad-engine doc-json <file> [--blob-dir <dir>]
@@ -50,6 +59,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("--ws") => fundacad_engine::ws::run(GeomJobs),
         Some("--stdio") => fundacad_engine::stdio::serve(GeomJobs, |_| sandbox::close_network(&entered)),
+        Some("export") => export::run(&args[1..]),
         Some("rebuild") => rebuild(&args[1..]),
         Some("doc-json") => doc_json(&args[1..]),
         Some("select-eval") => select_eval(&args[1..]),
