@@ -321,7 +321,7 @@ fn patterned(source: Value, pat: Value) -> Map<String, Value> {
     let mut d = json!({"features": []}).as_object().cloned().unwrap();
     let id = add_sketch(&mut d, json!("XY")).unwrap();
     let f = crate::sketch::feature_mut(&mut d, &id).unwrap();
-    f.insert("entities".into(), json!([source]));
+    f.insert("entities".into(), if source.is_array() { source } else { json!([source]) });
     if !pat.is_null() {
         f.insert("patterns".into(), json!([pat]));
     }
@@ -329,7 +329,26 @@ fn patterned(source: Value, pat: Value) -> Map<String, Value> {
 }
 
 fn ring_of_six(source: &str) -> Value {
-    json!({"id": "p", "type": "patternCircular", "sources": [source], "cx": 0, "cy": 0, "count": 6, "angle": 360})
+    ring_of_six_of(&[source])
+}
+
+fn ring_of_six_of(sources: &[&str]) -> Value {
+    json!({"id": "p", "type": "patternCircular", "sources": sources, "cx": 0, "cy": 0, "count": 6, "angle": 360})
+}
+
+fn regions_of(d: &Map<String, Value>) -> usize {
+    Editor::open(d, d["features"][0]["id"].as_str().unwrap()).unwrap().regions().len()
+}
+
+/// Two lines from the centre and the arc between them, `deg` wide.
+fn wedge(deg: f64) -> Value {
+    let at = |a: f64| DVec2::from_angle(a.to_radians()) * 10.;
+    let (b, m) = (at(deg), at(deg / 2.));
+    json!([
+        {"type": "line", "id": "l1", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"type": "line", "id": "l2", "x1": 0, "y1": 0, "x2": b.x, "y2": b.y},
+        {"type": "arc", "id": "a", "x1": 10, "y1": 0, "x2": b.x, "y2": b.y, "mx": m.x, "my": m.y},
+    ])
 }
 
 fn hole() -> Value {
@@ -398,4 +417,36 @@ fn construction_copies_bound_no_area() {
     let d = patterned(c, ring_of_six("c"));
     let e = Editor::open(&d, d["features"][0]["id"].as_str().unwrap()).unwrap();
     assert!(e.regions().is_empty());
+}
+
+#[test]
+fn a_ring_of_wedges_about_their_shared_corner_fills_every_wedge() {
+    assert_eq!(regions_of(&patterned(wedge(30.), Value::Null)), 1);
+    let apart = patterned(wedge(30.), ring_of_six_of(&["l1", "l2", "a"]));
+    assert_eq!(regions_of(&apart), 6);
+    assert_eq!(closed_areas(&apart), (6, 6));
+    let touching = patterned(wedge(60.), ring_of_six_of(&["l1", "l2", "a"]));
+    assert_eq!(regions_of(&touching), 6);
+    assert_eq!(closed_areas(&touching), (6, 6));
+}
+
+#[test]
+fn rectangles_of_lines_patterned_side_by_side_fill_every_cell() {
+    let square = json!([
+        {"type": "line", "id": "a", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"type": "line", "id": "b", "x1": 10, "y1": 0, "x2": 10, "y2": 5},
+        {"type": "line", "id": "c", "x1": 10, "y1": 5, "x2": 0, "y2": 5},
+        {"type": "line", "id": "d", "x1": 0, "y1": 5, "x2": 0, "y2": 0},
+    ]);
+    let grid = json!({"id": "p", "type": "patternRect", "sources": ["a", "b", "c", "d"], "countX": 3, "countY": 2,
+        "spacingX": 10, "spacingY": 5});
+    let d = patterned(square, grid);
+    assert_eq!(regions_of(&d), 6);
+    assert_eq!(closed_areas(&d), (6, 6));
+}
+
+#[test]
+fn copies_of_a_point_get_their_marks_after_the_sketch_closes() {
+    let d = patterned(json!({"type": "point", "id": "c", "x": 10, "y": 0}), ring_of_six("c"));
+    assert_eq!(crate::sketch::areas::shown(&d, true, None)[0].marks.len(), 6);
 }

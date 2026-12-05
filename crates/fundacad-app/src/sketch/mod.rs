@@ -40,7 +40,9 @@ pub mod solve;
 pub mod text;
 pub mod tools;
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use fundacad_sketch::Entity;
 use glam::DVec2;
@@ -275,6 +277,37 @@ pub struct Editor {
     pub gizmo: Option<modify::Similarity>,
     /// The picked control point, entity id and pole index; it counts only through `selected_pole`.
     pub pole: Option<(String, usize)>,
+    /// The areas with what they were found from, since the view asks for them every frame.
+    arrangement: Mutex<Option<(RegionKey, Arc<regions::Arrangement>)>>,
+}
+
+/// What a sketch's areas follow from.
+struct RegionKey {
+    solved: Vec<Entity>,
+    entities: Vec<Value>,
+    patterns: Vec<Value>,
+    pending: Option<Value>,
+    params: HashMap<String, f64>,
+}
+
+impl RegionKey {
+    fn of(e: &Editor) -> Self {
+        RegionKey {
+            solved: e.solved.entities.clone(),
+            entities: e.entities.clone(),
+            patterns: e.patterns.clone(),
+            pending: e.pattern.as_ref().map(|q| q.pat.clone()),
+            params: e.params.clone(),
+        }
+    }
+
+    fn holds(&self, e: &Editor) -> bool {
+        self.solved == e.solved.entities
+            && self.entities == e.entities
+            && self.patterns == e.patterns
+            && self.pending.as_ref() == e.pattern.as_ref().map(|q| &q.pat)
+            && self.params == e.params
+    }
 }
 
 pub type Feature = Map<String, Value>;
@@ -427,6 +460,7 @@ impl Editor {
             label_drag: None,
             gizmo: None,
             pole: None,
+            arrangement: Mutex::new(None),
         };
         e.resolve(false);
         Some(e)
@@ -502,7 +536,7 @@ impl Editor {
         })
     }
 
-    pub fn construction_ids(&self) -> Vec<String> {
+    pub fn construction_ids(&self) -> HashSet<String> {
         self.entities
             .iter()
             .filter(|e| e.get("construction").and_then(Value::as_bool) == Some(true))
@@ -526,11 +560,37 @@ impl Editor {
     /// The closed areas, cut where curves cross as the engine subdivides them, and again along `cuts`, the lines
     /// where the model under the sketch ends.
     pub fn regions_on(&self, cuts: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
-        let (copies, copied_polygons, copied_cons) = self.derived_bounds();
+        let a = self.arrangement();
+        if !cuts.is_empty() {
+            if let Some(split) = arrange::split_by_footprint(&a.groups, &a.regions, cuts) {
+                return split;
+            }
+        }
+        a.regions.clone()
+    }
+
+    /// The pattern copies and the closed areas they bound with the sketch's own shapes, found again only when what
+    /// they follow from changed.
+    pub fn arrangement(&self) -> Arc<regions::Arrangement> {
+        let mut cache = self.arrangement.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, a)) = cache.as_ref().filter(|(key, _)| key.holds(self)) {
+            return a.clone();
+        }
+        let a = Arc::new(self.arrange());
+        *cache = Some((RegionKey::of(self), a.clone()));
+        a
+    }
+
+    fn arrange(&self) -> regions::Arrangement {
+        let copies = self.derived_bounds();
         let mut cons = self.construction_ids();
-        cons.extend(copied_cons);
-        let entities: Vec<fundacad_sketch::Entity> = self.solved.entities.iter().cloned().chain(copies).collect();
-        let polygons: Vec<Vec<DVec2>> = (self.polygons().into_iter().chain(copied_polygons))
+        cons.extend(copies.construction.iter().cloned());
+        let entities: Cow<[Entity]> = if copies.entities.is_empty() {
+            Cow::Borrowed(&self.solved.entities)
+        } else {
+            Cow::Owned(self.solved.entities.iter().chain(&copies.entities).cloned().collect())
+        };
+        let polygons: Vec<Vec<DVec2>> = (self.polygons().into_iter().chain(copies.polygons.iter().cloned()))
             .filter(|(id, _)| !cons.contains(id))
             .map(|(_, p)| p)
             .collect();
@@ -551,12 +611,7 @@ impl Editor {
                 out = cells;
             }
         }
-        if !cuts.is_empty() {
-            if let Some(split) = arrange::split_by_footprint(&groups, &out, cuts) {
-                out = split;
-            }
-        }
-        out
+        regions::Arrangement { copies, groups, regions: out }
     }
 
     /// A world point inside each area a whole sketch extrude fills, nested outlines left as holes.

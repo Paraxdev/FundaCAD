@@ -155,17 +155,23 @@ pub fn shown_cut(
                 p.extend(p.first().copied());
                 lines.push((p, ink(&id, false)));
             }
-            let (copies, copied_polygons, copied_cons) = e.derived_bounds();
-            let copy_ink = |id: &str| if copied_cons.iter().any(|c| c == id) { Ink::Construction } else { Ink::Plain };
-            for x in &copies {
+            let arrangement = e.arrangement();
+            let copies = &arrangement.copies;
+            let copy_ink = |id: &str| if copies.construction.contains(id) { Ink::Construction } else { Ink::Plain };
+            for x in &copies.entities {
+                let ink = copy_ink(x.id());
                 if let Some(pts) = super::loose::polyline(x).or_else(|| super::curves::pick_path(x)) {
-                    lines.push((pts, copy_ink(x.id())));
+                    lines.push((pts, ink));
                 }
-                marks.extend(centre(x).map(|c| (c, copy_ink(x.id()))));
+                if let Entity::Point { x, y, .. } = x {
+                    marks.push((DVec2::new(*x, *y), ink));
+                }
+                marks.extend(centre(x).map(|c| (c, ink)));
             }
-            for (id, mut p) in copied_polygons {
+            for (id, p) in &copies.polygons {
+                let mut p = p.clone();
                 p.extend(p.first().copied());
-                lines.push((p, copy_ink(&id)));
+                lines.push((p, copy_ink(id)));
             }
             let cut = cuts.get(&e.feature).map_or(&[][..], Vec::as_slice);
             let areas = of_outlines(&e.feature, e.plane, &e.regions_on(cut));
