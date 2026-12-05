@@ -124,7 +124,7 @@ fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
     use super::super::panorama::{hold, Pano, PanoLook};
     let id = 0x5eed_0000_0000_0001;
     let sky = (0..8).map(|i| if i < 4 { [2.0, 2.0, 2.0] } else { [0.0; 3] }).collect();
-    hold(id, "sky", Pano { width: 4, height: 2, rgb: sky });
+    hold(id, Pano { width: 4, height: 2, rgb: sky });
     let pano = PanoLook { id, turn: 0.0, exposure: 1.0 };
     let look = StudioLook {
         room: Room::Studio,

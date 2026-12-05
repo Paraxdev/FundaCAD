@@ -206,7 +206,7 @@ fn a_bright_sun_in_a_panorama_stays_a_finite_half_float() {
     let id = 0x5a11_0000_0000_0002;
     let mut rgb = vec![[1.0f32; 3]; 8 * 4];
     rgb[5] = [2.0e5, 1.0e5, 7.0e4];
-    hold(id, "sun", Pano { width: 8, height: 4, rgb });
+    hold(id, Pano { width: 8, height: 4, rgb });
     let look = PanoLook { id, turn: 0.0, exposure: 4.0 };
     let env = environment_of((crate::viewport::trace::rooms::Room::Studio, Some(look)));
     assert!(env.rgba.iter().all(|h| h & 0x7c00 != 0x7c00), "no inf or NaN");

@@ -211,7 +211,6 @@ pub fn radiance(p: &Pano, look: PanoLook, d: Vec3) -> [f32; 3] {
 
 /// A panorama decoded and ready to light with.
 pub struct Held {
-    pub name: String,
     pub full: Pano,
     pub light: Pano,
     /// The tile's colours, sRGB hex, the upper and the lower half's mean.
@@ -250,9 +249,9 @@ pub fn tint(p: &Pano) -> (u32, u32) {
     (srgb_hex(mean(top)), srgb_hex(mean(if bottom.is_empty() { top } else { bottom })))
 }
 
-pub fn hold(id: u64, name: &str, full: Pano) -> Arc<Held> {
+pub fn hold(id: u64, full: Pano) -> Arc<Held> {
     let light = fit(&full, LIGHT_WIDTH);
-    let h = Arc::new(Held { name: name.to_string(), tint: tint(&light), full, light });
+    let h = Arc::new(Held { tint: tint(&light), full, light });
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     held.retain(|(i, _)| *i != id);
     held.push((id, h.clone()));

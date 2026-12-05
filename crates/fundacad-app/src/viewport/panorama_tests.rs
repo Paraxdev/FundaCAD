@@ -131,7 +131,7 @@ fn held_panoramas_are_few_and_tinted() {
         height: 2,
         rgb: vec![[0.0, 0.0, 1.0]; 4].into_iter().chain(vec![[1.0, 0.0, 0.0]; 4]).collect(),
     };
-    let h = hold(u64::MAX - 7, "sky", sky);
+    let h = hold(u64::MAX - 7, sky);
     assert_eq!(h.tint, (0x0000ff, 0xff0000));
     assert_eq!((h.light.width, h.light.height), (LIGHT_WIDTH, LIGHT_WIDTH / 2));
     assert!(held(u64::MAX - 7).is_some());

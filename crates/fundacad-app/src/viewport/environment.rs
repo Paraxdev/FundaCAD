@@ -54,7 +54,7 @@ impl Viewport {
                 .background_spawn(async move {
                     let bytes = panorama::bytes_of(&entry, dir.as_deref(), &env.hash)?;
                     let pano = panorama::decode(&bytes).ok()?;
-                    Some(panorama::hold(id, &env.name, pano))
+                    Some(panorama::hold(id, pano))
                 })
                 .await;
             let _ = this.update(cx, |v, cx| {

@@ -69,11 +69,10 @@ pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
         let Some(picked) = dialog.pick_file().await else { return };
         let path = picked.path().to_path_buf();
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let shown = shown_name(&name);
         let got = cx
             .background_spawn(async move {
                 let i = panorama::import(&path, &dir)?;
-                let held = panorama::hold(panorama::id_of(&i.hash), &shown, i.pano);
+                let held = panorama::hold(panorama::id_of(&i.hash), i.pano);
                 Ok::<_, panorama::Refusal>((i.hash, i.shrunk_from, (held.full.width, held.full.height)))
             })
             .await;
@@ -113,7 +112,7 @@ fn use_saved(viewport: &Entity<Viewport>, saved: Saved, cx: &mut App) {
                 let id = panorama::id_of(&hash);
                 let held = match panorama::held(id) {
                     Some(h) => h,
-                    None => panorama::hold(id, &saved.name, panorama::decode(&bytes)?),
+                    None => panorama::hold(id, panorama::decode(&bytes)?),
                 };
                 Ok::<_, panorama::Refusal>((DocEnv { hash, ..saved.env() }, (held.full.width, held.full.height)))
             })
