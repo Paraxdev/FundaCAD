@@ -37,6 +37,11 @@ rust-version = "1.89"
 lto = "thin"
 codegen-units = 1
 
+# Full debug information is prohibitively large when Cargo links the geometry
+# integration suite. File and line tables retain useful panic backtraces.
+[profile.test]
+debug = "line-tables-only"
+
 # occt-sys is a BUILD dependency of opencascade-sys, but the static OpenCASCADE
 # libraries it compiles end up in the final binary. Cargo builds build-deps at
 # opt-level 0 even in release, and the `cmake` crate copies that level into the

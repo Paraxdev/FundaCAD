@@ -211,7 +211,7 @@ use for them).
 - **Text:** glyph outlines from `ttf-parser` plus system font discovery with
   `fontdb`, not `Font_FontMgr`; the outline is converted to OCCT edges by us.
   Landed in `fundacad-geom::text`, measured against the sidecar's frozen
-  answers by `tests/text_oracle.rs`. Single stroke fonts (the sidecar's
+  answers by `crates/fundacad-geom/tests/text/text_oracle.rs`. Single stroke fonts (the sidecar's
   bundled "Relief SingleLine CAD" font and its ribbon offset) are the one
   piece left out: the font is not ours to ship, so `singleline` resolves like
   any unknown family.
@@ -234,8 +234,26 @@ use for them).
   Under the same switch `FUNDACAD_TEST_HOLD="import=20000,rebuild=6000"` holds
   every job of the named ops that long before it runs (a cancel ends the hold),
   so an end to end check can switch documents while a long import runs.
-- **Kernel tests in Rust.** `cargo test -p fundacad-geom` runs real
-  OpenCASCADE tests.
+- **Kernel tests in Rust.** The geometry suite runs real OpenCASCADE tests and
+  has many integration-test executables. During development, select the
+  executable you changed with `scripts/test-dev.sh geom <target>` rather than
+  linking the entire suite. Related cases can share a target: for example,
+  `scripts/test-dev.sh geom press_pull blend_regrow::` selects the blend-regrow
+  cases from the Press/Pull suite. Grouped targets use `isolated_test` in place
+  of the built-in `test` attribute. Each target links once and runs its native
+  cases one child process at a time.
+  Use `lib <core|geom|mcp> [filter]` for tests beside their owning module,
+  `mcp <target>` for an in-process or fake-engine target, and `mcp-engine
+  <target>` when the target needs a freshly built real engine.
+  The runner also supports `app [filter]`, an explicit `workspace` validation,
+  `--dry-run`, and a Linux `--bounded` scope with memory, swap and CPU ceilings.
+  Research-only geometry probes require the `research-tests` Cargo feature.
+- **Test placement.** Pure module behavior lives with its owner and shares the
+  crate's library test executable. Put related integration regressions in an
+  existing target. When native state must be fresh, the isolated cases can
+  share an executable and still run in different processes. Keep a separate
+  target when the test needs different binary-wide setup, such as a custom
+  global allocator.
 - **Shared vectors.** A TypeScript mirror and its Rust twin both read one file
   under `tests/vectors/` (body ids, face colours, hole standards, parameters),
   recorded from the sidecar before it was deleted.

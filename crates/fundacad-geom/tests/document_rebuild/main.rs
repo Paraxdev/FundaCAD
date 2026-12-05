@@ -1,0 +1,22 @@
+//! Regressions for rebuilding a document and resolving its bodies, targets,
+//! and feature results. Each case runs in a fresh process.
+
+#[path = "../support/isolated.rs"]
+mod isolated;
+
+mod body_names;
+mod boolean_missing_tools;
+mod builder_parity;
+mod duplicate_ids;
+mod error_detail;
+mod face_owner_after_move;
+mod hidden_targets;
+mod lenient_document;
+mod mirror_targets;
+mod pattern_features;
+mod progress_phases;
+mod scale_nonuniform;
+mod separate_bodies;
+mod timing_line;
+mod trimmed_face_box;
+mod unread_fields;

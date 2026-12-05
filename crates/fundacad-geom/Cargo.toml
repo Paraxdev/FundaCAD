@@ -57,6 +57,9 @@ wasmtime-wasi = { version = "48", optional = true, default-features = false, fea
 # Qhull for the plugin kernel's delaunay-2d, only with `plugins` (build.rs).
 cc = "1"
 
+[dev-dependencies]
+fundacad-isolated-test = { path = "tests/support/isolated-test" }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
@@ -65,3 +68,14 @@ libc = "0.2"
 
 [features]
 plugins = ["dep:wasmtime", "dep:wasmtime-wasi"]
+research-tests = []
+
+[[test]]
+name = "blend_of_cost"
+path = "tests/blend_of_cost.rs"
+required-features = ["research-tests"]
+
+[[test]]
+name = "g3_probe"
+path = "tests/g3_probe.rs"
+required-features = ["research-tests"]

@@ -1,0 +1,13 @@
+//! Solid construction and machining features in isolated processes.
+
+#[path = "../support/isolated.rs"]
+mod isolated;
+
+mod extrude_extents;
+mod helical_cut_whole;
+mod hole_follows_face;
+mod hole_plate_chamfer;
+mod loft_cut_volume;
+mod thin_extrude;
+mod thread_edges;
+mod thread_feature;

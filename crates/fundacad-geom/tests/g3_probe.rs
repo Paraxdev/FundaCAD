@@ -1,5 +1,5 @@
 //! Research probe for G3 fillets: writes G1 and G2 builds as BREP for g3_probe/measure.py.
-//! FUNDACAD_DISK_CACHE=0 FUNDACAD_G3_PROBE_OUT=<dir> cargo test -p fundacad-geom --test g3_probe -- --ignored
+//! FUNDACAD_DISK_CACHE=0 FUNDACAD_G3_PROBE_OUT=<dir> cargo test -p fundacad-geom --features research-tests --test g3_probe -- --ignored
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch};
