@@ -36,6 +36,8 @@ pub struct Power {
     pub camera_flights: bool,
     /// potato.ts draws through a target without MSAA.
     pub msaa: bool,
+    /// Glass reads its back faces and a full resolution copy of the scene; else the cheaper refraction.
+    pub full_refraction: bool,
 }
 
 pub fn of(mode: RenderMode) -> Power {
@@ -52,6 +54,7 @@ pub fn of(mode: RenderMode) -> Power {
             frost: true,
             camera_flights: true,
             msaa: true,
+            full_refraction: true,
         },
         RenderMode::Performance => Power {
             ratio_cap: LOW_RATIO,
@@ -59,6 +62,7 @@ pub fn of(mode: RenderMode) -> Power {
             floor: false,
             bloom_moving: false,
             thin_edges_moving: true,
+            full_refraction: false,
             ..of(RenderMode::Normal)
         },
         RenderMode::Potato => Power {
@@ -73,6 +77,7 @@ pub fn of(mode: RenderMode) -> Power {
             frost: false,
             camera_flights: false,
             msaa: false,
+            full_refraction: false,
         },
     }
 }
@@ -102,6 +107,9 @@ impl Power {
         let studio = look.studio.filter(|_| self.studio).map(|mut s| {
             s.shadows &= self.shadows;
             s.floor &= self.floor;
+            if !self.full_refraction {
+                s.refraction = super::refract::Refraction::Cheap;
+            }
             if !self.bloom_moving {
                 s.bloom *= 1.0 - w.clamp(0.0, 1.0);
             }

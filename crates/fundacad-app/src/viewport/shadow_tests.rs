@@ -60,12 +60,13 @@ fn glass_tint_multiplies_and_glass_light_adds_leaving_alpha_alone() {
 }
 
 #[test]
-fn the_studio_shader_has_both_glass_passes_and_no_single_pass_glass() {
+fn the_studio_shader_has_the_refracting_glass_and_both_fallback_passes() {
     let module = validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
     let names: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"fs_studio_glass_tint"), "{names:?}");
     assert!(names.contains(&"fs_studio_glass_light"), "{names:?}");
-    assert!(!names.contains(&"fs_studio_glass"), "{names:?}");
+    assert!(names.contains(&"fs_studio_glass"), "{names:?}");
+    assert!(names.contains(&"fs_glass_back"), "{names:?}");
 }
 
 #[test]

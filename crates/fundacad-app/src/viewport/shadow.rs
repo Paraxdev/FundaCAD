@@ -90,6 +90,7 @@ pub struct StudioGpu {
     glass_tint: wgpu::RenderPipeline,
     glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
+    refract: super::refract::RefractGpu,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
     contact: wgpu::TextureView,
@@ -346,6 +347,20 @@ impl StudioGpu {
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
 
+        let refract = super::refract::RefractGpu::new(
+            device,
+            super::refract::Shared {
+                module: &module,
+                main,
+                body,
+                studio: &layout,
+                body_buffers: &body_buffers,
+                format: targets.format,
+                depth: targets.depth,
+                samples: targets.samples,
+            },
+        );
+
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let no_map = square(device, "studio no key map", 1, MAP_DEPTH, wgpu::TextureUsages::TEXTURE_BINDING);
         let contact = square(device, "studio contact", CONTACT_MAP, CONTACT, sampled);
@@ -403,6 +418,7 @@ impl StudioGpu {
             glass_tint,
             glass_light,
             floor,
+            refract,
             key_map: None,
             contact,
             contact_depth,
@@ -580,6 +596,14 @@ impl StudioGpu {
 
     pub fn glass_light(&self) -> &wgpu::RenderPipeline {
         &self.glass_light
+    }
+
+    pub fn refract(&self) -> &super::refract::RefractGpu {
+        &self.refract
+    }
+
+    pub fn refract_mut(&mut self) -> &mut super::refract::RefractGpu {
+        &mut self.refract
     }
 
     /// The lit bodies' pipeline, with the light bound at group 2.

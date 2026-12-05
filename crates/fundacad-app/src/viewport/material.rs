@@ -525,11 +525,15 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     Ok(())
 }
 
+/// The body uniform's material rows, see [`gpu`].
+pub type Rows = [[f32; 4]; 5];
+
 /// The body uniform's material rows: linear colour with w 1 when it wears one, then metallic, roughness, emission
-/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint. Zero rows draw the plain body.
-pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 4] {
+/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint, then the glass's linear
+/// absorption colour and its distance, 0 for none. Zero rows draw the plain body.
+pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
-        None => [[0.0; 4]; 4],
+        None => [[0.0; 4]; 5],
         Some(f) => {
             let [r, g, b, _] = look::linear(f.base_color, 1.0);
             let [sr, sg, sb] = scatter_tint(f);
@@ -538,9 +542,18 @@ pub fn gpu(f: Option<&Finish>) -> [[f32; 4]; 4] {
                 [f.metallic, f.roughness, f.emission_strength, f.coat_weight],
                 [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
                 [sr, sg, sb, 0.0],
+                absorb_row(f),
             ]
         }
     }
+}
+
+fn absorb_row(f: &Finish) -> [f32; 4] {
+    if f.transmission_weight <= 0.0 || f.absorption_distance <= 0.0 {
+        return [0.0; 4];
+    }
+    let [r, g, b, _] = look::linear(f.absorption_color, 1.0);
+    [r, g, b, f.absorption_distance]
 }
 
 /// The subsurface radius over its largest channel: the colour light takes on the longest way under the surface.
@@ -656,12 +669,12 @@ pub fn set_tint_depth(doc: &mut Doc, material: &str, mm: f32) -> Result<(), Stri
 }
 
 /// Drawn after the opaque bodies, blended over them.
-pub fn see_through(rows: &[[f32; 4]; 4]) -> bool {
+pub fn see_through(rows: &Rows) -> bool {
     rows[0][3] > 0.5 && (rows[2][0] > 0.0 || rows[2][3] < 1.0)
 }
 
 /// GlowMask's rule: only a face with Emission blooms in the realtime view.
-pub fn glows(rows: &[[f32; 4]; 4]) -> bool {
+pub fn glows(rows: &Rows) -> bool {
     rows[0][3] > 0.5 && rows[1][2] > 0.0
 }
 

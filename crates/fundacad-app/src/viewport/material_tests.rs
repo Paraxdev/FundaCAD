@@ -119,7 +119,7 @@ fn a_fundacad_1_file_dresses_its_bodies() {
 #[test]
 fn only_an_emissive_material_glows() {
     let plain = gpu(None);
-    assert_eq!(plain, [[0.0; 4]; 4]);
+    assert_eq!(plain, [[0.0; 4]; 5]);
     assert!(!glows(&plain));
     let chrome = finish_of(&STARTER[5].to_json()).unwrap();
     assert!(!glows(&gpu(Some(&chrome))), "a mirror reaches a glow's brightness but is not one");
@@ -246,7 +246,7 @@ fn an_old_glass_can_be_turned_off_and_stays_off() {
 #[test]
 fn a_worn_body_is_see_through_from_any_transmission_or_alpha_below_one() {
     let rows = |worn: f32, t: f32, alpha: f32| {
-        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0]]
+        [[0.3, 0.6, 0.2, worn], [0.1, 0.4, 0.0, 0.0], [t, 1.5, 0.0, alpha], [1.0, 0.2, 0.1, 0.0], [0.0; 4]]
     };
     assert!(!see_through(&rows(1.0, 0.0, 1.0)));
     assert!(see_through(&rows(1.0, 0.01, 1.0)));
@@ -329,7 +329,7 @@ fn the_scatter_row_is_the_radius_over_its_largest_channel() {
     assert_eq!(gpu(Some(&with([2.0, 0.5, 0.25])))[3], [1.0, 0.25, 0.125, 0.0]);
     assert_eq!(scatter_tint(&with([0.5, 4.0, 1.5])), [0.125, 1.0, 0.375]);
     assert_eq!(gpu(Some(&starter("m-plastic-white")))[3], [1.0, 0.2, 0.1, 0.0], "no radius takes the default tint");
-    assert_eq!(gpu(None), [[0.0; 4]; 4]);
+    assert_eq!(gpu(None), [[0.0; 4]; 5]);
 }
 
 #[test]
@@ -512,4 +512,14 @@ fn face_material_edits_are_render_only() {
     assign_faces(&mut d, &[("b1".into(), 2)], Some("m-gold"));
     d.insert(PRINTS_KEY.into(), json!({"b1#2": {"c": [1, 2, 3]}}));
     assert!(fundacad_client::builds_same(&before, &d));
+}
+
+#[test]
+fn tinted_glass_carries_its_absorption_row() {
+    let tinted = starter("m-glass-tinted");
+    let [r, g, b, _] = look::linear(0x2a8f6a, 1.0);
+    assert_eq!(gpu(Some(&tinted))[4], [r, g, b, 20.0]);
+    assert_eq!(gpu(Some(&starter("m-glass")))[4], [0.0; 4], "clear glass absorbs nothing");
+    let opaque = Finish { absorption_distance: 5.0, ..starter("m-plastic-white") };
+    assert_eq!(gpu(Some(&opaque))[4], [0.0; 4], "only light that goes through is absorbed");
 }

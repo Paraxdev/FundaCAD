@@ -13,6 +13,7 @@ use super::blur::{Blur, Chain, Panel};
 use super::camera::Camera;
 use super::highlight;
 use super::look::{self, Look};
+use super::refract::FALLBACK_THICKNESS;
 use super::scene::{Body, Scene, Vertex};
 
 const SAMPLES: u32 = 4;
@@ -115,6 +116,26 @@ pub(crate) enum Draw {
     GlassLight,
 }
 
+/// Which part of the frame a pass records: all of it, or, around the copy refracting glass reads, the solid bodies
+/// and what lies under them, then the glass and everything after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    All,
+    Solid,
+    Glass,
+}
+
+impl Stage {
+    /// The glass's light pass is folded into the refracting one.
+    pub(crate) fn draws(self, draw: Draw) -> bool {
+        match self {
+            Stage::All => true,
+            Stage::Solid => draw == Draw::Shaded,
+            Stage::Glass => draw == Draw::GlassTint,
+        }
+    }
+}
+
 /// The bodies in `order` with `solid` faces, then each with see through faces in `order` with its tint pass before its
 /// light pass.
 pub(crate) fn draw_list(
@@ -165,6 +186,7 @@ struct BodyUniforms {
     finish: [f32; 4],
     optics: [f32; 4],
     scatter: [f32; 4],
+    absorb: [f32; 4],
     /// The rows of the affine that carries the body during a Move drag, identity otherwise.
     place: [[f32; 4]; 3],
 }
@@ -218,9 +240,9 @@ pub struct Overlay {
     /// The body glow's accent, sRGB.
     pub accent: u32,
     /// Each body's material rows by scene index, [`super::material::gpu`].
-    pub materials: Vec<[[f32; 4]; 4]>,
+    pub materials: Vec<super::material::Rows>,
     /// Per body, the faces that wear a material of their own and its rows, over the body's.
-    pub face_materials: Vec<Vec<(u32, [[f32; 4]; 4])>>,
+    pub face_materials: Vec<Vec<(u32, super::material::Rows)>>,
     /// Each body's render flags by scene index, as the Realtime look draws them.
     pub flags: Vec<super::lights::Flags>,
     /// The scene's lights, which the Realtime look adds to its studio light.
@@ -229,7 +251,7 @@ pub struct Overlay {
 
 impl Overlay {
     /// The material rows drawn with `slot` of body `i`, its own slot or one of its dressed faces'.
-    fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&[[f32; 4]; 4]> {
+    fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&super::material::Rows> {
         if slot == i {
             return self.materials.get(i);
         }
@@ -341,6 +363,8 @@ struct GpuBody {
     edges: wgpu::Buffer,
     edge_count: u32,
     closed: bool,
+    /// The mesh's mean thickness, what refracting glass falls back to without its back face.
+    thickness: f32,
 }
 
 /// What the last frame was drawn from, to skip frames where nothing changed.
@@ -899,6 +923,8 @@ impl Renderer {
             edges: init("body edges", bytemuck::cast_slice(edges), wgpu::BufferUsages::VERTEX),
             edge_count: edge_count as u32,
             closed: body.closed,
+            thickness: super::refract::mean_thickness(body.vertices.iter().map(|v| v.position), &body.indices)
+                .unwrap_or(FALLBACK_THICKNESS),
         }
     }
 
@@ -1290,15 +1316,35 @@ impl Renderer {
                     0.0
                 };
                 glowing[i] = dim > 0.0 && gpu.index_count > 0;
-                let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), 0.0];
-                let [paint, finish, optics, scatter] = overlay.materials.get(i).copied().unwrap_or_default();
+                let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), gpu.thickness];
+                let [paint, finish, optics, scatter, absorb] =
+                    overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 5]);
                 let offset = moved.extend(i as f32).into();
-                let u =
-                    BodyUniforms { offset, hover, fade, cap, selected, glow, paint, finish, optics, scatter, place };
+                let u = BodyUniforms {
+                    offset,
+                    hover,
+                    fade,
+                    cap,
+                    selected,
+                    glow,
+                    paint,
+                    finish,
+                    optics,
+                    scatter,
+                    absorb,
+                    place,
+                };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
-                for ((_, [paint, finish, optics, scatter]), (_, slot)) in worn.zip(&face_slots[i]) {
-                    let u = BodyUniforms { paint: *paint, finish: *finish, optics: *optics, scatter: *scatter, ..u };
+                for ((_, [paint, finish, optics, scatter, absorb]), (_, slot)) in worn.zip(&face_slots[i]) {
+                    let u = BodyUniforms {
+                        paint: *paint,
+                        finish: *finish,
+                        optics: *optics,
+                        scatter: *scatter,
+                        absorb: *absorb,
+                        ..u
+                    };
                     pack_body_uniform(&mut self.body_uniform_bytes, stride, *slot, &u);
                 }
             }
@@ -1366,11 +1412,40 @@ impl Renderer {
             glowing,
             draws,
         };
+        let refraction = overlay
+            .look
+            .studio
+            .filter(|_| !self.traced && self.studio().is_some())
+            .filter(|_| {
+                frame.draws.iter().enumerate().any(|(i, d)| {
+                    self.bodies[i].index_count > 0 && !overlay.unseen(i) && d.iter().any(|(_, _, glass)| *glass)
+                })
+            })
+            .map(|l| l.refraction);
+        let backdrop = self.clear();
+        if let (Some(mode), Some(studio)) = (refraction, self.studio.as_mut()) {
+            let device = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
+            studio.refract_mut().prepare(&self.device, &self.queue, device, mode, !self.format.is_srgb(), backdrop);
+        } else if let Some(studio) = self.studio.as_mut() {
+            studio.refract_mut().release();
+        }
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let clear = self.clear();
         let scene_target = bloom_scene.as_ref().unwrap_or(&targets.resolve);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
+        // Refracting glass reads the solid scene, so the pass stops after the solid bodies, copies them out and goes on.
+        let stages: &[Stage] = if refraction.is_some() { &[Stage::Solid, Stage::Glass] } else { &[Stage::All] };
+        for (k, stage) in stages.iter().enumerate() {
+            if *stage == Stage::Glass {
+                let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
+                refract.copy(&self.device, &mut encoder, scene_target);
+                if let Some(mut pass) = refract.begin_back(&mut encoder) {
+                    self.record_back(&mut pass, overlay, &frame);
+                }
+            }
+            let load = if k == 0 { wgpu::LoadOp::Clear(clear) } else { wgpu::LoadOp::Load };
+            let last = k + 1 == stages.len();
+            let store = if last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewport"),
                 color_attachments: &[Some(match &targets.msaa {
@@ -1378,23 +1453,29 @@ impl Renderer {
                         view: msaa,
                         depth_slice: None,
                         resolve_target: Some(scene_target),
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Discard },
+                        ops: wgpu::Operations { load, store },
                     },
                     None => wgpu::RenderPassColorAttachment {
                         view: scene_target,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &targets.depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: if k == 0 { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                        store,
+                    }),
+                    stencil_ops: Some(wgpu::Operations {
+                        load: if k == 0 { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
+                        store,
+                    }),
                 }),
                 ..Default::default()
             });
-            self.record(&mut pass, overlay, &frame, false);
+            self.record(&mut pass, overlay, &frame, false, *stage);
         }
         if let (Some(bloom), Some(studio), true) = (&self.bloom, &self.studio, bloom_scene.is_some()) {
             bloom.encode(&mut encoder, &targets.resolve, |pass, pipeline| {
@@ -1452,13 +1533,36 @@ impl Renderer {
         self.studio.as_ref().filter(|_| self.samples == SAMPLES)
     }
 
+    /// The glass bodies' nearest back faces, for the refracting glass to find its thickness.
+    fn record_back(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
+        let Some((_, group, _)) = &self.body_uniforms else { return };
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        for (i, body) in self.bodies.iter().enumerate() {
+            if body.index_count == 0 || overlay.unseen(i) {
+                continue;
+            }
+            let mut glass = f.draws[i].iter().filter(|(_, _, g)| *g).peekable();
+            if glass.peek().is_none() {
+                continue;
+            }
+            pass.set_vertex_buffer(0, body.vertices.slice(..));
+            pass.set_vertex_buffer(1, body.mask.slice(..));
+            pass.set_vertex_buffer(2, body.selected.slice(..));
+            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (slot, range, _) in glass {
+                pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
+        }
+    }
+
     /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
     /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool) {
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool, stage: Stage) {
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
-        let grid_first = f.grid_first && !over_trace;
-        let planes_first = f.planes_first && !over_trace;
+        let grid_first = f.grid_first && !over_trace && stage != Stage::Glass;
+        let planes_first = f.planes_first && !over_trace && stage != Stage::Glass;
         if overlay.grid.is_some() && grid_first {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
@@ -1486,16 +1590,18 @@ impl Renderer {
                     .filter(move |(_, _, g)| (studio.is_some() && *g) == glass)
                     .map(|(slot, r, _)| (*slot, r.clone()))
             };
+            let refract = studio.filter(|_| stage == Stage::Glass).and_then(|s| s.refract().glass(pass));
             for (i, draw) in
                 draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some())
             {
                 let body = &self.bodies[i];
-                if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) {
+                if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) || !stage.draws(draw) {
                     continue;
                 }
-                let pipeline = match (studio, draw) {
-                    (Some(s), Draw::GlassTint) => s.glass_tint(),
-                    (Some(s), Draw::GlassLight) => s.glass_light(),
+                let pipeline = match (studio, draw, refract) {
+                    (Some(_), Draw::GlassTint, Some(r)) => r,
+                    (Some(s), Draw::GlassTint, None) => s.glass_tint(),
+                    (Some(s), Draw::GlassLight, _) => s.glass_light(),
                     _ => shaded,
                 };
                 pass.set_pipeline(if over_trace && stretched != Some(i) { &p.mark } else { pipeline });
@@ -1507,6 +1613,15 @@ impl Renderer {
                     pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
                     pass.draw_indexed(range, 0, 0..1);
                 }
+            }
+            if stage == Stage::Solid {
+                // The grid goes into the copy too, so the glass bends it with the bodies.
+                if overlay.grid.is_some() && !grid_first {
+                    pass.set_pipeline(&p.grid);
+                    pass.set_bind_group(0, &self.bind_group, &[]);
+                    pass.draw(0..6, 0..1);
+                }
+                return;
             }
             if f.glowing.contains(&true) {
                 pass.set_pipeline(&p.glow);
@@ -1543,7 +1658,7 @@ impl Renderer {
         if f.stress && !over_trace {
             self.stress.draw(pass, &p.stress, &self.bind_group);
         }
-        if overlay.grid.is_some() && !grid_first {
+        if overlay.grid.is_some() && !grid_first && stage != Stage::Glass {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
@@ -1629,7 +1744,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            self.record(&mut pass, overlay, f, true);
+            self.record(&mut pass, overlay, f, true, Stage::All);
         }
         if let Some(over) = &self.over_trace {
             over.resolve(encoder);
@@ -1698,7 +1813,7 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 }
 
 /// The uniform slot of each face that wears its own material, placed after the bodies' own slots.
-fn face_slots(bodies: usize, worn: &[Vec<(u32, [[f32; 4]; 4])>]) -> Vec<Vec<(u32, usize)>> {
+fn face_slots(bodies: usize, worn: &[Vec<(u32, super::material::Rows)>]) -> Vec<Vec<(u32, usize)>> {
     let mut next = bodies;
     (0..bodies)
         .map(|i| {

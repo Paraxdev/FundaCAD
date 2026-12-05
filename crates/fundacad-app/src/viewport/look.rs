@@ -93,6 +93,7 @@ impl Look {
                 shadows: d.studio.shadows,
                 floor: d.studio.ground == super::studio::Ground::Shadow,
                 bloom: d.trace.bloom,
+                refraction: super::refract::Refraction::Full,
             });
         let printed = if d.studio.printed && shading == Shading::Lit && faces == Faces::Solid && !d.zebra {
             d.studio.layer_height

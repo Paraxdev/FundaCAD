@@ -38,6 +38,7 @@ pub struct StudioLook {
     pub floor: bool,
     /// renderPrefs.ts bloom, the slider's 0 to 1.
     pub bloom: f32,
+    pub refraction: super::refract::Refraction,
 }
 
 /// contactShadow.ts CatcherPlane: a square under the model's footprint, on its lowest point.

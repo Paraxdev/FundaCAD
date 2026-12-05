@@ -13,9 +13,9 @@ use std::sync::OnceLock;
 
 use super::trace::rooms::{self, Room};
 
-pub const SIZE: (u32, u32) = (256, 128);
+pub const SIZE: (u32, u32) = (512, 256);
 /// Mip i holds roughness i / (MIPS - 1); studio.wgsl's ENV_LOD is MIPS - 1.
-pub const MIPS: u32 = 6;
+pub const MIPS: u32 = 7;
 const SAMPLES: u32 = 128;
 
 pub fn level_size(level: u32) -> (u32, u32) {
@@ -135,7 +135,7 @@ pub fn ready(room: Room) -> Option<&'static [Vec<u16>]> {
     UPLOADS[slot(room)].get().map(Vec::as_slice)
 }
 
-/// Bakes the room on its own thread the first time it is asked for, the bake takes about 40 ms in a debug build.
+/// Bakes the room on its own thread the first time it is asked for, the bake takes about 150 ms in a debug build.
 pub fn request(room: Room) {
     if ready(room).is_some() || STARTED[slot(room)].swap(true, Ordering::AcqRel) {
         return;
