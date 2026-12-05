@@ -6,7 +6,7 @@ use super::format::{parse, Node};
 
 const MAX_CHARS: usize = 140;
 const MAX_SENTENCES: usize = 2;
-const LIMIT: usize = 47;
+const LIMIT: usize = 0;
 
 fn sentences(s: &str) -> usize {
     let b = s.trim().as_bytes();
