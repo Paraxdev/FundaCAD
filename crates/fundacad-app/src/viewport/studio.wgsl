@@ -386,13 +386,18 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   }
   let rough = body.finish.y;
   let levels = f32(textureNumLevels(behind));
-  let lod = min(log2(f32(textureDimensions(behind).x)) * rough * clamp(ior * 2.0 - 2.0, 0.0, 1.0), levels - 1.0);
-  // Off screen, on the empty background and past the critical angle the ray leaves for the room.
+  // At least one level down, a sharp grid line bent per pixel by the back normals sparkles.
+  let bend = clamp(ior * 2.0 - 2.0, 0.0, 1.0);
+  let lod = min(max(log2(f32(textureDimensions(behind).x)) * rough * bend, bend), levels - 1.0);
   let room = neutral(env_light(out_dir, rough) * u.light.x);
-  var seen = room;
-  if (!inside && all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
+  // The viewport background is the world behind the glass, the full room would turn clear glass milky over it.
+  let empty_bg = studio.back.rgb + 0.15 * room;
+  // Past the critical angle the ray bounces back through the body, still reading the screen along it but brighter.
+  let empty = select(empty_bg, studio.back.rgb + 0.4 * room, inside);
+  var seen = empty;
+  if (all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
     let s = textureSampleLevel(behind, behind_smp, at, lod);
-    seen = s.rgb + (1.0 - s.a) * room;
+    seen = s.rgb + (1.0 - s.a) * empty;
   }
   let s0 = textureSampleLevel(behind, behind_smp, here, 0.0);
   let straight = s0.rgb + (1.0 - s0.a) * studio.back.rgb;
