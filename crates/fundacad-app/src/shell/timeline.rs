@@ -169,6 +169,7 @@ impl Clicks {
     pub fn down(&mut self, clicks: usize) -> Option<String> {
         if clicks < 2 {
             self.pressed = None;
+            self.closing = None;
             return None;
         }
         let id = self.pressed.take()?;
@@ -307,6 +308,7 @@ impl Shell {
                 }));
             }
             RowClick::Pick => {
+                self.timeline.closer = None;
                 let order = shown(&self.timeline.doc, &self.related_seeds(), self.timeline.related_off);
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);

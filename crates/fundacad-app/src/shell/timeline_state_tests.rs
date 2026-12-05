@@ -165,11 +165,12 @@ fn a_double_click_on_the_row_being_edited_keeps_the_edit() {
 }
 
 #[test]
-fn a_single_click_on_the_row_being_edited_closes_it_once_no_second_click_follows() {
+fn a_single_click_on_the_row_being_edited_closes_it_once_no_other_click_follows() {
     let mut c = Clicks::default();
     assert_eq!(click(&mut c, 1, Some("fillet2"), Some("fillet2")), Err(Some(RowClick::CloseLater)));
-    assert_eq!(click(&mut c, 1, None, Some("fillet2")), Err(None));
     assert_eq!(c.closing.as_deref(), Some("fillet2"));
+    assert_eq!(click(&mut c, 1, None, Some("fillet2")), Err(None));
+    assert_eq!(c.closing, None, "a press elsewhere on the card cancels the close");
     assert_eq!(c.up(1, true, "fillet2", Some("fillet2")), RowClick::Pick, "a ctrl or shift click only picks");
     assert_eq!(c.up(1, false, "fillet1", Some("fillet2")), RowClick::Pick);
 }
