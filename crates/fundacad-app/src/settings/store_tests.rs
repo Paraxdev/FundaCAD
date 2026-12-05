@@ -15,20 +15,32 @@ pub(crate) fn temp_dir(name: &str) -> PathBuf {
 #[test]
 fn the_env_folder_is_preferred_over_the_os_one() {
     let os = Some(PathBuf::from("C:/os/config"));
-    assert_eq!(dir_from(Some(OsString::from("D:/elsewhere")), false, os.clone()), Some(PathBuf::from("D:/elsewhere")));
-    assert_eq!(dir_from(None, false, os.clone()), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
-    assert_eq!(dir_from(Some(OsString::new()), false, os), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
-    assert_eq!(dir_from(None, false, None), None);
+    assert_eq!(
+        dir_from(Some(OsString::from("D:/elsewhere")), false, None, os.clone()),
+        Some(PathBuf::from("D:/elsewhere"))
+    );
+    assert_eq!(dir_from(None, false, None, os.clone()), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
+    assert_eq!(dir_from(Some(OsString::new()), false, None, os), Some(PathBuf::from("C:/os/config/FundaCAD 2")));
+    assert_eq!(dir_from(None, false, None, None), None);
+}
+
+#[test]
+fn a_portable_folder_beats_the_os_one_and_loses_to_the_env() {
+    let os = Some(PathBuf::from("C:/os/config"));
+    let portable = Some(PathBuf::from("D:/usb/FundaCAD/data/config"));
+    assert_eq!(dir_from(None, false, portable.clone(), os.clone()), portable);
+    let env = Some(OsString::from("D:/elsewhere"));
+    assert_eq!(dir_from(env, false, portable, os), Some(PathBuf::from("D:/elsewhere")));
 }
 
 #[test]
 fn a_shot_run_never_reaches_the_os_folder() {
     let os = Some(PathBuf::from("E:/roaming/cfg"));
     let throwaway = std::env::temp_dir().join(format!("fundacad-shot-{}", std::process::id()));
-    assert_eq!(dir_from(None, true, os.clone()), Some(throwaway.clone()));
-    assert_eq!(dir_from(Some(OsString::new()), true, os.clone()), Some(throwaway.clone()));
-    assert_eq!(dir_from(None, true, None), Some(throwaway));
-    assert_eq!(dir_from(Some(OsString::from("F:/agent/cfg")), true, os), Some(PathBuf::from("F:/agent/cfg")));
+    assert_eq!(dir_from(None, true, None, os.clone()), Some(throwaway.clone()));
+    assert_eq!(dir_from(Some(OsString::new()), true, None, os.clone()), Some(throwaway.clone()));
+    assert_eq!(dir_from(None, true, None, None), Some(throwaway));
+    assert_eq!(dir_from(Some(OsString::from("F:/agent/cfg")), true, None, os), Some(PathBuf::from("F:/agent/cfg")));
 }
 
 #[test]

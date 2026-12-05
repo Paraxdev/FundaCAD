@@ -11,7 +11,8 @@ use crate::link;
 /// Set on the copy so it runs the server instead of copying itself again.
 const RUNNING_COPY: &str = "FUNDACAD_MCP_SHADOW_OF";
 
-fn enabled() -> bool {
+/// Whether `run_stdio` reruns from a copy, false in the copy itself.
+pub fn enabled() -> bool {
     if std::env::var_os(RUNNING_COPY).is_some() {
         return false;
     }

@@ -26,6 +26,9 @@ pub fn log_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os(DIR_ENV).filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(dir));
     }
+    if let Some(root) = crate::settings::portable_root() {
+        return Some(root.join("logs"));
+    }
     if cfg!(target_os = "macos") {
         return dirs::home_dir().map(|h| h.join("Library/Logs").join(APP_DIR));
     }

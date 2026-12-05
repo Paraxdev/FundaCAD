@@ -1,5 +1,5 @@
 //! FundaCAD 1's McpSection setup snippets (live/mcpConnect.ts), for FundaCAD 2's standalone `fundacad-mcp` server,
-//! which needs no `--mcp` and is looked for beside this executable.
+//! which needs no `--mcp` and is looked for beside this executable. A `portable` build is the server itself with `--mcp`.
 
 use std::path::PathBuf;
 
@@ -35,8 +35,14 @@ pub fn exe_name() -> &'static str {
     }
 }
 
-/// The server beside this executable, None when it is not there.
+/// What follows the server's path on its command line.
+pub const ARGS: &[&str] = if cfg!(feature = "portable") { &["--mcp"] } else { &[] };
+
+/// The server beside this executable, or this executable in a `portable` build, None when it is not there.
 pub fn server_path() -> Option<PathBuf> {
+    if cfg!(feature = "portable") {
+        return std::env::current_exe().ok();
+    }
     let p = std::env::current_exe().ok()?.parent()?.join(exe_name());
     p.is_file().then_some(p)
 }
@@ -52,14 +58,15 @@ pub fn quoted(path: &str) -> String {
 }
 
 /// What to paste for one host.
-pub fn setup(host: Host, server: &str) -> String {
+pub fn setup(host: Host, server: &str, args: &[&str]) -> String {
+    let line = std::iter::once(quoted(server)).chain(args.iter().map(|a| a.to_string())).collect::<Vec<_>>().join(" ");
     match host {
-        Host::ClaudeCode => format!("claude mcp add --scope user fundacad -- {}", quoted(server)),
+        Host::ClaudeCode => format!("claude mcp add --scope user fundacad -- {line}"),
         Host::ClaudeDesktop => {
             let block =
-                serde_json::json!({ "mcpServers": { "fundacad": { "command": server, "args": [], "env": {} } } });
+                serde_json::json!({ "mcpServers": { "fundacad": { "command": server, "args": args, "env": {} } } });
             serde_json::to_string_pretty(&block).unwrap_or_default()
         }
-        Host::Other => quoted(server),
+        Host::Other => line,
     }
 }

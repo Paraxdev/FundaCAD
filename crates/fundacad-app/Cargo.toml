@@ -56,6 +56,10 @@ ed25519-dalek = "2"
 # The host of a package's logic.wasm (src/plugins/logic), the engine's wasmtime with no files or network.
 wasmtime = { version = "48", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation", "anyhow"] }
 wasmtime-wasi = { version = "48", default-features = false, features = ["p2"] }
+# `portable` only: the engine and the MCP server linked in, so one executable is all three (src/multicall.rs).
+fundacad-engine = { path = "../fundacad-engine", optional = true, features = ["ws"] }
+fundacad-geom = { path = "../fundacad-geom", optional = true, features = ["plugins"] }
+fundacad-mcp = { path = "../fundacad-mcp", optional = true }
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
@@ -65,6 +69,8 @@ gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] 
 shot = ["gpui/test-support", "gpui_windows/test-support"]
 # The plugins not yet hosted as .fplugin packages, compiled in for development only. Release builds leave it off.
 dev-plugins = []
+# One executable that is the app, `--engine --stdio` (or `--ws`) and `--mcp`. It links OpenCASCADE, so dev builds leave it off.
+portable = ["dep:fundacad-engine", "dep:fundacad-geom", "dep:fundacad-mcp"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fundacad-spnav = { path = "../fundacad-spnav" }
@@ -87,6 +93,12 @@ debug = "line-tables-only"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# As in the root Cargo.toml: occt-sys is a build dependency whose static kernel ships in a `portable` binary.
+[profile.release.package.occt-sys]
+opt-level = 3
+[profile.dev.package.occt-sys]
+opt-level = 3
 
 [patch.crates-io]
 gpui-pre = { path = "../../third_party/gpui/gpui-pre" }

@@ -21,7 +21,10 @@ pub const FLOOR: u64 = 6 << 20;
 const STALE_TMP: Duration = Duration::from_secs(60 * 60);
 
 pub fn dir() -> Option<PathBuf> {
-    dir_from(std::env::var_os(DIR_ENV), dirs::data_local_dir())
+    match crate::settings::portable_root() {
+        Some(root) if std::env::var_os(DIR_ENV).is_none_or(|v| v.is_empty()) => Some(root.join("previews")),
+        _ => dir_from(std::env::var_os(DIR_ENV), dirs::data_local_dir()),
+    }
 }
 
 fn dir_from(over: Option<OsString>, local: Option<PathBuf>) -> Option<PathBuf> {
