@@ -103,6 +103,10 @@ pub const POPOVER_MIN_W: f32 = 220.;
 pub const SELECT_POP_MIN_W: f32 = 180.;
 /// `.float-popover.select-pop { max-height: min(60vh, 360px) }`, the 360px half.
 pub const SELECT_POP_MAX_H: f32 = 360.;
+/// The select list's padding, which insets its rows from the edge.
+pub const SELECT_POP_PAD: f32 = S_2;
+/// A select row's radius, the list's less the inset from its outer edge, so the corners nest.
+pub const OPT_ROW_RADIUS: f32 = FLOAT_RADIUS - SELECT_POP_PAD - BORDER;
 pub const MENU_MIN_W: f32 = 168.;
 /// `opacity` of a disabled control: `.float-card-more:disabled`, `.opt-row.disabled`, `.ctx-item.disabled`,
 /// `.float-tab:disabled`, `.rail-btn.disabled`.

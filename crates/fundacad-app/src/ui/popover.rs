@@ -30,7 +30,7 @@ pub fn look(t: &Theme, kind: Kind) -> Look {
             l.min_w = Some(POPOVER_MIN_W);
         }
         Kind::Select => {
-            l.pad = Pad::yx(S_1_5, S_1_5);
+            l.pad = Pad::yx(SELECT_POP_PAD, SELECT_POP_PAD);
             l.min_w = Some(SELECT_POP_MIN_W);
         }
     }
