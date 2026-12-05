@@ -197,7 +197,16 @@ pub fn request_pano(look: PanoLook) {
     if !idle {
         return;
     }
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                *PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
+        }
+    }
     let run = || loop {
+        let _clear = Clear;
         let Some(look) = *PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner()) else { return };
         if let Some(held) = panorama::held(look.id) {
             let levels = Arc::new(bake_pano(&held.light, look));

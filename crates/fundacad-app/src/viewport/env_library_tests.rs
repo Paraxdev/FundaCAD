@@ -43,3 +43,26 @@ fn saved_looks_round_trip_and_share_one_panorama() {
     assert!(read(&dir).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_damaged_list_is_moved_aside_and_its_panoramas_kept() {
+    let dir = scratch("damaged");
+    let a = save(&dir, &env("0123456789abcdef0123456789abcdef"), b"#?RADIANCE", (1, 2)).unwrap();
+    std::fs::write(dir.join(LIST), b"{ not json").unwrap();
+    assert!(read(&dir).is_empty());
+    remove(&dir, "sky").unwrap();
+    assert!(file_of(&dir, &a.hash).is_file());
+    assert_eq!(std::fs::read(dir.join("library.json.bak")).unwrap(), b"{ not json");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_hash_that_is_not_one_never_names_a_file() {
+    let dir = scratch("hash");
+    assert!(save(&dir, &env("../../evil"), b"x", (0, 0)).is_err());
+    let bad = Saved { name: "x".into(), hash: "../x".into(), file: "x".into(), turn: 0.0, exposure: 0.0, tint: (0, 0) };
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(LIST), serde_json::to_vec(&vec![bad]).unwrap()).unwrap();
+    assert!(read(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

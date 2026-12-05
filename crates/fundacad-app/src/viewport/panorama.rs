@@ -21,6 +21,8 @@ pub const STORED_WIDTH: u32 = 2048;
 /// The copy the realtime light bakes from, studio_env.rs SIZE.
 pub const LIGHT_WIDTH: u32 = 512;
 pub const MAX_BYTES: u64 = 1 << 30;
+/// A FundaCAD 1 document's inline panorama is 2k wide, about 12 MiB as a flat Radiance file.
+pub const MAX_INLINE: u64 = 64 << 20;
 pub const EXTENSIONS: [&str; 2] = ["hdr", "exr"];
 pub const MIN_EXPOSURE: f32 = -4.0;
 pub const MAX_EXPOSURE: f32 = 4.0;
@@ -39,6 +41,8 @@ pub struct Pano {
 pub enum Refusal {
     Type,
     TooLarge,
+    /// More pixels than can be unpacked whole in memory, its width and height.
+    TooBig(u32, u32),
     Unreadable,
     NotSaved,
 }
@@ -49,6 +53,7 @@ impl Refusal {
         match self {
             Refusal::Type => tr!("render.hdr.notPanoramaFile", path = name),
             Refusal::TooLarge => tr!("render.hdr.fileTooLarge", path = name, mb = MAX_BYTES / (1024 * 1024)),
+            Refusal::TooBig(width, height) => tr!("render.hdr.exrTooBig", name = name, width = width, height = height),
             Refusal::Unreadable => tr!("render.hdr.unreadable", name = name),
             Refusal::NotSaved => tr!("refImage.error.notSaved"),
         }
@@ -71,6 +76,11 @@ impl PanoLook {
     }
 }
 
+/// A blob store hash, or FundaCAD 1's sha256 of its inline panorama, safe to name a file by.
+pub fn is_hash(s: &str) -> bool {
+    matches!(s.len(), 32 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// A file's name without its extension, what a tile shows.
 pub fn shown_name(file: &str) -> String {
     let p = Path::new(file);
@@ -83,17 +93,23 @@ pub fn decode(bytes: &[u8]) -> Result<Pano, Refusal> {
         Ok(f @ (ImageFormat::Hdr | ImageFormat::OpenExr)) => f,
         _ => return Err(Refusal::Type),
     };
-    let img = image::load_from_memory_with_format(bytes, format).map_err(|e| match e {
-        image::ImageError::Limits(_) => Refusal::TooLarge,
-        _ => Refusal::Unreadable,
-    })?;
-    let img = img.into_rgb32f();
-    let (width, height) = img.dimensions();
+    let reader = || image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let (width, height) = reader().into_dimensions().map_err(|_| Refusal::Unreadable)?;
     if width < 2 || height < 1 || width < height {
         return Err(Refusal::Unreadable);
     }
-    let clean = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
-    let rgb = img.pixels().map(|p| p.0.map(clean)).collect();
+    let img = reader().decode().map_err(|e| match e {
+        image::ImageError::Limits(_) => Refusal::TooBig(width, height),
+        _ => Refusal::Unreadable,
+    })?;
+    let mut raw = img.into_rgb32f().into_raw();
+    for v in raw.iter_mut() {
+        *v = if v.is_finite() { v.max(0.0) } else { 0.0 };
+    }
+    raw.shrink_to_fit();
+    // Note: reinterpreted in place where the allocation allows, so a big file is never held twice.
+    let rgb = bytemuck::allocation::try_cast_vec(raw)
+        .unwrap_or_else(|(_, raw)| raw.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect());
     Ok(Pano { width, height, rgb })
 }
 
@@ -276,7 +292,7 @@ pub fn read(doc: &Doc) -> Option<DocEnv> {
     let e = doc.get(KEY)?.as_object()?;
     let s = e.get("settings")?.as_object()?;
     let hash = s.get("environment")?.as_str()?.strip_prefix(PREFIX)?;
-    if hash.len() < 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_hash(hash) {
         return None;
     }
     let hdr = e.get("hdr").and_then(Value::as_object);
@@ -334,7 +350,8 @@ pub fn write(doc: &mut Doc, env: Option<&DocEnv>, size: Option<(u32, u32)>) {
 pub fn bytes_of(doc: &Doc, blob_dir: Option<&Path>, hash: &str) -> Option<Vec<u8>> {
     let hdr = doc.get(KEY)?.get("hdr")?;
     if let (Some(dir), Some(image)) = (blob_dir, hdr.get("image").and_then(Value::as_str)) {
-        if let Ok(b) = std::fs::read(crate::refimage::blob_path(dir, image)) {
+        let b = Some(image).filter(|h| crate::refimage::is_hash(h)).map(|h| crate::refimage::blob_path(dir, h));
+        if let Some(Ok(b)) = b.map(std::fs::read) {
             return Some(b);
         }
     }
@@ -351,8 +368,8 @@ pub fn inflate_base64(text: &str) -> Option<Vec<u8>> {
     use base64::Engine;
     let packed = base64::engine::general_purpose::STANDARD.decode(text.trim()).ok()?;
     let mut out = Vec::new();
-    flate2::read::ZlibDecoder::new(packed.as_slice()).take(MAX_BYTES).read_to_end(&mut out).ok()?;
-    Some(out)
+    flate2::read::ZlibDecoder::new(packed.as_slice()).take(MAX_INLINE + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= MAX_INLINE).then_some(out)
 }
 
 /// What an import keeps: the panorama at its stored size, its Radiance bytes and their blob hash.

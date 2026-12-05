@@ -137,3 +137,29 @@ fn held_panoramas_are_few_and_tinted() {
     assert!(held(u64::MAX - 7).is_some());
     assert_eq!(id_of("0123456789abcdef0000"), 0x0123_4567_89ab_cdef);
 }
+
+#[test]
+fn an_inline_panorama_inflating_past_its_cap_is_refused() {
+    use base64::Engine;
+    use std::io::Write;
+    let pack = |n: usize| {
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        z.write_all(&vec![0u8; n]).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap())
+    };
+    assert_eq!(inflate_base64(&pack(1024)).map(|b| b.len()), Some(1024));
+    assert_eq!(inflate_base64(&pack(MAX_INLINE as usize + 1)), None);
+}
+
+#[test]
+fn a_blob_name_that_is_not_a_hash_is_not_read() {
+    let mut doc = Doc::new();
+    let sha = "cd".repeat(32);
+    doc.insert(
+        KEY.into(),
+        json!({"settings": {"environment": format!("hdr:{sha}")}, "hdr": {"image": "../../secret"}}),
+    );
+    assert_eq!(bytes_of(&doc, Some(std::path::Path::new(".")), &sha), None);
+    doc.insert(KEY.into(), json!({"settings": {"environment": "hdr:0123456789abcdef"}}));
+    assert_eq!(read(&doc), None, "16 hex is neither a blob hash nor a sha256");
+}

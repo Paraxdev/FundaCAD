@@ -19,7 +19,7 @@ path = "src/main.rs"
 gpui-kit = "=0.11.0"
 gpui = { package = "gpui-pre", version = "=0.3.14" }
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14" }
-bytemuck = { version = "1", features = ["derive"] }
+bytemuck = { version = "1", features = ["derive", "extern_crate_alloc"] }
 earcutr = "0.5"
 glam = "0.30"
 log = "0.4"

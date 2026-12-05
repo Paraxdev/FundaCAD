@@ -272,6 +272,9 @@ fn settings(amount: f32, background: [f32; 3], width: u32, height: u32) -> Optio
     })
 }
 
+/// The largest finite half float, what a bright sun texel is held to so the tracer's tables stay finite.
+pub const MAX_HALF: f32 = 65504.0;
+
 /// The room, or the imported panorama that lights in its place.
 pub type Lighting = (rooms::Room, Option<crate::viewport::panorama::PanoLook>);
 
@@ -285,7 +288,7 @@ pub fn environment_of((room, pano): Lighting) -> fundacad_tracer::Environment {
     let key = format!("pano|{:016x}|{}|{}", look.id, look.turn, look.exposure);
     Environment::from_rgb(&key, p.width, p.height, Up::Z, |col, row| {
         let d = env::direction(Up::Z, (col as f32 + 0.5) / p.width as f32, (row as f32 + 0.5) / p.height as f32);
-        panorama::radiance(p, look, d.into())
+        panorama::radiance(p, look, d.into()).map(|c| c.min(MAX_HALF))
     })
 }
 

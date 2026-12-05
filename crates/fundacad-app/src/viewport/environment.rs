@@ -24,7 +24,10 @@ impl Viewport {
 
     /// True when the document names a panorama this build could not find or read.
     pub fn env_missing(&self) -> bool {
-        self.doc_env().is_some_and(|e| self.env_state.missing.contains(&e.look().id))
+        self.doc_env().is_some_and(|e| {
+            let id = e.look().id;
+            self.env_state.missing.contains(&id) && panorama::held(id).is_none()
+        })
     }
 
     pub(super) fn env_load(&mut self, cx: &mut Context<Self>) {
@@ -34,6 +37,7 @@ impl Viewport {
             self.display.trace.pano = want;
             cx.notify();
         }
+        self.env_state.missing.retain(|m| panorama::held(*m).is_none());
         let Some(env) = env else { return };
         let id = env.look().id;
         if want.is_some() || self.env_state.loading == Some(id) || self.env_state.missing.contains(&id) {

@@ -53,15 +53,38 @@ pub fn file_of(dir: &Path, hash: &str) -> PathBuf {
     dir.join(format!("{hash}.hdr"))
 }
 
+/// The saved looks, None when the list is there but does not parse.
+fn parsed(dir: &Path) -> Option<Vec<Saved>> {
+    let Ok(bytes) = std::fs::read(dir.join(LIST)) else { return Some(Vec::new()) };
+    let list: Vec<Saved> = serde_json::from_slice(&bytes).ok()?;
+    Some(list.into_iter().filter(|s| super::panorama::is_hash(&s.hash)).collect())
+}
+
 pub fn read(dir: &Path) -> Vec<Saved> {
-    std::fs::read(dir.join(LIST)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    parsed(dir).unwrap_or_default()
+}
+
+/// The list to change, a damaged one moved aside to library.json.bak first so nothing it names is lost.
+fn for_write(dir: &Path) -> std::io::Result<Vec<Saved>> {
+    if let Some(list) = parsed(dir) {
+        return Ok(list);
+    }
+    std::fs::rename(dir.join(LIST), dir.join(format!("{LIST}.bak")))?;
+    Ok(Vec::new())
+}
+
+fn put(tmp: &Path, dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let written = std::fs::write(tmp, bytes).and_then(|()| std::fs::rename(tmp, dest));
+    if written.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    written
 }
 
 fn write(dir: &Path, list: &[Saved]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{LIST}.tmp-{}", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_vec_pretty(list)?)?;
-    std::fs::rename(&tmp, dir.join(LIST))
+    put(&tmp, &dir.join(LIST), &serde_json::to_vec_pretty(list)?)
 }
 
 /// `base`, or `base 2`, `base 3` and on when a saved look has it already.
@@ -77,7 +100,11 @@ pub fn unique_name(list: &[Saved], base: &str) -> String {
 
 /// Keeps `env` under a fresh name with its Radiance bytes, the panorama stored once however many looks use it.
 pub fn save(dir: &Path, env: &DocEnv, rgbe: &[u8], tint: (u32, u32)) -> std::io::Result<Saved> {
-    let mut list = read(dir);
+    if !super::panorama::is_hash(&env.hash) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    std::fs::create_dir_all(dir)?;
+    let mut list = for_write(dir)?;
     let base = env.saved.clone().unwrap_or_else(|| super::panorama::shown_name(&env.name));
     let saved = Saved {
         name: unique_name(&list, &base),
@@ -87,12 +114,10 @@ pub fn save(dir: &Path, env: &DocEnv, rgbe: &[u8], tint: (u32, u32)) -> std::io:
         exposure: env.exposure,
         tint,
     };
-    std::fs::create_dir_all(dir)?;
     let file = file_of(dir, &env.hash);
     if !file.is_file() {
         let tmp = dir.join(format!("{}.tmp-{}", env.hash, std::process::id()));
-        std::fs::write(&tmp, rgbe)?;
-        std::fs::rename(&tmp, &file)?;
+        put(&tmp, &file, rgbe)?;
     }
     list.push(saved.clone());
     write(dir, &list)?;
@@ -101,7 +126,7 @@ pub fn save(dir: &Path, env: &DocEnv, rgbe: &[u8], tint: (u32, u32)) -> std::io:
 
 /// Deletes the saved look `name`, and its panorama once no other look uses it.
 pub fn remove(dir: &Path, name: &str) -> std::io::Result<()> {
-    let mut list = read(dir);
+    let mut list = for_write(dir)?;
     let Some(at) = list.iter().position(|s| s.name == name) else { return Ok(()) };
     let gone = list.remove(at);
     write(dir, &list)?;
