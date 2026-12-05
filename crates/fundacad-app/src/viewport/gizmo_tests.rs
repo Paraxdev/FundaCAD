@@ -552,3 +552,23 @@ fn a_move_is_still_only_while_every_offset_and_turn_is_within_a_billionth() {
     assert!(!still_move(&json!({"type": "duplicate", "bodies": ["b2"], "dx": 0.0, "dy": 0.0, "dz": 0.0})));
     assert!(!still_move(&json!({"bodies": ["b2"]})));
 }
+
+#[test]
+fn a_shell_drags_its_thickness_inward_from_the_opening_and_never_under_zero() {
+    let face = json!({"kind": "face", "point": [1, 2, 3], "body": "b"});
+    let f = json!({"type": "shell", "thickness": 2, "faces": [face]});
+    assert_eq!(kind(&f), Some(Kind::Shell));
+    assert_eq!(arrow_kind(&f, true), Some(Kind::Shell));
+    assert!(Kind::Shell.along_normal());
+    assert_eq!(kind(&json!({"type": "shell", "thickness": "wall"})), None);
+    assert_eq!(frame_key(Kind::Shell, &f), face.to_string());
+    assert_eq!(pushed(Kind::Shell, &f, 0.0, 1.26, 0.5, false)["thickness"], json!(3.5));
+    assert_eq!(pushed(Kind::Shell, &f, 0.0, -1.9, 0.1, true)["thickness"], json!(0.1));
+    assert_eq!(pushed(Kind::Shell, &f, 0.0, -2.04, 0.1, true)["thickness"], json!(0.0));
+    assert_eq!(pushed(Kind::Shell, &f, 0.0, -40.0, 1.0, false)["thickness"], json!(0.0));
+    let at = Vec3::new(1.0, 2.0, 3.0);
+    assert_eq!(arrow_at(Kind::Shell, &f, at, Vec3::NEG_Z, 0.0), Some(at));
+    assert_eq!(parts::push_tone(Kind::Shell, &f), (false, false));
+    assert_eq!(face_arrow(Kind::Shell, Vec3::Z), Vec3::NEG_Z);
+    assert_eq!(face_arrow(Kind::OffsetFace, Vec3::Z), Vec3::Z);
+}

@@ -91,7 +91,9 @@ fn the_prompts_are_fc1s_lines() {
         "Drag or type an angle (max 60°) · pull along Y, X cycles · click to commit · Esc"
     );
     let shell = json!({"type": "shell", "faces": [{}]});
-    assert_eq!(value_prompt(&shell, false).unwrap(), "Type a thickness · click to commit · Esc");
+    assert_eq!(value_prompt(&shell, false).unwrap(), "Drag or type a thickness · click to commit · Esc");
+    let shells = json!({"type": "shell", "faces": [{}, {}]});
+    assert_eq!(value_prompt(&shells, false).unwrap(), "2 faces, drag or type a thickness · click to commit · Esc");
     let circ = json!({"type": "patternCircular", "count": 4, "angle": 360, "axis": "Z"});
     assert!(value_prompt(&circ, false).unwrap().starts_with("4 copies over 360° about Z, origin · click an edge"));
 }
