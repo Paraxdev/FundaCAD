@@ -127,7 +127,7 @@ fn the_uniforms_match_the_shader_field_for_field() {
         ("hover_colour", offset_of!(Uniforms, hover_colour)),
         ("select_colour", offset_of!(Uniforms, select_colour)),
         ("glow", offset_of!(Uniforms, glow)),
-        ("glow_view", offset_of!(Uniforms, glow_view)),
+        ("view_axis", offset_of!(Uniforms, view_axis)),
         ("print", offset_of!(Uniforms, print)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
@@ -279,4 +279,17 @@ fn a_body_without_dressed_faces_draws_whole_and_one_with_them_draws_by_slot() {
     assert_eq!(face_draws(3, 24, &runs, &[]), vec![(3, 0..24)]);
     assert_eq!(face_draws(3, 24, &runs, &[(5, 11)]), vec![(3, 0..9), (11, 9..15), (3, 15..21), (11, 21..24)]);
     assert_eq!(face_draws(3, 24, &runs, &[(40, 12)]), vec![(3, 0..24)], "a face past the body draws nothing apart");
+}
+
+#[test]
+fn an_orthographic_view_shades_every_pixel_along_its_axis() {
+    let cam = crate::viewport::camera::Camera::default();
+    let toward = (cam.eye() - cam.target).normalize();
+    let [x, y, z, w] = super::view_axis(&cam, cam.ortho(1.5));
+    assert!((Vec3::new(x, y, z) - toward).length() < 1e-5);
+    assert_eq!(w, 1.0);
+    assert_eq!(super::view_axis(&cam, glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0))[3], 0.0);
+    // Aiming at the eye point instead turns the chords near an orthographic silhouette into back faces.
+    let lit = format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl"));
+    assert_eq!(lit.matches("u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
 }

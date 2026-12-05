@@ -81,5 +81,8 @@ fn the_glass_tint_pass_tints_a_closed_body_once() {
     let start = src.find("fn fs_studio_glass_tint").expect("tint pass");
     let tint = &src[start..start + src[start..].find("\n}").expect("end")];
     assert!(tint.contains("body.glow.z"), "the tint pass reads the closed flag:\n{tint}");
-    assert!(tint.contains("u.eye.xyz - in.world"), "the tint pass tells the back face apart:\n{tint}");
+    assert!(
+        tint.contains("dot(normalize(in.normal), to_eye(in.world)) < 0.0"),
+        "the tint pass tells the back face apart:\n{tint}"
+    );
 }

@@ -137,7 +137,7 @@ fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, 
 fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
-  let v = normalize(u.eye.xyz - in.world);
+  let v = to_eye(in.world);
   let inside = dot(n, v) < 0.0;
   if (inside) {
     n = -n;
@@ -233,7 +233,7 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
 // is encode(a * b), so the multiply is exact; the add is the display space approximation.
 fn glass_normal(in: Varying) -> vec3<f32> {
   let n = normalize(in.normal);
-  return select(n, -n, dot(n, u.eye.xyz - in.world) < 0.0);
+  return select(n, -n, dot(n, to_eye(in.world)) < 0.0);
 }
 
 @fragment
@@ -245,13 +245,13 @@ fn fs_studio_glass_tint(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   let n = glass_normal(in);
-  let nv = max(dot(n, normalize(u.eye.xyz - in.world)), 0.0);
+  let nv = max(dot(n, to_eye(in.world)), 0.0);
   let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
   let fr = k * k + (1.0 - k * k) * pow(1.0 - nv, 5.0);
   let a = body.optics.w;
   // A ray crosses a closed body's front and back face: like the tracer it takes the paint and haze once, on entry,
   // and Fresnel at both. An open sheet tints on every face.
-  let exit = body.glow.z > 0.5 && dot(normalize(in.normal), u.eye.xyz - in.world) < 0.0;
+  let exit = body.glow.z > 0.5 && dot(normalize(in.normal), to_eye(in.world)) < 0.0;
   let haze = select(0.6 * body.finish.y, 0.0, exit);
   let paint = select(body.paint.rgb, vec3<f32>(1.0), exit);
   let through = vec3<f32>(1.0 - a) + a * body.optics.x * (1.0 - fr) * (1.0 - haze) * paint;
@@ -284,7 +284,7 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   // Through a cut the inside faces sit under the section cap, which is not lit, so they hold depth but do not glow.
-  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, u.eye.xyz - in.world) < 0.0) {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && dot(in.normal, to_eye(in.world)) < 0.0) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
   // realtimePipeline.ts GlowMask: only a face with Emission reaches the high pass, a lit white face as bright as

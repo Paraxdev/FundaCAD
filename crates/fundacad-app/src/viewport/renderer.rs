@@ -52,10 +52,14 @@ struct Uniforms {
     select_colour: [f32; 4],
     /// rgb: the glow's accent, linear, w: highlight::GLOW_POWER.
     glow: [f32; 4],
-    /// xyz: toward the eye, which an orthographic glow takes for every pixel, w: 1 when orthographic.
-    glow_view: [f32; 4],
+    /// xyz: toward the eye, which orthographic shading takes for every pixel, w: 1 when orthographic.
+    view_axis: [f32; 4],
     /// Look::print.
     print: [f32; 4],
+}
+
+pub(crate) fn view_axis(camera: &Camera, projection: Mat4) -> [f32; 4] {
+    camera.view().row(2).truncate().extend(f32::from(projection.w_axis.w == 1.0)).into()
 }
 
 /// The cap quad on the plane `clip` over the box `min` to `max`, as its middle and half side.
@@ -1161,7 +1165,7 @@ impl Renderer {
                 let [r, g, b, _] = look::linear(overlay.accent, 1.0);
                 [r, g, b, highlight::GLOW_POWER]
             },
-            glow_view: camera.view().row(2).truncate().extend(f32::from(projection.w_axis.w == 1.0)).into(),
+            view_axis: view_axis(camera, projection),
             print: overlay.look.print(self.floor()),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
