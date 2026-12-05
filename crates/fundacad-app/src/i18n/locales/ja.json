@@ -2305,6 +2305,8 @@
   "render.performance.potatoReason": "ポテトモードにはパフォーマンスモードが含まれます",
   "render.performance.title": "パフォーマンス",
   "render.picture.cancel": "レンダリングをキャンセル",
+  "render.picture.failed": "画像は保存されませんでした。{reason}",
+  "render.picture.notDrawn": "保存するものがありません。ビューがまだ描画されていません",
   "render.picture.save": "画像を保存…",
   "render.picture.saving": "画像を保存しています…",
   "render.picture.savingReason": "この画像の保存が終わるまでお待ちください",

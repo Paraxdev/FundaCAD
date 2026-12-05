@@ -1021,6 +1021,11 @@ impl Renderer {
 
     /// Draws the scene into a texture of its own at `size` and queues its copy out, leaving the live frame and the
     /// texture GPUI paints as they were. `Picture::read` waits for the copy, off the UI thread.
+    /// The longest side a picture can have on this GPU.
+    pub fn max_side(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
     pub fn picture(&mut self, scene: &Scene, camera: &Camera, overlay: &Overlay, size: Size<DevicePixels>) -> Picture {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING

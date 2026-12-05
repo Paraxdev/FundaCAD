@@ -19,6 +19,7 @@ use super::Shell;
 use crate::i18n::{t as t_, Label};
 use crate::motion::{self, tinted, Paint, Transition};
 use crate::prefs::Background;
+use crate::theme::ActiveTheme as _;
 use crate::theme::{
     Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
     S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
@@ -158,15 +159,69 @@ const ENVIRONMENTS: [(&str, u32, u32, f32); 6] = [
     ("flat", 0x6a727b, 0x4a5058, 160.),
 ];
 
-#[derive(Default)]
 struct DockState {
     tab: Tab,
+    /// How many times the view's own size the saved picture is, FundaCAD 1's 1x to 4x.
+    scale: u8,
+    edges: bool,
+    references: bool,
+    saving: bool,
+}
+
+impl Default for DockState {
+    fn default() -> Self {
+        DockState { tab: Tab::default(), scale: 2, edges: false, references: false, saving: false }
+    }
 }
 
 impl Global for DockState {}
 
 fn tab_now(cx: &App) -> Tab {
     cx.try_global::<DockState>().map(|s| s.tab).unwrap_or_default()
+}
+
+fn dock_state(cx: &mut App) -> &mut DockState {
+    cx.default_global::<DockState>()
+}
+
+/// The Picture section's size line, the view at `scale` in whole pixels.
+pub fn shot_size_text((w, h): (f32, f32), scale: u8) -> String {
+    let s = f32::from(scale);
+    format!("{} × {}", (w * s).round() as i64, (h * s).round() as i64)
+}
+
+fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
+    let (scale, edges, references, saving) = {
+        let s = dock_state(cx);
+        (s.scale, s.edges, s.references, s.saving)
+    };
+    if saving {
+        return;
+    }
+    let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
+    let picture = viewport.update(cx, |v, _| v.render_still(f32::from(scale), accent, edges, references));
+    let Some(picture) = picture else {
+        return crate::overlay::toast(cx, crate::overlay::Toast::warning(t_("render.picture.notDrawn")));
+    };
+    dock_state(cx).saving = true;
+    cx.refresh_windows();
+    super::view_controls::capture::save_png(picture, Some("render"), cx, |written, cx| {
+        dock_state(cx).saving = false;
+        use crate::i18n::Arg;
+        match written {
+            Some(Ok(path)) => {
+                let saved =
+                    crate::i18n::t_with("render.camera.saved", &[("path", Arg::Text(path.display().to_string()))]);
+                crate::overlay::toast(cx, crate::overlay::Toast::info(saved));
+            }
+            Some(Err(why)) => {
+                let failed = crate::i18n::t_with("render.picture.failed", &[("reason", Arg::Text(why))]);
+                crate::overlay::toast(cx, crate::overlay::Toast::error(failed));
+            }
+            None => {}
+        }
+        cx.refresh_windows();
+    });
 }
 
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
@@ -589,12 +644,38 @@ impl Shell {
                 cx.refresh_windows();
             }
         });
-        let edge_toggle = widgets::toggle(t, "rd-edges", t_("render.camera.edges"), false, false).mx(px(-S_2));
+        let state = cx.try_global::<DockState>();
+        let (scale, edges, references, saving) =
+            state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
+        let edge_toggle =
+            widgets::toggle(t, "rd-edges", t_("render.camera.edges"), edges, true).mx(px(-S_2)).on_click(|_, _, cx| {
+                let s = dock_state(cx);
+                s.edges = !s.edges;
+                cx.refresh_windows();
+            });
         // FundaCAD 1 offers it only while the document has a reference image, off by default as they are for drawing over.
-        let references = (!self.viewport.read(cx).ref_images().is_empty())
-            .then(|| widgets::toggle(t, "rd-references", t_("render.camera.references"), false, false).mx(px(-S_2)));
-        let scales = [1usize, 2, 3, 4].map(|s| chip(t, ("rd-scale", s), format!("{s}×"), s == 2, false));
+        let references = (!self.viewport.read(cx).ref_images().is_empty()).then(|| {
+            widgets::toggle(t, "rd-references", t_("render.camera.references"), references, true).mx(px(-S_2)).on_click(
+                |_, _, cx| {
+                    let s = dock_state(cx);
+                    s.references = !s.references;
+                    cx.refresh_windows();
+                },
+            )
+        });
+        let scales = [1u8, 2, 3, 4].map(|s| {
+            chip(t, ("rd-scale", s as usize), format!("{s}×"), s == scale, true).on_click(move |_, _, cx| {
+                dock_state(cx).scale = s;
+                cx.refresh_windows();
+            })
+        });
+        let pixels = crate::i18n::t_with(
+            "render.camera.pixels",
+            &[("size", crate::i18n::Arg::Text(shot_size_text(self.viewport.read(cx).view_size().into(), scale)))],
+        );
+        let v = self.viewport.clone();
         let save = text(t, FS_SMALL)
+            .id("rd-take-picture")
             .mt(px(S_3))
             .h(px(28.))
             .px(px(S_4))
@@ -606,12 +687,17 @@ impl Shell {
             .bg(t.accent)
             .text_color(t.on_accent)
             .font_weight(W_MEDIUM)
-            .opacity(DISABLED)
-            .child(t_("render.picture.save"));
-        let mut picture = vec![chips(scales).into_any_element(), edge_toggle.into_any_element()];
+            .when(saving, |d| d.opacity(DISABLED))
+            .when(!saving, |d| d.cursor_pointer().on_click(move |_, _, cx| save_picture(&v, cx)))
+            .child(t_(if saving { "render.picture.saving" } else { "render.picture.save" }));
+        let mut picture = vec![
+            chips(scales).mb(px(S_1)).into_any_element(),
+            hint(t, pixels).mb(px(S_2)).into_any_element(),
+            edge_toggle.into_any_element(),
+        ];
         picture.extend(references.map(IntoElement::into_any_element));
         picture.push(div().flex().child(save).into_any_element());
-        picture.push(hint(t, t_("prefs.notYet")).mt(px(S_2)).into_any_element());
+        picture.push(hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element());
         vec![
             section(
                 t,

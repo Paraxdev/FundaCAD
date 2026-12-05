@@ -48,6 +48,11 @@ pub fn unpad(data: &[u8], row: u32, width: u32, height: u32, bgra: bool) -> Vec<
     out
 }
 
+/// The picture's scale, `scale` brought down until its `longest` side fits `max_side`, at least 1.
+pub fn still_scale(scale: f32, longest: f32, max_side: u32) -> f32 {
+    scale.min(max_side as f32 / longest.max(1.)).max(1.)
+}
+
 impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
@@ -80,6 +85,35 @@ impl Viewport {
         let renderer = self.renderer.as_mut()?;
         renderer.set_background(background);
         Some(renderer.picture(&self.scene, &self.camera, &overlay, size(DevicePixels(w), DevicePixels(h))))
+    }
+
+    /// Render's Save picture: the view at `scale` times its size, as large as the GPU allows, without the grid, the
+    /// origin, the sketches and the hover, as FundaCAD 1's renderStill. None with no GPU or before the first frame.
+    pub fn render_still(&mut self, scale: f32, accent: u32, edges: bool, references: bool) -> Option<Picture> {
+        let s = self.bounds.size;
+        let (w, h) = (s.width.as_f32(), s.height.as_f32());
+        if w < 1. || h < 1. {
+            return None;
+        }
+        let mut overlay = self.overlay(accent);
+        overlay.hover = Default::default();
+        overlay.edges = edges;
+        overlay.edges_pickable = false;
+        overlay.grid = None;
+        overlay.sketch_grid.clear();
+        overlay.triad = Default::default();
+        overlay.datums.clear();
+        overlay.datum_planes = 0;
+        if !references {
+            overlay.ref_images.clear();
+        }
+        let background = self.background;
+        self.renderer()?;
+        let renderer = self.renderer.as_mut()?;
+        let k = still_scale(scale, w.max(h), renderer.max_side());
+        renderer.set_background(background);
+        let px = size(DevicePixels((w * k).round() as i32), DevicePixels((h * k).round() as i32));
+        Some(renderer.picture(&self.scene, &self.camera, &overlay, px))
     }
 
     /// The first build of the open document is on screen.

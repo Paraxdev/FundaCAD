@@ -2305,6 +2305,8 @@
   "render.performance.potatoReason": "El modo patata incluye el modo de rendimiento",
   "render.performance.title": "Rendimiento",
   "render.picture.cancel": "Cancelar renderizado",
+  "render.picture.failed": "La imagen no se guardó. {reason}",
+  "render.picture.notDrawn": "No hay nada que guardar, la vista aún no se ha dibujado",
   "render.picture.save": "Guardar imagen…",
   "render.picture.saving": "Guardando imagen…",
   "render.picture.savingReason": "Espere a que se guarde esta imagen",

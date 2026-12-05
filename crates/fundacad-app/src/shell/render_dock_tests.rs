@@ -1,7 +1,7 @@
 use super::{
     backdrop_key, brightness_hint, brightness_text, command_target, dock_open, fov_text, key_angles_text,
-    scene_lights_only, shadows_key, slider_frac, slider_value, Background, Tab, Workspace, BRIGHTNESS_STEP,
-    DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX, FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
+    scene_lights_only, shadows_key, shot_size_text, slider_frac, slider_value, Background, Tab, Workspace,
+    BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, FOV_MAX, FOV_MIN, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
 
 #[test]
@@ -119,4 +119,10 @@ fn the_brightness_help_names_the_model_workspace_floor() {
     let help = brightness_hint();
     assert!(help.contains("0.40x"), "{help}");
     assert!(!help.contains("{floor}"), "{help}");
+}
+
+#[test]
+fn the_picture_size_is_the_view_times_the_scale_in_whole_pixels() {
+    assert_eq!(shot_size_text((800.4, 600.), 2), "1601 × 1200");
+    assert_eq!(shot_size_text((1000., 500.), 1), "1000 × 500");
 }

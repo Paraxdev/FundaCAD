@@ -2305,6 +2305,8 @@
   "render.performance.potatoReason": "Le mode patate inclut le mode performance",
   "render.performance.title": "Performance",
   "render.picture.cancel": "Annuler le rendu",
+  "render.picture.failed": "L'image n'a pas été enregistrée. {reason}",
+  "render.picture.notDrawn": "Rien à enregistrer, la vue n'a pas encore été dessinée",
   "render.picture.save": "Enregistrer l'image…",
   "render.picture.saving": "Enregistrement de l'image…",
   "render.picture.savingReason": "Attendez que cette image soit enregistrée",

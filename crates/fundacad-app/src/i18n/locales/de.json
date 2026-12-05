@@ -2305,6 +2305,8 @@
   "render.performance.potatoReason": "Der Kartoffelmodus enthält den Leistungsmodus",
   "render.performance.title": "Leistung",
   "render.picture.cancel": "Rendern abbrechen",
+  "render.picture.failed": "Das Bild wurde nicht gespeichert. {reason}",
+  "render.picture.notDrawn": "Nichts zu speichern, die Ansicht wurde noch nicht gezeichnet",
   "render.picture.save": "Bild speichern…",
   "render.picture.saving": "Bild wird gespeichert…",
   "render.picture.savingReason": "Warten Sie, bis dieses Bild gespeichert ist",

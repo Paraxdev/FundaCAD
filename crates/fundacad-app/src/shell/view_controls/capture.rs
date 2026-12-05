@@ -6,7 +6,7 @@ use gpui::*;
 
 use crate::overlay::{self, Toast};
 use crate::theme::ActiveTheme as _;
-use crate::viewport::Viewport;
+use crate::viewport::{Picture, Viewport};
 
 /// The name the save dialog offers: the document's, or "screenshot" for one never saved.
 pub fn screenshot_name(document: Option<&Path>) -> String {
@@ -42,10 +42,32 @@ pub fn screenshot(
     let Some(picture) = viewport.update(cx, |v, _| v.still(scale, accent)) else {
         return overlay::toast(cx, Toast::warning("Nothing to save, the view has not been drawn yet"));
     };
-    let doc = document_path(cx);
-    let name = screenshot_name(doc.as_deref());
     saving.set(true);
     cx.refresh_windows();
+    save_png(picture, None, cx, move |written, cx| {
+        saving.set(false);
+        match written {
+            Some(Ok(path)) => overlay::toast(cx, Toast::info(format!("Saved {}", path.display()))),
+            Some(Err(why)) => overlay::toast(cx, Toast::error(format!("The screenshot was not saved: {why}"))),
+            None => {}
+        }
+        cx.refresh_windows();
+    });
+}
+
+/// Asks where to save `picture`, offering the document's name or `fallback`'s, writes it there as a PNG and hands
+/// `done` the path, the reason it failed, or None when the dialog was dismissed.
+pub fn save_png(
+    picture: Picture,
+    fallback: Option<&str>,
+    cx: &mut App,
+    done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
+) {
+    let doc = document_path(cx);
+    let name = match (doc.as_deref(), fallback) {
+        (None, Some(stem)) => format!("{stem}.png"),
+        (doc, _) => screenshot_name(doc),
+    };
     cx.spawn(async move |cx| {
         let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter("PNG image", &["png"]);
         if let Some(dir) = doc.as_deref().and_then(Path::parent) {
@@ -64,15 +86,7 @@ pub fn screenshot(
             ),
             None => None,
         };
-        let _ = cx.update(|cx| {
-            saving.set(false);
-            match written {
-                Some(Ok(path)) => overlay::toast(cx, Toast::info(format!("Saved {}", path.display()))),
-                Some(Err(why)) => overlay::toast(cx, Toast::error(format!("The screenshot was not saved: {why}"))),
-                None => {}
-            }
-            cx.refresh_windows();
-        });
+        let _ = cx.update(|cx| done(written, cx));
     })
     .detach();
 }

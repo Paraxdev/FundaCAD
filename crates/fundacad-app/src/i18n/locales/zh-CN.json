@@ -2305,6 +2305,8 @@
   "render.performance.potatoReason": "土豆模式已包含性能模式",
   "render.performance.title": "性能",
   "render.picture.cancel": "取消渲染",
+  "render.picture.failed": "图片未保存。{reason}",
+  "render.picture.notDrawn": "没有可保存的内容，视图尚未绘制",
   "render.picture.save": "保存图片…",
   "render.picture.saving": "正在保存图片…",
   "render.picture.savingReason": "请等待此图片保存完成",

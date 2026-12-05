@@ -55,3 +55,10 @@ fn unpad_drops_the_padding_and_swaps_bgra() {
     assert_eq!(unpad(&data, row as u32, 2, 2, false), [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
     assert_eq!(unpad(&data, row as u32, 2, 2, true)[..4], [3, 2, 1, 255]);
 }
+
+#[test]
+fn a_still_shrinks_to_fit_the_gpu_but_never_below_the_view() {
+    assert_eq!(still_scale(4., 1000., 8192), 4.);
+    assert_eq!(still_scale(4., 4096., 8192), 2.);
+    assert_eq!(still_scale(3., 9000., 8192), 1.);
+}

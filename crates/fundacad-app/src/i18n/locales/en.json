@@ -2305,6 +2305,8 @@
   "render.performance.potatoReason": "Potato mode includes performance mode",
   "render.performance.title": "Performance",
   "render.picture.cancel": "Cancel render",
+  "render.picture.failed": "The picture was not saved. {reason}",
+  "render.picture.notDrawn": "Nothing to save, the view has not been drawn yet",
   "render.picture.save": "Save picture…",
   "render.picture.saving": "Saving picture…",
   "render.picture.savingReason": "Wait for this picture to be saved",
