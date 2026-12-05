@@ -1092,6 +1092,7 @@ impl Viewport {
             faces: self.face_finishes(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lamps: lights::lamps(self.doc()),
+            limits: trace::limits::current(),
         };
         let more = self.trace.update(&view);
         if self.trace.take_dropped() && self.display.view_mode == ViewMode::Pathtraced {

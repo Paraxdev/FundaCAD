@@ -147,3 +147,34 @@ fn escape_closes_the_open_rendering_mode_list_before_preferences() {
     cx.run_until_parked();
     assert!(cx.update(|_, cx| view(cx).is_none()), "a second Esc closes Preferences");
 }
+
+#[test]
+fn the_experimental_limits_show_what_is_stored() {
+    use crate::viewport::trace::limits::{self, Limit};
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+    });
+    let (_host, cx) = app.add_window_view(|_, _| Host);
+    limits::set(Limit::Bounces, 9.0);
+    cx.update(|window, cx| open_at(Page::Experimental, window, cx));
+    assert!(shows(cx, "prefs-x-sampleCap"));
+    assert!(!shows(cx, "prefs-x-batterySampleCap"), "no battery cap without a battery reading");
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let prefs = view(cx).expect("Preferences open");
+            prefs.read(cx).limits.iter().map(|(k, i, _)| (k.id(), i.read(cx).value().to_string())).collect::<Vec<_>>()
+        })
+    };
+    let fields = shown(cx);
+    assert_eq!(
+        fields,
+        [("sampleCap", "256"), ("bounces", "9"), ("firefly", "10"), ("traceScale", "")]
+            .map(|(k, v)| (k, v.to_string()))
+    );
+    assert!(shows(cx, "prefs-experimental-reset"));
+    limits::reset();
+    assert!(shows(cx, "prefs-x-bounces"));
+    assert_eq!(shown(cx)[1].1, "6", "a field not being typed in follows the stored value");
+}
