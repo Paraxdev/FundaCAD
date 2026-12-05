@@ -6,6 +6,3 @@ CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 # (cargo reads this file from there too). The first build compiles it into
 # this directory. An environment variable of the same name still overrides it.
 FUNDACAD_OCCT_ROOT = { value = "target/OCCT", relative = true }
-
-[build]
-target-dir = "target"
