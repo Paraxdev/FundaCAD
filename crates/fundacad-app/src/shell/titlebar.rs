@@ -65,6 +65,7 @@ impl Shell {
                     .child(div().min_w_0().truncate().child(doc.name.clone()))
                     .when(doc.dirty, |d| d.child(div().flex_none().text_color(t.accent).child("*"))),
             )
+            .children(assistant_chip(cx))
             .child(crate::overlay::notice_slot(t, cx))
             .children(self.workspace_segments(t, cx))
     }
@@ -79,6 +80,31 @@ fn wip_chip() -> Stateful<Div> {
         .tooltip(|window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t("shell.wip.tip")).build(window, cx)
         })
+}
+
+/// Who is connected to the shared document. Clicking it opens the AI assistants preferences.
+fn assistant_chip(cx: &App) -> Option<Stateful<Div>> {
+    let guests = crate::live::guests(cx);
+    if guests.is_empty() {
+        return None;
+    }
+    let name = guests.join(", ");
+    let mode = crate::live::mode().id();
+    let tip = match guests.len() {
+        1 => crate::i18n::tr!("prefs.mcp.statusOne", name = name.as_str(), mode = mode),
+        n => crate::i18n::tr!("prefs.mcp.statusMany", n = n as i64, mode = mode),
+    };
+    let chip = crate::ui::chip::Chip::badge(crate::i18n::tr!("prefs.mcp.badge", name = name.as_str()))
+        .tone(crate::ui::chip::Tone::Accent);
+    Some(
+        div()
+            .id("assistant-chip")
+            .flex_none()
+            .cursor_pointer()
+            .child(chip)
+            .on_click(|_, window, cx| crate::prefs::open_at(crate::prefs::Page::Mcp, window, cx))
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+    )
 }
 
 /// FundaCAD 1's context tab, "SKETCH" in the accent while a sketch is open and "SOLID" otherwise.

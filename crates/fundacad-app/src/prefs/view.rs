@@ -506,14 +506,30 @@ impl PrefsWindow {
     }
 
     fn mcp(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let (reach, mode) = (crate::live::reach(), crate::live::mode());
+        let reach_card = switch_card("mcp-reach", t("prefs.mcp.on"), t("prefs.mcp.onHint"), reach, move |cx| {
+            crate::settings::set(cx, crate::live::REACH_KEY, &!reach);
+            cx.refresh_windows();
+        });
         let live = ["off", "read", "edit"].map(|id| (id, t(&format!("prefs.mcp.live.{id}"))));
-        let live = seg("prefs-mcp-live", live, "off", |_, _, _| {}).disabled(true);
+        let live = seg("prefs-mcp-live", live, mode.id(), |id, _, cx| {
+            crate::settings::set(cx, crate::live::LIVE_KEY, &id);
+            cx.refresh_windows();
+        })
+        .disabled(!reach);
         let live_card = PrefsCard::new("pc-mcp-live", t("prefs.mcp.live"))
             .child(div().flex().child(live))
-            .child(prefs_card::hint(t_, t("prefs.mcp.liveHint")))
-            .child(prefs_card::hint(t_, t("prefs.mcp.liveNotYet")));
-        let status = PrefsCard::new("pc-mcp-status", t("prefs.mcp.status"))
-            .child(prefs_card::hint(t_, t("prefs.mcp.statusNotShared")));
+            .child(prefs_card::hint(t_, t("prefs.mcp.liveHint")));
+        let guests = crate::live::guests(cx);
+        let status = match (reach, mode, guests.len()) {
+            (false, _, _) => t("prefs.mcp.statusOff"),
+            (_, crate::live::Mode::Off, _) => t("prefs.mcp.statusNotShared"),
+            _ if !crate::live::sharing(cx) => t("prefs.mcp.statusNotShared"),
+            (_, _, 0) => t("prefs.mcp.statusNoGuest"),
+            (_, m, 1) => tr!("prefs.mcp.statusOne", name = guests[0].as_str(), mode = m.id()),
+            (_, m, n) => tr!("prefs.mcp.statusMany", n = n as i64, mode = m.id()),
+        };
+        let status = PrefsCard::new("pc-mcp-status", t("prefs.mcp.status")).child(prefs_card::hint(t_, status));
         let connect = PrefsCard::new("pc-mcp-how", t("prefs.mcp.how"));
         let connect = match mcp::server_path() {
             None => connect.child(prefs_card::hint(t_, tr!("prefs.mcp.notFound", name = mcp::exe_name()))),
@@ -553,7 +569,7 @@ impl PrefsWindow {
                     .child(prefs_card::hint(t_, t("prefs.mcp.scopeServer")))
             }
         };
-        vec![wide(live_card), wide(status), wide(connect)]
+        vec![wide(reach_card), wide(live_card), wide(status), wide(connect)]
     }
 
     fn plugins(&self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {

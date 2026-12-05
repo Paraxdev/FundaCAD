@@ -684,3 +684,15 @@ fn a_default_engine_gives_a_window_the_named_grace() {
     advance(&t, 1.0);
     assert_eq!(starting(&mut s), false);
 }
+
+#[test]
+fn a_host_that_leaves_its_document_out_keeps_the_one_it_published() {
+    let (mut s, _) = session();
+    wire(&mut s, APP, "session_host", json!({"doc": "d1", "document": doc(1), "revision": 1}));
+    wire(&mut s, APP, "session_host", json!({"doc": "d1", "revision": 1, "title": "t"}));
+    let st = wire(&mut s, AGENT, "session_state", json!({}));
+    assert_eq!(st["document"], doc(1));
+    assert_eq!(st["title"], "t");
+    wire(&mut s, APP, "session_host", json!({"doc": "d2", "revision": 2}));
+    assert!(wire(&mut s, AGENT, "session_state", json!({}))["document"].is_null());
+}

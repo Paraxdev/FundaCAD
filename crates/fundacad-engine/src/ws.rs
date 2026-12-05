@@ -282,7 +282,8 @@ pub fn run<J: Jobs + Default>(jobs: J) -> ! {
             std::process::exit(EXIT_PORT_IN_USE);
         }
     };
-    println!("LISTENING {port}");
+    // The bound port, so FUNDACAD_ENGINE_PORT=0 lets the OS pick one free.
+    println!("LISTENING {}", server.port());
     let _ = io::stdout().flush();
     server.serve();
     std::process::exit(0)

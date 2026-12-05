@@ -43,6 +43,8 @@ sha2 = "0.10"
 base64 = "0.22"
 httpdate = "1"
 getrandom = "0.3"
+# The live document's client side of the engine socket fundacad-mcp also dials.
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 # The 3D mouse, read off the UI thread. The native backends need no C toolchain or libudev headers.
 hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
@@ -68,6 +70,7 @@ dev-plugins = []
 fundacad-spnav = { path = "../fundacad-spnav" }
 
 [target.'cfg(windows)'.dependencies]
+fundacad-engine = { path = "../fundacad-engine" }
 socket2 = "0.6"
 gpui_windows = { package = "gpui-pre-windows", version = "=0.3.14" }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
