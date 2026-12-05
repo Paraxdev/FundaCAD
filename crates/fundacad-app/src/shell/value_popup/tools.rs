@@ -294,7 +294,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             };
             tr!("tool.pressPull.one", stop = stop, carry = on, profile = profile.clone())
         }
-        "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "no", q = "thickness", sym = "none"),
+        "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "thickness", sym = "none"),
         "offsetFace" => {
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "distance", sym = "none")
         }
