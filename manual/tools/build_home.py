@@ -23,6 +23,7 @@ import markdown
 MANUAL = Path(__file__).resolve().parents[1]
 HOME = MANUAL / "home"
 REPO_URL = "https://github.com/Paraxdev/fundacad"
+DISCORD_URL = "https://discord.gg/Hu86UjRwMD"
 DOCS = "beta/"
 POST_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-([a-z0-9-]+)\.md$")
 PAGES = ("", "download/", "news/")
@@ -76,6 +77,7 @@ ICONS = {
     "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
     "sun-moon": '<path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"/>',
+    "discord": '<path fill="currentColor" stroke="none" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/>',
     "github": '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
 }
 
@@ -159,6 +161,7 @@ def layout(*, root: str, title: str, description: str, current: str, body: str, 
 <nav class="fc-site-nav" aria-label="FundaCAD site">{nav}</nav>
 {palette_form()}
 <a class="fc-icon-btn fc-github" href="{REPO_URL}" aria-label="FundaCAD on GitHub" title="FundaCAD on GitHub">{icon("github")}</a>
+<a class="fc-icon-btn fc-discord" href="{DISCORD_URL}" aria-label="FundaCAD on Discord" title="FundaCAD on Discord">{icon("discord")}</a>
 </div>
 </header>
 <main id="main" class="fc-main">
@@ -168,31 +171,12 @@ def layout(*, root: str, title: str, description: str, current: str, body: str, 
 <div class="fc-footer-brand">
 <p class="fc-footer-name">{MARK}<span>FundaCAD</span></p>
 <p>FundaCAD is free software under the <a href="{REPO_URL}/blob/main/LICENSE">AGPL 3.0</a>.</p>
-<p class="fc-footer-links"><a href="{REPO_URL}">GitHub</a> <a href="{root}news/feed.xml">News feed</a> <a href="{root}{DOCS}">Docs</a></p>
+<p class="fc-footer-links"><a href="{REPO_URL}">GitHub</a> <a href="{DISCORD_URL}">Discord</a> <a href="{root}news/feed.xml">News feed</a> <a href="{root}{DOCS}">Docs</a></p>
 </div>
-{title_block()}
 </footer>
 </body>
 </html>
 """
-
-
-TITLE_BLOCK = (
-    ("Part", "FundaCAD", "wide"),
-    ("Licence", f'<a href="{REPO_URL}/blob/main/LICENSE">AGPL 3.0</a>', ""),
-    ("Price", "Free", ""),
-    ("Platforms", "Windows, macOS, Linux", "wide"),
-    ("Account", "None", ""),
-    ("Ads", "None", ""),
-    ("Source", f'<a href="{REPO_URL}">github.com/Paraxdev/fundacad</a>', "wide"),
-    ("Scale", '<span class="fc-num">1:1</span>', ""),
-    ("Sheet", '<span class="fc-num">1</span> of <span class="fc-num">1</span>', ""),
-)
-
-
-def title_block() -> str:
-    cells = "".join(f'<div class="{cls}"><dt>{key}</dt><dd>{value}</dd></div>' for key, value, cls in TITLE_BLOCK)
-    return f'<dl class="fc-titleblock fc-glass" aria-label="FundaCAD at a glance">{cells}</dl>'
 
 
 def dim(label: str = "", vertical: bool = False) -> str:
@@ -285,12 +269,6 @@ def landing(posts: list[Post]) -> str:
 </figure>
 {dim("134.00 mm", vertical=True)}
 </div>
-<ul class="fc-status fc-rise" style="--i:4" role="list" aria-label="Release status" data-fc-repo="Paraxdev/fundacad">
-<li><span class="fc-dot" aria-hidden="true"></span>Latest <span class="fc-status-value" data-fc-latest>FundaCAD 1 beta</span></li>
-<li>Runs on <span class="fc-status-value">Windows, macOS, Linux</span></li>
-<li>Licence <span class="fc-status-value">AGPL 3.0</span></li>
-<li>Price <span class="fc-status-value">Free</span></li>
-</ul>
 </section>
 <section class="fc-section" aria-labelledby="how-h">
 <div class="fc-section-head">{heading("h2", "How it works", "how-h")}<p class="fc-section-lede">Three steps from an idea to a file your slicer opens.</p></div>

@@ -355,7 +355,7 @@ h3 {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  grid-template-areas: "text shot" "status status";
+  grid-template-areas: "text shot";
   gap: 0 var(--gutter);
   align-items: center;
 }
@@ -572,30 +572,6 @@ h3 {
   display: block;
   width: 100%;
   height: auto;
-}
-
-.fc-status {
-  grid-area: status;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 36px;
-  list-style: none;
-  margin: 64px 0 0;
-  padding: 20px 0 0;
-  border-top: 1px solid var(--fc-line);
-  color: var(--fc-text-mute);
-  font-size: 15px;
-}
-
-.fc-status li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.fc-status-value {
-  color: var(--fc-text);
-  font-weight: 500;
 }
 
 .fc-dot {
@@ -873,48 +849,6 @@ h3 {
   font: 700 18px var(--fc-display);
 }
 
-/* A drawing's title block: a ruled table of small labels over values. */
-.fc-titleblock {
-  --rule: color-mix(in srgb, var(--fc-text-mute) 35%, transparent);
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: min(100%, 560px);
-  margin: 0;
-  overflow: hidden;
-}
-
-.fc-titleblock div {
-  padding: 8px 14px 10px;
-  border-right: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
-}
-
-.fc-titleblock div:nth-child(3n) {
-  border-right: 0;
-}
-
-.fc-titleblock div:nth-last-child(-n + 3) {
-  border-bottom: 0;
-}
-
-.fc-titleblock .wide {
-  grid-column: span 2;
-}
-
-.fc-titleblock dt {
-  color: var(--fc-text-mute);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.fc-titleblock dd {
-  margin: 2px 0 0;
-  color: var(--fc-text);
-  font: 500 15px var(--fc-display);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .fc-rise {
     animation: fc-rise 700ms var(--fc-ease-out) both;
@@ -932,15 +866,11 @@ h3 {
 @media (max-width: 960px) {
   .fc-hero {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "text" "status" "shot";
+    grid-template-areas: "text" "shot";
   }
 
   .fc-shot-wrap {
     margin-top: 48px;
-  }
-
-  .fc-status {
-    margin-top: 40px;
   }
 
   .fc-bracket {
@@ -967,7 +897,8 @@ h3 {
   }
 
   .fc-brand span,
-  .fc-github {
+  .fc-github,
+  .fc-discord {
     display: none;
   }
 
@@ -988,24 +919,8 @@ h3 {
     flex: 1 1 auto;
   }
 
-  .fc-status {
-    flex-direction: column;
-  }
-
   .fc-shot-wrap::before {
     left: -16px;
     right: 0;
-  }
-
-  .fc-titleblock {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .fc-titleblock .wide {
-    border-right: 0;
-  }
-
-  .fc-titleblock div:nth-last-child(3) {
-    border-bottom: 1px solid var(--rule);
   }
 }
