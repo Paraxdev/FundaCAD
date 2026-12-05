@@ -1,4 +1,4 @@
-use super::{refusal, Mode, State};
+use super::{reach_from, refusal, wanted, Mode, State};
 use fundacad_client::Doc;
 use serde_json::json;
 use serde_json::Value;
@@ -8,17 +8,29 @@ fn doc(n: i64) -> Doc {
 }
 
 fn sent(s: &mut State) -> Value {
-    serde_json::from_str(&s.request().expect("a request")).unwrap()
+    serde_json::from_str(&s.request().expect("a request").full).unwrap()
 }
 
 #[test]
-fn a_dev_build_allows_edits_and_a_release_build_asks_until_chosen() {
+fn a_dev_build_shares_with_edits_and_a_release_build_waits_for_an_opt_in() {
+    assert!(reach_from(None, true));
     assert_eq!(Mode::parse(None, true), Mode::Edit);
-    assert_eq!(Mode::parse(None, false), Mode::Ask);
+    assert!(wanted(reach_from(None, true), Mode::parse(None, true)));
+    assert!(!reach_from(None, false));
+    assert_eq!(Mode::parse(None, false), Mode::Off);
+    assert_eq!(Mode::parse(Some("junk"), false), Mode::Off);
+    assert!(reach_from(Some(true), false));
     assert_eq!(Mode::parse(Some("read"), true), Mode::Read);
-    assert_eq!(Mode::parse(Some("off"), false), Mode::Off);
-    assert_eq!(Mode::parse(Some("junk"), false), Mode::Ask);
-    assert_eq!(Mode::Ask.id(), "edit");
+    assert_eq!(Mode::parse(Some("off"), true), Mode::Off);
+    assert!(!reach_from(Some(false), true));
+}
+
+#[test]
+fn a_fresh_release_config_does_not_share_until_both_settings_are_on() {
+    assert!(!wanted(reach_from(None, false), Mode::parse(None, false)));
+    assert!(!wanted(reach_from(Some(true), false), Mode::parse(None, false)));
+    assert!(!wanted(reach_from(None, false), Mode::parse(Some("edit"), false)));
+    assert!(wanted(reach_from(Some(true), false), Mode::parse(Some("read"), false)));
 }
 
 #[test]
@@ -65,11 +77,26 @@ fn another_document_starts_a_fresh_status_on_a_revision_that_never_goes_back() {
 }
 
 #[test]
-fn read_only_ask_and_busy_refuse_by_name() {
+fn read_only_another_document_and_busy_refuse_by_name() {
     let d = json!({});
-    assert!(refusal(Mode::Read, false, Some(&d)).unwrap().contains("read-only"));
-    assert!(refusal(Mode::Ask, false, Some(&d)).is_some());
-    assert!(refusal(Mode::Edit, true, Some(&d)).unwrap().contains("busy"));
-    assert!(refusal(Mode::Edit, false, None).is_some());
-    assert!(refusal(Mode::Edit, false, Some(&d)).is_none());
+    assert!(refusal(Mode::Read, true, false, Some(&d)).unwrap().contains("read-only"));
+    assert!(refusal(Mode::Edit, false, false, Some(&d)).unwrap().contains("another document"));
+    assert!(refusal(Mode::Edit, true, true, Some(&d)).unwrap().contains("busy"));
+    assert!(refusal(Mode::Edit, true, false, None).is_some());
+    assert!(refusal(Mode::Edit, true, false, Some(&d)).is_none());
+}
+
+#[test]
+fn an_unchanged_document_beats_without_it_and_a_changed_one_is_sent_whole() {
+    let mut s = State::default();
+    s.show("a", &doc(1), "Part", true);
+    let first = s.request().unwrap();
+    let beat: Value = serde_json::from_str(&first.beat).unwrap();
+    assert!(beat.get("document").is_none());
+    assert_eq!(beat["revision"], 1);
+    assert!(!s.differs("a", &doc(1)));
+    assert!(s.differs("a", &doc(2)));
+    assert!(s.differs("b", &doc(1)));
+    s.refused("p1", "busy");
+    assert_eq!(s.request().unwrap().revision, first.revision);
 }

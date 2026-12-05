@@ -10,13 +10,11 @@ mod session_file_tests;
 #[path = "state_tests.rs"]
 mod state_tests;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gpui::*;
 use serde_json::{json, Map, Value};
 
-use crate::i18n::{self, tr};
-use crate::overlay::{self, Toast};
 use crate::settings;
 use fundacad_client::Doc;
 
@@ -26,14 +24,14 @@ pub const REACH_KEY: &str = "mcpReach";
 pub const LIVE_KEY: &str = "mcpLive";
 /// Applied and refused ids kept in the status, as many as the engine keeps refusals.
 const KEEP: usize = 16;
+/// A dev build shares and takes edits until told otherwise, a release build waits for the user to opt in.
+const DEV_BUILD: bool = cfg!(debug_assertions);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Off,
     Read,
     Edit,
-    /// Nothing chosen yet in a release build: shared, and the first edit asks.
-    Ask,
 }
 
 impl Mode {
@@ -43,7 +41,7 @@ impl Mode {
             Some("read") => Mode::Read,
             Some("edit") => Mode::Edit,
             _ if dev_build => Mode::Edit,
-            _ => Mode::Ask,
+            _ => Mode::Off,
         }
     }
 
@@ -51,17 +49,35 @@ impl Mode {
         match self {
             Mode::Off => "off",
             Mode::Read => "read",
-            Mode::Edit | Mode::Ask => "edit",
+            Mode::Edit => "edit",
         }
     }
 }
 
+pub fn reach_from(stored: Option<bool>, dev_build: bool) -> bool {
+    stored.unwrap_or(dev_build)
+}
+
 pub fn reach() -> bool {
-    settings::read::<bool>(REACH_KEY).unwrap_or(true)
+    reach_from(settings::read::<bool>(REACH_KEY), DEV_BUILD)
 }
 
 pub fn mode() -> Mode {
-    Mode::parse(settings::read::<String>(LIVE_KEY).as_deref(), cfg!(debug_assertions))
+    Mode::parse(settings::read::<String>(LIVE_KEY).as_deref(), DEV_BUILD)
+}
+
+/// Whether the engine should run at all.
+pub fn wanted(reach: bool, mode: Mode) -> bool {
+    reach && mode != Mode::Off
+}
+
+/// One publish of the document. `full` carries it, `beat` only the status, for when the engine already holds
+/// `revision` of it on this connection.
+#[derive(Clone)]
+pub struct Publish {
+    pub revision: i64,
+    pub full: Arc<str>,
+    pub beat: Arc<str>,
 }
 
 /// What the window publishes, apart from the engine and the GPUI glue.
@@ -78,6 +94,11 @@ pub struct State {
 }
 
 impl State {
+    /// Whether `doc` would move the revision, so the caller clones it only then.
+    pub fn differs(&self, doc_id: &str, doc: &Doc) -> bool {
+        doc_id != self.doc_id || self.shown.as_ref() != Some(doc)
+    }
+
     /// The document on screen now. The revision moves whenever it differs from the last one published.
     pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool) {
         if doc_id != self.doc_id {
@@ -91,6 +112,10 @@ impl State {
             self.shown = Some(doc.clone());
             self.dirty = true;
         }
+        self.label(title, can_edit);
+    }
+
+    pub fn label(&mut self, title: &str, can_edit: bool) {
         if can_edit != self.can_edit || title != self.title {
             self.can_edit = can_edit;
             self.title = title.to_string();
@@ -112,22 +137,23 @@ impl State {
         self.dirty = true;
     }
 
-    /// The next `session_host` request, None when nothing changed since the last.
-    pub fn request(&mut self) -> Option<String> {
+    /// The next `session_host` requests, None when nothing changed since the last.
+    pub fn request(&mut self) -> Option<Publish> {
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
         let status = json!({"canEdit": self.can_edit, "applied": self.applied, "refused": self.refused});
-        let request = json!({
+        let mut request = json!({
             "id": "host",
             "op": "session_host",
             "doc": self.doc_id,
-            "document": self.shown,
             "revision": self.revision,
             "title": self.title,
             "status": status,
         });
-        Some(request.to_string())
+        let beat = request.to_string();
+        request["document"] = json!(self.shown);
+        Some(Publish { revision: self.revision, full: Arc::from(request.to_string()), beat: Arc::from(beat) })
     }
 
     /// The next document opens with a fresh status.
@@ -136,16 +162,18 @@ impl State {
     }
 }
 
-/// Why a proposal is not taken, None to take it.
-pub fn refusal(mode: Mode, busy: bool, document: Option<&Value>) -> Option<String> {
+/// Why a proposal is not taken, None to take it. `same_doc` says it was made for the document open now.
+pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>) -> Option<String> {
     match mode {
         Mode::Off | Mode::Read => Some(
             "that FundaCAD window is sharing its document read-only, set live editing to \"Share, and allow edits\" \
              in its preferences to let an assistant change it"
                 .into(),
         ),
-        Mode::Ask => Some(
-            "FundaCAD asked the user to allow assistant edits, nothing was applied, try again once they have".into(),
+        _ if !same_doc => Some(
+            "that edit was made for another document than the one open in FundaCAD now, nothing was applied; read \
+             it again with doc_get and retry"
+                .into(),
         ),
         _ if busy => Some("the FundaCAD window is busy with a tool or a sketch, try again when it is done".into()),
         _ if !document.is_some_and(Value::is_object) => Some("the proposal carried no document".into()),
@@ -153,19 +181,39 @@ pub fn refusal(mode: Mode, busy: bool, document: Option<&Value>) -> Option<Strin
     }
 }
 
+const NO_DOCUMENT: &str = "no document is open in the FundaCAD window, nothing was applied";
+
 struct Live {
     shared: Arc<host::Shared>,
     host: Option<host::Host>,
     /// The engine starting off the UI thread.
     starting: Option<std::sync::mpsc::Receiver<Result<host::Host, String>>>,
-    /// The engine would not start, so this run does not try again every poll.
+    /// Bumped when sharing stops, so a start still in flight never writes the session file.
+    generation: Arc<Mutex<u64>>,
+    /// The engine would not start or died, so this run does not try again until sharing is toggled.
     failed: bool,
     state: State,
-    asked: bool,
     guests: Vec<String>,
 }
 
 impl Global for Live {}
+
+impl Live {
+    fn stop(&mut self) {
+        *self.generation.lock().unwrap_or_else(|p| p.into_inner()) += 1;
+        self.starting = None;
+        self.host = None;
+        self.shared = Arc::default();
+        self.guests.clear();
+        self.state.forget();
+    }
+
+    fn publish(&mut self) {
+        if let Some(r) = self.state.request() {
+            *self.shared.request.lock().unwrap_or_else(|p| p.into_inner()) = Some(r);
+        }
+    }
+}
 
 /// Who is connected to this window now, empty when nobody is or sharing is off.
 pub fn guests(cx: &App) -> Vec<String> {
@@ -182,13 +230,13 @@ pub fn install(cx: &mut App) {
         shared: Arc::default(),
         host: None,
         starting: None,
+        generation: Arc::default(),
         failed: false,
         state: State::default(),
-        asked: false,
         guests: Vec::new(),
     });
     cx.on_app_quit(|cx| {
-        cx.global_mut::<Live>().host = None;
+        cx.global_mut::<Live>().stop();
         async {}
     })
     .detach();
@@ -202,14 +250,11 @@ pub fn install(cx: &mut App) {
 /// Starts or stops the engine as the settings say, then takes what assistants proposed and publishes the document.
 fn tick(cx: &mut App) {
     let mode = mode();
-    let wanted = reach() && mode != Mode::Off;
-    if !wanted {
+    if !wanted(reach(), mode) {
         let live = cx.global_mut::<Live>();
         live.failed = false;
-        live.starting = None;
-        if live.host.take().is_some() {
-            live.guests.clear();
-            live.state.forget();
+        if live.host.is_some() || live.starting.is_some() {
+            live.stop();
             cx.refresh_windows();
         }
         return;
@@ -218,11 +263,14 @@ fn tick(cx: &mut App) {
     if live.host.is_none() && live.starting.is_none() && !live.failed {
         let (tx, rx) = std::sync::mpsc::channel();
         let shared = live.shared.clone();
+        let gate = live.generation.clone();
+        let mine = *gate.lock().unwrap_or_else(|p| p.into_inner());
         std::thread::spawn(move || {
             let started = fundacad_client::WorkerCommand::locate()
                 .map_err(|e| e.to_string())
                 .map(crate::plugins::worker)
-                .and_then(|engine| host::Host::start(engine, session_file::path(), shared));
+                .and_then(|engine| host::Host::start(engine, session_file::path(), shared, &gate, mine));
+            // A host nobody waits for any more is dropped here, which removes the file it wrote.
             let _ = tx.send(started);
         });
         live.starting = Some(rx);
@@ -237,6 +285,13 @@ fn tick(cx: &mut App) {
             }
         }
     }
+    if live.host.as_mut().is_some_and(host::Host::exited) {
+        log::warn!("the live engine exited, the open document is no longer shared with assistants");
+        live.stop();
+        live.failed = true;
+        cx.refresh_windows();
+        return;
+    }
     if live.host.is_none() {
         return;
     }
@@ -246,46 +301,56 @@ fn tick(cx: &mut App) {
         live.guests = guests;
         cx.refresh_windows();
     }
-    let Some(files) = crate::files::current(cx) else { return };
+    let Some(files) = crate::files::current(cx) else {
+        let live = cx.global_mut::<Live>();
+        for p in &proposals {
+            live.state.refused(p.get("id").and_then(Value::as_str).unwrap_or_default(), NO_DOCUMENT);
+        }
+        live.publish();
+        return;
+    };
     let viewport = files.read(cx).viewport().clone();
+    let doc_id = |cx: &App| {
+        let dir = viewport.read(cx).blob_dir()?;
+        Some(dir.file_name()?.to_string_lossy().into_owned())
+    };
+    let current = doc_id(cx);
     for p in proposals {
-        take(p, mode, &viewport, cx);
+        take(p, mode, current.as_deref(), &viewport, cx);
     }
     let title = files.read(cx).name().to_string();
-    let vp = viewport.read(cx);
-    let id = vp.blob_dir().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned());
-    let shown = vp.doc().cloned().zip(id);
-    let live = cx.global_mut::<Live>();
-    let mut slot = live.shared.request.lock().unwrap_or_else(|p| p.into_inner());
-    match shown {
-        Some((doc, id)) => {
-            live.state.show(&id, &doc, &title, mode != Mode::Read);
-            if let Some(r) = live.state.request() {
-                *slot = Some(Arc::from(r));
-            }
+    let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
+        (Some(doc), Some(id)) => {
+            let changed = cx.global::<Live>().state.differs(&id, doc);
+            Some((id, changed.then(|| doc.clone())))
         }
+        _ => None,
+    };
+    let live = cx.global_mut::<Live>();
+    match fresh {
+        Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read),
+        Some((_, None)) => live.state.label(&title, mode != Mode::Read),
         None => {
             live.state.forget();
-            *slot = None;
+            *live.shared.request.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            return;
         }
     }
+    live.publish();
 }
 
 /// One assistant edit, applied as an undo step of its own, or refused by name.
-fn take(p: Map<String, Value>, mode: Mode, viewport: &Entity<crate::viewport::Viewport>, cx: &mut App) {
+fn take(
+    p: Map<String, Value>,
+    mode: Mode,
+    current: Option<&str>,
+    viewport: &Entity<crate::viewport::Viewport>,
+    cx: &mut App,
+) {
     let id = p.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-    if mode == Mode::Ask && !std::mem::replace(&mut cx.global_mut::<Live>().asked, true) {
-        let who = p.get("name").and_then(Value::as_str).unwrap_or("An assistant").to_string();
-        let toast = Toast::warning(tr!("prefs.mcp.ask", name = who.as_str())).with_action(
-            i18n::t("prefs.mcp.allow"),
-            |_, cx| {
-                settings::set(cx, LIVE_KEY, &"edit");
-            },
-        );
-        overlay::toast(cx, toast);
-    }
+    let same_doc = current.is_some() && p.get("doc").and_then(Value::as_str) == current;
     let busy = viewport.read(cx).busy();
-    let refused = refusal(mode, busy, p.get("document"));
+    let refused = refusal(mode, same_doc, busy, p.get("document"));
     let edited = match refused {
         Some(why) => Err(why),
         None => {

@@ -19,14 +19,15 @@ use super::session_file;
 pub const POLL: Duration = Duration::from_millis(200);
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+const RELEASE_TIMEOUT: Duration = Duration::from_millis(300);
 /// The id every host request goes out under, one at a time on this socket.
 const HOST_ID: &str = "host";
 
 /// What the UI and the host thread share.
 #[derive(Default)]
 pub struct Shared {
-    /// The `session_host` request to send each poll, None to stop hosting.
-    pub request: Mutex<Option<Arc<str>>>,
+    /// The document to host, None to stop hosting.
+    pub request: Mutex<Option<super::Publish>>,
     pub proposals: Mutex<Vec<Map<String, Value>>>,
     pub guests: Mutex<Vec<String>>,
 }
@@ -42,8 +43,15 @@ pub struct Host {
 }
 
 impl Host {
-    /// Starts the engine, writes the session file and begins hosting what `shared` holds.
-    pub fn start(engine: WorkerCommand, file: PathBuf, shared: Arc<Shared>) -> Result<Host, String> {
+    /// Starts the engine, writes the session file unless `gate` moved past `generation`, and begins hosting what
+    /// `shared` holds.
+    pub fn start(
+        engine: WorkerCommand,
+        file: PathBuf,
+        shared: Arc<Shared>,
+        gate: &Mutex<u64>,
+        generation: u64,
+    ) -> Result<Host, String> {
         let token = session_file::mint_token()?;
         let mut cmd = Command::new(&engine.exe);
         cmd.arg("--ws")
@@ -60,7 +68,8 @@ impl Host {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let (child, job) =
                 fundacad_engine::sandbox::Job::spawn(&mut cmd, CREATE_NO_WINDOW).map_err(|e| e.to_string())?;
-            (child, job.ok())
+            let job = job.map_err(|e| log::warn!("the live engine runs outside a job object: {e}")).ok();
+            (child, job)
         };
         #[cfg(not(windows))]
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
@@ -81,7 +90,13 @@ impl Host {
             stop: Arc::new(AtomicBool::new(false)),
             thread: None,
         };
-        session_file::write(&host.file, port, &token)?;
+        {
+            let gate = gate.lock().unwrap_or_else(|p| p.into_inner());
+            if *gate != generation {
+                return Err("sharing stopped while the live engine started".into());
+            }
+            session_file::write(&host.file, port, &token)?;
+        }
         let stop = host.stop.clone();
         let thread = std::thread::Builder::new()
             .name("live-host".into())
@@ -95,12 +110,19 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // Killed first, so a host thread waiting on a reply fails at once instead of after REPLY_TIMEOUT.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
         session_file::remove(&self.file, &self.token);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    }
+}
+
+impl Host {
+    pub fn exited(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
     }
 }
 
@@ -142,15 +164,19 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
     let release = json!({"id": HOST_ID, "op": "session_release"}).to_string();
     let mut ws: Option<Socket> = None;
     let mut hosted = false;
+    // The revision the engine holds on this connection, so an unchanged document is not sent again.
+    let mut held: Option<i64> = None;
     while !stop.load(Ordering::Relaxed) {
         if ws.is_none() {
             ws = connect(port, token);
             hosted = false;
+            held = None;
         }
         if let Some(sock) = ws.as_mut() {
             let request = shared.request.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let reply = match &request {
-                Some(text) => call(sock, text),
+                Some(p) if held == Some(p.revision) => call(sock, &p.beat),
+                Some(p) => call(sock, &p.full),
                 None if hosted => call(sock, &release),
                 None => Some(Value::Null),
             };
@@ -158,6 +184,7 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
                 None => ws = None,
                 Some(v) => {
                     hosted = request.is_some();
+                    held = request.as_ref().map(|p| p.revision);
                     let result = v.get("result");
                     let guests: Vec<String> = result
                         .and_then(|r| r.get("guests"))
@@ -174,6 +201,7 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
         std::thread::sleep(POLL);
     }
     if let (Some(sock), true) = (ws.as_mut(), hosted) {
+        let _ = sock.get_ref().set_read_timeout(Some(RELEASE_TIMEOUT));
         let _ = call(sock, &release);
         let _ = sock.close(None);
     }

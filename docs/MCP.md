@@ -258,7 +258,8 @@ port the OS picks, with a random token, writes `session.json` under `dev.fundaca
 `FUNDACAD_SESSION_FILE`), and hosts its open document on that engine over the same socket, polling for proposals.
 An assistant's edit goes through the window's own edit path, so it is one undo step and the timeline and viewport
 follow. The settings are `mcpReach` and `mcpLive` in its `settings.json`; with nothing chosen a development build
-allows edits and a release build asks on the first edit. Turning either off stops the engine and removes the file,
+shares with edits allowed and a release build shares nothing until both are turned on in Preferences. A host
+leaves `document` out of `session_host` while it is unchanged, and the engine keeps the one it has. Turning either off stops the engine and removes the file,
 as quitting does. The rest of this section describes FundaCAD 1.
 
 **Let AI assistants reach this window** is on by default. Off, the engine worker

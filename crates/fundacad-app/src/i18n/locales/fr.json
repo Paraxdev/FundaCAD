@@ -1731,8 +1731,6 @@
   "prefs.language.systemYours": "Système, {name} (votre fichier)",
   "prefs.language.title": "Langue",
   "prefs.language.yours": "{name} (votre fichier)",
-  "prefs.mcp.allow": "Autoriser les modifications",
-  "prefs.mcp.ask": "{name} veut modifier le document ouvert.",
   "prefs.mcp.badge": "{name} connecté",
   "prefs.mcp.assistant": "Assistant",
   "prefs.mcp.copied": "Copié.",

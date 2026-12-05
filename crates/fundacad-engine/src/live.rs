@@ -557,7 +557,14 @@ pub fn session_reply(live: &mut LiveSession, who: &str, op: &str, req: &Map<Stri
     };
     Ok(match op {
         "session_host" => {
-            live.publish_doc(who, get("doc"), get("document"), revision("revision")?, get("title"), get("status"))
+            let doc = get("doc");
+            // A host that already published this document leaves it out until it changes.
+            let document = match req.get("document") {
+                Some(d) => d.clone(),
+                None if live.host_id.as_deref() == Some(who) && live.doc == doc => std::mem::take(&mut live.document),
+                None => Value::Null,
+            };
+            live.publish_doc(who, doc, document, revision("revision")?, get("title"), get("status"))
         }
         "session_release" => live.release(who),
         "session_state" => live.state(Some(who), req.get("name")),

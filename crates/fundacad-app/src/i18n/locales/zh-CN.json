@@ -1731,8 +1731,6 @@
   "prefs.language.systemYours": "系统，{name} (您的文件)",
   "prefs.language.title": "语言",
   "prefs.language.yours": "{name} (您的文件)",
-  "prefs.mcp.allow": "允许编辑",
-  "prefs.mcp.ask": "{name} 想要编辑打开的文档。",
   "prefs.mcp.badge": "{name} 已连接",
   "prefs.mcp.assistant": "助手",
   "prefs.mcp.copied": "已复制。",

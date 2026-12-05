@@ -1731,8 +1731,6 @@
   "prefs.language.systemYours": "システム、{name} (独自のファイル)",
   "prefs.language.title": "言語",
   "prefs.language.yours": "{name} (独自のファイル)",
-  "prefs.mcp.allow": "編集を許可",
-  "prefs.mcp.ask": "{name} が開いているドキュメントを編集しようとしています。",
   "prefs.mcp.badge": "{name} 接続中",
   "prefs.mcp.assistant": "アシスタント",
   "prefs.mcp.copied": "コピーしました。",
