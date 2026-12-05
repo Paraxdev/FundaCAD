@@ -625,9 +625,9 @@ impl Editor {
             self.cancel_modify();
             return None;
         };
-        // The projected sources stay with their copies, the offset pairs name them.
+        // The projected sources stay with their copies, the offset pairs name them, the rest go with the gesture.
         if let Some(o) = self.offset.as_mut() {
-            o.added.clear();
+            o.added.retain(|a| !copies.iter().any(|(src, _, _)| src == a));
         }
         self.cancel_modify();
         let mut pairs: Vec<Value> = Vec::new();

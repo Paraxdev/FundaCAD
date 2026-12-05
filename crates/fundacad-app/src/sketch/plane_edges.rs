@@ -16,6 +16,11 @@ pub const PLANE_TOL_FRACTION: f64 = 1e-4;
 /// Model edge ends closer than this (mm) are one vertex.
 pub const EDGE_JOIN_TOL: f64 = 1e-3;
 
+/// The scene bodies' edge buffers, the plane's origin and normal and the scene revision the edges were found from.
+pub type EdgesKey = (Vec<usize>, [f64; 6], u64);
+
+static EDGE_REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 const MESH_FORMATS: [&str; 12] = ["stl", "3mf", "obj", "glb", "gltf", "ply", "off", "amf", "vrml", "x3d", "fbx", "3ds"];
 
 /// A model edge in the sketch plane: its body, the point that re-finds it in the engine and its plane polyline.
@@ -153,7 +158,7 @@ impl super::Editor {
     /// The plane edges an Offset click at `p` would take: the edge under it, with its whole loop under Chain
     /// Selection. Empty when a sketch curve is nearer, an offset is being placed or a projection is out.
     pub fn plane_edge_pick(&self, p: DVec2, tol: f64) -> Vec<usize> {
-        if self.tool != super::Tool::Offset || self.offset.is_some() || self.edge_wait || self.hot.is_some() {
+        if self.tool != super::Tool::Offset || self.offset.is_some() || self.edge_wait.is_some() || self.hot.is_some() {
             return Vec::new();
         }
         let Some(k) = pick_plane_edge(&self.plane_edges, p, tol) else { return Vec::new() };
@@ -175,11 +180,30 @@ impl super::Editor {
             .and_then(|e| e["id"].as_str().map(str::to_string))
     }
 
+    /// Marks a plane edge projection as out and returns its id, unique across editors so a reply meant for an
+    /// earlier editor or click is dropped.
+    pub fn begin_edge_request(&mut self) -> u64 {
+        let id = EDGE_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.edge_wait = Some(id);
+        id
+    }
+
+    /// The projection `req` failed: plane edges pick again if it was the one out.
+    pub fn edge_request_failed(&mut self, req: u64) {
+        if self.edge_wait == Some(req) {
+            self.edge_wait = None;
+        }
+    }
+
     /// FundaCAD 1's offsetModelEdges once the projection answers: each edge's curves land as projected shapes, an
     /// edge already projected reusing its shape, and the offset starts on the clicked edge's, `found[0]`. The shapes
-    /// it added go again if the offset is cancelled. False when the tool moved on or nothing landed.
-    pub fn offset_from_edges(&mut self, found: &[(Value, Vec<Value>)]) -> bool {
-        self.edge_wait = false;
+    /// it added go again if the offset is cancelled. False when `req` is not the projection out, the tool moved on or
+    /// nothing landed.
+    pub fn offset_from_edges(&mut self, req: u64, found: &[(Value, Vec<Value>)]) -> bool {
+        if self.edge_wait != Some(req) {
+            return false;
+        }
+        self.edge_wait = None;
         if self.tool != super::Tool::Offset || self.offset.is_some() {
             return false;
         }
@@ -205,7 +229,10 @@ impl super::Editor {
             }
         }
         self.edge_hot.clear();
-        let Some(id) = first else { return false };
+        let Some(id) = first else {
+            self.notice = Some(crate::i18n::t("sketch.offset.edgeEmpty"));
+            return false;
+        };
         self.resolve(false);
         self.offset = Some(super::tools::OffsetPick { id, side: 1.0, mag: 0.0, added });
         self.entry = Some(String::new());

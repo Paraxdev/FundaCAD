@@ -544,7 +544,9 @@ impl Viewport {
         let Some(doc) = self.session.as_ref().map(|s| &s.doc) else { return };
         if self.sketch.as_mut().is_some_and(|e| !e.reload(doc)) {
             self.finish_sketch(cx);
+            return;
         }
+        self.sync_plane_edges();
     }
 
     /// Typing a dimension, digits and Enter.

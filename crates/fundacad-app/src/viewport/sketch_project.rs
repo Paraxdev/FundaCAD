@@ -29,8 +29,6 @@ pub(super) struct ProjectUi {
     since: u64,
     pub(super) filter: project::Filter,
     shown: std::cell::RefCell<project::Shown>,
-    /// The open sketch and the scene's edge lists its plane edges were read from.
-    edges_from: Option<(String, Vec<usize>)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -238,7 +236,9 @@ impl Viewport {
     pub(super) fn sync_plane_edges(&mut self) {
         let Some(e) = self.sketch.as_ref() else { return };
         let ptrs: Vec<usize> = self.scene.bodies.iter().map(|b| std::sync::Arc::as_ptr(&b.lines) as usize).collect();
-        if self.sketch_project.edges_from.as_ref().is_some_and(|(f, p)| *f == e.feature && *p == ptrs) {
+        let (o, n) = (e.plane.origin, e.plane.n);
+        let key = (ptrs, [o.x, o.y, o.z, n.x, n.y, n.z], self.scene_revision);
+        if e.edges_key.as_ref() == Some(&key) {
             return;
         }
         let meshes = self.session.as_ref().map(|s| plane_edges::mesh_imports(&s.doc)).unwrap_or_default();
@@ -248,12 +248,11 @@ impl Viewport {
             mesh: b.source.face_owners.iter().flatten().any(|o| meshes.contains(o)),
         });
         let found = plane_edges::plane_edges(bodies, &e.plane, (self.radius * 2.0) as f64);
-        let feature = e.feature.clone();
         if let Some(e) = self.sketch.as_mut() {
             e.plane_edges = found;
             e.edge_hot.clear();
+            e.edges_key = Some(key);
         }
-        self.sketch_project.edges_from = Some((feature, ptrs));
     }
 
     /// FundaCAD 1's offsetModelEdges: the plane edges an Offset click took are projected, then the offset starts on
@@ -267,21 +266,20 @@ impl Viewport {
         let Some(fields) = self.project_fields(sources.clone()) else { return };
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
         let sketch = e.feature.clone();
-        if let Some(e) = self.sketch.as_mut() {
-            e.edge_wait = true;
-        }
+        let Some(req) = self.sketch.as_mut().map(|e| e.begin_edge_request()) else { return };
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("projectGeometry", fields) }).await;
             let _ = this.update(cx, |v, cx| {
                 let Some(e) = v.sketch.as_mut().filter(|e| e.feature == sketch) else { return };
                 match projected_curves(answer.map_err(|r| r.message), sources.len()) {
                     Ok(curves) => {
-                        e.offset_from_edges(&sources.into_iter().zip(curves).collect::<Vec<_>>());
+                        e.offset_from_edges(req, &sources.into_iter().zip(curves).collect::<Vec<_>>());
                     }
-                    Err(m) => {
-                        e.edge_wait = false;
+                    Err(m) if e.edge_wait == Some(req) => {
+                        e.edge_request_failed(req);
                         v.say(m, cx);
                     }
+                    Err(_) => {}
                 }
                 cx.notify();
             });

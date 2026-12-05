@@ -282,8 +282,10 @@ pub struct Editor {
     pub edge_hot: Vec<usize>,
     /// Plane edges an Offset click took, waiting for the view to project them.
     pub edge_ask: Option<Vec<usize>>,
-    /// That projection is out, a second click would race it.
-    pub edge_wait: bool,
+    /// The id of that projection while it is out, a second click would race it and only its reply counts.
+    pub edge_wait: Option<u64>,
+    /// What `plane_edges` were found from, so the view finds them again only when the scene or plane moved.
+    pub edges_key: Option<plane_edges::EdgesKey>,
 }
 
 pub type Feature = Map<String, Value>;
@@ -439,7 +441,8 @@ impl Editor {
             plane_edges: Vec::new(),
             edge_hot: Vec::new(),
             edge_ask: None,
-            edge_wait: false,
+            edge_wait: None,
+            edges_key: None,
         };
         e.resolve(false);
         Some(e)
@@ -457,9 +460,12 @@ impl Editor {
         if self.pattern.is_none() && ps != self.patterns {
             self.patterns = ps;
         }
-        if es != self.entities || cs != self.constraints || params != self.params {
-            // Plane edges an offset projected for itself live only in the editor, the document has none of them.
-            if self.offset.as_ref().is_some_and(|o| !o.added.is_empty()) {
+        // Plane edges an offset projected for itself live only in the editor until it commits.
+        let added = self.offset.as_ref().map_or(&[][..], |o| &o.added[..]);
+        let ours = |e: &&Value| !e.get("id").and_then(Value::as_str).is_some_and(|id| added.iter().any(|a| a == id));
+        let same = if added.is_empty() { es == self.entities } else { es.iter().eq(self.entities.iter().filter(ours)) };
+        if !same || cs != self.constraints || params != self.params {
+            if !added.is_empty() {
                 self.offset = None;
                 self.entry = None;
             }
@@ -592,6 +598,7 @@ impl Editor {
         self.selected.clear();
         self.hot = None;
         self.edge_hot.clear();
+        self.edge_wait = None;
         self.cancel_modify();
         self.mirror = (tool == Tool::Mirror).then(tools::Mirror::default);
         // FC1's flushPending: a pattern still being placed or edited is kept, an edited one is out of the list.

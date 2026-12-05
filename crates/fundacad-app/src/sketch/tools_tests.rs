@@ -1,5 +1,5 @@
 use glam::DVec2;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::sketch::plane_edges::PlaneEdge;
 use crate::sketch::{add_sketch, escape, modify, Editor, Tool};
@@ -554,11 +554,11 @@ fn offset_on_a_host_face_edge_projects_its_loop_then_places_and_links_like_a_cur
     assert!(e.click(p(13.5, -2.0), PPM).is_none());
     let asked = e.edge_ask.take().expect("the click asks the view to project the loop");
     assert_eq!((asked[0], asked.len()), (0, 4));
-    e.edge_wait = true;
+    let req = e.begin_edge_request();
     e.hover(p(13.5, -2.0), PPM);
     assert!(e.edge_hot.is_empty(), "no second pick while the projection is out");
-    assert!(e.offset_from_edges(&projected_answer(&e, &asked)));
-    assert!(!e.edge_wait);
+    assert!(e.offset_from_edges(req, &projected_answer(&e, &asked)));
+    assert_eq!(e.edge_wait, None);
     assert_eq!(ids(&e), ["projected1", "projected2", "projected3", "projected4"]);
     assert_eq!(e.entities[0]["source"]["sel"]["by"], "match");
     assert_eq!(e.offset.as_ref().map(|o| o.id.as_str()), Some("projected1"));
@@ -590,18 +590,101 @@ fn a_cancelled_host_edge_offset_takes_its_projected_edges_away_and_reuses_one_al
     let asked = e.edge_ask.take().unwrap();
     assert_eq!(asked, [0]);
     let answer = projected_answer(&e, &asked);
-    e.offset_from_edges(&answer);
+    let req = e.begin_edge_request();
+    e.offset_from_edges(req, &answer);
     e.escape();
     assert!(e.entities.is_empty(), "Esc leaves the sketch as it was");
     assert_eq!(e.offset, None);
     e.entities.push(json!({"id": "p9", "type": "projected", "source": {"kind": "edge", "body": "b1",
         "sel": {"kind": "edge", "by": "match", "fp": answer[0].1[0]["fp"]}}, "curve": answer[0].1[0]["curve"]}));
     e.resolve(false);
-    e.offset_from_edges(&answer);
+    let req = e.begin_edge_request();
+    e.offset_from_edges(req, &answer);
     assert_eq!(ids(&e), ["p9"]);
     assert_eq!(e.offset.as_ref().map(|o| (o.id.as_str(), o.added.len())), Some(("p9", 0)));
     e.escape();
     assert_eq!(ids(&e), ["p9"], "a projection the sketch already had stays");
+}
+
+/// An Offset on the host face's bottom edge with the projection answered, and the document the editor opened from.
+fn host_edge_offset(answer: impl Fn(&Editor, &[usize]) -> Vec<(Value, Vec<Value>)>) -> (Editor, Map<String, Value>) {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    add_sketch(&mut d, json!("XY")).unwrap();
+    let mut e = Editor::open(&d, "sketch1").unwrap();
+    host_face(&mut e);
+    e.toggle_offset_chain();
+    e.arm(Tool::Offset);
+    e.click(p(13.5, -2.0), PPM);
+    let asked = e.edge_ask.take().unwrap();
+    let req = e.begin_edge_request();
+    let found = answer(&e, &asked);
+    assert!(e.offset_from_edges(req, &found));
+    (e, d)
+}
+
+#[test]
+fn a_host_edge_offset_lives_through_the_reload_each_frame_runs_until_the_document_changes() {
+    let (mut e, mut d) = host_edge_offset(projected_answer);
+    assert!(e.reload(&d));
+    assert!(e.reload(&d));
+    assert_eq!(e.offset.as_ref().map(|o| o.id.as_str()), Some("projected1"));
+    assert_eq!(ids(&e), ["projected1"]);
+    assert_eq!(e.entry.as_deref(), Some(""));
+    let line = json!({"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 1, "y2": 0});
+    let f = d["features"].as_array_mut().unwrap().iter_mut().find(|f| f["id"] == "sketch1").unwrap();
+    f["entities"] = json!([line]);
+    assert!(e.reload(&d));
+    assert_eq!(e.offset, None);
+    assert_eq!(ids(&e), ["l1"], "an outside edit replaces the gesture's projected edge");
+}
+
+#[test]
+fn a_projection_reply_counts_only_for_the_request_still_out() {
+    let mut e = editor(json!([]));
+    host_face(&mut e);
+    e.arm(Tool::Offset);
+    let answer = projected_answer(&e, &[0]);
+    let old = e.begin_edge_request();
+    let new = e.begin_edge_request();
+    assert!(!e.offset_from_edges(old, &answer), "a stale reply starts nothing");
+    e.edge_request_failed(old);
+    assert_eq!(e.edge_wait, Some(new));
+    e.edge_request_failed(new);
+    assert_eq!(e.edge_wait, None, "a failed projection lets edges pick again");
+    assert!(!e.offset_from_edges(new, &answer));
+    assert!(e.entities.is_empty() && e.offset.is_none());
+    let req = e.begin_edge_request();
+    e.arm(Tool::Trim);
+    e.arm(Tool::Offset);
+    assert!(!e.offset_from_edges(req, &answer), "a tool change drops the projection out");
+}
+
+#[test]
+fn a_committed_host_edge_offset_keeps_only_the_projected_curves_it_offsets() {
+    let split = |e: &Editor, asked: &[usize]| {
+        let mut found = projected_answer(e, asked);
+        let curve = json!({"kind": "line", "x1": 30, "y1": 30, "x2": 31, "y2": 30});
+        let fp = json!({"mid": [30.5, 30, 0], "dir": [1, 0, 0], "length": 1});
+        found[0].1.push(json!({"fp": fp, "curve": curve}));
+        found
+    };
+    let (mut e, _) = host_edge_offset(split);
+    assert_eq!(ids(&e), ["projected1", "projected2"]);
+    e.entry_key("2", Some("2"));
+    assert!(e.entry_key("enter", None).is_some());
+    assert_eq!(ids(&e), ["projected1", "line1"]);
+}
+
+#[test]
+fn a_host_edge_with_nothing_in_the_plane_says_so() {
+    let mut e = editor(json!([]));
+    host_face(&mut e);
+    e.arm(Tool::Offset);
+    let req = e.begin_edge_request();
+    let src = e.plane_edges[0].source();
+    assert!(!e.offset_from_edges(req, &[(src, Vec::new())]));
+    assert_eq!(e.notice.as_deref(), Some(crate::i18n::t("sketch.offset.edgeEmpty").as_str()));
+    assert_eq!(e.edge_wait, None);
 }
 
 #[test]
