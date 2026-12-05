@@ -288,6 +288,7 @@ impl Shell {
                     self.rail_act(Act::Run(face), window, cx);
                 }
             }
+            Effect::Pick { action, .. } if self.muted(&action) => self.close_flyout(cx),
             Effect::Pick { group, action } => {
                 self.rail.chosen.insert(group, action.clone());
                 self.rail_act(Act::Run(action), window, cx);
@@ -326,9 +327,12 @@ impl Shell {
         }
     }
 
-    /// Esc closes an open flyout, and is kept from everything else when the flyout was pressed open and no field has
-    /// focus. Returns whether it was kept.
+    /// Esc closes an open nested column first, then the flyout, and is kept from everything else when the flyout was
+    /// pressed open and no field has focus. Returns whether it was kept.
     pub(super) fn rail_escape(&mut self, typing: bool, cx: &mut Context<Self>) -> bool {
+        if !typing && self.rail.open.is_some() && self.close_sub(cx) {
+            return true;
+        }
         let (_, swallow) = model::escape(self.rail.open.is_some(), self.rail.by_hover, typing);
         self.rail_cancel(cx);
         swallow
@@ -390,15 +394,26 @@ impl Shell {
         }
     }
 
+    fn close_sub(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.rail.sub.take().is_some();
+        if open {
+            self.rail.nests.borrow_mut().clear();
+            cx.notify();
+        }
+        open
+    }
+
     fn rail_button(&self, t: &Theme, b: Button, act: Act, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let id = ElementId::Name(format!("rail:{}", b.id).into());
         // The tile and the pill occlude the view, which would hide the row's own hitbox, so a cover on top takes the click.
-        let cover = div()
-            .id(id)
-            .absolute()
-            .inset_0()
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| this.rail_act(act.clone(), window, cx)));
+        let cover = div().id(id).absolute().inset_0();
+        let cover = if b.muted {
+            cover
+        } else {
+            cover
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| this.rail_act(act.clone(), window, cx)))
+        };
         rail::button(t, b, compact, self.rail.labels()).relative().child(cover).into_any_element()
     }
 
@@ -520,6 +535,9 @@ impl Shell {
             self.rail.tiles.borrow_mut().clear();
         }
         let entries = self.rail_entries(mode, cx);
+        if self.rail.open.as_ref().is_some_and(|id| model::find(&entries, id).is_none_or(|f| f.items.is_empty())) {
+            self.close_flyout(cx);
+        }
         self.rail.armed = self.viewport.read(cx).sketch_rail().and_then(|(_, a, _)| a).map(SharedString::from);
         self.rail.built = match mode {
             Mode::Sketch => crate::commands::available(cx).into_iter().map(|c| SharedString::from(c.id)).collect(),
@@ -775,11 +793,22 @@ impl Shell {
             item = item.keys(k.clone());
         }
         let (fam, action) = (family.clone(), tool.action.clone());
+        let top = self.rail.open.as_ref() == Some(&family.id);
         div()
             .id(ElementId::Name(format!("rail-pick:{action}").into()))
             .relative()
             .cursor_pointer()
+            .when(top, |d| {
+                d.on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    if *on {
+                        this.close_sub(cx);
+                    }
+                }))
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
+                if this.muted(&action) {
+                    return;
+                }
                 if fam.style == Style::Variants {
                     this.rail.chosen.insert(fam.id.clone(), action.clone());
                 }
@@ -790,7 +819,8 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The open nested family's variants, level with its row and kept above the rail's foot.
+    /// The open nested family's variants beside its row's column, level with the row, and wrapped and clamped so all of
+    /// it stays within the rail's height.
     fn sub_column(
         &self,
         family: &Family,
@@ -805,14 +835,27 @@ impl Shell {
         })?;
         let row = self.rail.nests.borrow().iter().find(|(k, _)| k == sub).map(|(_, b)| *b)?;
         let fly = self.rail.fly.get()?;
-        let h = nest.items.len() as f32 * model::FLYOUT_ROW + model::FLYOUT_CARD;
-        let floor = rail.map_or(rail_h, |r| (r.origin.y / px(1.)) + rail_h);
-        let want = (row.origin.y / px(1.)) - crate::ui::menu::MENU_PAD - 1.;
+        let edge = crate::ui::menu::MENU_PAD + 1.;
+        let cols = model::pack(&[nest.items.len()], model::flyout_rows(rail_h));
+        let tallest = cols.iter().flatten().map(|(_, from, to)| to - from).max().unwrap_or(0);
+        let h = tallest as f32 * model::FLYOUT_ROW + model::FLYOUT_CARD;
         let ceiling = rail.map_or(0., |r| r.origin.y / px(1.));
-        let at = want.min(floor - h).max(ceiling);
-        let rows = nest.items.iter().map(|e| self.flyout_row(&nest, e, cx)).collect();
-        let card = self.rail_card(format!("{}:sub", nest.id), rows);
-        Some(div().relative().top(px(at - fly.origin.y / px(1.))).child(card).into_any_element())
+        let floor = ceiling + rail_h;
+        let at = ((row.origin.y / px(1.)) - edge).min(floor - h).max(ceiling);
+        let left = (row.right() - fly.origin.x) / px(1.) + edge + 6.;
+        let cards = cols.iter().flatten().map(|&(_, from, to)| {
+            let rows = nest.items[from..to].iter().map(|e| self.flyout_row(&nest, e, cx)).collect();
+            self.rail_card(format!("{}:sub:{from}", nest.id), rows)
+        });
+        let column = div()
+            .absolute()
+            .left(px(left))
+            .top(px(at - fly.origin.y / px(1.)))
+            .flex()
+            .items_start()
+            .gap(px(6.))
+            .children(cards.collect::<Vec<_>>());
+        Some(column.into_any_element())
     }
 }
 
