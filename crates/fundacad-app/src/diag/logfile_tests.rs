@@ -73,3 +73,41 @@ fn a_panicking_thread_does_not_wait_on_a_held_lock() {
     drop(held);
     assert!(guard(&m).is_some());
 }
+
+#[test]
+fn the_log_level_reads_its_names_and_aliases() {
+    for l in Level::ALL {
+        assert_eq!(Level::parse(l.id()), Some(l));
+    }
+    assert_eq!(Level::parse(" Verbose "), Some(Level::Verbose));
+    assert_eq!(Level::parse("debug"), Some(Level::Verbose));
+    assert_eq!(Level::parse("WARN"), Some(Level::Warning));
+    assert_eq!(Level::parse("loud"), None);
+    assert_eq!(Level::parse(""), None);
+}
+
+#[test]
+fn the_log_level_is_warning_unless_set_and_the_override_wins() {
+    assert_eq!(Level::default(), Level::Warning);
+    assert_eq!(Level::chosen(None, None), Level::Warning);
+    assert_eq!(Level::chosen(None, Some("loud")), Level::Warning);
+    assert_eq!(Level::chosen(None, Some("error")), Level::Error);
+    assert_eq!(Level::chosen(Some("verbose"), Some("error")), Level::Verbose);
+    assert_eq!(Level::chosen(Some("loud"), Some("info")), Level::Info);
+}
+
+#[test]
+fn each_level_keeps_what_is_at_least_as_severe() {
+    use log::Level as R;
+    let app = "fundacad_app::viewport";
+    assert!(Level::Error.passes(R::Error, app));
+    assert!(!Level::Error.passes(R::Warn, app));
+    assert!(Level::Warning.passes(R::Warn, app));
+    assert!(!Level::Warning.passes(R::Info, app));
+    assert!(Level::Info.passes(R::Info, app));
+    assert!(!Level::Info.passes(R::Debug, app));
+    assert!(Level::Verbose.passes(R::Debug, app));
+    assert!(Level::Verbose.passes(R::Info, "wgpu_core::device"));
+    assert!(!Level::Verbose.passes(R::Debug, "wgpu_core::device"));
+    assert!(!Level::Verbose.passes(R::Trace, app));
+}

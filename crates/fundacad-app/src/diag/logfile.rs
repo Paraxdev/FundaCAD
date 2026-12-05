@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -109,6 +109,85 @@ pub fn tail(dir: &Path, max: u64) -> Option<String> {
     (!bytes.is_empty()).then(|| super::report::redact(&String::from_utf8_lossy(&bytes)))
 }
 
+/// How much the log keeps, set by `logLevel` in settings.json or the FUNDA_LOG override.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Level {
+    Error,
+    #[default]
+    Warning,
+    Info,
+    Verbose,
+}
+
+pub const SETTING: &str = "logLevel";
+pub const LEVEL_ENV: &str = "FUNDA_LOG";
+
+impl Level {
+    pub const ALL: [Level; 4] = [Level::Error, Level::Warning, Level::Info, Level::Verbose];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Level::Error => "error",
+            Level::Warning => "warning",
+            Level::Info => "info",
+            Level::Verbose => "verbose",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Level> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "error" => Some(Level::Error),
+            "warning" | "warn" => Some(Level::Warning),
+            "info" => Some(Level::Info),
+            "verbose" | "debug" | "trace" => Some(Level::Verbose),
+            _ => None,
+        }
+    }
+
+    fn filter(self) -> log::LevelFilter {
+        match self {
+            Level::Error => log::LevelFilter::Error,
+            Level::Warning => log::LevelFilter::Warn,
+            Level::Info => log::LevelFilter::Info,
+            Level::Verbose => log::LevelFilter::Debug,
+        }
+    }
+
+    /// Whether a record is kept. Verbose opens debug records only to FundaCAD's own crates, not the GPU and window
+    /// libraries under them.
+    pub fn passes(self, record: log::Level, target: &str) -> bool {
+        if record == log::Level::Debug {
+            return self == Level::Verbose && target.starts_with("fundacad");
+        }
+        record <= self.filter()
+    }
+
+    /// A readable override wins over the stored setting, anything unreadable falls back to the default.
+    pub fn chosen(env: Option<&str>, stored: Option<&str>) -> Level {
+        env.and_then(Level::parse).or_else(|| stored.and_then(Level::parse)).unwrap_or_default()
+    }
+}
+
+static LEVEL: AtomicU8 = AtomicU8::new(Level::Warning as u8);
+
+pub fn level() -> Level {
+    Level::ALL.get(usize::from(LEVEL.load(Ordering::Relaxed))).copied().unwrap_or_default()
+}
+
+/// Applies at once: the file, the console and stderr all follow, and the engine reports its times only at Verbose.
+pub fn set_level(level: Level) {
+    LEVEL.store(level as u8, Ordering::Relaxed);
+    log::set_max_level(level.filter());
+    fundacad_client::set_timing(level == Level::Verbose);
+}
+
+/// Read straight from settings.json, since the logger starts before the settings store.
+fn stored_level() -> Option<String> {
+    let text = fs::read_to_string(crate::settings::config_dir()?.join("settings.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    v.get(SETTING)?.as_str().map(str::to_owned)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub level: log::Level,
@@ -135,7 +214,7 @@ static WRITTEN: AtomicUsize = AtomicUsize::new(0);
 
 impl log::Log for Logger {
     fn enabled(&self, m: &log::Metadata) -> bool {
-        m.level() <= log::Level::Info
+        level().passes(m.level(), m.target())
     }
 
     fn log(&self, r: &log::Record) {
@@ -172,8 +251,10 @@ pub fn start() {
         file: Mutex::new(file),
         ring: Mutex::new(VecDeque::new()),
     });
+    let env = std::env::var(LEVEL_ENV).ok();
+    let chosen = Level::chosen(env.as_deref(), stored_level().as_deref());
     if log::set_logger(logger).is_ok() {
-        log::set_max_level(log::LevelFilter::Info);
+        set_level(chosen);
     }
     match (dir, opened) {
         (Some(d), true) => log::info!("FundaCAD {} log in {}", env!("CARGO_PKG_VERSION"), d.display()),
@@ -182,9 +263,13 @@ pub fn start() {
     }
 }
 
-/// This run's lines, oldest first.
+/// This run's lines at the current level, oldest first.
 pub fn lines() -> Vec<Line> {
-    LOGGER.get().and_then(|l| l.ring.lock().ok().map(|r| r.iter().cloned().collect())).unwrap_or_default()
+    let keep = level().filter();
+    LOGGER
+        .get()
+        .and_then(|l| l.ring.lock().ok().map(|r| r.iter().filter(|l| l.level <= keep).cloned().collect()))
+        .unwrap_or_default()
 }
 
 /// How many lines this run wrote, so a view can tell when to redraw.

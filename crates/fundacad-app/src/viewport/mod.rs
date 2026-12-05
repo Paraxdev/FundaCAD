@@ -8,6 +8,7 @@ mod blend_handle;
 pub mod blend_tool;
 mod bloom;
 mod blur;
+mod build_log;
 pub mod build_wait;
 #[cfg(test)]
 #[path = "build_wait_tests.rs"]
@@ -856,6 +857,9 @@ impl Viewport {
         self.inspect.rebuilt();
         let shown = std::time::Instant::now();
         self.show_built();
+        if build_log::on() {
+            build_log::hold(&mesh, shown.elapsed(), self.scene.revision);
+        }
         if shown.elapsed().as_millis() >= 100 {
             log::info!("scene built in {:.0} ms", shown.elapsed().as_secs_f64() * 1000.0);
         }

@@ -12,6 +12,7 @@ use super::render_mode::{self, RenderMode};
 use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
+use crate::diag::logfile::{self, Level as LogLevel};
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, mix, Transition};
@@ -605,6 +606,17 @@ impl PrefsWindow {
 
     fn experimental(&self, t_: &Theme) -> Vec<AnyElement> {
         let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
+        let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
+        let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
+            logfile::set_level(l);
+            crate::settings::write(logfile::SETTING, &l.id());
+            cx.refresh_windows();
+        });
+        cards.push(wide(
+            PrefsCard::new("pc-log-level", t("prefs.experimental.logLevel.title"))
+                .control(level)
+                .hint(t("prefs.experimental.logLevel.hint")),
+        ));
         let widths = ["2048", "4096", "8192", "16384", "GPU maximum"].map(|w| (w, w.to_string()));
         cards.push(wide(off(PrefsCard::new("pc-env-width", t("prefs.experimental.envWidth.title"))
             .control(seg("prefs-env-width", widths, "2048", |_, _, _| {}))
