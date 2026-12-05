@@ -104,6 +104,8 @@ pub const SELECT_POP_MIN_W: f32 = 180.;
 /// `.float-popover.select-pop { max-height: min(60vh, 360px) }`, the 360px half.
 pub const SELECT_POP_MAX_H: f32 = 360.;
 pub const MENU_MIN_W: f32 = 168.;
+/// A dense menu row, as the tool rail's flyouts list their tools.
+pub const MENU_DENSE_ROW: f32 = 32.;
 /// `opacity` of a disabled control: `.float-card-more:disabled`, `.opt-row.disabled`, `.ctx-item.disabled`,
 /// `.float-tab:disabled`, `.rail-btn.disabled`.
 pub const DISABLED: f32 = 0.45;

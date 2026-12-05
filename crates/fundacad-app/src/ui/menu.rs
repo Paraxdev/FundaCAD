@@ -29,6 +29,20 @@ pub fn menu_look(t: &Theme) -> Look {
 pub fn item_look(t: &Theme, danger: bool, s: Status) -> Look {
     let mut l = Look::new(t);
     l.pad = Pad::yx(S_3, S_4);
+    l = item_tone(t, l, danger, s);
+    l.focus_ring(t, s.focus)
+}
+
+/// A row at a fixed [`MENU_DENSE_ROW`] height, for a long list of tools.
+pub fn dense_item_look(t: &Theme, danger: bool, s: Status) -> Look {
+    let mut l = Look::new(t);
+    l.pad = Pad::yx(0., S_3);
+    l.h = Some(MENU_DENSE_ROW);
+    l = item_tone(t, l, danger, s);
+    l.focus_ring(t, s.focus)
+}
+
+fn item_tone(t: &Theme, mut l: Look, danger: bool, s: Status) -> Look {
     l.radius = FLOAT_CHIP_RADIUS;
     l.squircle = true;
     l.text = FS_12_5;
@@ -43,7 +57,7 @@ pub fn item_look(t: &Theme, danger: bool, s: Status) -> Look {
     if s.disabled {
         l.opacity = DISABLED;
     }
-    l.focus_ring(t, s.focus)
+    l
 }
 
 /// One `.ctx-item`: an optional icon, the label, its shortcut, and a caret when it opens a submenu.
@@ -55,11 +69,20 @@ pub struct MenuItem {
     keys: Option<SharedString>,
     submenu: bool,
     danger: bool,
+    dense: bool,
 }
 
 impl MenuItem {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        MenuItem { ctl: Ctl::new(id), label: label.into(), icon: None, keys: None, submenu: false, danger: false }
+        MenuItem {
+            ctl: Ctl::new(id),
+            label: label.into(),
+            icon: None,
+            keys: None,
+            submenu: false,
+            danger: false,
+            dense: false,
+        }
     }
     pub fn icon(mut self, name: impl Into<SharedString>) -> Self {
         self.icon = Some(name.into());
@@ -77,6 +100,10 @@ impl MenuItem {
         self.danger = true;
         self
     }
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
+        self
+    }
 }
 
 impl Control for MenuItem {
@@ -88,11 +115,11 @@ impl Control for MenuItem {
 impl RenderOnce for MenuItem {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let MenuItem { ctl, label, icon, keys, submenu, danger } = self;
+        let MenuItem { ctl, label, icon, keys, submenu, danger, dense } = self;
         let keys = keys.map(|k| SharedString::from(parts(&k).join("+")));
         let el = ctl.root().flex().items_center().gap(px(S_3));
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
-            let l = item_look(&t, danger, s);
+            let l = if dense { dense_item_look(&t, danger, s) } else { item_look(&t, danger, s) };
             let small = |size: f32, text: SharedString| {
                 div().flex_none().text_size(px(size)).line_height(line_normal(size)).text_color(t.text_dim).child(text)
             };
