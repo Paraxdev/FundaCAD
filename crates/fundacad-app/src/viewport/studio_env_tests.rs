@@ -113,7 +113,8 @@ fn the_shader_reads_the_last_mip_as_roughness_one() {
 fn shader_texel(d: Vec3) -> (u32, u32) {
     let d = d.normalize();
     let (u, v) = (d.y.atan2(d.x) / (2.0 * PI) + 0.5, d.z.clamp(-1.0, 1.0).acos() / PI);
-    ((u * 256.0) as u32 % 256, ((v * 128.0) as u32).min(127))
+    let (w, h) = SIZE;
+    ((u * w as f32) as u32 % w, ((v * h as f32) as u32).min(h - 1))
 }
 
 #[test]
@@ -121,20 +122,20 @@ fn the_softbox_panels_land_where_the_shader_looks() {
     assert!(include_str!("studio.wgsl")
         .contains("let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);"));
     let top = &baked(Room::Softbox)[0];
-    let at = |(col, row): (u32, u32)| top[(row * 256 + col) as usize];
+    let at = |(col, row): (u32, u32)| top[(row * SIZE.0 + col) as usize];
     // Key panel at (-4, -3, 8) intensity 9, side panel at (6, 2, 1) intensity 1.1, floor panel under (1, -2, -8) 0.5.
     let key = Vec3::new(-4.0, -3.0, 8.0);
     let side = Vec3::new(6.0, 2.0, 1.0);
     let floor = Vec3::new(1.0, -2.0, -8.0);
-    assert_eq!([shader_texel(key), shader_texel(side), shader_texel(floor)], [(26, 22), (141, 57), (82, 116)]);
+    assert_eq!([shader_texel(key), shader_texel(side), shader_texel(floor)], [(52, 45), (282, 115), (165, 233)]);
     for d in [key, side, floor] {
         let [r, g, b, _] = at(shader_texel(d));
         let want = rooms::radiance(Room::Softbox, d.normalize().into());
         assert!(close([r, g, b], want, 0.02), "{d}: {:?} vs {want:?}", [r, g, b]);
     }
-    assert!(luma(at((26, 22))) > 4.0);
+    assert!(luma(at((52, 45))) > 4.0);
     // A u mirror, a seam half a turn off and swapped u and v each read a dark wall instead.
-    let dark = [(229, 22), (154, 22), (233, 41), (114, 57)].map(|t| luma(at(t)));
+    let dark = [(459, 45), (308, 45), (466, 82), (228, 114)].map(|t| luma(at(t)));
     assert!(dark.iter().all(|l| *l < 1.0), "{dark:?}");
 }
 

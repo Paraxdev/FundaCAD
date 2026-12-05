@@ -63,7 +63,12 @@ fn performance_drops_shadows_and_floor_and_bloom_only_while_moving() {
     let look = Look::of(&render_display());
     let studio = look.studio.expect("the Render workspace lights solid lit bodies");
     let p = of(RenderMode::Performance);
-    let low = super::super::studio_look::StudioLook { shadows: false, floor: false, ..studio };
+    let low = super::super::studio_look::StudioLook {
+        shadows: false,
+        floor: false,
+        refraction: super::super::refract::Refraction::Cheap,
+        ..studio
+    };
     assert_eq!(p.look(look, false), Look { studio: Some(low), ..look });
     assert_eq!(
         p.look(look, true),

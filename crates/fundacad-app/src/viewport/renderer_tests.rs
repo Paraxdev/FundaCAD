@@ -181,6 +181,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("finish", offset_of!(BodyUniforms, finish)),
         ("optics", offset_of!(BodyUniforms, optics)),
         ("scatter", offset_of!(BodyUniforms, scatter)),
+        ("absorb", offset_of!(BodyUniforms, absorb)),
         ("place", offset_of!(BodyUniforms, place)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
@@ -267,7 +268,7 @@ fn face_runs_follow_the_triangles_of_each_face_in_index_order() {
 
 #[test]
 fn dressed_faces_take_slots_after_the_bodies() {
-    let rows = [[0.25; 4]; 4];
+    let rows = [[0.25; 4]; 5];
     let worn = vec![vec![], vec![(5, rows), (9, rows)], vec![], vec![(2, rows)]];
     assert_eq!(face_slots(4, &worn), vec![vec![], vec![(5, 4), (9, 5)], vec![], vec![(2, 6)]]);
     assert_eq!(face_slots(3, &[]), vec![vec![], vec![], vec![]]);
@@ -292,4 +293,14 @@ fn an_orthographic_view_shades_every_pixel_along_its_axis() {
     // Aiming at the eye point instead turns the chords near an orthographic silhouette into back faces.
     let lit = format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl"));
     assert_eq!(lit.matches("u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
+}
+
+#[test]
+fn refracting_splits_the_draws_around_the_copy() {
+    use super::{draw_list, Draw, Stage};
+    let list = draw_list(&[0, 1], |_| true, |i| i == 1);
+    let of = |s: Stage| list.iter().filter(|(_, d)| s.draws(*d)).copied().collect::<Vec<_>>();
+    assert_eq!(of(Stage::All), list);
+    assert_eq!(of(Stage::Solid), [(0, Draw::Shaded), (1, Draw::Shaded)]);
+    assert_eq!(of(Stage::Glass), [(1, Draw::GlassTint)]);
 }

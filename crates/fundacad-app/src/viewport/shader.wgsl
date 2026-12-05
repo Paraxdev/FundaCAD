@@ -29,7 +29,7 @@ struct Body {
   cap: vec4<f32>,
   // x and y: whole body selected before and now, z: 1 when it receives no shadow, w: 1 for a holdout
   selected: vec4<f32>,
-  // x and y: glow fill and rim, z: 1 when the mesh is closed
+  // x and y: glow fill and rim, z: 1 when the mesh is closed, w: its mean thickness
   glow: vec4<f32>,
   paint: vec4<f32>,
   finish: vec4<f32>,
@@ -37,6 +37,8 @@ struct Body {
   optics: vec4<f32>,
   // subsurface radius over its largest channel, the tint light takes past the terminator
   scatter: vec4<f32>,
+  // the glass's linear absorption colour, w the distance it takes, 0 for none
+  absorb: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
 }

@@ -24,7 +24,7 @@ struct Studio {
 
 const PI: f32 = 3.14159265;
 // studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
-const ENV_LOD: f32 = 5.0;
+const ENV_LOD: f32 = 6.0;
 
 // The room as studio_env.rs bakes it, sharp at roughness 0 and blurred by GGX toward 1.
 fn env_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -270,6 +270,130 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
   let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
   let lit = studio_light(in, foot) + frost;
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
+}
+
+// refract.rs: the solid scene behind the glass with a mip chain, and the glass bodies' nearest back faces.
+@group(3) @binding(0) var behind: texture_2d<f32>;
+@group(3) @binding(1) var behind_smp: sampler;
+@group(3) @binding(2) var back_map: texture_2d<f32>;
+
+// How far along its eye ray a point lies, the eye's distance or, looking along an axis, the depth along it.
+fn ray_depth(p: vec3<f32>) -> f32 {
+  let eye = u.eye;
+  if (u.view_axis.w > 0.5) {
+    return dot(eye.xyz - p, u.view_axis.xyz);
+  }
+  return length(p - eye.xyz);
+}
+
+fn screen_uv(p: vec3<f32>) -> vec2<f32> {
+  let c = u.view_proj * vec4<f32>(p, 1.0);
+  return c.xy / c.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+}
+
+fn oct_sign(p: vec2<f32>) -> vec2<f32> {
+  return select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+}
+
+fn oct(n: vec3<f32>) -> vec2<f32> {
+  let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+  return select(p, (vec2<f32>(1.0) - abs(p.yx)) * oct_sign(p), n.z < 0.0);
+}
+
+fn unoct(e: vec2<f32>) -> vec3<f32> {
+  var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+  let t = max(-n.z, 0.0);
+  n.x += select(t, -t, n.x >= 0.0);
+  n.y += select(t, -t, n.y >= 0.0);
+  return normalize(n);
+}
+
+@fragment
+fn fs_glass_back(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  let n = normalize(in.normal);
+  if (dot(n, to_eye(in.world)) >= 0.0) {
+    discard;
+  }
+  return vec4<f32>(oct(n), ray_depth(in.world), body.offset.w);
+}
+
+fn back_at(uv: vec2<f32>) -> vec4<f32> {
+  let size = vec2<i32>(textureDimensions(back_map));
+  return textureLoad(back_map, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1), 0);
+}
+
+// glassThickness.ts on MeshPhysicalMaterial transmission: the ray bends into the body, crosses it to its back face
+// and bends out again, then reads the solid scene there, blurred by roughness. Without a back face it takes the
+// body's mean thickness and one bend. A closed body draws its front faces alone, the back pass stands in for the rest.
+@fragment
+fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(in.world);
+  let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
+  if (clipping && cut(in.world)) {
+    discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(encode(studio.back.rgb), 1.0);
+  }
+  let raw = normalize(in.normal);
+  let v = to_eye(in.world);
+  let solid = body.glow.z > 0.5 && !clipping;
+  if (solid && dot(raw, v) < 0.0) {
+    discard;
+  }
+  let n = select(raw, -raw, dot(raw, v) < 0.0);
+  let ior = max(body.optics.y, 1.0);
+  let here = screen_uv(in.world);
+  var at = here;
+  var travel = 0.0;
+  if (solid && body.optics.x > 0.0) {
+    var thick = body.glow.w;
+    var hit = false;
+    var back_n = -n;
+    if (textureDimensions(back_map).x > 1u) {
+      let b = back_at(here);
+      let front = ray_depth(in.world);
+      if (abs(b.w - body.offset.w) < 0.5 && b.z > front) {
+        thick = b.z - front;
+        hit = true;
+        back_n = unoct(b.xy);
+      }
+    }
+    let r1 = normalize(refract(-v, n, 1.0 / ior));
+    var p = in.world + r1 * thick;
+    travel = thick;
+    if (hit) {
+      let exit = in.world + r1 * (thick / max(dot(r1, -v), 0.2));
+      let eb = back_at(screen_uv(exit));
+      let ne = select(back_n, unoct(eb.xy), abs(eb.w - body.offset.w) < 0.5);
+      var r2 = refract(r1, -ne, ior);
+      if (dot(r2, r2) < 1e-6) {
+        r2 = r1;
+      }
+      p = exit + (normalize(r2) + v) * thick;
+      travel = length(exit - in.world);
+    }
+    at = screen_uv(p);
+  }
+  let rough = body.finish.y;
+  let levels = f32(textureNumLevels(behind));
+  let lod = min(log2(f32(textureDimensions(behind).x)) * rough * clamp(ior * 2.0 - 2.0, 0.0, 1.0), levels - 1.0);
+  let seen = textureSampleLevel(behind, behind_smp, at, lod).rgb;
+  let straight = textureSampleLevel(behind, behind_smp, here, 0.0).rgb;
+  let k = (ior - 1.0) / (ior + 1.0);
+  let nv = max(dot(n, v), 0.0);
+  let fr = env_brdf(vec3<f32>(k * k), nv, max(rough, 0.0525));
+  var absorbed = vec3<f32>(1.0);
+  if (body.absorb.w > 0.0) {
+    absorbed = pow(max(body.absorb.rgb, vec3<f32>(1e-4)), vec3<f32>(travel / body.absorb.w));
+  }
+  let through = (vec3<f32>(1.0) - fr) * body.paint.rgb * absorbed * seen;
+  let a = body.optics.w;
+  let c = neutral(a * studio_light(in, foot)) + a * body.optics.x * through + (1.0 - a) * straight;
+  return vec4<f32>(encode(c), 1.0);
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
