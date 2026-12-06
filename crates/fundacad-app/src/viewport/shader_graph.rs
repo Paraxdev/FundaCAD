@@ -442,7 +442,7 @@ impl Graph {
     /// The node feeding a Principled BSDF input, for the panel's sub panels.
     pub fn source_of(&self, principled_input: &str) -> Option<&Node> {
         let from = self.principled()?.links.get(principled_input)?;
-        self.node(from)
+        self.node(from).filter(|n| !n.muted)
     }
 
     /// Whether `target` is `from` or feeds it, so a link from `from` into `target` would close a loop.

@@ -280,6 +280,10 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     let p = e.to_graph(local);
     let mut next = e.clone();
     next.menu = None;
+    // Note: a Material tab slider leaves its step open, Esc on this drag must not take that one back.
+    if ev.button == MouseButton::Left {
+        close_step(vp, cx);
+    }
     match ev.button {
         MouseButton::Middle => next.drag = Drag::Pan(ev.position),
         MouseButton::Right if ev.modifiers.control => next.drag = Drag::Cut(vec![p]),
@@ -570,6 +574,13 @@ fn output_label(s: Socket) -> String {
 
 pub fn input_label(key: &str) -> String {
     t_(&format!("shader.in.{key}"))
+}
+
+/// The line naming the inputs the renderers leave undrawn, None when they draw all of the graph.
+pub fn not_drawn(g: &Graph) -> Option<String> {
+    let (_, skipped) = crate::viewport::shader_program::compile_report(g);
+    let names: Vec<String> = skipped.iter().map(|k| input_label(k)).collect();
+    (!names.is_empty()).then(|| crate::i18n::t_with("shader.notDrawn", &[("inputs", names.join(", ").into())]))
 }
 
 fn paint_links(g: &Graph, e: &Editor, origin: Point<Pixels>, window: &mut Window) {
@@ -864,7 +875,7 @@ impl Shell {
         }
         .unwrap_or_default();
         let vp = self.viewport.clone();
-        let patterns = g.nodes.iter().any(|n| !n.protected());
+        let undrawn = not_drawn(&g);
         let bar = div()
             .flex()
             .flex_none()
@@ -876,9 +887,7 @@ impl Shell {
             .border_color(t.line)
             .child(text(t, 12.).font_weight(FontWeight::SEMIBOLD).child(format!("{}: {name}", t_("shader.title"))))
             .child(text(t, 10.5).text_color(t.text_mute).truncate().child(t_("shader.keys")))
-            .when(patterns, |d| {
-                d.child(text(t, 10.5).text_color(t.text_mute).truncate().child(t_("shader.patternNote")))
-            })
+            .when_some(undrawn, |d, line| d.child(text(t, 10.5).text_color(t.warn).truncate().child(line)))
             .child(
                 text(t, 11.)
                     .id("sh-add")

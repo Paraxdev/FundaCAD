@@ -204,3 +204,14 @@ fn an_older_output_input_is_rewired_but_not_offered_once_empty() {
     g.unlink("out", "roughness");
     assert!(g.can_link("n1", "out", "roughness").is_err());
 }
+
+#[test]
+fn a_muted_source_does_not_count_as_linked() {
+    let g = Graph::of_json(&json!({"nodes": [
+        {"id": "n", "type": "noise", "muted": true},
+        {"id": "bsdf", "type": "principled", "in": {"roughness": "n"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap();
+    assert!(g.source_of("roughness").is_none());
+}
