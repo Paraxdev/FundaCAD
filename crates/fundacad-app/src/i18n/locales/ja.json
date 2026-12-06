@@ -3371,7 +3371,6 @@
   "tool.circularPat": "円形パターン",
   "tool.circularPattern": "円形パターン",
   "tool.cleanUp": "クリーンアップ",
-  "tool.cleanUp.added": "クリーンアップを追加しました。ここから先はボディが統合されます",
   "tool.cleanUp.needBody": "クリーンアップ: 先にボディをインポートまたは作成してください",
   "tool.coincident": "一致",
   "tool.collinear": "共線",

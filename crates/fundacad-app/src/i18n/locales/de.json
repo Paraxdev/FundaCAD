@@ -3371,7 +3371,6 @@
   "tool.circularPat": "Kreismuster",
   "tool.circularPattern": "Kreismuster",
   "tool.cleanUp": "Bereinigen",
-  "tool.cleanUp.added": "Bereinigen hinzugefügt, die Körper sind ab hier vereinheitlicht",
   "tool.cleanUp.needBody": "Bereinigen: Importieren oder erstellen Sie zuerst einen Körper",
   "tool.coincident": "Deckungsgleich",
   "tool.collinear": "Kollinear",

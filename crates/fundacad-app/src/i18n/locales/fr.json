@@ -3371,7 +3371,6 @@
   "tool.circularPat": "Réseau circ.",
   "tool.circularPattern": "Réseau circulaire",
   "tool.cleanUp": "Nettoyer",
-  "tool.cleanUp.added": "Nettoyer ajouté, les corps sont unifiés à partir d'ici",
   "tool.cleanUp.needBody": "Nettoyer : importez ou créez d'abord un corps",
   "tool.coincident": "Coïncident",
   "tool.collinear": "Colinéaire",

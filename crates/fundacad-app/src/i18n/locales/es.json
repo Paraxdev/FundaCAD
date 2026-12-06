@@ -3371,7 +3371,6 @@
   "tool.circularPat": "Patrón circ.",
   "tool.circularPattern": "Patrón circular",
   "tool.cleanUp": "Limpiar",
-  "tool.cleanUp.added": "Limpiar añadido, los cuerpos quedan unificados a partir de aquí",
   "tool.cleanUp.needBody": "Limpiar: primero importe o cree un cuerpo",
   "tool.coincident": "Coincidente",
   "tool.collinear": "Colineal",

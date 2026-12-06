@@ -245,10 +245,8 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
         }
         Ok::<(), String>(())
     });
-    match begun {
-        Err(why) => toast(cx, why),
-        Ok(()) if tool.id == "clean-up" => toast(cx, i18n::t("tool.cleanUp.added")),
-        Ok(()) => {}
+    if let Err(why) = begun {
+        toast(cx, why);
     }
 }
 

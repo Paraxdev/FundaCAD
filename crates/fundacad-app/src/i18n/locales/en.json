@@ -3371,7 +3371,6 @@
   "tool.circularPat": "Circular Pat.",
   "tool.circularPattern": "Circular Pattern",
   "tool.cleanUp": "Clean Up",
-  "tool.cleanUp.added": "Clean Up added, bodies unified from here on",
   "tool.cleanUp.needBody": "Clean Up: import or create a body first",
   "tool.coincident": "Coincident",
   "tool.collinear": "Collinear",

@@ -3371,7 +3371,6 @@
   "tool.circularPat": "环形阵列",
   "tool.circularPattern": "环形阵列",
   "tool.cleanUp": "清理",
-  "tool.cleanUp.added": "已添加清理，从此处起实体将被统一",
   "tool.cleanUp.needBody": "清理：请先导入或创建一个实体",
   "tool.coincident": "重合",
   "tool.collinear": "共线",
