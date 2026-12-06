@@ -40,6 +40,7 @@ pub const TOOLS: &[Tool] = &[
     t("draft", "tool.draft", modify::draft),
     t("thread", "tool.thread", thread::start),
     t("offset-face", "tool.offsetFace", modify::offset_face),
+    t("thicken", "tool.thicken", modify::thicken),
     t("split", "tool.splitBody", modify::split),
     t("separate", "tool.separate", modify::separate),
     t("pattern-linear", "tool.linearPattern", modify::pattern_linear),

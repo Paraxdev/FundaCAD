@@ -572,3 +572,15 @@ fn a_shell_drags_its_thickness_inward_from_the_opening_and_never_under_zero() {
     assert_eq!(face_arrow(Kind::Shell, Vec3::Z), Vec3::NEG_Z);
     assert_eq!(face_arrow(Kind::OffsetFace, Vec3::Z), Vec3::Z);
 }
+
+#[test]
+fn thicken_rides_the_face_offset_arrow_on_its_signed_thickness() {
+    let t = json!({"type": "thicken", "faces": [], "thickness": 1});
+    assert_eq!(kind(&t), Some(Kind::OffsetFace));
+    assert_eq!(push_key(&t), "thickness");
+    assert_eq!(along(Kind::OffsetFace, &t, 0.0), 1.0);
+    let p = pushed(Kind::OffsetFace, &t, 0.0, -3.04, 0.5, false);
+    assert_eq!(p["thickness"], json!(-2.0));
+    assert_eq!(p.get("distance"), None);
+    assert_eq!(push_key(&json!({"type": "offsetFace"})), "distance");
+}

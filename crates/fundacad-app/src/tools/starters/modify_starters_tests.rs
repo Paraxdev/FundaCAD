@@ -175,3 +175,13 @@ fn move_and_scale_act_on_the_selected_bodies_or_the_active_one() {
     let s = run("scale", vec![body("f1")]).unwrap();
     assert_eq!(s.feature, json!({"id": "f2", "type": "scale", "factor": 1, "bodies": ["f1"]}));
 }
+
+#[test]
+fn thicken_joins_the_selected_faces_or_picks_them() {
+    let s = run("thicken", vec![]).unwrap();
+    assert_eq!(s.feature, json!({"id": "f2", "type": "thicken", "faces": [], "thickness": 1, "operation": "join"}));
+    assert_eq!(s.arm(), Some(FACES));
+    let s = run("thicken", vec![face("f1", 6, [12.0, 4.0, 7.0], [0.0, 0.0, 1.0])]).unwrap();
+    assert_eq!(s.feature["faces"], json!([sel("face", [12.0, 4.0, 7.0], "f1")]));
+    assert_eq!(s.arm(), None);
+}

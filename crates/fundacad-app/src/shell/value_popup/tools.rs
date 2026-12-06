@@ -74,6 +74,7 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         }
         "shell" => (const { &[f("thickness", Letter("T"), None)] }, None),
         "offsetFace" => (const { &[f("distance", Letter("D"), None)] }, None),
+        "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
         // threadTool.ts: P and L, the hand beside them.
         "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
         "draft" => (const { &[f("angle", Key("field.angle"), ANGLE)] }, None),
@@ -248,6 +249,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("thread", PickKind::Face) => i18n::t("tool.thread.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
+        ("thicken", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "thicken"),
         ("fillet" | "chamfer", PickKind::Edge) => i18n::t("tool.fillet.pickEdgeEsc"),
         ("datumPlane", _) if f.get("offset").and_then(Value::as_f64).is_some_and(|o| o != 0.0) => {
             i18n::t("tool.datum.offsetFrom")
@@ -310,6 +312,10 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         "shell" => tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "thickness", sym = "none"),
         "offsetFace" => {
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "distance", sym = "none")
+        }
+        "thicken" => {
+            let sym = if f.get("symmetric").and_then(Value::as_bool) == Some(true) { "on" } else { "off" };
+            tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "thickness", sym = sym)
         }
         "move" | "duplicate" => tr!("tool.move.idle", resize = ty(f) == "move"),
         "split" => i18n::t("tool.planeOffset.prompt"),

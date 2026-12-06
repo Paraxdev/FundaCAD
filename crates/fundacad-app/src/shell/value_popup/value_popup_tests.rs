@@ -198,3 +198,15 @@ fn a_field_is_plain_held_text_unless_its_owner_says_otherwise() {
     let back = typed.active(false).held(true);
     assert_eq!((back.keyed, back.active, back.held), (true, false, true));
 }
+
+#[test]
+fn thicken_types_its_thickness_and_flips_symmetric() {
+    use super::tools::value_prompt;
+    let (fields, chip) = spec("thicken").unwrap();
+    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["thickness"]);
+    assert_eq!(chip, Some(ChipSpec::Symmetric));
+    let f = json!({"type": "thicken", "faces": [{}, {}], "thickness": 1, "symmetric": true});
+    assert_eq!(chip_press(ChipSpec::Symmetric, &f), Some(("symmetric", json!(false))));
+    let line = value_prompt(&f, false).unwrap();
+    assert!(line.starts_with("2 faces, drag or type a thickness") && line.contains("symmetric (on)"), "{line}");
+}
