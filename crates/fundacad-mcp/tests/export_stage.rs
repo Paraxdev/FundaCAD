@@ -114,3 +114,17 @@ fn the_session_file_names_the_app_export_folder() {
     std::fs::write(&path, r#"{"port": 9000, "token": "t", "pid": 1}"#).unwrap();
     assert_eq!(fundacad_mcp::app_session::read_session_file(Some(&path)).unwrap().export_dir, None);
 }
+
+#[tokio::test]
+async fn a_refused_flat_export_reads_as_one_sentence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let engine = engine(None);
+    let srv = FundaCad::with_link(engine.link());
+    let (dxf, svg) = (tmp.path().join("plate.dxf"), tmp.path().join("plate.svg"));
+    for call in [json!({"path": dxf, "format": "dxf", "body": "body1"}), json!({"path": svg, "format": "svg"})] {
+        let r = srv.t_export(args(call)).await.unwrap();
+        let text = text_of(&r);
+        assert!(is_error(&r), "{text}");
+        assert!(text.contains("`sketch`") && !text.contains("  "), "{text:?}");
+    }
+}
