@@ -283,13 +283,21 @@ pub(super) fn seeds(
     Seeds { own, near }
 }
 
+/// What the field opens with: the name as the row shows it, unnumbered, or the note.
+pub(super) fn field_text(doc: &Doc, kind: FieldKind, id: &str) -> String {
+    match kind {
+        FieldKind::Rename => steps::features(doc)
+            .into_iter()
+            .find(|f| steps::id_of(f) == id)
+            .map_or_else(|| id.to_owned(), labels::row_name),
+        FieldKind::Note => ops::note(doc, id).unwrap_or_default(),
+    }
+}
+
 /// What a finished field writes, None when it would change nothing: a rename left as the shown name, or a note left
 /// as it was.
 pub(super) fn typed_edit(doc: &Doc, kind: FieldKind, id: &str, typed: &str) -> Option<String> {
-    let was = match kind {
-        FieldKind::Rename => labels::name_of(doc, id),
-        FieldKind::Note => ops::note(doc, id).unwrap_or_default(),
-    };
+    let was = field_text(doc, kind, id);
     (typed.trim() != was.trim()).then(|| typed.trim().to_owned())
 }
 
@@ -552,10 +560,7 @@ impl Shell {
     }
 
     fn open_field(&mut self, id: String, kind: FieldKind, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match kind {
-            FieldKind::Rename => labels::name_of(&self.timeline.doc, &id),
-            FieldKind::Note => ops::note(&self.timeline.doc, &id).unwrap_or_default(),
-        };
+        let text = field_text(&self.timeline.doc, kind, &id);
         let placeholder = t(if kind == FieldKind::Note { "history.field.note" } else { "history.field.name" });
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(text));
         let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {

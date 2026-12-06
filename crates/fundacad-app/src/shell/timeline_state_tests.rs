@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use super::{menu, pick, related, seeds, shown, typed_edit, Act, Clicks, Entry, FieldKind, RowClick, Seeds};
+use super::{
+    field_text, menu, pick, related, seeds, shown, typed_edit, Act, Clicks, Entry, FieldKind, RowClick, Seeds,
+};
 use crate::selection::Pick;
 use crate::timeline::fixture::{doc, strings};
 use crate::timeline::rows::Rows;
@@ -114,8 +116,12 @@ fn the_filter_shows_what_the_viewport_pick_relates_to_while_on() {
 fn a_field_left_as_it_was_writes_nothing() {
     let mut d = doc();
     d.insert("featureNotes".into(), json!({"pad": "7 deep"}));
-    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Extrude 2"), None);
-    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "  Extrude 2 "), None);
+    assert_eq!(field_text(&d, FieldKind::Rename, "bore"), "Extrude", "the row's own unnumbered name");
+    assert_eq!(field_text(&d, FieldKind::Rename, "base"), "Outline");
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Extrude"), None);
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "  Extrude "), None);
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Extrude 2"), Some("Extrude 2".into()));
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "base", "Outline"), None);
     assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Bore"), Some("Bore".into()));
     assert_eq!(typed_edit(&d, FieldKind::Rename, "base", ""), Some(String::new()), "blank resets the name");
     assert_eq!(typed_edit(&d, FieldKind::Note, "pad", "7 deep"), None);
