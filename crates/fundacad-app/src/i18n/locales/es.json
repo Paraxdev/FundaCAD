@@ -3756,7 +3756,7 @@
   "tool.textOnFace.pickOne": "Elija una sola cara para el texto",
   "tool.textOnFace.placeFailed": "No se pudo colocar el texto en esa cara. Pruebe con otra cara.",
   "tool.textOnFace.prompt": "{mode, select, engrave {Grabar} other {Relieve}} «{text}» · haga clic o arrastre en la cara para moverlo · Añadir o Ctrl+Intro para confirmar · Esc",
-  "tool.textOnFace.typePrompt": "{mode, select, engrave {Grabar} other {Relieve}} «{text}» · escriba el texto en la tarjeta · Intro para confirmar · Esc",
+  "tool.textOnFace.typePrompt": "{mode, select, engrave {Grabar} other {Relieve}} «{text}» · escriba el texto · Intro para confirmar · Esc",
   "tool.textOnFace.typeSome": "Escriba el texto que quiere poner en la cara.",
   "tool.thicken": "Engrosar",
   "tool.thread": "Rosca",

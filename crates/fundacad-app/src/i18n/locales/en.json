@@ -3756,7 +3756,7 @@
   "tool.textOnFace.pickOne": "Pick one face to put text on",
   "tool.textOnFace.placeFailed": "Text could not be placed on that face. Try another face.",
   "tool.textOnFace.prompt": "{mode, select, engrave {Engrave} other {Emboss}} \"{text}\" · click or drag on the face to move it · Add or Ctrl+Enter to commit · Esc",
-  "tool.textOnFace.typePrompt": "{mode, select, engrave {Engrave} other {Emboss}} \"{text}\" · type the text in the card · Enter to commit · Esc",
+  "tool.textOnFace.typePrompt": "{mode, select, engrave {Engrave} other {Emboss}} \"{text}\" · type the text · Enter to commit · Esc",
   "tool.textOnFace.typeSome": "Type some text to put on the face.",
   "tool.thicken": "Thicken",
   "tool.thread": "Thread",

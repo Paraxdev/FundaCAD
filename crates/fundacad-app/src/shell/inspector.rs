@@ -46,7 +46,7 @@ fn param_row(p: &Param) -> Row {
 }
 
 /// The field key of a text row of feature `id`.
-fn text_key(id: &str, field: &str) -> String {
+pub(in crate::shell) fn text_key(id: &str, field: &str) -> String {
     format!("text:{id}:{field}")
 }
 
@@ -301,7 +301,8 @@ impl Shell {
 
     /// What the field `key` shows for the open step or running tool, None when neither has that row.
     pub(super) fn inspector_text(&self, key: &str, cx: &App) -> Option<String> {
-        self.open_number(key, cx).map(|n| shown(&n))
+        let text = || self.text_row_texts(cx).into_iter().find_map(|(k, v)| (k == key).then_some(v));
+        self.open_number(key, cx).map(|n| shown(&n)).or_else(text)
     }
 
     /// Why what was typed into the field `key` was refused.

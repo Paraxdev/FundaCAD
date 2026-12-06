@@ -64,6 +64,15 @@ impl Shell {
         let mut popup = ValuePopup::new(format!("tool:{id}")).at(at).beside(beside);
         let mut keys = Vec::new();
         for s in fields {
+            let text = rows.iter().find_map(|r| match r {
+                Row::Text { field, .. } if *field == s.field => Some(crate::shell::inspector::text_key(&id, field)),
+                _ => None,
+            });
+            if let Some((key, input)) = text.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
+                popup = popup.field(Field::new(s.label.text(), "").input(input.input.clone()));
+                keys.push(key);
+                continue;
+            }
             let Some(n) = rows.iter().find_map(|r| match r {
                 Row::Number(n) if n.field == s.field => Some(n),
                 _ => None,
@@ -398,6 +407,8 @@ impl Shell {
         if !keys_reach(held.is_some(), &window.context_stack()) {
             return false;
         }
+        // Letters typed into a text field are the text, not the tool's keys.
+        let held = held.filter(|at| !keys.get(*at).is_some_and(|k| k.starts_with("text:")));
         // The flip ran in the shell's interceptor, before the root's Tab binding walks focus away.
         if ks.key == "tab" && popup_blend(self, cx) {
             return true;

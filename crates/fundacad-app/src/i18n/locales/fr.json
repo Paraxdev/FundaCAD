@@ -3756,7 +3756,7 @@
   "tool.textOnFace.pickOne": "Choisissez une seule face pour le texte",
   "tool.textOnFace.placeFailed": "Le texte n'a pas pu être placé sur cette face. Essayez une autre face.",
   "tool.textOnFace.prompt": "{mode, select, engrave {Graver} other {Estamper}} « {text} » · cliquez ou faites glisser sur la face pour le déplacer · Ajouter ou Ctrl+Entrée pour valider · Échap",
-  "tool.textOnFace.typePrompt": "{mode, select, engrave {Graver} other {Estamper}} « {text} » · saisissez le texte dans la carte · Entrée pour valider · Échap",
+  "tool.textOnFace.typePrompt": "{mode, select, engrave {Graver} other {Estamper}} « {text} » · saisissez le texte · Entrée pour valider · Échap",
   "tool.textOnFace.typeSome": "Saisissez un texte à placer sur la face.",
   "tool.thicken": "Épaissir",
   "tool.thread": "Filetage",

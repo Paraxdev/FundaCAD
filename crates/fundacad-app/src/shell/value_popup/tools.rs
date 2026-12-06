@@ -79,8 +79,9 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
         // threadTool.ts: P and L, the hand beside them.
         "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
-        // textOnFaceTool.ts: the depth and the Engrave switch, the text itself typed in the card.
-        "textOnFace" => (const { &[f("depth", Letter("D"), None)] }, Some(ChipSpec::Engrave)),
+        "textOnFace" => {
+            (const { &[f("text", Key("tool.text"), None), f("depth", Letter("D"), None)] }, Some(ChipSpec::Engrave))
+        }
         "draft" => (const { &[f("angle", Key("field.angle"), ANGLE)] }, None),
         "patternLinear" => {
             (const { &[f("spacing", Key("field.spacing"), None), f("count", Key("tool.pattern.copies"), None)] }, None)

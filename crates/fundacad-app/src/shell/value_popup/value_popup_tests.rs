@@ -215,12 +215,13 @@ fn thicken_types_its_thickness_and_flips_symmetric() {
 fn text_on_face_types_its_depth_and_switches_to_engrave() {
     use super::tools::value_prompt;
     let (fields, chip) = spec("textOnFace").unwrap();
-    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["depth"]);
+    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["text", "depth"]);
+    assert_eq!(fields[0].label, super::tools::Label::Key("tool.text"));
     assert_eq!(chip, Some(ChipSpec::Engrave));
     let f = json!({"type": "textOnFace", "text": " Hi ", "depth": 1, "operation": "join"});
     assert_eq!(chip_face(ChipSpec::Engrave, &f), ("Engrave".into(), false));
     assert_eq!(chip_press(ChipSpec::Engrave, &f), Some(("operation", json!("cut"))));
-    assert_eq!(value_prompt(&f, false).unwrap(), "Emboss \"Hi\" · type the text in the card · Enter to commit · Esc");
+    assert_eq!(value_prompt(&f, false).unwrap(), "Emboss \"Hi\" · type the text · Enter to commit · Esc");
     let cut = json!({"type": "textOnFace", "text": "Hi", "operation": "cut"});
     assert_eq!(chip_press(ChipSpec::Engrave, &cut), Some(("operation", json!("join"))));
     assert!(value_prompt(&cut, false).unwrap().starts_with("Engrave"));
