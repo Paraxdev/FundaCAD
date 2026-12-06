@@ -20,6 +20,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1"
 tar = "0.4"
 png = "0.17"
+log = "0.4"
 
 [dev-dependencies]
 # The binding and layout tests read the kernels as wgpu compiles them.

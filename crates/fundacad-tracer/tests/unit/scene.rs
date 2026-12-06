@@ -101,6 +101,26 @@ fn edits_rebuild_only_what_they_touch() {
 }
 
 #[test]
+fn a_render_flag_toggle_uploads_the_instances_and_the_tlas() {
+    let mut s = Scene::new(Count::default());
+    fill(&mut s, vec![body("A", "a1")]);
+    s.commit();
+    let toggles: [fn(&mut BodyDesc); 4] = [
+        |b| b.cast_shadow = !b.cast_shadow,
+        |b| b.receive_shadow = !b.receive_shadow,
+        |b| b.camera = !b.camera,
+        |b| b.holdout = !b.holdout,
+    ];
+    for flip in toggles {
+        let mut b = body("A", "a1");
+        flip(&mut b);
+        let (_, t, c) = deltas(&mut s, |s| fill(s, vec![b]));
+        assert_eq!((t, c.instances, c.tlas_built, c.reset), (1, true, true, true));
+        deltas(&mut s, |s| fill(s, vec![body("A", "a1")]));
+    }
+}
+
+#[test]
 fn missing_keys_are_asked_once() {
     let mut s = Scene::new(Count::default());
     let missing = s.set_bodies(vec![body("A", "k"), body("B", "k")]);

@@ -73,6 +73,8 @@ impl Default for Lamp {
     }
 }
 
+static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Up to MAX_LAMPS lamps, held inline so a Look stays Copy.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Lamps {
@@ -83,9 +85,18 @@ pub struct Lamps {
 impl Lamps {
     pub fn new(lamps: &[Lamp]) -> Lamps {
         let mut out = Lamps::default();
-        for l in lamps.iter().filter(|l| l.power > 0.0 && lum(l.color) > 0.0).take(MAX_LAMPS) {
+        let lit = lamps.iter().filter(|l| l.power > 0.0 && lum(l.color) > 0.0);
+        let mut dropped = 0;
+        for l in lit {
+            if out.len == MAX_LAMPS {
+                dropped += 1;
+                continue;
+            }
             out.list[out.len] = *l;
             out.len += 1;
+        }
+        if dropped > 0 && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            log::warn!("the tracer takes {MAX_LAMPS} lights, {dropped} more are left out of the render");
         }
         out
     }

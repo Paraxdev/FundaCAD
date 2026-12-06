@@ -278,6 +278,7 @@ dependencies = [
  "flate2",
  "futures-executor",
  "libloading",
+ "log",
  "naga",
  "png",
  "serde",

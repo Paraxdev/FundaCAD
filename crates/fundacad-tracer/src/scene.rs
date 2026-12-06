@@ -220,8 +220,9 @@ impl<A: Accel> Scene<A> {
 
     /// Replaces the body list and answers the mesh keys still missing.
     pub fn set_bodies(&mut self, bodies: Vec<BodyDesc>) -> Vec<String> {
-        let placed = |b: &[BodyDesc]| -> Vec<(String, [f32; 16])> {
-            b.iter().filter(|b| b.visible).map(|b| (b.key.clone(), b.matrix)).collect()
+        // The render flags ride on the instances and the TLAS mask, so a shadow, camera or holdout toggle rebuilds both.
+        let placed = |b: &[BodyDesc]| -> Vec<(String, [f32; 16], u32, u32)> {
+            b.iter().filter(|b| b.visible).map(|b| (b.key.clone(), b.matrix, b.render_bits(), b.ray_mask())).collect()
         };
         if placed(&self.bodies) != placed(&bodies) {
             self.pending.tlas_built = true;
