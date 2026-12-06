@@ -1,6 +1,9 @@
 use serde_json::json;
 
-use super::{menu, pick, related, shown, typed_edit, Act, Clicks, Entry, FieldKind, RowClick};
+use super::{
+    field_text, menu, pick, related, seeds, shown, typed_edit, Act, Clicks, Entry, FieldKind, RowClick, Seeds,
+};
+use crate::selection::Pick;
 use crate::timeline::fixture::{doc, strings};
 use crate::timeline::rows::Rows;
 
@@ -113,8 +116,12 @@ fn the_filter_shows_what_the_viewport_pick_relates_to_while_on() {
 fn a_field_left_as_it_was_writes_nothing() {
     let mut d = doc();
     d.insert("featureNotes".into(), json!({"pad": "7 deep"}));
-    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Extrude 2"), None);
-    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "  Extrude 2 "), None);
+    assert_eq!(field_text(&d, FieldKind::Rename, "bore"), "Extrude", "the row's own unnumbered name");
+    assert_eq!(field_text(&d, FieldKind::Rename, "base"), "Outline");
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Extrude"), None);
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "  Extrude "), None);
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Extrude 2"), Some("Extrude 2".into()));
+    assert_eq!(typed_edit(&d, FieldKind::Rename, "base", "Outline"), None);
     assert_eq!(typed_edit(&d, FieldKind::Rename, "bore", "Bore"), Some("Bore".into()));
     assert_eq!(typed_edit(&d, FieldKind::Rename, "base", ""), Some(String::new()), "blank resets the name");
     assert_eq!(typed_edit(&d, FieldKind::Note, "pad", "7 deep"), None);
@@ -202,4 +209,75 @@ fn a_plain_click_on_the_open_row_folds_it() {
     let order = strings(&["a", "b", "c"]);
     assert_eq!(pick(&rows(&["b"]), &order, "b", false, false), Rows::default());
     assert_eq!(pick(&rows(&["a"]), &order, "b", false, false), rows(&["b"]));
+}
+
+fn face(body: &str, face: u32) -> Pick {
+    Pick::Face { body: body.into(), face, point: [0.; 3], normal: [0., 0., 1.] }
+}
+
+/// body1's faces 0 and 1 the pad made, face 2 the bore, face 3 the round.
+fn owner(body: &str, face: u32) -> Option<&'static str> {
+    let made = ["pad", "pad", "bore", "round"];
+    (body == "body1").then(|| made.get(face as usize).copied()).flatten()
+}
+
+fn no_edges(_: &str, _: u32) -> Option<(u32, u32)> {
+    None
+}
+
+#[test]
+fn a_picked_face_lights_the_step_that_made_it() {
+    let d = doc();
+    let got = seeds(&d, &[face("body1", 2), face("body1", 3)], &[], owner, no_edges);
+    assert_eq!(got, Seeds { own: Vec::new(), near: strings(&["bore", "round"]) });
+    assert_eq!(seeds(&d, &[face("gone", 0)], &[], owner, no_edges), Seeds::default());
+}
+
+#[test]
+fn a_picked_edge_lights_the_steps_of_the_faces_it_parts() {
+    let d = doc();
+    let edge = Pick::Edge { body: "body1".into(), edge: 7, mid: [0.; 3], dir: None };
+    let got = seeds(&d, &[edge.clone()], &[], owner, |b, e| (b == "body1" && e == 7).then_some((1, 2)));
+    assert_eq!(got.near, strings(&["pad", "bore"]));
+    assert!(seeds(&d, &[edge], &[], owner, no_edges).all().is_empty());
+}
+
+#[test]
+fn a_picked_body_selects_its_maker_and_lights_the_steps_it_went_through() {
+    let d = doc();
+    let got = seeds(&d, &[Pick::Body { body: "body1".into() }], &[], owner, no_edges);
+    assert_eq!(got, Seeds { own: strings(&["pad"]), near: strings(&["bore"]) });
+    assert_eq!(got.all(), strings(&["pad", "bore"]));
+}
+
+#[test]
+fn a_sketch_or_an_items_row_of_a_step_selects_that_step() {
+    let d = doc();
+    let picks = [Pick::Sketch { feature: "hole".into() }, Pick::Plane { id: "XY".into() }];
+    assert_eq!(seeds(&d, &picks, &[], owner, no_edges).own, strings(&["hole"]));
+    let items = strings(&["s:base", "b:body2", "l:sun", "o:XY", "f:Bodies"]);
+    let got = seeds(&d, &[face("body1", 0)], &items, owner, no_edges);
+    assert_eq!(got, Seeds { own: strings(&["base", "lid"]), near: strings(&["pad"]) });
+}
+
+#[test]
+fn a_thousand_bodies_picked_seed_each_maker_once() {
+    let n = 1000;
+    let features: Vec<_> = (0..n).map(|i| json!({"id": format!("box{i}"), "type": "box"})).collect();
+    let mut body_ids = serde_json::Map::new();
+    for i in 0..n {
+        body_ids.insert(format!("box{i}:0"), json!(format!("b{i}")));
+        if i + 1 < n {
+            body_ids.insert(format!("box{}:1", i + 1), json!(format!("b{i}")));
+        }
+    }
+    let d = json!({"features": features, "bodyIds": body_ids}).as_object().unwrap().clone();
+    let picks: Vec<Pick> = (0..n).map(|i| Pick::Body { body: format!("b{i}") }).collect();
+    let items: Vec<String> = (0..n).map(|i| format!("b:b{i}")).collect();
+    let started = std::time::Instant::now();
+    let got = seeds(&d, &picks, &items, owner, no_edges);
+    let took = started.elapsed();
+    assert_eq!(got.own.len(), n, "every box made one of the bodies first");
+    assert!(got.near.is_empty(), "a step that made one body first is never also only near");
+    assert!(took < std::time::Duration::from_secs(1), "one pass over the bodies, took {took:?}");
 }

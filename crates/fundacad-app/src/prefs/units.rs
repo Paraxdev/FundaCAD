@@ -29,6 +29,14 @@ impl Unit {
         }
     }
 
+    pub fn label(self) -> &'static str {
+        match self {
+            Unit::Mm => "Millimeter",
+            Unit::Cm => "Centimeter",
+            Unit::In => "Inch",
+        }
+    }
+
     pub fn parse(v: Option<&str>) -> Unit {
         Self::ALL.into_iter().find(|u| Some(u.id()) == v).unwrap_or(Unit::Mm)
     }

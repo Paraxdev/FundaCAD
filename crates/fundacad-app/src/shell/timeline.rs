@@ -1,7 +1,8 @@
 //! What the History rows hold between frames: the picked rows, the right click menu, the rename or note field, the
 //! row being dragged over and the related filter. The edits themselves are in crate::timeline.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fundacad_client::Doc;
@@ -10,6 +11,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Shell;
 use crate::i18n::{t, tr};
+use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels, ops};
 
@@ -30,7 +32,11 @@ pub(super) struct Timeline {
     pub clicks: Clicks,
     /// Closes the edited row once the double click time has passed with no second click.
     pub closer: Option<Task<()>>,
+    /// The last `related` worked out: the document, the seeds and the rows.
+    pub related_memo: RefCell<Option<RelatedMemo>>,
 }
+
+type RelatedMemo = (Rc<Doc>, Vec<String>, Option<Vec<String>>);
 
 pub(super) struct Menu {
     pub at: Point<Pixels>,
@@ -205,7 +211,11 @@ fn double_click_time() -> std::time::Duration {
 /// The rows drawn: all of them, or what the steps behind the viewport pick relate to while the filter is on. Picked
 /// rows never seed it, so picking rows hides none.
 pub(super) fn shown(doc: &Doc, seeds: &[String], related_off: bool) -> Vec<String> {
-    match related(doc, seeds) {
+    shown_from(doc, related(doc, seeds), related_off)
+}
+
+fn shown_from(doc: &Doc, related: Option<Vec<String>>, related_off: bool) -> Vec<String> {
+    match related {
         Some(near) if !related_off => near,
         _ => steps::ids(doc),
     }
@@ -217,13 +227,98 @@ pub(super) fn related(doc: &Doc, seeds: &[String]) -> Option<Vec<String>> {
     (!seeds.is_empty()).then(|| deps::related(doc, &seeds))
 }
 
+/// The steps behind the selection: `own` the steps selected themselves, a sketch, a datum plane, an Items row of a
+/// step or the step that made a picked body, `near` the steps that made the picked faces and edges and the later
+/// steps a picked body went through.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Seeds {
+    pub own: Vec<String>,
+    pub near: Vec<String>,
+}
+
+impl Seeds {
+    pub fn all(&self) -> Vec<String> {
+        self.own.iter().chain(&self.near).cloned().collect()
+    }
+}
+
+/// `owner` names the step that made a body's face, `edge_faces` the two faces an edge parts, None while unknown. It
+/// runs on every shell frame, so each lookup is built once per call and only when the selection needs it.
+pub(super) fn seeds<'b>(
+    doc: &Doc,
+    picks: &[Pick],
+    items: &[String],
+    owner: impl Fn(&str, u32) -> Option<&'b str>,
+    edge_faces: impl Fn(&str, u32) -> Option<(u32, u32)>,
+) -> Seeds {
+    if picks.is_empty() && items.is_empty() {
+        return Seeds::default();
+    }
+    let features = steps::features(doc);
+    let at: HashMap<&str, usize> = features.iter().enumerate().map(|(i, f)| (steps::id_of(f), i)).collect();
+    let wants_bodies =
+        picks.iter().any(|p| matches!(p, Pick::Body { .. })) || items.iter().any(|k| k.starts_with("b:"));
+    let mut makers: HashMap<&str, Vec<usize>> = HashMap::new();
+    if wants_bodies {
+        for (key, body) in doc.get("bodyIds").and_then(|m| m.as_object()).into_iter().flatten() {
+            let (Some(body), Some((f, _))) = (body.as_str(), key.rsplit_once(':')) else { continue };
+            if let Some(&i) = at.get(f) {
+                makers.entry(body).or_default().push(i);
+            }
+        }
+        for made in makers.values_mut() {
+            made.sort_unstable();
+            made.dedup();
+        }
+    }
+    let made = |body: &str| makers.get(body).map_or(&[][..], Vec::as_slice);
+    let mut own: BTreeSet<usize> = BTreeSet::new();
+    let mut near: BTreeSet<usize> = BTreeSet::new();
+    for p in picks {
+        match p {
+            Pick::Face { body, face, .. } => near.extend(owner(body, *face).and_then(|o| at.get(o))),
+            Pick::Edge { body, edge, .. } => {
+                if let Some((a, b)) = edge_faces(body, *edge) {
+                    near.extend([a, b].into_iter().filter_map(|f| at.get(owner(body, f)?)));
+                }
+            }
+            Pick::Body { body } => {
+                if let Some((first, later)) = made(body).split_first() {
+                    own.insert(*first);
+                    near.extend(later);
+                }
+            }
+            Pick::Sketch { feature: id } | Pick::Plane { id } | Pick::Area { sketch: id, .. } => {
+                own.extend(at.get(id.as_str()))
+            }
+        }
+    }
+    for key in items {
+        match key.split_once(':') {
+            Some(("b", body)) => own.extend(made(body).first()),
+            Some((_, id)) => own.extend(at.get(id)),
+            None => {}
+        }
+    }
+    let name = |i: &usize| steps::id_of(features[*i]).to_owned();
+    Seeds { own: own.iter().map(name).collect(), near: near.difference(&own).map(name).collect() }
+}
+
+/// What the field opens with: the name as the row shows it, unnumbered, or the note.
+pub(super) fn field_text(doc: &Doc, kind: FieldKind, id: &str) -> String {
+    match kind {
+        FieldKind::Rename => steps::features(doc)
+            .into_iter()
+            .find(|f| steps::id_of(f) == id)
+            .map_or_else(|| id.to_owned(), labels::row_name),
+        FieldKind::Note => ops::note(doc, id).unwrap_or_default(),
+    }
+}
+
 /// What a finished field writes, None when it would change nothing: a rename left as the shown name, or a note left
 /// as it was.
 pub(super) fn typed_edit(doc: &Doc, kind: FieldKind, id: &str, typed: &str) -> Option<String> {
-    let was = match kind {
-        FieldKind::Rename => labels::name_of(doc, id),
-        FieldKind::Note => ops::note(doc, id).unwrap_or_default(),
-    };
+    let was = field_text(doc, kind, id);
     (typed.trim() != was.trim()).then(|| typed.trim().to_owned())
 }
 
@@ -237,10 +332,40 @@ impl Shell {
         }
     }
 
-    /// The steps that made the faces, bodies and sketch regions picked in the viewport, as TimelineBar.vue seeds the
-    /// related filter. The viewport picks nothing yet, so the filter waits for it.
-    pub(super) fn related_seeds(&self) -> Vec<String> {
-        Vec::new()
+    /// The steps behind the viewport picks and the Items rows selected, as TimelineBar.vue seeds the related filter.
+    pub(super) fn selection_seeds(&self, cx: &App) -> Seeds {
+        if self.source.is_none() {
+            return Seeds::default();
+        }
+        let v = self.viewport.read(cx);
+        let picks = &v.selection().picks;
+        let by_id: HashMap<&str, &fundacad_client::Body> =
+            if picks.iter().any(|p| matches!(p, Pick::Face { .. } | Pick::Edge { .. })) {
+                v.bodies().iter().map(|b| (b.id.as_str(), &**b)).collect()
+            } else {
+                HashMap::new()
+            };
+        let owner = |body: &str, face: u32| by_id.get(body).copied()?.face_owners.get(face as usize)?.as_deref();
+        seeds(&self.timeline.doc, picks, &self.items.selection.keys, owner, |b, e| v.edge_faces(b, e))
+    }
+
+    /// `related` over the History document, kept while the document and the seeds stay, as the shell draws on every
+    /// viewport frame and the dependency walk is quadratic in the steps.
+    pub(super) fn related_rows(&self, seeds: &[String]) -> Option<Vec<String>> {
+        let mut memo = self.timeline.related_memo.borrow_mut();
+        if let Some((doc, was, near)) = memo.as_ref() {
+            if Rc::ptr_eq(doc, &self.timeline.doc) && was == seeds {
+                return near.clone();
+            }
+        }
+        let near = related(&self.timeline.doc, seeds);
+        *memo = Some((self.timeline.doc.clone(), seeds.to_vec(), near.clone()));
+        near
+    }
+
+    /// The rows drawn, as `shown` does.
+    pub(super) fn shown_rows(&self, seeds: &[String]) -> Vec<String> {
+        shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
     }
 
     /// Called from sync once the document changed.
@@ -256,6 +381,31 @@ impl Shell {
         }
     }
 
+    /// Ends the running edit as Enter would before a History edit, when a tool runs or the edit would delete or move
+    /// the step being edited: a tool's edits fold into one step that a cancel wipes, and a tool or sketch left on a
+    /// step that is gone edits nothing. False, said in the status, while the edit stays.
+    fn end_edit_for(&mut self, touched: &[String], cx: &mut Context<Self>) -> bool {
+        let v = self.viewport.read(cx);
+        let Some(editing) = v.editing_step().map(str::to_owned) else { return true };
+        if v.running().is_none() && !touched.contains(&editing) {
+            return true;
+        }
+        if self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+            return true;
+        }
+        let line = tr!("history.editStays", name = labels::name_of(&self.timeline.doc, &editing));
+        self.viewport.update(cx, |v, cx| v.say(line, cx));
+        false
+    }
+
+    /// The document as it stands now, which an edit just ended may have changed before History has synced.
+    fn doc_now(&self, cx: &App) -> Rc<Doc> {
+        match self.viewport.read(cx).doc() {
+            Some(d) if d != &*self.timeline.doc => Rc::new(d.clone()),
+            _ => self.timeline.doc.clone(),
+        }
+    }
+
     /// One History edit as an undo step, its refusal said in the status.
     pub(super) fn timeline_edit(
         &mut self,
@@ -263,6 +413,20 @@ impl Shell {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.timeline_edit_touching(&[], key, f, cx)
+    }
+
+    /// `timeline_edit` of an edit that changes the steps `touched`, which ends their running edit first.
+    fn timeline_edit_touching(
+        &mut self,
+        touched: &[String],
+        key: Option<&str>,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.end_edit_for(touched, cx) {
+            return false;
+        }
         let key = key.map(str::to_owned);
         self.viewport.update(cx, |v, cx| match v.edit_step(key, None, f, cx) {
             Ok(_) => true,
@@ -309,7 +473,7 @@ impl Shell {
             }
             RowClick::Pick => {
                 self.timeline.closer = None;
-                let order = shown(&self.timeline.doc, &self.related_seeds(), self.timeline.related_off);
+                let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
             }
@@ -386,7 +550,8 @@ impl Shell {
                 self.timeline_edit(None, move |d| ops::set_note(d, &first, ""), cx);
             }
             Act::Suppress(on) => {
-                self.timeline_edit(None, move |d| ops::set_suppressed(d, &targets, on), cx);
+                let touched = targets.clone();
+                self.timeline_edit_touching(&touched, None, move |d| ops::set_suppressed(d, &targets, on), cx);
             }
             Act::RollBefore => self.roll_to(at, cx),
             Act::RollHere => self.roll_to(at + 1, cx),
@@ -402,6 +567,13 @@ impl Shell {
             cx.notify();
             return;
         }
+        let rolled: Vec<String> = steps::ids(&self.timeline.doc).into_iter().skip(at).collect();
+        if !self.end_edit_for(&rolled, cx) {
+            return;
+        }
+        // A tool ended by cancelling takes its step out, so the marker lands before the same step it was aimed at.
+        let now = steps::ids(&self.doc_now(cx));
+        let at = rolled.iter().find_map(|id| now.iter().position(|n| n == id)).unwrap_or(now.len());
         self.timeline_edit(
             Some("rollback"),
             move |d| {
@@ -414,7 +586,10 @@ impl Shell {
 
     /// Deletes the steps as one undo step. Never refused, as in FundaCAD 1: the status names what used them instead.
     pub(super) fn delete_rows(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
-        let doc = self.timeline.doc.clone();
+        if !self.end_edit_for(&targets, cx) {
+            return;
+        }
+        let doc = self.doc_now(cx);
         let gone = steps::in_order(&doc, &targets);
         if gone.is_empty() {
             return;
@@ -428,7 +603,16 @@ impl Shell {
     }
 
     pub(super) fn move_row(&mut self, id: String, to: usize, cx: &mut Context<Self>) {
-        if let Err(why) = deps::can_move(&self.timeline.doc, &id, to) {
+        let over = steps::ids(&self.timeline.doc).get(to).cloned();
+        if !self.end_edit_for(std::slice::from_ref(&id), cx) {
+            return;
+        }
+        // A tool ended by cancelling takes its step out, so the drop lands by the row it was over.
+        let now = steps::ids(&self.doc_now(cx));
+        let Some(to) = over.and_then(|o| now.iter().position(|n| *n == o)).filter(|_| now.contains(&id)) else {
+            return;
+        };
+        if let Err(why) = deps::can_move(&self.doc_now(cx), &id, to) {
             self.viewport.update(cx, |v, cx| v.say(why, cx));
             return;
         }
@@ -436,10 +620,7 @@ impl Shell {
     }
 
     fn open_field(&mut self, id: String, kind: FieldKind, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match kind {
-            FieldKind::Rename => labels::name_of(&self.timeline.doc, &id),
-            FieldKind::Note => ops::note(&self.timeline.doc, &id).unwrap_or_default(),
-        };
+        let text = field_text(&self.timeline.doc, kind, &id);
         let placeholder = t(if kind == FieldKind::Note { "history.field.note" } else { "history.field.name" });
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(text));
         let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -461,10 +642,16 @@ impl Shell {
         let edit = typed_edit(&self.timeline.doc, field.kind, &field.id, &typed).filter(|_| keep);
         if let Some(text) = edit {
             let id = field.id.clone();
-            match field.kind {
+            let done = match field.kind {
                 FieldKind::Rename => self.timeline_edit(None, move |d| ops::rename(d, &id, &text), cx),
                 FieldKind::Note => self.timeline_edit(None, move |d| ops::set_note(d, &id, &text), cx),
             };
+            // Refused, as while the running edit stays: the field keeps what was typed for another try.
+            if !done {
+                field.input.update(cx, |i, cx| i.focus(window, cx));
+                self.timeline.field = Some(field);
+                return cx.notify();
+            }
         }
         window.focus(&self.focus, cx);
         cx.notify();

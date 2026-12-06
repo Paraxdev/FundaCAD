@@ -329,10 +329,7 @@ impl Shell {
         let mut rows = vec![section(t, "Units")];
         rows.extend(Unit::ALL.map(|u| {
             choice(t, u.id(), u.label(), None, u == unit, true)
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    units::set_unit(u);
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |_, _, _, cx| crate::prefs::units::set(u, cx)))
                 .into_any_element()
         }));
         rows.push(rule(t));

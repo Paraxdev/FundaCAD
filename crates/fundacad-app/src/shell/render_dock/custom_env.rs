@@ -147,19 +147,23 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
         let keep = env.clone();
         let saved = cx
             .background_spawn(async move {
-                let bytes = panorama::bytes_of(&entry, dir.as_deref(), &keep.hash)?;
-                env_library::save(&lib, &keep, &bytes, tint).ok()
+                let bytes =
+                    panorama::bytes_of(&entry, dir.as_deref(), &keep.hash).ok_or_else(|| t_("render.saved.noImage"))?;
+                env_library::save(&lib, &keep, &bytes, tint).map_err(|e| e.to_string())
             })
             .await;
         let _ = cx.update(|cx| {
             env_library::forget_shown();
             match saved {
-                Some(s) => {
+                Ok(s) => {
                     let named = DocEnv { saved: Some(s.name.clone()), ..env };
                     let _ = viewport.update(cx, |v, cx| v.set_env(Some(named), None, None, cx));
                     overlay::toast(cx, Toast::info(tr!("render.saved.done", name = s.name)));
                 }
-                None => overlay::toast(cx, Toast::error(t_("render.saved.failed"))),
+                Err(why) => {
+                    log::warn!("the environment was not saved: {why}");
+                    overlay::toast(cx, Toast::error(tr!("render.saved.failedWhy", message = why)));
+                }
             }
             cx.refresh_windows();
         });

@@ -149,6 +149,12 @@ fn reference_datums_need_their_selection() {
     let (_, s) = run("midplane", &d, vec![face("b1", 1, [2., 0., 4.]), face("b1", 2, [2., 0., 10.])]).unwrap();
     assert_eq!(s.feature["plane"]["origin"], json!([2.0, 0.0, 7.0]));
     assert_eq!(s.feature["through"]["kind"], json!("mid"));
+    let picks = vec![Pick::Plane { id: "XY".into() }, face("b1", 1, [2., 0., 4.]), face("b1", 2, [2., 0., 10.])];
+    let (_, s) = run("midplane", &d, picks).unwrap();
+    assert_eq!(s.feature["through"]["a"], json!({"plane": "XY"}));
+    assert_eq!(s.feature["plane"]["origin"], json!([1.0, 0.0, 2.0]), "between XY and the first face, as stored");
+    let picks = vec![Pick::Plane { id: "d1".into() }, face("b1", 1, [2., 0., 4.]), face("b1", 2, [2., 0., 10.])];
+    assert_eq!(run("midplane", &d, picks).unwrap().1.feature["plane"], json!("XY"));
     assert!(run("axis-cylinder", &d, vec![]).is_err());
     let axis_words = "Select two edges to run the axis through, then Datum Axis";
     assert_eq!(run("datum-axis", &d, vec![]).unwrap_err(), axis_words);

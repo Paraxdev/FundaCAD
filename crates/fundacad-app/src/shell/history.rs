@@ -1,10 +1,12 @@
+use std::collections::HashSet;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 
 use super::history_menu::DragRow;
-use super::timeline::{self, FieldKind};
+use super::timeline::FieldKind;
 use super::Shell;
 use crate::document::{Feature, Health};
 use crate::i18n::{self, tr};
@@ -26,7 +28,9 @@ struct Row<'a> {
     name: SharedString,
     marks: Marks,
     open: bool,
-    /// Related to the viewport pick while the filter is off.
+    /// The step selected itself in the viewport or in Items.
+    chosen: bool,
+    /// Made what is picked in the viewport, or related to the pick while the filter is off.
     lit: bool,
 }
 
@@ -55,9 +59,19 @@ impl Shell {
         let ids = self.row_ids();
         let fc = self.source.is_some();
         let source = &*self.timeline.doc;
-        let seeds = self.related_seeds();
-        let shown = if fc { timeline::shown(source, &seeds, self.timeline.related_off) } else { ids.clone() };
-        let related = if fc { timeline::related(source, &seeds) } else { None };
+        let picked = self.selection_seeds(cx);
+        let seeds = picked.all();
+        let related = if fc { self.related_rows(&seeds) } else { None };
+        let shown: HashSet<&str> = match &related {
+            Some(near) if fc && !self.timeline.related_off => near.iter().map(String::as_str).collect(),
+            _ => ids.iter().map(String::as_str).collect(),
+        };
+        let near: HashSet<&str> = picked.near.iter().map(String::as_str).collect();
+        let own: HashSet<&str> = picked.own.iter().map(String::as_str).collect();
+        let lit_related: HashSet<&str> = match &related {
+            Some(r) if self.timeline.related_off => r.iter().map(String::as_str).collect(),
+            _ => HashSet::new(),
+        };
         let marks = if fc { self.marks(source, cx) } else { Vec::new() };
         let names: Vec<SharedString> = if fc {
             steps::features(source).iter().map(|f| labels::row_name(f).into()).collect()
@@ -76,7 +90,7 @@ impl Shell {
                 list = list.child(marker(t));
                 drawn += 1;
             }
-            let Some(id) = ids.get(i).filter(|id| shown.contains(id)) else { continue };
+            let Some(id) = ids.get(i).filter(|id| shown.contains(id.as_str())) else { continue };
             if reveal.as_deref() == Some(id.as_str()) {
                 self.timeline.list.scroll_to_item(drawn);
             }
@@ -87,7 +101,8 @@ impl Shell {
                 name: names.get(i).cloned().unwrap_or_else(|| f.name.clone()),
                 marks: marks.get(i).cloned().unwrap_or_default(),
                 open: open == Some(i),
-                lit: self.timeline.related_off && related.as_ref().is_some_and(|r| r.contains(id)),
+                chosen: own.contains(id.as_str()),
+                lit: near.contains(id.as_str()) || lit_related.contains(id.as_str()),
             };
             list = list.child(self.step(t, row, cx));
             drawn += 1;
@@ -177,8 +192,8 @@ impl Shell {
     }
 
     fn step(&self, t: &Theme, row: Row, cx: &mut Context<Self>) -> impl IntoElement {
-        let Row { i, id, f, name, marks, open, lit } = row;
-        let picked = self.timeline.rows.has(id);
+        let Row { i, id, f, name, marks, open, chosen, lit } = row;
+        let picked = chosen || self.timeline.rows.has(id);
         let colour = match f.health {
             _ if marks.failed.is_some() => t.error,
             Health::Error => t.error,

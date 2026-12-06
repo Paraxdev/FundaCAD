@@ -17,9 +17,6 @@ fn rounding_follows_fundacad_1() {
 }
 
 #[test]
-fn the_unit_is_kept() {
-    set_unit(Unit::Cm);
-    assert_eq!(unit(), Unit::Cm);
-    set_unit(Unit::Mm);
-    assert_eq!(unit(), Unit::Mm);
+fn the_popover_names_each_unit() {
+    assert_eq!(Unit::ALL.map(Unit::label), ["Millimeter", "Centimeter", "Inch"]);
 }

@@ -56,7 +56,7 @@ pub const TOOLS: &[Tool] = &[
     t("datum-plane", "tool.datumPlane", |_, s| datum_plane(s, 0.0, "Plane")),
     t("midplane", "tool.midplane", |_, s| {
         let [a, b] = two(plane_refs(s), &i18n::t("tool.datum.need.midplane"))?;
-        let at = mid_cache(s);
+        let at = mid_cache(&plane_picks(s));
         Ok(Start {
             feature: json!({"type": "datumPlane", "plane": at, "name": "Midplane", "through": {"kind": "mid", "a": a, "b": b}}),
             need: Vec::new(),
@@ -187,9 +187,13 @@ fn selectors(s: &Selection, kind: PickKind) -> Vec<Value> {
 }
 
 /// The selection as planes a datum is built from: faces by selector, world and datum planes by name.
+fn plane_picks(s: &Selection) -> Vec<&Pick> {
+    s.picks.iter().filter(|p| matches!(p, Pick::Face { .. } | Pick::Plane { .. })).collect()
+}
+
 fn plane_refs(s: &Selection) -> Vec<Value> {
-    s.picks
-        .iter()
+    plane_picks(s)
+        .into_iter()
         .filter_map(|p| match p {
             Pick::Face { .. } => Some(json!({"face": p.selector()})),
             Pick::Plane { id } => Some(json!({"plane": id})),
@@ -222,18 +226,25 @@ fn two(mut v: Vec<Value>, words: &str) -> Result<[Value; 2], String> {
     <[Value; 2]>::try_from(v).map_err(|_| words.to_string())
 }
 
-/// The plane halfway between the first two picks, the cache the engine replaces with the real one.
-fn mid_cache(s: &Selection) -> Value {
-    let faces: Vec<_> = s.picks.iter().filter_map(face_plane).take(2).collect();
-    match faces.as_slice() {
-        [(a, n), (b, _)] => plane_def([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0], *n),
+/// The plane halfway between the two picks the feature refers to, the cache the engine replaces with the real one.
+/// "XY" while one of them is a datum plane, whose place is not known here.
+fn mid_cache(refs: &[&Pick]) -> Value {
+    let planes: Option<Vec<_>> = refs.iter().take(2).map(|p| ref_plane(p)).collect();
+    match planes.as_deref() {
+        Some([(a, n), (b, _)]) => plane_def([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0], *n),
         _ => json!("XY"),
     }
 }
 
-fn face_plane(p: &Pick) -> Option<([f32; 3], [f32; 3])> {
+fn ref_plane(p: &Pick) -> Option<([f32; 3], [f32; 3])> {
     match p {
         Pick::Face { point, normal, .. } => Some((*point, *normal)),
+        Pick::Plane { id } => match id.as_str() {
+            "XY" => Some(([0.; 3], [0., 0., 1.])),
+            "XZ" => Some(([0.; 3], [0., -1., 0.])),
+            "YZ" => Some(([0.; 3], [1., 0., 0.])),
+            _ => None,
+        },
         _ => None,
     }
 }

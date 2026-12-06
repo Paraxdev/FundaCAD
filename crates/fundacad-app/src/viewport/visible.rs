@@ -53,6 +53,12 @@ impl Viewport {
         }
     }
 
+    /// The two faces edge `edge` of a shown body parts, None until the body's sharpness has been read.
+    pub fn edge_faces(&self, body: &str, edge: u32) -> Option<(u32, u32)> {
+        let i = self.scene.body_index(body)?;
+        Some(self.scene.bodies[i].sharpness()?.meets.get(edge as usize).copied().flatten()?.faces)
+    }
+
     pub(super) fn highlighted(&self) -> Option<(usize, u32, bool)> {
         let (id, face) = self.highlight.as_ref()?;
         Some((self.scene.body_index(id)?, *face, *face != super::renderer::WHOLE))
