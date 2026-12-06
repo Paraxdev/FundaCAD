@@ -362,6 +362,11 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
     if (textureDimensions(back_map).x > 1u) {
       let b = back_at(here);
       let front = ray_depth(in.world);
+      // A closed body's faces alternate along the ray, so a front face past its own nearest back face is a farther
+      // fold of a concave body. Glass writes no depth, so edges stay visible through it, and this keeps the nearest.
+      if (abs(b.w - body.offset.w) < 0.5 && front > b.z * 1.0005 + 1e-4) {
+        discard;
+      }
       if (abs(b.w - body.offset.w) < 0.5 && b.z > front) {
         thick = b.z - front;
         hit = true;

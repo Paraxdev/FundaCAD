@@ -126,12 +126,12 @@ fn texture(
     })
 }
 
-/// Each refracting fragment is the whole answer, not a blend, so the nearest front face has to win: a concave body's
-/// farther faces drawn later would otherwise paint over the nearer ones.
+/// Glass writes no depth, so edges, sketches and datums drawn after it stay visible through it. fs_studio_glass keeps
+/// a concave body's nearest front face by its back face map instead.
 pub(crate) fn glass_depth(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format,
-        depth_write_enabled: Some(true),
+        depth_write_enabled: Some(false),
         depth_compare: Some(wgpu::CompareFunction::LessEqual),
         stencil: Default::default(),
         bias: Default::default(),
