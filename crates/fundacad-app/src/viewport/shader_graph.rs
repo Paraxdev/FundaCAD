@@ -579,7 +579,8 @@ pub fn stops(raw: Option<&str>) -> Vec<(f32, u32)> {
         .filter_map(|part| {
             let (pos, hex) = part.split_once(':')?;
             let hex = hex.trim().strip_prefix('#')?;
-            Some((pos.trim().parse().ok()?, u32::from_str_radix(hex, 16).ok()?))
+            let pos: f32 = pos.trim().parse().ok().filter(|p: &f32| p.is_finite())?;
+            Some((pos, u32::from_str_radix(hex, 16).ok()?))
         })
         .collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));

@@ -579,7 +579,12 @@ pub fn input_label(key: &str) -> String {
 /// The line naming the inputs the renderers leave undrawn, None when they draw all of the graph.
 pub fn not_drawn(g: &Graph) -> Option<String> {
     let (_, skipped) = crate::viewport::shader_program::compile_report(g);
-    let names: Vec<String> = skipped.iter().map(|k| input_label(k)).collect();
+    let mut names: Vec<String> = Vec::new();
+    for label in skipped.iter().map(|k| input_label(k)) {
+        if !names.contains(&label) {
+            names.push(label);
+        }
+    }
     (!names.is_empty()).then(|| crate::i18n::t_with("shader.notDrawn", &[("inputs", names.join(", ").into())]))
 }
 
