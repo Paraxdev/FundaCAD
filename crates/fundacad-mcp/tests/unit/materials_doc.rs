@@ -243,6 +243,28 @@ fn a_graph_the_shader_could_not_compile_is_refused() {
 }
 
 #[test]
+fn a_node_editor_graph_with_the_principled_bsdf_is_kept_whole() {
+    let graph = json!({"nodes": [
+        {"id": "bsdf", "type": "principled", "x": 0, "y": 0, "in": {"roughness": "v", "baseColor": "c", "normal": "b"}},
+        {"id": "out", "type": "output", "x": 300, "y": 0, "in": {"surface": "bsdf"}},
+        {"id": "v", "type": "value", "params": {"value": 0.2}, "x": -200, "y": 0, "muted": true},
+        {"id": "c", "type": "rgb", "params": {"color": "#a51321"}, "x": -200, "y": 100},
+        {"id": "b", "type": "bump", "x": -200, "y": 200}
+    ], "output": "out"});
+    let mut doc = new_document();
+    let out = set(&mut doc, &args(json!({"name": "A", "surfaceGraph": graph}))).unwrap();
+    assert_eq!(out.material["surfaceGraph"]["nodes"].as_array().unwrap().len(), 5);
+    assert_eq!(out.material["surfaceGraph"]["nodes"][2]["muted"], json!(true));
+    let wrong = json!({"nodes": [
+        {"id": "bsdf", "type": "principled", "in": {"roughness": "c"}},
+        {"id": "c", "type": "rgb"},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"});
+    let e = set(&mut doc, &args(json!({"name": "B", "surfaceGraph": wrong}))).unwrap_err().0;
+    assert!(e.contains("takes a number"), "{e}");
+}
+
+#[test]
 fn the_list_names_each_material_its_wearers_and_the_starter_to_copy_from() {
     let mut doc = new_document();
     let text = list(&doc);

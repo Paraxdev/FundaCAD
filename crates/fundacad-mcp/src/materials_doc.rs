@@ -198,15 +198,30 @@ fn check(key: &str, v: &Value) -> Result<Option<String>, DocumentError> {
     }
 }
 
-/// The ports compileGraph reads, and whether each takes a colour.
-fn port_takes_colour(kind: &str, port: &str) -> Option<bool> {
-    match (kind, port) {
-        ("output", "color") => Some(true),
+/// What each port takes: a number, a colour, a vector (from bump) or a shader (from principled).
+fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
+    Some(match (kind, port) {
+        ("output", "color") | ("principled", "baseColor") => "colour",
+        ("output", "surface") => "shader",
+        ("principled", "normal") => "vector",
         ("output", "roughness" | "bump")
         | ("ramp" | "colorramp", "t")
         | ("mix", "a" | "b" | "t")
-        | ("math", "a" | "b") => Some(false),
-        _ => None,
+        | ("math", "a" | "b")
+        | ("bump", "height")
+        | ("principled", "metallic" | "roughness" | "ior" | "transmission" | "subsurface" | "emission" | "coat") => {
+            "number"
+        }
+        _ => return None,
+    })
+}
+
+fn node_gives(kind: &str) -> &'static str {
+    match kind {
+        "ramp" | "colorramp" | "rgb" => "colour",
+        "principled" => "shader",
+        "bump" => "vector",
+        _ => "number",
     }
 }
 
@@ -266,7 +281,7 @@ fn graph_fault(graph: &Value) -> Option<String> {
             return Some(format!("{id} needs stops as \"0:#000000;1:#ffffff\", at least two"));
         }
         for (port, src) in n["in"].as_object().into_iter().flatten() {
-            let Some(wants_colour) = port_takes_colour(kind, port) else {
+            let Some(wants) = port_takes(kind, port) else {
                 return Some(format!("a {kind} node has no input {port}"));
             };
             let Some(source) = src.as_str().and_then(|s| by_id.get(s)) else {
@@ -276,9 +291,9 @@ fn graph_fault(graph: &Value) -> Option<String> {
             if source_kind == "output" {
                 return Some(format!("{id}.{port} is wired to the output node, which gives nothing"));
             }
-            if matches!(source_kind, "ramp" | "colorramp") != wants_colour {
-                let (takes, gives) = if wants_colour { ("a colour", "a number") } else { ("a number", "a colour") };
-                return Some(format!("{id}.{port} takes {takes} but {} gives {gives}", id_of(source)));
+            let gives = node_gives(source_kind);
+            if gives != wants {
+                return Some(format!("{id}.{port} takes a {wants} but {} gives a {gives}", id_of(source)));
             }
         }
     }

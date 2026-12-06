@@ -525,6 +525,17 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     Ok(())
 }
 
+/// Writes the material's node graph, None (the implicit graph) taking the key off.
+pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<(), String> {
+    let m = entry_mut(doc, material)?;
+    match graph {
+        Some(g) => m.insert(super::shader_graph::GRAPH_KEY.into(), g),
+        None => m.remove(super::shader_graph::GRAPH_KEY),
+    };
+    settle_library(doc);
+    Ok(())
+}
+
 /// The body uniform's material rows, see [`gpu`].
 pub type Rows = [[f32; 4]; 5];
 

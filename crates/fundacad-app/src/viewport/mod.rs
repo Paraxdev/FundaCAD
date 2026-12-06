@@ -101,6 +101,7 @@ mod scene_set_tests;
 mod screw;
 mod select;
 mod session;
+pub mod shader_graph;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]
