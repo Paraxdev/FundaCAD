@@ -14,4 +14,5 @@ mod section;
 mod shadow;
 mod shortcuts;
 mod stress;
+mod view_args;
 mod write_target;

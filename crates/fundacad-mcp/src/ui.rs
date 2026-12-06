@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use crate::server::{failure, log, text, truthy, FundaCad, MAX_IMAGE_PX};
+use crate::server::{failure, image_side, log, text, truthy, FundaCad};
 use crate::{docfile, write_target};
 
 pub const UI_TOOLS: &[&str] = &["ui_open", "ui_do", "ui_read", "ui_shot", "ui_close"];
@@ -350,8 +350,11 @@ impl FundaCad {
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     pub async fn t_ui_shot(&self, mut args: JsonObject) -> Result<CallToolResult, McpError> {
-        if let Some(px) = args.get("max_px").and_then(Value::as_i64) {
-            args.insert("max_px".into(), json!(px.clamp(64, MAX_IMAGE_PX)));
+        if let Some(v) = args.get("max_px").filter(|v| !v.is_null()) {
+            match image_side(Some(v), "max_px", 0) {
+                Ok(px) => args.insert("max_px".into(), json!(px)),
+                Err(e) => return Ok(failure(e)),
+            };
         }
         Ok(self.relay("shot", args).await)
     }

@@ -41,6 +41,28 @@ use crate::write_target;
 /// Renders go back inline, so their size costs context: 640x480 is about 25 kB of PNG on a typical part.
 pub const MAX_IMAGE_PX: i64 = 1600;
 
+/// A render side in pixels: absent or 0 is `default`, a fraction rounds, and the result is clamped to 64..=MAX_IMAGE_PX.
+pub fn image_side(v: Option<&Value>, key: &str, default: i64) -> Result<u32, String> {
+    let px = match v {
+        None | Some(Value::Null) => default,
+        Some(Value::Number(n)) => match n.as_i64() {
+            Some(i) => i,
+            None => match n.as_f64().filter(|f| f.is_finite()) {
+                Some(f) => f.round() as i64,
+                None => return Err(format!("`{key}` is a size in pixels, a whole number")),
+            },
+        },
+        Some(other) => return Err(format!("`{key}` is a size in pixels, a whole number, not {other}")),
+    };
+    Ok(if px == 0 { default } else { px }.clamp(64, MAX_IMAGE_PX) as u32)
+}
+
+/// The body `highlight_faces` paints: the one asked for, else the first body drawn, so a view of `bodies` that leaves
+/// out the model's first body still shows the faces.
+pub fn highlight_body(asked: Option<&str>, drawn: Option<&[String]>, first: &str) -> String {
+    asked.or_else(|| drawn.and_then(<[String]>::first).map(String::as_str)).unwrap_or(first).to_string()
+}
+
 /// Offered to the app in a live session. A reader that proposed would put a no-op edit and an undo step
 /// in front of the user every time an agent measured something.
 pub const MUTATORS: &[&str] = &[
@@ -1456,12 +1478,12 @@ note: left out of the file, because this build cannot read them and a .funda has
         if flat {
             if separate || wanted.is_some() || !listed.is_empty() || lay_flat.is_some() {
                 return Ok(failure(
-                    "A DXF or SVG export draws one sketch or one flat face, so it takes `sketch` or                      `face`, not `body`, `bodies`, `separate` or `layFlat`.",
+                    "A DXF or SVG export draws one sketch or one flat face, so it takes `sketch` or `face`, not `body`, `bodies`, `separate` or `layFlat`.",
                 ));
             }
             if !flat_source.iter().any(|(k, _)| *k == "sketch" || *k == "face") {
                 return Ok(failure(
-                    "A DXF or SVG export needs `sketch` (a sketch id or name) or `face` (a face                      selector from inspect, with its body).",
+                    "A DXF or SVG export needs `sketch` (a sketch id or name) or `face` (a face selector from inspect, with its body).",
                 ));
             }
         }
@@ -2236,20 +2258,10 @@ impl FundaCad {
         if mesh.is_empty() {
             return failure("Nothing to render: the document produced no bodies.");
         }
-        let w =
-            args.get("width").and_then(Value::as_i64).filter(|n| *n != 0).unwrap_or(640).clamp(64, MAX_IMAGE_PX) as u32;
-        let h = args.get("height").and_then(Value::as_i64).filter(|n| *n != 0).unwrap_or(480).clamp(64, MAX_IMAGE_PX)
-            as u32;
-        let highlight = match index_set(args.get("highlight_faces")) {
-            Some(faces) if !faces.is_empty() => {
-                let body = args
-                    .get("highlight_body")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| mesh[0].get("id").and_then(Value::as_str).unwrap_or_default().to_string());
-                Some((body, faces))
-            }
-            _ => None,
+        let (w, h) = match (image_side(args.get("width"), "width", 640), image_side(args.get("height"), "height", 480))
+        {
+            (Ok(w), Ok(h)) => (w, h),
+            (Err(e), _) | (_, Err(e)) => return failure(e),
         };
         // Empty is absent: `bodies: []` draws everything and `section: {}` cuts nothing, and both must READ that way.
         let bodies = args
@@ -2268,6 +2280,14 @@ impl FundaCad {
                 ));
             }
         }
+        let highlight = match index_set(args.get("highlight_faces")) {
+            Some(faces) if !faces.is_empty() => {
+                let first = mesh[0].get("id").and_then(Value::as_str).unwrap_or_default();
+                let asked = args.get("highlight_body").and_then(Value::as_str);
+                Some((highlight_body(asked, bodies.as_deref(), first), faces))
+            }
+            _ => None,
+        };
         let section = args.get("section").filter(|s| truthy(Some(s))).cloned().unwrap_or(Value::Null);
         let request = ViewRequest {
             width: w,
@@ -2947,10 +2967,11 @@ impl FundaCad {
             Ok(c) => c,
             Err(e) => return e,
         };
-        let side = |key: &str, default: i64| {
-            args.get(key).and_then(Value::as_i64).filter(|n| *n != 0).unwrap_or(default).clamp(64, MAX_IMAGE_PX) as u32
+        let (w, h) = match (image_side(args.get("width"), "width", 640), image_side(args.get("height"), "height", 480))
+        {
+            (Ok(w), Ok(h)) => (w, h),
+            (Err(e), _) | (_, Err(e)) => return failure(e),
         };
-        let (w, h) = (side("width", 640), side("height", 480));
         let wanted = request.payload.get("body").and_then(Value::as_str).unwrap_or_default().to_string();
         let (link, doc) = {
             let mut st = self.state.lock().await;
