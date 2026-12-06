@@ -707,20 +707,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         // Straight from the camera the backdrop is exact, through glass it is light like any other.
         let raw = last_pdf == 0.0;
         // The discs are not in the backdrop; seen in or through glass they are its highlights.
-        if (!raw && !on_ground) { col += add(thr * discs(d).rgb, lone, clamp_on, channel); }
+        if (!raw && !on_ground) { col += add(thr * discs(d).rgb, b >= 2u || lone, clamp_on, channel); }
         if (on_ground) {
           let edge = max(abs(gq.x - u.ground0.x), abs(gq.y - u.ground0.y)) / u.ground0.w;
           // 1 - f (1 - lit) keeps an open plane exactly the background.
           let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(gq)));
           col += select(add(gc, b >= 2u || lone, clamp_on, channel), gc, raw);
-          if (raw && (u.flags & 1u) != 0u) {
+          if (raw && b == 0u && (u.flags & 1u) != 0u) {
             aov[pix * 2u] = vec4f(bg, dot(gq - plane, u.fwd.xyz));
             aov[pix * 2u + 1u] = vec4f(0.0, 0.0, 1.0, 1.0);
           }
           break;
         }
         col += select(add(thr * bg, b >= 2u || lone, clamp_on, channel), thr * bg, raw);
-        if (raw && (u.flags & 1u) != 0u) {
+        if (raw && b == 0u && (u.flags & 1u) != 0u) {
           aov[pix * 2u] = vec4f(bg, 1e30);
           aov[pix * 2u + 1u] = vec4f(0.0);
         }

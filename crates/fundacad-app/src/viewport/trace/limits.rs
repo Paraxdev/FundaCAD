@@ -178,7 +178,7 @@ impl Limit {
         format!("{}", v as f32)
     }
 
-    /// What was typed, read as FundaCAD 1's field did: empty is 0, which for the trace scale is Auto. A lone comma
+    /// What was typed. Empty reads as the field's default. A lone comma
     /// with one or two digits after it is a decimal comma, any other comma is too ambiguous to read.
     pub fn parse(self, s: &str) -> Option<f64> {
         let s = s.trim();
