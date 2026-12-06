@@ -225,3 +225,11 @@ fn a_picture_leaves_the_viewport_its_time() {
     s.picture(32, 32, 1, Quality::Off).unwrap();
     assert_eq!((s.sample_cost, s.spent), (Some(ms(20)), ms(3)));
 }
+
+#[test]
+fn a_budget_read_past_its_end_is_spent_not_a_panic() {
+    assert_eq!(time_left(ms(10), ms(4)), Some(ms(6)));
+    assert_eq!(time_left(ms(10), ms(10)), None);
+    assert_eq!(time_left(ms(10), ms(11)), None);
+    assert_eq!(time_left(Duration::ZERO, ms(1)), None);
+}

@@ -59,6 +59,11 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 pub(super) const UNIFORM_SIZE: u64 =
     32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16;
 
+/// What is left of `budget` after `spent`, None once it has run out.
+pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
+    budget.checked_sub(spent).filter(|l| !l.is_zero())
+}
+
 /// What a light is picked by, its share of the lights' luminance.
 fn power(c: [f32; 3]) -> f32 {
     bloom::luma(c).max(0.0)
@@ -246,7 +251,12 @@ impl Tracer {
     pub fn trace_for(&mut self, budget: Duration) -> u32 {
         let start = Instant::now();
         let before = self.sample;
-        while start.elapsed() < budget && self.fault().is_none() && self.trace_band(budget - start.elapsed()) {}
+        // One read of the clock per check: a second read can land past the budget and the subtraction panics.
+        while let Some(left) = time_left(budget, start.elapsed()) {
+            if self.fault().is_some() || !self.trace_band(left) {
+                break;
+            }
+        }
         self.profile();
         self.sample - before
     }
