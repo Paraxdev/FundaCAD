@@ -17,7 +17,7 @@ pub(super) fn trace_source(path: Path) -> String {
         Path::RayQuery => include_str!("../rq.wgsl").to_string(),
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
     };
-    format!("{walk}\n{}", include_str!("../trace.wgsl"))
+    format!("{walk}\n{}\n{}", include_str!("../trace.wgsl"), crate::GRAPH_WGSL)
 }
 
 impl Pipelines {

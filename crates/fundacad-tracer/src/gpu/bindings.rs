@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn the_kernel_reads_the_packed_strides() {
         for path in [Path::Software, Path::RayQuery] {
-            assert_eq!(span(path, "Mat"), 144, "{path:?}");
+            assert_eq!(span(path, "Mat"), 160, "{path:?}");
             assert_eq!(span(path, "Inst"), 160, "{path:?}");
             assert_eq!(span(path, "Mat") as usize, std::mem::size_of::<crate::material::GpuMaterial>());
             assert_eq!(span(path, "Inst") as usize, std::mem::size_of::<crate::scene::GpuInst>());

@@ -12,7 +12,7 @@ fn validated(source: &str) -> naga::Module {
 #[test]
 fn the_bloom_and_its_bright_pass_validate() {
     validated(include_str!("bloom.wgsl"));
-    let lit = validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+    let lit = validated(&crate::viewport::renderer::studio_source());
     assert!(lit.entry_points.iter().any(|e| e.name == "fs_studio_bright"));
 }
 

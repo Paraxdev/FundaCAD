@@ -132,9 +132,7 @@ impl BloomGpu {
     ) -> Self {
         let lit = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bloom bright"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::renderer::studio_source().into()),
         });
         let bright_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bloom bright"),

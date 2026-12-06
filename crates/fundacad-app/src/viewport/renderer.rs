@@ -163,6 +163,12 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
     [9.0 * scale, 2.0 * scale, 0.0, 0.0]
 }
 
+/// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
+pub(crate) fn studio_source() -> String {
+    let parts = [include_str!("shader.wgsl"), include_str!("studio.wgsl"), fundacad_tracer::GRAPH_WGSL];
+    parts.join("\n")
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct BodyUniforms {
@@ -189,6 +195,8 @@ struct BodyUniforms {
     absorb: [f32; 4],
     /// The rows of the affine that carries the body during a Move drag, identity otherwise.
     place: [[f32; 4]; 3],
+    /// The material graph's program, [`super::shader_program`].
+    graph: [[f32; 4]; super::shader_program::LEN],
 }
 
 fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &BodyUniforms) {
@@ -243,6 +251,9 @@ pub struct Overlay {
     pub materials: Vec<super::material::Rows>,
     /// Per body, the faces that wear a material of their own and its rows, over the body's.
     pub face_materials: Vec<Vec<(u32, super::material::Rows)>>,
+    /// Each body's material graph program by scene index, then per dressed face as `face_materials` lists them.
+    pub graphs: Vec<super::shader_program::Program>,
+    pub face_graphs: Vec<Vec<super::shader_program::Program>>,
     /// Each body's render flags by scene index, as the Realtime look draws them.
     pub flags: Vec<super::lights::Flags>,
     /// The scene's lights, which the Realtime look adds to its studio light.
@@ -1339,11 +1350,16 @@ impl Renderer {
                     scatter,
                     absorb,
                     place,
+                    graph: overlay.graphs.get(i).copied().unwrap_or_default().0,
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
-                for ((_, [paint, finish, optics, scatter, absorb]), (_, slot)) in worn.zip(&face_slots[i]) {
+                let graphs = overlay.face_graphs.get(i).map_or(&[][..], Vec::as_slice);
+                for (k, ((_, [paint, finish, optics, scatter, absorb]), (_, slot))) in
+                    worn.zip(&face_slots[i]).enumerate()
+                {
                     let u = BodyUniforms {
+                        graph: graphs.get(k).copied().unwrap_or_default().0,
                         paint: *paint,
                         finish: *finish,
                         optics: *optics,

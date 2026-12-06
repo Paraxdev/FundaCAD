@@ -11,14 +11,14 @@ fn validated(source: &str) -> naga::Module {
 #[test]
 fn the_bake_and_the_studio_shaders_validate() {
     validated(include_str!("shadow.wgsl"));
-    validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+    validated(&crate::viewport::renderer::studio_source());
 }
 
 #[test]
 fn the_studio_uniform_matches_the_shader_field_for_field() {
     use super::studio_look::StudioUniforms;
     use std::mem::offset_of;
-    let module = validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+    let module = validated(&crate::viewport::renderer::studio_source());
     let (members, span) = module
         .types
         .iter()
@@ -61,7 +61,7 @@ fn glass_tint_multiplies_and_glass_light_adds_leaving_alpha_alone() {
 
 #[test]
 fn the_studio_shader_has_the_refracting_glass_and_both_fallback_passes() {
-    let module = validated(&format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl")));
+    let module = validated(&crate::viewport::renderer::studio_source());
     let names: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
     assert!(names.contains(&"fs_studio_glass_tint"), "{names:?}");
     assert!(names.contains(&"fs_studio_glass_light"), "{names:?}");

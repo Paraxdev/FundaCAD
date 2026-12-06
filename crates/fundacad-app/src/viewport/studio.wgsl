@@ -134,6 +134,10 @@ fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, 
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
+fn graph_op(i: u32) -> vec4<f32> {
+  return body.graph[min(i, 47u)];
+}
+
 fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
@@ -152,8 +156,16 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
     base = body.paint.rgb;
     metal = body.finish.x;
     // three's roughness floor, so a mirror finish keeps a highlight of a pixel or more.
-    rough = max(body.finish.y, 0.0525);
+    rough = body.finish.y;
     coat = body.finish.w;
+    if (body.graph[0].x > 0.0) {
+      let go = graph_run(in.world, n, v);
+      base = mix(base, go.base.rgb, go.base.w);
+      rough = mix(rough, go.rough.x, go.rough.y);
+      metal = mix(metal, go.metal.x, go.metal.y);
+      n = graph_normal(in.world, n, v, go);
+    }
+    rough = max(rough, 0.0525);
   }
   // The Printed look keeps a picked material's finish, else the body reads as PLA.
   let print = print_on();

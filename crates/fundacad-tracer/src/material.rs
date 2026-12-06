@@ -33,6 +33,9 @@ pub struct PageMaterial {
     pub vertex_colors: bool,
     /// Glows to the camera and is left out of the light table.
     pub no_light: bool,
+    /// The material graph's program for graph.wgsl, empty for none.
+    #[serde(skip)]
+    pub graph: Vec<[f32; 4]>,
 }
 
 pub const FLAG_SOLID: u32 = 1;
@@ -41,7 +44,7 @@ pub const FLAG_VERTEX_COLORS: u32 = 2;
 pub const FLAG_NO_LIGHT: u32 = 4;
 pub const FLAG_THIN: u32 = 8;
 
-/// Nine vec4s, 144 bytes, the layout the shader's `Mat` struct reads.
+/// Ten vec4s, 160 bytes, the layout the shader's `Mat` struct reads.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuMaterial {
@@ -63,6 +66,8 @@ pub struct GpuMaterial {
     pub subsurface: [f32; 4],
     /// anisotropy, scatter distance mm, flakes, flake size mm
     pub finish: [f32; 4],
+    /// the graph program's first row in the material buffer as bits, 1 when it has one
+    pub graph: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -129,6 +134,7 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
         sheen: [sheen[0], sheen[1], sheen[2], m.sheen_roughness.unwrap_or(1.0)],
         subsurface: subsurface_row(m),
         finish: [0.0; 4],
+        graph: [0.0; 4],
     }
 }
 

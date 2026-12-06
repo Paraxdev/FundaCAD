@@ -102,6 +102,7 @@ mod screw;
 mod select;
 mod session;
 pub mod shader_graph;
+pub mod shader_program;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]
@@ -1017,6 +1018,12 @@ impl Viewport {
                 .face_finishes()
                 .iter()
                 .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
+                .collect(),
+            graphs: self.body_finishes().iter().map(|f| f.map(|f| f.graph).unwrap_or_default()).collect(),
+            face_graphs: self
+                .face_finishes()
+                .iter()
+                .map(|faces| faces.iter().map(|(_, f)| f.graph).collect())
                 .collect(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),

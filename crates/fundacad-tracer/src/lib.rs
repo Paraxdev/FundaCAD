@@ -15,6 +15,9 @@ pub mod scene;
 pub mod selfcheck;
 pub mod wire;
 
+/// The material graph interpreter, which the viewport's studio shader shares.
+pub const GRAPH_WGSL: &str = include_str!("graph.wgsl");
+
 pub use bloom::Bloom;
 pub use denoise::{Denoiser, Quality};
 pub use env::{Environment, Up};
