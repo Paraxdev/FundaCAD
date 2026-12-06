@@ -418,6 +418,12 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
             set(doc, id, "plane", plane);
             set(doc, id, "at", at);
         }
+        (Pick::Face { point, .. }, "textOnFace", "face") => {
+            set(doc, id, "point", json!(round(*point)));
+            if let Ok(f) = super::feature_mut(doc, id) {
+                f.remove("at");
+            }
+        }
         (_, "revolve", "axisEdge") => {
             if let Some(axis) = edge_axis(pick) {
                 set(doc, id, "axis", axis);

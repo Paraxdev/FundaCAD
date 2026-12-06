@@ -266,6 +266,7 @@ impl Shell {
         texts.extend(self.param_texts(cx));
         texts.extend(self.total_texts(cx));
         texts.extend(self.radial_texts(cx));
+        texts.extend(self.text_row_texts(cx));
         let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);

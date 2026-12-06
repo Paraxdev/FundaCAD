@@ -53,6 +53,8 @@ pub enum ChipSpec {
     Total,
     /// A thread's hand, right or left.
     Hand,
+    /// Text on Face's Engrave, cutting the letters in instead of standing them up.
+    Engrave,
 }
 
 const fn f(field: &'static str, label: Label, icon: Option<&'static str>) -> FieldSpec {
@@ -77,6 +79,8 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
         // threadTool.ts: P and L, the hand beside them.
         "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
+        // textOnFaceTool.ts: the depth and the Engrave switch, the text itself typed in the card.
+        "textOnFace" => (const { &[f("depth", Letter("D"), None)] }, Some(ChipSpec::Engrave)),
         "draft" => (const { &[f("angle", Key("field.angle"), ANGLE)] }, None),
         "patternLinear" => {
             (const { &[f("spacing", Key("field.spacing"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
@@ -160,7 +164,12 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             let left = f.get("hand").and_then(Value::as_str) == Some("left");
             (i18n::t(if left { "field.option.left" } else { "field.option.right" }), left)
         }
+        ChipSpec::Engrave => (i18n::t("field.option.engrave"), engraved(f)),
     }
+}
+
+fn engraved(f: &Value) -> bool {
+    f.get("operation").and_then(Value::as_str) == Some("cut")
 }
 
 /// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total.
@@ -168,6 +177,7 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
     match chip {
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
+        ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
         _ => None,
     }
 }
@@ -217,6 +227,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
             let left = f.get("hand").and_then(Value::as_str) == Some("left");
             ("hand", json!(if left { "right" } else { "left" }))
         }
+        ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
     })
 }
 
@@ -247,6 +258,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("press-pull", PickKind::Face) => i18n::t("tool.pressPull.pickFace"),
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("thread", PickKind::Face) => i18n::t("tool.thread.pick"),
+        ("textOnFace", PickKind::Face) => i18n::t("tool.textOnFace.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
         ("thicken", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "thicken"),
@@ -320,6 +332,10 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         "move" | "duplicate" => tr!("tool.move.idle", resize = ty(f) == "move"),
         "split" => i18n::t("tool.planeOffset.prompt"),
         "thread" => return crate::tools::thread::prompt(f),
+        "textOnFace" => {
+            let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();
+            tr!("tool.textOnFace.typePrompt", mode = if engraved(f) { "engrave" } else { "emboss" }, text = text)
+        }
         "datumPlane" => i18n::t("tool.datumPose.prompt"),
         "draft" => tr!("tool.draft.prompt", many = many, n = faces, max = 60, axis = axis_name(f), cycle = "yes"),
         "patternLinear" => {

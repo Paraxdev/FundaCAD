@@ -1,6 +1,7 @@
 //! What each tool makes, featureStarters.ts with FundaCAD 1's defaults. A tool whose references are several kinds at
 //! once (a midplane's two planes, an angled plane's edge and face) reads them from the selection.
 
+mod face_text;
 mod modify;
 pub mod thread;
 pub mod whole;
@@ -40,6 +41,7 @@ pub const TOOLS: &[Tool] = &[
     }),
     t("draft", "tool.draft", modify::draft),
     t("thread", "tool.thread", thread::start),
+    t("text-on-face", "tool.textOnFace", face_text::start),
     t("simplify-mesh", "tool.simplifyMesh", whole::simplify_mesh),
     t("clean-up", "tool.cleanUp", whole::clean_up),
     t("offset-face", "tool.offsetFace", modify::offset_face),

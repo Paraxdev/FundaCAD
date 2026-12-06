@@ -42,7 +42,7 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let n = points.len().max(1) as f32;
             (!points.is_empty()).then(|| (points.iter().sum::<Vec3>() / n, [28., 28.]))
         }
-        "press-pull" | "thread" => first("face").map(|p| (p, [CURSOR, CURSOR])),
+        "press-pull" | "thread" | "textOnFace" => first("face").map(|p| (p, [CURSOR, CURSOR])),
         "shell" | "draft" | "offsetFace" | "thicken" => first("faces").map(|p| (p, [CURSOR, CURSOR])),
         "fillet" | "chamfer" => first("edges").map(|p| (p, [CURSOR, CURSOR])),
         // patternTool.ts: below and right of the gizmo, the arrows are the control.
