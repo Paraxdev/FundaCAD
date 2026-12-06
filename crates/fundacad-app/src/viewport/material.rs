@@ -337,7 +337,8 @@ const LEGACY_GLASS: [&str; 5] = ["m-glass", "m-glass-frosted", "m-glass-tinted",
 /// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
 pub fn finish_of(m: &Value) -> Option<Finish> {
     let id = id_of(m);
-    let graph = super::shader_program::compile(&super::shader_graph::Graph::of_material(m));
+    let graph = m.get(super::shader_graph::GRAPH_KEY).and_then(super::shader_graph::Graph::of_json);
+    let graph = graph.map(|g| super::shader_program::compile(&g)).unwrap_or_default();
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
     let mut alpha = unit(m, "opacity", 1.0);

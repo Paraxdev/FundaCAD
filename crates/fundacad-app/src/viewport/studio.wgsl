@@ -132,12 +132,12 @@ fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, 
   return c;
 }
 
-// materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
-// and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
 fn graph_op(i: u32) -> vec4<f32> {
   return body.graph[min(i, 47u)];
 }
 
+// materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
+// and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
 fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
