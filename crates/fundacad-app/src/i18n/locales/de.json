@@ -789,6 +789,7 @@
   "history.errors.tip": "Fehlgeschlagene Features, klicken Sie, um zum nächsten zu springen",
   "history.field.name": "Name",
   "history.field.note": "Notiz",
+  "history.editStays": "Beende zuerst die Bearbeitung von {name}",
   "history.finishSketchFirst": "Beenden Sie zuerst die Skizze, dann machen Sie rückgängig.",
   "history.hide": "Verlauf ausblenden",
   "history.marker.drag": "Ziehen, um das Modell zurück- / vorzurollen",

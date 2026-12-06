@@ -789,6 +789,7 @@
   "history.errors.tip": "失敗したフィーチャ。クリックで次の失敗へ移動します",
   "history.field.name": "名前",
   "history.field.note": "メモ",
+  "history.editStays": "先に {name} の編集を終えてください",
   "history.finishSketchFirst": "先にスケッチを終了してから元に戻してください。",
   "history.hide": "履歴を隠す",
   "history.marker.drag": "ドラッグしてモデルを巻き戻し / 進める",

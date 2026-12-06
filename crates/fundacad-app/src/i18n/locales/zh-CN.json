@@ -789,6 +789,7 @@
   "history.errors.tip": "失败的特征，点击跳转到下一个",
   "history.field.name": "名称",
   "history.field.note": "备注",
+  "history.editStays": "请先完成 {name} 的编辑",
   "history.finishSketchFirst": "请先结束草图，再撤销。",
   "history.hide": "隐藏历史",
   "history.marker.drag": "拖动以回退 / 前进模型",

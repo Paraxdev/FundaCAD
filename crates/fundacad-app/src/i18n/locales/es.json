@@ -789,6 +789,7 @@
   "history.errors.tip": "Operaciones con error, haga clic para saltar a la siguiente",
   "history.field.name": "Nombre",
   "history.field.note": "Nota",
+  "history.editStays": "Termina primero de editar {name}",
   "history.finishSketchFirst": "Primero termine el boceto y luego deshaga.",
   "history.hide": "Ocultar el historial",
   "history.marker.drag": "Arrastre para retroceder / avanzar el modelo",

@@ -789,6 +789,7 @@
   "history.errors.tip": "Failing features, click to jump to the next one",
   "history.field.name": "Name",
   "history.field.note": "Note",
+  "history.editStays": "Finish editing {name} first",
   "history.finishSketchFirst": "Finish the sketch first, then undo.",
   "history.hide": "Hide the history",
   "history.marker.drag": "Drag to roll the model back / forward",

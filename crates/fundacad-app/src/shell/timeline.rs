@@ -332,6 +332,31 @@ impl Shell {
         }
     }
 
+    /// Ends the running edit as Enter would before a History edit, when a tool runs or the edit would delete or move
+    /// the step being edited: a tool's edits fold into one step that a cancel wipes, and a tool or sketch left on a
+    /// step that is gone edits nothing. False, said in the status, while the edit stays.
+    fn end_edit_for(&mut self, touched: &[String], cx: &mut Context<Self>) -> bool {
+        let v = self.viewport.read(cx);
+        let Some(editing) = v.editing_step().map(str::to_owned) else { return true };
+        if v.running().is_none() && !touched.contains(&editing) {
+            return true;
+        }
+        if self.viewport.update(cx, |v, cx| v.end_editing(cx)) {
+            return true;
+        }
+        let line = tr!("history.editStays", name = labels::name_of(&self.timeline.doc, &editing));
+        self.viewport.update(cx, |v, cx| v.say(line, cx));
+        false
+    }
+
+    /// The document as it stands now, which an edit just ended may have changed before History has synced.
+    fn doc_now(&self, cx: &App) -> Rc<Doc> {
+        match self.viewport.read(cx).doc() {
+            Some(d) if d != &*self.timeline.doc => Rc::new(d.clone()),
+            _ => self.timeline.doc.clone(),
+        }
+    }
+
     /// One History edit as an undo step, its refusal said in the status.
     pub(super) fn timeline_edit(
         &mut self,
@@ -339,6 +364,9 @@ impl Shell {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.end_edit_for(&[], cx) {
+            return false;
+        }
         let key = key.map(str::to_owned);
         self.viewport.update(cx, |v, cx| match v.edit_step(key, None, f, cx) {
             Ok(_) => true,
@@ -490,7 +518,10 @@ impl Shell {
 
     /// Deletes the steps as one undo step. Never refused, as in FundaCAD 1: the status names what used them instead.
     pub(super) fn delete_rows(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
-        let doc = self.timeline.doc.clone();
+        if !self.end_edit_for(&targets, cx) {
+            return;
+        }
+        let doc = self.doc_now(cx);
         let gone = steps::in_order(&doc, &targets);
         if gone.is_empty() {
             return;
@@ -504,7 +535,16 @@ impl Shell {
     }
 
     pub(super) fn move_row(&mut self, id: String, to: usize, cx: &mut Context<Self>) {
-        if let Err(why) = deps::can_move(&self.timeline.doc, &id, to) {
+        let over = steps::ids(&self.timeline.doc).get(to).cloned();
+        if !self.end_edit_for(std::slice::from_ref(&id), cx) {
+            return;
+        }
+        // A tool ended by cancelling takes its step out, so the drop lands by the row it was over.
+        let now = steps::ids(&self.doc_now(cx));
+        let Some(to) = over.and_then(|o| now.iter().position(|n| *n == o)).filter(|_| now.contains(&id)) else {
+            return;
+        };
+        if let Err(why) = deps::can_move(&self.doc_now(cx), &id, to) {
             self.viewport.update(cx, |v, cx| v.say(why, cx));
             return;
         }

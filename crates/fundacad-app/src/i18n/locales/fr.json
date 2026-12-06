@@ -789,6 +789,7 @@
   "history.errors.tip": "Fonctions en échec, cliquez pour passer à la suivante",
   "history.field.name": "Nom",
   "history.field.note": "Note",
+  "history.editStays": "Terminez d'abord la modification de {name}",
   "history.finishSketchFirst": "Terminez d'abord l'esquisse, puis annulez.",
   "history.hide": "Masquer l'historique",
   "history.marker.drag": "Faites glisser pour revenir en arrière / avancer dans le modèle",
