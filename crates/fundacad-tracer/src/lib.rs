@@ -16,11 +16,11 @@ pub mod selfcheck;
 pub mod wire;
 
 pub use bloom::Bloom;
-pub use denoise::{Denoiser, Quality};
+pub use denoise::{Denoiser, Engine, Quality, Tuning};
 pub use env::{Environment, Up};
 pub use gpu::{
     choose, encode_png, picture_refusal, profiling, Camera, Candidate, Estimator, Ground, GroundMode, Lens, LightDesc,
-    Lights, Look, Ortho, Path, Picture, Refusal, Tracer, TracerOptions, WAIT_LIMIT,
+    Lights, Look, Ortho, Path, Picture, Refusal, Tracer, TracerOptions, MAX_BOUNCES, WAIT_LIMIT,
 };
 pub use lamps::{Lamp, LampKind, Lamps};
 pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial};

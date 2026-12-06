@@ -143,7 +143,7 @@ fn the_official_release_installs_loads_and_denoises() {
         samples: 4,
     };
     let t = std::time::Instant::now();
-    let out = api.denoise(&input, fundacad_tracer::Quality::Standard).unwrap();
+    let out = api.denoise(&input, fundacad_tracer::Quality::Standard, true).unwrap();
     println!("denoised {w}x{h} in {} ms", t.elapsed().as_millis());
     let rms = |v: &[f32]| (v.iter().map(|x| (x - 0.5) * (x - 0.5)).sum::<f32>() / v.len() as f32).sqrt();
     println!("rms off the mean {:.3} denoised to {:.3}", rms(&input.color), rms(&out));

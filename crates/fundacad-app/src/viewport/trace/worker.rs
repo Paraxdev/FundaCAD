@@ -8,7 +8,7 @@ use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions};
+use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions, Tuning};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -43,7 +43,7 @@ pub enum Cmd {
     Camera(Camera),
     Look(Look),
     Room(feed::Lighting),
-    Denoise(Quality),
+    Denoise(Quality, Tuning),
     Bloom(Option<Bloom>),
     /// The samples a still view settles at, kept with the samples so far.
     Cap(u32),
@@ -211,6 +211,7 @@ struct Wanted {
     look: Option<Look>,
     room: feed::Lighting,
     denoise: Quality,
+    tuning: Tuning,
     bloom: Option<Bloom>,
     cap: u32,
     size: (u32, u32),
@@ -392,10 +393,12 @@ impl Loop {
                     }
                 }
             }
-            Cmd::Denoise(q) => {
+            Cmd::Denoise(q, tuning) => {
                 self.wanted.denoise = q;
+                self.wanted.tuning = tuning;
                 if let Some(t) = t {
                     t.set_denoise(q);
+                    t.set_denoise_tuning(tuning);
                 }
             }
             Cmd::Bloom(b) => {
@@ -584,6 +587,7 @@ impl Loop {
         let w = &self.wanted;
         t.set_cap(w.cap);
         t.set_denoise(w.denoise);
+        t.set_denoise_tuning(w.tuning);
         t.set_bloom(w.bloom);
         t.set_environment(Some(feed::environment_of(w.room)));
         if let Some(c) = w.camera {

@@ -100,6 +100,7 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         roughness: Some(f.roughness),
         transmission: transmissive.then_some(f.transmission_weight),
         ior: Some(f.ior),
+        dispersion: (transmissive && f.dispersion > 0.0).then_some(f.dispersion),
         attenuation_color: absorbs.then(|| linear(f.absorption_color)),
         attenuation_distance: absorbs.then_some(f.absorption_distance),
         clearcoat: (f.coat_weight > 0.0).then_some(f.coat_weight),
@@ -238,9 +239,18 @@ pub fn look_of(
     }
 }
 
-/// `look` with the Experimental bounces and firefly clamp, as FundaCAD 1's traceLook.
+/// `look` with the Experimental bounces and firefly clamps, as FundaCAD 1's traceLook.
 pub fn traced_look(look: Look, limits: &super::limits::Limits) -> Look {
-    Look { bounces: limits.bounces, firefly: limits.firefly, ..look }
+    Look {
+        bounces: limits.bounces,
+        firefly: limits.firefly,
+        firefly_direct: limits.firefly_direct,
+        diffuse_bounces: limits.diffuse_bounces,
+        glossy_bounces: limits.glossy_bounces,
+        transmission_bounces: limits.transmission_bounces,
+        roulette_start: limits.roulette_start,
+        ..look
+    }
 }
 
 pub const DEFAULT_BLOOM: f32 = 0.4;

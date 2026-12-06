@@ -44,6 +44,8 @@ pub struct Finish {
     /// What light inside a transmissive solid is tinted to after `absorption_distance`, sRGB. 0 distance absorbs none.
     pub absorption_color: u32,
     pub absorption_distance: f32,
+    /// How far the IOR spreads per colour in a transmissive solid, 0 for none.
+    pub dispersion: f32,
     pub thin_walled: bool,
     pub subsurface_weight: f32,
     /// Per channel, times `subsurface_scale`, in model units.
@@ -82,6 +84,7 @@ impl Finish {
             emission_strength: 0.0,
             alpha: 1.0,
             casts_light: true,
+            dispersion: 0.0,
         }
     }
 }
@@ -96,11 +99,12 @@ pub enum Field {
     Subsurface,
     Emission,
     Coat,
+    Dispersion,
 }
 
 impl Field {
     #[cfg(test)]
-    pub const ALL: [Field; 7] = [
+    pub const ALL: [Field; 8] = [
         Field::Metallic,
         Field::Roughness,
         Field::Transmission,
@@ -108,6 +112,7 @@ impl Field {
         Field::Subsurface,
         Field::Emission,
         Field::Coat,
+        Field::Dispersion,
     ];
 
     /// The document key.
@@ -120,6 +125,7 @@ impl Field {
             Field::Subsurface => "subsurfaceWeight",
             Field::Emission => "emissive",
             Field::Coat => "clearcoat",
+            Field::Dispersion => "dispersion",
         }
     }
 
@@ -133,6 +139,7 @@ impl Field {
             Field::Subsurface => "Subsurface Weight",
             Field::Emission => "Emission Strength",
             Field::Coat => "Coat Weight",
+            Field::Dispersion => "Dispersion",
         }
     }
 
@@ -141,7 +148,7 @@ impl Field {
             Field::Metallic => METALNESS,
             Field::Roughness => ROUGHNESS,
             Field::Ior => IOR,
-            Field::Transmission | Field::Subsurface | Field::Emission | Field::Coat => 0.0,
+            Field::Transmission | Field::Subsurface | Field::Emission | Field::Coat | Field::Dispersion => 0.0,
         }
     }
 
@@ -149,6 +156,7 @@ impl Field {
     pub fn range(self) -> (f32, f32) {
         match self {
             Field::Ior => (1.0, 2.5),
+            Field::Dispersion => (0.0, 10.0),
             _ => (0.0, 1.0),
         }
     }
@@ -162,6 +170,7 @@ impl Field {
             Field::Subsurface => f.subsurface_weight,
             Field::Emission => f.emission_strength / MAX_EMISSIVE_INTENSITY,
             Field::Coat => f.coat_weight,
+            Field::Dispersion => f.dispersion,
         }
     }
 }
@@ -360,6 +369,7 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         emission_strength: unit(m, Field::Emission.key(), 0.0) * MAX_EMISSIVE_INTENSITY,
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
+        dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
     })
 }
 
@@ -615,6 +625,10 @@ impl Colour {
         }
     }
 }
+
+/// The tint a glass takes when one is added back after a clear, the tinted glass starter's. A white seed would leave
+/// the picker's hue strip doing nothing, as white has no saturation for a hue to show in.
+pub const TINT_COLOUR: u32 = 0x2a8f6a;
 
 /// Whether the entry holds a tint of its own, for FC1's `v-if="selected.attenuationColor"`.
 pub fn has_tint(m: &Value) -> bool {

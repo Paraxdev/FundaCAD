@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use crate::bloom::{Bloom, Chain};
-use crate::denoise::{self, Denoiser, Quality};
+use crate::denoise::{self, Denoiser, Quality, Tuning};
 
 use super::frame::MIN_BAND_PATHS;
 use super::{storage, Camera, Held, Job, Look, Tracer};
@@ -40,6 +40,7 @@ pub(super) struct Target {
     look: Look,
     bloom: Option<Bloom>,
     quality: Quality,
+    tuning: Tuning,
     denoise_error: Option<String>,
 }
 
@@ -72,7 +73,7 @@ impl Picture {
     /// no tracer, so the frames layer runs it outside the tracer's lock.
     pub fn denoise(&mut self) {
         if let Some(input) = self.input.take() {
-            let (c, by, _) = denoise::run(&input, self.target.quality);
+            let (c, by, _) = denoise::run(&input, self.target.quality, self.target.tuning);
             self.denoised = Some((c, by));
         }
     }
@@ -151,6 +152,7 @@ impl Tracer {
             look: self.look,
             bloom: self.bloom,
             quality,
+            tuning: self.tuning,
             denoise_error: None,
         };
         // Note (tracer-relief): the ray cone pixel spread is to be set per
@@ -250,6 +252,7 @@ impl Tracer {
         swap(&mut self.look, &mut t.look);
         swap(&mut self.bloom, &mut t.bloom);
         swap(&mut self.quality, &mut t.quality);
+        swap(&mut self.tuning, &mut t.tuning);
         swap(&mut self.denoise_error, &mut t.denoise_error);
     }
 }

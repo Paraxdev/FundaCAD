@@ -603,17 +603,22 @@ impl Shell {
             .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
         let tinted = material::has_tint(m);
         let tint = |d: Div| {
-            let shown = if tinted { f.absorption_color } else { 0xffffff };
+            let shown = if tinted { f.absorption_color } else { material::TINT_COLOUR };
             let (vp, mid) = (self.viewport.clone(), id.clone());
             let clear = chip(t, "rd-mat-tint-clear", t_("render.mat.clearColour"), false, true)
                 .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx));
+            let (vp, mid) = (self.viewport.clone(), id.clone());
+            let add = chip(t, "rd-mat-tint-add", t_("render.mat.addTint"), false, true).on_click(move |_, _, cx| {
+                set_colour(&vp, mid.clone(), Colour::Tint, Some(material::TINT_COLOUR), true, cx)
+            });
             let control = div()
                 .flex()
                 .items_center()
                 .gap(px(S_2))
                 .child(self.picker(&id, Colour::Tint, shown))
                 .when(tinted, |d| d.child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{shown:06x}"))))
-                .when(tinted, |d| d.child(clear));
+                .when(tinted, |d| d.child(clear))
+                .when(!tinted, |d| d.child(add));
             let d = d.child(row(t, t_("render.mat.tint"), control, None));
             if !tinted {
                 return d;
@@ -675,6 +680,9 @@ impl Shell {
             .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
             .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
             .when(f.transmission_weight > 0.0, |d| d.child(field_row(Field::Ior, "render.mat.iorLabel", "rd-mat-ior")))
+            .when(f.transmission_weight > 0.0, |d| {
+                d.child(field_row(Field::Dispersion, "render.mat.dispersion", "rd-mat-dispersion"))
+            })
             .when(f.transmission_weight > 0.0, tint)
             .child(field_row(Field::Subsurface, "render.mat.subsurface", "rd-mat-subsurface"))
             .when(shows_scatter(f), scatter)

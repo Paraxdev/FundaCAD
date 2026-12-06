@@ -126,6 +126,18 @@ fn texture(
     })
 }
 
+/// Glass writes no depth, so edges, sketches and datums drawn after it stay visible through it. fs_studio_glass keeps
+/// a concave body's nearest front face by its back face map instead.
+pub(crate) fn glass_depth(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
 /// The studio module's pieces the glass pipelines share.
 pub struct Shared<'a> {
     pub module: &'a wgpu::ShaderModule,
@@ -231,13 +243,7 @@ impl RefractGpu {
                 buffers: s.body_buffers,
             },
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: s.depth,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(glass_depth(s.depth)),
             multisample: wgpu::MultisampleState { count: s.samples, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: s.module,

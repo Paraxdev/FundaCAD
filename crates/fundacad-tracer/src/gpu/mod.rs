@@ -15,7 +15,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::bloom::{Bloom, Chain};
-use crate::denoise::{self, Denoiser, Quality};
+use crate::denoise::{self, Denoiser, Quality, Tuning};
 use crate::scene::{BodyDesc, Commit, Mesh, Scene};
 
 use accel::{make_tlas, GpuAccel};
@@ -158,6 +158,14 @@ pub struct Look {
     pub bounces: u32,
     /// The luminance an indirect contribution is scaled down to, against fireflies.
     pub firefly: f32,
+    /// The same for light reaching the camera straight from a light or after one bounce, 0 for none.
+    pub firefly_direct: f32,
+    /// Bounces of each kind a path may take, each still under `bounces`.
+    pub diffuse_bounces: u32,
+    pub glossy_bounces: u32,
+    pub transmission_bounces: u32,
+    /// The bounce from which a dim path may be ended at random.
+    pub roulette_start: u32,
     pub lights: Option<Lights>,
     /// What camera rays that miss show, linear. Absent, they show the sky.
     pub background: Option<[f32; 3]>,
@@ -220,6 +228,9 @@ pub enum Estimator {
     Mis,
 }
 
+/// The most bounces of any kind the settings offer.
+pub const MAX_BOUNCES: u32 = 64;
+
 impl Default for Look {
     fn default() -> Self {
         Look {
@@ -231,6 +242,11 @@ impl Default for Look {
             exposure: 1.0,
             bounces: 6,
             firefly: 10.0,
+            firefly_direct: 0.0,
+            diffuse_bounces: MAX_BOUNCES,
+            glossy_bounces: MAX_BOUNCES,
+            transmission_bounces: MAX_BOUNCES,
+            roulette_start: 3,
             lights: None,
             background: None,
             environment_behind: false,
@@ -315,6 +331,7 @@ pub struct Tracer {
     estimator: Estimator,
     held: Option<Held>,
     quality: Quality,
+    tuning: Tuning,
     job: Option<Job>,
     denoise_error: Option<String>,
     fault: Arc<Mutex<Fault>>,
@@ -575,6 +592,7 @@ impl Tracer {
             estimator: Estimator::Default,
             held: None,
             quality: Quality::default(),
+            tuning: Tuning::default(),
             job: None,
             denoise_error: None,
             fault,
@@ -792,6 +810,16 @@ impl Tracer {
         self.held = None;
     }
 
+    /// Which denoiser runs, with guides or not and how strongly; a change denoises the held samples again.
+    pub fn set_denoise_tuning(&mut self, t: Tuning) {
+        if t == self.tuning {
+            return;
+        }
+        self.tuning = t;
+        self.job = None;
+        self.held = None;
+    }
+
     /// The frame handed out is the denoised one for the current scene.
     pub fn denoised(&self) -> bool {
         self.done() && self.held.as_ref().is_some_and(|h| h.denoised && h.key == self.key())
@@ -827,9 +855,10 @@ impl Tracer {
         let input = self.denoise_input();
         let (tx, rx) = mpsc::channel();
         let quality = self.quality;
+        let tuning = self.tuning;
         let e = if self.look.exposure > 0.0 { self.look.exposure } else { 1.0 };
         let spawned = std::thread::Builder::new().name("denoise".into()).spawn(move || {
-            let (c, by, note) = denoise::run(&input, quality);
+            let (c, by, note) = denoise::run(&input, quality, tuning);
             let rgb: Vec<[f32; 3]> = c.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
             let d = Denoised {
                 plain: denoise::tone_map(&rgb),

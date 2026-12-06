@@ -523,3 +523,40 @@ fn tinted_glass_carries_its_absorption_row() {
     let opaque = Finish { absorption_distance: 5.0, ..starter("m-plastic-white") };
     assert_eq!(gpu(Some(&opaque))[4], [0.0; 4], "only light that goes through is absorbed");
 }
+
+#[test]
+fn a_cleared_tint_comes_back_with_its_depth() {
+    let mut d = lib_doc(json!([{"id": "m-a", "name": "A", "color": "#ffffff", "transmissionWeight": 1}]));
+    set_colour(&mut d, "m-a", Colour::Tint, Some(0x4a7b9d)).unwrap();
+    set_tint_depth(&mut d, "m-a", 60.0).unwrap();
+    set_colour(&mut d, "m-a", Colour::Tint, None).unwrap();
+    let g = starter_in(&d, "m-a");
+    assert!(!has_tint(&g));
+    assert_eq!(finish_of(&g).unwrap().absorption_color, 0xffffff);
+    set_colour(&mut d, "m-a", Colour::Tint, Some(TINT_COLOUR)).unwrap();
+    let g = starter_in(&d, "m-a");
+    assert!(has_tint(&g), "the tint can be turned back on");
+    let f = finish_of(&g).unwrap();
+    assert_eq!((f.absorption_color, f.absorption_distance), (TINT_COLOUR, 60.0), "the depth set before is kept");
+    let (_, s, _) = rgb_to_hsv_parts(TINT_COLOUR);
+    assert!(s > 0.2, "the seed has a hue for the picker's strip to move");
+}
+
+fn rgb_to_hsv_parts(c: u32) -> (f32, f32, f32) {
+    let [r, g, b] = [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff].map(|v| v as f32 / 255.0);
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    (0.0, if hi > 0.0 { (hi - lo) / hi } else { 0.0 }, hi)
+}
+
+#[test]
+fn dispersion_goes_to_zero_and_back() {
+    let mut d = doc();
+    assert_eq!(starter("m-diamond").dispersion, 5.0);
+    set_field(&mut d, "m-glass", Field::Dispersion, 0.0).unwrap();
+    assert!(starter_in(&d, "m-glass").get("dispersion").is_none(), "0 removes it");
+    set_field(&mut d, "m-glass", Field::Dispersion, 3.5).unwrap();
+    assert_eq!(starter_in(&d, "m-glass")["dispersion"], json!(3.5));
+    assert_eq!(finish_of(&starter_in(&d, "m-glass")).unwrap().dispersion, 3.5);
+    set_field(&mut d, "m-glass", Field::Dispersion, 40.0).unwrap();
+    assert_eq!(starter_in(&d, "m-glass")["dispersion"], json!(10), "held to its range");
+}

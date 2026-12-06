@@ -91,7 +91,7 @@ struct Sent {
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
     room: Option<feed::Lighting>,
-    denoise: Option<prefs::Denoise>,
+    denoise: Option<(prefs::Denoise, fundacad_tracer::Tuning)>,
     bloom: Option<Option<fundacad_tracer::Bloom>>,
     cap: Option<u32>,
     size: Option<(u32, u32)>,
@@ -332,9 +332,10 @@ impl Host {
         }
         // Denoise and bloom keep the samples, so they keep the mark and the picture up.
         let mut kept = false;
-        if self.sent.denoise != Some(v.prefs.denoise) {
-            self.sent.denoise = Some(v.prefs.denoise);
-            out.push(Cmd::Denoise(v.prefs.denoise.quality()));
+        let denoise = (v.prefs.denoise, v.limits.tuning());
+        if self.sent.denoise != Some(denoise) {
+            self.sent.denoise = Some(denoise);
+            out.push(Cmd::Denoise(denoise.0.quality(), denoise.1));
             kept = true;
         }
         let cap = state::cap(v.limits.sample_cap);

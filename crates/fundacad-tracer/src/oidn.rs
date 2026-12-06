@@ -224,8 +224,8 @@ impl Api {
         Ok(d)
     }
 
-    /// The ray tracing filter on linear HDR colour with clean albedo and normal guides.
-    pub fn denoise(&self, input: &Input, quality: Quality) -> Result<Vec<f32>, String> {
+    /// The ray tracing filter on linear HDR colour, with clean albedo and normal guides when `guides`.
+    pub fn denoise(&self, input: &Input, quality: Quality, guides: bool) -> Result<Vec<f32>, String> {
         let n = input.width * input.height * 3;
         if input.color.len() != n || input.albedo.len() != n || input.normal.len() != n {
             return Err("the denoise buffers do not match the frame".into());
@@ -242,9 +242,11 @@ impl Api {
                 self.error(d).and(Err("no RT filter".into()))
             } else {
                 let (w, h) = (input.width, input.height);
-                for (name, buf) in
-                    [("color", &mut color), ("albedo", &mut albedo), ("normal", &mut normal), ("output", &mut out)]
-                {
+                let mut images = vec![("color", &mut color), ("output", &mut out)];
+                if guides {
+                    images.extend([("albedo", &mut albedo), ("normal", &mut normal)]);
+                }
+                for (name, buf) in images {
                     (self.set_image)(f, c(name).as_ptr(), buf.as_mut_ptr().cast(), FORMAT_FLOAT3, w, h, 0, 0, 0);
                 }
                 (self.set_bool)(f, c("hdr").as_ptr(), true);

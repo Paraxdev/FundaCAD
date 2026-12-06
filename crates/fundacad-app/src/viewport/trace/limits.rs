@@ -2,6 +2,7 @@
 //! one object under `experimental` in settings.json holding only the fields changed from their defaults.
 
 use crate::settings;
+use fundacad_tracer::{Engine, Tuning};
 use serde_json::{Map, Value};
 
 pub const KEY: &str = "experimental";
@@ -16,9 +17,46 @@ pub struct Limits {
     pub firefly: f32,
     /// The viewport trace against the view's device pixels, 0 for the automatic choice.
     pub trace_scale: f32,
+    /// Bounces of each kind, each still under `bounces`.
+    pub diffuse_bounces: u32,
+    pub glossy_bounces: u32,
+    pub transmission_bounces: u32,
+    /// The luminance light straight from a light or after one bounce is clamped to, 0 for no clamp.
+    pub firefly_direct: f32,
+    /// The bounce from which dim paths may end at random.
+    pub roulette_start: u32,
+    /// How much of the denoised picture replaces the raw samples, 0 to 1.
+    pub denoise_strength: f32,
+    pub denoiser: Engine,
+    /// Albedo and normal guide the denoise.
+    pub denoise_guides: bool,
 }
 
-pub const DEFAULT: Limits = Limits { sample_cap: super::state::CAP, bounces: 6, firefly: 10.0, trace_scale: 0.0 };
+const MAX_BOUNCES: u32 = fundacad_tracer::MAX_BOUNCES;
+
+pub const DEFAULT: Limits = Limits {
+    sample_cap: super::state::CAP,
+    bounces: 6,
+    firefly: 10.0,
+    trace_scale: 0.0,
+    diffuse_bounces: MAX_BOUNCES,
+    glossy_bounces: MAX_BOUNCES,
+    transmission_bounces: MAX_BOUNCES,
+    firefly_direct: 0.0,
+    roulette_start: 3,
+    denoise_strength: 1.0,
+    denoiser: Engine::Auto,
+    denoise_guides: true,
+};
+
+pub const DENOISER_KEY: &str = "denoiser";
+pub const GUIDES_KEY: &str = "denoiseGuides";
+
+impl Limits {
+    pub fn tuning(&self) -> Tuning {
+        Tuning { engine: self.denoiser, guides: self.denoise_guides, strength: self.denoise_strength }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
@@ -26,10 +64,27 @@ pub enum Limit {
     Bounces,
     Firefly,
     TraceScale,
+    DiffuseBounces,
+    GlossyBounces,
+    TransmissionBounces,
+    FireflyDirect,
+    RouletteStart,
+    DenoiseStrength,
 }
 
 impl Limit {
-    pub const ALL: [Limit; 4] = [Limit::SampleCap, Limit::Bounces, Limit::Firefly, Limit::TraceScale];
+    pub const ALL: [Limit; 10] = [
+        Limit::SampleCap,
+        Limit::Bounces,
+        Limit::Firefly,
+        Limit::TraceScale,
+        Limit::DiffuseBounces,
+        Limit::GlossyBounces,
+        Limit::TransmissionBounces,
+        Limit::FireflyDirect,
+        Limit::RouletteStart,
+        Limit::DenoiseStrength,
+    ];
 
     /// FundaCAD 1's field name, also the i18n key's.
     pub fn id(self) -> &'static str {
@@ -38,6 +93,12 @@ impl Limit {
             Limit::Bounces => "bounces",
             Limit::Firefly => "firefly",
             Limit::TraceScale => "traceScale",
+            Limit::DiffuseBounces => "diffuseBounces",
+            Limit::GlossyBounces => "glossyBounces",
+            Limit::TransmissionBounces => "transmissionBounces",
+            Limit::FireflyDirect => "fireflyDirect",
+            Limit::RouletteStart => "rouletteStart",
+            Limit::DenoiseStrength => "denoiseStrength",
         }
     }
 
@@ -48,11 +109,23 @@ impl Limit {
             Limit::Bounces => (1.0, 64.0),
             Limit::Firefly => (0.0, 1000.0),
             Limit::TraceScale => (0.0, 1.0),
+            Limit::DiffuseBounces | Limit::GlossyBounces | Limit::TransmissionBounces => (0.0, MAX_BOUNCES as f64),
+            Limit::FireflyDirect => (0.0, 1000.0),
+            Limit::RouletteStart => (1.0, MAX_BOUNCES as f64),
+            Limit::DenoiseStrength => (0.0, 1.0),
         }
     }
 
     fn whole(self) -> bool {
-        matches!(self, Limit::SampleCap | Limit::Bounces)
+        matches!(
+            self,
+            Limit::SampleCap
+                | Limit::Bounces
+                | Limit::DiffuseBounces
+                | Limit::GlossyBounces
+                | Limit::TransmissionBounces
+                | Limit::RouletteStart
+        )
     }
 
     /// `v` clamped to the range, rounded for a count, None when it is not a finite number.
@@ -71,6 +144,12 @@ impl Limit {
             Limit::Bounces => l.bounces as f64,
             Limit::Firefly => l.firefly as f64,
             Limit::TraceScale => l.trace_scale as f64,
+            Limit::DiffuseBounces => l.diffuse_bounces as f64,
+            Limit::GlossyBounces => l.glossy_bounces as f64,
+            Limit::TransmissionBounces => l.transmission_bounces as f64,
+            Limit::FireflyDirect => l.firefly_direct as f64,
+            Limit::RouletteStart => l.roulette_start as f64,
+            Limit::DenoiseStrength => l.denoise_strength as f64,
         }
     }
 
@@ -80,6 +159,12 @@ impl Limit {
             Limit::Bounces => l.bounces = v as u32,
             Limit::Firefly => l.firefly = v as f32,
             Limit::TraceScale => l.trace_scale = v as f32,
+            Limit::DiffuseBounces => l.diffuse_bounces = v as u32,
+            Limit::GlossyBounces => l.glossy_bounces = v as u32,
+            Limit::TransmissionBounces => l.transmission_bounces = v as u32,
+            Limit::FireflyDirect => l.firefly_direct = v as f32,
+            Limit::RouletteStart => l.roulette_start = v as u32,
+            Limit::DenoiseStrength => l.denoise_strength = v as f32,
         }
     }
 
@@ -93,7 +178,7 @@ impl Limit {
         format!("{}", v as f32)
     }
 
-    /// What was typed, read as FundaCAD 1's field did: empty is 0, which for the trace scale is Auto. A lone comma
+    /// What was typed. Empty reads as the field's default. A lone comma
     /// with one or two digits after it is a decimal comma, any other comma is too ambiguous to read.
     pub fn parse(self, s: &str) -> Option<f64> {
         let s = s.trim();
@@ -103,7 +188,7 @@ impl Limit {
             Some(_) => return None,
         };
         if s.is_empty() {
-            return self.narrow(0.0);
+            return Some(self.get(&DEFAULT));
         }
         s.parse::<f64>().ok().and_then(|v| self.narrow(v))
     }
@@ -117,6 +202,12 @@ pub fn from_value(v: Option<&Value>) -> Limits {
         if let Some(n) = o.get(k.id()).and_then(Value::as_f64).and_then(|n| k.narrow(n)) {
             k.put(&mut out, n);
         }
+    }
+    if let Some(e) = o.get(DENOISER_KEY).and_then(|v| serde_json::from_value::<Engine>(v.clone()).ok()) {
+        out.denoiser = e;
+    }
+    if let Some(g) = o.get(GUIDES_KEY).and_then(Value::as_bool) {
+        out.denoise_guides = g;
     }
     out
 }
@@ -148,6 +239,28 @@ pub fn set(k: Limit, v: f64) -> Option<f64> {
     Some(v)
 }
 
+/// Stores the denoiser, only when it is not the default.
+pub fn set_denoiser(e: Engine) {
+    let mut o = stored();
+    if e == DEFAULT.denoiser {
+        o.remove(DENOISER_KEY);
+    } else {
+        o.insert(DENOISER_KEY.to_string(), serde_json::json!(e));
+    }
+    settings::write(KEY, &Value::Object(o));
+}
+
+/// Stores whether the denoise takes the albedo and normal guides, only when it is not the default.
+pub fn set_guides(on: bool) {
+    let mut o = stored();
+    if on == DEFAULT.denoise_guides {
+        o.remove(GUIDES_KEY);
+    } else {
+        o.insert(GUIDES_KEY.to_string(), Value::Bool(on));
+    }
+    settings::write(KEY, &Value::Object(o));
+}
+
 /// What was typed into `k`'s field, stored when it reads as a value other than the current one. Returns the value
 /// written.
 pub fn commit(k: Limit, typed: &str) -> Option<f64> {
@@ -158,7 +271,8 @@ pub fn commit(k: Limit, typed: &str) -> Option<f64> {
 /// Clears the limits this build has a card for, leaving any other stored field alone.
 pub fn reset() {
     let mut o = stored();
-    if Limit::ALL.iter().fold(false, |any, k| o.remove(k.id()).is_some() || any) {
+    let keys = Limit::ALL.iter().map(|k| k.id()).chain([DENOISER_KEY, GUIDES_KEY]);
+    if keys.fold(false, |any, k| o.remove(k).is_some() || any) {
         settings::write(KEY, &Value::Object(o));
     }
 }

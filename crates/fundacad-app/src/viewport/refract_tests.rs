@@ -44,3 +44,14 @@ fn performance_refracts_the_cheap_way() {
     assert!(power::of(RenderMode::Normal).full_refraction);
     assert!(!power::of(RenderMode::Performance).full_refraction);
 }
+
+#[test]
+fn refracting_glass_keeps_its_nearest_face_and_hides_nothing_behind() {
+    let d = glass_depth(wgpu::TextureFormat::Depth32Float);
+    assert_eq!(d.depth_write_enabled, Some(false), "edges and sketches drawn after the glass stay visible through it");
+    assert_eq!(d.depth_compare, Some(wgpu::CompareFunction::LessEqual));
+    let shader = include_str!("studio.wgsl");
+    let glass = &shader[shader.find("fn fs_studio_glass(").expect("the refracting shader")..];
+    let fold = glass.find("front > b.z").expect("a front face past its own back face is dropped");
+    assert!(glass[fold..].find("discard").is_some_and(|d| d < 80), "and discarded");
+}

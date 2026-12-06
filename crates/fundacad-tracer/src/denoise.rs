@@ -80,14 +80,82 @@ pub fn active() -> Denoiser {
     }
 }
 
-/// Open Image Denoise when loaded, the filter when it is not or it failed.
-pub(crate) fn run(input: &Input, quality: Quality) -> (Vec<f32>, Denoiser, Option<String>) {
+/// Which denoiser cleans the picture: Auto takes Open Image Denoise when it is loaded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    #[default]
+    Auto,
+    Filter,
+    Oidn,
+}
+
+/// How the denoise runs beside its quality.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuning {
+    pub engine: Engine,
+    /// Albedo and normal guide the denoise, keeping texture and edges the colour alone would smear.
+    pub guides: bool,
+    /// 0 keeps the raw samples, 1 the denoised picture, between them a mix.
+    pub strength: f32,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Tuning { engine: Engine::Auto, guides: true, strength: 1.0 }
+    }
+}
+
+/// Open Image Denoise when loaded and chosen, the filter when it is not or it failed.
+pub(crate) fn run(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser, Option<String>) {
+    let plain;
+    let input = if tuning.guides {
+        input
+    } else {
+        plain = unguided(input);
+        &plain
+    };
+    let (c, by, note) = clean(input, quality, tuning);
+    (blend(&input.color, c, tuning.strength), by, note)
+}
+
+fn clean(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser, Option<String>) {
     let mut note = None;
-    if let Some(api) = crate::oidn::api() {
-        match api.denoise(input, quality) {
-            Ok(c) => return (c, Denoiser::Oidn, None),
-            Err(e) => note = Some(e),
+    if tuning.engine != Engine::Filter {
+        match crate::oidn::api() {
+            Some(api) => match api.denoise(input, quality, tuning.guides) {
+                Ok(c) => return (c, Denoiser::Oidn, None),
+                Err(e) => note = Some(e),
+            },
+            None if tuning.engine == Engine::Oidn => note = Some("Open Image Denoise is not installed".into()),
+            None => {}
         }
     }
     (crate::atrous::filter(input, input.samples), Denoiser::Filter, note)
+}
+
+/// The input with flat guides: a white albedo and one normal, so only colour and depth steer the filter.
+fn unguided(input: &Input) -> Input {
+    let n = input.width * input.height;
+    Input {
+        width: input.width,
+        height: input.height,
+        color: input.color.clone(),
+        albedo: vec![1.0; n * 3],
+        normal: [0.0, 0.0, 1.0].repeat(n),
+        depth: input.depth.clone(),
+        samples: input.samples,
+    }
+}
+
+/// `clean` mixed back towards `raw` by `strength`.
+pub fn blend(raw: &[f32], mut clean: Vec<f32>, strength: f32) -> Vec<f32> {
+    let k = strength.clamp(0.0, 1.0);
+    if k >= 1.0 || raw.len() != clean.len() {
+        return clean;
+    }
+    for (c, r) in clean.iter_mut().zip(raw) {
+        *c = r + (*c - r) * k;
+    }
+    clean
 }
