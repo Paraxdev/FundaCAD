@@ -2339,6 +2339,8 @@
   "render.saveAs": "Save as…",
   "render.saved.done": "Saved as {name}",
   "render.saved.failed": "Couldn't save the environment.",
+  "render.saved.noImage": "its image could not be read",
+  "render.saved.failedWhy": "Couldn't save the environment: {message}",
   "render.saved.howto": "Space or Enter lights the model with it, F2 renames it, Delete removes it.",
   "render.saved.imported": "Imported, not saved yet",
   "render.saved.importedAria": "{name}, imported, not saved yet",

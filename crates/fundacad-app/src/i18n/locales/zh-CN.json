@@ -2339,6 +2339,8 @@
   "render.saveAs": "另存为…",
   "render.saved.done": "已另存为 {name}",
   "render.saved.failed": "无法保存环境。",
+  "render.saved.noImage": "无法读取其图像",
+  "render.saved.failedWhy": "无法保存环境：{message}",
   "render.saved.howto": "按空格键或回车键用它照亮模型，按 F2 重命名，按 Delete 删除。",
   "render.saved.imported": "已导入，尚未保存",
   "render.saved.importedAria": "{name}，已导入，尚未保存",
