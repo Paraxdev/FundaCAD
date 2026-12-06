@@ -188,7 +188,7 @@ impl Limit {
             Some(_) => return None,
         };
         if s.is_empty() {
-            return self.narrow(0.0);
+            return Some(self.get(&DEFAULT));
         }
         s.parse::<f64>().ok().and_then(|v| self.narrow(v))
     }

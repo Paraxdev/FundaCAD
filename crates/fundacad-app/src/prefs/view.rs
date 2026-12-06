@@ -704,11 +704,13 @@ impl PrefsWindow {
         }
         cards.extend(denoise_cards(&now, locked, cx));
         let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
-        cards.push(if locked || !limits::changed() {
+        let quality = TracePrefs::default().denoise;
+        cards.push(if locked || (!limits::changed() && denoise_quality(cx) == quality) {
             wide(off(div().flex().child(reset)))
         } else {
-            wide(div().flex().child(reset.on_click(|_, _, cx| {
+            wide(div().flex().child(reset.on_click(move |_, _, cx| {
                 limits::reset();
+                edit_trace(cx, |p| p.denoise = quality);
                 cx.refresh_windows();
             })))
         });
@@ -984,9 +986,7 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
 /// The denoiser, its quality and its guides, beside the numeric limits.
 fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement> {
     use fundacad_tracer::Engine;
-    let quality = crate::files::current(cx)
-        .map(|f| f.read(cx).viewport().read(cx).display().trace.denoise)
-        .unwrap_or_else(|| TracePrefs::load().denoise);
+    let quality = denoise_quality(cx);
     let engines = [Engine::Auto, Engine::Filter, Engine::Oidn];
     let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e)))));
     let engine = seg("prefs-x-denoiser", engines, now.denoiser, |e, _, cx| {
@@ -1015,6 +1015,12 @@ fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement
         card("pc-x-denoise-quality", "denoiseQuality", quality),
         card("pc-x-denoise-guides", "denoiseGuides", guides),
     ]
+}
+
+fn denoise_quality(cx: &App) -> Denoise {
+    crate::files::current(cx)
+        .map(|f| f.read(cx).viewport().read(cx).display().trace.denoise)
+        .unwrap_or_else(|| TracePrefs::load().denoise)
 }
 
 fn engine_id(e: fundacad_tracer::Engine) -> &'static str {

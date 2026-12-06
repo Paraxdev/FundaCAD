@@ -47,7 +47,9 @@ fn a_typed_value_reads_as_fundacad_1s_field() {
     assert_eq!(Limit::TraceScale.parse(""), Some(0.0), "empty is Auto");
     assert_eq!(Limit::TraceScale.parse("0,5"), Some(0.5));
     assert_eq!(Limit::Bounces.parse(" 7.6 "), Some(8.0));
-    assert_eq!(Limit::Bounces.parse(""), Some(1.0));
+    assert_eq!(Limit::Bounces.parse(""), Some(DEFAULT.bounces as f64), "an emptied field goes back to its default");
+    assert_eq!(Limit::DiffuseBounces.parse(" "), Some(64.0));
+    assert_eq!(Limit::Firefly.parse(""), Some(DEFAULT.firefly as f64), "not to 0, which turns the clamp off");
     assert_eq!(Limit::Firefly.parse("lots"), None);
     assert_eq!(Limit::TraceScale.text(&DEFAULT), "");
     assert_eq!(Limit::Firefly.text(&Limits { firefly: 2.5, ..DEFAULT }), "2.5");
