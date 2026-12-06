@@ -31,6 +31,7 @@ appdir="$work/AppDir"
 install -Dm644 "$here/$id.metainfo.xml" "$appdir/usr/share/metainfo/$id.appdata.xml"
 cp "$repo/crates/fundacad-app/assets/brand/fundacad-mark.svg" "$work/$id.svg"
 install -Dm644 "$repo/LICENSE" "$appdir/usr/share/licenses/$id/LICENSE"
+install -Dm644 "$here/$id.mime.xml" "$appdir/usr/share/mime/packages/$id.xml"
 
 # linuxdeploy copies in what the binaries link beyond its excludelist, which
 # keeps out glibc, the GPU, Vulkan and X11 core stack a desktop always has.
