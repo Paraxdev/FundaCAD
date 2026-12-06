@@ -3765,7 +3765,6 @@
   "tool.thread.notRoundEsc": "この面は円形ではありません。ねじには円柱、軸部、または穴が必要です · Esc",
   "tool.thread.oneTurn": "ねじには少なくとも 1 回転が必要です。このピッチでは {pitch} mm です · Esc",
   "tool.thread.pick": "ねじを切る円形の面、軸部、または穴をクリック · Esc",
-  "tool.thread.prompt": "{side, select, internal {雌ねじ} other {雄ねじ}} · ⌀{diameter} × ピッチ {pitch} mm · {turns} 回転 · ドラッグまたは入力 · クリックで確定 · Esc",
   "tool.thread.tooCoarse": "このピッチはこの直径には粗すぎます。溝が軸に達してしまいます。",
   "tool.thread.typePrompt": "{side, select, internal {雌ねじ} other {雄ねじ}} · ⌀{diameter} × ピッチ {pitch} mm · {turns} 回転 · 入力 · クリックで確定 · Esc",
   "tool.tieLooseEnds": "開放端を結合",

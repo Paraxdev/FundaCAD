@@ -21,6 +21,7 @@ fn the_coarse_pitch_is_the_nearest_iso_size() {
     assert_eq!(coarse_pitch(6.0), 1.0);
     assert_eq!(coarse_pitch(5.9987), 1.0);
     assert_eq!(coarse_pitch(10.2), 1.5);
+    assert_eq!(coarse_pitch(18.0), 2.5);
     assert_eq!(coarse_pitch(0.8), 0.175);
     assert_eq!(coarse_pitch(128.0), 12.0);
     assert_eq!(coarse_pitch(-1.0), 1.0);
@@ -35,6 +36,14 @@ fn the_groove_is_narrower_than_its_pitch_and_refuses_a_thin_shank() {
     assert!(groove(0.5, 1.0, true).is_none());
     assert!(groove(0.5, 1.0, false).is_some());
     assert!(groove(3.0, 0.0, true).is_none());
+}
+
+#[test]
+fn a_fine_pitch_keeps_its_turns_apart() {
+    for pitch in [0.075, 0.1, 0.125, 0.14] {
+        let g = groove(1.0, pitch, true).unwrap();
+        assert!(g[3][1] - g[0][1] < pitch, "{pitch}: {g:?}");
+    }
 }
 
 #[test]

@@ -25,7 +25,7 @@ pub struct Round {
 }
 
 /// ISO 261 coarse pitches by nominal diameter in mm.
-const ISO_COARSE: [(f64, f64); 20] = [
+const ISO_COARSE: [(f64, f64); 21] = [
     (1.6, 0.35),
     (2.0, 0.4),
     (2.5, 0.45),
@@ -38,6 +38,7 @@ const ISO_COARSE: [(f64, f64); 20] = [
     (12.0, 1.75),
     (14.0, 2.0),
     (16.0, 2.0),
+    (18.0, 2.5),
     (20.0, 2.5),
     (24.0, 3.0),
     (30.0, 3.5),
@@ -53,6 +54,9 @@ const DEPTH_RATIO: f64 = 0.6134;
 /// How far the open side of the groove breaks out past the face: a cut tangent to the face removes nothing.
 const BREAKOUT_RATIO: f64 = 0.15;
 const BREAKOUT_FLOOR: f64 = 0.02;
+/// The most breakout a pitch takes before the groove's mouth is wider than the pitch and the turns overlap, which the
+/// engine refuses.
+const BREAKOUT_CAP_RATIO: f64 = 0.14;
 
 fn round_to(v: f64, places: i32) -> f64 {
     let k = 10f64.powi(places);
@@ -87,7 +91,7 @@ pub fn groove(radius: f64, pitch: f64, external: bool) -> Option<Vec<[f64; 2]>> 
     }
     let tan30 = (std::f64::consts::PI / 6.0).tan();
     let floor = pitch / 16.0;
-    let breakout = BREAKOUT_FLOOR.max(depth * BREAKOUT_RATIO);
+    let breakout = BREAKOUT_FLOOR.max(depth * BREAKOUT_RATIO).min(pitch * BREAKOUT_CAP_RATIO);
     let out = floor + (depth + breakout) * tan30;
     Some(
         [[-breakout, -out], [depth, -floor], [depth, floor], [-breakout, out]]

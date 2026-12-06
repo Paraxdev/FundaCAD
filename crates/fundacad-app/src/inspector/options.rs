@@ -128,20 +128,12 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
         }
         "thread" => {
             const {
-                &[
-                    choice(
-                        "hand",
-                        "field.hand",
-                        &[("right", "field.option.right"), ("left", "field.option.left")],
-                        "right",
-                    ),
-                    choice(
-                        "operation",
-                        "field.operation",
-                        &[("join", "field.option.join"), ("cut", "field.option.cut")],
-                        "cut",
-                    ),
-                ]
+                &[choice(
+                    "hand",
+                    "field.hand",
+                    &[("right", "field.option.right"), ("left", "field.option.left")],
+                    "right",
+                )]
             }
         }
         "textOnFace" => {
