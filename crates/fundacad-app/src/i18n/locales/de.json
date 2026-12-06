@@ -2236,7 +2236,7 @@
   "render.mat.editNodes": "Nodes bearbeiten",
   "shader.title": "Shader-Editor",
   "shader.keys": "Umschalt+A hinzufügen, X löschen, M stumm, Strg+Rechtsziehen schneiden, Pos1 alles zeigen",
-  "shader.patternNote": "Musterknoten werden mit dem Material gespeichert, die Ansicht zeigt vorerst die Principled-Werte.",
+  "shader.notDrawn": "Von den Renderern noch nicht gezeichnet: {inputs}",
   "shader.add": "Hinzufügen",
   "shader.close": "Schließen",
   "shader.search": "Tippen zum Suchen…",

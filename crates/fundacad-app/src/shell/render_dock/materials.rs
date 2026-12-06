@@ -709,6 +709,7 @@ impl Shell {
             .when(f.emission_strength > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
             .child(field_row(Field::Coat, "render.mat.clearcoat", "rd-mat-clearcoat"))
             .children(linked("normal", t_("shader.in.normal")))
+            .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
     }
 
     /// A Principled input fed by a node: its source as a sub panel holding the source's settings, folded by a click.

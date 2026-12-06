@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{compile, LEN};
+use super::{compile, compile_report, LEN};
 use crate::viewport::material::finish_of;
 use crate::viewport::shader_graph::Graph;
 
@@ -49,7 +49,7 @@ fn a_muted_source_leaves_the_material_value() {
 }
 
 #[test]
-fn a_graph_too_big_for_the_program_is_left_out_whole() {
+fn an_input_whose_chain_is_too_long_is_left_out() {
     let mut nodes = vec![json!({"id": "v0", "type": "value"})];
     for i in 1..40 {
         nodes.push(json!({"id": format!("v{i}"), "type": "math", "in": {"a": format!("v{}", i - 1)}}));
@@ -59,4 +59,72 @@ fn a_graph_too_big_for_the_program_is_left_out_whole() {
     let p = compile(&Graph::of_json(&json!({"nodes": nodes, "output": "out"})).unwrap());
     assert!(p.is_empty());
     assert_eq!(p.0.len(), LEN);
+}
+
+fn principled(nodes: Vec<serde_json::Value>, links: serde_json::Value) -> Graph {
+    let mut nodes = nodes;
+    nodes.push(json!({"id": "bsdf", "type": "principled", "in": links}));
+    nodes.push(json!({"id": "out", "type": "output", "in": {"surface": "bsdf"}}));
+    Graph::of_json(&json!({"nodes": nodes, "output": "out"})).unwrap()
+}
+
+#[test]
+fn a_stored_loop_compiles_without_overflowing() {
+    let g = principled(
+        vec![
+            json!({"id": "a", "type": "math", "in": {"a": "b"}}),
+            json!({"id": "b", "type": "math", "in": {"a": "a"}}),
+            json!({"id": "s", "type": "math", "in": {"a": "s"}}),
+            json!({"id": "n", "type": "noise"}),
+        ],
+        json!({"roughness": "a", "metallic": "s", "baseColor": "n"}),
+    );
+    let (p, skipped) = compile_report(&g);
+    assert_eq!(ops(&p), vec![2, 20]);
+    assert_eq!(skipped, vec!["roughness", "metallic"]);
+}
+
+#[test]
+fn registers_are_reused_so_many_default_inputs_fit() {
+    let mut nodes = vec![json!({"id": "m0", "type": "math", "params": {"b": 0.0}})];
+    for i in 1..10 {
+        nodes.push(json!({"id": format!("m{i}"), "type": "math", "in": {"a": format!("m{}", i - 1)}, "params": {"b": i as f64 * 0.01}}));
+    }
+    let (p, skipped) = compile_report(&principled(nodes, json!({"roughness": "m9"})));
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert!(!p.is_empty());
+    for i in 0..p.ops() {
+        let h = p.0[1 + 2 * i];
+        assert!(h[1] < 11.0 || h[0] >= 20.0, "op {i} writes register {}", h[1]);
+    }
+}
+
+#[test]
+fn an_unknown_node_drops_only_its_input_and_linked_inputs_not_drawn_are_named() {
+    let g = principled(
+        vec![
+            json!({"id": "x", "type": "someday"}),
+            json!({"id": "w", "type": "wave"}),
+            json!({"id": "v", "type": "value"}),
+        ],
+        json!({"roughness": "x", "baseColor": "w", "ior": "v"}),
+    );
+    let (p, skipped) = compile_report(&g);
+    assert_eq!(ops(&p), vec![4, 20]);
+    assert_eq!(skipped, vec!["ior", "roughness"]);
+}
+
+#[test]
+fn a_colour_ramp_keeps_its_own_start_colour_when_another_node_shares_the_value() {
+    let g = principled(
+        vec![
+            json!({"id": "n", "type": "noise"}),
+            json!({"id": "c", "type": "colorramp", "in": {"t": "n"}, "params": {"stops": "0:#000000;1:#ffffff"}}),
+            json!({"id": "k", "type": "rgb", "params": {"color": "#000000"}}),
+        ],
+        json!({"baseColor": "c", "roughness": "k"}),
+    );
+    let p = compile(&g);
+    let consts = (0..p.ops()).filter(|i| p.0[1 + 2 * i][0] == 1.0).count();
+    assert_eq!(consts, 2);
 }

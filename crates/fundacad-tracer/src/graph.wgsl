@@ -134,14 +134,14 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 4u: { x = vec4f(g_wave(q, k.y)); }
       case 5u: { x = vec4f(g_triplanar(q, n, k.y, false)); }
       case 6u: { x = vec4f(g_triplanar(q, n, k.y, true)); }
-      case 7u: { x = vec4f(pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), k.x)); }
+      case 7u: { x = vec4f(pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), max(k.x, 0.01))); }
       case 8u: { x = mix(a, b, clamp(r[g_reg(k.x)].x, 0.0, 1.0)); }
       // A colour ramp's segment: toward stop k.rgb at k.w from the one at h.w, held past either end.
       case 9u: { x = mix(r[dst], vec4f(k.rgb, 1.0), clamp((a.x - h.w) / max(k.w - h.w, 1e-5), 0.0, 1.0)); }
       case 10u: { x = g_math(u32(k.x), a, b); }
-      case 20u: { o.base = vec4f(a.rgb, k.x); }
-      case 21u: { o.rough = vec2f(a.x, k.x); }
-      case 22u: { o.metal = vec2f(a.x, k.x); }
+      case 20u: { o.base = vec4f(max(a.rgb, vec3f(0.0)), k.x); }
+      case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
+      case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 23u: { o.height = vec2f(a.x * k.y, k.x); }
       default: {}
     }

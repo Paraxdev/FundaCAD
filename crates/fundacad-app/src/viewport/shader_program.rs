@@ -1,7 +1,7 @@
 //! A material's node graph compiled to the op list `fundacad_tracer::GRAPH_WGSL` interprets, so the studio view and
 //! the tracer draw the same patterns from one storage of the program, with no shader built per material.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 #[path = "shader_program_tests.rs"]
@@ -60,26 +60,76 @@ impl Program {
     }
 }
 
-/// The program for `g`, empty when it changes nothing the renderers draw or does not fit.
+/// The program for `g`, empty when it changes nothing the renderers draw.
 pub fn compile(g: &Graph) -> Program {
-    let mut c = Compiler { g, ops: vec![], regs: 0, done: HashMap::new() };
-    if c.sinks().is_none() || !c.ops.iter().any(|op| op[0][0] >= OUT_BASE) {
-        return Program::default();
+    compile_report(g).0
+}
+
+/// The program for `g` and the inputs it leaves undrawn: a linked one the renderers do not take yet, or one whose
+/// nodes do not fit the program or are not drawn, which is dropped alone.
+pub fn compile_report(g: &Graph) -> (Program, Vec<&'static str>) {
+    let mut c =
+        Compiler { g, ops: vec![], vregs: 0, done: HashMap::new(), konsts: HashMap::new(), visiting: HashSet::new() };
+    let mut skipped = vec![];
+    let mut sinks = vec![];
+    for (key, op, from, k) in c.sinks(&mut skipped) {
+        let mark = c.mark();
+        if c.sink(op, from, k).is_some() {
+            sinks.push((key, mark));
+        } else {
+            c.back_to(mark);
+            skipped.push(key);
+        }
     }
-    let mut p = Program::default();
-    p.0[0][0] = c.ops.len() as f32;
-    for (i, [h, k]) in c.ops.iter().enumerate() {
-        p.0[1 + 2 * i] = *h;
-        p.0[2 + 2 * i] = *k;
+    let program = loop {
+        if let Some(p) = c.allocate() {
+            break p;
+        }
+        // More values live at once than there are registers: the last sink goes, and the ones before it stay.
+        let Some((key, mark)) = sinks.pop() else { break Program::default() };
+        c.back_to(mark);
+        skipped.push(key);
+    };
+    (program, skipped)
+}
+
+/// A value the program computes, before it is given one of the registers.
+type V = usize;
+
+#[derive(Clone)]
+struct Op {
+    code: f32,
+    dst: Option<V>,
+    a: Option<V>,
+    b: Option<V>,
+    /// MIX reads its factor from k.x, a register too.
+    t: Option<V>,
+    /// SEGMENT's start position, in the header's w.
+    w: f32,
+    k: [f32; 4],
+}
+
+impl Op {
+    fn reads(&self) -> impl Iterator<Item = V> + '_ {
+        // SEGMENT folds into the register it writes, so it reads it too.
+        let own = (self.code == SEGMENT).then_some(self.dst).flatten();
+        [self.a, self.b, self.t, own].into_iter().flatten()
     }
-    p
 }
 
 struct Compiler<'a> {
     g: &'a Graph,
-    ops: Vec<[[f32; 4]; 2]>,
-    regs: usize,
-    done: HashMap<String, usize>,
+    ops: Vec<Op>,
+    vregs: usize,
+    done: HashMap<String, V>,
+    konsts: HashMap<[u32; 4], V>,
+    visiting: HashSet<String>,
+}
+
+struct Mark {
+    ops: usize,
+    done: HashMap<String, V>,
+    konsts: HashMap<[u32; 4], V>,
 }
 
 fn param(n: &Node, key: &str) -> f32 {
@@ -99,21 +149,43 @@ fn colour(n: &Node, key: &str) -> [f32; 4] {
     look::linear(shader_graph::colour_param(n, key, default), 1.0)
 }
 
+/// The Principled inputs the renderers take from the graph, and the ones they do not yet.
+const DRAWN: [(&str, f32); 3] = [("baseColor", OUT_BASE), ("roughness", OUT_ROUGH), ("metallic", OUT_METAL)];
+const UNDRAWN: [&str; 5] = ["ior", "transmission", "subsurface", "emission", "coat"];
+
 impl<'a> Compiler<'a> {
-    fn emit(&mut self, h: [f32; 4], k: [f32; 4]) -> Option<()> {
-        (self.ops.len() < MAX_OPS).then(|| self.ops.push([h, k]))
+    fn mark(&self) -> Mark {
+        Mark { ops: self.ops.len(), done: self.done.clone(), konsts: self.konsts.clone() }
     }
 
-    fn reg(&mut self) -> Option<usize> {
-        (self.regs < SCRATCH).then(|| {
-            self.regs += 1;
-            self.regs - 1
-        })
+    fn back_to(&mut self, m: Mark) {
+        self.ops.truncate(m.ops);
+        self.done = m.done;
+        self.konsts = m.konsts;
     }
 
-    fn konst(&mut self, v: [f32; 4]) -> Option<usize> {
-        let r = self.reg()?;
-        self.emit([CONST, r as f32, 0.0, 0.0], v)?;
+    fn emit(&mut self, op: Op) -> Option<()> {
+        (self.ops.len() < MAX_OPS).then(|| self.ops.push(op))
+    }
+
+    fn fresh(&mut self) -> V {
+        self.vregs += 1;
+        self.vregs - 1
+    }
+
+    fn out(&mut self, code: f32, a: Option<V>, b: Option<V>, k: [f32; 4]) -> Option<V> {
+        let dst = self.fresh();
+        self.emit(Op { code, dst: Some(dst), a, b, t: None, w: 0.0, k })?;
+        Some(dst)
+    }
+
+    fn konst(&mut self, v: [f32; 4]) -> Option<V> {
+        let bits = v.map(f32::to_bits);
+        if let Some(r) = self.konsts.get(&bits) {
+            return Some(*r);
+        }
+        let r = self.out(CONST, None, None, v)?;
+        self.konsts.insert(bits, r);
         Some(r)
     }
 
@@ -123,8 +195,8 @@ impl<'a> Compiler<'a> {
         self.g.node(id).filter(|s| !s.muted)
     }
 
-    /// The register holding `key` of `n`: what feeds it, else the input's own value.
-    fn input(&mut self, n: &Node, key: &str) -> Option<usize> {
+    /// The value of `key` of `n`: what feeds it, else the input's own value.
+    fn input(&mut self, n: &Node, key: &str) -> Option<V> {
         match self.source(n, key) {
             Some(src) => self.node(src),
             None => {
@@ -134,33 +206,33 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn pattern(&mut self, op: f32, k: [f32; 4]) -> Option<usize> {
-        let r = self.reg()?;
-        self.emit([op, r as f32, 0.0, 0.0], k)?;
-        Some(r)
-    }
-
-    fn node(&mut self, n: &'a Node) -> Option<usize> {
+    fn node(&mut self, n: &'a Node) -> Option<V> {
         if let Some(r) = self.done.get(&n.id) {
             return Some(*r);
         }
-        let pat = |op| (op, [param(n, "scale"), param(n, "angle"), 0.0, 0.0]);
-        let r = match n.kind.as_str() {
+        // A stored graph may loop even though the editor refuses to link one.
+        if !self.visiting.insert(n.id.clone()) {
+            return None;
+        }
+        let r = self.node_ops(n);
+        self.visiting.remove(&n.id);
+        let r = r?;
+        self.done.insert(n.id.clone(), r);
+        Some(r)
+    }
+
+    fn node_ops(&mut self, n: &'a Node) -> Option<V> {
+        let pat = [param(n, "scale"), param(n, "angle"), 0.0, 0.0];
+        Some(match n.kind.as_str() {
             "noise" => {
                 let k = [param(n, "scale"), param(n, "detail"), param(n, "roughness"), param(n, "distortion")];
-                self.pattern(NOISE, k)?
+                self.out(NOISE, None, None, k)?
             }
-            "voronoi" | "wave" | "scratches" | "brushed" => {
-                let op = match n.kind.as_str() {
-                    "voronoi" => VORONOI,
-                    "wave" => WAVE,
-                    "scratches" => SCRATCHES,
-                    _ => BRUSHED,
-                };
-                let (op, k) = pat(op);
-                self.pattern(op, k)?
-            }
-            "fresnel" => self.pattern(FRESNEL, [param(n, "power"), 0.0, 0.0, 0.0])?,
+            "voronoi" => self.out(VORONOI, None, None, pat)?,
+            "wave" => self.out(WAVE, None, None, pat)?,
+            "scratches" => self.out(SCRATCHES, None, None, pat)?,
+            "brushed" => self.out(BRUSHED, None, None, pat)?,
+            "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,
             "rgb" => self.konst(colour(n, "color"))?,
             "value" => self.konst([param(n, "value"); 4])?,
             "ramp" => {
@@ -176,61 +248,131 @@ impl<'a> Compiler<'a> {
                 let t = self.input(n, "t")?;
                 let stops = shader_graph::stops(n.text("stops"));
                 let first = stops.first().map_or(0, |s| s.1);
-                let r = self.konst(look::linear(first, 1.0))?;
+                // Its own CONST, not a shared one, since the segments fold into it.
+                let r = self.out(CONST, None, None, look::linear(first, 1.0))?;
                 for w in stops.windows(2) {
                     let [cr, cg, cb, _] = look::linear(w[1].1, 1.0);
-                    self.emit([SEGMENT, r as f32, t as f32, w[0].0], [cr, cg, cb, w[1].0])?;
+                    let op = Op {
+                        code: SEGMENT,
+                        dst: Some(r),
+                        a: Some(t),
+                        b: None,
+                        t: None,
+                        w: w[0].0,
+                        k: [cr, cg, cb, w[1].0],
+                    };
+                    self.emit(op)?;
                 }
                 r
             }
             "math" => {
                 let (a, b) = (self.input(n, "a")?, self.input(n, "b")?);
                 let op = n.text("op").and_then(|o| MATH_OPS.iter().position(|m| *m == o)).unwrap_or(0);
-                let r = self.reg()?;
-                self.emit([MATH, r as f32, a as f32, b as f32], [op as f32, 0.0, 0.0, 0.0])?;
-                r
+                self.out(MATH, Some(a), Some(b), [op as f32, 0.0, 0.0, 0.0])?
             }
             _ => return None,
+        })
+    }
+
+    fn mix(&mut self, t: V, a: V, b: V) -> Option<V> {
+        let dst = self.fresh();
+        self.emit(Op { code: MIX, dst: Some(dst), a: Some(a), b: Some(b), t: Some(t), w: 0.0, k: [0.0; 4] })?;
+        Some(dst)
+    }
+
+    fn sink(&mut self, op: f32, from: Sink<'a>, k: [f32; 4]) -> Option<()> {
+        let r = match from {
+            Sink::Node(n) => self.node(n)?,
+            Sink::Input(n, key) => self.input(n, key)?,
         };
-        self.done.insert(n.id.clone(), r);
-        Some(r)
+        self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })
     }
 
-    fn mix(&mut self, t: usize, a: usize, b: usize) -> Option<usize> {
-        let r = self.reg()?;
-        self.emit([MIX, r as f32, a as f32, b as f32], [t as f32, 0.0, 0.0, 0.0])?;
-        Some(r)
-    }
-
-    fn sink(&mut self, op: f32, from: usize, k: [f32; 4]) -> Option<()> {
-        self.emit([op, SCRATCH as f32, from as f32, 0.0], k)
-    }
-
-    /// What the Principled BSDF's linked inputs and the output's older inputs take from the graph.
-    fn sinks(&mut self) -> Option<()> {
-        let out = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT)?;
-        if let Some(p) = self.source(out, "surface").filter(|p| p.kind == PRINCIPLED) {
-            for (key, op) in [("baseColor", OUT_BASE), ("roughness", OUT_ROUGH), ("metallic", OUT_METAL)] {
+    /// What the Principled BSDF's linked inputs and the output's older inputs take from the graph, each with the
+    /// input it stands for; the linked inputs no sink takes go to `skipped`.
+    fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<(&'static str, f32, Sink<'a>, [f32; 4])> {
+        let mut out = vec![];
+        let Some(o) = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT) else { return out };
+        if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
+            for (key, op) in DRAWN {
                 if let Some(src) = self.source(p, key) {
-                    let r = self.node(src)?;
-                    self.sink(op, r, [1.0, 0.0, 0.0, 0.0])?;
+                    out.push((key, op, Sink::Node(src), [1.0, 0.0, 0.0, 0.0]));
                 }
             }
-            if let Some(b) = self.source(p, "normal").filter(|b| b.kind == "bump") {
-                let h = self.input(b, "height")?;
-                self.sink(OUT_HEIGHT, h, [param(b, "strength"), param(b, "distance"), 0.0, 0.0])?;
+            match self.source(p, "normal") {
+                Some(b) if b.kind == "bump" => {
+                    let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
+                    out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
+                }
+                Some(_) => skipped.push("normal"),
+                None => {}
             }
+            skipped.extend(UNDRAWN.into_iter().filter(|key| self.source(p, key).is_some()));
         }
         for (key, amount, op) in [
             ("color", "colorAmount", OUT_BASE),
             ("roughness", "roughAmount", OUT_ROUGH),
             ("bump", "bumpAmount", OUT_HEIGHT),
         ] {
-            let Some(src) = self.source(out, key) else { continue };
-            let r = self.node(src)?;
-            let a = out.number(amount, 0.5).clamp(0.0, 1.0);
-            self.sink(op, r, [a, 1.0, 0.0, 0.0])?;
+            let Some(src) = self.source(o, key) else { continue };
+            let a = o.number(amount, 0.5).clamp(0.0, 1.0);
+            out.push((key, op, Sink::Node(src), [a, 1.0, 0.0, 0.0]));
         }
-        Some(())
+        out
     }
+
+    /// The ops with registers given out, each freed after its last read; None when more are live at once than fit.
+    fn allocate(&self) -> Option<Program> {
+        let mut last = HashMap::new();
+        for (i, op) in self.ops.iter().enumerate() {
+            for v in op.reads().chain(op.dst) {
+                last.insert(v, i);
+            }
+        }
+        let mut free: Vec<usize> = (0..SCRATCH).rev().collect();
+        let mut held: HashMap<V, usize> = HashMap::new();
+        let mut p = Program::default();
+        p.0[0][0] = self.ops.len() as f32;
+        for (i, op) in self.ops.iter().enumerate() {
+            let reg = |v: Option<V>| v.and_then(|v| held.get(&v)).map_or(0.0, |r| *r as f32);
+            let (a, b, t) = (reg(op.a), reg(op.b), reg(op.t));
+            // The interpreter reads every operand before it writes, so what dies here frees its register for dst.
+            let dying: Vec<V> = op.reads().filter(|v| last[v] == i && Some(*v) != op.dst).collect();
+            for v in dying {
+                if let Some(r) = held.remove(&v) {
+                    free.push(r);
+                }
+            }
+            let dst = match op.dst {
+                None => SCRATCH,
+                Some(v) => match held.get(&v) {
+                    Some(r) => *r,
+                    None => {
+                        let r = free.pop()?;
+                        held.insert(v, r);
+                        r
+                    }
+                },
+            };
+            if let Some(v) = op.dst.filter(|v| last[v] == i) {
+                free.extend(held.remove(&v));
+            }
+            let mut k = op.k;
+            if op.code == MIX {
+                k[0] = t;
+            }
+            p.0[1 + 2 * i] = [op.code, dst as f32, a, b];
+            if op.code == SEGMENT {
+                p.0[1 + 2 * i][3] = op.w;
+            }
+            p.0[2 + 2 * i] = k;
+        }
+        (self.ops.iter().any(|op| op.code >= OUT_BASE)).then_some(p)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Sink<'a> {
+    Node(&'a Node),
+    Input(&'a Node, &'static str),
 }

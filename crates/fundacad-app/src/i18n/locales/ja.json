@@ -2236,7 +2236,7 @@
   "render.mat.editNodes": "ノードを編集",
   "shader.title": "シェーダーエディター",
   "shader.keys": "Shift+A 追加、X 削除、M ミュート、Ctrl+右ドラッグ 切断、Home 全体表示",
-  "shader.patternNote": "パターンノードはマテリアルと一緒に保存されます。現在ビューには Principled の値が表示されます。",
+  "shader.notDrawn": "レンダラーでまだ描画されない入力: {inputs}",
   "shader.add": "追加",
   "shader.close": "閉じる",
   "shader.search": "入力して検索…",

@@ -2236,7 +2236,7 @@
   "render.mat.editNodes": "编辑节点",
   "shader.title": "着色器编辑器",
   "shader.keys": "Shift+A 添加，X 删除，M 静音，Ctrl+右键拖动 切断，Home 显示全部",
-  "shader.patternNote": "图案节点随材质保存，视图目前显示 Principled 的数值。",
+  "shader.notDrawn": "渲染器尚未绘制: {inputs}",
   "shader.add": "添加",
   "shader.close": "关闭",
   "shader.search": "输入以搜索…",

@@ -2236,7 +2236,7 @@
   "render.mat.editNodes": "Editar nodos",
   "shader.title": "Editor de sombreado",
   "shader.keys": "Mayús+A añadir, X borrar, M silenciar, Ctrl+arrastre derecho cortar, Inicio encuadrar todo",
-  "shader.patternNote": "Los nodos de patrón se guardan con el material, la vista muestra por ahora los valores Principled.",
+  "shader.notDrawn": "Los renderizadores aún no dibujan: {inputs}",
   "shader.add": "Añadir",
   "shader.close": "Cerrar",
   "shader.search": "Escribe para buscar…",

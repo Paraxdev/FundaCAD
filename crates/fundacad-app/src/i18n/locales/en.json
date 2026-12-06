@@ -2236,7 +2236,7 @@
   "render.mat.editNodes": "Edit nodes",
   "shader.title": "Shader Editor",
   "shader.keys": "Shift+A add, X delete, M mute, Ctrl+right drag cut, Home frame all",
-  "shader.patternNote": "Pattern nodes are saved with the material, the view draws the Principled values for now.",
+  "shader.notDrawn": "Not drawn by the renderers yet: {inputs}",
   "shader.add": "Add",
   "shader.close": "Close",
   "shader.search": "Type to search…",

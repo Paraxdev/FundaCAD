@@ -2236,7 +2236,7 @@
   "render.mat.editNodes": "Modifier les nœuds",
   "shader.title": "Éditeur de shader",
   "shader.keys": "Maj+A ajouter, X supprimer, M rendre muet, Ctrl+glisser droit couper, Début tout cadrer",
-  "shader.patternNote": "Les nœuds de motif sont enregistrés avec le matériau, la vue affiche pour l’instant les valeurs Principled.",
+  "shader.notDrawn": "Pas encore dessiné par les rendus : {inputs}",
   "shader.add": "Ajouter",
   "shader.close": "Fermer",
   "shader.search": "Tapez pour chercher…",
