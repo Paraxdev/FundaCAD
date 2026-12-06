@@ -286,7 +286,8 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
         MouseButton::Left => match layout::hit(&g, p) {
             Hit::Output(id) => next.drag = Drag::Link { from: Some(id), to: None, at: p },
             Hit::Input(id, input) => {
-                let fed = g.node(&id).and_then(|n| n.links.get(&input)).cloned();
+                let n = g.node(&id);
+                let fed = n.filter(|n| !n.legacy(&input)).and_then(|n| n.links.get(&input)).cloned();
                 if let Some(from) = fed {
                     edit(vp, &material, Edit::Unlink { to: id, input }, Some("relink".into()), cx);
                     next.drag = Drag::Link { from: Some(from), to: None, at: p };
@@ -526,6 +527,9 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
             }
         }
         ("escape", false) if e.drag != Drag::None => {
+            if matches!(e.drag, Drag::Nodes { .. } | Drag::Value { .. } | Drag::Link { .. }) {
+                vp.update(cx, |v, cx| v.revert_step("graph:", cx) || v.revert_step("material:", cx));
+            }
             close_step(vp, cx);
             cx.global_mut::<Editor>().drag = Drag::None;
         }

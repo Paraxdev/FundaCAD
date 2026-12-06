@@ -228,6 +228,11 @@ impl Node {
         out
     }
 
+    /// Whether `key` is one of the output node's older inputs, which a drag rewires rather than empties.
+    pub fn legacy(&self, key: &str) -> bool {
+        self.kind == OUTPUT && LEGACY_OUTPUT.iter().any(|i| i.key == key)
+    }
+
     pub fn input(&self, key: &str) -> Option<Input> {
         self.inputs().into_iter().find(|i| i.key == key)
     }
@@ -309,6 +314,8 @@ impl Node {
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub output: String,
+    /// Top level keys this app does not read, written back as they came.
+    pub extra: Map<String, Value>,
 }
 
 pub const BSDF_AT: (f32, f32) = (0.0, 0.0);
@@ -330,7 +337,7 @@ impl Graph {
     pub fn implicit() -> Graph {
         let mut out = Node::new("out", OUTPUT, OUTPUT_AT);
         out.links.insert("surface".into(), "bsdf".into());
-        Graph { nodes: vec![Node::new("bsdf", PRINCIPLED, BSDF_AT), out], output: "out".into() }
+        Graph { nodes: vec![Node::new("bsdf", PRINCIPLED, BSDF_AT), out], output: "out".into(), extra: Map::new() }
     }
 
     pub fn of_material(m: &Value) -> Graph {
@@ -355,7 +362,9 @@ impl Graph {
             let out = nodes.iter_mut().find(|n| n.id == output).expect("just ensured");
             out.links.entry("surface".into()).or_insert(id);
         }
-        let mut g = Graph { nodes, output };
+        let extra = v.as_object()?.iter().filter(|(k, _)| *k != "nodes" && *k != "output");
+        let extra = extra.map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut g = Graph { nodes, output, extra };
         g.place_unplaced();
         Some(g)
     }
@@ -394,7 +403,10 @@ impl Graph {
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "nodes": self.nodes.iter().map(Node::to_json).collect::<Vec<_>>(), "output": self.output })
+        let mut m = self.extra.clone();
+        m.insert("nodes".into(), self.nodes.iter().map(Node::to_json).collect());
+        m.insert("output".into(), json!(self.output));
+        Value::Object(m)
     }
 
     /// What the material stores: None for the implicit graph.
@@ -457,9 +469,7 @@ impl Graph {
         if from == to {
             return Err(LinkError::SameNode);
         }
-        let Some(want) = b.spec().and_then(|s| s.inputs.iter().find(|i| i.key == input)).map(|i| i.socket) else {
-            return Err(LinkError::NoInput);
-        };
+        let Some(want) = b.input(input).map(|i| i.socket) else { return Err(LinkError::NoInput) };
         if a.output() != Some(want) {
             return Err(LinkError::Mismatch);
         }

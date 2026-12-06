@@ -183,3 +183,24 @@ fn small_drag_steps_add_up_and_keep_hundredths() {
     let pos = of_doc(Some(&d), "m-a").unwrap().principled().unwrap().pos;
     assert!((pos.0 - (start.0 + 4.0)).abs() < 0.011 && (pos.1 - (start.1 - 2.0)).abs() < 0.011, "{pos:?}");
 }
+
+#[test]
+fn unknown_top_level_keys_survive_an_edit() {
+    let v = json!({"nodes": [{"id": "n1", "type": "noise"}], "output": "out", "note": {"by": "script"}});
+    let g = Graph::of_json(&v).unwrap();
+    assert_eq!(g.to_json()["note"], json!({"by": "script"}));
+}
+
+#[test]
+fn an_older_output_input_is_rewired_but_not_offered_once_empty() {
+    let v = json!({"nodes": [
+        {"id": "n1", "type": "noise"}, {"id": "n2", "type": "wave"},
+        {"id": "out", "type": "output", "in": {"roughness": "n1"}}
+    ], "output": "out"});
+    let mut g = Graph::of_json(&v).unwrap();
+    assert!(g.node("out").unwrap().legacy("roughness"));
+    g.link("n2", "out", "roughness").unwrap();
+    assert_eq!(g.node("out").unwrap().links.get("roughness").map(String::as_str), Some("n2"));
+    g.unlink("out", "roughness");
+    assert!(g.can_link("n1", "out", "roughness").is_err());
+}
