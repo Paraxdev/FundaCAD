@@ -140,6 +140,14 @@ pub fn open(material: String, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The editor left the screen, so nothing it opened may keep the keys.
+fn hide(e: &mut Editor) {
+    e.shown = false;
+    e.hovered = false;
+    e.menu = None;
+    e.drag = Drag::None;
+}
+
 pub fn close(cx: &mut App) {
     let e = cx.default_global::<Editor>();
     e.material = None;
@@ -830,7 +838,7 @@ impl Shell {
         let found = material.as_ref().and_then(|m| graph_of(&self.viewport, m, cx).map(|g| (m.clone(), g)));
         let Some((material, (g, f))) = found else {
             if cx.has_global::<Editor>() {
-                cx.global_mut::<Editor>().shown = false;
+                hide(cx.global_mut::<Editor>());
             }
             return None;
         };
@@ -913,6 +921,19 @@ impl Shell {
                 window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Bubble {
                         on_up(ev, &vu, cx);
+                    }
+                });
+                window.on_mouse_event(move |ev: &MouseDownEvent, phase, _, cx| {
+                    let e = cx.global::<Editor>();
+                    if phase == DispatchPhase::Capture && e.menu.is_some() && !e.area.contains(&ev.position) {
+                        cx.global_mut::<Editor>().menu = None;
+                        cx.refresh_windows();
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseExitEvent, _, _, cx| {
+                    if cx.global::<Editor>().hovered {
+                        cx.global_mut::<Editor>().hovered = false;
+                        cx.refresh_windows();
                     }
                 });
             },
