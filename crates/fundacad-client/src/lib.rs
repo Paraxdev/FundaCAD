@@ -121,6 +121,7 @@ enum Cmd {
     Load(Doc, Sender<u64>),
     Edit(EditFn, bool, Sender<Edited>),
     Rebuild,
+    ComputeAll,
     Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
     CancelRequests,
     CancelBuild,
@@ -199,6 +200,7 @@ impl Client {
             hurry: false,
             lone: false,
             opening: false,
+            fresh: false,
         };
         let driver = std::thread::Builder::new().name("engine-link".into()).spawn(move || d.run(rx));
         let driver = match driver {
@@ -256,6 +258,11 @@ impl Client {
     /// Builds the document again at the revision it is at, sent whole.
     pub fn rebuild(&self) {
         self.send(Cmd::Rebuild);
+    }
+
+    /// [`Client::rebuild`] with the engine's caches dropped first, so every feature and body is computed again.
+    pub fn compute_all(&self) {
+        self.send(Cmd::ComputeAll);
     }
 
     /// Any one-shot op (`import`, `blobRead`, `inspect` ...), answered while rebuilds go on beside it. The caller waits
@@ -337,6 +344,8 @@ struct Flight {
     lone: bool,
     /// The reply began, past the point a cancel saves anything.
     answering: bool,
+    /// Sent as a computeAll, which stays asked for until the engine answers it.
+    fresh: bool,
     streamed: usize,
     assembly: Assembly,
     bytes: usize,
@@ -385,6 +394,8 @@ struct Driver {
     lone: bool,
     /// No rebuild finished since a load, so the next one opens the document.
     opening: bool,
+    /// The next rebuild sent is a computeAll.
+    fresh: bool,
 }
 
 impl Driver {
@@ -465,6 +476,7 @@ impl Driver {
                 self.held = None;
                 self.revision += 1;
                 self.opening = true;
+                self.fresh = false;
                 self.superseding = false;
                 self.build_time = None;
                 self.wanted();
@@ -476,6 +488,11 @@ impl Driver {
             }
             Cmd::Rebuild => {
                 self.held = None;
+                self.wanted();
+            }
+            Cmd::ComputeAll => {
+                self.held = None;
+                self.fresh = true;
                 self.wanted();
             }
             Cmd::Request { op, fields, with_doc, reply } => self.request(op, fields, with_doc, reply),
@@ -623,7 +640,7 @@ impl Driver {
         };
         let delta = self.held.as_ref().and_then(|h| Some((h.revision, h.delta_to(doc)?)));
         let mut req = Map::new();
-        req.insert("op".into(), json!("rebuild"));
+        req.insert("op".into(), json!(if self.fresh { "computeAll" } else { "rebuild" }));
         req.insert("id".into(), json!(id));
         let full = delta.is_none();
         match delta {
@@ -673,6 +690,7 @@ impl Driver {
             replaces,
             lone: std::mem::take(&mut self.lone),
             answering: false,
+            fresh: self.fresh,
             streamed: 0,
             assembly: Assembly::default(),
             bytes: 0,
@@ -775,6 +793,7 @@ impl Driver {
                 if v.get("ok").and_then(Value::as_bool) != Some(true) {
                     if v.get("cancelled").and_then(Value::as_bool) == Some(true) {
                         if f.stopped {
+                            self.fresh &= !f.fresh;
                             let revision = f.revision;
                             self.flight = None;
                             self.held = None;
@@ -784,6 +803,7 @@ impl Driver {
                         return self.retry(true);
                     }
                     let revision = f.revision;
+                    self.fresh &= !f.fresh;
                     self.flight = None;
                     let err = v.get("error");
                     let s = |k: &str| err.and_then(|e| e.get(k)).and_then(Value::as_str).map(str::to_owned);
@@ -824,6 +844,7 @@ impl Driver {
     fn finish(&mut self) {
         let Some(f) = self.flight.take() else { return };
         self.hurry = false;
+        self.fresh &= !f.fresh;
         if f.load != self.loads {
             return;
         }

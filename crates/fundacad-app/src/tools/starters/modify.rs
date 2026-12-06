@@ -56,6 +56,16 @@ pub fn offset_face(_: &Doc, s: &Selection) -> Result<Start, String> {
     start(json!({"type": "offsetFace", "faces": selectors(s, PickKind::Face), "distance": 1}), vec![FACES])
 }
 
+/// faceOffsetTool.ts in thicken mode: the faces grown into a solid of their own, joined to the body.
+pub fn thicken(_: &Doc, s: &Selection) -> Result<Start, String> {
+    let mut f = json!({"type": "thicken", "faces": selectors(s, PickKind::Face), "thickness": 1, "operation": "join"});
+    let faces = s.of(PickKind::Face);
+    if let Some(body) = faces.first().and_then(|p| p.body()).filter(|b| faces.iter().all(|p| p.body() == Some(*b))) {
+        f["body"] = json!(body);
+    }
+    start(f, vec![FACES])
+}
+
 /// The first plane picked cuts: a flat face as its plane, a world plane by name, a datum plane by id, else XY. The
 /// bodies it reaches are split, the active body when none is picked.
 pub fn split(_: &Doc, s: &Selection) -> Result<Start, String> {
