@@ -121,6 +121,7 @@ enum Cmd {
     Load(Doc, Sender<u64>),
     Edit(EditFn, bool, Sender<Edited>),
     Rebuild,
+    ComputeAll,
     Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
     CancelRequests,
     CancelBuild,
@@ -199,6 +200,7 @@ impl Client {
             hurry: false,
             lone: false,
             opening: false,
+            fresh: false,
         };
         let driver = std::thread::Builder::new().name("engine-link".into()).spawn(move || d.run(rx));
         let driver = match driver {
@@ -256,6 +258,11 @@ impl Client {
     /// Builds the document again at the revision it is at, sent whole.
     pub fn rebuild(&self) {
         self.send(Cmd::Rebuild);
+    }
+
+    /// [`Client::rebuild`] with the engine's caches dropped first, so every feature and body is computed again.
+    pub fn compute_all(&self) {
+        self.send(Cmd::ComputeAll);
     }
 
     /// Any one-shot op (`import`, `blobRead`, `inspect` ...), answered while rebuilds go on beside it. The caller waits
@@ -385,6 +392,8 @@ struct Driver {
     lone: bool,
     /// No rebuild finished since a load, so the next one opens the document.
     opening: bool,
+    /// The next rebuild sent is a computeAll.
+    fresh: bool,
 }
 
 impl Driver {
@@ -476,6 +485,11 @@ impl Driver {
             }
             Cmd::Rebuild => {
                 self.held = None;
+                self.wanted();
+            }
+            Cmd::ComputeAll => {
+                self.held = None;
+                self.fresh = true;
                 self.wanted();
             }
             Cmd::Request { op, fields, with_doc, reply } => self.request(op, fields, with_doc, reply),
@@ -623,7 +637,7 @@ impl Driver {
         };
         let delta = self.held.as_ref().and_then(|h| Some((h.revision, h.delta_to(doc)?)));
         let mut req = Map::new();
-        req.insert("op".into(), json!("rebuild"));
+        req.insert("op".into(), json!(if self.fresh { "computeAll" } else { "rebuild" }));
         req.insert("id".into(), json!(id));
         let full = delta.is_none();
         match delta {
@@ -659,6 +673,7 @@ impl Driver {
         self.held = Some(held);
         self.unbuilt = None;
         self.dirty = false;
+        self.fresh = false;
         let replaces = std::mem::take(&mut self.superseding);
         self.hurry = false;
         self.flight = Some(Flight {

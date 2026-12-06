@@ -1318,6 +1318,11 @@ impl Viewport {
         cx.notify();
     }
 
+    /// Rebuilds every feature from scratch with the engine's caches dropped, false with no document open.
+    pub fn compute_all(&self) -> bool {
+        self.session.as_ref().inspect(|s| s.client.compute_all()).is_some()
+    }
+
     /// A release ends any drag, so its last edit should not wait behind a stale rebuild.
     fn hurry_build(&self) {
         if let Some(s) = &self.session {

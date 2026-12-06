@@ -70,7 +70,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
             }
             continue;
         }
-        if req["op"] != "rebuild" {
+        if req["op"] != "rebuild" && req["op"] != "computeAll" {
             one_shot(&req, &mut stdout);
             continue;
         }
@@ -82,6 +82,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
             "base": req.get("baseRevision"),
             "full": doc.is_some(),
             "bodyIds": doc.and_then(|d| d.get("bodyIds")).is_some(),
+            "fresh": req["op"] == "computeAll",
             "features": match doc {
                 Some(d) => json!(d["features"].as_array().map_or(0, Vec::len)),
                 None => req["ops"]["length"].clone(),
@@ -240,6 +241,11 @@ impl Fake {
             .collect()
     }
 
+    /// Which requests were a computeAll.
+    fn fresh_sent(&self) -> Vec<bool> {
+        std::fs::read_to_string(&self.log).unwrap_or_default().lines().map(|l| l.contains("\"fresh\":true")).collect()
+    }
+
     /// How many features each request carried, the document's or the delta's length.
     fn features_sent(&self) -> Vec<u64> {
         std::fs::read_to_string(&self.log)
@@ -292,6 +298,13 @@ fn revisions_move_only_on_load_and_real_edits() {
     let m = f.mesh();
     assert_eq!((m.revision, m.timing.full_send), (2, true));
     assert_eq!(f.sent(), vec![(1, None, true, false), (2, Some(1), false, false), (2, None, true, true)]);
+    f.client.compute_all();
+    let m = f.mesh();
+    assert_eq!((m.revision, m.timing.full_send), (2, true));
+    assert_eq!(f.grow(), Some(3));
+    f.mesh();
+    assert_eq!(f.fresh_sent(), vec![false, false, false, true, false]);
+    assert_eq!(f.sent()[3..], [(2, None, true, true), (3, Some(2), false, false)]);
 }
 
 fn moves(on: bool) -> impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static {
