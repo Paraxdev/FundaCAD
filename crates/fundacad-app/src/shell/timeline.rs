@@ -1,7 +1,8 @@
 //! What the History rows hold between frames: the picked rows, the right click menu, the rename or note field, the
 //! row being dragged over and the related filter. The edits themselves are in crate::timeline.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fundacad_client::Doc;
@@ -31,7 +32,11 @@ pub(super) struct Timeline {
     pub clicks: Clicks,
     /// Closes the edited row once the double click time has passed with no second click.
     pub closer: Option<Task<()>>,
+    /// The last `related` worked out: the document, the seeds and the rows.
+    pub related_memo: RefCell<Option<RelatedMemo>>,
 }
+
+type RelatedMemo = (Rc<Doc>, Vec<String>, Option<Vec<String>>);
 
 pub(super) struct Menu {
     pub at: Point<Pixels>,
@@ -206,7 +211,11 @@ fn double_click_time() -> std::time::Duration {
 /// The rows drawn: all of them, or what the steps behind the viewport pick relate to while the filter is on. Picked
 /// rows never seed it, so picking rows hides none.
 pub(super) fn shown(doc: &Doc, seeds: &[String], related_off: bool) -> Vec<String> {
-    match related(doc, seeds) {
+    shown_from(doc, related(doc, seeds), related_off)
+}
+
+fn shown_from(doc: &Doc, related: Option<Vec<String>>, related_off: bool) -> Vec<String> {
+    match related {
         Some(near) if !related_off => near,
         _ => steps::ids(doc),
     }
@@ -233,54 +242,66 @@ impl Seeds {
     }
 }
 
-/// `owner` names the step that made a body's face, `edge_faces` the faces an edge parts, empty while unknown.
-pub(super) fn seeds(
+/// `owner` names the step that made a body's face, `edge_faces` the two faces an edge parts, None while unknown. It
+/// runs on every shell frame, so each lookup is built once per call and only when the selection needs it.
+pub(super) fn seeds<'b>(
     doc: &Doc,
     picks: &[Pick],
     items: &[String],
-    owner: impl Fn(&str, u32) -> Option<String>,
-    edge_faces: impl Fn(&str, u32) -> Vec<u32>,
+    owner: impl Fn(&str, u32) -> Option<&'b str>,
+    edge_faces: impl Fn(&str, u32) -> Option<(u32, u32)>,
 ) -> Seeds {
-    let mut own: Vec<String> = Vec::new();
-    let mut near: Vec<String> = Vec::new();
-    let order = steps::ids(doc);
-    let makers = |body: &str| -> Vec<String> {
-        let named: Vec<String> = doc
-            .get("bodyIds")
-            .and_then(|m| m.as_object())
-            .into_iter()
-            .flatten()
-            .filter(|(_, b)| b.as_str() == Some(body))
-            .filter_map(|(key, _)| key.rsplit_once(':').map(|(f, _)| f.to_owned()))
-            .collect();
-        steps::in_order(doc, &named)
-    };
+    if picks.is_empty() && items.is_empty() {
+        return Seeds::default();
+    }
+    let features = steps::features(doc);
+    let at: HashMap<&str, usize> = features.iter().enumerate().map(|(i, f)| (steps::id_of(f), i)).collect();
+    let wants_bodies =
+        picks.iter().any(|p| matches!(p, Pick::Body { .. })) || items.iter().any(|k| k.starts_with("b:"));
+    let mut makers: HashMap<&str, Vec<usize>> = HashMap::new();
+    if wants_bodies {
+        for (key, body) in doc.get("bodyIds").and_then(|m| m.as_object()).into_iter().flatten() {
+            let (Some(body), Some((f, _))) = (body.as_str(), key.rsplit_once(':')) else { continue };
+            if let Some(&i) = at.get(f) {
+                makers.entry(body).or_default().push(i);
+            }
+        }
+        for made in makers.values_mut() {
+            made.sort_unstable();
+            made.dedup();
+        }
+    }
+    let made = |body: &str| makers.get(body).map_or(&[][..], Vec::as_slice);
+    let mut own: BTreeSet<usize> = BTreeSet::new();
+    let mut near: BTreeSet<usize> = BTreeSet::new();
     for p in picks {
         match p {
-            Pick::Face { body, face, .. } => near.extend(owner(body, *face)),
+            Pick::Face { body, face, .. } => near.extend(owner(body, *face).and_then(|o| at.get(o))),
             Pick::Edge { body, edge, .. } => {
-                near.extend(edge_faces(body, *edge).into_iter().filter_map(|f| owner(body, f)))
+                if let Some((a, b)) = edge_faces(body, *edge) {
+                    near.extend([a, b].into_iter().filter_map(|f| at.get(owner(body, f)?)));
+                }
             }
             Pick::Body { body } => {
-                let mut made = makers(body).into_iter();
-                own.extend(made.next());
-                near.extend(made);
+                if let Some((first, later)) = made(body).split_first() {
+                    own.insert(*first);
+                    near.extend(later);
+                }
             }
-            Pick::Sketch { feature } => own.push(feature.clone()),
-            Pick::Plane { id } => own.push(id.clone()),
-            Pick::Area { sketch, .. } => own.push(sketch.clone()),
+            Pick::Sketch { feature: id } | Pick::Plane { id } | Pick::Area { sketch: id, .. } => {
+                own.extend(at.get(id.as_str()))
+            }
         }
     }
     for key in items {
         match key.split_once(':') {
-            Some(("b", body)) => own.extend(makers(body).into_iter().next()),
-            Some((_, id)) if order.iter().any(|o| o == id) => own.push(id.to_owned()),
-            _ => {}
+            Some(("b", body)) => own.extend(made(body).first()),
+            Some((_, id)) => own.extend(at.get(id)),
+            None => {}
         }
     }
-    let own = steps::in_order(doc, &own);
-    let near = steps::in_order(doc, &near).into_iter().filter(|id| !own.contains(id)).collect();
-    Seeds { own, near }
+    let name = |i: &usize| steps::id_of(features[*i]).to_owned();
+    Seeds { own: own.iter().map(name).collect(), near: near.difference(&own).map(name).collect() }
 }
 
 /// What the field opens with: the name as the row shows it, unnumbered, or the note.
@@ -317,14 +338,34 @@ impl Shell {
             return Seeds::default();
         }
         let v = self.viewport.read(cx);
-        let bodies = v.bodies();
-        let owner =
-            |body: &str, face: u32| bodies.iter().find(|b| b.id == body)?.face_owners.get(face as usize)?.clone();
-        seeds(&self.timeline.doc, &v.selection().picks, &self.items.selection.keys, owner, |b, e| v.edge_faces(b, e))
+        let picks = &v.selection().picks;
+        let by_id: HashMap<&str, &fundacad_client::Body> =
+            if picks.iter().any(|p| matches!(p, Pick::Face { .. } | Pick::Edge { .. })) {
+                v.bodies().iter().map(|b| (b.id.as_str(), &**b)).collect()
+            } else {
+                HashMap::new()
+            };
+        let owner = |body: &str, face: u32| by_id.get(body).copied()?.face_owners.get(face as usize)?.as_deref();
+        seeds(&self.timeline.doc, picks, &self.items.selection.keys, owner, |b, e| v.edge_faces(b, e))
     }
 
-    pub(super) fn related_seeds(&self, cx: &App) -> Vec<String> {
-        self.selection_seeds(cx).all()
+    /// `related` over the History document, kept while the document and the seeds stay, as the shell draws on every
+    /// viewport frame and the dependency walk is quadratic in the steps.
+    pub(super) fn related_rows(&self, seeds: &[String]) -> Option<Vec<String>> {
+        let mut memo = self.timeline.related_memo.borrow_mut();
+        if let Some((doc, was, near)) = memo.as_ref() {
+            if Rc::ptr_eq(doc, &self.timeline.doc) && was == seeds {
+                return near.clone();
+            }
+        }
+        let near = related(&self.timeline.doc, seeds);
+        *memo = Some((self.timeline.doc.clone(), seeds.to_vec(), near.clone()));
+        near
+    }
+
+    /// The rows drawn, as `shown` does.
+    pub(super) fn shown_rows(&self, seeds: &[String]) -> Vec<String> {
+        shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
     }
 
     /// Called from sync once the document changed.
@@ -421,7 +462,7 @@ impl Shell {
             }
             RowClick::Pick => {
                 self.timeline.closer = None;
-                let order = shown(&self.timeline.doc, &self.related_seeds(cx), self.timeline.related_off);
+                let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
             }

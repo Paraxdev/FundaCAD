@@ -53,11 +53,10 @@ impl Viewport {
         }
     }
 
-    /// The faces edge `edge` of a shown body parts, empty until the body's sharpness has been read.
-    pub fn edge_faces(&self, body: &str, edge: u32) -> Vec<u32> {
-        let Some(i) = self.scene.body_index(body) else { return Vec::new() };
-        let meet = self.scene.bodies[i].sharpness().and_then(|s| s.meets.get(edge as usize).copied().flatten());
-        meet.map(|m| vec![m.faces.0, m.faces.1]).unwrap_or_default()
+    /// The two faces edge `edge` of a shown body parts, None until the body's sharpness has been read.
+    pub fn edge_faces(&self, body: &str, edge: u32) -> Option<(u32, u32)> {
+        let i = self.scene.body_index(body)?;
+        Some(self.scene.bodies[i].sharpness()?.meets.get(edge as usize).copied().flatten()?.faces)
     }
 
     pub(super) fn highlighted(&self) -> Option<(usize, u32, bool)> {
