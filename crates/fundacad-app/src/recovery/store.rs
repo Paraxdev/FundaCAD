@@ -43,6 +43,11 @@ fn tmp_path(dir: &Path, id: &str) -> PathBuf {
 }
 
 const TMP: &str = ".tmp.funda";
+const META_TMP: &str = ".json.tmp";
+
+fn meta_tmp_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}{META_TMP}"))
+}
 
 fn lock_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.lock"))
@@ -106,9 +111,11 @@ pub fn write_slot(
     }
     let target = doc_path(dir, id);
     std::fs::rename(&tmp, &target).map_err(|e| format!("{}: {e}", target.display()))?;
-    let meta = meta_path(dir, id);
     let text = serde_json::to_string(envelope).map_err(|e| e.to_string())?;
-    std::fs::write(&meta, text).map_err(|e| format!("{}: {e}", meta.display()))
+    let tmp = meta_tmp_path(dir, id);
+    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let meta = meta_path(dir, id);
+    std::fs::rename(&tmp, &meta).map_err(|e| format!("{}: {e}", meta.display()))
 }
 
 fn remove_snapshot(dir: &Path, id: &str) {
@@ -155,6 +162,7 @@ pub fn sweep(dir: &Path, own: Option<&str>) {
             let name = e.file_name().into_string().ok()?;
             let id = name
                 .strip_suffix(TMP)
+                .or_else(|| name.strip_suffix(META_TMP))
                 .or_else(|| name.strip_suffix(".funda"))
                 .or_else(|| name.strip_suffix(".json"))
                 .or_else(|| name.strip_suffix(".lock"))?;
@@ -168,6 +176,7 @@ pub fn sweep(dir: &Path, own: Option<&str>) {
             continue;
         }
         let _ = std::fs::remove_file(tmp_path(dir, &id));
+        let _ = std::fs::remove_file(meta_tmp_path(dir, &id));
         if !(meta_path(dir, &id).is_file() && doc_path(dir, &id).is_file()) {
             remove_snapshot(dir, &id);
             let _ = std::fs::remove_file(lock_path(dir, &id));

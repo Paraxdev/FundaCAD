@@ -137,6 +137,7 @@ fn a_snapshot_written_again_replaces_the_last() {
     assert_eq!(left[0].envelope, envelope(Some("F:/x/y.funda"), 20));
     assert_eq!(read_doc(&left[0].doc)["features"][0]["width"], json!(6.25));
     assert!(!dir.join("8-2.tmp.funda").exists());
+    assert!(!dir.join("8-2.json.tmp").exists(), "the envelope lands by a rename");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -174,6 +175,7 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     std::fs::write(dir.join("5-5.json"), "{}").unwrap();
     std::fs::write(dir.join("6-6.funda"), "{}").unwrap();
     std::fs::write(dir.join("7-7.tmp.funda"), "{").unwrap();
+    std::fs::write(dir.join("8-8.json.tmp"), "{").unwrap();
     std::fs::write(dir.join("notes.txt"), "kept").unwrap();
     sweep(&dir, Some("1-1"));
     assert_eq!(listing(&dir), ["1-1.lock", "2-2.lock", "2-2.tmp.funda", "3-3.funda", "3-3.json", "notes.txt"]);
