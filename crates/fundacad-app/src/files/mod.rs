@@ -499,18 +499,35 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
         overlay::toast(cx, toast);
         return;
     }
+    window.spawn(cx, async move |cx| open_guarded(&files, path, cx).await).detach();
+}
+
+/// Opens `path` once unsaved changes may go. True when it is on screen.
+pub async fn open_guarded(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    window
-        .spawn(cx, async move |cx| {
-            if may_discard(&files, tr!("document.discard.open", name = &name), cx).await {
-                let _ = cx.update(|window, cx| {
-                    let ok = files.update(cx, |f, cx| f.open_now(&path, window, cx));
-                    crate::home::mark_unreadable(cx, &path, !ok);
-                    opened(ok, cx)
-                });
-            }
-        })
-        .detach();
+    if !may_discard(files, tr!("document.discard.open", name = &name), cx).await {
+        return false;
+    }
+    cx.update(|window, cx| {
+        let ok = files.update(cx, |f, cx| f.open_now(&path, window, cx));
+        crate::home::mark_unreadable(cx, &path, !ok);
+        opened(ok, cx);
+        ok
+    })
+    .unwrap_or(false)
+}
+
+/// A new empty document once unsaved changes may go. True when it is on screen.
+pub async fn new_guarded(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
+    if !may_discard(files, t("document.discard.newDocument"), cx).await {
+        return false;
+    }
+    cx.update(|window, cx| {
+        let ok = files.update(cx, |f, cx| f.new_now(None, window, cx));
+        opened(ok, cx);
+        ok
+    })
+    .unwrap_or(false)
 }
 
 /// The document at `path` on screen for a version to come back into: the open one as it is, unsaved versions and

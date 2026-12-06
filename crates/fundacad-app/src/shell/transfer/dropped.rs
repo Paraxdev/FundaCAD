@@ -1,0 +1,111 @@
+//! FundaCAD 1's takeDroppedFiles and placeImport: what a drop or a later launch hands the window, once its plan is
+//! made. The document opens first, the imports land in what is then open, and the panorama lights it.
+
+use std::path::PathBuf;
+
+use gpui::*;
+use serde_json::Value;
+
+use super::Shell;
+use crate::files::drop::Plan;
+use crate::i18n::{t, tr};
+use crate::overlay::{self, Choice, Toast};
+
+/// The shell that takes the files handed to the window.
+pub(super) struct DropTarget(pub(super) WeakEntity<Shell>);
+
+impl Global for DropTarget {}
+
+pub fn take_drop(plan: Plan, note: Option<String>, window: &mut Window, cx: &mut App) {
+    let Some(shell) = cx.try_global::<DropTarget>().and_then(|d| d.0.upgrade()) else { return };
+    shell.update(cx, |s, cx| s.take_drop(plan, note, window, cx));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomeImport {
+    /// Into the open document, with no question.
+    Here,
+    Ask,
+}
+
+/// Parts dropped over Home may be meant for a new document, unless the one behind it is the blank first one.
+pub fn home_import(home_shown: bool, opens_one: bool, imports: usize, blank: bool) -> HomeImport {
+    if home_shown && !opens_one && imports > 0 && !blank {
+        HomeImport::Ask
+    } else {
+        HomeImport::Here
+    }
+}
+
+impl Shell {
+    fn take_drop(&mut self, plan: Plan, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfer.modal.is_some() {
+            overlay::toast(cx, Toast::warning(t("files.drop.busy")));
+            return;
+        }
+        let files = self.bench.files.clone();
+        let viewport = self.viewport.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(doc) = plan.open.clone() {
+                // Cancelled or unreadable drops the rest too: the imports were meant for that document.
+                if !crate::files::open_guarded(&files, doc, cx).await {
+                    return;
+                }
+            }
+            let imports: Vec<String> = plan.imports.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let Ok(ask) = cx.update(|_, cx| {
+                let f = files.read(cx);
+                let blank = f.path().is_none()
+                    && !f.dirty()
+                    && viewport
+                        .read(cx)
+                        .doc()
+                        .is_none_or(|d| d.get("features").and_then(Value::as_array).is_none_or(Vec::is_empty));
+                home_import(crate::home::is_shown(cx), plan.open.is_some(), imports.len(), blank)
+            }) else {
+                return;
+            };
+            if ask == HomeImport::Ask && !ask_where(&files, &plan.imports, cx).await {
+                return;
+            }
+            let _ = cx.update(|window, cx| {
+                if !imports.is_empty() || !plan.environments.is_empty() {
+                    crate::home::set(cx, false);
+                }
+                if let Some(env) = plan.environments.last() {
+                    super::super::render_dock::custom_env::use_file(&viewport, env.clone(), cx);
+                }
+                if !imports.is_empty() {
+                    let _ = this.update(cx, |s, cx| s.import_paths(imports, window, cx));
+                }
+                if let Some(note) = note {
+                    overlay::toast(cx, Toast::warning(note));
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// FundaCAD 1's importFromHome question. True when the imports may go ahead, into a new document if that was picked.
+async fn ask_where(files: &Entity<crate::files::Files>, imports: &[PathBuf], cx: &mut AsyncWindowContext) -> bool {
+    let first =
+        imports.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let Ok(asked) = cx.update(|window, cx| {
+        let doc = files.read(cx).name().to_string();
+        let question = tr!("document.import.ask", first = &first, more = imports.len() - 1, doc = &doc);
+        let choices = vec![
+            Choice::primary(tr!("document.import.addTo", doc = &doc)),
+            Choice::plain(t("document.import.newDocument")),
+            Choice::plain(t("common.cancel")),
+        ];
+        overlay::confirm(window, cx, question, choices)
+    }) else {
+        return false;
+    };
+    match asked.recv().await.ok().flatten() {
+        Some(0) => true,
+        Some(1) => crate::files::new_guarded(files, cx).await,
+        _ => false,
+    }
+}

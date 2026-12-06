@@ -1,0 +1,207 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use super::{claim, decode, encode, key_of, launch_paths, takes_part, Claim, Endpoint, Request, Waits};
+
+const QUICK: Waits =
+    Waits { connect: Duration::from_millis(300), ack: Duration::from_millis(300), reply: Duration::from_millis(900) };
+
+fn args(list: &[&str]) -> Vec<OsString> {
+    std::iter::once("fundacad-app").chain(list.iter().copied()).map(OsString::from).collect()
+}
+
+fn env<'a>(set: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+    move |k| set.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(v))
+}
+
+fn endpoint(name: &str) -> Endpoint {
+    let key = key_of(&format!("test:{}:{name}", std::process::id()));
+    #[cfg(unix)]
+    return Endpoint::in_dir(&std::env::temp_dir(), &key).expect("an endpoint in the temp folder");
+    #[cfg(windows)]
+    return Endpoint::for_key(&key).expect("a pipe name");
+}
+
+fn primary(e: &Endpoint) -> super::Server {
+    match claim(e, &[], QUICK) {
+        Claim::Primary(s) => s,
+        _ => panic!("the first launch runs the listener"),
+    }
+}
+
+fn kind(c: &Claim) -> &'static str {
+    match c {
+        Claim::Primary(_) => "primary",
+        Claim::Forwarded => "forwarded",
+        Claim::Alone => "alone",
+    }
+}
+
+/// Takes every request on a thread, as the window does, and hands back what it took.
+fn taking(rx: async_channel::Receiver<Request>) -> std::sync::mpsc::Receiver<Vec<PathBuf>> {
+    let (tx, got) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(r) = rx.recv_blocking() {
+            if let Some(p) = r.take() {
+                let _ = tx.send(p);
+            }
+        }
+    });
+    got
+}
+
+#[test]
+fn a_plain_launch_takes_part() {
+    assert!(takes_part(&args(&[]), env(&[])));
+    assert!(takes_part(&args(&["D:/w/lid.funda"]), env(&[])));
+}
+
+#[test]
+fn cli_modes_never_take_part() {
+    for a in [
+        &["--thumbnail", "a.funda", "a.png"][..],
+        &["--mcp"],
+        &["--engine", "--stdio"],
+        &["--safe-mode"],
+        &["a.funda", "--safe-mode"],
+    ] {
+        assert!(!takes_part(&args(a), env(&[])), "{a:?}");
+    }
+}
+
+#[test]
+fn shot_and_test_runs_and_safe_mode_never_take_part() {
+    for k in ["FUNDA_SHOT", "FUNDA_SHOT_RUN", "FUNDA_KIT", "FUNDA_CONFIG_DIR"] {
+        assert!(!takes_part(&args(&["a.funda"]), env(&[(k, "x")])), "{k}");
+    }
+    assert!(takes_part(&args(&[]), env(&[("FUNDA_SHOT", "")])), "an empty variable is unset");
+    assert!(!takes_part(&args(&[]), env(&[("FUNDACAD_SAFE_MODE", "1")])));
+}
+
+#[test]
+fn a_test_run_with_its_own_key_takes_part() {
+    assert!(takes_part(&args(&[]), env(&[("FUNDA_SHOT", "a.png"), ("FUNDA_INSTANCE_KEY", "t1")])));
+    assert!(!takes_part(&args(&["--mcp"]), env(&[("FUNDA_INSTANCE_KEY", "t1")])));
+}
+
+#[test]
+fn launch_paths_are_absolute_and_skip_switches() {
+    let cwd = std::env::temp_dir();
+    let abs = cwd.join("b.fundab").to_string_lossy().into_owned();
+    let got = launch_paths(&args(&["a.funda", "-psn_0_1", &abs]), &cwd).expect("UTF-8 paths");
+    assert_eq!(got, [cwd.join("a.funda").to_string_lossy().into_owned(), abs]);
+    assert_eq!(launch_paths(&args(&[]), &cwd), Some(vec![]));
+}
+
+#[test]
+fn the_request_reads_back_and_strangers_are_refused() {
+    let paths = vec!["C:/w/Lid v2.funda".to_string(), "/home/é/a b.step".to_string()];
+    let line = encode(&paths);
+    assert_eq!(line.last(), Some(&b'\n'));
+    assert_eq!(decode(&line), Some(paths));
+    assert_eq!(decode(&encode(&[])), Some(vec![]));
+    assert_eq!(decode(br#"{"magic":"other","paths":[]}"#), None);
+    assert_eq!(decode(br#"{"magic":"fundacad2-launch","paths":[1]}"#), None);
+    assert_eq!(decode(b"GET / HTTP/1.1\r\n"), None);
+}
+
+#[test]
+fn the_key_is_short_and_follows_its_source() {
+    let a = key_of("dir:c:\\users\\a\\appdata\\roaming\\fundacad 2");
+    assert_eq!(a.len(), 16);
+    assert_eq!(a, key_of("dir:c:\\users\\a\\appdata\\roaming\\fundacad 2"));
+    assert_ne!(a, key_of("dir:c:\\users\\b\\appdata\\roaming\\fundacad 2"));
+}
+
+#[test]
+fn a_second_launch_hands_its_files_to_the_first() {
+    let e = endpoint("forward");
+    let got = taking(primary(&e).serve(QUICK.ack));
+    let files = vec!["D:/w/lid.funda".to_string(), "D:/w/bolt.step".to_string()];
+    let second = claim(&e, &files, QUICK);
+    assert_eq!(kind(&second), "forwarded");
+    assert_eq!(
+        got.recv_timeout(Duration::from_secs(2)).unwrap(),
+        [PathBuf::from("D:/w/lid.funda"), "D:/w/bolt.step".into()]
+    );
+    assert_eq!(kind(&claim(&e, &[], QUICK)), "forwarded", "a launch with no files brings the first to the front");
+    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn launches_one_after_another_all_reach_the_first() {
+    let e = endpoint("many");
+    let got = taking(primary(&e).serve(QUICK.ack));
+    for i in 0..5 {
+        let f = format!("D:/w/{i}.funda");
+        assert_eq!(kind(&claim(&e, std::slice::from_ref(&f), QUICK)), "forwarded", "launch {i}");
+        assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from(f)]);
+    }
+}
+
+#[test]
+fn a_window_that_never_takes_the_files_lets_the_launch_open_its_own() {
+    let e = endpoint("wedged-window");
+    let requests = primary(&e).serve(QUICK.ack);
+    let at = Instant::now();
+    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], QUICK)), "alone");
+    assert!(at.elapsed() < QUICK.reply + Duration::from_millis(500), "{:?}", at.elapsed());
+    let late = requests.try_recv().expect("the request reached the channel");
+    assert_eq!(late.take(), None, "the window does not open what the launch opened itself");
+}
+
+#[test]
+fn a_listener_that_never_answers_lets_the_launch_open_its_own() {
+    let e = endpoint("wedged-listener");
+    let _held = primary(&e);
+    let at = Instant::now();
+    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], QUICK)), "alone");
+    assert!(at.elapsed() < QUICK.connect + QUICK.reply + Duration::from_millis(500), "{:?}", at.elapsed());
+}
+
+#[test]
+fn a_request_the_window_drops_is_refused_at_once() {
+    let e = endpoint("dropped");
+    let rx = primary(&e).serve(Duration::from_secs(30));
+    std::thread::spawn(move || {
+        while let Ok(r) = rx.recv_blocking() {
+            drop(r);
+        }
+    });
+    let at = Instant::now();
+    assert_eq!(kind(&claim(&e, &[], QUICK)), "alone");
+    assert!(at.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn a_gone_first_launch_leaves_the_name_free() {
+    let e = endpoint("stale");
+    drop(primary(&e));
+    let again = claim(&e, &[], QUICK);
+    assert_eq!(kind(&again), "primary");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_socket_left_by_a_crash_is_replaced() {
+    use std::os::unix::net::UnixListener;
+    let dir = std::env::temp_dir().join(format!("fundacad2-stale-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "stale";
+    let socket = dir.join(format!("fundacad2-{key}.sock"));
+    drop(UnixListener::bind(&socket).unwrap());
+    assert!(socket.exists(), "a dropped listener leaves its file, as a crash does");
+    let e = Endpoint::in_dir(&dir, key).unwrap();
+    let got = taking(primary(&e).serve(QUICK.ack));
+    assert_eq!(kind(&claim(&e, &["/w/a.funda".into()], QUICK)), "forwarded");
+    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from("/w/a.funda")]);
+}
+
+#[test]
+fn a_second_running_listener_cannot_claim_the_name() {
+    let e = endpoint("twice");
+    let _first = primary(&e);
+    let other = endpoint("twice");
+    assert!(matches!(other.listen(), Ok(None)));
+}

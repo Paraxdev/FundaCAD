@@ -13,6 +13,7 @@ mod home;
 mod i18n;
 mod inspect;
 mod inspector;
+mod instance;
 mod items;
 mod live;
 mod motion;
@@ -54,6 +55,12 @@ fn main() -> std::process::ExitCode {
 }
 
 fn app() {
+    // Before the safe mode marker, which a launch that hands its files on would leave as a failed start.
+    let server = match instance::claim_launch() {
+        instance::Claim::Forwarded => return,
+        instance::Claim::Primary(server) => Some(server.serve(instance::WAITS.ack)),
+        instance::Claim::Alone => None,
+    };
     diag::start();
     safe_mode::start();
     let mut path =
@@ -109,14 +116,26 @@ fn app() {
                     .expect("open the kit gallery");
             return shot::arm(window, cx);
         }
-        let (_window, _) = gpui_kit::open_window(options, cx, move |window, cx| {
+        let (main_window, _) = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
             window.on_next_frame(|_, _| safe_mode::mounted());
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         })
         .expect("open the main window");
+        if let Some(requests) = server {
+            cx.spawn(async move |cx| {
+                while let Ok(request) = requests.recv().await {
+                    let _ = main_window.update(cx, |_, window, cx| {
+                        let Some(paths) = request.take() else { return };
+                        instance::to_front(window);
+                        files::drop::open_paths(paths, window, cx);
+                    });
+                }
+            })
+            .detach();
+        }
         #[cfg(feature = "shot")]
-        shot::arm(_window, cx);
+        shot::arm(main_window, cx);
     });
 }

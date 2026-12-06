@@ -2,6 +2,7 @@
 //! thread. The decisions are fundacad_client::transfer's.
 
 mod busy;
+mod dropped;
 mod export;
 mod import;
 pub(super) mod logic;
@@ -9,6 +10,8 @@ mod picker;
 
 #[cfg(test)]
 mod busy_tests;
+#[cfg(test)]
+mod dropped_tests;
 #[cfg(test)]
 mod logic_tests;
 #[cfg(test)]
@@ -33,6 +36,7 @@ use crate::overlay::{self, Toast};
 use crate::settings;
 use crate::theme::Theme;
 use busy::Stop;
+pub use dropped::take_drop;
 
 /// What the transfer dialogs remember between uses.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +151,7 @@ type Start = fn(&mut Shell, &mut Window, &mut Context<Shell>);
 
 /// The File commands that go through the shell.
 pub fn install(shell: WeakEntity<Shell>, cx: &mut App) {
+    cx.set_global(dropped::DropTarget(shell.clone()));
     let commands: [(&'static str, Label, Start); 4] = [
         ("import", Label::Key("feature.import"), Shell::start_import),
         ("insert-document", Label::Key("tool.insertDocument"), Shell::start_insert),

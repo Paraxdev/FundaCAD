@@ -1,12 +1,14 @@
-//! Files dropped on the window, FundaCAD 1's src/io/dropRouting.ts and DropHint.vue. The first document dropped
-//! opens through the unsaved changes guard, the rest are named in a toast.
+//! Files dropped on the window, FundaCAD 1's src/io/dropRouting.ts, desktopDrop.ts and DropHint.vue. The first
+//! document dropped opens through the unsaved changes guard, mesh and CAD files are imported into what is open after it,
+//! and the last .hdr or .exr lights the view.
 
 #[cfg(test)]
 #[path = "drop_tests.rs"]
 mod tests;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use fundacad_client::transfer::files::{plan_drop, DropPlan};
 use gpui::*;
 
 use crate::i18n::{self, tr};
@@ -14,34 +16,27 @@ use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, W_SEMIBOLD};
 use crate::ui::text;
 
-const OPENS: &[&str] = &["funda", "fundab", "stl"];
 /// FundaCAD 1's outline-offset, the dashed outline sits this far inside the window.
 const INSET: f32 = 10.;
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Plan {
-    pub open: Option<PathBuf>,
-    /// Further documents, only one is open at a time.
-    pub skipped: Vec<PathBuf>,
-    pub rejected: Vec<PathBuf>,
-}
-
-fn opens(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS.iter().any(|o| e.eq_ignore_ascii_case(o)))
-}
+pub type Plan = DropPlan<PathBuf>;
 
 pub fn plan(paths: &[PathBuf]) -> Plan {
-    let mut plan = Plan::default();
-    for path in paths {
-        if !opens(path) {
-            plan.rejected.push(path.clone());
-        } else if plan.open.is_none() {
-            plan.open = Some(path.clone());
-        } else {
-            plan.skipped.push(path.clone());
-        }
+    let names: Vec<(PathBuf, String)> = paths.iter().map(|p| (p.clone(), p.to_string_lossy().into_owned())).collect();
+    let plan = plan_drop(names, |(_, n)| n.as_str());
+    let keep = |v: Vec<(PathBuf, String)>| v.into_iter().map(|(p, _)| p).collect();
+    DropPlan {
+        open: plan.open.map(|(p, _)| p),
+        imports: keep(plan.imports),
+        environments: keep(plan.environments),
+        skipped: keep(plan.skipped),
+        rejected: keep(plan.rejected),
     }
-    plan
+}
+
+/// Whether the plan does anything beyond saying what it left out.
+pub fn takes_any(plan: &Plan) -> bool {
+    plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty()
 }
 
 fn names(paths: &[PathBuf]) -> String {
@@ -56,7 +51,7 @@ fn names(paths: &[PathBuf]) -> String {
 pub fn leftovers(plan: &Plan) -> Option<String> {
     let mut parts = Vec::new();
     if !plan.rejected.is_empty() {
-        parts.push(tr!("files.drop.cannotOpen", names = names(&plan.rejected)));
+        parts.push(tr!("files.drop.rejected", nothing = !takes_any(plan), names = names(&plan.rejected)));
     }
     if !plan.skipped.is_empty() {
         parts.push(tr!("files.drop.skipped", n = plan.skipped.len(), names = names(&plan.skipped)));
@@ -65,8 +60,13 @@ pub fn leftovers(plan: &Plan) -> Option<String> {
 }
 
 pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
+    open_paths(paths.paths().to_vec(), window, cx);
+}
+
+/// Files handed to the window, by a drop or by a later launch.
+pub fn open_paths(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
     let (packages, rest): (Vec<PathBuf>, Vec<PathBuf>) =
-        paths.paths().iter().cloned().partition(|p| crate::plugins::package::is_package(p));
+        paths.into_iter().partition(|p| crate::plugins::package::is_package(p));
     if let Some(p) = packages.first() {
         crate::plugins::manager::open_package(p, window, cx);
     }
@@ -74,11 +74,11 @@ pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
         return;
     }
     let plan = plan(&rest);
-    if let Some(note) = leftovers(&plan) {
+    let note = leftovers(&plan);
+    if takes_any(&plan) {
+        crate::shell::take_drop(plan, note, window, cx);
+    } else if let Some(note) = note {
         overlay::toast(cx, Toast::warning(note));
-    }
-    if let Some(path) = plan.open {
-        super::open_recent_path(path, window, cx);
     }
 }
 
