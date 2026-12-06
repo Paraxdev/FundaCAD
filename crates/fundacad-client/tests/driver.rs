@@ -22,6 +22,7 @@ fn main() {
         ("a_resync_resends_whole_at_the_same_revision", a_resync_resends_whole_at_the_same_revision),
         ("a_stale_stub_resends_at_the_same_revision", a_stale_stub_resends_at_the_same_revision),
         ("a_cancelled_reply_resends", a_cancelled_reply_resends),
+        ("a_compute_all_stays_one_until_answered", a_compute_all_stays_one_until_answered),
         ("a_crash_resends_once_and_keeps_the_last_stderr", a_crash_resends_once_and_keeps_the_last_stderr),
         ("a_second_crash_fails_that_revision_only", a_second_crash_fails_that_revision_only),
         ("a_reply_for_a_replaced_document_is_dropped", a_reply_for_a_replaced_document_is_dropped),
@@ -368,6 +369,18 @@ fn a_cancelled_reply_resends() {
     f.grow();
     assert_eq!(f.mesh().revision, 2);
     assert_eq!(f.sent()[2], (2, None, true, true));
+}
+
+fn a_compute_all_stays_one_until_answered() {
+    let f = fake("ok,cancel,resync,crash");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.compute_all();
+    assert_eq!(f.mesh().revision, 1);
+    assert_eq!(f.fresh_sent(), vec![false, true, true, true, true]);
+    f.grow();
+    f.mesh();
+    assert_eq!(f.fresh_sent().last(), Some(&false));
 }
 
 fn a_crash_resends_once_and_keeps_the_last_stderr() {

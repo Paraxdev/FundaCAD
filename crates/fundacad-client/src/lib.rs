@@ -344,6 +344,8 @@ struct Flight {
     lone: bool,
     /// The reply began, past the point a cancel saves anything.
     answering: bool,
+    /// Sent as a computeAll, which stays asked for until the engine answers it.
+    fresh: bool,
     streamed: usize,
     assembly: Assembly,
     bytes: usize,
@@ -474,6 +476,7 @@ impl Driver {
                 self.held = None;
                 self.revision += 1;
                 self.opening = true;
+                self.fresh = false;
                 self.superseding = false;
                 self.build_time = None;
                 self.wanted();
@@ -673,7 +676,6 @@ impl Driver {
         self.held = Some(held);
         self.unbuilt = None;
         self.dirty = false;
-        self.fresh = false;
         let replaces = std::mem::take(&mut self.superseding);
         self.hurry = false;
         self.flight = Some(Flight {
@@ -688,6 +690,7 @@ impl Driver {
             replaces,
             lone: std::mem::take(&mut self.lone),
             answering: false,
+            fresh: self.fresh,
             streamed: 0,
             assembly: Assembly::default(),
             bytes: 0,
@@ -790,6 +793,7 @@ impl Driver {
                 if v.get("ok").and_then(Value::as_bool) != Some(true) {
                     if v.get("cancelled").and_then(Value::as_bool) == Some(true) {
                         if f.stopped {
+                            self.fresh &= !f.fresh;
                             let revision = f.revision;
                             self.flight = None;
                             self.held = None;
@@ -799,6 +803,7 @@ impl Driver {
                         return self.retry(true);
                     }
                     let revision = f.revision;
+                    self.fresh &= !f.fresh;
                     self.flight = None;
                     let err = v.get("error");
                     let s = |k: &str| err.and_then(|e| e.get(k)).and_then(Value::as_str).map(str::to_owned);
@@ -839,6 +844,7 @@ impl Driver {
     fn finish(&mut self) {
         let Some(f) = self.flight.take() else { return };
         self.hurry = false;
+        self.fresh &= !f.fresh;
         if f.load != self.loads {
             return;
         }
