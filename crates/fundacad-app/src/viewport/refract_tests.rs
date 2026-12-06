@@ -44,3 +44,10 @@ fn performance_refracts_the_cheap_way() {
     assert!(power::of(RenderMode::Normal).full_refraction);
     assert!(!power::of(RenderMode::Performance).full_refraction);
 }
+
+#[test]
+fn refracting_glass_keeps_its_nearest_face() {
+    let d = glass_depth(wgpu::TextureFormat::Depth32Float);
+    assert_eq!(d.depth_write_enabled, Some(true), "a later, farther face of a concave body must not paint over");
+    assert_eq!(d.depth_compare, Some(wgpu::CompareFunction::LessEqual));
+}

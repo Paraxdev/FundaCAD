@@ -126,6 +126,18 @@ fn texture(
     })
 }
 
+/// Each refracting fragment is the whole answer, not a blend, so the nearest front face has to win: a concave body's
+/// farther faces drawn later would otherwise paint over the nearer ones.
+pub(crate) fn glass_depth(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
 /// The studio module's pieces the glass pipelines share.
 pub struct Shared<'a> {
     pub module: &'a wgpu::ShaderModule,
@@ -231,13 +243,7 @@ impl RefractGpu {
                 buffers: s.body_buffers,
             },
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: s.depth,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(glass_depth(s.depth)),
             multisample: wgpu::MultisampleState { count: s.samples, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: s.module,
