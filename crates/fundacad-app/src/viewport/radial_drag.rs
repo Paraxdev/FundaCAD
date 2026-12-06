@@ -115,20 +115,24 @@ fn point_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
     segment(a, b).min(segment(b, c)).min(segment(c, a))
 }
 
-/// The face of `body` nearest `at`, among those `owner` made when it made any, since a resize keeps the axis.
-fn nearest_face(body: &SceneBody, owner: &str, at: Vec3) -> Option<u32> {
+/// The face of `body` nearest `at`, or among those `owner` made, when it made any, the one standing `distance` off
+/// `at`. A push moves its face that far whether it is flat or round, while the walls a flat push raises sit as close as
+/// the part is thin, so the nearest owned face of a thin wall's cap is a round wall and not the cap.
+fn nearest_face(body: &SceneBody, owner: &str, at: Vec3, distance: f32) -> Option<u32> {
     let face_of = |t: &[u32]| body.vertices[t[0] as usize].face;
     let owned = body.indices.chunks_exact(3).any(|t| body.owner(face_of(t)) == Some(owner));
-    body.indices
-        .chunks_exact(3)
-        .filter(|t| !owned || body.owner(face_of(t)) == Some(owner))
-        .map(|t| (face_of(t), point_triangle(at, [t[0], t[1], t[2]].map(|i| body.vertices[i as usize].position()))))
-        .min_by(|x, y| x.1.total_cmp(&y.1))
-        .map(|(face, _)| face)
+    let mut nearest: std::collections::HashMap<u32, f32> = Default::default();
+    for t in body.indices.chunks_exact(3).filter(|t| !owned || body.owner(face_of(t)) == Some(owner)) {
+        let d = point_triangle(at, [t[0], t[1], t[2]].map(|i| body.vertices[i as usize].position()));
+        let e = nearest.entry(face_of(t)).or_insert(f32::INFINITY);
+        *e = e.min(d);
+    }
+    let off = |d: f32| if owned { (d - distance.abs()).abs() } else { d };
+    nearest.into_iter().min_by(|x, y| off(x.1).total_cmp(&off(y.1)).then(x.0.cmp(&y.0))).map(|(face, _)| face)
 }
 
-pub(super) fn round_of(body: &SceneBody, owner: &str, at: DVec3) -> Option<Fit> {
-    let face = nearest_face(body, owner, at.as_vec3())?;
+pub(super) fn round_of(body: &SceneBody, owner: &str, at: DVec3, distance: f64) -> Option<Fit> {
+    let face = nearest_face(body, owner, at.as_vec3(), distance as f32)?;
     let (points, normals): (Vec<DVec3>, Vec<DVec3>) = body
         .vertices
         .iter()
@@ -162,8 +166,9 @@ impl Viewport {
         let body = self.scene.bodies.iter().find(|b| b.source.id == id)?;
         let mesh = std::sync::Arc::as_ptr(&body.source) as usize;
         let key = format!("{} {}", tool.feature, f.get("face")?);
-        let fit = self.radial.cache.get(&key, mesh, || round_of(body, &tool.feature, point))?;
-        frame_of(fit, point, f.get("distance").and_then(Value::as_f64).unwrap_or(0.0))
+        let distance = f.get("distance").and_then(Value::as_f64).unwrap_or(0.0);
+        let fit = self.radial.cache.get(&key, mesh, || round_of(body, &tool.feature, point, distance))?;
+        frame_of(fit, point, distance)
     }
 
     /// A Press/Pull on a round face only resizes it, as pressPullTool.ts `resizing`: no normal arrow, follow or T, and a Ctrl-click face ends it.

@@ -126,8 +126,77 @@ fn shaft_body(shaft: &str) -> SceneBody {
 #[test]
 fn the_round_is_read_off_the_nearest_face() {
     let near_cap = DVec3::new(7.0, 3.0, 9.95);
-    let own = round_of(&shaft_body("pp2"), "pp2", near_cap).unwrap();
+    let own = round_of(&shaft_body("pp2"), "pp2", near_cap, 1.5).unwrap();
     assert!(matches!(own.round, Round::Cylinder { radius, .. } if (radius - 2.5).abs() < 1e-4), "{own:?}");
-    assert_eq!(round_of(&shaft_body("ex1"), "pp2", near_cap), None, "the flat cap is nearest");
-    assert!(round_of(&shaft_body("ex1"), "pp2", DVec3::new(2.4, 5.6, 4.0)).is_some());
+    assert_eq!(round_of(&shaft_body("ex1"), "pp2", near_cap, 1.5), None, "the flat cap is nearest");
+    assert!(round_of(&shaft_body("ex1"), "pp2", DVec3::new(2.4, 5.6, 4.0), 1.5).is_some());
+}
+
+const WALL: (f32, f32) = (9.5, 10.5);
+
+/// A thin C shaped wall round the Z axis, its gap round +X, pushed up from z = 10 by `push`: the raised cap as face
+/// 0, the outer wall as 1 and the inner as 2, all made by "pp".
+fn pushed_c_wall(push: f32) -> SceneBody {
+    let (mut positions, mut normals, mut indices, mut face_ids) = (vec![], vec![], vec![], vec![]);
+    let top = 10.0 + push;
+    let n = 24u32;
+    let at = |i: u32| {
+        let a = (30.0 + 300.0 * i as f32 / n as f32).to_radians();
+        glam::Vec3::new(a.cos(), a.sin(), 0.0)
+    };
+    let mut quads = |face: u32,
+                     corners: &dyn Fn(glam::Vec3) -> [(glam::Vec3, glam::Vec3); 2],
+                     normal: &dyn Fn(glam::Vec3) -> glam::Vec3| {
+        for i in 0..n {
+            let base = positions.len() as u32 / 3;
+            for out in [at(i), at(i + 1)] {
+                for (p, _) in corners(out) {
+                    positions.extend(p.to_array());
+                    normals.extend(normal(out).to_array());
+                }
+            }
+            indices.extend([base, base + 2, base + 3, base, base + 3, base + 1]);
+            face_ids.extend([face, face]);
+        }
+    };
+    let flat = |out: glam::Vec3| [(out * WALL.0 + glam::Vec3::Z * top, out), (out * WALL.1 + glam::Vec3::Z * top, out)];
+    quads(0, &flat, &|_| glam::Vec3::Z);
+    let wall =
+        |r: f32| move |out: glam::Vec3| [(out * r + glam::Vec3::Z * 10.0, out), (out * r + glam::Vec3::Z * top, out)];
+    quads(1, &wall(WALL.1), &|out| out);
+    quads(2, &wall(WALL.0), &|out| -out);
+    SceneBody::new(Arc::new(Body {
+        positions,
+        normals: Some(normals),
+        indices,
+        face_ids,
+        face_owners: vec![Some("pp".into()); 3],
+        ..Default::default()
+    }))
+}
+
+#[test]
+fn a_thin_c_walls_pushed_cap_stays_flat_though_its_round_walls_are_nearer() {
+    let push = 2.914;
+    let picked = DVec3::new(-10.0, 0.0, 10.0);
+    assert_eq!(round_of(&pushed_c_wall(push as f32), "pp", picked, push), None);
+    assert_eq!(round_of(&pushed_c_wall(push as f32), "pp", picked, -push), None, "a cut stands as far off");
+    assert_eq!(round_of(&pushed_c_wall(0.0), "pp", picked, 0.0), None);
+}
+
+#[test]
+fn the_flat_caps_arrow_stands_on_the_c_over_the_pick_and_points_up_the_axis() {
+    use crate::viewport::gizmo::{arrow_at, arrow_kind, face_arrow, Kind};
+    let push = 2.914;
+    let picked = DVec3::new(-10.0, 0.0, 10.0);
+    let f = json!({"type": "press-pull", "distance": push, "mode": "auto", "taper": 0,
+        "face": {"kind": "face", "by": "nearest", "point": picked.to_array(), "body": "b1"}, "body": "b1"});
+    let round = round_of(&pushed_c_wall(push as f32), "pp", picked, push).is_some();
+    let kind = arrow_kind(&f, round).unwrap();
+    assert_eq!(kind, Kind::OffsetFace);
+    let up = face_arrow(kind, glam::Vec3::Z);
+    assert_eq!(up, glam::Vec3::Z);
+    let at = arrow_at(kind, &f, picked.as_vec3(), up, 0.0).unwrap();
+    let r = at.truncate().length();
+    assert!(r > WALL.0 && r < WALL.1 && (at.z - (10.0 + push as f32)).abs() < 1e-4, "{at:?} is off the raised cap");
 }
