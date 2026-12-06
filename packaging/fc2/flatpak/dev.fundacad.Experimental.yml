@@ -110,4 +110,6 @@ modules:
       - install -Dm644 packaging/fc2/dev.fundacad.Experimental.desktop /app/share/applications/dev.fundacad.Experimental.desktop
       - install -Dm644 packaging/fc2/dev.fundacad.Experimental.metainfo.xml /app/share/metainfo/dev.fundacad.Experimental.metainfo.xml
       - install -Dm644 crates/fundacad-app/assets/brand/fundacad-mark.svg /app/share/icons/hicolor/scalable/apps/dev.fundacad.Experimental.svg
+      - for s in 16 24 32 48 64 128 256 512; do install -Dm644 crates/fundacad-app/assets/brand/icons/fundacad-$s.png /app/share/icons/hicolor/${s}x${s}/apps/dev.fundacad.Experimental.png; done
+      - install -Dm644 packaging/fc2/dev.fundacad.Experimental.mime.xml /app/share/mime/packages/dev.fundacad.Experimental.xml
       - install -Dm644 LICENSE /app/share/licenses/dev.fundacad.Experimental/LICENSE

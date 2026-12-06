@@ -1,6 +1,6 @@
 ; The per user Windows installer of FundaCAD 2 experimental, built by fc2-package:
 ;   makensis -NOCD -DSRC=<folder with the three programs> -DOUT=<setup.exe> -DVERSION=<version> installer.nsi
-; It registers .funda, .fundab and .fplugin as FundaCAD 1's NSIS installer registers its documents, under ProgIDs of
+; It registers .funda, .fundacad, .fundab and .fplugin as FundaCAD 1's NSIS installer registers its documents, under ProgIDs of
 ; its own so it installs beside FundaCAD 1, and the uninstaller gives an extension back to the ProgID it replaced.
 
 Unicode true
@@ -71,6 +71,7 @@ Section
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
 
   !insertmacro ASSOCIATE "funda" "FundaCAD2Experimental.funda" "FundaCAD document"
+  !insertmacro ASSOCIATE "fundacad" "FundaCAD2Experimental.fundacad" "FundaCAD document"
   !insertmacro ASSOCIATE "fundab" "FundaCAD2Experimental.fundab" "FundaCAD binary document"
   !insertmacro ASSOCIATE "fplugin" "FundaCAD2Experimental.fplugin" "FundaCAD plugin"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -90,6 +91,7 @@ Section "Uninstall"
   SetShellVarContext current
   Delete "$SMPROGRAMS\${NAME}.lnk"
   !insertmacro UNASSOCIATE "funda" "FundaCAD2Experimental.funda"
+  !insertmacro UNASSOCIATE "fundacad" "FundaCAD2Experimental.fundacad"
   !insertmacro UNASSOCIATE "fundab" "FundaCAD2Experimental.fundab"
   !insertmacro UNASSOCIATE "fplugin" "FundaCAD2Experimental.fplugin"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

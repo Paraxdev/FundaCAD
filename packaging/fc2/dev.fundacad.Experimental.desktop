@@ -9,3 +9,4 @@ StartupWMClass=dev.fundacad.Experimental
 Categories=Graphics;3DGraphics;Engineering;
 Keywords=CAD;3D;parametric;modeling;modelling;sketch;STEP;STL;3MF;3D printing;OpenCASCADE;
 Terminal=false
+MimeType=application/x-fundacad;application/x-fundacad-bundle;application/x-fundacad-plugin;
