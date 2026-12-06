@@ -58,7 +58,11 @@ pub fn offset_face(_: &Doc, s: &Selection) -> Result<Start, String> {
 
 /// faceOffsetTool.ts in thicken mode: the faces grown into a solid of their own, joined to the body.
 pub fn thicken(_: &Doc, s: &Selection) -> Result<Start, String> {
-    let f = json!({"type": "thicken", "faces": selectors(s, PickKind::Face), "thickness": 1, "operation": "join"});
+    let mut f = json!({"type": "thicken", "faces": selectors(s, PickKind::Face), "thickness": 1, "operation": "join"});
+    let faces = s.of(PickKind::Face);
+    if let Some(body) = faces.first().and_then(|p| p.body()).filter(|b| faces.iter().all(|p| p.body() == Some(*b))) {
+        f["body"] = json!(body);
+    }
     start(f, vec![FACES])
 }
 
