@@ -55,6 +55,23 @@ fn extend_keeps_the_line_id() {
 }
 
 #[test]
+fn an_extend_or_break_that_changes_nothing_says_why() {
+    let mut e = editor(json!([
+        {"id": "l1", "type": "line", "x1": 0, "y1": 0, "x2": 10, "y2": 0},
+        {"id": "r1", "type": "rectangle", "x": 0, "y": 40, "width": 10, "height": 4}
+    ]));
+    let before = e.entities.clone();
+    e.arm(Tool::Extend);
+    assert_eq!(e.click(p(9.0, 0.0), PPM), None);
+    assert_eq!(e.notice.take(), Some(crate::i18n::t("sketch.extend.nothing")));
+    e.arm(Tool::Break);
+    assert_eq!(e.click(p(5.0, 40.0), PPM), None);
+    assert_eq!(e.notice.take(), Some(crate::i18n::t("sketch.break.unsupported")));
+    assert_eq!(e.entities, before);
+    assert_ne!(crate::i18n::t("sketch.extend.nothing"), "sketch.extend.nothing");
+}
+
+#[test]
 fn fillet_picks_two_lines_then_takes_a_typed_radius() {
     let mut e = editor(json!([
         {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0},

@@ -254,3 +254,18 @@ fn a_sweep_step_with_a_long_list_sums_it_and_shows_its_largest_pairs() {
         )
     );
 }
+
+#[test]
+fn a_sweep_refuses_nan_and_infinity_given_as_text() {
+    for bad in ["NaN", "inf", "-infinity"] {
+        for key in ["from", "to", "step"] {
+            let mut v = json!({"param": "a", "from": 0, "to": 4, "step": 1});
+            v[key] = json!(bad);
+            let err = sweep_of(&v).err().unwrap_or_else(|| panic!("{key}={bad} was taken"));
+            assert!(err.contains(key), "{err}");
+        }
+        assert!(sweep_of(&json!({"param": "a", "values": [1, bad]})).is_err());
+    }
+    let s = sweep_of(&json!({"param": "a", "from": "0", "to": " 2 ", "steps": "3"})).unwrap();
+    assert_eq!(s.values, vec![0.0, 1.0, 2.0]);
+}

@@ -310,7 +310,10 @@ impl Editor {
                 if self.guard(&id) {
                     return None;
                 }
-                let grown = modify::extend(self.solved_of(&id)?, &self.cutters(&id), at)?;
+                let Some(grown) = self.solved_of(&id).and_then(|e| modify::extend(e, &self.cutters(&id), at)) else {
+                    self.notice = Some(t("sketch.extend.nothing"));
+                    return None;
+                };
                 self.set_shape(&id, &grown);
                 self.drop_separated_joins(&[&id]);
                 self.done()
@@ -322,6 +325,7 @@ impl Editor {
                 }
                 let pieces = self.solved_of(&id).map(|e| modify::break_at(e, at)).unwrap_or_default();
                 if pieces.is_empty() {
+                    self.notice = Some(t("sketch.break.unsupported"));
                     return None;
                 }
                 self.replace(&id, pieces);

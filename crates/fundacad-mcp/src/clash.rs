@@ -30,7 +30,12 @@ fn number(v: Option<&Value>, key: &str) -> Result<f64, String> {
         Some(Value::Number(n)) => {
             n.as_f64().filter(|f| f.is_finite()).ok_or_else(|| format!("`{key}` has to be a number"))
         }
-        Some(Value::String(s)) => s.trim().parse::<f64>().map_err(|_| format!("`{key}` has to be a number, got {s:?}")),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|f| f.is_finite())
+            .ok_or_else(|| format!("`{key}` has to be a number, got {s:?}")),
         _ => Err(format!("the sweep needs `{key}`")),
     }
 }
