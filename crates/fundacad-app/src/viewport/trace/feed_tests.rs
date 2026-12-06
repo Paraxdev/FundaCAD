@@ -138,6 +138,9 @@ fn a_material_reaches_the_tracer_as_three_would_copy_it() {
     assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(20.0)));
     let wax = page_material(STARTER.iter().find(|p| p.id == "m-wax").and_then(|p| finish_of(&p.to_json())).as_ref());
     assert_eq!((wax.subsurface, wax.subsurface_scale, wax.transmission), (Some(1.0), Some(1.5), None));
+    let diamond = STARTER.iter().find(|p| p.id == "m-diamond").and_then(|p| finish_of(&p.to_json())).unwrap();
+    assert_eq!(page_material(Some(&diamond)).dispersion, Some(5.0), "dispersion reaches the tracer");
+    assert_eq!(page_material(Some(&lit)).dispersion, None);
 }
 
 #[test]

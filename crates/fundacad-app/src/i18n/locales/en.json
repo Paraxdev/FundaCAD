@@ -2214,6 +2214,7 @@
   "render.keyLight.reset": "Reset",
   "render.keyLight.title": "Key light",
   "render.libraryWriteCancelled": "The environment library write was cancelled.",
+  "render.mat.addTint": "Add tint",
   "render.mat.advanced": "Advanced",
   "render.mat.anisotropy": "Anisotropy",
   "render.mat.applyReason": "Select a body or a face first",

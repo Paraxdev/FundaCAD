@@ -2214,6 +2214,7 @@
   "render.keyLight.reset": "Réinitialiser",
   "render.keyLight.title": "Lumière principale",
   "render.libraryWriteCancelled": "L'enregistrement dans la bibliothèque d'environnements a été annulé.",
+  "render.mat.addTint": "Ajouter une teinte",
   "render.mat.advanced": "Avancé",
   "render.mat.anisotropy": "Anisotropie",
   "render.mat.applyReason": "Sélectionnez d'abord un corps ou une face",

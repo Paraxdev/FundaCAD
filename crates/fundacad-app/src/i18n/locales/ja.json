@@ -2214,6 +2214,7 @@
   "render.keyLight.reset": "リセット",
   "render.keyLight.title": "キーライト",
   "render.libraryWriteCancelled": "環境ライブラリへの書き込みは取り消されました。",
+  "render.mat.addTint": "色味を追加",
   "render.mat.advanced": "詳細設定",
   "render.mat.anisotropy": "異方性",
   "render.mat.applyReason": "先にボディまたは面を選択してください",

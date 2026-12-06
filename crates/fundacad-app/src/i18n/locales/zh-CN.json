@@ -2214,6 +2214,7 @@
   "render.keyLight.reset": "重置",
   "render.keyLight.title": "主光源",
   "render.libraryWriteCancelled": "写入环境库的操作已取消。",
+  "render.mat.addTint": "添加色调",
   "render.mat.advanced": "高级",
   "render.mat.anisotropy": "各向异性",
   "render.mat.applyReason": "请先选择实体或面",

@@ -2214,6 +2214,7 @@
   "render.keyLight.reset": "Zurücksetzen",
   "render.keyLight.title": "Hauptlicht",
   "render.libraryWriteCancelled": "Das Speichern in der Umgebungsbibliothek wurde abgebrochen.",
+  "render.mat.addTint": "Tönung hinzufügen",
   "render.mat.advanced": "Erweitert",
   "render.mat.anisotropy": "Anisotropie",
   "render.mat.applyReason": "Wählen Sie zuerst einen Körper oder eine Fläche aus",
