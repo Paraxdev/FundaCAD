@@ -10,6 +10,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Shell;
 use crate::i18n::{t, tr};
+use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels, ops};
 
@@ -217,6 +218,71 @@ pub(super) fn related(doc: &Doc, seeds: &[String]) -> Option<Vec<String>> {
     (!seeds.is_empty()).then(|| deps::related(doc, &seeds))
 }
 
+/// The steps behind the selection: `own` the steps selected themselves, a sketch, a datum plane, an Items row of a
+/// step or the step that made a picked body, `near` the steps that made the picked faces and edges and the later
+/// steps a picked body went through.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Seeds {
+    pub own: Vec<String>,
+    pub near: Vec<String>,
+}
+
+impl Seeds {
+    pub fn all(&self) -> Vec<String> {
+        self.own.iter().chain(&self.near).cloned().collect()
+    }
+}
+
+/// `owner` names the step that made a body's face, `edge_faces` the faces an edge parts, empty while unknown.
+pub(super) fn seeds(
+    doc: &Doc,
+    picks: &[Pick],
+    items: &[String],
+    owner: impl Fn(&str, u32) -> Option<String>,
+    edge_faces: impl Fn(&str, u32) -> Vec<u32>,
+) -> Seeds {
+    let mut own: Vec<String> = Vec::new();
+    let mut near: Vec<String> = Vec::new();
+    let order = steps::ids(doc);
+    let makers = |body: &str| -> Vec<String> {
+        let named: Vec<String> = doc
+            .get("bodyIds")
+            .and_then(|m| m.as_object())
+            .into_iter()
+            .flatten()
+            .filter(|(_, b)| b.as_str() == Some(body))
+            .filter_map(|(key, _)| key.rsplit_once(':').map(|(f, _)| f.to_owned()))
+            .collect();
+        steps::in_order(doc, &named)
+    };
+    for p in picks {
+        match p {
+            Pick::Face { body, face, .. } => near.extend(owner(body, *face)),
+            Pick::Edge { body, edge, .. } => {
+                near.extend(edge_faces(body, *edge).into_iter().filter_map(|f| owner(body, f)))
+            }
+            Pick::Body { body } => {
+                let mut made = makers(body).into_iter();
+                own.extend(made.next());
+                near.extend(made);
+            }
+            Pick::Sketch { feature } => own.push(feature.clone()),
+            Pick::Plane { id } => own.push(id.clone()),
+            Pick::Area { sketch, .. } => own.push(sketch.clone()),
+        }
+    }
+    for key in items {
+        match key.split_once(':') {
+            Some(("b", body)) => own.extend(makers(body).into_iter().next()),
+            Some((_, id)) if order.iter().any(|o| o == id) => own.push(id.to_owned()),
+            _ => {}
+        }
+    }
+    let own = steps::in_order(doc, &own);
+    let near = steps::in_order(doc, &near).into_iter().filter(|id| !own.contains(id)).collect();
+    Seeds { own, near }
+}
+
 /// What a finished field writes, None when it would change nothing: a rename left as the shown name, or a note left
 /// as it was.
 pub(super) fn typed_edit(doc: &Doc, kind: FieldKind, id: &str, typed: &str) -> Option<String> {
@@ -237,10 +303,20 @@ impl Shell {
         }
     }
 
-    /// The steps that made the faces, bodies and sketch regions picked in the viewport, as TimelineBar.vue seeds the
-    /// related filter. The viewport picks nothing yet, so the filter waits for it.
-    pub(super) fn related_seeds(&self) -> Vec<String> {
-        Vec::new()
+    /// The steps behind the viewport picks and the Items rows selected, as TimelineBar.vue seeds the related filter.
+    pub(super) fn selection_seeds(&self, cx: &App) -> Seeds {
+        if self.source.is_none() {
+            return Seeds::default();
+        }
+        let v = self.viewport.read(cx);
+        let bodies = v.bodies();
+        let owner =
+            |body: &str, face: u32| bodies.iter().find(|b| b.id == body)?.face_owners.get(face as usize)?.clone();
+        seeds(&self.timeline.doc, &v.selection().picks, &self.items.selection.keys, owner, |b, e| v.edge_faces(b, e))
+    }
+
+    pub(super) fn related_seeds(&self, cx: &App) -> Vec<String> {
+        self.selection_seeds(cx).all()
     }
 
     /// Called from sync once the document changed.
@@ -309,7 +385,7 @@ impl Shell {
             }
             RowClick::Pick => {
                 self.timeline.closer = None;
-                let order = shown(&self.timeline.doc, &self.related_seeds(), self.timeline.related_off);
+                let order = shown(&self.timeline.doc, &self.related_seeds(cx), self.timeline.related_off);
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
             }

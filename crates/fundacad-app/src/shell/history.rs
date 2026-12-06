@@ -26,7 +26,9 @@ struct Row<'a> {
     name: SharedString,
     marks: Marks,
     open: bool,
-    /// Related to the viewport pick while the filter is off.
+    /// The step selected itself in the viewport or in Items.
+    chosen: bool,
+    /// Made what is picked in the viewport, or related to the pick while the filter is off.
     lit: bool,
 }
 
@@ -55,7 +57,8 @@ impl Shell {
         let ids = self.row_ids();
         let fc = self.source.is_some();
         let source = &*self.timeline.doc;
-        let seeds = self.related_seeds();
+        let picked = self.selection_seeds(cx);
+        let seeds = picked.all();
         let shown = if fc { timeline::shown(source, &seeds, self.timeline.related_off) } else { ids.clone() };
         let related = if fc { timeline::related(source, &seeds) } else { None };
         let marks = if fc { self.marks(source, cx) } else { Vec::new() };
@@ -87,7 +90,9 @@ impl Shell {
                 name: names.get(i).cloned().unwrap_or_else(|| f.name.clone()),
                 marks: marks.get(i).cloned().unwrap_or_default(),
                 open: open == Some(i),
-                lit: self.timeline.related_off && related.as_ref().is_some_and(|r| r.contains(id)),
+                chosen: picked.own.contains(id),
+                lit: picked.near.contains(id)
+                    || self.timeline.related_off && related.as_ref().is_some_and(|r| r.contains(id)),
             };
             list = list.child(self.step(t, row, cx));
             drawn += 1;
@@ -177,8 +182,8 @@ impl Shell {
     }
 
     fn step(&self, t: &Theme, row: Row, cx: &mut Context<Self>) -> impl IntoElement {
-        let Row { i, id, f, name, marks, open, lit } = row;
-        let picked = self.timeline.rows.has(id);
+        let Row { i, id, f, name, marks, open, chosen, lit } = row;
+        let picked = chosen || self.timeline.rows.has(id);
         let colour = match f.health {
             _ if marks.failed.is_some() => t.error,
             Health::Error => t.error,
