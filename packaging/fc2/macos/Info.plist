@@ -40,12 +40,13 @@
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
-      <string>Owner</string>
+      <string>Default</string>
       <key>CFBundleTypeIconFile</key>
       <string>FundaCAD</string>
       <key>LSItemContentTypes</key>
       <array>
         <string>dev.fundacad.app.funda</string>
+        <string>dev.fundacad.experimental.fundacad</string>
         <string>dev.fundacad.app.fundab</string>
       </array>
       <key>CFBundleTypeExtensions</key>
@@ -92,7 +93,6 @@
         <key>public.filename-extension</key>
         <array>
           <string>funda</string>
-          <string>fundacad</string>
         </array>
         <key>public.mime-type</key>
         <string>application/x-fundacad</string>
@@ -122,6 +122,28 @@
   </array>
   <key>UTExportedTypeDeclarations</key>
   <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>dev.fundacad.experimental.fundacad</string>
+      <key>UTTypeDescription</key>
+      <string>FundaCAD document</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>dev.fundacad.app.funda</string>
+        <string>public.json</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>FundaCAD</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>fundacad</string>
+        </array>
+        <key>public.mime-type</key>
+        <string>application/x-fundacad</string>
+      </dict>
+    </dict>
     <dict>
       <key>UTTypeIdentifier</key>
       <string>dev.fundacad.app.fplugin</string>
