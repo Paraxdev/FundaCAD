@@ -438,10 +438,19 @@ fn menu_items(query: &str) -> Vec<&'static str> {
     shader_graph::search(query, node_name)
 }
 
+/// Whether a text field or dialog holds the keys. The workspace root adds Input itself while the editor wants keys,
+/// so only deeper contexts count.
+pub fn typed_elsewhere(stack: &[KeyContext]) -> bool {
+    stack.iter().any(|c| !c.contains("Workspace") && (c.contains("Input") || c.contains(crate::commands::MODAL)))
+}
+
 /// The editor's keys while the pointer is over it, or while its add menu is open. True when used.
-pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, cx: &mut App) -> bool {
+pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut App) -> bool {
     let Some(e) = cx.try_global::<Editor>().cloned() else { return false };
     let Some(material) = e.material.clone().filter(|_| e.shown) else { return false };
+    if typed_elsewhere(stack) {
+        return false;
+    }
     let m = &ks.modifiers;
     if let Some(menu) = e.menu.clone() {
         let items = menu_items(&menu.query);

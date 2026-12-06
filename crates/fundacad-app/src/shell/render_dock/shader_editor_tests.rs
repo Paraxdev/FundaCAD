@@ -1,6 +1,7 @@
-use super::{slider_range, slider_value, Editor, MAX_ZOOM};
+use super::{slider_range, slider_value, typed_elsewhere, Editor, MAX_ZOOM};
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
+use gpui::KeyContext;
 
 #[test]
 fn zoom_keeps_the_point_under_the_cursor() {
@@ -48,4 +49,15 @@ fn a_linked_input_is_no_slider() {
     g.link(&v, "bsdf", "metallic").unwrap();
     assert_eq!(slider_range(g.principled().unwrap(), &Row::Input("metallic")), None);
     assert_eq!(slider_range(g.node(&v).unwrap(), &Row::Param("value")), Some((0.0, 1.0)));
+}
+
+fn contexts(names: &[&str]) -> Vec<KeyContext> {
+    names.iter().map(|n| KeyContext::parse(n).unwrap()).collect()
+}
+
+#[test]
+fn a_focused_field_keeps_its_keys_but_the_editors_own_input_does_not_count() {
+    assert!(!typed_elsewhere(&contexts(&["Workspace Model Input"])));
+    assert!(typed_elsewhere(&contexts(&["Workspace Model Input", "Input"])));
+    assert!(typed_elsewhere(&contexts(&["Workspace Model", crate::commands::MODAL])));
 }
