@@ -1,6 +1,6 @@
 mod common;
 
-use fundacad_tracer::{Camera, Ground, GroundMode, Lights, Look, Path, Tracer, TracerOptions};
+use fundacad_tracer::{Camera, Ground, GroundMode, Lights, Look, PageMaterial, Path, Tracer, TracerOptions};
 
 fn tracers() -> Vec<Tracer> {
     let mut out = Vec::new();
@@ -254,5 +254,23 @@ fn a_grazing_sun_is_not_lit_by_giving_up() {
         eprintln!("{:?}: grazing sun shadow {shadow}", t.path());
         // The sky's share of the light on an up face is about 0.15 and the wall takes some of it.
         assert!(shadow < 0.22, "{:?}: the sun shadow reads {shadow}, given up draws count as lit", t.path());
+    }
+}
+
+#[test]
+fn a_cut_out_body_shows_the_background_behind_it() {
+    for mut t in tracers() {
+        t.resize(W, H);
+        t.set_look(page_look(""));
+        let clear = PageMaterial { opacity: Some(0.0), ..common::matte([0.8; 3]) };
+        for key in t.set_bodies(vec![common::place("b0", "box", 1.0, [0.0, 0.0, 1.0], clear)]) {
+            t.add_mesh(&key, common::cuboid(1.0, 1.0, 1.0));
+        }
+        t.apply();
+        t.set_camera(CAMERA);
+        t.set_cap(8);
+        t.render_samples(8);
+        let img = t.read_hdr();
+        assert_eq!(worst(&img, BG), 0.0, "{:?}: a ray past a cutout lost the background", t.path());
     }
 }
