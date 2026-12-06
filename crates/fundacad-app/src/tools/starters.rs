@@ -2,6 +2,7 @@
 //! once (a midplane's two planes, an angled plane's edge and face) reads them from the selection.
 
 mod modify;
+pub mod thread;
 
 pub use modify::fit::{fit, sources_extent, Fitted};
 pub use modify::keys::{press, replace};
@@ -37,6 +38,7 @@ pub const TOOLS: &[Tool] = &[
         Ok(Start { feature: json!({"type": "shell", "thickness": 2, "faces": faces}), need })
     }),
     t("draft", "tool.draft", modify::draft),
+    t("thread", "tool.thread", thread::start),
     t("offset-face", "tool.offsetFace", modify::offset_face),
     t("split", "tool.splitBody", modify::split),
     t("separate", "tool.separate", modify::separate),

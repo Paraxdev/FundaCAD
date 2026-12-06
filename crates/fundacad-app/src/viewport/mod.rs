@@ -85,6 +85,7 @@ mod refract;
 mod renderer;
 mod resolve;
 mod round_face;
+mod round_pick;
 pub mod scene;
 #[cfg(test)]
 #[path = "scene_aabb_tests.rs"]

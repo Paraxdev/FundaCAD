@@ -3766,6 +3766,7 @@
   "tool.thread.pick": "Cliquez sur une face ronde, une tige ou un alésage à fileter · Échap",
   "tool.thread.prompt": "{side, select, internal {Taraudage} other {Filetage}} · ⌀{diameter} × pas de {pitch} mm · {turns} tours · faites glisser ou saisissez · clic pour valider · Échap",
   "tool.thread.tooCoarse": "Ce pas est trop grossier pour ce diamètre, la gorge atteindrait l'axe.",
+  "tool.thread.typePrompt": "{side, select, internal {Taraudage} other {Filetage}} · ⌀{diameter} × pas de {pitch} mm · {turns} tours · saisissez · clic pour valider · Échap",
   "tool.tieLooseEnds": "Relier les extrémités libres",
   "tool.trim": "Ajuster",
   "tool.union": "Unir",

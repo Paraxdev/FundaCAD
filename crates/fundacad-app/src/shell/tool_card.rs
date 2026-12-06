@@ -196,7 +196,11 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
         Ok(s) => s,
         Err(why) => return toast(cx, why),
     };
-    let tools::Fitted { start, before } = tools::fit(tool.id, start, doc, &sel, &v.shown_bodies());
+    let tools::Fitted { mut start, before } = tools::fit(tool.id, start, doc, &sel, &v.shown_bodies());
+    if tool.id == "thread" && !tools::empty(&start.feature, "face") {
+        let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
+        tools::thread::seat_or_drop(&mut start.feature, round.as_ref());
+    }
     let mut shown = doc.clone();
     let _ = tools::insert(&mut shown, start.feature.clone());
     let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));

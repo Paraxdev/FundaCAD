@@ -3766,6 +3766,7 @@
   "tool.thread.pick": "点击要加工螺纹的圆面、杆身或孔 · Esc",
   "tool.thread.prompt": "{side, select, internal {内螺纹} other {外螺纹}} · ⌀{diameter} × 螺距 {pitch} mm · {turns} 圈 · 拖动或输入 · 点击确认 · Esc",
   "tool.thread.tooCoarse": "此螺距对该直径而言过粗，螺纹槽会触及轴线。",
+  "tool.thread.typePrompt": "{side, select, internal {内螺纹} other {外螺纹}} · ⌀{diameter} × 螺距 {pitch} mm · {turns} 圈 · 输入 · 点击确认 · Esc",
   "tool.tieLooseEnds": "连接松散端点",
   "tool.trim": "修剪",
   "tool.union": "合并",

@@ -3766,6 +3766,7 @@
   "tool.thread.pick": "Klicken Sie auf eine runde Fläche, einen Schaft oder eine Bohrung für das Gewinde · Esc",
   "tool.thread.prompt": "{side, select, internal {Innengewinde} other {Außengewinde}} · ⌀{diameter} × {pitch} mm Steigung · {turns} Windungen · ziehen oder eingeben · Klick bestätigt · Esc",
   "tool.thread.tooCoarse": "Diese Steigung ist für diesen Durchmesser zu grob, die Nut würde bis zur Achse reichen.",
+  "tool.thread.typePrompt": "{side, select, internal {Innengewinde} other {Außengewinde}} · ⌀{diameter} × {pitch} mm Steigung · {turns} Windungen · eingeben · Klick bestätigt · Esc",
   "tool.tieLooseEnds": "Offene Enden verbinden",
   "tool.trim": "Stutzen",
   "tool.union": "Vereinigen",

@@ -72,6 +72,7 @@ impl Session {
             if let Some(s) = &signed {
                 s.apply(d);
             }
+            crate::tools::thread::keep_groove(d);
             Ok(())
         });
         let before = self.doc.clone();

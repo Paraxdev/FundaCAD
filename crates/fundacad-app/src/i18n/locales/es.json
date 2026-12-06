@@ -3766,6 +3766,7 @@
   "tool.thread.pick": "Haga clic en una cara redonda, un vástago o un taladro para roscar · Esc",
   "tool.thread.prompt": "{side, select, internal {Rosca interior} other {Rosca exterior}} · ⌀{diameter} × paso de {pitch} mm · {turns} vueltas · arrastre o escriba · clic para confirmar · Esc",
   "tool.thread.tooCoarse": "Ese paso es demasiado grueso para este diámetro, la ranura llegaría al eje.",
+  "tool.thread.typePrompt": "{side, select, internal {Rosca interior} other {Rosca exterior}} · ⌀{diameter} × paso de {pitch} mm · {turns} vueltas · escriba · clic para confirmar · Esc",
   "tool.tieLooseEnds": "Unir extremos sueltos",
   "tool.trim": "Recortar",
   "tool.union": "Unir",

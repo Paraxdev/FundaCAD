@@ -456,6 +456,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
     match ty(doc, id) {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
+        "thread" => super::thread::short(feature(doc, id)?),
         _ => None,
     }
 }
