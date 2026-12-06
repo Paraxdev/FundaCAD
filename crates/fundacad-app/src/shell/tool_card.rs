@@ -191,6 +191,10 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
     if boolean && v.body_count() < 2 {
         return toast(cx, tr!("tool.boolean.needTwo", tool = i18n::t(tool.label)));
     }
+    if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
+        return toast(cx, i18n::t(why));
+    }
+    let at_once = at_once || tools::whole::adds_at_once(tool.id);
     let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
     let (id, start) = match tools::started(tool, doc, &sel) {
         Ok(s) => s,
@@ -236,8 +240,10 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
         }
         Ok::<(), String>(())
     });
-    if let Err(why) = begun {
-        toast(cx, why);
+    match begun {
+        Err(why) => toast(cx, why),
+        Ok(()) if tool.id == "clean-up" => toast(cx, i18n::t("tool.cleanUp.added")),
+        Ok(()) => {}
     }
 }
 

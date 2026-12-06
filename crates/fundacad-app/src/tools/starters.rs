@@ -3,6 +3,7 @@
 
 mod modify;
 pub mod thread;
+pub mod whole;
 
 pub use modify::fit::{fit, sources_extent, Fitted};
 pub use modify::keys::{press, replace};
@@ -39,6 +40,8 @@ pub const TOOLS: &[Tool] = &[
     }),
     t("draft", "tool.draft", modify::draft),
     t("thread", "tool.thread", thread::start),
+    t("simplify-mesh", "tool.simplifyMesh", whole::simplify_mesh),
+    t("clean-up", "tool.cleanUp", whole::clean_up),
     t("offset-face", "tool.offsetFace", modify::offset_face),
     t("thicken", "tool.thicken", modify::thicken),
     t("split", "tool.splitBody", modify::split),

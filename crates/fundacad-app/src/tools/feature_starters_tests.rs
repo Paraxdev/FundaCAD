@@ -274,3 +274,21 @@ fn remove_body_adds_one_remove_feature_at_the_end_without_a_marker() {
     assert_eq!(d["features"], json!([{"id": "f1"}, {"id": "f4"}, first, second]));
     assert_eq!(d.get("rollback"), None);
 }
+
+#[test]
+fn simplify_mesh_and_clean_up_add_at_once_once_a_body_is_there() {
+    let d = doc(json!({"features": [{"id": "f1", "type": "box"}]}));
+    let (id, s) = run("simplify-mesh", &d, vec![]).unwrap();
+    assert_eq!((id.as_str(), s.feature.clone()), ("f2", json!({"id": "f2", "type": "simplifyMesh", "tolerance": 1})));
+    assert_eq!(s.arm(), None);
+    let (_, s) = run("clean-up", &d, vec![]).unwrap();
+    assert_eq!(s.feature, json!({"id": "f2", "type": "cleanUp"}));
+    assert!(whole::adds_at_once("clean-up") && whole::adds_at_once("simplify-mesh") && !whole::adds_at_once("thicken"));
+    assert_eq!(crate::i18n::t(whole::refusal("clean-up", 0).unwrap()), "Clean Up: import or create a body first");
+    assert_eq!(
+        crate::i18n::t(whole::refusal("simplify-mesh", 0).unwrap()),
+        "Simplify Mesh: import or create a body first"
+    );
+    assert_eq!(whole::refusal("clean-up", 1), None);
+    assert_eq!(whole::refusal("thicken", 0), None);
+}
