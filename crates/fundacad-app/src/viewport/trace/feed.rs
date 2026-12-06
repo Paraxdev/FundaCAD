@@ -239,9 +239,18 @@ pub fn look_of(
     }
 }
 
-/// `look` with the Experimental bounces and firefly clamp, as FundaCAD 1's traceLook.
+/// `look` with the Experimental bounces and firefly clamps, as FundaCAD 1's traceLook.
 pub fn traced_look(look: Look, limits: &super::limits::Limits) -> Look {
-    Look { bounces: limits.bounces, firefly: limits.firefly, ..look }
+    Look {
+        bounces: limits.bounces,
+        firefly: limits.firefly,
+        firefly_direct: limits.firefly_direct,
+        diffuse_bounces: limits.diffuse_bounces,
+        glossy_bounces: limits.glossy_bounces,
+        transmission_bounces: limits.transmission_bounces,
+        roulette_start: limits.roulette_start,
+        ..look
+    }
 }
 
 pub const DEFAULT_BLOOM: f32 = 0.4;

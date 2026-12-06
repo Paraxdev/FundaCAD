@@ -36,6 +36,10 @@ struct U {
   // lamps, the chance a light sample after the emitters picks one as f32 bits, the subsurface walk's step cap and the
   // scene's diagonal as f32 bits (0 when it holds nothing)
   lamp_n: vec4u,
+  // the most diffuse, glossy and transmission bounces, and the bounce Russian roulette starts at
+  limits: vec4u,
+  // x the firefly clamp on direct light, f32 max when off
+  clamps: vec4f,
   lamps: array<Lamp, 16>,
 }
 struct Inst {
@@ -299,10 +303,12 @@ fn backdrop(d: vec3f) -> vec3f {
 fn mis(a: f32, b: f32) -> f32 { return a * a / (a * a + b * b); }
 // A dispersed path carries one channel at three times its weight, so it is held to the
 // light it stands for, else green, the brightest by luminance, is clamped most and glass turns purple.
-fn add(c: vec3f, clamped: bool, channel: u32) -> vec3f {
+// indirect picks the clamp: tone.w for light that took a bounce, clamps.x for direct light.
+fn add(c: vec3f, indirect: bool, clamp_on: bool, channel: u32) -> vec3f {
   var l = lum(c);
   if (channel < 3u) { l = c[channel] / 3.0; }
-  if (clamped && l > u.tone.w) { return c * (u.tone.w / l); }
+  let k = select(u.clamps.x, u.tone.w, indirect);
+  if (clamp_on && l > k) { return c * (k / l); }
   return c;
 }
 
@@ -676,25 +682,34 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var last_pdf = 0.0;
   // From the camera through specular transmission only, where a noLight glow shows.
   var seen = true;
+  // A rough scatter in glass takes no light sample, so a light it finds by chance is held to the indirect clamp.
+  var lone = false;
+  var n_diffuse = 0u;
+  var n_glossy = 0u;
+  var n_trans = 0u;
   for (var b = 0u; b < u.bounces; b++) {
     let h = trace(o, d, 1e30, false, select(RAY_BOUNCE, RAY_CAMERA, b == 0u));
     // Lamps are not seen by the camera and block nothing.
     if (last_pdf != 0.0 && u.lamp_n.x > 0u) {
-      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u && clamp_on, channel);
+      col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, channel);
     }
-    // The ground, seen by camera rays only and from above only.
+    // Through glass the camera still sees what it sees around it: the ground, from above only, and the backdrop,
+    // else a clear body looking down shows the lower sky instead of the floor beside it.
+    let view = b == 0u || (seen && last_pdf < 0.0);
     let gt = (u.ground0.z - o.z) / d.z;
     let gq = o + d * gt;
-    let on_ground = b == 0u && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
+    let on_ground = view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
       && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
     if (!h.ok || on_ground) {
-      if (last_pdf == 0.0) {
+      if (view) {
         let bg = backdrop(d);
+        // The discs are not in the backdrop; seen in or through glass they are its highlights.
+        if (b > 0u && !on_ground) { col += add(thr * discs(d).rgb, lone, clamp_on, channel); }
         if (on_ground) {
           let edge = max(abs(gq.x - u.ground0.x), abs(gq.y - u.ground0.y)) / u.ground0.w;
           // 1 - f (1 - lit) keeps an open plane exactly the background.
           col += thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(gq)));
-          if ((u.flags & 1u) != 0u) {
+          if (b == 0u && (u.flags & 1u) != 0u) {
             aov[pix * 2u] = vec4f(bg, dot(gq - plane, u.fwd.xyz));
             aov[pix * 2u + 1u] = vec4f(0.0, 0.0, 1.0, 1.0);
           }
@@ -717,7 +732,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         }
         c += lc.rgb * w;
       }
-      col += add(thr * c, b >= 2u && clamp_on, channel);
+      col += add(thr * c, b >= 2u || lone, clamp_on, channel);
       break;
     }
     let it = insts[h.inst];
@@ -760,7 +775,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (last_pdf > 0.0 && (it.extra.z & 2u) != 0u && lum(m.emission.rgb) > 0.0) {
         if (est == EST_NEE) { we = 0.0; } else if (est != EST_BSDF) { we = mis(last_pdf, n_samples() * em_pdf(m, h.t, abs(dot(ng, d)))); }
       }
-      col += add(thr * m.emission.rgb * we, b >= 2u && clamp_on, channel);
+      col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, channel);
     }
     if (rnd() > m.base.a) {
       o = p + d * eps;
@@ -773,6 +788,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let trans = m.pbr.z * (1.0 - metal);
     if (rnd() < trans) {
       last_pdf = -1.0;
+      n_trans++;
+      if (n_trans > u.limits.z) { break; }
       if (m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x) {
         d = reflect(d, vndf(ns, v, max(m.coat.y * m.coat.y, 1e-4)));
         if (dot(d, ng) <= 0.0) { break; }
@@ -811,7 +828,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           if (front) { thr *= albedo; }
         }
       }
-      if (rough) { thr *= g1(abs(dot(ns, d)), alpha); }
+      if (rough) {
+        thr *= g1(abs(dot(ns, d)), alpha);
+        lone = true;
+      }
     } else {
       var s: Bsdf;
       s.f0 = mix(vec3f(0.04 * m.coat.w) * m.specular.rgb, albedo, metal);
@@ -879,21 +899,25 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             }
             var w = 1.0;
             if (ls.pdf > 0.0 && est != EST_NEE && reach) { w = mis(n * ls.pdf, f.w); }
-            col += add(thr * f.rgb * ls.e * (w / n), b >= 1u && clamp_on, channel);
+            col += add(thr * f.rgb * ls.e * (w / n), b >= 1u, clamp_on, channel);
           }
         }
       }
       var l: vec3f;
+      var diffuse = false;
       if (rnd() < s.pc) {
         l = reflect(d, vndf(ns, v, s.ca));
       } else if (rnd() < s.ps) {
         l = reflect(d, vndf(ns, v, s.a));
       } else {
+        diffuse = true;
         let r1 = rnd(); let r2 = 2.0 * PI * rnd();
         let sr = sqrt(r1);
         l = onb(ns, vec3f(sr * cos(r2), sr * sin(r2), sqrt(1.0 - r1)));
       }
       if (dot(l, ng) <= 0.0) { break; }
+      if (diffuse) { n_diffuse++; } else { n_glossy++; }
+      if (n_diffuse > u.limits.x || n_glossy > u.limits.y) { break; }
       let f = bsdf_eval(s, ns, v, l, nv);
       if (f.w <= 0.0) { break; }
       thr *= f.rgb / f.w;
@@ -901,7 +925,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       d = l;
       o = p + ng * eps;
     }
-    if (b >= 3u) {
+    if (b >= u.limits.w) {
       let q = clamp(max(thr.x, max(thr.y, thr.z)), 0.05, 0.95);
       if (rnd() > q) { break; }
       thr /= q;

@@ -181,15 +181,26 @@ fn the_experimental_limits_show_what_is_stored() {
     let fields = shown(cx);
     assert_eq!(
         fields,
-        [("sampleCap", "256"), ("bounces", "9"), ("firefly", "10"), ("traceScale", "")]
-            .map(|(k, v)| (k, v.to_string()))
+        [
+            ("sampleCap", "256"),
+            ("bounces", "9"),
+            ("firefly", "10"),
+            ("traceScale", ""),
+            ("diffuseBounces", "64"),
+            ("glossyBounces", "64"),
+            ("transmissionBounces", "64"),
+            ("fireflyDirect", "0"),
+            ("rouletteStart", "3"),
+            ("denoiseStrength", "1"),
+        ]
+        .map(|(k, v)| (k, v.to_string()))
     );
     assert!(shows(cx, "prefs-experimental-reset"));
     // The pane scrolls, and Reset sits below its fold in the test window.
     let pane = cx.debug_bounds("prefs-x-sampleCap").expect("a limit drawn").center();
     cx.simulate_event(gpui::ScrollWheelEvent {
         position: pane,
-        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-400.))),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2000.))),
         ..Default::default()
     });
     assert!(shows(cx, "prefs-experimental-reset"));

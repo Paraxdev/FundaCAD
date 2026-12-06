@@ -55,9 +55,9 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 }
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
-/// the background, the emitter table and the ground's two.
+/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits and the clamps.
 pub(super) const UNIFORM_SIZE: u64 =
-    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16;
+    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16;
 
 /// What is left of `budget` after `spent`, None once it has run out.
 pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
@@ -113,6 +113,7 @@ impl Tracer {
             _ => (0.0, 0.0),
         };
         let l = &self.look;
+        let off = |c: f32| if c > 0.0 { c } else { f32::MAX };
         let est = match self.estimator {
             Estimator::Default => 0,
             Estimator::Nee => 1,
@@ -131,7 +132,7 @@ impl Tracer {
             v4(up.map(|x| x * th), 0.0),
             v4(l.sky_top, l.env_intensity),
             v4(l.sky_bottom, 0.0),
-            [l.exposure, ortho, pull, if l.firefly > 0.0 { l.firefly } else { f32::MAX }],
+            [l.exposure, ortho, pull, off(l.firefly)],
         ] {
             data.extend(v);
         }
@@ -196,6 +197,10 @@ impl Tracer {
         };
         let (walk_steps, diag) = crate::bsdf::walk_limits(self.moving, self.bounds);
         data.extend([lamps.len() as u32, p_lamps.to_bits(), walk_steps, diag.to_bits()].map(f32::from_bits));
+        data.extend(
+            [l.diffuse_bounces, l.glossy_bounces, l.transmission_bounces, l.roulette_start.max(1)].map(f32::from_bits),
+        );
+        data.extend([off(l.firefly_direct), 0.0, 0.0, 0.0]);
         let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
         for v in crate::lamps::pack(lamps, centre) {
             data.extend(v);

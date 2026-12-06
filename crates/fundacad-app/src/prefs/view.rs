@@ -34,7 +34,7 @@ use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
 use crate::viewport::trace::limits::{self, Limit};
-use crate::viewport::trace::prefs::{TracePrefs, TracerPref};
+use crate::viewport::trace::prefs::{Denoise, TracePrefs, TracerPref};
 use crate::viewport::trace::rooms::Room;
 
 /// FundaCAD 1's categories in its order, then FundaCAD 2's keyboard shortcuts, which open their own window.
@@ -702,6 +702,7 @@ impl PrefsWindow {
             .hint(h);
             cards.push(if locked { cell(off(card)) } else { cell(card) });
         }
+        cards.extend(denoise_cards(&now, locked, cx));
         let reset = Button::new("prefs-experimental-reset", t("prefs.experimental.reset")).variant(Variant::Secondary);
         cards.push(if locked || !limits::changed() {
             wide(off(div().flex().child(reset)))
@@ -978,6 +979,50 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
         .font_weight(W_MEDIUM)
         .child(mark)
         .child(label)
+}
+
+/// The denoiser, its quality and its guides, beside the numeric limits.
+fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement> {
+    use fundacad_tracer::Engine;
+    let quality = crate::files::current(cx)
+        .map(|f| f.read(cx).viewport().read(cx).display().trace.denoise)
+        .unwrap_or_else(|| TracePrefs::load().denoise);
+    let engines = [Engine::Auto, Engine::Filter, Engine::Oidn];
+    let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e)))));
+    let engine = seg("prefs-x-denoiser", engines, now.denoiser, |e, _, cx| {
+        limits::set_denoiser(e);
+        cx.refresh_windows();
+    });
+    let qualities = Denoise::ALL.map(|q| (q, t(q.key())));
+    let quality = seg("prefs-x-denoise-quality", qualities, quality, |q, _, cx| edit_trace(cx, |p| p.denoise = q));
+    let guides = [(true, t("prefs.experimental.denoiseGuides.on")), (false, t("prefs.experimental.denoiseGuides.off"))];
+    let guides = seg("prefs-x-denoise-guides", guides, now.denoise_guides, |on, _, cx| {
+        limits::set_guides(on);
+        cx.refresh_windows();
+    });
+    let card = |id: &'static str, key: &str, control: Segmented| {
+        let c = PrefsCard::new(id, t(&format!("prefs.experimental.{key}.title")))
+            .control(control)
+            .hint(t(&format!("prefs.experimental.{key}.hint")));
+        if locked {
+            cell(off(c))
+        } else {
+            cell(c)
+        }
+    };
+    vec![
+        card("pc-x-denoiser", "denoiser", engine),
+        card("pc-x-denoise-quality", "denoiseQuality", quality),
+        card("pc-x-denoise-guides", "denoiseGuides", guides),
+    ]
+}
+
+fn engine_id(e: fundacad_tracer::Engine) -> &'static str {
+    match e {
+        fundacad_tracer::Engine::Auto => "auto",
+        fundacad_tracer::Engine::Filter => "filter",
+        fundacad_tracer::Engine::Oidn => "oidn",
+    }
 }
 
 /// Changes the render preferences the tracer backs on the open viewport, which saves them.

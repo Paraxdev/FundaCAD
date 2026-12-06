@@ -715,6 +715,13 @@ impl Shell {
             edge_toggle.into_any_element(),
         ];
         picture.extend(references.map(IntoElement::into_any_element));
+        let now = self.viewport.read(cx).display().trace.denoise;
+        let denoise = Denoise::ALL.map(|q| {
+            let v = self.viewport.clone();
+            chip(t, SharedString::from(format!("rd-picture-denoise-{q:?}")), t_(q.key()), q == now, true)
+                .on_click(move |_, _, cx| edit(&v, cx, |d| d.trace.denoise = q))
+        });
+        picture.push(row(t, t_("render.denoise.title"), chips(denoise).mb_0(), None));
         picture.push(div().flex().child(save).into_any_element());
         picture.push(hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element());
         let trace = self.viewport.read(cx).display().trace;

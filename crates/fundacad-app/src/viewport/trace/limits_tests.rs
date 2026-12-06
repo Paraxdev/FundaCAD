@@ -23,7 +23,7 @@ fn stored_fields_are_narrowed_one_by_one() {
         "traceScale": 0.6,
         "envWidth": 4096,
     })));
-    assert_eq!(l, Limits { sample_cap: 1000, bounces: 64, firefly: 10.0, trace_scale: 0.6 });
+    assert_eq!(l, Limits { sample_cap: 1000, bounces: 64, firefly: 10.0, trace_scale: 0.6, ..DEFAULT });
     let l = from_value(Some(&json!({ "sampleCap": -5, "firefly": 0, "traceScale": 2 })));
     assert_eq!((l.sample_cap, l.firefly, l.trace_scale), (1, 0.0, 1.0));
 }
@@ -98,4 +98,51 @@ fn a_commit_writes_only_a_value_that_differs() {
     assert_eq!(commit(Limit::Bounces, "8.2"), None, "rounds to the value it has");
     assert_eq!(commit(Limit::Bounces, "many"), None);
     assert_eq!(current().bounces, 8);
+}
+
+#[test]
+fn the_deeper_limits_reach_the_look_and_the_denoise() {
+    use fundacad_tracer::{Engine, Look, Tuning};
+    let look = Look::default();
+    assert_eq!(
+        (DEFAULT.diffuse_bounces, DEFAULT.glossy_bounces, DEFAULT.transmission_bounces),
+        (look.diffuse_bounces, look.glossy_bounces, look.transmission_bounces)
+    );
+    assert_eq!((DEFAULT.firefly_direct, DEFAULT.roulette_start), (look.firefly_direct, look.roulette_start));
+    assert_eq!(DEFAULT.tuning(), Tuning::default());
+    let l = from_value(Some(&json!({
+        "diffuseBounces": 2,
+        "glossyBounces": 99,
+        "transmissionBounces": 12.6,
+        "fireflyDirect": 50,
+        "rouletteStart": 0,
+        "denoiseStrength": 0.5,
+        "denoiser": "filter",
+        "denoiseGuides": false,
+    })));
+    assert_eq!((l.diffuse_bounces, l.glossy_bounces, l.transmission_bounces, l.roulette_start), (2, 64, 13, 1));
+    let traced = feed::traced_look(look, &l);
+    assert_eq!(
+        (traced.diffuse_bounces, traced.glossy_bounces, traced.transmission_bounces, traced.roulette_start),
+        (2, 64, 13, 1)
+    );
+    assert_eq!(traced.firefly_direct, 50.0);
+    assert_eq!(l.tuning(), Tuning { engine: Engine::Filter, guides: false, strength: 0.5 });
+    assert_eq!(from_value(Some(&json!({ "denoiser": "magic" }))).denoiser, Engine::Auto);
+}
+
+#[test]
+fn the_denoiser_choices_are_stored_and_reset() {
+    use fundacad_tracer::Engine;
+    set_denoiser(Engine::Oidn);
+    set_guides(false);
+    assert_eq!(
+        crate::settings::read::<serde_json::Value>(KEY),
+        Some(json!({ "denoiser": "oidn", "denoiseGuides": false }))
+    );
+    assert!(changed());
+    set_denoiser(Engine::Auto);
+    assert_eq!(crate::settings::read::<serde_json::Value>(KEY), Some(json!({ "denoiseGuides": false })));
+    reset();
+    assert_eq!(current(), DEFAULT);
 }
