@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::*;
 
+use crate::i18n::tr;
 use crate::overlay::{self, Toast};
 use crate::theme::ActiveTheme as _;
 use crate::viewport::{Picture, Viewport};
@@ -40,15 +41,17 @@ pub fn screenshot(
     let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
     let scale = window.scale_factor();
     let Some(picture) = viewport.update(cx, |v, _| v.still(scale, accent)) else {
-        return overlay::toast(cx, Toast::warning("Nothing to save, the view has not been drawn yet"));
+        return overlay::toast(cx, Toast::warning(tr!("render.picture.notDrawn")));
     };
     saving.set(true);
     cx.refresh_windows();
     save_png(picture, None, cx, move |written, cx| {
         saving.set(false);
         match written {
-            Some(Ok(path)) => overlay::toast(cx, Toast::info(format!("Saved {}", path.display()))),
-            Some(Err(why)) => overlay::toast(cx, Toast::error(format!("The screenshot was not saved: {why}"))),
+            Some(Ok(path)) => {
+                overlay::toast(cx, Toast::info(tr!("viewControls.screenshot.saved", path = path.display().to_string())))
+            }
+            Some(Err(why)) => overlay::toast(cx, Toast::error(tr!("viewControls.screenshot.failed", why = why))),
             None => {}
         }
         cx.refresh_windows();
@@ -69,7 +72,7 @@ pub fn save_png(
         (doc, _) => screenshot_name(doc),
     };
     cx.spawn(async move |cx| {
-        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter("PNG image", &["png"]);
+        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter(tr!("files.filter.png"), &["png"]);
         if let Some(dir) = doc.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
@@ -95,8 +98,6 @@ pub fn save_png(
 pub fn versions(cx: &mut App) {
     match document_path(cx) {
         Some(path) => crate::home::show_versions(cx, path),
-        None => {
-            overlay::toast(cx, Toast::info("No versions yet. Save the document to be able to come back to this point."))
-        }
+        None => overlay::toast(cx, Toast::info(tr!("viewControls.versions.none"))),
     }
 }

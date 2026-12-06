@@ -176,7 +176,7 @@ impl StressPanel {
             return;
         }
         if on && self.drawn.colours == Colours::None {
-            return self.say("Stress: run the analysis first, then probe its result", cx);
+            return self.say(&crate::i18n::t("stress.status.runFirst"), cx);
         }
         if on {
             self.placing = None;
@@ -275,14 +275,8 @@ impl StressPanel {
         let (Some(target), Some(s)) = (self.placing, self.setup.as_ref()) else { return };
         if let Some(analysed) = s.body.as_ref().filter(|b| **b != body) {
             let on_model = self.viewport.read(cx).bodies().iter().any(|b| &b.id == analysed);
-            return self.say(
-                if on_model {
-                    "Stress: that is another body than the one analysed, click the analysed body"
-                } else {
-                    "Stress: the body analysed is not on the current model, pick another body first"
-                },
-                cx,
-            );
+            return self
+                .say(&crate::i18n::t(if on_model { "stress.status.otherBody" } else { "stress.status.bodyGone" }), cx);
         }
         let radius = self.spot_radius(Some(&body), cx);
         self.edit(

@@ -241,12 +241,12 @@ pub fn install(cx: &mut App) {
     }
     type To = fn(u32) -> u32;
     let sizes: [(&'static str, &'static str, To); 3] = [
-        ("interface-larger", "Interface size larger", |s| step(s, true)),
-        ("interface-smaller", "Interface size smaller", |s| step(s, false)),
-        ("interface-reset", "Interface size 100%", |_| 100),
+        ("interface-larger", "command.interfaceSizeUp", |s| step(s, true)),
+        ("interface-smaller", "command.interfaceSizeDown", |s| step(s, false)),
+        ("interface-reset", "command.interfaceSizeReset", |_| 100),
     ];
     for (id, label, to) in sizes {
-        register(cx, id, label, Group::View, move |w, cx| {
+        register(cx, id, Label::Command(label), Group::View, move |w, cx| {
             set_size(to(size()), w, cx);
             cx.refresh_windows();
         });

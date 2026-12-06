@@ -85,7 +85,7 @@ fn overload(sf: f64) -> Over {
 /// `marked` while the weakest spot's pin shows in the view.
 pub fn verdict(sf: Option<f64>, place: Option<PeakPlace>, margin: f64, marked: bool) -> Verdict {
     let Some(sf) = sf.filter(|s| !s.is_nan()) else {
-        return Verdict { level: Level::None, headline: "Nothing is stressed, check the loads.".into(), detail: None };
+        return Verdict { level: Level::None, headline: crate::i18n::t("stress.verdict.none"), detail: None };
     };
     let spot = match (place, marked) {
         (Some(PeakPlace::Corner), true) => Some("at the marked sharp corner"),
@@ -215,48 +215,48 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
     let peak = num("maxVonMises", "value");
     let deflection = num("maxDisplacement", "value");
     let mut rows = vec![(
-        "Safety factor".to_string(),
+        crate::i18n::t("stress.result.safetyFactor"),
         match sf.filter(|s| s.is_finite()) {
             Some(s) => n(s),
-            None => "none, no stress".into(),
+            None => crate::i18n::t("stress.result.noStress"),
         },
     )];
     if let Some(p) = peak {
-        rows.push(("Peak stress".into(), format!("{} MPa", n(p))));
+        rows.push((crate::i18n::t("stress.result.peakStress"), format!("{} MPa", n(p))));
     }
     if let Some(d) = deflection {
-        rows.push(("Max deflection".into(), fmt_length(d, unit)));
+        rows.push((crate::i18n::t("stress.result.maxDeflection"), fmt_length(d, unit)));
     }
     let mut details = Vec::new();
     let mat = r.get("material");
     if let Some(name) = mat.and_then(|m| m.get("name")).and_then(Value::as_str) {
-        details.push(("Material".into(), name.to_string()));
+        details.push((crate::i18n::t("stress.setup.material"), super::model::material_label(name)));
     }
     if let Some(at) = v3(r.get("maxVonMises").and_then(|m| m.get("at"))) {
-        details.push(("Peak at".into(), point(at, unit)));
+        details.push((crate::i18n::t("stress.result.peakAt"), point(at, unit)));
     }
     if let Some(at) = v3(r.get("maxDisplacement").and_then(|m| m.get("at"))) {
-        details.push(("Deflection at".into(), point(at, unit)));
+        details.push((crate::i18n::t("stress.result.deflectionAt"), point(at, unit)));
     }
     if let Some(y) = mat.and_then(|m| m.get("yield")).and_then(Value::as_f64) {
-        details.push(("Yield".into(), format!("{} MPa", n(y))));
+        details.push((crate::i18n::t("stress.setup.yield"), format!("{} MPa", n(y))));
     }
     if let Some(w) = v3(r.get("weight")) {
-        details.push(("Weight".into(), force(w)));
+        details.push((crate::i18n::t("stress.result.weight"), force(w)));
     }
     if let Some(a) = v3(r.get("applied")) {
-        details.push(("Applied".into(), force(a)));
+        details.push((crate::i18n::t("stress.result.applied"), force(a)));
     }
     if let Some(a) = v3(r.get("reaction")) {
-        details.push(("Reaction".into(), force(a)));
+        details.push((crate::i18n::t("stress.result.reaction"), force(a)));
     }
     let reactions: Vec<Vec3> =
         r.get("reactions").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v3(Some(v))).collect();
     // One support's reaction is the total above, so per support only with several.
     if reactions.len() > 1 {
         for (i, f) in reactions.iter().enumerate() {
-            let kind = supports.get(i).map_or(String::new(), |k| format!(", {}", k.label().to_lowercase()));
-            details.push((format!("Support {}{kind}", i + 1), force(*f)));
+            let kind = supports.get(i).map_or("", |k| k.word());
+            details.push((crate::i18n::tr!("stress.result.support", i = i + 1, kind = kind), force(*f)));
         }
     }
     let mesh = r.get("mesh");
@@ -265,7 +265,10 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
         mesh.and_then(|m| m.get("size")).and_then(Value::as_f64),
     ) {
         // In mm like the Mesh size box and the engine's warnings about it.
-        details.push(("Mesh".into(), format!("{e} elements, {} mm", n(s))));
+        details.push((
+            crate::i18n::t("stress.result.mesh"),
+            crate::i18n::tr!("stress.result.meshLine", elements = e, size = n(s)),
+        ));
     }
     let engine: Vec<String> = r
         .get("warnings")

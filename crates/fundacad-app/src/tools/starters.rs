@@ -126,7 +126,7 @@ pub const TOOLS: &[Tool] = &[
         let (pa, pb) = (spot(on[0]), spot(on[1]));
         let dir = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
         if dir.iter().all(|c| c.abs() < 1e-6) {
-            return Err("Pick two different spots".into());
+            return Err(i18n::t("tool.datum.need.differentSpots"));
         }
         Ok(Start {
             feature: json!({"type": "datumAxis", "origin": round(pa), "dir": round(dir), "name": "Axis",

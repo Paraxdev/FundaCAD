@@ -121,12 +121,16 @@ pub enum Filter {
 }
 
 impl Filter {
-    pub fn label(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
-            Filter::Faces => "Faces and edges",
-            Filter::Bodies => "Bodies",
-            Filter::Auto => "Body, then its faces",
+            Filter::Faces => "selection.filter.faces",
+            Filter::Bodies => "selection.filter.bodies",
+            Filter::Auto => "selection.filter.auto",
         }
+    }
+
+    pub fn label(self) -> String {
+        crate::i18n::t(self.key())
     }
 }
 

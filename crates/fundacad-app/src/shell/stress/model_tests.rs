@@ -124,7 +124,7 @@ fn into_needs_every_face_to_say_which_way_it_faces() {
     s.loads[0].direction = Direction::Into;
     s.loads[0].faces = FaceSet::of_selectors(vec![nearest()]);
     let e = s.request().unwrap_err();
-    assert!(e.starts_with("the load: one of its faces does not say"), "{e}");
+    assert!(e.starts_with("The load: a face is hidden in the view"), "{e}");
     s.loads[0].faces.facings = vec![Some(([0., 0., 3.], 3.))];
     assert_eq!(s.request().unwrap()["loads"][0]["force"], json!([0., 0., -100.]));
 }
@@ -145,7 +145,7 @@ fn a_custom_vector_is_made_unit_then_scaled() {
     s.loads[0].force = 10.;
     assert_eq!(s.request().unwrap()["loads"][0]["force"], json!([6., 0., 8.]));
     s.loads[0].custom = [0., 0., 0.];
-    assert_eq!(s.request().unwrap_err(), "the load: the custom direction is zero");
+    assert_eq!(s.request().unwrap_err(), "The load: the custom direction is zero.");
 }
 
 #[test]
@@ -155,14 +155,14 @@ fn a_pressure_load_sends_its_pressure() {
     s.loads[0].pressure = 0.5;
     assert_eq!(s.request().unwrap()["loads"][0], json!({"faces": [face([1., 0., 0.])], "pressure": 0.5}));
     s.loads[0].pressure = 0.;
-    assert_eq!(s.request().unwrap_err(), "the load needs a pressure");
+    assert_eq!(s.request().unwrap_err(), "The load needs a pressure.");
 }
 
 #[test]
 fn own_weight_alone_is_a_study_and_drops_the_untouched_load() {
     let mut s = Setup::new(Some("body1".into()));
     s.supports[0].faces = FaceSet::of_selectors(vec![face([0., 0., -1.])]);
-    assert_eq!(s.request().unwrap_err(), "the load has no faces yet, place it on the body or use selected faces");
+    assert_eq!(s.request().unwrap_err(), "The load has no faces yet, place it on the body or use selected faces.");
     s.gravity = Gravity { on: true, direction: Axis::PosX };
     let r = s.request().unwrap();
     assert_eq!(r["loads"], json!([]));
@@ -173,19 +173,19 @@ fn own_weight_alone_is_a_study_and_drops_the_untouched_load() {
 fn what_is_in_the_way_is_named() {
     let mut s = bar();
     s.body = None;
-    assert_eq!(s.request().unwrap_err(), "pick the body to analyse");
+    assert_eq!(s.request().unwrap_err(), "Pick the body to analyse.");
     let mut s = bar();
     s.loads.clear();
-    assert_eq!(s.request().unwrap_err(), "add a load, or turn on Own weight");
+    assert_eq!(s.request().unwrap_err(), "Add a load, or turn on Own weight.");
     let mut s = bar();
     s.add_support();
-    assert_eq!(s.request().unwrap_err(), "support 2 has no faces yet, place it on the body or use selected faces");
+    assert_eq!(s.request().unwrap_err(), "Support 2 has no faces yet, place it on the body or use selected faces.");
     let mut s = bar();
     s.loads[0].force = f64::NAN;
-    assert_eq!(s.request().unwrap_err(), "the load needs a force");
+    assert_eq!(s.request().unwrap_err(), "The load needs a force.");
     let mut s = bar();
     s.size = Some(f64::NAN);
-    assert_eq!(s.request().unwrap_err(), "the mesh size must be above 0, or blank for automatic");
+    assert_eq!(s.request().unwrap_err(), "The mesh size must be above 0, or blank for automatic.");
     s.size = Some(1.5);
     assert_eq!(s.request().unwrap()["size"], json!(1.5));
 }
@@ -195,7 +195,7 @@ fn a_spot_holds_only_on_a_fixed_support() {
     let mut s = bar();
     s.supports[0].spots = vec![json!({"at": [0, 0, 0], "radius": 2, "normal": [0, 0, 1]})];
     s.supports[0].kind = SupportKind::Pinned;
-    assert!(s.request().unwrap_err().starts_with("the support is pinned but has a spot"));
+    assert!(s.request().unwrap_err().starts_with("The support is pinned but has a spot"));
     s.supports[0].kind = SupportKind::Fixed;
     let r = s.request().unwrap();
     assert_eq!(r["supports"][0]["spots"], json!([{"at": [0., 0., 0.], "radius": 2.}]));
@@ -208,13 +208,13 @@ fn a_custom_material_is_checked_and_sent_whole() {
     s.custom = CustomMaterial { e: 1000., nu: 0.3, yield_: 20., density: f64::NAN };
     assert_eq!(s.request().unwrap()["material"], json!({"E": 1000., "nu": 0.3, "yield": 20., "name": "Custom"}));
     s.gravity.on = true;
-    assert_eq!(s.request().unwrap_err(), "own weight needs the material's density in g/cm3");
+    assert_eq!(s.request().unwrap_err(), "Own weight needs the material's density in g/cm3.");
     s.custom.density = 1.1;
     assert_eq!(s.request().unwrap()["material"]["density"], json!(1.1));
     s.custom.nu = 0.5;
-    assert_eq!(s.request().unwrap_err(), "Poisson's ratio must be from 0 to below 0.5");
+    assert_eq!(s.request().unwrap_err(), "Poisson's ratio must be from 0 to below 0.5.");
     s.material = "unobtainium".into();
-    assert_eq!(s.request().unwrap_err(), "unknown material unobtainium");
+    assert_eq!(s.request().unwrap_err(), "Unknown material unobtainium.");
 }
 
 #[test]
