@@ -243,7 +243,10 @@ impl Shell {
                 cx.notify();
                 return true;
             }
-            Err(why) => log::info!("the edit was not applied: {why}"),
+            Err(why) => {
+                log::info!("the edit was not applied: {why}");
+                self.viewport.update(cx, |v, cx| v.say(why, cx));
+            }
             Ok(()) => {}
         }
         self.sync(window, cx);
@@ -273,6 +276,7 @@ impl Shell {
         });
         if let Err(why) = edited {
             log::info!("the change was not applied: {why}");
+            self.viewport.update(cx, |v, cx| v.say(why, cx));
         }
         cx.notify();
     }
