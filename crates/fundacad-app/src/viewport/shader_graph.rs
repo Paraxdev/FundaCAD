@@ -272,8 +272,8 @@ impl Node {
         if !self.links.is_empty() {
             m.insert("in".into(), json!(self.links));
         }
-        m.insert("x".into(), json!(self.pos.0.round()));
-        m.insert("y".into(), json!(self.pos.1.round()));
+        m.insert("x".into(), position(self.pos.0));
+        m.insert("y".into(), position(self.pos.1));
         if self.muted {
             m.insert("muted".into(), json!(true));
         }
@@ -515,9 +515,11 @@ impl Graph {
         }
     }
 
-    pub fn move_by(&mut self, ids: &[String], (dx, dy): (f32, f32)) {
-        for n in self.nodes.iter_mut().filter(|n| ids.contains(&n.id)) {
-            n.pos = (n.pos.0 + dx, n.pos.1 + dy);
+    pub fn place(&mut self, at: &[(String, (f32, f32))]) {
+        for (id, pos) in at {
+            if let Some(n) = self.node_mut(id) {
+                n.pos = *pos;
+            }
         }
     }
 
@@ -537,6 +539,16 @@ fn fresh_id(nodes: &[Node], base: &str) -> String {
         return base.into();
     }
     (2..).map(|k| format!("{base}{k}")).find(|id| !taken(id)).expect("unbounded")
+}
+
+/// A stored node position, kept to hundredths so drags at any zoom or display scale land where they were let go.
+fn position(v: f32) -> Value {
+    let v = (f64::from(v) * 100.0).round() / 100.0;
+    if v.fract() == 0.0 {
+        json!(v as i64)
+    } else {
+        json!(v)
+    }
 }
 
 /// A float param's value rounded as the document keeps it.
@@ -738,14 +750,29 @@ pub fn search<'a>(query: &str, name: impl Fn(&str) -> String + 'a) -> Vec<&'stat
 /// One graph edit, applied to the document inside an undo step.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
-    Link { from: String, to: String, input: String },
-    Unlink { to: String, input: String },
+    Link {
+        from: String,
+        to: String,
+        input: String,
+    },
+    Unlink {
+        to: String,
+        input: String,
+    },
     Cut(Vec<(String, String)>),
-    Add { kind: String, pos: (f32, f32) },
+    Add {
+        kind: String,
+        pos: (f32, f32),
+    },
     Delete(Vec<String>),
     Mute(Vec<String>),
-    Move { ids: Vec<String>, by: (f32, f32) },
-    Param { id: String, key: String, value: Value },
+    /// Absolute positions, so a drag writes where it started plus the whole way moved and nothing rounds away.
+    Place(Vec<(String, (f32, f32))>),
+    Param {
+        id: String,
+        key: String,
+        value: Value,
+    },
 }
 
 impl Graph {
@@ -770,7 +797,7 @@ impl Graph {
                 self.delete(ids);
             }
             Edit::Mute(ids) => self.toggle_mute(ids),
-            Edit::Move { ids, by } => self.move_by(ids, *by),
+            Edit::Place(at) => self.place(at),
             Edit::Param { id, key, value } => {
                 self.set_param(id, key, value.clone());
             }

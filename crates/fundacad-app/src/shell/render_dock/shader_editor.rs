@@ -37,8 +37,10 @@ pub enum Drag {
     #[default]
     None,
     Pan(Point<Pixels>),
+    /// The selection follows the pointer from `start`, each node from where it was when the drag began.
     Nodes {
-        last: (f32, f32),
+        start: (f32, f32),
+        from: Vec<(String, (f32, f32))>,
     },
     /// From an output to an input, or back from an input to an output, `at` in graph units.
     Link {
@@ -309,15 +311,15 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                         set_param(vp, &material, &id, key, json!(options[(now + 1) % options.len()]), cx);
                         close_step(vp, cx);
                     } else if !matches!(choice, Some(Param::Colour(_))) {
-                        next.drag = Drag::Nodes { last: p };
+                        next.drag = node_drag(&g, &next.selected, p);
                     }
                 } else if !matches!(row, Row::Input(k) if n.input(k).is_some_and(|i| i.socket == Socket::Color)) {
-                    next.drag = Drag::Nodes { last: p };
+                    next.drag = node_drag(&g, &next.selected, p);
                 }
             }
             Hit::Header(id) => {
                 select(&mut next, &id, ev.modifiers.shift);
-                next.drag = Drag::Nodes { last: p };
+                next.drag = node_drag(&g, &next.selected, p);
             }
             Hit::None => {
                 if !ev.modifiers.shift {
@@ -329,6 +331,11 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     }
     *cx.global_mut::<Editor>() = next;
     cx.refresh_windows();
+}
+
+fn node_drag(g: &Graph, selected: &[String], start: (f32, f32)) -> Drag {
+    let from = selected.iter().filter_map(|id| g.node(id).map(|n| (id.clone(), n.pos))).collect();
+    Drag::Nodes { start, from }
 }
 
 fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, cx: &mut App) {
@@ -355,12 +362,12 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, cx: &mut App) {
             next.pan = (e.pan.0 + d.x.as_f32(), e.pan.1 + d.y.as_f32());
             next.drag = Drag::Pan(ev.position);
         }
-        Drag::Nodes { last } => {
-            let by = (p.0 - last.0, p.1 - last.1);
-            if by != (0.0, 0.0) && !e.selected.is_empty() {
-                edit(vp, &material, Edit::Move { ids: e.selected.clone(), by }, Some("move".into()), cx);
+        Drag::Nodes { start, from } => {
+            let by = (p.0 - start.0, p.1 - start.1);
+            if !from.is_empty() {
+                let at = from.iter().map(|(id, (x, y))| (id.clone(), (x + by.0, y + by.1))).collect();
+                edit(vp, &material, Edit::Place(at), Some("move".into()), cx);
             }
-            next.drag = Drag::Nodes { last: p };
         }
         Drag::Link { from, to, .. } => next.drag = Drag::Link { from: from.clone(), to: to.clone(), at: p },
         Drag::Cut(points) => {

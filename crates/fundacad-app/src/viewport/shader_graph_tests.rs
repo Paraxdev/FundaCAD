@@ -170,3 +170,16 @@ fn search_matches_the_name_or_the_kind() {
     assert_eq!(found, vec!["colorramp", "ramp"]);
     assert!(!search("", |k| k.to_string()).contains(&PRINCIPLED));
 }
+
+#[test]
+fn small_drag_steps_add_up_and_keep_hundredths() {
+    let mut d = doc();
+    let bsdf = of_doc(Some(&d), "m-a").unwrap().principled().unwrap().clone();
+    let start = bsdf.pos;
+    for i in 1..=40 {
+        let at = (start.0 + 0.1 * i as f32, start.1 - 0.05 * i as f32);
+        apply(&mut d, "m-a", &Edit::Place(vec![(bsdf.id.clone(), at)])).unwrap();
+    }
+    let pos = of_doc(Some(&d), "m-a").unwrap().principled().unwrap().pos;
+    assert!((pos.0 - (start.0 + 4.0)).abs() < 0.011 && (pos.1 - (start.1 - 2.0)).abs() < 0.011, "{pos:?}");
+}
