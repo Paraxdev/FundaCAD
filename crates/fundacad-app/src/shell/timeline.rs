@@ -413,7 +413,18 @@ impl Shell {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.end_edit_for(&[], cx) {
+        self.timeline_edit_touching(&[], key, f, cx)
+    }
+
+    /// `timeline_edit` of an edit that changes the steps `touched`, which ends their running edit first.
+    fn timeline_edit_touching(
+        &mut self,
+        touched: &[String],
+        key: Option<&str>,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.end_edit_for(touched, cx) {
             return false;
         }
         let key = key.map(str::to_owned);
@@ -539,7 +550,8 @@ impl Shell {
                 self.timeline_edit(None, move |d| ops::set_note(d, &first, ""), cx);
             }
             Act::Suppress(on) => {
-                self.timeline_edit(None, move |d| ops::set_suppressed(d, &targets, on), cx);
+                let touched = targets.clone();
+                self.timeline_edit_touching(&touched, None, move |d| ops::set_suppressed(d, &targets, on), cx);
             }
             Act::RollBefore => self.roll_to(at, cx),
             Act::RollHere => self.roll_to(at + 1, cx),
@@ -555,6 +567,13 @@ impl Shell {
             cx.notify();
             return;
         }
+        let rolled: Vec<String> = steps::ids(&self.timeline.doc).into_iter().skip(at).collect();
+        if !self.end_edit_for(&rolled, cx) {
+            return;
+        }
+        // A tool ended by cancelling takes its step out, so the marker lands before the same step it was aimed at.
+        let now = steps::ids(&self.doc_now(cx));
+        let at = rolled.iter().find_map(|id| now.iter().position(|n| n == id)).unwrap_or(now.len());
         self.timeline_edit(
             Some("rollback"),
             move |d| {
@@ -623,10 +642,16 @@ impl Shell {
         let edit = typed_edit(&self.timeline.doc, field.kind, &field.id, &typed).filter(|_| keep);
         if let Some(text) = edit {
             let id = field.id.clone();
-            match field.kind {
+            let done = match field.kind {
                 FieldKind::Rename => self.timeline_edit(None, move |d| ops::rename(d, &id, &text), cx),
                 FieldKind::Note => self.timeline_edit(None, move |d| ops::set_note(d, &id, &text), cx),
             };
+            // Refused, as while the running edit stays: the field keeps what was typed for another try.
+            if !done {
+                field.input.update(cx, |i, cx| i.focus(window, cx));
+                self.timeline.field = Some(field);
+                return cx.notify();
+            }
         }
         window.focus(&self.focus, cx);
         cx.notify();
