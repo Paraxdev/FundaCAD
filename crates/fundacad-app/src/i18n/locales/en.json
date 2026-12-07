@@ -593,6 +593,7 @@
   "files.changedWhileRead.keepHint": "keep them, {name} is not opened",
   "files.discardAndOpen": "Discard unsaved changes and open {name}?",
   "files.drop.busy": "FundaCAD is busy with another task, try again once it is done.",
+  "files.drop.queued": "The files open once the current task is done.",
   "files.drop.hint": "A FundaCAD document opens, model files are added to this one, and an .hdr or .exr lights the view.",
   "files.drop.rejected": "{nothing, select, yes {Nothing was imported} other {Not imported}}, FundaCAD cannot read {names}.",
   "files.drop.skipped": "{n, plural, other {Only one document opens at a time, so {names} stayed closed.}}",

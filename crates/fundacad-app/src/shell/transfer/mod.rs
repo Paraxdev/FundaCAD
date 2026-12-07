@@ -260,6 +260,7 @@ impl Shell {
     /// The open document's engine link, or a toast saying there is none. Nothing starts while a dialog is open.
     fn transfer_link(&mut self, cx: &mut Context<Self>) -> Option<Link> {
         if self.transfer.modal.is_some() {
+            overlay::toast(cx, Toast::warning(tr!("files.drop.busy")));
             return None;
         }
         let path = self.bench.files.read(cx).path().map(std::path::Path::to_path_buf);

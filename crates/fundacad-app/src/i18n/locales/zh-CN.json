@@ -593,6 +593,7 @@
   "files.changedWhileRead.keepHint": "保留更改，不打开 {name}",
   "files.discardAndOpen": "要放弃未保存的更改并打开 {name} 吗？",
   "files.drop.busy": "FundaCAD 正在执行其他任务，请在完成后重试。",
+  "files.drop.queued": "当前任务完成后将打开这些文件。",
   "files.drop.hint": "FundaCAD 文档会被打开，模型文件会添加到当前文档，.hdr 或 .exr 会照亮视图。",
   "files.drop.rejected": "{nothing, select, yes {未导入任何内容} other {部分文件未导入}}，FundaCAD 无法读取 {names}。",
   "files.drop.skipped": "{n, plural, other {一次只能打开一个文档，因此 {names} 未打开。}}",

@@ -593,6 +593,7 @@
   "files.changedWhileRead.keepHint": "変更を残し、{name} は開きません",
   "files.discardAndOpen": "保存されていない変更を破棄して {name} を開きますか？",
   "files.drop.busy": "FundaCAD は別の処理を実行中です。終わってからもう一度お試しください。",
+  "files.drop.queued": "現在の処理が終わるとファイルを開きます。",
   "files.drop.hint": "FundaCAD ドキュメントは開き、モデルファイルはこのドキュメントに追加され、.hdr や .exr はビューを照らします。",
   "files.drop.rejected": "{nothing, select, yes {何もインポートされませんでした} other {一部はインポートされませんでした}}。FundaCAD は {names} を読み込めません。",
   "files.drop.skipped": "{n, plural, other {一度に開けるドキュメントは 1 つだけのため、{names} は開かれませんでした。}}",

@@ -4,8 +4,8 @@
 //! holds, so a socket a crash left behind is replaced. A running app that does not answer in time is left alone and the
 //! launch opens its own window.
 //!
-//! CLI modes (any `--` argument), shot and test runs and safe mode never take part. FUNDA_INSTANCE_KEY=<name> makes a
-//! test run take part anyway, under its own name.
+//! CLI modes (any `--` argument), shot and test runs, debug builds and safe mode never take part.
+//! FUNDA_INSTANCE_KEY=<name> makes a test run or a debug build take part anyway, under its own name.
 
 #[cfg(test)]
 #[path = "instance_tests.rs"]
@@ -50,14 +50,14 @@ pub enum Claim {
 
 /// Whether a launch with `args` (argv[0] first) takes part.
 pub fn takes_part(args: &[OsString], env: impl Fn(&str) -> Option<OsString>) -> bool {
-    let set = |k: &str| env(k).is_some_and(|v| !v.is_empty());
     if args.iter().skip(1).any(|a| a.to_string_lossy().starts_with("--")) {
         return false;
     }
     if crate::safe_mode::env_on(env(crate::safe_mode::ENV).as_deref().and_then(|v| v.to_str())) {
         return false;
     }
-    set(KEY_ENV) || !ISOLATED_ENVS.iter().any(|k| set(k))
+    // Present counts, even empty, as settings::config_dir reads FUNDA_SHOT.
+    env(KEY_ENV).is_some_and(|v| !v.is_empty()) || !ISOLATED_ENVS.iter().any(|k| env(k).is_some())
 }
 
 /// The files a launch names, absolute against `cwd`. None when one is not UTF-8, which the request cannot carry.
@@ -103,21 +103,25 @@ pub fn key_of(source: &str) -> String {
 pub fn claim_launch() -> Claim {
     let args: Vec<OsString> = std::env::args_os().collect();
     let env = |k: &str| std::env::var_os(k);
-    if !takes_part(&args, env) {
+    if !takes_part(&args, env) || (cfg!(debug_assertions) && env(KEY_ENV).is_none_or(|v| v.is_empty())) {
         return Claim::Alone;
     }
     let Some(paths) = std::env::current_dir().ok().and_then(|cwd| launch_paths(&args, &cwd)) else {
         return Claim::Alone;
     };
     let Some(endpoint) = Endpoint::for_key(&key_of(&key_source(env))) else { return Claim::Alone };
-    claim(&endpoint, &paths, WAITS)
+    let claimed = claim(&endpoint, &paths, WAITS);
+    if matches!(claimed, Claim::Forwarded) {
+        eprintln!("FundaCAD 2 is already running, it opens the files of this launch");
+    }
+    claimed
 }
 
 enum Sent {
     Taken,
     /// Nothing listens yet, or the one listening is busy with another launch.
     NoListener,
-    /// The running app did not take the files in time, or said no.
+    /// The running app did not take the files in time, or said no, or the name is held by someone else.
     Refused,
 }
 
@@ -143,7 +147,14 @@ pub fn claim(endpoint: &Endpoint, paths: &[String], waits: Waits) -> Claim {
 
 /// Sends the request on a thread of its own, so a running app that hangs mid answer cannot hang this launch.
 fn send(endpoint: &Endpoint, paths: &[String], waits: Waits) -> Sent {
-    let Some(stream) = endpoint.connect() else { return Sent::NoListener };
+    let stream = match endpoint.connect() {
+        Reach::Nobody => return Sent::NoListener,
+        Reach::Stranger => {
+            log::warn!("single instance: the name is held by another account");
+            return Sent::Refused;
+        }
+        Reach::Ours(stream) => stream,
+    };
     let request = encode(paths);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -159,6 +170,13 @@ fn send(endpoint: &Endpoint, paths: &[String], waits: Waits) -> Sent {
         Ok(true) => Sent::Taken,
         _ => Sent::Refused,
     }
+}
+
+pub enum Reach<S> {
+    Nobody,
+    /// A listener this person does not own, it never gets the files.
+    Stranger,
+    Ours(S),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,20 +219,23 @@ fn settle(state: &Shared, to: State) -> bool {
     true
 }
 
-/// Reads one request off `stream`, hands it to the window and answers whether it was taken within `ack`.
-pub fn answer(stream: impl Read + Write, to: &async_channel::Sender<Request>, ack: Duration) {
+/// Reads one request off `stream`, hands it to the window and answers whether it was taken by `deadline`, which counts
+/// from the connect so that it ends before the launch stops waiting.
+pub fn answer(stream: impl Read + Write, to: &async_channel::Sender<Request>, deadline: Instant) {
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
     let read = (&mut reader).take(MAX_REQUEST).read_until(b'\n', &mut line);
     let taken = match read.ok().and_then(|_| decode(&line)) {
+        Some(_) if Instant::now() >= deadline => false,
         Some(paths) => {
             let state: Shared = Arc::new((Mutex::new(State::Waiting), Condvar::new()));
             let request = Request { paths: paths.into_iter().map(PathBuf::from).collect(), state: state.clone() };
             to.send_blocking(request).is_ok() && {
                 let (lock, ready) = &*state;
                 let s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                let left = deadline.saturating_duration_since(Instant::now());
                 let (mut s, _) =
-                    ready.wait_timeout_while(s, ack, |s| *s == State::Waiting).unwrap_or_else(PoisonError::into_inner);
+                    ready.wait_timeout_while(s, left, |s| *s == State::Waiting).unwrap_or_else(PoisonError::into_inner);
                 if *s == State::Waiting {
                     *s = State::Dropped;
                 }
@@ -227,7 +248,7 @@ pub fn answer(stream: impl Read + Write, to: &async_channel::Sender<Request>, ac
     let _ = stream.write_all(if taken { b"ok\n" } else { b"no\n" }).and_then(|()| stream.flush());
 }
 
-/// The running app's listener, before it serves.
+/// The running app's listener, before it serves. Dropped unserved, the name goes free.
 pub struct Server {
     listener: platform::Listener,
 }
@@ -260,20 +281,124 @@ pub fn to_front(window: &mut gpui::Window) {
 mod platform {
     use std::fs::File;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_PIPE_CONNECTED, HANDLE, HWND};
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::Foundation::{LocalFree, ERROR_ACCESS_DENIED, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, HWND};
+    use windows::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+        SE_KERNEL_OBJECT,
+    };
+    use windows::Win32::Security::{
+        EqualSid, GetTokenInformation, TokenUser, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+        SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    };
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
     use windows::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE,
         PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-    use super::{answer, Request, Server};
+    use super::{answer, Reach, Request, Server};
 
     pub struct Endpoint {
         name: String,
+    }
+
+    /// This process's user, from its token.
+    struct User {
+        token_user: Vec<u64>,
+    }
+
+    impl User {
+        fn current() -> Option<Self> {
+            unsafe {
+                let mut token = HANDLE::default();
+                OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+                let token = OwnedHandle::from_raw_handle(token.0);
+                let mut len = 0u32;
+                let _ = GetTokenInformation(HANDLE(token.as_raw_handle()), TokenUser, None, 0, &mut len);
+                let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+                GetTokenInformation(
+                    HANDLE(token.as_raw_handle()),
+                    TokenUser,
+                    Some(buf.as_mut_ptr().cast()),
+                    len,
+                    &mut len,
+                )
+                .ok()?;
+                Some(Self { token_user: buf })
+            }
+        }
+
+        fn sid(&self) -> PSID {
+            unsafe { (*self.token_user.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+        }
+
+        fn sid_text(&self) -> Option<String> {
+            unsafe {
+                let mut text = PWSTR::null();
+                ConvertSidToStringSidW(self.sid(), &mut text).ok()?;
+                let s = text.to_string().ok();
+                let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+                s
+            }
+        }
+
+        /// Whether the object behind `handle` is owned by this user.
+        fn owns(&self, handle: HANDLE) -> bool {
+            unsafe {
+                let mut owner = PSID::default();
+                let mut sd = PSECURITY_DESCRIPTOR::default();
+                if GetSecurityInfo(
+                    handle,
+                    SE_KERNEL_OBJECT,
+                    OWNER_SECURITY_INFORMATION,
+                    Some(&mut owner),
+                    None,
+                    None,
+                    None,
+                    Some(&mut sd),
+                )
+                .is_err()
+                {
+                    return false;
+                }
+                let same = EqualSid(owner, self.sid()).is_ok();
+                let _ = LocalFree(Some(HLOCAL(sd.0)));
+                same
+            }
+        }
+    }
+
+    /// Only this user may open or answer the pipe, and owns it, elevated or not.
+    struct OwnerOnly(PSECURITY_DESCRIPTOR);
+
+    impl OwnerOnly {
+        fn new() -> Option<Self> {
+            let sid = User::current()?.sid_text()?;
+            let sddl: Vec<u16> = format!("O:{sid}D:P(A;;GA;;;{sid})").encode_utf16().chain([0]).collect();
+            let mut sd = PSECURITY_DESCRIPTOR::default();
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    PCWSTR(sddl.as_ptr()),
+                    SDDL_REVISION_1,
+                    &mut sd,
+                    None,
+                )
+                .ok()?;
+            }
+            Some(Self(sd))
+        }
+    }
+
+    impl Drop for OwnerOnly {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = LocalFree(Some(HLOCAL(self.0 .0)));
+            }
+        }
     }
 
     impl Endpoint {
@@ -294,27 +419,43 @@ mod platform {
             }
         }
 
-        pub fn connect(&self) -> Option<File> {
-            let pipe = std::fs::OpenOptions::new().read(true).write(true).open(&self.name).ok()?;
+        pub fn connect(&self) -> Reach<File> {
+            let pipe = match std::fs::OpenOptions::new().read(true).write(true).open(&self.name) {
+                Ok(p) => p,
+                Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED.0 as i32) => return Reach::Stranger,
+                Err(_) => return Reach::Nobody,
+            };
+            let handle = HANDLE(pipe.as_raw_handle());
+            if !User::current().is_some_and(|u| u.owns(handle)) {
+                return Reach::Stranger;
+            }
             // The launch was started by the person, so it may hand the right to come to the front to the running app.
             let mut pid = 0u32;
             unsafe {
-                if GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut pid).is_ok() {
+                if GetNamedPipeServerProcessId(handle, &mut pid).is_ok() {
                     let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
                 }
             }
-            Some(pipe)
+            Reach::Ours(pipe)
         }
     }
 
     fn create(name: &[u16], first: bool) -> std::io::Result<OwnedHandle> {
+        let Some(sd) = OwnerOnly::new() else {
+            return Err(std::io::Error::other("no security descriptor for this user"));
+        };
+        let attrs = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: sd.0 .0,
+            bInheritHandle: false.into(),
+        };
         let mut mode = PIPE_ACCESS_DUPLEX;
         if first {
             mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
         let pipe = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
         let h = unsafe {
-            CreateNamedPipeW(PCWSTR(name.as_ptr()), mode, pipe, PIPE_UNLIMITED_INSTANCES, 4096, 4096, 0, None)
+            CreateNamedPipeW(PCWSTR(name.as_ptr()), mode, pipe, PIPE_UNLIMITED_INSTANCES, 4096, 4096, 0, Some(&attrs))
         };
         if h.is_invalid() {
             return Err(std::io::Error::last_os_error());
@@ -328,11 +469,13 @@ mod platform {
     }
 
     impl Listener {
-        /// The next instance is made before the connected one closes, so the name never goes free while this runs.
+        /// The next instance is made before the connected one is answered, so the name never goes free while this
+        /// runs. Each launch is answered on a thread of its own, so a slow one cannot hold up the next.
         pub fn run(self, to: &async_channel::Sender<Request>, ack: Duration) {
             let mut waiting = self.first;
             loop {
                 let connected = unsafe { ConnectNamedPipe(HANDLE(waiting.as_raw_handle()), None) };
+                let deadline = Instant::now() + ack;
                 let ok = match connected {
                     Ok(()) => true,
                     Err(e) => e.code() == ERROR_PIPE_CONNECTED.to_hresult(),
@@ -342,11 +485,29 @@ mod platform {
                     return;
                 };
                 if ok {
-                    answer(File::from(waiting), to, ack);
+                    let to = to.clone();
+                    std::thread::spawn(move || answer_bounded(File::from(waiting), to, deadline));
                 }
                 waiting = next;
             }
         }
+    }
+
+    /// A pipe read has no timeout, so a launch that connects and never writes has its read cancelled a little past the
+    /// deadline. `answer` says no to anything read after the deadline, so the cancel cannot undo a taken request.
+    fn answer_bounded(pipe: File, to: async_channel::Sender<Request>, deadline: Instant) {
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            answer(pipe, &to, deadline);
+            drop(done);
+        });
+        let grace = deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(500);
+        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = finished.recv_timeout(grace) {
+            unsafe {
+                let _ = windows::Win32::System::IO::CancelSynchronousIo(HANDLE(worker.as_raw_handle()));
+            }
+        }
+        let _ = worker.join();
     }
 
     pub fn to_front(window: &mut gpui::Window) {
@@ -370,9 +531,9 @@ mod platform {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use super::{answer, Request, Server};
+    use super::{answer, Reach, Request, Server};
 
     pub struct Endpoint {
         socket: PathBuf,
@@ -413,27 +574,37 @@ mod platform {
             }
             let _ = std::fs::remove_file(&self.socket);
             let socket = UnixListener::bind(&self.socket)?;
-            Ok(Some(Server { listener: Listener { socket, _lock: lock } }))
+            Ok(Some(Server { listener: Listener { socket, path: self.socket.clone(), _lock: lock } }))
         }
 
-        pub fn connect(&self) -> Option<UnixStream> {
-            UnixStream::connect(&self.socket).ok()
+        /// The folder is the person's own, so whoever listens there is theirs.
+        pub fn connect(&self) -> Reach<UnixStream> {
+            UnixStream::connect(&self.socket).map_or(Reach::Nobody, Reach::Ours)
         }
     }
 
     pub struct Listener {
         socket: UnixListener,
+        path: PathBuf,
         _lock: File,
     }
 
     impl Listener {
+        /// Each launch is answered on a thread of its own, so a slow one cannot hold up the next.
         pub fn run(self, to: &async_channel::Sender<Request>, ack: Duration) {
             for stream in self.socket.incoming() {
                 let Ok(stream) = stream else { continue };
-                // A launch that connects and never writes cannot keep the next one waiting.
+                let deadline = Instant::now() + ack;
                 let _ = stream.set_read_timeout(Some(ack));
-                answer(stream, to, ack);
+                let to = to.clone();
+                std::thread::spawn(move || answer(stream, &to, deadline));
             }
+        }
+    }
+
+    impl Drop for Listener {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
         }
     }
 

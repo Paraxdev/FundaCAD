@@ -40,12 +40,14 @@ pub fn home_import(home_shown: bool, opens_one: bool, imports: usize, blank: boo
 impl Shell {
     fn take_drop(&mut self, plan: Plan, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.transfer.modal.is_some() {
-            overlay::toast(cx, Toast::warning(t("files.drop.busy")));
-            return;
+            overlay::toast(cx, Toast::info(t("files.drop.queued")));
         }
         let files = self.bench.files.clone();
         let viewport = self.viewport.clone();
         cx.spawn_in(window, async move |this, cx| {
+            while this.read_with(cx, |s, _| s.transfer.modal.is_some()).unwrap_or(false) {
+                cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+            }
             if let Some(doc) = plan.open.clone() {
                 // Cancelled or unreadable drops the rest too: the imports were meant for that document.
                 if !crate::files::open_guarded(&files, doc, cx).await {

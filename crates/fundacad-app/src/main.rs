@@ -61,11 +61,13 @@ fn app() {
     // Before the safe mode marker, which a launch that hands its files on would leave as a failed start.
     let server = match instance::claim_launch() {
         instance::Claim::Forwarded => return,
-        instance::Claim::Primary(server) => Some(server.serve(instance::WAITS.ack)),
+        instance::Claim::Primary(server) => Some(server),
         instance::Claim::Alone => None,
     };
     diag::start();
     safe_mode::start();
+    // Safe mode keeps to itself, so its Restart normally and later launches start a normal app of their own.
+    let server = server.filter(|_| safe_mode::active().is_none()).map(|s| s.serve(instance::WAITS.ack));
     let mut path =
         safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
     if let Some(p) = path.take_if(|p| plugins::package::is_package(p)) {

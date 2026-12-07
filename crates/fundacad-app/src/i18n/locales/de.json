@@ -593,6 +593,7 @@
   "files.changedWhileRead.keepHint": "behalten, {name} wird nicht geöffnet",
   "files.discardAndOpen": "Nicht gespeicherte Änderungen verwerfen und {name} öffnen?",
   "files.drop.busy": "FundaCAD ist mit einer anderen Aufgabe beschäftigt, versuchen Sie es danach erneut.",
+  "files.drop.queued": "Die Dateien werden geöffnet, sobald die aktuelle Aufgabe fertig ist.",
   "files.drop.hint": "Ein FundaCAD-Dokument wird geöffnet, Modelldateien kommen in dieses Dokument, und eine .hdr- oder .exr-Datei beleuchtet die Ansicht.",
   "files.drop.rejected": "{nothing, select, yes {Nichts wurde importiert} other {Nicht importiert}}, FundaCAD kann {names} nicht lesen.",
   "files.drop.skipped": "{n, plural, one {Es kann nur ein Dokument gleichzeitig geöffnet sein, daher blieb {names} geschlossen.} other {Es kann nur ein Dokument gleichzeitig geöffnet sein, daher blieben {names} geschlossen.}}",

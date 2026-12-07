@@ -66,7 +66,7 @@ impl Shell {
 
     /// Imports `paths` in order, after asking the unit of the formats that carry none.
     pub(super) fn import_paths(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if paths.is_empty() {
+        if paths.is_empty() || self.transfer_link(cx).is_none() {
             return;
         }
         cx.spawn_in(window, async move |this, cx| {

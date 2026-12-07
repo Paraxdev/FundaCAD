@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{claim, decode, encode, key_of, launch_paths, takes_part, Claim, Endpoint, Request, Waits};
+use super::{claim, decode, encode, key_of, launch_paths, takes_part, Claim, Endpoint, Reach, Request, Waits};
 
 const QUICK: Waits =
     Waits { connect: Duration::from_millis(300), ack: Duration::from_millis(300), reply: Duration::from_millis(900) };
@@ -15,12 +15,37 @@ fn env<'a>(set: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> +
     move |k| set.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(v))
 }
 
-fn endpoint(name: &str) -> Endpoint {
+/// An endpoint for one test. On unix its socket and lock file live in a folder of their own that goes with it.
+struct Spot {
+    e: Endpoint,
+    #[cfg(unix)]
+    dir: PathBuf,
+}
+
+impl std::ops::Deref for Spot {
+    type Target = Endpoint;
+    fn deref(&self) -> &Endpoint {
+        &self.e
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Spot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn endpoint(name: &str) -> Spot {
     let key = key_of(&format!("test:{}:{name}", std::process::id()));
     #[cfg(unix)]
-    return Endpoint::in_dir(&std::env::temp_dir(), &key).expect("an endpoint in the temp folder");
+    {
+        let dir = std::env::temp_dir().join(format!("fundacad2-test-{key}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        Spot { e: Endpoint::in_dir(&dir, &key).expect("an endpoint in the temp folder"), dir }
+    }
     #[cfg(windows)]
-    return Endpoint::for_key(&key).expect("a pipe name");
+    Spot { e: Endpoint::for_key(&key).expect("a pipe name") }
 }
 
 fn primary(e: &Endpoint) -> super::Server {
@@ -75,7 +100,7 @@ fn shot_and_test_runs_and_safe_mode_never_take_part() {
     for k in ["FUNDA_SHOT", "FUNDA_SHOT_RUN", "FUNDA_KIT", "FUNDA_CONFIG_DIR"] {
         assert!(!takes_part(&args(&["a.funda"]), env(&[(k, "x")])), "{k}");
     }
-    assert!(takes_part(&args(&[]), env(&[("FUNDA_SHOT", "")])), "an empty variable is unset");
+    assert!(!takes_part(&args(&[]), env(&[("FUNDA_SHOT", "")])), "present counts, as for the settings folder");
     assert!(!takes_part(&args(&[]), env(&[("FUNDACAD_SAFE_MODE", "1")])));
 }
 
@@ -186,13 +211,10 @@ fn a_gone_first_launch_leaves_the_name_free() {
 #[test]
 fn a_socket_left_by_a_crash_is_replaced() {
     use std::os::unix::net::UnixListener;
-    let dir = std::env::temp_dir().join(format!("fundacad2-stale-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let key = "stale";
-    let socket = dir.join(format!("fundacad2-{key}.sock"));
+    let e = endpoint("stale-socket");
+    let socket = e.dir.join(format!("fundacad2-{}.sock", key_of(&format!("test:{}:stale-socket", std::process::id()))));
     drop(UnixListener::bind(&socket).unwrap());
     assert!(socket.exists(), "a dropped listener leaves its file, as a crash does");
-    let e = Endpoint::in_dir(&dir, key).unwrap();
     let got = taking(primary(&e).serve(QUICK.ack));
     assert_eq!(kind(&claim(&e, &["/w/a.funda".into()], QUICK)), "forwarded");
     assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from("/w/a.funda")]);
@@ -204,4 +226,35 @@ fn a_second_running_listener_cannot_claim_the_name() {
     let _first = primary(&e);
     let other = endpoint("twice");
     assert!(matches!(other.listen(), Ok(None)));
+}
+
+#[test]
+fn a_launch_that_never_writes_does_not_hold_up_the_next() {
+    let e = endpoint("silent");
+    let got = taking(primary(&e).serve(QUICK.ack));
+    let Reach::Ours(_silent) = e.connect() else { panic!("the listener is ours") };
+    let at = Instant::now();
+    assert_eq!(kind(&claim(&e, &["D:/w/a.funda".into()], QUICK)), "forwarded");
+    assert!(at.elapsed() < QUICK.ack, "{:?}", at.elapsed());
+    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), [PathBuf::from("D:/w/a.funda")]);
+}
+
+#[test]
+fn a_silent_launch_is_let_go_and_the_listener_keeps_serving() {
+    let e = endpoint("silent-then");
+    let got = taking(primary(&e).serve(QUICK.ack));
+    let Reach::Ours(mut silent) = e.connect() else { panic!("the listener is ours") };
+    std::thread::sleep(QUICK.ack + Duration::from_millis(800));
+    let mut rest = Vec::new();
+    use std::io::Read;
+    let _ = silent.read_to_end(&mut rest);
+    assert!(
+        rest.is_empty()
+            || rest
+                == b"no
+",
+        "{rest:?}"
+    );
+    assert_eq!(kind(&claim(&e, &[], QUICK)), "forwarded");
+    assert_eq!(got.recv_timeout(Duration::from_secs(2)).unwrap(), Vec::<PathBuf>::new());
 }
