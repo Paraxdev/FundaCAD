@@ -4,6 +4,7 @@
 mod custom_env;
 mod materials;
 pub(super) mod previews;
+pub(crate) mod shader_editor;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;

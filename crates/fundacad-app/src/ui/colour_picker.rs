@@ -60,6 +60,10 @@ impl Pick {
     }
 }
 
+pub fn any_open(cx: &App) -> bool {
+    OPEN.with(|o| o.borrow().as_ref().and_then(|w| w.upgrade())).is_some_and(|p| p.read(cx).open)
+}
+
 /// Closes the open picker, if any, for a window's Esc, as [`super::select::close_open`].
 pub fn close_open(cx: &mut App) -> bool {
     let Some(open) = OPEN.with(|o| o.borrow_mut().take()).and_then(|w| w.upgrade()) else { return false };

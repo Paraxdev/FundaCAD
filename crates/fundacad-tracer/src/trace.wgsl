@@ -60,6 +60,8 @@ struct Mat {
   sss: vec4f,
   // anisotropy, scatter distance, flakes, flake size
   finish: vec4f,
+  // the graph program's first row in mats as bits, y 1 when it has one
+  graph: vec4f,
 }
 struct Hit { ok: bool, t: f32, inst: u32, prim: u32, bary: vec2f }
 
@@ -588,6 +590,26 @@ fn n_samples() -> f32 { return select(1.0, 2.0, u.emit.y > 0u); }
 fn o2w(it: Inst, p: vec3f) -> vec3f {
   return vec3f(dot(it.o2w0, vec4f(p, 1.0)), dot(it.o2w1, vec4f(p, 1.0)), dot(it.o2w2, vec4f(p, 1.0)));
 }
+fn w2o(it: Inst, p: vec3f) -> vec3f {
+  return vec3f(dot(it.w2o0, vec4f(p, 1.0)), dot(it.w2o1, vec4f(p, 1.0)), dot(it.w2o2, vec4f(p, 1.0)));
+}
+// The material whose graph program graph.wgsl reads, its rows packed ten to a Mat after the materials.
+var<private> g_base: u32;
+fn graph_op(i: u32) -> vec4f {
+  let k = g_base + i / 10u;
+  switch i % 10u {
+    case 0u: { return mats[k].base; }
+    case 1u: { return mats[k].emission; }
+    case 2u: { return mats[k].pbr; }
+    case 3u: { return mats[k].attenuation; }
+    case 4u: { return mats[k].coat; }
+    case 5u: { return mats[k].specular; }
+    case 6u: { return mats[k].sheen; }
+    case 7u: { return mats[k].sss; }
+    case 8u: { return mats[k].finish; }
+    default: { return mats[k].graph; }
+  }
+}
 fn tri_mat(it: Inst, tri: u32) -> Mat {
   var slot = slots[it.base.w + tri];
   if (slot >= it.extra.y) { slot = 0u; }
@@ -781,6 +803,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if ((flags & VERTEX_COLORS) != 0u) {
       albedo *= w0 * vcol(i0) + h.bary.x * vcol(i1) + h.bary.y * vcol(i2);
     }
+    var metal = m.pbr.x;
+    var roughness = m.pbr.y;
+    if (m.graph.y > 0.0) {
+      g_base = bitcast<u32>(m.graph.x);
+      let q = w2o(it, p);
+      let go = graph_run(q, ns, -d);
+      albedo = mix(albedo, go.base.rgb, go.base.w);
+      roughness = mix(roughness, go.rough.x, go.rough.y);
+      metal = mix(metal, go.metal.x, go.metal.y);
+      let bent = graph_normal(q, ns, -d, go);
+      ns = select(ns, bent, dot(bent, ng) > 0.0);
+    }
     if (b == 0u && (u.flags & 1u) != 0u) {
       aov[pix * 2u] = vec4f(albedo, dot(p - plane, u.fwd.xyz));
       aov[pix * 2u + 1u] = vec4f(ns, 1.0);
@@ -804,8 +838,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     var v = -d;
     var nv = max(dot(ns, v), 1e-4);
-    let metal = m.pbr.x;
-    let alpha = max(m.pbr.y * m.pbr.y, 1e-4);
+    let alpha = max(roughness * roughness, 1e-4);
     let trans = m.pbr.z * (1.0 - metal);
     if (rnd() < trans) {
       last_pdf = -1.0;
