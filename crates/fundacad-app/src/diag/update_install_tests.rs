@@ -17,13 +17,16 @@ fn scratch(name: &str) -> PathBuf {
 
 #[test]
 fn each_kind_of_install_is_told_apart() {
-    let exe = r"C:\Users\a\AppData\Local\FundaCAD 2 Experimental\fundacad-app.exe";
-    let setup = Probe { uninstaller: true, ..probe("windows", exe) };
-    let dir = PathBuf::from(r"C:\Users\a\AppData\Local\FundaCAD 2 Experimental");
-    assert_eq!(detect_from(&setup), Ok(Target::Setup { dir }));
-    let portable = Probe { portable: true, ..probe("windows", r"D:\tools\fundacad.exe") };
-    assert_eq!(detect_from(&portable), Ok(Target::Portable { exe: PathBuf::from(r"D:\tools\fundacad.exe") }));
-    assert_eq!(detect_from(&probe("windows", r"D:\unzipped\fundacad-app.exe")), Err(Manual::Folder));
+    // Backslash paths only split into folders on a Windows host.
+    if cfg!(windows) {
+        let exe = r"C:\Users\a\AppData\Local\FundaCAD 2 Experimental\fundacad-app.exe";
+        let setup = Probe { uninstaller: true, ..probe("windows", exe) };
+        let dir = PathBuf::from(r"C:\Users\a\AppData\Local\FundaCAD 2 Experimental");
+        assert_eq!(detect_from(&setup), Ok(Target::Setup { dir }));
+        let portable = Probe { portable: true, ..probe("windows", r"D:\tools\fundacad.exe") };
+        assert_eq!(detect_from(&portable), Ok(Target::Portable { exe: PathBuf::from(r"D:\tools\fundacad.exe") }));
+        assert_eq!(detect_from(&probe("windows", r"D:\unzipped\fundacad-app.exe")), Err(Manual::Folder));
+    }
 
     let appimage =
         Probe { appimage: Some("/home/a/FundaCAD.AppImage".into()), ..probe("linux", "/tmp/.mount/usr/bin/x") };
