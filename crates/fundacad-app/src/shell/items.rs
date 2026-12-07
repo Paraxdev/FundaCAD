@@ -1,20 +1,26 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
+use fundacad_client::transfer::export::{ExportFormat, FlatSource};
 use fundacad_client::Doc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
+use super::canvas_menu::{act, command_on, tidy};
 use super::geometry::GeoState;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::items::{
-    self, eye_edit, flat_ids, BodyRef, Category, DoubleClick, Eye, Filter, Inputs, Kind, Memo, Mods, Node, Rename,
-    Same, Selection, VisEdit,
+    self, eye_edit, flat_ids, BodyRef, Category, DoubleClick, Dragged, DropOn, ElementDef, Eye, Filter, Inputs, Kind,
+    Memo, Mods, Node, Rename, Same, Selection, VisEdit,
 };
 use crate::motion::{hover_bg, pop_in, row_bg, Transition};
-use crate::theme::{Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
+use crate::overlay::{self, MenuRow};
+use crate::selection::Pick;
+use crate::theme::{
+    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, S_6, W_SEMIBOLD,
+};
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
 
@@ -43,8 +49,15 @@ pub(super) fn card_head(t: &Theme, id: &'static str, title: String, close: &'sta
 pub(super) enum Act {
     Vis(Vec<VisEdit>),
     HideSelected,
-    RowVis { anchor: String, category: Category, visible: bool },
-    RowShowOnly { anchor: String, category: Category },
+    RowVis {
+        anchor: String,
+        category: Category,
+        visible: bool,
+    },
+    RowShowOnly {
+        anchor: String,
+        category: Category,
+    },
     ShowOnly(Category, Vec<String>),
     ShowAll(Category),
     ShowHidden,
@@ -54,13 +67,115 @@ pub(super) enum Act {
     Filter(Filter),
     Plugin(Rc<dyn Fn(&mut Window, &mut App)>),
     DeleteLights(Option<String>),
+    /// A new element under `parent` holding `bodies`, its name box opened at once.
+    NewElement {
+        parent: Option<String>,
+        bodies: Vec<String>,
+    },
+    MoveBodies {
+        bodies: Vec<String>,
+        to: Option<String>,
+    },
+    MoveElement {
+        id: String,
+        to: Option<String>,
+    },
+    /// Row keys, deleted as one step.
+    Delete(Vec<String>),
+    ExportSketch(String, ExportFormat),
 }
 
-/// Local stand-ins for the shared menu component, each a list of labelled acts, easy to swap later.
+/// The filter and More dropdowns. A row's menu is the shared overlay menu, which has submenus.
 enum Menu {
     Filter(Point<Pixels>),
     More(Point<Pixels>),
-    Row(Point<Pixels>, Vec<(String, Act)>),
+}
+
+/// The rows a drag carries, and the chip under the pointer meanwhile.
+#[derive(Clone)]
+pub(super) struct ItemDrag {
+    dragged: Dragged,
+    icon: &'static str,
+    label: SharedString,
+}
+
+impl Render for ItemDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        text(t, FS_BODY)
+            .flex()
+            .items_center()
+            .gap(px(S_2))
+            .h(px(S_6))
+            .px(px(S_2))
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .bg(t.panel)
+            .shadow(t.float_shadow.clone())
+            .opacity(0.9)
+            .child(icon(self.icon, 14., t.text))
+            .child(self.label.clone())
+    }
+}
+
+/// What a drag from row `node` carries: the picked bodies when it is one of them, else that body, or an element.
+fn drag_of(node: &Node, sel: &Selection) -> Option<Dragged> {
+    if let Some(e) = node.k.strip_prefix("e:") {
+        return Some(Dragged::Element(e.to_string()));
+    }
+    node.k.strip_prefix("b:")?;
+    let keys = items::act_on(&sel.keys, &node.k);
+    Some(Dragged::Bodies(keys.iter().filter_map(|k| k.strip_prefix("b:")).map(str::to_string).collect()))
+}
+
+/// Where a drop on row `key` lands, None for a row that takes no drops.
+fn drop_on(key: &str) -> Option<DropOn> {
+    match key.split_once(':')? {
+        ("f", "Bodies") => Some(DropOn::TopLevel),
+        ("e", id) => Some(DropOn::Element(id.to_string())),
+        ("b", id) => Some(DropOn::Body(id.to_string())),
+        _ => None,
+    }
+}
+
+/// The Move to submenu for bodies: a new element, the top level and every element, the one they are in greyed.
+fn move_bodies_rows(
+    shell: &WeakEntity<Shell>,
+    elements: &[ElementDef],
+    bodies: &[String],
+    from: Option<&str>,
+) -> MenuRow {
+    let mut rows =
+        vec![act(shell, i18n::t("items.move.newElement"), Act::NewElement { parent: None, bodies: bodies.to_vec() })];
+    if !elements.is_empty() {
+        rows.push(MenuRow::Separator);
+        let to = |to: Option<&str>| Act::MoveBodies { bodies: bodies.to_vec(), to: to.map(str::to_string) };
+        rows.push(disabled(act(shell, i18n::t("items.move.topLevel"), to(None)), from.is_none()));
+        for e in elements {
+            let row = act(shell, items::element_path(elements, &e.id), to(Some(&e.id)));
+            rows.push(disabled(row, from == Some(e.id.as_str())));
+        }
+    }
+    let label = if bodies.len() > 1 { tr!("items.move.bodiesTo", n = bodies.len()) } else { i18n::t("items.move.to") };
+    MenuRow::Submenu { label: label.into(), rows }
+}
+
+/// The Move to submenu for element `id`, its own subtree left out since a folder cannot go inside itself.
+fn move_element_rows(shell: &WeakEntity<Shell>, elements: &[ElementDef], id: &str) -> MenuRow {
+    let inside = items::subtree_of(elements, id);
+    let top = elements.iter().find(|e| e.id == id).is_some_and(|e| e.parent.is_none());
+    let to = |to: Option<&str>| Act::MoveElement { id: id.to_string(), to: to.map(str::to_string) };
+    let mut rows = vec![disabled(act(shell, i18n::t("items.move.topLevel"), to(None)), top)];
+    for e in elements.iter().filter(|e| !inside.contains(&e.id)) {
+        rows.push(act(shell, items::element_path(elements, &e.id), to(Some(&e.id))));
+    }
+    MenuRow::Submenu { label: i18n::t("items.move.to").into(), rows }
+}
+
+fn disabled(row: MenuRow, off: bool) -> MenuRow {
+    match row {
+        MenuRow::Item(i) => MenuRow::Item(i.disabled(off)),
+        other => other,
+    }
 }
 
 struct Renaming {
@@ -309,8 +424,124 @@ impl Shell {
                 });
                 self.items.selection = Selection::default();
             }
+            Act::NewElement { parent, bodies } => self.new_element(parent, bodies, window, cx),
+            Act::MoveBodies { bodies, to } => {
+                let label = tr!("items.undo.moveBodies", n = bodies.len());
+                self.element_edit(label, move |d| items::set_bodies_element(d, &bodies, to.as_deref()), cx);
+            }
+            Act::MoveElement { id, to } => {
+                let els = self.elements();
+                let name = els.iter().find(|e| e.id == id).map(|e| e.name.clone()).unwrap_or_default();
+                let label = tr!("items.undo.moveElement", name = name);
+                self.element_edit(label, move |d| items::set_element_parent(d, &id, to.as_deref()), cx);
+            }
+            Act::Delete(keys) => self.delete_rows_of_items(keys, cx),
+            Act::ExportSketch(id, format) => {
+                let sources = self.source.as_ref().map(super::transfer::logic::flat_sources).unwrap_or_default();
+                let found =
+                    sources.into_iter().find(|s| matches!(s, FlatSource::Sketch { sketch, .. } if *sketch == id));
+                if let Some(src) = found {
+                    self.open_export_with(Some((src, format)), window, cx);
+                }
+            }
         }
         cx.notify();
+    }
+
+    fn elements(&self) -> Vec<ElementDef> {
+        self.source.as_ref().map(|d| items::elements_of(d)).unwrap_or_default()
+    }
+
+    /// One element edit as one undo step. The menus offer no edit these refuse, so a refusal is only logged.
+    fn element_edit(
+        &mut self,
+        label: String,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let edited = self.viewport.update(cx, |v, cx| v.edit_step(None, Some(label), f, cx));
+        match edited {
+            Ok(_) => true,
+            Err(why) => {
+                log::info!("the element edit was not applied: {why}");
+                false
+            }
+        }
+    }
+
+    /// Opens the Bodies folder and every element from the top down to `parent`, so a row under it is drawn.
+    fn open_to(&mut self, parent: Option<&str>, elements: &[ElementDef]) {
+        if !self.items.filter.shows(items::Section::Bodies) {
+            self.items.filter = Filter::All;
+        }
+        self.items.collapse.expand("f:Bodies");
+        for e in parent.map(|p| items::ancestry_of(elements, p)).unwrap_or_default() {
+            self.items.collapse.expand(&format!("e:{e}"));
+        }
+    }
+
+    fn new_element(
+        &mut self,
+        parent: Option<String>,
+        bodies: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let els = self.elements();
+        let id = items::next_element_id(&els);
+        let name = items::fresh_element_name(&els, parent.as_deref(), &i18n::t("items.element.name"));
+        let (i, n, p) = (id.clone(), name.clone(), parent.clone());
+        let label = i18n::t("items.element.new");
+        if self.element_edit(label, move |d| items::add_element(d, &i, &n, p.as_deref(), &bodies), cx) {
+            self.open_to(parent.as_deref(), &els);
+            self.begin_rename(&format!("e:{id}"), Rename::Element(id), name, window, cx);
+        }
+    }
+
+    /// Deletes the bodies, elements and steps behind `keys` as one undo step, a step being edited ended first.
+    fn delete_rows_of_items(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
+        let (steps, bodies, elements) = items::delete_targets(&keys);
+        let n = steps.len() + bodies.len() + elements.len();
+        if n == 0 || !self.end_edit_for(&steps, cx) {
+            return;
+        }
+        let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
+        let gone = crate::timeline::in_order(&doc, &steps);
+        let label = tr!("items.undo.delete", n = n);
+        if !self.element_edit(label, move |d| items::delete_rows(d, &keys), cx) {
+            return;
+        }
+        self.items.selection = Selection::default();
+        if !gone.is_empty() {
+            let line =
+                crate::timeline::labels::deleted_line(&doc, &gone, &crate::timeline::deps::dependents(&doc, &gone));
+            self.timeline.rows = self.timeline.rows.after_delete(&gone);
+            self.viewport.update(cx, |v, cx| v.say(line, cx));
+        }
+    }
+
+    /// A drop of `dragged` on row `on`, one undo step.
+    fn drop_items(&mut self, dragged: &Dragged, on: &DropOn, cx: &mut Context<Self>) {
+        let els = self.elements();
+        if !items::can_drop(&els, dragged, on) {
+            return;
+        }
+        let new_id = items::next_element_id(&els);
+        let new_name = items::fresh_element_name(&els, None, &i18n::t("items.element.name"));
+        let label = match dragged {
+            Dragged::Bodies(ids) => tr!("items.undo.moveBodies", n = ids.len()),
+            Dragged::Element(id) => {
+                let name = els.iter().find(|e| &e.id == id).map(|e| e.name.clone()).unwrap_or_default();
+                tr!("items.undo.moveElement", name = name)
+            }
+        };
+        let (dragged, on2) = (dragged.clone(), on.clone());
+        if self.element_edit(label, move |d| items::drop_edit(d, &dragged, &on2, (&new_id, &new_name)), cx) {
+            if let DropOn::Element(e) = on {
+                self.open_to(Some(e), &els);
+            }
+            cx.notify();
+        }
     }
 
     fn eye_down(&mut self, eye: &Eye, alt: bool, cx: &mut Context<Self>) {
@@ -372,16 +603,56 @@ impl Shell {
         cx.notify();
     }
 
-    fn row_menu(&mut self, node: &Node, pos: Point<Pixels>, nodes: &[Node], cx: &mut Context<Self>) {
-        let mut acts: Vec<(String, Act)> = Vec::new();
+    fn row_menu(
+        &mut self,
+        node: &Node,
+        pos: Point<Pixels>,
+        nodes: &[Node],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.items.menu = None;
+        let shell = cx.weak_entity();
+        let row = |label: String, a: Act| act(&shell, label, a);
+        let els = self.elements();
+        if node.kind == Kind::Row {
+            let keys = items::act_on(&self.items.selection.keys, &node.k);
+            self.items.selection = Selection { keys, anchor: Some(node.k.clone()) };
+        }
+        let picked = self.items.selection.keys.clone();
+        let mut rows: Vec<MenuRow> = Vec::new();
+        if node.k == "f:Bodies" {
+            rows.push(row(i18n::t("items.element.new"), Act::NewElement { parent: None, bodies: Vec::new() }));
+        }
+        if let Some(id) = node.k.strip_prefix("e:") {
+            let inside = Act::NewElement { parent: Some(id.to_string()), bodies: Vec::new() };
+            rows.push(row(i18n::t("items.element.newInside"), inside));
+            if let Kind::Folder { members, .. } = &node.kind {
+                if !members.is_empty() {
+                    rows.push(move_bodies_rows(&shell, &els, members, Some(id)));
+                }
+            }
+            rows.push(move_element_rows(&shell, &els, id));
+            rows.push(MenuRow::Separator);
+        }
+        if let (Some(body), Some(doc)) = (node.k.strip_prefix("b:"), self.source.as_ref()) {
+            let bodies: Vec<String> = picked.iter().filter_map(|k| k.strip_prefix("b:")).map(str::to_string).collect();
+            let from = items::body_elements(doc).get(body).cloned().filter(|e| els.iter().any(|x| &x.id == e));
+            rows.push(move_bodies_rows(&shell, &els, &bodies, from.as_deref()));
+            rows.push(MenuRow::Separator);
+        }
+        let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));
+        if let Some(id) = plane {
+            let one = picked.len() <= 1;
+            let label = i18n::t(if one { "items.plane.cutAll" } else { "items.plane.cutAllOne" });
+            let pick = Pick::Plane { id: id.to_string() };
+            rows.push(disabled(command_on(cx, &self.viewport, "split", label, Some(pick)), !one));
+            rows.push(MenuRow::Separator);
+        }
         if let Some(c) = folder_category(&node.k) {
-            acts.push((c.show_all_label().to_string(), Act::ShowAll(c)));
+            rows.push(row(c.show_all_label().to_string(), Act::ShowAll(c)));
         }
         if let Some(eye) = &node.eye {
-            if node.kind == Kind::Row {
-                let keys = items::act_on(&self.items.selection.keys, &node.k);
-                self.items.selection = Selection { keys, anchor: Some(node.k.clone()) };
-            }
             let category = eye.category;
             let n = items::picked_eyes(nodes, &self.items.selection, &node.k, category).len();
             let edit = |visible: bool| Act::RowVis { anchor: node.k.clone(), category, visible };
@@ -390,19 +661,24 @@ impl Shell {
             } else {
                 (i18n::t("items.row.show"), i18n::t("items.row.hide"))
             };
-            acts.push((show, edit(true)));
-            acts.push((hide, edit(false)));
-            acts.push((tr!("items.vis.showOnly", n = n), Act::RowShowOnly { anchor: node.k.clone(), category }));
-            acts.push((category.show_all_label().to_string(), Act::ShowAll(category)));
+            rows.push(row(show, edit(true)));
+            rows.push(row(hide, edit(false)));
+            rows.push(row(tr!("items.vis.showOnly", n = n), Act::RowShowOnly { anchor: node.k.clone(), category }));
+            if folder_category(&node.k).is_none() {
+                rows.push(row(category.show_all_label().to_string(), Act::ShowAll(category)));
+            }
+            rows.push(MenuRow::Separator);
         }
-        if node.k.starts_with("l:") {
-            acts.push((i18n::t("menu.edit.delete"), Act::DeleteLights(Some(node.k.clone()))));
-        }
-        if let Some(id) = node.k.strip_prefix("s:").filter(|_| self.items.selection.keys.len() <= 1) {
-            acts.push((i18n::t("items.row.edit"), Act::Edit(id.to_string())));
-        }
-        if node.rename.is_some() {
-            acts.push((i18n::t("items.row.rename"), Act::Rename(node.k.clone())));
+        if let Some(id) = node.k.strip_prefix("s:") {
+            if picked.len() <= 1 {
+                rows.push(row(i18n::t("items.row.edit"), Act::Edit(id.to_string())));
+            }
+            for (key, format) in
+                [("items.sketch.exportDxf", ExportFormat::Dxf), ("items.sketch.exportSvg", ExportFormat::Svg)]
+            {
+                rows.push(row(i18n::t(key), Act::ExportSketch(id.to_string(), format)));
+            }
+            rows.push(MenuRow::Separator);
         }
         if let (Some(body), Some(doc)) = (node.k.strip_prefix("b:"), self.source.clone()) {
             let mut owners: Vec<String> = Vec::new();
@@ -413,11 +689,27 @@ impl Shell {
                     }
                 }
             }
-            for row in crate::plugins::body_menu(cx, &doc, &owners) {
-                acts.push((row.label.to_string(), Act::Plugin(row.run)));
+            for r in crate::plugins::body_menu(cx, &doc, &owners) {
+                rows.push(row(r.label.to_string(), Act::Plugin(r.run)));
+            }
+            rows.push(MenuRow::Separator);
+        }
+        if node.rename.is_some() {
+            rows.push(row(i18n::t("items.row.rename"), Act::Rename(node.k.clone())));
+        }
+        if node.k.starts_with("l:") {
+            rows.push(row(i18n::t("items.row.delete"), Act::DeleteLights(Some(node.k.clone()))));
+        } else {
+            let keys = if node.kind == Kind::Row { picked } else { vec![node.k.clone()] };
+            let (steps, bodies, elements) = items::delete_targets(&keys);
+            if !(steps.is_empty() && bodies.is_empty() && elements.is_empty()) {
+                rows.push(row(i18n::t("items.row.delete"), Act::Delete(keys)));
             }
         }
-        self.items.menu = (!acts.is_empty()).then_some(Menu::Row(pos, acts));
+        let rows = tidy(rows);
+        if !rows.is_empty() {
+            overlay::open_menu(window, cx, pos, rows);
+        }
         cx.notify();
     }
 
@@ -506,8 +798,14 @@ impl Shell {
                 self.start_rename(&key, window, cx);
             }
             "delete" | "backspace" if self.items.renaming.is_none() => {
-                if !items::light_targets(&self.items.selection.keys, None).is_empty() {
+                let keys = self.items.selection.keys.clone();
+                if !items::light_targets(&keys, None).is_empty() {
                     self.act(Act::DeleteLights(None), window, cx);
+                }
+                let (steps, bodies, elements) = items::delete_targets(&keys);
+                if !(steps.is_empty() && bodies.is_empty() && elements.is_empty()) {
+                    cx.stop_propagation();
+                    self.act(Act::Delete(keys), window, cx);
                 }
             }
             "escape" if self.items.menu.is_some() => {
@@ -561,6 +859,7 @@ impl Shell {
         nodes: &Rc<Vec<Node>>,
         i: usize,
         picked: &items::Picked,
+        elements: &Rc<Vec<ElementDef>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let node = &nodes[i];
@@ -677,7 +976,7 @@ impl Shell {
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     window.focus(&this.items.focus, cx);
-                    this.row_menu(&menu_nodes[i], ev.position, &menu_nodes, cx);
+                    this.row_menu(&menu_nodes[i], ev.position, &menu_nodes, window, cx);
                 }),
             )
             .children(caret)
@@ -685,6 +984,30 @@ impl Shell {
             .child(label)
             .children(badge)
             .children(eye);
+        let renaming = self.items.renaming.is_some();
+        let row = match drag_of(node, &self.items.selection).filter(|_| !renaming) {
+            Some(dragged) => {
+                let carried = ItemDrag { dragged, icon: node.icon, label: node.label.clone().into() };
+                row.on_drag(carried, |c, _, _, cx| cx.new(|_| c.clone()))
+            }
+            None => row,
+        };
+        let row = match drop_on(&node.k) {
+            Some(on) => {
+                let (wash, els, on2) = (t.accent_wash, elements.clone(), on.clone());
+                row.drag_over::<ItemDrag>(
+                    move |s, c, _, _| {
+                        if items::can_drop(&els, &c.dragged, &on2) {
+                            s.bg(wash)
+                        } else {
+                            s
+                        }
+                    },
+                )
+                .on_drop(cx.listener(move |this, c: &ItemDrag, _, cx| this.drop_items(&c.dragged, &on, cx)))
+            }
+            None => row,
+        };
         let id = SharedString::from(format!("row-bg-{}", node.k));
         row_bg(id, row, selected, t.hover_wash, t.accent_wash).into_any_element()
     }
@@ -708,7 +1031,6 @@ impl Shell {
                 acts.push((i18n::t("items.more.invert"), Act::Invert, false));
                 (*pos, acts)
             }
-            Menu::Row(pos, acts) => (*pos, acts.iter().map(|(l, a)| (l.clone(), a.clone(), false)).collect()),
         };
         let rows = acts
             .into_iter()
@@ -777,7 +1099,9 @@ impl Shell {
         );
         let nodes = self.item_nodes(cx);
         let picked = items::Picked::new(&self.items.selection);
-        let mut rows: Vec<AnyElement> = (0..nodes.len()).map(|i| self.item_row(t, &nodes, i, &picked, cx)).collect();
+        let elements = Rc::new(self.elements());
+        let mut rows: Vec<AnyElement> =
+            (0..nodes.len()).map(|i| self.item_row(t, &nodes, i, &picked, &elements, cx)).collect();
         let params = self.param_section(t, window, cx);
         let at = super::items_params::insert_at(&nodes);
         rows.splice(at..at, params);

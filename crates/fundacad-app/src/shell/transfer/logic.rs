@@ -42,8 +42,12 @@ pub fn face_source(pick: &Pick, flat: bool, body_name: Option<&str>) -> Option<F
     Some(FlatSource::Face { face: pick.selector()?, plane, label })
 }
 
-/// The Export dialog's sources with the one it opened for first, where the dialog's choice starts.
+/// The Export dialog's sources with the one it opened for first, where the dialog's choice starts. A preset sketch
+/// already in the list moves to the front rather than showing twice.
 pub fn with_preset(mut sources: Vec<FlatSource>, preset: Option<FlatSource>) -> Vec<FlatSource> {
+    if let Some(p) = &preset {
+        sources.retain(|s| s != p);
+    }
     sources.splice(0..0, preset);
     sources
 }
