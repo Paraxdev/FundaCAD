@@ -39,6 +39,8 @@ pub struct Picking {
     pub(super) edge_press: Option<(Point<Pixels>, Option<super::edge_drag::Grab>)>,
     /// Where the left button went down, while it has not moved far enough to drag.
     pub pressed: Option<(Point<Pixels>, Mods)>,
+    /// The held press is the second of a double click that may open the step under it.
+    pub(super) double: bool,
     /// A box select being dragged.
     pub area: Option<super::area::Drag>,
     /// Tied edges a click asked about, while their menu is open.

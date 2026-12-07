@@ -14,6 +14,7 @@ pub mod build_wait;
 #[path = "build_wait_tests.rs"]
 mod build_wait_tests;
 mod camera;
+mod canvas_open;
 mod carry_on;
 mod choice;
 mod clip;
@@ -151,6 +152,7 @@ use gpui::*;
 
 pub use blur::Frost;
 pub use camera::{store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
 pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
@@ -1333,6 +1335,7 @@ impl Viewport {
     fn release(&mut self, cx: &mut Context<Self>) {
         self.area_end(cx);
         self.picking.edge_press = None;
+        let double = std::mem::take(&mut self.picking.double);
         if let Some((at, mods)) = self.picking.pressed.take() {
             if self.blend_open() {
                 self.blend_away(cx);
@@ -1341,6 +1344,10 @@ impl Viewport {
             } else {
                 self.click(at, mods, cx);
                 self.edge_drag_hover(cx);
+                // The first click of the pair already selected what is under it, as FC1's dblclick follows two clicks.
+                if double && self.picking.choice.is_none() {
+                    self.canvas_open(at, cx);
+                }
             }
         }
         self.blend_release(cx);
@@ -1517,6 +1524,7 @@ impl Render for Viewport {
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
+                        this.picking.double = e.click_count >= 2 && this.canvas_open_free();
                         if this.light.take().is_some() {
                             cx.notify();
                         }
