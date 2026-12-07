@@ -697,7 +697,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let mask = select(RAY_BOUNCE, RAY_CAMERA, b == 0u);
     var h: Hit;
     h.ok = false;
+    // The analytic ground is met from the glass's side too, as a flush body would be.
+    var go = o;
     if (touch_t > 0.0) {
+      go = touch_o;
       h = trace_other(touch_o, d, touch_t, touch_inst, mask);
       if (h.ok) { o = touch_o; }
       touch_t = 0.0;
@@ -711,8 +714,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // else a clear body looking down shows the lower sky instead of the floor beside it. last_pdf stays 0 past a
     // cutout, which is still the camera's own view.
     let view = last_pdf == 0.0 || (seen && last_pdf < 0.0);
-    let gt = (u.ground0.z - o.z) / d.z;
-    let gq = o + d * gt;
+    let gt = (u.ground0.z - go.z) / d.z;
+    let gq = go + d * gt;
     let on_ground = view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
       && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
     if (!h.ok || on_ground) {

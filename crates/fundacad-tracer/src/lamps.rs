@@ -179,7 +179,8 @@ pub fn area_pdf(dist: f32, cos_l: f32, area: f32) -> f32 {
 
 /// An area light's width and height axes, unit and square to `dir`: the tangent's part square to it, or any such axis
 /// when the tangent is zero, not finite or along `dir`.
-pub fn area_axes(dir: [f32; 3], tangent: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+pub(crate) fn area_axes(dir: [f32; 3], tangent: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let dir = norm(dir);
     let along = dot(tangent, dir);
     let mut t = [tangent[0] - dir[0] * along, tangent[1] - dir[1] * along, tangent[2] - dir[2] * along];
     let len2 = dot(t, t);
