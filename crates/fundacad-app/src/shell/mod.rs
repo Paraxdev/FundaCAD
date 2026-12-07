@@ -1,6 +1,7 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
 mod blend_panel;
+mod build_chip;
 mod canvas_menu;
 mod geometry;
 mod history;
@@ -112,6 +113,7 @@ impl Shell {
     pub fn new(viewport: Entity<Viewport>, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
+            this.watch_build(cx);
             if this.viewport.read(cx).edge_choice().is_none() {
                 crate::overlay::close_menu_lit(window, cx);
             }

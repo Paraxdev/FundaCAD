@@ -25,6 +25,8 @@ pub struct BuildSeen {
     /// The newest rebuild stopped with no mesh, cancelled or superseded.
     pub stopped: u64,
     pub report: Option<(u64, BuildReport)>,
+    /// The steps History's Cancel left unbuilt, and the revision whose build it stopped, until a later build lands.
+    pub unbuilt: Option<(u64, Vec<String>)>,
     /// The latest `importing` frame of a one-shot request, its label and percent.
     pub stage: Option<(String, i64)>,
 }

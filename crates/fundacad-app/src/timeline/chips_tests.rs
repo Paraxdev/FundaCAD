@@ -68,6 +68,7 @@ fn the_tooltip_reads_place_and_type_then_each_mark() {
         suppressed: true,
         file: Some("clip.step".into()),
         note: Some("ask Ana".into()),
+        unbuilt: true,
     };
     assert_eq!(
         tip(0, &full).as_deref(),
@@ -77,4 +78,6 @@ fn the_tooltip_reads_place_and_type_then_each_mark() {
     assert_eq!(tip(3, &advisory).as_deref(), Some("4 · Extrude\nNote: sealed a void"));
     let warned = Marks { warning: Some("faces left plain".into()), ..Marks::default() };
     assert_eq!(tip(3, &warned).as_deref(), Some("4 · Extrude\nWarning: faces left plain"));
+    let stopped = Marks { unbuilt: true, ..Marks::default() };
+    assert_eq!(tip(1, &stopped).as_deref(), Some("2 · Extrude\nNot built, the build was cancelled before this step"));
 }

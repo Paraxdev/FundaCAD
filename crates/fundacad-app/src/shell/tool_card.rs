@@ -55,7 +55,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     .detach();
     let v = viewport.clone();
     register(cx, "compute-all", Label::Key("tool.computeAll"), Group::Tools, move |_, cx| {
-        let words = if v.read(cx).compute_all() { "tool.computeAll.running" } else { "tool.openDocumentFirst" };
+        let words =
+            if v.update(cx, |v, _| v.compute_all()) { "tool.computeAll.running" } else { "tool.openDocumentFirst" };
         toast(cx, i18n::t(words));
     });
     let v = viewport.clone();

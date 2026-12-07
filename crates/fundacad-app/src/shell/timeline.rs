@@ -34,6 +34,10 @@ pub(super) struct Timeline {
     pub closer: Option<Task<()>>,
     /// The last `related` worked out: the document, the seeds and the rows.
     pub related_memo: RefCell<Option<RelatedMemo>>,
+    /// How long the running rebuild has taken, for the busy chip.
+    pub build: crate::timeline::build_busy::BuildClock,
+    /// A task redraws the chip while the rebuild runs, as no event comes during one long step.
+    pub build_ticking: bool,
 }
 
 type RelatedMemo = (Rc<Doc>, Vec<String>, Option<Vec<String>>);

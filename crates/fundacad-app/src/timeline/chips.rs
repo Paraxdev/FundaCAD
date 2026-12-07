@@ -19,6 +19,8 @@ pub struct Marks {
     pub file: Option<String>,
     /// The note someone wrote on the step.
     pub note: Option<String>,
+    /// History's Cancel stopped the build before this step, so the view shows it as the last build had it.
+    pub unbuilt: bool,
 }
 
 /// The marks of each row, in order. An error wins over any warning of the same step.
@@ -39,6 +41,7 @@ pub fn marks(doc: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Marks> {
                 suppressed: suppressed.contains(&id),
                 file: file_of(f),
                 note: ops::note(doc, id),
+                unbuilt: false,
             }
         })
         .collect()
@@ -66,6 +69,9 @@ pub fn tooltip(f: &Map<String, Value>, i: usize, m: &Marks) -> String {
         (None, Some(why)) if m.advisory => lines.push(tr!("history.chip.note", message = why)),
         (None, Some(why)) => lines.push(tr!("history.chip.warning", message = why)),
         (None, None) => {}
+    }
+    if m.unbuilt && m.failed.is_none() {
+        lines.push(t("history.chip.notBuilt"));
     }
     if m.suppressed {
         lines.push(t("history.chip.suppressed"));

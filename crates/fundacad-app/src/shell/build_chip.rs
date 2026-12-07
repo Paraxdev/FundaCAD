@@ -1,0 +1,122 @@
+//! History's busy chip: the step being built, the time it has taken and a Cancel, shown once a rebuild outlasts the
+//! delay, as TimelineBar.vue's timeline-busy.
+
+use std::time::{Duration, Instant};
+
+use gpui::*;
+use gpui_kit::component::tooltip::Tooltip;
+
+use super::Shell;
+use crate::i18n;
+use crate::theme::{Theme, FS_MICRO, FS_SMALL, R_MD, S_1, S_2, W_SEMIBOLD};
+use crate::timeline::build_busy::{elapsed_text, DELAY};
+use crate::timeline::{self as steps, labels};
+use crate::ui::{icon, text, Button, Control as _, Variant};
+use crate::viewport::build_wait::build_progress;
+
+const TICK: Duration = Duration::from_millis(500);
+
+impl Shell {
+    /// Times the rebuild from the viewport's state, and keeps the chip redrawing while one runs.
+    pub(super) fn watch_build(&mut self, cx: &mut Context<Self>) {
+        if !self.clock_build(cx) || self.timeline.build_ticking {
+            return;
+        }
+        self.timeline.build_ticking = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DELAY).await;
+            loop {
+                let going = this
+                    .update(cx, |s, cx| {
+                        let busy = s.clock_build(cx);
+                        s.timeline.build_ticking = busy;
+                        cx.notify();
+                        busy
+                    })
+                    .unwrap_or(false);
+                if !going {
+                    break;
+                }
+                cx.background_executor().timer(TICK).await;
+            }
+        })
+        .detach();
+    }
+
+    fn clock_build(&mut self, cx: &App) -> bool {
+        let busy = self.source.is_some() && self.viewport.read(cx).building();
+        self.timeline.build.observe(busy, Instant::now());
+        busy
+    }
+
+    /// The step the running build is at, once the chip shows.
+    pub(super) fn building_step(&self, cx: &App) -> Option<usize> {
+        self.timeline.build.shown(Instant::now())?;
+        let report = self.viewport.read(cx).build_report()?;
+        (report.phase == fundacad_client::build_phase::FEATURE && report.feature >= 0)
+            .then_some(report.feature as usize)
+    }
+
+    pub(super) fn build_chip(&self, t: &Theme, cx: &App) -> Option<AnyElement> {
+        let elapsed = self.timeline.build.shown(Instant::now())?;
+        let v = self.viewport.read(cx);
+        let names: Vec<String> = steps::features(&self.timeline.doc).into_iter().map(labels::row_name).collect();
+        let (what, pct) = match v.build_report() {
+            Some(r) => build_progress(&r, &names),
+            None => (i18n::t("history.build.building"), 0),
+        };
+        let stopping = v.build_stopping();
+        let me = self.viewport.downgrade();
+        let label = i18n::t(if stopping { "history.build.stopping" } else { "history.cancel" });
+        let cancel = Button::new("history-build-cancel", label).variant(Variant::Danger).disabled(stopping).on_click(
+            move |_, _, cx| {
+                let _ = me.update(cx, |v, cx| v.stop_build(cx));
+            },
+        );
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(S_2))
+            .child(icon("sync", 12., t.accent))
+            .child(
+                text(t, FS_SMALL)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(W_SEMIBOLD)
+                    .child(i18n::t("history.busy.rebuilding")),
+            )
+            .child(text(t, FS_MICRO).flex_none().text_color(t.text_mute).child(elapsed_text(elapsed)));
+        let tip: SharedString = what.clone().into();
+        let stage = text(t, FS_MICRO)
+            .id("history-build-stage")
+            .truncate()
+            .text_color(t.text_dim)
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .child(what);
+        let bar = super::transfer::busy_bar(t, pct);
+        let foot = div().flex().items_center().gap(px(S_2)).child(div().flex_1().min_w_0().child(bar)).child(
+            div()
+                .id("history-build-stop")
+                .tooltip(|window, cx| Tooltip::new(i18n::t("history.busy.stop")).build(window, cx))
+                .child(cancel),
+        );
+        Some(
+            div()
+                .id("history-build")
+                .flex_none()
+                .mx(px(S_2))
+                .mb(px(S_2))
+                .p(px(S_2))
+                .flex()
+                .flex_col()
+                .gap(px(S_1))
+                .rounded(px(R_MD))
+                .bg(t.float_chip_bg)
+                .child(head)
+                .child(stage)
+                .child(foot)
+                .into_any_element(),
+        )
+    }
+}

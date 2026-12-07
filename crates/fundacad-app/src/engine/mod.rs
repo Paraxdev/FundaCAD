@@ -26,7 +26,7 @@ pub struct Session {
     pub events: Receiver<Event>,
     pub doc: Doc,
     pub blob_dir: PathBuf,
-    /// The revision of the latest edit handed to the engine.
+    /// The revision of the latest edit handed to the engine, the opening load's at first.
     pub sent: u64,
     /// Follows every edit while a new extrude's operation goes by the sign of its depth.
     pub signed: Option<crate::tools::build::SignedOp>,
@@ -146,6 +146,6 @@ fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static
     let command = crate::plugins::worker(worker_command()?);
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
-    client.load(doc.clone())?;
-    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent: 0, signed: None })
+    let sent = client.load(doc.clone())?;
+    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent, signed: None })
 }
