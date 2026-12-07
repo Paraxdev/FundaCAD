@@ -149,6 +149,16 @@ impl Viewport {
         still_size(s.width.as_f32(), s.height.as_f32(), scale, limits)
     }
 
+    /// The size a path traced Save picture comes out at `scale`, None while Path traced is not running.
+    pub fn traced_size(&self, scale: f32) -> Option<(u32, u32)> {
+        if self.display.view_mode != super::ViewMode::Pathtraced || !self.trace.picture_ready() {
+            return None;
+        }
+        let limit = super::trace::worker::worker().status().buffer_limit;
+        let s = self.bounds.size;
+        (limit > 0).then(|| super::trace::picture::traced_size(s.width.as_f32(), s.height.as_f32(), scale, limit))?
+    }
+
     /// The first build of the open document is on screen.
     pub fn shows_model(&self) -> bool {
         self.fitted && self.scene.aabb().is_some()
