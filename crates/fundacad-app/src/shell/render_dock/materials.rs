@@ -5,6 +5,9 @@
 #[path = "materials_tests.rs"]
 mod tests;
 
+#[path = "mat_library.rs"]
+mod mat_library;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,6 +26,7 @@ use crate::shell::view_controls::widgets;
 use crate::theme::{
     Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_MICRO, FS_SMALL, R_PILL, R_SM, S_0, S_1, S_2, S_4, S_6, S_7,
 };
+use crate::timeline::rows::Rows;
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
@@ -35,15 +39,21 @@ use crate::viewport::Viewport;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 
-#[derive(Default)]
-struct Picked(Option<String>);
-
 struct Search(Entity<InputState>, #[allow(dead_code)] Subscription, String);
 
 impl Global for Search {}
 
-/// Makes the search box once, it needs a window, and keeps its placeholder in the language shown.
-pub(in crate::shell) fn ensure_search(window: &mut Window, cx: &mut App) {
+/// Makes the search box and the Name field once, they need a window, and keeps them in step with the language and
+/// the material shown.
+pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    let shown = {
+        let v = viewport.read(cx);
+        let library = material::library(v.doc());
+        let (_, picked, _) = focus(v, &library, cx);
+        let m = picked.and_then(|id| library.iter().find(|m| material::id_of(m) == Some(id.as_str())));
+        m.and_then(|m| Some((material::id_of(m)?.to_string(), material::name_of(m).to_string())))
+    };
+    mat_library::ensure_name(viewport, shown, window, cx);
     let language = crate::i18n::language();
     if let Some(s) = cx.try_global::<Search>() {
         if s.2 != language {
@@ -72,10 +82,37 @@ pub fn matches(query: &str, name: &str, words: &str, color: u32) -> bool {
     q.is_empty() || format!("{name} {words} #{color:06x}").to_lowercase().contains(&q)
 }
 
-impl Global for Picked {}
+/// The tiles picked, those gone from the library left out, the one material the fields edit, the picked one or what
+/// the selection wears while none is, and what the selection wears.
+fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Option<String>) {
+    let have: Vec<String> = library.iter().filter_map(material::id_of).map(str::to_string).collect();
+    let mut picks = mat_library::picks(cx);
+    picks.keep(&have);
+    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    let worn = if faces.is_empty() { worn_by(v.doc(), &bodies) } else { worn_by_faces(v.doc(), &faces) };
+    let one = match picks.keys.len() {
+        0 => worn.clone(),
+        _ => picks.sole().map(str::to_string),
+    };
+    (picks, one, worn)
+}
 
-fn picked(cx: &App) -> Option<String> {
-    cx.try_global::<Picked>().and_then(|p| p.0.clone())
+/// What Apply dresses: the picked faces when there are any, else the picked bodies, with the words its label takes.
+pub(super) struct Targets {
+    pub faces: Vec<(String, u32)>,
+    pub bodies: Vec<String>,
+    pub what: &'static str,
+    pub n: usize,
+}
+
+pub(super) fn targets(v: &Viewport) -> Targets {
+    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    let (what, n) = match (faces.len(), bodies.len()) {
+        (0, 0) => ("selection", 0),
+        (0, n) => ("body", n),
+        (_, _) => ("face", face_targets(v, &faces).len()),
+    };
+    Targets { faces, bodies, what, n }
 }
 
 /// The whole bodies the selection holds, as FundaCAD 1's browser.selectedBodyIds.
@@ -347,14 +384,10 @@ impl Shell {
         let v = self.viewport.read(cx);
         let doc = v.doc();
         let library = material::library(doc);
-        let bodies = selected_bodies(&v.selection().picks);
-        let faces = selected_faces(&v.selection().picks);
-        let worn = if faces.is_empty() { worn_by(doc, &bodies) } else { worn_by_faces(doc, &faces) };
+        let (picks, picked, worn) = focus(v, &library, cx);
+        let many = picks.keys.len() > 1;
         let usage = usage(doc, v.bodies().iter().map(|b| b.id.as_str()));
         let bloom_on = v.display().trace.bloom > 0.0;
-        let picked = picked(cx)
-            .filter(|id| library.iter().any(|m| material::id_of(m) == Some(id.as_str())))
-            .or_else(|| worn.clone());
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
         let looks: Vec<(String, String, PageMaterial)> = library
             .iter()
@@ -367,6 +400,7 @@ impl Shell {
         let picked_first = looks.iter().filter(|l| picked.as_deref() == Some(l.0.as_str()));
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
         previews::want(picked_first.chain(others).map(|l| (l.1.clone(), l.2.clone())).collect(), cx);
+        let lit = |id: &str| if many { picks.has(id) } else { picked.as_deref() == Some(id) };
 
         let q = query(cx);
         let shows = |m: &Value| {
@@ -390,17 +424,22 @@ impl Shell {
             }));
 
         let key_of = |id: &str| looks.iter().find(|l| l.0 == id).map(|l| l.1.as_str()).unwrap_or_default();
-        let shown_count = library.iter().filter(|m| shows(m)).count();
+        let shown_ids: Rc<Vec<String>> =
+            Rc::new(library.iter().filter(|m| shows(m)).filter_map(material::id_of).map(str::to_string).collect());
+        let used_ids: Rc<Vec<String>> =
+            Rc::new(shown_ids.iter().filter(|id| usage.contains_key(*id)).cloned().collect());
+        let target = targets(v);
         let tiles = library.iter().filter(|m| shows(m)).filter_map(|m| {
             let id = material::id_of(m)?.to_string();
             let f = material::finish_of(m)?;
             let shown = previews::shown(scope, &id, key_of(&id), cx);
             let name = material::name_of(m).to_string();
             let words = finish_words(&f);
-            let on = picked.as_deref() == Some(id.as_str());
+            let on = lit(&id);
             let is_worn = worn.as_deref() == Some(id.as_str());
-            let (vp, apply_to, apply_faces_to) = (self.viewport.clone(), bodies.clone(), faces.clone());
+            let (vp, apply_to, apply_faces_to) = (self.viewport.clone(), target.bodies.clone(), target.faces.clone());
             let carried = MaterialCarried { id: id.clone(), name: name.clone().into(), color: f.base_color };
+            let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), shown_ids.clone());
             Some(
                 div()
                     .id(SharedString::from(format!("rd-mat-{id}")))
@@ -427,17 +466,35 @@ impl Shell {
                     })
                     .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
                     .tooltip(|window, cx| Tooltip::new(t_("render.mat.tileDrag")).build(window, cx))
+                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                        cx.stop_propagation();
+                        mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
+                    })
                     .on_click(move |e, _, cx| {
-                        cx.set_global(Picked(Some(id.clone())));
                         if e.click_count() >= 2 {
+                            mat_library::set_picks(mat_library::only(&id), cx);
                             apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), Some(id.clone()), cx);
+                        } else {
+                            mat_library::click(&order, &id, e, cx);
                         }
-                        cx.refresh_windows();
                     }),
             )
         });
         let grid = div().grid().grid_cols(2).gap(px(S_2)).children(tiles);
-        let lib_head = head(t, format!("{} {}", t_("render.mat.library"), library.len()));
+        let vp = self.viewport.clone();
+        let like = picked.as_ref().filter(|_| !many).and_then(|id| {
+            let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
+            Some((id.clone(), material::name_of(m).to_string()))
+        });
+        let new = chip(t, "rd-mat-new", format!("+ {}", t_("render.mat.new")), false, true)
+            .tooltip(|window, cx| Tooltip::new(t_("render.mat.newTitle")).build(window, cx))
+            .on_click(move |e, window, cx| mat_library::new_menu(&vp, like.clone(), e.position(), window, cx));
+        let lib_head = div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .child(head(t, format!("{} {}", t_("render.mat.library"), library.len())))
+            .child(new);
         let used: Vec<AnyElement> = library
             .iter()
             .filter(|m| shows(m))
@@ -445,7 +502,7 @@ impl Shell {
                 let id = material::id_of(m)?.to_string();
                 let &(n_bodies, n_faces) = usage.get(&id)?;
                 let f = material::finish_of(m)?;
-                let on = picked.as_deref() == Some(id.as_str());
+                let on = lit(&id);
                 let mut counts = div().flex().flex_col().items_end().flex_none().text_color(t.text_mute);
                 if n_bodies > 0 {
                     counts = counts.child(t_with("render.mat.usedBodies", &[("n", n_bodies.into())]));
@@ -466,6 +523,7 @@ impl Shell {
                     .min_w_0()
                     .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
                     .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
+                let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), used_ids.clone());
                 Some(
                     div()
                         .id(SharedString::from(format!("rd-used-{id}")))
@@ -482,10 +540,11 @@ impl Shell {
                         .child(text_col)
                         .child(text(t, FS_MICRO).child(counts))
                         .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
-                        .on_click(move |_, _, cx| {
-                            cx.set_global(Picked(Some(id.clone())));
-                            cx.refresh_windows();
+                        .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                            cx.stop_propagation();
+                            mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
                         })
+                        .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx))
                         .into_any_element(),
                 )
             })
@@ -496,12 +555,15 @@ impl Shell {
             out.push(div().flex().flex_col().gap(px(S_0)).child(used_head).children(used).into_any_element());
         }
         out.push(div().flex().flex_col().child(lib_head).child(grid).into_any_element());
-        if shown_count == 0 {
+        if shown_ids.is_empty() {
             let empty = if q.trim().is_empty() { "render.mat.none" } else { "render.mat.noMatch" };
             out.push(hint(t, t_(empty)).into_any_element());
         }
         out.push(hint(t, t_("render.mat.howto")).into_any_element());
 
+        if many {
+            out.push(self.picked_section(&picks.keys, &usage, t).into_any_element());
+        }
         if let Some((m, f)) = picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
             Some((m, material::finish_of(m)?))
@@ -511,21 +573,17 @@ impl Shell {
             out.push(self.material_fields(t, m, &f, shown, bloom_on, cx).into_any_element());
         }
 
-        let (what, n) = match (faces.len(), bodies.len()) {
-            (0, 0) => ("selection", 0),
-            (0, n) => ("body", n),
-            (_, _) => ("face", face_targets(v, &faces).len()),
-        };
+        let Targets { faces, bodies, what, n } = target;
         let vp = self.viewport.clone();
-        let target = picked.clone();
+        let chosen = picked.clone();
         let (apply_to, apply_faces_to) = (bodies.clone(), faces.clone());
         let mut apply_button =
             Button::new("rd-mat-apply", t_with("render.mat.applyTo", &[("what", what.into()), ("n", n.into())]))
                 .primary()
                 .full_width();
-        apply_button = if n > 0 && target.is_some() {
+        apply_button = if n > 0 && chosen.is_some() {
             apply_button.on_click(move |_, _, cx| {
-                apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), target.clone(), cx)
+                apply_picks(&vp, apply_faces_to.clone(), apply_to.clone(), chosen.clone(), cx)
             })
         } else {
             apply_button.disabled(true)
@@ -543,17 +601,61 @@ impl Shell {
         } else {
             clear.disabled(true)
         };
+        let delete = picked.clone().map(|id| {
+            let vp = self.viewport.clone();
+            Button::new("rd-mat-delete", t_("render.mat.delete"))
+                .on_click(move |_, window, cx| mat_library::delete(&vp, vec![id.clone()], window, cx))
+        });
         out.push(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(S_1))
-                .child(div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear))
+                .child(
+                    div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete),
+                )
                 .when(n == 0, |d| d.child(hint(t, t_("render.mat.applyReason"))))
+                .into_any_element(),
+        );
+        let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());
+        out.push(
+            div()
+                .flex()
+                .gap(px(S_1))
+                .child(
+                    Button::new("rd-mat-import", t_("render.mat.import"))
+                        .on_click(move |_, _, cx| mat_library::import(&vp_in, cx)),
+                )
+                .child(
+                    Button::new("rd-mat-export", t_("render.mat.export"))
+                        .on_click(move |_, _, cx| mat_library::export(&vp_out, cx)),
+                )
                 .into_any_element(),
         );
         out.push(self.printed_section(t, cx));
         out
+    }
+
+    /// RenderMaterials.vue's "N materials picked": what can be done to several at once.
+    fn picked_section(&self, ids: &[String], usage: &HashMap<String, (usize, usize)>, t: &Theme) -> Div {
+        let worn = mat_library::worn_among(usage, ids);
+        let (vp, all) = (self.viewport.clone(), ids.to_vec());
+        let mut off = Button::new("rd-mat-unassign", t_("render.mat.unassignPicked"));
+        off = if worn.is_empty() {
+            off.disabled(true)
+        } else {
+            off.on_click(move |_, _, cx| mat_library::unassign(&vp, worn.clone(), cx))
+        };
+        let vp = self.viewport.clone();
+        let delete = Button::new("rd-mat-delete-picked", t_("render.mat.delete"))
+            .on_click(move |_, window, cx| mat_library::delete(&vp, all.clone(), window, cx));
+        let deselect = Button::new("rd-mat-deselect", t_("render.mat.deselect"))
+            .on_click(|_, _, cx| mat_library::set_picks(Rows::default(), cx));
+        div()
+            .flex()
+            .flex_col()
+            .child(head(t, t_with("render.mat.picked", &[("n", ids.len().into())])))
+            .child(div().flex().flex_wrap().gap(px(S_1)).child(off).child(delete).child(deselect))
     }
 
     /// The Printed look: the switch and its layer height.
@@ -603,6 +705,13 @@ impl Shell {
         cx: &App,
     ) -> Div {
         let id = material::id_of(m).unwrap_or_default().to_string();
+        let name = mat_library::name_input(&id, cx).map(|input| {
+            let field =
+                div().border_1().border_color(t.line).rounded(px(FLOAT_CHIP_RADIUS)).squircle().bg(t.panel_2).child(
+                    Input::new(&input).appearance(false).bordered(false).focus_bordered(false).text_size(px(FS_SMALL)),
+                );
+            row(t, t_("render.mat.name"), field, None)
+        });
         let graph = Graph::of_material(m);
         let linked = |input: &str, label: String| {
             let src = graph.source_of(input)?;
@@ -699,6 +808,7 @@ impl Shell {
                     }),
                 ),
             )
+            .children(name)
             .child(
                 linked("baseColor", t_("render.mat.colour"))
                     .unwrap_or_else(|| row(t, t_("render.mat.colour"), colour, None)),
