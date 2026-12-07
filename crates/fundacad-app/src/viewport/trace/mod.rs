@@ -521,7 +521,7 @@ impl Host {
 }
 
 pub fn picture_state_ready(s: TraceState) -> bool {
-    matches!(s, TraceState::Trace | TraceState::Done | TraceState::Moving)
+    matches!(s, TraceState::Trace | TraceState::Done)
 }
 
 /// Keeps the camera of the frame on screen however long the next one takes, as FundaCAD 1's FrameCameras.

@@ -1,4 +1,6 @@
-use super::picture::{fraction, traced_size, DEFAULT_SAMPLES, PICTURE_PIXELS, SAMPLES};
+use super::picture::{
+    fraction, is_current, stall_slices, stalled_after, traced_size, DEFAULT_SAMPLES, PICTURE_PIXELS, SAMPLES,
+};
 use super::picture_state_ready;
 use super::state::TraceState;
 
@@ -48,10 +50,32 @@ fn the_progress_bar_fills_by_the_samples_and_never_past_the_end() {
 
 #[test]
 fn a_picture_is_offered_while_path_traced_runs_and_not_while_paused() {
-    for s in [TraceState::Trace, TraceState::Done, TraceState::Moving] {
+    for s in [TraceState::Trace, TraceState::Done] {
         assert!(picture_state_ready(s), "{s:?}");
     }
-    for s in [TraceState::Off, TraceState::Hidden, TraceState::Paused] {
+    for s in [TraceState::Off, TraceState::Hidden, TraceState::Paused, TraceState::Moving] {
         assert!(!picture_state_ready(s), "{s:?}");
     }
+}
+
+#[test]
+fn news_of_a_cancelled_or_older_picture_is_ignored() {
+    assert!(is_current(5, 5));
+    assert!(!is_current(4, 5));
+    assert!(!is_current(5, 0));
+    assert!(!is_current(0, 0));
+}
+
+#[test]
+fn a_picture_with_no_new_sample_for_long_counts_as_stuck() {
+    assert_eq!(stalled_after(10, 3, 4), 0);
+    assert_eq!(stalled_after(10, 3, 3), 11);
+    // A restart to 0 is no progress, so a picture restarted over and over still trips the watchdog.
+    assert_eq!(stalled_after(10, 3, 0), 11);
+    let mut stalled = 0;
+    for _ in 0..=stall_slices(false) {
+        stalled = stalled_after(stalled, 7, 7);
+    }
+    assert!(stalled > stall_slices(false));
+    assert!(stall_slices(true) > stall_slices(false));
 }

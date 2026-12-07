@@ -2412,6 +2412,7 @@
   "render.picture.save": "画像を保存…",
   "render.picture.saving": "画像を保存しています…",
   "render.picture.savingReason": "この画像の保存が終わるまでお待ちください",
+  "render.picture.traceNotReady": "パストレースは一時停止中か、まだ起動中です。リアルタイム表示を保存するには、パストレースのチェックを外してください。",
   "render.printed.hint": "ボディを FDM 印刷のように、積層線、インフィル、垂れ付きで表示します。表示のみで、モデルは変わりません。",
   "render.printed.title": "印刷風の見た目",
   "render.printed.toggle": "印刷物として表示",

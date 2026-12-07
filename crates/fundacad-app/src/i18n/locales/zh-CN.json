@@ -2412,6 +2412,7 @@
   "render.picture.save": "保存图片…",
   "render.picture.saving": "正在保存图片…",
   "render.picture.savingReason": "请等待此图片保存完成",
+  "render.picture.traceNotReady": "路径追踪已暂停或仍在启动。取消勾选路径追踪即可保存实时视图。",
   "render.printed.hint": "将实体显示为 FDM 打印效果，带层纹、填充和下垂。仅显示，模型不变。",
   "render.printed.title": "打印外观",
   "render.printed.toggle": "显示为打印件",

@@ -173,6 +173,7 @@ fn the_traced_picture_lines_are_in_all_six_languages() {
         "render.progress.samples",
         "render.progress.denoising",
         "render.progress.cancelled",
+        "render.picture.traceNotReady",
     ];
     for (code, text) in [
         ("en", include_str!("../i18n/locales/en.json")),

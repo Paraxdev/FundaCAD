@@ -2412,6 +2412,7 @@
   "render.picture.save": "Guardar imagen…",
   "render.picture.saving": "Guardando imagen…",
   "render.picture.savingReason": "Espere a que se guarde esta imagen",
+  "render.picture.traceNotReady": "El trazado de trayectorias está en pausa o aún se inicia. Desmarque Trazado de trayectorias para guardar la vista en tiempo real.",
   "render.printed.hint": "Muestra los cuerpos como impresión FDM, con capas, relleno y caída. Solo visual, el modelo no cambia.",
   "render.printed.title": "Aspecto impreso",
   "render.printed.toggle": "Mostrar como impresión",

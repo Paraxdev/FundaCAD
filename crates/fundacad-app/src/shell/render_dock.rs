@@ -288,23 +288,43 @@ fn cancel_picture(cx: &mut App) {
     }
 }
 
+/// Esc from the Camera tab cancels a traced picture, as FundaCAD 1's. Called by the escape command, so a menu, a
+/// flyout, a field being typed in or a running tool has had the key first. True when it cancelled one.
+pub(super) fn escape_picture(viewport: &Entity<Viewport>, cx: &mut App) -> bool {
+    let tracing = cx.try_global::<DockState>().is_some_and(|s| s.job.is_some() && s.tab == Tab::Camera);
+    if !tracing || viewport.read(cx).display().workspace != Workspace::Render {
+        return false;
+    }
+    cancel_picture(cx);
+    true
+}
+
+/// The view is in Path traced, where the Path traced box is offered.
+fn path_traced(viewport: &Entity<Viewport>, cx: &App) -> bool {
+    viewport.read(cx).display().view_mode == crate::viewport::ViewMode::Pathtraced
+}
+
+fn trace_not_ready(cx: &mut App) {
+    crate::overlay::toast(cx, crate::overlay::Toast::warning(t_("render.picture.traceNotReady")));
+}
+
 const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn start_traced((w, h): (u32, u32), samples: u32, cx: &mut App) {
+fn start_traced((w, h): (u32, u32), samples: u32, path: std::path::PathBuf, cx: &mut App) {
     let id = traced::start(w, h, samples);
     dock_state(cx).job = Some(Job { id, done: 0, total: samples, denoising: false });
     cx.refresh_windows();
     cx.spawn(async move |cx| loop {
         cx.background_executor().timer(PICTURE_POLL).await;
-        if !cx.update(|cx| poll_picture(id, cx)) {
+        if !cx.update(|cx| poll_picture(id, &path, cx)) {
             break;
         }
     })
     .detach();
 }
 
-/// Takes the tracer's news of picture `id`, true while it still runs.
-fn poll_picture(id: u64, cx: &mut App) -> bool {
+/// Takes the tracer's news of picture `id`, true while it still runs. A finished one is written to `path`.
+fn poll_picture(id: u64, path: &std::path::Path, cx: &mut App) -> bool {
     let Some(job) = dock_state(cx).job.filter(|j| j.id == id) else { return false };
     let Some(phase) = traced::status(id) else {
         dock_state(cx).job = None;
@@ -320,8 +340,9 @@ fn poll_picture(id: u64, cx: &mut App) -> bool {
         Phase::Done(Ok(shot)) => {
             dock_state(cx).saving = true;
             let size = (shot.width, shot.height);
-            let read = move || Ok(std::sync::Arc::try_unwrap(shot).map_or_else(|s| s.pixels.clone(), |s| s.pixels));
-            super::view_controls::capture::save_rgba(read, size, Some("render"), cx, saved);
+            let read = move || Ok(std::sync::Arc::unwrap_or_clone(shot).pixels);
+            let path = path.to_path_buf();
+            super::view_controls::capture::write_png(path, read, size, cx, |written, cx| saved(Some(written), cx));
             false
         }
         Phase::Done(Err(why)) => {
@@ -334,9 +355,9 @@ fn poll_picture(id: u64, cx: &mut App) -> bool {
 }
 
 fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
-    let (scale, edges, references, saving, wanted, samples, job) = {
+    let (scale, edges, references, saving, wanted, job) = {
         let s = dock_state(cx);
-        (s.scale, s.edges, s.references, s.saving, s.traced, s.samples, s.job)
+        (s.scale, s.edges, s.references, s.saving, s.traced, s.job)
     };
     if job.is_some() {
         return cancel_picture(cx);
@@ -344,10 +365,27 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
     if saving {
         return;
     }
-    // Note: the Path traced box is shown only while the view can be traced, so one that cannot gives the still the
-    // dock is showing the settings of.
-    if let Some(size) = wanted.then(|| viewport.read(cx).traced_size(f32::from(scale))).flatten() {
-        return start_traced(size, samples, cx);
+    if wanted && path_traced(viewport, cx) {
+        if viewport.read(cx).traced_size(f32::from(scale)).is_none() {
+            return trace_not_ready(cx);
+        }
+        // The path is asked for first, so a dismissed dialog cannot throw away a long trace.
+        dock_state(cx).saving = true;
+        cx.refresh_windows();
+        let v = viewport.clone();
+        return super::view_controls::capture::pick_png_path(Some("render"), cx, move |picked, cx| {
+            dock_state(cx).saving = false;
+            cx.refresh_windows();
+            let Some(path) = picked else { return };
+            let (scale, samples) = {
+                let s = dock_state(cx);
+                (s.scale, s.samples)
+            };
+            match v.read(cx).traced_size(f32::from(scale)) {
+                Some(size) => start_traced(size, samples, path, cx),
+                None => trace_not_ready(cx),
+            }
+        });
     }
     let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
     let picture = viewport.update(cx, |v, _| v.render_still(f32::from(scale), accent, edges, references));
@@ -386,20 +424,6 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             cx.refresh_windows();
         });
     }
-    // Esc cancels a traced picture from the Camera tab, as FundaCAD 1's, and is left to the app otherwise.
-    let v = viewport.clone();
-    cx.intercept_keystrokes(move |e, _, cx| {
-        let k = &e.keystroke;
-        if k.key != "escape" || k.modifiers.modified() {
-            return;
-        }
-        let tracing = cx.try_global::<DockState>().is_some_and(|s| s.job.is_some() && s.tab == Tab::Camera);
-        if tracing && v.read(cx).display().workspace == Workspace::Render {
-            cancel_picture(cx);
-            cx.stop_propagation();
-        }
-    })
-    .detach();
 }
 
 fn head(t: &Theme, label: String) -> Div {
@@ -797,8 +821,8 @@ impl Shell {
         let (wanted, samples, job) =
             state.map_or((true, traced::DEFAULT_SAMPLES, None), |s| (s.traced, s.samples, s.job));
         let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
-        let can_trace = traced_size.is_some() || job.is_some();
-        let traced = (wanted && traced_size.is_some()) || job.is_some();
+        let can_trace = path_traced(&self.viewport, cx) || job.is_some();
+        let traced = (wanted && can_trace) || job.is_some();
         let edge_toggle =
             widgets::toggle(t, "rd-edges", t_("render.camera.edges"), edges, true).mx(px(-S_2)).on_click(|_, _, cx| {
                 let s = dock_state(cx);

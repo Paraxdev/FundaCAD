@@ -90,6 +90,8 @@ pub struct Shared {
     pub frame: Mutex<Option<Arc<Frame>>>,
     pub status: Mutex<Status>,
     pub picture: Mutex<Option<super::picture::Status>>,
+    /// The picture cancelled last, which the worker drops at its next look.
+    pub cancelled: std::sync::atomic::AtomicU64,
 }
 
 pub struct Worker {
@@ -256,7 +258,17 @@ struct Loop {
     gpu_fails: u8,
     /// A Save picture waiting for the tracer, then the one being traced.
     picture_wanted: Option<super::picture::Request>,
-    picture: Option<(u64, fundacad_tracer::Picture)>,
+    picture: Option<Taking>,
+    /// Bodies or the room came while a picture ran, held back so it is not restarted or relit halfway.
+    deferred: bool,
+}
+
+/// A Save picture being traced.
+struct Taking {
+    id: u64,
+    p: fundacad_tracer::Picture,
+    best: u32,
+    stalled: u32,
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
@@ -298,6 +310,7 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
         gpu_fails: 0,
         picture_wanted: None,
         picture: None,
+        deferred: false,
     };
     loop {
         if std::mem::take(&mut l.reprobe) {
@@ -379,12 +392,17 @@ impl Loop {
 
     fn take(&mut self, c: Cmd) {
         self.poked = true;
+        // Note: the camera, look, bloom and denoise go to the view's own fields, a picture holds its own copies. The
+        // scene and the environment are shared, so their changes wait for the picture.
+        let picturing = self.picture.is_some() || self.picture_wanted.is_some();
         let t = self.tracer.as_mut();
         match c {
             Cmd::Bodies(b) => {
                 self.wanted.bodies = b;
-                if let Some(t) = t {
-                    send_bodies(t, &self.wanted.bodies);
+                match t {
+                    Some(_) if picturing => self.deferred = true,
+                    Some(t) => send_bodies(t, &self.wanted.bodies),
+                    None => {}
                 }
             }
             Cmd::Camera(c) => {
@@ -403,8 +421,10 @@ impl Loop {
             Cmd::Room(r) => {
                 if r != self.wanted.room {
                     self.wanted.room = r;
-                    if let Some(t) = t {
-                        t.set_environment(Some(feed::environment_of(r)));
+                    match t {
+                        Some(_) if picturing => self.deferred = true,
+                        Some(t) => t.set_environment(Some(feed::environment_of(r))),
+                        None => {}
                     }
                 }
             }
@@ -453,15 +473,7 @@ impl Loop {
                 self.picture = None;
                 self.picture_wanted = Some(r);
             }
-            Cmd::CancelPicture(id) => {
-                if self.picture_wanted.is_some_and(|r| r.id == id) {
-                    self.picture_wanted = None;
-                }
-                if self.picture.as_ref().is_some_and(|(p, _)| *p == id) {
-                    self.picture = None;
-                    self.published = None;
-                }
-            }
+            Cmd::CancelPicture(id) => self.drop_picture(id),
             Cmd::All(cs) => cs.into_iter().for_each(|c| self.take(c)),
         }
     }
@@ -503,7 +515,8 @@ impl Loop {
     }
 
     fn step(&mut self) {
-        if self.step_picture() {
+        // The view keeps tracing between the picture's slices, so it is not frozen while a long picture runs.
+        if self.step_picture() && !self.running {
             return;
         }
         if !self.running {
@@ -599,25 +612,59 @@ impl Loop {
         }
     }
 
+    fn cancelled(&self, id: u64) -> bool {
+        self.shared.cancelled.load(std::sync::atomic::Ordering::Relaxed) == id
+    }
+
     fn publish_picture(&self, id: u64, phase: super::picture::Phase) {
+        if self.cancelled(id) {
+            return;
+        }
         *self.shared.picture.lock().unwrap_or_else(|p| p.into_inner()) = Some(super::picture::Status { id, phase });
     }
 
-    fn abandon_picture(&mut self) {
-        let id = self.picture.take().map(|(id, _)| id).or(self.picture_wanted.take().map(|r| r.id));
-        if let Some(id) = id {
-            let why = avail::block_text().unwrap_or_else(|| "the native tracer stopped".into());
-            self.publish_picture(id, super::picture::Phase::Done(Err(why)));
+    /// The picture is over: the view is resolved again and the scene changes held back for it are sent.
+    fn end_picture(&mut self) {
+        self.published = None;
+        self.poked = true;
+        if std::mem::take(&mut self.deferred) {
+            if let Some(t) = self.tracer.as_mut() {
+                send_bodies(t, &self.wanted.bodies);
+                t.set_environment(Some(feed::environment_of(self.wanted.room)));
+            }
         }
     }
 
-    /// Steps a Save picture by one slice in place of the view's trace, true while one runs.
+    fn drop_picture(&mut self, id: u64) {
+        if self.picture_wanted.is_some_and(|r| r.id == id) {
+            self.picture_wanted = None;
+        }
+        if self.picture.as_ref().is_some_and(|p| p.id == id) {
+            self.picture = None;
+            self.end_picture();
+        }
+    }
+
+    fn fail_picture(&mut self, id: u64, why: String) {
+        self.publish_picture(id, super::picture::Phase::Done(Err(why)));
+        self.end_picture();
+    }
+
+    fn abandon_picture(&mut self) {
+        let id = self.picture.take().map(|p| p.id).or(self.picture_wanted.take().map(|r| r.id));
+        if let Some(id) = id {
+            let why = avail::block_text().unwrap_or_else(|| "the native tracer stopped".into());
+            self.fail_picture(id, why);
+        }
+    }
+
+    /// Steps a Save picture by one slice, true while one runs.
     fn step_picture(&mut self) -> bool {
-        use super::picture::{Phase, Shot};
-        if let Some(r) = self.picture_wanted.take() {
+        use super::picture::{stall_slices, stalled_after, Phase, Shot};
+        if let Some(r) = self.picture_wanted.take().filter(|r| !self.cancelled(r.id)) {
             if self.tracer.is_none() && !self.open() {
                 let why = avail::block_text().unwrap_or_else(|| "the native tracer did not start".into());
-                self.publish_picture(r.id, Phase::Done(Err(why)));
+                self.fail_picture(r.id, why);
                 return false;
             }
             let t = self.tracer.as_mut().expect("opened above");
@@ -626,52 +673,63 @@ impl Loop {
             match t.begin_picture(r.width, r.height, r.samples, Quality::High) {
                 Ok(p) => {
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
-                    self.picture = Some((r.id, p));
+                    self.picture = Some(Taking { id: r.id, p, best: 0, stalled: 0 });
                 }
                 Err(e) => {
-                    self.publish_picture(r.id, Phase::Done(Err(e)));
+                    self.fail_picture(r.id, e);
                     return false;
                 }
             }
         }
-        let Some((id, mut p)) = self.picture.take() else { return false };
+        let Some(mut k) = self.picture.take() else { return false };
+        if self.cancelled(k.id) {
+            self.end_picture();
+            return false;
+        }
         // A new tracer choice or a fault let the tracer go, and the picture's buffers with it.
         let Some(t) = self.tracer.as_mut() else {
-            self.publish_picture(id, Phase::Done(Err("the native tracer stopped".into())));
+            self.fail_picture(k.id, "the native tracer stopped".into());
             return false;
         };
-        let traced = catch_unwind(AssertUnwindSafe(|| t.trace_picture(&mut p, PICTURE_SLICE)));
+        let traced = catch_unwind(AssertUnwindSafe(|| t.trace_picture(&mut k.p, PICTURE_SLICE)));
         let fault = match &traced {
             Err(e) => Some(panic_text(e.as_ref())),
             Ok(_) => t.fault(),
         };
         if let Some(f) = fault {
-            self.publish_picture(id, Phase::Done(Err(format!("the native tracer stopped: {f}"))));
+            self.fail_picture(k.id, format!("the native tracer stopped: {f}"));
             self.fault(f);
             return true;
         }
-        let total = p.total();
+        let (total, samples, cpu) = (k.p.total(), k.p.samples(), t.on_cpu());
         if traced.ok() != Some(true) {
-            self.publish_picture(id, Phase::Tracing { samples: p.samples(), total });
-            self.picture = Some((id, p));
+            k.stalled = stalled_after(k.stalled, k.best, samples);
+            k.best = k.best.max(samples);
+            if k.stalled > stall_slices(cpu) {
+                self.fail_picture(k.id, format!("no new sample came for {} slices", stall_slices(cpu)));
+                return false;
+            }
+            self.publish_picture(k.id, Phase::Tracing { samples, total });
+            self.picture = Some(k);
             std::thread::sleep(SLICE_GAP);
             return true;
         }
+        let id = k.id;
         self.publish_picture(id, Phase::Denoising { total });
-        p.denoise();
-        let (width, height) = p.size();
+        k.p.denoise();
+        let (width, height) = k.p.size();
         let t = self.tracer.as_mut().expect("traced above");
-        let phase = match catch_unwind(AssertUnwindSafe(|| t.finish_picture(p))) {
+        let finished = catch_unwind(AssertUnwindSafe(|| t.finish_picture(k.p)));
+        let phase = match finished {
             Ok(pixels) if pixels.len() == width as usize * height as usize * 4 => {
                 Phase::Done(Ok(std::sync::Arc::new(Shot { pixels, width, height })))
             }
             Ok(_) => Phase::Done(Err("the tracer returned a picture of the wrong size".into())),
             Err(e) => Phase::Done(Err(panic_text(e.as_ref()))),
         };
+        // A cancel during the denoise drops the picture here, publish_picture skips it.
         self.publish_picture(id, phase);
-        // The view's own frame is resolved again, its accumulation was swapped out and back meanwhile.
-        self.published = None;
-        self.poked = true;
+        self.end_picture();
         true
     }
 

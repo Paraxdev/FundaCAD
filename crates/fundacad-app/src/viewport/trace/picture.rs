@@ -35,6 +35,7 @@ pub fn traced_size(w: f32, h: f32, scale: f32, buffer_limit: u64) -> Option<(u32
 }
 
 /// The finished picture, sRGB RGBA rows top first.
+#[derive(Clone)]
 pub struct Shot {
     pub pixels: Vec<u8>,
     pub width: u32,
@@ -65,10 +66,13 @@ pub struct Request {
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// The picture asked for last; news of any other is stale.
+static REQUESTED: AtomicU64 = AtomicU64::new(0);
 
 /// Starts a picture on the tracer thread, returning its id.
 pub fn start(width: u32, height: u32, samples: u32) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    REQUESTED.store(id, Ordering::Relaxed);
     let w = worker();
     *w.shared.picture.lock().unwrap_or_else(|p| p.into_inner()) =
         Some(Status { id, phase: Phase::Tracing { samples: 0, total: samples.max(1) } });
@@ -78,6 +82,9 @@ pub fn start(width: u32, height: u32, samples: u32) -> u64 {
 
 pub fn cancel(id: u64) {
     let w = worker();
+    // Seen by the worker between slices and after the denoise, which a queued command would wait behind.
+    w.shared.cancelled.store(id, Ordering::Relaxed);
+    let _ = REQUESTED.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
     w.send(Cmd::CancelPicture(id));
     let mut s = w.shared.picture.lock().unwrap_or_else(|p| p.into_inner());
     if s.as_ref().is_some_and(|s| s.id == id) {
@@ -87,6 +94,9 @@ pub fn cancel(id: u64) {
 
 /// Picture `id`'s phase, None once cancelled or taken.
 pub fn status(id: u64) -> Option<Phase> {
+    if !is_current(id, REQUESTED.load(Ordering::Relaxed)) {
+        return None;
+    }
     let w = worker();
     let mut s = w.shared.picture.lock().unwrap_or_else(|p| p.into_inner());
     let phase = s.as_ref().filter(|s| s.id == id).map(|s| s.phase.clone())?;
@@ -94,6 +104,31 @@ pub fn status(id: u64) -> Option<Phase> {
         *s = None;
     }
     Some(phase)
+}
+
+/// Whether news of picture `id` is for the one asked for last, `requested`, 0 once that was cancelled.
+pub fn is_current(id: u64, requested: u64) -> bool {
+    id != 0 && id == requested
+}
+
+/// Slices with no new sample before a picture counts as stuck: about a minute of PICTURE_SLICE on a GPU, longer on
+/// the software adapter, whose kernels compile at their first dispatch.
+pub fn stall_slices(cpu: bool) -> u32 {
+    if cpu {
+        6000
+    } else {
+        1500
+    }
+}
+
+/// The stalled slice count after one that left the samples at `samples`, the most so far being `best`. A restart
+/// to 0 does not count as progress, so a picture restarted over and over is stuck too.
+pub fn stalled_after(stalled: u32, best: u32, samples: u32) -> u32 {
+    if samples > best {
+        0
+    } else {
+        stalled + 1
+    }
 }
 
 /// The share of the bar filled for `done` of `total` samples.

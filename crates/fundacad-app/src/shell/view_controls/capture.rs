@@ -67,18 +67,18 @@ pub fn save_png(
     done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
 ) {
     let (w, h) = (picture.width, picture.height);
-    let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
-    save_rgba(read, (w, h), fallback, cx, done);
+    pick_png_path(fallback, cx, move |picked, cx| match picked {
+        Some(path) => {
+            let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
+            write_png(path, read, (w, h), cx, move |written, cx| done(Some(written), cx));
+        }
+        None => done(None, cx),
+    });
 }
 
-/// As `save_png`, for RGBA rows `read` returns once a path is picked.
-pub fn save_rgba(
-    read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
-    (w, h): (u32, u32),
-    fallback: Option<&str>,
-    cx: &mut App,
-    done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
-) {
+/// Asks where to save a PNG, offering the document's name or `fallback`'s, and hands `then` the path, None when the
+/// dialog was dismissed.
+pub fn pick_png_path(fallback: Option<&str>, cx: &mut App, then: impl FnOnce(Option<PathBuf>, &mut App) + 'static) {
     let doc = document_path(cx);
     let name = match (doc.as_deref(), fallback) {
         (None, Some(stem)) => format!("{stem}.png"),
@@ -90,17 +90,27 @@ pub fn save_rgba(
             dialog = dialog.set_directory(dir);
         }
         let picked = dialog.save_file().await.map(|f| f.path().to_path_buf());
-        let written = match picked {
-            Some(path) => Some(
-                cx.background_spawn(async move {
-                    let rgba = read()?;
-                    std::fs::write(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
-                    Ok::<_, String>(path)
-                })
-                .await,
-            ),
-            None => None,
-        };
+        let _ = cx.update(|cx| then(picked, cx));
+    })
+    .detach();
+}
+
+/// Writes the RGBA rows `read` returns to `path` as a PNG off the main thread, handing `done` the path or the reason.
+pub fn write_png(
+    path: PathBuf,
+    read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+    (w, h): (u32, u32),
+    cx: &mut App,
+    done: impl FnOnce(Result<PathBuf, String>, &mut App) + 'static,
+) {
+    cx.spawn(async move |cx| {
+        let written = cx
+            .background_spawn(async move {
+                let rgba = read()?;
+                std::fs::write(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
+                Ok::<_, String>(path)
+            })
+            .await;
         let _ = cx.update(|cx| done(written, cx));
     })
     .detach();

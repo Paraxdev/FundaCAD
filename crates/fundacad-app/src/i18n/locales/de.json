@@ -2412,6 +2412,7 @@
   "render.picture.save": "Bild speichern…",
   "render.picture.saving": "Bild wird gespeichert…",
   "render.picture.savingReason": "Warten Sie, bis dieses Bild gespeichert ist",
+  "render.picture.traceNotReady": "Die Pfadverfolgung ist pausiert oder startet noch. Deaktivieren Sie Pfadverfolgung, um stattdessen die Echtzeitansicht zu speichern.",
   "render.printed.hint": "Zeigt die Körper als FDM-Druck mit Schichtlinien, Füllung und Durchhang. Nur Anzeige, das Modell bleibt gleich.",
   "render.printed.title": "Druckoptik",
   "render.printed.toggle": "Als Druck zeigen",
