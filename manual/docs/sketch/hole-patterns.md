@@ -1,6 +1,6 @@
 # Hole patterns
 
-Four tools on the Pattern button draw the holes themselves, so there is nothing to select first.
+Four of the six tools on the Pattern button draw the holes themselves, so there is nothing to select first.
 
 ![A bolt circle of six holes with the count and diameter boxes](../img/sketch-pattern.png)
 
@@ -12,7 +12,7 @@ Four tools on the Pattern button draw the holes themselves, so there is nothing 
 | --- | --- | --- | --- |
 | Bolt Circle | Holes around a circle, the mouse sets the circle | N, Diameter | 6 holes of 6 mm on a 40 mm circle |
 | Grid Holes | Holes in rows and columns | Nx, Ny, Diameter | 3 by 3 holes of 6 mm, 12 mm apart |
-| Staggered Holes | Holes in offset rows, a hexagonal layout | Rings, Diameter | 2 rings around a centre hole, 6 mm |
+| Hex Holes | Holes in offset rows, a hexagonal layout | Rings, Diameter | 2 rings around a centre hole, 6 mm |
 | Honeycomb | The same layout with six-sided cells | Rings, Diameter | 2 rings of 12 mm cells |
 
 Rings is how many rows of holes surround the centre one.

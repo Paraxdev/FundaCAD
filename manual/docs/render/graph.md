@@ -1,23 +1,42 @@
 # The node editor
 
-The node editor builds a surface pattern of your own from small blocks called nodes. It opens along the bottom of the screen, with your part above it as a live preview.
+The Shader Editor shows a material as a graph of small blocks called nodes. It is the same material the Material tab shows as fields, so a change in one shows in the other. It opens over the lower part of the view, with your part above it as a live preview.
 
 ![The node editor with a Noise node wired into Output](../img/render-node-editor.png)
 
-## Build a graph
+## Open it
 
-1. Select a material and press Edit graph… under Surface.
-2. Add a node with the + buttons along the top, or press Shift+A for a menu at the pointer.
-3. Drag from a node's out dot to an input dot of another node, or click one dot and then the other.
-4. Wire the last node into Output, which takes roughness, bump and color.
-5. Press Done.
+1. In the Render workspace, pick a material on the Material tab.
+2. Press Edit nodes beside its name.
+3. Close puts it away. Every change is an undo step.
 
-The node list has Noise, Scratches, Brushed, Wear and Bands for patterns, Fresnel, Ramp, Color Ramp, Mix and Math to shape them.
+A new graph has a Principled BSDF node wired into Material Output. Principled BSDF holds the material's Base Color, Metallic, Roughness, IOR, Transmission, Subsurface, Emission and Coat.
+
+## Add and wire nodes
+
+1. Press Add, or Shift+A for a menu at the pointer. Type to search the list.
+2. Drag from a node's output dot to an input dot of another node.
+3. Drag off a wired input to unplug it, or hold Ctrl and right drag across wires to cut them.
+
+| Kind | Nodes |
+| --- | --- |
+| Texture | Noise Texture, Voronoi Texture, Wave Texture, Scratches, Brushed |
+| Color | Color Ramp, Two Colour Ramp, Mix, RGB |
+| Converter | Fresnel, Math, Bump |
+| Input | Value |
+
+Math takes Add, Subtract, Multiply, Minimum, Maximum or Power. Bump turns a height into a Normal for the Principled BSDF.
+
+An input the renderers do not draw yet is listed under the material on the Material tab.
 
 ## Find your way around
 
-1. A dot's colour says whether it carries a value or a colour, and only the same kind connect.
-2. Click a wired input to unplug it. The cross on a node removes it.
-3. Drag the background to pan and scroll to zoom. Fit brings every node into view.
-4. Clear starts over with only the Output node.
-5. Drag the top edge of the editor to make it taller.
+| Key or mouse | What it does |
+| --- | --- |
+| Middle drag | Pan |
+| Wheel | Zoom |
+| Home | Frame every node |
+| Shift+A | Add a node |
+| X or Delete | Delete the selected nodes |
+| M | Mute a node, so it passes its input straight on |
+| Ctrl+right drag | Cut wires |

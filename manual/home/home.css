@@ -771,6 +771,16 @@ h3 {
   color: var(--fc-text-mute);
 }
 
+.fc-release-note {
+  margin: 0 0 12px;
+  color: var(--fc-text-dim);
+}
+
+.fc-others summary {
+  cursor: pointer;
+  color: var(--fc-text-dim);
+}
+
 .fc-release .fc-btn-big {
   margin-bottom: 8px;
 }

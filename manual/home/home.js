@@ -36,19 +36,23 @@
     });
   }
 
-  // Each kind of file the release carries, in the order listed. The first match for the visitor's system is offered
-  // on the big button. Signatures, updater bundles and plugins are not for download by hand.
+  // Each kind of file a release carries, in the order listed. FundaCAD 1 names them FundaCAD-windows-x64-setup.exe and
+  // FundaCAD 2 fundacad-2-experimental-windows-x64-setup.exe, the patterns take both. The first match for the visitor's
+  // system that is not for ARM goes on the big button. Signatures, updater bundles and plugins are not for download by hand.
   const KINDS = [
     { os: "windows", test: /windows.*setup\.exe$/i, label: "Installer (.exe)" },
     { os: "windows", test: /windows.*\.msi$/i, label: "MSI package" },
     { os: "windows", test: /windows.*portable\.exe$/i, label: "Portable, no install (.exe)" },
+    { os: "windows", test: /windows.*\.zip$/i, label: "Zip, unpack and run" },
     { os: "macos", test: /macos.*\.dmg$/i, label: "Disk image for Apple silicon (.dmg)" },
     { os: "linux", test: /\.AppImage$/i, label: "AppImage" },
     { os: "linux", test: /\.flatpak$/i, label: "Flatpak" },
     { os: "linux", test: /\.deb$/i, label: "Debian and Ubuntu (.deb)" },
     { os: "linux", test: /\.rpm$/i, label: "Fedora and openSUSE (.rpm)" },
+    { os: "linux", test: /linux.*\.tar\.gz$/i, label: "Archive, unpack and run (.tar.gz)" },
   ];
   const OS_NAMES = { windows: "Windows", macos: "macOS", linux: "Linux" };
+  const ARM = /arm64|aarch64/i;
 
   function visitorOs() {
     const ua = navigator.userAgent;
@@ -63,58 +67,71 @@
   const megabytes = (bytes) => `${Math.round(bytes / 1048576)} MB`;
   const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-  function render(box, release, releasesUrl) {
+  function render(box, release, early) {
     const files = [];
     for (const asset of release.assets || []) {
       const kind = KINDS.find((k) => k.test.test(asset.name));
-      if (kind) files.push({ ...kind, rank: KINDS.indexOf(kind), name: asset.name, url: asset.browser_download_url, size: asset.size });
+      if (!kind) continue;
+      const arm = ARM.test(asset.name) && kind.os !== "macos";
+      const label = arm ? `${kind.label}, for ARM` : kind.label;
+      const rank = KINDS.indexOf(kind) + (arm ? KINDS.length : 0);
+      files.push({ ...kind, label, arm, rank, name: asset.name, url: asset.browser_download_url, size: asset.size });
     }
     files.sort((a, b) => a.rank - b.rank);
     const when = new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-    const head = `<h2>${esc(release.name || release.tag_name)}</h2>
-      <p class="fc-release-meta">Released ${esc(when)}. <a href="${esc(release.html_url)}">Release notes</a></p>`;
+    const meta = document.createElement("p");
+    meta.className = "fc-release-meta";
+    meta.innerHTML = `${early ? "Built" : "Released"} ${esc(when)}. <a href="${esc(release.html_url)}">Release notes</a>`;
+    const status = box.querySelector(".fc-release-status");
+    const body = document.createElement("div");
     if (!files.length) {
-      box.innerHTML = `${head}<p>This release has no installers attached. Look on the <a href="${esc(releasesUrl)}">releases page</a>.</p>`;
-      return;
+      body.innerHTML = `<p>This release has no installers attached. Look on the <a href="${esc(release.html_url)}">release page</a>.</p>`;
+    } else {
+      const os = visitorOs();
+      const main = files.find((f) => f.os === os && !f.arm);
+      const button = early ? "fc-btn-primary" : "fc-btn-ghost";
+      const pick = main
+        ? `<a class="fc-btn ${button} fc-btn-big" href="${esc(main.url)}">Download for ${OS_NAMES[main.os]}</a>
+           <p class="fc-file">${esc(main.name)}, ${megabytes(main.size)}</p>`
+        : `<p>FundaCAD runs on Windows, macOS and Linux computers. Pick the file for yours.</p>`;
+      const groups = Object.keys(OS_NAMES)
+        .map((key) => {
+          const rows = files.filter((f) => f.os === key && f !== main);
+          if (!rows.length) return "";
+          const items = rows.map((f) => `<li><a href="${esc(f.url)}">${esc(f.label)}</a><span>${megabytes(f.size)}</span></li>`).join("");
+          return `<h3>${OS_NAMES[key]}</h3><ul>${items}</ul>`;
+        })
+        .join("");
+      body.innerHTML = `${pick}<details class="fc-others"><summary>Other downloads</summary>${groups}</details>`;
     }
-    const os = visitorOs();
-    const main = files.find((f) => f.os === os);
-    const pick = main
-      ? `<a class="fc-btn fc-btn-primary fc-btn-big" href="${esc(main.url)}">Download for ${OS_NAMES[main.os]}</a>
-         <p class="fc-file">${esc(main.name)}, ${megabytes(main.size)}</p>`
-      : `<p>FundaCAD runs on Windows, macOS and Linux computers. Pick the file for yours.</p>`;
-    const groups = Object.keys(OS_NAMES)
-      .map((key) => {
-        const rows = files.filter((f) => f.os === key && f !== main);
-        if (!rows.length) return "";
-        const items = rows.map((f) => `<li><a href="${esc(f.url)}">${esc(f.label)}</a><span>${megabytes(f.size)}</span></li>`).join("");
-        return `<h3>${OS_NAMES[key]}</h3><ul>${items}</ul>`;
-      })
-      .join("");
-    box.innerHTML = `${head}${pick}<div class="fc-others"><h2 class="fc-visually-hidden">Other downloads</h2>${groups}</div>`;
+    status.replaceWith(meta, body);
   }
 
-  function download() {
-    const page = document.querySelector(".fc-download");
-    if (!page) return;
-    const box = page.querySelector(".fc-release");
-    const repo = page.dataset.fcRepo;
-    const releasesUrl = `https://github.com/${repo}/releases`;
+  function lookUp(box, repo) {
+    const tag = box.dataset.fcTag;
+    const early = box.hasAttribute("data-fc-early");
+    const page = `https://github.com/${repo}/releases/tag/${tag}`;
     const status = box.querySelector(".fc-release-status");
-    status.textContent = "Looking up the latest beta on GitHub.";
-    fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } })
+    status.textContent = "Looking up the files on GitHub.";
+    fetch(`https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, { headers: { Accept: "application/vnd.github+json" } })
       .then((response) => {
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(String(response.status));
         return response.json();
       })
       .then((release) => {
-        if (release) render(box, release, releasesUrl);
-        else box.innerHTML = `<p>There is no FundaCAD release yet. When there is, it will be on the <a href="${esc(releasesUrl)}">releases page</a>.</p>`;
+        if (release) render(box, release, early);
+        else status.innerHTML = `This release is not on GitHub right now. Look on the <a href="https://github.com/${esc(repo)}/releases">releases page</a>.`;
       })
       .catch(() => {
-        box.innerHTML = `<p>GitHub did not answer, so the files cannot be listed here. They are all on the <a href="${esc(releasesUrl)}">releases page</a>.</p>`;
+        status.innerHTML = `GitHub did not answer, so the files cannot be listed here. They are all on the <a href="${esc(page)}">release page</a>.`;
       });
+  }
+
+  function download() {
+    const page = document.querySelector(".fc-download");
+    if (!page) return;
+    for (const box of page.querySelectorAll(".fc-release[data-fc-tag]")) lookUp(box, page.dataset.fcRepo);
   }
 
   palette();

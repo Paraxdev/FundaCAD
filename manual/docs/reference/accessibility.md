@@ -10,7 +10,7 @@ Each change to FundaCAD runs these checks:
 2. The names and roles a screen reader hears on the main screens are compared with saved copies, so a renamed landmark or a lost name turns the build red.
 3. The Items tree, History, the Geometry tab and the sketch lists are driven by keys alone, and a plate with a hole is drawn with no pointer at all.
 4. On those screens every button, box and handle reacts over at least 24 by 24 pixels, and about 32 with Larger click targets.
-5. At Interface size 150 and 200 percent and with Comfortable text, in the window sizes the checks use, no control is cut off or out of reach of Tab, and no text is smaller than 11 pixels.
+5. At Interface size 150 and 200 percent, in the window sizes the checks use, no control is cut off or out of reach of Tab, and no text is smaller than 11 pixels.
 6. Every button that shows only an icon has a name, and every number box a unit.
 7. On Linux the AppImage's accessibility tree is read the way Orca reads it, and on Windows the window's tree the way NVDA and Narrator read it. A button with no name shows on the run. These two do not turn the build red yet.
 
@@ -20,12 +20,12 @@ macOS is not checked by a build: the Mac machines the builds run on cannot read 
 
 No build can listen to a screen reader, so a person runs the same twenty steps with each one before a release, the [screen reader smoke test](https://github.com/Paraxdev/fundacad/blob/main/docs/a11y-smoke.md). No run has been recorded yet, so nothing a screen reader says in FundaCAD has been confirmed by ear. These runs are planned:
 
-| System | Package | Webview | Screen reader | Last run |
-| --- | --- | --- | --- | --- |
-| Ubuntu 24.04, GNOME on Wayland | Flatpak | WebKitGTK 4.1 | Orca | not run yet |
-| Ubuntu 22.04, GNOME on X11 | `.deb` | WebKitGTK 4.1 | Orca | not run yet |
-| Windows 11 | installer | WebView2 | NVDA | not run yet |
-| macOS 14 or later | `.dmg` | WKWebView | VoiceOver | not run yet |
+| System | Package | Screen reader | Last run |
+| --- | --- | --- | --- |
+| Ubuntu 24.04, GNOME on Wayland | Flatpak | Orca | not run yet |
+| Ubuntu 22.04, GNOME on X11 | `.deb` | Orca | not run yet |
+| Windows 11 | installer | NVDA | not run yet |
+| macOS 14 or later | `.dmg` | VoiceOver | not run yet |
 
 Also by hand:
 
@@ -35,25 +35,17 @@ Also by hand:
 
 ## Settings
 
-Edit, Preferences… (Ctrl+,), Accessibility holds these. Reset to defaults puts them all back, after it asks.
+Edit, Preferences… (Ctrl+,), Accessibility holds these.
 
 | Setting | What it does |
 | --- | --- |
-| Screen reader preset | Sets Announcements to Verbose and Notification time to Until dismissed, turns Single key shortcuts off and Solid panels on |
-| Contrast | Standard, More or Maximum. Follow system takes More while the system's high contrast is on |
-| Solid panels | Panels and menus draw opaque, so no model colour shows behind their text |
-| Interface size | 80 to 200 percent, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0 |
-| Comfortable text | Spaces lines, letters and words further apart |
-| Viewport labels | The size of dimensions, constraint marks, plane names and the view cube |
-| Announcements | How much FundaCAD tells a screen reader: Off, Errors, Normal or Verbose |
-| Units spoken in full | A field says millimetres instead of mm |
+| Contrast | Standard, More or Maximum. More brightens muted text and edges, Maximum draws everything in the full text colour |
+| Animations | Off makes menus, panels and camera moves jump at once |
 | Hover delay | How long the pointer rests before one face lights up instead of the whole part |
-| Notification time | How long messages stay, up to Until dismissed |
-| Single key shortcuts | Turn off when voice control or a screen reader's browse mode types letters |
-| Larger click targets | Every control reacts over about 32 pixels, with nothing moving on screen |
-| Animations | Off makes every move instant. Follow system takes the system's reduce motion setting |
+| Larger click targets | Buttons and handles react over about 32 pixels, with nothing changing size on screen |
+| Single key shortcuts | Turn off when voice control or a screen reader types letters |
 
-Under Appearance, Theme has High Contrast Dark, High Contrast Light and Colour-Blind Safe among the others. See [Preferences](preferences.md) for the rest.
+Interface size, 80 to 200 percent, is under Appearance, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0. Theme there has High Contrast Dark, High Contrast Light and Colour-Blind Safe among the others. See [Preferences](preferences.md) for the rest.
 
 ## Keyboard
 
@@ -77,7 +69,7 @@ These pages show the keys for each part of the work:
 FundaCAD is made to work with NVDA and Narrator on Windows, VoiceOver on macOS and Orca on Linux. [The table above](#what-is-still-checked-by-hand) lists the runs planned, none made yet.
 
 1. FundaCAD opens with Home, a dialog with Blank and the examples. Escape closes it.
-2. Press Ctrl+, to open Preferences, move to its list of pages and press Down Arrow until you hear Accessibility. Tab then reaches Screen reader preset, the first button on that page. It turns Single key shortcuts off, so a letter typed in browse mode does not start a tool.
+2. Press Ctrl+, to open Preferences, move to its list of pages and press Down Arrow until you hear Accessibility. Turn Single key shortcuts off there, so a letter typed in browse mode does not start a tool.
 3. FundaCAD hands messages and tool prompts to the screen reader as they appear. Show Last Message, in the command palette (Ctrl+K), brings the newest one back.
 4. In browse mode a screen reader may keep some keys for itself, such as the brackets of [Pick with keys](../model/picking.md#pick-with-keys). Switch to focus mode if a key does nothing.
 
