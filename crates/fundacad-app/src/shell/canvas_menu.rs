@@ -23,7 +23,7 @@ use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::viewport::lights::{self, Flag};
-use crate::viewport::{CanvasClick, CanvasTarget, EdgeChoice, ProfileExtrude, SketchMenu, Viewport};
+use crate::viewport::{CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, ProfileExtrude, SketchMenu, Viewport};
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
 
@@ -34,6 +34,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     })
     .detach();
     cx.subscribe_in(viewport, window, |this, _, e: &EdgeChoice, window, cx| edge_choice(&this.viewport, e, window, cx))
+        .detach();
+    cx.subscribe_in(viewport, window, |this, _, e: &CanvasOpen, window, cx| this.canvas_open(&e.id, window, cx))
         .detach();
     cx.subscribe_in(viewport, window, |_, _, _: &ProfileExtrude, window, cx| {
         crate::commands::run("extrude", window, cx)
