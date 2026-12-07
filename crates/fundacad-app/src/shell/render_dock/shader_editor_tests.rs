@@ -79,7 +79,7 @@ fn every_node_part_has_a_plain_name_in_every_language() {
     }
     keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
     keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
-    let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac", "ior"];
+    let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         let c = crate::i18n::Catalog::new(code, None);
         for k in &keys {

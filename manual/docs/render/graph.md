@@ -10,7 +10,7 @@ The Material nodes editor shows a material as a graph of small blocks called nod
 2. Press Edit nodes beside its name.
 3. Close puts it away. Every change is an undo step.
 
-A new graph has a Material node wired into Surface out. The Material node holds the material's Colour, Metalness, Roughness, Refraction, Glass, Translucency, Glow and Clearcoat.
+A new graph has a Material node wired into Surface out. The Material node holds the material's Colour, Metalness, Roughness, IOR, Glass, Translucency, Emission and Clearcoat.
 
 ## Add and wire nodes
 
@@ -22,10 +22,10 @@ A new graph has a Material node wired into Surface out. The Material node holds 
 | --- | --- |
 | Pattern | Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
 | Colour | Gradient, Two colour blend, Blend, Colour |
-| Convert | Edge angle, Calculate, Relief |
+| Convert | Edge angle, Calculate, Bump |
 | Input | Number |
 
-Calculate takes Add, Subtract, Multiply, Minimum, Maximum or Power. Relief turns a height into surface relief for the Material node.
+Calculate takes Add, Subtract, Multiply, Minimum, Maximum or Power. Bump turns a height into a bumped normal for the Material node's Normal input.
 
 An input the renderers do not draw yet is listed under the material on the Material tab.
 
