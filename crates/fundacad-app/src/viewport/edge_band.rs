@@ -63,10 +63,7 @@ pub fn band_colour<C>(refused: bool, behind: bool, hot: C) -> Option<C> {
 impl Viewport {
     /// Whether an edit is still on its way to the screen.
     pub(super) fn engine_behind(&self) -> bool {
-        let Some(s) = &self.session else { return false };
-        let seen = &self.build_seen;
-        let done = seen.built.unwrap_or(0).max(seen.failed.as_ref().map_or(0, |(r, _)| *r)).max(seen.stopped);
-        s.sent > done
+        self.session.as_ref().is_some_and(|s| s.sent > self.build_done())
     }
 
     /// The lines of the edges `entries` name in the scene on screen.

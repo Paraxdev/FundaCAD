@@ -6,7 +6,7 @@ mod mesh;
 pub mod transfer;
 mod worker;
 
-pub use doc::{builds_same, set_param};
+pub use doc::{builds_same, built, set_param};
 pub use fundacad_protocol::build_phase;
 pub use mesh::{Body, Edges, Mesh, Timing};
 pub use worker::WorkerCommand;
@@ -335,7 +335,8 @@ struct Flight {
     edit_at: Instant,
     sent_at: Instant,
     full: bool,
-    stopped: bool,
+    /// [`Client::cancel_build`] stopped it, with the newest revision the stop covers.
+    stopped: Option<u64>,
     /// Cancelled for a newer edit, which is sent once the cancel is answered.
     superseded: bool,
     /// Sent in place of a superseded rebuild, so it runs to the end.
@@ -572,9 +573,24 @@ impl Driver {
         }
     }
 
+    /// The edits waiting behind the rebuild are dropped with it, as FundaCAD 1's Cancel also stopped its queue; an
+    /// edit made after the stop builds as usual.
     fn cancel_build(&mut self) {
-        let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut()) else { return };
-        f.stopped = true;
+        let through = self.revision;
+        let dropped = std::mem::take(&mut self.dirty);
+        if dropped {
+            self.edit_at = None;
+            self.fresh = false;
+        }
+        let Some(f) = self.flight.as_mut() else {
+            if dropped {
+                self.held = None;
+                self.emit(Event::Stopped { revision: through });
+            }
+            return;
+        };
+        let asked = f.stopped.replace(through).is_some();
+        let Some(worker) = self.worker.as_mut().filter(|_| !asked) else { return };
         self.next_id += 1;
         let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
         let _ = worker.send(text);
@@ -685,7 +701,7 @@ impl Driver {
             edit_at,
             sent_at: Instant::now(),
             full,
-            stopped: false,
+            stopped: None,
             superseded: false,
             replaces,
             lone: std::mem::take(&mut self.lone),
@@ -706,7 +722,7 @@ impl Driver {
         let (Some(worker), Some(f), Some(build)) = (self.worker.as_mut(), self.flight.as_mut(), self.build_time) else {
             return;
         };
-        if f.stopped || f.superseded || f.answering {
+        if f.stopped.is_some() || f.superseded || f.answering {
             return;
         }
         if !self.hurry && (f.replaces || !f.lone) {
@@ -725,6 +741,12 @@ impl Driver {
     fn retry(&mut self, whole: bool) {
         self.hurry = false;
         if let Some(f) = self.flight.take() {
+            // A stopped rebuild is not sent again, after a crash or a resync it ends as stopped.
+            if let Some(revision) = f.stopped {
+                self.held = None;
+                self.fresh &= !f.fresh;
+                return self.emit(Event::Stopped { revision });
+            }
             self.edit_at = Some(self.edit_at.map_or(f.edit_at, |e| e.min(f.edit_at)));
         }
         if whole {
@@ -757,7 +779,7 @@ impl Driver {
                     Ok(Step::More)
                         if f.load == self.loads
                             && !f.superseded
-                            && !f.stopped
+                            && f.stopped.is_none()
                             && f.assembly.bodies.len() > f.streamed =>
                     {
                         let bodies = f.assembly.bodies[f.streamed..].to_vec();
@@ -792,9 +814,8 @@ impl Driver {
                 }
                 if v.get("ok").and_then(Value::as_bool) != Some(true) {
                     if v.get("cancelled").and_then(Value::as_bool) == Some(true) {
-                        if f.stopped {
+                        if let Some(revision) = f.stopped {
                             self.fresh &= !f.fresh;
-                            let revision = f.revision;
                             self.flight = None;
                             self.held = None;
                             return self.emit(Event::Stopped { revision });
@@ -802,13 +823,14 @@ impl Driver {
                         self.superseding = f.superseded;
                         return self.retry(true);
                     }
-                    let revision = f.revision;
+                    let (revision, stopped) = (f.revision, f.stopped);
                     self.fresh &= !f.fresh;
                     self.flight = None;
                     let err = v.get("error");
                     let s = |k: &str| err.and_then(|e| e.get(k)).and_then(Value::as_str).map(str::to_owned);
                     let message = s("message").unwrap_or_else(|| "the rebuild failed".into());
-                    return self.emit(Event::Failed { revision, message, feature_id: s("feature_id") });
+                    self.emit(Event::Failed { revision, message, feature_id: s("feature_id") });
+                    return self.stopped_past(revision, stopped);
                 }
                 let result = match v.get("result") {
                     Some(Value::Object(r)) => r.clone(),
@@ -834,9 +856,11 @@ impl Driver {
                 self.retry(false);
             }
             ReplyError::Corrupt(message) => {
-                let revision = self.flight.take().map_or(self.revision, |f| f.revision);
+                let f = self.flight.take();
+                let revision = f.as_ref().map_or(self.revision, |f| f.revision);
                 self.held = None;
                 self.emit(Event::Failed { revision, message, feature_id: None });
+                self.stopped_past(revision, f.and_then(|f| f.stopped));
             }
         }
     }
@@ -871,6 +895,7 @@ impl Driver {
             revision: f.revision,
             bodies: a.bodies,
             fresh: a.fresh,
+            computed_all: f.fresh,
             result: a.result,
             timing: Timing {
                 total: now - f.edit_at,
@@ -888,6 +913,15 @@ impl Driver {
         };
         let _ = writeln!(io::stderr(), "[client] {mesh}");
         self.emit(Event::Mesh(Arc::new(mesh)));
+        self.stopped_past(f.revision, f.stopped);
+    }
+
+    /// A stopped rebuild that ended another way, as a mesh that came before the cancel: the edits the stop dropped
+    /// after it still end, as stopped.
+    fn stopped_past(&self, revision: u64, stopped: Option<u64>) {
+        if let Some(through) = stopped.filter(|t| *t > revision) {
+            self.emit(Event::Stopped { revision: through });
+        }
     }
 
     fn worker_ended(&mut self, why: String) {

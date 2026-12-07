@@ -9,6 +9,7 @@ pub mod blend_tool;
 mod bloom;
 mod blur;
 mod build_log;
+mod build_stop;
 pub mod build_wait;
 #[cfg(test)]
 #[path = "build_wait_tests.rs"]
@@ -306,6 +307,10 @@ pub struct Viewport {
     said: Option<String>,
     rebuild_ms: Option<f64>,
     build_seen: build_wait::BuildSeen,
+    /// The revision Compute All builds again, which takes no new revision, until its result or its stop is in.
+    computing: Option<u64>,
+    /// The revision History's Cancel asked the engine to stop.
+    stop_asked: Option<u64>,
     pub fps: fps::FpsMeter,
     /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
     /// blink too, and only a frame showing something new counts, as FundaCAD 1 renders on demand.
@@ -419,6 +424,8 @@ impl Viewport {
             said: None,
             rebuild_ms: None,
             build_seen: Default::default(),
+            computing: None,
+            stop_asked: None,
             fps: fps::FpsMeter::default(),
             fps_drew: None,
             light: None,
@@ -493,6 +500,7 @@ impl Viewport {
         self.changes += 1;
         self.opened += 1;
         self.build_seen = build_wait::BuildSeen { opened: self.opened, ..Default::default() };
+        (self.computing, self.stop_asked) = (None, None);
         self.stream = None;
         self.issues.clear();
         self.undo = UndoStack::default();
@@ -583,9 +591,10 @@ impl Viewport {
         &self.build_seen
     }
 
-    /// The names the busy line gives the features by index, as History lists them.
+    /// The names the busy line gives the features by the engine's index, which skips the steps it does not build.
     pub fn step_names(&self) -> Vec<String> {
-        let features = self.doc().and_then(|d| d.get("features")).and_then(|f| f.as_array());
+        let built = self.doc().map(fundacad_client::built);
+        let features = built.as_ref().and_then(|d| d.get("features")).and_then(|f| f.as_array());
         let name = |f: &serde_json::Value| {
             let field = |k: &str| f.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty());
             field("name").or_else(|| field("type")).unwrap_or_default().to_owned()
@@ -837,11 +846,13 @@ impl Viewport {
             match event {
                 Event::Mesh(mesh) => {
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
+                    self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
                     latest = Some(mesh);
                 }
                 Event::Failed { message, feature_id, revision } => {
                     self.build_seen.failed = Some((revision, message.clone()));
+                    self.build_settled(revision, true);
                     self.stream_drop(Some(revision));
                     self.move_preview = self.move_preview.take().and_then(|p| p.failed(revision));
                     self.reach = self.reach.take().and_then(|mut r| r.failed(revision).then_some(r));
@@ -857,9 +868,13 @@ impl Viewport {
                     }
                 }
                 Event::WorkerRestarted { cause, .. } => {
+                    self.stop_asked = None;
                     self.message = Some(tr!("viewport.engineRestarted", cause = cause))
                 }
-                Event::WorkerStartFailed(e) => self.message = Some(tr!("viewport.engineFailed", error = e.to_string())),
+                Event::WorkerStartFailed(e) => {
+                    (self.stop_asked, self.computing) = (None, None);
+                    self.message = Some(tr!("viewport.engineFailed", error = e.to_string()))
+                }
                 Event::Progress { revision, phase, feature, meshed, mesh_total } => {
                     let report = build_wait::BuildReport { phase, feature, meshed, mesh_total };
                     self.build_seen.report = Some((revision, report));
@@ -869,6 +884,7 @@ impl Viewport {
                 Event::Stopped { revision } => {
                     log::info!("rebuild r{revision} stopped");
                     self.build_seen.stopped = self.build_seen.stopped.max(revision);
+                    self.build_stopped(revision);
                     self.reach_stopped(revision);
                     self.stream_drop(Some(revision));
                 }
@@ -1349,8 +1365,13 @@ impl Viewport {
     }
 
     /// Rebuilds every feature from scratch with the engine's caches dropped, false with no document open.
-    pub fn compute_all(&self) -> bool {
-        self.session.as_ref().inspect(|s| s.client.compute_all()).is_some()
+    pub fn compute_all(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(s) = &self.session else { return false };
+        s.client.compute_all();
+        self.computing = Some(s.sent);
+        self.build_seen.report = None;
+        cx.notify();
+        true
     }
 
     /// A release ends any drag, so its last edit should not wait behind a stale rebuild.

@@ -65,6 +65,8 @@ pub struct Mesh {
     pub bodies: Vec<Arc<Body>>,
     /// How many of `bodies` came new in this reply, the rest were unchanged and are the cached ones.
     pub fresh: usize,
+    /// The reply to a [`crate::Client::compute_all`], not to an edit's rebuild of the same revision.
+    pub computed_all: bool,
     /// Every result field but `bodies`: `bbox`, `bodyIds`, `diagnostics`, `featureErrors` and the rest.
     pub result: Map<String, Value>,
     pub timing: Timing,

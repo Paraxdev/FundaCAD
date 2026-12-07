@@ -25,6 +25,8 @@ pub struct BuildSeen {
     /// The newest rebuild stopped with no mesh, cancelled or superseded.
     pub stopped: u64,
     pub report: Option<(u64, BuildReport)>,
+    /// The steps History's Cancel left unbuilt, and the revision whose build it stopped, until a later build lands.
+    pub unbuilt: Option<(u64, Vec<String>)>,
     /// The latest `importing` frame of a one-shot request, its label and percent.
     pub stage: Option<(String, i64)>,
 }
@@ -34,7 +36,9 @@ pub enum Waited {
     Building(BuildReport),
     Built,
     Failed(String),
-    /// Another document took the view, its revisions say nothing of ours.
+    /// History's Cancel stopped it, the edit stays without its build.
+    Stopped,
+    // Another document took the view, its revisions say nothing of ours.
     Gone,
 }
 
@@ -56,6 +60,9 @@ impl BuildWait {
         }
         if let Some((_, message)) = seen.failed.as_ref().filter(|(r, _)| *r >= self.revision) {
             return Waited::Failed(message.clone());
+        }
+        if seen.stopped >= self.revision {
+            return Waited::Stopped;
         }
         match seen.report {
             Some((r, report)) if r >= self.revision => Waited::Building(report),

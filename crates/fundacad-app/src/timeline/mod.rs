@@ -1,6 +1,7 @@
 //! The history as a list of steps to act on: which step uses which, the edits a History row makes, the words an
 //! undo step goes by, and the row selection. Plain document logic, the shell draws it.
 
+pub mod build_busy;
 pub mod chips;
 pub mod deps;
 pub mod labels;

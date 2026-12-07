@@ -273,7 +273,7 @@ impl Shell {
 }
 
 /// FundaCAD 1's .busy-bar: a 3px pill on the line colour, filled with the accent up to `pct`.
-fn busy_bar(t: &Theme, pct: u8) -> Div {
+pub(super) fn busy_bar(t: &Theme, pct: u8) -> Div {
     let fill = div().h_full().rounded_full().bg(t.accent).w(relative(f32::from(pct.min(100)) / 100.0));
     div().w_full().h(px(3.0)).rounded_full().overflow_hidden().bg(t.line).child(fill)
 }

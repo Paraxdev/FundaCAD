@@ -32,6 +32,8 @@ struct Row<'a> {
     chosen: bool,
     /// Made what is picked in the viewport, or related to the pick while the filter is off.
     lit: bool,
+    /// The running build is at this step.
+    building: bool,
 }
 
 impl Shell {
@@ -79,6 +81,7 @@ impl Shell {
             doc.features.iter().map(|f| f.name.clone()).collect()
         };
         let open = self.open_step();
+        let building = if fc { self.building_step(cx) } else { None };
         // The card's squircle corner spreads over 1.85 times FLOAT_RADIUS, a marker at the end needs this much
         // room under it to clear the curve.
         let mut list =
@@ -103,6 +106,7 @@ impl Shell {
                 open: open == Some(i),
                 chosen: own.contains(id.as_str()),
                 lit: near.contains(id.as_str()) || lit_related.contains(id.as_str()),
+                building: building.as_deref() == Some(id.as_str()),
             };
             list = list.child(self.step(t, row, cx));
             drawn += 1;
@@ -130,6 +134,7 @@ impl Shell {
             .child(self.history_head(t, related.map(|r| r.len()), &marks, cx))
             .child(transport)
             .child(list)
+            .children(if fc { self.build_chip(t, cx) } else { None })
     }
 
     /// `.float-card-head` with the related filter and the failed count, as in TimelineBar.vue.
@@ -192,13 +197,14 @@ impl Shell {
     }
 
     fn step(&self, t: &Theme, row: Row, cx: &mut Context<Self>) -> impl IntoElement {
-        let Row { i, id, f, name, marks, open, chosen, lit } = row;
+        let Row { i, id, f, name, marks, open, chosen, lit, building } = row;
         let picked = chosen || self.timeline.rows.has(id);
         let colour = match f.health {
             _ if marks.failed.is_some() => t.error,
             Health::Error => t.error,
             Health::Warning => t.warn,
             Health::Ok if picked => t.accent_hot,
+            Health::Ok if marks.unbuilt => t.text_dim,
             Health::Ok => t.text,
         };
         let hover = t.raised;
@@ -228,6 +234,8 @@ impl Shell {
         let flag = match (&marks.failed, &marks.warning, f.health) {
             (Some(_), _, _) | (None, None, Health::Error) => Some(icon("error", 14., t.error)),
             (None, Some(_), _) | (None, None, Health::Warning) => Some(icon("warning", 14., t.warn)),
+            (None, None, Health::Ok) if building => Some(icon("sync", 14., t.accent)),
+            (None, None, Health::Ok) if marks.unbuilt => Some(icon("pause", 14., t.warn)),
             (None, None, Health::Ok) => None,
         };
         let el = div()
@@ -300,7 +308,12 @@ impl Shell {
         };
         let issues: Vec<FeatureIssue> =
             v.feature_issues().iter().filter(|i| !waiting(&i.feature_id)).cloned().collect();
-        chips::marks(doc, &issues)
+        let mut marks = chips::marks(doc, &issues);
+        let unbuilt = v.unbuilt_steps();
+        for (m, id) in marks.iter_mut().zip(steps::ids(doc)) {
+            m.unbuilt = unbuilt.contains(&id);
+        }
+        marks
     }
 
     /// Picks the next failed step in turn, as jumpToNextError.
