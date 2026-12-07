@@ -4200,5 +4200,21 @@
   "plugins.browse.source": "プラグイン一覧のアドレス",
   "plugins.browse.sourceHint": "Web アドレスまたはこのコンピューター上のファイル。空欄なら FundaCAD の一覧を使います。",
   "plugins.browse.downloadFailed": "{name} をダウンロードできませんでした: {detail}",
-  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。"
+  "plugins.browse.busy": "先に「プラグイン」ページで待っているプラグインに答えてください。",
+  "prefs.updates.channel.develop": "開発版",
+  "prefs.updates.channelPick": "開発版は新しいビルドを先に受け取ります。安定版に戻すと古いバージョンをインストールする場合があります。",
+  "prefs.updates.checkNow": "今すぐ確認",
+  "prefs.updates.checkedDays": "{n, plural, other {最終確認は # 日前}}",
+  "prefs.updates.checkedToday": "最終確認は今日",
+  "prefs.updates.manual.flatpak": "このインストールは Flatpak で更新されます。",
+  "prefs.updates.manual.folder": "このコピーは自動で更新されません。新しいバージョンはダウンロードページから入手してください。",
+  "prefs.updates.manual.package": "このインストールはパッケージマネージャーで更新されます。",
+  "prefs.updates.never": "まだ確認していません",
+  "updates.checking": "アップデートを確認しています…",
+  "updates.downloadFailed": "アップデートをダウンロードできませんでした（{why}）",
+  "updates.downloadingPct": "アップデートをダウンロードしています（{pct}%）",
+  "updates.installFailed": "アップデートをインストールできませんでした（{why}）",
+  "updates.installing": "アップデートをインストールしています…",
+  "updates.unverified": "アップデートは署名の確認に失敗したため、インストールされませんでした。",
+  "updates.relaunchFailed": "アップデートはインストールされました。使うには {product} をもう一度起動してください。"
 }

@@ -4200,5 +4200,21 @@
   "plugins.browse.source": "插件列表地址",
   "plugins.browse.sourceHint": "网址或本机上的文件。留空则使用 FundaCAD 自己的列表。",
   "plugins.browse.downloadFailed": "{name} 未能下载：{detail}",
-  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。"
+  "plugins.browse.busy": "请先在插件页面处理正在等待的插件。",
+  "prefs.updates.channel.develop": "开发版",
+  "prefs.updates.channelPick": "开发版会先收到新版本。切回稳定版可能会安装较旧的版本。",
+  "prefs.updates.checkNow": "立即检查",
+  "prefs.updates.checkedDays": "{n, plural, other {上次检查是 # 天前}}",
+  "prefs.updates.checkedToday": "上次检查是今天",
+  "prefs.updates.manual.flatpak": "此安装通过 Flatpak 更新。",
+  "prefs.updates.manual.folder": "此副本不会自动更新。请从下载页面获取新版本。",
+  "prefs.updates.manual.package": "此安装通过软件包管理器更新。",
+  "prefs.updates.never": "尚未检查",
+  "updates.checking": "正在检查更新…",
+  "updates.downloadFailed": "无法下载更新（{why}）",
+  "updates.downloadingPct": "正在下载更新（{pct}%）",
+  "updates.installFailed": "无法安装更新（{why}）",
+  "updates.installing": "正在安装更新…",
+  "updates.unverified": "更新未通过签名校验，因此未安装。",
+  "updates.relaunchFailed": "更新已安装。请重新启动 {product} 以使用新版本。"
 }

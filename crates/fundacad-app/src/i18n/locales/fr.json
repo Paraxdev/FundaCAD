@@ -4200,5 +4200,21 @@
   "plugins.browse.source": "Adresse de la liste des plugins",
   "plugins.browse.sourceHint": "Une adresse web ou un fichier de cet ordinateur. Laissez vide pour la liste de FundaCAD.",
   "plugins.browse.downloadFailed": "{name} n'a pas été téléchargé : {detail}",
-  "plugins.browse.busy": "Répondez d'abord au plugin qui attend sur la page Plugins."
+  "plugins.browse.busy": "Répondez d'abord au plugin qui attend sur la page Plugins.",
+  "prefs.updates.channel.develop": "Développement",
+  "prefs.updates.channelPick": "Développement reçoit les nouvelles versions en premier. Revenir à Stable peut installer une version plus ancienne.",
+  "prefs.updates.checkNow": "Vérifier maintenant",
+  "prefs.updates.checkedDays": "{n, plural, one {Dernière vérification il y a # jour} other {Dernière vérification il y a # jours}}",
+  "prefs.updates.checkedToday": "Dernière vérification aujourd'hui",
+  "prefs.updates.manual.flatpak": "Cette installation se met à jour via Flatpak.",
+  "prefs.updates.manual.folder": "Cette copie ne se met pas à jour seule. Les nouvelles versions sont sur la page de téléchargement.",
+  "prefs.updates.manual.package": "Cette installation se met à jour via votre gestionnaire de paquets.",
+  "prefs.updates.never": "Pas encore vérifié",
+  "updates.checking": "Recherche de mises à jour…",
+  "updates.downloadFailed": "Impossible de télécharger la mise à jour, {why}",
+  "updates.downloadingPct": "Téléchargement de la mise à jour, {pct} %",
+  "updates.installFailed": "Impossible d'installer la mise à jour, {why}",
+  "updates.installing": "Installation de la mise à jour…",
+  "updates.unverified": "La mise à jour n'a pas passé le contrôle de signature et n'a pas été installée.",
+  "updates.relaunchFailed": "La mise à jour est installée. Relancez {product} pour l'utiliser."
 }

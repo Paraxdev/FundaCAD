@@ -5,6 +5,9 @@ pub mod crash;
 pub mod logfile;
 pub mod report;
 pub mod update;
+pub mod update_install;
+pub mod update_sig;
+pub mod updater;
 
 use std::time::Duration;
 
@@ -75,18 +78,15 @@ pub fn init(cx: &mut App) {
         d.update(cx, |d, cx| d.toggle_console(cx))
     });
     register(cx, "check-updates", Label::Command("menu.help.checkUpdates"), Group::Help, |_, cx| {
-        check_updates(true, cx)
+        updater::check_now(cx)
     });
     cx.bind_keys([KeyBinding::new(crate::primary!("`"), Run::new("console"), None)]);
 
     let shot = std::env::var_os("FUNDA_SHOT").is_some();
-    let auto = crate::settings::get::<bool>(cx, update::SETTING).unwrap_or(true);
-    if auto && !cfg!(debug_assertions) && !shot {
-        cx.spawn(async move |cx| {
-            cx.background_executor().timer(LAUNCH_DELAY).await;
-            let _ = cx.update(|cx| check_updates(false, cx));
-        })
-        .detach();
+    // Debug builds carry a version the feed is always ahead of, so only a fake feed turns the timer on there.
+    if (!cfg!(debug_assertions) || update::local_feed().is_some()) && !shot {
+        cx.background_executor().spawn(async { update_install::clean_leftovers() }).detach();
+        updater::schedule(cx, LAUNCH_DELAY);
     }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_secs(2)).await;
@@ -141,27 +141,6 @@ pub fn open_console(cx: &mut App) {
 /// Drawn by the shell over everything but the toasts.
 pub fn view(cx: &App) -> Option<Entity<Diag>> {
     cx.try_global::<Handle>().map(|h| h.0.clone())
-}
-
-pub fn check_updates(interactive: bool, cx: &mut App) {
-    let task = cx.background_executor().spawn(async move { update::check(VERSION) });
-    cx.spawn(async move |cx| {
-        let outcome = task.await;
-        log::info!("update check: {outcome:?}");
-        let _ = cx.update(|cx| {
-            let message = outcome.message(VERSION);
-            let toast = match &outcome {
-                update::Outcome::Newer(_) => Toast::info(message)
-                    .with_action(i18n::t("updates.download"), |_, cx| cx.open_url(update::DOWNLOAD_URL)),
-                _ if !interactive => return,
-                update::Outcome::UpToDate | update::Outcome::NoRelease => Toast::info(message),
-                _ => Toast::warning(message)
-                    .with_action(i18n::t("updates.downloadPage"), |_, cx| cx.open_url(update::DOWNLOAD_URL)),
-            };
-            overlay::toast(cx, toast);
-        });
-    })
-    .detach();
 }
 
 impl Diag {

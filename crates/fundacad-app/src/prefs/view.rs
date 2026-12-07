@@ -46,18 +46,20 @@ pub enum Page {
     Access,
     Mcp,
     Plugins,
+    Updates,
     Experimental,
     Shortcuts,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::Appearance,
         Page::Viewport,
         Page::Navigation,
         Page::Access,
         Page::Mcp,
         Page::Plugins,
+        Page::Updates,
         Page::Experimental,
         Page::Shortcuts,
     ];
@@ -71,6 +73,7 @@ impl Page {
             Page::Access => "access",
             Page::Mcp => "mcp",
             Page::Plugins => "plugins",
+            Page::Updates => "updates",
             Page::Experimental => "experimental",
             Page::Shortcuts => "shortcuts",
         }
@@ -84,6 +87,7 @@ impl Page {
             Page::Access => "prefs.tab.access",
             Page::Mcp => "prefs.tab.mcp",
             Page::Plugins => "prefs.tab.plugins",
+            Page::Updates => "prefs.tab.updates",
             Page::Experimental => "prefs.tab.experimental",
             Page::Shortcuts => "prefs.tab.shortcuts",
         })
@@ -580,6 +584,63 @@ impl PrefsWindow {
         vec![wide(reach_card), wide(live_card), wide(status), wide(connect)]
     }
 
+    fn updates(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use crate::diag::update::{self, Channel, Period};
+        use crate::diag::updater::{self, Phase};
+        let auto = updater::auto(cx);
+        let auto_card =
+            switch_card("updates-auto", t("prefs.updates.auto"), t("prefs.updates.autoHint"), auto, move |cx| {
+                crate::settings::set(cx, update::SETTING, &!auto);
+                cx.refresh_windows();
+            });
+        let periods = Period::ALL.map(|p| (p, t(&format!("prefs.updates.period.{}", p.id()))));
+        let period = seg("prefs-updates-period", periods, updater::period(cx), |p, _, cx| {
+            crate::settings::set(cx, update::PERIOD_KEY, &p.id());
+            cx.refresh_windows();
+        })
+        .disabled(!auto);
+        let period_card =
+            PrefsCard::new("pc-updates-period", t("prefs.updates.period")).child(div().flex().child(period));
+        let channels = Channel::ALL.map(|c| (c, updater::channel_label(c)));
+        let channel = seg("prefs-updates-channel", channels, updater::channel(cx), |c, _, cx| {
+            crate::settings::set(cx, update::CHANNEL_KEY, &c.id());
+            cx.default_global::<updater::State>().found = None;
+            cx.refresh_windows();
+        });
+        let channel_card = PrefsCard::new("pc-updates-channel", t("prefs.updates.channel"))
+            .child(div().flex().child(channel))
+            .child(prefs_card::hint(t_, t("prefs.updates.channelPick")));
+        let (phase, found, said) =
+            updater::state(cx).map(|s| (s.phase.clone(), s.found.clone(), s.said.clone())).unwrap_or_default();
+        let busy = phase != Phase::Idle;
+        let mut status = PrefsCard::new("pc-updates-status", tr!("updates.version", version = updater::VERSION))
+            .child(prefs_card::hint(t_, updater::last_check_text(updater::last_check(), updater::now_secs())));
+        if let Some(line) = updater::phase_text(&phase).or(said) {
+            status = status.child(prefs_card::hint(t_, line));
+        }
+        let check = button("updates-check", t("prefs.updates.checkNow")).disabled(busy);
+        let mut actions = vec![check.on_click(|_, _, cx| updater::check_now(cx)).into_any_element()];
+        let manual = updater::manual_reason();
+        match (&found, &manual) {
+            (Some(r), None) if r.asset.is_some() => {
+                let label = if r.downgrade { t("updates.installOlder") } else { t("updates.restart") };
+                let go = Button::new("updates-install", label).primary().size(Size::Pref).disabled(busy);
+                actions.push(go.on_click(|_, w, cx| updater::install_found(w, cx)).into_any_element());
+            }
+            (Some(_), _) | (None, Some(_)) => {
+                let page = button("updates-page", t("updates.downloadPage"))
+                    .on_click(|_, _, cx| cx.open_url(update::DOWNLOAD_URL));
+                actions.push(page.into_any_element());
+            }
+            (None, None) => {}
+        }
+        if let Some(why) = manual {
+            status = status.child(prefs_card::hint(t_, why));
+        }
+        let status = status.child(div().flex().gap(px(S_2)).children(actions));
+        vec![wide(auto_card), wide(period_card), wide(channel_card), wide(status)]
+    }
+
     fn plugins(&self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let browsing = crate::plugins::browse::showing(cx);
         let tabs = crate::ui::Tabs::new("plugins-tabs", if browsing { "browse" } else { "installed" })
@@ -731,6 +792,7 @@ impl Render for PrefsWindow {
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
+            Page::Updates => self.updates(t_, cx),
             Page::Experimental => self.experimental(t_, window, cx),
             Page::Shortcuts => Vec::new(),
         };

@@ -4200,5 +4200,21 @@
   "plugins.browse.source": "Dirección de la lista de plugins",
   "plugins.browse.sourceHint": "Una dirección web o un archivo de este equipo. Déjalo vacío para usar la lista de FundaCAD.",
   "plugins.browse.downloadFailed": "{name} no se descargó: {detail}",
-  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins."
+  "plugins.browse.busy": "Responde primero al plugin que espera en la página Plugins.",
+  "prefs.updates.channel.develop": "Desarrollo",
+  "prefs.updates.channelPick": "Desarrollo recibe las versiones nuevas primero. Volver a Estable puede instalar una versión anterior.",
+  "prefs.updates.checkNow": "Buscar ahora",
+  "prefs.updates.checkedDays": "{n, plural, one {Última búsqueda hace # día} other {Última búsqueda hace # días}}",
+  "prefs.updates.checkedToday": "Última búsqueda hoy",
+  "prefs.updates.manual.flatpak": "Esta instalación se actualiza con Flatpak.",
+  "prefs.updates.manual.folder": "Esta copia no se actualiza sola. Descargue las versiones nuevas desde la página de descargas.",
+  "prefs.updates.manual.package": "Esta instalación se actualiza con su gestor de paquetes.",
+  "prefs.updates.never": "Aún no se ha buscado",
+  "updates.checking": "Buscando actualizaciones…",
+  "updates.downloadFailed": "No se pudo descargar la actualización, {why}",
+  "updates.downloadingPct": "Descargando la actualización, {pct} %",
+  "updates.installFailed": "No se pudo instalar la actualización, {why}",
+  "updates.installing": "Instalando la actualización…",
+  "updates.unverified": "La actualización no pasó la comprobación de firma y no se instaló.",
+  "updates.relaunchFailed": "La actualización está instalada. Vuelve a abrir {product} para usarla."
 }
