@@ -327,7 +327,7 @@ impl<'a> Compiler<'a> {
         self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })
     }
 
-    /// What the Principled BSDF's linked inputs and the output's older inputs take from the graph, each with the
+    /// What the Material node's linked inputs and the output's older inputs take from the graph, each with the
     /// input it stands for; the linked inputs no sink takes go to `skipped`.
     fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<(&'static str, f32, Sink<'a>, [f32; 4])> {
         let mut out = vec![];

@@ -15,7 +15,7 @@ fn ids(v: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_material_without_a_graph_shows_the_principled_bsdf_wired_to_the_output() {
+fn a_material_without_a_graph_shows_the_material_node_wired_to_the_output() {
     let g = Graph::of_material(&json!({"id": "m", "color": "#fff"}));
     assert_eq!(g, Graph::implicit());
     assert_eq!(g.links(), vec![("bsdf".into(), "out".into(), "surface".into())]);

@@ -1,7 +1,7 @@
 //! A material's node graph, the `surfaceGraph` key of its library entry: `{nodes: [{id, type, params, in, x, y,
 //! muted}], output}`, where `in` maps an input to the id of the node feeding it. Every node has one output.
-//! The Principled BSDF node holds no params of its own, its unlinked inputs are the material's fields, so the panel
-//! and the node editor edit the same values. A material without a graph reads as the implicit Principled BSDF wired
+//! The Material node holds no params of its own, its unlinked inputs are the material's fields, so the panel
+//! and the node editor edit the same values. A material without a graph reads as the implicit Material node wired
 //! to the Material Output, and a graph edited back to that shape leaves the entry.
 
 #[cfg(test)]
@@ -184,7 +184,7 @@ const PRINCIPLED_INPUTS: [Input; 15] = {
 /// The smallest scatter radius a channel keeps, as `material::set_subsurface_channel` clamps it.
 pub const RADIUS_MIN: f32 = 0.01;
 
-/// Where an unlinked Principled BSDF input keeps its value in the material entry.
+/// Where an unlinked Material node input keeps its value in the material entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Store {
     Field(Field),
@@ -233,7 +233,7 @@ pub fn principled_doc_key(key: &str) -> Option<&'static str> {
     })
 }
 
-/// Writes a float input of the Principled BSDF to the material field it stands for.
+/// Writes a float input of the Material node to the material field it stands for.
 pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str, v: f32) -> Result<(), String> {
     use super::material as m;
     match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
@@ -250,7 +250,7 @@ pub fn pluggable(socket: Socket) -> Vec<&'static str> {
     addable().filter(fits).collect()
 }
 
-/// The output node's inputs from before the Principled BSDF node, shown only while something feeds them.
+/// The output node's inputs from before the Material node, shown only while something feeds them.
 const LEGACY_OUTPUT: [Input; 3] =
     [typed("roughness", Socket::Float), typed("bump", Socket::Float), typed("color", Socket::Color)];
 
@@ -263,7 +263,7 @@ pub fn addable() -> impl Iterator<Item = &'static str> {
     SPECS.iter().map(|s| s.kind).filter(|k| *k != PRINCIPLED && *k != OUTPUT)
 }
 
-/// The material field behind a Principled BSDF input, `baseColor` being the material's `color`.
+/// The material field behind a Material node input, `baseColor` being the material's `color`.
 pub fn principled_field(key: &str) -> Option<Field> {
     Some(match key {
         "metallic" => Field::Metallic,
@@ -340,7 +340,7 @@ impl Node {
         self.params.get(key).and_then(Value::as_str)
     }
 
-    /// A param or float input's value as drawn, `finish` standing in for the Principled BSDF's fields.
+    /// A param or float input's value as drawn, `finish` standing in for the Material node's fields.
     pub fn value(&self, key: &str, finish: &Finish) -> f32 {
         if self.kind == PRINCIPLED {
             return principled_value(key, finish);
@@ -428,7 +428,7 @@ pub enum LinkError {
 }
 
 impl Graph {
-    /// The Principled BSDF wired to the Material Output, what a material without a graph shows.
+    /// The Material node wired to the Material Output, what a material without a graph shows.
     pub fn implicit() -> Graph {
         let mut out = Node::new("out", OUTPUT, OUTPUT_AT);
         out.links.insert("surface".into(), "bsdf".into());
@@ -439,7 +439,7 @@ impl Graph {
         m.get(GRAPH_KEY).and_then(Graph::of_json).unwrap_or_else(Graph::implicit)
     }
 
-    /// Reads a stored graph, adding the Principled BSDF and the output when it lacks them, and placing nodes that
+    /// Reads a stored graph, adding the Material node and the output when it lacks them, and placing nodes that
     /// have no position left of what they feed.
     pub fn of_json(v: &Value) -> Option<Graph> {
         let mut nodes: Vec<Node> = v.get("nodes")?.as_array()?.iter().filter_map(Node::of_json).collect();
@@ -593,7 +593,7 @@ impl Graph {
         out
     }
 
-    /// The node feeding a Principled BSDF input, for the panel's sub panels.
+    /// The node feeding a Material node input, for the panel's sub panels.
     pub fn source_of(&self, principled_input: &str) -> Option<&Node> {
         let from = self.principled()?.links.get(principled_input)?;
         self.node(from).filter(|n| !n.muted)
@@ -666,7 +666,7 @@ impl Graph {
         Some(id)
     }
 
-    /// Deletes the nodes and their links, the Principled BSDF and the output stay. How many went.
+    /// Deletes the nodes and their links, the Material node and the output stay. How many went.
     pub fn delete(&mut self, ids: &[String]) -> usize {
         let gone: HashSet<String> =
             self.nodes.iter().filter(|n| ids.contains(&n.id) && !n.protected()).map(|n| n.id.clone()).collect();
@@ -677,7 +677,7 @@ impl Graph {
         gone.len()
     }
 
-    /// Mutes the nodes, or unmutes them all when every one was muted. The Principled BSDF and the output never mute.
+    /// Mutes the nodes, or unmutes them all when every one was muted. The Material node and the output never mute.
     pub fn toggle_mute(&mut self, ids: &[String]) {
         let picked = |n: &Node| ids.contains(&n.id) && !n.protected();
         let all = self.nodes.iter().filter(|n| picked(n)).all(|n| n.muted);

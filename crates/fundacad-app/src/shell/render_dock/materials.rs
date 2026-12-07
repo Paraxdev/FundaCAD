@@ -702,7 +702,7 @@ impl Shell {
             .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
     }
 
-    /// The control of an unlinked Principled input, the same one its row on the node holds, and its readout.
+    /// The control of an unlinked Material node input, the same one its row on the node holds, and its readout.
     fn input_control(
         &self,
         t: &Theme,
@@ -791,7 +791,7 @@ impl Shell {
             .into_any_element()
     }
 
-    /// A Principled input fed by a node: its source as a sub panel holding the source's settings, folded by a click.
+    /// A Material node input fed by a node: its source as a sub panel holding the source's settings, folded by a click.
     fn linked_input(
         &self,
         t: &Theme,
