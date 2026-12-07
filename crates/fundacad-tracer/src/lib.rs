@@ -10,6 +10,7 @@ pub mod denoise;
 pub mod env;
 pub mod funda;
 mod gpu;
+pub mod graph_preview;
 pub mod lamps;
 pub mod material;
 pub mod oidn;

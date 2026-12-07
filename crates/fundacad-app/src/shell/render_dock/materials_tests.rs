@@ -1,7 +1,4 @@
-use super::{
-    channel_frac, channel_write, depth_write, matches, material, selected_bodies, selected_faces, usage, worn_by,
-    worn_by_faces, Pick,
-};
+use super::{depth_write, matches, material, selected_bodies, selected_faces, usage, worn_by, worn_by_faces, Pick};
 use serde_json::json;
 
 #[test]
@@ -25,31 +22,6 @@ fn the_selection_wears_a_material_only_when_every_body_does() {
     assert_eq!(worn_by(Some(&d), &["b1".into(), "b3".into()]), None);
     assert_eq!(worn_by(Some(&d), &["b4".into()]), None);
     assert_eq!(worn_by(Some(&d), &[]), None);
-}
-
-#[test]
-fn a_channel_slider_clamps_a_stored_radius_into_its_track() {
-    assert_eq!(channel_frac(2.0), 1.0);
-    assert_eq!(channel_frac(1.0), 1.0);
-    assert_eq!(channel_frac(0.01), 0.0);
-    assert_eq!(channel_frac(0.0), 0.0);
-    assert!((channel_frac(0.34) - 1.0 / 3.0).abs() < 1e-6);
-}
-
-#[test]
-fn a_channel_slider_writes_only_a_changed_value() {
-    let writes = [
-        channel_write(2.0, 1.0),
-        channel_write(1.37, 1.0),
-        channel_write(1.0, 1.0),
-        channel_write(1.37, 0.98),
-        channel_write(2.0, 0.6),
-        channel_write(0.2, 0.0),
-        channel_write(0.004, 0.0),
-        channel_write(0.01, 0.0),
-        channel_write(0.2, 0.25),
-    ];
-    assert_eq!(writes, [None, None, None, Some(0.98), Some(0.6), Some(0.01), None, None, Some(0.26)]);
 }
 
 #[test]

@@ -84,6 +84,11 @@ pub struct Spec {
 }
 
 pub const MATH_OPS: [&str; 6] = ["add", "subtract", "multiply", "min", "max", "pow"];
+/// The Noise pattern's choices, the first of each what a node stored without it draws.
+pub const NOISE_DIMS: [&str; 3] = ["3d", "2d", "4d"];
+pub const NOISE_KINDS: [&str; 5] = ["fractal", "multifractal", "ridged", "hybrid", "hetero"];
+pub const CELL_METRICS: [&str; 3] = ["straight", "block", "axis"];
+pub const CELL_FEATURES: [&str; 4] = ["nearest", "second", "edge", "smooth"];
 const PATTERN: &[(&str, Param)] = &[
     ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
     ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
@@ -96,15 +101,29 @@ pub const SPECS: [Spec; 15] = [
     Spec {
         kind: "noise",
         output: Some(Socket::Float),
-        inputs: &[],
+        inputs: &[float("w", -10.0, 10.0, 0.0)],
         params: &[
+            ("dims", Param::Choice(&NOISE_DIMS)),
+            ("kind", Param::Choice(&NOISE_KINDS)),
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
             ("detail", Param::Float { lo: 0.0, hi: 15.0, default: 2.0 }),
             ("roughness", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 }),
+            ("lacunarity", Param::Float { lo: 1.0, hi: 6.0, default: 2.0 }),
+            ("offset", Param::Float { lo: 0.0, hi: 2.0, default: 1.0 }),
+            ("gain", Param::Float { lo: 0.0, hi: 4.0, default: 2.0 }),
             ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
         ],
     },
-    Spec { kind: "voronoi", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec {
+        kind: "voronoi",
+        output: Some(Socket::Float),
+        inputs: &[],
+        params: &[
+            ("metric", Param::Choice(&CELL_METRICS)),
+            ("feature", Param::Choice(&CELL_FEATURES)),
+            ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
+        ],
+    },
     Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
@@ -158,10 +177,9 @@ pub const SPECS: [Spec; 15] = [
 
 /// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
 /// field of the material, see [`principled_store`], and its range is the field's.
-const PRINCIPLED_INPUTS: [Input; 15] = {
-    use super::material::{IOR, METALNESS, ROUGHNESS, SUBSURFACE_RADIUS, TINT_DEPTH, TINT_DEPTH_RANGE};
+const PRINCIPLED_INPUTS: [Input; 13] = {
+    use super::material::{IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
     let (dlo, dhi) = TINT_DEPTH_RANGE;
-    let r = SUBSURFACE_RADIUS;
     [
         typed("baseColor", Socket::Color),
         float("metallic", 0.0, 1.0, METALNESS),
@@ -172,17 +190,12 @@ const PRINCIPLED_INPUTS: [Input; 15] = {
         typed("tint", Socket::Color),
         float("tintDepth", dlo, dhi, TINT_DEPTH as f32),
         float("subsurface", 0.0, 1.0, 0.0),
-        float("subsurfaceRadiusR", RADIUS_MIN, 1.0, r[0]),
-        float("subsurfaceRadiusG", RADIUS_MIN, 1.0, r[1]),
-        float("subsurfaceRadiusB", RADIUS_MIN, 1.0, r[2]),
+        typed("subsurfaceRadius", Socket::Color),
         float("emission", 0.0, 1.0, 0.0),
         float("coat", 0.0, 1.0, 0.0),
         typed("normal", Socket::Vector),
     ]
 };
-
-/// The smallest scatter radius a channel keeps, as `material::set_subsurface_channel` clamps it.
-pub const RADIUS_MIN: f32 = 0.01;
 
 /// Where an unlinked Material node input keeps its value in the material entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,8 +203,6 @@ pub enum Store {
     Field(Field),
     Colour(Colour),
     TintDepth,
-    /// One channel of the subsurface scatter radius.
-    Radius(usize),
 }
 
 pub fn principled_store(key: &str) -> Option<Store> {
@@ -199,9 +210,7 @@ pub fn principled_store(key: &str) -> Option<Store> {
         "baseColor" => Store::Colour(Colour::Base),
         "tint" => Store::Colour(Colour::Tint),
         "tintDepth" => Store::TintDepth,
-        "subsurfaceRadiusR" => Store::Radius(0),
-        "subsurfaceRadiusG" => Store::Radius(1),
-        "subsurfaceRadiusB" => Store::Radius(2),
+        "subsurfaceRadius" => Store::Colour(Colour::Scatter),
         _ => Store::Field(principled_field(key)?),
     })
 }
@@ -218,7 +227,6 @@ pub fn principled_value(key: &str, f: &Finish) -> f32 {
                 super::material::TINT_DEPTH as f32
             }
         }
-        Some(Store::Radius(c)) => f.subsurface_radius[c],
         _ => 0.0,
     }
 }
@@ -229,7 +237,6 @@ pub fn principled_doc_key(key: &str) -> Option<&'static str> {
         Store::Field(field) => field.key(),
         Store::Colour(c) => c.key(),
         Store::TintDepth => "attenuationDistance",
-        Store::Radius(_) => "subsurfaceRadius",
     })
 }
 
@@ -239,7 +246,6 @@ pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str,
     match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
         Store::Field(field) => m::set_field(doc, material, field, v),
         Store::TintDepth => m::set_tint_depth(doc, material, v),
-        Store::Radius(c) => m::set_subsurface_channel(doc, material, c, v),
         Store::Colour(_) => Err(format!("{key} is a colour")),
     }
 }
@@ -290,6 +296,8 @@ pub struct Node {
     pub extra: Map<String, Value>,
     /// The row groups the editor shows open, see [`layout::GROUPS`]. View state, never saved.
     pub open: Vec<String>,
+    /// The editor hides this node's preview, view state, never saved.
+    pub no_preview: bool,
 }
 
 impl Node {
@@ -303,6 +311,7 @@ impl Node {
             muted: false,
             extra: Map::new(),
             open: vec![],
+            no_preview: false,
         }
     }
 
@@ -317,6 +326,9 @@ impl Node {
     /// The inputs drawn, the output node's older ones only while linked.
     pub fn inputs(&self) -> Vec<Input> {
         let mut out: Vec<Input> = self.spec().map(|s| s.inputs.to_vec()).unwrap_or_default();
+        if self.kind == "noise" && self.choice("dims") != "4d" {
+            out.retain(|i| i.key != "w");
+        }
         if self.kind == OUTPUT {
             out.extend(LEGACY_OUTPUT.iter().filter(|i| self.links.contains_key(i.key)).copied());
         }
@@ -334,6 +346,24 @@ impl Node {
 
     pub fn number(&self, key: &str, default: f32) -> f32 {
         self.params.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
+    }
+
+    /// A choice param's option, the first one when unset or unknown.
+    pub fn choice(&self, key: &str) -> &'static str {
+        let options = match self.spec().and_then(|s| s.params.iter().find(|p| p.0 == key)).map(|p| p.1) {
+            Some(Param::Choice(o)) => o,
+            _ => return "",
+        };
+        self.text(key).and_then(|v| options.iter().find(|o| **o == v)).copied().unwrap_or(options[0])
+    }
+
+    /// Whether the card shows param `key`, a noise's offset and gain only for the kinds that use them.
+    pub fn shows(&self, key: &str) -> bool {
+        match (self.kind.as_str(), key) {
+            ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
+            ("noise", "offset") => matches!(self.choice("kind"), "ridged" | "hybrid" | "hetero"),
+            _ => true,
+        }
     }
 
     pub fn text(&self, key: &str) -> Option<&str> {
@@ -393,6 +423,14 @@ impl Node {
             .flatten()
             .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
             .collect();
+        // Note: the scatter radius was three number inputs before it became one colour, an old link moves over.
+        if kind == PRINCIPLED {
+            for old in ["subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"] {
+                if let Some(src) = node.links.remove(old) {
+                    node.links.entry("subsurfaceRadius".into()).or_insert(src);
+                }
+            }
+        }
         let at = |k: &str| o.get(k).and_then(Value::as_f64).map(|v| v as f32);
         node.pos = (at("x").unwrap_or(f32::NAN), at("y").unwrap_or(f32::NAN));
         node.muted = o.get("muted").and_then(Value::as_bool).unwrap_or(false);
@@ -526,7 +564,8 @@ impl Graph {
                         let (to, at) = (&self.nodes[*to], pos[*to]);
                         let mut moved = to.clone();
                         moved.pos = at;
-                        layout::input_socket(&moved, input).map(|s| s.1 - HEADER - ROW / 2.0)
+                        layout::input_socket(&moved, input)
+                            .map(|s| s.1 - HEADER - ROW / 2.0 - layout::top(&self.nodes[k]))
                     })
                     .fold(None, |a: Option<f32>, y| Some(a.map_or(y, |a| a.min(y))))
                     .unwrap_or(OUTPUT_AT.1)
@@ -766,6 +805,11 @@ pub mod layout {
     pub const ROW: f32 = 22.0;
     pub const PAD: f32 = 6.0;
     pub const SOCKET_R: f32 = 5.0;
+    /// The output picture's side and the band above the header it sits in.
+    pub const PICTURE: f32 = 96.0;
+    pub const PREVIEW: f32 = PICTURE + 2.0 * PAD + 4.0;
+    /// The width of the header's preview toggle at its right end.
+    pub const EYE: f32 = 20.0;
     /// The least space between laid out columns, and between cards stacked in one.
     pub const COL_GAP: f32 = 48.0;
     pub const ROW_GAP: f32 = 24.0;
@@ -781,15 +825,13 @@ pub mod layout {
         if n.kind == PRINCIPLED {
             220.0
         } else {
-            170.0
+            180.0
         }
     }
 
     /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
-    pub const GROUPS: &[(&str, &[&str])] = &[
-        ("transmission", &["ior", "dispersion", "tint", "tintDepth"]),
-        ("subsurface", &["subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"]),
-    ];
+    pub const GROUPS: &[(&str, &[&str])] =
+        &[("transmission", &["ior", "dispersion", "tint", "tintDepth"]), ("subsurface", &["subsurfaceRadius"])];
 
     /// The group `key` leads, if it leads one this node has.
     pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {
@@ -813,14 +855,33 @@ pub mod layout {
             out.push(Row::Output);
         }
         if let Some(s) = n.spec() {
-            out.extend(s.params.iter().map(|p| Row::Param(p.0)));
+            out.extend(s.params.iter().filter(|p| n.shows(p.0)).map(|p| Row::Param(p.0)));
         }
         out.extend(n.inputs().into_iter().filter(|i| !folded(n, i.key)).map(|i| Row::Input(i.key)));
         out
     }
 
+    /// Whether `n` outputs a value or colour, the nodes a preview can show. A plain colour's swatch already shows it.
+    pub fn previewable(n: &Node) -> bool {
+        matches!(n.output(), Some(Socket::Float | Socket::Color)) && n.kind != "rgb"
+    }
+
+    /// Whether the preview of `n` is shown, the editor's view state turning it off.
+    pub fn preview_shown(n: &Node) -> bool {
+        previewable(n) && !n.no_preview
+    }
+
+    /// The height of the preview band over the header, 0 without one.
+    pub fn top(n: &Node) -> f32 {
+        if preview_shown(n) {
+            PREVIEW
+        } else {
+            0.0
+        }
+    }
+
     pub fn height(n: &Node) -> f32 {
-        HEADER + rows(n).len() as f32 * ROW + PAD
+        top(n) + HEADER + rows(n).len() as f32 * ROW + PAD
     }
 
     /// The height with every row group open, the room a card is given so opening one never overlaps.
@@ -856,7 +917,7 @@ pub mod layout {
     }
 
     pub fn row_y(n: &Node, k: usize) -> f32 {
-        n.pos.1 + HEADER + k as f32 * ROW
+        n.pos.1 + top(n) + HEADER + k as f32 * ROW
     }
 
     pub fn output_socket(n: &Node) -> Option<(f32, f32)> {
@@ -875,6 +936,8 @@ pub mod layout {
         Input(String, String),
         Row(String, Row),
         Header(String),
+        /// The header's preview toggle.
+        Eye(String),
         None,
     }
 
@@ -893,10 +956,17 @@ pub mod layout {
             if p.0 < x || p.0 > x + w || p.1 < y || p.1 > y + h {
                 continue;
             }
-            if p.1 < y + HEADER {
+            let head = y + top(n);
+            if p.1 < head {
                 return Hit::Header(n.id.clone());
             }
-            let k = ((p.1 - y - HEADER) / ROW).floor() as usize;
+            if p.1 < head + HEADER {
+                if previewable(n) && p.0 > x + w - EYE {
+                    return Hit::Eye(n.id.clone());
+                }
+                return Hit::Header(n.id.clone());
+            }
+            let k = ((p.1 - head - HEADER) / ROW).floor() as usize;
             return match rows(n).into_iter().nth(k) {
                 Some(r) => Hit::Row(n.id.clone(), r),
                 None => Hit::Header(n.id.clone()),
@@ -964,10 +1034,31 @@ pub mod layout {
     }
 }
 
-/// The kinds whose name, in the language shown, holds the query, for the add menu's search.
-pub fn search<'a>(query: &str, name: impl Fn(&str) -> String + 'a) -> Vec<&'static str> {
+/// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
+pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
+    ("patterns", &["noise", "voronoi", "wave", "scratches", "brushed"]),
+    ("colour", &["colorramp", "ramp", "rgb"]),
+    ("maths", &["value", "math", "mix"]),
+    ("surface", &["fresnel", "bump"]),
+];
+
+/// The add menu's groups holding the kinds whose name, in the language shown, holds the query. A group with none
+/// is left out.
+pub fn search_groups(query: &str, name: impl Fn(&str) -> String) -> Vec<(&'static str, Vec<&'static str>)> {
     let q = query.trim().to_lowercase();
-    addable().filter(|k| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q)).collect()
+    let hit = |k: &&str| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q);
+    ADD_GROUPS
+        .iter()
+        .map(|(group, kinds)| {
+            (*group, kinds.iter().copied().filter(|k| addable().any(|a| a == *k)).filter(hit).collect())
+        })
+        .filter(|(_, kinds): &(&str, Vec<&str>)| !kinds.is_empty())
+        .collect()
+}
+
+/// The kinds the add menu lists for the query, group after group, the order its keyboard walks.
+pub fn search(query: &str, name: impl Fn(&str) -> String) -> Vec<&'static str> {
+    search_groups(query, name).into_iter().flat_map(|(_, kinds)| kinds).collect()
 }
 
 /// One graph edit, applied to the document inside an undo step.
@@ -1038,6 +1129,7 @@ impl Graph {
                 let cards: Vec<_> = self.nodes.iter().map(layout::full_rect).collect();
                 let id = self.add(kind, (right, want)).ok_or("no such node")?;
                 let n = self.node_mut(&id).expect("just added");
+                let want = want - layout::top(n);
                 let (w, h) = (layout::width(n), layout::full_height(n));
                 let x = right - layout::COL_GAP - w;
                 n.pos = (x, layout::free_y(&cards, (x, w, h), want));

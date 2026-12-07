@@ -80,11 +80,18 @@ pub struct ColourPicker {
     id: ElementId,
     value: u32,
     change: Option<Change>,
+    /// The swatch's width, height and corner radius.
+    swatch: (f32, f32, f32),
 }
 
 impl ColourPicker {
     pub fn new(id: impl Into<ElementId>, value: u32) -> Self {
-        ColourPicker { id: id.into(), value, change: None }
+        ColourPicker { id: id.into(), value, change: None, swatch: (SWATCH, SWATCH, R_SM) }
+    }
+    /// A swatch of another size, for a field that scales with its canvas.
+    pub fn swatch(mut self, w: f32, h: f32, radius: f32) -> Self {
+        self.swatch = (w, h, radius);
+        self
     }
     pub fn on_change(mut self, f: impl Fn(u32, bool, &mut App) + 'static) -> Self {
         self.change = Some(Rc::new(f));
@@ -214,7 +221,7 @@ fn panel(t: &Theme, id: &ElementId, state: &Entity<Pick>, cx: &App) -> Popover {
 impl RenderOnce for ColourPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let ColourPicker { id, value, change } = self;
+        let ColourPicker { id, value, change, swatch: (w, h, radius) } = self;
         let state = window.use_keyed_state(child_id(&id, 0), cx, |window, cx| {
             let hex = cx.new(|cx| InputState::new(window, cx).default_value(to_hex(value)));
             let events = cx.subscribe_in(&hex, window, |p: &mut Pick, input, e: &InputEvent, window, cx| {
@@ -245,9 +252,10 @@ impl RenderOnce for ColourPicker {
         let toggle = state.clone();
         let trigger = div()
             .id(id.clone())
-            .size(px(SWATCH))
+            .w(px(w))
+            .h(px(h))
             .flex_none()
-            .rounded(px(R_SM))
+            .rounded(px(radius))
             .border_1()
             .border_color(if open { t.accent } else { t.line_strong })
             .bg(rgb(value));

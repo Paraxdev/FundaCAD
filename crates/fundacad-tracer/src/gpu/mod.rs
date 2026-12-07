@@ -385,7 +385,7 @@ struct Job {
 /// back, and the tracer then lands on DX12, whose FXC compiler refuses the
 /// trace kernel. A missing Vulkan is asked for once more for the same reason,
 /// since the app's own renderer makes instances outside this lock.
-fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
+pub(crate) fn enumerate(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let once = || {
@@ -873,8 +873,8 @@ impl Tracer {
     /// The FundaCAD denoise's pipelines, built the first time a denoise may take them.
     fn funda_gpu(&self) -> Option<Arc<crate::funda::Gpu>> {
         let engine = self.tuning.engine;
-        let wanted = engine == denoise::Engine::Funda
-            || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
+        let wanted =
+            engine == denoise::Engine::Funda || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
         if !wanted {
             return None;
         }

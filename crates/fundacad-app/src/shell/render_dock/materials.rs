@@ -19,7 +19,9 @@ use gpui::*;
 use serde_json::Value;
 
 use super::previews::{self, key::appearance_key, Scope, Shown};
-use super::{chip, edit, head, hint, row, shader_editor, slider, slider_frac, slider_value, Shell};
+use super::{
+    chip, edit, field_row, head, hint, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
+};
 use crate::i18n::{t as t_, t_with};
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
@@ -290,18 +292,6 @@ pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
     let (lo, hi) = TINT_DEPTH_RANGE;
     let v = slider_value(lo, hi, 1.0, frac);
     ((v - stored.clamp(lo, hi)).abs() > 1e-4).then_some(v)
-}
-
-const SCATTER_MIN: f32 = 0.01;
-
-pub fn channel_frac(stored: f32) -> f32 {
-    slider_frac(SCATTER_MIN, 1.0, stored)
-}
-
-/// Compared with the value the thumb shows, so a click on the thumb of a radius stored above the track keeps it.
-pub fn channel_write(stored: f32, frac: f32) -> Option<f32> {
-    let v = slider_value(SCATTER_MIN, 1.0, 0.01, frac);
-    ((v - stored.clamp(SCATTER_MIN, 1.0)).abs() > 1e-4).then_some(v)
 }
 
 fn ball(color: u32, size: f32) -> Div {
@@ -676,9 +666,12 @@ impl Shell {
             if let Some(src) = graph.source_of(input.key) {
                 return self.linked_input(t, &id, (input.key, label), (&graph, src), plug, cx);
             }
-            let (control, readout) = self.input_control(t, &id, m, f, shown.clone(), input);
+            let (control, value) = self.input_control(t, &id, &bsdf, m, f, shown.clone(), input, cx);
             let control = div().flex().items_center().gap(px(S_1)).child(div().flex_1().min_w_0().child(control));
-            let el = row(t, label, control.child(plug), readout);
+            let el = match value {
+                Some(value) => field_row(t, label, control.child(plug), value),
+                None => row(t, label, control.child(plug), None),
+            };
             match input.key {
                 "emission" if f.emission_strength > 0.0 && !bloom_on => {
                     div().flex().flex_col().child(el).child(hint(t, t_("render.mat.emissionBloom"))).into_any_element()
@@ -702,16 +695,19 @@ impl Shell {
             .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
     }
 
-    /// The control of an unlinked Material node input, the same one its row on the node holds, and its readout.
+    /// The control of an unlinked Material node input, the same one its row on the node holds, and its value field.
+    #[allow(clippy::too_many_arguments)]
     fn input_control(
         &self,
         t: &Theme,
         id: &str,
+        bsdf: &str,
         m: &Value,
         f: &Finish,
         shown: Shown<Arc<RenderImage>>,
         input: &shader_graph::Input,
-    ) -> (AnyElement, Option<String>) {
+        cx: &App,
+    ) -> (AnyElement, Option<AnyElement>) {
         let key = input.key;
         match (input.socket, shader_graph::principled_store(key)) {
             (Socket::Float, Some(store)) => {
@@ -721,7 +717,6 @@ impl Shell {
                 let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
                     let v = match store {
                         Store::TintDepth => depth_write(now, frac),
-                        Store::Radius(_) => channel_write(now, frac),
                         _ => Some(slider_value(lo, hi, 0.01, frac)).filter(|v| (v - now).abs() > 1e-4),
                     };
                     if let Some(v) = v {
@@ -732,9 +727,10 @@ impl Shell {
                     Store::TintDepth => format!("{now:.0} mm"),
                     _ => format!("{now:.2}"),
                 };
-                let frac = if matches!(store, Store::Radius(_)) { channel_frac(now) } else { slider_frac(lo, hi, now) };
+                let frac = slider_frac(lo, hi, now);
                 let sid = static_id(format!("rd-mat-{key}"));
-                (slider(t, sid, frac, Some(set)).into_any_element(), Some(readout))
+                let value = self.value_field(t, (id, bsdf, key), (lo, hi), now, readout, cx);
+                (slider(t, sid, frac, Some(set)).into_any_element(), Some(value))
             }
             (Socket::Color, Some(Store::Colour(Colour::Base))) => {
                 let el = div()
@@ -744,6 +740,16 @@ impl Shell {
                     .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
                     .child(self.picker(id, Colour::Base, f.base_color))
                     .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
+                (el.into_any_element(), None)
+            }
+            (Socket::Color, Some(Store::Colour(Colour::Scatter))) => {
+                let now = material::scatter_colour(f);
+                let el = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .child(self.picker(id, Colour::Scatter, now))
+                    .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{now:06x}")));
                 (el.into_any_element(), None)
             }
             (Socket::Color, Some(Store::Colour(Colour::Tint))) => {
@@ -764,6 +770,31 @@ impl Shell {
             }
             _ => (div().into_any_element(), None),
         }
+    }
+
+    /// A row's value field, typing into it sets the node value as one undo step.
+    fn value_field(
+        &self,
+        t: &Theme,
+        (material, node, key): (&str, &str, &str),
+        range: (f32, f32),
+        now: f32,
+        shown: String,
+        cx: &App,
+    ) -> AnyElement {
+        let id = format!("rd-val-{node}-{key}");
+        let (vp, mid, nid, k) = (self.viewport.clone(), material.to_string(), node.to_string(), key.to_string());
+        let field_id = id.clone();
+        value_field::field(t, 1.0, &id, shown, (value_field::W, value_field::H), cx)
+            .on_click(move |_, _, cx| {
+                let (vp, mid, nid, k) = (vp.clone(), mid.clone(), nid.clone(), k.clone());
+                let commit = Rc::new(move |v, cx: &mut App| shader_editor::set_typed(&vp, &mid, &nid, &k, v, cx));
+                let entry = value_field::Entry::new(field_id.clone(), format!("{now:.2}"), range, commit);
+                if !value_field::is_active(cx, &field_id) {
+                    value_field::begin(entry, cx);
+                }
+            })
+            .into_any_element()
     }
 
     /// The chip that plugs a new source node into a Material node input, and its menu of sources. Empty for an input
@@ -833,7 +864,7 @@ impl Shell {
         let mut body = div().flex().flex_col().pl(px(S_2)).ml(px(S_1)).border_l_1().border_color(t.line);
         if open {
             let finish = Finish::plain(0);
-            for (key, param) in src.spec().map(|s| s.params).unwrap_or_default() {
+            for (key, param) in src.spec().map(|s| s.params).unwrap_or_default().iter().filter(|p| src.shows(p.0)) {
                 let label = t_(&format!("shader.param.{key}"));
                 let (vp, mid, nid) = (self.viewport.clone(), material.to_string(), src.id.clone());
                 let el = match *param {
@@ -844,7 +875,9 @@ impl Shell {
                             shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
                         });
                         let sid = static_id(format!("rd-sub-{input}-{key}"));
-                        row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), Some(format!("{now:.2}")))
+                        let value =
+                            self.value_field(t, (material, &src.id, key), (lo, hi), now, format!("{now:.2}"), cx);
+                        field_row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), value)
                     }
                     Param::Colour(default) => {
                         let now = shader_graph::colour_param(src, key, default);

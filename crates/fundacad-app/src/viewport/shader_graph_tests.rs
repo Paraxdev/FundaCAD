@@ -169,6 +169,34 @@ fn colour_ramp_stops_read_sorted_with_a_fallback() {
 }
 
 #[test]
+fn every_addable_kind_sits_in_exactly_one_add_group() {
+    for kind in addable() {
+        let n = ADD_GROUPS.iter().filter(|(_, kinds)| kinds.contains(&kind)).count();
+        assert_eq!(n, 1, "{kind}");
+    }
+    let all = search("", |k| k.to_string());
+    assert_eq!(all.len(), addable().count());
+    let grouped: Vec<_> = search_groups("", |k| k.to_string()).into_iter().map(|(g, _)| g).collect();
+    assert_eq!(grouped, vec!["patterns", "colour", "maths", "surface"]);
+}
+
+#[test]
+fn the_search_filters_across_groups_and_leaves_out_the_empty_ones() {
+    let name = |k: &str| match k {
+        "noise" => "Noise pattern".to_string(),
+        "fresnel" => "Facing ratio".to_string(),
+        k => k.to_string(),
+    };
+    let found = search_groups("pattern", name);
+    assert_eq!(found, vec![("patterns", vec!["noise"])]);
+    let found = search_groups("a", name);
+    assert!(found.iter().any(|(g, _)| *g == "patterns") && found.iter().any(|(g, _)| *g == "surface"));
+    assert!(found.iter().all(|(_, kinds)| !kinds.is_empty()));
+    assert!(search_groups("nothing like it", name).is_empty());
+    assert_eq!(search("a", name), found.into_iter().flat_map(|(_, k)| k).collect::<Vec<_>>());
+}
+
+#[test]
 fn search_matches_the_name_or_the_kind() {
     let found = search("ramp", |k| k.to_string());
     assert_eq!(found, vec!["colorramp", "ramp"]);
@@ -270,9 +298,7 @@ fn every_material_field_is_a_principled_input_with_the_fields_range() {
         Store::Colour(material::Colour::Base),
         Store::Colour(material::Colour::Tint),
         Store::TintDepth,
-        Store::Radius(0),
-        Store::Radius(1),
-        Store::Radius(2),
+        Store::Colour(material::Colour::Scatter),
     ] {
         assert!(stores.contains(&s), "{s:?} has no input on the node");
     }
@@ -294,9 +320,7 @@ fn every_principled_input_has_an_english_label() {
 #[test]
 fn a_principled_input_written_reads_back_from_the_material() {
     let mut d = doc();
-    for (key, v) in
-        [("metallic", 0.7), ("dispersion", 3.0), ("tintDepth", 42.0), ("subsurfaceRadiusG", 0.5), ("emission", 0.4)]
-    {
+    for (key, v) in [("metallic", 0.7), ("dispersion", 3.0), ("tintDepth", 42.0), ("emission", 0.4)] {
         set_principled(&mut d, "m-a", key, v).unwrap();
         let m = material::library(Some(&d))[0].clone();
         let f = material::finish_of(&m).unwrap();
@@ -387,4 +411,99 @@ fn nodes_stored_without_a_position_land_clear_of_the_placed_ones() {
     assert!(!g.overlapping(), "{:?}", g.nodes.iter().map(|n| (&n.id, n.pos)).collect::<Vec<_>>());
     assert_eq!(g.node("k").unwrap().pos, at, "a placed card stays put");
     assert!(g.node("n").unwrap().pos.0 < bsdf.0);
+}
+
+#[test]
+fn a_preview_band_sits_over_the_header_and_moves_the_rows_down() {
+    let n = Node::new("n", "noise", (10.0, 20.0));
+    let mut hidden = n.clone();
+    hidden.no_preview = true;
+    assert!(layout::preview_shown(&n) && !layout::preview_shown(&hidden));
+    assert_eq!(layout::height(&n), layout::height(&hidden) + layout::PREVIEW);
+    assert_eq!(layout::row_y(&n, 0), 20.0 + layout::PREVIEW + layout::HEADER);
+    assert_eq!(layout::output_socket(&n).unwrap().1, layout::output_socket(&hidden).unwrap().1 + layout::PREVIEW);
+    let g = Graph { nodes: vec![n.clone()], output: String::new(), extra: Default::default() };
+    assert_eq!(layout::hit(&g, (60.0, 30.0)), Hit::Header("n".into()), "the band drags the card");
+    let head = 20.0 + layout::PREVIEW + 5.0;
+    assert_eq!(layout::hit(&g, (60.0, head)), Hit::Header("n".into()));
+    assert_eq!(layout::hit(&g, (10.0 + layout::width(&n) - 6.0, head)), Hit::Eye("n".into()));
+    let bsdf = Graph::implicit();
+    assert!(bsdf.nodes.iter().all(|n| layout::top(n) == 0.0), "the Material and output nodes have none");
+}
+
+#[test]
+fn laid_out_cards_keep_their_gap_with_previews() {
+    let g = Graph::of_json(&json!({"nodes": [
+        {"id": "a", "type": "noise"}, {"id": "b", "type": "voronoi"}, {"id": "c", "type": "wave"},
+        {"id": "r", "type": "colorramp", "in": {"t": "a"}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "r", "roughness": "b", "metallic": "c"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap();
+    let mut laid = g.clone();
+    laid.place(&g.arranged());
+    for (i, a) in laid.nodes.iter().enumerate() {
+        for b in &laid.nodes[i + 1..] {
+            let (ra, rb) = (layout::rect(a), layout::rect(b));
+            let side = ra.0 + ra.2 <= rb.0 || rb.0 + rb.2 <= ra.0;
+            assert!(side || gap_between(a, b) >= layout::ROW_GAP - 0.01, "{} {}", a.id, b.id);
+        }
+    }
+}
+
+#[test]
+fn noise_shows_offset_gain_and_w_only_for_the_types_that_use_them() {
+    let mut n = Node::new("n", "noise", (0.0, 0.0));
+    let rows = |n: &Node| layout::rows(n);
+    assert!(!rows(&n).contains(&Row::Param("gain")) && !rows(&n).contains(&Row::Input("w")));
+    assert_eq!(n.choice("kind"), "fractal");
+    n.params.insert("kind".into(), json!("ridged"));
+    n.params.insert("dims".into(), json!("4d"));
+    assert!(rows(&n).contains(&Row::Param("gain")) && rows(&n).contains(&Row::Param("offset")));
+    assert!(rows(&n).contains(&Row::Input("w")));
+    n.params.insert("kind".into(), json!("bogus"));
+    assert_eq!(n.choice("kind"), "fractal", "an unknown stored type reads as the default");
+}
+
+#[test]
+fn the_scatter_radius_is_one_colour_input_and_an_old_channel_link_moves_onto_it() {
+    let keys: Vec<_> = spec(PRINCIPLED).unwrap().inputs.iter().map(|i| (i.key, i.socket)).collect();
+    assert!(keys.contains(&("subsurfaceRadius", Socket::Color)));
+    assert!(!keys.iter().any(|(k, _)| k.starts_with("subsurfaceRadius") && k.len() > "subsurfaceRadius".len()));
+    assert_eq!(principled_store("subsurfaceRadius"), Some(Store::Colour(Colour::Scatter)));
+    let old = json!({"nodes": [
+        {"id": "v", "type": "rgb"},
+        {"id": "bsdf", "type": "principled", "in": {"subsurfaceRadiusG": "v"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"});
+    let g = Graph::of_json(&old).unwrap();
+    let bsdf = g.principled().unwrap();
+    assert_eq!(bsdf.links.get("subsurfaceRadius").map(String::as_str), Some("v"));
+    assert_eq!(bsdf.links.len(), 1);
+}
+
+#[test]
+fn laid_out_wires_run_level_from_a_previewed_node() {
+    let g = Graph::of_json(&json!({"nodes": [
+        {"id": "a", "type": "noise"},
+        {"id": "r", "type": "colorramp", "in": {"t": "a"}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "r"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap();
+    let mut laid = g.clone();
+    laid.place(&g.arranged());
+    let (a, r, bsdf) = (laid.node("a").unwrap(), laid.node("r").unwrap(), laid.node("bsdf").unwrap());
+    assert!(layout::top(a) > 0.0 && layout::top(r) > 0.0);
+    assert_eq!(layout::output_socket(a).unwrap().1, layout::input_socket(r, "t").unwrap().1);
+    assert_eq!(layout::output_socket(r).unwrap().1, layout::input_socket(bsdf, "baseColor").unwrap().1);
+}
+
+#[test]
+fn a_plugged_in_node_lands_level_with_the_input_it_feeds() {
+    let mut g = Graph::implicit();
+    g.apply(&Edit::Plug { kind: "noise".into(), to: "bsdf".into(), input: "roughness".into() }).unwrap();
+    let bsdf = g.principled().unwrap();
+    let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+    assert_eq!(layout::output_socket(n).unwrap().1, layout::input_socket(bsdf, "roughness").unwrap().1);
 }

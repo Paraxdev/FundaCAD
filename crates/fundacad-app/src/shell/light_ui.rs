@@ -12,6 +12,7 @@ use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{t as tx, Label};
 use crate::theme::{Theme, FS_BODY, FS_MICRO, FS_SMALL, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{chip, icon, text};
 use crate::viewport::lights::{Kind, Light};
 use crate::viewport::Viewport;
@@ -159,7 +160,8 @@ impl Shell {
 
     fn light_texts(&self, cx: &App) -> Vec<(String, String)> {
         let Some(l) = self.selected_light(cx) else { return Vec::new() };
-        fields_of(l.kind).iter().map(|w| (field_key(&l.id, w), text_of(&l, w))).collect()
+        let typed = fields_of(l.kind).iter().filter(|w| **w != "color");
+        typed.map(|w| (field_key(&l.id, w), text_of(&l, w))).collect()
     }
 
     pub(super) fn ensure_light_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -224,6 +226,23 @@ impl Shell {
             }))
             .child(text(t, FS_MICRO).flex_none().text_color(t.text_mute).child(unit.to_string()));
         card_row(t, label).child(boxed)
+    }
+
+    /// The light's colour as the kit's swatch and picker, its hex beside it.
+    fn light_colour(&self, t: &Theme, l: &Light) -> Div {
+        let (vp, id) = (self.viewport.clone(), l.id.clone());
+        let picker = ColourPicker::new(SharedString::from(format!("light-colour-{}", l.id)), l.color & 0xffffff)
+            .on_change(move |rgb, done, cx| {
+                let id = id.clone();
+                vp.update(cx, |v, cx| {
+                    v.edit_light(&id, Some(format!("light:{id}:color")), t_edit(), move |l| l.color = rgb, cx);
+                    if done {
+                        v.close_step();
+                    }
+                });
+            });
+        let hex = text(t, FS_MICRO).text_color(t.text_mute).child(text_of(l, "color"));
+        card_row(t, tx("light.color")).child(div().flex().items_center().gap(px(S_2)).child(picker).child(hex))
     }
 
     fn kind_chips(&self, t: &Theme, l: &Light, cx: &mut Context<Self>) -> Div {
@@ -302,6 +321,10 @@ impl Shell {
             .child(title)
             .child(self.kind_chips(t, &l, cx));
         for what in fields_of(l.kind) {
+            if *what == "color" {
+                card = card.child(self.light_colour(t, &l));
+                continue;
+            }
             card = card.child(self.light_field(
                 t,
                 tx(label_key(l.kind, what)),

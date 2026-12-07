@@ -796,22 +796,21 @@ fn tint(r: [f32; 3]) -> [f32; 3] {
     r.map(|c| c / top)
 }
 
-/// Sets one channel of `subsurfaceRadius` to [0.01, 1] in steps of 0.01, keeping the other two as stored.
-pub fn set_subsurface_channel(doc: &mut Doc, material: &str, channel: usize, value: f32) -> Result<(), String> {
-    if channel > 2 {
-        return Err(format!("no subsurface channel {channel}"));
-    }
+/// The scatter radius as the colour its row shows, each channel's reach as that channel's brightness.
+pub fn scatter_colour(f: &Finish) -> u32 {
+    let [r, g, b] = f.subsurface_radius.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
+    (r << 16) | (g << 8) | b
+}
+
+/// Sets `subsurfaceRadius` from a colour, each channel to [0.01, 1] in steps of 0.01. The default leaves the entry.
+pub fn set_scatter_colour(doc: &mut Doc, material: &str, rgb: u32) -> Result<(), String> {
     let lib = library_mut(doc);
     let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
     let m = m.ok_or("the material is gone")?;
-    let stored = m.get("subsurfaceRadius").and_then(Value::as_array).filter(|r| r.len() == 3);
-    let mut r = SUBSURFACE_RADIUS.map(|c| (f64::from(c) * 100.0).round() / 100.0);
-    for (o, v) in r.iter_mut().zip(stored.into_iter().flatten()) {
-        if let Some(v) = v.as_f64().filter(|v| v.is_finite() && *v > 0.0) {
-            *o = v;
-        }
-    }
-    r[channel] = (f64::from(value.clamp(0.01, 1.0)) * 100.0).round() / 100.0;
+    let r = [16, 8, 0].map(|shift| {
+        let c = f64::from((rgb >> shift) & 0xff) / 255.0;
+        (c.clamp(0.01, 1.0) * 100.0).round() / 100.0
+    });
     if r.iter().zip(SUBSURFACE_RADIUS).all(|(a, b)| (a - f64::from(b)).abs() < 1e-6) {
         m.remove("subsurfaceRadius");
     } else {
@@ -830,6 +829,8 @@ pub enum Colour {
     Base,
     /// The glass tint, `attenuationColor`.
     Tint,
+    /// The subsurface scatter radius, `subsurfaceRadius`, shown as a colour.
+    Scatter,
 }
 
 impl Colour {
@@ -837,6 +838,7 @@ impl Colour {
         match self {
             Colour::Base => "color",
             Colour::Tint => "attenuationColor",
+            Colour::Scatter => "subsurfaceRadius",
         }
     }
 }
@@ -871,8 +873,11 @@ fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String,
 /// RenderMaterials.vue set('color' | 'attenuationColor'): a first tint brings [`TINT_DEPTH`] when the entry has no
 /// depth, None clears the tint and keeps its depth. The base colour cannot be cleared.
 pub fn set_colour(doc: &mut Doc, material: &str, which: Colour, rgb: Option<u32>) -> Result<(), String> {
-    if which == Colour::Base && rgb.is_none() {
+    if which != Colour::Tint && rgb.is_none() {
         return Err("a material keeps its colour".into());
+    }
+    if which == Colour::Scatter {
+        return set_scatter_colour(doc, material, rgb.unwrap_or_default());
     }
     let m = entry_mut(doc, material)?;
     match rgb {

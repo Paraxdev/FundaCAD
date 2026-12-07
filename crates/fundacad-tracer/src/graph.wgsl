@@ -53,6 +53,124 @@ fn g_fbm(p0: vec3f, detail: f32, rough: f32, distortion: f32) -> f32 {
   }
   return clamp(0.5 + 0.5 * s / w, 0.0, 1.0);
 }
+// Gradient noise in `dims` dimensions: 2 reads the xy plane, 4 adds `w` as two 3D slices a unit of `w` apart,
+// blended smoothly, so a moving `w` animates it.
+// Note: every call site is inlined into each graph_run the kernels hold, so these keep to one or two noise calls.
+fn g_noise_d(p: vec3f, w: f32, dims: u32) -> f32 {
+  let q = select(p, vec3f(p.xy, 0.0), dims == 2u);
+  if (dims != 4u) {
+    return g_noise(q);
+  }
+  let i = floor(w);
+  let f = w - i;
+  let o0 = (g_rand(vec3f(i, 91.0, 37.0)) - 0.5) * 128.0;
+  let o1 = (g_rand(vec3f(i + 1.0, 91.0, 37.0)) - 0.5) * 128.0;
+  return mix(g_noise(q + o0), g_noise(q + o1), f * f * f * (f * (f * 6.0 - 15.0) + 10.0));
+}
+// The noise kinds from 0 to 1. `x` is (lacunarity, offset, gain, kind + 8 * dims code), the dims code 0 for 3D,
+// 1 for 2D and 2 for 4D; `w` is the fourth coordinate. Kind 0 is the fractal noise g_fbm draws, 1 multiplies the
+// octaves, 2 is ridged, 3 hybrid and 4 terrain whose octaves grow with the height below them. One loop serves
+// every kind, so the noise is inlined once.
+fn g_noise_kind(p0: vec3f, w: f32, detail: f32, rough: f32, distortion: f32, x: vec4f) -> f32 {
+  let code = u32(max(x.w, 0.0));
+  let kind = code % 8u;
+  let dims = select(select(3u, 2u, code / 8u == 1u), 4u, code / 8u == 2u);
+  let lac = max(x.x, 1.0);
+  let offset = x.y;
+  let gain = x.z;
+  let g = clamp(rough, 0.0, 1.0);
+  var p = p0;
+  if (distortion > 0.0) {
+    var shift = vec3f(0.0);
+    for (var j = 0u; j < 3u; j++) {
+      let axis = vec3f(f32(j == 0u), f32(j == 1u), f32(j == 2u));
+      shift += axis * g_noise_d(p0 + vec3f(dot(axis, vec3f(17.3, -41.7, 83.1))), w, dims);
+    }
+    p += distortion * shift;
+  }
+  let n = u32(clamp(detail, 0.0, 15.0)) + 1u;
+  var a = 1.0;
+  var s = select(0.0, 1.0, kind == 1u);
+  var t = 0.0;
+  var weight = 1.0;
+  for (var k = 0u; k < n; k++) {
+    let v = g_noise_d(p, w, dims);
+    switch kind {
+      case 1u: {
+        s *= a * v + 1.0;
+      }
+      case 2u: {
+        let r = offset - abs(v);
+        let rw = r * r * weight;
+        weight = clamp(rw * gain, 0.0, 1.0);
+        s += rw * a;
+        t += a * max(offset * offset, 1e-3);
+      }
+      case 3u: {
+        let h = (v + offset) * a;
+        s += min(weight, 1.0) * h;
+        t += a * (1.0 + offset);
+        weight *= gain * h;
+      }
+      case 4u: {
+        if (k == 0u) {
+          s = offset + v;
+          t = offset + 1.0;
+        } else {
+          s += (v + offset) * a * max(s, 0.0) / max(t, 1e-3);
+          t += a * (offset + 1.0);
+        }
+      }
+      default: {
+        s += a * v;
+        t += a;
+      }
+    }
+    a *= g;
+    p *= lac;
+  }
+  switch kind {
+    case 1u: { return clamp(0.5 * s, 0.0, 1.0); }
+    case 2u, 3u: { return clamp(s / t, 0.0, 1.0); }
+    case 4u: { return clamp(s / max(t, 1e-3), 0.0, 1.0); }
+    default: { return clamp(0.5 + 0.5 * s / t, 0.0, 1.0); }
+  }
+}
+// The cell pattern by `metric` (0 straight, 1 block, 2 largest axis) and `feature` (0 nearest, 1 second nearest,
+// 2 distance to the edge between cells, 3 a nearest distance rounded where cells meet).
+fn g_cells(p: vec3f, metric: u32, feature: u32) -> f32 {
+  let i = floor(p);
+  var d1 = 8.0;
+  var d2 = 8.0;
+  var soft = 0.0;
+  for (var z = -1; z <= 1; z++) {
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let c = i + vec3f(f32(x), f32(y), f32(z));
+        let e = abs(c + g_rand(c) - p);
+        var d = length(e);
+        if (metric == 1u) {
+          d = e.x + e.y + e.z;
+        } else if (metric == 2u) {
+          d = max(e.x, max(e.y, e.z));
+        }
+        soft += exp(-8.0 * d);
+        if (d < d1) {
+          d2 = d1;
+          d1 = d;
+        } else if (d < d2) {
+          d2 = d;
+        }
+      }
+    }
+  }
+  switch feature {
+    case 1u: { return clamp(d2, 0.0, 1.0); }
+    case 2u: { return clamp(d2 - d1, 0.0, 1.0); }
+    case 3u: { return clamp(-log(max(soft, 1e-6)) / 8.0, 0.0, 1.0); }
+    default: { return clamp(d1, 0.0, 1.0); }
+  }
+}
 // Distance to the nearest of one random point per cell.
 fn g_voronoi(p: vec3f) -> f32 {
   let i = floor(p);
@@ -139,6 +257,9 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       // A colour ramp's segment: toward stop k.rgb at k.w from the one at h.w, held past either end.
       case 9u: { x = mix(r[dst], vec4f(k.rgb, 1.0), clamp((a.x - h.w) / max(k.w - h.w, 1e-5), 0.0, 1.0)); }
       case 10u: { x = g_math(u32(k.x), a, b); }
+      // A noise kind other than the plain 3D fractal: its extra settings in a, the fourth coordinate in b.
+      case 12u: { x = vec4f(g_noise_kind(q, b.x, k.y, k.z, k.w, a)); }
+      case 13u: { x = vec4f(g_cells(q, u32(k.y), u32(k.z))); }
       // A colour linked into a value input reads as its luminance, the colour being linear.
       case 11u: { x = vec4f(dot(a.rgb, vec3f(0.2126, 0.7152, 0.0722))); }
       case 20u: { o.base = vec4f(clamp(a.rgb, vec3f(0.0), vec3f(1.0)), k.x); }

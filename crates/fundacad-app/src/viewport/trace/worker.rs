@@ -810,6 +810,7 @@ impl Loop {
     fn note_adapter(&self, t: &Tracer) {
         log::info!("tracer: {} ({:?})", t.adapter(), t.path());
         let (adapter, cpu, buffer_limit) = (t.adapter().to_string(), t.on_cpu(), t.buffer_limit());
+        avail::set_adapter(adapter.clone());
         self.status(|s| {
             s.adapter = adapter;
             s.cpu = cpu;

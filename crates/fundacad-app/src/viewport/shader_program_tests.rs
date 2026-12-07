@@ -184,10 +184,10 @@ fn every_op_the_compiler_emits_is_one_the_interpreter_runs() {
 
 #[test]
 fn the_glass_and_scatter_detail_inputs_are_named_when_linked_and_cannot_be_plugged() {
-    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"];
+    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadius"];
     for key in keys {
         let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
-        let src = if key == "tint" { "c" } else { "v" };
+        let src = if matches!(key, "tint" | "subsurfaceRadius") { "c" } else { "v" };
         let (_, skipped) = compile_report(&principled(nodes, json!({ key: src })));
         assert_eq!(skipped, vec![key]);
         assert!(!drawn(key), "{key}");
@@ -206,4 +206,78 @@ fn every_material_input_is_either_drawn_or_named_when_left_undrawn() {
         let (_, skipped) = compile_report(&principled(nodes, json!({ input.key: src })));
         assert_eq!(skipped.contains(&input.key), !drawn(input.key), "{}", input.key);
     }
+}
+
+fn roughness_from(node: serde_json::Value) -> super::Program {
+    compile(
+        &Graph::of_json(&json!({"nodes": [
+            node,
+            {"id": "bsdf", "type": "principled", "in": {"roughness": "n"}},
+            {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+        ], "output": "out"}))
+        .unwrap(),
+    )
+}
+
+#[test]
+fn a_stored_noise_without_a_type_compiles_as_before() {
+    let old = roughness_from(json!({"id": "n", "type": "noise", "params": {"scale": 3, "detail": 4}}));
+    assert_eq!(ops(&old), vec![2, 21]);
+    let explicit = roughness_from(json!({"id": "n", "type": "noise",
+        "params": {"scale": 3, "detail": 4, "dims": "3d", "kind": "fractal", "lacunarity": 2}}));
+    assert_eq!(old, explicit);
+    let cells = roughness_from(json!({"id": "n", "type": "voronoi", "params": {"scale": 3, "angle": 1}}));
+    assert_eq!(ops(&cells), vec![3, 21]);
+}
+
+#[test]
+fn noise_kinds_carry_their_settings_and_the_fourth_coordinate() {
+    let p = roughness_from(json!({"id": "n", "type": "noise",
+        "params": {"dims": "4d", "kind": "ridged", "lacunarity": 3, "offset": 0.8, "gain": 1.5, "w": 0.25}}));
+    assert_eq!(ops(&p), vec![1, 1, 12, 21]);
+    let h = p.0[1 + 2 * 2];
+    assert_eq!((h[2], h[3]), (p.0[1][1], p.0[3][1]), "reads the settings and the fourth coordinate");
+    assert_eq!(p.0[2], [3.0, 0.8, 1.5, 2.0 + 8.0 * 2.0], "lacunarity, offset, gain, kind and dims");
+    assert_eq!(p.0[4], [0.25; 4]);
+    let flat = roughness_from(json!({"id": "n", "type": "noise", "params": {"dims": "2d", "kind": "hetero"}}));
+    assert_eq!(ops(&flat), vec![1, 12, 21]);
+    assert_eq!(flat.0[2][3], 4.0 + 8.0);
+}
+
+#[test]
+fn cell_modes_compile_to_the_cell_op() {
+    let p = roughness_from(json!({"id": "n", "type": "voronoi", "params": {"metric": "block", "feature": "edge"}}));
+    assert_eq!(ops(&p), vec![13, 21]);
+    assert_eq!(&p.0[2][1..3], &[1.0, 2.0]);
+}
+
+#[test]
+fn every_emitted_op_is_interpreted_by_the_shared_interpreter() {
+    let wgsl = fundacad_tracer::GRAPH_WGSL;
+    for code in super::CODES {
+        assert!(wgsl.contains(&format!("case {}u:", code as u32)), "graph.wgsl has no case for op {code}");
+    }
+}
+
+#[test]
+fn a_preview_ends_at_the_node_it_shows() {
+    let g = Graph::of_json(&json!({"nodes": [
+        {"id": "n", "type": "noise", "params": {"scale": 3}},
+        {"id": "w", "type": "wave"},
+        {"id": "r", "type": "colorramp", "in": {"t": "n"}},
+        {"id": "m", "type": "math", "in": {"a": "r", "b": "w"}},
+        {"id": "b", "type": "bump", "in": {"height": "n"}},
+        {"id": "bsdf", "type": "principled", "in": {"roughness": "m", "normal": "b"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap();
+    let noise = super::preview(&g, "n").unwrap();
+    assert_eq!(ops(&noise), vec![2, 20], "only the noise, into the colour sink");
+    let ramp = super::preview(&g, "r").unwrap();
+    assert_eq!(ops(&ramp), vec![2, 1, 9, 20], "the ramp and what feeds it, not the wave");
+    let last = 1 + 2 * (ramp.ops() - 1);
+    assert_eq!(ramp.0[last][2], ramp.0[1 + 2 * 2][1], "the sink reads the ramp's register");
+    assert_eq!(ramp.0[last + 1][0], 1.0, "the sink replaces the colour fully");
+    assert!(ops(&super::preview(&g, "m").unwrap()).contains(&4));
+    assert!(super::preview(&g, "b").is_none() && super::preview(&g, "bsdf").is_none());
 }

@@ -1,4 +1,7 @@
-use super::{caret_at, slider_range, slider_value, toggle_group, typed_elsewhere, Editor, MAX_ZOOM};
+use super::{
+    caret_at, field_span, keep_visible, menu_fit, menu_row_span, prune, row_press, scrub_value, slider_range,
+    slider_value, toggle_group, track_span, typed_elsewhere, ChoiceMenu, Editor, RowPress, MAX_ZOOM,
+};
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
 use gpui::KeyContext;
@@ -30,16 +33,41 @@ fn home_frames_every_node_inside_the_area() {
 }
 
 #[test]
-fn slider_rows_map_the_press_across_the_row() {
+fn slider_rows_map_the_press_across_their_track() {
     let g = Graph::implicit();
     let p = g.principled().unwrap();
     let (lo, hi) = slider_range(p, &Row::Input("roughness")).unwrap();
     assert_eq!((lo, hi), (0.0, 1.0));
-    assert_eq!(slider_value(p, p.pos.0, lo, hi), 0.0);
-    assert_eq!(slider_value(p, p.pos.0 + layout::width(p), lo, hi), 1.0);
-    assert_eq!(slider_value(p, p.pos.0 + layout::width(p) / 2.0, lo, hi), 0.5);
+    let (x0, x1) = track_span(p);
+    assert!(x0 > p.pos.0 && x1 < field_span(p).0 && field_span(p).1 < p.pos.0 + layout::width(p));
+    assert_eq!(slider_value(p, x0 - 5.0, lo, hi), 0.0);
+    assert_eq!(slider_value(p, x1 + 5.0, lo, hi), 1.0);
+    assert_eq!(slider_value(p, (x0 + x1) / 2.0, lo, hi), 0.5);
     assert_eq!(slider_range(p, &Row::Input("baseColor")), None);
     assert_eq!(slider_range(p, &Row::Output), None);
+}
+
+#[test]
+fn a_press_on_the_field_types_on_the_track_slides_and_on_the_label_moves_the_card() {
+    let g = Graph::implicit();
+    let p = g.principled().unwrap();
+    let (t0, t1) = track_span(p);
+    let (f0, f1) = field_span(p);
+    assert_eq!(row_press(p, (f0 + f1) / 2.0, 0.0, 1.0), RowPress::Field);
+    assert_eq!(row_press(p, (t0 + t1) / 2.0, 0.0, 1.0), RowPress::Track);
+    assert_eq!(row_press(p, p.pos.0 + 20.0, 0.0, 1.0), RowPress::Card);
+    assert_eq!(row_press(p, (t0 + t1) / 2.0, 1.0, 2.5), RowPress::Card, "a number field has no track");
+    assert_eq!(row_press(p, (f0 + f1) / 2.0, 1.0, 2.5), RowPress::Field);
+}
+
+#[test]
+fn scrubbing_a_field_moves_a_fraction_as_fast_as_its_track_and_clamps() {
+    let (t0, t1) = (0.0, super::TRACK_W);
+    assert_eq!(scrub_value(0.2, (t1 - t0) / 2.0, 0.0, 1.0), 0.7);
+    assert_eq!(scrub_value(0.2, -100.0, 0.0, 1.0), 0.0);
+    assert_eq!(scrub_value(0.9, 100.0, 0.0, 1.0), 1.0);
+    let ior = scrub_value(1.45, 20.0, 1.0, 2.5);
+    assert!(ior > 1.45 && ior < 1.7, "{ior}");
 }
 
 #[test]
@@ -79,6 +107,8 @@ fn every_node_part_has_a_plain_name_in_every_language() {
     }
     keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
     keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
+    keys.extend(crate::viewport::shader_graph::ADD_GROUPS.iter().map(|(g, _)| format!("shader.group.{g}")));
+    keys.push("render.value.tip".into());
     let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         let c = crate::i18n::Catalog::new(code, None);
@@ -119,7 +149,7 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     assert_eq!(caret_at(&n, &Row::Input("metallic"), n.pos.0 + 10.0), None);
 
     let mut e = Editor::default();
-    toggle_group(&mut e, "bsdf", "transmission");
+    toggle_group(&mut e, "m", "bsdf", "transmission");
     g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
     let open = g.node("bsdf").unwrap();
     let shown = inputs(open);
@@ -127,7 +157,7 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     let at = shown.iter().position(|k| *k == "transmission").unwrap();
     assert_eq!(&shown[at + 1..at + 5], layout::GROUPS[0].1, "the detail sits right under its lead");
     assert!(layout::height(open) > layout::height(&n));
-    toggle_group(&mut e, "bsdf", "transmission");
+    toggle_group(&mut e, "m", "bsdf", "transmission");
     assert!(e.open.is_empty());
 }
 
@@ -255,4 +285,250 @@ mod look {
         assert!(matches!(layout::hit(&g, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == b));
         assert!(matches!(layout::hit(&s, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == a));
     }
+}
+
+fn noise(kind: &str) -> crate::viewport::shader_graph::Node {
+    let mut g = Graph::implicit();
+    let id = g.add("noise", (0.0, 0.0)).unwrap();
+    let mut n = g.node(&id).unwrap().clone();
+    n.params.insert("kind".into(), serde_json::json!(kind));
+    n
+}
+
+#[test]
+fn a_choice_field_opens_a_list_of_every_option_on_the_one_shown() {
+    use super::{choice_anchor, choice_options, open_choice};
+    let n = noise("ridged");
+    let options = choice_options(&n, "kind").unwrap();
+    assert!(options.len() > 2 && options.contains(&"ridged"));
+    let open = open_choice(&n, "kind").unwrap();
+    assert_eq!((open.node.as_str(), open.key.as_str()), (n.id.as_str(), "kind"));
+    assert_eq!(options[open.active], "ridged");
+    assert_eq!(open_choice(&noise("nonsense"), "kind").unwrap().active, 0, "an unknown option shows the first");
+    assert!(choice_options(&n, "scale").is_none() && open_choice(&n, "scale").is_none());
+    let k = layout::rows(&n).iter().position(|r| *r == Row::Param("kind")).unwrap();
+    let (x, y) = choice_anchor(&n, "kind").unwrap();
+    assert!(x > n.pos.0 && x < n.pos.0 + layout::width(&n));
+    assert!(y > layout::row_y(&n, k) && y <= layout::row_y(&n, k) + layout::ROW, "under the field, inside its row");
+}
+
+#[test]
+fn a_colour_swatch_stays_inside_its_row_at_every_zoom() {
+    use super::swatch_size;
+    let mut g = Graph::implicit();
+    let id = g.add("rgb", (0.0, 0.0)).unwrap();
+    let n = g.node(&id).unwrap();
+    assert!(!layout::previewable(n), "a plain colour shows no picture over its swatch");
+    for z in [0.4, 1.0, 2.0] {
+        let (w, h) = swatch_size(z);
+        assert!(h <= layout::ROW * z && h > 0.5 * layout::ROW * z, "{z}: {h}");
+        assert!(w + 2.0 * super::ROW_PAD * z < layout::width(n) * z, "{z}: {w}");
+    }
+}
+
+#[test]
+fn picking_an_option_sets_it_as_one_undo_step() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::material::LIBRARY_KEY;
+    use crate::viewport::shader_graph::{self, Edit};
+    use crate::viewport::Viewport;
+
+    let mut doc = crate::files::new_document();
+    doc.insert(LIBRARY_KEY.into(), serde_json::json!([{"id": "m-a", "name": "A", "color": "#808080"}]));
+    shader_graph::apply(&mut doc, "m-a", &Edit::Add { kind: "noise".into(), pos: (-200.0, 0.0) }).unwrap();
+    let app = TestAppContext::single();
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    app.update(|cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let kind = |cx: &gpui::App| {
+        let doc = vp.read(cx).doc();
+        let lib = crate::viewport::material::library(doc);
+        let g = Graph::of_material(&lib[0]);
+        let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+        (n.id.clone(), n.choice("kind"))
+    };
+    let (id, before) = app.update(|cx| kind(cx));
+    app.update(|cx| super::pick_choice(&vp, "m-a", &id, "kind", "ridged", cx));
+    app.update(|cx| super::pick_choice(&vp, "m-a", &id, "kind", "hybrid", cx));
+    assert_eq!(app.update(|cx| kind(cx)).1, "hybrid");
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| kind(cx)).1, "ridged", "each pick is a step of its own");
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| kind(cx)).1, before);
+}
+
+#[test]
+fn a_node_preview_toggle_is_view_state_and_ignored_while_all_are_hidden() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::material::LIBRARY_KEY;
+    use crate::viewport::shader_graph::{self, Edit};
+    use crate::viewport::Viewport;
+
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        LIBRARY_KEY.into(),
+        serde_json::json!([{"id": "m-a", "name": "A", "color": "#808080"}, {"id": "m-b", "name": "B", "color": "#808080"}]),
+    );
+    for m in ["m-a", "m-b"] {
+        shader_graph::apply(&mut doc, m, &Edit::Add { kind: "noise".into(), pos: (-200.0, 0.0) }).unwrap();
+    }
+    let app = TestAppContext::single();
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    app.update(|cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let shown = |m: &str, cx: &gpui::App| {
+        let (g, _) = super::graph_of(&vp, m, cx).unwrap();
+        let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+        (n.id.clone(), layout::preview_shown(n))
+    };
+    let (id, before) = app.update(|cx| shown("m-a", cx));
+    assert!(before);
+    let stored = app.update(|cx| vp.read(cx).doc().cloned());
+    let changes = app.update(|cx| vp.read(cx).changes());
+    app.update(|cx| cx.default_global::<Editor>().toggle_preview("m-a", &id));
+    assert!(!app.update(|cx| shown("m-a", cx)).1);
+    assert!(app.update(|cx| shown("m-b", cx)).1, "another material's node of the same id keeps its preview");
+    app.update(|cx| {
+        let v = vp.read(cx);
+        assert_eq!(v.doc().cloned(), stored, "the document is not changed");
+        assert_eq!(v.changes(), changes);
+        assert!(!v.can_undo(), "no undo step");
+    });
+
+    app.update(|cx| {
+        let e = cx.global_mut::<Editor>();
+        e.hide_previews = true;
+        e.toggle_preview("m-a", &id);
+        e.hide_previews = false;
+    });
+    assert!(!app.update(|cx| shown("m-a", cx)).1, "a press while all are hidden does nothing");
+}
+
+#[test]
+fn the_add_list_walks_from_one_group_into_the_next() {
+    use crate::viewport::shader_graph::search_groups;
+    let groups = search_groups("", |k| k.to_string());
+    let items = crate::viewport::shader_graph::search("", |k| k.to_string());
+    let last_pattern = groups[0].1.len() - 1;
+    assert_eq!(items[last_pattern], *groups[0].1.last().unwrap());
+    assert_eq!(items[last_pattern + 1], groups[1].1[0], "down from a group's last row lands on the next group");
+    let (top, bottom) = menu_row_span(&groups, last_pattern + 1);
+    let (_, above) = menu_row_span(&groups, last_pattern);
+    assert_eq!(top, above, "the first row of a group brings its caption into view");
+    assert_eq!(bottom - top, super::GROUP_H + crate::ui::tokens::MENU_DENSE_ROW);
+}
+
+#[test]
+fn the_add_list_scrolls_just_enough_to_keep_the_highlighted_row_in_view() {
+    let view = 100.0;
+    assert_eq!(keep_visible(0.0, (40.0, 72.0), view), 0.0, "a row in view does not scroll");
+    assert_eq!(keep_visible(0.0, (90.0, 122.0), view), 22.0, "a row below scrolls up to the bottom edge");
+    assert_eq!(keep_visible(60.0, (20.0, 52.0), view), 20.0, "a row above scrolls down to the top edge");
+    let groups = crate::viewport::shader_graph::search_groups("", |k| k.to_string());
+    let last = crate::viewport::shader_graph::search("", |k| k.to_string()).len() - 1;
+    let span = menu_row_span(&groups, last);
+    let to = keep_visible(0.0, span, view);
+    assert!(span.0 >= to && span.1 <= to + view);
+}
+
+#[test]
+fn the_add_menu_fits_the_editor_and_its_list_scrolls_past_the_room() {
+    let (top, list) = menu_fit(200.0, 300.0, 600.0);
+    assert!(list < 600.0 && top >= crate::theme::S_2);
+    assert!(top + list + super::SEARCH_H < 300.0, "{top} {list}");
+    let (top, list) = menu_fit(20.0, 900.0, 120.0);
+    assert_eq!((top, list), (20.0, 120.0), "a short list opens where asked at its own height");
+}
+
+#[test]
+fn a_slider_drag_and_a_typed_value_are_one_undo_step_each() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::material::LIBRARY_KEY;
+    use crate::viewport::shader_graph::{self, Edit};
+    use crate::viewport::Viewport;
+
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        LIBRARY_KEY.into(),
+        serde_json::json!([{"id": "m-a", "name": "A", "color": "#808080", "roughness": 0.3}]),
+    );
+    shader_graph::apply(&mut doc, "m-a", &Edit::Add { kind: "noise".into(), pos: (-200.0, 0.0) }).unwrap();
+    let app = TestAppContext::single();
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    app.update(|cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let read = |cx: &gpui::App| {
+        let (g, f) = super::graph_of(&vp, "m-a", cx).unwrap();
+        let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+        let p = g.principled().unwrap();
+        (n.id.clone(), p.id.clone(), n.value("roughness", &f), p.value("roughness", &f))
+    };
+    let (noise, bsdf, before, mat_before) = app.update(|cx| read(cx));
+    app.update(|cx| {
+        let (g, _) = super::graph_of(&vp, "m-a", cx).unwrap();
+        let n = g.node(&noise).unwrap().clone();
+        for v in [0.1, 0.2, 0.3, 0.9] {
+            super::write_value(&vp, "m-a", &n, "roughness", v, cx);
+        }
+        super::close_step(&vp, cx);
+    });
+    assert_eq!(app.update(|cx| read(cx)).2, 0.9);
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| read(cx)).2, before, "the whole drag is one step");
+
+    app.update(|cx| {
+        let (g, _) = super::graph_of(&vp, "m-a", cx).unwrap();
+        let p = g.node(&bsdf).unwrap().clone();
+        super::write_value(&vp, "m-a", &p, "roughness", 0.5, cx);
+        super::set_typed(&vp, "m-a", &bsdf, "roughness", 0.75, cx);
+    });
+    assert_eq!(app.update(|cx| read(cx)).3, 0.75);
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| read(cx)).3, 0.5, "a typed value does not fold into the drag before it");
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| read(cx)).3, mat_before);
+}
+
+#[test]
+fn view_state_of_a_deleted_node_is_pruned_so_a_new_node_with_its_id_starts_fresh() {
+    let g = Graph::implicit();
+    let mut e = Editor::default();
+    for m in ["m", "other"] {
+        e.toggle_preview(m, "bsdf");
+        e.toggle_preview(m, "gone");
+        toggle_group(&mut e, m, "bsdf", "transmission");
+        toggle_group(&mut e, m, "gone", "transmission");
+    }
+    e.selected = vec!["bsdf".into(), "gone".into()];
+    prune(&mut e, "m", &g);
+    assert_eq!(e.selected, vec!["bsdf".to_string()]);
+    assert!(!e.hidden.contains(&("m".into(), "gone".into())));
+    assert!(e.hidden.contains(&("m".into(), "bsdf".into())));
+    assert!(e.hidden.contains(&("other".into(), "gone".into())), "another material's nodes are not this graph's");
+    assert!(!e.open.iter().any(|(m, id, _)| m == "m" && id == "gone"));
+    assert!(e.open.iter().any(|(m, id, _)| m == "m" && id == "bsdf"));
+    assert!(e.open.iter().any(|(m, id, _)| m == "other" && id == "gone"));
+}
+
+#[test]
+fn a_group_opened_in_one_material_stays_shut_in_another() {
+    let mut e = Editor::default();
+    toggle_group(&mut e, "a", "bsdf", "transmission");
+    assert_eq!(e.open, vec![("a".to_string(), "bsdf".to_string(), "transmission".to_string())]);
+    toggle_group(&mut e, "b", "bsdf", "transmission");
+    assert_eq!(e.open.len(), 2);
+}
+
+#[test]
+fn an_open_choice_list_whose_node_or_param_is_gone_is_closed() {
+    let g = Graph::implicit();
+    let mut e = Editor {
+        choice: Some(ChoiceMenu { node: "noise".into(), key: "kind".into(), active: 0 }),
+        ..Editor::default()
+    };
+    prune(&mut e, "m", &g);
+    assert!(e.choice.is_none(), "no node");
+    e.choice = Some(ChoiceMenu { node: "bsdf".into(), key: "kind".into(), active: 0 });
+    prune(&mut e, "m", &g);
+    assert!(e.choice.is_none(), "the node has no such list");
 }
