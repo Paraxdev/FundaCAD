@@ -38,7 +38,8 @@ struct U {
   lamp_n: vec4u,
   // the most diffuse, glossy and transmission bounces, and the bounce Russian roulette starts at
   limits: vec4u,
-  // x the firefly clamp on direct light, f32 max when off
+  // x the firefly clamp on direct light, f32 max when off, y the adaptive sampling target error (0 off), z the samples
+  // before it starts, w the noise per sample that takes every sample
   clamps: vec4f,
   lamps: array<Lamp, 16>,
   // The caustic photon pass, caustics.rs: x the gather radius (0 when it is off), y the flux a stored photon power
@@ -117,8 +118,55 @@ const CH_S = 4u;
 const CH_X = 8u;
 const SHADOW_GLASS = 16u;
 
+@group(0) @binding(15) var blue: texture_2d<f32>;
+
 var<private> seed: u32;
+// The camera path's first dimensions come in pairs from a shuffled, scrambled Sobol set, the same set in every
+// pixel turned by the pixel's blue noise: unbiased in each pixel, while neighbours' errors cancel at low
+// frequencies. Later dimensions, and the photon pass, use the hash.
+const BLUE_DIMS = 12u;
+var<private> blue_dim: u32 = BLUE_DIMS;
+var<private> blue_px: vec2u;
+var<private> blue_n: u32;
+var<private> blue_x: u32;
+var<private> blue_y: u32;
+fn laine_karras(x0: u32, s: u32) -> u32 {
+  var x = x0 + s;
+  x ^= x * 0x6c50b47cu;
+  x ^= x * 0xb82f1e52u;
+  x ^= x * 0xc7afe638u;
+  x ^= x * 0x8d22f6e6u;
+  return x;
+}
+fn owen(x: u32, s: u32) -> u32 { return reverseBits(laine_karras(reverseBits(x), s)); }
+fn sobol2(i0: u32) -> u32 {
+  var i = i0;
+  var v = 0x80000000u;
+  var r = 0u;
+  while (i != 0u) {
+    if ((i & 1u) != 0u) { r ^= v; }
+    i >>= 1u;
+    v ^= v >> 1u;
+  }
+  return r;
+}
 fn rnd() -> f32 {
+  if (blue_dim < BLUE_DIMS) {
+    let d = blue_dim;
+    blue_dim++;
+    let pair = d >> 1u;
+    let ps = (pair + 1u) * 0x9e3779b9u;
+    if ((d & 1u) == 0u) {
+      let i = owen(blue_n, ps);
+      blue_x = reverseBits(i);
+      blue_y = sobol2(i);
+    }
+    var v = owen(select(blue_x, blue_y, (d & 1u) != 0u), ps ^ (d * 0x85ebca6bu + 0x68e31da4u));
+    let q = (blue_px + pair * vec2u(23u, 41u)) & vec2u(63u);
+    let b = textureLoad(blue, vec2i(q), 0)[d & 3u];
+    v += u32(b * 4294967040.0);
+    return f32(v >> 8u) / 16777216.0;
+  }
   seed = seed * 747796405u + 2891336453u;
   var w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
   w = (w >> 22u) ^ w;
@@ -703,13 +751,15 @@ fn surface_id(inst: u32, tri: u32, m: Mat) -> f32 {
 fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
   let i = pix * 3u;
   let l2 = min(l * l, 1e30);
-  if (u.sample == 0u) {
+  // The pixel's own count, which adaptive sampling lets fall behind u.sample.
+  let taken = accum[pix].w;
+  if (taken < 0.5) {
     aov[i] = a;
     aov[i + 1u] = n;
     aov[i + 2u] = vec4f(id, id, 1.0, l2);
     return;
   }
-  let k = 1.0 / f32(u.sample + 1u);
+  let k = 1.0 / (taken + 1.0);
   aov[i] += (a - aov[i]) * k;
   aov[i + 1u] += (n - aov[i + 1u]) * k;
   var g = aov[i + 2u];
@@ -717,6 +767,31 @@ fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
   g.z += (select(0.0, 1.0, id == g.x) - g.z) * k;
   g.w += (l2 - g.w) * k;
   aov[i + 2u] = g;
+}
+// A pixel's luminance noise per sample and the standard error of its mean, both as a share of its exposed
+// luminance, from the guides' mean squared luminance.
+fn rel_noise(j: u32) -> vec2f {
+  let a = accum[j];
+  if (a.w < 1.0) { return vec2f(1e9); }
+  let m = lum(a.rgb) / a.w;
+  let sigma = sqrt(max(aov[j * 3u + 2u].w - m * m, 0.0)) * u.tone.x / (m * u.tone.x + 0.02);
+  return vec2f(sigma, sigma / sqrt(a.w));
+}
+// Adaptive sampling: a pixel takes this sample with a chance of its 3x3 neighbourhood's worst noise over clamps.w,
+// one in eight once its mean is within the clamps.y target, never below one in eight, so samples go where the noise
+// is and a converged pixel slows down instead of stopping on a lucky estimate.
+fn skip_sample(x: u32, y: u32, pix: u32) -> bool {
+  if (u.clamps.y <= 0.0 || f32(u.sample) < u.clamps.z) { return false; }
+  var worst = vec2f(0.0);
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      let q = vec2i(i32(x) + dx, i32(y) + dy);
+      if (q.x < 0 || q.y < 0 || q.x >= i32(u.w) || q.y >= i32(u.h)) { continue; }
+      worst = max(worst, rel_noise(u32(q.y) * u.w + u32(q.x)));
+    }
+  }
+  let chance = select(clamp(worst.x / u.clamps.w, 0.125, 1.0), 0.125, worst.y < u.clamps.y);
+  return f32(laine_karras(pix * 0x9e3779b9u ^ u.sample, 0x632be5abu) >> 8u) / 16777216.0 >= chance;
 }
 // The solid angle pdf a light sample picks an emitter point t away with,
 // seen at cosine c to its face: its area pdf is its luminance over the
@@ -787,8 +862,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let y = id.y * block + u.row0;
   if (x >= u.w || y >= u.h || id.y >= u.rows) { return; }
   let pix = y * u.w + x;
+  if (block == 1u && skip_sample(x, y, pix)) { return; }
   seed = pix * 9781u + u.sample * 6271u + 1u;
   _ = rnd();
+  blue_px = vec2u(x, y);
+  blue_n = u.sample;
+  blue_dim = 0u;
   let px = (f32(x) + rnd() * f32(block)) / f32(u.w) * 2.0 - 1.0;
   let py = 1.0 - (f32(y) + rnd() * f32(block)) / f32(u.h) * 2.0;
   var o = u.eye.xyz;

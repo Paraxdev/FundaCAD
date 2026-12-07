@@ -210,7 +210,8 @@ impl Tracer {
         data.extend(
             [l.diffuse_bounces, l.glossy_bounces, l.transmission_bounces, l.roulette_start.max(1)].map(f32::from_bits),
         );
-        data.extend([off(l.firefly_direct), 0.0, 0.0, 0.0]);
+        let (target, from, full) = self.adaptive_target(guides);
+        data.extend([off(l.firefly_direct), target, from, full]);
         let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
         let packed = crate::lamps::pack(lamps, centre);
         for v in &packed {
@@ -566,6 +567,12 @@ impl Tracer {
                 [f(0) / n * e, f(1) / n * e, f(2) / n * e]
             })
             .collect()
+    }
+
+    /// The samples each pixel holds, which adaptive sampling lets differ.
+    pub fn read_counts(&self) -> Vec<f32> {
+        let raw = self.read(&self.accum, self.w as u64 * self.h as u64 * 16);
+        raw.chunks_exact(16).map(|c| f32::from_le_bytes(c[12..16].try_into().unwrap())).collect()
     }
 
     /// Three vec4 per pixel, means over the samples as trace.wgsl write_guides keeps them. What the denoiser reads.

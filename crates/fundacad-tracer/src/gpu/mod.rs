@@ -257,6 +257,16 @@ impl Default for Look {
     }
 }
 
+/// The relative error of a pixel's mean adaptive sampling slows a pixel down at, for Standard and High.
+pub const ADAPTIVE_TARGET: f32 = 0.01;
+pub const ADAPTIVE_FINE: f32 = 0.005;
+/// The relative luminance noise per sample at and above which a pixel takes every sample.
+pub const ADAPTIVE_FULL: f32 = 0.4;
+/// How much of the per sample variance the blue noise sequence leaves in a pixel's mean, measured on the blotch lab.
+pub const STRATIFIED: f32 = 0.5;
+/// Samples every pixel takes before its error is trusted.
+pub const ADAPTIVE_FROM: u32 = 8;
+
 pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     // Only ever f32, u32 and arrays of them, which have no padding.
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
@@ -299,6 +309,8 @@ pub struct Tracer {
     insts: wgpu::Buffer,
     mats: wgpu::Buffer,
     env: EnvMap,
+    blue: wgpu::TextureView,
+    adaptive: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
@@ -552,6 +564,7 @@ impl Tracer {
             accel.tlas = Some(make_tlas(&device, &queue, &[]));
         }
         let env = EnvMap::new(&device, &queue, None);
+        let blue = crate::blue::texture(&device, &queue);
         let caustics = photons::Caustics::new(&device, path, cpu);
         let mut t = Tracer {
             env,
@@ -605,6 +618,8 @@ impl Tracer {
             stalled: false,
             prof,
             funda: std::sync::OnceLock::new(),
+            blue,
+            adaptive: false,
         };
         t.resize(64, 64);
         Ok(t)
@@ -809,6 +824,25 @@ impl Tracer {
 
     /// The weights the cap is denoised with; a change drops a held result and
     /// denoises again, keeping the samples.
+    /// Adaptive sampling beside the denoise quality: High always takes it, `on` adds it to Standard.
+    pub fn set_adaptive(&mut self, on: bool) {
+        self.adaptive = on;
+    }
+
+    pub fn adaptive(&self) -> bool {
+        self.quality != Quality::Off && (self.adaptive || self.quality == Quality::High)
+    }
+
+    /// The relative error a pixel's mean aims for, the samples before it is judged and the noise per sample that
+    /// takes every sample, zeros when off. It needs the guides' mean squared luminance.
+    pub(super) fn adaptive_target(&self, guides: bool) -> (f32, f32, f32) {
+        if !guides || !self.adaptive() {
+            return (0.0, 0.0, 0.0);
+        }
+        let target = if self.quality == Quality::High { ADAPTIVE_FINE } else { ADAPTIVE_TARGET };
+        (target, ADAPTIVE_FROM as f32, ADAPTIVE_FULL)
+    }
+
     pub fn set_denoise(&mut self, q: Quality) {
         if q == self.quality {
             return;
@@ -857,15 +891,30 @@ impl Tracer {
     fn denoise_input(&self) -> denoise::Input {
         let aov = self.read_aovs();
         let e2 = self.look.exposure * self.look.exposure;
+        let color: Vec<f32> = self.read_hdr().into_iter().flatten().collect();
+        let mut surface: Vec<[f32; 4]> =
+            aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect();
+        // The per sample spread overstates the error of a stratified mean, the denoise would smooth past the noise.
+        let all = self.sample.max(1) as f32;
+        let counts = if self.adaptive() { Some(self.read_counts()) } else { None };
+        for (i, (s, c)) in surface.iter_mut().zip(color.chunks_exact(3)).enumerate() {
+            let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let mut var = (s[3] - l * l).max(0.0) * STRATIFIED;
+            // The denoise reads one count for every pixel, so one that took fewer has its spread scaled to match.
+            if let Some(n) = &counts {
+                var *= all / n[i].max(1.0);
+            }
+            s[3] = l * l + var;
+        }
         denoise::Input {
             width: self.w as usize,
             height: self.h as usize,
-            color: self.read_hdr().into_iter().flatten().collect(),
+            color,
             albedo: aov.chunks_exact(3).flat_map(|p| [p[0][0], p[0][1], p[0][2]]).collect(),
             normal: aov.chunks_exact(3).flat_map(|p| [p[1][0], p[1][1], p[1][2]]).collect(),
             depth: aov.chunks_exact(3).map(|p| if p[1][3] > 0.0 { p[0][3] / p[1][3] } else { 0.0 }).collect(),
             samples: self.sample,
-            surface: Some(aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect()),
+            surface: Some(surface),
             gpu: self.funda_gpu(),
         }
     }
@@ -873,8 +922,8 @@ impl Tracer {
     /// The FundaCAD denoise's pipelines, built the first time a denoise may take them.
     fn funda_gpu(&self) -> Option<Arc<crate::funda::Gpu>> {
         let engine = self.tuning.engine;
-        let wanted = engine == denoise::Engine::Funda
-            || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
+        let wanted =
+            engine == denoise::Engine::Funda || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
         if !wanted {
             return None;
         }

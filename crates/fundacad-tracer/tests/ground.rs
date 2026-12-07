@@ -115,7 +115,8 @@ fn a_box_darkens_the_plane_where_the_contact_shadow_is() {
         eprintln!("{:?}: contact {contact} key shadow {key} -x side {side} open {open} outside {outside}", t.path());
         assert!(contact < 0.8 && key < 0.8, "{:?}: no shadow at the box's foot, {contact} {key}", t.path());
         assert!((open - 1.0).abs() < 0.06, "{:?}: the open catcher is {open} of the background", t.path());
-        assert_eq!(outside, 1.0, "{:?}: past the square the plane still shows", t.path());
+        // Stratified jitter reaches the pixel's far corner, where a sliver of the plane may land.
+        assert!(outside > 0.999, "{:?}: past the square the plane still shows, {outside}", t.path());
     }
 }
 
@@ -134,7 +135,8 @@ fn the_room_alone_darkens_the_plane_at_the_box() {
             "{:?}: the room casts no shadow at the box's foot, {contact} against {open}",
             t.path()
         );
-        assert_eq!(outside, 1.0, "{:?}: past the square the plane still shows", t.path());
+        // Stratified jitter reaches the pixel's far corner, where a sliver of the plane may land.
+        assert!(outside > 0.999, "{:?}: past the square the plane still shows, {outside}", t.path());
     }
 }
 
@@ -226,7 +228,8 @@ fn a_low_light_shadow_fades_before_the_catcher_edge() {
         eprintln!("{:?}: low light shadow {shadow} at the rim {rim} past it {outside}", t.path());
         assert!(shadow < 0.8, "{:?}: no long shadow, {shadow}", t.path());
         assert!(rim > 0.95, "{:?}: the shadow ends in a seam at the edge, {rim} inside it", t.path());
-        assert_eq!(outside, 1.0, "{:?}: past the square the plane still shows", t.path());
+        // Stratified jitter reaches the pixel's far corner, where a sliver of the plane may land.
+        assert!(outside > 0.999, "{:?}: past the square the plane still shows, {outside}", t.path());
     }
 }
 
