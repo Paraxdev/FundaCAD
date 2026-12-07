@@ -41,12 +41,6 @@ Performance mode, under Viewport in Preferences, draws glass as plain see-throug
 
 ## Surface
 
-Surface adds a pattern: Noise, Scratches, Brushed, Wear or Bands. None takes it off.
-
-1. Scale sets the size of the pattern, Amount its strength and Bump how raised it looks.
-2. Angle turns Scratches, Brushed and Bands.
-3. Tint and Tint amount colour the pattern.
-
-Edit graph… builds a pattern of your own in [the node editor](graph.md). While a graph is set, the pattern chips are ignored.
+A pattern on the surface, such as noise, scratches or brushed metal, is built in [the node editor](graph.md). Press Edit nodes beside the material's name.
 
 None of this changes the shape. For a texture that prints, use [Surface Texture](../plugins/texture.md).

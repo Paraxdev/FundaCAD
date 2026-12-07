@@ -1,13 +1,12 @@
 # Repeat shapes
 
-The Pattern button on the rail repeats shapes you drew. The copies stay tied to the original, so they follow when it changes.
+The Pattern button on the rail repeats shapes you drew. It also holds the [hole patterns](hole-patterns.md). The copies stay tied to the original, so they follow when it changes.
 
 ![A square repeated three by three with Rect Pattern, with the Nx and Ny boxes](../img/sketch-pattern-rect.png)
 
 | Tool | Lays copies out | Boxes | Starts at |
 | --- | --- | --- | --- |
-| Linear Pattern | In a row, in any direction | N | 3 copies |
-| Rect Pattern | In a grid of rows and columns | Nx, Ny | 3 by 3 |
+| Rect Pattern | In a row, or a grid of rows and columns | Nx, Ny | 3 in a row |
 | Circular Pat. | Around a centre | N, Angle | 6 copies over 360 degrees |
 
 The original counts as one copy, so a count of 3 makes two more.
@@ -19,7 +18,7 @@ The original counts as one copy, so a count of 3 makes two more.
 3. Move the mouse to set the spacing, or the sweep for Circular Pat., and type the counts in the boxes.
 4. Click again to place it.
 
-A linear pattern follows the mouse in steps of 15 degrees. Hold Alt to turn it freely.
+For a single row, leave Ny at 1.
 
 With shapes already selected, Circular Pat. starts at once around them. Drag the centre dot to where the centre should be.
 
