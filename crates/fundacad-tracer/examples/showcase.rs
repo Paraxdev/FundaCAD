@@ -7,9 +7,13 @@ mod rooms;
 use std::f32::consts::{PI, TAU};
 use std::time::{Duration, Instant};
 
+#[path = "showcase_parts/more.rs"]
+mod more;
+
+use fundacad_tracer::lamps::MAX_LAMPS;
 use fundacad_tracer::{
-    encode_png, BodyDesc, Camera, Environment, Ground, GroundMode, Lamp, LampKind, Lamps, Lens, Lights, Look, Mesh,
-    PageMaterial, Tracer, TracerOptions,
+    encode_png, BodyDesc, Camera, Denoiser, Engine, Environment, Ground, GroundMode, Lamp, LampKind, Lamps, Lens,
+    Lights, Look, Mesh, PageMaterial, Quality, Tracer, TracerOptions, Tuning,
 };
 
 type V3 = [f32; 3];
@@ -475,29 +479,78 @@ fn glow(hex: u32, k: f32) -> PageMaterial {
 
 struct Scene {
     title: &'static str,
-    bodies: Vec<(BodyDesc, Mesh)>,
+    bodies: Vec<BodyDesc>,
+    /// By key, so instances share one mesh and one BLAS.
+    meshes: std::collections::HashMap<String, Mesh>,
     camera: Camera,
     look: Look,
     env: Option<Environment>,
     /// The convergence crop's centre, as shares of the frame.
     crop: [f32; 2],
+    /// A sample cap below SHOW_SPP for this scene.
+    spp: Option<u32>,
+    /// Text drawn over the render: where as shares of the frame, the text, its pixel scale.
+    labels: Vec<([f32; 2], String, u32)>,
+    /// Lamps the scene asked for, more than the tracer keeps when over MAX_LAMPS.
+    lamps_asked: usize,
 }
 
 impl Scene {
     fn new(title: &'static str) -> Scene {
-        Scene { title, bodies: vec![], camera: Camera::default(), look: Look::default(), env: None, crop: [0.5; 2] }
+        Scene {
+            title,
+            bodies: vec![],
+            meshes: Default::default(),
+            camera: Camera::default(),
+            look: Look::default(),
+            env: None,
+            crop: [0.5; 2],
+            spp: None,
+            labels: vec![],
+            lamps_asked: 0,
+        }
     }
     fn add(&mut self, id: &str, mesh: Mesh, x: Xf, m: PageMaterial) -> &mut BodyDesc {
+        self.meshes.insert(id.into(), mesh);
+        self.inst(id, id, x, m)
+    }
+    /// Another body on the mesh already added under `key`.
+    fn inst(&mut self, id: &str, key: &str, x: Xf, m: PageMaterial) -> &mut BodyDesc {
+        assert!(self.meshes.contains_key(key), "no mesh {key}");
         let body = BodyDesc {
             id: id.into(),
-            key: id.into(),
+            key: key.into(),
             matrix: matrix(x),
             visible: true,
             materials: vec![m],
             ..Default::default()
         };
-        self.bodies.push((body, mesh));
-        &mut self.bodies.last_mut().unwrap().0
+        self.bodies.push(body);
+        self.bodies.last_mut().unwrap()
+    }
+    fn label(&mut self, at: [f32; 2], text: &str, scale: u32) {
+        self.labels.push((at, text.to_string(), scale));
+    }
+    /// Where a world point lands, as shares of a `w` by `h` frame.
+    fn project(&self, p: V3, w: u32, h: u32) -> [f32; 2] {
+        let c = &self.camera;
+        let fwd = norm(sub(c.target, c.eye));
+        let right = norm(cross(fwd, c.up));
+        let up = cross(right, fwd);
+        let v = sub(p, c.eye);
+        let aspect = w as f32 / h as f32;
+        let (px, py) = match c.ortho {
+            Some(o) => (dot(v, right) / (o.half_height * aspect), dot(v, up) / o.half_height),
+            None => {
+                let th = (c.fov.to_radians() * 0.5).tan();
+                let z = dot(v, fwd).max(1e-6);
+                (dot(v, right) / (z * th * aspect), dot(v, up) / (z * th))
+            }
+        };
+        [(px + 1.0) / 2.0, (1.0 - py) / 2.0]
+    }
+    fn tris(&self) -> usize {
+        self.bodies.iter().map(|b| self.meshes[&b.key].tri_count()).sum()
     }
 }
 
@@ -509,12 +562,11 @@ fn cam(eye: V3, target: V3, fov: f32, lens: Option<(f32, f32)>) -> Camera {
 /// An area lamp at `pos` aimed at `target`, `w` by `h` mm.
 fn area(pos: V3, target: V3, w: f32, h: f32, power: f32, color: V3) -> Lamp {
     let d = norm(sub(target, pos));
-    let side = norm(cross(d, [0.0, 0.0, 1.0]));
     Lamp {
         kind: LampKind::Area,
         position: pos,
         direction: d,
-        tangent: side,
+        tangent: cross(d, [0.0, 0.0, 1.0]),
         size: [w, h],
         power,
         color,
@@ -1051,7 +1103,184 @@ struct Row {
     secs: f64,
     bodies: usize,
     tris: usize,
+    unique_tris: usize,
     accel_ms: f64,
+    new: bool,
+}
+
+/// 5x7 glyphs, a row a byte, the top row first and bit 4 the left column.
+fn glyph(c: char) -> [u8; 7] {
+    match c.to_ascii_uppercase() {
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
+        ',' => [0, 0, 0, 0, 0x0C, 0x04, 0x08],
+        '-' => [0, 0, 0, 0x1F, 0, 0, 0],
+        '+' => [0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0],
+        ':' => [0, 0x0C, 0x0C, 0, 0x0C, 0x0C, 0],
+        '/' => [0, 0x01, 0x02, 0x04, 0x08, 0x10, 0],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+        '=' => [0, 0, 0x1F, 0, 0x1F, 0, 0],
+        _ => [0; 7],
+    }
+}
+
+/// White text on a dark plate, its left edge at `at` (shares of the frame) and centred on it vertically.
+fn draw_text(rgba: &mut [u8], w: u32, h: u32, at: [f32; 2], text: &str, k: u32) {
+    let (cw, ch) = (6 * k, 7 * k);
+    let tw = text.chars().count() as u32 * cw;
+    let x0 = (at[0] * w as f32) as i64;
+    let y0 = (at[1] * h as f32) as i64 - ch as i64 / 2;
+    let mut put = |x: i64, y: i64, f: &dyn Fn(&mut [u8])| {
+        if x >= 0 && y >= 0 && x < w as i64 && y < h as i64 {
+            let i = ((y as u32 * w + x as u32) * 4) as usize;
+            f(&mut rgba[i..i + 4]);
+        }
+    };
+    let pad = 2 * k as i64;
+    for y in y0 - pad..y0 + ch as i64 + pad {
+        for x in x0 - pad..x0 + tw as i64 + pad - k as i64 {
+            put(x, y, &|p| {
+                for c in &mut p[..3] {
+                    *c = (*c as u32 * 35 / 100) as u8;
+                }
+            });
+        }
+    }
+    for (n, c) in text.chars().enumerate() {
+        let g = glyph(c);
+        for (row, bits) in g.iter().enumerate() {
+            for col in 0..5 {
+                if bits & (0x10 >> col) == 0 {
+                    continue;
+                }
+                for dy in 0..k {
+                    for dx in 0..k {
+                        let x = x0 + (n as u32 * cw + col * k + dx) as i64;
+                        let y = y0 + (row as u32 * k + dy) as i64;
+                        put(x, y, &|p| p[..3].copy_from_slice(&[240, 240, 236]));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn read_png(path: &std::path::Path) -> Vec<u8> {
+    let bytes = std::fs::read(path).unwrap();
+    let dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    let mut reader = dec.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut buf).unwrap();
+    buf
+}
+
+/// Open Image Denoise from SHOW_OIDN, else from where the app installs it, so the denoise scene can compare it.
+fn load_oidn() {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("SHOW_OIDN").map(Into::into).into_iter().collect();
+    if let Some(app) = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME")) {
+        for id in ["dev.fundacad.app", "dev.fundacad.app.dev"] {
+            dirs.push(fundacad_tracer::oidn::dir_in(&std::path::Path::new(&app).join(id)));
+        }
+    }
+    for d in dirs.iter().filter(|d| d.is_dir()) {
+        match fundacad_tracer::oidn::load(d) {
+            Ok(()) => {
+                eprintln!("oidn loaded from {}", d.display());
+                return;
+            }
+            Err(e) => eprintln!("oidn not loaded from {}: {e}", d.display()),
+        }
+    }
+}
+
+/// The denoise scene: one low sample picture raw, through the edge aware filter and through Open Image Denoise,
+/// each saved whole, and a frame split in thirds between them.
+fn denoise_pictures(t: &mut Tracer, out: &std::path::Path, w: u32, h: u32, spp: u32) -> f64 {
+    let start = Instant::now();
+    let mut pics = vec![];
+    for (tag, engine, q) in [
+        ("raw", Engine::Filter, Quality::Off),
+        ("filter", Engine::Filter, Quality::High),
+        ("oidn", Engine::Oidn, Quality::High),
+    ] {
+        t.set_denoise_tuning(Tuning { engine, ..Tuning::default() });
+        let mut p = t.begin_picture(w, h, spp, q).expect("picture");
+        while !t.trace_picture(&mut p, Duration::from_millis(100)) {
+            if let Some(f) = t.fault() {
+                panic!("denoise: {f}");
+            }
+        }
+        p.denoise();
+        let by = p.denoised_by();
+        let mut img = t.finish_picture(p);
+        let what = match (tag, by) {
+            ("raw", _) => format!("RAW {spp} SPP"),
+            (_, Some(Denoiser::Oidn)) => "OIDN".to_string(),
+            ("oidn", _) => "OIDN MISSING, FILTER".to_string(),
+            _ => "EDGE AWARE FILTER".to_string(),
+        };
+        eprintln!("denoise {tag}: {what}");
+        pics.push((img.clone(), what.clone()));
+        draw_text(&mut img, w, h, [0.02, 0.05], &what, 2 * (h / 360).max(1));
+        save(&out.join(format!("denoise-{tag}.png")), w, h, &img);
+    }
+    let mut split = pics[0].0.clone();
+    for (k, (img, what)) in pics.iter().enumerate() {
+        let (x0, x1) = (k as u32 * w / 3, (k as u32 + 1) * w / 3);
+        for y in 0..h {
+            let a = ((y * w + x0) * 4) as usize;
+            let b = ((y * w + x1) * 4) as usize;
+            split[a..b].copy_from_slice(&img[a..b]);
+        }
+        if k > 0 {
+            for y in 0..h {
+                let i = ((y * w + x0) * 4) as usize;
+                split[i..i + 8].copy_from_slice(&[255, 255, 255, 255, 30, 30, 30, 255]);
+            }
+        }
+        draw_text(&mut split, w, h, [x0 as f32 / w as f32 + 0.01, 0.05], what, (h / 360).max(1));
+    }
+    t.set_denoise_tuning(Tuning::default());
+    let secs = start.elapsed().as_secs_f64();
+    save(&out.join("denoise.png"), w, h, &split);
+    secs
 }
 
 fn main() {
@@ -1065,15 +1294,25 @@ fn main() {
     }
     let max_s: f64 = env("SHOW_MAX_S", "150").parse().unwrap();
     let rest: u64 = env("SHOW_REST_S", "15").parse().unwrap();
-    let wanted = env("SHOW_SCENES", "product,still,mech,night,sss,chess");
-    let builders: [(&str, fn() -> Scene); 6] = [
-        ("product", product),
-        ("still", still),
-        ("mech", mech),
-        ("night", night),
-        ("sss", sss_scene),
-        ("chess", chess),
+    // The bool marks the scenes of the second sheet.
+    let builders: [(&str, fn() -> Scene, bool); 13] = [
+        ("product", product, false),
+        ("still", still, false),
+        ("mech", mech, false),
+        ("night", night, false),
+        ("sss", sss_scene, false),
+        ("chess", chess, false),
+        ("glass-top", more::glass_top, true),
+        ("flags", more::flags, true),
+        ("lights", more::lights, true),
+        ("materials", more::materials, true),
+        ("archviz", more::archviz, true),
+        ("big", more::big, true),
+        ("denoise", more::denoise, true),
     ];
+    let all: Vec<&str> = builders.iter().map(|b| b.0).collect();
+    let wanted = env("SHOW_SCENES", &all.join(","));
+    load_oidn();
 
     let mut t = Tracer::new(TracerOptions::default()).expect("adapter");
     eprintln!("adapter {} path {:?}", t.adapter(), t.path());
@@ -1081,77 +1320,108 @@ fn main() {
     let mut rows = vec![];
     let mut strips = vec![];
     let side = (h / 3).min(360);
-    for (k, (name, build)) in builders.iter().enumerate().filter(|(_, (n, _))| wanted.split(',').any(|x| x == *n)) {
-        if k > 0 && !rows.is_empty() && rest > 0 {
+    for (name, build, new) in builders.iter().filter(|(n, _, _)| wanted.split(',').any(|x| x == *n)) {
+        if !rows.is_empty() && rest > 0 {
             std::thread::sleep(Duration::from_secs(rest));
         }
-        let s = build();
+        let mut s = build();
+        let hide = env("SHOW_HIDE", "");
+        s.bodies.retain(|b| !hide.split(',').any(|p| !p.is_empty() && b.id.starts_with(p)));
+        let used: std::collections::HashSet<String> = s.bodies.iter().map(|b| b.key.clone()).collect();
+        s.meshes.retain(|k, _| used.contains(k));
+        // The tracer keeps meshes by key across scenes, so a key reused by another scene would draw the old mesh.
+        s.meshes = s.meshes.drain().map(|(k, m)| (format!("{name}/{k}"), m)).collect();
+        for b in &mut s.bodies {
+            b.key = format!("{name}/{}", b.key);
+        }
         let bodies = s.bodies.len();
-        let tris: usize = s.bodies.iter().map(|(_, m)| m.tri_count()).sum();
+        let tris = s.tris();
+        let unique_tris: usize = s.meshes.values().map(|m| m.tri_count()).sum();
+        if s.lamps_asked > MAX_LAMPS {
+            eprintln!(
+                "{name}: {} lamps asked, the tracer keeps {}, {} left out",
+                s.lamps_asked,
+                s.look.lamps.as_slice().len(),
+                s.lamps_asked - s.look.lamps.as_slice().len()
+            );
+        }
+        let spp = s.spp.map_or(spp, |n| n.min(spp));
         let ta = Instant::now();
         t.set_cap(spp);
         t.set_environment(s.env.clone());
         t.set_look(s.look);
         t.set_camera(s.camera);
-        let (descs, meshes): (Vec<_>, Vec<_>) = s.bodies.into_iter().unzip();
-        let mut by_key: std::collections::HashMap<String, Mesh> =
-            descs.iter().map(|d| d.key.clone()).zip(meshes).collect();
-        for key in t.set_bodies(descs) {
-            t.add_mesh(&key, by_key.remove(&key).expect("mesh"));
+        let mut meshes = s.meshes.clone();
+        for key in t.set_bodies(s.bodies.clone()) {
+            t.add_mesh(&key, meshes.remove(&key).expect("mesh"));
         }
         t.apply();
         t.wait().expect("gpu");
         let accel_ms = ta.elapsed().as_secs_f64() * 1e3;
-        let milestones = [16u32, 64, 256, 1024];
-        let mut crops = vec![];
-        let start = Instant::now();
-        let mut excluded = 0.0;
-        loop {
-            let traced = start.elapsed().as_secs_f64() - excluded;
-            if t.done() || traced > max_s {
-                break;
-            }
-            let next = milestones.iter().copied().find(|m| *m > t.samples()).unwrap_or(spp).min(spp);
-            t.set_cap(next);
-            t.trace_for(Duration::from_millis(250));
-            if let Some(f) = t.fault() {
-                panic!("{name}: {f}");
-            }
-            if t.samples() == next && milestones.contains(&next) && !preview {
-                let tc = Instant::now();
-                crops.push(crop(&t.resolve(), w, h, s.crop, side));
-                excluded += tc.elapsed().as_secs_f64();
-            }
-            if t.samples() >= next && next < spp {
-                t.set_cap(spp);
-            }
-            if t.samples() >= spp {
-                break;
-            }
-        }
-        let secs = start.elapsed().as_secs_f64() - excluded;
-        let img = t.resolve();
         let file = if preview { format!("preview-{name}.png") } else { format!("{name}.png") };
-        save(&out.join(&file), w, h, &img);
-        if preview {
-            let hdr = t.read_hdr();
-            let e = t_exposure(&hdr);
-            let logavg = (hdr.iter().map(|c| (lumi(*c) + 1e-4).ln()).sum::<f32>() / hdr.len() as f32).exp();
-            eprintln!("{name}: exposure {} log-average {logavg:.3}, mid grey wants x{:.2}", s.look.exposure, e);
-        }
-        if !crops.is_empty() {
-            while crops.len() < milestones.len() {
-                crops.push(crop(&img, w, h, s.crop, side));
+        let (secs, samples) = if *name == "denoise" {
+            let secs = denoise_pictures(&mut t, &out, w, h, spp);
+            if file != "denoise.png" {
+                std::fs::copy(out.join("denoise.png"), out.join(&file)).unwrap();
             }
-            crops.push(crop(&img, w, h, s.crop, side));
-            let (strip, sw, sh) = tile(&crops, side, side, crops.len() as u32, 6);
-            save(&out.join(format!("{name}-convergence.png")), sw, sh, &strip);
-            strips.push(strip);
-        }
-        let row = Row { name, title: s.title, w, h, spp: t.samples(), secs, bodies, tris, accel_ms };
+            (secs, spp)
+        } else {
+            let milestones = [16u32, 64, 256, 1024];
+            let mut crops = vec![];
+            let start = Instant::now();
+            let mut excluded = 0.0;
+            loop {
+                let traced = start.elapsed().as_secs_f64() - excluded;
+                if t.done() || traced > max_s {
+                    break;
+                }
+                let next = milestones.iter().copied().find(|m| *m > t.samples()).unwrap_or(spp).min(spp);
+                t.set_cap(next);
+                t.trace_for(Duration::from_millis(250));
+                if let Some(f) = t.fault() {
+                    panic!("{name}: {f}");
+                }
+                if t.samples() == next && milestones.contains(&next) && !preview {
+                    let tc = Instant::now();
+                    crops.push(crop(&t.resolve(), w, h, s.crop, side));
+                    excluded += tc.elapsed().as_secs_f64();
+                }
+                if t.samples() >= next && next < spp {
+                    t.set_cap(spp);
+                }
+                if t.samples() >= spp {
+                    break;
+                }
+            }
+            let secs = start.elapsed().as_secs_f64() - excluded;
+            let mut img = t.resolve();
+            if !crops.is_empty() {
+                while crops.len() < milestones.len() {
+                    crops.push(crop(&img, w, h, s.crop, side));
+                }
+                crops.push(crop(&img, w, h, s.crop, side));
+                let (strip, sw, sh) = tile(&crops, side, side, crops.len() as u32, 6);
+                save(&out.join(format!("{name}-convergence.png")), sw, sh, &strip);
+                strips.push(strip);
+            }
+            let k = (h / 360).max(1);
+            for (at, text, scale) in &s.labels {
+                draw_text(&mut img, w, h, *at, text, scale * k);
+            }
+            save(&out.join(&file), w, h, &img);
+            if preview {
+                let hdr = t.read_hdr();
+                let e = t_exposure(&hdr);
+                let logavg = (hdr.iter().map(|c| (lumi(*c) + 1e-4).ln()).sum::<f32>() / hdr.len() as f32).exp();
+                eprintln!("{name}: exposure {} log-average {logavg:.3}, mid grey wants x{:.2}", s.look.exposure, e);
+            }
+            (secs, t.samples())
+        };
+        let row =
+            Row { name, title: s.title, w, h, spp: samples, secs, bodies, tris, unique_tris, accel_ms, new: *new };
         println!(
-            "{{\"scene\":\"{}\",\"w\":{},\"h\":{},\"spp\":{},\"secs\":{:.2},\"spp_per_s\":{:.2},\"mpaths_per_s\":{:.1},\"bodies\":{},\"tris\":{},\"accel_ms\":{:.0}}}",
-            row.name, w, h, row.spp, secs, row.spp as f64 / secs, row.spp as f64 * (w * h) as f64 / secs / 1e6, bodies, tris, accel_ms
+            "{{\"scene\":\"{}\",\"w\":{},\"h\":{},\"spp\":{},\"secs\":{:.2},\"spp_per_s\":{:.2},\"mpaths_per_s\":{:.1},\"bodies\":{},\"tris\":{},\"unique_tris\":{},\"accel_ms\":{:.0}}}",
+            row.name, w, h, row.spp, secs, row.spp as f64 / secs, row.spp as f64 * (w * h) as f64 / secs / 1e6, bodies, tris, unique_tris, accel_ms
         );
         rows.push(row);
     }
@@ -1165,37 +1435,42 @@ fn main() {
         save(&out.join("convergence.png"), aw, ah, &all);
     }
     let k = if preview { 1 } else { 3 };
-    let thumbs: Vec<Vec<u8>> = rows
-        .iter()
-        .map(|r| {
-            let file = if preview { format!("preview-{}.png", r.name) } else { format!("{}.png", r.name) };
-            let bytes = std::fs::read(out.join(file)).unwrap();
-            let dec = png::Decoder::new(std::io::Cursor::new(bytes));
-            let mut reader = dec.read_info().unwrap();
-            let mut buf = vec![0; reader.output_buffer_size()];
-            reader.next_frame(&mut buf).unwrap();
-            shrink(&buf, r.w, r.h, k)
-        })
-        .collect();
-    let (sheet, sw, sh) = tile(&thumbs, w / k, h / k, 3, 8);
-    save(&out.join(if preview { "preview-sheet.png" } else { "contact-sheet.png" }), sw, sh, &sheet);
+    let sheet = |rows: &[&Row], file: &str| {
+        if rows.is_empty() {
+            return;
+        }
+        let thumbs: Vec<Vec<u8>> = rows
+            .iter()
+            .map(|r| {
+                let f = if preview { format!("preview-{}.png", r.name) } else { format!("{}.png", r.name) };
+                let mut th = shrink(&read_png(&out.join(f)), r.w, r.h, k);
+                draw_text(&mut th, r.w / k, r.h / k, [0.03, 0.93], r.name, 1);
+                th
+            })
+            .collect();
+        let (sheet, sw, sh) = tile(&thumbs, w / k, h / k, 3, 8);
+        save(&out.join(file), sw, sh, &sheet);
+    };
+    let pre = if preview { "preview-" } else { "" };
+    sheet(&rows.iter().collect::<Vec<_>>(), &format!("{pre}contact-sheet.png"));
+    sheet(&rows.iter().filter(|r| r.new).collect::<Vec<_>>(), &format!("{pre}contact-sheet-new.png"));
     if preview {
         return;
     }
     let mut md = String::new();
     md.push_str(&format!(
         "# Showcase benchmark\n\nGPU: {} ({:?} path). Headless, `cargo run --release --example showcase` in crates/fundacad-tracer.\n\
-         Time is tracing only, from the first dispatch to the last sample, without the resolves for the convergence crops.\n\
-         Mpaths/s counts camera paths (one per pixel per sample), each up to {} bounces.\n\n",
+         Time is tracing only, from the first dispatch to the last sample, without the resolves for the convergence crops;\n\
+         for the denoise scene it is the three pictures with their denoises.\n\
+         Mpaths/s counts camera paths (one per pixel per sample). Triangles count every instance, unique counts each mesh once.\n\n",
         t.adapter(),
         t.path(),
-        12
     ));
-    md.push_str("| Scene | Image | Resolution | spp | Wall time (s) | spp/s | Mpaths/s | Bodies | Triangles | Scene upload and BVH (ms) |\n");
-    md.push_str("|---|---|---|---|---|---|---|---|---|---|\n");
+    md.push_str("| Scene | Image | Resolution | spp | Wall time (s) | spp/s | Mpaths/s | Bodies | Triangles | Unique triangles | Scene upload and BVH (ms) |\n");
+    md.push_str("|---|---|---|---|---|---|---|---|---|---|---|\n");
     for r in &rows {
         md.push_str(&format!(
-            "| {} | {}.png | {}x{} | {} | {:.1} | {:.1} | {:.1} | {} | {} | {:.0} |\n",
+            "| {} | {}.png | {}x{} | {} | {:.1} | {:.1} | {:.1} | {} | {} | {} | {:.0} |\n",
             r.title,
             r.name,
             r.w,
@@ -1206,6 +1481,7 @@ fn main() {
             r.spp as f64 * (r.w * r.h) as f64 / r.secs / 1e6,
             r.bodies,
             r.tris,
+            r.unique_tris,
             r.accel_ms
         ));
     }
