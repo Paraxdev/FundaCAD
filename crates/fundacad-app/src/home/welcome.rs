@@ -3,7 +3,7 @@
 pub const STARTUP_KEY: &str = "welcomeOnStartup";
 pub const CLOSED_KEY: &str = "welcomeClosed";
 pub const SEEN_KEY: &str = "whatsNewSeen";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("FUNDACAD_VERSION");
 pub const RELEASES_URL: &str = "https://github.com/Paraxdev/fundacad/releases";
 
 /// A group of the What's new card: its title's key and its bullets' keys.
@@ -50,8 +50,13 @@ pub enum News {
     Nothing,
 }
 
+/// The notes change with the release, not with each 2.0.0-indev.<run> build, so the card keys on 2.0.0.
+pub fn notes_version(version: &str) -> &str {
+    version.split(['-', '+']).next().unwrap_or(version)
+}
+
 pub fn decide(returning: bool, seen: Option<&str>, version: &str, has_notes: bool) -> News {
-    if !has_notes || seen == Some(version) {
+    if !has_notes || seen.map(notes_version) == Some(notes_version(version)) {
         News::Nothing
     } else if returning {
         News::Show
@@ -65,7 +70,7 @@ pub fn seen() -> Option<String> {
 }
 
 pub fn mark_seen() {
-    crate::settings::write(SEEN_KEY, &VERSION);
+    crate::settings::write(SEEN_KEY, &notes_version(VERSION));
 }
 
 /// The card's title, with the version when it reads as one.

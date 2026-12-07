@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Writes FundaCAD 2's latest.json, the feed the in-app updater reads (crates/fundacad-app/src/diag/update.rs).
+
+Usage: update-feed.py <dir> <version> <download base url> <out latest.json>
+       update-feed.py --newer <live latest.json> <version>
+
+Only a file in <dir> with its <file>.sig beside it gets an entry. The keys are fc2-<os>-<arch>-<kind>, so FundaCAD 1,
+which reads windows-x86_64 and the like, never takes one. Exits 1 when no file was signed, 3 when a signature was
+made with another key than the one the app ships.
+
+--newer exits 0 when the live feed's version is newer than <version>, 1 when it is not.
+"""
+
+import base64
+import datetime
+import json
+import sys
+from pathlib import Path
+
+PLATFORMS = {
+    "fc2-windows-x86_64-setup": "fundacad-2-experimental-windows-x64-setup.exe",
+    "fc2-windows-x86_64-portable": "fundacad-2-experimental-windows-x64-portable.exe",
+    "fc2-windows-aarch64-setup": "fundacad-2-experimental-windows-arm64-setup.exe",
+    "fc2-linux-x86_64-appimage": "FundaCAD-2-experimental-x86_64.AppImage",
+    "fc2-linux-aarch64-appimage": "FundaCAD-2-experimental-aarch64.AppImage",
+    "fc2-darwin-aarch64-app": "fundacad-2-experimental-macos-arm64.app.tar.gz",
+}
+
+# update_sig.rs PUBLIC_KEY, FundaCAD 1's updater key.
+KEY_ID = 0x57D9422B3DE4A056
+
+
+def key_id(signature: str) -> int:
+    """The key id of a Tauri .sig file, base64 of a minisign signature whose second line holds it at bytes 2..10."""
+    lines = base64.b64decode(signature).decode("utf-8").splitlines()
+    raw = base64.b64decode(lines[1])
+    if len(raw) != 74 or raw[:2] != b"ED":
+        raise ValueError("not a prehashed minisign signature")
+    return int.from_bytes(raw[2:10], "little")
+
+
+def version_key(v: str):
+    """Semver precedence, as update.rs compare()."""
+    v = v.strip().lstrip("v").split("+")[0]
+    core, _, pre = v.partition("-")
+    nums = tuple(int(n) for n in core.split("."))
+    if not pre:
+        return (nums, 1, ())
+    ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+    return (nums, 0, ids)
+
+
+def newer(live: Path, version: str) -> int:
+    feed = json.loads(live.read_text(encoding="utf-8"))
+    return 0 if version_key(feed["version"]) > version_key(version) else 1
+
+
+def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] == "--newer":
+        return newer(Path(sys.argv[2]), sys.argv[3])
+    if len(sys.argv) != 5:
+        print(__doc__, file=sys.stderr)
+        return 2
+    folder, version, base, out = Path(sys.argv[1]), sys.argv[2], sys.argv[3].rstrip("/"), Path(sys.argv[4])
+    platforms = {}
+    for key, name in PLATFORMS.items():
+        sig = folder / f"{name}.sig"
+        if not (folder / name).is_file():
+            print(f"no {name} in this build, {key} left out")
+            continue
+        if not sig.is_file():
+            print(f"{name} has no signature, {key} left out")
+            continue
+        signature = sig.read_text(encoding="ascii").strip()
+        try:
+            got = key_id(signature)
+        except (ValueError, IndexError, UnicodeDecodeError) as e:
+            print(f"{sig.name} is not a Tauri signature: {e}", file=sys.stderr)
+            return 3
+        if got != KEY_ID:
+            print(f"{sig.name} was signed with key {got:016X}, the app only trusts {KEY_ID:016X}", file=sys.stderr)
+            return 3
+        platforms[key] = {"signature": signature, "url": f"{base}/{name}"}
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    feed = {"version": version, "pub_date": now, "platforms": platforms}
+    out.write_text(json.dumps(feed, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(feed, indent=2))
+    return 0 if platforms else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

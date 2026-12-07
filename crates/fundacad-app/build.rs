@@ -3,6 +3,11 @@ include!("../fundacad-engine/build_identity.rs");
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // CI stamps each published build with its own version, 2.0.0-indev.<run>, so the updater sees it as newer.
+    println!("cargo:rerun-if-env-changed=FUNDACAD_VERSION");
+    let version = std::env::var("FUNDACAD_VERSION").ok().filter(|v| !v.trim().is_empty());
+    let version = version.unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap_or_default());
+    println!("cargo:rustc-env=FUNDACAD_VERSION={}", version.trim());
     if std::env::var_os("CARGO_FEATURE_PORTABLE").is_some() {
         emit_engine_build();
     }

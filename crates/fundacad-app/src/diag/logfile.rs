@@ -288,7 +288,7 @@ pub fn start() {
         log::warn!("{why}");
     }
     match (dir, opened) {
-        (Some(d), true) => log::info!("FundaCAD {} log in {}", env!("CARGO_PKG_VERSION"), d.display()),
+        (Some(d), true) => log::info!("FundaCAD {} log in {}", env!("FUNDACAD_VERSION"), d.display()),
         (Some(d), false) => log::warn!("the log file in {} could not be opened", d.display()),
         (None, _) => log::warn!("this system names no folder for the log file"),
     }

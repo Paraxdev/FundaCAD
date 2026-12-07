@@ -85,8 +85,9 @@ jobs:
         run: python3 scripts/test_pack_fplugins.py
 
   # Every green push to dev republishes `v2-experimental`, a temporary pre-release
-  # until FundaCAD 2 can take over `development`. It carries no latest.json and is
-  # never the latest release, so no FundaCAD 1 install updates to it.
+  # until FundaCAD 2 can take over `development`. It is never the latest release, and
+  # its latest.json is FundaCAD 2's Develop feed, whose fc2-* keys no FundaCAD 1 reads.
+  # Each publish is 2.0.0-indev.<run>, so an installed build sees the next as newer.
   # The platforms marked `new` have not shipped a green build yet, so their failure keeps the others' release.
   fc2-package:
     needs: fc2-app
@@ -110,6 +111,7 @@ jobs:
             new: true
           - os: macos-15
             pkg: fundacad-2-experimental-macos-arm64.dmg
+            app: fundacad-2-experimental-macos-arm64.app.tar.gz
             new: true
           - os: windows-11-arm
             pkg: fundacad-2-experimental-windows-arm64.zip
@@ -129,6 +131,8 @@ jobs:
     env:
       APP_TARGET: target-fc2
       DIR: FundaCAD-2-experimental
+      # Read by crates/fundacad-app/build.rs.
+      FUNDACAD_VERSION: 2.0.0-indev.${{ github.run_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,10 +220,9 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fundacad-app/Cargo.toml | head -1)
           bash packaging/fc2/macos/build-dmg.sh "$APP_TARGET/release/fundacad-app" target/release/fundacad-engine \
-            target/release/fundacad-mcp "$version" "pkg/${{ matrix.pkg }}"
-          ls -lh "pkg/${{ matrix.pkg }}"
+            target/release/fundacad-mcp "$FUNDACAD_VERSION" "pkg/${{ matrix.pkg }}" "pkg/${{ matrix.app }}"
+          ls -lh "pkg/${{ matrix.pkg }}" "pkg/${{ matrix.app }}"
 
       - name: Installer
         if: matrix.setup
@@ -256,9 +259,8 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/fundacad-app/Cargo.toml | head -1)
           bash packaging/fc2/build-linux-packages.sh target-fc2/release/fundacad-app target/release/fundacad-engine \
-            target/release/fundacad-mcp "$version" pkg
+            target/release/fundacad-mcp "$FUNDACAD_VERSION" pkg
           ls -lh pkg/*.deb pkg/*.rpm
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -279,6 +281,13 @@ jobs:
         with:
           name: ${{ matrix.portable }}
           path: pkg/${{ matrix.portable }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.app
+        with:
+          name: ${{ matrix.app }}
+          path: pkg/${{ matrix.app }}
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -465,8 +474,73 @@ jobs:
             ${{ runner.temp }}/flatpak-builder.log
             ${{ runner.temp }}/ldd-*.txt
 
-  fc2-experimental:
+  # Signs every download with FundaCAD 1's updater key (id 57D9422B3DE4A056), which only the updater-signing
+  # environment holds. It builds nothing and runs only the locked tauri CLI, so no build step or crate sees the key.
+  # The trusted comment names the file as signed, which the app checks against the url, so files keep their names.
+  fc2-sign:
     needs: [fc2-package, fc2-fplugins, fc2-flatpak]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    environment: updater-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/fc2/signer
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install the locked tauri CLI without running any package scripts
+        working-directory: packaging/fc2/signer
+        run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Sign every download
+        if: vars.UPDATER_SIGNING == 'true'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::the updater-signing environment has no TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
+          tauri="$PWD/packaging/fc2/signer/node_modules/.bin/tauri"
+          mkdir sigs
+          find dist -type f ! -name '*.sig' | sort > files.txt
+          [ -s files.txt ] || { echo "::error::nothing to sign"; exit 1; }
+          # The list is read on fd 3, so a signer that prompts gets /dev/null, not the rest of the list.
+          while IFS= read -r f <&3; do
+            "$tauri" signer sign "$f" < /dev/null > /dev/null
+            mv "$f.sig" sigs/
+            echo "signed $f"
+          done 3< files.txt
+          want=$(wc -l < files.txt); got=$(find sigs -name '*.sig' | wc -l)
+          [ "$want" -eq "$got" ] || { echo "::error::signed $got of $want downloads"; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: vars.UPDATER_SIGNING == 'true'
+        with:
+          name: fc2-signatures
+          retention-days: 7
+          if-no-files-found: error
+          path: sigs/*.sig
+
+  # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
+  fc2-experimental:
+    needs: [fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
+    if: >-
+      always() && needs.fc2-package.result == 'success' && needs.fc2-fplugins.result == 'success'
+      && needs.fc2-flatpak.result == 'success'
+      && (needs.fc2-sign.result == 'success' || needs.fc2-sign.result == 'failure')
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -479,7 +553,16 @@ jobs:
       R: ${{ github.repository }}
       TAG: v2-experimental
       SHA: ${{ github.sha }}
+      VERSION: 2.0.0-indev.${{ github.run_number }}
+      SIGNING: ${{ vars.UPDATER_SIGNING == 'true' }}
+      SIGN_RESULT: ${{ needs.fc2-sign.result }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/fc2
+          path: src
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -489,12 +572,40 @@ jobs:
         shell: bash
         run: |
           cd dist
-          files=(fundacad-2-experimental-* FundaCAD-2-experimental-* *.fplugin fundacad-2-plugins.json)
+          feed_py=../src/packaging/fc2/update-feed.py
+          # An older run started again must not move the feed back.
+          code=$(curl -sSL -o live.json -w '%{http_code}' "https://github.com/$R/releases/download/$TAG/latest.json")
+          case "$code" in
+            200)
+              if python3 "$feed_py" --newer live.json "$VERSION"; then
+                echo "::notice::the published feed is newer than $VERSION, so this run publishes nothing"
+                exit 0
+              fi
+              ;;
+            404) ;;
+            *) echo "::error::the published latest.json answered $code"; exit 1 ;;
+          esac
+          rm -f live.json
+          shopt -s extglob
+          files=(fundacad-2-experimental-!(*.sig) FundaCAD-2-experimental-!(*.sig) *.fplugin fundacad-2-plugins.json)
           sha256sum "${files[@]}" > SHA256SUMS.txt
+          sigs=()
+          for f in "${files[@]}"; do
+            [ ! -f "$f.sig" ] || sigs+=("$f.sig")
+          done
+          feed=no
+          if [ "$SIGNING" != true ]; then
+            echo "::warning::update signing is off (UPDATER_SIGNING), so this build publishes no latest.json and installs do not update to it"
+          elif [ "$SIGN_RESULT" != success ]; then
+            echo "::warning::fc2-sign failed, so this build publishes no latest.json and installs do not update to it"
+          else
+            python3 "$feed_py" . "$VERSION" "https://github.com/$R/releases/download/$TAG" latest.json
+            feed=yes
+          fi
           {
             printf '> [!CAUTION]\n'
-            printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. This build never updates itself or a FundaCAD 1 install, and it is replaced by the `development` release once FundaCAD 2 is ready. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
-            printf 'FundaCAD 2 experimental build, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "${SHA:0:9}" "$R" "$SHA"
+            printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. It never updates a FundaCAD 1 install, and it is replaced by the `development` release once FundaCAD 2 is ready. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
+            printf 'FundaCAD 2 experimental build %s, the native Rust app, rebuilt from `dev` at [`%s`](https://github.com/%s/commit/%s).\n\n' "$VERSION" "${SHA:0:9}" "$R" "$SHA"
             printf -- '- **Windows**: unzip `fundacad-2-experimental-windows-x64.zip` and start `fundacad-app.exe`, with `fundacad-engine` and `fundacad-mcp` left beside it. Unsigned, so SmartScreen may warn on first start.\n'
             printf -- '- **Windows installer**: `fundacad-2-experimental-windows-x64-setup.exe` installs the same app for your user only, with a Start menu entry, an uninstaller and Open With for `.funda`, `.fundacad`, `.fundab` and `.fplugin`. Unsigned.\n'
             printf -- '- **Windows portable**: `fundacad-2-experimental-windows-x64-portable.exe` is the app, its engine and the MCP server in one file (`--mcp`). Put an empty file named `portable` beside it to keep settings and logs in a `data` folder there. Unsigned.\n'
@@ -510,7 +621,8 @@ jobs:
             if [ -f fundacad-2-experimental-macos-arm64.dmg ]; then
               printf -- '- **macOS (Apple silicon)**: open `fundacad-2-experimental-macos-arm64.dmg` and drag FundaCAD 2 to Applications. It is signed ad hoc only, so run `xattr -dr com.apple.quarantine "/Applications/FundaCAD 2.app"` once before the first start.\n'
             fi
-            printf -- '- **Plugins**: each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2 or drop it on the window, and it asks before it installs. `fundacad-2-plugins.json` lists them.\n\n'
+            printf -- '- **Plugins**: each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2 or drop it on the window, and it asks before it installs. `fundacad-2-plugins.json` lists them.\n'
+            printf -- '- **Updates**: the setup, portable, AppImage and macOS builds update themselves on the Develop channel, Preferences > Updates. `latest.json` and the `.sig` files are for that.\n\n'
             printf 'Check a download against `SHA256SUMS.txt`.\n'
           } > notes.md
 
@@ -528,16 +640,27 @@ jobs:
           else
             gh release create "$TAG" --repo "$R" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
           fi
-          files+=(SHA256SUMS.txt)
+          files+=(SHA256SUMS.txt "${sigs[@]}")
+          # The names are fixed, so the old feed would pair the new files with old signatures: it goes first, and
+          # the new one goes up last, once every file it names is there.
+          # Also when this build has no feed, since an old signature would then pair with new bytes.
+          assets=$(gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name')
+          if grep -qx latest.json <<< "$assets"; then
+            gh release delete-asset "$TAG" latest.json --repo "$R" --yes
+          fi
           gh release upload "$TAG" --repo "$R" --clobber "${files[@]}"
+          if [ "$feed" = yes ]; then
+            gh release upload "$TAG" --repo "$R" --clobber latest.json
+            files+=(latest.json)
+          fi
 
           # The release holds this build's files only, so a renamed download or a plugin no longer built goes.
           keep=" ${files[*]} "
           gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name' | while read -r a; do
-            case "$keep" in
-              *" $a "*) ;;
+            case "$keep" in *" $a "*) continue ;; esac
+            case "$a" in
               # A new platform's leg may have failed this time, its last good download stays.
-              *arm64* | *aarch64* | *macos* | *.deb | *.rpm) ;;
+              *arm64* | *aarch64* | *macos* | *.deb | *.rpm | *.deb.sig | *.rpm.sig) ;;
               *) gh release delete-asset "$TAG" "$a" --repo "$R" --yes ;;
             esac
           done

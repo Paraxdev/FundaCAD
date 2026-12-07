@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Packs the release build into FundaCAD 2.app and a .dmg, signed ad hoc so Apple silicon runs it.
-# Usage: build-dmg.sh <fundacad-app> <fundacad-engine> <fundacad-mcp> <version> <out.dmg>
+# Usage: build-dmg.sh <fundacad-app> <fundacad-engine> <fundacad-mcp> <version> <out.dmg> [out.app.tar.gz]
+# The optional .app.tar.gz holds the same app at its top, what the in-app updater unpacks.
 # Needs rsvg-convert (librsvg) for the icon, plus macOS's own sips, iconutil, codesign and hdiutil.
 set -euo pipefail
 
-[ $# -eq 5 ] || { echo "usage: $0 <fundacad-app> <fundacad-engine> <fundacad-mcp> <version> <out.dmg>" >&2; exit 2; }
+[ $# -eq 5 ] || [ $# -eq 6 ] || { echo "usage: $0 <fundacad-app> <fundacad-engine> <fundacad-mcp> <version> <out.dmg> [out.app.tar.gz]" >&2; exit 2; }
 for b in "$1" "$2" "$3"; do test -x "$b" || { echo "$b is not an executable" >&2; exit 1; }; done
 version=$4
 out=$5
@@ -37,6 +38,11 @@ for b in fundacad-engine fundacad-mcp fundacad-app; do
 done
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"
+
+if [ $# -eq 6 ]; then
+  mkdir -p "$(dirname "$6")"
+  COPYFILE_DISABLE=1 tar -czf "$6" -C "$stage" "$(basename "$app")"
+fi
 
 ln -s /Applications "$stage/Applications"
 mkdir -p "$(dirname "$out")"

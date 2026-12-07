@@ -17,7 +17,7 @@ use crate::i18n::{self, t, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::settings;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("FUNDACAD_VERSION");
 const PRODUCT: &str = "FundaCAD";
 /// The timer looks again this often, so a changed setting or a laptop that slept is caught up soon.
 const TICK: Duration = Duration::from_secs(60);
