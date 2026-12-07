@@ -464,17 +464,22 @@ impl Graph {
         Some(g)
     }
 
-    /// Nodes stored without a position take their place in [`Graph::arranged`], which hangs on the graph's
-    /// structure alone, so placing one node by hand leaves where the others land unchanged.
+    /// Nodes stored without a position take their column in [`Graph::arranged`], and its place there unless a placed
+    /// card is in the way, then the first free place below it.
     fn place_unplaced(&mut self) {
         let unplaced = |n: &Node| n.pos.0.is_nan() || n.pos.1.is_nan();
         if !self.nodes.iter().any(unplaced) {
             return;
         }
-        for (id, at) in self.arranged() {
-            if let Some(n) = self.node_mut(&id).filter(|n| unplaced(n)) {
-                n.pos = at;
-            }
+        let mut cards: Vec<_> = self.nodes.iter().filter(|n| !unplaced(n)).map(layout::full_rect).collect();
+        let mut todo: Vec<(String, (f32, f32))> =
+            self.arranged().into_iter().filter(|(id, _)| self.node(id).is_some_and(unplaced)).collect();
+        todo.sort_by(|a, b| (a.1 .0, a.1 .1).partial_cmp(&(b.1 .0, b.1 .1)).unwrap_or(std::cmp::Ordering::Equal));
+        for (id, (x, want)) in todo {
+            let Some(n) = self.node_mut(&id) else { continue };
+            let (w, h) = (layout::width(n), layout::full_height(n));
+            n.pos = (x, layout::free_y(&cards, (x, w, h), want));
+            cards.push(layout::full_rect(n));
         }
     }
 
@@ -503,11 +508,7 @@ impl Graph {
                 break;
             }
         }
-        let full = |n: &Node| {
-            let mut n = n.clone();
-            n.open = layout::GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
-            layout::height(&n)
-        };
+        let full = layout::full_height;
         let mut pos = vec![(0.0f32, 0.0f32); count];
         let mut x = OUTPUT_AT.0;
         for d in 0..=depth.iter().copied().max().unwrap_or(0) {
@@ -822,6 +823,33 @@ pub mod layout {
 
     pub fn height(n: &Node) -> f32 {
         HEADER + rows(n).len() as f32 * ROW + PAD
+    /// The height with every row group open, the room a card is given so opening one never overlaps.
+    pub fn full_height(n: &Node) -> f32 {
+        let mut n = n.clone();
+        n.open = GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+        height(&n)
+    }
+
+    pub fn full_rect(n: &Node) -> (f32, f32, f32, f32) {
+        (n.pos.0, n.pos.1, width(n), full_height(n))
+    }
+
+    /// The first y at or below `want` where a card of `(x, w, h)` clears every one of `cards` by [`ROW_GAP`].
+    pub fn free_y(cards: &[(f32, f32, f32, f32)], (x, w, h): (f32, f32, f32), want: f32) -> f32 {
+        let mut y = want;
+        loop {
+            let past = cards
+                .iter()
+                .filter(|r| x < r.0 + r.2 && r.0 < x + w && y < r.1 + r.3 + ROW_GAP && r.1 < y + h + ROW_GAP)
+                .map(|r| r.1 + r.3 + ROW_GAP)
+                .fold(None, |a: Option<f32>, b| Some(a.map_or(b, |a| a.max(b))));
+            match past {
+                Some(below) => y = below,
+                None => return y,
+            }
+        }
+    }
+
     }
 
     /// (x, y, w, h)

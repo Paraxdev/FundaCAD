@@ -338,3 +338,27 @@ fn stored_input_ids_keep_loading() {
     }
     assert_eq!(Graph::of_json(&g.to_json()).unwrap(), g);
 }
+
+#[test]
+fn nodes_stored_without_a_position_land_clear_of_the_placed_ones() {
+    let all_unplaced = json!({"nodes": [
+        {"id": "n", "type": "noise"},
+        {"id": "bsdf", "type": "principled", "in": {"roughness": "n"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"});
+    let free = Graph::of_json(&all_unplaced).unwrap();
+    let at = free.node("n").unwrap().pos;
+    let bsdf = free.node("bsdf").unwrap().pos;
+    let out = free.node("out").unwrap().pos;
+    let mixed = json!({"nodes": [
+        {"id": "k", "type": "wave", "x": at.0, "y": at.1},
+        {"id": "n", "type": "noise"},
+        {"id": "m", "type": "value"},
+        {"id": "bsdf", "type": "principled", "x": bsdf.0, "y": bsdf.1, "in": {"roughness": "n", "metallic": "m"}},
+        {"id": "out", "type": "output", "x": out.0, "y": out.1, "in": {"surface": "bsdf"}}
+    ], "output": "out"});
+    let g = Graph::of_json(&mixed).unwrap();
+    assert!(!g.overlapping(), "{:?}", g.nodes.iter().map(|n| (&n.id, n.pos)).collect::<Vec<_>>());
+    assert_eq!(g.node("k").unwrap().pos, at, "a placed card stays put");
+    assert!(g.node("n").unwrap().pos.0 < bsdf.0);
+}
