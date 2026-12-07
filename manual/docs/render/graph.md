@@ -1,8 +1,8 @@
 # The node editor
 
-The Shader Editor shows a material as a graph of small blocks called nodes. It is the same material the Material tab shows as fields, so a change in one shows in the other. It opens over the lower part of the view, with your part above it as a live preview.
+The Material nodes editor shows a material as a graph of small blocks called nodes. It is the same material the Material tab shows as fields, so a change in one shows in the other. It opens over the lower part of the view, with your part above it as a live preview.
 
-![The node editor with a Noise node wired into Output](../img/render-node-editor.png)
+![The node editor with a Noise pattern node wired into the material](../img/render-node-editor.png)
 
 ## Open it
 
@@ -10,7 +10,7 @@ The Shader Editor shows a material as a graph of small blocks called nodes. It i
 2. Press Edit nodes beside its name.
 3. Close puts it away. Every change is an undo step.
 
-A new graph has a Principled BSDF node wired into Material Output. Principled BSDF holds the material's Base Color, Metallic, Roughness, IOR, Transmission, Subsurface, Emission and Coat.
+A new graph has a Material node wired into Surface out. The Material node holds the material's Colour, Metalness, Roughness, Refraction, Glass, Translucency, Glow and Clearcoat.
 
 ## Add and wire nodes
 
@@ -20,12 +20,12 @@ A new graph has a Principled BSDF node wired into Material Output. Principled BS
 
 | Kind | Nodes |
 | --- | --- |
-| Texture | Noise Texture, Voronoi Texture, Wave Texture, Scratches, Brushed |
-| Color | Color Ramp, Two Colour Ramp, Mix, RGB |
-| Converter | Fresnel, Math, Bump |
-| Input | Value |
+| Pattern | Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
+| Colour | Gradient, Two colour blend, Blend, Colour |
+| Convert | Edge angle, Calculate, Relief |
+| Input | Number |
 
-Math takes Add, Subtract, Multiply, Minimum, Maximum or Power. Bump turns a height into a Normal for the Principled BSDF.
+Calculate takes Add, Subtract, Multiply, Minimum, Maximum or Power. Relief turns a height into surface relief for the Material node.
 
 An input the renderers do not draw yet is listed under the material on the Material tab.
 

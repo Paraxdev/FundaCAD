@@ -61,3 +61,36 @@ fn a_focused_field_keeps_its_keys_but_the_editors_own_input_does_not_count() {
     assert!(typed_elsewhere(&contexts(&["Workspace Model Input", "Input"])));
     assert!(typed_elsewhere(&contexts(&["Workspace Model", crate::commands::MODAL])));
 }
+
+/// Every node, socket and param the editor can draw has its own plain name in every shipped language.
+#[test]
+fn every_node_part_has_a_plain_name_in_every_language() {
+    use crate::viewport::shader_graph::{Param, SPECS};
+    let mut keys = vec![];
+    for s in &SPECS {
+        keys.push(format!("shader.node.{}", s.kind));
+        keys.extend(s.inputs.iter().map(|i| format!("shader.in.{}", i.key)));
+        keys.extend(s.params.iter().map(|p| format!("shader.param.{}", p.0)));
+        for p in s.params {
+            if let Param::Choice(options) = p.1 {
+                keys.extend(options.iter().map(|o| format!("shader.op.{o}")));
+            }
+        }
+    }
+    keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
+    keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
+    let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
+    for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+        let c = crate::i18n::Catalog::new(code, None);
+        for k in &keys {
+            let line = c.text(k, &[]);
+            assert!(!line.is_empty() && line != *k, "{code} {k}");
+            let low = line.to_lowercase();
+            assert!(!old.iter().any(|o| low.contains(o)), "{code} {k} still reads {line}");
+        }
+    }
+    let en = crate::i18n::Catalog::new("en", None);
+    assert_eq!(en.text("shader.node.principled", &[]), "Material");
+    assert_eq!(en.text("shader.out.bsdf", &[]), "Surface");
+    assert_eq!(en.text("shader.in.transmission", &[]), "Glass");
+}
