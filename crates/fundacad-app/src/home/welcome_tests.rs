@@ -10,6 +10,13 @@ fn whats_new_shows_once_per_version_to_a_returning_user() {
 }
 
 #[test]
+fn whats_new_does_not_reshow_on_each_indev_build() {
+    assert_eq!(decide(true, Some("2.0.0-indev.0"), "2.0.0-indev.41", true), News::Nothing);
+    assert_eq!(decide(true, Some("2.0.0"), "2.0.0-indev.42", true), News::Nothing);
+    assert_eq!(decide(true, Some("2.0.0-indev.42"), "2.1.0-indev.1", true), News::Show);
+}
+
+#[test]
 fn the_card_title_names_a_numbered_version() {
     assert_eq!(news_title("2.1.0"), "What's new in FundaCAD 2.1.0");
     assert_eq!(news_title("dev"), "What's new in FundaCAD");

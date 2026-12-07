@@ -479,6 +479,7 @@ jobs:
   # The trusted comment names the file as signed, which the app checks against the url, so files keep their names.
   fc2-sign:
     needs: [fc2-package, fc2-fplugins, fc2-flatpak]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     environment: updater-signing
@@ -533,8 +534,13 @@ jobs:
           if-no-files-found: error
           path: sigs/*.sig
 
+  # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
   fc2-experimental:
     needs: [fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
+    if: >-
+      always() && needs.fc2-package.result == 'success' && needs.fc2-fplugins.result == 'success'
+      && needs.fc2-flatpak.result == 'success'
+      && (needs.fc2-sign.result == 'success' || needs.fc2-sign.result == 'failure')
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -548,6 +554,8 @@ jobs:
       TAG: v2-experimental
       SHA: ${{ github.sha }}
       VERSION: 2.0.0-indev.${{ github.run_number }}
+      SIGNING: ${{ vars.UPDATER_SIGNING == 'true' }}
+      SIGN_RESULT: ${{ needs.fc2-sign.result }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -564,6 +572,20 @@ jobs:
         shell: bash
         run: |
           cd dist
+          feed_py=../src/packaging/fc2/update-feed.py
+          # An older run started again must not move the feed back.
+          code=$(curl -sSL -o live.json -w '%{http_code}' "https://github.com/$R/releases/download/$TAG/latest.json")
+          case "$code" in
+            200)
+              if python3 "$feed_py" --newer live.json "$VERSION"; then
+                echo "::notice::the published feed is newer than $VERSION, so this run publishes nothing"
+                exit 0
+              fi
+              ;;
+            404) ;;
+            *) echo "::error::the published latest.json answered $code"; exit 1 ;;
+          esac
+          rm -f live.json
           shopt -s extglob
           files=(fundacad-2-experimental-!(*.sig) FundaCAD-2-experimental-!(*.sig) *.fplugin fundacad-2-plugins.json)
           sha256sum "${files[@]}" > SHA256SUMS.txt
@@ -571,9 +593,15 @@ jobs:
           for f in "${files[@]}"; do
             [ ! -f "$f.sig" ] || sigs+=("$f.sig")
           done
-          feed=yes
-          python3 ../src/packaging/fc2/update-feed.py . "$VERSION" "https://github.com/$R/releases/download/$TAG" latest.json \
-            || { feed=no; echo "::warning::no download was signed, so this build publishes no latest.json and installs do not update to it"; }
+          feed=no
+          if [ "$SIGNING" != true ]; then
+            echo "::warning::update signing is off (UPDATER_SIGNING), so this build publishes no latest.json and installs do not update to it"
+          elif [ "$SIGN_RESULT" != success ]; then
+            echo "::warning::fc2-sign failed, so this build publishes no latest.json and installs do not update to it"
+          else
+            python3 "$feed_py" . "$VERSION" "https://github.com/$R/releases/download/$TAG" latest.json
+            feed=yes
+          fi
           {
             printf '> [!CAUTION]\n'
             printf '> **FundaCAD 2 is unfinished work in progress.** Features are missing or broken, and parts saved here may not open in later builds. Keep backups. It never updates a FundaCAD 1 install, and it is replaced by the `development` release once FundaCAD 2 is ready. [FundaCAD 1](https://github.com/%s/releases/latest) stays the supported release.\n\n' "$R"
@@ -615,7 +643,11 @@ jobs:
           files+=(SHA256SUMS.txt "${sigs[@]}")
           # The names are fixed, so the old feed would pair the new files with old signatures: it goes first, and
           # the new one goes up last, once every file it names is there.
-          gh release delete-asset "$TAG" latest.json --repo "$R" --yes 2>/dev/null || true
+          # Also when this build has no feed, since an old signature would then pair with new bytes.
+          assets=$(gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name')
+          if grep -qx latest.json <<< "$assets"; then
+            gh release delete-asset "$TAG" latest.json --repo "$R" --yes
+          fi
           gh release upload "$TAG" --repo "$R" --clobber "${files[@]}"
           if [ "$feed" = yes ]; then
             gh release upload "$TAG" --repo "$R" --clobber latest.json
