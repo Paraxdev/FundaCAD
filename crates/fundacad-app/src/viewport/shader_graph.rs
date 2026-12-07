@@ -183,6 +183,7 @@ pub fn principled_key(field: Field) -> &'static str {
         Field::Subsurface => "subsurface",
         Field::Emission => "emission",
         Field::Coat => "coat",
+        Field::Dispersion => "dispersion",
     }
 }
 
