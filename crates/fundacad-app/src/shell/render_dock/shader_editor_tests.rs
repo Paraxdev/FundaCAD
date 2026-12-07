@@ -1,4 +1,4 @@
-use super::{slider_range, slider_value, typed_elsewhere, Editor, MAX_ZOOM};
+use super::{caret_at, slider_range, slider_value, toggle_group, typed_elsewhere, Editor, MAX_ZOOM};
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
 use gpui::KeyContext;
@@ -94,6 +94,51 @@ fn every_node_part_has_a_plain_name_in_every_language() {
     assert_eq!(en.text("shader.node.principled", &[]), "Material");
     assert_eq!(en.text("shader.out.bsdf", &[]), "Surface");
     assert_eq!(en.text("shader.in.transmission", &[]), "Glass");
+}
+
+fn inputs(n: &crate::viewport::shader_graph::Node) -> Vec<&'static str> {
+    layout::rows(n).into_iter().filter_map(|r| if let Row::Input(k) = r { Some(k) } else { None }).collect()
+}
+
+#[test]
+fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_rows() {
+    let mut g = Graph::implicit();
+    let n = g.node("bsdf").unwrap().clone();
+    let shut = inputs(&n);
+    for k in ["transmission", "subsurface", "baseColor", "normal"] {
+        assert!(shut.contains(&k), "{k} shows while folded");
+    }
+    for (_, rest) in layout::GROUPS {
+        assert!(rest.iter().all(|k| !shut.contains(k) && layout::input_socket(&n, k).is_none()));
+    }
+    let row = Row::Input("transmission");
+    let y = layout::row_y(&n, layout::rows(&n).iter().position(|r| *r == row).unwrap()) + 1.0;
+    assert_eq!(layout::hit(&g, (n.pos.0 + 10.0, y)), layout::Hit::Row("bsdf".into(), row.clone()));
+    assert_eq!(caret_at(&n, &row, n.pos.0 + 10.0), Some("transmission"));
+    assert_eq!(caret_at(&n, &row, n.pos.0 + 100.0), None, "the rest of the row stays a slider");
+    assert_eq!(caret_at(&n, &Row::Input("metallic"), n.pos.0 + 10.0), None);
+
+    let mut e = Editor::default();
+    toggle_group(&mut e, "bsdf", "transmission");
+    g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
+    let open = g.node("bsdf").unwrap();
+    let shown = inputs(open);
+    assert_eq!(shown.len(), shut.len() + layout::GROUPS[0].1.len());
+    let at = shown.iter().position(|k| *k == "transmission").unwrap();
+    assert_eq!(&shown[at + 1..at + 5], layout::GROUPS[0].1, "the detail sits right under its lead");
+    assert!(layout::height(open) > layout::height(&n));
+    toggle_group(&mut e, "bsdf", "transmission");
+    assert!(e.open.is_empty());
+}
+
+#[test]
+fn a_linked_detail_input_holds_its_group_open_so_its_wire_has_a_socket() {
+    let mut g = Graph::implicit();
+    let noise = g.add("noise", (0.0, 0.0)).unwrap();
+    g.link(&noise, "bsdf", "ior").unwrap();
+    let n = g.node("bsdf").unwrap();
+    assert!(layout::is_open(n, "transmission") && !layout::is_open(n, "subsurface"));
+    assert!(layout::input_socket(n, "ior").is_some());
 }
 
 mod look {

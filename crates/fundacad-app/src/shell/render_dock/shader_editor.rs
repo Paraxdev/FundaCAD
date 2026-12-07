@@ -18,8 +18,8 @@ use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::{Look, Status};
 use crate::ui::menu as kit_menu;
 use crate::ui::tokens::{
-    css_shadow, Fc1Colors, BORDER, CARD_HEAD_PAD_L, DISABLED, FIELD_RING, FS_11, FS_11_5, FS_12, R_MD, S_1_5, S_2_5,
-    W_600,
+    css_shadow, Fc1Colors, BORDER, CARD_HEAD_PAD_L, DISABLED, FIELD_RING, FS_10, FS_11, FS_11_5, FS_12, R_MD, S_1_5,
+    S_2_5, W_600,
 };
 use crate::ui::{card, field, rows, tooltip, Button, Control, IconButton, KeyChip, Variant};
 use crate::viewport::material::{self, Colour, Finish};
@@ -34,6 +34,8 @@ const CUT_W: f32 = 1.5;
 const DASH: (f32, f32) = (5.0, 4.0);
 const RAMP_H: f32 = 14.0;
 const ROW_PAD: f32 = 8.0;
+/// The fold caret's slot at the front of a group's lead row, also its press target.
+const CARET: f32 = 14.0;
 const FIELD_H: f32 = layout::ROW - 2.0 * S_0;
 const VALUE_W: f32 = 64.0;
 const MENU_W: f32 = 200.0;
@@ -88,6 +90,8 @@ pub struct Editor {
     pub shown: bool,
     pub frame_next: bool,
     pub area: Bounds<Pixels>,
+    /// The (node, lead input) row groups shown open, see [`layout::GROUPS`].
+    pub open: Vec<(String, String)>,
 }
 
 impl Default for Editor {
@@ -104,6 +108,7 @@ impl Default for Editor {
             shown: false,
             frame_next: false,
             area: Bounds::default(),
+            open: vec![],
         }
     }
 }
@@ -178,7 +183,29 @@ fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, F
     let doc = v.doc();
     let lib = material::library(doc);
     let m = lib.iter().find(|m| material::id_of(m) == Some(material))?;
-    Some((Graph::of_material(m), material::finish_of(m)?))
+    let mut g = Graph::of_material(m);
+    if let Some(e) = cx.try_global::<Editor>() {
+        for n in &mut g.nodes {
+            n.open = e.open.iter().filter(|(id, _)| *id == n.id).map(|(_, lead)| lead.clone()).collect();
+        }
+    }
+    Some((g, material::finish_of(m)?))
+}
+
+/// The group lead whose fold caret lies under `x` (graph units) on `row`.
+pub fn caret_at(n: &Node, row: &Row, x: f32) -> Option<&'static str> {
+    let Row::Input(key) = row else { return None };
+    layout::group(n, key)?;
+    (x < n.pos.0 + ROW_PAD + CARET).then_some(*key)
+}
+
+pub fn toggle_group(e: &mut Editor, node: &str, lead: &str) {
+    match e.open.iter().position(|(id, l)| id == node && l == lead) {
+        Some(k) => {
+            e.open.remove(k);
+        }
+        None => e.open.push((node.into(), lead.into())),
+    }
 }
 
 /// One graph edit as an undo step; a `fold` key folds a drag's writes into one step.
@@ -311,7 +338,9 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
             Hit::Row(id, row) => {
                 let n = g.node(&id).expect("hit");
                 select(&mut next, &id, false);
-                if let Some((lo, hi)) = slider_range(n, &row) {
+                if let Some(lead) = caret_at(n, &row, p.0) {
+                    toggle_group(&mut next, &id, lead);
+                } else if let Some((lo, hi)) = slider_range(n, &row) {
                     let key = match row {
                         Row::Param(k) | Row::Input(k) => k.to_string(),
                         Row::Output => unreachable!(),
@@ -924,7 +953,27 @@ fn node_box(t: &Theme, e: &Editor, n: &Node, f: &Finish, vp: &Entity<Viewport>, 
                 }
             }
         };
-        div().h(px(layout::ROW * z)).px(px(ROW_PAD * z)).flex().items_center().child(content)
+        let key = match row {
+            Row::Input(k) => k,
+            _ => "",
+        };
+        let lead = layout::group(n, key).map(|_| {
+            let open = layout::is_open(n, key);
+            div().flex_none().w(px(CARET * z)).child(crate::ui::icon(
+                if open { "caretDown" } else { "caretRight" },
+                FS_10 * z,
+                t.text_dim,
+            ))
+        });
+        let inner = layout::GROUPS.iter().any(|(_, rest)| rest.contains(&key));
+        div()
+            .h(px(layout::ROW * z))
+            .px(px(ROW_PAD * z))
+            .when(inner, |d| d.pl(px((ROW_PAD + CARET) * z)))
+            .flex()
+            .items_center()
+            .children(lead)
+            .child(content)
     });
     let look = node_look(t);
     let ring = if selected { t.accent } else { look.edge };

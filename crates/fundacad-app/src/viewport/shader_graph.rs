@@ -288,6 +288,8 @@ pub struct Node {
     pub muted: bool,
     /// Keys this version does not know, written back as they came.
     pub extra: Map<String, Value>,
+    /// The row groups the editor shows open, see [`layout::GROUPS`]. View state, never saved.
+    pub open: Vec<String>,
 }
 
 impl Node {
@@ -300,6 +302,7 @@ impl Node {
             pos,
             muted: false,
             extra: Map::new(),
+            open: vec![],
         }
     }
 
@@ -721,6 +724,28 @@ pub mod layout {
         }
     }
 
+    /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
+    pub const GROUPS: &[(&str, &[&str])] = &[
+        ("transmission", &["ior", "dispersion", "tint", "tintDepth"]),
+        ("subsurface", &["subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"]),
+    ];
+
+    /// The group `key` leads, if it leads one this node has.
+    pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {
+        let (_, rest) = GROUPS.iter().find(|(lead, _)| *lead == key)?;
+        n.inputs().iter().any(|i| rest.contains(&i.key)).then_some(*rest)
+    }
+
+    /// Open by choice, or held open because a hidden row has a link whose wire needs its socket.
+    pub fn is_open(n: &Node, lead: &str) -> bool {
+        n.open.iter().any(|o| o == lead)
+            || group(n, lead).is_some_and(|rest| rest.iter().any(|k| n.links.contains_key(*k)))
+    }
+
+    fn folded(n: &Node, key: &str) -> bool {
+        GROUPS.iter().any(|(lead, rest)| rest.contains(&key) && !is_open(n, lead))
+    }
+
     pub fn rows(n: &Node) -> Vec<Row> {
         let mut out = vec![];
         if n.output().is_some() {
@@ -729,7 +754,7 @@ pub mod layout {
         if let Some(s) = n.spec() {
             out.extend(s.params.iter().map(|p| Row::Param(p.0)));
         }
-        out.extend(n.inputs().into_iter().map(|i| Row::Input(i.key)));
+        out.extend(n.inputs().into_iter().filter(|i| !folded(n, i.key)).map(|i| Row::Input(i.key)));
         out
     }
 
