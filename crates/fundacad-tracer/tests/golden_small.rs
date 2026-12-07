@@ -138,7 +138,11 @@ fn finishes(t: &mut Tracer) -> fundacad_tracer::Commit {
 fn glass_metal_coat_and_emission_trace_alike_on_both_paths() {
     let Some((_, matte, mut sw)) = trace(true) else { return };
     let c = finishes(&mut sw);
-    assert_eq!((c.blas_built, c.tlas_built, c.instances, sw.samples()), (0, false, true, 0), "materials only");
+    assert_eq!(
+        (c.blas_built, c.tlas_built, c.instances, sw.samples()),
+        (0, true, true, 0),
+        "a body turning to glass moves to the glass ray mask"
+    );
     sw.render_samples(SPP);
     let a = sw.resolve();
     let (_, mad) = rgb_diff(&a, &matte);

@@ -19,9 +19,10 @@ pub(super) fn trace_source(path: Path) -> String {
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
     };
     format!(
-        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\n{}\n{}\n{}",
+        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}",
         crate::caustics::BUCKETS,
         crate::caustics::SLOTS,
+        crate::caustics::REGIONS,
         include_str!("../trace.wgsl"),
         include_str!("../photon.wgsl"),
         crate::GRAPH_WGSL

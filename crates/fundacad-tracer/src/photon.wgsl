@@ -1,20 +1,32 @@
-// The caustic photon pass, after trace.wgsl, which gathers from it. PHOTON_BUCKETS and PHOTON_SLOTS come from
+// The caustic photon pass, after trace.wgsl, which gathers from it. PHOTON_BUCKETS PHOTON_SLOTS and PHOTON_REGIONS come from
 // caustics.rs. Photons leave the discs and the lamps towards the solid glass bodies' bounding spheres, and only one
 // that met solid glass is kept, at the first other surface it reaches. Each pass hashes them into a grid of cells two
 // gather radii wide: a bucket counts every photon that lands in it and keeps the first PHOTON_SLOTS, the gather scales
 // the kept ones up by the count.
 
-// PHOTON_BUCKETS counts, then PHOTON_SLOTS photons of four words per bucket: position and rgb9e5 power.
+// PHOTON_BUCKETS counts, then PHOTON_SLOTS photons of four words per bucket: position and rgb9e5 power, then
+// PHOTON_REGIONS bits, hashed like the buckets, for the regions of REGION cells a side whose gathers can find any.
 @group(0) @binding(14) var<storage, read_write> grid: array<atomic<u32>>;
 
-fn caustics_on() -> bool { return u.caustic.x > 0.0; }
+const PHOTON_MAP = PHOTON_BUCKETS * (1u + PHOTON_SLOTS * 4u);
+const REGION = 8;
 
-fn cell_bucket(c: vec3i) -> u32 {
+fn caustics_on() -> bool { return u.caustic.x > 0.0; }
+fn glass_in_scene() -> bool { return u.caustic.z > 0.0; }
+
+fn cell_hash(c: vec3i) -> u32 {
   var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (bitcast<u32>(c.z) * 0xcb1ab31fu);
   h ^= h >> 16u;
   h *= 0x7feb352du;
   h ^= h >> 15u;
-  return h & (PHOTON_BUCKETS - 1u);
+  return h;
+}
+
+fn cell_bucket(c: vec3i) -> u32 { return cell_hash(c) & (PHOTON_BUCKETS - 1u); }
+
+fn region_bit(g: vec3i) -> vec2u {
+  let h = cell_hash(g) & (PHOTON_REGIONS - 1u);
+  return vec2u(PHOTON_MAP + (h >> 5u), 1u << (h & 31u));
 }
 
 // Nine bits per channel over a shared exponent, 2^-24 to 65000.
@@ -36,7 +48,18 @@ fn unpack_rgbe(v: u32) -> vec3f {
 }
 
 fn splat(p: vec3f, c: vec3f) {
-  let b = cell_bucket(vec3i(floor(p / (2.0 * u.caustic.x))));
+  let cell = vec3i(floor(p / (2.0 * u.caustic.x)));
+  // A gather reads the cells next to its own, so the photon marks the regions of those.
+  let lo = vec3i(floor(vec3f(cell - vec3i(1)) / f32(REGION)));
+  let hi = vec3i(floor(vec3f(cell + vec3i(1)) / f32(REGION)));
+  for (var k = 0u; k < 8u; k++) {
+    let g = lo + vec3i(i32(k & 1u), i32((k >> 1u) & 1u), i32(k >> 2u));
+    if (any(g > hi)) { continue; }
+    let r = region_bit(g);
+    // Most photons land where others did, and a load spares them the contended atomic.
+    if ((atomicLoad(&grid[r.x]) & r.y) == 0u) { atomicOr(&grid[r.x], r.y); }
+  }
+  let b = cell_bucket(cell);
   let k = atomicAdd(&grid[b], 1u);
   if (k >= PHOTON_SLOTS) { return; }
   let w = PHOTON_BUCKETS + (b * PHOTON_SLOTS + k) * 4u;
@@ -50,6 +73,8 @@ fn splat(p: vec3f, c: vec3f) {
 // disc's area. A photon well off the face's plane is on another surface, such as the far side of a thin wall.
 fn caustic_gather(p: vec3f, n: vec3f) -> vec3f {
   let r = u.caustic.x;
+  let rb = region_bit(vec3i(floor(p / (2.0 * r * f32(REGION)))));
+  if ((atomicLoad(&grid[rb.x]) & rb.y) == 0u) { return vec3f(0.0); }
   let base = vec3i(floor(p / (2.0 * r) - 0.5));
   var sum = vec3f(0.0);
   for (var k = 0u; k < 8u; k++) {
@@ -171,14 +196,16 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
   var touch_inst = 0u;
   var touch_t = 0.0;
   for (var b = 0u; b < PHOTON_EVENTS; b++) {
+    // Past the glass a photon lands as a bounce ray would, on bodies casting no shadow too.
+    let mask = select(RAY_SHADOW | RAY_GLASS, RAY_BOUNCE, bent);
     var h: Hit;
     h.ok = false;
     if (touch_t > 0.0) {
-      h = trace_other(touch_o, d, touch_t, touch_inst, RAY_SHADOW);
+      h = trace_other(touch_o, d, touch_t, touch_inst, mask);
       if (h.ok) { o = touch_o; }
       touch_t = 0.0;
     }
-    if (!h.ok) { h = trace(o, d, 1e30, false, RAY_SHADOW); }
+    if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
     if (!h.ok) { return; }
     let it = insts[h.inst];
     let sf = surf(h, o, d);
@@ -191,11 +218,14 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     if (!sf.front && (flags & SOLID) != 0u) {
       thr *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
     }
+    let trans = m.pbr.z * (1.0 - m.pbr.x);
     if (rnd() > m.base.a) {
+      // The light samples drop this share past solid glass too.
+      if (trans > 0.0 && (flags & SOLID) != 0u) { bent = true; }
       o = p + d * eps;
       continue;
     }
-    if (rnd() >= m.pbr.z * (1.0 - m.pbr.x)) {
+    if (rnd() >= trans) {
       if (bent) { splat(p, thr); }
       return;
     }

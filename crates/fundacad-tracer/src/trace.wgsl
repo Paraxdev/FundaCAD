@@ -42,7 +42,8 @@ struct U {
   clamps: vec4f,
   lamps: array<Lamp, 16>,
   // The caustic photon pass, caustics.rs: x the gather radius (0 when it is off), y the flux a stored photon power
-  // unit carries
+  // unit carries, z 1 when a
+  // body casting shadows lets light through
   caustic: vec4f,
   // targets, light and target pairs, photons a pass traces
   caustic_n: vec4u,
@@ -106,10 +107,14 @@ const RAY_CAMERA = 1u;
 const RAY_SHADOW = 2u;
 const RAY_BOUNCE = 4u;
 const RAY_NO_SHADOW = 8u;
-// What a path met in glass since it last scattered off an opaque surface: a transmission, a reflection, solid glass.
+// Bodies that cast shadows and let light through, which RAY_SHADOW leaves out.
+const RAY_GLASS = 16u;
+// What a path met in glass since it last scattered off an opaque surface: a transmission, a reflection, solid glass,
+// rough glass.
 const CH_T = 1u;
 const CH_R = 2u;
 const CH_S = 4u;
+const CH_X = 8u;
 const SHADOW_GLASS = 16u;
 
 var<private> seed: u32;
@@ -503,32 +508,37 @@ fn pick_lamp() -> u32 {
   return k;
 }
 
+fn rough_glass(m: Mat) -> bool { return m.pbr.y * m.pbr.y >= 1e-3; }
+
 // What reaches o + d * tmax: rgb the share of the light the glass on the way lets through, w 0 when the ray met no
-// glass, 1 when it passed only thin sheets and 2 when it passed solid glass. Glass is passed straight, unbent, with its
-// Fresnel, tint and absorption, so it casts a coloured, lighter shadow; any opaque body blocks it. With `solid_stops`
-// the caller drops the light past solid glass, so meeting any ends the walk.
-fn shadow(o: vec3f, d: vec3f, tmax: f32, mask: u32, solid_stops: bool) -> vec4f {
+// glass, 1 when it passed only thin sheets and 2 when it passed solid glass. Smooth glass is passed straight, unbent,
+// with its Fresnel, tint and absorption, so it casts a coloured, lighter shadow; an opaque body or rough glass blocks
+// it. With `solid_stops` the caller drops the light past solid glass, so meeting any ends the walk; with `opaque` all
+// glass blocks it.
+fn shadow(o: vec3f, d: vec3f, tmax: f32, solid_stops: bool, opaque: bool) -> vec4f {
   var tr = vec3f(1.0);
   var kind = 0.0;
   var p = o;
   var left = tmax;
-  // The first trace takes any blocker: an opaque one settles it, glass then needs the hits in order from o. One trace
-  // in the loop keeps the kernel small.
+  // The first trace takes any opaque blocker, the rest the glass in order. One trace in the loop keeps the kernel
+  // small.
   var first = true;
   for (var k = 0u; k <= SHADOW_GLASS; k++) {
-    let h = trace(p, d, left, first, mask);
+    let h = trace(p, d, left, first, select(RAY_GLASS, RAY_SHADOW | select(0u, RAY_GLASS, opaque), first));
+    if (first) {
+      if (h.ok) { return vec4f(0.0); }
+      if (opaque || !glass_in_scene()) { return vec4f(1.0, 1.0, 1.0, 0.0); }
+      first = false;
+      continue;
+    }
     if (!h.ok) { return vec4f(tr, kind); }
     let m = tri_mat(insts[h.inst], h.prim);
     let trans = m.pbr.z * (1.0 - m.pbr.x);
-    if (trans <= 0.0) { return vec4f(0.0); }
+    if (trans <= 0.0 || rough_glass(m)) { return vec4f(0.0); }
     let flags = bitcast<u32>(m.emission.w);
     let thin = (flags & THIN) != 0u;
     if (solid_stops && !thin) { return vec4f(0.0, 0.0, 0.0, 2.0); }
     kind = max(kind, 1.0);
-    if (first) {
-      first = false;
-      continue;
-    }
     let s = surf(h, p, d);
     var t = vec3f(trans * (1.0 - fresnel(abs(dot(s.ns, d)), 1.0 / m.pbr.w)));
     if (thin || s.front) { t *= m.base.rgb; }
@@ -616,7 +626,7 @@ fn ground_lit(q: vec3f) -> f32 {
   }
   if (!picked || l.z <= 0.0) { return 1.0; }
   let eps = 1e-4 * max(1.0, max(abs(q.x), max(abs(q.y), abs(q.z))));
-  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, tl, true, RAY_SHADOW).ok);
+  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, tl, true, RAY_SHADOW | RAY_GLASS).ok);
 }
 // One light picked by power and a direction inside its disc. e is radiance
 // over pdf; pdf is 0 for a delta light, which no bounce can find.
@@ -786,13 +796,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var chain = 0u;
   // The last opaque scatter gathered the photons, so they hold its caustic.
   var gathered = false;
+  // Its light samples pass smooth glass, which it does where the diffuse lobe dominates; else glass blocks them.
+  var soft = false;
+  // Its light samples skip the shadow test.
+  var unshadowed = false;
+  var via_diffuse = false;
   for (var b = 0u; b < u.bounces; b++) {
     // Light found through glass after an opaque scatter that a light sample or the photons already gave: through
-    // glass only by transmission the light sample passes it, and the photons take the discs and lamps past solid
-    // glass.
+    // smooth glass only by transmission the light sample passes it, and the photons take the discs and lamps past
+    // solid glass the diffuse lobe sees.
     let glassy = !seen && chain != 0u && est != EST_BSDF;
-    let skip_np = glassy && (chain & CH_T) != 0u && (chain & CH_R) == 0u;
-    let skip_p = skip_np || (glassy && (chain & CH_S) != 0u && gathered);
+    let skip_np = glassy && (chain & CH_T) != 0u && (chain & CH_R) == 0u
+      && (unshadowed || (soft && (chain & CH_X) == 0u));
+    let skip_p = select(skip_np, via_diffuse, glassy && (chain & CH_S) != 0u && gathered);
     let mask = select(RAY_BOUNCE, RAY_CAMERA, b == 0u);
     var h: Hit;
     h.ok = false;
@@ -912,6 +928,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, channel);
     }
     if (rnd() > m.base.a) {
+      // shadow() passes this share of glass too.
+      if (m.pbr.z * (1.0 - m.pbr.x) > 0.0) {
+        chain |= CH_T | select(0u, CH_S, (flags & SOLID) != 0u) | select(0u, CH_X, rough_glass(m));
+      }
       o = p + d * eps;
       continue;
     }
@@ -923,7 +943,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       last_pdf = -1.0;
       n_trans++;
       if (n_trans > u.limits.z) { break; }
-      chain |= select(0u, CH_S, (flags & SOLID) != 0u);
+      chain |= select(0u, CH_S, (flags & SOLID) != 0u) | select(0u, CH_X, rough_glass(m));
       if (m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x) {
         chain |= CH_R;
         d = reflect(d, vndf(ns, v, max(m.coat.y * m.coat.y, 1e-4)));
@@ -1026,7 +1046,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         }
       }
       // Only the first diffuse scatter gathers: deeper ones add little to the caustic and cost as much.
-      gathered = caustics_on() && n_diffuse == 0u && (it.extra.z & INST_NO_RECEIVE) == 0u && any(s.diffuse > vec3f(0.0));
+      unshadowed = (it.extra.z & INST_NO_RECEIVE) != 0u;
+      gathered = caustics_on() && n_diffuse == 0u && !unshadowed && any(s.diffuse > vec3f(0.0));
+      soft = (1.0 - s.pc) * (1.0 - s.ps) >= 0.5;
       if ((u.n_lights.x > 0u || (env_on() && env_chance() > 0.0) || u.emit.y > 0u || u.lamp_n.x > 0u) && est != EST_BSDF) {
         let n = n_samples();
         for (var k = 0.0; k < n; k += 1.0) {
@@ -1039,14 +1061,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             let so = p + ng * eps;
             var reach = true;
             var e = ls.e;
-            if ((it.extra.z & INST_NO_RECEIVE) != 0u) {
+            if (unshadowed) {
               reach = ls.pdf <= 0.0 || est == EST_NEE || !trace(so, ls.l, ls.t, true, RAY_BOUNCE).ok;
             } else {
               let stops = gathered && all(lit_photon == ls.e);
-              let sh = shadow(so, ls.l, ls.t, RAY_SHADOW, stops);
+              let sh = shadow(so, ls.l, ls.t, stops, !soft);
               // Glass in the way: a bounce through it finds no light (skip_np, skip_p), so the sample takes it all.
               // The discs and the lamps past solid glass are the photons' caustic.
-              if (sh.w > 1.5 && gathered) { e -= lit_photon; }
+              if (sh.w > 1.5 && gathered) { e = max(e - lit_photon, vec3f(0.0)); }
               e *= sh.rgb;
               if (!any(e > vec3f(0.0))) { continue; }
               if (sh.w > 0.0) {
@@ -1063,7 +1085,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       }
       if (gathered) {
         let lc = thr * s.base * s.diffuse / PI * caustic_gather(p, ng);
-        col += add(lc, n_diffuse + n_glossy > 0u, clamp_on, channel);
+        col += add(lc, b >= 1u || lone, clamp_on, channel);
       }
       var l: vec3f;
       var diffuse = false;
@@ -1078,6 +1100,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         l = onb(ns, vec3f(sr * cos(r2), sr * sin(r2), sqrt(1.0 - r1)));
       }
       if (dot(l, ng) <= 0.0) { break; }
+      via_diffuse = diffuse;
       if (diffuse) { n_diffuse++; } else { n_glossy++; }
       if (n_diffuse > u.limits.x || n_glossy > u.limits.y) { break; }
       let f = bsdf_eval(s, ns, v, l, nv);

@@ -1,6 +1,6 @@
 //! The caustic photon pass's buffers and switches. caustics.rs holds the arithmetic, photon.wgsl the kernel.
 
-use crate::caustics::{self, BUCKETS, GRID_BYTES, MAX_PAIRS, MAX_TARGETS, UNIFORM_VEC4S};
+use crate::caustics::{self, BUCKETS, GRID_BYTES, MAP_AT, MAP_BYTES, MAX_PAIRS, MAX_TARGETS, UNIFORM_VEC4S};
 use crate::lamps::LAMP_VEC4S;
 
 use super::{storage, Estimator, Path, Tracer};
@@ -10,6 +10,8 @@ pub(super) struct Caustics {
     pub(super) grid: wgpu::Buffer,
     /// Bounding spheres of the solid glass bodies that cast shadows.
     pub(super) spheres: Vec<[f32; 4]>,
+    /// Any body casting shadows lets light through, so light samples look past what they meet.
+    pub(super) glass: bool,
     pub(super) on: bool,
     pub(super) photons: u32,
 }
@@ -18,10 +20,16 @@ impl Caustics {
     pub(super) fn new(device: &wgpu::Device, path: Path, cpu: bool) -> Caustics {
         let photons = match (path, cpu) {
             (_, true) => 1 << 14,
-            (Path::RayQuery, _) => 1 << 18,
+            (Path::RayQuery, _) => 1 << 17,
             (Path::Software, _) => 1 << 16,
         };
-        Caustics { grid: storage(device, 16, wgpu::BufferUsages::empty()), spheres: vec![], on: true, photons }
+        Caustics {
+            grid: storage(device, 16, wgpu::BufferUsages::empty()),
+            spheres: vec![],
+            glass: false,
+            on: true,
+            photons,
+        }
     }
 }
 
@@ -42,7 +50,8 @@ impl Tracer {
         }
     }
 
-    pub(super) fn set_glass(&mut self, spheres: Vec<[f32; 4]>) {
+    pub(super) fn set_glass(&mut self, spheres: Vec<[f32; 4]>, glass: bool) {
+        self.caustics.glass = glass;
         if !spheres.is_empty() && self.caustics.grid.size() < GRID_BYTES {
             self.caustics.grid = storage(&self.device, GRID_BYTES, wgpu::BufferUsages::empty());
             self.bind = None;
@@ -55,6 +64,8 @@ impl Tracer {
     pub(super) fn photon_pass(&self, block: u32, discs: &[[f32; 3]], lamps: &[[f32; 4]]) -> Pass {
         let c = &self.caustics;
         let mut words = vec![0.0f32; UNIFORM_VEC4S * 4];
+        let glass = c.glass as u32 as f32;
+        words[2] = glass;
         let wanted = c.on && block == 1 && !self.moving && self.estimator != Estimator::Bsdf;
         if !wanted || c.spheres.is_empty() {
             return Pass { live: false, photons: 0, words };
@@ -69,7 +80,7 @@ impl Tracer {
         words[..8].copy_from_slice(&[
             r,
             total / n as f32,
-            0.0,
+            glass,
             0.0,
             f32::from_bits(targets.len() as u32),
             f32::from_bits(pairs.len() as u32),
@@ -88,6 +99,7 @@ impl Tracer {
 
     pub(super) fn trace_photons(&self, enc: &mut wgpu::CommandEncoder, bind: &wgpu::BindGroup, photons: u32) {
         enc.clear_buffer(&self.caustics.grid, 0, Some(BUCKETS as u64 * 4));
+        enc.clear_buffer(&self.caustics.grid, MAP_AT, Some(MAP_BYTES));
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
         pass.set_pipeline(&self.pipes.photons);
         pass.set_bind_group(0, bind, &[]);

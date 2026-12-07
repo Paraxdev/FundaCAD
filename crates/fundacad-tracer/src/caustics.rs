@@ -12,10 +12,15 @@ pub const MAX_PAIRS: usize = 32;
 /// Hash grid buckets, a power of two, and the photons each keeps.
 pub const BUCKETS: u32 = 1 << 17;
 pub const SLOTS: u32 = 8;
-/// Bytes of the grid: the counts, then four words per slot.
-pub const GRID_BYTES: u64 = (BUCKETS as u64 + BUCKETS as u64 * SLOTS as u64 * 4) * 4;
-/// Photons in reach of a first gather where the light passes the glass unfocused.
-const FIRST_GATHER: f32 = 24.0;
+/// Bits marking the regions of the grid photons landed near, a power of two.
+pub const REGIONS: u32 = 1 << 16;
+/// Byte offset of those bits, after the counts and four words per slot.
+pub const MAP_AT: u64 = (BUCKETS as u64 + BUCKETS as u64 * SLOTS as u64 * 4) * 4;
+pub const MAP_BYTES: u64 = REGIONS as u64 / 8;
+pub const GRID_BYTES: u64 = MAP_AT + MAP_BYTES;
+/// Photons in reach of a first gather where the light passes the glass unfocused. A cell two radii wide then holds
+/// 4 / pi as many, within SLOTS.
+const FIRST_GATHER: f32 = 6.0;
 /// Vec4s the pass adds to the trace uniform: its parameters, the targets and the pairs.
 pub const UNIFORM_VEC4S: usize = 2 + MAX_TARGETS + MAX_PAIRS;
 
