@@ -3,6 +3,7 @@ use super::Path;
 
 pub(super) struct Pipelines {
     pub trace: wgpu::ComputePipeline,
+    pub photons: wgpu::ComputePipeline,
     pub trace_bgl: wgpu::BindGroupLayout,
     pub resolve: wgpu::ComputePipeline,
     pub resolve_bgl: wgpu::BindGroupLayout,
@@ -17,7 +18,15 @@ pub(super) fn trace_source(path: Path) -> String {
         Path::RayQuery => include_str!("../rq.wgsl").to_string(),
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
     };
-    format!("{walk}\n{}\n{}", include_str!("../trace.wgsl"), crate::GRAPH_WGSL)
+    format!(
+        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}",
+        crate::caustics::BUCKETS,
+        crate::caustics::SLOTS,
+        crate::caustics::REGIONS,
+        include_str!("../trace.wgsl"),
+        include_str!("../photon.wgsl"),
+        crate::GRAPH_WGSL
+    )
 }
 
 impl Pipelines {
@@ -25,7 +34,9 @@ impl Pipelines {
         let (uni, ro, rw) = (Kind::Uniform, Kind::Storage { write: false }, Kind::Storage { write: true });
         let e = bindings::entry;
         let trace_bgl = bindings::trace_layout(device, path);
-        let trace = pipeline(device, &trace_bgl, &trace_source(path), "tracer-trace");
+        let src = trace_source(path);
+        let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
+        let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
         let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[e(0, uni), e(1, ro), e(2, rw)],
@@ -37,7 +48,7 @@ impl Pipelines {
         });
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
-        Pipelines { trace, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+        Pipelines { trace, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
     }
 }
 

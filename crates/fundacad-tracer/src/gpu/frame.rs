@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::bloom::{self, Bloom, Chain};
 
+use super::photons;
 use super::prof::{Cpu, Pass};
 use super::{bytes, Estimator, FrameKey, GroundMode, Held, Tracer, CPU_WAIT_LIMIT, MAX_LIGHTS, WAIT_LIMIT};
 
@@ -55,9 +56,16 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 }
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
-/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits and the clamps.
-pub(super) const UNIFORM_SIZE: u64 =
-    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16;
+/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, the lamps and
+/// the caustic pass.
+pub(super) const UNIFORM_SIZE: u64 = 32
+    + 7 * 16
+    + 8 * 16
+    + 5 * 16
+    + 16
+    + 2 * 16
+    + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16
+    + crate::caustics::UNIFORM_VEC4S as u64 * 16;
 
 /// What is left of `budget` after `spent`, None once it has run out.
 pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
@@ -70,7 +78,7 @@ fn power(c: [f32; 3]) -> f32 {
 }
 
 impl Tracer {
-    fn write_uniform(&self, rows: u32, block: u32) {
+    fn write_uniform(&self, rows: u32, block: u32) -> photons::Pass {
         let c = &self.camera;
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let norm = |a: [f32; 3]| {
@@ -204,17 +212,25 @@ impl Tracer {
         );
         data.extend([off(l.firefly_direct), 0.0, 0.0, 0.0]);
         let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
-        for v in crate::lamps::pack(lamps, centre) {
+        let packed = crate::lamps::pack(lamps, centre);
+        for v in &packed {
             data.extend(v);
         }
+        let discs: Vec<[f32; 3]> = lights.iter().take(MAX_LIGHTS).map(|x| x.color).collect();
+        let pass = self.photon_pass(block, &discs, &packed[..lamps.len() * crate::lamps::LAMP_VEC4S]);
+        data.extend(&pass.words);
         debug_assert_eq!(data.len() * 4, UNIFORM_SIZE as usize);
         self.queue.write_buffer(&self.uniform, 0, bytes(&data));
+        pass
     }
 
     fn dispatch(&mut self, rows: u32, block: u32) {
-        self.write_uniform(rows, block);
+        let photons = self.write_uniform(rows, block);
         let bind = self.bind_group();
         let mut enc = self.device.create_command_encoder(&Default::default());
+        if photons.live && self.row0 == 0 {
+            self.trace_photons(&mut enc, &bind, photons.photons);
+        }
         {
             let timestamp_writes = self.prof.as_mut().and_then(|p| p.writes(Pass::Trace));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });

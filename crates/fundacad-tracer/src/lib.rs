@@ -5,6 +5,7 @@ pub mod atrous;
 pub mod bloom;
 pub mod bsdf;
 pub mod bvh;
+pub mod caustics;
 pub mod denoise;
 pub mod env;
 pub mod funda;

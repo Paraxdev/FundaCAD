@@ -1,6 +1,6 @@
 use fundacad_tracer::material::PageMaterial;
 use fundacad_tracer::scene::{
-    INST_EMITTERS, INST_RELIEF, NO_EMITTERS, RAY_BOUNCE, RAY_CAMERA, RAY_NO_SHADOW, RAY_SHADOW,
+    INST_EMITTERS, INST_RELIEF, NO_EMITTERS, RAY_BOUNCE, RAY_CAMERA, RAY_GLASS, RAY_NO_SHADOW, RAY_SHADOW,
 };
 use fundacad_tracer::{pack_inst, Accel, BodyDesc, Commit, GpuInst, Instance, Mesh, Scene};
 
@@ -157,4 +157,17 @@ fn a_body_casting_no_shadow_is_still_found_by_light_checks() {
     let off = BodyDesc { cast_shadow: false, ..BodyDesc::default() };
     assert_eq!(off.ray_mask() & (RAY_SHADOW | RAY_NO_SHADOW), RAY_NO_SHADOW);
     assert!(off.ray_mask() <= 0xff, "the TLAS mask is 8 bits");
+}
+
+#[test]
+fn glass_casting_shadows_leaves_the_opaque_shadow_mask_for_its_own() {
+    let clear = PageMaterial { transmission: Some(1.0), ..Default::default() };
+    let glass = BodyDesc { materials: vec![clear.clone()], ..BodyDesc::default() };
+    assert_eq!(glass.ray_mask() & (RAY_SHADOW | RAY_GLASS | RAY_NO_SHADOW), RAY_GLASS);
+    let metal = PageMaterial { metalness: Some(1.0), ..clear.clone() };
+    let mirror = BodyDesc { materials: vec![metal], ..BodyDesc::default() };
+    assert_eq!(mirror.ray_mask() & (RAY_SHADOW | RAY_GLASS), RAY_SHADOW);
+    let off = BodyDesc { cast_shadow: false, materials: vec![clear], ..BodyDesc::default() };
+    assert_eq!(off.ray_mask() & (RAY_SHADOW | RAY_GLASS | RAY_NO_SHADOW), RAY_NO_SHADOW);
+    assert!(glass.ray_mask() <= 0xff, "the TLAS mask is 8 bits");
 }
