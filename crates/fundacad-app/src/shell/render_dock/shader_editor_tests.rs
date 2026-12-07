@@ -79,18 +79,79 @@ fn every_node_part_has_a_plain_name_in_every_language() {
     }
     keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
     keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
-    let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
+    let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac", "ior"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
         let c = crate::i18n::Catalog::new(code, None);
         for k in &keys {
             let line = c.text(k, &[]);
             assert!(!line.is_empty() && line != *k, "{code} {k}");
             let low = line.to_lowercase();
-            assert!(!old.iter().any(|o| low.contains(o)), "{code} {k} still reads {line}");
+            let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).collect();
+            assert!(!old.iter().any(|o| words.contains(o)), "{code} {k} still reads {line}");
         }
     }
     let en = crate::i18n::Catalog::new("en", None);
     assert_eq!(en.text("shader.node.principled", &[]), "Material");
     assert_eq!(en.text("shader.out.bsdf", &[]), "Surface");
     assert_eq!(en.text("shader.in.transmission", &[]), "Glass");
+}
+
+mod look {
+    use super::super::*;
+    use crate::theme::palette::NOIR_ID;
+    use crate::ui::tokens::tests::theme;
+    use crate::ui::tokens::{Fc1Colors, DISABLED};
+    use std::prelude::v1::test;
+
+    #[test]
+    fn a_node_is_the_kits_solid_card_with_a_mint_outline_on_top_when_selected() {
+        let t = theme(NOIR_ID);
+        let card = node_look(&t);
+        let solid = crate::motion::layer(t.float_bg_solid, t.viewport_bg);
+        assert_eq!((card.bg, card.edge, card.opacity), (solid, t.float_line(), 1.0));
+        assert_eq!(outline_look(&t, false), None);
+        let outline = outline_look(&t, true).unwrap();
+        assert_eq!((outline.edge, outline.bg.a, outline.radius), (t.accent, 0.0, card.radius));
+    }
+
+    #[test]
+    fn a_muted_node_dims_its_contents_but_its_card_stays_opaque() {
+        assert_eq!(content_opacity(false), 1.0);
+        assert_eq!(content_opacity(true), DISABLED);
+        assert_eq!(node_look(&theme(NOIR_ID)).bg.a, 1.0);
+    }
+
+    #[test]
+    fn sockets_wires_and_marks_take_theme_colours() {
+        let t = theme(NOIR_ID);
+        assert_eq!(socket_colour(&t, Socket::Shader), t.accent);
+        assert_eq!(socket_colour(&t, Socket::Float), t.text_dim);
+        let g = Graph::implicit();
+        assert_eq!(mark_colour(&t, g.principled().unwrap()), t.accent);
+        assert_eq!(mark_colour(&t, g.node(&g.output).unwrap()), t.accent);
+        assert_eq!(grid_colour(&t, 0), t.float_line());
+        assert_eq!(grid_colour(&t, 1), t.toggle_hover());
+    }
+
+    #[test]
+    fn a_value_row_is_the_inspectors_number_field() {
+        let t = theme(NOIR_ID);
+        let rest = field_look(&t, false);
+        assert_eq!((rest.bg, rest.edge), (t.panel_2, t.line_strong));
+        assert_eq!(field_look(&t, true).edge, t.edge_hover());
+    }
+
+    #[test]
+    fn selected_nodes_draw_last_and_take_the_press_first() {
+        let mut g = Graph::implicit();
+        let a = g.add("value", (0.0, 0.0)).unwrap();
+        let b = g.add("value", (20.0, 10.0)).unwrap();
+        let order = |g: &Graph| g.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+        let s = stacked(&g, std::slice::from_ref(&a));
+        assert_eq!(order(&s).last(), Some(&a));
+        assert_eq!(order(&s).len(), g.nodes.len());
+        let inside = (25.0, 30.0);
+        assert!(matches!(layout::hit(&g, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == b));
+        assert!(matches!(layout::hit(&s, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == a));
+    }
 }
