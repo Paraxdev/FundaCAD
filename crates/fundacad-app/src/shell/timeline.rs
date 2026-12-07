@@ -465,6 +465,8 @@ impl Shell {
         self.timeline.closer = None;
         self.timeline.menu = None;
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        // Some(false), a step with no edit of its own, still picks its row: as on History that shows its values for
+        // editing, FC1's editFeature for every step.
         let open = match self.open_step_after_edit(id, window, cx) {
             Some(_) => Some(id.to_owned()),
             None => editing,

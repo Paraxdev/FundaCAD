@@ -1347,6 +1347,8 @@ impl Viewport {
                 // The first click of the pair already selected what is under it, as FC1's dblclick follows two clicks.
                 if double && self.picking.choice.is_none() {
                     self.canvas_open(at, cx);
+                } else if !mods.ctrl && !mods.shift {
+                    self.picking.first_click = Some(at);
                 }
             }
         }
@@ -1499,6 +1501,7 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
+                    let first = this.picking.first_click.take();
                     if this.cube_pick_press(e.position, cx) {
                         return;
                     }
@@ -1523,8 +1526,10 @@ impl Render for Viewport {
                         && !this.area_knob_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
-                        this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
-                        this.picking.double = e.click_count >= 2 && this.canvas_open_free();
+                        let mods = select::mods(&e.modifiers);
+                        this.picking.pressed = Some((e.position, mods));
+                        this.picking.double =
+                            canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
                         if this.light.take().is_some() {
                             cx.notify();
                         }
