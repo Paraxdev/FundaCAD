@@ -57,6 +57,7 @@ use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
 pub use params::OpenParameters;
+pub use transfer::take_drop;
 use value_popup::room::Side;
 
 /// A History value being typed, keyed by its `Target::key`.
