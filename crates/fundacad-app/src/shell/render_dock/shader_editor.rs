@@ -17,7 +17,7 @@ use crate::ui::colour_picker::ColourPicker;
 use crate::ui::{solid_card, text};
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::shader_graph::layout::{self, Hit, Row};
-use crate::viewport::shader_graph::{self, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
+use crate::viewport::shader_graph::{self, Convert, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
 use crate::viewport::Viewport;
 
 pub const MIN_ZOOM: f32 = 0.3;
@@ -189,27 +189,26 @@ fn close_step(vp: &Entity<Viewport>, cx: &mut App) {
 }
 
 /// A Principled BSDF input written to the material field it stands for, as the Material tab writes it.
-fn set_principled(vp: &Entity<Viewport>, material: &str, key: &str, value: f32, cx: &mut App) {
-    let Some(field) = shader_graph::principled_field(key) else { return };
-    let id = material.to_string();
+pub fn set_principled(vp: &Entity<Viewport>, material: &str, key: &str, value: f32, cx: &mut App) {
+    let Some(doc_key) = shader_graph::principled_doc_key(key) else { return };
+    let (id, key) = (material.to_string(), key.to_string());
     vp.update(cx, |v, cx| {
-        let fold = Some(format!("material:{id}:{}", field.key()));
-        let edited =
-            v.edit_step(fold, Some(t_("render.tab.material")), move |d| material::set_field(d, &id, field, value), cx);
-        if let Err(e) = edited {
-            log::warn!("shader graph: {} not set: {e}", field.key());
+        let fold = Some(format!("material:{id}:{doc_key}"));
+        let write = move |d: &mut material::Doc| shader_graph::set_principled(d, &id, &key, value);
+        if let Err(e) = v.edit_step(fold, Some(t_("render.tab.material")), write, cx) {
+            log::warn!("shader graph: {doc_key} not set: {e}");
         }
     });
 }
 
-fn set_base_colour(vp: &Entity<Viewport>, material: &str, rgb: u32, done: bool, cx: &mut App) {
+fn set_base_colour(vp: &Entity<Viewport>, material: &str, which: Colour, rgb: u32, done: bool, cx: &mut App) {
     let id = material.to_string();
     vp.update(cx, |v, cx| {
-        let fold = Some(format!("material:{id}:color"));
+        let fold = Some(format!("material:{id}:{}", which.key()));
         let edited = v.edit_step(
             fold,
             Some(t_("render.tab.material")),
-            move |d| material::set_colour(d, &id, Colour::Base, Some(rgb)),
+            move |d| material::set_colour(d, &id, which, Some(rgb)),
             cx,
         );
         if let Err(e) = edited {
@@ -607,7 +606,12 @@ fn paint_links(g: &Graph, e: &Editor, origin: Point<Pixels>, window: &mut Window
         let (Some(a), Some(b)) = (g.node(&from), g.node(&to)) else { continue };
         let (Some(pa), Some(pb)) = (layout::output_socket(a), layout::input_socket(b, &input)) else { continue };
         let colour = socket_colour(a.output().unwrap_or(Socket::Float));
-        noodle(pa, pb, if a.muted { colour.alpha(0.35) } else { colour }, width, window);
+        let fade = |c: Rgb| if a.muted { c.alpha(0.35) } else { c };
+        let into = b.input(&input).map(|i| socket_colour(i.socket));
+        match into.filter(|_| g.link_conversion(&to, &input).is_some_and(|c| c != Convert::Same)) {
+            Some(into) => converted_noodle(pa, pb, fade(colour), fade(into), width, &at, window),
+            None => noodle(pa, pb, fade(colour), width, window),
+        }
     }
     match &e.drag {
         Drag::Link { from: Some(from), at: p, .. } => {
@@ -631,6 +635,28 @@ fn paint_links(g: &Graph, e: &Editor, origin: Point<Pixels>, window: &mut Window
             }
         }
         _ => {}
+    }
+}
+
+/// A link whose value converts between socket types, its colour running from the output's socket to the input's.
+fn converted_noodle(
+    a: (f32, f32),
+    b: (f32, f32),
+    from: Rgb,
+    into: Rgb,
+    width: f32,
+    at: &dyn Fn((f32, f32)) -> Point<Pixels>,
+    window: &mut Window,
+) {
+    const STEPS: usize = 16;
+    let line = layout::curve(a, b, STEPS);
+    for (k, seg) in line.windows(2).enumerate() {
+        let mut path = PathBuilder::stroke(px(width));
+        path.move_to(at(seg[0]));
+        path.line_to(at(seg[1]));
+        if let Ok(path) = path.build() {
+            window.paint_path(path, Hsla::from(into.mix((k as f32 + 0.5) / STEPS as f32, from)));
+        }
     }
 }
 
@@ -735,8 +761,15 @@ fn node_box(t: &Theme, e: &Editor, n: &Node, f: &Finish, vp: &Entity<Viewport>, 
                     }
                     Socket::Color if !linked && n.kind == PRINCIPLED => {
                         let (vp, mid) = (vp.clone(), material.to_string());
-                        let picker = ColourPicker::new(SharedString::from(format!("sh-base-{mid}")), f.base_color)
-                            .on_change(move |rgb, done, cx| set_base_colour(&vp, &mid, rgb, done, cx));
+                        let which = match shader_graph::principled_store(key) {
+                            Some(shader_graph::Store::Colour(c)) => c,
+                            _ => Colour::Base,
+                        };
+                        let now = if which == Colour::Tint { f.absorption_color } else { f.base_color };
+                        let pid =
+                            if which == Colour::Base { format!("sh-base-{mid}") } else { format!("sh-{key}-{mid}") };
+                        let picker = ColourPicker::new(SharedString::from(pid), now)
+                            .on_change(move |rgb, done, cx| set_base_colour(&vp, &mid, which, rgb, done, cx));
                         div()
                             .flex_1()
                             .flex()

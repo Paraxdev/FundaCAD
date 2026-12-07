@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
-use super::material::{Field, Finish};
+use super::material::{Colour, Field, Finish};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -24,6 +24,30 @@ pub enum Socket {
     Color,
     Vector,
     Shader,
+}
+
+/// How a link turns its source's value into what the input takes, when the two sockets differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Convert {
+    Same,
+    /// A value read as a grey colour.
+    Gray,
+    /// A colour read as its luminance.
+    Luminance,
+    /// A value or a colour read as a height that bumps the surface, as a Bump node at its defaults would.
+    Height,
+}
+
+/// The conversion a `from` output into a `to` input goes through, None for a link that makes no sense.
+pub fn conversion(from: Socket, to: Socket) -> Option<Convert> {
+    use Socket::*;
+    Some(match (from, to) {
+        (a, b) if a == b => Convert::Same,
+        (Float, Color) => Convert::Gray,
+        (Color, Float) => Convert::Luminance,
+        (Float | Color, Vector) => Convert::Height,
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,22 +91,7 @@ const PATTERN: &[(&str, Param)] = &[
 const STOPS: &str = "0:#000000;1:#ffffff";
 
 pub const SPECS: [Spec; 15] = [
-    Spec {
-        kind: PRINCIPLED,
-        output: Some(Socket::Shader),
-        inputs: &[
-            typed("baseColor", Socket::Color),
-            float("metallic", 0.0, 1.0, super::material::METALNESS),
-            float("roughness", 0.0, 1.0, super::material::ROUGHNESS),
-            float("ior", 1.0, 2.5, super::material::IOR),
-            float("transmission", 0.0, 1.0, 0.0),
-            float("subsurface", 0.0, 1.0, 0.0),
-            float("emission", 0.0, 1.0, 0.0),
-            float("coat", 0.0, 1.0, 0.0),
-            typed("normal", Socket::Vector),
-        ],
-        params: &[],
-    },
+    Spec { kind: PRINCIPLED, output: Some(Socket::Shader), inputs: &PRINCIPLED_INPUTS, params: &[] },
     Spec { kind: OUTPUT, output: None, inputs: &[typed("surface", Socket::Shader)], params: &[] },
     Spec {
         kind: "noise",
@@ -147,6 +156,100 @@ pub const SPECS: [Spec; 15] = [
     },
 ];
 
+/// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
+/// field of the material, see [`principled_store`], and its range is the field's.
+const PRINCIPLED_INPUTS: [Input; 15] = {
+    use super::material::{IOR, METALNESS, ROUGHNESS, SUBSURFACE_RADIUS, TINT_DEPTH, TINT_DEPTH_RANGE};
+    let (dlo, dhi) = TINT_DEPTH_RANGE;
+    let r = SUBSURFACE_RADIUS;
+    [
+        typed("baseColor", Socket::Color),
+        float("metallic", 0.0, 1.0, METALNESS),
+        float("roughness", 0.0, 1.0, ROUGHNESS),
+        float("transmission", 0.0, 1.0, 0.0),
+        float("ior", 1.0, 2.5, IOR),
+        float("dispersion", 0.0, 10.0, 0.0),
+        typed("tint", Socket::Color),
+        float("tintDepth", dlo, dhi, TINT_DEPTH as f32),
+        float("subsurface", 0.0, 1.0, 0.0),
+        float("subsurfaceRadiusR", RADIUS_MIN, 1.0, r[0]),
+        float("subsurfaceRadiusG", RADIUS_MIN, 1.0, r[1]),
+        float("subsurfaceRadiusB", RADIUS_MIN, 1.0, r[2]),
+        float("emission", 0.0, 1.0, 0.0),
+        float("coat", 0.0, 1.0, 0.0),
+        typed("normal", Socket::Vector),
+    ]
+};
+
+/// The smallest scatter radius a channel keeps, as `material::set_subsurface_channel` clamps it.
+pub const RADIUS_MIN: f32 = 0.01;
+
+/// Where an unlinked Principled BSDF input keeps its value in the material entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Store {
+    Field(Field),
+    Colour(Colour),
+    TintDepth,
+    /// One channel of the subsurface scatter radius.
+    Radius(usize),
+}
+
+pub fn principled_store(key: &str) -> Option<Store> {
+    Some(match key {
+        "baseColor" => Store::Colour(Colour::Base),
+        "tint" => Store::Colour(Colour::Tint),
+        "tintDepth" => Store::TintDepth,
+        "subsurfaceRadiusR" => Store::Radius(0),
+        "subsurfaceRadiusG" => Store::Radius(1),
+        "subsurfaceRadiusB" => Store::Radius(2),
+        _ => Store::Field(principled_field(key)?),
+    })
+}
+
+/// A float input's value as the material holds it.
+pub fn principled_value(key: &str, f: &Finish) -> f32 {
+    match principled_store(key) {
+        Some(Store::Field(field)) => field.of(f),
+        Some(Store::TintDepth) => {
+            let (lo, hi) = super::material::TINT_DEPTH_RANGE;
+            if f.absorption_distance > 0.0 {
+                f.absorption_distance.clamp(lo, hi)
+            } else {
+                super::material::TINT_DEPTH as f32
+            }
+        }
+        Some(Store::Radius(c)) => f.subsurface_radius[c],
+        _ => 0.0,
+    }
+}
+
+/// The document key an input's writes fold their undo step under.
+pub fn principled_doc_key(key: &str) -> Option<&'static str> {
+    Some(match principled_store(key)? {
+        Store::Field(field) => field.key(),
+        Store::Colour(c) => c.key(),
+        Store::TintDepth => "attenuationDistance",
+        Store::Radius(_) => "subsurfaceRadius",
+    })
+}
+
+/// Writes a float input of the Principled BSDF to the material field it stands for.
+pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str, v: f32) -> Result<(), String> {
+    use super::material as m;
+    match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
+        Store::Field(field) => m::set_field(doc, material, field, v),
+        Store::TintDepth => m::set_tint_depth(doc, material, v),
+        Store::Radius(c) => m::set_subsurface_channel(doc, material, c, v),
+        Store::Colour(_) => Err(format!("{key} is a colour")),
+    }
+}
+
+/// The kinds the panel offers to plug into an input of `socket`, sources whose output converts into it.
+pub fn pluggable(socket: Socket) -> Vec<&'static str> {
+    let fits = |k: &&str| spec(k).and_then(|s| s.output).is_some_and(|o| conversion(o, socket).is_some());
+    addable().filter(fits).collect()
+}
+
 /// The output node's inputs from before the Principled BSDF node, shown only while something feeds them.
 const LEGACY_OUTPUT: [Input; 3] =
     [typed("roughness", Socket::Float), typed("bump", Socket::Float), typed("color", Socket::Color)];
@@ -170,21 +273,9 @@ pub fn principled_field(key: &str) -> Option<Field> {
         "subsurface" => Field::Subsurface,
         "emission" => Field::Emission,
         "coat" => Field::Coat,
+        "dispersion" => Field::Dispersion,
         _ => return None,
     })
-}
-
-pub fn principled_key(field: Field) -> &'static str {
-    match field {
-        Field::Metallic => "metallic",
-        Field::Roughness => "roughness",
-        Field::Ior => "ior",
-        Field::Transmission => "transmission",
-        Field::Subsurface => "subsurface",
-        Field::Emission => "emission",
-        Field::Coat => "coat",
-        Field::Dispersion => "dispersion",
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -249,7 +340,7 @@ impl Node {
     /// A param or float input's value as drawn, `finish` standing in for the Principled BSDF's fields.
     pub fn value(&self, key: &str, finish: &Finish) -> f32 {
         if self.kind == PRINCIPLED {
-            return principled_field(key).map_or(0.0, |f| f.of(finish));
+            return principled_value(key, finish);
         }
         let default = self
             .spec()
@@ -471,13 +562,20 @@ impl Graph {
             return Err(LinkError::SameNode);
         }
         let Some(want) = b.input(input).map(|i| i.socket) else { return Err(LinkError::NoInput) };
-        if a.output() != Some(want) {
+        if a.output().and_then(|o| conversion(o, want)).is_none() {
             return Err(LinkError::Mismatch);
         }
         if self.upstream(from, to) {
             return Err(LinkError::Loop);
         }
         Ok(())
+    }
+
+    /// The conversion the link feeding `to`'s `input` goes through, None when nothing valid feeds it.
+    pub fn link_conversion(&self, to: &str, input: &str) -> Option<Convert> {
+        let n = self.node(to)?;
+        let src = self.node(n.links.get(input)?)?;
+        conversion(src.output()?, n.input(input)?.socket)
     }
 
     /// Links `from` into `to`'s `input`, replacing what fed it.
@@ -785,6 +883,12 @@ pub enum Edit {
         key: String,
         value: Value,
     },
+    /// A new `kind` node left of `to`, linked into its `input`, the Material tab's way to plug a source.
+    Plug {
+        kind: String,
+        to: String,
+        input: String,
+    },
 }
 
 impl Graph {
@@ -812,6 +916,15 @@ impl Graph {
             Edit::Place(at) => self.place(at),
             Edit::Param { id, key, value } => {
                 self.set_param(id, key, value.clone());
+            }
+            Edit::Plug { kind, to, input } => {
+                let n = self.node(to).ok_or("no such node")?;
+                let y = layout::input_socket(n, input).map_or(n.pos.1, |p| p.1 - layout::HEADER);
+                let id = self.add(kind, (n.pos.0 - STEP_X, y)).ok_or("no such node")?;
+                if let Err(e) = self.link(&id, to, input) {
+                    self.delete(&[id]);
+                    return Err(format!("{e:?}"));
+                }
             }
         }
         Ok(())

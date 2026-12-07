@@ -796,11 +796,6 @@ fn tint(r: [f32; 3]) -> [f32; 3] {
     r.map(|c| c / top)
 }
 
-pub fn scatter_swatch(radius: [f32; 3]) -> u32 {
-    let [r, g, b] = tint(radius).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
-    (r << 16) | (g << 8) | b
-}
-
 /// Sets one channel of `subsurfaceRadius` to [0.01, 1] in steps of 0.01, keeping the other two as stored.
 pub fn set_subsurface_channel(doc: &mut Doc, material: &str, channel: usize, value: f32) -> Result<(), String> {
     if channel > 2 {

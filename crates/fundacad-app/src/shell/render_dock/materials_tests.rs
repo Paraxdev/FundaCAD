@@ -1,6 +1,6 @@
 use super::{
-    channel_frac, channel_write, depth_write, matches, material, selected_bodies, selected_faces, shows_scatter, usage,
-    worn_by, worn_by_faces, Pick,
+    channel_frac, channel_write, depth_write, matches, material, selected_bodies, selected_faces, usage, worn_by,
+    worn_by_faces, Pick,
 };
 use serde_json::json;
 
@@ -25,12 +25,6 @@ fn the_selection_wears_a_material_only_when_every_body_does() {
     assert_eq!(worn_by(Some(&d), &["b1".into(), "b3".into()]), None);
     assert_eq!(worn_by(Some(&d), &["b4".into()]), None);
     assert_eq!(worn_by(Some(&d), &[]), None);
-}
-
-#[test]
-fn the_subsurface_colour_row_shows_only_above_zero() {
-    let at = |w: f32| shows_scatter(&material::Finish { subsurface_weight: w, ..material::Finish::plain(0x3a7bd5) });
-    assert_eq!([at(0.0), at(0.01), at(0.6), at(-0.2)], [false, true, true, false]);
 }
 
 #[test]

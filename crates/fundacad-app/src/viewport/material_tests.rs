@@ -332,14 +332,6 @@ fn the_scatter_row_is_the_radius_over_its_largest_channel() {
     assert_eq!(gpu(None), [[0.0; 4]; 5]);
 }
 
-#[test]
-fn the_scatter_swatch_is_the_radius_over_its_largest_channel_in_whole_bytes() {
-    assert_eq!(scatter_swatch([1.0, 0.2, 0.1]), 0xff331a);
-    assert_eq!(scatter_swatch([0.45, 1.0, 0.6]), 0x73ff99);
-    assert_eq!(scatter_swatch([0.75, 3.0, 1.5]), 0x40ff80);
-    assert_eq!(scatter_swatch([2.0, 2.0, 2.0]), 0xffffff);
-}
-
 fn lib_doc(entries: Value) -> Doc {
     json!({"version": 10, "parameters": {}, "features": [], "materials": entries}).as_object().unwrap().clone()
 }
