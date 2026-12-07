@@ -415,8 +415,6 @@ pub struct Graph {
 
 pub const BSDF_AT: (f32, f32) = (0.0, 0.0);
 pub const OUTPUT_AT: (f32, f32) = (220.0 + layout::COL_GAP, 0.0);
-/// How far left of the node it feeds a node added for one of its inputs lands.
-const STEP_X: f32 = 220.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkError {
@@ -823,6 +821,8 @@ pub mod layout {
 
     pub fn height(n: &Node) -> f32 {
         HEADER + rows(n).len() as f32 * ROW + PAD
+    }
+
     /// The height with every row group open, the room a card is given so opening one never overlaps.
     pub fn full_height(n: &Node) -> f32 {
         let mut n = n.clone();
@@ -848,8 +848,6 @@ pub mod layout {
                 None => return y,
             }
         }
-    }
-
     }
 
     /// (x, y, w, h)
@@ -998,7 +996,8 @@ pub enum Edit {
         key: String,
         value: Value,
     },
-    /// A new `kind` node left of `to`, linked into its `input`, the Material tab's way to plug a source.
+    /// A new `kind` node in the column left of `to`, level with its `input` or in the first free place below, linked
+    /// into that input, the Material tab's way to plug a source.
     Plug {
         kind: String,
         to: String,
@@ -1034,8 +1033,14 @@ impl Graph {
             }
             Edit::Plug { kind, to, input } => {
                 let n = self.node(to).ok_or("no such node")?;
-                let y = layout::input_socket(n, input).map_or(n.pos.1, |p| p.1 - layout::HEADER);
-                let id = self.add(kind, (n.pos.0 - STEP_X, y)).ok_or("no such node")?;
+                let want = layout::input_socket(n, input).map_or(n.pos.1, |p| p.1 - layout::HEADER - layout::ROW / 2.0);
+                let right = n.pos.0;
+                let cards: Vec<_> = self.nodes.iter().map(layout::full_rect).collect();
+                let id = self.add(kind, (right, want)).ok_or("no such node")?;
+                let n = self.node_mut(&id).expect("just added");
+                let (w, h) = (layout::width(n), layout::full_height(n));
+                let x = right - layout::COL_GAP - w;
+                n.pos = (x, layout::free_y(&cards, (x, w, h), want));
                 if let Err(e) = self.link(&id, to, input) {
                     self.delete(&[id]);
                     return Err(format!("{e:?}"));

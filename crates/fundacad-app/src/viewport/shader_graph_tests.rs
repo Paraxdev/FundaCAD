@@ -339,6 +339,32 @@ fn stored_input_ids_keep_loading() {
     assert_eq!(Graph::of_json(&g.to_json()).unwrap(), g);
 }
 
+fn gap_between(a: &Node, b: &Node) -> f32 {
+    let (a, b) = (layout::rect(a), layout::rect(b));
+    (b.1 - (a.1 + a.3)).max(a.1 - (b.1 + b.3))
+}
+
+#[test]
+fn several_plugs_from_the_panel_stack_in_the_column_left_of_the_node_without_overlapping() {
+    let mut d = doc();
+    for (kind, input) in [("noise", "roughness"), ("value", "metallic"), ("wave", "baseColor"), ("noise", "coat")] {
+        let plug = Edit::Plug { kind: kind.into(), to: "bsdf".into(), input: input.into() };
+        apply(&mut d, "m-a", &plug).unwrap();
+    }
+    let g = of_doc(Some(&d), "m-a").unwrap();
+    assert!(!g.overlapping());
+    let bsdf = g.principled().unwrap().clone();
+    let added: Vec<&Node> = g.nodes.iter().filter(|n| n.kind != PRINCIPLED && n.kind != OUTPUT).collect();
+    assert_eq!(added.len(), 4);
+    for (i, a) in added.iter().enumerate() {
+        assert!(a.pos.0 + layout::width(a) + layout::COL_GAP <= bsdf.pos.0 + 0.01, "{:?}", a.pos);
+        assert_eq!(a.pos.0, added[0].pos.0, "one column");
+        for b in &added[i + 1..] {
+            assert!(gap_between(a, b) >= layout::ROW_GAP - 0.01, "{:?} {:?}", a.pos, b.pos);
+        }
+    }
+}
+
 #[test]
 fn nodes_stored_without_a_position_land_clear_of_the_placed_ones() {
     let all_unplaced = json!({"nodes": [
