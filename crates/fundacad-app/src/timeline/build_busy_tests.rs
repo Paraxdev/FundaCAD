@@ -17,10 +17,10 @@ fn report(phase: i64, feature: i64) -> BuildReport {
 fn the_chip_waits_out_the_delay_so_a_quick_build_does_not_flicker() {
     let t0 = Instant::now();
     let mut c = BuildClock::default();
-    assert!(c.observe(true, t0));
+    assert!(c.observe(Some(1), t0));
     assert_eq!(c.shown(t0 + DELAY / 2), None);
     assert_eq!(c.shown(t0 + DELAY), Some(DELAY));
-    assert!(!c.observe(false, t0 + DELAY / 2));
+    assert!(!c.observe(None, t0 + DELAY / 2));
     assert_eq!(c.shown(t0 + DELAY * 4), None);
 }
 
@@ -28,12 +28,12 @@ fn the_chip_waits_out_the_delay_so_a_quick_build_does_not_flicker() {
 fn progress_frames_do_not_restart_the_clock() {
     let t0 = Instant::now();
     let mut c = BuildClock::default();
-    c.observe(true, t0);
-    assert!(!c.observe(true, t0 + Duration::from_secs(3)));
+    c.observe(Some(1), t0);
+    assert!(!c.observe(Some(1), t0 + Duration::from_secs(3)));
     assert_eq!(c.shown(t0 + Duration::from_secs(5)), Some(Duration::from_secs(5)));
-    c.observe(false, t0 + Duration::from_secs(6));
+    c.observe(None, t0 + Duration::from_secs(6));
     assert_eq!(c.shown(t0 + Duration::from_secs(6)), None);
-    assert!(c.observe(true, t0 + Duration::from_secs(7)));
+    assert!(c.observe(Some(1), t0 + Duration::from_secs(7)));
     assert_eq!(c.shown(t0 + Duration::from_secs(7)), None);
 }
 
@@ -60,4 +60,13 @@ fn a_stop_before_the_first_step_builds_none() {
 fn a_stop_past_the_steps_leaves_none_unbuilt() {
     assert!(not_built(Some(&report(phase::MESHING, -1)), &ids()).is_empty());
     assert!(not_built(Some(&report(phase::ASSEMBLING, -1)), &ids()).is_empty());
+}
+
+#[test]
+fn opening_another_document_restarts_the_clock() {
+    let t0 = Instant::now();
+    let mut c = BuildClock::default();
+    c.observe(Some(1), t0);
+    assert!(c.observe(Some(2), t0 + Duration::from_secs(4)));
+    assert_eq!(c.shown(t0 + Duration::from_secs(4)), None);
 }

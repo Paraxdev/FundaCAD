@@ -179,7 +179,7 @@ impl Shell {
                         failed.push(message);
                         break;
                     }
-                    Ok(Waited::Built | Waited::Gone) => break,
+                    Ok(Waited::Built | Waited::Stopped | Waited::Gone) => break,
                     Err(_) => return,
                 }
             }

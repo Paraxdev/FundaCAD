@@ -39,6 +39,8 @@ fn main() {
         ("cancel_build_with_nothing_in_flight_sends_nothing", cancel_build_with_nothing_in_flight_sends_nothing),
         ("an_edit_overtaking_a_young_build_cancels_it_once", an_edit_overtaking_a_young_build_cancels_it_once),
         ("a_load_forgets_how_long_builds_took", a_load_forgets_how_long_builds_took),
+        ("a_second_cancel_sends_nothing_more", a_second_cancel_sends_nothing_more),
+        ("a_stopped_build_that_crashes_is_not_resent", a_stopped_build_that_crashes_is_not_resent),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
@@ -376,10 +378,11 @@ fn a_compute_all_stays_one_until_answered() {
     f.client.load(doc("a")).unwrap();
     f.mesh();
     f.client.compute_all();
-    assert_eq!(f.mesh().revision, 1);
+    let m = f.mesh();
+    assert_eq!((m.revision, m.computed_all), (1, true));
     assert_eq!(f.fresh_sent(), vec![false, true, true, true, true]);
     f.grow();
-    f.mesh();
+    assert!(!f.mesh().computed_all);
     assert_eq!(f.fresh_sent().last(), Some(&false));
 }
 
@@ -622,10 +625,50 @@ fn a_load_forgets_how_long_builds_took() {
     assert_eq!(cancels(&f).len(), 0, "no build time is known for the new document yet");
     f.client.cancel_build();
     match f.event() {
-        Event::Stopped { revision } => assert_eq!(revision, 4),
+        Event::Stopped { revision } => assert_eq!(revision, 5, "the stop covers the edit queued behind the build"),
         e => panic!("expected a stop, got {e:?}"),
     }
-    assert_eq!(f.mesh().revision, 5);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(f.sent().len(), 4, "the queued edit is not built after the stop");
+    f.grow();
+    assert_eq!(f.mesh().revision, 6);
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_second_cancel_sends_nothing_more() {
+    let f = fake("ok,hold");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    while f.sent().len() < 2 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    f.client.cancel_build();
+    f.client.cancel_build();
+    match f.event() {
+        Event::Stopped { revision } => assert_eq!(revision, 2),
+        e => panic!("expected a stop, got {e:?}"),
+    }
+    assert_eq!(cancels(&f).len(), 1);
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_stopped_build_that_crashes_is_not_resent() {
+    let f = fake("ok,crash");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.client.cancel_build();
+    loop {
+        match f.event() {
+            Event::Stopped { revision } => break assert_eq!(revision, 2),
+            Event::WorkerRestarted { .. } => {}
+            e => panic!("expected a stop, got {e:?}"),
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // The stop may land before the send, before the crash or during the restart, none of them sends it again.
+    assert!(f.sent().len() <= 2, "a stopped build is not sent again after the crash");
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 

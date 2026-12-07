@@ -14,28 +14,29 @@ pub const DELAY: Duration = Duration::from_millis(700);
 /// all through and re-arming on each one would never let the delay pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BuildClock {
-    since: Option<Instant>,
+    /// The start, and which opened document the build is of, so opening another restarts the clock.
+    since: Option<(Instant, u64)>,
 }
 
 impl BuildClock {
-    /// True when a build has just begun.
-    pub fn observe(&mut self, busy: bool, now: Instant) -> bool {
-        match (busy, self.since) {
-            (false, _) => {
+    /// `building` names the opened document a build runs for, None while idle. True when a build has just begun.
+    pub fn observe(&mut self, building: Option<u64>, now: Instant) -> bool {
+        match (building, self.since) {
+            (None, _) => {
                 self.since = None;
                 false
             }
-            (true, None) => {
-                self.since = Some(now);
+            (Some(doc), Some((_, of))) if doc == of => false,
+            (Some(doc), _) => {
+                self.since = Some((now, doc));
                 true
             }
-            (true, Some(_)) => false,
         }
     }
 
     /// How long the build has run, None while it is idle or younger than the delay.
     pub fn shown(&self, now: Instant) -> Option<Duration> {
-        self.since.map(|s| now.saturating_duration_since(s)).filter(|e| *e >= DELAY)
+        self.since.map(|(s, _)| now.saturating_duration_since(s)).filter(|e| *e >= DELAY)
     }
 }
 

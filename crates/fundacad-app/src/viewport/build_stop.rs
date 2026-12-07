@@ -45,9 +45,10 @@ impl Viewport {
         cx.notify();
     }
 
-    /// A mesh or a failure of `revision` came in.
-    pub(super) fn build_settled(&mut self, revision: u64) {
-        if self.computing.is_some_and(|c| revision >= c) {
+    /// A mesh or a failure of `revision` came in. A mesh of the revision Compute All rebuilds may still be the edit's
+    /// own build, only `all` ends Compute All there.
+    pub(super) fn build_settled(&mut self, revision: u64, all: bool) {
+        if self.computing.is_some_and(|c| revision > c || (revision == c && all)) {
             self.computing = None;
         }
         if self.stop_asked.is_some_and(|r| revision >= r) {
@@ -60,12 +61,15 @@ impl Viewport {
 
     /// The engine stopped the build of `revision`, for History's Cancel or for an import that was cancelled.
     pub(super) fn build_stopped(&mut self, revision: u64) {
-        self.computing = None;
-        if self.stop_asked.take().is_none() {
+        if self.computing.is_some_and(|c| revision >= c) {
+            self.computing = None;
+        }
+        // An older build that ended stopped while the newest still runs leaves Cancel waiting on the newest.
+        if self.stop_asked.take_if(|asked| revision >= *asked).is_none() {
             return;
         }
         let report = self.build_seen.report.filter(|(r, _)| *r >= revision).map(|(_, report)| report);
-        let ids = self.doc().map(crate::timeline::ids).unwrap_or_default();
+        let ids = self.doc().map(|d| crate::timeline::ids(&fundacad_client::built(d))).unwrap_or_default();
         self.build_seen.unbuilt = Some((revision, not_built(report.as_ref(), &ids)));
         self.said = Some(i18n::t("history.build.cancelled"));
     }

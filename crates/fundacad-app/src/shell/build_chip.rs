@@ -44,23 +44,27 @@ impl Shell {
     }
 
     fn clock_build(&mut self, cx: &App) -> bool {
-        let busy = self.source.is_some() && self.viewport.read(cx).building();
-        self.timeline.build.observe(busy, Instant::now());
-        busy
+        let v = self.viewport.read(cx);
+        let building = (self.source.is_some() && v.building()).then(|| v.build_seen().opened);
+        self.timeline.build.observe(building, Instant::now());
+        building.is_some()
     }
 
-    /// The step the running build is at, once the chip shows.
-    pub(super) fn building_step(&self, cx: &App) -> Option<usize> {
+    /// The id of the step the running build is at, once the chip shows.
+    pub(super) fn building_step(&self, cx: &App) -> Option<String> {
         self.timeline.build.shown(Instant::now())?;
         let report = self.viewport.read(cx).build_report()?;
-        (report.phase == fundacad_client::build_phase::FEATURE && report.feature >= 0)
-            .then_some(report.feature as usize)
+        let at =
+            usize::try_from(report.feature).ok().filter(|_| report.phase == fundacad_client::build_phase::FEATURE)?;
+        steps::ids(&fundacad_client::built(&self.timeline.doc)).into_iter().nth(at)
     }
 
     pub(super) fn build_chip(&self, t: &Theme, cx: &App) -> Option<AnyElement> {
         let elapsed = self.timeline.build.shown(Instant::now())?;
         let v = self.viewport.read(cx);
-        let names: Vec<String> = steps::features(&self.timeline.doc).into_iter().map(labels::row_name).collect();
+        // The engine counts steps in the list it builds, without the suppressed ones and those past the rollback.
+        let built = fundacad_client::built(&self.timeline.doc);
+        let names: Vec<String> = steps::features(&built).into_iter().map(labels::row_name).collect();
         let (what, pct) = match v.build_report() {
             Some(r) => build_progress(&r, &names),
             None => (i18n::t("history.build.building"), 0),

@@ -92,3 +92,15 @@ fn another_document_ends_the_wait_whatever_its_revisions_say() {
     let first = BuildWait { opened: 4, revision: 41 };
     assert_eq!(first.state(&s), Waited::Building(BuildReport::default()));
 }
+
+// The fault: History's Cancel during an import's rebuild left the import busy for good, as no mesh came.
+#[test]
+fn a_stop_ends_the_wait_from_the_import_s_revision_on() {
+    let mut s = seen(3);
+    s.stopped = 16;
+    assert_eq!(WAIT.state(&s), Waited::Building(BuildReport::default()));
+    s.stopped = 17;
+    assert_eq!(WAIT.state(&s), Waited::Stopped);
+    s.built = Some(18);
+    assert_eq!(WAIT.state(&s), Waited::Built);
+}

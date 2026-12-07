@@ -106,7 +106,7 @@ impl Shell {
                 open: open == Some(i),
                 chosen: own.contains(id.as_str()),
                 lit: near.contains(id.as_str()) || lit_related.contains(id.as_str()),
-                building: building == Some(i),
+                building: building.as_deref() == Some(id.as_str()),
             };
             list = list.child(self.step(t, row, cx));
             drawn += 1;
