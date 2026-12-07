@@ -15,7 +15,7 @@ fn constant(rgb: [f32; 3]) -> Vec<[f32; 4]> {
 
 #[test]
 fn a_program_renders_on_the_gpu_when_there_is_one() {
-    let Ok(p) = GraphPreview::new() else {
+    let Ok(p) = GraphPreview::new(None) else {
         eprintln!("no GPU, the preview render is not checked");
         return;
     };
@@ -43,7 +43,7 @@ fn the_span_widens_to_show_ten_of_the_largest_pattern() {
 
 #[test]
 fn a_fresnel_rises_toward_the_edge_of_the_preview() {
-    let Ok(p) = GraphPreview::new() else {
+    let Ok(p) = GraphPreview::new(None) else {
         eprintln!("no GPU, the preview render is not checked");
         return;
     };
@@ -52,4 +52,18 @@ fn a_fresnel_rises_toward_the_edge_of_the_preview() {
     let px = p.render(&fresnel, 16, 20.0).expect("renders");
     let (corner, middle) = (px[0], px[(8 * 16 + 8) * 4]);
     assert!(corner > middle + 20, "corner {corner}, middle {middle}");
+}
+
+#[test]
+fn the_preview_never_looks_on_gl() {
+    assert!(!backends().contains(wgpu::Backends::GL));
+    assert_eq!(backends(), crate::TracerOptions::default().backends);
+}
+
+/// Every call site is inlined into each graph_run of every kernel, and FXC took over ten minutes on the trace kernel
+/// when the noise kinds had a loop each. Keep them to one loop.
+#[test]
+fn the_noise_kinds_inline_the_noise_in_few_places() {
+    let src = crate::GRAPH_WGSL;
+    assert!(src.matches("g_noise_d(").count() <= 3, "g_noise_d is defined once and called from two places");
 }

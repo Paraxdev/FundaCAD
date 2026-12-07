@@ -8,12 +8,14 @@ use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use fundacad_tracer::graph_preview::{self, Failure, GraphPreview};
 use gpui::{App, Global, RenderImage};
 
 use crate::viewport::shader_graph::{layout, Graph, Node};
 use crate::viewport::shader_program::{self, Program};
+use crate::viewport::trace::avail::{self, Avail};
 
 #[cfg(test)]
 #[path = "node_previews_tests.rs"]
@@ -25,6 +27,8 @@ pub const SPAN: f32 = 20.0;
 const CAP: usize = 256;
 /// Failed renders in a row past which the worker stops asking the device.
 const TRIES: u32 = 8;
+/// The longest the device waits for the path trace probe, past its GPU and software adapter limits.
+const PROBE_WAIT: Duration = Duration::from_secs(150);
 
 /// The program's identity: what it computes, not which node asked.
 pub fn key(p: &Program) -> u64 {
@@ -102,12 +106,32 @@ impl Cache {
     }
 }
 
+type Jobs = (Receiver<(u64, Vec<[f32; 4]>)>, async_channel::Sender<Out>);
+
 struct NodePreviews {
     cache: RefCell<Cache>,
     tx: Sender<(u64, Vec<[f32; 4]>)>,
+    /// The worker's ends until the first picture is asked for, when its thread and device start.
+    idle: RefCell<Option<Jobs>>,
 }
 
 impl Global for NodePreviews {}
+
+impl NodePreviews {
+    fn ask(&self, k: u64, program: Vec<[f32; 4]>) {
+        if let Some((jobs, out)) = self.idle.borrow_mut().take() {
+            let make = || {
+                after_probe(|| avail::get() == Avail::Probing, PROBE_WAIT, Duration::from_millis(200));
+                GraphPreview::new(avail::adapter().as_deref())
+            };
+            let spawned = std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out));
+            if let Err(e) = spawned {
+                log::warn!("node previews: no thread, {e}");
+            }
+        }
+        let _ = self.tx.send((k, program));
+    }
+}
 
 /// Frees pictures from the atlas. Note: drop_image skips a window that is mid update, so it waits for every window.
 fn drop_images(gone: Vec<Arc<RenderImage>>, cx: &mut App) {
@@ -126,12 +150,7 @@ fn init(cx: &mut App) {
     }
     let (out, rx) = async_channel::unbounded();
     let (tx, jobs) = mpsc::channel();
-    if let Err(e) =
-        std::thread::Builder::new().name("node previews".into()).spawn(move || run(GraphPreview::new, jobs, out))
-    {
-        log::warn!("node previews: no thread, {e}");
-    }
-    cx.set_global(NodePreviews { cache: RefCell::new(Cache::default()), tx });
+    cx.set_global(NodePreviews { cache: RefCell::new(Cache::default()), tx, idle: RefCell::new(Some((jobs, out))) });
     cx.spawn(async move |cx| {
         while let Ok(out) = rx.recv().await {
             let _ = cx.update(|cx| {
@@ -165,6 +184,19 @@ fn frame(mut rgba: Vec<u8>) -> image::Frame {
     }
     let buf = image::RgbaImage::from_raw(SIDE, SIDE, rgba).unwrap_or_else(|| image::RgbaImage::new(SIDE, SIDE));
     image::Frame::new(buf)
+}
+
+/// Waits while the path trace probe runs, up to `limit`. Note: a second device made while the tracer makes its
+/// own can stall or deadlock it in the driver, and the probe then never ends.
+fn after_probe(probing: impl Fn() -> bool, limit: Duration, tick: Duration) -> bool {
+    let start = Instant::now();
+    while probing() {
+        if start.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(tick);
+    }
+    true
 }
 
 /// What draws a program, the GPU or a stand in under test.
@@ -270,7 +302,7 @@ pub fn pictures(
             let (pic, ask, dropped) = c.show(at, k);
             gone.extend(dropped);
             if ask {
-                let _ = np.tx.send((k, p.used().to_vec()));
+                np.ask(k, p.used().to_vec());
             }
             pic
         })

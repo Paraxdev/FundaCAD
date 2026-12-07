@@ -69,6 +69,12 @@ pub fn shader_source() -> String {
     format!("{}\n{}", crate::GRAPH_WGSL, MAIN)
 }
 
+/// The backends the preview looks on, the tracer's own. Note: never GL, whose WGL thread on Windows can deadlock a
+/// Vulkan device the tracer is making on another thread.
+pub fn backends() -> wgpu::Backends {
+    crate::TracerOptions::default().backends
+}
+
 pub struct GraphPreview {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -115,13 +121,17 @@ impl Scope {
 }
 
 impl GraphPreview {
-    /// A device of its own on a hardware adapter, Vulkan first as the tracer picks, an error without one.
-    pub fn new() -> Result<GraphPreview, String> {
-        let mut adapters: Vec<wgpu::Adapter> = crate::gpu::enumerate(wgpu::Backends::all())
+    /// A device of its own on a hardware adapter: the one the tracer runs on when `prefer` names it (as
+    /// [`crate::Tracer::adapter`] labels it), else Vulkan first as the tracer picks, an error without one.
+    pub fn new(prefer: Option<&str>) -> Result<GraphPreview, String> {
+        let mut adapters: Vec<wgpu::Adapter> = crate::gpu::enumerate(backends())
             .into_iter()
             .filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
             .collect();
-        adapters.sort_by_key(|a| a.get_info().backend != wgpu::Backend::Vulkan);
+        adapters.sort_by_key(|a| {
+            let i = a.get_info();
+            (prefer != Some(crate::gpu::adapter_label(&i.name, i.backend, i.device_type).as_str()), i.backend != wgpu::Backend::Vulkan)
+        });
         let adapter = adapters.into_iter().next().ok_or("no GPU adapter for node previews")?;
         let (device, queue) = futures_executor::block_on(
             adapter.request_device(&wgpu::DeviceDescriptor { label: Some("node previews"), ..Default::default() }),

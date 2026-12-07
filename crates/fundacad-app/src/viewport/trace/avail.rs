@@ -19,6 +19,16 @@ pub enum Avail {
 }
 
 static AVAIL: Mutex<Avail> = Mutex::new(Avail::Probing);
+/// The adapter the probe settled on, as the tracer labels it.
+static ADAPTER: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn adapter() -> Option<String> {
+    ADAPTER.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+pub(super) fn set_adapter(label: String) {
+    *ADAPTER.lock().unwrap_or_else(|p| p.into_inner()) = Some(label);
+}
 
 pub fn get() -> Avail {
     AVAIL.lock().unwrap_or_else(|p| p.into_inner()).clone()

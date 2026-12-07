@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fundacad_tracer::graph_preview::Failure;
 use gpui::RenderImage;
 
-use super::{run, Cache, Out, Render, CAP, SIDE, TRIES};
+use super::{after_probe, run, Cache, Out, Render, CAP, SIDE, TRIES};
 
 fn image() -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]))
@@ -127,4 +127,17 @@ fn renders_that_keep_failing_end_in_dead() {
     let got = drive(move || Ok(fake), TRIES as u64 + 3);
     assert_eq!(got.iter().filter(|o| matches!(o, Out::Failed(..))).count(), TRIES as usize - 1);
     assert!(matches!(got.last(), Some(Out::Dead(_))), "{got:?}");
+}
+
+#[test]
+fn the_device_waits_for_the_path_trace_probe_and_gives_up_waiting_after_the_limit() {
+    use std::time::Duration;
+    let left = Cell::new(3);
+    let probing = || {
+        left.set(left.get() - 1);
+        left.get() > 0
+    };
+    assert!(after_probe(probing, Duration::from_secs(5), Duration::from_millis(1)));
+    assert_eq!(left.get(), 0, "it asked until the probe ended");
+    assert!(!after_probe(|| true, Duration::from_millis(20), Duration::from_millis(1)), "a probe that never ends");
 }

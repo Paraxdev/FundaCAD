@@ -53,25 +53,24 @@ fn g_fbm(p0: vec3f, detail: f32, rough: f32, distortion: f32) -> f32 {
   }
   return clamp(0.5 + 0.5 * s / w, 0.0, 1.0);
 }
-// Gradient noise in 4D as two 3D slices a unit of `w` apart, blended smoothly, so a moving `w` animates it.
-fn g_noise4(p: vec3f, w: f32) -> f32 {
+// Gradient noise in `dims` dimensions: 2 reads the xy plane, 4 adds `w` as two 3D slices a unit of `w` apart,
+// blended smoothly, so a moving `w` animates it.
+// Note: every call site is inlined into each graph_run the kernels hold, so these keep to one or two noise calls.
+fn g_noise_d(p: vec3f, w: f32, dims: u32) -> f32 {
+  let q = select(p, vec3f(p.xy, 0.0), dims == 2u);
+  if (dims != 4u) {
+    return g_noise(q);
+  }
   let i = floor(w);
   let f = w - i;
   let o0 = (g_rand(vec3f(i, 91.0, 37.0)) - 0.5) * 128.0;
   let o1 = (g_rand(vec3f(i + 1.0, 91.0, 37.0)) - 0.5) * 128.0;
-  return mix(g_noise(p + o0), g_noise(p + o1), f * f * f * (f * (f * 6.0 - 15.0) + 10.0));
-}
-// Gradient noise in `dims` dimensions: 2 reads the xy plane, 4 adds `w`.
-fn g_noise_d(p: vec3f, w: f32, dims: u32) -> f32 {
-  switch dims {
-    case 2u: { return g_noise(vec3f(p.xy, 0.0)); }
-    case 4u: { return g_noise4(p, w); }
-    default: { return g_noise(p); }
-  }
+  return mix(g_noise(q + o0), g_noise(q + o1), f * f * f * (f * (f * 6.0 - 15.0) + 10.0));
 }
 // The noise kinds from 0 to 1. `x` is (lacunarity, offset, gain, kind + 8 * dims code), the dims code 0 for 3D,
 // 1 for 2D and 2 for 4D; `w` is the fourth coordinate. Kind 0 is the fractal noise g_fbm draws, 1 multiplies the
-// octaves, 2 is ridged, 3 hybrid and 4 terrain whose octaves grow with the height below them.
+// octaves, 2 is ridged, 3 hybrid and 4 terrain whose octaves grow with the height below them. One loop serves
+// every kind, so the noise is inlined once.
 fn g_noise_kind(p0: vec3f, w: f32, detail: f32, rough: f32, distortion: f32, x: vec4f) -> f32 {
   let code = u32(max(x.w, 0.0));
   let kind = code % 8u;
@@ -82,67 +81,59 @@ fn g_noise_kind(p0: vec3f, w: f32, detail: f32, rough: f32, distortion: f32, x: 
   let g = clamp(rough, 0.0, 1.0);
   var p = p0;
   if (distortion > 0.0) {
-    p += distortion * vec3f(g_noise_d(p0 + vec3f(17.3), w, dims), g_noise_d(p0 + vec3f(-41.7), w, dims), g_noise_d(p0 + vec3f(83.1), w, dims));
+    var shift = vec3f(0.0);
+    for (var j = 0u; j < 3u; j++) {
+      let axis = vec3f(f32(j == 0u), f32(j == 1u), f32(j == 2u));
+      shift += axis * g_noise_d(p0 + vec3f(dot(axis, vec3f(17.3, -41.7, 83.1))), w, dims);
+    }
+    p += distortion * shift;
   }
   let n = u32(clamp(detail, 0.0, 15.0)) + 1u;
   var a = 1.0;
-  var s = 0.0;
+  var s = select(0.0, 1.0, kind == 1u);
   var t = 0.0;
-  switch kind {
-    case 1u: {
-      s = 1.0;
-      for (var k = 0u; k < n; k++) {
-        s *= a * g_noise_d(p, w, dims) + 1.0;
-        a *= g;
-        p *= lac;
+  var weight = 1.0;
+  for (var k = 0u; k < n; k++) {
+    let v = g_noise_d(p, w, dims);
+    switch kind {
+      case 1u: {
+        s *= a * v + 1.0;
       }
-      return clamp(0.5 * s, 0.0, 1.0);
-    }
-    case 2u: {
-      var weight = 1.0;
-      for (var k = 0u; k < n; k++) {
-        var v = offset - abs(g_noise_d(p, w, dims));
-        v = v * v * weight;
-        weight = clamp(v * gain, 0.0, 1.0);
-        s += v * a;
+      case 2u: {
+        let r = offset - abs(v);
+        let rw = r * r * weight;
+        weight = clamp(rw * gain, 0.0, 1.0);
+        s += rw * a;
         t += a * max(offset * offset, 1e-3);
-        a *= g;
-        p *= lac;
       }
-      return clamp(s / t, 0.0, 1.0);
-    }
-    case 3u: {
-      var weight = 1.0;
-      for (var k = 0u; k < n; k++) {
-        let v = (g_noise_d(p, w, dims) + offset) * a;
-        s += min(weight, 1.0) * v;
+      case 3u: {
+        let h = (v + offset) * a;
+        s += min(weight, 1.0) * h;
         t += a * (1.0 + offset);
-        weight *= gain * v;
-        a *= g;
-        p *= lac;
+        weight *= gain * h;
       }
-      return clamp(s / t, 0.0, 1.0);
-    }
-    case 4u: {
-      s = offset + g_noise_d(p, w, dims);
-      t = offset + 1.0;
-      for (var k = 1u; k < n; k++) {
-        a *= g;
-        p *= lac;
-        s += (g_noise_d(p, w, dims) + offset) * a * max(s, 0.0) / max(t, 1e-3);
-        t += a * (offset + 1.0);
+      case 4u: {
+        if (k == 0u) {
+          s = offset + v;
+          t = offset + 1.0;
+        } else {
+          s += (v + offset) * a * max(s, 0.0) / max(t, 1e-3);
+          t += a * (offset + 1.0);
+        }
       }
-      return clamp(s / max(t, 1e-3), 0.0, 1.0);
-    }
-    default: {
-      for (var k = 0u; k < n; k++) {
-        s += a * g_noise_d(p, w, dims);
+      default: {
+        s += a * v;
         t += a;
-        a *= g;
-        p *= lac;
       }
-      return clamp(0.5 + 0.5 * s / t, 0.0, 1.0);
     }
+    a *= g;
+    p *= lac;
+  }
+  switch kind {
+    case 1u: { return clamp(0.5 * s, 0.0, 1.0); }
+    case 2u, 3u: { return clamp(s / t, 0.0, 1.0); }
+    case 4u: { return clamp(s / max(t, 1e-3), 0.0, 1.0); }
+    default: { return clamp(0.5 + 0.5 * s / t, 0.0, 1.0); }
   }
 }
 // The cell pattern by `metric` (0 straight, 1 block, 2 largest axis) and `feature` (0 nearest, 1 second nearest,
