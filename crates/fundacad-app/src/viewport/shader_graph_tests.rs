@@ -387,9 +387,9 @@ fn nodes_stored_without_a_position_land_clear_of_the_placed_ones() {
 
 #[test]
 fn a_preview_band_sits_over_the_header_and_moves_the_rows_down() {
-    let mut n = Node::new("n", "noise", (10.0, 20.0));
+    let n = Node::new("n", "noise", (10.0, 20.0));
     let mut hidden = n.clone();
-    hidden.params.insert("preview".into(), json!(false));
+    hidden.no_preview = true;
     assert!(layout::preview_shown(&n) && !layout::preview_shown(&hidden));
     assert_eq!(layout::height(&n), layout::height(&hidden) + layout::PREVIEW);
     assert_eq!(layout::row_y(&n, 0), 20.0 + layout::PREVIEW + layout::HEADER);
@@ -399,8 +399,6 @@ fn a_preview_band_sits_over_the_header_and_moves_the_rows_down() {
     let head = 20.0 + layout::PREVIEW + 5.0;
     assert_eq!(layout::hit(&g, (60.0, head)), Hit::Header("n".into()));
     assert_eq!(layout::hit(&g, (10.0 + layout::width(&n) - 6.0, head)), Hit::Eye("n".into()));
-    n.no_preview = true;
-    assert_eq!(layout::height(&n), layout::height(&hidden), "the editor wide switch hides it too");
     let bsdf = Graph::implicit();
     assert!(bsdf.nodes.iter().all(|n| layout::top(n) == 0.0), "the Material and output nodes have none");
 }
@@ -454,4 +452,30 @@ fn the_scatter_radius_is_one_colour_input_and_an_old_channel_link_moves_onto_it(
     let bsdf = g.principled().unwrap();
     assert_eq!(bsdf.links.get("subsurfaceRadius").map(String::as_str), Some("v"));
     assert_eq!(bsdf.links.len(), 1);
+}
+
+#[test]
+fn laid_out_wires_run_level_from_a_previewed_node() {
+    let g = Graph::of_json(&json!({"nodes": [
+        {"id": "a", "type": "noise"},
+        {"id": "r", "type": "colorramp", "in": {"t": "a"}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "r"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap();
+    let mut laid = g.clone();
+    laid.place(&g.arranged());
+    let (a, r, bsdf) = (laid.node("a").unwrap(), laid.node("r").unwrap(), laid.node("bsdf").unwrap());
+    assert!(layout::top(a) > 0.0 && layout::top(r) > 0.0);
+    assert_eq!(layout::output_socket(a).unwrap().1, layout::input_socket(r, "t").unwrap().1);
+    assert_eq!(layout::output_socket(r).unwrap().1, layout::input_socket(bsdf, "baseColor").unwrap().1);
+}
+
+#[test]
+fn a_plugged_in_node_lands_level_with_the_input_it_feeds() {
+    let mut g = Graph::implicit();
+    g.apply(&Edit::Plug { kind: "noise".into(), to: "bsdf".into(), input: "roughness".into() }).unwrap();
+    let bsdf = g.principled().unwrap();
+    let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+    assert_eq!(layout::output_socket(n).unwrap().1, layout::input_socket(bsdf, "roughness").unwrap().1);
 }

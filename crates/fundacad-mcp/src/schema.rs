@@ -86,7 +86,7 @@ Fields:
   surfaceGraph: a node graph as the node editor saves it, wins over `surface`, {nodes: [{id, type, params, in}], output: the output node's id}. `in` maps an input to the id of the node feeding it.
 
 Node types:
-  noise (params scale, detail, roughness, distortion), scratches, brushed, voronoi, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
+  noise (params dims: 3d, 2d or 4d; kind: fractal, multifractal, ridged, hybrid or hetero; scale, detail, roughness, lacunarity, distortion; offset for ridged, hybrid and hetero; gain for ridged and hybrid; input w, the fourth coordinate, in 4d), voronoi (params metric: straight, block or axis; feature: nearest, second, edge or smooth; scale), scratches, brushed, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
   ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a colour.
   mix (inputs a, b, t), math (inputs a, b, param op: add, subtract, multiply, min, max, pow) combine numbers.
   rgb (param color) gives a colour, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.

@@ -296,7 +296,7 @@ pub struct Node {
     pub extra: Map<String, Value>,
     /// The row groups the editor shows open, see [`layout::GROUPS`]. View state, never saved.
     pub open: Vec<String>,
-    /// The editor hides every preview, view state, never saved.
+    /// The editor hides this node's preview, view state, never saved.
     pub no_preview: bool,
 }
 
@@ -564,7 +564,8 @@ impl Graph {
                         let (to, at) = (&self.nodes[*to], pos[*to]);
                         let mut moved = to.clone();
                         moved.pos = at;
-                        layout::input_socket(&moved, input).map(|s| s.1 - HEADER - ROW / 2.0)
+                        layout::input_socket(&moved, input)
+                            .map(|s| s.1 - HEADER - ROW / 2.0 - layout::top(&self.nodes[k]))
                     })
                     .fold(None, |a: Option<f32>, y| Some(a.map_or(y, |a| a.min(y))))
                     .unwrap_or(OUTPUT_AT.1)
@@ -865,9 +866,9 @@ pub mod layout {
         matches!(n.output(), Some(Socket::Float | Socket::Color)) && n.kind != "rgb"
     }
 
-    /// Whether the preview of `n` is shown, off for the node when its `preview` param is false.
+    /// Whether the preview of `n` is shown, the editor's view state turning it off.
     pub fn preview_shown(n: &Node) -> bool {
-        previewable(n) && !n.no_preview && n.params.get("preview") != Some(&Value::Bool(false))
+        previewable(n) && !n.no_preview
     }
 
     /// The height of the preview band over the header, 0 without one.
@@ -1107,6 +1108,7 @@ impl Graph {
                 let cards: Vec<_> = self.nodes.iter().map(layout::full_rect).collect();
                 let id = self.add(kind, (right, want)).ok_or("no such node")?;
                 let n = self.node_mut(&id).expect("just added");
+                let want = want - layout::top(n);
                 let (w, h) = (layout::width(n), layout::full_height(n));
                 let x = right - layout::COL_GAP - w;
                 n.pos = (x, layout::free_y(&cards, (x, w, h), want));

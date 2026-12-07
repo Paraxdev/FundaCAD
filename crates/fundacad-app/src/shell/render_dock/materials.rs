@@ -830,7 +830,7 @@ impl Shell {
         let mut body = div().flex().flex_col().pl(px(S_2)).ml(px(S_1)).border_l_1().border_color(t.line);
         if open {
             let finish = Finish::plain(0);
-            for (key, param) in src.spec().map(|s| s.params).unwrap_or_default() {
+            for (key, param) in src.spec().map(|s| s.params).unwrap_or_default().iter().filter(|p| src.shows(p.0)) {
                 let label = t_(&format!("shader.param.{key}"));
                 let (vp, mid, nid) = (self.viewport.clone(), material.to_string(), src.id.clone());
                 let el = match *param {

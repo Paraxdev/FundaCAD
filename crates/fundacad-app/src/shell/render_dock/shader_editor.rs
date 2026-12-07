@@ -28,7 +28,6 @@ use crate::ui::{card, field, rows, tooltip, Button, Control, IconButton, KeyChip
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::shader_graph::layout::{self, Hit, Row};
 use crate::viewport::shader_graph::{self, Convert, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
-use crate::viewport::shader_program;
 use crate::viewport::Viewport;
 
 pub const MIN_ZOOM: f32 = 0.3;
@@ -111,6 +110,8 @@ pub struct Editor {
     pub placed: Vec<(String, (f32, f32))>,
     /// The top bar's switch that hides every node's preview.
     pub hide_previews: bool,
+    /// The (material, node) pairs whose preview the user hid, view state that is never saved.
+    pub hidden: Vec<(String, String)>,
 }
 
 impl Default for Editor {
@@ -131,6 +132,7 @@ impl Default for Editor {
             open: vec![],
             placed: vec![],
             hide_previews: false,
+            hidden: vec![],
         }
     }
 }
@@ -138,6 +140,32 @@ impl Default for Editor {
 impl Global for Editor {}
 
 impl Editor {
+    /// Whether any of card `n` lies inside the editor's area, every card before the area is first measured.
+    pub fn on_screen(&self, n: &Node) -> bool {
+        let (x, y) = self.to_area(n.pos);
+        let (w, h) = (layout::width(n) * self.zoom, layout::height(n) * self.zoom);
+        let size = self.area.size;
+        if size.width.as_f32() <= 0.0 || size.height.as_f32() <= 0.0 {
+            return true;
+        }
+        x < size.width.as_f32() && y < size.height.as_f32() && x + w > 0.0 && y + h > 0.0
+    }
+
+    /// Shows or hides one node's preview. While the top bar hides them all the press does nothing, so a node never
+    /// comes back hidden once that switch is off.
+    pub fn toggle_preview(&mut self, material: &str, node: &str) {
+        if self.hide_previews {
+            return;
+        }
+        let at = (material.to_string(), node.to_string());
+        match self.hidden.iter().position(|h| *h == at) {
+            Some(k) => {
+                self.hidden.remove(k);
+            }
+            None => self.hidden.push(at),
+        }
+    }
+
     pub fn to_graph(&self, p: (f32, f32)) -> (f32, f32) {
         ((p.0 - self.pan.0) / self.zoom, (p.1 - self.pan.1) / self.zoom)
     }
@@ -211,7 +239,7 @@ fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, F
     if let Some(e) = cx.try_global::<Editor>() {
         for n in &mut g.nodes {
             n.open = e.open.iter().filter(|(id, _)| *id == n.id).map(|(_, lead)| lead.clone()).collect();
-            n.no_preview = e.hide_previews;
+            n.no_preview = e.hide_previews || e.hidden.iter().any(|(m, id)| m == material && *id == n.id);
         }
         g.place(&e.placed);
     }
@@ -419,11 +447,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                     next.drag = node_drag(&g, &next.selected, p);
                 }
             }
-            Hit::Eye(id) => {
-                let shown = g.node(&id).is_some_and(layout::preview_shown);
-                set_param(vp, &material, &id, "preview", json!(!shown && !e.hide_previews), cx);
-                close_step(vp, cx);
-            }
+            Hit::Eye(id) => next.toggle_preview(&material, &id),
             Hit::Header(id) => {
                 select(&mut next, &id, ev.modifiers.shift);
                 next.drag = node_drag(&g, &next.selected, p);
@@ -1390,14 +1414,7 @@ impl Shell {
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let pics: Vec<_> = g
-            .nodes
-            .iter()
-            .map(|n| {
-                let p = layout::preview_shown(n).then(|| shader_program::preview(&g, &n.id)).flatten()?;
-                node_previews::picture(&n.id, &p, cx)
-            })
-            .collect();
+        let pics = node_previews::pictures(&material, &g, |n| e.on_screen(n), cx);
         let nodes: Vec<_> =
             g.nodes.iter().zip(pics).map(|(n, pic)| node_box(t, &e, n, &f, &vp, &material, pic)).collect();
         let well = FLOAT_RADIUS - S_2;

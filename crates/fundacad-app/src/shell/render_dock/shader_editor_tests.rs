@@ -326,3 +326,50 @@ fn picking_an_option_sets_it_as_one_undo_step() {
     app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
     assert_eq!(app.update(|cx| kind(cx)).1, before);
 }
+
+#[test]
+fn a_node_preview_toggle_is_view_state_and_ignored_while_all_are_hidden() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::material::LIBRARY_KEY;
+    use crate::viewport::shader_graph::{self, Edit};
+    use crate::viewport::Viewport;
+
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        LIBRARY_KEY.into(),
+        serde_json::json!([{"id": "m-a", "name": "A", "color": "#808080"}, {"id": "m-b", "name": "B", "color": "#808080"}]),
+    );
+    for m in ["m-a", "m-b"] {
+        shader_graph::apply(&mut doc, m, &Edit::Add { kind: "noise".into(), pos: (-200.0, 0.0) }).unwrap();
+    }
+    let app = TestAppContext::single();
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    app.update(|cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let shown = |m: &str, cx: &gpui::App| {
+        let (g, _) = super::graph_of(&vp, m, cx).unwrap();
+        let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+        (n.id.clone(), layout::preview_shown(n))
+    };
+    let (id, before) = app.update(|cx| shown("m-a", cx));
+    assert!(before);
+    let stored = app.update(|cx| vp.read(cx).doc().cloned());
+    let changes = app.update(|cx| vp.read(cx).changes());
+    app.update(|cx| cx.default_global::<Editor>().toggle_preview("m-a", &id));
+    assert!(!app.update(|cx| shown("m-a", cx)).1);
+    assert!(app.update(|cx| shown("m-b", cx)).1, "another material's node of the same id keeps its preview");
+    app.update(|cx| {
+        let v = vp.read(cx);
+        assert_eq!(v.doc().cloned(), stored, "the document is not changed");
+        assert_eq!(v.changes(), changes);
+        assert!(!v.can_undo(), "no undo step");
+    });
+
+    app.update(|cx| {
+        let e = cx.global_mut::<Editor>();
+        e.hide_previews = true;
+        e.toggle_preview("m-a", &id);
+        e.hide_previews = false;
+    });
+    assert!(!app.update(|cx| shown("m-a", cx)).1, "a press while all are hidden does nothing");
+}

@@ -1,6 +1,7 @@
 //! A material graph program evaluated over a flat square on the GPU, the small picture the node editor shows above a
 //! node: the same graph.wgsl interpreter the studio view and the tracer run, so the picture matches what they draw.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[cfg(test)]
@@ -11,6 +12,19 @@ mod tests;
 pub const PROGRAM_LEN: usize = 48;
 
 const WORKGROUP: u32 = 8;
+
+/// The ops that sample a pattern, their k.x the feature scale in mm, as graph.wgsl reads them.
+const PATTERNS: [f32; 7] = [2.0, 3.0, 4.0, 5.0, 6.0, 12.0, 13.0];
+
+/// The side in mm a program's preview covers: `least`, widened so the largest pattern in it shows ten features.
+pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
+    let count = program.first().map_or(0, |h| h[0].max(0.0) as usize);
+    (0..count)
+        .filter_map(|i| Some((program.get(1 + 2 * i)?, program.get(2 + 2 * i)?)))
+        .filter(|(h, _)| PATTERNS.contains(&h[0]))
+        .map(|(_, k)| k[0] * 10.0)
+        .fold(least, f32::max)
+}
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }
@@ -34,9 +48,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   let uv = (vec2f(id.xy) + 0.5) / f32(params.side);
   // Row 0 is the top of the picture, so y grows up the plane as it does on a part's face.
-  let p = vec3f((uv.x - 0.5) * params.span, (0.5 - uv.y) * params.span, 0.0);
-  let up = vec3f(0.0, 0.0, 1.0);
-  let o = graph_run(p, up, up);
+  let s = vec2f(uv.x - 0.5, 0.5 - uv.y) * params.span;
+  // A plane tilted off z = 0 and lifted off it, so a 2D noise (flat along z) and a 3D one differ, and the eye close
+  // over its middle, so the view angle and a Fresnel's rise change across it.
+  let tilt = 0.6;
+  let along = vec3f(0.0, cos(tilt), sin(tilt));
+  let n = vec3f(0.0, -sin(tilt), cos(tilt));
+  let mid = vec3f(0.0, 0.0, 0.37 * params.span + 1.3);
+  let p = mid + vec3f(s.x, 0.0, 0.0) + along * s.y;
+  let v = normalize(mid + n * (0.3 * params.span) - p);
+  let o = graph_run(p, n, v);
   let c = vec3f(to_srgb(o.base.r), to_srgb(o.base.g), to_srgb(o.base.b));
   let b = vec3u(round(c * 255.0));
   pixels[id.y * params.side + id.x] = b.x | (b.y << 8u) | (b.z << 16u) | (255u << 24u);
@@ -53,6 +74,44 @@ pub struct GraphPreview {
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
+    fault: Arc<Mutex<Fault>>,
+}
+
+/// What the device reported outside a call, kept so the next render answers with it instead of a panic.
+#[derive(Default)]
+struct Fault {
+    lost: Option<String>,
+    error: Option<String>,
+}
+
+/// Why a render gave no picture: the device is gone for good, or this one render failed and another may not.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failure {
+    Lost(String),
+    Failed(String),
+}
+
+/// Catches what the device reports while the work inside runs. The scopes are per thread, as is the work.
+struct Scope(Vec<wgpu::ErrorScopeGuard>);
+
+impl Scope {
+    fn push(d: &wgpu::Device) -> Scope {
+        Scope(
+            [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::OutOfMemory, wgpu::ErrorFilter::Internal]
+                .map(|f| d.push_error_scope(f))
+                .into(),
+        )
+    }
+
+    fn pop(mut self) -> Result<(), String> {
+        let mut first = None;
+        while let Some(g) = self.0.pop() {
+            if let Some(e) = futures_executor::block_on(g.pop()) {
+                first.get_or_insert_with(|| format!("node previews: {e}"));
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
 }
 
 impl GraphPreview {
@@ -68,6 +127,19 @@ impl GraphPreview {
             adapter.request_device(&wgpu::DeviceDescriptor { label: Some("node previews"), ..Default::default() }),
         )
         .map_err(|e| format!("no GPU device for node previews: {e}"))?;
+        // Note: without these wgpu panics on an error nothing catches, as a shader the driver will not compile.
+        let fault = Arc::new(Mutex::new(Fault::default()));
+        let f = fault.clone();
+        device.set_device_lost_callback(move |reason, msg| {
+            let mut f = f.lock().unwrap_or_else(|p| p.into_inner());
+            f.lost.get_or_insert_with(|| format!("the graphics device was lost ({reason:?}: {msg})"));
+        });
+        let f = fault.clone();
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            let mut f = f.lock().unwrap_or_else(|p| p.into_inner());
+            f.error.get_or_insert_with(|| e.to_string());
+        }));
+        let scope = Scope::push(&device);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("node preview"),
             source: wgpu::ShaderSource::Wgsl(shader_source().into()),
@@ -99,11 +171,34 @@ impl GraphPreview {
             compilation_options: Default::default(),
             cache: None,
         });
-        Ok(GraphPreview { device, queue, pipeline, layout })
+        scope.pop()?;
+        Ok(GraphPreview { device, queue, pipeline, layout, fault })
+    }
+
+    fn lost(&self) -> Option<String> {
+        self.fault.lock().unwrap_or_else(|p| p.into_inner()).lost.clone()
     }
 
     /// The program over a `span` mm square as `side` x `side` RGBA bytes in sRGB, the top row first.
-    pub fn render(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, String> {
+    pub fn render(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure> {
+        if let Some(e) = self.lost() {
+            return Err(Failure::Lost(e));
+        }
+        let scope = Scope::push(&self.device);
+        let done = self.run(program, side, span);
+        let scoped = scope.pop();
+        let error = self.fault.lock().unwrap_or_else(|p| p.into_inner()).error.take();
+        if let Some(e) = self.lost() {
+            return Err(Failure::Lost(e));
+        }
+        scoped.map_err(Failure::Failed)?;
+        if let Some(e) = error {
+            return Err(Failure::Failed(e));
+        }
+        done.map_err(Failure::Failed)
+    }
+
+    fn run(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, String> {
         let mut ops = [[0.0f32; 4]; PROGRAM_LEN];
         for (o, p) in ops.iter_mut().zip(program) {
             *o = *p;

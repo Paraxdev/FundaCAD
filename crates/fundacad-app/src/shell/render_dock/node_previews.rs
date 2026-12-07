@@ -3,20 +3,28 @@
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
-use fundacad_tracer::graph_preview::GraphPreview;
+use fundacad_tracer::graph_preview::{self, Failure, GraphPreview};
 use gpui::{App, Global, RenderImage};
 
-use crate::viewport::shader_program::Program;
+use crate::viewport::shader_graph::{layout, Graph, Node};
+use crate::viewport::shader_program::{self, Program};
 
-/// Pixels on a side, and the square's side in mm.
+#[cfg(test)]
+#[path = "node_previews_tests.rs"]
+mod tests;
+
+/// Pixels on a side, and the least side of the square in mm.
 pub const SIDE: u32 = 96;
 pub const SPAN: f32 = 20.0;
 const CAP: usize = 256;
+/// Failed renders in a row past which the worker stops asking the device.
+const TRIES: u32 = 8;
 
 /// The program's identity: what it computes, not which node asked.
 pub fn key(p: &Program) -> u64 {
@@ -27,18 +35,71 @@ pub fn key(p: &Program) -> u64 {
     h.finish()
 }
 
+/// What decides the graph's programs: kinds, params, links and mutes, not where the cards sit.
+fn revision(g: &Graph) -> u64 {
+    let mut h = DefaultHasher::new();
+    for n in &g.nodes {
+        (&n.id, &n.kind, &n.links, n.muted).hash(&mut h);
+        serde_json::to_string(&n.params).unwrap_or_default().hash(&mut h);
+    }
+    h.finish()
+}
+
+#[derive(Debug)]
 enum Out {
     Landed(u64, Vec<u8>),
+    Failed(u64, String),
     Dead(String),
 }
+
+/// A material's node, the place a held picture belongs to.
+type At = (String, String);
 
 #[derive(Default)]
 struct Cache {
     images: HashMap<u64, Arc<RenderImage>>,
+    /// Landing order, the oldest evicted first.
+    order: VecDeque<u64>,
     asked: HashSet<u64>,
     /// The last picture each node showed, kept up while its new one renders so a drag does not flash.
-    held: HashMap<String, u64>,
+    held: HashMap<At, u64>,
+    /// Each node's preview program and the graph revision it was compiled at.
+    programs: HashMap<At, (u64, Option<Program>)>,
     dead: bool,
+}
+
+impl Cache {
+    /// Keeps a landed picture, giving back the ones it put out of use so their atlas space can be freed.
+    fn land(&mut self, k: u64, image: Arc<RenderImage>) -> Vec<Arc<RenderImage>> {
+        self.asked.remove(&k);
+        let mut gone = vec![];
+        match self.images.insert(k, image) {
+            Some(old) => gone.push(old),
+            None => self.order.push_back(k),
+        }
+        while self.images.len() > CAP {
+            let Some(old) = self.order.pop_front() else { break };
+            gone.extend(self.forget(old));
+        }
+        gone
+    }
+
+    fn forget(&mut self, k: u64) -> Option<Arc<RenderImage>> {
+        self.held.retain(|_, h| *h != k);
+        self.order.retain(|o| *o != k);
+        self.images.remove(&k)
+    }
+
+    /// The picture `at` shows for program `k`, whether to ask the GPU for it, and the pictures no node uses now.
+    fn show(&mut self, at: At, k: u64) -> (Option<Arc<RenderImage>>, bool, Vec<Arc<RenderImage>>) {
+        if let Some(i) = self.images.get(&k).cloned() {
+            let before = self.held.insert(at, k);
+            let gone = before.filter(|b| *b != k && !self.held.values().any(|h| h == b)).and_then(|b| self.forget(b));
+            return (Some(i), false, gone.into_iter().collect());
+        }
+        let ask = !self.dead && self.asked.insert(k);
+        (self.held.get(&at).and_then(|h| self.images.get(h)).cloned(), ask, vec![])
+    }
 }
 
 struct NodePreviews {
@@ -48,13 +109,26 @@ struct NodePreviews {
 
 impl Global for NodePreviews {}
 
+/// Frees pictures from the atlas. Note: drop_image skips a window that is mid update, so it waits for every window.
+fn drop_images(gone: Vec<Arc<RenderImage>>, cx: &mut App) {
+    if !gone.is_empty() {
+        cx.defer(move |cx| {
+            for i in gone {
+                cx.drop_image(i, None);
+            }
+        });
+    }
+}
+
 fn init(cx: &mut App) {
     if cx.has_global::<NodePreviews>() {
         return;
     }
     let (out, rx) = async_channel::unbounded();
     let (tx, jobs) = mpsc::channel();
-    if let Err(e) = std::thread::Builder::new().name("node previews".into()).spawn(move || run(jobs, out)) {
+    if let Err(e) =
+        std::thread::Builder::new().name("node previews".into()).spawn(move || run(GraphPreview::new, jobs, out))
+    {
         log::warn!("node previews: no thread, {e}");
     }
     cx.set_global(NodePreviews { cache: RefCell::new(Cache::default()), tx });
@@ -62,20 +136,21 @@ fn init(cx: &mut App) {
         while let Ok(out) = rx.recv().await {
             let _ = cx.update(|cx| {
                 let mut c = cx.global::<NodePreviews>().cache.borrow_mut();
-                match out {
-                    Out::Landed(k, rgba) => {
-                        if c.images.len() >= CAP {
-                            c.images.clear();
-                            c.asked.clear();
-                        }
-                        c.images.insert(k, Arc::new(RenderImage::new(vec![frame(rgba)])));
+                let gone = match out {
+                    Out::Landed(k, rgba) => c.land(k, Arc::new(RenderImage::new(vec![frame(rgba)]))),
+                    Out::Failed(k, e) => {
+                        log::info!("node previews: {e}");
+                        c.asked.remove(&k);
+                        vec![]
                     }
                     Out::Dead(e) => {
                         log::warn!("node previews: {e}");
                         c.dead = true;
+                        vec![]
                     }
-                }
+                };
                 drop(c);
+                drop_images(gone, cx);
                 cx.refresh_windows();
             });
         }
@@ -92,14 +167,44 @@ fn frame(mut rgba: Vec<u8>) -> image::Frame {
     image::Frame::new(buf)
 }
 
-fn run(jobs: Receiver<(u64, Vec<[f32; 4]>)>, out: async_channel::Sender<Out>) {
-    let gpu = match GraphPreview::new() {
-        Ok(g) => g,
-        Err(e) => {
-            let _ = out.send_blocking(Out::Dead(e));
-            return;
+/// What draws a program, the GPU or a stand in under test.
+trait Render {
+    fn render(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure>;
+}
+
+impl Render for GraphPreview {
+    fn render(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure> {
+        GraphPreview::render(self, program, side, span)
+    }
+}
+
+/// The worker. A panic in the device or driver ends it with Dead, never the app.
+fn run<R: Render>(
+    make: impl FnOnce() -> Result<R, String>,
+    jobs: Receiver<(u64, Vec<[f32; 4]>)>,
+    out: async_channel::Sender<Out>,
+) {
+    let why = match panic::catch_unwind(AssertUnwindSafe(|| work(make, &jobs, &out))) {
+        Ok(None) => return,
+        Ok(Some(e)) => e,
+        Err(p) => {
+            let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned());
+            format!("the preview device failed: {}", msg.unwrap_or_default())
         }
     };
+    let _ = out.send_blocking(Out::Dead(why));
+}
+
+fn work<R: Render>(
+    make: impl FnOnce() -> Result<R, String>,
+    jobs: &Receiver<(u64, Vec<[f32; 4]>)>,
+    out: &async_channel::Sender<Out>,
+) -> Option<String> {
+    let gpu = match make() {
+        Ok(g) => g,
+        Err(e) => return Some(e),
+    };
+    let mut failed = 0;
     while let Ok(job) = jobs.recv() {
         // Only the newest ask per program counts, a drag sends many.
         let mut batch = vec![job];
@@ -109,31 +214,68 @@ fn run(jobs: Receiver<(u64, Vec<[f32; 4]>)>, out: async_channel::Sender<Out>) {
             if !seen.insert(k) {
                 continue;
             }
-            match gpu.render(&program, SIDE, SPAN) {
+            let span = graph_preview::span(&program, SPAN);
+            let sent = match gpu.render(&program, SIDE, span) {
                 Ok(rgba) => {
-                    let _ = out.send_blocking(Out::Landed(k, rgba));
+                    failed = 0;
+                    out.send_blocking(Out::Landed(k, rgba))
                 }
-                Err(e) => {
-                    let _ = out.send_blocking(Out::Dead(e));
-                    return;
+                Err(Failure::Lost(e)) => return Some(e),
+                Err(Failure::Failed(e)) => {
+                    failed += 1;
+                    if failed >= TRIES {
+                        return Some(format!("{TRIES} renders failed in a row, the last: {e}"));
+                    }
+                    out.send_blocking(Out::Failed(k, e))
                 }
+            };
+            if sent.is_err() {
+                return None;
             }
         }
     }
+    None
 }
 
-/// The picture of `node` running `p`, asked of the GPU when not made yet; the node's last one meanwhile, else none.
-pub fn picture(node: &str, p: &Program, cx: &mut App) -> Option<Arc<RenderImage>> {
+/// Each node's preview picture in `material`, asked of the GPU when not made yet, the node's last one meanwhile.
+/// Programs compile again only when the graph's revision moves, and a node `visible` leaves out is not asked for.
+pub fn pictures(
+    material: &str,
+    g: &Graph,
+    visible: impl Fn(&Node) -> bool,
+    cx: &mut App,
+) -> Vec<Option<Arc<RenderImage>>> {
     init(cx);
-    let k = key(p);
+    let rev = revision(g);
     let np = cx.global::<NodePreviews>();
     let mut c = np.cache.borrow_mut();
-    if let Some(i) = c.images.get(&k).cloned() {
-        c.held.insert(node.to_string(), k);
-        return Some(i);
-    }
-    if !c.dead && c.asked.insert(k) {
-        let _ = np.tx.send((k, p.used().to_vec()));
-    }
-    c.held.get(node).and_then(|h| c.images.get(h)).cloned()
+    let mut gone = vec![];
+    let out = g
+        .nodes
+        .iter()
+        .map(|n| {
+            if !layout::preview_shown(n) || !visible(n) {
+                return None;
+            }
+            let at = (material.to_string(), n.id.clone());
+            let p = match c.programs.get(&at) {
+                Some((r, p)) if *r == rev => *p,
+                _ => {
+                    let p = shader_program::preview(g, &n.id);
+                    c.programs.insert(at.clone(), (rev, p));
+                    p
+                }
+            }?;
+            let k = key(&p);
+            let (pic, ask, dropped) = c.show(at, k);
+            gone.extend(dropped);
+            if ask {
+                let _ = np.tx.send((k, p.used().to_vec()));
+            }
+            pic
+        })
+        .collect();
+    drop(c);
+    drop_images(gone, cx);
+    out
 }
