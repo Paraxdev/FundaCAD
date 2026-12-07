@@ -1,49 +1,98 @@
 use std::path::PathBuf;
 
-use super::{leftovers, plan, Plan};
+use super::{leftovers, plan, takes_any, Plan};
 
 fn paths(names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(PathBuf::from).collect()
 }
 
+fn planned(open: Option<&str>, imports: &[&str], environments: &[&str], skipped: &[&str], rejected: &[&str]) -> Plan {
+    Plan {
+        open: open.map(PathBuf::from),
+        imports: paths(imports),
+        environments: paths(environments),
+        skipped: paths(skipped),
+        rejected: paths(rejected),
+    }
+}
+
 #[test]
 fn nothing_dropped_opens_nothing_and_says_nothing() {
     let p = plan(&[]);
-    assert_eq!(p, Plan::default());
+    assert_eq!(p, planned(None, &[], &[], &[], &[]));
+    assert!(!takes_any(&p));
     assert_eq!(leftovers(&p), None);
 }
 
 #[test]
 fn one_document_opens() {
-    for name in ["D:/w/Lid v2.funda", "D:/w/arm.FUNDAB", "C:/scan/part.stl"] {
+    for name in ["D:/w/Lid v2.funda", "D:/w/arm.FUNDAB", "C:/old/part.neocad"] {
         let p = plan(&paths(&[name]));
-        assert_eq!(p, Plan { open: Some(PathBuf::from(name)), skipped: vec![], rejected: vec![] }, "{name}");
+        assert_eq!(p, planned(Some(name), &[], &[], &[], &[]), "{name}");
         assert_eq!(leftovers(&p), None);
     }
 }
 
 #[test]
-fn the_first_document_opens_and_the_rest_are_named() {
-    let p = plan(&paths(&["E:/a/notes.txt", "E:/a/one.funda", "E:/a/two.stl", "E:/a/README", "E:/a/three.fundab"]));
+fn mesh_and_cad_files_import_in_drop_order() {
+    let p = plan(&paths(&["C:/scan/part.stl", "F:/m/bracket.STEP", "F:/m/a.3mf", "F:/m/b.step.gz", "F:/m/c.igs"]));
     assert_eq!(
         p,
-        Plan {
-            open: Some(PathBuf::from("E:/a/one.funda")),
-            skipped: paths(&["E:/a/two.stl", "E:/a/three.fundab"]),
-            rejected: paths(&["E:/a/notes.txt", "E:/a/README"]),
-        }
+        planned(
+            None,
+            &["C:/scan/part.stl", "F:/m/bracket.STEP", "F:/m/a.3mf", "F:/m/b.step.gz", "F:/m/c.igs"],
+            &[],
+            &[],
+            &[]
+        )
+    );
+    assert!(takes_any(&p));
+    assert_eq!(leftovers(&p), None);
+}
+
+#[test]
+fn panoramas_light_the_view_and_the_last_one_wins() {
+    let p = plan(&paths(&["E:/sky/noon.hdr", "E:/sky/dusk.EXR"]));
+    assert_eq!(p, planned(None, &[], &["E:/sky/noon.hdr", "E:/sky/dusk.EXR"], &[], &[]));
+    assert_eq!(p.environments.last(), Some(&PathBuf::from("E:/sky/dusk.EXR")));
+}
+
+#[test]
+fn a_mixed_drop_opens_the_first_document_and_imports_the_rest() {
+    let p = plan(&paths(&[
+        "E:/a/notes.txt",
+        "E:/a/bolt.step",
+        "E:/a/one.funda",
+        "E:/a/sky.hdr",
+        "E:/a/two.fundab",
+        "E:/a/README",
+        "E:/a/nut.obj",
+    ]));
+    assert_eq!(
+        p,
+        planned(
+            Some("E:/a/one.funda"),
+            &["E:/a/bolt.step", "E:/a/nut.obj"],
+            &["E:/a/sky.hdr"],
+            &["E:/a/two.fundab"],
+            &["E:/a/notes.txt", "E:/a/README"],
+        )
     );
     assert_eq!(
         leftovers(&p).as_deref(),
-        Some("FundaCAD cannot open notes.txt, README. Only one document opens at a time, so two.stl, three.fundab stayed closed.")
+        Some(
+            "Not imported, FundaCAD cannot read notes.txt, README. Only one document opens at a time, so two.fundab \
+             stayed closed."
+        )
     );
 }
 
 #[test]
-fn only_unreadable_files_open_nothing() {
-    let p = plan(&paths(&["F:/m/bracket.step", "F:/m/funda"]));
-    assert_eq!(p.open, None);
-    assert_eq!(leftovers(&p).as_deref(), Some("FundaCAD cannot open bracket.step, funda."));
+fn only_unreadable_files_take_nothing() {
+    let p = plan(&paths(&["F:/m/notes.txt", "F:/m/funda", "F:/m/dot."]));
+    assert_eq!(p.rejected.len(), 3);
+    assert!(!takes_any(&p));
+    assert_eq!(leftovers(&p).as_deref(), Some("Nothing was imported, FundaCAD cannot read notes.txt, funda, dot.."));
 }
 
 mod window {

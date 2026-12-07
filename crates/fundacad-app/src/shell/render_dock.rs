@@ -1,9 +1,10 @@
 //! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
-mod custom_env;
+pub(in crate::shell) mod custom_env;
 mod materials;
 pub(super) mod previews;
+pub(crate) mod shader_editor;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;

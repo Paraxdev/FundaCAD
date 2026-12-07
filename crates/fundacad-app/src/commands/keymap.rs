@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::keys::{Combo, Shortcut, RESERVED};
+use super::keys::{label_text, Combo, Shortcut, RESERVED};
+use crate::i18n::tr;
 
 /// The settings key the list is stored under.
 pub const SETTING: &str = "keymap";
@@ -46,10 +47,19 @@ pub enum Problem {
 impl Problem {
     pub fn describe(&self) -> String {
         match self {
-            Problem::Unknown { id } => format!("No shortcut is called {id}"),
-            Problem::Unreadable { id, why } => format!("The key for {id} was left out: {why}"),
-            Problem::Reserved { key, by, .. } => format!("{key} stays on {by}"),
-            Problem::Conflict { key, first, second } => format!("{key} is on both {first} and {second}, {first} wins"),
+            Problem::Unknown { id } => tr!("shortcuts.problem.unknown", id = id.as_str()),
+            Problem::Unreadable { id, why } => {
+                tr!("shortcuts.problem.unreadable", id = id.as_str(), why = why.as_str())
+            }
+            Problem::Reserved { key, by, .. } => {
+                tr!("shortcuts.problem.reserved", key = key.as_str(), by = label_text(by))
+            }
+            Problem::Conflict { key, first, second } => tr!(
+                "shortcuts.problem.bothOn",
+                key = key.as_str(),
+                first = label_text(first),
+                second = label_text(second)
+            ),
         }
     }
 }

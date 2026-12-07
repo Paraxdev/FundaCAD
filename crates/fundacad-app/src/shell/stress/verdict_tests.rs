@@ -195,3 +195,10 @@ fn the_verdict_points_at_the_marked_spot_while_its_pin_shows() {
     assert_eq!(marked.detail.as_deref(), Some("Weakest at the marked spot."));
     assert_eq!(verdict(Some(3.), None, SAFE_MARGIN, false).detail, None);
 }
+
+#[test]
+fn a_full_width_stop_ends_a_sentence() {
+    assert_eq!(sentence("面を選んでください。"), "面を選んでください。");
+    assert_eq!(sentence("请选择面！"), "请选择面！");
+    assert_eq!(sentence("pick a face"), "Pick a face.");
+}

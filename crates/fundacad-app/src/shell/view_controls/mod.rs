@@ -19,6 +19,7 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use super::Shell;
 use crate::commands::{self, register, Group};
+use crate::i18n::{tr, Label};
 use crate::motion::{self, mix};
 use crate::selection::Filter;
 use crate::theme::{Rgb, Theme, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, R_MD, S_1, S_2, W_SEMIBOLD};
@@ -76,41 +77,41 @@ impl State {
     }
 }
 
-const VIEWS: [(&str, &str); 6] =
-    [("top", "Top"), ("bottom", "Bottom"), ("front", "Front"), ("back", "Back"), ("right", "Right"), ("left", "Left")];
+const VIEWS: [&str; 6] = ["top", "bottom", "front", "back", "right", "left"];
 const FILTERS: [(Filter, &str, Option<&str>); 3] = [
-    (Filter::Auto, "Body, then face", Some("click a body to take it, click it again for a face or edge")),
-    (Filter::Faces, "Faces", None),
-    (Filter::Bodies, "Bodies", None),
+    (Filter::Auto, "viewControls.select.auto", Some("viewControls.select.autoHint")),
+    (Filter::Faces, "viewControls.select.faces", None),
+    (Filter::Bodies, "viewControls.select.bodies", None),
 ];
 
 /// The view commands the column and its keys share.
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     let edits: [(&'static str, &'static str, fn(&mut Display)); 8] = [
-        ("toggle-xray", "X-Ray", |d| d.xray = !d.xray),
-        ("viewmode-matcap", "Matcap view", |d| d.view_mode = ViewMode::Matcap),
-        ("viewmode-realtime", "Realtime view", |d| d.view_mode = ViewMode::Realtime),
-        ("viewmode-pathtraced", "Path traced view", |d| d.view_mode = ViewMode::Pathtraced),
-        ("toggle-wireframe", "Wireframe", |d| d.wireframe = !d.wireframe),
-        ("clean-view", "Clean view", |d| d.overlays.on = !d.overlays.on),
-        ("viewmode-cycle", "Next view mode", |d| d.view_mode = d.view_mode.cycle(false)),
-        ("viewmode-cycle-back", "Previous view mode", |d| d.view_mode = d.view_mode.cycle(true)),
+        ("toggle-xray", "viewControls.display.xray", |d| d.xray = !d.xray),
+        ("viewmode-matcap", "command.viewmodeMatcap", |d| d.view_mode = ViewMode::Matcap),
+        ("viewmode-realtime", "command.viewmodeRealtime", |d| d.view_mode = ViewMode::Realtime),
+        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced),
+        ("toggle-wireframe", "viewControls.display.wireframe", |d| d.wireframe = !d.wireframe),
+        ("clean-view", "viewControls.overlays.clean", |d| d.overlays.on = !d.overlays.on),
+        ("viewmode-cycle", "command.viewmodeCycle", |d| d.view_mode = d.view_mode.cycle(false)),
+        ("viewmode-cycle-back", "shortcuts.action.viewmodeBack", |d| d.view_mode = d.view_mode.cycle(true)),
     ];
     for (id, label, edit) in edits {
         let v = viewport.clone();
-        register(cx, id, label, Group::View, move |_, cx| v.update(cx, |v, cx| edit_display(v, edit, cx)));
+        register(cx, id, Label::Key(label), Group::View, move |_, cx| v.update(cx, |v, cx| edit_display(v, edit, cx)));
     }
     let analyses: [(&'static str, &'static str, &'static str, fn(&mut Display)); 3] = [
-        ("zebra", "Zebra", "Zebra", |d| d.zebra = !d.zebra),
-        ("curvature", "Curvature combs", "Curvature combs", |d| d.combs = !d.combs),
-        ("component-colors", "Body colors", "Component colors", |d| d.body_colors = !d.body_colors),
+        ("zebra", "viewControls.analysis.zebra", "analysis.zebra.needBody", |d| d.zebra = !d.zebra),
+        ("curvature", "viewControls.analysis.curvature", "analysis.curvature.needBody", |d| d.combs = !d.combs),
+        ("component-colors", "viewControls.analysis.colors", "analysis.colors.needBody", |d| {
+            d.body_colors = !d.body_colors
+        }),
     ];
-    for (id, label, what, edit) in analyses {
+    for (id, label, need_body, edit) in analyses {
         let v = viewport.clone();
-        register(cx, id, label, Group::View, move |_, cx| {
+        register(cx, id, Label::Key(label), Group::View, move |_, cx| {
             if v.read(cx).body_count() == 0 {
-                let words = format!("{what}: create or import a body first");
-                return crate::overlay::toast(cx, crate::overlay::Toast::info(words));
+                return crate::overlay::toast(cx, crate::overlay::Toast::info(tr!(need_body)));
             }
             v.update(cx, |v, cx| {
                 edit_display(v, edit, cx);
@@ -122,21 +123,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         });
     }
     let v = viewport.clone();
-    register(
-        cx,
-        "toggle-reference-images",
-        crate::i18n::Label::Key("refImage.toggleAll"),
-        Group::View,
-        move |_, cx| {
-            v.update(cx, |v, cx| {
-                edit_display(
-                    v,
-                    |d| d.overlays.set(OverlayKind::References, !d.overlays.kind(OverlayKind::References)),
-                    cx,
-                )
-            })
-        },
-    );
+    register(cx, "toggle-reference-images", Label::Key("refImage.toggleAll"), Group::View, move |_, cx| {
+        v.update(cx, |v, cx| {
+            edit_display(v, |d| d.overlays.set(OverlayKind::References, !d.overlays.kind(OverlayKind::References)), cx)
+        })
+    });
 }
 
 fn edit_display(v: &mut Viewport, f: impl FnOnce(&mut Display), cx: &mut Context<Viewport>) {
@@ -155,7 +146,7 @@ impl Shell {
         t: &Theme,
         pop: Pop,
         glyph: &'static str,
-        tip: &'static str,
+        tip: String,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let lit = self.view_ctl.is_open(pop) || (pop == Pop::Display && self.lit_display(cx));
@@ -230,7 +221,7 @@ impl Shell {
             .text_size(px(FS_MICRO))
             .font_weight(W_SEMIBOLD)
             .cursor_pointer()
-            .tooltip(|window, cx| Tooltip::new("Grid and units").build(window, cx))
+            .tooltip(|window, cx| Tooltip::new(tr!("viewControls.grid.title")).build(window, cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_ctl.toggle(Pop::Grid, Instant::now());
                 cx.notify();
@@ -250,22 +241,22 @@ impl Shell {
         };
         let open = |p: Pop| self.view_ctl.is_open(p);
         let snap = anchored(
-            self.pop_button(t, Pop::Snap, "magnet", "Snapping", cx).into_any_element(),
+            self.pop_button(t, Pop::Snap, "magnet", tr!("viewControls.snap.title"), cx).into_any_element(),
             Pop::Snap,
             open(Pop::Snap).then(|| self.snap_rows(t, cx)),
         );
         let grid = anchored(grid.into_any_element(), Pop::Grid, open(Pop::Grid).then(|| self.grid_rows(t, unit, cx)));
         let views = anchored(
-            self.pop_button(t, Pop::Views, "views", "Views", cx).into_any_element(),
+            self.pop_button(t, Pop::Views, "views", tr!("viewControls.views.title"), cx).into_any_element(),
             Pop::Views,
             open(Pop::Views).then(|| self.view_rows(t, cx)),
         );
         let display = anchored(
-            self.pop_button(t, Pop::Display, "shaded", "Display", cx).into_any_element(),
+            self.pop_button(t, Pop::Display, "shaded", tr!("viewControls.display.title"), cx).into_any_element(),
             Pop::Display,
             open(Pop::Display).then(|| self.display_rows(t, cx)),
         );
-        let reset = column_button(t, "view-reset", "Reset camera (Shift+Home)", false)
+        let reset = column_button(t, "view-reset", format!("{} (Shift+Home)", tr!("viewControls.resetCamera")), false)
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
         let modes = ViewMode::ALL.map(|m| match m.block() {
@@ -275,7 +266,7 @@ impl Shell {
         });
         let sketching = self.viewport.read(cx).sketching();
         let history_on = !self.view_ctl.history_hidden;
-        let history_tip = if sketching { "Sketch options" } else { "History" };
+        let history_tip = tr!(if sketching { "viewControls.sketchOptions" } else { "viewControls.history" });
         div()
             .flex()
             .flex_col()
@@ -285,12 +276,16 @@ impl Shell {
             .child(
                 float_group(t)
                     .child(display)
-                    .child(column_button(t, "camera", "Screenshot", self.view_ctl.saving.get()).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            capture::screenshot(&this.viewport, this.view_ctl.saving.clone(), window, cx)
-                        },
-                    )))
-                    .child(column_button(t, "versions", "Versions", false).on_click(|_, _, cx| capture::versions(cx)))
+                    .child(
+                        column_button(t, "camera", tr!("viewControls.screenshot"), self.view_ctl.saving.get())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                capture::screenshot(&this.viewport, this.view_ctl.saving.clone(), window, cx)
+                            })),
+                    )
+                    .child(
+                        column_button(t, "versions", tr!("viewControls.versions"), false)
+                            .on_click(|_, _, cx| capture::versions(cx)),
+                    )
                     .child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.view_ctl.history_hidden = !this.view_ctl.history_hidden;
@@ -300,7 +295,7 @@ impl Shell {
             )
             .child(
                 float_group(t).child(
-                    column_button(t, "bug", "Report a problem", false)
+                    column_button(t, "bug", tr!("viewControls.report"), false)
                         .on_click(|_, window, cx| commands::run("report-problem", window, cx)),
                 ),
             )
@@ -309,52 +304,50 @@ impl Shell {
     fn snap_rows(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = self.viewport.read(cx).display().sketch;
         let flip = |id: &'static str, label: &'static str, on: bool, f: fn(&mut Display)| {
-            toggle(t, id, label, on, true)
+            toggle(t, id, tr!(label), on, true)
                 .on_click(cx.listener(move |this, _, _, cx| this.display(cx, f)))
                 .into_any_element()
         };
         vec![
-            section(t, "Snap to"),
-            flip("snap-grid", "Grid", s.snap, |d| d.sketch.snap = !d.sketch.snap),
+            section(t, &tr!("viewControls.snap.to")),
+            flip("snap-grid", "viewControls.grid", s.snap, |d| d.sketch.snap = !d.sketch.snap),
             rule(t),
-            section(t, "Show"),
-            flip("show-grid", "Sketch grid", s.grid, |d| d.sketch.grid = !d.sketch.grid),
-            flip("show-constraints", "Constraints", s.constraints, |d| d.sketch.constraints = !d.sketch.constraints),
-            flip("show-dimensions", "Dimensions", s.dimensions, |d| d.sketch.dimensions = !d.sketch.dimensions),
+            section(t, &tr!("viewControls.snap.show")),
+            flip("show-grid", "viewControls.snap.sketchGrid", s.grid, |d| d.sketch.grid = !d.sketch.grid),
+            flip("show-constraints", "viewControls.snap.constraints", s.constraints, |d| {
+                d.sketch.constraints = !d.sketch.constraints
+            }),
+            flip("show-dimensions", "viewControls.snap.dimensions", s.dimensions, |d| {
+                d.sketch.dimensions = !d.sketch.dimensions
+            }),
         ]
     }
 
     fn grid_rows(&self, t: &Theme, unit: Unit, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let step = units::fmt_length(self.viewport.read(cx).grid_step_mm(), unit);
-        let mut rows = vec![section(t, "Units")];
+        let mut rows = vec![section(t, &tr!("viewControls.grid.units"))];
         rows.extend(Unit::ALL.map(|u| {
-            choice(t, u.id(), u.label(), None, u == unit, true)
+            choice(t, u.id(), &u.label(), None, u == unit, true)
                 .on_click(cx.listener(move |_, _, _, cx| crate::prefs::units::set(u, cx)))
                 .into_any_element()
         }));
         rows.push(rule(t));
-        rows.push(section(t, "Grid"));
-        rows.push(note(
-            t,
-            format!(
-                "One square is {step} at this zoom. Zoom in for a finer grid, and the move gizmo steps by a tenth of a \
-                 square."
-            ),
-        ));
+        rows.push(section(t, &tr!("viewControls.grid")));
+        rows.push(note(t, tr!("viewControls.grid.note", step = step)));
         rows
     }
 
     fn view_rows(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let appearance = self.view_ctl.appearance;
         let tab = |id: &'static str, label: &'static str, to: bool| {
-            widgets::tab(t, id, label, appearance == to).on_click(cx.listener(move |this, _, _, cx| {
+            widgets::tab(t, id, tr!(label), appearance == to).on_click(cx.listener(move |this, _, _, cx| {
                 this.view_ctl.appearance = to;
                 cx.notify();
             }))
         };
         let tabs_row = widgets::tab_bar(t)
-            .child(tab("tab-views", "Views", false))
-            .child(tab("tab-appearance", "Appearance", true))
+            .child(tab("tab-views", "viewControls.views.title", false))
+            .child(tab("tab-appearance", "viewControls.views.appearance", true))
             .into_any_element();
         let mut rows = vec![tabs_row];
         if !appearance {
@@ -362,16 +355,18 @@ impl Shell {
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| commands::run(id, window, cx)
             };
             rows.push(
-                wide(t, "view-default", Some("view-iso"), "Default View", false)
+                wide(t, "view-default", Some("view-iso"), &tr!("viewControls.views.default"), false)
                     .on_click(run("iso"))
                     .into_any_element(),
             );
             rows.push(div().h(px(S_1)).into_any_element());
             rows.push(
-                wide(t, "view-fit", Some("view-fit"), "Fit to Model", true).on_click(run("fit")).into_any_element(),
+                wide(t, "view-fit", Some("view-fit"), &tr!("viewControls.views.fit"), true)
+                    .on_click(run("fit"))
+                    .into_any_element(),
             );
             rows.push(rule(t));
-            rows.extend(VIEWS.map(|(id, label)| {
+            rows.extend(VIEWS.map(|id| {
                 let glyph = match id {
                     "top" => "view-top",
                     "bottom" => "view-bottom",
@@ -380,23 +375,25 @@ impl Shell {
                     "right" => "view-right",
                     _ => "view-left",
                 };
-                choice_icon(t, id, glyph, label).on_click(run(id)).into_any_element()
+                choice_icon(t, id, glyph, &tr!("viewControls.view", view = id)).on_click(run(id)).into_any_element()
             }));
         } else {
             let (projection, filter) = {
                 let vp = self.viewport.read(cx);
                 (vp.display().projection, vp.filter())
             };
-            rows.push(section(t, "Projection"));
+            rows.push(section(t, &tr!("viewControls.projection")));
             rows.extend(Projection::ALL.map(|p| {
-                choice(t, SharedString::from(format!("proj-{}", p.label())), p.label(), p.hint(), p == projection, true)
+                let id = SharedString::from(format!("proj-{}", p.id()));
+                choice(t, id, &p.label(), p.hint().as_deref(), p == projection, true)
                     .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.projection = p)))
                     .into_any_element()
             }));
             rows.push(rule(t));
-            rows.push(section(t, "Select"));
+            rows.push(section(t, &tr!("viewControls.select")));
             rows.extend(FILTERS.map(|(f, label, hint)| {
-                choice(t, SharedString::from(format!("sel-{label}")), label, hint, f == filter, true)
+                let hint = hint.map(|h| tr!(h));
+                choice(t, SharedString::from(format!("sel-{label}")), &tr!(label), hint.as_deref(), f == filter, true)
                     .on_click(cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| v.set_filter(f, cx))))
                     .into_any_element()
             }));
@@ -406,10 +403,10 @@ impl Shell {
 
     fn display_rows(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let d = self.viewport.read(cx).display().clone();
-        let mut rows = vec![section(t, "Shading")];
+        let mut rows = vec![section(t, &tr!("viewControls.display.shading"))];
         rows.extend(ViewMode::ALL.map(|m| {
             let block = m.block();
-            let el = choice(t, m.icon(), m.label(), block.as_deref(), m == d.view_mode, block.is_none());
+            let el = choice(t, m.icon(), &m.label(), block.as_deref(), m == d.view_mode, block.is_none());
             if block.is_some() {
                 el.into_any_element()
             } else {
@@ -438,20 +435,20 @@ impl Shell {
                 };
                 let tip = m.label();
                 swatch(t, id, m.swatch(), m == d.matcap)
-                    .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| this.display(cx, |d| d.matcap = m)))
             });
             rows.push(div().flex().gap(px(S_2)).px(px(S_2)).py(px(S_1)).children(balls).into_any_element());
             rows.push(
-                toggle(t, "matcap-tint", "Tint with body colors", d.matcap_tint, true)
+                toggle(t, "matcap-tint", tr!("viewControls.display.tint"), d.matcap_tint, true)
                     .on_click(cx.listener(|this, _, _, cx| this.display(cx, |d| d.matcap_tint = !d.matcap_tint)))
                     .into_any_element(),
             );
         }
         rows.push(rule(t));
-        rows.push(section(t, "Overlays"));
+        rows.push(section(t, &tr!("viewControls.overlays")));
         rows.push(
-            toggle(t, "overlay-all", "Show overlays", d.overlays.on, true)
+            toggle(t, "overlay-all", tr!("viewControls.overlays.show"), d.overlays.on, true)
                 .on_click(cx.listener(|this, _, _, cx| this.display(cx, |d| d.overlays.on = !d.overlays.on)))
                 .into_any_element(),
         );
@@ -465,36 +462,36 @@ impl Shell {
                 el.into_any_element()
             }
         }));
-        rows.push(note(t, "A running tool still shows its gizmo, and a hidden outline still selects its edge."));
-        let clean = if d.overlays.on { "Clean view" } else { "Bring overlays back" };
+        rows.push(note(t, tr!("viewControls.overlays.note")));
+        let clean = tr!(if d.overlays.on { "viewControls.overlays.clean" } else { "viewControls.overlays.back" });
         rows.push(
-            wide(t, "clean-view", None, clean, true)
+            wide(t, "clean-view", None, &clean, true)
                 .on_click(|_, window, cx| commands::run("clean-view", window, cx))
                 .into_any_element(),
         );
         rows.push(rule(t));
         rows.push(
-            toggle(t, "xray", "X-Ray", d.xray, true)
+            toggle(t, "xray", tr!("viewControls.display.xray"), d.xray, true)
                 .on_click(|_, window, cx| commands::run("toggle-xray", window, cx))
                 .into_any_element(),
         );
         rows.push(
-            toggle(t, "wireframe", "Wireframe", d.wireframe, true)
+            toggle(t, "wireframe", tr!("viewControls.display.wireframe"), d.wireframe, true)
                 .on_click(|_, window, cx| commands::run("toggle-wireframe", window, cx))
                 .into_any_element(),
         );
         rows.push(rule(t));
-        rows.push(section(t, "Surface analysis"));
+        rows.push(section(t, &tr!("viewControls.analysis")));
         let overhang = self.viewport.read(cx).inspecting().card == Some(Card::Overhang);
         rows.extend(
             [
-                ("zebra", "Zebra", d.zebra, "zebra"),
-                ("curvature", "Curvature combs", d.combs, "curvature"),
-                ("overhang", "Overhang", overhang, "draft-analysis"),
-                ("colors", "Body colors", d.body_colors, "component-colors"),
+                ("zebra", d.zebra, "zebra"),
+                ("curvature", d.combs, "curvature"),
+                ("overhang", overhang, "draft-analysis"),
+                ("colors", d.body_colors, "component-colors"),
             ]
-            .map(|(id, label, on, command)| {
-                toggle(t, id, label, on, true)
+            .map(|(id, on, command)| {
+                toggle(t, id, tr!(&format!("viewControls.analysis.{id}")), on, true)
                     .on_click(move |_, window, cx| commands::run(command, window, cx))
                     .into_any_element()
             }),
@@ -504,7 +501,8 @@ impl Shell {
 }
 
 /// A 40px button of the column, `IconButton` in the Vue app, washed with the accent while `on`.
-fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) -> Stateful<Div> {
+fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    let tip = tip.into();
     let (hover, text_hover, dim, hot, wash) = (t.raised, t.text, t.text_dim, t.accent_hot, t.accent_wash);
     let el =
         div().id(glyph).size(px(40.)).flex().items_center().justify_center().rounded(px(FLOAT_RADIUS - 4.)).squircle();
@@ -520,7 +518,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: &'static str, on: bool) ->
     div()
         .id(SharedString::from(format!("vc-{glyph}")))
         .child(el)
-        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
 }
 
 /// A column button greyed out with the reason in its tooltip, as FundaCAD 1 shows a blocked Path traced.

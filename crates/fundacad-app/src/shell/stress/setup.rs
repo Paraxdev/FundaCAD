@@ -9,6 +9,7 @@ use super::model::{
     MATERIALS,
 };
 use super::{caption, Key, StressPanel, Target};
+use crate::i18n::{t as tx, tr};
 use crate::overlay::{open_menu, MenuItem, MenuRow};
 use crate::shell::inspect::{button, swatch};
 use crate::shell::items::picker;
@@ -25,8 +26,8 @@ const KIND_W: f32 = 104.;
 /// One choice of a select: its value, its label and whether it can be picked.
 type Opt<T> = (T, SharedString, bool);
 
-fn opts<T>(it: impl IntoIterator<Item = (T, &'static str)>) -> Vec<Opt<T>> {
-    it.into_iter().map(|(v, l)| (v, SharedString::from(l), true)).collect()
+fn opts<T>(it: impl IntoIterator<Item = (T, impl Into<SharedString>)>) -> Vec<Opt<T>> {
+    it.into_iter().map(|(v, l)| (v, l.into(), true)).collect()
 }
 
 /// `.stress-field`: a label and its control on one line.
@@ -64,7 +65,7 @@ impl StressPanel {
         let label = options
             .iter()
             .find(|o| Some(&o.0) == current.as_ref())
-            .map_or_else(|| SharedString::from("Choose\u{2026}"), |o| o.1.clone());
+            .map_or_else(|| SharedString::from(tx("stress.setup.choose")), |o| o.1.clone());
         let panel = cx.entity().downgrade();
         picker(t, id, label).when(!live, |d| d.opacity(0.45)).when(live, |d| {
             d.cursor_pointer().on_click(move |e, window, cx| {
@@ -92,7 +93,7 @@ impl StressPanel {
 
         col = col.child(self.body_row(t, &s, cx));
 
-        col = col.child(caption(t, "Supports", Some(s.supports.len())));
+        col = col.child(caption(t, &tx("stress.setup.supports"), Some(s.supports.len())));
         let many = s.supports.len() > 1;
         for (i, x) in s.supports.iter().enumerate() {
             let id = x.id;
@@ -108,13 +109,13 @@ impl StressPanel {
                     move |s, k| s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.kind = k),
                 )
                 .w(px(KIND_W))
-                .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx));
+                .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx));
             let head = div()
                 .flex()
                 .items_center()
                 .gap(px(S_2))
                 .child(swatch(x.kind.color()))
-                .child(text(t, FS_SMALL).flex_1().font_weight(W_SEMIBOLD).child(format!("Support {}", i + 1)))
+                .child(text(t, FS_SMALL).flex_1().font_weight(W_SEMIBOLD).child(tr!("stress.setup.support", i = i + 1)))
                 .child(kind)
                 .when(many, |d| {
                     d.child(
@@ -131,17 +132,18 @@ impl StressPanel {
                 cx,
             )));
         }
-        col = col.child(self.add_button(t, "stress-add-support", "Add support", cx, |s| s.add_support()));
+        col = col
+            .child(self.add_button(t, "stress-add-support", &tx("stress.setup.addSupport"), cx, |s| s.add_support()));
 
-        col = col.child(caption(t, "Loads", Some(s.loads.len())));
+        col = col.child(caption(t, &tx("stress.setup.loads"), Some(s.loads.len())));
         for (i, l) in s.loads.iter().enumerate() {
             col = col.child(self.load_item(t, i, l, window, cx));
         }
-        col = col.child(self.add_button(t, "stress-add-load", "Add load", cx, |s| s.add_load()));
+        col = col.child(self.add_button(t, "stress-add-load", &tx("stress.setup.addLoad"), cx, |s| s.add_load()));
 
         col = col.child(self.weight_row(t, &s, cx));
 
-        col = col.child(caption(t, "Material", None));
+        col = col.child(caption(t, &tx("stress.setup.material"), None));
         col = col.child(self.material(t, &s, window, cx));
 
         let open = self.more_open;
@@ -153,7 +155,7 @@ impl StressPanel {
                 .gap(px(S_1))
                 .cursor_pointer()
                 .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_dim))
-                .child(text(t, FS_SMALL).text_color(t.text_dim).child("More options"))
+                .child(text(t, FS_SMALL).text_color(t.text_dim).child(tx("stress.setup.more")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.more_open = !this.more_open;
                     cx.notify();
@@ -161,8 +163,15 @@ impl StressPanel {
         );
         if open {
             col = col
-                .child(labelled(t, "Mesh size").child(self.field(t, Key::Size, Some("mm"), NUM_W, window, cx)))
-                .child(text(t, FS_SMALL).text_color(t.text_mute).child("Smaller is finer and slower."));
+                .child(labelled(t, &tx("stress.setup.meshSize")).child(self.field(
+                    t,
+                    Key::Size,
+                    Some("mm"),
+                    NUM_W,
+                    window,
+                    cx,
+                )))
+                .child(text(t, FS_SMALL).text_color(t.text_mute).child(tx("stress.setup.meshSizeHint")));
         }
         if let Some(e) = &self.error {
             col = col.child(text(t, FS_SMALL).text_color(t.error.mix(0.6, t.text)).child(e.clone()));
@@ -171,19 +180,19 @@ impl StressPanel {
     }
 
     fn body_row(&self, t: &Theme, s: &Setup, cx: &mut Context<Self>) -> Div {
-        let mut options: Vec<Opt<Option<String>>> = vec![(None, "Choose\u{2026}".into(), true)];
+        let mut options: Vec<Opt<Option<String>>> = vec![(None, tx("stress.setup.choose").into(), true)];
         for b in self.viewport.read(cx).bodies() {
             let name = if b.name.is_empty() { b.id.clone() } else { b.name.clone() };
             options.push((Some(b.id.clone()), name.into(), true));
         }
         if let Some(b) = s.body.as_ref().filter(|b| !options.iter().any(|o| o.0.as_ref() == Some(*b))) {
-            options.push((Some(b.clone()), format!("{b} (not on the current model)").into(), false));
+            options.push((Some(b.clone()), tr!("stress.setup.bodyGone", body = b).into(), false));
         }
         let pick = self
             .select(t, "stress-body", options, Some(s.body.clone()), !self.running, cx, |s, b| s.body = b)
             .flex_1()
             .min_w_0();
-        labelled(t, "Body").child(pick)
+        labelled(t, &tx("stress.setup.body")).child(pick)
     }
 
     /// `.stress-faces` and the row's spots, each with its radius.
@@ -208,15 +217,15 @@ impl StressPanel {
                 button(
                     t,
                     format!("stress-place-{name}"),
-                    if placing { "Placing\u{2026}" } else { "Click on body" },
+                    if placing { tx("stress.setup.placing") } else { tx("stress.setup.clickOnBody") },
                     false,
                 )
                 .when(placing, |b| b.border_color(t.accent).bg(t.accent_wash))
-                .tooltip(|window, cx| Tooltip::new("Click the body to place a spot").build(window, cx))
+                .tooltip(|window, cx| Tooltip::new(tx("stress.setup.clickOnBodyTip")).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.place(target, cx))),
             )
             .child(
-                button(t, format!("stress-set-{name}"), "Use selected faces", false)
+                button(t, format!("stress-set-{name}"), tx("stress.setup.useSelected"), false)
                     .on_click(cx.listener(move |this, _, _, cx| this.use_selected(target, cx))),
             );
         let mut col = div().flex().flex_col().gap(px(S_1)).child(
@@ -231,7 +240,7 @@ impl StressPanel {
         );
         for k in 0..spots {
             col = col.child(
-                labelled(t, &format!("Spot {}", k + 1))
+                labelled(t, &tr!("stress.setup.spotN", k = k + 1))
                     .child(self.field(t, Key::Radius(target, k), Some("mm"), NUM_W, window, cx))
                     .child(div().flex_1())
                     .child(
@@ -247,7 +256,7 @@ impl StressPanel {
         &self,
         t: &Theme,
         id: &'static str,
-        label: &'static str,
+        label: &str,
         cx: &mut Context<Self>,
         f: fn(&mut Setup),
     ) -> impl IntoElement {
@@ -270,7 +279,7 @@ impl StressPanel {
             .select(
                 t,
                 format!("stress-load-{id}-kind"),
-                opts([(LoadKind::Force, "Force"), (LoadKind::Pressure, "Pressure")]),
+                opts([(LoadKind::Force, tx("stress.setup.force")), (LoadKind::Pressure, tx("stress.setup.pressure"))]),
                 Some(l.kind),
                 true,
                 cx,
@@ -282,7 +291,7 @@ impl StressPanel {
             .items_center()
             .gap(px(S_2))
             .child(swatch(LOAD_COLOR))
-            .child(text(t, FS_SMALL).flex_1().font_weight(W_SEMIBOLD).child(format!("Load {}", i + 1)))
+            .child(text(t, FS_SMALL).flex_1().font_weight(W_SEMIBOLD).child(tr!("stress.setup.load", i = i + 1)))
             .child(kind)
             .child(
                 icon_button(t, format!("stress-remove-load-{id}"), "close", 22., 12., t.text_mute)
@@ -310,14 +319,14 @@ impl StressPanel {
                     )
                     .flex_1()
                     .min_w_0()
-                    .tooltip(|window, cx| Tooltip::new("Direction").build(window, cx));
+                    .tooltip(|window, cx| Tooltip::new(tx("stress.setup.direction")).build(window, cx));
                 el = el.child(
-                    labelled(t, "Force")
+                    labelled(t, &tx("stress.setup.force"))
                         .child(self.field(t, Key::Force(id), Some("N"), NUM_W, window, cx))
                         .child(direction),
                 );
                 if l.direction == Direction::Custom {
-                    let mut xyz = labelled(t, "X, Y, Z");
+                    let mut xyz = labelled(t, &tx("stress.setup.xyz"));
                     for k in 0..3 {
                         xyz = xyz.child(self.field(t, Key::Custom(id, k), None, XYZ_W, window, cx));
                     }
@@ -325,7 +334,7 @@ impl StressPanel {
                 }
             }
             LoadKind::Pressure => {
-                el = el.child(labelled(t, "Pressure").child(self.field(
+                el = el.child(labelled(t, &tx("stress.setup.pressure")).child(self.field(
                     t,
                     Key::Pressure(id),
                     Some("MPa"),
@@ -340,10 +349,11 @@ impl StressPanel {
 
     fn weight_row(&self, t: &Theme, s: &Setup, cx: &mut Context<Self>) -> Div {
         let on = s.gravity.on;
-        let toggle =
-            widgets::toggle(t, "stress-gravity", "Own weight", on, true).on_click(cx.listener(|this, _, _, cx| {
+        let toggle = widgets::toggle(t, "stress-gravity", tx("stress.setup.ownWeight"), on, true).on_click(
+            cx.listener(|this, _, _, cx| {
                 this.edit(|s| s.gravity.on = !s.gravity.on, cx);
-            }));
+            }),
+        );
         let direction = self
             .select(
                 t,
@@ -355,7 +365,7 @@ impl StressPanel {
                 |s, a| s.gravity.direction = a,
             )
             .w(px(KIND_W))
-            .tooltip(|window, cx| Tooltip::new("Which way is down").build(window, cx));
+            .tooltip(|window, cx| Tooltip::new(tx("stress.setup.whichWayDown")).build(window, cx));
         div()
             .flex()
             .items_center()
@@ -367,28 +377,45 @@ impl StressPanel {
     }
 
     fn material(&mut self, t: &Theme, s: &Setup, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let names = MATERIALS.iter().map(|m| m.name).chain([CUSTOM]).map(|m| (m.to_string(), m));
+        let names =
+            MATERIALS.iter().map(|m| m.name).chain([CUSTOM]).map(|m| (m.to_string(), super::model::material_label(m)));
         let pick = self
             .select(t, "stress-material", opts(names), Some(s.material.clone()), true, cx, |s, m| s.material = m)
             .flex_1()
             .min_w_0();
-        let mut col = div().flex().flex_col().gap(px(S_1)).child(labelled(t, "Material").child(pick));
+        let mut col = div().flex().flex_col().gap(px(S_1)).child(labelled(t, &tx("stress.setup.material")).child(pick));
         match preset(&s.material) {
             Some(p) => {
-                col = col.child(text(t, FS_SMALL).text_color(t.text_mute).child(format!(
-                    "E {} MPa, \u{3bd} {}, yield {} MPa, {} g/cm\u{b3}",
-                    n(p.e),
-                    p.nu,
-                    n(p.yield_),
-                    n(p.density)
+                col = col.child(text(t, FS_SMALL).text_color(t.text_mute).child(crate::i18n::t_with(
+                    "stress.setup.materialLine",
+                    &[
+                        ("e", n(p.e).into()),
+                        ("nu", p.nu.to_string().into()),
+                        ("yield", n(p.yield_).into()),
+                        ("density", n(p.density).into()),
+                    ],
                 )));
             }
             None => {
                 col = col
                     .child(labelled(t, "E").child(self.field(t, Key::E, Some("MPa"), NUM_W, window, cx)))
-                    .child(labelled(t, "Poisson's ratio").child(self.field(t, Key::Nu, None, NUM_W, window, cx)))
-                    .child(labelled(t, "Yield").child(self.field(t, Key::Yield, Some("MPa"), NUM_W, window, cx)))
-                    .child(labelled(t, "Density").child(self.field(
+                    .child(labelled(t, &tx("stress.setup.poisson")).child(self.field(
+                        t,
+                        Key::Nu,
+                        None,
+                        NUM_W,
+                        window,
+                        cx,
+                    )))
+                    .child(labelled(t, &tx("stress.setup.yield")).child(self.field(
+                        t,
+                        Key::Yield,
+                        Some("MPa"),
+                        NUM_W,
+                        window,
+                        cx,
+                    )))
+                    .child(labelled(t, &tx("stress.setup.density")).child(self.field(
                         t,
                         Key::Density,
                         Some("g/cm\u{b3}"),

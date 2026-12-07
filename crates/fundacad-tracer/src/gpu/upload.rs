@@ -16,6 +16,30 @@ pub(super) struct Emitters {
     pub(super) total: f32,
 }
 
+/// The graph programs after the materials, a material's ten rows at a time, each material told where its own starts.
+fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[(usize, &[[f32; 4]])]) {
+    for (at, program) in graphs {
+        let first = mats.len() as u32;
+        for chunk in program.chunks(10) {
+            let mut r = [[0.0f32; 4]; 10];
+            r[..chunk.len()].copy_from_slice(chunk);
+            mats.push(GpuMaterial {
+                base: r[0],
+                emission: r[1],
+                pbr: r[2],
+                attenuation: r[3],
+                coat: r[4],
+                specular: r[5],
+                sheen: r[6],
+                subsurface: r[7],
+                finish: r[8],
+                graph: r[9],
+            });
+        }
+        mats[*at].graph = [f32::from_bits(first), 1.0, 0.0, 0.0];
+    }
+}
+
 fn world(xf: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|r| xf[r * 4] * p[0] + xf[r * 4 + 1] * p[1] + xf[r * 4 + 2] * p[2] + xf[r * 4 + 3])
 }
@@ -143,6 +167,7 @@ impl Tracer {
         let mut rows: Vec<GpuInst> = vec![];
         let mut mats: Vec<GpuMaterial> = vec![];
         let mut emitting: Vec<(u32, u32, f32)> = vec![];
+        let mut graphs: Vec<(usize, &[[f32; 4]])> = vec![];
         let insts = self.scene.instances();
         let mut bounds: Option<[[f32; 3]; 2]> = None;
         for inst in &insts {
@@ -181,8 +206,18 @@ impl Tracer {
                 }
             }
             rows.push(row);
+            let at = mats.len();
+            graphs.extend(
+                inst.body
+                    .materials
+                    .iter()
+                    .enumerate()
+                    .filter(|m| !m.1.graph.is_empty())
+                    .map(|(k, m)| (at + k, m.graph.as_slice())),
+            );
             mats.extend(body);
         }
+        append_graphs(&mut mats, &graphs);
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         self.n_inst = insts.len() as u32;

@@ -13,6 +13,7 @@ mod home;
 mod i18n;
 mod inspect;
 mod inspector;
+mod instance;
 mod items;
 mod live;
 mod motion;
@@ -57,8 +58,16 @@ fn main() -> std::process::ExitCode {
 }
 
 fn app() {
+    // Before the safe mode marker, which a launch that hands its files on would leave as a failed start.
+    let server = match instance::claim_launch() {
+        instance::Claim::Forwarded => return,
+        instance::Claim::Primary(server) => Some(server),
+        instance::Claim::Alone => None,
+    };
     diag::start();
     safe_mode::start();
+    // Safe mode keeps to itself, so its Restart normally and later launches start a normal app of their own.
+    let server = server.filter(|_| safe_mode::active().is_none()).map(|s| s.serve(instance::WAITS.ack));
     let mut path =
         safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
     if let Some(p) = path.take_if(|p| plugins::package::is_package(p)) {
@@ -132,6 +141,18 @@ fn app() {
             }
         })
         .detach();
+        if let Some(requests) = server {
+            cx.spawn(async move |cx| {
+                while let Ok(request) = requests.recv().await {
+                    let _ = main_window.update(cx, |_, window, cx| {
+                        let Some(paths) = request.take() else { return };
+                        instance::to_front(window);
+                        files::drop::open_paths(paths, window, cx);
+                    });
+                }
+            })
+            .detach();
+        }
         #[cfg(feature = "shot")]
         shot::arm(main_window, cx);
     });

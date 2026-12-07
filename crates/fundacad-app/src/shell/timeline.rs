@@ -463,6 +463,25 @@ impl Shell {
         cx.notify();
     }
 
+    /// A double click in the view on what step `id` made opens it as a double click on its History row would, the
+    /// row picked alone and scrolled to. While another edit stays, its row stays picked.
+    pub(super) fn canvas_open(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.timeline.closer = None;
+        self.timeline.menu = None;
+        let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
+        // Some(false), a step with no edit of its own, still picks its row: as on History that shows its values for
+        // editing, FC1's editFeature for every step.
+        let open = match self.open_step_after_edit(id, window, cx) {
+            Some(_) => Some(id.to_owned()),
+            None => editing,
+        };
+        if let Some(id) = open {
+            self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+            self.timeline.reveal.set(Some(id));
+        }
+        cx.notify();
+    }
+
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
         let (toggle, range) = (m.control || m.platform, m.shift);

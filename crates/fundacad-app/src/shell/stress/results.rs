@@ -16,15 +16,21 @@ const STALE: f32 = 0.55;
 
 impl StressPanel {
     pub(super) fn results(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let Some(r) = self.result.as_ref() else { return div() };
+        let Some(r) = self.result.as_ref().map(|r| super::verdict::format_result(&r.reply, unit(), &r.kinds)) else {
+            return div();
+        };
+        let r = &r;
         let (model_changed, setup_changed) = self.stale(cx);
         let stale = model_changed || setup_changed;
         let fade = |d: Div| if stale { d.opacity(STALE) } else { d };
         let mut col = div().flex().flex_col().gap(px(S_2));
 
         if stale {
-            let words =
-                if model_changed { "The model changed since this Run." } else { "The setup changed since this Run." };
+            let words = crate::i18n::t(if model_changed {
+                "stress.results.modelChanged"
+            } else {
+                "stress.results.setupChanged"
+            });
             let warn = t.warn;
             col = col.child(
                 div()
@@ -40,7 +46,7 @@ impl StressPanel {
                     .bg(warn.alpha(0.08))
                     .child(text(t, FS_SMALL).flex_1().text_color(warn.mix(0.6, t.text)).child(words))
                     .child(
-                        button(t, "stress-rerun", "Run again", true)
+                        button(t, "stress-rerun", crate::i18n::t("stress.results.runAgain"), true)
                             .when(self.running, |d| d.opacity(0.45))
                             .when(!self.running, |d| d.on_click(cx.listener(|this, _, _, cx| this.run(cx)))),
                     ),
@@ -73,8 +79,8 @@ impl StressPanel {
         }
         col = col.child(self.view_rows(t, model_changed, cx));
 
-        for (k, val) in &r.rows {
-            let yields = k == "Safety factor" && r.yields;
+        for (i, (k, val)) in r.rows.iter().enumerate() {
+            let yields = i == 0 && r.yields;
             let row = if yields {
                 div()
                     .flex()
@@ -97,7 +103,7 @@ impl StressPanel {
                 .gap(px(S_1))
                 .cursor_pointer()
                 .child(icon(if open { "caretDown" } else { "caretRight" }, 12., t.text_dim))
-                .child(text(t, FS_SMALL).text_color(t.text_dim).child("Details"))
+                .child(text(t, FS_SMALL).text_color(t.text_dim).child(crate::i18n::t("stress.results.details")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.details_open = !this.details_open;
                     cx.notify();

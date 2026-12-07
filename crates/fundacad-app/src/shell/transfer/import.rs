@@ -59,9 +59,17 @@ impl Shell {
         let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
-            if paths.is_empty() {
-                return;
-            }
+            let _ = this.update_in(cx, |s, window, cx| s.import_paths(paths, window, cx));
+        })
+        .detach();
+    }
+
+    /// Imports `paths` in order, after asking the unit of the formats that carry none.
+    pub(super) fn import_paths(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if paths.is_empty() || self.transfer_link(cx).is_none() {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
             let asking: Vec<&str> =
                 paths.iter().filter(|p| asks_for_unit(import_format(p))).map(|p| base_name(p)).collect();
             let unit = if asking.is_empty() {

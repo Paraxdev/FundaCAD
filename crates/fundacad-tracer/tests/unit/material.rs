@@ -6,11 +6,12 @@ fn parse(j: &str) -> GpuMaterial {
 }
 
 #[test]
-fn the_pack_is_nine_vec4_with_subsurface_and_finish_zero() {
-    assert_eq!(std::mem::size_of::<GpuMaterial>(), 144);
+fn the_pack_is_ten_vec4_with_subsurface_finish_and_graph_zero() {
+    assert_eq!(std::mem::size_of::<GpuMaterial>(), 160);
     let m = parse(r#"{"color":[0.2,0.3,0.4],"transmission":1,"sheen":0.5}"#);
     assert_eq!(m.subsurface, [0.0; 4]);
     assert_eq!(m.finish, [0.0; 4]);
+    assert_eq!(m.graph, [0.0; 4]);
     assert_eq!(m.flags() & FLAG_NO_LIGHT, 0);
 }
 

@@ -7,6 +7,8 @@ mod tests;
 
 use serde_json::{json, Map, Value};
 
+use crate::i18n::{t, tr};
+
 pub type Vec3 = [f64; 3];
 
 /// Standard gravity, m/s2, what Own weight applies.
@@ -70,20 +72,12 @@ impl SupportKind {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            SupportKind::Fixed => "Fixed",
-            SupportKind::Pinned => "Pinned",
-            SupportKind::Slider => "Slider",
-        }
+    pub fn label(self) -> String {
+        t(&format!("stress.support.{}", self.word()))
     }
 
-    pub fn hint(self) -> &'static str {
-        match self {
-            SupportKind::Fixed => "Held every way",
-            SupportKind::Pinned => "A hole or a pin: held in place, free to turn about its axis",
-            SupportKind::Slider => "Held against the face, free to slide along it",
-        }
+    pub fn hint(self) -> String {
+        t(&format!("stress.support.{}Hint", self.word()))
     }
 
     /// The mark tint beside the row.
@@ -128,15 +122,15 @@ impl Axis {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Axis::NegZ => "Down (-Z)",
-            Axis::PosZ => "Up (+Z)",
-            Axis::PosX => "Right (+X)",
-            Axis::NegX => "Left (-X)",
-            Axis::PosY => "Back (+Y)",
-            Axis::NegY => "Front (-Y)",
-        }
+    pub fn label(self) -> String {
+        t(match self {
+            Axis::NegZ => "stress.dir.down",
+            Axis::PosZ => "stress.dir.up",
+            Axis::PosX => "stress.dir.right",
+            Axis::NegX => "stress.dir.left",
+            Axis::PosY => "stress.dir.back",
+            Axis::NegY => "stress.dir.front",
+        })
     }
 
     pub fn vec(self) -> Vec3 {
@@ -186,11 +180,11 @@ impl Direction {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Direction::Into => "Into the face",
+            Direction::Into => t("stress.dir.into"),
             Direction::Axis(a) => a.label(),
-            Direction::Custom => "Custom vector",
+            Direction::Custom => t("stress.dir.custom"),
         }
     }
 
@@ -530,30 +524,28 @@ impl Setup {
 
     /// The setup a result ran with, in one line.
     pub fn summary(&self) -> String {
-        let n = |k: usize, what: &str| format!("{k} {what}{}", if k == 1 { "" } else { "s" });
-        let mut parts = vec![n(self.supports.len(), "support"), n(self.loads.len(), "load")];
-        if self.gravity.on {
-            parts.push(format!("own weight {}", self.gravity.direction.word()));
-        }
-        parts.push(self.material.clone());
-        parts.join(", ")
+        tr!(
+            "stress.result.ranWith",
+            supports = self.supports.len(),
+            loads = self.loads.len(),
+            gravity = if self.gravity.on { "on" } else { "off" },
+            direction = self.gravity.direction.word(),
+            material = material_label(&self.material),
+        )
     }
 
     /// FundaCAD 1's buildStressRequest: the `stress` op's fields, or the first thing in the way.
     pub fn request(&self) -> Result<Map<String, Value>, String> {
-        let body = self.body.as_deref().ok_or("pick the body to analyse")?;
+        let body = self.body.as_deref().ok_or_else(|| t("stress.request.noBody"))?;
         if self.supports.is_empty() {
-            return Err("add a support".into());
+            return Err(t("stress.request.noSupport"));
         }
         let mut supports = Vec::new();
         for (i, x) in self.supports.iter().enumerate() {
-            let which = if self.supports.len() > 1 { format!("support {}", i + 1) } else { "the support".into() };
-            let mut area = area_of(&x.faces, &x.spots, &which)?;
+            let which = Owner("support", if self.supports.len() > 1 { i + 1 } else { 0 });
+            let mut area = area_of(&x.faces, &x.spots, which)?;
             if !x.spots.is_empty() && x.kind != SupportKind::Fixed {
-                return Err(format!(
-                    "{which} is {} but has a spot, and a spot holds every way, so make it fixed or remove the spot",
-                    x.kind.word()
-                ));
+                return Err(which.say("stress.request.spotNotFixed", &[("type", x.kind.word().into())]));
             }
             area.insert("type".into(), json!(x.kind.word()));
             supports.push(Value::Object(area));
@@ -563,24 +555,24 @@ impl Setup {
         let rows: Vec<(usize, &Load)> =
             self.loads.iter().enumerate().filter(|(_, l)| !self.gravity.on || !untouched(l)).collect();
         if rows.is_empty() && !self.gravity.on {
-            return Err("add a load, or turn on Own weight".into());
+            return Err(t("stress.request.noLoad"));
         }
         let mut loads = Vec::new();
         for (i, l) in rows {
-            let which = if self.loads.len() > 1 { format!("load {}", i + 1) } else { "the load".into() };
-            let mut area = area_of(&l.faces, &l.spots, &which)?;
+            let which = Owner("load", if self.loads.len() > 1 { i + 1 } else { 0 });
+            let mut area = area_of(&l.faces, &l.spots, which)?;
             match l.kind {
                 LoadKind::Pressure => {
                     if !l.pressure.is_finite() || l.pressure == 0. {
-                        return Err(format!("{which} needs a pressure"));
+                        return Err(which.say("stress.request.noPressure", &[]));
                     }
                     area.insert("pressure".into(), json!(l.pressure));
                 }
                 LoadKind::Force => {
                     if !l.force.is_finite() || l.force == 0. {
-                        return Err(format!("{which} needs a force"));
+                        return Err(which.say("stress.request.noForce", &[]));
                     }
-                    let v = force_vector(l).map_err(|why| format!("{which}: {why}"))?;
+                    let v = force_vector(l).map_err(|why| which.say(why.key(), &why.args()))?;
                     area.insert("force".into(), json!(v.map(round_force)));
                 }
             }
@@ -590,17 +582,17 @@ impl Setup {
             CUSTOM => {
                 let c = self.custom;
                 if !(c.e.is_finite() && c.e > 0.) {
-                    return Err("the custom material needs a modulus E above 0".into());
+                    return Err(t("stress.request.modulus"));
                 }
                 if !(c.nu.is_finite() && (0. ..0.5).contains(&c.nu)) {
-                    return Err("Poisson's ratio must be from 0 to below 0.5".into());
+                    return Err(t("stress.request.poisson"));
                 }
                 if !(c.yield_.is_finite() && c.yield_ > 0.) {
-                    return Err("the custom material needs a yield strength above 0".into());
+                    return Err(t("stress.request.yield"));
                 }
                 let density = c.density.is_finite() && c.density > 0.;
                 if self.gravity.on && !density {
-                    return Err("own weight needs the material's density in g/cm3".into());
+                    return Err(t("stress.request.density"));
                 }
                 let mut m = json!({"E": c.e, "nu": c.nu, "yield": c.yield_, "name": CUSTOM});
                 if density {
@@ -609,7 +601,7 @@ impl Setup {
                 m
             }
             name if preset(name).is_some() => json!(name),
-            name => return Err(format!("unknown material {name}")),
+            name => return Err(tr!("stress.request.material", name = name)),
         };
         let mut out = Map::new();
         out.insert("body".into(), json!(body));
@@ -621,11 +613,34 @@ impl Setup {
         }
         if let Some(size) = self.size {
             if !(size.is_finite() && size > 0.) {
-                return Err("the mesh size must be above 0, or blank for automatic".into());
+                return Err(t("stress.request.size"));
             }
             out.insert("size".into(), json!(size));
         }
         Ok(out)
+    }
+}
+
+/// Which row a message is about, as `owner` and `i` of a `stress.request` line, 0 when it is the only one.
+#[derive(Clone, Copy)]
+struct Owner(&'static str, usize);
+
+impl Owner {
+    fn say(self, key: &str, more: &[(&str, crate::i18n::Arg)]) -> String {
+        let mut args = vec![("owner", self.0.into()), ("i", self.1.into())];
+        args.extend(more.iter().map(|(k, v)| (*k, v.clone())));
+        crate::i18n::t_with(key, &args)
+    }
+}
+
+/// The display name of a material, which is stored by its English name.
+pub fn material_label(name: &str) -> String {
+    match name {
+        CUSTOM => t("stress.material.custom"),
+        "aluminium 6061-T6" => t("stress.material.aluminium"),
+        "steel S235" => t("stress.material.steel"),
+        "PA12 nylon" => t("stress.material.pa12"),
+        other => other.to_string(),
     }
 }
 
@@ -645,9 +660,9 @@ fn spot_radius(s: &Value) -> Option<f64> {
 }
 
 /// What a row holds or pushes on, as the engine takes it.
-fn area_of(faces: &FaceSet, spots: &[Value], which: &str) -> Result<Map<String, Value>, String> {
+fn area_of(faces: &FaceSet, spots: &[Value], which: Owner) -> Result<Map<String, Value>, String> {
     if faces.selectors.is_empty() && spots.is_empty() {
-        return Err(format!("{which} has no faces yet, place it on the body or use selected faces"));
+        return Err(which.say("stress.request.noFaces", &[]));
     }
     let mut m = Map::new();
     if !faces.selectors.is_empty() {
@@ -657,7 +672,7 @@ fn area_of(faces: &FaceSet, spots: &[Value], which: &str) -> Result<Map<String, 
         let mut out = Vec::new();
         for s in spots {
             let (Some(at), Some(radius)) = (vec3(s.get("at")), spot_radius(s)) else {
-                return Err(format!("a spot of {which} needs a radius above 0"));
+                return Err(which.say("stress.request.spotRadius", &[]));
             };
             out.push(json!({"at": at, "radius": radius}));
         }
@@ -668,22 +683,13 @@ fn area_of(faces: &FaceSet, spots: &[Value], which: &str) -> Result<Map<String, 
 
 /// How a row's places read in the panel.
 pub fn face_count_label(faces: &FaceSet, spots: usize) -> String {
-    let n = faces.len();
-    let faces = match n {
-        0 => None,
-        1 => Some("1 face".to_string()),
-        n => Some(format!("{n} faces")),
-    };
-    let spots = match spots {
-        0 => None,
-        1 => Some("1 spot".to_string()),
-        k => Some(format!("{k} spots")),
-    };
+    let faces = Some(faces.len()).filter(|n| *n > 0).map(|n| tr!("stress.faces.count", n = n));
+    let spots = Some(spots).filter(|k| *k > 0).map(|k| tr!("stress.spots.count", k = k));
     match (faces, spots) {
-        (None, None) => "No faces yet".into(),
+        (None, None) => t("stress.faces.none"),
         (Some(f), None) => f,
         (None, Some(s)) => s,
-        (Some(f), Some(s)) => format!("{f}, {s}"),
+        (Some(f), Some(s)) => tr!("stress.places.both", faces = f, spots = s),
     }
 }
 
@@ -709,33 +715,52 @@ pub fn into_direction(faces: &FaceSet, spots: &[Value]) -> Option<Vec3> {
     Some(sum.map(|c| -c / len + 0.))
 }
 
+/// Why a load has no direction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NoDirection {
+    /// This many faces do not say which way they face.
+    Unshown(usize),
+    SpotUnaimed,
+    Mixed,
+    Zero,
+}
+
+impl NoDirection {
+    fn key(self) -> &'static str {
+        match self {
+            NoDirection::Unshown(_) => "stress.request.dirUnshown",
+            NoDirection::SpotUnaimed => "stress.request.dirSpot",
+            NoDirection::Mixed => "stress.request.dirMixed",
+            NoDirection::Zero => "stress.request.dirZero",
+        }
+    }
+
+    fn args(self) -> Vec<(&'static str, crate::i18n::Arg)> {
+        match self {
+            NoDirection::Unshown(n) => vec![("n", n.into())],
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// One load's unit direction, or why it has none.
-pub fn force_direction(l: &Load) -> Result<Vec3, String> {
+pub fn force_direction(l: &Load) -> Result<Vec3, NoDirection> {
     match l.direction {
         Direction::Into => {
             let unknown = l.faces.facings.iter().filter(|f| f.is_none()).count();
             if unknown > 0 {
-                let which = if unknown == 1 {
-                    "one of its faces does not say".to_string()
-                } else {
-                    format!("{unknown} of its faces do not say")
-                };
-                return Err(format!(
-                    "{which} which way it faces, so \"into the face\" cannot be worked out; set the faces again, or pick an axis or a custom vector"
-                ));
+                return Err(NoDirection::Unshown(unknown));
             }
             if l.spots.iter().any(|s| vec3(s.get("normal")).is_none()) {
-                return Err("one of its spots has no direction of its own, so \"into the face\" cannot be worked out; place the spot again, or pick an axis or a custom vector".into());
+                return Err(NoDirection::SpotUnaimed);
             }
-            into_direction(&l.faces, &l.spots).ok_or_else(|| {
-                "its faces point different ways, so \"into the face\" has no single direction; pick an axis, a custom vector or a pressure".into()
-            })
+            into_direction(&l.faces, &l.spots).ok_or(NoDirection::Mixed)
         }
         Direction::Custom => {
             let [x, y, z] = l.custom;
             let len = (x * x + y * y + z * z).sqrt();
             if !(len > 0. && len.is_finite()) {
-                return Err("the custom direction is zero".into());
+                return Err(NoDirection::Zero);
             }
             Ok([x / len, y / len, z / len])
         }
@@ -743,7 +768,7 @@ pub fn force_direction(l: &Load) -> Result<Vec3, String> {
     }
 }
 
-pub fn force_vector(l: &Load) -> Result<Vec3, String> {
+pub fn force_vector(l: &Load) -> Result<Vec3, NoDirection> {
     force_direction(l).map(|d| d.map(|c| c * l.force))
 }
 

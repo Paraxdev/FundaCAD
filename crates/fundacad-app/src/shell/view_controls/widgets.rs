@@ -152,7 +152,7 @@ pub fn tab_bar(t: &Theme) -> Div {
     div().flex().gap(px(2.)).p(px(2.)).mb(px(S_1)).rounded(px(R_MD)).bg(t.raised)
 }
 
-pub fn tab(t: &Theme, id: &'static str, label: &'static str, on: bool) -> Stateful<Div> {
+pub fn tab(t: &Theme, id: &'static str, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     text(t, FS_SMALL)
         .id(id)
         .flex_1()
@@ -165,7 +165,7 @@ pub fn tab(t: &Theme, id: &'static str, label: &'static str, on: bool) -> Statef
         .font_weight(if on { W_SEMIBOLD } else { W_MEDIUM })
         .text_color(if on { t.accent_hot } else { t.text_dim })
         .when(on, |d| d.bg(t.accent_wash))
-        .child(label)
+        .child(label.into())
 }
 
 /// One matcap ball: a lit corner fading into its shadow, ringed when picked.

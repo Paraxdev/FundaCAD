@@ -170,55 +170,43 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     let panel = cx.new(|cx| StressPanel::new(v, window, cx));
     cx.set_global(Panel(panel));
     register(cx, "stress", Label::Key("tool.stress"), Group::Tools, |_, cx| with_panel(cx, |p, cx| p.toggle(cx)));
-    register(cx, "stress.setup", Label::Text("Stress: Set up".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.setup", Label::Key("stress.command.setup"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.show_step(Step::Setup, cx))
     });
-    register(cx, "stress.results", Label::Text("Stress: Results".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.results", Label::Key("stress.command.results"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.show_step(Step::Results, cx))
     });
-    register(cx, "stress.run", Label::Text("Stress: Run".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.run", Label::Key("stress.command.run"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| {
             if p.open {
                 p.run(cx)
             }
         })
     });
-    register(cx, "stress.colours", Label::Text("Stress: Show or hide the colours".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.colours", Label::Key("stress.command.colours"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_colours(p.drawn.colours != view::Colours::Shown, cx))
     });
-    register(cx, "stress.animate", Label::Text("Stress: Play or pause the bend".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.animate", Label::Key("stress.command.animate"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_animate(!p.drawn.animate, cx))
     });
-    register(cx, "stress.probe", Label::Text("Stress: Read a point".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.probe", Label::Key("stress.command.probe"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_probe(!p.probe, cx))
     });
-    register(
-        cx,
-        "stress.place",
-        Label::Text("Stress: Place a spot for the first support".into()),
-        Group::Tools,
-        |_, cx| {
-            with_panel(cx, |p, cx| {
-                if let Some(id) = p.setup.as_ref().and_then(|s| s.supports.first()).map(|x| x.id) {
-                    p.place(Target::Support(id), cx)
-                }
-            })
-        },
-    );
-    register(
-        cx,
-        "stress.placeLoad",
-        Label::Text("Stress: Place a spot for the first load".into()),
-        Group::Tools,
-        |_, cx| {
-            with_panel(cx, |p, cx| {
-                if let Some(id) = p.setup.as_ref().and_then(|s| s.loads.first()).map(|l| l.id) {
-                    p.place(Target::Load(id), cx)
-                }
-            })
-        },
-    );
-    register(cx, "stress.trueSize", Label::Text("Stress: Draw the bend at true size".into()), Group::Tools, |_, cx| {
+    register(cx, "stress.place", Label::Key("stress.command.placeSupport"), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| {
+            if let Some(id) = p.setup.as_ref().and_then(|s| s.supports.first()).map(|x| x.id) {
+                p.place(Target::Support(id), cx)
+            }
+        })
+    });
+    register(cx, "stress.placeLoad", Label::Key("stress.command.placeLoad"), Group::Tools, |_, cx| {
+        with_panel(cx, |p, cx| {
+            if let Some(id) = p.setup.as_ref().and_then(|s| s.loads.first()).map(|l| l.id) {
+                p.place(Target::Load(id), cx)
+            }
+        })
+    });
+    register(cx, "stress.trueSize", Label::Key("stress.command.trueSize"), Group::Tools, |_, cx| {
         with_panel(cx, |p, cx| p.set_deformation(1., cx))
     });
 }
@@ -471,13 +459,13 @@ impl StressPanel {
         let picks: Vec<Pick> = v.selection().of(PickKind::Face).into_iter().cloned().collect();
         let Some(setup) = self.setup.as_ref() else { return };
         let Some(first) = picks.first() else {
-            self.error = Some("Select faces in the view first, then use them.".into());
+            self.error = Some(i18n::t("stress.status.useSelectedFirst"));
             return cx.notify();
         };
         let body = setup.body.clone().or_else(|| first.body().map(str::to_string));
         let on: Vec<&Pick> = picks.iter().filter(|p| p.body() == body.as_deref()).collect();
         if on.is_empty() {
-            self.error = Some("None of the selected faces are on the body analysed.".into());
+            self.error = Some(i18n::t("stress.status.selectedNotOnBody"));
             return cx.notify();
         }
         let mesh = |id: &str| v.bodies().iter().find(|b| b.id == id).cloned();
@@ -611,23 +599,23 @@ impl StressPanel {
             .children(unit.map(|u| text(t, FS_SMALL).text_color(t.text_mute).child(u.to_string())))
     }
 
-    fn hint(&self) -> &'static str {
-        if self.probe {
-            return "Hover the body to read it, click to pin, Esc to stop.";
-        }
-        if self.placing.is_some() {
-            return "Click the body to place a spot, Shift click for more, Esc to stop.";
-        }
-        match self.step {
-            Step::Results if self.result.is_some() => "Results are linear and approximate.",
-            _ if self.ready() => "Ready, press Run.",
-            _ => "Give each support and load its faces, then Run.",
-        }
+    fn hint(&self) -> String {
+        i18n::t(if self.probe {
+            "stress.frame.hintProbe"
+        } else if self.placing.is_some() {
+            "stress.frame.hintSpot"
+        } else {
+            match self.step {
+                Step::Results if self.result.is_some() => "stress.frame.hintResults",
+                _ if self.ready() => "stress.frame.hintReady",
+                _ => "stress.frame.hintSetup",
+            }
+        })
     }
 }
 
 /// FundaCAD 1's `.float-tab`: plain text, the open one underlined in the accent.
-fn float_tab(t: &Theme, id: &'static str, label: &'static str, on: bool) -> Stateful<Div> {
+fn float_tab(t: &Theme, id: &'static str, label: String, on: bool) -> Stateful<Div> {
     div()
         .id(id)
         .relative()
@@ -680,7 +668,9 @@ impl Render for StressPanel {
             .flex()
             .items_center()
             .justify_between()
-            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child("Stress"))
+            .child(
+                text(t, FS_BODY).font_weight(W_SEMIBOLD).text_color(t.accent_hot).child(i18n::t("stress.frame.title")),
+            )
             .child(
                 icon_button(t, "stress-close", "close", 24., 14., t.text_mute)
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
@@ -691,11 +681,11 @@ impl Render for StressPanel {
             .gap(px(S_4))
             .px(px(S_1))
             .child(
-                float_tab(t, "stress-tab-setup", "Set up", self.step == Step::Setup)
+                float_tab(t, "stress-tab-setup", i18n::t("stress.frame.tabSetup"), self.step == Step::Setup)
                     .on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Setup, cx))),
             )
             .child(
-                float_tab(t, "stress-tab-results", "Results", self.step == Step::Results)
+                float_tab(t, "stress-tab-results", i18n::t("stress.frame.tabResults"), self.step == Step::Results)
                     .when(!has_result, |d| d.opacity(0.45).cursor_default())
                     .when(has_result, |d| d.on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Results, cx)))),
             );
@@ -706,12 +696,13 @@ impl Render for StressPanel {
         let foot = (self.step == Step::Setup).then(|| {
             let row = div().flex().items_center().gap(px(S_2)).pt(px(S_2)).border_t_1().border_color(t.line);
             if self.running {
-                row.child(text(t, FS_SMALL).flex_1().text_color(t.text_dim).child("Analysing\u{2026}")).child(
-                    button(t, "stress-cancel", "Cancel", false).on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                row.child(text(t, FS_SMALL).flex_1().text_color(t.text_dim).child(i18n::t("stress.frame.busy"))).child(
+                    button(t, "stress-cancel", i18n::t("stress.frame.cancel"), false)
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                 )
             } else {
                 row.child(
-                    button(t, "stress-run", "Run", true)
+                    button(t, "stress-run", i18n::t("stress.frame.run"), true)
                         .flex_1()
                         .justify_center()
                         .h(px(32.))

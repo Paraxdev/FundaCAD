@@ -60,9 +60,9 @@ impl Group {
             Group::File => tr!("menu.file").into(),
             Group::Edit => tr!("menu.edit").into(),
             Group::View => tr!("menu.view").into(),
-            Group::Go => "Go".into(),
+            Group::Go => tr!("palette.group.go").into(),
             Group::Help => tr!("menu.help").into(),
-            Group::Tools => "Tools".into(),
+            Group::Tools => tr!("rail.title").into(),
             Group::Sketch => tr!("tool.sketch").into(),
         }
     }
@@ -152,7 +152,10 @@ pub fn label(cx: &App, id: &str) -> SharedString {
         return c.source.text();
     }
     let table = r.map_or_else(keys::table, |r| if r.rows.is_empty() { keys::table() } else { r.rows.clone() });
-    table.iter().find(|s| s.action == id).map_or_else(|| SharedString::from(id.to_string()), |s| s.label.into())
+    table
+        .iter()
+        .find(|s| s.action == id)
+        .map_or_else(|| SharedString::from(id.to_string()), |s| keys::label_text(s.label).into())
 }
 
 pub fn run(id: &str, window: &mut Window, cx: &mut App) {
@@ -244,6 +247,9 @@ pub fn key_context(cx: &App) -> KeyContext {
         Mode::Model => "Model",
         Mode::Sketch => "Sketch",
     });
+    if crate::shell::render_dock::shader_editor::wants_keys(cx) {
+        context.add("Input");
+    }
     context
 }
 
@@ -330,7 +336,7 @@ pub fn summary(problems: &[keymap::Problem]) -> Option<String> {
     let first = problems.first()?.describe();
     Some(match problems.len() - 1 {
         0 => first,
-        more => format!("{first}, and {more} more"),
+        more => tr!("shortcuts.problem.more", first = first, n = more),
     })
 }
 
