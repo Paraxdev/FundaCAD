@@ -1,0 +1,6 @@
+name: FundaCAD CodeQL
+paths-ignore:
+  - third_party
+  - '**/*_tests.rs'
+  - '**/tests/**'
+  - '**/test_*.py'
