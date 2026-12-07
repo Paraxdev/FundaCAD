@@ -177,6 +177,21 @@ pub fn area_pdf(dist: f32, cos_l: f32, area: f32) -> f32 {
     dist * dist / (area * cos_l).max(1e-20)
 }
 
+/// An area light's width and height axes, unit and square to `dir`: the tangent's part square to it, or any such axis
+/// when the tangent is zero, not finite or along `dir`.
+pub(crate) fn area_axes(dir: [f32; 3], tangent: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let dir = norm(dir);
+    let along = dot(tangent, dir);
+    let mut t = [tangent[0] - dir[0] * along, tangent[1] - dir[1] * along, tangent[2] - dir[2] * along];
+    let len2 = dot(t, t);
+    if !(len2.is_finite() && len2 > 1e-8 * dot(tangent, tangent).max(1e-30)) {
+        let up = if dir[2].abs() < 0.99 { [0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0] };
+        t = cross(up, dir);
+    }
+    let t = norm(t);
+    (t, norm(cross(dir, t)))
+}
+
 /// What the shader's ground and light picks weigh a lamp by: its rough irradiance at `at`.
 pub fn importance(l: &Lamp, at: [f32; 3]) -> f32 {
     let c = lum(l.color);
@@ -214,9 +229,7 @@ pub fn pack(lamps: &[Lamp], centre: [f32; 3]) -> Vec<[f32; 4]> {
                 (rgb(k), [0.0; 3], [0.0; 3], cos_half, smooth)
             }
             LampKind::Area => {
-                let t = norm(l.tangent);
-                let b = norm(cross(dir, t));
-                let t = cross(b, dir);
+                let (t, b) = area_axes(dir, l.tangent);
                 let (w, h) = (l.size[0].max(1e-3), l.size[1].max(1e-3));
                 let u = t.map(|x| x * w * 0.5);
                 let v = b.map(|x| x * h * 0.5);
@@ -338,5 +351,19 @@ mod tests {
         let v = [p[4][0], p[4][1], p[4][2]];
         assert!(dot(u, [0.0, 0.0, -1.0]).abs() < 1e-4 && dot(u, v).abs() < 1e-2);
         assert!((dot(u, u).sqrt() - 50.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_area_light_with_its_tangent_along_its_direction_still_gets_square_axes() {
+        let down = [0.0, 0.0, -1.0];
+        for tangent in [down, [0.0, 0.0, 3.0], [0.0; 3], [f32::NAN, 0.0, 0.0], [1e-9, 0.0, 1.0]] {
+            let l = Lamp { kind: LampKind::Area, direction: down, tangent, ..Default::default() };
+            let p = pack(&[l], [0.0; 3]);
+            let u = [p[3][0], p[3][1], p[3][2]];
+            let v = [p[4][0], p[4][1], p[4][2]];
+            assert!(u.iter().chain(&v).all(|x| x.is_finite()), "{tangent:?}");
+            assert!((dot(u, u).sqrt() - 50.0).abs() < 1e-3 && (dot(v, v).sqrt() - 50.0).abs() < 1e-3, "{tangent:?}");
+            assert!(dot(u, down).abs() < 1e-4 && dot(v, down).abs() < 1e-4 && dot(u, v).abs() < 1e-2, "{tangent:?}");
+        }
     }
 }

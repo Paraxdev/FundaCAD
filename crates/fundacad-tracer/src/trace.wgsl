@@ -392,6 +392,7 @@ fn sample_lamp(k: u32, p: vec3f) -> LightSample {
     return LightSample(onb(lp.b.xyz, vec3f(st * cos(phi), st * sin(phi), 1.0 - q)), pdf, lp.c.rgb / pdf, 1e30);
   }
   if (kind == 2u) {
+    if (!(lamp_area(lp) > 0.0)) { return LightSample(lp.b.xyz, 1.0, vec3f(0.0), 0.0); }
     let q = lp.a.xyz + (2.0 * rnd() - 1.0) * lp.d.xyz + (2.0 * rnd() - 1.0) * lp.e.xyz;
     let dv = q - p;
     let t = length(dv);
@@ -687,8 +688,24 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var n_diffuse = 0u;
   var n_glossy = 0u;
   var n_trans = 0u;
+  // Where a ray leaving glass started on the glass's side, the glass, and how far past its face to look: a body
+  // touching the glass there is met first, else the ray, offset past the face, would start behind that body.
+  var touch_o = vec3f(0.0);
+  var touch_inst = 0u;
+  var touch_t = 0.0;
   for (var b = 0u; b < u.bounces; b++) {
-    let h = trace(o, d, 1e30, false, select(RAY_BOUNCE, RAY_CAMERA, b == 0u));
+    let mask = select(RAY_BOUNCE, RAY_CAMERA, b == 0u);
+    var h: Hit;
+    h.ok = false;
+    // The analytic ground is met from the glass's side too, as a flush body would be.
+    var go = o;
+    if (touch_t > 0.0) {
+      go = touch_o;
+      h = trace_other(touch_o, d, touch_t, touch_inst, mask);
+      if (h.ok) { o = touch_o; }
+      touch_t = 0.0;
+    }
+    if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
     // Lamps are not seen by the camera and block nothing.
     if (last_pdf != 0.0 && u.lamp_n.x > 0u) {
       col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, channel);
@@ -697,8 +714,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // else a clear body looking down shows the lower sky instead of the floor beside it. last_pdf stays 0 past a
     // cutout, which is still the camera's own view.
     let view = last_pdf == 0.0 || (seen && last_pdf < 0.0);
-    let gt = (u.ground0.z - o.z) / d.z;
-    let gq = o + d * gt;
+    let gt = (u.ground0.z - go.z) / d.z;
+    let gq = go + d * gt;
     let on_ground = view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
       && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
     if (!h.ok || on_ground) {
@@ -824,12 +841,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         d = r - 2.0 * dot(r, ns) * ns;
         o = p - ng * eps;
         thr *= albedo;
+        touch_o = p + ng * eps;
+        touch_inst = h.inst;
+        touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
       } else {
         d = refract(d, hm, eta);
         if (dot(d, d) < 1e-8) { d = reflect(-v, hm); o = p + ng * eps; }
         else {
           o = p - ng * eps;
-          if (front) { thr *= albedo; }
+          if (front) { thr *= albedo; } else {
+            touch_o = p + ng * eps;
+            touch_inst = h.inst;
+            touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+          }
         }
       }
       if (rough) {
@@ -935,7 +959,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       thr /= q;
     }
   }
-  if (any(col != col)) { col = vec3f(0.0); }
+  // A NaN or infinity would spread through the filter; the exponent test holds where the compiler folds x != x.
+  if (any((bitcast<vec3u>(col) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { col = vec3f(0.0); }
   if (block == 1u) {
     accum[pix] += vec4f(col, 1.0);
     return;
