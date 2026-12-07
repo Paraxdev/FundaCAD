@@ -657,15 +657,23 @@ pub fn import_counts(library: &[Value], incoming: &[Value]) -> (usize, usize) {
     (incoming.len() - updated, updated)
 }
 
-/// store.ts importMaterials: merged by id, not replaced, so no body loses a material the file lacks.
+/// store.ts importMaterials: merged by id, not replaced, so no body loses a material the file lacks. A material
+/// written over keeps its node graph when the file's entry has none.
 pub fn import(doc: &mut Doc, incoming: &[Value]) {
     if incoming.is_empty() {
         return;
     }
+    let graph = super::shader_graph::GRAPH_KEY;
     let lib = library_mut(doc);
     for m in incoming {
         match lib.iter_mut().find(|x| id_of(x).is_some() && id_of(x) == id_of(m)) {
-            Some(at) => *at = m.clone(),
+            Some(at) => {
+                let kept = at.get(graph).filter(|_| m.get(graph).is_none()).cloned();
+                *at = m.clone();
+                if let (Some(g), Some(o)) = (kept, at.as_object_mut()) {
+                    o.insert(graph.into(), g);
+                }
+            }
             None => lib.push(m.clone()),
         }
     }
@@ -681,13 +689,15 @@ pub enum Problem {
 }
 
 /// materials.ts normalizeMaterial's checks: an object with a usable colour, which is written as `color`, an id and a
-/// name, trimmed. Its other fields are kept as they are.
-fn normalize(raw: &Value, index: usize) -> Option<Value> {
+/// name, trimmed. Its other fields are kept as they are. True when the id was made here, not read from the file.
+fn normalize(raw: &Value, index: usize) -> Option<(Value, bool)> {
     let r = raw.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| r.get(*k).and_then(as_hex))?;
     let text = |k: &str| r.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let name = text("name");
-    let id = text("id").unwrap_or_else(|| slug_id(name.as_deref().unwrap_or(&format!("material {}", index + 1))));
+    let read = text("id");
+    let made = read.is_none();
+    let id = read.unwrap_or_else(|| slug_id(name.as_deref().unwrap_or(&format!("material {}", index + 1))));
     let mut out = Map::new();
     out.insert("id".into(), json!(id));
     out.insert("name".into(), json!(name.unwrap_or_else(|| id.clone())));
@@ -697,12 +707,13 @@ fn normalize(raw: &Value, index: usize) -> Option<Value> {
             out.insert(k.clone(), v.clone());
         }
     }
-    Some(Value::Object(out))
+    Some((Value::Object(out), made))
 }
 
 /// materials.ts parseLibrary: never fails, a broken file gives the readable materials and why the rest were not. A
-/// bare list is read as well as `{"materials": [...]}`.
-pub fn parse_library(text: &str) -> (Vec<Value>, Option<Problem>) {
+/// bare list is read as well as `{"materials": [...]}`. An id made from a name, the file having none, is kept clear of
+/// `library`'s ids too, so an import adds it rather than writing over an unrelated material of the same name.
+pub fn parse_library(text: &str, library: &[Value]) -> (Vec<Value>, Option<Problem>) {
     let Ok(parsed) = serde_json::from_str::<Value>(text) else { return (Vec::new(), Some(Problem::NotJson)) };
     let rows = match &parsed {
         Value::Array(rows) => rows,
@@ -714,8 +725,11 @@ pub fn parse_library(text: &str) -> (Vec<Value>, Option<Problem>) {
     };
     let mut out: Vec<Value> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let Some(mut m) = normalize(row, i) else { continue };
-        let taken: Vec<&str> = out.iter().filter_map(id_of).collect();
+        let Some((mut m, made)) = normalize(row, i) else { continue };
+        let mut taken: Vec<&str> = out.iter().filter_map(id_of).collect();
+        if made {
+            taken.extend(library.iter().filter_map(id_of));
+        }
         let id = unique_id(id_of(&m).unwrap_or_default(), &taken);
         m["id"] = json!(id);
         out.push(m);

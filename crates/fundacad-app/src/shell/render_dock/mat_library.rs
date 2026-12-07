@@ -49,7 +49,8 @@ pub fn next_picks(now: &Rows, order: &[String], id: &str, toggle: bool, range: b
 
 pub(super) fn click(order: &[String], id: &str, e: &ClickEvent, cx: &mut App) {
     let m = e.modifiers();
-    set_picks(next_picks(&picks(cx), order, id, m.control || m.platform, m.shift), cx);
+    let toggle = if cfg!(target_os = "macos") { m.platform } else { m.control };
+    set_picks(next_picks(&picks(cx), order, id, toggle, m.shift), cx);
 }
 
 /// The ones of `ids` a body or face wears, which Delete asks about and Remove from the model takes off.
@@ -62,24 +63,34 @@ fn worn_now(vp: &Entity<Viewport>, ids: &[String], cx: &App) -> Vec<String> {
     worn_among(&usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str())), ids)
 }
 
+/// The undo step's words: the action's label without the ellipsis a button that opens a dialog carries.
+pub fn step_label(label: &str) -> String {
+    label.trim_end_matches(['…', '.']).trim_end().to_string()
+}
+
+fn try_edit(
+    vp: &Entity<Viewport>,
+    label: &str,
+    f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+    cx: &mut App,
+) -> Result<(), String> {
+    let label = step_label(&t_(label));
+    vp.update(cx, |v, cx| v.edit_step(None, Some(label), f, cx)).map(|_| ())
+}
+
 fn edit(
     vp: &Entity<Viewport>,
+    label: &str,
     f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
     cx: &mut App,
 ) -> bool {
-    vp.update(cx, |v, cx| match v.edit_step(None, Some(t_("render.tab.material")), f, cx) {
-        Ok(_) => true,
-        Err(e) => {
-            log::warn!("material library: not edited: {e}");
-            false
-        }
-    })
+    try_edit(vp, label, f, cx).inspect_err(|e| log::warn!("material library: not edited: {e}")).is_ok()
 }
 
-fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, cx: &mut App) {
+fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, label: &str, cx: &mut App) {
     let entry = material::new_entry(vp.read(cx).doc(), seed, name);
     let Some(id) = material::id_of(&entry).map(str::to_string) else { return };
-    if edit(vp, move |d| material::add(d, &entry), cx) {
+    if edit(vp, label, move |d| material::add(d, &entry), cx) {
         set_picks(only(&id), cx);
     }
 }
@@ -87,7 +98,7 @@ fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, cx: &mut App) {
 /// store.ts addMaterial with nothing to start from.
 pub(super) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
     let name = material::fresh_name(&material::library(vp.read(cx).doc()), &t_("render.mat.newName"));
-    add(vp, None, &name, cx);
+    add(vp, None, &name, "render.mat.newTitle", cx);
 }
 
 /// RenderMaterials.vue addMaterial seeded from `id`, under its name and a copy mark.
@@ -95,7 +106,7 @@ pub(super) fn duplicate(vp: &Entity<Viewport>, id: &str, cx: &mut App) {
     let lib = material::library(vp.read(cx).doc());
     let Some(from) = lib.iter().find(|m| material::id_of(m) == Some(id)) else { return };
     let name = tr!("render.mat.copyName", name = material::name_of(from));
-    add(vp, Some(from), &name, cx);
+    add(vp, Some(from), &name, "render.mat.duplicate", cx);
 }
 
 fn remove_now(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
@@ -103,7 +114,7 @@ fn remove_now(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
         material::remove(d, &ids);
         Ok(())
     };
-    if edit(vp, removed, cx) {
+    if edit(vp, "render.mat.delete", removed, cx) {
         set_picks(Rows::default(), cx);
     }
 }
@@ -132,6 +143,7 @@ pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
     if !ids.is_empty() {
         edit(
             vp,
+            "render.mat.unassignPicked",
             move |d| {
                 material::unassign(d, &ids);
                 Ok(())
@@ -243,7 +255,27 @@ fn commit_name(vp: &Entity<Viewport>, input: &Entity<InputState>, cx: &mut App) 
         cx.refresh_windows();
         return;
     }
-    edit(vp, move |d| material::rename(d, &id, &typed), cx);
+    edit(vp, "render.mat.name", move |d| material::rename(d, &id, &typed), cx);
+}
+
+/// `path` ending in the library suffix, which a save dialog may have left off.
+pub fn with_library_ext(path: PathBuf) -> PathBuf {
+    let ext = material::LIBRARY_FILE_EXT;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if name.to_lowercase().ends_with(&format!(".{ext}")) {
+        return path;
+    }
+    let stem = name.strip_suffix(".json").or_else(|| name.strip_suffix(".JSON")).unwrap_or(&name);
+    path.with_file_name(format!("{stem}.{ext}"))
+}
+
+/// Writes beside `path` first and moves it over, so a failed write leaves the file that was there whole.
+fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let temp = path.with_file_name(format!(".{name}.tmp"));
+    std::fs::write(&temp, text).and_then(|_| std::fs::rename(&temp, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
 }
 
 /// The name a library file is offered under, the document's own when it has a file, else `fallback`.
@@ -265,9 +297,9 @@ pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
         .set_file_name(export_name(doc_path.as_deref(), &t_("render.mat.libraryLabel")));
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.save_file().await else { return };
-        let path = picked.path().to_path_buf();
+        let path = with_library_ext(picked.path().to_path_buf());
         let at = path.clone();
-        let written = cx.background_spawn(async move { std::fs::write(&at, text) }).await;
+        let written = cx.background_spawn(async move { write_whole(&at, &text) }).await;
         if let Err(e) = written {
             let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
             let _ = cx.update(|cx| overlay::toast(cx, Toast::error(why)));
@@ -323,14 +355,17 @@ pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
                     return overlay::toast(cx, Toast::error(why));
                 }
             };
-            let (materials, problem) = material::parse_library(&text);
-            let (added, updated) = material::import_counts(&material::library(vp.read(cx).doc()), &materials);
+            let library = material::library(vp.read(cx).doc());
+            let (materials, problem) = material::parse_library(&text, &library);
+            let (added, updated) = material::import_counts(&library, &materials);
             let merge = move |d: &mut Doc| {
                 material::import(d, &materials);
                 Ok(())
             };
-            if added + updated > 0 && !edit(&vp, merge, cx) {
-                return;
+            if added + updated > 0 {
+                if let Err(why) = try_edit(&vp, "render.mat.import", merge, cx) {
+                    return overlay::toast(cx, Toast::error(why));
+                }
             }
             let (said, failed) = import_said(added, updated, problem.as_ref());
             overlay::toast(cx, if failed { Toast::error(said) } else { Toast::info(said) });

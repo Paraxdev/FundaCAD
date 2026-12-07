@@ -627,7 +627,7 @@ fn delete_takes_the_material_off_what_wears_it_and_unassign_keeps_it() {
 fn a_library_file_round_trips_and_merges_by_id() {
     let mut d = doc();
     let text = serialize_library(&library(Some(&d)));
-    let (back, problem) = parse_library(&text);
+    let (back, problem) = parse_library(&text, &library(Some(&d)));
     assert_eq!(problem, None);
     assert_eq!(back, library(Some(&d)));
     let incoming = vec![
@@ -643,13 +643,40 @@ fn a_library_file_round_trips_and_merges_by_id() {
 
 #[test]
 fn a_broken_library_file_says_why() {
-    assert_eq!(parse_library("{").1, Some(Problem::NotJson));
-    assert_eq!(parse_library("{\"x\": 1}").1, Some(Problem::NoList));
+    assert_eq!(parse_library("{", &[]).1, Some(Problem::NotJson));
+    assert_eq!(parse_library("{\"x\": 1}", &[]).1, Some(Problem::NoList));
     let (got, problem) = parse_library(
         r##"[{"name": " Teal ", "colour": "0a8"}, {"name": "No colour"}, {"color": "#fff"}, {"id": "m-teal", "color": "#000"}]"##,
+        &[],
     );
     assert_eq!(problem, Some(Problem::Skipped { dropped: 1, total: 4 }));
     assert_eq!(got[0], json!({"id": "m-teal", "name": "Teal", "color": "#00aa88"}));
     assert_eq!(got[1], json!({"id": "m-material-3", "name": "m-material-3", "color": "#ffffff"}));
     assert_eq!(id_of(&got[2]), Some("m-teal-2"));
+}
+
+#[test]
+fn an_import_keeps_the_node_graph_the_file_lacks() {
+    let mut d = doc();
+    let graph = json!({"nodes": [], "links": []});
+    set_graph(&mut d, "m-gold", Some(graph.clone())).unwrap();
+    import(&mut d, &[json!({"id": "m-gold", "name": "Gold", "color": "#ffcc00"})]);
+    let gold = library(Some(&d)).into_iter().find(|m| id_of(m) == Some("m-gold")).unwrap();
+    assert_eq!(gold[super::super::shader_graph::GRAPH_KEY], graph);
+    assert_eq!(gold["color"], json!("#ffcc00"));
+    let other = json!({"nodes": [1]});
+    import(&mut d, &[json!({"id": "m-gold", "color": "#000000", "surfaceGraph": other.clone()})]);
+    let gold = library(Some(&d)).into_iter().find(|m| id_of(m) == Some("m-gold")).unwrap();
+    assert_eq!(gold[super::super::shader_graph::GRAPH_KEY], other);
+}
+
+#[test]
+fn a_made_up_id_does_not_write_over_a_material_of_the_same_name() {
+    let mut d = doc();
+    let parsed = parse_library(r##"[{"name": "Material", "color": "#111111"}]"##, &library(Some(&d))).0;
+    import(&mut d, &parsed);
+    let (again, _) = parse_library(r##"[{"name": "Material", "color": "#222222"}]"##, &library(Some(&d)));
+    assert_eq!(id_of(&again[0]), Some("m-material-2"));
+    let (read, _) = parse_library(r##"[{"id": "m-material", "color": "#333333"}]"##, &library(Some(&d)));
+    assert_eq!(id_of(&read[0]), Some("m-material"));
 }
