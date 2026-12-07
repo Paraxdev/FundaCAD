@@ -10,6 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
 
+use super::node_previews;
 use super::Shell;
 use crate::i18n::t as t_;
 use crate::theme::{Rgb, Theme, FLOAT_RADIUS, R_SM, S_0, S_1, S_2, S_3};
@@ -25,6 +26,7 @@ use crate::ui::{card, field, rows, tooltip, Button, Control, IconButton, KeyChip
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::shader_graph::layout::{self, Hit, Row};
 use crate::viewport::shader_graph::{self, Convert, Edit, Graph, Node, Param, Socket, OUTPUT, PRINCIPLED};
+use crate::viewport::shader_program;
 use crate::viewport::Viewport;
 
 pub const MIN_ZOOM: f32 = 0.3;
@@ -96,6 +98,8 @@ pub struct Editor {
     /// Where the nodes of a graph whose stored cards overlap are shown, laid out when the editor opened. The first
     /// node drag writes them, so the layout the user then sees is the one kept.
     pub placed: Vec<(String, (f32, f32))>,
+    /// The top bar's switch that hides every node's preview.
+    pub hide_previews: bool,
 }
 
 impl Default for Editor {
@@ -114,6 +118,7 @@ impl Default for Editor {
             area: Bounds::default(),
             open: vec![],
             placed: vec![],
+            hide_previews: false,
         }
     }
 }
@@ -193,6 +198,7 @@ fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, F
     if let Some(e) = cx.try_global::<Editor>() {
         for n in &mut g.nodes {
             n.open = e.open.iter().filter(|(id, _)| *id == n.id).map(|(_, lead)| lead.clone()).collect();
+            n.no_preview = e.hide_previews;
         }
         g.place(&e.placed);
     }
@@ -366,6 +372,11 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                 } else if !matches!(row, Row::Input(k) if n.input(k).is_some_and(|i| i.socket == Socket::Color)) {
                     next.drag = node_drag(&g, &next.selected, p);
                 }
+            }
+            Hit::Eye(id) => {
+                let shown = g.node(&id).is_some_and(layout::preview_shown);
+                set_param(vp, &material, &id, "preview", json!(!shown && !e.hide_previews), cx);
+                close_step(vp, cx);
             }
             Hit::Header(id) => {
                 select(&mut next, &id, ev.modifiers.shift);
@@ -874,7 +885,51 @@ fn ramp_bar(t: &Theme, z: f32, stops: &[(f32, u32)]) -> Div {
         }))
 }
 
-fn node_box(t: &Theme, e: &Editor, n: &Node, f: &Finish, vp: &Entity<Viewport>, material: &str) -> Stateful<Div> {
+/// The band over a card's header with the node's output picture, an empty well until the GPU has made it.
+fn preview_band(t: &Theme, z: f32, n: &Node, pic: Option<std::sync::Arc<RenderImage>>) -> Stateful<Div> {
+    let well = field_look(t, false);
+    let side = layout::PICTURE * z;
+    let frame = zoomed(&well, z, div())
+        .size(px(side))
+        .overflow_hidden()
+        .children(pic.map(|i| img(i).size_full().rounded(px(well.radius * z)).object_fit(ObjectFit::Cover)));
+    div()
+        .id(SharedString::from(format!("sh-pic-{}", n.id)))
+        .h(px(layout::PREVIEW * z))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_b(px(BORDER))
+        .border_color(t.float_line())
+        .child(frame)
+}
+
+/// The header's preview switch, open eye while the picture shows.
+fn eye(t: &Theme, z: f32, n: &Node, shown: bool) -> Stateful<Div> {
+    let tip = t_(if shown { "shader.preview.hide" } else { "shader.preview.show" });
+    div()
+        .id(SharedString::from(format!("sh-eye-{}", n.id)))
+        .flex_none()
+        .size(px((layout::EYE - 4.0) * z))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(R_SM * z))
+        .hover(|d| d.bg(t.float_line()))
+        .tooltip(tooltip::text(tip))
+        .child(crate::ui::icon(if shown { "visible" } else { "hidden" }, (12.0 * z).max(4.0), t.text_mute))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn node_box(
+    t: &Theme,
+    e: &Editor,
+    n: &Node,
+    f: &Finish,
+    vp: &Entity<Viewport>,
+    material: &str,
+    pic: Option<std::sync::Arc<RenderImage>>,
+) -> Stateful<Div> {
     let z = e.zoom;
     let (sx, sy) = e.to_area(n.pos);
     let selected = e.selected.contains(&n.id);
@@ -1005,7 +1060,7 @@ fn node_box(t: &Theme, e: &Editor, n: &Node, f: &Finish, vp: &Entity<Viewport>, 
     };
     let mut sockets = vec![];
     for (k, row) in layout::rows(n).iter().enumerate() {
-        let y = layout::HEADER + k as f32 * layout::ROW + layout::ROW / 2.0;
+        let y = layout::top(n) + layout::HEADER + k as f32 * layout::ROW + layout::ROW / 2.0;
         match row {
             Row::Output => sockets.push(dot(n.output().unwrap_or(Socket::Float), false, y)),
             Row::Input(key) => {
@@ -1035,14 +1090,16 @@ fn node_box(t: &Theme, e: &Editor, n: &Node, f: &Finish, vp: &Entity<Viewport>, 
                 .font_weight(title.weight)
                 .child(node_name(&n.kind)),
         )
-        .when(n.muted, |d| d.child(div().flex_none().text_color(t.text_mute).child(t_("shader.muted"))));
+        .when(n.muted, |d| d.child(div().flex_none().text_color(t.text_mute).child(t_("shader.muted"))))
+        .when(layout::previewable(n), |d| d.child(eye(t, z, n, layout::preview_shown(n))));
+    let band = layout::preview_shown(n).then(|| preview_band(t, z, n, pic));
     zoomed(&look, z, div().id(SharedString::from(format!("sh-node-{}", n.id))))
         .absolute()
         .left(px(sx))
         .top(px(sy))
         .w(px(layout::width(n) * z))
         .h(px(layout::height(n) * z))
-        .child(div().flex().flex_col().opacity(content_opacity(n.muted)).child(head).children(rows))
+        .child(div().flex().flex_col().opacity(content_opacity(n.muted)).children(band).child(head).children(rows))
         .children(outline_look(t, selected).map(|l| zoomed(&l, z, div()).absolute().inset_0()))
         .children(sockets)
 }
@@ -1096,7 +1153,16 @@ fn open_menu(cx: &mut App) {
 }
 
 /// The card head, laid out as the kit's `.float-card-head`: title, material, a key hint, then Add and close.
-fn head(t: &Theme, name: String, undrawn: Option<String>) -> Div {
+fn head(t: &Theme, name: String, undrawn: Option<String>, hide_previews: bool) -> Div {
+    let tip = t_(if hide_previews { "shader.previews.show" } else { "shader.previews.hide" });
+    let previews = IconButton::new("sh-previews", if hide_previews { "hidden" } else { "visible" })
+        .card()
+        .title(tip)
+        .on_click(|_, _, cx| {
+            let e = cx.global_mut::<Editor>();
+            e.hide_previews = !e.hide_previews;
+            cx.refresh_windows();
+        });
     let keys = div().id("sh-keys").flex_none().tooltip(tooltip::text(t_("shader.keys"))).child(KeyChip::new("?"));
     div()
         .flex_none()
@@ -1121,6 +1187,7 @@ fn head(t: &Theme, name: String, undrawn: Option<String>) -> Div {
                 .icon("plus")
                 .on_click(|_, _, cx| open_menu(cx)),
         )
+        .child(previews)
         .child(IconButton::new("sh-close", "close").card().title(t_("shader.close")).on_click(|_, _, cx| close(cx)))
 }
 
@@ -1148,7 +1215,7 @@ impl Shell {
         }
         .unwrap_or_default();
         let vp = self.viewport.clone();
-        let bar = head(t, name, not_drawn(&g));
+        let bar = head(t, name, not_drawn(&g), e.hide_previews);
         let (gl, el, tl) = (g.clone(), e.clone(), t.clone());
         let back = canvas(
             move |bounds, window, cx| {
@@ -1205,7 +1272,16 @@ impl Shell {
             .size_full();
         let vp = self.viewport.clone();
         let (vd, vk) = (vp.clone(), vp.clone());
-        let nodes: Vec<_> = g.nodes.iter().map(|n| node_box(t, &e, n, &f, &vp, &material)).collect();
+        let pics: Vec<_> = g
+            .nodes
+            .iter()
+            .map(|n| {
+                let p = layout::preview_shown(n).then(|| shader_program::preview(&g, &n.id)).flatten()?;
+                node_previews::picture(&n.id, &p, cx)
+            })
+            .collect();
+        let nodes: Vec<_> =
+            g.nodes.iter().zip(pics).map(|(n, pic)| node_box(t, &e, n, &f, &vp, &material, pic)).collect();
         let well = FLOAT_RADIUS - S_2;
         let area = div()
             .id("sh-area")

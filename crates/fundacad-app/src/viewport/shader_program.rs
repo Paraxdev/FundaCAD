@@ -8,7 +8,10 @@ use std::collections::{HashMap, HashSet};
 mod tests;
 
 use super::look;
-use super::shader_graph::{self, Convert, Graph, Node, Param, Socket, MATH_OPS, OUTPUT, PRINCIPLED};
+use super::shader_graph::{
+    self, Convert, Graph, Node, Param, Socket, CELL_FEATURES, CELL_METRICS, MATH_OPS, NOISE_DIMS, NOISE_KINDS, OUTPUT,
+    PRINCIPLED,
+};
 
 /// The program's vec4s: a header, then two per instruction.
 pub const LEN: usize = 48;
@@ -28,6 +31,14 @@ const MIX: f32 = 8.0;
 const SEGMENT: f32 = 9.0;
 const MATH: f32 = 10.0;
 const LUMINANCE: f32 = 11.0;
+const NOISE_KIND: f32 = 12.0;
+const CELLS: f32 = 13.0;
+/// Every op code the compiler emits, each one graph.wgsl must interpret.
+#[cfg(test)]
+pub const CODES: [f32; 17] = [
+    CONST, NOISE, VORONOI, WAVE, SCRATCHES, BRUSHED, FRESNEL, MIX, SEGMENT, MATH, LUMINANCE, NOISE_KIND, CELLS,
+    OUT_BASE, OUT_ROUGH, OUT_METAL, OUT_HEIGHT,
+];
 const OUT_BASE: f32 = 20.0;
 const OUT_ROUGH: f32 = 21.0;
 const OUT_METAL: f32 = 22.0;
@@ -92,6 +103,20 @@ pub fn compile_report(g: &Graph) -> (Program, Vec<&'static str>) {
         skipped.push(key);
     };
     (program, skipped)
+}
+
+/// The program that ends at `node`'s output, written to the base colour sink, what its preview shows. None for a
+/// node with no value or colour output, or one whose chain does not fit the program.
+pub fn preview(g: &Graph, node: &str) -> Option<Program> {
+    let n = g.node(node)?;
+    if !matches!(n.output(), Some(Socket::Float | Socket::Color)) {
+        return None;
+    }
+    let mut c =
+        Compiler { g, ops: vec![], vregs: 0, done: HashMap::new(), konsts: HashMap::new(), visiting: HashSet::new() };
+    let r = c.node(n)?;
+    c.emit(Op { code: OUT_BASE, dst: None, a: Some(r), b: None, t: None, w: 0.0, k: [1.0, 0.0, 0.0, 0.0] })?;
+    c.allocate()
 }
 
 /// A value the program computes, before it is given one of the registers.
@@ -267,9 +292,27 @@ impl<'a> Compiler<'a> {
         Some(match n.kind.as_str() {
             "noise" => {
                 let k = [param(n, "scale"), param(n, "detail"), param(n, "roughness"), param(n, "distortion")];
-                self.out(NOISE, None, None, k)?
+                let lacunarity = param(n, "lacunarity");
+                let (dims, kind) = (n.choice("dims"), n.choice("kind"));
+                if dims == "3d" && kind == "fractal" && lacunarity == 2.0 {
+                    self.out(NOISE, None, None, k)?
+                } else {
+                    let kind = NOISE_KINDS.iter().position(|o| *o == kind).unwrap_or(0) as f32;
+                    let dims = NOISE_DIMS.iter().position(|o| *o == dims).unwrap_or(0) as f32;
+                    let x = self.konst([lacunarity, param(n, "offset"), param(n, "gain"), kind + 8.0 * dims])?;
+                    let w = if n.input("w").is_some() { Some(self.input(n, "w")?) } else { None };
+                    self.out(NOISE_KIND, Some(x), w, k)?
+                }
             }
-            "voronoi" => self.out(VORONOI, None, None, pat)?,
+            "voronoi" => {
+                let metric = CELL_METRICS.iter().position(|o| *o == n.choice("metric")).unwrap_or(0) as f32;
+                let feature = CELL_FEATURES.iter().position(|o| *o == n.choice("feature")).unwrap_or(0) as f32;
+                if metric == 0.0 && feature == 0.0 {
+                    self.out(VORONOI, None, None, pat)?
+                } else {
+                    self.out(CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
+                }
+            }
             "wave" => self.out(WAVE, None, None, pat)?,
             "scratches" => self.out(SCRATCHES, None, None, pat)?,
             "brushed" => self.out(BRUSHED, None, None, pat)?,

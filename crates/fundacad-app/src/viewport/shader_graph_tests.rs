@@ -388,3 +388,57 @@ fn nodes_stored_without_a_position_land_clear_of_the_placed_ones() {
     assert_eq!(g.node("k").unwrap().pos, at, "a placed card stays put");
     assert!(g.node("n").unwrap().pos.0 < bsdf.0);
 }
+
+#[test]
+fn a_preview_band_sits_over_the_header_and_moves_the_rows_down() {
+    let mut n = Node::new("n", "noise", (10.0, 20.0));
+    let mut hidden = n.clone();
+    hidden.params.insert("preview".into(), json!(false));
+    assert!(layout::preview_shown(&n) && !layout::preview_shown(&hidden));
+    assert_eq!(layout::height(&n), layout::height(&hidden) + layout::PREVIEW);
+    assert_eq!(layout::row_y(&n, 0), 20.0 + layout::PREVIEW + layout::HEADER);
+    assert_eq!(layout::output_socket(&n).unwrap().1, layout::output_socket(&hidden).unwrap().1 + layout::PREVIEW);
+    let g = Graph { nodes: vec![n.clone()], output: String::new(), extra: Default::default() };
+    assert_eq!(layout::hit(&g, (60.0, 30.0)), Hit::Header("n".into()), "the band drags the card");
+    let head = 20.0 + layout::PREVIEW + 5.0;
+    assert_eq!(layout::hit(&g, (60.0, head)), Hit::Header("n".into()));
+    assert_eq!(layout::hit(&g, (10.0 + layout::width(&n) - 6.0, head)), Hit::Eye("n".into()));
+    n.no_preview = true;
+    assert_eq!(layout::height(&n), layout::height(&hidden), "the editor wide switch hides it too");
+    let bsdf = Graph::implicit();
+    assert!(bsdf.nodes.iter().all(|n| layout::top(n) == 0.0), "the Material and output nodes have none");
+}
+
+#[test]
+fn laid_out_cards_keep_their_gap_with_previews() {
+    let g = Graph::of_json(&json!({"nodes": [
+        {"id": "a", "type": "noise"}, {"id": "b", "type": "voronoi"}, {"id": "c", "type": "wave"},
+        {"id": "r", "type": "colorramp", "in": {"t": "a"}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "r", "roughness": "b", "metallic": "c"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap();
+    let mut laid = g.clone();
+    laid.place(&g.arranged());
+    for (i, a) in laid.nodes.iter().enumerate() {
+        for b in &laid.nodes[i + 1..] {
+            let (ra, rb) = (layout::rect(a), layout::rect(b));
+            let side = ra.0 + ra.2 <= rb.0 || rb.0 + rb.2 <= ra.0;
+            assert!(side || gap_between(a, b) >= layout::ROW_GAP - 0.01, "{} {}", a.id, b.id);
+        }
+    }
+}
+
+#[test]
+fn noise_shows_offset_gain_and_w_only_for_the_types_that_use_them() {
+    let mut n = Node::new("n", "noise", (0.0, 0.0));
+    let rows = |n: &Node| layout::rows(n);
+    assert!(!rows(&n).contains(&Row::Param("gain")) && !rows(&n).contains(&Row::Input("w")));
+    assert_eq!(n.choice("kind"), "fractal");
+    n.params.insert("kind".into(), json!("ridged"));
+    n.params.insert("dims".into(), json!("4d"));
+    assert!(rows(&n).contains(&Row::Param("gain")) && rows(&n).contains(&Row::Param("offset")));
+    assert!(rows(&n).contains(&Row::Input("w")));
+    n.params.insert("kind".into(), json!("bogus"));
+    assert_eq!(n.choice("kind"), "fractal", "an unknown stored type reads as the default");
+}

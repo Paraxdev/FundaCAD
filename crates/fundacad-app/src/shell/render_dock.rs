@@ -3,6 +3,7 @@
 
 pub(in crate::shell) mod custom_env;
 mod materials;
+mod node_previews;
 pub(super) mod previews;
 pub(crate) mod shader_editor;
 #[cfg(test)]

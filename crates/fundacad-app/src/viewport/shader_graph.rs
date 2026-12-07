@@ -84,6 +84,11 @@ pub struct Spec {
 }
 
 pub const MATH_OPS: [&str; 6] = ["add", "subtract", "multiply", "min", "max", "pow"];
+/// The Noise pattern's choices, the first of each what a node stored without it draws.
+pub const NOISE_DIMS: [&str; 3] = ["3d", "2d", "4d"];
+pub const NOISE_KINDS: [&str; 5] = ["fractal", "multifractal", "ridged", "hybrid", "hetero"];
+pub const CELL_METRICS: [&str; 3] = ["straight", "block", "axis"];
+pub const CELL_FEATURES: [&str; 4] = ["nearest", "second", "edge", "smooth"];
 const PATTERN: &[(&str, Param)] = &[
     ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
     ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
@@ -96,15 +101,29 @@ pub const SPECS: [Spec; 15] = [
     Spec {
         kind: "noise",
         output: Some(Socket::Float),
-        inputs: &[],
+        inputs: &[float("w", -10.0, 10.0, 0.0)],
         params: &[
+            ("dims", Param::Choice(&NOISE_DIMS)),
+            ("kind", Param::Choice(&NOISE_KINDS)),
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
             ("detail", Param::Float { lo: 0.0, hi: 15.0, default: 2.0 }),
             ("roughness", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 }),
+            ("lacunarity", Param::Float { lo: 1.0, hi: 6.0, default: 2.0 }),
+            ("offset", Param::Float { lo: 0.0, hi: 2.0, default: 1.0 }),
+            ("gain", Param::Float { lo: 0.0, hi: 4.0, default: 2.0 }),
             ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
         ],
     },
-    Spec { kind: "voronoi", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec {
+        kind: "voronoi",
+        output: Some(Socket::Float),
+        inputs: &[],
+        params: &[
+            ("metric", Param::Choice(&CELL_METRICS)),
+            ("feature", Param::Choice(&CELL_FEATURES)),
+            ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
+        ],
+    },
     Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
@@ -290,6 +309,8 @@ pub struct Node {
     pub extra: Map<String, Value>,
     /// The row groups the editor shows open, see [`layout::GROUPS`]. View state, never saved.
     pub open: Vec<String>,
+    /// The editor hides every preview, view state, never saved.
+    pub no_preview: bool,
 }
 
 impl Node {
@@ -303,6 +324,7 @@ impl Node {
             muted: false,
             extra: Map::new(),
             open: vec![],
+            no_preview: false,
         }
     }
 
@@ -317,6 +339,9 @@ impl Node {
     /// The inputs drawn, the output node's older ones only while linked.
     pub fn inputs(&self) -> Vec<Input> {
         let mut out: Vec<Input> = self.spec().map(|s| s.inputs.to_vec()).unwrap_or_default();
+        if self.kind == "noise" && self.choice("dims") != "4d" {
+            out.retain(|i| i.key != "w");
+        }
         if self.kind == OUTPUT {
             out.extend(LEGACY_OUTPUT.iter().filter(|i| self.links.contains_key(i.key)).copied());
         }
@@ -334,6 +359,24 @@ impl Node {
 
     pub fn number(&self, key: &str, default: f32) -> f32 {
         self.params.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
+    }
+
+    /// A choice param's option, the first one when unset or unknown.
+    pub fn choice(&self, key: &str) -> &'static str {
+        let options = match self.spec().and_then(|s| s.params.iter().find(|p| p.0 == key)).map(|p| p.1) {
+            Some(Param::Choice(o)) => o,
+            _ => return "",
+        };
+        self.text(key).and_then(|v| options.iter().find(|o| **o == v)).copied().unwrap_or(options[0])
+    }
+
+    /// Whether the card shows param `key`, a noise's offset and gain only for the kinds that use them.
+    pub fn shows(&self, key: &str) -> bool {
+        match (self.kind.as_str(), key) {
+            ("noise", "gain") => matches!(self.choice("kind"), "ridged" | "hybrid"),
+            ("noise", "offset") => matches!(self.choice("kind"), "ridged" | "hybrid" | "hetero"),
+            _ => true,
+        }
     }
 
     pub fn text(&self, key: &str) -> Option<&str> {
@@ -766,6 +809,11 @@ pub mod layout {
     pub const ROW: f32 = 22.0;
     pub const PAD: f32 = 6.0;
     pub const SOCKET_R: f32 = 5.0;
+    /// The output picture's side and the band above the header it sits in.
+    pub const PICTURE: f32 = 96.0;
+    pub const PREVIEW: f32 = PICTURE + 2.0 * PAD + 4.0;
+    /// The width of the header's preview toggle at its right end.
+    pub const EYE: f32 = 20.0;
     /// The least space between laid out columns, and between cards stacked in one.
     pub const COL_GAP: f32 = 48.0;
     pub const ROW_GAP: f32 = 24.0;
@@ -813,14 +861,33 @@ pub mod layout {
             out.push(Row::Output);
         }
         if let Some(s) = n.spec() {
-            out.extend(s.params.iter().map(|p| Row::Param(p.0)));
+            out.extend(s.params.iter().filter(|p| n.shows(p.0)).map(|p| Row::Param(p.0)));
         }
         out.extend(n.inputs().into_iter().filter(|i| !folded(n, i.key)).map(|i| Row::Input(i.key)));
         out
     }
 
+    /// Whether `n` outputs a value or colour, the nodes a preview can show.
+    pub fn previewable(n: &Node) -> bool {
+        matches!(n.output(), Some(Socket::Float | Socket::Color))
+    }
+
+    /// Whether the preview of `n` is shown, off for the node when its `preview` param is false.
+    pub fn preview_shown(n: &Node) -> bool {
+        previewable(n) && !n.no_preview && n.params.get("preview") != Some(&Value::Bool(false))
+    }
+
+    /// The height of the preview band over the header, 0 without one.
+    pub fn top(n: &Node) -> f32 {
+        if preview_shown(n) {
+            PREVIEW
+        } else {
+            0.0
+        }
+    }
+
     pub fn height(n: &Node) -> f32 {
-        HEADER + rows(n).len() as f32 * ROW + PAD
+        top(n) + HEADER + rows(n).len() as f32 * ROW + PAD
     }
 
     /// The height with every row group open, the room a card is given so opening one never overlaps.
@@ -856,7 +923,7 @@ pub mod layout {
     }
 
     pub fn row_y(n: &Node, k: usize) -> f32 {
-        n.pos.1 + HEADER + k as f32 * ROW
+        n.pos.1 + top(n) + HEADER + k as f32 * ROW
     }
 
     pub fn output_socket(n: &Node) -> Option<(f32, f32)> {
@@ -875,6 +942,8 @@ pub mod layout {
         Input(String, String),
         Row(String, Row),
         Header(String),
+        /// The header's preview toggle.
+        Eye(String),
         None,
     }
 
@@ -893,10 +962,17 @@ pub mod layout {
             if p.0 < x || p.0 > x + w || p.1 < y || p.1 > y + h {
                 continue;
             }
-            if p.1 < y + HEADER {
+            let head = y + top(n);
+            if p.1 < head {
                 return Hit::Header(n.id.clone());
             }
-            let k = ((p.1 - y - HEADER) / ROW).floor() as usize;
+            if p.1 < head + HEADER {
+                if previewable(n) && p.0 > x + w - EYE {
+                    return Hit::Eye(n.id.clone());
+                }
+                return Hit::Header(n.id.clone());
+            }
+            let k = ((p.1 - head - HEADER) / ROW).floor() as usize;
             return match rows(n).into_iter().nth(k) {
                 Some(r) => Hit::Row(n.id.clone(), r),
                 None => Hit::Header(n.id.clone()),
