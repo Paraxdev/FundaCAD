@@ -3,7 +3,7 @@
 pub const STARTUP_KEY: &str = "welcomeOnStartup";
 pub const CLOSED_KEY: &str = "welcomeClosed";
 pub const SEEN_KEY: &str = "whatsNewSeen";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("FUNDACAD_VERSION");
 pub const RELEASES_URL: &str = "https://github.com/Paraxdev/fundacad/releases";
 
 /// A group of the What's new card: its title's key and its bullets' keys.

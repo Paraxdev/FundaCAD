@@ -96,7 +96,7 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
     register(cx, "about", Label::With("menu.help.about", &[("name", "FundaCAD 2")]), Group::Help, |_, cx| {
         overlay::toast(
             cx,
-            Toast::info(format!("FundaCAD 2, {}", tr!("updates.version", version = env!("CARGO_PKG_VERSION")))),
+            Toast::info(format!("FundaCAD 2, {}", tr!("updates.version", version = env!("FUNDACAD_VERSION")))),
         );
     });
 }

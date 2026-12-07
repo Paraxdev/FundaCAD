@@ -34,7 +34,7 @@ pub fn now_stamp() -> String {
 pub fn crash_text(stamp: &str, thread: &str, message: &str, location: &str, backtrace: &str) -> String {
     format!(
         "FundaCAD {} crashed at {stamp}\nthread '{thread}' panicked at {location}:\n{message}\n\nbacktrace:\n{backtrace}\n",
-        env!("CARGO_PKG_VERSION")
+        env!("FUNDACAD_VERSION")
     )
 }
 

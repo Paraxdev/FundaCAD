@@ -10,6 +10,7 @@ fn versions_compare_by_semver() {
     assert_eq!(compare("v2.0.0", "2.0.0"), Some(Equal));
     assert_eq!(compare("2.0.0", "2.0.0-indev.0"), Some(Greater));
     assert_eq!(compare("2.0.0-indev.1", "2.0.0-indev.0"), Some(Greater));
+    assert_eq!(compare("2.0.0-indev.10", "2.0.0-indev.9"), Some(Greater));
     assert_eq!(compare("2.0.0-beta", "2.0.0-alpha.9"), Some(Greater));
     assert_eq!(compare("2.0.0-alpha.10", "2.0.0-alpha.9"), Some(Greater));
     assert_eq!(compare("2.0.0-alpha", "2.0.0-alpha.1"), Some(Less));

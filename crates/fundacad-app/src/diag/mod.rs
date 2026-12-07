@@ -28,7 +28,7 @@ use crate::ui::{icon_button, solid_card, text};
 const LOG_TAIL: u64 = 16 << 10;
 const CRASH_CAP: usize = 8_000;
 const LAUNCH_DELAY: Duration = Duration::from_secs(8);
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = env!("FUNDACAD_VERSION");
 
 /// Before anything else, so the first lines and any panic land in the log folder.
 pub fn start() {
