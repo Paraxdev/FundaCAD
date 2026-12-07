@@ -60,6 +60,7 @@ fn the_software_kernels_compile_for_dx12_fxc() {
     let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
     for (name, src, entry) in [
         ("trace", trace_source(Path::Software), "main"),
+        ("photons", trace_source(Path::Software), "photons"),
         ("resolve", resolve.to_string(), "main"),
         ("glow", glow, "main_bloom"),
     ] {

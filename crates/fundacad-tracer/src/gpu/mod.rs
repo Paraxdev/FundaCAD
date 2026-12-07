@@ -3,6 +3,7 @@ mod adapter;
 mod bindings;
 mod envmap;
 mod frame;
+mod photons;
 mod picture;
 mod pipelines;
 mod prof;
@@ -299,6 +300,7 @@ pub struct Tracer {
     mats: wgpu::Buffer,
     env: EnvMap,
     emitters: upload::Emitters,
+    caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
     bounds: Option<[[f32; 3]; 2]>,
     instance_uploads: u64,
@@ -549,6 +551,7 @@ impl Tracer {
             accel.tlas = Some(make_tlas(&device, &queue, &[]));
         }
         let env = EnvMap::new(&device, &queue, None);
+        let caustics = photons::Caustics::new(&device, path, cpu);
         let mut t = Tracer {
             env,
             insts: empty(&device),
@@ -568,6 +571,7 @@ impl Tracer {
             resolve_uniform,
             shading,
             emitters: Default::default(),
+            caustics,
             bounds: None,
             instance_uploads: 0,
             n_inst: 0,

@@ -4,7 +4,7 @@
 use super::{Path, Tracer};
 
 /// `Tracer::new` refuses adapters with fewer storage buffers per shader stage.
-pub(super) const STORAGE_FLOOR: u32 = 12;
+pub(super) const STORAGE_FLOOR: u32 = 13;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -33,7 +33,7 @@ const fn b(slot: u32, name: &'static str, owner: &'static str, kind: Kind, path:
 const RO: Kind = Kind::Storage { write: false };
 const RW: Kind = Kind::Storage { write: true };
 
-pub(super) const TRACE: [Binding; 15] = [
+pub(super) const TRACE: [Binding; 16] = [
     b(0, "u", "uniform", Kind::Uniform, None),
     b(1, "accum", "accum", RW, None),
     b(2, "aov", "aov", RW, None),
@@ -50,6 +50,7 @@ pub(super) const TRACE: [Binding; 15] = [
     b(12, "env_map", "env.texture", Kind::Texture, None),
     // The environment's CDFs; the emitter tables go after them.
     b(13, "lights", "env.lights", RO, None),
+    b(14, "grid", "caustics.grid", RW, None),
 ];
 
 pub(super) fn bound(path: Path) -> impl Iterator<Item = &'static Binding> {
@@ -112,6 +113,7 @@ impl Tracer {
                     "shading.order" => s.order.as_entire_binding(),
                     "env.texture" => wgpu::BindingResource::TextureView(&self.env.texture),
                     "env.lights" => self.env.lights.as_entire_binding(),
+                    "caustics.grid" => self.caustics.grid.as_entire_binding(),
                     o => unreachable!("{} has no owner {o}", b.name),
                 },
             })
@@ -166,8 +168,8 @@ mod tests {
 
     #[test]
     fn each_path_binds_no_more_storage_buffers_than_the_floor() {
-        assert_eq!(storage_count(Path::Software), 12);
-        assert_eq!(storage_count(Path::RayQuery), 10);
+        assert_eq!(storage_count(Path::Software), 13);
+        assert_eq!(storage_count(Path::RayQuery), 11);
         for path in [Path::Software, Path::RayQuery] {
             let n = declared(path).iter().filter(|d| matches!(d.2, Kind::Storage { .. })).count() as u32;
             assert_eq!(n, storage_count(path), "{path:?}");

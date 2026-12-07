@@ -1,0 +1,263 @@
+// The caustic photon pass, after trace.wgsl, which gathers from it. PHOTON_BUCKETS and PHOTON_SLOTS come from
+// caustics.rs. Photons leave the discs and the lamps towards the solid glass bodies' bounding spheres, and only one
+// that met solid glass is kept, at the first other surface it reaches. Each pass hashes them into a grid of cells two
+// gather radii wide: a bucket counts every photon that lands in it and keeps the first PHOTON_SLOTS, the gather scales
+// the kept ones up by the count.
+
+// PHOTON_BUCKETS counts, then PHOTON_SLOTS photons of four words per bucket: position and rgb9e5 power.
+@group(0) @binding(14) var<storage, read_write> grid: array<atomic<u32>>;
+
+fn caustics_on() -> bool { return u.caustic.x > 0.0; }
+
+fn cell_bucket(c: vec3i) -> u32 {
+  var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (bitcast<u32>(c.z) * 0xcb1ab31fu);
+  h ^= h >> 16u;
+  h *= 0x7feb352du;
+  h ^= h >> 15u;
+  return h & (PHOTON_BUCKETS - 1u);
+}
+
+// Nine bits per channel over a shared exponent, 2^-24 to 65000.
+fn pack_rgbe(c0: vec3f) -> u32 {
+  let c = clamp(c0, vec3f(0.0), vec3f(65000.0));
+  let m = max(c.x, max(c.y, c.z));
+  if (!(m > 1e-20)) { return 0u; }
+  var e = max(-16.0, floor(log2(m))) + 16.0;
+  var scale = exp2(e - 24.0);
+  if (floor(m / scale + 0.5) >= 512.0) {
+    e += 1.0;
+    scale *= 2.0;
+  }
+  let q = min(vec3u(floor(c / scale + 0.5)), vec3u(511u));
+  return q.x | (q.y << 9u) | (q.z << 18u) | (u32(e) << 27u);
+}
+fn unpack_rgbe(v: u32) -> vec3f {
+  return vec3f(f32(v & 511u), f32((v >> 9u) & 511u), f32((v >> 18u) & 511u)) * exp2(f32(v >> 27u) - 24.0);
+}
+
+fn splat(p: vec3f, c: vec3f) {
+  let b = cell_bucket(vec3i(floor(p / (2.0 * u.caustic.x))));
+  let k = atomicAdd(&grid[b], 1u);
+  if (k >= PHOTON_SLOTS) { return; }
+  let w = PHOTON_BUCKETS + (b * PHOTON_SLOTS + k) * 4u;
+  atomicStore(&grid[w], bitcast<u32>(p.x));
+  atomicStore(&grid[w + 1u], bitcast<u32>(p.y));
+  atomicStore(&grid[w + 2u], bitcast<u32>(p.z));
+  atomicStore(&grid[w + 3u], pack_rgbe(c));
+}
+
+// The photon irradiance at p on a face with normal n: the power of the photons within the gather radius, over the
+// disc's area. A photon well off the face's plane is on another surface, such as the far side of a thin wall.
+fn caustic_gather(p: vec3f, n: vec3f) -> vec3f {
+  let r = u.caustic.x;
+  let base = vec3i(floor(p / (2.0 * r) - 0.5));
+  var sum = vec3f(0.0);
+  for (var k = 0u; k < 8u; k++) {
+    let b = cell_bucket(base + vec3i(i32(k & 1u), i32((k >> 1u) & 1u), i32(k >> 2u)));
+    let all = atomicLoad(&grid[b]);
+    let kept = min(all, PHOTON_SLOTS);
+    var cell = vec3f(0.0);
+    for (var s = 0u; s < kept; s++) {
+      let w = PHOTON_BUCKETS + (b * PHOTON_SLOTS + s) * 4u;
+      let q = vec3f(
+        bitcast<f32>(atomicLoad(&grid[w])),
+        bitcast<f32>(atomicLoad(&grid[w + 1u])),
+        bitcast<f32>(atomicLoad(&grid[w + 2u])),
+      );
+      let dv = q - p;
+      if (dot(dv, dv) < r * r && abs(dot(dv, n)) < 0.25 * r) { cell += unpack_rgbe(atomicLoad(&grid[w + 3u])); }
+    }
+    if (kept > 0u) { sum += cell * (f32(all) / f32(kept)); }
+  }
+  return sum * u.caustic.y / (PI * r * r);
+}
+
+// power is the photon's flux over its pair's luminance flux, which caustic.y turns back into flux.
+struct Photon { o: vec3f, d: vec3f, power: vec3f }
+
+// A pair of a light and a target picked by its flux, then a ray from the light into the target's sphere.
+fn emit_photon() -> Photon {
+  var ph: Photon;
+  ph.power = vec3f(0.0);
+  let n = u.caustic_n.y;
+  if (n == 0u) { return ph; }
+  let r = rnd();
+  var k = 0u;
+  loop {
+    if (k + 1u >= n || r < u.pairs[k].x) { break; }
+    k++;
+  }
+  let pr = u.pairs[k];
+  let tg = u.targets[bitcast<u32>(pr.z)];
+  let li = bitcast<u32>(pr.y);
+  let c = tg.xyz;
+  let rad = tg.w;
+  let lp = u.lamps[max(li, 4u) - 4u];
+  if (li < 4u || lamp_kind(lp) == 3u) {
+    // Parallel light: through a disc square to it as wide as the sphere, from past the scene.
+    var l: vec3f;
+    var e: vec3f;
+    if (li < 4u) {
+      l = in_disc(u.lights[li]);
+      e = u.lights[li].color.rgb;
+    } else {
+      l = sample_lamp(li - 4u, c).l;
+      e = select(lp.c.rgb, lp.c.rgb * 2.0 * PI * lp.d.w, lp.d.w > 0.0);
+    }
+    let rr = rad * sqrt(rnd());
+    let phi = 2.0 * PI * rnd();
+    let far = select(10.0 * rad, scene_diag() + rad, scene_diag() > 0.0);
+    ph.o = c + onb(l, vec3f(rr * cos(phi), rr * sin(phi), 0.0)) + l * far;
+    ph.d = -l;
+    ph.power = e * PI * rad * rad / pr.w;
+    return ph;
+  }
+  let kind = lamp_kind(lp);
+  var q = lp.a.xyz;
+  if (kind == 2u) { q += (2.0 * rnd() - 1.0) * lp.d.xyz + (2.0 * rnd() - 1.0) * lp.e.xyz; }
+  let dv = c - q;
+  let dist = length(dv);
+  var w: vec3f;
+  var omega: f32;
+  if (dist > rad) {
+    let omc = sphere_omc(dist, rad);
+    let z = 1.0 - rnd() * omc;
+    let st = sqrt(max(1.0 - z * z, 0.0));
+    let phi = 2.0 * PI * rnd();
+    w = onb(dv / dist, vec3f(st * cos(phi), st * sin(phi), z));
+    omega = 2.0 * PI * omc;
+  } else {
+    // A lamp inside the sphere, such as one in a glass shade, shines all round.
+    let z = 1.0 - 2.0 * rnd();
+    let st = sqrt(max(1.0 - z * z, 0.0));
+    let phi = 2.0 * PI * rnd();
+    w = vec3f(st * cos(phi), st * sin(phi), z);
+    omega = 4.0 * PI;
+  }
+  var e: vec3f;
+  if (kind == 2u) {
+    e = lp.c.rgb * lamp_area(lp) * max(dot(w, lp.b.xyz), 0.0);
+  } else {
+    let br = lp.b.w;
+    e = select(lp.c.rgb, lp.c.rgb * PI * br * br, br > 0.0) * spot(lp, -w);
+    if (br > 0.0) {
+      let rr = br * sqrt(rnd());
+      let phi = 2.0 * PI * rnd();
+      q += onb(w, vec3f(rr * cos(phi), rr * sin(phi), 0.0));
+    }
+  }
+  ph.o = q;
+  ph.d = w;
+  ph.power = e * omega / pr.w;
+  return ph;
+}
+
+const PHOTON_EVENTS = 32u;
+
+@compute @workgroup_size(64)
+fn photons(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= u.caustic_n.z) { return; }
+  seed = (id.x * 2654435761u) ^ (u.sample * 2246822519u + 3266489917u);
+  _ = rnd();
+  let ph = emit_photon();
+  var thr = ph.power;
+  let start = max(thr.x, max(thr.y, thr.z));
+  if (!(start > 0.0)) { return; }
+  var o = ph.o;
+  var d = ph.d;
+  var bent = false;
+  var channel = 3u;
+  var touch_o = vec3f(0.0);
+  var touch_inst = 0u;
+  var touch_t = 0.0;
+  for (var b = 0u; b < PHOTON_EVENTS; b++) {
+    var h: Hit;
+    h.ok = false;
+    if (touch_t > 0.0) {
+      h = trace_other(touch_o, d, touch_t, touch_inst, RAY_SHADOW);
+      if (h.ok) { o = touch_o; }
+      touch_t = 0.0;
+    }
+    if (!h.ok) { h = trace(o, d, 1e30, false, RAY_SHADOW); }
+    if (!h.ok) { return; }
+    let it = insts[h.inst];
+    let sf = surf(h, o, d);
+    let ng = sf.ng;
+    let ns = sf.ns;
+    let p = sf.p;
+    let eps = 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));
+    let m = tri_mat(it, h.prim);
+    let flags = bitcast<u32>(m.emission.w);
+    if (!sf.front && (flags & SOLID) != 0u) {
+      thr *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
+    }
+    if (rnd() > m.base.a) {
+      o = p + d * eps;
+      continue;
+    }
+    if (rnd() >= m.pbr.z * (1.0 - m.pbr.x)) {
+      if (bent) { splat(p, thr); }
+      return;
+    }
+    if ((flags & SOLID) != 0u) { bent = true; }
+    var albedo = m.base.rgb;
+    if ((flags & VERTEX_COLORS) != 0u) {
+      let ib = it.base.y + h.prim * 3u;
+      let w0 = 1.0 - h.bary.x - h.bary.y;
+      albedo *= w0 * vcol(it.base.x + idx[ib]) + h.bary.x * vcol(it.base.x + idx[ib + 1u])
+        + h.bary.y * vcol(it.base.x + idx[ib + 2u]);
+    }
+    let v = -d;
+    let nv = max(dot(ns, v), 1e-4);
+    let alpha = max(m.pbr.y * m.pbr.y, 1e-4);
+    if (m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x) {
+      d = reflect(d, vndf(ns, v, max(m.coat.y * m.coat.y, 1e-4)));
+      if (dot(d, ng) <= 0.0) { return; }
+      o = p + ng * eps;
+      continue;
+    }
+    var ior = m.pbr.w;
+    if (m.coat.z > 0.0) {
+      if (channel == 3u) {
+        channel = min(u32(rnd() * 3.0), 2u);
+        thr *= select(vec3f(0.0), vec3f(3.0), vec3u(channel) == vec3u(0u, 1u, 2u));
+      }
+      ior += (f32(channel) - 1.0) * (ior - 1.0) * 0.025 * m.coat.z;
+    }
+    let thin = (flags & THIN) != 0u;
+    let eta = select(select(ior, 1.0 / ior, sf.front), 1.0 / ior, thin);
+    let rough = alpha >= 1e-3;
+    let hm = select(vndf(ns, v, alpha), ns, !rough);
+    if (rnd() < fresnel(dot(v, hm), eta)) {
+      d = reflect(d, hm);
+      o = p + ng * eps;
+    } else if (thin) {
+      let r = reflect(d, hm);
+      d = r - 2.0 * dot(r, ns) * ns;
+      o = p - ng * eps;
+      thr *= albedo;
+      touch_o = p + ng * eps;
+      touch_inst = h.inst;
+      touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+    } else {
+      d = refract(d, hm, eta);
+      if (dot(d, d) < 1e-8) {
+        d = reflect(-v, hm);
+        o = p + ng * eps;
+      } else {
+        o = p - ng * eps;
+        if (sf.front) { thr *= albedo; } else {
+          touch_o = p + ng * eps;
+          touch_inst = h.inst;
+          touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+        }
+      }
+    }
+    if (rough) { thr *= g1(abs(dot(ns, d)), alpha); }
+    if (b >= 4u) {
+      let q = clamp(max(thr.x, max(thr.y, thr.z)) / start, 0.05, 1.0);
+      if (rnd() > q) { return; }
+      thr /= q;
+    }
+  }
+}

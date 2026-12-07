@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::material::{pack_material, tri_slots, GpuMaterial};
+use crate::material::{pack_material, tri_slots, GpuMaterial, FLAG_SOLID};
 use crate::scene::{pack_inst, GpuInst, Mesh, INST_EMITTERS};
 
 use super::accel::GpuBlas;
@@ -170,13 +170,17 @@ impl Tracer {
         let mut graphs: Vec<(usize, &[[f32; 4]])> = vec![];
         let insts = self.scene.instances();
         let mut bounds: Option<[[f32; 3]; 2]> = None;
+        let mut glass = vec![];
         for inst in &insts {
+            let mut own: Option<[[f32; 3]; 2]> = None;
             if let Some(mesh) = self.scene.mesh(&inst.body.key) {
                 for p in mesh.positions.iter().map(|p| world(&inst.xf, *p)) {
-                    let b = bounds.get_or_insert([p, p]);
-                    for k in 0..3 {
-                        b[0][k] = b[0][k].min(p[k]);
-                        b[1][k] = b[1][k].max(p[k]);
+                    for b in [&mut bounds, &mut own] {
+                        let b = b.get_or_insert([p, p]);
+                        for k in 0..3 {
+                            b[0][k] = b[0][k].min(p[k]);
+                            b[1][k] = b[1][k].max(p[k]);
+                        }
                     }
                 }
             }
@@ -185,6 +189,10 @@ impl Tracer {
             let mut body: Vec<GpuMaterial> = inst.body.materials.iter().map(pack_material).collect();
             if body.is_empty() {
                 body.push(pack_material(&Default::default()));
+            }
+            let solid_glass = |m: &GpuMaterial| m.flags() & FLAG_SOLID != 0 && m.pbr[2] * (1.0 - m.pbr[0]) > 0.0;
+            if let Some([lo, hi]) = own.filter(|_| inst.body.cast_shadow && body.iter().any(solid_glass)) {
+                glass.push(crate::caustics::sphere_of(lo, hi));
             }
             let mut row = pack_inst(&inst.xf, off, base, body.len() as u32);
             row.extra[2] |= inst.body.render_bits();
@@ -221,6 +229,7 @@ impl Tracer {
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         self.n_inst = insts.len() as u32;
+        self.set_glass(glass);
         // A runtime array binding needs room for one element even when the
         // loop traces before the first mesh lands; n_inst keeps it unread.
         if rows.is_empty() {
