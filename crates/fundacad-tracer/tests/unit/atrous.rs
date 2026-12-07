@@ -17,6 +17,8 @@ fn flat(w: usize, h: usize, noise: bool) -> Input {
         normal: [0.0, 0.0, 1.0].repeat(w * h),
         depth: vec![5.0; w * h],
         samples: 64,
+        surface: None,
+        gpu: None,
     }
 }
 

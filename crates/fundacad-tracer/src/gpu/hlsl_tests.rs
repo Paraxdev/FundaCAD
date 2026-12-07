@@ -58,10 +58,15 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
 fn the_software_kernels_compile_for_dx12_fxc() {
     let resolve = include_str!("../resolve.wgsl");
     let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
+    let funda = include_str!("../funda.wgsl");
     for (name, src, entry) in [
         ("trace", trace_source(Path::Software), "main"),
         ("resolve", resolve.to_string(), "main"),
         ("glow", glow, "main_bloom"),
+        ("funda-prep", funda.into(), "prep"),
+        ("funda-firefly", funda.into(), "firefly"),
+        ("funda-atrous", funda.into(), "atrous"),
+        ("funda-compose", funda.into(), "compose"),
     ] {
         fxc_compiles(&to_hlsl(&src, hlsl::ShaderModel::V5_1), entry, name);
     }

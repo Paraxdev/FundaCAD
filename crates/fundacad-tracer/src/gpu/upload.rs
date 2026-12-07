@@ -127,7 +127,11 @@ impl Tracer {
                 nrm.extend([n[0], n[1], n[2], 0.0f32]);
             }
             idx.extend_from_slice(&m.indices);
-            slots.extend(tri_slots(&m.groups, m.tri_count()));
+            // The face rides above the slot for the denoise's surface ids, trace.wgsl surface_id.
+            let faces = m.faces.iter().copied().chain(std::iter::repeat(0));
+            slots.extend(
+                tri_slots(&m.groups, m.tri_count()).into_iter().zip(faces).map(|(s, f)| s | (f & 0xffff) << 16),
+            );
             match &m.colors {
                 Some(c) if c.len() == m.positions.len() => cols.extend(c.iter().map(|c| {
                     let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;

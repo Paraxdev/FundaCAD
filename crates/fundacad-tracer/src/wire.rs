@@ -78,7 +78,7 @@ pub fn decode_mesh(bytes: &[u8]) -> Result<(String, Mesh), String> {
         return Err(format!("index {i} is past {} vertices", h.vertices));
     }
     let colors = if h.colors { Some(r.vec3(h.vertices, "colors")?) } else { None };
-    Ok((h.key, Mesh { positions, normals, indices, groups: h.groups, colors }))
+    Ok((h.key, Mesh { positions, normals, indices, groups: h.groups, colors, faces: vec![] }))
 }
 
 /// A body's vertex colours, or none to clear them.

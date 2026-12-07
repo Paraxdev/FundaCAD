@@ -599,7 +599,7 @@ impl Loop {
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
             s.fault = None;
-            s.denoiser = Some(fundacad_tracer::denoise::active());
+            s.denoiser = Some(fundacad_tracer::denoise::active_for(w.tuning.engine));
         });
         self.published = None;
         self.trace_since = Some(Instant::now());

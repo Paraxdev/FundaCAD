@@ -62,6 +62,11 @@ pub struct Input {
     pub depth: Vec<f32>,
     /// The samples behind `color`, which set the filter's luminance stop.
     pub samples: u32,
+    /// Per pixel the first sample's surface id, the first other id a sample met, the share of samples on the
+    /// first and the mean squared exposed luminance, as trace.wgsl write_guides keeps them.
+    pub surface: Option<Vec<[f32; 4]>>,
+    /// The tracer's device for the FundaCAD denoise.
+    pub gpu: Option<std::sync::Arc<crate::funda::Gpu>>,
 }
 
 /// What cleans the picture at the cap.
@@ -70,17 +75,25 @@ pub struct Input {
 pub enum Denoiser {
     Oidn,
     Filter,
+    Funda,
 }
 
+/// What Auto cleans the picture with.
 pub fn active() -> Denoiser {
-    if crate::oidn::api().is_some() {
-        Denoiser::Oidn
-    } else {
-        Denoiser::Filter
+    active_for(Engine::Auto)
+}
+
+/// What `engine` cleans the picture with on a tracer, before any failure falls back.
+pub fn active_for(engine: Engine) -> Denoiser {
+    match engine {
+        Engine::Filter => Denoiser::Filter,
+        Engine::Funda => Denoiser::Funda,
+        Engine::Oidn | Engine::Auto if crate::oidn::api().is_some() => Denoiser::Oidn,
+        Engine::Oidn | Engine::Auto => Denoiser::Funda,
     }
 }
 
-/// Which denoiser cleans the picture: Auto takes Open Image Denoise when it is loaded.
+/// Which denoiser cleans the picture: Auto takes Open Image Denoise when it is loaded, else the FundaCAD denoise.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
@@ -88,6 +101,7 @@ pub enum Engine {
     Auto,
     Filter,
     Oidn,
+    Funda,
 }
 
 /// How the denoise runs beside its quality.
@@ -106,8 +120,9 @@ impl Default for Tuning {
     }
 }
 
-/// Open Image Denoise when loaded and chosen, the filter when it is not or it failed.
-pub(crate) fn run(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser, Option<String>) {
+/// The chosen denoiser; Open Image Denoise gives way to the FundaCAD denoise when it is missing or fails, and that
+/// to the filter when no device runs it.
+pub fn run(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser, Option<String>) {
     let plain;
     let input = if tuning.guides {
         input
@@ -121,7 +136,10 @@ pub(crate) fn run(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>,
 
 fn clean(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser, Option<String>) {
     let mut note = None;
-    if tuning.engine != Engine::Filter {
+    if tuning.engine == Engine::Filter {
+        return (crate::atrous::filter(input, input.samples), Denoiser::Filter, None);
+    }
+    if tuning.engine != Engine::Funda {
         match crate::oidn::api() {
             Some(api) => match api.denoise(input, quality, tuning.guides) {
                 Ok(c) => return (c, Denoiser::Oidn, None),
@@ -130,6 +148,12 @@ fn clean(input: &Input, quality: Quality, tuning: Tuning) -> (Vec<f32>, Denoiser
             None if tuning.engine == Engine::Oidn => note = Some("Open Image Denoise is not installed".into()),
             None => {}
         }
+    }
+    match input.gpu.as_ref().map(|g| g.denoise(input, quality, crate::funda::Options::default())) {
+        Some(Ok(c)) => return (c, Denoiser::Funda, note),
+        Some(Err(e)) => note = note.or(Some(e)),
+        None if tuning.engine == Engine::Funda => note = Some("the FundaCAD denoise needs the tracer's device".into()),
+        None => {}
     }
     (crate::atrous::filter(input, input.samples), Denoiser::Filter, note)
 }
@@ -145,6 +169,9 @@ fn unguided(input: &Input) -> Input {
         normal: [0.0, 0.0, 1.0].repeat(n),
         depth: input.depth.clone(),
         samples: input.samples,
+        // One surface everywhere, the noise measure kept.
+        surface: input.surface.as_ref().map(|s| s.iter().map(|g| [1.0, 1.0, 1.0, g[3]]).collect()),
+        gpu: input.gpu.clone(),
     }
 }
 

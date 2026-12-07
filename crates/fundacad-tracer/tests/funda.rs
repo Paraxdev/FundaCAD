@@ -1,0 +1,96 @@
+//! The FundaCAD denoise on a made up picture: two flat faces side by side with noise on each.
+
+use fundacad_tracer::denoise::Input;
+use fundacad_tracer::funda::Options;
+use fundacad_tracer::{Quality, Tracer, TracerOptions};
+
+const W: usize = 64;
+const H: usize = 48;
+const SAMPLES: u32 = 16;
+const LEFT: f32 = 0.2;
+const RIGHT: f32 = 0.8;
+
+fn noise(i: usize) -> f32 {
+    let mut x = (i as u32).wrapping_mul(0x9e37_79b9) ^ 0x85eb_ca6b;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2c1b_3c6d);
+    x ^= x >> 12;
+    (x & 0xffff) as f32 / 65535.0 - 0.5
+}
+
+fn picture() -> Input {
+    let n = W * H;
+    let var_mean = 0.2f32 * 0.2 / 12.0;
+    let mut color = Vec::with_capacity(n * 3);
+    let mut surface = Vec::with_capacity(n);
+    for i in 0..n {
+        let left = i % W < W / 2;
+        let c = if left { LEFT } else { RIGHT } + 0.2 * noise(i);
+        color.extend([c; 3]);
+        let id = if left { 8_388_608.0 + 4.0 } else { 8_388_608.0 + 8.0 };
+        surface.push([id, id, 1.0, c * c + var_mean * SAMPLES as f32]);
+    }
+    Input {
+        width: W,
+        height: H,
+        color,
+        albedo: vec![0.5; n * 3],
+        normal: [0.0, 0.0, 1.0].repeat(n),
+        depth: vec![5.0; n],
+        samples: SAMPLES,
+        surface: Some(surface),
+        gpu: None,
+    }
+}
+
+fn mean_of(img: &[f32], cols: std::ops::Range<usize>) -> f32 {
+    let mut sum = 0.0;
+    let mut k = 0;
+    for y in 0..H {
+        for x in cols.clone() {
+            sum += img[(y * W + x) * 3];
+            k += 1;
+        }
+    }
+    sum / k as f32
+}
+
+fn spread(img: &[f32], cols: std::ops::Range<usize>) -> f32 {
+    let m = mean_of(img, cols.clone());
+    let mut sum = 0.0;
+    let mut k = 0;
+    for y in 0..H {
+        for x in cols.clone() {
+            sum += (img[(y * W + x) * 3] - m).powi(2);
+            k += 1;
+        }
+    }
+    (sum / k as f32).sqrt()
+}
+
+#[test]
+fn flat_noise_keeps_its_mean_and_the_face_edge_stays_sharp() {
+    let t = match Tracer::new(TracerOptions::default()) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("skipped, no adapter: {e}");
+            return;
+        }
+    };
+    let Some(gpu) = t.denoise_input_now().gpu else {
+        println!("skipped, the device built no FundaCAD denoise");
+        return;
+    };
+    let input = picture();
+    let out = gpu.denoise(&input, Quality::Standard, Options::default()).expect("the denoise runs");
+    assert_eq!(out.len(), W * H * 3);
+    for (cols, want) in [(0..W / 2, LEFT), (W / 2..W, RIGHT)] {
+        let m = mean_of(&out, cols.clone());
+        assert!((m - want).abs() < 0.02, "the mean moved from {want} to {m}");
+        let (before, after) = (spread(&input.color, cols.clone()), spread(&out, cols));
+        assert!(after < before * 0.5, "the noise only went from {before} to {after}");
+    }
+    // The columns either side of the edge keep their own face's brightness.
+    let (l, r) = (mean_of(&out, W / 2 - 1..W / 2), mean_of(&out, W / 2..W / 2 + 1));
+    assert!((l - LEFT).abs() < 0.04 && (r - RIGHT).abs() < 0.04, "the edge bled: {l} | {r}");
+}

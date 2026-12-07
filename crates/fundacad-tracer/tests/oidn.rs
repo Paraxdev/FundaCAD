@@ -61,12 +61,12 @@ fn a_file_with_another_digest_is_refused_without_loading() {
 }
 
 #[test]
-fn the_platform_load_from_an_empty_folder_leaves_the_filter_with_a_note() {
+fn the_platform_load_from_an_empty_folder_leaves_the_fundacad_denoise_with_a_note() {
     let d = scratch("empty");
     assert!(oidn::load(&d).is_err());
     assert!(oidn::api().is_none());
     assert!(oidn::note().is_some());
-    assert_eq!(fundacad_tracer::denoise::active(), fundacad_tracer::Denoiser::Filter);
+    assert_eq!(fundacad_tracer::denoise::active(), fundacad_tracer::Denoiser::Funda);
 }
 
 #[test]
@@ -141,6 +141,8 @@ fn the_official_release_installs_loads_and_denoises() {
         normal: [0.0, 0.0, 1.0].repeat(w * h),
         depth: vec![5.0; w * h],
         samples: 4,
+        surface: None,
+        gpu: None,
     };
     let t = std::time::Instant::now();
     let out = api.denoise(&input, fundacad_tracer::Quality::Standard, true).unwrap();

@@ -162,6 +162,6 @@ fn at_the_cap_the_denoised_frame_is_held_and_is_closer_to_the_reference() {
 }
 
 #[test]
-fn with_no_open_image_denoise_the_filter_cleans_the_cap() {
-    assert_eq!(denoise::active(), Denoiser::Filter, "nothing in this test binary loads the library");
+fn with_no_open_image_denoise_the_fundacad_denoise_cleans_the_cap() {
+    assert_eq!(denoise::active(), Denoiser::Funda, "nothing in this test binary loads the library");
 }

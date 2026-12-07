@@ -18,6 +18,10 @@ cargo run --release --example showcase
 | SHOW_REST_S | 15 | Pause between scenes to rest the GPU |
 | SHOW_HIDE | none | Comma list of body id prefixes to leave out, to narrow down a fault |
 | SHOW_OIDN | app install | Folder holding Open Image Denoise, for the denoise scene |
+| SHOW_LAB | off | Set to run the denoise lab instead of the beauty render: each scene at a few sample counts through each denoiser against a reference, with crops of the worst edges, side by sides and a lab.md table |
+| SHOW_LAB_SPP | 16,64 | Sample counts the lab denoises |
+| SHOW_LAB_REF | 4096 | Samples of the lab's reference |
+| SHOW_LAB_ENGINES | filter,funda,oidn | Denoisers the lab runs; a funda variant such as funda:s3:f6:n8 sets sigma, firefly and glass normal power |
 
 The output folder gets one PNG per scene, `contact-sheet.png` with every scene, `contact-sheet-new.png` with the scenes from glass-top on, and `bench.md` with time, samples, triangles (instanced and unique) and acceleration build time. Preview files take a `preview-` prefix.
 

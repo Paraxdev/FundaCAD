@@ -338,6 +338,7 @@ pub struct Tracer {
     buffer_limit: u64,
     stalled: bool,
     prof: Option<prof::Prof>,
+    funda: std::sync::OnceLock<Result<Arc<crate::funda::Gpu>, String>>,
 }
 
 /// The first loss and the first uncaptured error. Not behind the frames
@@ -599,6 +600,7 @@ impl Tracer {
             buffer_limit,
             stalled: false,
             prof,
+            funda: std::sync::OnceLock::new(),
         };
         t.resize(64, 64);
         Ok(t)
@@ -659,7 +661,7 @@ impl Tracer {
         (self.w, self.h) = (w, h);
         let px = w as u64 * h as u64;
         self.accum = storage(&self.device, px * 16, wgpu::BufferUsages::COPY_SRC);
-        self.aov = storage(&self.device, px * 32, wgpu::BufferUsages::COPY_SRC);
+        self.aov = storage(&self.device, px * 48, wgpu::BufferUsages::COPY_SRC);
         self.out = storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC);
         self.hdr = storage(&self.device, px * 16, wgpu::BufferUsages::empty());
         if self.rows == 0 {
@@ -720,7 +722,10 @@ impl Tracer {
         self.scene.set_bodies(bodies)
     }
 
-    pub fn add_mesh(&mut self, key: &str, mesh: Mesh) {
+    pub fn add_mesh(&mut self, key: &str, mut mesh: Mesh) {
+        if mesh.faces.len() != mesh.tri_count() {
+            mesh.faces = mesh.face_ids();
+        }
         self.scene.add_mesh(key, mesh);
     }
 
@@ -804,8 +809,13 @@ impl Tracer {
         if q == self.quality {
             return;
         }
+        let guided = self.quality != Quality::Off;
         self.quality = q;
         self.job = None;
+        // The guides are a running mean over the samples, none were kept while the denoise was off.
+        if !guided {
+            self.reset();
+        }
         // Even a raw held frame goes: its denoise was just dropped, and the next frame at the cap starts a new one.
         self.held = None;
     }
@@ -835,17 +845,36 @@ impl Tracer {
         self.denoise_error.as_deref()
     }
 
+    #[doc(hidden)]
+    pub fn denoise_input_now(&self) -> denoise::Input {
+        self.denoise_input()
+    }
+
     fn denoise_input(&self) -> denoise::Input {
         let aov = self.read_aovs();
+        let e2 = self.look.exposure * self.look.exposure;
         denoise::Input {
             width: self.w as usize,
             height: self.h as usize,
             color: self.read_hdr().into_iter().flatten().collect(),
-            albedo: aov.iter().step_by(2).flat_map(|a| [a[0], a[1], a[2]]).collect(),
-            normal: aov.iter().skip(1).step_by(2).flat_map(|n| [n[0], n[1], n[2]]).collect(),
-            depth: aov.chunks_exact(2).map(|p| if p[1][3] > 0.0 { p[0][3] } else { 0.0 }).collect(),
+            albedo: aov.chunks_exact(3).flat_map(|p| [p[0][0], p[0][1], p[0][2]]).collect(),
+            normal: aov.chunks_exact(3).flat_map(|p| [p[1][0], p[1][1], p[1][2]]).collect(),
+            depth: aov.chunks_exact(3).map(|p| if p[1][3] > 0.0 { p[0][3] / p[1][3] } else { 0.0 }).collect(),
             samples: self.sample,
+            surface: Some(aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect()),
+            gpu: self.funda_gpu(),
         }
+    }
+
+    /// The FundaCAD denoise's pipelines, built the first time a denoise may take them.
+    fn funda_gpu(&self) -> Option<Arc<crate::funda::Gpu>> {
+        let engine = self.tuning.engine;
+        let wanted = engine == denoise::Engine::Funda
+            || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
+        if !wanted {
+            return None;
+        }
+        self.funda.get_or_init(|| crate::funda::Gpu::new(&self.device, &self.queue)).as_ref().ok().cloned()
     }
 
     fn start_denoise(&mut self) {

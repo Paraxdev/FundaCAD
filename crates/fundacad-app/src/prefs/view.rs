@@ -987,7 +987,7 @@ fn checkbox_with(t_: &Theme, id: ElementId, label: SharedString, on: bool) -> St
 fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement> {
     use fundacad_tracer::Engine;
     let quality = denoise_quality(cx);
-    let engines = [Engine::Auto, Engine::Filter, Engine::Oidn];
+    let engines = [Engine::Auto, Engine::Funda, Engine::Filter, Engine::Oidn];
     let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e)))));
     let engine = seg("prefs-x-denoiser", engines, now.denoiser, |e, _, cx| {
         limits::set_denoiser(e);
@@ -1028,6 +1028,7 @@ fn engine_id(e: fundacad_tracer::Engine) -> &'static str {
         fundacad_tracer::Engine::Auto => "auto",
         fundacad_tracer::Engine::Filter => "filter",
         fundacad_tracer::Engine::Oidn => "oidn",
+        fundacad_tracer::Engine::Funda => "funda",
     }
 }
 

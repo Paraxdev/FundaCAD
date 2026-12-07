@@ -125,6 +125,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         [] => vec![Group { start: 0, count: tris as u32 * 3, slot: 0 }],
         _ => groups_of(b, faces),
     };
+    let faces = b.face_ids.get(..tris).map_or_else(Vec::new, <[u32]>::to_vec);
     let at = |v: u32| {
         let i = v as usize * 3;
         [b.positions[i], b.positions[i + 1], b.positions[i + 2]]
@@ -136,6 +137,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
             indices: b.indices[..tris * 3].to_vec(),
             groups: group,
             colors: None,
+            faces,
         };
     }
     let mut positions = Vec::with_capacity(tris * 3);
@@ -148,7 +150,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         positions.extend([a, p, q]);
         normals.extend([n; 3]);
     }
-    Mesh { indices: (0..positions.len() as u32).collect(), positions, normals, groups: group, colors: None }
+    Mesh { indices: (0..positions.len() as u32).collect(), positions, normals, groups: group, colors: None, faces }
 }
 
 /// The view as the tracer frames it. An orthographic view starts its rays as far behind the eye as the viewport
