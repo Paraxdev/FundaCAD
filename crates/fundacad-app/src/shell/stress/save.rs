@@ -39,7 +39,7 @@ impl StressPanel {
         let edited = self.viewport.update(cx, |v, cx| {
             v.edit_step(
                 Some("stress".into()),
-                Some("Stress setup".into()),
+                Some(crate::i18n::t("stress.undo.setup")),
                 move |d| {
                     d.insert("stress".into(), saved.clone());
                     Ok(())

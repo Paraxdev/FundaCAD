@@ -60,6 +60,8 @@ struct Mat {
   sss: vec4f,
   // anisotropy, scatter distance, flakes, flake size
   finish: vec4f,
+  // the graph program's first row in mats as bits, y 1 when it has one
+  graph: vec4f,
 }
 struct Hit { ok: bool, t: f32, inst: u32, prim: u32, bary: vec2f }
 
@@ -392,6 +394,7 @@ fn sample_lamp(k: u32, p: vec3f) -> LightSample {
     return LightSample(onb(lp.b.xyz, vec3f(st * cos(phi), st * sin(phi), 1.0 - q)), pdf, lp.c.rgb / pdf, 1e30);
   }
   if (kind == 2u) {
+    if (!(lamp_area(lp) > 0.0)) { return LightSample(lp.b.xyz, 1.0, vec3f(0.0), 0.0); }
     let q = lp.a.xyz + (2.0 * rnd() - 1.0) * lp.d.xyz + (2.0 * rnd() - 1.0) * lp.e.xyz;
     let dv = q - p;
     let t = length(dv);
@@ -587,6 +590,26 @@ fn n_samples() -> f32 { return select(1.0, 2.0, u.emit.y > 0u); }
 fn o2w(it: Inst, p: vec3f) -> vec3f {
   return vec3f(dot(it.o2w0, vec4f(p, 1.0)), dot(it.o2w1, vec4f(p, 1.0)), dot(it.o2w2, vec4f(p, 1.0)));
 }
+fn w2o(it: Inst, p: vec3f) -> vec3f {
+  return vec3f(dot(it.w2o0, vec4f(p, 1.0)), dot(it.w2o1, vec4f(p, 1.0)), dot(it.w2o2, vec4f(p, 1.0)));
+}
+// The material whose graph program graph.wgsl reads, its rows packed ten to a Mat after the materials.
+var<private> g_base: u32;
+fn graph_op(i: u32) -> vec4f {
+  let k = g_base + i / 10u;
+  switch i % 10u {
+    case 0u: { return mats[k].base; }
+    case 1u: { return mats[k].emission; }
+    case 2u: { return mats[k].pbr; }
+    case 3u: { return mats[k].attenuation; }
+    case 4u: { return mats[k].coat; }
+    case 5u: { return mats[k].specular; }
+    case 6u: { return mats[k].sheen; }
+    case 7u: { return mats[k].sss; }
+    case 8u: { return mats[k].finish; }
+    default: { return mats[k].graph; }
+  }
+}
 fn tri_mat(it: Inst, tri: u32) -> Mat {
   var slot = slots[it.base.w + tri];
   if (slot >= it.extra.y) { slot = 0u; }
@@ -687,8 +710,24 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var n_diffuse = 0u;
   var n_glossy = 0u;
   var n_trans = 0u;
+  // Where a ray leaving glass started on the glass's side, the glass, and how far past its face to look: a body
+  // touching the glass there is met first, else the ray, offset past the face, would start behind that body.
+  var touch_o = vec3f(0.0);
+  var touch_inst = 0u;
+  var touch_t = 0.0;
   for (var b = 0u; b < u.bounces; b++) {
-    let h = trace(o, d, 1e30, false, select(RAY_BOUNCE, RAY_CAMERA, b == 0u));
+    let mask = select(RAY_BOUNCE, RAY_CAMERA, b == 0u);
+    var h: Hit;
+    h.ok = false;
+    // The analytic ground is met from the glass's side too, as a flush body would be.
+    var go = o;
+    if (touch_t > 0.0) {
+      go = touch_o;
+      h = trace_other(touch_o, d, touch_t, touch_inst, mask);
+      if (h.ok) { o = touch_o; }
+      touch_t = 0.0;
+    }
+    if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
     // Lamps are not seen by the camera and block nothing.
     if (last_pdf != 0.0 && u.lamp_n.x > 0u) {
       col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, channel);
@@ -697,8 +736,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // else a clear body looking down shows the lower sky instead of the floor beside it. last_pdf stays 0 past a
     // cutout, which is still the camera's own view.
     let view = last_pdf == 0.0 || (seen && last_pdf < 0.0);
-    let gt = (u.ground0.z - o.z) / d.z;
-    let gq = o + d * gt;
+    let gt = (u.ground0.z - go.z) / d.z;
+    let gq = go + d * gt;
     let on_ground = view && u.ground1.x > 0.0 && d.z < 0.0 && gt > 0.0
       && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
     if (!h.ok || on_ground) {
@@ -764,6 +803,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if ((flags & VERTEX_COLORS) != 0u) {
       albedo *= w0 * vcol(i0) + h.bary.x * vcol(i1) + h.bary.y * vcol(i2);
     }
+    var metal = m.pbr.x;
+    var roughness = m.pbr.y;
+    if (m.graph.y > 0.0) {
+      g_base = bitcast<u32>(m.graph.x);
+      let q = w2o(it, p);
+      let go = graph_run(q, ns, -d);
+      albedo = mix(albedo, go.base.rgb, go.base.w);
+      roughness = mix(roughness, go.rough.x, go.rough.y);
+      metal = mix(metal, go.metal.x, go.metal.y);
+      let bent = graph_normal(q, ns, -d, go);
+      ns = select(ns, bent, dot(bent, ng) > 0.0);
+    }
     if (b == 0u && (u.flags & 1u) != 0u) {
       aov[pix * 2u] = vec4f(albedo, dot(p - plane, u.fwd.xyz));
       aov[pix * 2u + 1u] = vec4f(ns, 1.0);
@@ -787,8 +838,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     var v = -d;
     var nv = max(dot(ns, v), 1e-4);
-    let metal = m.pbr.x;
-    let alpha = max(m.pbr.y * m.pbr.y, 1e-4);
+    let alpha = max(roughness * roughness, 1e-4);
     let trans = m.pbr.z * (1.0 - metal);
     if (rnd() < trans) {
       last_pdf = -1.0;
@@ -824,12 +874,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         d = r - 2.0 * dot(r, ns) * ns;
         o = p - ng * eps;
         thr *= albedo;
+        touch_o = p + ng * eps;
+        touch_inst = h.inst;
+        touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
       } else {
         d = refract(d, hm, eta);
         if (dot(d, d) < 1e-8) { d = reflect(-v, hm); o = p + ng * eps; }
         else {
           o = p - ng * eps;
-          if (front) { thr *= albedo; }
+          if (front) { thr *= albedo; } else {
+            touch_o = p + ng * eps;
+            touch_inst = h.inst;
+            touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+          }
         }
       }
       if (rough) {
@@ -935,7 +992,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       thr /= q;
     }
   }
-  if (any(col != col)) { col = vec3f(0.0); }
+  // A NaN or infinity would spread through the filter; the exponent test holds where the compiler folds x != x.
+  if (any((bitcast<vec3u>(col) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { col = vec3f(0.0); }
   if (block == 1u) {
     accum[pix] += vec4f(col, 1.0);
     return;

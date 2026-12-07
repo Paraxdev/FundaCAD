@@ -356,3 +356,13 @@ mod dispatch {
         assert_eq!(cx.update(|_, cx| host.read(cx).0), 1);
     }
 }
+
+#[test]
+fn every_shortcut_label_has_a_line_that_reads_as_it_does_in_english() {
+    let en = crate::i18n::Catalog::english();
+    let text = |key: &str, args: &[(&str, crate::i18n::Arg)]| en.text(key, args);
+    let labels = table().into_iter().map(|r| r.label).chain(super::keys::RESERVED.iter().map(|r| r.1));
+    for label in labels {
+        assert_eq!(super::keys::said(label, &text).as_deref(), Some(label), "{label}");
+    }
+}

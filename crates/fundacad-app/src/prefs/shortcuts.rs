@@ -55,9 +55,10 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey])
     let clashes: Vec<Row> = problems
         .iter()
         .filter_map(|p| match p {
-            Problem::Conflict { first, second, key, .. } => {
-                Some(fixed(key.clone(), tr!("shortcuts.conflict", first = *first, second = *second)))
-            }
+            Problem::Conflict { first, second, key, .. } => Some(fixed(
+                key.clone(),
+                tr!("shortcuts.conflict", first = keys::label_text(first), second = keys::label_text(second)),
+            )),
             _ => None,
         })
         .collect();
@@ -72,7 +73,7 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey])
             .filter(|r| r.context == ctx)
             .map(|r| Row {
                 key: r.combo.as_ref().map(|c| keys::shown(&c.to_string())).unwrap_or_default(),
-                label: r.label.to_owned(),
+                label: keys::label_text(r.label),
                 changed: user.iter().any(|u| u.id == r.id),
                 id: (!r.fixed).then(|| r.id.clone()),
             })
@@ -229,12 +230,20 @@ impl ShortcutsWindow {
             None => return self.commit(&id, Some(&combo), None, cx),
             Some(Clash::Taken { by }) => Some(Pending {
                 id,
-                words: tr!("shortcuts.problem.taken", keys = keys::shown(&combo.to_string()), action = by),
+                words: tr!(
+                    "shortcuts.problem.taken",
+                    keys = keys::shown(&combo.to_string()),
+                    action = keys::label_text(by)
+                ),
                 replace: None,
             }),
             Some(Clash::Used { by, id: other }) => Some(Pending {
                 id,
-                words: tr!("shortcuts.problem.used", keys = keys::shown(&combo.to_string()), action = by),
+                words: tr!(
+                    "shortcuts.problem.used",
+                    keys = keys::shown(&combo.to_string()),
+                    action = keys::label_text(by)
+                ),
                 replace: Some((combo, other)),
             }),
         };

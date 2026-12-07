@@ -57,17 +57,29 @@ pub fn exposure_text(stops: f32) -> String {
 
 /// Asks for a panorama and lights the document with it.
 pub(super) fn import(viewport: &Entity<Viewport>, cx: &mut App) {
-    let Some(dir) = viewport.read(cx).blob_dir().map(PathBuf::from) else {
+    if viewport.read(cx).blob_dir().is_none() {
         overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
         return;
-    };
+    }
     let dialog = rfd::AsyncFileDialog::new()
         .set_title(t_("render.hdr.pick"))
         .add_filter(t_("render.hdr.filter"), &panorama::EXTENSIONS);
     let viewport = viewport.clone();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
-        let path = picked.path().to_path_buf();
+        let _ = cx.update(|cx| use_file(&viewport, picked.path().to_path_buf(), cx));
+    })
+    .detach();
+}
+
+/// Lights the document with the .hdr or .exr at `path`, stored in the document.
+pub(in crate::shell) fn use_file(viewport: &Entity<Viewport>, path: PathBuf, cx: &mut App) {
+    let Some(dir) = viewport.read(cx).blob_dir().map(PathBuf::from) else {
+        overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
+        return;
+    };
+    let viewport = viewport.clone();
+    cx.spawn(async move |cx| {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let got = cx
             .background_spawn(async move {

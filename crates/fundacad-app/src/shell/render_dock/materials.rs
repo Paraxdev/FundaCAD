@@ -19,7 +19,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::previews::{self, key::appearance_key, Scope, Shown};
-use super::{chip, edit, head, hint, row, slider, slider_frac, slider_value, Shell};
+use super::{chip, edit, head, hint, row, shader_editor, slider, slider_frac, slider_value, Shell};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
@@ -32,6 +32,7 @@ use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
 use crate::viewport::material_drop::{self, MaterialCarried};
+use crate::viewport::shader_graph::{self, Graph, Node, Param};
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
@@ -711,6 +712,11 @@ impl Shell {
                 );
             row(t, t_("render.mat.name"), field, None)
         });
+        let graph = Graph::of_material(m);
+        let linked = |input: &str, label: String| {
+            let src = graph.source_of(input)?;
+            Some(self.linked_input(t, &id, (input, label), (&graph, src), cx))
+        };
         let colour = div()
             .flex()
             .items_center()
@@ -752,6 +758,9 @@ impl Shell {
             d.child(row(t, label, slider(t, "rd-mat-tint-depth", slider_frac(lo, hi, now), Some(set)), None))
         };
         let field_row = |field: Field, label: &str, slider_id: &'static str| {
+            if let Some(sub) = linked(shader_graph::principled_key(field), t_(label)) {
+                return sub;
+            }
             let vp = self.viewport.clone();
             let id = id.clone();
             let now = field.of(f);
@@ -791,9 +800,19 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .child(head(t, material::name_of(m).to_string()))
+            .child(
+                div().flex().items_center().justify_between().child(head(t, material::name_of(m).to_string())).child(
+                    chip(t, "rd-mat-edit-nodes", t_("render.mat.editNodes"), false, true).on_click({
+                        let id = id.clone();
+                        move |_, _, cx| shader_editor::open(id.clone(), cx)
+                    }),
+                ),
+            )
             .children(name)
-            .child(row(t, t_("render.mat.colour"), colour, None))
+            .child(
+                linked("baseColor", t_("render.mat.colour"))
+                    .unwrap_or_else(|| row(t, t_("render.mat.colour"), colour, None)),
+            )
             .child(field_row(Field::Metallic, "render.mat.metalness", "rd-mat-metalness"))
             .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
             .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
@@ -807,5 +826,109 @@ impl Shell {
             .child(field_row(Field::Emission, "render.mat.emission", "rd-mat-emission"))
             .when(f.emission_strength > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
             .child(field_row(Field::Coat, "render.mat.clearcoat", "rd-mat-clearcoat"))
+            .children(linked("normal", t_("shader.in.normal")))
+            .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
     }
+
+    /// A Principled input fed by a node: its source as a sub panel holding the source's settings, folded by a click.
+    fn linked_input(
+        &self,
+        t: &Theme,
+        material: &str,
+        (input, label): (&str, String),
+        (g, src): (&Graph, &Node),
+        cx: &App,
+    ) -> AnyElement {
+        let fold_key = format!("{material}:{input}");
+        let open = !cx.try_global::<Folded>().is_some_and(|f| f.0.contains(&fold_key));
+        let title =
+            format!("{} {label}: {}", if open { "\u{25be}" } else { "\u{25b8}" }, shader_editor::node_name(&src.kind));
+        let header = text(t, FS_SMALL)
+            .id(SharedString::from(format!("rd-sub-{input}")))
+            .cursor_pointer()
+            .text_color(t.text_dim)
+            .child(title)
+            .on_click(move |_, _, cx| {
+                let f = &mut cx.default_global::<Folded>().0;
+                if !f.remove(&fold_key) {
+                    f.insert(fold_key.clone());
+                }
+                cx.refresh_windows();
+            });
+        let mut body = div().flex().flex_col().pl(px(S_2)).ml(px(S_1)).border_l_1().border_color(t.line);
+        if open {
+            let finish = Finish::plain(0);
+            for (key, param) in src.spec().map(|s| s.params).unwrap_or_default() {
+                let label = t_(&format!("shader.param.{key}"));
+                let (vp, mid, nid) = (self.viewport.clone(), material.to_string(), src.id.clone());
+                let el = match *param {
+                    Param::Float { lo, hi, .. } => {
+                        let now = src.value(key, &finish);
+                        let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
+                            let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
+                            shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
+                        });
+                        let sid = static_id(format!("rd-sub-{input}-{key}"));
+                        row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), Some(format!("{now:.2}")))
+                    }
+                    Param::Colour(default) => {
+                        let now = shader_graph::colour_param(src, key, default);
+                        let picker = ColourPicker::new(SharedString::from(format!("rd-sub-{input}-{key}")), now)
+                            .on_change(move |rgb, done, cx| {
+                                shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::hex(rgb), cx);
+                                if done {
+                                    vp.update(cx, |v, _| v.close_step());
+                                }
+                            });
+                        row(t, label, picker, None)
+                    }
+                    Param::Choice(options) => {
+                        let now = src.text(key).and_then(|v| options.iter().position(|o| *o == v)).unwrap_or(0);
+                        let next = options[(now + 1) % options.len()];
+                        let c = chip(
+                            t,
+                            static_id(format!("rd-sub-{input}-{key}")),
+                            t_(&format!("shader.op.{}", options[now])),
+                            false,
+                            true,
+                        )
+                        .on_click(move |_, _, cx| {
+                            shader_editor::set_param(&vp, &mid, &nid, key, Value::from(next), cx);
+                            vp.update(cx, |v, _| v.close_step());
+                        });
+                        row(t, label, c, None)
+                    }
+                    Param::Stops => continue,
+                };
+                body = body.child(el);
+            }
+            for (k, from) in &src.links {
+                let Some(from) = g.node(from) else { continue };
+                let line = format!("{}: {}", shader_editor::input_label(k), shader_editor::node_name(&from.kind));
+                body = body.child(hint(t, line));
+            }
+        }
+        div().flex().flex_col().mb(px(S_1)).child(header).when(open, |d| d.child(body)).into_any_element()
+    }
+}
+
+#[derive(Default)]
+struct Folded(std::collections::HashSet<String>);
+
+impl Global for Folded {}
+
+/// Slider ids are static, these few (input times param) are made once.
+fn static_id(id: String) -> &'static str {
+    thread_local! {
+        static IDS: std::cell::RefCell<std::collections::HashSet<&'static str>> = Default::default();
+    }
+    IDS.with(|ids| {
+        let mut ids = ids.borrow_mut();
+        if let Some(found) = ids.get(id.as_str()) {
+            return *found;
+        }
+        let leaked: &'static str = Box::leak(id.into_boxed_str());
+        ids.insert(leaked);
+        leaked
+    })
 }

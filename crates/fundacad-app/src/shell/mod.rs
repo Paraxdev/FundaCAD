@@ -57,6 +57,7 @@ use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
 pub use params::OpenParameters;
+pub use transfer::take_drop;
 use value_popup::room::Side;
 
 /// A History value being typed, keyed by its `Target::key`.
@@ -527,7 +528,10 @@ impl Render for Shell {
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if this.walk_key(&ev.keystroke, window, cx) || this.popup_key(&ev.keystroke, window, cx) {
+                if render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                    || this.walk_key(&ev.keystroke, window, cx)
+                    || this.popup_key(&ev.keystroke, window, cx)
+                {
                     cx.stop_propagation();
                 }
             }))
@@ -558,6 +562,7 @@ impl Render for Shell {
                             .children(popup)
                             .child(self.params.clone())
                             .children(stress::view(cx))
+                            .children(self.shader_editor(t, cx))
                             .children(crate::plugins::views(cx))
                             .children(safe_banner::view(t))
                             .children(crate::home::view(t, window, cx)),

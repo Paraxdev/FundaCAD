@@ -268,3 +268,114 @@ pub fn table() -> Vec<Shortcut> {
     let fixed = FIXED.iter().map(|&(k, m, a, c, l)| Shortcut::new(k, m, a, c, l, true));
     fixed.chain(TABLE.iter().map(|&(k, m, a, c, l)| Shortcut::new(k, m, a, c, l, false))).collect()
 }
+
+/// A row's label in the language in use. The English label stays the row's identity in the table and its problems.
+pub fn label_text(label: &str) -> String {
+    said(label, &|key, args| crate::i18n::t_with(key, args)).unwrap_or_else(|| label.to_string())
+}
+
+type Text<'a> = &'a dyn Fn(&str, &[(&str, crate::i18n::Arg)]) -> String;
+
+/// `label` read through `text`, None for a label with no line.
+pub(crate) fn said(label: &str, text: Text) -> Option<String> {
+    if let Some(tool) = label.strip_prefix("Sketch: ") {
+        return Some(text("shortcuts.action.sketchWith", &[("tool", said(tool, text)?.into())]));
+    }
+    if let Some(tool) = label.strip_prefix("Finish & ") {
+        return Some(text("shortcuts.action.finishWith", &[("tool", said(tool, text)?.into())]));
+    }
+    if let Some(view) = label.strip_suffix(" view").filter(|v| !v.contains(' ')) {
+        return Some(text("view.named", &[("view", view.to_lowercase().into())]));
+    }
+    let turns = [
+        ("Turn the view left ", "shortcuts.action.turnLeft"),
+        ("Turn the view right ", "shortcuts.action.turnRight"),
+        ("Tilt the view up ", "shortcuts.action.tiltUp"),
+        ("Tilt the view down ", "shortcuts.action.tiltDown"),
+    ];
+    for (head, key) in turns {
+        if let Some(deg) = label.strip_prefix(head).and_then(|r| r.strip_suffix('°')?.parse::<f64>().ok()) {
+            return Some(text(key, &[("deg", deg.into())]));
+        }
+    }
+    let key = match label {
+        "Undo" => "command.undo",
+        "Redo" => "command.redo",
+        "New" => "command.new",
+        "Open" => "shortcuts.reserved.open",
+        "Save" => "command.save",
+        "Save As" => "shortcuts.reserved.saveAs",
+        "Export" => "shortcuts.reserved.export",
+        "Find" => "shortcuts.reserved.find",
+        "Command palette" => "palette.title",
+        "Preferences" => "shortcuts.reserved.preferences",
+        "Cancel" => "shortcuts.reserved.cancel",
+        "Delete" => "menu.edit.delete",
+        "Shortcut help" => "shortcuts.action.help",
+        "Items" => "shortcuts.reserved.items",
+        "History" => "shortcuts.reserved.history",
+        "Console" => "shortcuts.reserved.console",
+        "Interface size" => "shortcuts.reserved.interfaceSize",
+        "Box select filter" => "shortcuts.reserved.boxFilter",
+        "Sketch" => "tool.sketch",
+        "Extrude" => "tool.extrude",
+        "Press/Pull" => "tool.pressPull",
+        "Fillet" => "tool.fillet",
+        "Chamfer (bevel)" => "shortcuts.action.chamfer",
+        "Move" => "tool.move",
+        "Measure" => "tool.measure",
+        "Split Body" => "tool.splitBody",
+        "Union" => "tool.union",
+        "Subtract" => "tool.subtract",
+        "Intersect" => "tool.intersect",
+        "Clean Up" => "tool.cleanUp",
+        "Offset Plane" => "tool.offsetPlane",
+        "Hide selected bodies" => "shortcuts.action.hideSelected",
+        "Show All Bodies" => "command.showAllBodies",
+        "Select faces" => "shortcuts.action.selectFaces",
+        "Select a body, then its faces" => "shortcuts.action.selectAuto",
+        "Select bodies" => "shortcuts.action.selectBodies",
+        "See through (select what is behind)" => "shortcuts.action.xray",
+        "Wireframe (edges only)" => "shortcuts.action.wireframe",
+        "Line" => "tool.line",
+        "Circle" => "tool.circle",
+        "Rectangle" => "tool.rectangle",
+        "Arc" => "tool.arc",
+        "Dimension" => "tool.dimension",
+        "Trim" => "tool.trim",
+        "Offset" => "tool.offset",
+        "Sketch Fillet" => "shortcuts.action.sketchFillet",
+        "Project" => "tool.project",
+        "Move/Rotate" => "tool.moveRotate",
+        "Mirror" => "tool.mirror",
+        "Horizontal" => "tool.horizontal",
+        "Vertical" => "tool.vertical",
+        "Coincident or on curve" => "shortcuts.action.coincident",
+        "Tangent" => "tool.tangent",
+        "Perpendicular" => "shortcuts.action.perpendicular",
+        "Parallel" => "tool.parallel",
+        "Equal" => "tool.equal",
+        "Collinear" => "tool.collinear",
+        "Concentric" => "tool.concentric",
+        "Midpoint" => "tool.midpoint",
+        "Symmetric" => "tool.symmetric",
+        "Fix" => "tool.fix",
+        "Fit View" => "command.fit",
+        "Reset Camera" => "command.resetCamera",
+        "Next region" => "shortcuts.action.regionNextShort",
+        "Previous region" => "shortcuts.action.regionPrev",
+        "Next Face" => "command.nextFace",
+        "Previous Face" => "command.previousFace",
+        "Next Edge" => "command.nextEdge",
+        "Previous Edge" => "command.previousEdge",
+        "Browse Faces and Edges" => "command.browseGeometry",
+        "Describe the model" => "shortcuts.action.describeModel",
+        "Describe the selection" => "shortcuts.action.describeSelection",
+        "Next View Mode" => "command.viewmodeCycle",
+        "Previous view mode" => "shortcuts.action.viewmodeBack",
+        "Clean view (hide every overlay, again to bring them back)" => "shortcuts.action.cleanView",
+        "Radial menu" => "navigation.radial.name",
+        _ => return None,
+    };
+    Some(text(key, &[]))
+}

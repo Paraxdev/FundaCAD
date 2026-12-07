@@ -101,8 +101,23 @@ pub const KNOWN_KEYS: [&str; 25] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 11] =
-    ["noise", "scratches", "brushed", "voronoi", "wave", "fresnel", "ramp", "colorramp", "mix", "math", "output"];
+pub const NODE_TYPES: [&str; 15] = [
+    "noise",
+    "scratches",
+    "brushed",
+    "voronoi",
+    "wave",
+    "fresnel",
+    "ramp",
+    "colorramp",
+    "mix",
+    "math",
+    "output",
+    "principled",
+    "rgb",
+    "value",
+    "bump",
+];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.
 fn js_space(c: char) -> bool {
@@ -236,6 +251,9 @@ pub fn normalize_graph(raw: &Value) -> Option<Value> {
             if let Some(v) = o.get(key).and_then(Value::as_f64) {
                 node.insert(key.into(), num(v));
             }
+        }
+        if o.get("muted").and_then(Value::as_bool) == Some(true) {
+            node.insert("muted".into(), Value::Bool(true));
         }
         nodes.push(Value::Object(node));
     }

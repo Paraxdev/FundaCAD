@@ -14,6 +14,7 @@ pub mod build_wait;
 #[path = "build_wait_tests.rs"]
 mod build_wait_tests;
 mod camera;
+mod canvas_open;
 mod carry_on;
 mod choice;
 mod clip;
@@ -102,6 +103,8 @@ mod scene_set_tests;
 mod screw;
 mod select;
 mod session;
+pub mod shader_graph;
+pub mod shader_program;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]
@@ -151,6 +154,7 @@ use gpui::*;
 
 pub use blur::Frost;
 pub use camera::{store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
 pub use choice::EdgeChoice;
 pub use combs::COMB_COLOR;
@@ -650,6 +654,26 @@ impl Viewport {
         self.undo.close();
     }
 
+    /// Drops the step still open when its key starts with `prefix` and puts the document back to before it, for Esc
+    /// during a panel's drag. True when something went back.
+    pub fn revert_step(&mut self, prefix: &str, cx: &mut Context<Self>) -> bool {
+        let Some(key) = self.undo.open_key().filter(|k| k.starts_with(prefix)).map(str::to_string) else {
+            return false;
+        };
+        let Some(before) = self.undo.take_open(&key) else { return false };
+        let Some(session) = self.session.as_mut() else { return false };
+        if let Err(why) = session.edit(move |d| {
+            d.clone_from(&before);
+            Ok(())
+        }) {
+            log::info!("the cancelled drag did not go back: {why}");
+        }
+        self.changes += 1;
+        self.show_built();
+        cx.notify();
+        true
+    }
+
     /// Puts a line in the status until the next change, for what a panel refused or warned of.
     pub fn say(&mut self, line: String, cx: &mut Context<Self>) {
         self.said = Some(line);
@@ -998,6 +1022,12 @@ impl Viewport {
                 .iter()
                 .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
                 .collect(),
+            graphs: self.body_finishes().iter().map(|f| f.map(|f| f.graph).unwrap_or_default()).collect(),
+            face_graphs: self
+                .face_finishes()
+                .iter()
+                .map(|faces| faces.iter().map(|(_, f)| f.graph).collect())
+                .collect(),
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| l.visible).collect(),
         }
@@ -1333,6 +1363,7 @@ impl Viewport {
     fn release(&mut self, cx: &mut Context<Self>) {
         self.area_end(cx);
         self.picking.edge_press = None;
+        let double = std::mem::take(&mut self.picking.double);
         if let Some((at, mods)) = self.picking.pressed.take() {
             if self.blend_open() {
                 self.blend_away(cx);
@@ -1341,6 +1372,12 @@ impl Viewport {
             } else {
                 self.click(at, mods, cx);
                 self.edge_drag_hover(cx);
+                // The first click of the pair already selected what is under it, as FC1's dblclick follows two clicks.
+                if double && self.picking.choice.is_none() {
+                    self.canvas_open(at, cx);
+                } else if !mods.ctrl && !mods.shift {
+                    self.picking.first_click = Some(at);
+                }
             }
         }
         self.blend_release(cx);
@@ -1492,6 +1529,7 @@ impl Render for Viewport {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, w, cx| {
+                    let first = this.picking.first_click.take();
                     if this.cube_pick_press(e.position, cx) {
                         return;
                     }
@@ -1516,7 +1554,10 @@ impl Render for Viewport {
                         && !this.area_knob_press(e.position, cx)
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
-                        this.picking.pressed = Some((e.position, select::mods(&e.modifiers)));
+                        let mods = select::mods(&e.modifiers);
+                        this.picking.pressed = Some((e.position, mods));
+                        this.picking.double =
+                            canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
                         if this.light.take().is_some() {
                             cx.notify();
                         }

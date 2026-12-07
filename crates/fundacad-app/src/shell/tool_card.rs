@@ -31,7 +31,9 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         [("selmode-faces", Filter::Faces), ("selmode-bodies", Filter::Bodies), ("selmode-auto", Filter::Auto)];
     for (id, filter) in filters {
         let v = viewport.clone();
-        register(cx, id, filter.label(), Group::Edit, move |_, cx| v.update(cx, |v, cx| v.set_filter(filter, cx)));
+        register(cx, id, Label::Key(filter.key()), Group::Edit, move |_, cx| {
+            v.update(cx, |v, cx| v.set_filter(filter, cx))
+        });
     }
     let v = viewport.clone();
     cx.intercept_keystrokes(move |e, window, cx| {

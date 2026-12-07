@@ -26,7 +26,7 @@ pub struct Datums {
 }
 
 impl Viewport {
-    fn datum_marks(&self) -> Vec<Mark> {
+    pub(super) fn datum_marks(&self) -> Vec<Mark> {
         let empty = Map::new();
         let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
         let mut marks = self.doc().map(|d| geom::marks(d, result)).unwrap_or_default();
@@ -40,7 +40,7 @@ impl Viewport {
     }
 
     /// Half the side of a plane's square, from the size of the model.
-    fn datum_half(&self) -> f64 {
+    pub(super) fn datum_half(&self) -> f64 {
         self.scene.bounds().map_or(30.0, |(_, r)| (r as f64 * 0.6).max(10.0))
     }
 

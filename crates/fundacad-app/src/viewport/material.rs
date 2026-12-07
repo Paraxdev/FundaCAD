@@ -57,6 +57,8 @@ pub struct Finish {
     pub emission_strength: f32,
     pub alpha: f32,
     pub casts_light: bool,
+    /// The node graph's program for the renderers, empty when the material has none.
+    pub graph: super::shader_program::Program,
 }
 
 pub const IOR: f32 = 1.5;
@@ -85,6 +87,7 @@ impl Finish {
             alpha: 1.0,
             casts_light: true,
             dispersion: 0.0,
+            graph: Default::default(),
         }
     }
 }
@@ -343,6 +346,8 @@ const LEGACY_GLASS: [&str; 5] = ["m-glass", "m-glass-frosted", "m-glass-tinted",
 /// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
 pub fn finish_of(m: &Value) -> Option<Finish> {
     let id = id_of(m);
+    let graph = m.get(super::shader_graph::GRAPH_KEY).and_then(super::shader_graph::Graph::of_json);
+    let graph = graph.map(|g| super::shader_program::compile(&g)).unwrap_or_default();
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
     let mut alpha = unit(m, "opacity", 1.0);
@@ -370,6 +375,7 @@ pub fn finish_of(m: &Value) -> Option<Finish> {
         alpha,
         casts_light: m.get("castsLight").and_then(Value::as_bool).unwrap_or(true),
         dispersion: ranged(m, Field::Dispersion.key(), 0.0, Field::Dispersion.range()),
+        graph,
     })
 }
 
@@ -722,6 +728,17 @@ pub fn parse_library(text: &str) -> (Vec<Value>, Option<Problem>) {
 /// materials.ts serializeLibrary, which [`parse_library`] reads back.
 pub fn serialize_library(library: &[Value]) -> String {
     serde_json::to_string_pretty(&json!({"version": 1, "materials": library})).unwrap_or_default()
+}
+
+/// Writes the material's node graph, None (the implicit graph) taking the key off.
+pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<(), String> {
+    let m = entry_mut(doc, material)?;
+    match graph {
+        Some(g) => m.insert(super::shader_graph::GRAPH_KEY.into(), g),
+        None => m.remove(super::shader_graph::GRAPH_KEY),
+    };
+    settle_library(doc);
+    Ok(())
 }
 
 /// The body uniform's material rows, see [`gpu`].
