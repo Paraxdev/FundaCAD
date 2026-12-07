@@ -10,7 +10,7 @@ mod tests;
 use super::look;
 use super::shader_graph::{
     self, Convert, Graph, Node, Param, Socket, CELL_FEATURES, CELL_METRICS, MATH_OPS, NOISE_DIMS, NOISE_KINDS, OUTPUT,
-    PRINCIPLED,
+    PRINCIPLED, WAVE_PROFILES,
 };
 
 /// The program's vec4s: a header, then two per instruction.
@@ -302,7 +302,10 @@ impl<'a> Compiler<'a> {
                     self.out(CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
                 }
             }
-            "wave" => self.out(WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), 0.0])?,
+            "wave" => {
+                let profile = WAVE_PROFILES.iter().position(|o| *o == n.choice("profile")).unwrap_or(0) as f32;
+                self.out(WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), profile])?
+            }
             "scratches" => self.out(SCRATCHES, None, None, pat)?,
             "brushed" => self.out(BRUSHED, None, None, pat)?,
             "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,

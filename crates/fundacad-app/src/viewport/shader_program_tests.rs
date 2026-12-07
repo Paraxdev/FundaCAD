@@ -292,4 +292,6 @@ fn a_wave_carries_its_warp_and_an_old_one_has_none() {
     };
     assert_eq!(wave(json!({"scale": 5, "angle": 0.1, "distortion": 2})), [5.0, 0.1, 2.0, 0.0]);
     assert_eq!(wave(json!({"scale": 5})), [5.0, 0.0, 0.0, 0.0]);
+    assert_eq!(wave(json!({"scale": 5, "profile": "rings"})), [5.0, 0.0, 0.0, 1.0]);
+    assert_eq!(wave(json!({"scale": 5, "profile": "bands"})), [5.0, 0.0, 0.0, 0.0]);
 }
