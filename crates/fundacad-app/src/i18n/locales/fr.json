@@ -2416,6 +2416,7 @@
   "render.printed.title": "Aspect imprimé",
   "render.printed.toggle": "Afficher comme imprimé",
   "render.progress.cancelled": "Rendu annulé",
+  "render.progress.denoising": "Débruitage",
   "render.progress.finished": "Rendu terminé",
   "render.progress.label": "Progression du rendu",
   "render.progress.quarter": "Rendu : {done, number} sur {total, plural, one {# échantillon} other {# échantillons}}",

@@ -4,6 +4,7 @@
 pub mod avail;
 pub mod feed;
 pub mod limits;
+pub mod picture;
 pub mod prefs;
 pub mod prof;
 pub mod rooms;
@@ -19,6 +20,8 @@ mod cameras_tests;
 mod feed_tests;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod prefs_tests;
 #[cfg(test)]
@@ -124,6 +127,8 @@ pub struct Host {
     hold: bool,
     /// The frame `frame_camera` answered for, which the next paint shows.
     latched: Option<Arc<Frame>>,
+    /// The state the last frame was in.
+    state: TraceState,
 }
 
 impl Host {
@@ -153,6 +158,7 @@ impl Host {
             cameras: Default::default(),
             hold: false,
             latched: None,
+            state: TraceState::Off,
         }
     }
 
@@ -216,6 +222,7 @@ impl Host {
         let now = self.now();
         self.watch_faults(v.pathtraced);
         if !v.pathtraced && self.run != Some(Run::Trace) && !self.shown.on {
+            self.state = TraceState::Off;
             self.seen_camera = None;
             return false;
         }
@@ -249,6 +256,7 @@ impl Host {
             cap: state::cap(v.limits.sample_cap),
         };
         let s = state::trace_state(&inputs);
+        self.state = s;
         if !matches!(s, TraceState::Trace | TraceState::Done) {
             self.stop(now, s);
             return s == TraceState::Moving;
@@ -389,6 +397,12 @@ impl Host {
         }
     }
 
+    /// Whether a traced Save picture can be taken now: Path traced runs and the tracer has the view, as FundaCAD 1's
+    /// pictureSize. Paused for a section, x-ray, wireframe or a sketch, the tracer would leave them out.
+    pub fn picture_ready(&self) -> bool {
+        picture_state_ready(self.state) && self.sent.revision.is_some() && avail::get() == avail::Avail::Ready
+    }
+
     /// Whether the traced picture is up or fading.
     pub fn shown(&self) -> bool {
         self.shown.on
@@ -504,6 +518,10 @@ impl Host {
             prof::upload(copying.elapsed());
         }
     }
+}
+
+pub fn picture_state_ready(s: TraceState) -> bool {
+    matches!(s, TraceState::Trace | TraceState::Done | TraceState::Moving)
 }
 
 /// Keeps the camera of the frame on screen however long the next one takes, as FundaCAD 1's FrameCameras.

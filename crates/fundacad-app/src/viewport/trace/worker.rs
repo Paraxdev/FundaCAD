@@ -28,6 +28,8 @@ const PROBE_LIMIT: Duration = Duration::from_secs(8);
 /// The software adapter compiles the kernels on the CPU, which takes half a minute on a fast machine.
 const CPU_LIMIT: Duration = Duration::from_secs(120);
 const DENOISE_POLL: Duration = Duration::from_millis(16);
+/// A Save picture's slice, longer than the view's as nothing waits on its frames.
+const PICTURE_SLICE: Duration = Duration::from_millis(40);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Run {
@@ -53,6 +55,9 @@ pub enum Cmd {
     Mark(u64),
     /// Lets the tracer go and probes again where the new choice runs.
     Tracer(TracerPref),
+    /// Render's Save picture, traced beside the view and denoised once at the end.
+    Picture(super::picture::Request),
+    CancelPicture(u64),
     All(Vec<Cmd>),
 }
 
@@ -76,12 +81,15 @@ pub struct Status {
     pub faults: u32,
     pub adapter: String,
     pub cpu: bool,
+    /// The largest buffer the tracer binds, 0 before one was made.
+    pub buffer_limit: u64,
 }
 
 #[derive(Default)]
 pub struct Shared {
     pub frame: Mutex<Option<Arc<Frame>>>,
     pub status: Mutex<Status>,
+    pub picture: Mutex<Option<super::picture::Status>>,
 }
 
 pub struct Worker {
@@ -246,6 +254,9 @@ struct Loop {
     use_cpu: bool,
     /// The GPU is tried again after an idle dispose, and given up for the session once it failed twice.
     gpu_fails: u8,
+    /// A Save picture waiting for the tracer, then the one being traced.
+    picture_wanted: Option<super::picture::Request>,
+    picture: Option<(u64, fundacad_tracer::Picture)>,
 }
 
 fn run(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
@@ -285,6 +296,8 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
         probed: None,
         use_cpu: false,
         gpu_fails: 0,
+        picture_wanted: None,
+        picture: None,
     };
     loop {
         if std::mem::take(&mut l.reprobe) {
@@ -321,6 +334,7 @@ fn serve(rx: Receiver<Cmd>, shared: Arc<Shared>, pref: TracerPref) {
             if avail::get() != Avail::Ready {
                 l.tracer = None;
                 l.spare = None;
+                l.abandon_picture();
                 return;
             }
             if !l.reprobe {
@@ -353,7 +367,8 @@ impl Loop {
     }
 
     fn busy(&self) -> bool {
-        self.running && avail::get() == Avail::Ready && self.tracer.as_ref().is_none_or(|t| !self.settled(t))
+        let picture = self.picture_wanted.is_some() || self.picture.is_some();
+        picture || self.running && avail::get() == Avail::Ready && self.tracer.as_ref().is_none_or(|t| !self.settled(t))
     }
 
     fn settled(&self, t: &Tracer) -> bool {
@@ -434,6 +449,19 @@ impl Loop {
                     self.reprobe = true;
                 }
             }
+            Cmd::Picture(r) => {
+                self.picture = None;
+                self.picture_wanted = Some(r);
+            }
+            Cmd::CancelPicture(id) => {
+                if self.picture_wanted.is_some_and(|r| r.id == id) {
+                    self.picture_wanted = None;
+                }
+                if self.picture.as_ref().is_some_and(|(p, _)| *p == id) {
+                    self.picture = None;
+                    self.published = None;
+                }
+            }
             Cmd::All(cs) => cs.into_iter().for_each(|c| self.take(c)),
         }
     }
@@ -475,6 +503,9 @@ impl Loop {
     }
 
     fn step(&mut self) {
+        if self.step_picture() {
+            return;
+        }
         if !self.running {
             if self.off_since.is_some_and(|t| t.elapsed().as_secs_f64() * 1e3 > IDLE_DISPOSE_MS) {
                 self.off_since = None;
@@ -568,6 +599,82 @@ impl Loop {
         }
     }
 
+    fn publish_picture(&self, id: u64, phase: super::picture::Phase) {
+        *self.shared.picture.lock().unwrap_or_else(|p| p.into_inner()) = Some(super::picture::Status { id, phase });
+    }
+
+    fn abandon_picture(&mut self) {
+        let id = self.picture.take().map(|(id, _)| id).or(self.picture_wanted.take().map(|r| r.id));
+        if let Some(id) = id {
+            let why = avail::block_text().unwrap_or_else(|| "the native tracer stopped".into());
+            self.publish_picture(id, super::picture::Phase::Done(Err(why)));
+        }
+    }
+
+    /// Steps a Save picture by one slice in place of the view's trace, true while one runs.
+    fn step_picture(&mut self) -> bool {
+        use super::picture::{Phase, Shot};
+        if let Some(r) = self.picture_wanted.take() {
+            if self.tracer.is_none() && !self.open() {
+                let why = avail::block_text().unwrap_or_else(|| "the native tracer did not start".into());
+                self.publish_picture(r.id, Phase::Done(Err(why)));
+                return false;
+            }
+            let t = self.tracer.as_mut().expect("opened above");
+            // Note: FundaCAD 1 cleans pictures with the large weights whatever the view's Denoise is; the tracer's
+            // tuning, which begin_picture copies, carries the denoiser chosen in Preferences.
+            match t.begin_picture(r.width, r.height, r.samples, Quality::High) {
+                Ok(p) => {
+                    self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
+                    self.picture = Some((r.id, p));
+                }
+                Err(e) => {
+                    self.publish_picture(r.id, Phase::Done(Err(e)));
+                    return false;
+                }
+            }
+        }
+        let Some((id, mut p)) = self.picture.take() else { return false };
+        // A new tracer choice or a fault let the tracer go, and the picture's buffers with it.
+        let Some(t) = self.tracer.as_mut() else {
+            self.publish_picture(id, Phase::Done(Err("the native tracer stopped".into())));
+            return false;
+        };
+        let traced = catch_unwind(AssertUnwindSafe(|| t.trace_picture(&mut p, PICTURE_SLICE)));
+        let fault = match &traced {
+            Err(e) => Some(panic_text(e.as_ref())),
+            Ok(_) => t.fault(),
+        };
+        if let Some(f) = fault {
+            self.publish_picture(id, Phase::Done(Err(format!("the native tracer stopped: {f}"))));
+            self.fault(f);
+            return true;
+        }
+        let total = p.total();
+        if traced.ok() != Some(true) {
+            self.publish_picture(id, Phase::Tracing { samples: p.samples(), total });
+            self.picture = Some((id, p));
+            std::thread::sleep(SLICE_GAP);
+            return true;
+        }
+        self.publish_picture(id, Phase::Denoising { total });
+        p.denoise();
+        let (width, height) = p.size();
+        let t = self.tracer.as_mut().expect("traced above");
+        let phase = match catch_unwind(AssertUnwindSafe(|| t.finish_picture(p))) {
+            Ok(pixels) if pixels.len() == width as usize * height as usize * 4 => {
+                Phase::Done(Ok(std::sync::Arc::new(Shot { pixels, width, height })))
+            }
+            Ok(_) => Phase::Done(Err("the tracer returned a picture of the wrong size".into())),
+            Err(e) => Phase::Done(Err(panic_text(e.as_ref()))),
+        };
+        self.publish_picture(id, phase);
+        // The view's own frame is resolved again, its accumulation was swapped out and back meanwhile.
+        self.published = None;
+        self.poked = true;
+        true
+    }
+
     /// A fresh tracer given everything wanted so far, after the session's self check.
     fn open(&mut self) -> bool {
         let made = match self.spare.take() {
@@ -644,10 +751,11 @@ impl Loop {
 
     fn note_adapter(&self, t: &Tracer) {
         log::info!("tracer: {} ({:?})", t.adapter(), t.path());
-        let (adapter, cpu) = (t.adapter().to_string(), t.on_cpu());
+        let (adapter, cpu, buffer_limit) = (t.adapter().to_string(), t.on_cpu(), t.buffer_limit());
         self.status(|s| {
             s.adapter = adapter;
             s.cpu = cpu;
+            s.buffer_limit = buffer_limit;
         });
     }
 

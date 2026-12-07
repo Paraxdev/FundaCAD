@@ -66,6 +66,19 @@ pub fn save_png(
     cx: &mut App,
     done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
 ) {
+    let (w, h) = (picture.width, picture.height);
+    let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
+    save_rgba(read, (w, h), fallback, cx, done);
+}
+
+/// As `save_png`, for RGBA rows `read` returns once a path is picked.
+pub fn save_rgba(
+    read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+    (w, h): (u32, u32),
+    fallback: Option<&str>,
+    cx: &mut App,
+    done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
+) {
     let doc = document_path(cx);
     let name = match (doc.as_deref(), fallback) {
         (None, Some(stem)) => format!("{stem}.png"),
@@ -80,8 +93,7 @@ pub fn save_png(
         let written = match picked {
             Some(path) => Some(
                 cx.background_spawn(async move {
-                    let (w, h) = (picture.width, picture.height);
-                    let rgba = picture.read().ok_or("the GPU did not return the picture")?;
+                    let rgba = read()?;
                     std::fs::write(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
                     Ok::<_, String>(path)
                 })

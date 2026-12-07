@@ -2416,6 +2416,7 @@
   "render.printed.title": "Druckoptik",
   "render.printed.toggle": "Als Druck zeigen",
   "render.progress.cancelled": "Rendern abgebrochen",
+  "render.progress.denoising": "Entrauschen",
   "render.progress.finished": "Rendern abgeschlossen",
   "render.progress.label": "Renderfortschritt",
   "render.progress.quarter": "{done, number} von {total, plural, one {# Sample} other {# Samples}} gerendert",

@@ -9,6 +9,7 @@ pub(crate) mod shader_editor;
 #[path = "render_dock_tests.rs"]
 mod tests;
 
+use crate::viewport::trace::picture::{self as traced, Phase};
 use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
 use crate::viewport::trace::rooms::Room;
 use std::cell::Cell;
@@ -171,18 +172,41 @@ const ENVIRONMENTS: [(&str, u32, u32, f32); 6] = [
     ("flat", 0x6a727b, 0x4a5058, 160.),
 ];
 
+/// A path traced Save picture on the tracer thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Job {
+    pub id: u64,
+    pub done: u32,
+    pub total: u32,
+    pub denoising: bool,
+}
+
 struct DockState {
     tab: Tab,
     /// How many times the view's own size the saved picture is, FundaCAD 1's 1x to 4x.
     scale: u8,
     edges: bool,
     references: bool,
+    /// The save dialog is open or the file is being written.
     saving: bool,
+    /// Path traced is ticked, which takes effect only while the view is path traced.
+    traced: bool,
+    samples: u32,
+    job: Option<Job>,
 }
 
 impl Default for DockState {
     fn default() -> Self {
-        DockState { tab: Tab::default(), scale: 2, edges: false, references: false, saving: false }
+        DockState {
+            tab: Tab::default(),
+            scale: 2,
+            edges: false,
+            references: false,
+            saving: false,
+            traced: true,
+            samples: traced::DEFAULT_SAMPLES,
+            job: None,
+        }
     }
 }
 
@@ -207,13 +231,123 @@ pub fn shot_size_text((w, h): (u32, u32)) -> String {
     format!("{w} × {h}")
 }
 
-fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
-    let (scale, edges, references, saving) = {
-        let s = dock_state(cx);
-        (s.scale, s.edges, s.references, s.saving)
+/// The Save picture button's label: Cancel render while a trace runs, as FundaCAD 1's buttonText.
+pub fn button_key(saving: bool, tracing: bool) -> &'static str {
+    if tracing {
+        "render.picture.cancel"
+    } else if saving {
+        "render.picture.saving"
+    } else {
+        "render.picture.save"
+    }
+}
+
+/// The progress row's text: the samples so far, then Denoising once they are all in.
+pub fn progress_text(job: &Job) -> String {
+    use crate::i18n::Arg;
+    if job.denoising {
+        return t_("render.progress.denoising");
+    }
+    crate::i18n::t_with(
+        "render.progress.samples",
+        &[("done", Arg::Num(f64::from(job.done))), ("total", Arg::Num(f64::from(job.total)))],
+    )
+}
+
+/// The job after the tracer reported `phase`, None once it finished or failed.
+pub fn advance(job: Job, phase: &Phase) -> Option<Job> {
+    match phase {
+        Phase::Tracing { samples, total } => Some(Job { done: (*samples).min(*total), total: *total, ..job }),
+        Phase::Denoising { total } => Some(Job { done: *total, total: *total, denoising: true, ..job }),
+        Phase::Done(_) => None,
+    }
+}
+
+fn saved(written: Option<Result<std::path::PathBuf, String>>, cx: &mut App) {
+    dock_state(cx).saving = false;
+    use crate::i18n::Arg;
+    match written {
+        Some(Ok(path)) => {
+            let saved = crate::i18n::t_with("render.camera.saved", &[("path", Arg::Text(path.display().to_string()))]);
+            crate::overlay::toast(cx, crate::overlay::Toast::info(saved));
+        }
+        Some(Err(why)) => {
+            let failed = crate::i18n::t_with("render.picture.failed", &[("reason", Arg::Text(why))]);
+            crate::overlay::toast(cx, crate::overlay::Toast::error(failed));
+        }
+        None => {}
+    }
+    cx.refresh_windows();
+}
+
+fn cancel_picture(cx: &mut App) {
+    if let Some(job) = dock_state(cx).job.take() {
+        traced::cancel(job.id);
+        crate::overlay::toast(cx, crate::overlay::Toast::info(t_("render.progress.cancelled")));
+        cx.refresh_windows();
+    }
+}
+
+const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+fn start_traced((w, h): (u32, u32), samples: u32, cx: &mut App) {
+    let id = traced::start(w, h, samples);
+    dock_state(cx).job = Some(Job { id, done: 0, total: samples, denoising: false });
+    cx.refresh_windows();
+    cx.spawn(async move |cx| loop {
+        cx.background_executor().timer(PICTURE_POLL).await;
+        if !cx.update(|cx| poll_picture(id, cx)) {
+            break;
+        }
+    })
+    .detach();
+}
+
+/// Takes the tracer's news of picture `id`, true while it still runs.
+fn poll_picture(id: u64, cx: &mut App) -> bool {
+    let Some(job) = dock_state(cx).job.filter(|j| j.id == id) else { return false };
+    let Some(phase) = traced::status(id) else {
+        dock_state(cx).job = None;
+        cx.refresh_windows();
+        return false;
     };
+    let next = advance(job, &phase);
+    if next != Some(job) {
+        dock_state(cx).job = next;
+        cx.refresh_windows();
+    }
+    match phase {
+        Phase::Done(Ok(shot)) => {
+            dock_state(cx).saving = true;
+            let size = (shot.width, shot.height);
+            let read = move || Ok(std::sync::Arc::try_unwrap(shot).map_or_else(|s| s.pixels.clone(), |s| s.pixels));
+            super::view_controls::capture::save_rgba(read, size, Some("render"), cx, saved);
+            false
+        }
+        Phase::Done(Err(why)) => {
+            let failed = crate::i18n::t_with("render.camera.failed", &[("reason", crate::i18n::Arg::Text(why))]);
+            crate::overlay::toast(cx, crate::overlay::Toast::error(failed));
+            false
+        }
+        _ => true,
+    }
+}
+
+fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
+    let (scale, edges, references, saving, wanted, samples, job) = {
+        let s = dock_state(cx);
+        (s.scale, s.edges, s.references, s.saving, s.traced, s.samples, s.job)
+    };
+    if job.is_some() {
+        return cancel_picture(cx);
+    }
     if saving {
         return;
+    }
+    // Note: the Path traced box is shown only while the view can be traced, so one that cannot gives the still the
+    // dock is showing the settings of.
+    if let Some(size) = wanted.then(|| viewport.read(cx).traced_size(f32::from(scale))).flatten() {
+        return start_traced(size, samples, cx);
     }
     let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
     let picture = viewport.update(cx, |v, _| v.render_still(f32::from(scale), accent, edges, references));
@@ -222,23 +356,7 @@ fn save_picture(viewport: &Entity<Viewport>, cx: &mut App) {
     };
     dock_state(cx).saving = true;
     cx.refresh_windows();
-    super::view_controls::capture::save_png(picture, Some("render"), cx, |written, cx| {
-        dock_state(cx).saving = false;
-        use crate::i18n::Arg;
-        match written {
-            Some(Ok(path)) => {
-                let saved =
-                    crate::i18n::t_with("render.camera.saved", &[("path", Arg::Text(path.display().to_string()))]);
-                crate::overlay::toast(cx, crate::overlay::Toast::info(saved));
-            }
-            Some(Err(why)) => {
-                let failed = crate::i18n::t_with("render.picture.failed", &[("reason", Arg::Text(why))]);
-                crate::overlay::toast(cx, crate::overlay::Toast::error(failed));
-            }
-            None => {}
-        }
-        cx.refresh_windows();
-    });
+    super::view_controls::capture::save_png(picture, Some("render"), cx, saved);
 }
 
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
@@ -268,6 +386,20 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             cx.refresh_windows();
         });
     }
+    // Esc cancels a traced picture from the Camera tab, as FundaCAD 1's, and is left to the app otherwise.
+    let v = viewport.clone();
+    cx.intercept_keystrokes(move |e, _, cx| {
+        let k = &e.keystroke;
+        if k.key != "escape" || k.modifiers.modified() {
+            return;
+        }
+        let tracing = cx.try_global::<DockState>().is_some_and(|s| s.job.is_some() && s.tab == Tab::Camera);
+        if tracing && v.read(cx).display().workspace == Workspace::Render {
+            cancel_picture(cx);
+            cx.stop_propagation();
+        }
+    })
+    .detach();
 }
 
 fn head(t: &Theme, label: String) -> Div {
@@ -662,6 +794,11 @@ impl Shell {
         let state = cx.try_global::<DockState>();
         let (scale, edges, references, saving) =
             state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
+        let (wanted, samples, job) =
+            state.map_or((true, traced::DEFAULT_SAMPLES, None), |s| (s.traced, s.samples, s.job));
+        let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
+        let can_trace = traced_size.is_some() || job.is_some();
+        let traced = (wanted && traced_size.is_some()) || job.is_some();
         let edge_toggle =
             widgets::toggle(t, "rd-edges", t_("render.camera.edges"), edges, true).mx(px(-S_2)).on_click(|_, _, cx| {
                 let s = dock_state(cx);
@@ -678,21 +815,53 @@ impl Shell {
                 },
             )
         });
+        let idle = job.is_none();
         let scales = [1u8, 2, 3, 4].map(|s| {
-            chip(t, ("rd-scale", s as usize), format!("{s}×"), s == scale, true).on_click(move |_, _, cx| {
-                dock_state(cx).scale = s;
-                cx.refresh_windows();
+            chip(t, ("rd-scale", s as usize), format!("{s}×"), s == scale, idle).when(idle, |c| {
+                c.on_click(move |_, _, cx| {
+                    dock_state(cx).scale = s;
+                    cx.refresh_windows();
+                })
             })
         });
-        let pixels = crate::i18n::t_with(
-            "render.camera.pixels",
-            &[(
-                "size",
-                crate::i18n::Arg::Text(shot_size_text(
-                    self.viewport.read(cx).still_size(f32::from(scale)).unwrap_or_default(),
-                )),
-            )],
-        );
+        let size = match traced_size.filter(|_| traced) {
+            Some(size) => size,
+            None => self.viewport.read(cx).still_size(f32::from(scale)).unwrap_or_default(),
+        };
+        let pixels =
+            crate::i18n::t_with("render.camera.pixels", &[("size", crate::i18n::Arg::Text(shot_size_text(size)))]);
+        let traced_toggle = can_trace.then(|| {
+            widgets::toggle(t, "rd-traced", t_("render.camera.pathTraced"), wanted, idle).mx(-px(S_2)).when(idle, |d| {
+                d.on_click(|_, _, cx| {
+                    let s = dock_state(cx);
+                    s.traced = !s.traced;
+                    cx.refresh_windows();
+                })
+            })
+        });
+        let sample_chips = traced.then(|| {
+            let chips_row = traced::SAMPLES.map(|n| {
+                chip(t, ("rd-samples", n as usize), n.to_string(), n == samples, idle).when(idle, |c| {
+                    c.on_click(move |_, _, cx| {
+                        dock_state(cx).samples = n;
+                        cx.refresh_windows();
+                    })
+                })
+            });
+            row(t, t_("render.camera.samples"), chips(chips_row).mb_0(), None)
+        });
+        let progress = job.map(|j| {
+            div()
+                .id("rd-progress")
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .mt(px(S_2))
+                .child(div().h(px(S_1)).flex_1().rounded(px(R_PILL)).bg(t.line).child(
+                    div().h_full().w(relative(traced::fraction(j.done, j.total))).rounded(px(R_PILL)).bg(t.accent),
+                ))
+                .child(text(t, 11.).flex_none().text_color(t.text_mute).child(progress_text(&j)))
+        });
         let v = self.viewport.clone();
         let save = text(t, FS_SMALL)
             .id("rd-take-picture")
@@ -707,16 +876,22 @@ impl Shell {
             .bg(t.accent)
             .text_color(t.on_accent)
             .font_weight(W_MEDIUM)
-            .when(saving, |d| d.opacity(DISABLED))
-            .when(!saving, |d| d.cursor_pointer().on_click(move |_, _, cx| save_picture(&v, cx)))
-            .child(t_(if saving { "render.picture.saving" } else { "render.picture.save" }));
-        let mut picture = vec![
-            chips(scales).mb(px(S_1)).into_any_element(),
-            hint(t, pixels).mb(px(S_2)).into_any_element(),
-            edge_toggle.into_any_element(),
-        ];
-        picture.extend(references.map(IntoElement::into_any_element));
+            .when(saving && idle, |d| d.opacity(DISABLED))
+            .when(!saving || !idle, |d| d.cursor_pointer().on_click(move |_, _, cx| save_picture(&v, cx)))
+            .child(t_(button_key(saving, !idle)));
+        let mut picture =
+            vec![chips(scales).mb(px(S_1)).into_any_element(), hint(t, pixels).mb(px(S_2)).into_any_element()];
+        picture.extend(traced_toggle.map(IntoElement::into_any_element));
+        picture.extend(sample_chips);
+        if !traced {
+            picture.push(edge_toggle.into_any_element());
+            picture.extend(references.map(IntoElement::into_any_element));
+        }
         picture.push(div().flex().child(save).into_any_element());
+        picture.extend(progress.map(IntoElement::into_any_element));
+        if traced {
+            picture.push(hint(t, t_("render.camera.tracedHint")).mt(px(S_2)).into_any_element());
+        }
         picture.push(hint(t, t_("render.camera.leftOut")).mt(px(S_2)).into_any_element());
         let trace = self.viewport.read(cx).display().trace;
         let v = self.viewport.clone();

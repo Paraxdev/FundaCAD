@@ -2416,6 +2416,7 @@
   "render.printed.title": "印刷風の見た目",
   "render.printed.toggle": "印刷物として表示",
   "render.progress.cancelled": "レンダリングをキャンセルしました",
+  "render.progress.denoising": "ノイズ除去中",
   "render.progress.finished": "レンダリングが完了しました",
   "render.progress.label": "レンダリングの進行状況",
   "render.progress.quarter": "{total, plural, other {#}} サンプル中 {done, number} サンプルをレンダリングしました",

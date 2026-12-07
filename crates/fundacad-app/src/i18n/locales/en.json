@@ -2416,6 +2416,7 @@
   "render.printed.title": "Printed look",
   "render.printed.toggle": "Show as a print",
   "render.progress.cancelled": "Render cancelled",
+  "render.progress.denoising": "Denoising",
   "render.progress.finished": "Render finished",
   "render.progress.label": "Render progress",
   "render.progress.quarter": "Rendered {done, number} of {total, plural, one {# sample} other {# samples}}",

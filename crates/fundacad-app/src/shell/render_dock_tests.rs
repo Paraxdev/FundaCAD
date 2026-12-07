@@ -131,3 +131,61 @@ fn blur_reads_off_at_zero_and_two_decimals_above() {
     assert_eq!(blur_text(0.), crate::i18n::t("render.camera.blurOff"));
     assert_eq!(blur_text(0.5), "0.50");
 }
+
+#[test]
+fn the_picture_button_cancels_while_a_trace_runs() {
+    use super::button_key;
+    assert_eq!(button_key(false, false), "render.picture.save");
+    assert_eq!(button_key(true, false), "render.picture.saving");
+    assert_eq!(button_key(false, true), "render.picture.cancel");
+}
+
+#[test]
+fn a_picture_job_follows_the_tracer_then_ends() {
+    use super::{advance, Job};
+    use crate::viewport::trace::picture::{Phase, Shot};
+    let job = Job { id: 7, done: 0, total: 256, denoising: false };
+    let traced = advance(job, &Phase::Tracing { samples: 64, total: 256 });
+    assert_eq!(traced, Some(Job { done: 64, ..job }));
+    assert_eq!(advance(job, &Phase::Tracing { samples: 999, total: 256 }).map(|j| j.done), Some(256));
+    assert_eq!(advance(job, &Phase::Denoising { total: 256 }), Some(Job { done: 256, denoising: true, ..job }));
+    let shot = std::sync::Arc::new(Shot { pixels: vec![0; 4], width: 1, height: 1 });
+    assert_eq!(advance(job, &Phase::Done(Ok(shot))), None);
+    assert_eq!(advance(job, &Phase::Done(Err("no".into()))), None);
+}
+
+#[test]
+fn the_progress_row_counts_samples_then_says_denoising() {
+    use super::{progress_text, Job};
+    let job = Job { id: 1, done: 64, total: 256, denoising: false };
+    assert_eq!(progress_text(&job), "64 of 256 samples");
+    assert_eq!(progress_text(&Job { denoising: true, ..job }), crate::i18n::t("render.progress.denoising"));
+}
+
+#[test]
+fn the_traced_picture_lines_are_in_all_six_languages() {
+    let keys = [
+        "render.camera.pathTraced",
+        "render.camera.samples",
+        "render.camera.tracedHint",
+        "render.camera.failed",
+        "render.picture.cancel",
+        "render.progress.samples",
+        "render.progress.denoising",
+        "render.progress.cancelled",
+    ];
+    for (code, text) in [
+        ("en", include_str!("../i18n/locales/en.json")),
+        ("de", include_str!("../i18n/locales/de.json")),
+        ("es", include_str!("../i18n/locales/es.json")),
+        ("fr", include_str!("../i18n/locales/fr.json")),
+        ("ja", include_str!("../i18n/locales/ja.json")),
+        ("zh-CN", include_str!("../i18n/locales/zh-CN.json")),
+    ] {
+        let table: std::collections::HashMap<String, String> = serde_json::from_str(text).unwrap();
+        for k in keys {
+            let line = table.get(k).unwrap_or_else(|| panic!("{code} has no {k}"));
+            assert!(!line.contains(" - ") && !line.contains('\u{2014}') && !line.contains('\u{2013}'), "{code} {k}");
+        }
+    }
+}

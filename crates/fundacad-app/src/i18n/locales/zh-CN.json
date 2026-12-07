@@ -2416,6 +2416,7 @@
   "render.printed.title": "打印外观",
   "render.printed.toggle": "显示为打印件",
   "render.progress.cancelled": "渲染已取消",
+  "render.progress.denoising": "正在降噪",
   "render.progress.finished": "渲染完成",
   "render.progress.label": "渲染进度",
   "render.progress.quarter": "已渲染 {done, number} / {total, plural, other {#}} 个采样",

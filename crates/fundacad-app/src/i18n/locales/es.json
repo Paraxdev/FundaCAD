@@ -2416,6 +2416,7 @@
   "render.printed.title": "Aspecto impreso",
   "render.printed.toggle": "Mostrar como impresión",
   "render.progress.cancelled": "Renderizado cancelado",
+  "render.progress.denoising": "Quitando el ruido",
   "render.progress.finished": "Renderizado terminado",
   "render.progress.label": "Progreso del renderizado",
   "render.progress.quarter": "Renderizadas {done, number} de {total, plural, one {# muestra} other {# muestras}}",
