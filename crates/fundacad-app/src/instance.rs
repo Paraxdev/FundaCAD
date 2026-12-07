@@ -1,11 +1,5 @@
-//! One FundaCAD 2 per person, as FundaCAD 1's single instance plugin kept it: a later launch hands its files to the
-//! running app, which opens them and comes to the front, and the later process ends. Windows talks over a named pipe
-//! whose first instance the running app owns, Linux and macOS over a unix socket beside a lock file the running app
-//! holds, so a socket a crash left behind is replaced. A running app that does not answer in time is left alone and the
-//! launch opens its own window.
-//!
-//! CLI modes (any `--` argument), shot and test runs, debug builds and safe mode never take part.
-//! FUNDA_INSTANCE_KEY=<name> makes a test run or a debug build take part anyway, under its own name.
+//! One FundaCAD 2 per person: a later launch hands its files to the running app over a named pipe or unix socket.
+//! CLI modes, shot and test runs, debug builds and safe mode stay out unless FUNDA_INSTANCE_KEY is set.
 
 #[cfg(test)]
 #[path = "instance_tests.rs"]
