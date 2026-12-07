@@ -281,7 +281,7 @@ impl StudioGpu {
             bake_pipeline("studio key bake", None, wgpu::DepthBiasState { constant: 0, slope_scale: 1.5, clamp: 0.0 });
         let contact_pipeline = bake_pipeline("studio contact bake", Some("fs_contact"), Default::default());
 
-        let source = format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl"));
+        let source = super::renderer::studio_source();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("studio"),
             source: wgpu::ShaderSource::Wgsl(source.into()),

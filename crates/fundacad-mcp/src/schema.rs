@@ -89,7 +89,10 @@ Node types:
   noise (params scale, detail, roughness, distortion), scratches, brushed, voronoi, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
   ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a colour.
   mix (inputs a, b, t), math (inputs a, b, param op: add, subtract, multiply, min, max, pow) combine numbers.
-  output (inputs roughness, bump, color; params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink.
+  rgb (param color) gives a colour, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.
+  principled is the Principled BSDF: its unlinked inputs are the material's own fields, a link replaces one (baseColor takes a colour; metallic, roughness, ior, transmission, subsurface, emission and coat take numbers; normal takes bump).
+  output (input surface from principled; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink.
+  A node may carry x, y (its place in the node editor) and muted: true.
 
 Example:
 {"id": "m-worn", "name": "Worn", "color": "#808890", "surfaceGraph": {"nodes": [{"id": "n", "type": "noise", "params": {"scale": 2}}, {"id": "o", "type": "output", "params": {"roughAmount": 0.5}, "in": {"roughness": "n"}}], "output": "o"}}"##;

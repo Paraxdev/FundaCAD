@@ -113,6 +113,7 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         subsurface_scale: subsurface.then_some(f.subsurface_scale),
         thin_walled: f.thin_walled,
         no_light: glow && !f.casts_light,
+        graph: f.graph.used().to_vec(),
         ..Default::default()
     }
 }

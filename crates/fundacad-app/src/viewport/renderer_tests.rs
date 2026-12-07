@@ -152,12 +152,7 @@ fn see_through_bodies_draw_farthest_first() {
 fn the_body_uniforms_match_the_shader_field_for_field() {
     use gpui_wgpu::wgpu::naga;
     use std::mem::offset_of;
-    let source = format!(
-        "{}
-{}",
-        include_str!("shader.wgsl"),
-        include_str!("studio.wgsl")
-    );
+    let source = crate::viewport::renderer::studio_source();
     let module = naga::front::wgsl::parse_str(&source).expect("parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
@@ -183,6 +178,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("scatter", offset_of!(BodyUniforms, scatter)),
         ("absorb", offset_of!(BodyUniforms, absorb)),
         ("place", offset_of!(BodyUniforms, place)),
+        ("graph", offset_of!(BodyUniforms, graph)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
@@ -291,7 +287,7 @@ fn an_orthographic_view_shades_every_pixel_along_its_axis() {
     assert_eq!(w, 1.0);
     assert_eq!(super::view_axis(&cam, glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0))[3], 0.0);
     // Aiming at the eye point instead turns the chords near an orthographic silhouette into back faces.
-    let lit = format!("{}\n{}", include_str!("shader.wgsl"), include_str!("studio.wgsl"));
+    let lit = crate::viewport::renderer::studio_source();
     assert_eq!(lit.matches("u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
 }
 

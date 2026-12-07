@@ -244,6 +244,9 @@ pub fn key_context(cx: &App) -> KeyContext {
         Mode::Model => "Model",
         Mode::Sketch => "Sketch",
     });
+    if crate::shell::render_dock::shader_editor::wants_keys(cx) {
+        context.add("Input");
+    }
     context
 }
 

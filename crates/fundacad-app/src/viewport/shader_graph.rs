@@ -1,0 +1,830 @@
+//! A material's node graph, the `surfaceGraph` key of its library entry: `{nodes: [{id, type, params, in, x, y,
+//! muted}], output}`, where `in` maps an input to the id of the node feeding it. Every node has one output.
+//! The Principled BSDF node holds no params of its own, its unlinked inputs are the material's fields, so the panel
+//! and the node editor edit the same values. A material without a graph reads as the implicit Principled BSDF wired
+//! to the Material Output, and a graph edited back to that shape leaves the entry.
+
+#[cfg(test)]
+#[path = "shader_graph_tests.rs"]
+mod tests;
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde_json::{json, Map, Value};
+
+use super::material::{Field, Finish};
+
+pub const GRAPH_KEY: &str = "surfaceGraph";
+pub const PRINCIPLED: &str = "principled";
+pub const OUTPUT: &str = "output";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Socket {
+    Float,
+    Color,
+    Vector,
+    Shader,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Param {
+    Float { lo: f32, hi: f32, default: f32 },
+    Colour(u32),
+    Choice(&'static [&'static str]),
+    Stops,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Input {
+    pub key: &'static str,
+    pub socket: Socket,
+    /// Range and default of an unlinked float input, kept in the node's params under its key.
+    pub lo: f32,
+    pub hi: f32,
+    pub default: f32,
+}
+
+const fn float(key: &'static str, lo: f32, hi: f32, default: f32) -> Input {
+    Input { key, socket: Socket::Float, lo, hi, default }
+}
+
+const fn typed(key: &'static str, socket: Socket) -> Input {
+    Input { key, socket, lo: 0.0, hi: 1.0, default: 0.0 }
+}
+
+pub struct Spec {
+    pub kind: &'static str,
+    pub output: Option<Socket>,
+    pub inputs: &'static [Input],
+    pub params: &'static [(&'static str, Param)],
+}
+
+pub const MATH_OPS: [&str; 6] = ["add", "subtract", "multiply", "min", "max", "pow"];
+const PATTERN: &[(&str, Param)] = &[
+    ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
+    ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
+];
+const STOPS: &str = "0:#000000;1:#ffffff";
+
+pub const SPECS: [Spec; 15] = [
+    Spec {
+        kind: PRINCIPLED,
+        output: Some(Socket::Shader),
+        inputs: &[
+            typed("baseColor", Socket::Color),
+            float("metallic", 0.0, 1.0, super::material::METALNESS),
+            float("roughness", 0.0, 1.0, super::material::ROUGHNESS),
+            float("ior", 1.0, 2.5, super::material::IOR),
+            float("transmission", 0.0, 1.0, 0.0),
+            float("subsurface", 0.0, 1.0, 0.0),
+            float("emission", 0.0, 1.0, 0.0),
+            float("coat", 0.0, 1.0, 0.0),
+            typed("normal", Socket::Vector),
+        ],
+        params: &[],
+    },
+    Spec { kind: OUTPUT, output: None, inputs: &[typed("surface", Socket::Shader)], params: &[] },
+    Spec {
+        kind: "noise",
+        output: Some(Socket::Float),
+        inputs: &[],
+        params: &[
+            ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
+            ("detail", Param::Float { lo: 0.0, hi: 15.0, default: 2.0 }),
+            ("roughness", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 }),
+            ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
+        ],
+    },
+    Spec { kind: "voronoi", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec {
+        kind: "fresnel",
+        output: Some(Socket::Float),
+        inputs: &[],
+        params: &[("power", Param::Float { lo: 0.1, hi: 10.0, default: 5.0 })],
+    },
+    Spec {
+        kind: "colorramp",
+        output: Some(Socket::Color),
+        inputs: &[float("t", 0.0, 1.0, 0.5)],
+        params: &[("stops", Param::Stops)],
+    },
+    Spec {
+        kind: "ramp",
+        output: Some(Socket::Color),
+        inputs: &[float("t", 0.0, 1.0, 0.5)],
+        params: &[("colorA", Param::Colour(0x000000)), ("colorB", Param::Colour(0xffffff))],
+    },
+    Spec {
+        kind: "mix",
+        output: Some(Socket::Float),
+        inputs: &[float("t", 0.0, 1.0, 0.5), float("a", 0.0, 1.0, 0.0), float("b", 0.0, 1.0, 1.0)],
+        params: &[],
+    },
+    Spec {
+        kind: "math",
+        output: Some(Socket::Float),
+        inputs: &[float("a", 0.0, 1.0, 0.5), float("b", 0.0, 1.0, 0.5)],
+        params: &[("op", Param::Choice(&MATH_OPS))],
+    },
+    Spec { kind: "rgb", output: Some(Socket::Color), inputs: &[], params: &[("color", Param::Colour(0x808080))] },
+    Spec {
+        kind: "value",
+        output: Some(Socket::Float),
+        inputs: &[],
+        params: &[("value", Param::Float { lo: 0.0, hi: 1.0, default: 0.5 })],
+    },
+    Spec {
+        kind: "bump",
+        output: Some(Socket::Vector),
+        inputs: &[float("height", 0.0, 1.0, 0.5)],
+        params: &[
+            ("strength", Param::Float { lo: 0.0, hi: 1.0, default: 1.0 }),
+            ("distance", Param::Float { lo: 0.0, hi: 10.0, default: 1.0 }),
+        ],
+    },
+];
+
+/// The output node's inputs from before the Principled BSDF node, shown only while something feeds them.
+const LEGACY_OUTPUT: [Input; 3] =
+    [typed("roughness", Socket::Float), typed("bump", Socket::Float), typed("color", Socket::Color)];
+
+pub fn spec(kind: &str) -> Option<&'static Spec> {
+    SPECS.iter().find(|s| s.kind == kind)
+}
+
+/// The kinds the add menu offers, in its order.
+pub fn addable() -> impl Iterator<Item = &'static str> {
+    SPECS.iter().map(|s| s.kind).filter(|k| *k != PRINCIPLED && *k != OUTPUT)
+}
+
+/// The material field behind a Principled BSDF input, `baseColor` being the material's `color`.
+pub fn principled_field(key: &str) -> Option<Field> {
+    Some(match key {
+        "metallic" => Field::Metallic,
+        "roughness" => Field::Roughness,
+        "ior" => Field::Ior,
+        "transmission" => Field::Transmission,
+        "subsurface" => Field::Subsurface,
+        "emission" => Field::Emission,
+        "coat" => Field::Coat,
+        _ => return None,
+    })
+}
+
+pub fn principled_key(field: Field) -> &'static str {
+    match field {
+        Field::Metallic => "metallic",
+        Field::Roughness => "roughness",
+        Field::Ior => "ior",
+        Field::Transmission => "transmission",
+        Field::Subsurface => "subsurface",
+        Field::Emission => "emission",
+        Field::Coat => "coat",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    pub id: String,
+    pub kind: String,
+    pub params: Map<String, Value>,
+    pub links: BTreeMap<String, String>,
+    pub pos: (f32, f32),
+    pub muted: bool,
+    /// Keys this version does not know, written back as they came.
+    pub extra: Map<String, Value>,
+}
+
+impl Node {
+    fn new(id: &str, kind: &str, pos: (f32, f32)) -> Self {
+        Node {
+            id: id.into(),
+            kind: kind.into(),
+            params: Map::new(),
+            links: BTreeMap::new(),
+            pos,
+            muted: false,
+            extra: Map::new(),
+        }
+    }
+
+    pub fn spec(&self) -> Option<&'static Spec> {
+        spec(&self.kind)
+    }
+
+    pub fn output(&self) -> Option<Socket> {
+        self.spec().and_then(|s| s.output)
+    }
+
+    /// The inputs drawn, the output node's older ones only while linked.
+    pub fn inputs(&self) -> Vec<Input> {
+        let mut out: Vec<Input> = self.spec().map(|s| s.inputs.to_vec()).unwrap_or_default();
+        if self.kind == OUTPUT {
+            out.extend(LEGACY_OUTPUT.iter().filter(|i| self.links.contains_key(i.key)).copied());
+        }
+        out
+    }
+
+    /// Whether `key` is one of the output node's older inputs, which a drag rewires rather than empties.
+    pub fn legacy(&self, key: &str) -> bool {
+        self.kind == OUTPUT && LEGACY_OUTPUT.iter().any(|i| i.key == key)
+    }
+
+    pub fn input(&self, key: &str) -> Option<Input> {
+        self.inputs().into_iter().find(|i| i.key == key)
+    }
+
+    pub fn number(&self, key: &str, default: f32) -> f32 {
+        self.params.get(key).and_then(Value::as_f64).map_or(default, |v| v as f32)
+    }
+
+    pub fn text(&self, key: &str) -> Option<&str> {
+        self.params.get(key).and_then(Value::as_str)
+    }
+
+    /// A param or float input's value as drawn, `finish` standing in for the Principled BSDF's fields.
+    pub fn value(&self, key: &str, finish: &Finish) -> f32 {
+        if self.kind == PRINCIPLED {
+            return principled_field(key).map_or(0.0, |f| f.of(finish));
+        }
+        let default = self
+            .spec()
+            .and_then(|s| {
+                s.params.iter().find(|p| p.0 == key).and_then(|p| match p.1 {
+                    Param::Float { default, .. } => Some(default),
+                    _ => None,
+                })
+            })
+            .or_else(|| self.input(key).map(|i| i.default))
+            .unwrap_or(0.0);
+        self.number(key, default)
+    }
+
+    pub fn protected(&self) -> bool {
+        self.kind == PRINCIPLED || self.kind == OUTPUT
+    }
+
+    fn to_json(&self) -> Value {
+        let mut m = self.extra.clone();
+        m.insert("id".into(), json!(self.id));
+        m.insert("type".into(), json!(self.kind));
+        if !self.params.is_empty() {
+            m.insert("params".into(), Value::Object(self.params.clone()));
+        }
+        if !self.links.is_empty() {
+            m.insert("in".into(), json!(self.links));
+        }
+        m.insert("x".into(), position(self.pos.0));
+        m.insert("y".into(), position(self.pos.1));
+        if self.muted {
+            m.insert("muted".into(), json!(true));
+        }
+        Value::Object(m)
+    }
+
+    fn of_json(v: &Value) -> Option<Node> {
+        let o = v.as_object()?;
+        let id = o.get("id")?.as_str()?;
+        let kind = o.get("type")?.as_str()?;
+        let mut node = Node::new(id, kind, (0.0, 0.0));
+        node.params = o.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        node.links = o
+            .get("in")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+            .collect();
+        let at = |k: &str| o.get(k).and_then(Value::as_f64).map(|v| v as f32);
+        node.pos = (at("x").unwrap_or(f32::NAN), at("y").unwrap_or(f32::NAN));
+        node.muted = o.get("muted").and_then(Value::as_bool).unwrap_or(false);
+        for (k, v) in o {
+            if !["id", "type", "params", "in", "x", "y", "muted"].contains(&k.as_str()) {
+                node.extra.insert(k.clone(), v.clone());
+            }
+        }
+        Some(node)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Graph {
+    pub nodes: Vec<Node>,
+    pub output: String,
+    /// Top level keys this app does not read, written back as they came.
+    pub extra: Map<String, Value>,
+}
+
+pub const BSDF_AT: (f32, f32) = (0.0, 0.0);
+pub const OUTPUT_AT: (f32, f32) = (300.0, 0.0);
+/// How far left of the node it feeds a node laid out without a position lands.
+const STEP_X: f32 = 220.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkError {
+    Missing,
+    SameNode,
+    NoInput,
+    Mismatch,
+    Loop,
+}
+
+impl Graph {
+    /// The Principled BSDF wired to the Material Output, what a material without a graph shows.
+    pub fn implicit() -> Graph {
+        let mut out = Node::new("out", OUTPUT, OUTPUT_AT);
+        out.links.insert("surface".into(), "bsdf".into());
+        Graph { nodes: vec![Node::new("bsdf", PRINCIPLED, BSDF_AT), out], output: "out".into(), extra: Map::new() }
+    }
+
+    pub fn of_material(m: &Value) -> Graph {
+        m.get(GRAPH_KEY).and_then(Graph::of_json).unwrap_or_else(Graph::implicit)
+    }
+
+    /// Reads a stored graph, adding the Principled BSDF and the output when it lacks them, and placing nodes that
+    /// have no position left of what they feed.
+    pub fn of_json(v: &Value) -> Option<Graph> {
+        let mut nodes: Vec<Node> = v.get("nodes")?.as_array()?.iter().filter_map(Node::of_json).collect();
+        let mut output = v.get("output").and_then(Value::as_str).unwrap_or_default().to_string();
+        if !nodes.iter().any(|n| n.id == output && n.kind == OUTPUT) {
+            output = nodes.iter().find(|n| n.kind == OUTPUT).map(|n| n.id.clone()).unwrap_or_default();
+        }
+        if output.is_empty() {
+            output = fresh_id(&nodes, "out");
+            nodes.push(Node::new(&output, OUTPUT, (f32::NAN, f32::NAN)));
+        }
+        if !nodes.iter().any(|n| n.kind == PRINCIPLED) {
+            let id = fresh_id(&nodes, "bsdf");
+            nodes.push(Node::new(&id, PRINCIPLED, (f32::NAN, f32::NAN)));
+            let out = nodes.iter_mut().find(|n| n.id == output).expect("just ensured");
+            out.links.entry("surface".into()).or_insert(id);
+        }
+        let extra = v.as_object()?.iter().filter(|(k, _)| *k != "nodes" && *k != "output");
+        let extra = extra.map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut g = Graph { nodes, output, extra };
+        g.place_unplaced();
+        Some(g)
+    }
+
+    fn place_unplaced(&mut self) {
+        if let Some(out) = self.nodes.iter_mut().find(|n| n.id == self.output) {
+            if out.pos.0.is_nan() || out.pos.1.is_nan() {
+                out.pos = OUTPUT_AT;
+            }
+        }
+        for _ in 0..self.nodes.len() {
+            let mut moved = false;
+            for i in 0..self.nodes.len() {
+                if !(self.nodes[i].pos.0.is_nan() || self.nodes[i].pos.1.is_nan()) {
+                    continue;
+                }
+                let id = self.nodes[i].id.clone();
+                let fed = self.nodes.iter().find_map(|n| {
+                    let row = n.links.iter().position(|(_, from)| *from == id)?;
+                    (!n.pos.0.is_nan()).then_some((n.pos.0 - STEP_X, n.pos.1 + row as f32 * 40.0))
+                });
+                if let Some(at) = fed {
+                    self.nodes[i].pos = at;
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        for (k, n) in self.nodes.iter_mut().enumerate() {
+            if n.pos.0.is_nan() || n.pos.1.is_nan() {
+                n.pos = (BSDF_AT.0 - STEP_X, BSDF_AT.1 + 160.0 * k as f32);
+            }
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let mut m = self.extra.clone();
+        m.insert("nodes".into(), self.nodes.iter().map(Node::to_json).collect());
+        m.insert("output".into(), json!(self.output));
+        Value::Object(m)
+    }
+
+    /// What the material stores: None for the implicit graph.
+    pub fn stored(&self) -> Option<Value> {
+        (*self != Graph::implicit()).then(|| self.to_json())
+    }
+
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+
+    pub fn node_mut(&mut self, id: &str) -> Option<&mut Node> {
+        self.nodes.iter_mut().find(|n| n.id == id)
+    }
+
+    pub fn principled(&self) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.kind == PRINCIPLED)
+    }
+
+    /// Every link as (from, to, input).
+    pub fn links(&self) -> Vec<(String, String, String)> {
+        let mut out = vec![];
+        for n in &self.nodes {
+            for (input, from) in &n.links {
+                if self.node(from).is_some() {
+                    out.push((from.clone(), n.id.clone(), input.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The node feeding a Principled BSDF input, for the panel's sub panels.
+    pub fn source_of(&self, principled_input: &str) -> Option<&Node> {
+        let from = self.principled()?.links.get(principled_input)?;
+        self.node(from).filter(|n| !n.muted)
+    }
+
+    /// Whether `target` is `from` or feeds it, so a link from `from` into `target` would close a loop.
+    fn upstream(&self, from: &str, target: &str) -> bool {
+        let mut seen = HashSet::new();
+        let mut stack = vec![from.to_string()];
+        while let Some(id) = stack.pop() {
+            if id == target {
+                return true;
+            }
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(n) = self.node(&id) {
+                stack.extend(n.links.values().cloned());
+            }
+        }
+        false
+    }
+
+    /// Whether `from`'s output may feed `to`'s `input`, the reason when not.
+    pub fn can_link(&self, from: &str, to: &str, input: &str) -> Result<(), LinkError> {
+        let (Some(a), Some(b)) = (self.node(from), self.node(to)) else { return Err(LinkError::Missing) };
+        if from == to {
+            return Err(LinkError::SameNode);
+        }
+        let Some(want) = b.input(input).map(|i| i.socket) else { return Err(LinkError::NoInput) };
+        if a.output() != Some(want) {
+            return Err(LinkError::Mismatch);
+        }
+        if self.upstream(from, to) {
+            return Err(LinkError::Loop);
+        }
+        Ok(())
+    }
+
+    /// Links `from` into `to`'s `input`, replacing what fed it.
+    pub fn link(&mut self, from: &str, to: &str, input: &str) -> Result<(), LinkError> {
+        self.can_link(from, to, input)?;
+        self.node_mut(to).expect("checked").links.insert(input.into(), from.into());
+        Ok(())
+    }
+
+    pub fn unlink(&mut self, to: &str, input: &str) -> bool {
+        self.node_mut(to).is_some_and(|n| n.links.remove(input).is_some())
+    }
+
+    /// Removes each (to, input) link, how many there were.
+    pub fn cut(&mut self, links: &[(String, String)]) -> usize {
+        links.iter().filter(|(to, input)| self.unlink(to, input)).count()
+    }
+
+    /// Adds a `kind` node at `pos`, its id.
+    pub fn add(&mut self, kind: &str, pos: (f32, f32)) -> Option<String> {
+        if spec(kind).is_none() || kind == PRINCIPLED || kind == OUTPUT {
+            return None;
+        }
+        let id = fresh_id(&self.nodes, kind);
+        self.nodes.push(Node::new(&id, kind, pos));
+        Some(id)
+    }
+
+    /// Deletes the nodes and their links, the Principled BSDF and the output stay. How many went.
+    pub fn delete(&mut self, ids: &[String]) -> usize {
+        let gone: HashSet<String> =
+            self.nodes.iter().filter(|n| ids.contains(&n.id) && !n.protected()).map(|n| n.id.clone()).collect();
+        self.nodes.retain(|n| !gone.contains(&n.id));
+        for n in &mut self.nodes {
+            n.links.retain(|_, from| !gone.contains(from));
+        }
+        gone.len()
+    }
+
+    /// Mutes the nodes, or unmutes them all when every one was muted. The Principled BSDF and the output never mute.
+    pub fn toggle_mute(&mut self, ids: &[String]) {
+        let picked = |n: &Node| ids.contains(&n.id) && !n.protected();
+        let all = self.nodes.iter().filter(|n| picked(n)).all(|n| n.muted);
+        for n in self.nodes.iter_mut().filter(|n| picked(n)) {
+            n.muted = !all;
+        }
+    }
+
+    pub fn place(&mut self, at: &[(String, (f32, f32))]) {
+        for (id, pos) in at {
+            if let Some(n) = self.node_mut(id) {
+                n.pos = *pos;
+            }
+        }
+    }
+
+    pub fn set_param(&mut self, id: &str, key: &str, value: Value) -> bool {
+        let Some(n) = self.node_mut(id) else { return false };
+        if n.kind == PRINCIPLED {
+            return false;
+        }
+        n.params.insert(key.into(), value);
+        true
+    }
+}
+
+fn fresh_id(nodes: &[Node], base: &str) -> String {
+    let taken = |id: &str| nodes.iter().any(|n| n.id == id);
+    if !taken(base) {
+        return base.into();
+    }
+    (2..).map(|k| format!("{base}{k}")).find(|id| !taken(id)).expect("unbounded")
+}
+
+/// A stored node position, kept to hundredths so drags at any zoom or display scale land where they were let go.
+fn position(v: f32) -> Value {
+    let v = (f64::from(v) * 100.0).round() / 100.0;
+    if v.fract() == 0.0 {
+        json!(v as i64)
+    } else {
+        json!(v)
+    }
+}
+
+/// A float param's value rounded as the document keeps it.
+pub fn rounded(v: f32) -> Value {
+    let v = (f64::from(v) * 1000.0).round() / 1000.0;
+    if v.fract() == 0.0 {
+        json!(v as i64)
+    } else {
+        json!(v)
+    }
+}
+
+/// The colours of a colour ramp's stops, sorted, as (position, sRGB).
+pub fn stops(raw: Option<&str>) -> Vec<(f32, u32)> {
+    let mut out: Vec<(f32, u32)> = raw
+        .unwrap_or(STOPS)
+        .split(';')
+        .filter_map(|part| {
+            let (pos, hex) = part.split_once(':')?;
+            let hex = hex.trim().strip_prefix('#')?;
+            let pos: f32 = pos.trim().parse().ok().filter(|p: &f32| p.is_finite())?;
+            Some((pos, u32::from_str_radix(hex, 16).ok()?))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if out.len() < 2 {
+        return vec![(0.0, 0), (1.0, 0xffffff)];
+    }
+    out
+}
+
+pub fn colour_param(n: &Node, key: &str, default: u32) -> u32 {
+    n.params.get(key).and_then(super::material::as_hex).unwrap_or(default)
+}
+
+pub fn hex(rgb: u32) -> Value {
+    json!(format!("#{rgb:06x}"))
+}
+
+/// Node box geometry in graph units, shared by the editor's drawing and its hit tests.
+pub mod layout {
+    use super::*;
+
+    pub const HEADER: f32 = 24.0;
+    pub const ROW: f32 = 22.0;
+    pub const PAD: f32 = 6.0;
+    pub const SOCKET_R: f32 = 5.0;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Row {
+        Output,
+        Param(&'static str),
+        Input(&'static str),
+    }
+
+    pub fn width(n: &Node) -> f32 {
+        if n.kind == PRINCIPLED {
+            220.0
+        } else {
+            170.0
+        }
+    }
+
+    pub fn rows(n: &Node) -> Vec<Row> {
+        let mut out = vec![];
+        if n.output().is_some() {
+            out.push(Row::Output);
+        }
+        if let Some(s) = n.spec() {
+            out.extend(s.params.iter().map(|p| Row::Param(p.0)));
+        }
+        out.extend(n.inputs().into_iter().map(|i| Row::Input(i.key)));
+        out
+    }
+
+    pub fn height(n: &Node) -> f32 {
+        HEADER + rows(n).len() as f32 * ROW + PAD
+    }
+
+    /// (x, y, w, h)
+    pub fn rect(n: &Node) -> (f32, f32, f32, f32) {
+        (n.pos.0, n.pos.1, width(n), height(n))
+    }
+
+    pub fn row_y(n: &Node, k: usize) -> f32 {
+        n.pos.1 + HEADER + k as f32 * ROW
+    }
+
+    pub fn output_socket(n: &Node) -> Option<(f32, f32)> {
+        n.output()?;
+        Some((n.pos.0 + width(n), row_y(n, 0) + ROW / 2.0))
+    }
+
+    pub fn input_socket(n: &Node, key: &str) -> Option<(f32, f32)> {
+        let k = rows(n).iter().position(|r| matches!(r, Row::Input(k) if *k == key))?;
+        Some((n.pos.0, row_y(n, k) + ROW / 2.0))
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Hit {
+        Output(String),
+        Input(String, String),
+        Row(String, Row),
+        Header(String),
+        None,
+    }
+
+    /// What lies under `p`, the topmost node (the last drawn) first. Sockets reach a little past the box edge.
+    pub fn hit(g: &Graph, p: (f32, f32)) -> Hit {
+        let grab = SOCKET_R + 4.0;
+        let near = |s: (f32, f32)| (s.0 - p.0).hypot(s.1 - p.1) <= grab;
+        for n in g.nodes.iter().rev() {
+            if output_socket(n).is_some_and(near) {
+                return Hit::Output(n.id.clone());
+            }
+            if let Some(i) = n.inputs().into_iter().find(|i| input_socket(n, i.key).is_some_and(near)) {
+                return Hit::Input(n.id.clone(), i.key.into());
+            }
+            let (x, y, w, h) = rect(n);
+            if p.0 < x || p.0 > x + w || p.1 < y || p.1 > y + h {
+                continue;
+            }
+            if p.1 < y + HEADER {
+                return Hit::Header(n.id.clone());
+            }
+            let k = ((p.1 - y - HEADER) / ROW).floor() as usize;
+            return match rows(n).into_iter().nth(k) {
+                Some(r) => Hit::Row(n.id.clone(), r),
+                None => Hit::Header(n.id.clone()),
+            };
+        }
+        Hit::None
+    }
+
+    /// The link's curve as a polyline, horizontal at both ends as noodles are.
+    pub fn curve(a: (f32, f32), b: (f32, f32), steps: usize) -> Vec<(f32, f32)> {
+        let d = ((b.0 - a.0).abs() * 0.5).max(40.0);
+        let (c1, c2) = ((a.0 + d, a.1), (b.0 - d, b.1));
+        (0..=steps)
+            .map(|k| {
+                let t = k as f32 / steps as f32;
+                let u = 1.0 - t;
+                let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                (
+                    w[0] * a.0 + w[1] * c1.0 + w[2] * c2.0 + w[3] * b.0,
+                    w[0] * a.1 + w[1] * c1.1 + w[2] * c2.1 + w[3] * b.1,
+                )
+            })
+            .collect()
+    }
+
+    pub fn controls(a: (f32, f32), b: (f32, f32)) -> ((f32, f32), (f32, f32)) {
+        let d = ((b.0 - a.0).abs() * 0.5).max(40.0);
+        ((a.0 + d, a.1), (b.0 - d, b.1))
+    }
+
+    fn crosses(p1: (f32, f32), p2: (f32, f32), q1: (f32, f32), q2: (f32, f32)) -> bool {
+        let side = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+        let (d1, d2) = (side(q1, q2, p1), side(q1, q2, p2));
+        let (d3, d4) = (side(p1, p2, q1), side(p1, p2, q2));
+        d1 * d2 <= 0.0 && d3 * d4 <= 0.0 && (d1 != d2 || d1 != 0.0)
+    }
+
+    /// The (to, input) links a cut stroke crosses.
+    pub fn crossing(g: &Graph, stroke: &[(f32, f32)]) -> Vec<(String, String)> {
+        let mut out = vec![];
+        for (from, to, input) in g.links() {
+            let (Some(a), Some(b)) =
+                (g.node(&from).and_then(output_socket), g.node(&to).and_then(|n| input_socket(n, &input)))
+            else {
+                continue;
+            };
+            let line = curve(a, b, 24);
+            let hit = stroke.windows(2).any(|s| line.windows(2).any(|l| crosses(s[0], s[1], l[0], l[1])));
+            if hit {
+                out.push((to, input));
+            }
+        }
+        out
+    }
+
+    /// The box around every node, (x, y, w, h).
+    pub fn bounds(g: &Graph) -> Option<(f32, f32, f32, f32)> {
+        let mut it = g.nodes.iter().map(rect);
+        let first = it.next()?;
+        let (mut x0, mut y0, mut x1, mut y1) = (first.0, first.1, first.0 + first.2, first.1 + first.3);
+        for (x, y, w, h) in it {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + w), y1.max(y + h));
+        }
+        Some((x0, y0, x1 - x0, y1 - y0))
+    }
+}
+
+/// The kinds whose name, in the language shown, holds the query, for the add menu's search.
+pub fn search<'a>(query: &str, name: impl Fn(&str) -> String + 'a) -> Vec<&'static str> {
+    let q = query.trim().to_lowercase();
+    addable().filter(|k| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q)).collect()
+}
+
+/// One graph edit, applied to the document inside an undo step.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    Link {
+        from: String,
+        to: String,
+        input: String,
+    },
+    Unlink {
+        to: String,
+        input: String,
+    },
+    Cut(Vec<(String, String)>),
+    Add {
+        kind: String,
+        pos: (f32, f32),
+    },
+    Delete(Vec<String>),
+    Mute(Vec<String>),
+    /// Absolute positions, so a drag writes where it started plus the whole way moved and nothing rounds away.
+    Place(Vec<(String, (f32, f32))>),
+    Param {
+        id: String,
+        key: String,
+        value: Value,
+    },
+}
+
+impl Graph {
+    /// The id [`Graph::add`] would give a `kind` node.
+    pub fn next_id(&self, kind: &str) -> String {
+        fresh_id(&self.nodes, kind)
+    }
+
+    pub fn apply(&mut self, edit: &Edit) -> Result<(), String> {
+        match edit {
+            Edit::Link { from, to, input } => self.link(from, to, input).map_err(|e| format!("{e:?}"))?,
+            Edit::Unlink { to, input } => {
+                self.unlink(to, input);
+            }
+            Edit::Cut(links) => {
+                self.cut(links);
+            }
+            Edit::Add { kind, pos } => {
+                self.add(kind, *pos).ok_or("no such node")?;
+            }
+            Edit::Delete(ids) => {
+                self.delete(ids);
+            }
+            Edit::Mute(ids) => self.toggle_mute(ids),
+            Edit::Place(at) => self.place(at),
+            Edit::Param { id, key, value } => {
+                self.set_param(id, key, value.clone());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The graph of the library's `material`.
+pub fn of_doc(doc: Option<&super::material::Doc>, material: &str) -> Option<Graph> {
+    let lib = super::material::library(doc);
+    lib.iter().find(|m| super::material::id_of(m) == Some(material)).map(Graph::of_material)
+}
+
+pub fn apply(doc: &mut super::material::Doc, material: &str, edit: &Edit) -> Result<(), String> {
+    let mut g = of_doc(Some(doc), material).ok_or("the material is gone")?;
+    g.apply(edit)?;
+    super::material::set_graph(doc, material, g.stored())
+}
