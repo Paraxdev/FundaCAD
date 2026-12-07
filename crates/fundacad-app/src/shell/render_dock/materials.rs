@@ -34,6 +34,7 @@ use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
 use crate::viewport::material_drop::{self, MaterialCarried};
 use crate::viewport::shader_graph::{self, Edit, Graph, Node, Param, Socket, Store};
+use crate::viewport::shader_program;
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
@@ -765,8 +766,12 @@ impl Shell {
         }
     }
 
-    /// The chip that plugs a new source node into a Principled input, through the graph, and its menu of sources.
+    /// The chip that plugs a new source node into a Material node input, and its menu of sources. Empty for an input
+    /// the renderers cannot draw a link into, the hint under the panel names those once linked.
     fn plug_chip(&self, t: &Theme, material: &str, bsdf: &str, key: &'static str, socket: Socket) -> AnyElement {
+        if !shader_program::drawn(key) {
+            return div().into_any_element();
+        }
         let (vp, mid, to) = (self.viewport.clone(), material.to_string(), bsdf.to_string());
         chip(t, static_id(format!("rd-plug-{key}")), "+".into(), false, true)
             .tooltip(|window, cx| Tooltip::new(t_("shader.plug")).build(window, cx))

@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{compile, compile_report, LEN};
+use super::{compile, compile_report, drawn, LEN};
 use crate::viewport::material::finish_of;
 use crate::viewport::shader_graph::Graph;
 
@@ -179,5 +179,31 @@ fn every_op_the_compiler_emits_is_one_the_interpreter_runs() {
     let wgsl = fundacad_tracer::GRAPH_WGSL;
     for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23] {
         assert!(wgsl.contains(&format!("case {code}u:")), "op {code}");
+    }
+}
+
+#[test]
+fn the_glass_and_scatter_detail_inputs_are_named_when_linked_and_cannot_be_plugged() {
+    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"];
+    for key in keys {
+        let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
+        let src = if key == "tint" { "c" } else { "v" };
+        let (_, skipped) = compile_report(&principled(nodes, json!({ key: src })));
+        assert_eq!(skipped, vec![key]);
+        assert!(!drawn(key), "{key}");
+    }
+    for key in ["baseColor", "roughness", "metallic", "normal"] {
+        assert!(drawn(key), "{key}");
+    }
+}
+
+#[test]
+fn every_material_input_is_either_drawn_or_named_when_left_undrawn() {
+    let spec = crate::viewport::shader_graph::spec(crate::viewport::shader_graph::PRINCIPLED).unwrap();
+    for input in spec.inputs {
+        let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
+        let src = if input.key == "baseColor" || input.key == "tint" { "c" } else { "v" };
+        let (_, skipped) = compile_report(&principled(nodes, json!({ input.key: src })));
+        assert_eq!(skipped.contains(&input.key), !drawn(input.key), "{}", input.key);
     }
 }

@@ -159,9 +159,26 @@ fn colour(n: &Node, key: &str) -> [f32; 4] {
     look::linear(shader_graph::colour_param(n, key, default), 1.0)
 }
 
-/// The Principled inputs the renderers take from the graph, and the ones they do not yet.
+/// The Material node inputs the renderers take from the graph, and the ones they do not yet.
 const DRAWN: [(&str, f32); 3] = [("baseColor", OUT_BASE), ("roughness", OUT_ROUGH), ("metallic", OUT_METAL)];
-const UNDRAWN: [&str; 5] = ["ior", "transmission", "subsurface", "emission", "coat"];
+const UNDRAWN: [&str; 11] = [
+    "ior",
+    "transmission",
+    "dispersion",
+    "tint",
+    "tintDepth",
+    "subsurface",
+    "subsurfaceRadiusR",
+    "subsurfaceRadiusG",
+    "subsurfaceRadiusB",
+    "emission",
+    "coat",
+];
+
+/// Whether the renderers draw what a link into the Material node's `key` input carries.
+pub fn drawn(key: &str) -> bool {
+    key == "normal" || DRAWN.iter().any(|d| d.0 == key)
+}
 
 impl<'a> Compiler<'a> {
     fn mark(&self) -> Mark {
