@@ -38,9 +38,59 @@ fn accept_one(door: &TcpListener) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "ws")]
+struct Idle;
+
+#[cfg(feature = "ws")]
+impl fundacad_engine::Jobs for Idle {
+    fn rebuild(
+        &mut self,
+        _doc: &serde_json::Value,
+        _t: f64,
+        _known: &serde_json::Map<String, serde_json::Value>,
+        _fresh: bool,
+        _ctx: &fundacad_engine::JobContext,
+    ) -> fundacad_protocol::JobResult {
+        fundacad_engine::error_result("idle")
+    }
+}
+
+#[cfg(feature = "ws")]
+const LIVE_TOKEN: &str = "probe";
+
+/// Answers one ping on the live endpoint the child serves from inside the sandbox, as `fundacad --mcp` does.
+#[cfg(feature = "ws")]
+fn ping_live(port: u16) -> io::Result<()> {
+    use tungstenite::client::IntoClientRequest;
+    let stream = TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let req = format!("ws://127.0.0.1:{port}/?token={LIVE_TOKEN}").into_client_request().map_err(io::Error::other)?;
+    let (mut ws, _) = tungstenite::client::client(req, stream).map_err(io::Error::other)?;
+    ws.send(tungstenite::Message::text(r#"{"op":"ping","id":"probe"}"#)).map_err(io::Error::other)?;
+    loop {
+        match ws.read().map_err(io::Error::other)? {
+            tungstenite::Message::Text(t) => {
+                let reply: serde_json::Value = serde_json::from_str(t.as_str()).map_err(io::Error::other)?;
+                if reply["result"]["pong"] == true {
+                    return Ok(());
+                }
+            }
+            tungstenite::Message::Close(f) => return Err(io::Error::other(format!("closed: {f:?}"))),
+            _ => {}
+        }
+    }
+}
+
 fn child(allowed: &Path, outside: &Path, port: u16, documents: &str) {
     let outcome = sandbox::enter(Policy::Tool, &[allowed.to_path_buf()]);
     println!("outcome={outcome:?}");
+    #[cfg(feature = "ws")]
+    {
+        use fundacad_engine::ws::{Gate, Server};
+        let live = Server::bind(Idle, "127.0.0.1:0".parse().unwrap(), Gate::new(LIVE_TOKEN, "")).unwrap();
+        println!("live={}", live.port());
+        std::thread::spawn(move || live.serve());
+    }
     // Stands in for the live door, which binds after enter and before close_network.
     let door = TcpListener::bind("127.0.0.1:0");
     println!("door_bind={}", door.as_ref().map_or_else(|e| format!("err {e}"), |_| "ok".into()));
@@ -132,6 +182,12 @@ fn run_probe(root: &Path) -> Probe {
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let line = line.unwrap();
         let Some((key, value)) = line.split_once('=') else { continue };
+        #[cfg(feature = "ws")]
+        if key == "live" {
+            let ping = ping_live(value.parse::<u16>().unwrap());
+            results.insert("live_ping".into(), ping.map_or_else(|e| format!("err {e}"), |()| "ok".into()));
+            continue;
+        }
         if key == "door" {
             let mut knock = TcpStream::connect(("127.0.0.1", value.parse::<u16>().unwrap())).unwrap();
             knock.write_all(b"hi").unwrap();
@@ -157,6 +213,8 @@ fn the_engine_keeps_what_it_needs(p: &Probe) {
     p.ok("write_allowed");
     p.ok("read_outside");
     p.ok("door_accept");
+    #[cfg(feature = "ws")]
+    p.ok("live_ping");
 }
 
 #[cfg(target_os = "linux")]
