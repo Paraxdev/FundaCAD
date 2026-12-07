@@ -42,8 +42,8 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let n = points.len().max(1) as f32;
             (!points.is_empty()).then(|| (points.iter().sum::<Vec3>() / n, [28., 28.]))
         }
-        "press-pull" => first("face").map(|p| (p, [CURSOR, CURSOR])),
-        "shell" | "draft" | "offsetFace" => first("faces").map(|p| (p, [CURSOR, CURSOR])),
+        "press-pull" | "thread" | "textOnFace" => first("face").map(|p| (p, [CURSOR, CURSOR])),
+        "shell" | "draft" | "offsetFace" | "thicken" => first("faces").map(|p| (p, [CURSOR, CURSOR])),
         "fillet" | "chamfer" => first("edges").map(|p| (p, [CURSOR, CURSOR])),
         // patternTool.ts: below and right of the gizmo, the arrows are the control.
         "patternLinear" | "patternCircular" => {
@@ -129,12 +129,14 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 11] = [
+const CLICK_COMMITS: [&str; 13] = [
     "extrude",
+    "thread",
     "press-pull",
     "shell",
     "draft",
     "offsetFace",
+    "thicken",
     "patternLinear",
     "patternCircular",
     "split",

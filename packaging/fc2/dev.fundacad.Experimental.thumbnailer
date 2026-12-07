@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=fundacad-app
+Exec=fundacad-app --thumbnail %i %o %s
+MimeType=application/x-fundacad;application/x-fundacad-bundle;

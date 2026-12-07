@@ -65,7 +65,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
                 ]
             }
         }
-        "deleteFace" | "hole" | "textOnFace" => const { &[ONE_FACE] },
+        "deleteFace" | "hole" | "textOnFace" | "thread" => const { &[ONE_FACE] },
         // An empty set is a sealed hollow, a legitimate and quite different part.
         "shell" => {
             const { &[empty(row("faces", "selectionTarget.facesToOpen", TargetKind::Face), "selectionTarget.empty.sealed")] }

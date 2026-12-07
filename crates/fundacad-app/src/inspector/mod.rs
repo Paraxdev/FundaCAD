@@ -42,6 +42,12 @@ pub enum Row {
         on: bool,
     },
     Number(NumRow),
+    /// A string the feature writes out, Text on Face's letters.
+    Text {
+        field: &'static str,
+        label: &'static str,
+        value: String,
+    },
     /// A file a plugin's feature reads, by its path.
     File {
         field: &'static str,
@@ -100,6 +106,14 @@ fn is_plain_number(expr: &str) -> bool {
     expr.trim().parse::<f64>().is_ok_and(f64::is_finite)
 }
 
+/// The string fields a feature type shows as a typed row, by field and label.
+fn text_fields(ty: &str) -> &'static [(&'static str, &'static str)] {
+    match ty {
+        "textOnFace" => &[("text", "tool.text")],
+        _ => &[],
+    }
+}
+
 /// The rows FeatureProperties shows for `id`, in its order. Empty when the document has no such feature.
 pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<Row> {
     let all = features(doc);
@@ -132,6 +146,10 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
             t.region && entries.is_empty() && f.get("sketch").is_none_or(|k| k.as_str().is_none_or(str::is_empty));
         let text = if unset { "nothing selected".into() } else { targets::describe(&t, &entries) };
         out.push(Row::Target { label: t.label, text, empty: entries.is_empty() });
+    }
+    for &(field, label) in text_fields(ty) {
+        let value = f.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+        out.push(Row::Text { field, label, value });
     }
     for c in options::choice_fields(ty).iter().filter(|c| options::field_applies(ty, c.field, f)) {
         let (options, current) = match (ty, c.field) {

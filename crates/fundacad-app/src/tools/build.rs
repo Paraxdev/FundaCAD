@@ -418,6 +418,12 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
             set(doc, id, "plane", plane);
             set(doc, id, "at", at);
         }
+        (Pick::Face { point, .. }, "textOnFace", "face") => {
+            set(doc, id, "point", json!(round(*point)));
+            if let Ok(f) = super::feature_mut(doc, id) {
+                f.remove("at");
+            }
+        }
         (_, "revolve", "axisEdge") => {
             if let Some(axis) = edge_axis(pick) {
                 set(doc, id, "axis", axis);
@@ -456,6 +462,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
     match ty(doc, id) {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
+        "thread" => super::thread::short(feature(doc, id)?),
         _ => None,
     }
 }

@@ -63,6 +63,9 @@ fundacad-engine = { path = "../fundacad-engine", optional = true, features = ["w
 fundacad-geom = { path = "../fundacad-geom", optional = true, features = ["plugins"] }
 fundacad-mcp = { path = "../fundacad-mcp", optional = true }
 
+[build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
 

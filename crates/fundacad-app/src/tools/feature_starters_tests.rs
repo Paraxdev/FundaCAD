@@ -280,3 +280,39 @@ fn remove_body_adds_one_remove_feature_at_the_end_without_a_marker() {
     assert_eq!(d["features"], json!([{"id": "f1"}, {"id": "f4"}, first, second]));
     assert_eq!(d.get("rollback"), None);
 }
+
+#[test]
+fn simplify_mesh_and_clean_up_add_at_once_once_a_body_is_there() {
+    let d = doc(json!({"features": [{"id": "f1", "type": "box"}]}));
+    let (id, s) = run("simplify-mesh", &d, vec![]).unwrap();
+    assert_eq!((id.as_str(), s.feature.clone()), ("f2", json!({"id": "f2", "type": "simplifyMesh", "tolerance": 1})));
+    assert_eq!(s.arm(), None);
+    let (_, s) = run("clean-up", &d, vec![]).unwrap();
+    assert_eq!(s.feature, json!({"id": "f2", "type": "cleanUp"}));
+    assert!(whole::adds_at_once("clean-up") && whole::adds_at_once("simplify-mesh") && !whole::adds_at_once("thicken"));
+    assert_eq!(crate::i18n::t(whole::refusal("clean-up", 0).unwrap()), "Clean Up: import or create a body first");
+    assert_eq!(
+        crate::i18n::t(whole::refusal("simplify-mesh", 0).unwrap()),
+        "Simplify Mesh: import or create a body first"
+    );
+    assert_eq!(whole::refusal("clean-up", 1), None);
+    assert_eq!(whole::refusal("thicken", 0), None);
+}
+
+#[test]
+fn text_on_face_anchors_where_its_face_was_clicked() {
+    let d = doc(json!({"features": [{"id": "f1", "type": "box"}]}));
+    let (_, s) = run("text-on-face", &d, vec![]).unwrap();
+    let bare = json!({"id": "f2", "type": "textOnFace", "text": "Text", "height": 8, "depth": 1, "operation": "join",
+        "align": "center"});
+    assert_eq!(s.feature, bare);
+    assert_eq!(s.arm().map(|a| a.field), Some("face"));
+    let (_, s) = run("text-on-face", &d, vec![face("f1", 3, [1.23456, 2.0, 5.0])]).unwrap();
+    assert_eq!(s.feature["point"], json!([1.2346, 2.0, 5.0]));
+    assert!(s.feature["face"].is_object() && s.arm().is_none());
+    let two = vec![face("f1", 3, [1.0, 2.0, 5.0]), face("f1", 4, [0.0, 2.0, 5.0])];
+    assert_eq!(run("text-on-face", &d, two).unwrap().1.feature, bare);
+    let mut d = doc(json!({"features": [{"id": "f2", "type": "textOnFace", "at": [0.5, 0.5]}]}));
+    build::after_pick(&mut d, "f2", "face", &face("f1", 3, [4.0, 0.0, 1.0]));
+    assert_eq!(d["features"][0], json!({"id": "f2", "type": "textOnFace", "point": [4.0, 0.0, 1.0]}));
+}

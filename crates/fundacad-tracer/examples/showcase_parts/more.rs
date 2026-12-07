@@ -217,12 +217,6 @@ fn glass_set(s: &mut Scene) {
     gem.ior = Some(2.42);
     gem.dispersion = Some(2.0);
     s.add("g_gem", flat(&lathe(&gem_prof, 16, 0.0)), at_r([200.0, -60.0, 0.0], [0.0, 0.0, 10.0]), gem);
-    if std::env::var_os("SHOW_FLUSH_GLASS").is_none() {
-        // Note: glass resting flush on the floor shows the environment under it instead of the floor, so lift it a hair.
-        for b in s.bodies.iter_mut().filter(|b| b.id.starts_with("g_")) {
-            b.matrix[14] += 0.5;
-        }
-    }
 }
 
 fn glass_look(lamps: &[Lamp], env_k: f32, bg: V3) -> Look {
@@ -809,8 +803,8 @@ fn room_look(s: &mut Scene) {
     let sun_dir = [0.35, 1.0, 0.75];
     let lamps = [
         sun(sun_dir, 250.0, 0.8, [1.0, 0.93, 0.82]),
-        // Note: an area lamp in the window opening would block the sun, so the fill hangs under the ceiling instead.
-        area([0.0, 2200.0, 2690.0], [0.0, 2200.0, 0.0], 1800.0, 1200.0, 300.0, [0.85, 0.9, 1.0]),
+        // Sky fill filling the window opening, facing into the room.
+        area([0.0, 4520.0, 1550.0], [0.0, 0.0, 1550.0], 2600.0, 1700.0, 300.0, [0.85, 0.9, 1.0]),
     ];
     s.look = base_look(1.0, 1.0, srgb(0xb8c8d8), &lamps);
     s.look.environment_behind = true;

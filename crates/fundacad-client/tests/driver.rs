@@ -22,6 +22,7 @@ fn main() {
         ("a_resync_resends_whole_at_the_same_revision", a_resync_resends_whole_at_the_same_revision),
         ("a_stale_stub_resends_at_the_same_revision", a_stale_stub_resends_at_the_same_revision),
         ("a_cancelled_reply_resends", a_cancelled_reply_resends),
+        ("a_compute_all_stays_one_until_answered", a_compute_all_stays_one_until_answered),
         ("a_crash_resends_once_and_keeps_the_last_stderr", a_crash_resends_once_and_keeps_the_last_stderr),
         ("a_second_crash_fails_that_revision_only", a_second_crash_fails_that_revision_only),
         ("a_reply_for_a_replaced_document_is_dropped", a_reply_for_a_replaced_document_is_dropped),
@@ -70,7 +71,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
             }
             continue;
         }
-        if req["op"] != "rebuild" {
+        if req["op"] != "rebuild" && req["op"] != "computeAll" {
             one_shot(&req, &mut stdout);
             continue;
         }
@@ -82,6 +83,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
             "base": req.get("baseRevision"),
             "full": doc.is_some(),
             "bodyIds": doc.and_then(|d| d.get("bodyIds")).is_some(),
+            "fresh": req["op"] == "computeAll",
             "features": match doc {
                 Some(d) => json!(d["features"].as_array().map_or(0, Vec::len)),
                 None => req["ops"]["length"].clone(),
@@ -240,6 +242,11 @@ impl Fake {
             .collect()
     }
 
+    /// Which requests were a computeAll.
+    fn fresh_sent(&self) -> Vec<bool> {
+        std::fs::read_to_string(&self.log).unwrap_or_default().lines().map(|l| l.contains("\"fresh\":true")).collect()
+    }
+
     /// How many features each request carried, the document's or the delta's length.
     fn features_sent(&self) -> Vec<u64> {
         std::fs::read_to_string(&self.log)
@@ -292,6 +299,13 @@ fn revisions_move_only_on_load_and_real_edits() {
     let m = f.mesh();
     assert_eq!((m.revision, m.timing.full_send), (2, true));
     assert_eq!(f.sent(), vec![(1, None, true, false), (2, Some(1), false, false), (2, None, true, true)]);
+    f.client.compute_all();
+    let m = f.mesh();
+    assert_eq!((m.revision, m.timing.full_send), (2, true));
+    assert_eq!(f.grow(), Some(3));
+    f.mesh();
+    assert_eq!(f.fresh_sent(), vec![false, false, false, true, false]);
+    assert_eq!(f.sent()[3..], [(2, None, true, true), (3, Some(2), false, false)]);
 }
 
 fn moves(on: bool) -> impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static {
@@ -355,6 +369,18 @@ fn a_cancelled_reply_resends() {
     f.grow();
     assert_eq!(f.mesh().revision, 2);
     assert_eq!(f.sent()[2], (2, None, true, true));
+}
+
+fn a_compute_all_stays_one_until_answered() {
+    let f = fake("ok,cancel,resync,crash");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.compute_all();
+    assert_eq!(f.mesh().revision, 1);
+    assert_eq!(f.fresh_sent(), vec![false, true, true, true, true]);
+    f.grow();
+    f.mesh();
+    assert_eq!(f.fresh_sent().last(), Some(&false));
 }
 
 fn a_crash_resends_once_and_keeps_the_last_stderr() {

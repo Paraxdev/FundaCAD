@@ -21,13 +21,15 @@ fn names_and_titles() {
 }
 
 #[test]
-fn only_a_funda_saves_in_place() {
+fn only_a_readable_document_saves_in_place() {
     assert!(saves_in_place(Some(Path::new("a/b.funda"))));
     assert!(saves_in_place(Some(Path::new("a/b.FUNDA"))));
+    assert!(saves_in_place(Some(Path::new("a/b.fundacad"))));
     assert!(!saves_in_place(Some(Path::new("a/b.fundab"))));
     assert!(!saves_in_place(Some(Path::new("a/b.stl"))));
     assert!(!saves_in_place(None));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.funda")), PathBuf::from("a/b.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad")), PathBuf::from("a/b.fundacad"));
     assert_eq!(with_doc_ext(PathBuf::from("a/b")), PathBuf::from("a/b.funda"));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.v2")), PathBuf::from("a/b.v2.funda"));
 }
@@ -53,6 +55,21 @@ fn a_written_document_reads_back_with_its_values() {
     want["version"] = json!(current);
     want.as_object_mut().unwrap().remove("geometry");
     assert_eq!(read, want);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_fundacad_is_written_and_read_as_a_readable_funda() {
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-long-ext", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let doc = new_document();
+    let path = dir.join("part.fundacad");
+    write(&path, &doc, None).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with('{'), "{text}");
+    let read: serde_json::Value = serde_json::from_str(&fundacad_format::read_document(&path, &dir).unwrap()).unwrap();
+    assert_eq!(read, serde_json::Value::Object(doc));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -18,7 +18,6 @@ cargo run --release --example showcase
 | SHOW_REST_S | 15 | Pause between scenes to rest the GPU |
 | SHOW_HIDE | none | Comma list of body id prefixes to leave out, to narrow down a fault |
 | SHOW_OIDN | app install | Folder holding Open Image Denoise, for the denoise scene |
-| SHOW_FLUSH_GLASS | off | Set to put the glass set flush on the floor instead of 0.5 mm above it |
 | SHOW_LAB | off | Set to run the denoise lab instead of the beauty render: each scene at a few sample counts through each denoiser against a reference, with crops of the worst edges, side by sides and a lab.md table |
 | SHOW_LAB_SPP | 16,64 | Sample counts the lab denoises |
 | SHOW_LAB_REF | 4096 | Samples of the lab's reference |
@@ -36,10 +35,10 @@ The output folder gets one PNG per scene, `contact-sheet.png` with every scene, 
 | night | Night scene lit by lamps and emitters |
 | sss | Subsurface scattering |
 | chess | Chess set, many similar bodies on a board |
-| glass-top | Glass seen from above on a patterned floor under a sun: clear ball, tinted block, rough can, concave bowl, plano-concave lens, amber ring, a dispersive prism and a gem. The floor must read through every piece, a flat sky coloured patch means the backdrop leaks through glass |
+| glass-top | Glass seen from above on a patterned floor under a sun: clear ball, tinted block, rough can, concave bowl, plano-concave lens, amber ring, a dispersive prism and a gem, all resting flush on the floor. The floor must read through every piece, a flat sky coloured patch means the backdrop leaks through glass or a ray leaving it starts under the floor |
 | flags | The glass set on a shadow catcher ground over a set background colour, with labels: a sphere that casts no shadow next to one that does, a holdout cutting a hole in a checker cutout plate, a camera invisible torus seen only in a mirror, a 0.4 alpha sphere and a slab that receives no shadow |
-| lights | A closed room with 20 coloured lamps of every kind (points in glowing bulbs, spots, areas), emissive neon, orb and strips, and a no light sign. The tracer keeps 16 lamps, so the last 4 spots on the framed panels must stay dark and the run prints how many were left out |
+| lights | A closed room with 20 coloured lamps of every kind (points in glowing bulbs, spots, areas, one aimed straight down, where the tangent the scene derives from world up is zero), emissive neon, orb and strips, and a no light sign. The tracer keeps 16 lamps, so the last 4 spots on the framed panels must stay dark and the run prints how many were left out |
 | materials | Labelled grid of sweeps, one row per parameter: roughness, metal roughness, metalness, glass roughness, IOR, dispersion, tint distance, coat roughness, subsurface scale, sheen and emission |
-| archviz | A furnished room with a window, a sun patch on the rug, sky and a ceiling fill lamp, about 480k triangles, sheen sofa, subsurface shade and fruit, glass table and pane, books, plant, a chrome knot and depth of field on the coffee table |
+| archviz | A furnished room with a window, a sun patch on the rug, sky and an area fill lamp in the window opening that must not block the sun, about 480k triangles, sheen sofa, subsurface shade and fruit, glass table and pane, books, plant, a chrome knot and depth of field on the coffee table |
 | big | 1936 instances of 6 shared meshes in mixed materials with depth of field, to time the acceleration build |
 | denoise | The archviz room at 16 spp rendered raw, with the edge aware filter and with Open Image Denoise, as `denoise-raw.png`, `denoise-filter.png`, `denoise-oidn.png` and one labelled split frame `denoise.png` |

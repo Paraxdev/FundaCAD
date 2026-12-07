@@ -14,7 +14,6 @@ pub const MAX: usize = 50;
 pub const MAX_LISTED: usize = 2000;
 /// How many folder levels below the added folder a listing reaches.
 const DEPTH: usize = 4;
-const DOC_EXTS: [&str; 2] = ["funda", "fundab"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,7 +99,7 @@ pub struct Listing {
 }
 
 fn is_doc(path: &Path) -> bool {
-    path.extension().is_some_and(|e| DOC_EXTS.iter().any(|d| e.eq_ignore_ascii_case(d)))
+    path.extension().is_some_and(|e| crate::files::DOC_EXTS.iter().any(|d| e.eq_ignore_ascii_case(d)))
 }
 
 /// The documents in `dir` and its subfolders, four levels deep, hidden folders skipped. Errs for a folder that is gone.

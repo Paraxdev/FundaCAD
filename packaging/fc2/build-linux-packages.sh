@@ -23,6 +23,7 @@ esac
 
 root="$work/root"
 lib="/opt/$name"
+icon_sizes="16 24 32 48 64 128 256 512"
 # The app finds the engine and the MCP server beside its own executable.
 install -Dm755 "$1" "$root$lib/fundacad-app"
 install -Dm755 "$2" "$root$lib/fundacad-engine"
@@ -30,6 +31,13 @@ install -Dm755 "$3" "$root$lib/fundacad-mcp"
 install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/$name/copyright"
 install -Dm644 "$here/$id.metainfo.xml" "$root/usr/share/metainfo/$id.metainfo.xml"
 install -Dm644 "$repo/crates/fundacad-app/assets/brand/fundacad-mark.svg" "$root/usr/share/icons/hicolor/scalable/apps/$id.svg"
+for s in $icon_sizes; do
+  install -Dm644 "$repo/crates/fundacad-app/assets/brand/icons/fundacad-$s.png" "$root/usr/share/icons/hicolor/${s}x${s}/apps/$id.png"
+done
+# The desktop's own triggers rebuild the MIME database and icon cache from these.
+install -Dm644 "$here/$id.mime.xml" "$root/usr/share/mime/packages/$id.xml"
+install -d "$root/usr/share/thumbnailers"
+sed "s|fundacad-app|$lib/fundacad-app|g" "$here/$id.thumbnailer" > "$root/usr/share/thumbnailers/$id.thumbnailer"
 install -d "$root/usr/share/applications" "$root/usr/bin"
 sed "s|^Exec=fundacad-app|Exec=$lib/fundacad-app|" "$here/$id.desktop" > "$root/usr/share/applications/$id.desktop"
 ln -s "$lib/fundacad-app" "$root/usr/bin/$name"
@@ -89,6 +97,9 @@ $lib
 /usr/bin/$name
 /usr/share/applications/$id.desktop
 /usr/share/icons/hicolor/scalable/apps/$id.svg
+$(for s in $icon_sizes; do echo "/usr/share/icons/hicolor/${s}x${s}/apps/$id.png"; done)
+/usr/share/mime/packages/$id.xml
+/usr/share/thumbnailers/$id.thumbnailer
 /usr/share/metainfo/$id.metainfo.xml
 %doc /usr/share/doc/$name/copyright
 SPEC

@@ -565,14 +565,11 @@ fn cam(eye: V3, target: V3, fov: f32, lens: Option<(f32, f32)>) -> Camera {
 /// An area lamp at `pos` aimed at `target`, `w` by `h` mm.
 fn area(pos: V3, target: V3, w: f32, h: f32, power: f32, color: V3) -> Lamp {
     let d = norm(sub(target, pos));
-    let c = cross(d, [0.0, 0.0, 1.0]);
-    // Straight up or down the width axis would be zero, which the tracer takes as is.
-    let side = if dot(c, c) < 1e-6 { [1.0, 0.0, 0.0] } else { norm(c) };
     Lamp {
         kind: LampKind::Area,
         position: pos,
         direction: d,
-        tangent: side,
+        tangent: cross(d, [0.0, 0.0, 1.0]),
         size: [w, h],
         power,
         color,

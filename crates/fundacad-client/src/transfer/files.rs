@@ -5,7 +5,7 @@ pub const BINARY_DOC_EXT: &str = "fundab";
 /// Read forever, newest first.
 pub const LEGACY_DOC_EXTS: [&str; 2] = ["neocad", "sindri"];
 /// `json` too: a pre-v5 document is plain JSON and some are still called that.
-pub const DOC_EXTS: [&str; 5] = [DOC_EXT, BINARY_DOC_EXT, "neocad", "sindri", "json"];
+pub const DOC_EXTS: [&str; 6] = [DOC_EXT, "fundacad", BINARY_DOC_EXT, "neocad", "sindri", "json"];
 
 pub const IMPORT_EXTS: [&str; 27] = [
     "stl", "3mf", "step", "stp", "stpz", "gz", "xbf", "iges", "igs", "brep", "fcstd", "3dm", "ifc", "dxf", "obj",

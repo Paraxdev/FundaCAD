@@ -5,6 +5,10 @@ pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
 mod tests;
+pub mod thumbnail;
+#[cfg(test)]
+#[path = "thumbnail_tests.rs"]
+mod thumbnail_tests;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,6 +22,10 @@ use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
 
 const DOC_EXT: &str = "funda";
+/// The readable document under its long name, read and saved in place as a .funda is.
+const LONG_DOC_EXT: &str = "fundacad";
+/// What the Open dialog, a drop, Home's folders and the system's file associations take as a document.
+pub const DOC_EXTS: [&str; 3] = [DOC_EXT, LONG_DOC_EXT, fundacad_format::json_doc::BINARY_DOC_EXT];
 const NOT_SAVABLE: &str = "files.notSavable";
 
 /// The empty document New makes and the app starts with.
@@ -82,7 +90,8 @@ fn is_hash(s: &str) -> bool {
 /// A save goes to the file as it is only when it is a .funda: Save As writes a .fundab's sections this build cannot
 /// carry over, so a .fundab or an STL is saved as a new .funda.
 pub fn saves_in_place(path: Option<&Path>) -> bool {
-    path.and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT))
+    path.and_then(Path::extension)
+        .is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT) || e.eq_ignore_ascii_case(LONG_DOC_EXT))
 }
 
 /// Where Save As opens: the document's own folder, else the Home folder it was started from.
@@ -471,7 +480,7 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             }
             let mut dialog = rfd::AsyncFileDialog::new()
                 .set_title(Label::Command("command.open").text().to_string())
-                .add_filter(t("files.filter.document"), &["funda", "fundab"])
+                .add_filter(t("files.filter.document"), &DOC_EXTS)
                 .add_filter(t("files.filter.stl"), &["stl"])
                 .add_filter(t("plugins.bundleFilter"), &[crate::plugins::package::EXT]);
             if let Some(dir) = dir {

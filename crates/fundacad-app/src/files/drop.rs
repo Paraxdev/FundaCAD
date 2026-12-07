@@ -14,7 +14,6 @@ use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_3, S_4, W_SEMIBOLD};
 use crate::ui::text;
 
-const OPENS: &[&str] = &["funda", "fundab", "stl"];
 /// FundaCAD 1's outline-offset, the dashed outline sits this far inside the window.
 const INSET: f32 = 10.;
 
@@ -27,7 +26,9 @@ pub struct Plan {
 }
 
 fn opens(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS.iter().any(|o| e.eq_ignore_ascii_case(o)))
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("stl") || super::DOC_EXTS.iter().any(|o| e.eq_ignore_ascii_case(o)))
 }
 
 pub fn plan(paths: &[PathBuf]) -> Plan {
@@ -65,8 +66,13 @@ pub fn leftovers(plan: &Plan) -> Option<String> {
 }
 
 pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
+    open_paths(paths.paths().to_vec(), window, cx);
+}
+
+/// Files handed to the window, by a drop or by the system once the app is running.
+pub fn open_paths(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
     let (packages, rest): (Vec<PathBuf>, Vec<PathBuf>) =
-        paths.paths().iter().cloned().partition(|p| crate::plugins::package::is_package(p));
+        paths.into_iter().partition(|p| crate::plugins::package::is_package(p));
     if let Some(p) = packages.first() {
         crate::plugins::manager::open_package(p, window, cx);
     }
@@ -80,6 +86,35 @@ pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
     if let Some(path) = plan.open {
         super::open_recent_path(path, window, cx);
     }
+}
+
+/// The local path a `file://` URL names, percent escapes decoded. None for any other URL.
+pub fn file_url_path(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (bytes[i], bytes.get(i + 1).copied().and_then(hex), bytes.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(hi), Some(lo)) => {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    let path = String::from_utf8(out).ok()?;
+    // A Windows file URL keeps a slash before the drive letter.
+    let path = match path.strip_prefix('/') {
+        Some(p) if cfg!(windows) && p.as_bytes().get(1) == Some(&b':') => p.to_string(),
+        _ => path,
+    };
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 /// Covers the window while files are dragged over it. The panels and cards occlude the shell below, so the drop is

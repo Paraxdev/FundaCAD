@@ -102,3 +102,21 @@ mod window {
         names.iter().map(PathBuf::from).collect()
     }
 }
+
+#[test]
+fn a_file_url_names_its_path_and_other_urls_name_none() {
+    use super::file_url_path;
+    assert_eq!(file_url_path("file:///Users/me/Lid%20v2.fundacad"), Some(PathBuf::from("/Users/me/Lid v2.fundacad")));
+    assert_eq!(file_url_path("file://localhost/tmp/a.funda"), Some(PathBuf::from("/tmp/a.funda")));
+    assert_eq!(file_url_path("file:///tmp/%C3%A9t%C3%A9.funda"), Some(PathBuf::from("/tmp/\u{e9}t\u{e9}.funda")));
+    assert_eq!(file_url_path("file:///tmp/100%.funda"), Some(PathBuf::from("/tmp/100%.funda")));
+    assert_eq!(file_url_path("https://fundacad.dev/a.funda"), None);
+    assert_eq!(file_url_path("file://"), None);
+}
+
+#[test]
+fn the_long_document_name_opens_like_a_funda() {
+    let p = plan(&paths(&["D:/w/bracket.fundacad", "D:/w/BRACKET.FUNDACAD"]));
+    assert_eq!(p.open, Some(PathBuf::from("D:/w/bracket.fundacad")));
+    assert_eq!(p.skipped, paths(&["D:/w/BRACKET.FUNDACAD"]));
+}
