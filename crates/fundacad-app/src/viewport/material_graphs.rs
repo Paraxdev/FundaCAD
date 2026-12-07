@@ -67,13 +67,18 @@ fn tarnished(lo: f64, hi: f64, bright: &str, tarnish: &str) -> Value {
     )
 }
 
-/// Wood: rings as warped bands `ring` mm apart, fibres streaking along the grain, a slow tone drift, and a slight
+/// Wood: rings `ring` mm apart around a grain axis along x, warped, fibres streaking along the grain, a slow tone drift, and a slight
 /// bump from the same figure.
 fn wood(ring: f64, warp: f64, tones: &str, lo: f64, hi: f64) -> Value {
     graph(
         vec![
-            node("rings", "wave", json!({"scale": ring, "angle": 0.05, "distortion": warp}), json!({})),
-            node("fibres", "brushed", json!({"scale": 40, "angle": 1.5708}), json!({})),
+            node(
+                "rings",
+                "wave",
+                json!({"profile": "rings", "scale": ring, "angle": 0, "distortion": warp}),
+                json!({}),
+            ),
+            node("fibres", "brushed", json!({"scale": 40, "angle": 0}), json!({})),
             blend("grain", 0.3, "rings", "fibres"),
             noise("drift", 45.0, 2.0, 0.5),
             blend("figure", 0.25, "grain", "drift"),
@@ -100,7 +105,7 @@ fn grained(scale: f64, strength: f64, depth: f64, lo: f64, hi: f64) -> Value {
 
 pub fn starter_graph(id: &str) -> Option<Value> {
     Some(match id {
-        "m-aluminium" => metal(14.0, 0.29, 0.42, "#b1b5b9", "#bdc1c5"),
+        "m-aluminium" => metal(14.0, 0.38, 0.5, "#9da1a5", "#a6aaae"),
         "m-steel" => graph(
             vec![
                 noise("noise", 12.0, 3.0, 0.55),
@@ -156,8 +161,8 @@ pub fn starter_graph(id: &str) -> Option<Value> {
                 node("brush", "brushed", json!({"scale": 8, "angle": 0}), json!({})),
                 noise("noise", 20.0, 2.0, 0.5),
                 blend("streaks", 0.35, "brush", "noise"),
-                ramp("tone", "brush", "#9a9ea2", "#b9bdc1"),
-                mix("rough", "streaks", 0.3, 0.45),
+                ramp("tone", "brush", "#8c9094", "#a6aaae"),
+                mix("rough", "streaks", 0.38, 0.52),
                 bump("bump", "brush", 0.3, 0.02),
             ],
             json!({"baseColor": "tone", "roughness": "rough", "normal": "bump"}),

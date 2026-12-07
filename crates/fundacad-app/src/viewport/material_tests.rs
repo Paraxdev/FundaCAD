@@ -710,31 +710,73 @@ fn the_patterned_starters_are_in_the_library() {
     assert_eq!(starter_json(), STARTER.iter().map(Preset::to_json).collect::<Vec<_>>());
 }
 
+fn graph_node(id: &str, node: &str) -> Value {
+    let p = STARTER.iter().find(|p| p.id == id).unwrap();
+    let g = p.to_json()[crate::viewport::shader_graph::GRAPH_KEY].clone();
+    g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == node).expect(node).clone()
+}
+
+#[test]
+fn aluminium_stays_below_the_clip_of_the_key_light() {
+    let linear = |hex: &Value| {
+        let c = as_hex(hex).unwrap();
+        let ch = |s: u32| ((c >> s) & 0xff) as f64 / 255.0;
+        let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * lin(ch(16)) + 0.7152 * lin(ch(8)) + 0.0722 * lin(ch(0))
+    };
+    for id in ["m-aluminium", "m-aluminium-brushed"] {
+        let tone = graph_node(id, "tone");
+        for k in ["colorA", "colorB"] {
+            assert!(linear(&tone["params"][k]) <= 0.4, "{id} {k} is too bright for a metal under the key light");
+        }
+        let rough = &graph_node(id, "rough")["params"];
+        let lo = rough["a"].as_f64().unwrap().min(rough["b"].as_f64().unwrap());
+        assert!(lo >= 0.36, "{id} roughness {lo} focuses the key light into a clipped highlight");
+    }
+}
+
+#[test]
+fn wood_grows_rings_around_the_axis_its_fibres_run_along() {
+    for id in ["m-wood", "m-oak", "m-walnut"] {
+        let rings = graph_node(id, "rings");
+        assert_eq!(rings["params"]["profile"], "rings", "{id} shows its rings on end faces too");
+        let fibres = graph_node(id, "fibres");
+        assert_eq!(rings["params"]["angle"], fibres["params"]["angle"], "{id} fibres follow the ring axis");
+    }
+}
+
 /// The starter set as a document saved before the graphs holds it.
 fn plain_starter() -> Vec<Value> {
     STARTER[..22].iter().map(Preset::plain_json).collect()
 }
 
+/// The eleven patterned materials as the starter set appends them.
+fn new_starters() -> Vec<Value> {
+    starter_json()[22..].to_vec()
+}
+
 #[test]
-fn a_document_holding_the_old_starter_set_keeps_it_while_a_body_wears_one() {
+fn a_document_holding_the_old_starter_set_gains_the_new_materials_while_a_body_wears_one() {
     let mut d = doc();
     d.insert(LIBRARY_KEY.into(), Value::Array(plain_starter()));
     d.insert(ASSIGN_KEY.into(), json!({"b1": "m-wood", "b2": "m-aluminium"}));
-    let before = d.clone();
-    assert_eq!(library(Some(&d)), plain_starter(), "read as stored");
+    let read = library(Some(&d));
+    assert_eq!(read[..22], plain_starter()[..], "the stored entries are read untouched");
+    assert_eq!(read[22..], new_starters()[..], "the new materials follow them");
     let worn = finishes(&d);
     assert!(worn.values().all(|f| f.graph.is_empty()), "an old wood keeps its plain finish");
     assert_eq!(worn["b1"].base_color, 0x9a6b3f);
-    assign(&mut d, &["b3".into()], Some("m-gold"));
-    assert_eq!(d[LIBRARY_KEY], before[LIBRARY_KEY], "an edit elsewhere leaves the stored set alone");
-    assert!(library(Some(&d)).iter().all(|m| m.get("surfaceGraph").is_none()));
-    unassign(&mut d, &["m-wood".into(), "m-aluminium".into(), "m-gold".into()]);
+    assign(&mut d, &["b3".into()], Some("m-oak"));
+    assert_eq!(body_material(&d, "b3").as_deref(), Some("m-oak"), "a new material can be worn");
+    assert!(!finishes(&d)["b3"].graph.is_empty());
+    assert_eq!(library(Some(&d)), read);
+    unassign(&mut d, &["m-wood".into(), "m-aluminium".into(), "m-oak".into()]);
     assert!(d.get(LIBRARY_KEY).is_none(), "the untouched old set gives way to the new one: {d:?}");
     assert_eq!(library(Some(&d)), starter_json());
 }
 
 #[test]
-fn a_customised_old_library_keeps_its_own_entries() {
+fn a_customised_old_library_keeps_its_own_entries_and_gains_the_new_ones() {
     let mut lib = plain_starter();
     lib[12]["color"] = json!("#123456");
     let mut d = doc();
@@ -742,5 +784,19 @@ fn a_customised_old_library_keeps_its_own_entries() {
     d.insert(ASSIGN_KEY.into(), json!({"b1": "m-wood"}));
     assert_eq!(finishes(&d)["b1"].base_color, 0x123456);
     unassign(&mut d, &["m-wood".into()]);
-    assert_eq!(d[LIBRARY_KEY], Value::Array(lib), "a customised set is the document's own");
+    let read = library(Some(&d));
+    assert_eq!(read[..22], lib[..], "a customised set is the document's own");
+    assert_eq!(read[22..], new_starters()[..]);
+}
+
+#[test]
+fn a_library_of_its_own_or_one_that_already_has_a_new_material_gains_nothing() {
+    let mut d = doc();
+    let own = vec![json!({"id": "m-mine", "name": "Mine", "color": "#112233"})];
+    d.insert(LIBRARY_KEY.into(), Value::Array(own.clone()));
+    assert_eq!(library(Some(&d)), own);
+    let mut trimmed = starter_json();
+    trimmed.retain(|m| id_of(m) != Some("m-oak"));
+    d.insert(LIBRARY_KEY.into(), Value::Array(trimmed.clone()));
+    assert_eq!(library(Some(&d)), trimmed, "a removed new material stays removed");
 }

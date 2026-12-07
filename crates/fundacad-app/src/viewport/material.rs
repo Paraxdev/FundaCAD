@@ -330,6 +330,17 @@ fn plain_starter_json() -> Vec<Value> {
     STARTER[..PLAIN_STARTER_LEN].iter().map(Preset::plain_json).collect()
 }
 
+/// A library saved before the patterned materials, holding every old starter id and none of the new ones, gains
+/// the new ones after its own entries, which stay as stored.
+fn with_new_starters(mut list: Vec<Value>) -> Vec<Value> {
+    let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
+    let (old, new) = STARTER.split_at(PLAIN_STARTER_LEN);
+    if old.iter().all(|p| holds(p.id)) && !new.iter().any(|p| holds(p.id)) {
+        list.extend_from_slice(&starter_json()[PLAIN_STARTER_LEN..]);
+    }
+    list
+}
+
 /// materials.ts asHex: `#rgb`, `rgb` and `#rrggbb` in any case, as a library file typed by hand has them.
 pub fn as_hex(raw: &Value) -> Option<u32> {
     let t = raw.as_str()?.trim();
@@ -434,7 +445,7 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     if list.is_empty() {
         starter_json()
     } else {
-        list
+        with_new_starters(list)
     }
 }
 
@@ -460,10 +471,9 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    let default = doc
-        .get(LIBRARY_KEY)
-        .and_then(Value::as_array)
-        .is_some_and(|l| *l == starter_json() || *l == plain_starter_json());
+    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
+        *l == starter_json() || *l == plain_starter_json() || *l == with_new_starters(plain_starter_json())
+    });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
     }
@@ -473,6 +483,9 @@ fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
     if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
+    } else if let Some(list) = held.cloned() {
+        let grown = with_new_starters(list);
+        doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
     }
     doc.get_mut(LIBRARY_KEY).and_then(Value::as_array_mut).expect("just written")
 }
