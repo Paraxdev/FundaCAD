@@ -242,8 +242,9 @@ fn every_literal_key_in_the_source_has_an_english_line() {
 /// command label there is a line someone forgot.
 #[test]
 fn the_translated_panels_show_no_english_literals() {
-    const FILES: [&str; 9] = [
+    const FILES: [&str; 10] = [
         "shell/view_controls/mod.rs",
+        "shell/stress/verdict.rs",
         "shell/view_controls/capture.rs",
         "shell/stress.rs",
         "shell/stress/setup.rs",

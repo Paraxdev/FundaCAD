@@ -160,7 +160,7 @@ impl Viewport {
 
     pub fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.picking.filter = filter;
-        self.say(tr!("viewport.filterSaid", filter = filter.label().to_lowercase()), cx);
+        self.say(tr!("viewport.filterSaid", filter = filter.label()), cx);
     }
 
     pub fn set_selection(&mut self, picks: Vec<Pick>, cx: &mut Context<Self>) {

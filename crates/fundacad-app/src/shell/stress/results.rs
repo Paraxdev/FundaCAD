@@ -16,7 +16,10 @@ const STALE: f32 = 0.55;
 
 impl StressPanel {
     pub(super) fn results(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let Some(r) = self.result.as_ref() else { return div() };
+        let Some(r) = self.result.as_ref().map(|r| super::verdict::format_result(&r.reply, unit(), &r.kinds)) else {
+            return div();
+        };
+        let r = &r;
         let (model_changed, setup_changed) = self.stale(cx);
         let stale = model_changed || setup_changed;
         let fade = |d: Div| if stale { d.opacity(STALE) } else { d };
