@@ -14,13 +14,11 @@ Press Z for the next mode and Shift+Z for the one before. The Model and Render w
 
 ## Where Path traced runs
 
-Pick the tracer under Preferences, Viewport, Path tracer, or under Tracer in the Render workspace.
+Pick the tracer under Preferences, Viewport, Path tracer.
 
-1. **Native** traces in FundaCAD itself.
-2. **WebGPU** traces in the viewport's web view.
-3. **Auto** picks the faster one this computer has.
-
-If the tracer you picked is missing, or hits a graphics error, FundaCAD uses the other one.
+1. **GPU** traces on the graphics card.
+2. **CPU** needs no graphics card but is much slower.
+3. **Auto** uses the CPU only when the GPU fails.
 
 ## Denoise
 

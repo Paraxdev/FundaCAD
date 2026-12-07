@@ -8,14 +8,15 @@ Preferences holds the settings that belong to you, not to a document. Open it fr
 
 | Page | What it sets |
 | --- | --- |
-| Appearance | Language, Theme, Icons, Units, Home background |
+| Appearance | Theme, Icons, Home background, Units, Language, Interface size |
 | Viewport | Rendering mode, Reflections, Background, Environment brightness, Tangent edges, Bloom, Path tracer |
-| Navigation | Smoothing, Orbit pivot, Orbit inertia, Scrolling, Two-finger scroll |
-| Accessibility | Contrast, Solid panels, Interface size, Comfortable text, Viewport labels, Announcements, Units spoken in full, Hover delay, Notification time, Single key shortcuts, Larger click targets, Animations. See [Accessibility](accessibility.md) |
-| Updates | Check for updates automatically, how often, and Channel |
+| Navigation | Mouse and keys, Camera smoothing, Orbit pivot, Release inertia, Drag faces to push and pull, Drag edges to fillet, Scrolling, Two-finger scroll |
+| Accessibility | Contrast, Animations, Hover delay, Larger click targets, Single key shortcuts. See [Accessibility](accessibility.md) |
 | AI assistants | See [Connect an AI assistant](../ai/connect.md) |
 | Plugins | See [Plugins](../plugins/index.md) |
-| Experimental | The limits FundaCAD keeps for stability |
+| Updates | Check for updates automatically, Check, Channel and Check now, see [Updates](#updates) |
+| Experimental | Log level and the limits FundaCAD keeps for stability |
+| Keyboard shortcuts | See [Shortcuts](shortcuts.md) |
 
 ## Language
 
@@ -38,7 +39,7 @@ Numbers follow the language, in the boxes and when you type them. In Deutsch, Fr
 
 Your own language file corrects any line. Its name is the language code: `de.json` corrects single German lines, and `pl.json` adds Polish to the list as polski (your file), with its missing lines in English. A regional file such as `de-AT.json` takes its missing lines from German. Whenever a file of yours is in use, the list says (your file) beside its language, and beside System when System is that language. The file is a flat JSON list of lines like FundaCAD's own language files, saved as UTF-8 text, at most 256 KB. A line that is empty, holds markup, or that FundaCAD does not have, is skipped, and the card lists the skipped lines with the reason. The lines that tell you about your file, such as how many of its lines are in use, stay as FundaCAD wrote them.
 
-Each line is the line's name, then its text. Copy the names from FundaCAD's English file, [en.json](https://github.com/Paraxdev/fundacad/blob/main/src/i18n/locales/en.json), which holds every line, and keep the names in braces such as `{name}` as they are, FundaCAD puts a value there. This `de.json` changes two German lines:
+Each line is the line's name, then its text. Copy the names from FundaCAD's English file, [en.json](https://github.com/Paraxdev/fundacad/blob/main/crates/fundacad-app/src/i18n/locales/en.json), which holds every line, and keep the names in braces such as `{name}` as they are, FundaCAD puts a value there. This `de.json` changes two German lines:
 
 ```json
 {
@@ -69,9 +70,7 @@ A count has one text for each plural form, and each language has its own forms. 
 
 Only the text inside the inner braces is yours to translate. The rest is code and stays in English: the words `plural` and `select`, the forms `one`, `few`, `many` and `other`, the option words of a choice such as `up` in `{direction, select, up {, up (+Z)} other {}}`, and the names in braces such as `{n}`. `#` is the number. [docs/I18N.md](https://github.com/Paraxdev/fundacad/blob/main/docs/I18N.md#messages) lists every form.
 
-In the desktop app, Open folder opens your languages folder, and makes it the first time. FundaCAD reads the files there when it starts and when you press Reload, so press Reload after you add or change one. A link in place of a file is not read. In safe mode the folder is not read and both buttons are off.
-
-Outside the desktop app, Load file… takes your own language file and switches to its language. The browser keeps the file until Remove your lines or a Reset settings drops it.
+Your language files go in the `languages` folder inside FundaCAD's settings folder, see [Where FundaCAD keeps its files](../start/install.md#where-fundacad-keeps-its-files). FundaCAD reads them when it starts, so restart it after you add or change one. A link in place of a file is not read, and safe mode does not read the folder.
 
 Saved documents never hold translated text, so they open the same in every language.
 
@@ -79,44 +78,45 @@ Saved documents never hold translated text, so they open the same in every langu
 
 Theme colours the whole app. These ship with FundaCAD:
 
-1. FundaCAD Noir, the default, and its tints Noir Blue, Noir Red and Noir Orange
-2. Dracula
-3. Solarized Light
-4. Colour-Blind Safe, its colours stay apart for every common kind of colour blindness, and its Y axis is yellow
+1. FundaCAD Noir, the default, and its tints Noir Lavender, Noir Blue, Noir Red and Noir Orange
+2. FundaCAD Light
+3. High Contrast Dark and High Contrast Light
+4. Dracula
+5. Solarized Light
+6. Colour-Blind Safe, its colours stay apart for every common kind of colour blindness, and its Y axis is yellow
+
+System follows your computer's light, dark and contrast settings.
 
 Upload theme… adds your own from a JSON file of colour tokens, such as `--bg` and `--accent`, with values in hex or rgb(). Remove asks first, then takes it away again.
 
 ## Size and text
 
-Interface size, under Accessibility, makes every panel, menu and label larger or smaller, from 80 to 200 percent. Ctrl+Plus, Ctrl+Minus and Ctrl+0 step it up, down and back to 100 percent from anywhere, even while you type in a box, and the command palette has Larger Interface, Smaller Interface and Reset Interface Size. FundaCAD keeps the size when you restart it, and Reset to defaults puts it back to 100 percent. Reset to defaults asks first, because it clears every Accessibility choice, Hover delay too.
+Interface size, under Appearance, makes every panel, menu and label larger or smaller, from 80 to 200 percent. Ctrl+Plus, Ctrl+Minus and Ctrl+0 step it up, down and back to 100 percent from anywhere in the app, and the command palette has Larger Interface, Smaller Interface and Reset Interface Size. FundaCAD keeps the size when you restart it.
 
-At a large size, or in a small window, the tool rail and the view controls on the right scroll when they no longer fit. An arrow at the top or bottom of the rail pages through the tools out of sight, and Tab scrolls each one into view as it reaches it. When the window gets too narrow for the title bar, the document name and the Model and Render switch move to the top of the File menu.
+At a large size, or in a small window, the tool rail and the view controls on the right scroll when they no longer fit. An arrow at the top or bottom of the rail pages through the tools out of sight.
 
-Comfortable text spaces lines, letters and words further apart, which some people with low vision or dyslexia read more easily. Buttons and labels grow to fit the wider text.
+## Updates
 
-Viewport labels sizes what is drawn over the model: sketch dimensions, constraint marks, plane names and the view cube. Pick Small, Medium, Large or Extra large, Medium is the default.
+1. **Check for updates automatically** is on to start with. Off, nothing is sent until you use Help > Check for Updates….
+2. **Check** picks how often: Every launch, Daily or Weekly. Daily is the default, and it is greyed out while the automatic check is off.
+3. **Channel** picks Stable or Develop. Develop gets new FundaCAD 2 builds first, and an experimental build starts on it. Going back to Stable can install an older version, and FundaCAD asks first.
+4. **Check now** looks at once. The card above it shows your version and when FundaCAD last looked.
 
-## Speech
-
-Announcements, under Accessibility, sets how much FundaCAD tells a screen reader: Off for nothing, Errors for errors only, Normal for prompts and results, or Verbose for every change as well. Normal is the default.
-
-Units spoken in full makes a field tell a screen reader its unit as a word, so a length reads as millimetres and an angle as degrees. Turn it off to hear the short form, mm and deg. It is on by default, and Reset to defaults turns it back on.
+When a newer build is found, Restart & update installs it. An install that does not update itself, such as the zip, the `.deb`, the `.rpm` or the Flatpak, says so here and offers the download page instead. See [Install](../start/install.md#updates).
 
 ## Good to know
 
 1. Units changes the display only, geometry is always stored in millimetres.
 2. Tangent edges sets how the line along a smooth fillet shows: Show, Faint or Hide.
-3. Path tracer picks where Path traced runs: Auto, Native or WebGPU. High quality denoise downloads a better denoiser for Native.
+3. Path tracer picks where Path traced runs: GPU, CPU or Auto. CPU needs no graphics card but is much slower.
 4. Rendering mode lightens the view on a slow computer: Normal, Performance or Potato. Potato is the lowest quality and includes Performance.
 5. Orbit pivot is what a drag turns the view about: Under cursor, Origin or Selection.
-6. Animations off makes every move instant. It follows the system's reduce motion setting until you change it.
+6. Animations off makes every move instant.
 7. Hover delay is how long the pointer rests on a part before one face lights up instead of the whole part.
-8. Notification time is how long messages stay: Normal, Longer, or Until dismissed. Pointing at a message or moving focus into it holds it, and a message with a button stays at least 15 seconds. Until dismissed keeps each one until you close it, and an error in the title bar gets a Dismiss button.
-9. Updates checks Daily unless you pick Every launch or Weekly. Turned off, nothing is sent until you use Help, Check for Updates….
-10. Channel picks Stable or Beta for the next check. Development opens the page of FundaCAD Dev, a separate app that installs beside this one.
+8. Drag faces to push and pull and Drag edges to fillet let you change the model by dragging a face or an edge with no tool open.
 
 ## Experimental
 
-Experimental raises the limits FundaCAD keeps for stability: the HDR environment size, and the samples, bounces, firefly clamp, trace resolution, picture size and triangle count of Path traced.
+Experimental raises the limits FundaCAD keeps for stability, mostly those of Path traced: samples per pixel, bounces of each kind, firefly clamps, trace resolution and the denoiser. Log level sets how much goes into the [log](../start/install.md#where-fundacad-keeps-its-files).
 
 These can make FundaCAD unstable or crash it. Reset to defaults asks first, then puts every one back.

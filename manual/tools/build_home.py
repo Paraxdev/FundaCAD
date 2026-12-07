@@ -25,6 +25,8 @@ HOME = MANUAL / "home"
 REPO_URL = "https://github.com/Paraxdev/fundacad"
 DISCORD_URL = "https://discord.gg/Hu86UjRwMD"
 DOCS = "beta/"
+FC2_TAG = "v2-experimental"
+FC1_TAG = "v1.0.739"
 POST_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-([a-z0-9-]+)\.md$")
 PAGES = ("", "download/", "news/")
 
@@ -279,13 +281,22 @@ def landing(posts: list[Post]) -> str:
 
 def download_page() -> str:
     releases = f"{REPO_URL}/releases"
+    fc2 = f"{releases}/tag/{FC2_TAG}"
+    fc1 = f"{releases}/tag/{FC1_TAG}"
     return f"""<section class="fc-page fc-download" data-fc-repo="Paraxdev/fundacad">
 <div class="fc-head fc-rise" style="--i:0"><h1>Download FundaCAD</h1>{dim()}</div>
-<p class="fc-lead fc-rise" style="--i:1">The FundaCAD 1 beta, free for Windows, macOS and Linux. No account needed.</p>
-<div class="fc-release fc-card fc-glass fc-marks fc-rise" style="--i:2" aria-live="polite">
-<p class="fc-release-status">The files are on the <a href="{releases}">GitHub releases page</a>.</p>
+<p class="fc-lead fc-rise" style="--i:1">Free for Windows, macOS and Linux, no account needed. Try the new FundaCAD 2 early, or stay on FundaCAD 1, the stable release.</p>
+<div class="fc-release fc-card fc-glass fc-marks fc-rise" style="--i:2" aria-live="polite" data-fc-tag="{FC2_TAG}" data-fc-early>
+<h2>FundaCAD 2, early and experimental</h2>
+<p class="fc-release-note">The new native app, rebuilt as changes land. Some features are missing or broken, so keep backups of your parts.</p>
+<p class="fc-release-status">The files are on the <a href="{fc2}">v2-experimental release</a>.</p>
 </div>
-<p class="fc-more fc-rise" style="--i:3"><a href="{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
+<div class="fc-release fc-card fc-glass fc-marks fc-rise" style="--i:3" aria-live="polite" data-fc-tag="{FC1_TAG}">
+<h2>FundaCAD 1, stable</h2>
+<p class="fc-release-note">The supported release, for parts you need to rely on.</p>
+<p class="fc-release-status">The files are on the <a href="{fc1}">{FC1_TAG} release</a>.</p>
+</div>
+<p class="fc-more fc-rise" style="--i:4"><a href="{DOCS}start/install/">How to install</a><a href="{releases}">All releases</a></p>
 </section>"""
 
 
@@ -343,7 +354,7 @@ def build(out: Path, site: str) -> list[str]:
     meta = "FundaCAD is free, open source parametric CAD for 3D printing on Windows, macOS and Linux."
     pages = {
         "": ("FundaCAD: free, open source CAD for 3D printing", meta, "", landing(posts)),
-        "download/": ("Download FundaCAD", "Download the FundaCAD 1 beta for Windows, macOS and Linux.", "Download", download_page()),
+        "download/": ("Download FundaCAD", "Download FundaCAD for Windows, macOS and Linux: FundaCAD 2 early and experimental, or FundaCAD 1, the stable release.", "Download", download_page()),
         "news/": ("FundaCAD news", "News about FundaCAD.", "News", news_page(posts)),
     }
     for p in posts:

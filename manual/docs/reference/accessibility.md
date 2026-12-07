@@ -20,12 +20,12 @@ macOS is not checked by a build: the Mac machines the builds run on cannot read 
 
 No build can listen to a screen reader, so a person runs the same twenty steps with each one before a release, the [screen reader smoke test](https://github.com/Paraxdev/fundacad/blob/main/docs/a11y-smoke.md). No run has been recorded yet, so nothing a screen reader says in FundaCAD has been confirmed by ear. These runs are planned:
 
-| System | Package | Webview | Screen reader | Last run |
-| --- | --- | --- | --- | --- |
-| Ubuntu 24.04, GNOME on Wayland | Flatpak | WebKitGTK 4.1 | Orca | not run yet |
-| Ubuntu 22.04, GNOME on X11 | `.deb` | WebKitGTK 4.1 | Orca | not run yet |
-| Windows 11 | installer | WebView2 | NVDA | not run yet |
-| macOS 14 or later | `.dmg` | WKWebView | VoiceOver | not run yet |
+| System | Package | Screen reader | Last run |
+| --- | --- | --- | --- |
+| Ubuntu 24.04, GNOME on Wayland | Flatpak | Orca | not run yet |
+| Ubuntu 22.04, GNOME on X11 | `.deb` | Orca | not run yet |
+| Windows 11 | installer | NVDA | not run yet |
+| macOS 14 or later | `.dmg` | VoiceOver | not run yet |
 
 Also by hand:
 
