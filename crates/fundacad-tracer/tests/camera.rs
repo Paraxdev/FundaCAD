@@ -98,7 +98,7 @@ fn an_ortho_front_view_keeps_near_and_far_widths_equal() {
         let width = |lo: usize, hi: usize, mid: usize| p[lo..hi].iter().sum::<f32>() / mean(&p, mid, 6);
         let got = [width(0, 44, 24), width(44, 84, 64), width(84, 128, 104)];
         let aov = t.read_aovs();
-        let depth = |x: u32| aov[((h / 2 * w + x) * 2) as usize][3];
+        let depth = |x: u32| aov[((h / 2 * w + x) * 3) as usize][3];
         let d = [depth(24), depth(64), depth(104)];
         eprintln!("{:?}: widths {got:?} px, want 32 each; depth {d:?}", t.path());
         for g in got {

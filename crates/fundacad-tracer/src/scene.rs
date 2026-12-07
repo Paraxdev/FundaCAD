@@ -15,11 +15,52 @@ pub struct Mesh {
     pub groups: Vec<Group>,
     /// Linear rgb per vertex, paint with the procedural bake composed in.
     pub colors: Option<Vec<[f32; 3]>>,
+    /// The B-rep face of each triangle, empty when the mesh has none; the denoise stops at a change of face.
+    pub faces: Vec<u32>,
 }
 
 impl Mesh {
     pub fn tri_count(&self) -> usize {
         self.indices.len() / 3
+    }
+
+    /// The face of each triangle: `faces` when it covers them, else the smooth patches, triangles joined where they
+    /// share a vertex of the same position and normal, so a crease or a separate part counts as a face.
+    pub fn face_ids(&self) -> Vec<u32> {
+        let n = self.tri_count();
+        if self.faces.len() == n {
+            return self.faces.clone();
+        }
+        let mut parent: Vec<u32> = (0..n as u32).collect();
+        fn root(p: &mut [u32], mut i: u32) -> u32 {
+            while p[i as usize] != i {
+                p[i as usize] = p[p[i as usize] as usize];
+                i = p[i as usize];
+            }
+            i
+        }
+        let q = |v: f32| (v * 1024.0).round() as i32;
+        let mut first: std::collections::HashMap<([u32; 3], [i32; 3]), u32> =
+            std::collections::HashMap::with_capacity(self.positions.len());
+        for (t, tri) in self.indices.chunks_exact(3).enumerate() {
+            for &v in tri {
+                let p = self.positions.get(v as usize).copied().unwrap_or_default().map(f32::to_bits);
+                let nv = self.normals.get(v as usize).copied().unwrap_or_default().map(q);
+                let other = *first.entry((p, nv)).or_insert(t as u32);
+                let (a, b) = (root(&mut parent, t as u32), root(&mut parent, other));
+                if a != b {
+                    parent[a.max(b) as usize] = a.min(b);
+                }
+            }
+        }
+        let mut number = std::collections::HashMap::new();
+        (0..n as u32)
+            .map(|t| {
+                let r = root(&mut parent, t);
+                let next = number.len() as u32;
+                *number.entry(r).or_insert(next)
+            })
+            .collect()
     }
 }
 

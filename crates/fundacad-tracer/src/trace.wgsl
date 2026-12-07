@@ -588,9 +588,42 @@ fn o2w(it: Inst, p: vec3f) -> vec3f {
   return vec3f(dot(it.o2w0, vec4f(p, 1.0)), dot(it.o2w1, vec4f(p, 1.0)), dot(it.o2w2, vec4f(p, 1.0)));
 }
 fn tri_mat(it: Inst, tri: u32) -> Mat {
-  var slot = slots[it.base.w + tri];
+  var slot = slots[it.base.w + tri] & 0xffffu;
   if (slot >= it.extra.y) { slot = 0u; }
   return mats[it.base.z + slot];
+}
+// The surface a camera sample landed on as an integer below 2^24, exact in an f32: the body and the face upload.rs
+// packs above the slot, then bit 0 for glass and bit 1 for an emitter. 0 is the backdrop, 1 the ground.
+fn surface_id(inst: u32, tri: u32, m: Mat) -> f32 {
+  let it = insts[inst];
+  var h = (inst + 1u) * 0x9E3779B1u ^ (slots[it.base.w + tri] >> 16u) * 0x85EBCA77u;
+  h ^= h >> 15u;
+  h *= 0x2C1B3C6Du;
+  h ^= h >> 12u;
+  let glass = m.pbr.z * (1.0 - m.pbr.x) > 0.5;
+  let emits = lum(m.emission.rgb) > 0.0;
+  return f32(0x800000u | (h & 0x7ffffcu) | select(0u, 1u, glass) | select(0u, 2u, emits));
+}
+// The denoise guides as means over the pixel's samples, so they blur across an edge as the colour does: albedo and
+// depth (0 for a miss), normal and the share that hit, then the first sample's id, the first other id, the share on
+// the first id and the mean squared luminance.
+fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
+  let i = pix * 3u;
+  let l2 = min(l * l, 1e30);
+  if (u.sample == 0u) {
+    aov[i] = a;
+    aov[i + 1u] = n;
+    aov[i + 2u] = vec4f(id, id, 1.0, l2);
+    return;
+  }
+  let k = 1.0 / f32(u.sample + 1u);
+  aov[i] += (a - aov[i]) * k;
+  aov[i + 1u] += (n - aov[i + 1u]) * k;
+  var g = aov[i + 2u];
+  if (id != g.x && g.y == g.x) { g.y = id; }
+  g.z += (select(0.0, 1.0, id == g.x) - g.z) * k;
+  g.w += (l2 - g.w) * k;
+  aov[i + 2u] = g;
 }
 // The solid angle pdf a light sample picks an emitter point t away with,
 // seen at cosine c to its face: its area pdf is its luminance over the
@@ -687,6 +720,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var n_diffuse = 0u;
   var n_glossy = 0u;
   var n_trans = 0u;
+  var g_a = vec4f(0.0);
+  var g_n = vec4f(0.0);
+  var g_id = 0.0;
   for (var b = 0u; b < u.bounces; b++) {
     let h = trace(o, d, 1e30, false, select(RAY_BOUNCE, RAY_CAMERA, b == 0u));
     // Lamps are not seen by the camera and block nothing.
@@ -713,16 +749,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           // 1 - f (1 - lit) keeps an open plane exactly the background.
           let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(gq)));
           col += select(add(gc, b >= 2u || lone, clamp_on, channel), gc, raw);
-          if (raw && b == 0u && (u.flags & 1u) != 0u) {
-            aov[pix * 2u] = vec4f(bg, dot(gq - plane, u.fwd.xyz));
-            aov[pix * 2u + 1u] = vec4f(0.0, 0.0, 1.0, 1.0);
+          if (raw && b == 0u) {
+            g_a = vec4f(bg, dot(gq - plane, u.fwd.xyz));
+            g_n = vec4f(0.0, 0.0, 1.0, 1.0);
+            g_id = 1.0;
           }
           break;
         }
         col += select(add(thr * bg, b >= 2u || lone, clamp_on, channel), thr * bg, raw);
-        if (raw && b == 0u && (u.flags & 1u) != 0u) {
-          aov[pix * 2u] = vec4f(bg, 1e30);
-          aov[pix * 2u + 1u] = vec4f(0.0);
+        if (raw && b == 0u) {
+          g_a = vec4f(bg, 0.0);
         }
         break;
       }
@@ -742,10 +778,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let it = insts[h.inst];
     if (b == 0u && (it.extra.z & INST_HOLDOUT) != 0u) {
       col += backdrop(d);
-      if ((u.flags & 1u) != 0u) {
-        aov[pix * 2u] = vec4f(backdrop(d), 1e30);
-        aov[pix * 2u + 1u] = vec4f(0.0);
-      }
+      g_a = vec4f(backdrop(d), 0.0);
       break;
     }
     let tri = h.prim;
@@ -764,9 +797,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if ((flags & VERTEX_COLORS) != 0u) {
       albedo *= w0 * vcol(i0) + h.bary.x * vcol(i1) + h.bary.y * vcol(i2);
     }
-    if (b == 0u && (u.flags & 1u) != 0u) {
-      aov[pix * 2u] = vec4f(albedo, dot(p - plane, u.fwd.xyz));
-      aov[pix * 2u + 1u] = vec4f(ns, 1.0);
+    if (b == 0u) {
+      g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));
+      g_n = vec4f(ns, 1.0);
+      g_id = surface_id(h.inst, tri, m);
     }
     // Light absorbed on the way through a solid, Beer's law from its colour at its distance.
     if (!front && (flags & SOLID) != 0u) {
@@ -937,6 +971,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   if (any(col != col)) { col = vec3f(0.0); }
   if (block == 1u) {
+    if ((u.flags & 1u) != 0u) { write_guides(pix, g_a, g_n, g_id, lum(col)); }
     accum[pix] += vec4f(col, 1.0);
     return;
   }

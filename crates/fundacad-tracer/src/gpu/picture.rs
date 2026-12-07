@@ -10,10 +10,10 @@ use crate::denoise::{self, Denoiser, Quality, Tuning};
 use super::frame::MIN_BAND_PATHS;
 use super::{storage, Camera, Held, Job, Look, Tracer};
 
-/// Bytes per pixel in the largest buffer a trace binds: the AOVs, two vec4.
-const AOV_BYTES: u64 = 32;
-/// accum 16, aov 32, out 4, hdr 16.
-const TARGET_BYTES: u64 = 68;
+/// Bytes per pixel in the largest buffer a trace binds: the AOVs, three vec4.
+const AOV_BYTES: u64 = 48;
+/// accum 16, aov 48, out 4, hdr 16.
+const TARGET_BYTES: u64 = 84;
 
 /// Everything one accumulation owns. The tracer's own fields hold the active one.
 pub(super) struct Target {
@@ -130,7 +130,7 @@ impl Tracer {
         let rows = ((paths / w as u64) as u32).clamp(8, h.next_multiple_of(8)).next_multiple_of(8);
         let target = Target {
             accum,
-            aov: storage(&self.device, px * 32, wgpu::BufferUsages::COPY_SRC),
+            aov: storage(&self.device, px * AOV_BYTES, wgpu::BufferUsages::COPY_SRC),
             out: storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC),
             hdr: storage(&self.device, px * 16, wgpu::BufferUsages::empty()),
             w,

@@ -539,5 +539,6 @@ pub fn denoiser_line() -> Option<String> {
             crate::i18n::t_with("render.denoiser.oidn", &[("version", fundacad_tracer::oidn::VERSION.into())])
         }
         fundacad_tracer::Denoiser::Filter => crate::i18n::t("render.denoiser.filter"),
+        fundacad_tracer::Denoiser::Funda => crate::i18n::t("render.denoiser.funda"),
     })
 }

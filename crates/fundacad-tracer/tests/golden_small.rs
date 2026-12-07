@@ -90,13 +90,14 @@ fn both_paths_agree_and_match_the_golden() {
 fn aovs_and_a_move_without_a_blas_rebuild() {
     let Some((_, before, mut t)) = trace(false) else { return };
     let aov = t.read_aovs();
-    let px = |x: u32, y: u32| (y * W + x) as usize * 2;
+    let px = |x: u32, y: u32| (y * W + x) as usize * 3;
     let ball = px(W / 2, H / 2 - 4);
     assert!((aov[ball][0] - 0.8).abs() < 1e-3 && (aov[ball][1] - 0.3).abs() < 1e-3, "albedo {:?}", aov[ball]);
     assert!(aov[ball][3] > 1.0 && aov[ball][3] < 20.0, "depth {}", aov[ball][3]);
     let n = aov[ball + 1];
-    assert!((n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0).abs() < 1e-3 && n[3] == 1.0);
-    assert!(aov[px(0, 0)][3] >= 1e29, "the top corner is sky");
+    assert!((n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0).abs() < 1e-2 && n[3] == 1.0);
+    assert!(aov[px(0, 0) + 1][3] == 0.0, "the top corner is sky");
+    assert_eq!(aov[ball + 2][2], 1.0, "the ball's centre is one surface");
 
     let g = t.generation();
     let missing = t.set_bodies(vec![body("ball", 2.5, [0.8, 0.3, 0.2]), body("floor", 0.0, [0.7, 0.7, 0.7])]);

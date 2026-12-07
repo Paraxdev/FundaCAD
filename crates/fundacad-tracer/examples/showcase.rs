@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 #[path = "showcase_parts/more.rs"]
 mod more;
 
+#[path = "showcase_parts/lab.rs"]
+mod lab;
+
 use fundacad_tracer::lamps::MAX_LAMPS;
 use fundacad_tracer::{
     encode_png, BodyDesc, Camera, Denoiser, Engine, Environment, Ground, GroundMode, Lamp, LampKind, Lamps, Lens,
@@ -1361,6 +1364,10 @@ fn main() {
         t.apply();
         t.wait().expect("gpu");
         let accel_ms = ta.elapsed().as_secs_f64() * 1e3;
+        if std::env::var_os("SHOW_LAB").is_some() {
+            lab::run(&mut t, &out, name, w, h);
+            continue;
+        }
         let file = if preview { format!("preview-{name}.png") } else { format!("{name}.png") };
         let (secs, samples) = if *name == "denoise" {
             let secs = denoise_pictures(&mut t, &out, w, h, spp);

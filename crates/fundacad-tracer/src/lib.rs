@@ -7,6 +7,7 @@ pub mod bsdf;
 pub mod bvh;
 pub mod denoise;
 pub mod env;
+pub mod funda;
 mod gpu;
 pub mod lamps;
 pub mod material;
