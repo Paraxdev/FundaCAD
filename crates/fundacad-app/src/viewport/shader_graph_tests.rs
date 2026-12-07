@@ -169,6 +169,34 @@ fn colour_ramp_stops_read_sorted_with_a_fallback() {
 }
 
 #[test]
+fn every_addable_kind_sits_in_exactly_one_add_group() {
+    for kind in addable() {
+        let n = ADD_GROUPS.iter().filter(|(_, kinds)| kinds.contains(&kind)).count();
+        assert_eq!(n, 1, "{kind}");
+    }
+    let all = search("", |k| k.to_string());
+    assert_eq!(all.len(), addable().count());
+    let grouped: Vec<_> = search_groups("", |k| k.to_string()).into_iter().map(|(g, _)| g).collect();
+    assert_eq!(grouped, vec!["patterns", "colour", "maths", "surface"]);
+}
+
+#[test]
+fn the_search_filters_across_groups_and_leaves_out_the_empty_ones() {
+    let name = |k: &str| match k {
+        "noise" => "Noise pattern".to_string(),
+        "fresnel" => "Facing ratio".to_string(),
+        k => k.to_string(),
+    };
+    let found = search_groups("pattern", name);
+    assert_eq!(found, vec![("patterns", vec!["noise"])]);
+    let found = search_groups("a", name);
+    assert!(found.iter().any(|(g, _)| *g == "patterns") && found.iter().any(|(g, _)| *g == "surface"));
+    assert!(found.iter().all(|(_, kinds)| !kinds.is_empty()));
+    assert!(search_groups("nothing like it", name).is_empty());
+    assert_eq!(search("a", name), found.into_iter().flat_map(|(_, k)| k).collect::<Vec<_>>());
+}
+
+#[test]
 fn search_matches_the_name_or_the_kind() {
     let found = search("ramp", |k| k.to_string());
     assert_eq!(found, vec!["colorramp", "ramp"]);

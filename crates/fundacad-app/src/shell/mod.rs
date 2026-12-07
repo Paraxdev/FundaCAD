@@ -530,7 +530,8 @@ impl Render for Shell {
             .on_action(crate::commands::on_run)
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
+                if render_dock::value_field::key(&ev.keystroke, cx)
+                    || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
                 {

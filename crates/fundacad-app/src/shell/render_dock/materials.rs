@@ -19,7 +19,9 @@ use gpui::*;
 use serde_json::Value;
 
 use super::previews::{self, key::appearance_key, Scope, Shown};
-use super::{chip, edit, head, hint, row, shader_editor, slider, slider_frac, slider_value, Shell};
+use super::{
+    chip, edit, field_row, head, hint, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
+};
 use crate::i18n::{t as t_, t_with};
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
@@ -664,9 +666,12 @@ impl Shell {
             if let Some(src) = graph.source_of(input.key) {
                 return self.linked_input(t, &id, (input.key, label), (&graph, src), plug, cx);
             }
-            let (control, readout) = self.input_control(t, &id, m, f, shown.clone(), input);
+            let (control, value) = self.input_control(t, &id, &bsdf, m, f, shown.clone(), input, cx);
             let control = div().flex().items_center().gap(px(S_1)).child(div().flex_1().min_w_0().child(control));
-            let el = row(t, label, control.child(plug), readout);
+            let el = match value {
+                Some(value) => field_row(t, label, control.child(plug), value),
+                None => row(t, label, control.child(plug), None),
+            };
             match input.key {
                 "emission" if f.emission_strength > 0.0 && !bloom_on => {
                     div().flex().flex_col().child(el).child(hint(t, t_("render.mat.emissionBloom"))).into_any_element()
@@ -690,16 +695,19 @@ impl Shell {
             .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
     }
 
-    /// The control of an unlinked Material node input, the same one its row on the node holds, and its readout.
+    /// The control of an unlinked Material node input, the same one its row on the node holds, and its value field.
+    #[allow(clippy::too_many_arguments)]
     fn input_control(
         &self,
         t: &Theme,
         id: &str,
+        bsdf: &str,
         m: &Value,
         f: &Finish,
         shown: Shown<Arc<RenderImage>>,
         input: &shader_graph::Input,
-    ) -> (AnyElement, Option<String>) {
+        cx: &App,
+    ) -> (AnyElement, Option<AnyElement>) {
         let key = input.key;
         match (input.socket, shader_graph::principled_store(key)) {
             (Socket::Float, Some(store)) => {
@@ -721,7 +729,8 @@ impl Shell {
                 };
                 let frac = slider_frac(lo, hi, now);
                 let sid = static_id(format!("rd-mat-{key}"));
-                (slider(t, sid, frac, Some(set)).into_any_element(), Some(readout))
+                let value = self.value_field(t, (id, bsdf, key), (lo, hi), now, readout, cx);
+                (slider(t, sid, frac, Some(set)).into_any_element(), Some(value))
             }
             (Socket::Color, Some(Store::Colour(Colour::Base))) => {
                 let el = div()
@@ -761,6 +770,31 @@ impl Shell {
             }
             _ => (div().into_any_element(), None),
         }
+    }
+
+    /// A row's value field, typing into it sets the node value as one undo step.
+    fn value_field(
+        &self,
+        t: &Theme,
+        (material, node, key): (&str, &str, &str),
+        range: (f32, f32),
+        now: f32,
+        shown: String,
+        cx: &App,
+    ) -> AnyElement {
+        let id = format!("rd-val-{node}-{key}");
+        let (vp, mid, nid, k) = (self.viewport.clone(), material.to_string(), node.to_string(), key.to_string());
+        let field_id = id.clone();
+        value_field::field(t, 1.0, &id, shown, (value_field::W, value_field::H), cx)
+            .on_click(move |_, _, cx| {
+                let (vp, mid, nid, k) = (vp.clone(), mid.clone(), nid.clone(), k.clone());
+                let commit = Rc::new(move |v, cx: &mut App| shader_editor::set_typed(&vp, &mid, &nid, &k, v, cx));
+                let entry = value_field::Entry::new(field_id.clone(), format!("{now:.2}"), range, commit);
+                if !value_field::is_active(cx, &field_id) {
+                    value_field::begin(entry, cx);
+                }
+            })
+            .into_any_element()
     }
 
     /// The chip that plugs a new source node into a Material node input, and its menu of sources. Empty for an input
@@ -841,7 +875,9 @@ impl Shell {
                             shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
                         });
                         let sid = static_id(format!("rd-sub-{input}-{key}"));
-                        row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), Some(format!("{now:.2}")))
+                        let value =
+                            self.value_field(t, (material, &src.id, key), (lo, hi), now, format!("{now:.2}"), cx);
+                        field_row(t, label, slider(t, sid, slider_frac(lo, hi, now), Some(set)), value)
                     }
                     Param::Colour(default) => {
                         let now = shader_graph::colour_param(src, key, default);

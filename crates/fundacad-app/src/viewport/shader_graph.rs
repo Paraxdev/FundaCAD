@@ -825,7 +825,7 @@ pub mod layout {
         if n.kind == PRINCIPLED {
             220.0
         } else {
-            170.0
+            180.0
         }
     }
 
@@ -1034,10 +1034,31 @@ pub mod layout {
     }
 }
 
-/// The kinds whose name, in the language shown, holds the query, for the add menu's search.
-pub fn search<'a>(query: &str, name: impl Fn(&str) -> String + 'a) -> Vec<&'static str> {
+/// The add menu's groups in their order, each named by `shader.group.<key>`. Every addable kind is in one.
+pub const ADD_GROUPS: [(&str, &[&str]); 4] = [
+    ("patterns", &["noise", "voronoi", "wave", "scratches", "brushed"]),
+    ("colour", &["colorramp", "ramp", "rgb"]),
+    ("maths", &["value", "math", "mix"]),
+    ("surface", &["fresnel", "bump"]),
+];
+
+/// The add menu's groups holding the kinds whose name, in the language shown, holds the query. A group with none
+/// is left out.
+pub fn search_groups(query: &str, name: impl Fn(&str) -> String) -> Vec<(&'static str, Vec<&'static str>)> {
     let q = query.trim().to_lowercase();
-    addable().filter(|k| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q)).collect()
+    let hit = |k: &&str| q.is_empty() || name(k).to_lowercase().contains(&q) || k.contains(&q);
+    ADD_GROUPS
+        .iter()
+        .map(|(group, kinds)| {
+            (*group, kinds.iter().copied().filter(|k| addable().any(|a| a == *k)).filter(hit).collect())
+        })
+        .filter(|(_, kinds): &(&str, Vec<&str>)| !kinds.is_empty())
+        .collect()
+}
+
+/// The kinds the add menu lists for the query, group after group, the order its keyboard walks.
+pub fn search(query: &str, name: impl Fn(&str) -> String) -> Vec<&'static str> {
+    search_groups(query, name).into_iter().flat_map(|(_, kinds)| kinds).collect()
 }
 
 /// One graph edit, applied to the document inside an undo step.

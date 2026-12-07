@@ -9,6 +9,7 @@ pub(crate) mod shader_editor;
 #[cfg(test)]
 #[path = "render_dock_tests.rs"]
 mod tests;
+pub(crate) mod value_field;
 
 use crate::viewport::trace::picture::{self as traced, Phase};
 use crate::viewport::trace::prefs::{Denoise, APERTURE_STOPS, FOCUS_BLUR_STEP};
@@ -449,6 +450,19 @@ fn row(t: &Theme, label: String, control: impl IntoElement, value: Option<String
         .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
         .child(div().flex_1().min_w_0().child(control))
         .children(value.map(|v| text(t, 11.).min_w(px(34.)).flex_none().text_right().text_color(t.text_mute).child(v)))
+        .into_any_element()
+}
+
+/// A [`row`] whose readout is the value field, typed into on a click.
+fn field_row(t: &Theme, label: String, control: impl IntoElement, value: impl IntoElement) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S_2))
+        .mb(px(S_1))
+        .child(text(t, FS_SMALL).w(px(DOCK_LABEL_W)).flex_none().text_color(t.text_dim).child(label))
+        .child(div().flex_1().min_w_0().child(control))
+        .child(value)
         .into_any_element()
 }
 
