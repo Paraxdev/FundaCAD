@@ -270,9 +270,7 @@ fn every_material_field_is_a_principled_input_with_the_fields_range() {
         Store::Colour(material::Colour::Base),
         Store::Colour(material::Colour::Tint),
         Store::TintDepth,
-        Store::Radius(0),
-        Store::Radius(1),
-        Store::Radius(2),
+        Store::Colour(material::Colour::Scatter),
     ] {
         assert!(stores.contains(&s), "{s:?} has no input on the node");
     }
@@ -294,9 +292,7 @@ fn every_principled_input_has_an_english_label() {
 #[test]
 fn a_principled_input_written_reads_back_from_the_material() {
     let mut d = doc();
-    for (key, v) in
-        [("metallic", 0.7), ("dispersion", 3.0), ("tintDepth", 42.0), ("subsurfaceRadiusG", 0.5), ("emission", 0.4)]
-    {
+    for (key, v) in [("metallic", 0.7), ("dispersion", 3.0), ("tintDepth", 42.0), ("emission", 0.4)] {
         set_principled(&mut d, "m-a", key, v).unwrap();
         let m = material::library(Some(&d))[0].clone();
         let f = material::finish_of(&m).unwrap();
@@ -441,4 +437,21 @@ fn noise_shows_offset_gain_and_w_only_for_the_types_that_use_them() {
     assert!(rows(&n).contains(&Row::Input("w")));
     n.params.insert("kind".into(), json!("bogus"));
     assert_eq!(n.choice("kind"), "fractal", "an unknown stored type reads as the default");
+}
+
+#[test]
+fn the_scatter_radius_is_one_colour_input_and_an_old_channel_link_moves_onto_it() {
+    let keys: Vec<_> = spec(PRINCIPLED).unwrap().inputs.iter().map(|i| (i.key, i.socket)).collect();
+    assert!(keys.contains(&("subsurfaceRadius", Socket::Color)));
+    assert!(!keys.iter().any(|(k, _)| k.starts_with("subsurfaceRadius") && k.len() > "subsurfaceRadius".len()));
+    assert_eq!(principled_store("subsurfaceRadius"), Some(Store::Colour(Colour::Scatter)));
+    let old = json!({"nodes": [
+        {"id": "v", "type": "rgb"},
+        {"id": "bsdf", "type": "principled", "in": {"subsurfaceRadiusG": "v"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"});
+    let g = Graph::of_json(&old).unwrap();
+    let bsdf = g.principled().unwrap();
+    assert_eq!(bsdf.links.get("subsurfaceRadius").map(String::as_str), Some("v"));
+    assert_eq!(bsdf.links.len(), 1);
 }

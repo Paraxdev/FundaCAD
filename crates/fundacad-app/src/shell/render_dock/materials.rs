@@ -292,18 +292,6 @@ pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
     ((v - stored.clamp(lo, hi)).abs() > 1e-4).then_some(v)
 }
 
-const SCATTER_MIN: f32 = 0.01;
-
-pub fn channel_frac(stored: f32) -> f32 {
-    slider_frac(SCATTER_MIN, 1.0, stored)
-}
-
-/// Compared with the value the thumb shows, so a click on the thumb of a radius stored above the track keeps it.
-pub fn channel_write(stored: f32, frac: f32) -> Option<f32> {
-    let v = slider_value(SCATTER_MIN, 1.0, 0.01, frac);
-    ((v - stored.clamp(SCATTER_MIN, 1.0)).abs() > 1e-4).then_some(v)
-}
-
 fn ball(color: u32, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded(px(R_PILL)).bg(rgb(color))
 }
@@ -721,7 +709,6 @@ impl Shell {
                 let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
                     let v = match store {
                         Store::TintDepth => depth_write(now, frac),
-                        Store::Radius(_) => channel_write(now, frac),
                         _ => Some(slider_value(lo, hi, 0.01, frac)).filter(|v| (v - now).abs() > 1e-4),
                     };
                     if let Some(v) = v {
@@ -732,7 +719,7 @@ impl Shell {
                     Store::TintDepth => format!("{now:.0} mm"),
                     _ => format!("{now:.2}"),
                 };
-                let frac = if matches!(store, Store::Radius(_)) { channel_frac(now) } else { slider_frac(lo, hi, now) };
+                let frac = slider_frac(lo, hi, now);
                 let sid = static_id(format!("rd-mat-{key}"));
                 (slider(t, sid, frac, Some(set)).into_any_element(), Some(readout))
             }
@@ -744,6 +731,16 @@ impl Shell {
                     .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
                     .child(self.picker(id, Colour::Base, f.base_color))
                     .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
+                (el.into_any_element(), None)
+            }
+            (Socket::Color, Some(Store::Colour(Colour::Scatter))) => {
+                let now = material::scatter_colour(f);
+                let el = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .child(self.picker(id, Colour::Scatter, now))
+                    .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{now:06x}")));
                 (el.into_any_element(), None)
             }
             (Socket::Color, Some(Store::Colour(Colour::Tint))) => {

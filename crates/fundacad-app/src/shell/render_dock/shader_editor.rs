@@ -15,12 +15,14 @@ use super::Shell;
 use crate::i18n::t as t_;
 use crate::theme::{Rgb, Theme, FLOAT_RADIUS, R_SM, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
+use crate::ui::choice_list::{Choice, ChoiceList};
 use crate::ui::colour_picker::ColourPicker;
-use crate::ui::look::{Look, Status};
+use crate::ui::look::{child_id, Look, Status};
 use crate::ui::menu as kit_menu;
+use crate::ui::popover::{self, Popover};
 use crate::ui::tokens::{
     css_shadow, Fc1Colors, BORDER, CARD_HEAD_PAD_L, DISABLED, FIELD_RING, FS_10, FS_11, FS_11_5, FS_12, R_MD, S_1_5,
-    S_2_5, W_600,
+    S_2_5, W_600, Z_MODAL,
 };
 use crate::ui::{card, field, rows, tooltip, Button, Control, IconButton, KeyChip, Variant};
 use crate::viewport::material::{self, Colour, Finish};
@@ -79,6 +81,14 @@ pub struct Menu {
     pub pick: usize,
 }
 
+/// The open list of a choice field, `active` the row the keyboard is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChoiceMenu {
+    pub node: String,
+    pub key: String,
+    pub active: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct Editor {
     pub material: Option<String>,
@@ -88,6 +98,7 @@ pub struct Editor {
     pub selected: Vec<String>,
     pub drag: Drag,
     pub menu: Option<Menu>,
+    pub choice: Option<ChoiceMenu>,
     pub mouse: (f32, f32),
     pub hovered: bool,
     pub shown: bool,
@@ -111,6 +122,7 @@ impl Default for Editor {
             selected: vec![],
             drag: Drag::None,
             menu: None,
+            choice: None,
             mouse: (0.0, 0.0),
             hovered: false,
             shown: false,
@@ -186,7 +198,8 @@ pub fn close(cx: &mut App) {
 
 /// Whether the editor takes the plain keys, so the shortcut table lets them through as it does for a focused field.
 pub fn wants_keys(cx: &App) -> bool {
-    cx.try_global::<Editor>().is_some_and(|e| e.shown && e.material.is_some() && (e.hovered || e.menu.is_some()))
+    cx.try_global::<Editor>()
+        .is_some_and(|e| e.shown && e.material.is_some() && (e.hovered || e.menu.is_some() || e.choice.is_some()))
 }
 
 fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, Finish)> {
@@ -276,6 +289,40 @@ pub fn set_param(vp: &Entity<Viewport>, material: &str, node: &str, key: &str, v
     edit(vp, material, e, Some(format!("{node}:{key}")), cx);
 }
 
+/// The options of a choice param of `n`, None for any other row.
+pub fn choice_options(n: &Node, key: &str) -> Option<&'static [&'static str]> {
+    match n.spec()?.params.iter().find(|p| p.0 == key)?.1 {
+        Param::Choice(options) => Some(options),
+        _ => None,
+    }
+}
+
+/// The list a press on a choice field opens, the keyboard starting on the option shown.
+pub fn open_choice(n: &Node, key: &str) -> Option<ChoiceMenu> {
+    let options = choice_options(n, key)?;
+    let active = options.iter().position(|o| *o == n.choice(key)).unwrap_or(0);
+    Some(ChoiceMenu { node: n.id.clone(), key: key.into(), active })
+}
+
+/// The bottom left corner of a choice row's value box in graph units, where its list opens.
+pub fn choice_anchor(n: &Node, key: &str) -> Option<(f32, f32)> {
+    let k = layout::rows(n).iter().position(|r| matches!(r, Row::Param(p) if *p == key))?;
+    let x = n.pos.0 + layout::width(n) - ROW_PAD - VALUE_W;
+    Some((x, layout::row_y(n, k) + (layout::ROW + FIELD_H) / 2.0))
+}
+
+/// Sets a choice param from its list as one undo step of its own, and closes the list.
+pub fn pick_choice(vp: &Entity<Viewport>, material: &str, node: &str, key: &str, value: &str, cx: &mut App) {
+    close_step(vp, cx);
+    let e = Edit::Param { id: node.into(), key: key.into(), value: json!(value) };
+    edit(vp, material, e, None, cx);
+    close_step(vp, cx);
+    if cx.has_global::<Editor>() {
+        cx.global_mut::<Editor>().choice = None;
+    }
+    cx.refresh_windows();
+}
+
 /// The value a press at `x` (graph units) sets on a slider row of `n`, snapped to hundredths.
 pub fn slider_value(n: &Node, x: f32, lo: f32, hi: f32) -> f32 {
     let (x0, w) = (n.pos.0 + 8.0, layout::width(n) - 16.0);
@@ -329,6 +376,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
     let p = e.to_graph(local);
     let mut next = e.clone();
     next.menu = None;
+    next.choice = None;
     // Note: a Material tab slider leaves its step open, Esc on this drag must not take that one back.
     if ev.button == MouseButton::Left {
         close_step(vp, cx);
@@ -362,10 +410,8 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                     next.drag = Drag::Value { node: id, key, lo, hi };
                 } else if let Row::Param(key) = row {
                     let choice = n.spec().and_then(|s| s.params.iter().find(|q| q.0 == key)).map(|q| q.1);
-                    if let Some(Param::Choice(options)) = choice {
-                        let now = n.text(key).and_then(|v| options.iter().position(|o| *o == v)).unwrap_or(0);
-                        set_param(vp, &material, &id, key, json!(options[(now + 1) % options.len()]), cx);
-                        close_step(vp, cx);
+                    if matches!(choice, Some(Param::Choice(_))) {
+                        next.choice = open_choice(n, key);
                     } else if !matches!(choice, Some(Param::Colour(_))) {
                         next.drag = node_drag(&g, &next.selected, p);
                     }
@@ -531,6 +577,33 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
         return false;
     }
     let m = &ks.modifiers;
+    if let Some(open) = e.choice.clone() {
+        let options = graph_of(vp, &material, cx)
+            .and_then(|(g, _)| g.node(&open.node).and_then(|n| choice_options(n, &open.key)))
+            .unwrap_or_default();
+        let last = options.len().saturating_sub(1);
+        let active = match ks.key.as_str() {
+            "escape" => {
+                cx.global_mut::<Editor>().choice = None;
+                cx.refresh_windows();
+                return true;
+            }
+            "enter" | "space" => {
+                if let Some(v) = options.get(open.active) {
+                    pick_choice(vp, &material, &open.node, &open.key, v, cx);
+                }
+                return true;
+            }
+            "up" => open.active.saturating_sub(1),
+            "down" => (open.active + 1).min(last),
+            "home" => 0,
+            "end" => last,
+            _ => return false,
+        };
+        cx.global_mut::<Editor>().choice = Some(ChoiceMenu { active, ..open });
+        cx.refresh_windows();
+        return true;
+    }
     if let Some(menu) = e.menu.clone() {
         let items = menu_items(&menu.query);
         let mut next = menu.clone();
@@ -856,6 +929,16 @@ fn value_box(t: &Theme, z: f32, id: String, value: impl IntoElement) -> Stateful
         .child(value)
 }
 
+/// A colour row's swatch, the size of the value boxes so it stays inside its row at every zoom.
+pub fn swatch_size(z: f32) -> (f32, f32) {
+    (VALUE_W * z, FIELD_H * z)
+}
+
+fn swatch(t: &Theme, z: f32, picker: ColourPicker) -> ColourPicker {
+    let (w, h) = swatch_size(z);
+    picker.swatch(w, h, field_look(t, false).radius * z)
+}
+
 fn value_row(t: &Theme, z: f32, id: String, label: String, v: f32) -> Div {
     div().flex_1().flex().items_center().gap(px(S_2 * z)).child(row_label(t, label)).child(value_box(
         t,
@@ -948,12 +1031,14 @@ fn node_box(
                     Some(Param::Colour(default)) => {
                         let now = shader_graph::colour_param(n, key, default);
                         let (vp, mid, nid, k) = (vp.clone(), material.to_string(), n.id.clone(), key.to_string());
-                        let picker = ColourPicker::new(SharedString::from(id), now).on_change(move |rgb, done, cx| {
-                            set_param(&vp, &mid, &nid, &k, shader_graph::hex(rgb), cx);
-                            if done {
-                                close_step(&vp, cx);
-                            }
-                        });
+                        let picker = swatch(t, z, ColourPicker::new(SharedString::from(id), now)).on_change(
+                            move |rgb, done, cx| {
+                                set_param(&vp, &mid, &nid, &k, shader_graph::hex(rgb), cx);
+                                if done {
+                                    close_step(&vp, cx);
+                                }
+                            },
+                        );
                         div()
                             .flex_1()
                             .flex()
@@ -968,9 +1053,11 @@ fn node_box(
                         let value = div()
                             .flex_1()
                             .flex()
+                            .items_center()
                             .justify_between()
                             .child(div().truncate().child(t_(&format!("shader.op.{now}"))))
-                            .child(div().text_color(t.text_mute).child("\u{25be}"));
+                            .child(crate::ui::icon("caretDown", FS_10 * z, t.text_dim));
+                        let open = e.choice.as_ref().is_some_and(|c| c.node == n.id && c.key == *key);
                         div()
                             .flex_1()
                             .flex()
@@ -978,7 +1065,7 @@ fn node_box(
                             .gap(px(S_2 * z))
                             .cursor_pointer()
                             .child(row_label(t, label))
-                            .child(value_box(t, z, id, value))
+                            .child(value_box(t, z, id, value).when(open, |d| d.border_color(t.accent)))
                             .into_any_element()
                     }
                     Some(Param::Stops) => ramp_bar(t, z, &shader_graph::stops(n.text(key))).into_any_element(),
@@ -1000,10 +1087,14 @@ fn node_box(
                             Some(shader_graph::Store::Colour(c)) => c,
                             _ => Colour::Base,
                         };
-                        let now = if which == Colour::Tint { f.absorption_color } else { f.base_color };
+                        let now = match which {
+                            Colour::Base => f.base_color,
+                            Colour::Tint => f.absorption_color,
+                            Colour::Scatter => material::scatter_colour(f),
+                        };
                         let pid =
                             if which == Colour::Base { format!("sh-base-{mid}") } else { format!("sh-{key}-{mid}") };
-                        let picker = ColourPicker::new(SharedString::from(pid), now)
+                        let picker = swatch(t, z, ColourPicker::new(SharedString::from(pid), now))
                             .on_change(move |rgb, done, cx| set_base_colour(&vp, &mid, which, rgb, done, cx));
                         div()
                             .flex_1()
@@ -1142,6 +1233,33 @@ fn menu_box(t: &Theme, e: &Editor, menu: &Menu, vp: &Entity<Viewport>) -> Div {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(search)
         .children(rows)
+}
+
+/// The open choice field's list, the kit's select list at its own size under the field, over every card and wire.
+fn choice_box(e: &Editor, g: &Graph, vp: &Entity<Viewport>, material: &str) -> Option<AnyElement> {
+    let open = e.choice.as_ref()?;
+    let n = g.node(&open.node)?;
+    let options = choice_options(n, &open.key)?;
+    let (x, y) = e.to_area(choice_anchor(n, &open.key)?);
+    let at = point(e.area.origin.x + px(x), e.area.origin.y + px(y + S_1));
+    let id = ElementId::from(SharedString::from(format!("sh-choice-{}-{}", n.id, open.key)));
+    let rows = options.iter().map(|o| Choice::new(*o, t_(&format!("shader.op.{o}")))).collect();
+    let (vp, mid, nid, key) = (vp.clone(), material.to_string(), n.id.clone(), open.key.clone());
+    let list = ChoiceList::new(child_id(&id, 1), rows, n.choice(&open.key))
+        .active(Some(open.active))
+        .on_change(move |v, _, cx| pick_choice(&vp, &mid, &nid, &key, v, cx));
+    let pop = Popover::new(child_id(&id, 2)).kind(popover::Kind::Select).min_width(VALUE_W * e.zoom).child(list);
+    // A press anywhere else only closes the list, so it does not also act on the card under it.
+    let pop = div().child(pop).on_mouse_down_out(|_, _, cx| {
+        cx.stop_propagation();
+        cx.global_mut::<Editor>().choice = None;
+        cx.refresh_windows();
+    });
+    Some(
+        deferred(anchored().position(at).snap_to_window_with_margin(px(S_2)).child(pop))
+            .with_priority(Z_MODAL + 1)
+            .into_any_element(),
+    )
 }
 
 fn open_menu(cx: &mut App) {
@@ -1309,6 +1427,7 @@ impl Shell {
             .children(nodes)
             .child(front)
             .children(e.menu.as_ref().map(|m| menu_box(t, &e, m, &vd)))
+            .children(choice_box(&e, &g, &vd, &material))
             // The well's outline goes on last, so no node or wire is drawn over its edge.
             .child(
                 div().absolute().inset_0().rounded(px(well)).squircle().border(px(BORDER)).border_color(t.float_line()),

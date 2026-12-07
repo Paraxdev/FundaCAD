@@ -177,10 +177,9 @@ pub const SPECS: [Spec; 15] = [
 
 /// The material's public inputs in the order the node and the Material tab both show them. Each unlinked one is a
 /// field of the material, see [`principled_store`], and its range is the field's.
-const PRINCIPLED_INPUTS: [Input; 15] = {
-    use super::material::{IOR, METALNESS, ROUGHNESS, SUBSURFACE_RADIUS, TINT_DEPTH, TINT_DEPTH_RANGE};
+const PRINCIPLED_INPUTS: [Input; 13] = {
+    use super::material::{IOR, METALNESS, ROUGHNESS, TINT_DEPTH, TINT_DEPTH_RANGE};
     let (dlo, dhi) = TINT_DEPTH_RANGE;
-    let r = SUBSURFACE_RADIUS;
     [
         typed("baseColor", Socket::Color),
         float("metallic", 0.0, 1.0, METALNESS),
@@ -191,17 +190,12 @@ const PRINCIPLED_INPUTS: [Input; 15] = {
         typed("tint", Socket::Color),
         float("tintDepth", dlo, dhi, TINT_DEPTH as f32),
         float("subsurface", 0.0, 1.0, 0.0),
-        float("subsurfaceRadiusR", RADIUS_MIN, 1.0, r[0]),
-        float("subsurfaceRadiusG", RADIUS_MIN, 1.0, r[1]),
-        float("subsurfaceRadiusB", RADIUS_MIN, 1.0, r[2]),
+        typed("subsurfaceRadius", Socket::Color),
         float("emission", 0.0, 1.0, 0.0),
         float("coat", 0.0, 1.0, 0.0),
         typed("normal", Socket::Vector),
     ]
 };
-
-/// The smallest scatter radius a channel keeps, as `material::set_subsurface_channel` clamps it.
-pub const RADIUS_MIN: f32 = 0.01;
 
 /// Where an unlinked Material node input keeps its value in the material entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,8 +203,6 @@ pub enum Store {
     Field(Field),
     Colour(Colour),
     TintDepth,
-    /// One channel of the subsurface scatter radius.
-    Radius(usize),
 }
 
 pub fn principled_store(key: &str) -> Option<Store> {
@@ -218,9 +210,7 @@ pub fn principled_store(key: &str) -> Option<Store> {
         "baseColor" => Store::Colour(Colour::Base),
         "tint" => Store::Colour(Colour::Tint),
         "tintDepth" => Store::TintDepth,
-        "subsurfaceRadiusR" => Store::Radius(0),
-        "subsurfaceRadiusG" => Store::Radius(1),
-        "subsurfaceRadiusB" => Store::Radius(2),
+        "subsurfaceRadius" => Store::Colour(Colour::Scatter),
         _ => Store::Field(principled_field(key)?),
     })
 }
@@ -237,7 +227,6 @@ pub fn principled_value(key: &str, f: &Finish) -> f32 {
                 super::material::TINT_DEPTH as f32
             }
         }
-        Some(Store::Radius(c)) => f.subsurface_radius[c],
         _ => 0.0,
     }
 }
@@ -248,7 +237,6 @@ pub fn principled_doc_key(key: &str) -> Option<&'static str> {
         Store::Field(field) => field.key(),
         Store::Colour(c) => c.key(),
         Store::TintDepth => "attenuationDistance",
-        Store::Radius(_) => "subsurfaceRadius",
     })
 }
 
@@ -258,7 +246,6 @@ pub fn set_principled(doc: &mut super::material::Doc, material: &str, key: &str,
     match principled_store(key).ok_or_else(|| format!("no material field behind {key}"))? {
         Store::Field(field) => m::set_field(doc, material, field, v),
         Store::TintDepth => m::set_tint_depth(doc, material, v),
-        Store::Radius(c) => m::set_subsurface_channel(doc, material, c, v),
         Store::Colour(_) => Err(format!("{key} is a colour")),
     }
 }
@@ -436,6 +423,14 @@ impl Node {
             .flatten()
             .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
             .collect();
+        // Note: the scatter radius was three number inputs before it became one colour, an old link moves over.
+        if kind == PRINCIPLED {
+            for old in ["subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"] {
+                if let Some(src) = node.links.remove(old) {
+                    node.links.entry("subsurfaceRadius".into()).or_insert(src);
+                }
+            }
+        }
         let at = |k: &str| o.get(k).and_then(Value::as_f64).map(|v| v as f32);
         node.pos = (at("x").unwrap_or(f32::NAN), at("y").unwrap_or(f32::NAN));
         node.muted = o.get("muted").and_then(Value::as_bool).unwrap_or(false);
@@ -834,10 +829,8 @@ pub mod layout {
     }
 
     /// Input groups that fold under their lead row: the lead stays, the rest show only when open.
-    pub const GROUPS: &[(&str, &[&str])] = &[
-        ("transmission", &["ior", "dispersion", "tint", "tintDepth"]),
-        ("subsurface", &["subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"]),
-    ];
+    pub const GROUPS: &[(&str, &[&str])] =
+        &[("transmission", &["ior", "dispersion", "tint", "tintDepth"]), ("subsurface", &["subsurfaceRadius"])];
 
     /// The group `key` leads, if it leads one this node has.
     pub fn group(n: &Node, key: &str) -> Option<&'static [&'static str]> {
@@ -867,9 +860,9 @@ pub mod layout {
         out
     }
 
-    /// Whether `n` outputs a value or colour, the nodes a preview can show.
+    /// Whether `n` outputs a value or colour, the nodes a preview can show. A plain colour's swatch already shows it.
     pub fn previewable(n: &Node) -> bool {
-        matches!(n.output(), Some(Socket::Float | Socket::Color))
+        matches!(n.output(), Some(Socket::Float | Socket::Color)) && n.kind != "rgb"
     }
 
     /// Whether the preview of `n` is shown, off for the node when its `preview` param is false.

@@ -184,10 +184,10 @@ fn every_op_the_compiler_emits_is_one_the_interpreter_runs() {
 
 #[test]
 fn the_glass_and_scatter_detail_inputs_are_named_when_linked_and_cannot_be_plugged() {
-    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"];
+    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadius"];
     for key in keys {
         let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
-        let src = if key == "tint" { "c" } else { "v" };
+        let src = if matches!(key, "tint" | "subsurfaceRadius") { "c" } else { "v" };
         let (_, skipped) = compile_report(&principled(nodes, json!({ key: src })));
         assert_eq!(skipped, vec![key]);
         assert!(!drawn(key), "{key}");

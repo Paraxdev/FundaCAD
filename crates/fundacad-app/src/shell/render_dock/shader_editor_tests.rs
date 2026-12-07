@@ -256,3 +256,73 @@ mod look {
         assert!(matches!(layout::hit(&s, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == a));
     }
 }
+
+fn noise(kind: &str) -> crate::viewport::shader_graph::Node {
+    let mut g = Graph::implicit();
+    let id = g.add("noise", (0.0, 0.0)).unwrap();
+    let mut n = g.node(&id).unwrap().clone();
+    n.params.insert("kind".into(), serde_json::json!(kind));
+    n
+}
+
+#[test]
+fn a_choice_field_opens_a_list_of_every_option_on_the_one_shown() {
+    use super::{choice_anchor, choice_options, open_choice};
+    let n = noise("ridged");
+    let options = choice_options(&n, "kind").unwrap();
+    assert!(options.len() > 2 && options.contains(&"ridged"));
+    let open = open_choice(&n, "kind").unwrap();
+    assert_eq!((open.node.as_str(), open.key.as_str()), (n.id.as_str(), "kind"));
+    assert_eq!(options[open.active], "ridged");
+    assert_eq!(open_choice(&noise("nonsense"), "kind").unwrap().active, 0, "an unknown option shows the first");
+    assert!(choice_options(&n, "scale").is_none() && open_choice(&n, "scale").is_none());
+    let k = layout::rows(&n).iter().position(|r| *r == Row::Param("kind")).unwrap();
+    let (x, y) = choice_anchor(&n, "kind").unwrap();
+    assert!(x > n.pos.0 && x < n.pos.0 + layout::width(&n));
+    assert!(y > layout::row_y(&n, k) && y <= layout::row_y(&n, k) + layout::ROW, "under the field, inside its row");
+}
+
+#[test]
+fn a_colour_swatch_stays_inside_its_row_at_every_zoom() {
+    use super::swatch_size;
+    let mut g = Graph::implicit();
+    let id = g.add("rgb", (0.0, 0.0)).unwrap();
+    let n = g.node(&id).unwrap();
+    assert!(!layout::previewable(n), "a plain colour shows no picture over its swatch");
+    for z in [0.4, 1.0, 2.0] {
+        let (w, h) = swatch_size(z);
+        assert!(h <= layout::ROW * z && h > 0.5 * layout::ROW * z, "{z}: {h}");
+        assert!(w + 2.0 * super::ROW_PAD * z < layout::width(n) * z, "{z}: {w}");
+    }
+}
+
+#[test]
+fn picking_an_option_sets_it_as_one_undo_step() {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::material::LIBRARY_KEY;
+    use crate::viewport::shader_graph::{self, Edit};
+    use crate::viewport::Viewport;
+
+    let mut doc = crate::files::new_document();
+    doc.insert(LIBRARY_KEY.into(), serde_json::json!([{"id": "m-a", "name": "A", "color": "#808080"}]));
+    shader_graph::apply(&mut doc, "m-a", &Edit::Add { kind: "noise".into(), pos: (-200.0, 0.0) }).unwrap();
+    let app = TestAppContext::single();
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    app.update(|cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let kind = |cx: &gpui::App| {
+        let doc = vp.read(cx).doc();
+        let lib = crate::viewport::material::library(doc);
+        let g = Graph::of_material(&lib[0]);
+        let n = g.nodes.iter().find(|n| n.kind == "noise").unwrap();
+        (n.id.clone(), n.choice("kind"))
+    };
+    let (id, before) = app.update(|cx| kind(cx));
+    app.update(|cx| super::pick_choice(&vp, "m-a", &id, "kind", "ridged", cx));
+    app.update(|cx| super::pick_choice(&vp, "m-a", &id, "kind", "hybrid", cx));
+    assert_eq!(app.update(|cx| kind(cx)).1, "hybrid");
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| kind(cx)).1, "ridged", "each pick is a step of its own");
+    app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(app.update(|cx| kind(cx)).1, before);
+}
