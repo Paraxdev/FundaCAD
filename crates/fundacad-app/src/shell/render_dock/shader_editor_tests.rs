@@ -1,4 +1,4 @@
-use super::{slider_range, slider_value, typed_elsewhere, Editor, MAX_ZOOM};
+use super::{caret_at, slider_range, slider_value, toggle_group, typed_elsewhere, Editor, MAX_ZOOM};
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
 use gpui::KeyContext;
@@ -60,4 +60,199 @@ fn a_focused_field_keeps_its_keys_but_the_editors_own_input_does_not_count() {
     assert!(!typed_elsewhere(&contexts(&["Workspace Model Input"])));
     assert!(typed_elsewhere(&contexts(&["Workspace Model Input", "Input"])));
     assert!(typed_elsewhere(&contexts(&["Workspace Model", crate::commands::MODAL])));
+}
+
+/// Every node, socket and param the editor can draw has its own plain name in every shipped language.
+#[test]
+fn every_node_part_has_a_plain_name_in_every_language() {
+    use crate::viewport::shader_graph::{Param, SPECS};
+    let mut keys = vec![];
+    for s in &SPECS {
+        keys.push(format!("shader.node.{}", s.kind));
+        keys.extend(s.inputs.iter().map(|i| format!("shader.in.{}", i.key)));
+        keys.extend(s.params.iter().map(|p| format!("shader.param.{}", p.0)));
+        for p in s.params {
+            if let Param::Choice(options) = p.1 {
+                keys.extend(options.iter().map(|o| format!("shader.op.{o}")));
+            }
+        }
+    }
+    keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
+    keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
+    let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
+    for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+        let c = crate::i18n::Catalog::new(code, None);
+        for k in &keys {
+            let line = c.text(k, &[]);
+            assert!(!line.is_empty() && line != *k, "{code} {k}");
+            let low = line.to_lowercase();
+            let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).collect();
+            assert!(!old.iter().any(|o| words.contains(o)), "{code} {k} still reads {line}");
+        }
+    }
+    let en = crate::i18n::Catalog::new("en", None);
+    assert_eq!(en.text("shader.node.principled", &[]), "Material");
+    assert_eq!(en.text("shader.out.bsdf", &[]), "Surface");
+    assert_eq!(en.text("shader.in.transmission", &[]), "Glass");
+}
+
+fn inputs(n: &crate::viewport::shader_graph::Node) -> Vec<&'static str> {
+    layout::rows(n).into_iter().filter_map(|r| if let Row::Input(k) = r { Some(k) } else { None }).collect()
+}
+
+#[test]
+fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_rows() {
+    let mut g = Graph::implicit();
+    let n = g.node("bsdf").unwrap().clone();
+    let shut = inputs(&n);
+    for k in ["transmission", "subsurface", "baseColor", "normal"] {
+        assert!(shut.contains(&k), "{k} shows while folded");
+    }
+    for (_, rest) in layout::GROUPS {
+        assert!(rest.iter().all(|k| !shut.contains(k) && layout::input_socket(&n, k).is_none()));
+    }
+    let row = Row::Input("transmission");
+    let y = layout::row_y(&n, layout::rows(&n).iter().position(|r| *r == row).unwrap()) + 1.0;
+    assert_eq!(layout::hit(&g, (n.pos.0 + 10.0, y)), layout::Hit::Row("bsdf".into(), row.clone()));
+    assert_eq!(caret_at(&n, &row, n.pos.0 + 10.0), Some("transmission"));
+    assert_eq!(caret_at(&n, &row, n.pos.0 + 100.0), None, "the rest of the row stays a slider");
+    assert_eq!(caret_at(&n, &Row::Input("metallic"), n.pos.0 + 10.0), None);
+
+    let mut e = Editor::default();
+    toggle_group(&mut e, "bsdf", "transmission");
+    g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
+    let open = g.node("bsdf").unwrap();
+    let shown = inputs(open);
+    assert_eq!(shown.len(), shut.len() + layout::GROUPS[0].1.len());
+    let at = shown.iter().position(|k| *k == "transmission").unwrap();
+    assert_eq!(&shown[at + 1..at + 5], layout::GROUPS[0].1, "the detail sits right under its lead");
+    assert!(layout::height(open) > layout::height(&n));
+    toggle_group(&mut e, "bsdf", "transmission");
+    assert!(e.open.is_empty());
+}
+
+#[test]
+fn a_linked_detail_input_holds_its_group_open_so_its_wire_has_a_socket() {
+    let mut g = Graph::implicit();
+    let noise = g.add("noise", (0.0, 0.0)).unwrap();
+    g.link(&noise, "bsdf", "ior").unwrap();
+    let n = g.node("bsdf").unwrap();
+    assert!(layout::is_open(n, "transmission") && !layout::is_open(n, "subsurface"));
+    assert!(layout::input_socket(n, "ior").is_some());
+}
+
+fn fixture() -> Graph {
+    Graph::of_json(&serde_json::json!({"nodes": [
+        {"id": "n", "type": "noise"},
+        {"id": "c", "type": "colorramp", "in": {"t": "n"}},
+        {"id": "b", "type": "bump", "in": {"height": "n"}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "c", "roughness": "n", "normal": "b"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap()
+}
+
+fn opened(n: &crate::viewport::shader_graph::Node) -> crate::viewport::shader_graph::Node {
+    let mut n = n.clone();
+    n.open = layout::GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+    n
+}
+
+#[test]
+fn a_graph_without_positions_lays_out_in_columns_with_room_between_every_card() {
+    let g = fixture();
+    let rects: Vec<_> = g.nodes.iter().map(|n| layout::rect(&opened(n))).collect();
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            let apart_x = a.0 + a.2 + layout::COL_GAP <= b.0 + 0.01 || b.0 + b.2 + layout::COL_GAP <= a.0 + 0.01;
+            let apart_y = a.1 + a.3 + layout::ROW_GAP <= b.1 + 0.01 || b.1 + b.3 + layout::ROW_GAP <= a.1 + 0.01;
+            let same_col = (a.0 - b.0).abs() < 0.01 || a.0 + a.2 > b.0 && b.0 + b.2 > a.0;
+            assert!(apart_x || (same_col && apart_y), "{a:?} {b:?}");
+        }
+    }
+    let x = |id: &str| g.node(id).unwrap().pos.0;
+    assert!(x("n") < x("c") && x("c") == x("b") && x("b") < x("bsdf") && x("bsdf") < x("out"));
+    assert!(!g.overlapping());
+}
+
+#[test]
+fn a_graph_the_user_arranged_stays_put_unless_its_cards_overlap() {
+    let mut g = fixture();
+    let kept = g.clone();
+    g.place(&[]);
+    assert_eq!(g, kept);
+    let mut stored = serde_json::json!({"nodes": [
+        {"id": "bsdf", "type": "principled", "x": 0.0, "y": 0.0},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}, "x": 600.0, "y": 300.0}
+    ], "output": "out"});
+    let g = Graph::of_json(&stored).unwrap();
+    assert_eq!(g.node("out").unwrap().pos, (600.0, 300.0));
+    assert!(!g.overlapping());
+    stored["nodes"][1]["x"] = 100.0.into();
+    stored["nodes"][1]["y"] = 20.0.into();
+    let g = Graph::of_json(&stored).unwrap();
+    assert!(g.overlapping());
+    let mut laid = g.clone();
+    laid.place(&g.arranged());
+    assert!(!laid.overlapping());
+}
+
+mod look {
+    use super::super::*;
+    use crate::theme::palette::NOIR_ID;
+    use crate::ui::tokens::tests::theme;
+    use crate::ui::tokens::{Fc1Colors, DISABLED};
+    use std::prelude::v1::test;
+
+    #[test]
+    fn a_node_is_the_kits_solid_card_with_a_mint_outline_on_top_when_selected() {
+        let t = theme(NOIR_ID);
+        let card = node_look(&t);
+        let solid = crate::motion::layer(t.float_bg_solid, t.viewport_bg);
+        assert_eq!((card.bg, card.edge, card.opacity), (solid, t.float_line(), 1.0));
+        assert_eq!(outline_look(&t, false), None);
+        let outline = outline_look(&t, true).unwrap();
+        assert_eq!((outline.edge, outline.bg.a, outline.radius), (t.accent, 0.0, card.radius));
+    }
+
+    #[test]
+    fn a_muted_node_dims_its_contents_but_its_card_stays_opaque() {
+        assert_eq!(content_opacity(false), 1.0);
+        assert_eq!(content_opacity(true), DISABLED);
+        assert_eq!(node_look(&theme(NOIR_ID)).bg.a, 1.0);
+    }
+
+    #[test]
+    fn sockets_wires_and_marks_take_theme_colours() {
+        let t = theme(NOIR_ID);
+        assert_eq!(socket_colour(&t, Socket::Shader), t.accent);
+        assert_eq!(socket_colour(&t, Socket::Float), t.text_dim);
+        let g = Graph::implicit();
+        assert_eq!(mark_colour(&t, g.principled().unwrap()), t.accent);
+        assert_eq!(mark_colour(&t, g.node(&g.output).unwrap()), t.accent);
+        assert_eq!(grid_colour(&t, 0), t.float_line());
+        assert_eq!(grid_colour(&t, 1), t.toggle_hover());
+    }
+
+    #[test]
+    fn a_value_row_is_the_inspectors_number_field() {
+        let t = theme(NOIR_ID);
+        let rest = field_look(&t, false);
+        assert_eq!((rest.bg, rest.edge), (t.panel_2, t.line_strong));
+        assert_eq!(field_look(&t, true).edge, t.edge_hover());
+    }
+
+    #[test]
+    fn selected_nodes_draw_last_and_take_the_press_first() {
+        let mut g = Graph::implicit();
+        let a = g.add("value", (0.0, 0.0)).unwrap();
+        let b = g.add("value", (20.0, 10.0)).unwrap();
+        let order = |g: &Graph| g.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+        let s = stacked(&g, std::slice::from_ref(&a));
+        assert_eq!(order(&s).last(), Some(&a));
+        assert_eq!(order(&s).len(), g.nodes.len());
+        let inside = (25.0, 30.0);
+        assert!(matches!(layout::hit(&g, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == b));
+        assert!(matches!(layout::hit(&s, inside), layout::Hit::Row(id, _) | layout::Hit::Header(id) if id == a));
+    }
 }

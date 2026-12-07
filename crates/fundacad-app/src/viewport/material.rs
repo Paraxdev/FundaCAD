@@ -29,7 +29,7 @@ pub const MAX_EMISSIVE_INTENSITY: f32 = 4.0;
 pub const METALNESS: f32 = 0.1;
 pub const ROUGHNESS: f32 = 0.55;
 
-/// The Principled BSDF a body wears, its fields named after Blender's sockets so a node graph can feed them by name.
+/// The surface a body wears, its fields named after the Material node's inputs so a node graph can feed them by name.
 /// The document keeps FundaCAD 1's keys for the fields it had (see [`Field::key`]), the newer ones are the sockets in
 /// camelCase.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,7 +37,7 @@ pub struct Finish {
     /// sRGB, also the Emission Color.
     pub base_color: u32,
     pub metallic: f32,
-    /// Shared by the specular and transmission lobes, as in Blender 4.
+    /// Shared by the specular and transmission lobes.
     pub roughness: f32,
     pub ior: f32,
     pub transmission_weight: f32,
@@ -62,7 +62,7 @@ pub struct Finish {
 }
 
 pub const IOR: f32 = 1.5;
-/// Blender's Principled default radius.
+/// The default scatter radius per channel, red reaching furthest.
 pub const SUBSURFACE_RADIUS: [f32; 3] = [1.0, 0.2, 0.1];
 pub const SUBSURFACE_SCALE: f32 = 0.05;
 
@@ -132,7 +132,7 @@ impl Field {
         }
     }
 
-    /// The Principled BSDF socket it feeds.
+    /// The Material node input it feeds.
     pub fn socket(self) -> &'static str {
         match self {
             Field::Metallic => "Metallic",
@@ -796,11 +796,6 @@ fn tint(r: [f32; 3]) -> [f32; 3] {
     r.map(|c| c / top)
 }
 
-pub fn scatter_swatch(radius: [f32; 3]) -> u32 {
-    let [r, g, b] = tint(radius).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
-    (r << 16) | (g << 8) | b
-}
-
 /// Sets one channel of `subsurfaceRadius` to [0.01, 1] in steps of 0.01, keeping the other two as stored.
 pub fn set_subsurface_channel(doc: &mut Doc, material: &str, channel: usize, value: f32) -> Result<(), String> {
     if channel > 2 {
@@ -853,6 +848,11 @@ pub const TINT_COLOUR: u32 = 0x2a8f6a;
 /// Whether the entry holds a tint of its own, for FC1's `v-if="selected.attenuationColor"`.
 pub fn has_tint(m: &Value) -> bool {
     m.get(Colour::Tint.key()).and_then(as_hex).is_some()
+}
+
+/// The colour the tint picker shows, [`TINT_COLOUR`] while the entry has no tint so untinted never reads as tinted.
+pub fn shown_tint(m: &Value) -> u32 {
+    m.get(Colour::Tint.key()).and_then(as_hex).unwrap_or(TINT_COLOUR)
 }
 
 fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String, Value>, String> {

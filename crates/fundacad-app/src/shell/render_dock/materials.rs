@@ -21,6 +21,7 @@ use serde_json::Value;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::{chip, edit, head, hint, row, shader_editor, slider, slider_frac, slider_value, Shell};
 use crate::i18n::{t as t_, t_with};
+use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
 use crate::theme::{
@@ -30,9 +31,10 @@ use crate::timeline::rows::Rows;
 use crate::ui::colour_picker::ColourPicker;
 use crate::ui::look::Control as _;
 use crate::ui::{button::Button, icon, text};
-use crate::viewport::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
+use crate::viewport::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
 use crate::viewport::material_drop::{self, MaterialCarried};
-use crate::viewport::shader_graph::{self, Graph, Node, Param};
+use crate::viewport::shader_graph::{self, Edit, Graph, Node, Param, Socket, Store};
+use crate::viewport::shader_program;
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
@@ -265,35 +267,6 @@ fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, c
     });
 }
 
-fn set_field(viewport: &Entity<Viewport>, id: String, field: Field, value: f32, cx: &mut App) {
-    viewport.update(cx, |v, cx| {
-        let key = format!("material:{id}:{}", field.key());
-        let edited = v.edit_step(
-            Some(key),
-            Some(t_("render.tab.material")),
-            move |d| material::set_field(d, &id, field, value),
-            cx,
-        );
-        if let Err(e) = edited {
-            log::warn!("material: {} not set: {e}", field.key());
-        }
-    });
-}
-
-fn set_radius(viewport: &Entity<Viewport>, id: String, channel: usize, value: f32, cx: &mut App) {
-    viewport.update(cx, |v, cx| {
-        let edited = v.edit_step(
-            Some(format!("material:{id}:subsurfaceRadius")),
-            Some(t_("render.tab.material")),
-            move |d| material::set_subsurface_channel(d, &id, channel, value),
-            cx,
-        );
-        if let Err(e) = edited {
-            log::warn!("material: subsurfaceRadius not set: {e}");
-        }
-    });
-}
-
 /// A drag writes under one key so it folds into one undo step, closed when the pick is done so the next is its own.
 fn set_colour(viewport: &Entity<Viewport>, id: String, which: Colour, rgb: Option<u32>, done: bool, cx: &mut App) {
     viewport.update(cx, |v, cx| {
@@ -312,20 +285,6 @@ fn set_colour(viewport: &Entity<Viewport>, id: String, which: Colour, rgb: Optio
     });
 }
 
-fn set_depth(viewport: &Entity<Viewport>, id: String, mm: f32, cx: &mut App) {
-    viewport.update(cx, |v, cx| {
-        let edited = v.edit_step(
-            Some(format!("material:{id}:attenuationDistance")),
-            Some(t_("render.tab.material")),
-            move |d| material::set_tint_depth(d, &id, mm),
-            cx,
-        );
-        if let Err(e) = edited {
-            log::warn!("material: attenuationDistance not set: {e}");
-        }
-    });
-}
-
 /// The tint depth slider's write for a press at `frac`, None when it lands on the depth shown.
 pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
     let (lo, hi) = TINT_DEPTH_RANGE;
@@ -334,10 +293,6 @@ pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
 }
 
 const SCATTER_MIN: f32 = 0.01;
-
-pub fn shows_scatter(f: &Finish) -> bool {
-    f.subsurface_weight > 0.0
-}
 
 pub fn channel_frac(stored: f32) -> f32 {
     slider_frac(SCATTER_MIN, 1.0, stored)
@@ -713,90 +668,24 @@ impl Shell {
             row(t, t_("render.mat.name"), field, None)
         });
         let graph = Graph::of_material(m);
-        let linked = |input: &str, label: String| {
-            let src = graph.source_of(input)?;
-            Some(self.linked_input(t, &id, (input, label), (&graph, src), cx))
-        };
-        let colour = div()
-            .flex()
-            .items_center()
-            .gap(px(S_2))
-            .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
-            .child(self.picker(&id, Colour::Base, f.base_color))
-            .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
-        let tinted = material::has_tint(m);
-        let tint = |d: Div| {
-            let shown = if tinted { f.absorption_color } else { material::TINT_COLOUR };
-            let (vp, mid) = (self.viewport.clone(), id.clone());
-            let clear = chip(t, "rd-mat-tint-clear", t_("render.mat.clearColour"), false, true)
-                .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx));
-            let (vp, mid) = (self.viewport.clone(), id.clone());
-            let add = chip(t, "rd-mat-tint-add", t_("render.mat.addTint"), false, true).on_click(move |_, _, cx| {
-                set_colour(&vp, mid.clone(), Colour::Tint, Some(material::TINT_COLOUR), true, cx)
-            });
-            let control = div()
-                .flex()
-                .items_center()
-                .gap(px(S_2))
-                .child(self.picker(&id, Colour::Tint, shown))
-                .when(tinted, |d| d.child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{shown:06x}"))))
-                .when(tinted, |d| d.child(clear))
-                .when(!tinted, |d| d.child(add));
-            let d = d.child(row(t, t_("render.mat.tint"), control, None));
-            if !tinted {
-                return d;
+        let bsdf = graph.principled().map(|p| p.id.clone()).unwrap_or_default();
+        let inputs = shader_graph::spec(shader_graph::PRINCIPLED).map(|s| s.inputs).unwrap_or_default();
+        let rows = inputs.iter().map(|input| {
+            let label = shader_editor::input_label(input.key);
+            let plug = self.plug_chip(t, &id, &bsdf, input.key, input.socket);
+            if let Some(src) = graph.source_of(input.key) {
+                return self.linked_input(t, &id, (input.key, label), (&graph, src), plug, cx);
             }
-            let (vp, mid) = (self.viewport.clone(), id.clone());
-            let now = f.absorption_distance;
-            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                if let Some(mm) = depth_write(now, frac) {
-                    set_depth(&vp, mid.clone(), mm, cx);
+            let (control, readout) = self.input_control(t, &id, m, f, shown.clone(), input);
+            let control = div().flex().items_center().gap(px(S_1)).child(div().flex_1().min_w_0().child(control));
+            let el = row(t, label, control.child(plug), readout);
+            match input.key {
+                "emission" if f.emission_strength > 0.0 && !bloom_on => {
+                    div().flex().flex_col().child(el).child(hint(t, t_("render.mat.emissionBloom"))).into_any_element()
                 }
-            });
-            let (lo, hi) = TINT_DEPTH_RANGE;
-            let label = t_with("render.mat.tintDepth", &[("mm", format!("{}", now.clamp(lo, hi).round()).into())]);
-            d.child(row(t, label, slider(t, "rd-mat-tint-depth", slider_frac(lo, hi, now), Some(set)), None))
-        };
-        let field_row = |field: Field, label: &str, slider_id: &'static str| {
-            if let Some(sub) = linked(shader_graph::principled_key(field), t_(label)) {
-                return sub;
+                _ => el,
             }
-            let vp = self.viewport.clone();
-            let id = id.clone();
-            let now = field.of(f);
-            let (lo, hi) = field.range();
-            let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
-                if (v - now).abs() > 1e-4 {
-                    set_field(&vp, id.clone(), field, v, cx);
-                }
-            });
-            let frac = (now - lo) / (hi - lo);
-            row(t, t_(label), slider(t, slider_id, frac, Some(set)), Some(format!("{now:.2}")))
-        };
-        let scatter = |d: Div| {
-            let swatch = material::scatter_swatch(f.subsurface_radius);
-            let colour = div()
-                .flex()
-                .items_center()
-                .gap(px(S_2))
-                .child(ball(swatch, S_4))
-                .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{swatch:06x}")));
-            let channels = [("R", "rd-mat-scatter-r"), ("G", "rd-mat-scatter-g"), ("B", "rd-mat-scatter-b")];
-            let label = text(t, FS_SMALL).text_color(t.text_dim).child(t_("render.mat.subsurfaceColour"));
-            d.child(div().flex().items_center().gap(px(S_2)).mb(px(S_1)).child(label).child(colour)).children(
-                channels.into_iter().enumerate().map(|(channel, (label, slider_id))| {
-                    let (vp, id) = (self.viewport.clone(), id.clone());
-                    let now = f.subsurface_radius[channel];
-                    let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
-                        if let Some(v) = channel_write(now, frac) {
-                            set_radius(&vp, id.clone(), channel, v, cx);
-                        }
-                    });
-                    row(t, label.into(), slider(t, slider_id, channel_frac(now), Some(set)), Some(format!("{now:.2}")))
-                }),
-            )
-        };
+        });
         div()
             .flex()
             .flex_col()
@@ -809,42 +698,118 @@ impl Shell {
                 ),
             )
             .children(name)
-            .child(
-                linked("baseColor", t_("render.mat.colour"))
-                    .unwrap_or_else(|| row(t, t_("render.mat.colour"), colour, None)),
-            )
-            .child(field_row(Field::Metallic, "render.mat.metalness", "rd-mat-metalness"))
-            .child(field_row(Field::Roughness, "render.mat.roughness", "rd-mat-roughness"))
-            .child(field_row(Field::Transmission, "render.mat.transmission", "rd-mat-transmission"))
-            .when(f.transmission_weight > 0.0, |d| d.child(field_row(Field::Ior, "render.mat.iorLabel", "rd-mat-ior")))
-            .when(f.transmission_weight > 0.0, |d| {
-                d.child(field_row(Field::Dispersion, "render.mat.dispersion", "rd-mat-dispersion"))
-            })
-            .when(f.transmission_weight > 0.0, tint)
-            .child(field_row(Field::Subsurface, "render.mat.subsurface", "rd-mat-subsurface"))
-            .when(shows_scatter(f), scatter)
-            .child(field_row(Field::Emission, "render.mat.emission", "rd-mat-emission"))
-            .when(f.emission_strength > 0.0 && !bloom_on, |d| d.child(hint(t, t_("render.mat.emissionBloom"))))
-            .child(field_row(Field::Coat, "render.mat.clearcoat", "rd-mat-clearcoat"))
-            .children(linked("normal", t_("shader.in.normal")))
+            .children(rows.collect::<Vec<_>>())
             .children(shader_editor::not_drawn(&graph).map(|line| hint(t, line)))
     }
 
-    /// A Principled input fed by a node: its source as a sub panel holding the source's settings, folded by a click.
+    /// The control of an unlinked Material node input, the same one its row on the node holds, and its readout.
+    fn input_control(
+        &self,
+        t: &Theme,
+        id: &str,
+        m: &Value,
+        f: &Finish,
+        shown: Shown<Arc<RenderImage>>,
+        input: &shader_graph::Input,
+    ) -> (AnyElement, Option<String>) {
+        let key = input.key;
+        match (input.socket, shader_graph::principled_store(key)) {
+            (Socket::Float, Some(store)) => {
+                let (lo, hi) = (input.lo, input.hi);
+                let now = shader_graph::principled_value(key, f);
+                let (vp, mid) = (self.viewport.clone(), id.to_string());
+                let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |frac, cx| {
+                    let v = match store {
+                        Store::TintDepth => depth_write(now, frac),
+                        Store::Radius(_) => channel_write(now, frac),
+                        _ => Some(slider_value(lo, hi, 0.01, frac)).filter(|v| (v - now).abs() > 1e-4),
+                    };
+                    if let Some(v) = v {
+                        shader_editor::set_principled(&vp, &mid, key, v, cx);
+                    }
+                });
+                let readout = match store {
+                    Store::TintDepth => format!("{now:.0} mm"),
+                    _ => format!("{now:.2}"),
+                };
+                let frac = if matches!(store, Store::Radius(_)) { channel_frac(now) } else { slider_frac(lo, hi, now) };
+                let sid = static_id(format!("rd-mat-{key}"));
+                (slider(t, sid, frac, Some(set)).into_any_element(), Some(readout))
+            }
+            (Socket::Color, Some(Store::Colour(Colour::Base))) => {
+                let el = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .child(preview(shown, f.base_color, 2. * S_6, S_7 + S_2))
+                    .child(self.picker(id, Colour::Base, f.base_color))
+                    .child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.base_color)));
+                (el.into_any_element(), None)
+            }
+            (Socket::Color, Some(Store::Colour(Colour::Tint))) => {
+                let tinted = material::has_tint(m);
+                let (vp, mid) = (self.viewport.clone(), id.to_string());
+                let clear = chip(t, "rd-mat-tint-clear", t_("render.mat.clearColour"), false, true)
+                    .on_click(move |_, _, cx| set_colour(&vp, mid.clone(), Colour::Tint, None, true, cx));
+                let el = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S_2))
+                    .child(self.picker(id, Colour::Tint, material::shown_tint(m)))
+                    .when(tinted, |d| {
+                        d.child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.absorption_color)))
+                            .child(clear)
+                    });
+                (el.into_any_element(), None)
+            }
+            _ => (div().into_any_element(), None),
+        }
+    }
+
+    /// The chip that plugs a new source node into a Material node input, and its menu of sources. Empty for an input
+    /// the renderers cannot draw a link into, the hint under the panel names those once linked.
+    fn plug_chip(&self, t: &Theme, material: &str, bsdf: &str, key: &'static str, socket: Socket) -> AnyElement {
+        if !shader_program::drawn(key) {
+            return div().into_any_element();
+        }
+        let (vp, mid, to) = (self.viewport.clone(), material.to_string(), bsdf.to_string());
+        chip(t, static_id(format!("rd-plug-{key}")), "+".into(), false, true)
+            .tooltip(|window, cx| Tooltip::new(t_("shader.plug")).build(window, cx))
+            .on_click(move |e, window, cx| {
+                let rows = shader_graph::pluggable(socket)
+                    .into_iter()
+                    .map(|kind| {
+                        let (vp, mid, to) = (vp.clone(), mid.clone(), to.clone());
+                        MenuRow::Item(MenuItem::call(shader_editor::node_name(kind), move |_, cx| {
+                            let e = Edit::Plug { kind: kind.into(), to: to.clone(), input: key.into() };
+                            shader_editor::edit(&vp, &mid, e, None, cx);
+                        }))
+                    })
+                    .collect();
+                overlay::open_menu(window, cx, e.position(), rows);
+            })
+            .into_any_element()
+    }
+
+    /// A Material node input fed by a node: its source as a sub panel holding the source's settings, folded by a click.
     fn linked_input(
         &self,
         t: &Theme,
         material: &str,
         (input, label): (&str, String),
         (g, src): (&Graph, &Node),
+        plug: AnyElement,
         cx: &App,
     ) -> AnyElement {
         let fold_key = format!("{material}:{input}");
         let open = !cx.try_global::<Folded>().is_some_and(|f| f.0.contains(&fold_key));
         let title =
             format!("{} {label}: {}", if open { "\u{25be}" } else { "\u{25b8}" }, shader_editor::node_name(&src.kind));
-        let header = text(t, FS_SMALL)
+        let title = text(t, FS_SMALL)
             .id(SharedString::from(format!("rd-sub-{input}")))
+            .flex_1()
+            .min_w_0()
+            .truncate()
             .cursor_pointer()
             .text_color(t.text_dim)
             .child(title)
@@ -855,6 +820,16 @@ impl Shell {
                 }
                 cx.refresh_windows();
             });
+        let (vp, mid, to, key) =
+            (self.viewport.clone(), material.to_string(), g.principled().map(|p| p.id.clone()), input.to_string());
+        let unplug = chip(t, static_id(format!("rd-unplug-{input}")), "\u{00d7}".into(), false, true)
+            .tooltip(|window, cx| Tooltip::new(t_("shader.unplug")).build(window, cx))
+            .on_click(move |_, _, cx| {
+                if let Some(to) = to.clone() {
+                    shader_editor::edit(&vp, &mid, Edit::Unlink { to, input: key.clone() }, None, cx);
+                }
+            });
+        let header = div().flex().items_center().gap(px(S_1)).mb(px(S_1)).child(title).child(plug).child(unplug);
         let mut body = div().flex().flex_col().pl(px(S_2)).ml(px(S_1)).border_l_1().border_color(t.line);
         if open {
             let finish = Finish::plain(0);

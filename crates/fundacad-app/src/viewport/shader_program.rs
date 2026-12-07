@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 mod tests;
 
 use super::look;
-use super::shader_graph::{self, Graph, Node, Param, MATH_OPS, OUTPUT, PRINCIPLED};
+use super::shader_graph::{self, Convert, Graph, Node, Param, Socket, MATH_OPS, OUTPUT, PRINCIPLED};
 
 /// The program's vec4s: a header, then two per instruction.
 pub const LEN: usize = 48;
@@ -27,6 +27,7 @@ const FRESNEL: f32 = 7.0;
 const MIX: f32 = 8.0;
 const SEGMENT: f32 = 9.0;
 const MATH: f32 = 10.0;
+const LUMINANCE: f32 = 11.0;
 const OUT_BASE: f32 = 20.0;
 const OUT_ROUGH: f32 = 21.0;
 const OUT_METAL: f32 = 22.0;
@@ -141,6 +142,15 @@ fn param(n: &Node, key: &str) -> f32 {
     n.number(key, default)
 }
 
+/// A float param's default in the `kind` node's spec.
+fn param_default(kind: &str, key: &str) -> f32 {
+    let spec = shader_graph::spec(kind).and_then(|s| s.params.iter().find(|p| p.0 == key));
+    match spec.map(|p| p.1) {
+        Some(Param::Float { default, .. }) => default,
+        _ => 0.0,
+    }
+}
+
 fn colour(n: &Node, key: &str) -> [f32; 4] {
     let default = match n.spec().and_then(|s| s.params.iter().find(|p| p.0 == key)).map(|p| p.1) {
         Some(Param::Colour(c)) => c,
@@ -149,9 +159,26 @@ fn colour(n: &Node, key: &str) -> [f32; 4] {
     look::linear(shader_graph::colour_param(n, key, default), 1.0)
 }
 
-/// The Principled inputs the renderers take from the graph, and the ones they do not yet.
+/// The Material node inputs the renderers take from the graph, and the ones they do not yet.
 const DRAWN: [(&str, f32); 3] = [("baseColor", OUT_BASE), ("roughness", OUT_ROUGH), ("metallic", OUT_METAL)];
-const UNDRAWN: [&str; 5] = ["ior", "transmission", "subsurface", "emission", "coat"];
+const UNDRAWN: [&str; 11] = [
+    "ior",
+    "transmission",
+    "dispersion",
+    "tint",
+    "tintDepth",
+    "subsurface",
+    "subsurfaceRadiusR",
+    "subsurfaceRadiusG",
+    "subsurfaceRadiusB",
+    "emission",
+    "coat",
+];
+
+/// Whether the renderers draw what a link into the Material node's `key` input carries.
+pub fn drawn(key: &str) -> bool {
+    key == "normal" || DRAWN.iter().any(|d| d.0 == key)
+}
 
 impl<'a> Compiler<'a> {
     fn mark(&self) -> Mark {
@@ -195,10 +222,24 @@ impl<'a> Compiler<'a> {
         self.g.node(id).filter(|s| !s.muted)
     }
 
-    /// The value of `key` of `n`: what feeds it, else the input's own value.
+    /// The value of `key` of `n`: what feeds it, converted to the input's socket, else the input's own value.
     fn input(&mut self, n: &Node, key: &str) -> Option<V> {
         match self.source(n, key) {
-            Some(src) => self.node(src),
+            Some(src) => {
+                let r = self.node(src)?;
+                let want = n.input(key).map(|i| i.socket);
+                // A value is held in every channel, so it already reads as grey and as a height.
+                let luminance = match src.output().zip(want).and_then(|(a, b)| shader_graph::conversion(a, b)) {
+                    Some(Convert::Luminance) => true,
+                    Some(Convert::Height) => src.output() == Some(Socket::Color),
+                    _ => false,
+                };
+                if luminance {
+                    self.out(LUMINANCE, Some(r), None, [0.0; 4])
+                } else {
+                    Some(r)
+                }
+            }
             None => {
                 let d = n.input(key).map_or(0.0, |i| n.number(key, i.default));
                 self.konst([d; 4])
@@ -281,28 +322,30 @@ impl<'a> Compiler<'a> {
     }
 
     fn sink(&mut self, op: f32, from: Sink<'a>, k: [f32; 4]) -> Option<()> {
-        let r = match from {
-            Sink::Node(n) => self.node(n)?,
-            Sink::Input(n, key) => self.input(n, key)?,
-        };
+        let Sink::Input(n, key) = from;
+        let r = self.input(n, key)?;
         self.emit(Op { code: op, dst: None, a: Some(r), b: None, t: None, w: 0.0, k })
     }
 
-    /// What the Principled BSDF's linked inputs and the output's older inputs take from the graph, each with the
+    /// What the Material node's linked inputs and the output's older inputs take from the graph, each with the
     /// input it stands for; the linked inputs no sink takes go to `skipped`.
     fn sinks(&self, skipped: &mut Vec<&'static str>) -> Vec<(&'static str, f32, Sink<'a>, [f32; 4])> {
         let mut out = vec![];
         let Some(o) = self.g.node(&self.g.output).filter(|n| n.kind == OUTPUT) else { return out };
         if let Some(p) = self.source(o, "surface").filter(|p| p.kind == PRINCIPLED) {
             for (key, op) in DRAWN {
-                if let Some(src) = self.source(p, key) {
-                    out.push((key, op, Sink::Node(src), [1.0, 0.0, 0.0, 0.0]));
+                if self.source(p, key).is_some() {
+                    out.push((key, op, Sink::Input(p, key), [1.0, 0.0, 0.0, 0.0]));
                 }
             }
             match self.source(p, "normal") {
                 Some(b) if b.kind == "bump" => {
                     let k = [param(b, "strength"), param(b, "distance"), 0.0, 0.0];
                     out.push(("normal", OUT_HEIGHT, Sink::Input(b, "height"), k));
+                }
+                Some(src) if matches!(src.output(), Some(Socket::Float | Socket::Color)) => {
+                    let k = [param_default("bump", "strength"), param_default("bump", "distance"), 0.0, 0.0];
+                    out.push(("normal", OUT_HEIGHT, Sink::Input(p, "normal"), k));
                 }
                 Some(_) => skipped.push("normal"),
                 None => {}
@@ -314,9 +357,11 @@ impl<'a> Compiler<'a> {
             ("roughness", "roughAmount", OUT_ROUGH),
             ("bump", "bumpAmount", OUT_HEIGHT),
         ] {
-            let Some(src) = self.source(o, key) else { continue };
+            if self.source(o, key).is_none() {
+                continue;
+            }
             let a = o.number(amount, 0.5).clamp(0.0, 1.0);
-            out.push((key, op, Sink::Node(src), [a, 1.0, 0.0, 0.0]));
+            out.push((key, op, Sink::Input(o, key), [a, 1.0, 0.0, 0.0]));
         }
         out
     }
@@ -373,6 +418,5 @@ impl<'a> Compiler<'a> {
 
 #[derive(Clone, Copy)]
 enum Sink<'a> {
-    Node(&'a Node),
     Input(&'a Node, &'static str),
 }

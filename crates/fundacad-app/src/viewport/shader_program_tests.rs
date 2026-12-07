@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{compile, compile_report, LEN};
+use super::{compile, compile_report, drawn, LEN};
 use crate::viewport::material::finish_of;
 use crate::viewport::shader_graph::Graph;
 
@@ -127,4 +127,83 @@ fn a_colour_ramp_keeps_its_own_start_colour_when_another_node_shares_the_value()
     let p = compile(&g);
     let consts = (0..p.ops()).filter(|i| p.0[1 + 2 * i][0] == 1.0).count();
     assert_eq!(consts, 2);
+}
+
+#[test]
+fn a_colour_into_a_value_input_is_read_as_its_luminance() {
+    let g = principled(
+        vec![json!({"id": "c", "type": "rgb", "params": {"color": "#ff0000"}}), json!({"id": "w", "type": "wave"})],
+        json!({"roughness": "c", "baseColor": "w"}),
+    );
+    let p = compile(&g);
+    let got = ops(&p);
+    assert_eq!(got.iter().filter(|o| **o == 11).count(), 1, "{got:?}");
+    let luma = got.iter().position(|o| *o == 11).unwrap();
+    let rough = got.iter().position(|o| *o == 21).unwrap();
+    assert!(luma < rough);
+    assert_eq!(p.0[1 + 2 * rough][2], p.0[1 + 2 * luma][1], "roughness reads the luminance");
+    assert!(!got.contains(&12), "a value into a colour needs no op, it is grey already");
+    assert_eq!(compile_report(&g).1, Vec::<&str>::new());
+}
+
+#[test]
+fn a_pattern_into_the_normal_bumps_as_a_default_bump_node() {
+    let g = principled(vec![json!({"id": "n", "type": "noise"})], json!({"normal": "n"}));
+    let (p, skipped) = compile_report(&g);
+    assert!(skipped.is_empty(), "{skipped:?}");
+    let got = ops(&p);
+    assert_eq!(got, vec![2, 23]);
+    assert_eq!(&p.0[2 + 2 * 1][..2], &[1.0, 1.0], "the Bump node's default strength and distance");
+
+    let g = principled(
+        vec![json!({"id": "c", "type": "ramp", "in": {"t": "n"}}), json!({"id": "n", "type": "noise"})],
+        json!({"normal": "c"}),
+    );
+    let got = ops(&compile(&g));
+    assert_eq!(got.last(), Some(&23));
+    assert_eq!(got[got.len() - 2], 11, "a colour height is its luminance: {got:?}");
+
+    let g = principled(
+        vec![
+            json!({"id": "c", "type": "rgb"}),
+            json!({"id": "b", "type": "bump", "in": {"height": "c"}, "params": {"strength": 0.3}}),
+        ],
+        json!({"normal": "b"}),
+    );
+    let got = ops(&compile(&g));
+    assert_eq!(got, vec![1, 11, 23], "a colour into the Bump node's height");
+}
+
+#[test]
+fn every_op_the_compiler_emits_is_one_the_interpreter_runs() {
+    let wgsl = fundacad_tracer::GRAPH_WGSL;
+    for code in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23] {
+        assert!(wgsl.contains(&format!("case {code}u:")), "op {code}");
+    }
+}
+
+#[test]
+fn the_glass_and_scatter_detail_inputs_are_named_when_linked_and_cannot_be_plugged() {
+    let keys = ["dispersion", "tint", "tintDepth", "subsurfaceRadiusR", "subsurfaceRadiusG", "subsurfaceRadiusB"];
+    for key in keys {
+        let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
+        let src = if key == "tint" { "c" } else { "v" };
+        let (_, skipped) = compile_report(&principled(nodes, json!({ key: src })));
+        assert_eq!(skipped, vec![key]);
+        assert!(!drawn(key), "{key}");
+    }
+    for key in ["baseColor", "roughness", "metallic", "normal"] {
+        assert!(drawn(key), "{key}");
+    }
+}
+
+#[test]
+fn every_material_input_is_either_drawn_or_named_when_left_undrawn() {
+    let spec = crate::viewport::shader_graph::spec(crate::viewport::shader_graph::PRINCIPLED).unwrap();
+    for input in spec.inputs {
+        let nodes = vec![json!({"id": "v", "type": "value"}), json!({"id": "c", "type": "rgb"})];
+        let src = if input.key == "baseColor" || input.key == "tint" { "c" } else { "v" };
+        let (_, skipped) = compile_report(&principled(nodes, json!({ input.key: src })));
+        assert_eq!(skipped.contains(&input.key), !drawn(input.key), "{}", input.key);
+    }
 }

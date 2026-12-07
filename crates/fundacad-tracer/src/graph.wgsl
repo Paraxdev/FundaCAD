@@ -139,6 +139,8 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       // A colour ramp's segment: toward stop k.rgb at k.w from the one at h.w, held past either end.
       case 9u: { x = mix(r[dst], vec4f(k.rgb, 1.0), clamp((a.x - h.w) / max(k.w - h.w, 1e-5), 0.0, 1.0)); }
       case 10u: { x = g_math(u32(k.x), a, b); }
+      // A colour linked into a value input reads as its luminance, the colour being linear.
+      case 11u: { x = vec4f(dot(a.rgb, vec3f(0.2126, 0.7152, 0.0722))); }
       case 20u: { o.base = vec4f(clamp(a.rgb, vec3f(0.0), vec3f(1.0)), k.x); }
       case 21u: { o.rough = vec2f(clamp(a.x, 0.0, 1.0), k.x); }
       case 22u: { o.metal = vec2f(clamp(a.x, 0.0, 1.0), k.x); }

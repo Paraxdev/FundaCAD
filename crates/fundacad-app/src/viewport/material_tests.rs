@@ -332,14 +332,6 @@ fn the_scatter_row_is_the_radius_over_its_largest_channel() {
     assert_eq!(gpu(None), [[0.0; 4]; 5]);
 }
 
-#[test]
-fn the_scatter_swatch_is_the_radius_over_its_largest_channel_in_whole_bytes() {
-    assert_eq!(scatter_swatch([1.0, 0.2, 0.1]), 0xff331a);
-    assert_eq!(scatter_swatch([0.45, 1.0, 0.6]), 0x73ff99);
-    assert_eq!(scatter_swatch([0.75, 3.0, 1.5]), 0x40ff80);
-    assert_eq!(scatter_swatch([2.0, 2.0, 2.0]), 0xffffff);
-}
-
 fn lib_doc(entries: Value) -> Doc {
     json!({"version": 10, "parameters": {}, "features": [], "materials": entries}).as_object().unwrap().clone()
 }
@@ -679,4 +671,10 @@ fn a_made_up_id_does_not_write_over_a_material_of_the_same_name() {
     assert_eq!(id_of(&again[0]), Some("m-material-2"));
     let (read, _) = parse_library(r##"[{"id": "m-material", "color": "#333333"}]"##, &library(Some(&d)));
     assert_eq!(id_of(&read[0]), Some("m-material"));
+}
+
+#[test]
+fn an_untinted_material_shows_the_neutral_tint_seed_not_white() {
+    assert_eq!(shown_tint(&json!({"id": "m", "color": "#808080"})), TINT_COLOUR);
+    assert_eq!(shown_tint(&json!({"id": "m", "attenuationColor": "#ff0000"})), 0xff0000);
 }
