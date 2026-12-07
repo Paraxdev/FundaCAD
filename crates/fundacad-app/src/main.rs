@@ -58,6 +58,8 @@ fn main() -> std::process::ExitCode {
 }
 
 fn app() {
+    // An app started by an update waits for the one it replaces, which still holds the single instance.
+    diag::update_install::wait_for_previous();
     // Before the safe mode marker, which a launch that hands its files on would leave as a failed start.
     let server = match instance::claim_launch() {
         instance::Claim::Forwarded => return,

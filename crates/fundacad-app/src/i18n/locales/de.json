@@ -4182,5 +4182,20 @@
   "plugins.browse.source": "Adresse der Plugin-Liste",
   "plugins.browse.sourceHint": "Eine Webadresse oder eine Datei auf diesem Computer. Leer lassen für FundaCADs eigene Liste.",
   "plugins.browse.downloadFailed": "{name} wurde nicht heruntergeladen: {detail}",
-  "plugins.browse.busy": "Beantworte zuerst das Plugin, das auf der Plugins-Seite wartet."
+  "plugins.browse.busy": "Beantworte zuerst das Plugin, das auf der Plugins-Seite wartet.",
+  "prefs.updates.channel.develop": "Entwicklung",
+  "prefs.updates.channelPick": "Entwicklung bekommt neue Versionen zuerst. Zurück zu Stabil kann eine ältere Version installieren.",
+  "prefs.updates.checkNow": "Jetzt prüfen",
+  "prefs.updates.checkedDays": "{n, plural, one {Zuletzt vor # Tag geprüft} other {Zuletzt vor # Tagen geprüft}}",
+  "prefs.updates.checkedToday": "Zuletzt heute geprüft",
+  "prefs.updates.manual.flatpak": "Diese Installation wird über Flatpak aktualisiert.",
+  "prefs.updates.manual.folder": "Diese Kopie aktualisiert sich nicht selbst. Neue Versionen gibt es auf der Downloadseite.",
+  "prefs.updates.manual.package": "Diese Installation wird über Ihre Paketverwaltung aktualisiert.",
+  "prefs.updates.never": "Noch nicht geprüft",
+  "updates.checking": "Suche nach Updates…",
+  "updates.downloadFailed": "Das Update konnte nicht heruntergeladen werden, {why}",
+  "updates.downloadingPct": "Das Update wird heruntergeladen, {pct} %",
+  "updates.installFailed": "Das Update konnte nicht installiert werden, {why}",
+  "updates.installing": "Das Update wird installiert…",
+  "updates.unverified": "Das Update hat die Signaturprüfung nicht bestanden und wurde nicht installiert."
 }

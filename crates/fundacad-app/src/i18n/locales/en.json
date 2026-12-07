@@ -4182,5 +4182,20 @@
   "plugins.browse.source": "Plugin list address",
   "plugins.browse.sourceHint": "A web address or a file on this computer. Leave it empty for FundaCAD's own list.",
   "plugins.browse.downloadFailed": "{name} was not downloaded: {detail}",
-  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first."
+  "plugins.browse.busy": "Finish answering the plugin waiting on the Plugins page first.",
+  "prefs.updates.channel.develop": "Develop",
+  "prefs.updates.channelPick": "Develop gets new builds first. Going back to Stable can install an older version.",
+  "prefs.updates.checkNow": "Check now",
+  "prefs.updates.checkedDays": "{n, plural, one {Last checked # day ago} other {Last checked # days ago}}",
+  "prefs.updates.checkedToday": "Last checked today",
+  "prefs.updates.manual.flatpak": "This install updates through Flatpak.",
+  "prefs.updates.manual.folder": "This copy does not update itself. Get new versions from the download page.",
+  "prefs.updates.manual.package": "This install updates through your package manager.",
+  "prefs.updates.never": "Not checked yet",
+  "updates.checking": "Checking for updates…",
+  "updates.downloadFailed": "Could not download the update, {why}",
+  "updates.downloadingPct": "Downloading the update, {pct}%",
+  "updates.installFailed": "Could not install the update, {why}",
+  "updates.installing": "Installing the update…",
+  "updates.unverified": "The update failed its signature check and was not installed."
 }

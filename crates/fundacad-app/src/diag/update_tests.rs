@@ -1,4 +1,6 @@
 use std::cmp::Ordering::*;
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 use super::*;
 
@@ -19,19 +21,148 @@ fn versions_compare_by_semver() {
     assert_eq!(compare("latest", "2.0.0"), None);
 }
 
+const KEY: &str = "fc2-windows-x86_64-setup";
+
+fn feed(version: &str) -> String {
+    format!(
+        r#"{{"version":"{version}","platforms":{{
+            "windows-x86_64":{{"url":"https://x/fc1-setup.exe","signature":"c2ln"}},
+            "{KEY}":{{"url":"https://x/fc2-setup.exe","signature":"c2ln"}}}}}}"#
+    )
+}
+
+fn newer(version: &str, channel: Channel, downgrade: bool, asset: bool) -> Outcome {
+    let asset = asset.then(|| Asset { url: "https://x/fc2-setup.exe".into(), signature: "c2ln".into() });
+    Outcome::Newer(Release { version: version.into(), channel, downgrade, asset })
+}
+
 #[test]
 fn the_feed_is_judged_honestly() {
     let now = "2.0.0-indev.0";
-    assert_eq!(judge(now, Some(200), r#"{"version":"2.0.1"}"#, ""), Outcome::Newer("2.0.1".into()));
-    assert_eq!(judge(now, Some(200), r#"{"version":"v2.1.0"}"#, ""), Outcome::Newer("2.1.0".into()));
-    assert_eq!(judge(now, Some(200), r#"{"version":"1.4.0"}"#, ""), Outcome::UpToDate);
-    assert_eq!(judge(now, Some(404), "Not Found", ""), Outcome::NoRelease);
-    assert_eq!(judge(now, None, "", "Could not resolve host"), Outcome::Offline("Could not resolve host".into()));
-    assert!(matches!(judge(now, Some(200), "<html>", ""), Outcome::Failed(_)));
-    assert!(matches!(judge(now, Some(500), "", ""), Outcome::Failed(_)));
+    let dev = Channel::Develop;
+    let judge = |status, body: &str, err: &str| judge(now, dev, Some(KEY), status, body, err);
+    assert_eq!(judge(Some(200), &feed("2.0.1"), ""), newer("2.0.1", dev, false, true));
+    assert_eq!(judge(Some(200), &feed("v2.1.0"), ""), newer("2.1.0", dev, false, true));
+    assert_eq!(judge(Some(200), &feed("1.4.0"), ""), Outcome::UpToDate);
+    assert_eq!(judge(Some(404), "Not Found", ""), Outcome::NoRelease);
+    assert_eq!(judge(None, "", "Could not resolve host"), Outcome::Offline("Could not resolve host".into()));
+    assert!(matches!(judge(Some(200), "<html>", ""), Outcome::Failed(_)));
+    assert!(matches!(judge(Some(500), "", ""), Outcome::Failed(_)));
+}
+
+#[test]
+fn only_this_installs_own_file_is_taken() {
+    let now = "2.0.0-indev.0";
+    let fc1_only = r#"{"version":"2.0.1","platforms":{"windows-x86_64":{"url":"u","signature":"s"}}}"#;
+    let got = judge(now, Channel::Develop, Some(KEY), Some(200), fc1_only, "");
+    assert_eq!(got, newer("2.0.1", Channel::Develop, false, false));
+    let got = judge(now, Channel::Develop, None, Some(200), &feed("2.0.1"), "");
+    assert_eq!(got, newer("2.0.1", Channel::Develop, false, false));
+    let unsigned = format!(r#"{{"version":"2.0.1","platforms":{{"{KEY}":{{"url":"u","signature":""}}}}}}"#);
+    let got = judge(now, Channel::Develop, Some(KEY), Some(200), &unsigned, "");
+    assert_eq!(got, newer("2.0.1", Channel::Develop, false, false));
+}
+
+#[test]
+fn an_older_version_is_offered_only_from_the_other_channel() {
+    let dev_build = "2.1.0-indev.4";
+    let got = judge(dev_build, Channel::Stable, Some(KEY), Some(200), &feed("2.0.0"), "");
+    assert_eq!(got, newer("2.0.0", Channel::Stable, true, true));
+    let got = judge(dev_build, Channel::Develop, Some(KEY), Some(200), &feed("2.1.0-indev.3"), "");
+    assert_eq!(got, Outcome::UpToDate);
+    // FundaCAD 1's stable feed has no FundaCAD 2 file, so nothing is offered from it.
+    let fc1 = r#"{"version":"1.0.300","platforms":{"windows-x86_64":{"url":"u","signature":"s"}}}"#;
+    assert_eq!(judge(dev_build, Channel::Stable, Some(KEY), Some(200), fc1, ""), Outcome::UpToDate);
+    let stable_build = "2.0.0";
+    assert_eq!(judge(stable_build, Channel::Stable, Some(KEY), Some(200), &feed("1.9.0"), ""), Outcome::UpToDate);
+}
+
+#[test]
+fn the_build_says_its_channel_until_one_is_picked() {
+    assert_eq!(Channel::of_version("2.0.0-indev.0"), Channel::Develop);
+    assert_eq!(Channel::of_version("2.0.0"), Channel::Stable);
+    assert_eq!(picked(None, "2.0.0"), Channel::Stable);
+    assert_eq!(picked(Some("develop"), "2.0.0"), Channel::Develop);
+    assert_eq!(picked(Some("nightly"), "2.0.0-indev.0"), Channel::Develop);
+    assert_ne!(Channel::Stable.feed(), Channel::Develop.feed());
+}
+
+#[test]
+fn checks_come_due_once_per_period() {
+    let day = 24 * 3600;
+    let now = 100 * day;
+    assert_eq!(Period::parse(Some("weekly")), Period::Weekly);
+    assert_eq!(Period::parse(Some("hourly")), Period::Daily);
+    assert_eq!(next_due(Period::Daily, None, None, false, now), Some(0));
+    assert_eq!(next_due(Period::Daily, Some(now - 3600), None, true, now), Some(now - 3600 + day));
+    assert_eq!(next_due(Period::Weekly, Some(now - day), None, false, now), Some(now + 6 * day));
+    // A clock moved back does not stop the checks.
+    assert_eq!(next_due(Period::Daily, Some(now + 5 * day), None, false, now), Some(0));
+    assert_eq!(next_due(Period::Launch, Some(now - 60), None, false, now), Some(0));
+    assert_eq!(next_due(Period::Launch, Some(now - 60), None, true, now), None);
+}
+
+#[test]
+fn a_failed_check_waits_an_hour() {
+    let now = 1_000_000;
+    assert_eq!(next_due(Period::Daily, None, Some(now - 60), false, now), Some(now - 60 + RETRY_SECS));
+    assert_eq!(next_due(Period::Launch, None, Some(now), false, now), Some(now + RETRY_SECS));
 }
 
 #[test]
 fn a_newer_version_names_both() {
-    assert_eq!(Outcome::Newer("2.0.1".into()).message("2.0.0"), "FundaCAD 2.0.1 is out, this is 2.0.0");
+    let r = Release { version: "2.0.1".into(), channel: Channel::Stable, downgrade: false, asset: None };
+    assert_eq!(Outcome::Newer(r).message("2.0.0"), "FundaCAD 2.0.1 is out, this is 2.0.0");
+    assert!(Outcome::NoRelease.reached());
+    assert!(!Outcome::Offline("x".into()).reached());
+}
+
+/// A feed served from memory, the urls it was asked for kept.
+#[derive(Default)]
+pub(crate) struct FakeNet {
+    pub pages: HashMap<String, (Option<u16>, String)>,
+    pub files: HashMap<String, Vec<u8>>,
+    pub asked: Mutex<Vec<String>>,
+}
+
+impl Net for FakeNet {
+    fn get(&self, url: &str) -> Fetched {
+        self.asked.lock().unwrap().push(url.to_string());
+        match self.pages.get(url) {
+            Some((status, body)) => Fetched { status: *status, body: body.clone(), error: "offline".into() },
+            None => Fetched { status: Some(404), body: String::new(), error: String::new() },
+        }
+    }
+
+    fn download(&self, url: &str, to: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<(), String> {
+        self.asked.lock().unwrap().push(url.to_string());
+        let bytes = self.files.get(url).ok_or("the server answered 404")?;
+        copy_to(&mut bytes.as_slice(), to, Some(bytes.len() as u64), progress)
+    }
+}
+
+#[test]
+fn a_check_reads_the_picked_channels_feed() {
+    let mut net = FakeNet::default();
+    net.pages.insert(Channel::Develop.feed().into(), (Some(200), feed("2.0.0-indev.9")));
+    let got = check(&net, "2.0.0-indev.1", Channel::Develop, Some(KEY));
+    assert_eq!(got, newer("2.0.0-indev.9", Channel::Develop, false, true));
+    assert_eq!(check(&net, "2.0.0-indev.1", Channel::Stable, Some(KEY)), Outcome::NoRelease);
+    assert_eq!(*net.asked.lock().unwrap(), [Channel::Develop.feed(), Channel::Stable.feed()]);
+}
+
+#[test]
+fn a_local_feed_reads_files_beside_it() {
+    let dir = std::env::temp_dir().join(format!("fc2-update-feed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("latest.json"), feed("9.0.0")).unwrap();
+    std::fs::write(dir.join("setup.exe"), b"payload").unwrap();
+    let net = LocalFeed(dir.join("latest.json"));
+    assert_eq!(net.get("ignored").status, Some(200));
+    let to = dir.join("copy.bin");
+    let mut seen = Vec::new();
+    net.download("setup.exe", &to, &mut |n, of| seen.push((n, of))).unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"payload");
+    assert_eq!(seen.last(), Some(&(7, Some(7))));
+    let _ = std::fs::remove_dir_all(&dir);
 }

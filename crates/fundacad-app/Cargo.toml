@@ -55,6 +55,8 @@ gilrs = "0.11"
 # .fplugin packages: a zip, its digest and an optional ed25519 signature.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 ed25519-dalek = "2"
+# Update signatures: minisign hashes the file with BLAKE2b before signing.
+blake2 = "0.10"
 # The host of a package's logic.wasm (src/plugins/logic), the engine's wasmtime with no files or network.
 wasmtime = { version = "48", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation", "anyhow"] }
 wasmtime-wasi = { version = "48", default-features = false, features = ["p2"] }
