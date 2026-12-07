@@ -5,7 +5,8 @@ use std::sync::Arc;
 use fundacad_tracer::graph_preview::Failure;
 use gpui::RenderImage;
 
-use super::{after_probe, run, Cache, Out, Render, CAP, SIDE, TRIES};
+use super::{after_probe, device, revision, run, Cache, Out, Render, CAP, SIDE};
+use crate::viewport::shader_graph::Graph;
 
 fn image() -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]))
@@ -122,11 +123,48 @@ fn one_failed_render_is_retried_not_dead() {
 }
 
 #[test]
-fn renders_that_keep_failing_end_in_dead() {
-    let fake = Fake { calls: Cell::new(0), answer: |_| Err(Failure::Failed("timed out".into())) };
-    let got = drive(move || Ok(fake), TRIES as u64 + 3);
-    assert_eq!(got.iter().filter(|o| matches!(o, Out::Failed(..))).count(), TRIES as usize - 1);
-    assert!(matches!(got.last(), Some(Out::Dead(_))), "{got:?}");
+fn a_program_that_keeps_failing_never_ends_the_other_previews() {
+    let fake =
+        Fake { calls: Cell::new(0), answer: |n| if n % 2 == 0 { Err(Failure::Failed("bad".into())) } else { ok(n) } };
+    let got = drive(move || Ok(fake), 40);
+    assert!(!got.iter().any(|o| matches!(o, Out::Dead(_))), "{got:?}");
+    assert_eq!(got.iter().filter(|o| matches!(o, Out::Landed(..))).count(), 20);
+}
+
+#[test]
+fn a_failed_program_is_not_asked_again_and_shows_no_picture() {
+    let mut c = Cache::default();
+    assert!(c.show(at("m", "a"), 1).1);
+    c.fail(1);
+    let (pic, ask, _) = c.show(at("m", "a"), 1);
+    assert!(pic.is_none() && !ask);
+    assert!(c.show(at("m", "b"), 2).1, "other programs are still asked");
+    assert!(!c.dead);
+}
+
+#[test]
+fn no_device_is_made_while_the_probe_outlasts_its_wait() {
+    let made = Cell::new(false);
+    let got = device(false, || {
+        made.set(true);
+        Ok(())
+    });
+    assert!(got.is_err() && !made.get());
+    assert!(device(true, || Ok(())).is_ok());
+}
+
+#[test]
+fn the_revision_moves_with_a_param_and_not_with_a_card_position() {
+    let g = Graph::implicit();
+    let mut moved = g.clone();
+    moved.nodes[0].pos.0 += 50.0;
+    assert_eq!(revision(&g), revision(&moved));
+    let mut edited = g.clone();
+    edited.nodes[0].params.insert("roughness".into(), serde_json::json!(0.25));
+    assert_ne!(revision(&g), revision(&edited));
+    let mut nested = edited.clone();
+    nested.nodes[0].params.insert("roughness".into(), serde_json::json!([0.25]));
+    assert_ne!(revision(&edited), revision(&nested));
 }
 
 #[test]

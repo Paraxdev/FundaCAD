@@ -25,8 +25,6 @@ mod tests;
 pub const SIDE: u32 = 96;
 pub const SPAN: f32 = 20.0;
 const CAP: usize = 256;
-/// Failed renders in a row past which the worker stops asking the device.
-const TRIES: u32 = 8;
 /// The longest the device waits for the path trace probe, past its GPU and software adapter limits.
 const PROBE_WAIT: Duration = Duration::from_secs(150);
 
@@ -44,9 +42,35 @@ fn revision(g: &Graph) -> u64 {
     let mut h = DefaultHasher::new();
     for n in &g.nodes {
         (&n.id, &n.kind, &n.links, n.muted).hash(&mut h);
-        serde_json::to_string(&n.params).unwrap_or_default().hash(&mut h);
+        n.params.len().hash(&mut h);
+        for (k, v) in &n.params {
+            k.hash(&mut h);
+            hash_value(v, &mut h);
+        }
     }
     h.finish()
+}
+
+fn hash_value(v: &serde_json::Value, h: &mut DefaultHasher) {
+    use serde_json::Value;
+    std::mem::discriminant(v).hash(h);
+    match v {
+        Value::Null => {}
+        Value::Bool(b) => b.hash(h),
+        Value::Number(n) => n.hash(h),
+        Value::String(s) => s.hash(h),
+        Value::Array(a) => {
+            a.len().hash(h);
+            a.iter().for_each(|v| hash_value(v, h));
+        }
+        Value::Object(o) => {
+            o.len().hash(h);
+            for (k, v) in o {
+                k.hash(h);
+                hash_value(v, h);
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -65,6 +89,8 @@ struct Cache {
     /// Landing order, the oldest evicted first.
     order: VecDeque<u64>,
     asked: HashSet<u64>,
+    /// Programs the device could not render, never asked again so one bad program does not end every preview.
+    failed: HashSet<u64>,
     /// The last picture each node showed, kept up while its new one renders so a drag does not flash.
     held: HashMap<At, u64>,
     /// Each node's preview program and the graph revision it was compiled at.
@@ -88,6 +114,11 @@ impl Cache {
         gone
     }
 
+    fn fail(&mut self, k: u64) {
+        self.asked.remove(&k);
+        self.failed.insert(k);
+    }
+
     fn forget(&mut self, k: u64) -> Option<Arc<RenderImage>> {
         self.held.retain(|_, h| *h != k);
         self.order.retain(|o| *o != k);
@@ -100,6 +131,9 @@ impl Cache {
             let before = self.held.insert(at, k);
             let gone = before.filter(|b| *b != k && !self.held.values().any(|h| h == b)).and_then(|b| self.forget(b));
             return (Some(i), false, gone.into_iter().collect());
+        }
+        if self.failed.contains(&k) {
+            return (None, false, vec![]);
         }
         let ask = !self.dead && self.asked.insert(k);
         (self.held.get(&at).and_then(|h| self.images.get(h)).cloned(), ask, vec![])
@@ -118,18 +152,21 @@ struct NodePreviews {
 impl Global for NodePreviews {}
 
 impl NodePreviews {
-    fn ask(&self, k: u64, program: Vec<[f32; 4]>) {
+    /// Sends a program to the worker, false when its thread could not start.
+    fn ask(&self, k: u64, program: Vec<[f32; 4]>) -> bool {
         if let Some((jobs, out)) = self.idle.borrow_mut().take() {
             let make = || {
-                after_probe(|| avail::get() == Avail::Probing, PROBE_WAIT, Duration::from_millis(200));
-                GraphPreview::new(avail::adapter().as_deref())
+                let probed = after_probe(|| avail::get() == Avail::Probing, PROBE_WAIT, Duration::from_millis(200));
+                device(probed, || GraphPreview::new(avail::adapter().as_deref()))
             };
             let spawned = std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out));
             if let Err(e) = spawned {
                 log::warn!("node previews: no thread, {e}");
+                return false;
             }
         }
         let _ = self.tx.send((k, program));
+        true
     }
 }
 
@@ -159,7 +196,7 @@ fn init(cx: &mut App) {
                     Out::Landed(k, rgba) => c.land(k, Arc::new(RenderImage::new(vec![frame(rgba)]))),
                     Out::Failed(k, e) => {
                         log::info!("node previews: {e}");
-                        c.asked.remove(&k);
+                        c.fail(k);
                         vec![]
                     }
                     Out::Dead(e) => {
@@ -199,6 +236,14 @@ fn after_probe(probing: impl Fn() -> bool, limit: Duration, tick: Duration) -> b
     true
 }
 
+/// The worker's device, none while the probe still runs past its wait, as making one then risks the driver.
+fn device<R>(probed: bool, create: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
+    if !probed {
+        return Err("the path trace probe did not finish, no preview device is made".into());
+    }
+    create()
+}
+
 /// What draws a program, the GPU or a stand in under test.
 trait Render {
     fn render(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure>;
@@ -236,7 +281,6 @@ fn work<R: Render>(
         Ok(g) => g,
         Err(e) => return Some(e),
     };
-    let mut failed = 0;
     while let Ok(job) = jobs.recv() {
         // Only the newest ask per program counts, a drag sends many.
         let mut batch = vec![job];
@@ -248,18 +292,9 @@ fn work<R: Render>(
             }
             let span = graph_preview::span(&program, SPAN);
             let sent = match gpu.render(&program, SIDE, span) {
-                Ok(rgba) => {
-                    failed = 0;
-                    out.send_blocking(Out::Landed(k, rgba))
-                }
+                Ok(rgba) => out.send_blocking(Out::Landed(k, rgba)),
                 Err(Failure::Lost(e)) => return Some(e),
-                Err(Failure::Failed(e)) => {
-                    failed += 1;
-                    if failed >= TRIES {
-                        return Some(format!("{TRIES} renders failed in a row, the last: {e}"));
-                    }
-                    out.send_blocking(Out::Failed(k, e))
-                }
+                Err(Failure::Failed(e)) => out.send_blocking(Out::Failed(k, e)),
             };
             if sent.is_err() {
                 return None;
@@ -301,8 +336,8 @@ pub fn pictures(
             let k = key(&p);
             let (pic, ask, dropped) = c.show(at, k);
             gone.extend(dropped);
-            if ask {
-                np.ask(k, p.used().to_vec());
+            if ask && !np.ask(k, p.used().to_vec()) {
+                c.dead = true;
             }
             pic
         })

@@ -127,8 +127,8 @@ pub struct Editor {
     pub shown: bool,
     pub frame_next: bool,
     pub area: Bounds<Pixels>,
-    /// The (node, lead input) row groups shown open, see [`layout::GROUPS`].
-    pub open: Vec<(String, String)>,
+    /// The (material, node, lead input) row groups shown open, see [`layout::GROUPS`].
+    pub open: Vec<(String, String, String)>,
     /// Where the nodes of a graph whose stored cards overlap are shown, laid out when the editor opened. The first
     /// node drag writes them, so the layout the user then sees is the one kept.
     pub placed: Vec<(String, (f32, f32))>,
@@ -232,23 +232,44 @@ pub fn open(material: String, cx: &mut App) {
     }
     e.material = Some(material);
     e.menu = None;
+    e.choice = None;
+    value_field::cancel_under(FIELD, cx);
     cx.refresh_windows();
 }
 
 /// The editor left the screen, so nothing it opened may keep the keys.
-fn hide(e: &mut Editor) {
+fn hide(cx: &mut App) {
+    let e = cx.default_global::<Editor>();
     e.shown = false;
     e.hovered = false;
     e.menu = None;
+    e.choice = None;
     e.drag = Drag::None;
+    value_field::cancel_under(FIELD, cx);
 }
 
 pub fn close(cx: &mut App) {
     let e = cx.default_global::<Editor>();
     e.material = None;
     e.menu = None;
+    e.choice = None;
     e.drag = Drag::None;
+    value_field::cancel_under(FIELD, cx);
     cx.refresh_windows();
+}
+
+/// Forgets view state of nodes `g` no longer has, so a new node that reuses a deleted one's id starts fresh. True
+/// when a hidden preview or an open group went, which `g` was already built with.
+pub fn prune(e: &mut Editor, material: &str, g: &Graph) -> bool {
+    let gone = |m: &str, id: &str| m == material && g.node(id).is_none();
+    let before = (e.hidden.len(), e.open.len());
+    e.selected.retain(|id| g.node(id).is_some());
+    e.hidden.retain(|(m, id)| !gone(m, id));
+    e.open.retain(|(m, id, _)| !gone(m, id));
+    if e.choice.as_ref().is_some_and(|c| g.node(&c.node).and_then(|n| choice_options(n, &c.key)).is_none()) {
+        e.choice = None;
+    }
+    before != (e.hidden.len(), e.open.len())
 }
 
 /// Whether the editor takes the plain keys, so the shortcut table lets them through as it does for a focused field.
@@ -267,7 +288,12 @@ fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, F
     let mut g = Graph::of_material(m);
     if let Some(e) = cx.try_global::<Editor>() {
         for n in &mut g.nodes {
-            n.open = e.open.iter().filter(|(id, _)| *id == n.id).map(|(_, lead)| lead.clone()).collect();
+            n.open = e
+                .open
+                .iter()
+                .filter(|(m, id, _)| m == material && *id == n.id)
+                .map(|(_, _, lead)| lead.clone())
+                .collect();
             n.no_preview = e.hide_previews || e.hidden.iter().any(|(m, id)| m == material && *id == n.id);
         }
         g.place(&e.placed);
@@ -282,12 +308,12 @@ pub fn caret_at(n: &Node, row: &Row, x: f32) -> Option<&'static str> {
     (x < n.pos.0 + ROW_PAD + CARET).then_some(*key)
 }
 
-pub fn toggle_group(e: &mut Editor, node: &str, lead: &str) {
-    match e.open.iter().position(|(id, l)| id == node && l == lead) {
+pub fn toggle_group(e: &mut Editor, material: &str, node: &str, lead: &str) {
+    match e.open.iter().position(|(m, id, l)| m == material && id == node && l == lead) {
         Some(k) => {
             e.open.remove(k);
         }
-        None => e.open.push((node.into(), lead.into())),
+        None => e.open.push((material.into(), node.into(), lead.into())),
     }
 }
 
@@ -438,8 +464,11 @@ pub fn set_typed(vp: &Entity<Viewport>, material: &str, node: &str, key: &str, v
     close_step(vp, cx);
 }
 
+/// The start of every editor value field's id.
+const FIELD: &str = "sh-";
+
 fn field_id(node: &str, key: &str) -> String {
-    format!("sh-{node}-{key}")
+    format!("{FIELD}{node}-{key}")
 }
 
 /// The range of a float row, None for a row that is not a slider.
@@ -512,7 +541,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, cx: &mut App) {
                 let n = g.node(&id).expect("hit");
                 select(&mut next, &id, false);
                 if let Some(lead) = caret_at(n, &row, p.0) {
-                    toggle_group(&mut next, &id, lead);
+                    toggle_group(&mut next, &material, &id, lead);
                 } else if let Some((lo, hi)) = slider_range(n, &row) {
                     let key = match row {
                         Row::Param(k) | Row::Input(k) => k.to_string(),
@@ -1251,7 +1280,7 @@ fn node_box(
             Row::Param(key) => {
                 let spec = n.spec().and_then(|s| s.params.iter().find(|p| p.0 == *key)).map(|p| p.1);
                 let label = t_(&format!("shader.param.{key}"));
-                let id = format!("sh-{}-{key}", n.id);
+                let id = field_id(&n.id, key);
                 match spec {
                     Some(Param::Float { lo, hi, .. }) => {
                         float_row(t, z, id, label, n.value(key, f), (lo, hi), cx).into_any_element()
@@ -1584,15 +1613,20 @@ impl Shell {
         let render = self.workspace(cx) == crate::viewport::studio::Workspace::Render;
         let material = cx.try_global::<Editor>().and_then(|e| e.material.clone()).filter(|_| render);
         let found = material.as_ref().and_then(|m| graph_of(&self.viewport, m, cx).map(|g| (m.clone(), g)));
-        let Some((material, (g, f))) = found else {
+        let Some((material, (mut g, mut f))) = found else {
             if cx.has_global::<Editor>() {
-                hide(cx.global_mut::<Editor>());
+                hide(cx);
             }
             return None;
         };
         let e = cx.default_global::<Editor>();
         e.shown = true;
-        e.selected.retain(|id| g.node(id).is_some());
+        if prune(e, &material, &g) {
+            if let Some(again) = graph_of(&self.viewport, &material, cx) {
+                (g, f) = again;
+            }
+        }
+        let e = cx.default_global::<Editor>();
         let e = e.clone();
         let g = stacked(&g, &e.selected);
         let name = {

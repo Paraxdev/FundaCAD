@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::{is_fraction, parse_amount, Entry};
+use super::{is_fraction, parse_amount, stale, Entry};
 
 #[test]
 fn a_fraction_a_bare_fraction_and_a_percent_all_set_the_same_value() {
@@ -81,4 +81,15 @@ fn enter_sets_what_was_typed_and_escape_drops_it() {
         keys(cx, "x enter");
         assert_eq!(got.get(), None, "text that is no number leaves the value");
     });
+}
+
+#[test]
+fn an_entry_whose_field_was_not_drawn_in_the_frame_before_is_stale() {
+    let mut slot = Some(Entry::new("f", "0.30".into(), (0.0, 1.0), Rc::new(|_, _| {})));
+    assert!(!stale(&slot), "the frame that begins the entry counts as drawn");
+    slot.as_ref().unwrap().drawn.set(true);
+    assert!(!stale(&slot), "drawn again, so kept");
+    assert!(stale(&slot), "not drawn since, so dropped");
+    slot = None;
+    assert!(!stale(&slot));
 }

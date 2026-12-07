@@ -5,6 +5,7 @@
 #[path = "value_field_tests.rs"]
 mod tests;
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -47,11 +48,13 @@ pub struct Entry {
     pub lo: f32,
     pub hi: f32,
     commit: Rc<dyn Fn(f32, &mut App)>,
+    /// Whether the field was drawn since the last [`sweep`], true at first so the frame that begins it counts.
+    drawn: Cell<bool>,
 }
 
 impl Entry {
     pub fn new(id: impl Into<String>, shown: String, (lo, hi): (f32, f32), commit: Rc<dyn Fn(f32, &mut App)>) -> Self {
-        Entry { id: id.into(), text: shown, fresh: true, lo, hi, commit }
+        Entry { id: id.into(), text: shown, fresh: true, lo, hi, commit, drawn: Cell::new(true) }
     }
 
     pub fn put(&mut self, s: &str) {
@@ -100,6 +103,27 @@ pub fn commit(cx: &mut App) {
         (e.commit)(v, cx);
     }
     cx.refresh_windows();
+}
+
+/// Drops the entry when its field was not drawn in the frame before. Note: a field can vanish without a press
+/// (an undo removes its node, a script edit, a shortcut that closes its panel), and the open entry would then keep
+/// every plain key from the app.
+pub fn sweep(cx: &mut App) {
+    if cx.try_global::<Typing>().is_some_and(|t| stale(&t.0)) {
+        cancel(cx);
+    }
+}
+
+/// Whether `entry` was not drawn since the last call, and clears its mark for the frame to come.
+pub fn stale(entry: &Option<Entry>) -> bool {
+    entry.as_ref().is_some_and(|e| !e.drawn.replace(false))
+}
+
+/// Ends the entry without setting it when it is one of the fields whose id starts with `prefix`.
+pub fn cancel_under(prefix: &str, cx: &mut App) {
+    if active(cx).is_some_and(|e| e.id.starts_with(prefix)) {
+        cancel(cx);
+    }
 }
 
 pub fn cancel(cx: &mut App) {
@@ -156,6 +180,9 @@ pub fn look(t: &Theme, hover: bool, typing: bool) -> Look {
 /// The field at zoom `z`, `w` by `h` before zoom, showing `shown` or the text typed into it.
 pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx: &App) -> Stateful<Div> {
     let typing = active(cx).filter(|e| e.id == id).cloned();
+    if let Some(e) = active(cx).filter(|e| e.id == id) {
+        e.drawn.set(true);
+    }
     let edge = look(t, true, false).edge;
     let l = look(t, false, typing.is_some());
     let el = div()

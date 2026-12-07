@@ -377,6 +377,7 @@ impl Render for Shell {
         let t = cx.theme().clone();
         let t = &t;
         let gap = px(FLOAT_GAP);
+        render_dock::value_field::sweep(cx);
         self.ensure_fields(window, cx);
         self.suppressible.set(!self.timeline.rows.keys.is_empty());
         self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));

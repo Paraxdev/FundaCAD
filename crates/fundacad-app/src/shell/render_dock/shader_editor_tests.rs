@@ -1,6 +1,6 @@
 use super::{
-    caret_at, field_span, keep_visible, menu_fit, menu_row_span, row_press, scrub_value, slider_range, slider_value,
-    toggle_group, track_span, typed_elsewhere, Editor, RowPress, MAX_ZOOM,
+    caret_at, field_span, keep_visible, menu_fit, menu_row_span, prune, row_press, scrub_value, slider_range,
+    slider_value, toggle_group, track_span, typed_elsewhere, ChoiceMenu, Editor, RowPress, MAX_ZOOM,
 };
 use crate::viewport::shader_graph::layout::{self, Row};
 use crate::viewport::shader_graph::Graph;
@@ -149,7 +149,7 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     assert_eq!(caret_at(&n, &Row::Input("metallic"), n.pos.0 + 10.0), None);
 
     let mut e = Editor::default();
-    toggle_group(&mut e, "bsdf", "transmission");
+    toggle_group(&mut e, "m", "bsdf", "transmission");
     g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
     let open = g.node("bsdf").unwrap();
     let shown = inputs(open);
@@ -157,7 +157,7 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     let at = shown.iter().position(|k| *k == "transmission").unwrap();
     assert_eq!(&shown[at + 1..at + 5], layout::GROUPS[0].1, "the detail sits right under its lead");
     assert!(layout::height(open) > layout::height(&n));
-    toggle_group(&mut e, "bsdf", "transmission");
+    toggle_group(&mut e, "m", "bsdf", "transmission");
     assert!(e.open.is_empty());
 }
 
@@ -487,4 +487,48 @@ fn a_slider_drag_and_a_typed_value_are_one_undo_step_each() {
     assert_eq!(app.update(|cx| read(cx)).3, 0.5, "a typed value does not fold into the drag before it");
     app.update(|cx| vp.update(cx, |v, cx| v.undo(cx)));
     assert_eq!(app.update(|cx| read(cx)).3, mat_before);
+}
+
+#[test]
+fn view_state_of_a_deleted_node_is_pruned_so_a_new_node_with_its_id_starts_fresh() {
+    let g = Graph::implicit();
+    let mut e = Editor::default();
+    for m in ["m", "other"] {
+        e.toggle_preview(m, "bsdf");
+        e.toggle_preview(m, "gone");
+        toggle_group(&mut e, m, "bsdf", "transmission");
+        toggle_group(&mut e, m, "gone", "transmission");
+    }
+    e.selected = vec!["bsdf".into(), "gone".into()];
+    prune(&mut e, "m", &g);
+    assert_eq!(e.selected, vec!["bsdf".to_string()]);
+    assert!(!e.hidden.contains(&("m".into(), "gone".into())));
+    assert!(e.hidden.contains(&("m".into(), "bsdf".into())));
+    assert!(e.hidden.contains(&("other".into(), "gone".into())), "another material's nodes are not this graph's");
+    assert!(!e.open.iter().any(|(m, id, _)| m == "m" && id == "gone"));
+    assert!(e.open.iter().any(|(m, id, _)| m == "m" && id == "bsdf"));
+    assert!(e.open.iter().any(|(m, id, _)| m == "other" && id == "gone"));
+}
+
+#[test]
+fn a_group_opened_in_one_material_stays_shut_in_another() {
+    let mut e = Editor::default();
+    toggle_group(&mut e, "a", "bsdf", "transmission");
+    assert_eq!(e.open, vec![("a".to_string(), "bsdf".to_string(), "transmission".to_string())]);
+    toggle_group(&mut e, "b", "bsdf", "transmission");
+    assert_eq!(e.open.len(), 2);
+}
+
+#[test]
+fn an_open_choice_list_whose_node_or_param_is_gone_is_closed() {
+    let g = Graph::implicit();
+    let mut e = Editor {
+        choice: Some(ChoiceMenu { node: "noise".into(), key: "kind".into(), active: 0 }),
+        ..Editor::default()
+    };
+    prune(&mut e, "m", &g);
+    assert!(e.choice.is_none(), "no node");
+    e.choice = Some(ChoiceMenu { node: "bsdf".into(), key: "kind".into(), active: 0 });
+    prune(&mut e, "m", &g);
+    assert!(e.choice.is_none(), "the node has no such list");
 }
