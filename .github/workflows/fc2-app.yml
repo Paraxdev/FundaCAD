@@ -124,8 +124,9 @@ jobs:
     concurrency:
       group: fc2-package-${{ github.ref }}-${{ matrix.os }}-${{ matrix.pkg }}
       cancel-in-progress: false
-    # The release waits for every leg, so a new one that hangs gives up sooner.
-    timeout-minutes: ${{ matrix.new && 120 || 150 }}
+    # A cold Windows build alone runs past two hours, and a leg that times out never saves its cache, so every
+    # later run would start cold again.
+    timeout-minutes: 330
     permissions:
       contents: read
     env:
@@ -173,6 +174,7 @@ jobs:
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: fc2-package
+          cache-on-failure: true
           workspaces: |
             . -> target
             crates/fundacad-app -> ../../${{ env.APP_TARGET }}
