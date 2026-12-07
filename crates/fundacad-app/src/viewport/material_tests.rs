@@ -8,7 +8,7 @@ fn doc() -> Doc {
 #[test]
 fn the_starter_set_is_fundacad_1s_in_its_order_and_normal_form() {
     let ids: Vec<_> = STARTER.iter().map(|p| p.id).collect();
-    assert_eq!(ids.len(), 22);
+    assert_eq!(ids.len(), 33);
     assert_eq!((ids[0], ids[7], ids[18]), ("m-aluminium", "m-carpaint", "m-emitter"));
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len());
@@ -654,4 +654,93 @@ fn a_made_up_id_does_not_write_over_a_material_of_the_same_name() {
 fn an_untinted_material_shows_the_neutral_tint_seed_not_white() {
     assert_eq!(shown_tint(&json!({"id": "m", "color": "#808080"})), TINT_COLOUR);
     assert_eq!(shown_tint(&json!({"id": "m", "attenuationColor": "#ff0000"})), 0xff0000);
+}
+
+#[test]
+fn every_starter_graph_compiles_whole_with_ops_the_interpreter_runs() {
+    use crate::viewport::shader_graph::{Graph, GRAPH_KEY};
+    use crate::viewport::shader_program::{compile_report, drawn, CODES};
+    let wgsl = fundacad_tracer::GRAPH_WGSL;
+    let mut patterned = 0;
+    for p in &STARTER {
+        let m = p.to_json();
+        let Some(raw) = m.get(GRAPH_KEY) else { continue };
+        patterned += 1;
+        let g = Graph::of_json(raw).expect(p.id);
+        let (program, skipped) = compile_report(&g);
+        assert!(skipped.is_empty(), "{} leaves {skipped:?} undrawn", p.id);
+        assert!(!program.is_empty(), "{} compiles to nothing", p.id);
+        let linked = g.principled().unwrap().links.keys();
+        assert!(linked.clone().all(|k| drawn(k)), "{}: {:?}", p.id, linked.collect::<Vec<_>>());
+        for i in 0..program.ops() {
+            let code = program.0[1 + 2 * i][0];
+            assert!(CODES.contains(&code), "{} emits {code}", p.id);
+            assert!(wgsl.contains(&format!("case {}u", code as u32)), "{} op {code} is not interpreted", p.id);
+        }
+        assert!(!g.overlapping(), "{} lays its cards over each other", p.id);
+        assert_eq!(finish_of(&m).unwrap().graph, program, "{} reads its graph", p.id);
+    }
+    assert!(patterned >= 25, "{patterned}");
+    for id in ["m-carpaint", "m-ceramic", "m-glass", "m-emitter", "m-diamond"] {
+        let p = STARTER.iter().find(|p| p.id == id).unwrap();
+        assert!(p.to_json().get(GRAPH_KEY).is_none(), "{id} stays a clean finish");
+    }
+}
+
+#[test]
+fn the_patterned_starters_are_in_the_library() {
+    let lib = library(None);
+    for id in [
+        "m-oak",
+        "m-walnut",
+        "m-concrete",
+        "m-aluminium-brushed",
+        "m-steel-rusty",
+        "m-cast-iron",
+        "m-granite",
+        "m-felt",
+        "m-cork",
+        "m-leather",
+        "m-plastic-textured",
+    ] {
+        let m = lib.iter().find(|m| id_of(m) == Some(id)).expect(id);
+        assert!(m.get(crate::viewport::shader_graph::GRAPH_KEY).is_some(), "{id}");
+        assert!(finish_of(m).is_some_and(|f| !f.graph.is_empty()), "{id}");
+    }
+    assert_eq!(starter_json(), STARTER.iter().map(Preset::to_json).collect::<Vec<_>>());
+}
+
+/// The starter set as a document saved before the graphs holds it.
+fn plain_starter() -> Vec<Value> {
+    STARTER[..22].iter().map(Preset::plain_json).collect()
+}
+
+#[test]
+fn a_document_holding_the_old_starter_set_keeps_it_while_a_body_wears_one() {
+    let mut d = doc();
+    d.insert(LIBRARY_KEY.into(), Value::Array(plain_starter()));
+    d.insert(ASSIGN_KEY.into(), json!({"b1": "m-wood", "b2": "m-aluminium"}));
+    let before = d.clone();
+    assert_eq!(library(Some(&d)), plain_starter(), "read as stored");
+    let worn = finishes(&d);
+    assert!(worn.values().all(|f| f.graph.is_empty()), "an old wood keeps its plain finish");
+    assert_eq!(worn["b1"].base_color, 0x9a6b3f);
+    assign(&mut d, &["b3".into()], Some("m-gold"));
+    assert_eq!(d[LIBRARY_KEY], before[LIBRARY_KEY], "an edit elsewhere leaves the stored set alone");
+    assert!(library(Some(&d)).iter().all(|m| m.get("surfaceGraph").is_none()));
+    unassign(&mut d, &["m-wood".into(), "m-aluminium".into(), "m-gold".into()]);
+    assert!(d.get(LIBRARY_KEY).is_none(), "the untouched old set gives way to the new one: {d:?}");
+    assert_eq!(library(Some(&d)), starter_json());
+}
+
+#[test]
+fn a_customised_old_library_keeps_its_own_entries() {
+    let mut lib = plain_starter();
+    lib[12]["color"] = json!("#123456");
+    let mut d = doc();
+    d.insert(LIBRARY_KEY.into(), Value::Array(lib.clone()));
+    d.insert(ASSIGN_KEY.into(), json!({"b1": "m-wood"}));
+    assert_eq!(finishes(&d)["b1"].base_color, 0x123456);
+    unassign(&mut d, &["m-wood".into()]);
+    assert_eq!(d[LIBRARY_KEY], Value::Array(lib), "a customised set is the document's own");
 }
