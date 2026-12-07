@@ -2,6 +2,7 @@
 //! bodies. Nothing here draws, so the shell's card only walks the list.
 
 mod edit;
+mod elements;
 pub mod geometry;
 mod memo;
 
@@ -13,6 +14,7 @@ use serde_json::{Map, Value};
 use crate::i18n::{t, tr};
 
 pub use edit::*;
+pub use elements::*;
 pub use memo::{Memo, Same};
 
 /// A built body as the browser lists it.
@@ -212,6 +214,10 @@ impl Collapse {
     pub fn toggle(&mut self, key: &str) {
         let next = !self.is_collapsed(key);
         self.0.insert(key.to_string(), next);
+    }
+
+    pub fn expand(&mut self, key: &str) {
+        self.0.insert(key.to_string(), false);
     }
 }
 

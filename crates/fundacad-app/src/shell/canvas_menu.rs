@@ -68,7 +68,13 @@ fn edge_choice(v: &Entity<Viewport>, e: &EdgeChoice, window: &mut Window, cx: &m
 }
 
 /// A command's row, its key hint and greying kept, `pick` selected alone first so the command acts on it.
-fn command_on(cx: &App, v: &Entity<Viewport>, id: &'static str, label: String, pick: Option<Pick>) -> MenuRow {
+pub(super) fn command_on(
+    cx: &App,
+    v: &Entity<Viewport>,
+    id: &'static str,
+    label: String,
+    pick: Option<Pick>,
+) -> MenuRow {
     let v = v.clone();
     let mut item = MenuItem::call(label, move |w, cx| {
         if let Some(p) = &pick {
@@ -96,7 +102,7 @@ fn repeat_row(cx: &App) -> MenuRow {
     }
 }
 
-fn act(shell: &WeakEntity<Shell>, label: String, act: Act) -> MenuRow {
+pub(super) fn act(shell: &WeakEntity<Shell>, label: String, act: Act) -> MenuRow {
     let shell = shell.clone();
     MenuRow::Item(MenuItem::call(label, move |w, cx| {
         let act = act.clone();

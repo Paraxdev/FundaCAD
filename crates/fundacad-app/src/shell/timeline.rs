@@ -388,7 +388,7 @@ impl Shell {
     /// Ends the running edit as Enter would before a History edit, when a tool runs or the edit would delete or move
     /// the step being edited: a tool's edits fold into one step that a cancel wipes, and a tool or sketch left on a
     /// step that is gone edits nothing. False, said in the status, while the edit stays.
-    fn end_edit_for(&mut self, touched: &[String], cx: &mut Context<Self>) -> bool {
+    pub(super) fn end_edit_for(&mut self, touched: &[String], cx: &mut Context<Self>) -> bool {
         let v = self.viewport.read(cx);
         let Some(editing) = v.editing_step().map(str::to_owned) else { return true };
         if v.running().is_none() && !touched.contains(&editing) {

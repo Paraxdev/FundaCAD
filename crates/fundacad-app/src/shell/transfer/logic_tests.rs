@@ -153,6 +153,10 @@ fn a_preset_source_comes_before_the_sketches() {
     assert_eq!(with_preset(sketches.clone(), None), sketches);
     assert_eq!(with_preset(Vec::new(), Some(face.clone())), vec![face]);
     assert_eq!(with_preset(Vec::new(), None), Vec::new());
+    assert_eq!(
+        with_preset(sketches.clone(), Some(sketches[1].clone())),
+        vec![sketches[1].clone(), sketches[0].clone()]
+    );
 }
 
 #[test]
