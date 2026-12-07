@@ -144,6 +144,34 @@ fn deleting_rows_mixes_steps_bodies_and_elements_in_one_edit() {
 }
 
 #[test]
+fn a_move_target_is_only_spent_when_every_picked_body_is_already_there() {
+    let d = rig();
+    assert!(all_filed_in(&d, &ids(&["body2"]), Some("e2")));
+    assert!(!all_filed_in(&d, &ids(&["body1", "body2"]), Some("e2")));
+    assert!(!all_filed_in(&d, &ids(&["body1", "body2"]), Some("e1")));
+    assert!(all_filed_in(&d, &ids(&["body9"]), None));
+    assert!(!all_filed_in(&d, &ids(&["body9", "body1"]), None));
+}
+
+#[test]
+fn a_mixed_delete_skips_bodies_its_steps_took_and_never_reuses_their_ids() {
+    let mut d = doc(json!({
+        "features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "box"}, {"id": "f3", "type": "box"}],
+        "bodyIds": {"f1:0": "body1", "f3:0": "body3"},
+    }));
+    delete_rows(&mut d, &ids(&["s:f3", "b:body1", "b:body3", "b:loose"])).unwrap();
+    let fs = d["features"].as_array().unwrap();
+    assert_eq!(fs.len(), 3);
+    assert_eq!(fs[2]["type"], "removeBody");
+    assert_eq!(fs[2]["bodies"], json!(["body1", "loose"]));
+    assert_eq!(fs[2]["id"], "f4");
+
+    let mut d = doc(json!({"features": [{"id": "f1", "type": "box"}], "bodyIds": {"f1:0": "body1"}}));
+    delete_rows(&mut d, &ids(&["s:f1", "b:body1"])).unwrap();
+    assert_eq!(d["features"], json!([]));
+}
+
+#[test]
 fn the_tree_shows_what_the_edits_wrote() {
     let mut d = doc(json!({}));
     add_element(&mut d, "e1", "Rig", None, &ids(&["body2"])).unwrap();

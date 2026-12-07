@@ -100,6 +100,12 @@ pub fn add_element(doc: &mut Doc, id: &str, name: &str, parent: Option<&str>, bo
     set_bodies_element(doc, bodies, Some(id))
 }
 
+/// True when every one of `bodies` is already filed in `element`, None being the top level.
+pub fn all_filed_in(doc: &Doc, bodies: &[String], element: Option<&str>) -> bool {
+    let homes = super::body_elements(doc);
+    bodies.iter().all(|b| homes.get(b).filter(|e| known(doc, e)).map(String::as_str) == element)
+}
+
 /// Files `bodies` in `element`, or takes them out to the top level when None or the element is gone.
 pub fn set_bodies_element(doc: &mut Doc, bodies: &[String], element: Option<&str>) -> Result<(), String> {
     let element = element.filter(|e| known(doc, e));
@@ -234,8 +240,13 @@ pub fn delete_rows(doc: &mut Doc, keys: &[String]) -> Result<(), String> {
     if steps.is_empty() && bodies.is_empty() && elements.is_empty() {
         return Err("nothing to delete".into());
     }
+    // Taken before the steps go, so the removeBody never reuses a deleted step's id.
+    let remove_id = crate::tools::next_id(doc);
+    let mut bodies = bodies;
     if !steps.is_empty() {
+        let before = doc.clone();
         crate::timeline::ops::delete(doc, &steps)?;
+        bodies.retain(|b| !made_only_by(&before, b, &steps));
     }
     for e in &elements {
         if known(doc, e) {
@@ -243,10 +254,22 @@ pub fn delete_rows(doc: &mut Doc, keys: &[String]) -> Result<(), String> {
         }
     }
     if !bodies.is_empty() {
-        let id = crate::tools::next_id(doc);
-        crate::tools::insert(doc, json!({"id": id, "type": "removeBody", "bodies": bodies}))?;
+        crate::tools::insert(doc, json!({"id": remove_id, "type": "removeBody", "bodies": bodies}))?;
     }
     Ok(())
+}
+
+/// True when every step `bodyIds` names as making `body` is among `gone`, so deleting them already took the body.
+fn made_only_by(doc: &Doc, body: &str, gone: &[String]) -> bool {
+    let mut makers = doc
+        .get("bodyIds")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, b)| b.as_str() == Some(body))
+        .filter_map(|(key, _)| key.rsplit_once(':').map(|(f, _)| f))
+        .peekable();
+    makers.peek().is_some() && makers.all(|f| gone.iter().any(|g| g == f))
 }
 
 /// The step ids, body ids and element ids behind `keys`.

@@ -142,17 +142,17 @@ fn move_bodies_rows(
     shell: &WeakEntity<Shell>,
     elements: &[ElementDef],
     bodies: &[String],
-    from: Option<&str>,
+    filed_in: impl Fn(Option<&str>) -> bool,
 ) -> MenuRow {
     let mut rows =
         vec![act(shell, i18n::t("items.move.newElement"), Act::NewElement { parent: None, bodies: bodies.to_vec() })];
     if !elements.is_empty() {
         rows.push(MenuRow::Separator);
         let to = |to: Option<&str>| Act::MoveBodies { bodies: bodies.to_vec(), to: to.map(str::to_string) };
-        rows.push(disabled(act(shell, i18n::t("items.move.topLevel"), to(None)), from.is_none()));
+        rows.push(disabled(act(shell, i18n::t("items.move.topLevel"), to(None)), filed_in(None)));
         for e in elements {
             let row = act(shell, items::element_path(elements, &e.id), to(Some(&e.id)));
-            rows.push(disabled(row, from == Some(e.id.as_str())));
+            rows.push(disabled(row, filed_in(Some(&e.id))));
         }
     }
     let label = if bodies.len() > 1 { tr!("items.move.bodiesTo", n = bodies.len()) } else { i18n::t("items.move.to") };
@@ -452,21 +452,23 @@ impl Shell {
         self.source.as_ref().map(|d| items::elements_of(d)).unwrap_or_default()
     }
 
-    /// One element edit as one undo step. The menus offer no edit these refuse, so a refusal is only logged.
+    /// One element edit as one undo step, a running step edit ended first and a refusal said in the status line.
     fn element_edit(
         &mut self,
         label: String,
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
-        let edited = self.viewport.update(cx, |v, cx| v.edit_step(None, Some(label), f, cx));
-        match edited {
+        if !self.end_edit_for(&[], cx) {
+            return false;
+        }
+        self.viewport.update(cx, |v, cx| match v.edit_step(None, Some(label), f, cx) {
             Ok(_) => true,
             Err(why) => {
-                log::info!("the element edit was not applied: {why}");
+                v.say(why, cx);
                 false
             }
-        }
+        })
     }
 
     /// Opens the Bodies folder and every element from the top down to `parent`, so a row under it is drawn.
@@ -494,6 +496,7 @@ impl Shell {
         let label = i18n::t("items.element.new");
         if self.element_edit(label, move |d| items::add_element(d, &i, &n, p.as_deref(), &bodies), cx) {
             self.open_to(parent.as_deref(), &els);
+            self.items.collapse.expand(&format!("e:{id}"));
             self.begin_rename(&format!("e:{id}"), Rename::Element(id), name, window, cx);
         }
     }
@@ -512,6 +515,7 @@ impl Shell {
             return;
         }
         self.items.selection = Selection::default();
+        self.viewport.update(cx, |v, cx| v.clear_selection(cx));
         if !gone.is_empty() {
             let line =
                 crate::timeline::labels::deleted_line(&doc, &gone, &crate::timeline::deps::dependents(&doc, &gone));
@@ -535,8 +539,9 @@ impl Shell {
                 tr!("items.undo.moveElement", name = name)
             }
         };
-        let (dragged, on2) = (dragged.clone(), on.clone());
+        let (dragged, on2, made) = (dragged.clone(), on.clone(), format!("e:{new_id}"));
         if self.element_edit(label, move |d| items::drop_edit(d, &dragged, &on2, (&new_id, &new_name)), cx) {
+            self.items.collapse.expand(&made);
             if let DropOn::Element(e) = on {
                 self.open_to(Some(e), &els);
             }
@@ -629,16 +634,15 @@ impl Shell {
             rows.push(row(i18n::t("items.element.newInside"), inside));
             if let Kind::Folder { members, .. } = &node.kind {
                 if !members.is_empty() {
-                    rows.push(move_bodies_rows(&shell, &els, members, Some(id)));
+                    rows.push(move_bodies_rows(&shell, &els, members, |to| to == Some(id)));
                 }
             }
             rows.push(move_element_rows(&shell, &els, id));
             rows.push(MenuRow::Separator);
         }
-        if let (Some(body), Some(doc)) = (node.k.strip_prefix("b:"), self.source.as_ref()) {
+        if let (Some(_), Some(doc)) = (node.k.strip_prefix("b:"), self.source.as_ref()) {
             let bodies: Vec<String> = picked.iter().filter_map(|k| k.strip_prefix("b:")).map(str::to_string).collect();
-            let from = items::body_elements(doc).get(body).cloned().filter(|e| els.iter().any(|x| &x.id == e));
-            rows.push(move_bodies_rows(&shell, &els, &bodies, from.as_deref()));
+            rows.push(move_bodies_rows(&shell, &els, &bodies, |to| items::all_filed_in(doc, &bodies, to)));
             rows.push(MenuRow::Separator);
         }
         let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));
@@ -797,7 +801,7 @@ impl Shell {
                 let Some(key) = items::f2_rename(&self.items.selection, &nodes).map(|n| n.k.clone()) else { return };
                 self.start_rename(&key, window, cx);
             }
-            "delete" | "backspace" if self.items.renaming.is_none() => {
+            "delete" | "backspace" if self.items.renaming.is_none() && self.items.focus.is_focused(window) => {
                 let keys = self.items.selection.keys.clone();
                 if !items::light_targets(&keys, None).is_empty() {
                     self.act(Act::DeleteLights(None), window, cx);
