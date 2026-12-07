@@ -33,7 +33,8 @@ const WHEEL_LINE: f32 = 20.0;
 const CUT_W: f32 = 1.5;
 const DASH: (f32, f32) = (5.0, 4.0);
 const RAMP_H: f32 = 14.0;
-const ROW_PAD: f32 = 8.0;
+/// Clears the socket on the card edge with the same gap on both sides.
+const ROW_PAD: f32 = layout::SOCKET_R + S_1_5;
 /// The fold caret's slot at the front of a group's lead row, also its press target.
 const CARET: f32 = 14.0;
 const FIELD_H: f32 = layout::ROW - 2.0 * S_0;
@@ -92,6 +93,9 @@ pub struct Editor {
     pub area: Bounds<Pixels>,
     /// The (node, lead input) row groups shown open, see [`layout::GROUPS`].
     pub open: Vec<(String, String)>,
+    /// Where the nodes of a graph whose stored cards overlap are shown, laid out when the editor opened. The first
+    /// node drag writes them, so the layout the user then sees is the one kept.
+    pub placed: Vec<(String, (f32, f32))>,
 }
 
 impl Default for Editor {
@@ -109,6 +113,7 @@ impl Default for Editor {
             frame_next: false,
             area: Bounds::default(),
             open: vec![],
+            placed: vec![],
         }
     }
 }
@@ -150,6 +155,7 @@ pub fn open(material: String, cx: &mut App) {
     let e = cx.default_global::<Editor>();
     if e.material.as_deref() != Some(material.as_str()) {
         e.selected.clear();
+        e.placed.clear();
         e.frame_next = true;
     }
     e.material = Some(material);
@@ -188,6 +194,7 @@ fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, F
         for n in &mut g.nodes {
             n.open = e.open.iter().filter(|(id, _)| *id == n.id).map(|(_, lead)| lead.clone()).collect();
         }
+        g.place(&e.placed);
     }
     Some((g, material::finish_of(m)?))
 }
@@ -408,7 +415,10 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, cx: &mut App) {
         Drag::Nodes { start, from } => {
             let by = (p.0 - start.0, p.1 - start.1);
             if !from.is_empty() {
-                let at = from.iter().map(|(id, (x, y))| (id.clone(), (x + by.0, y + by.1))).collect();
+                let mut at: Vec<_> = from.iter().map(|(id, (x, y))| (id.clone(), (x + by.0, y + by.1))).collect();
+                at.extend(
+                    std::mem::take(&mut next.placed).into_iter().filter(|(id, _)| !from.iter().any(|f| f.0 == *id)),
+                );
                 edit(vp, &material, Edit::Place(at), Some("move".into()), cx);
             }
         }
@@ -1147,7 +1157,12 @@ impl Shell {
                 ed.area = bounds;
                 if ed.frame_next && bounds.size.width > Pixels::ZERO {
                     ed.frame_next = false;
-                    ed.frame(&gl, (bounds.size.width.as_f32(), bounds.size.height.as_f32()));
+                    let mut fit = gl.clone();
+                    if fit.overlapping() {
+                        ed.placed = fit.arranged();
+                        fit.place(&ed.placed);
+                    }
+                    ed.frame(&fit, (bounds.size.width.as_f32(), bounds.size.height.as_f32()));
                     window.refresh();
                 } else if moved {
                     window.refresh();

@@ -414,8 +414,8 @@ pub struct Graph {
 }
 
 pub const BSDF_AT: (f32, f32) = (0.0, 0.0);
-pub const OUTPUT_AT: (f32, f32) = (300.0, 0.0);
-/// How far left of the node it feeds a node laid out without a position lands.
+pub const OUTPUT_AT: (f32, f32) = (220.0 + layout::COL_GAP, 0.0);
+/// How far left of the node it feeds a node added for one of its inputs lands.
 const STEP_X: f32 = 220.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,25 +464,38 @@ impl Graph {
         Some(g)
     }
 
+    /// Nodes stored without a position take their place in [`Graph::arranged`], which hangs on the graph's
+    /// structure alone, so placing one node by hand leaves where the others land unchanged.
     fn place_unplaced(&mut self) {
-        if let Some(out) = self.nodes.iter_mut().find(|n| n.id == self.output) {
-            if out.pos.0.is_nan() || out.pos.1.is_nan() {
-                out.pos = OUTPUT_AT;
+        let unplaced = |n: &Node| n.pos.0.is_nan() || n.pos.1.is_nan();
+        if !self.nodes.iter().any(unplaced) {
+            return;
+        }
+        for (id, at) in self.arranged() {
+            if let Some(n) = self.node_mut(&id).filter(|n| unplaced(n)) {
+                n.pos = at;
             }
         }
-        for _ in 0..self.nodes.len() {
+    }
+
+    /// Columns by link depth, the output rightmost at [`OUTPUT_AT`], each node level with the first input it feeds
+    /// as drawn now and pushed down past the node above it. The room each card takes counts every row group open,
+    /// so opening one never overlaps.
+    pub fn arranged(&self) -> Vec<(String, (f32, f32))> {
+        use layout::{COL_GAP, HEADER, ROW, ROW_GAP};
+        let count = self.nodes.len();
+        let index = |id: &str| self.nodes.iter().position(|n| n.id == id);
+        let links: Vec<(usize, usize, String)> = self
+            .links()
+            .into_iter()
+            .filter_map(|(from, to, input)| Some((index(&from)?, index(&to)?, input)))
+            .collect();
+        let mut depth = vec![0usize; count];
+        for _ in 0..count {
             let mut moved = false;
-            for i in 0..self.nodes.len() {
-                if !(self.nodes[i].pos.0.is_nan() || self.nodes[i].pos.1.is_nan()) {
-                    continue;
-                }
-                let id = self.nodes[i].id.clone();
-                let fed = self.nodes.iter().find_map(|n| {
-                    let row = n.links.iter().position(|(_, from)| *from == id)?;
-                    (!n.pos.0.is_nan()).then_some((n.pos.0 - STEP_X, n.pos.1 + row as f32 * 40.0))
-                });
-                if let Some(at) = fed {
-                    self.nodes[i].pos = at;
+            for (from, to, _) in &links {
+                if depth[*from] < depth[*to] + 1 && depth[*to] < count {
+                    depth[*from] = depth[*to] + 1;
                     moved = true;
                 }
             }
@@ -490,11 +503,57 @@ impl Graph {
                 break;
             }
         }
-        for (k, n) in self.nodes.iter_mut().enumerate() {
-            if n.pos.0.is_nan() || n.pos.1.is_nan() {
-                n.pos = (BSDF_AT.0 - STEP_X, BSDF_AT.1 + 160.0 * k as f32);
+        let full = |n: &Node| {
+            let mut n = n.clone();
+            n.open = layout::GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+            layout::height(&n)
+        };
+        let mut pos = vec![(0.0f32, 0.0f32); count];
+        let mut x = OUTPUT_AT.0;
+        for d in 0..=depth.iter().copied().max().unwrap_or(0) {
+            let col: Vec<usize> = (0..count).filter(|k| depth[*k] == d).collect();
+            if col.is_empty() {
+                continue;
+            }
+            let w = col.iter().map(|k| layout::width(&self.nodes[*k])).fold(0.0, f32::max);
+            if d > 0 {
+                x -= w + COL_GAP;
+            }
+            let want = |k: usize| {
+                links
+                    .iter()
+                    .filter(|(from, to, _)| *from == k && depth[*to] < d)
+                    .filter_map(|(_, to, input)| {
+                        let (to, at) = (&self.nodes[*to], pos[*to]);
+                        let mut moved = to.clone();
+                        moved.pos = at;
+                        layout::input_socket(&moved, input).map(|s| s.1 - HEADER - ROW / 2.0)
+                    })
+                    .fold(None, |a: Option<f32>, y| Some(a.map_or(y, |a| a.min(y))))
+                    .unwrap_or(OUTPUT_AT.1)
+            };
+            let mut col: Vec<(bool, f32, usize)> =
+                col.into_iter().map(|k| (self.nodes[k].id != self.output, want(k), k)).collect();
+            col.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap_or(std::cmp::Ordering::Equal));
+            let mut floor = f32::NEG_INFINITY;
+            for (_, want, k) in col {
+                let y = want.max(floor);
+                pos[k] = (x, y);
+                floor = y + full(&self.nodes[k]) + ROW_GAP;
             }
         }
+        self.nodes.iter().zip(pos).map(|(n, at)| (n.id.clone(), at)).collect()
+    }
+
+    /// Whether any two cards cover each other, at the sizes they are drawn.
+    pub fn overlapping(&self) -> bool {
+        let r: Vec<_> = self.nodes.iter().map(layout::rect).collect();
+        (0..r.len()).any(|i| {
+            (i + 1..r.len()).any(|j| {
+                let (a, b) = (r[i], r[j]);
+                a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+            })
+        })
     }
 
     pub fn to_json(&self) -> Value {
@@ -708,6 +767,9 @@ pub mod layout {
     pub const ROW: f32 = 22.0;
     pub const PAD: f32 = 6.0;
     pub const SOCKET_R: f32 = 5.0;
+    /// The least space between laid out columns, and between cards stacked in one.
+    pub const COL_GAP: f32 = 48.0;
+    pub const ROW_GAP: f32 = 24.0;
 
     #[derive(Clone, Debug, PartialEq)]
     pub enum Row {

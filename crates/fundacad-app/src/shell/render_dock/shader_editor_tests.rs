@@ -141,6 +141,62 @@ fn a_linked_detail_input_holds_its_group_open_so_its_wire_has_a_socket() {
     assert!(layout::input_socket(n, "ior").is_some());
 }
 
+fn fixture() -> Graph {
+    Graph::of_json(&serde_json::json!({"nodes": [
+        {"id": "n", "type": "noise"},
+        {"id": "c", "type": "colorramp", "in": {"t": "n"}},
+        {"id": "b", "type": "bump", "in": {"height": "n"}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "c", "roughness": "n", "normal": "b"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+    ], "output": "out"}))
+    .unwrap()
+}
+
+fn opened(n: &crate::viewport::shader_graph::Node) -> crate::viewport::shader_graph::Node {
+    let mut n = n.clone();
+    n.open = layout::GROUPS.iter().map(|(lead, _)| lead.to_string()).collect();
+    n
+}
+
+#[test]
+fn a_graph_without_positions_lays_out_in_columns_with_room_between_every_card() {
+    let g = fixture();
+    let rects: Vec<_> = g.nodes.iter().map(|n| layout::rect(&opened(n))).collect();
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            let apart_x = a.0 + a.2 + layout::COL_GAP <= b.0 + 0.01 || b.0 + b.2 + layout::COL_GAP <= a.0 + 0.01;
+            let apart_y = a.1 + a.3 + layout::ROW_GAP <= b.1 + 0.01 || b.1 + b.3 + layout::ROW_GAP <= a.1 + 0.01;
+            let same_col = (a.0 - b.0).abs() < 0.01 || a.0 + a.2 > b.0 && b.0 + b.2 > a.0;
+            assert!(apart_x || (same_col && apart_y), "{a:?} {b:?}");
+        }
+    }
+    let x = |id: &str| g.node(id).unwrap().pos.0;
+    assert!(x("n") < x("c") && x("c") == x("b") && x("b") < x("bsdf") && x("bsdf") < x("out"));
+    assert!(!g.overlapping());
+}
+
+#[test]
+fn a_graph_the_user_arranged_stays_put_unless_its_cards_overlap() {
+    let mut g = fixture();
+    let kept = g.clone();
+    g.place(&[]);
+    assert_eq!(g, kept);
+    let mut stored = serde_json::json!({"nodes": [
+        {"id": "bsdf", "type": "principled", "x": 0.0, "y": 0.0},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}, "x": 600.0, "y": 300.0}
+    ], "output": "out"});
+    let g = Graph::of_json(&stored).unwrap();
+    assert_eq!(g.node("out").unwrap().pos, (600.0, 300.0));
+    assert!(!g.overlapping());
+    stored["nodes"][1]["x"] = 100.0.into();
+    stored["nodes"][1]["y"] = 20.0.into();
+    let g = Graph::of_json(&stored).unwrap();
+    assert!(g.overlapping());
+    let mut laid = g.clone();
+    laid.place(&g.arranged());
+    assert!(!laid.overlapping());
+}
+
 mod look {
     use super::super::*;
     use crate::theme::palette::NOIR_ID;
