@@ -45,6 +45,11 @@ fn param_row(p: &Param) -> Row {
     })
 }
 
+/// The field key of a text row of feature `id`.
+pub(in crate::shell) fn text_key(id: &str, field: &str) -> String {
+    format!("text:{id}:{field}")
+}
+
 /// The field key of a row that takes typing.
 fn typed_key(n: &NumRow) -> Option<String> {
     n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key())
@@ -93,6 +98,9 @@ impl Shell {
                     }
                 }
             }
+        }
+        for (key, value) in self.text_row_texts(cx) {
+            self.field(&key, &value, window, cx);
         }
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
         let mark = crate::i18n::decimal_mark();
@@ -183,9 +191,46 @@ impl Shell {
         true
     }
 
+    /// What each text row of the open step or running tool holds, by its field key.
+    pub(super) fn text_row_texts(&self, cx: &App) -> Vec<(String, String)> {
+        let Some((id, rows)) = self.open_rows(cx) else { return Vec::new() };
+        rows.into_iter()
+            .filter_map(|r| match r {
+                Row::Text { field, value, .. } => Some((text_key(&id, field), value)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Writes a typed text row, an empty one refused as textOnFaceTool.ts commit, true when `key` is a text row's.
+    fn text_commit(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some((id, rows)) = self.open_rows(cx) else { return false };
+        let Some((field, value)) = rows.into_iter().find_map(|r| match r {
+            Row::Text { field, value, .. } if text_key(&id, field) == key => Some((field, value)),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let Some(input) = self.fields.get(key) else { return true };
+        let typed = input.input.read(cx).value().to_string();
+        if typed.trim().is_empty() {
+            self.inspector.problems.insert(key.to_string(), i18n::t("tool.textOnFace.typeSome"));
+            cx.notify();
+            return true;
+        }
+        self.inspector.problems.remove(key);
+        if typed != value {
+            self.apply_option(id, field, Value::String(typed), cx);
+        }
+        true
+    }
+
     pub(super) fn inspector_commit(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.source.is_none() {
             return false;
+        }
+        if self.text_commit(key, cx) {
+            return true;
         }
         let Some(n) = self.open_number(key, cx) else { return false };
         let Some(field) = self.fields.get(key) else { return true };
@@ -259,7 +304,8 @@ impl Shell {
 
     /// What the field `key` shows for the open step or running tool, None when neither has that row.
     pub(super) fn inspector_text(&self, key: &str, cx: &App) -> Option<String> {
-        self.open_number(key, cx).map(|n| shown(&n))
+        let text = || self.text_row_texts(cx).into_iter().find_map(|(k, v)| (k == key).then_some(v));
+        self.open_number(key, cx).map(|n| shown(&n)).or_else(text)
     }
 
     /// Why what was typed into the field `key` was refused.
@@ -339,6 +385,7 @@ impl Shell {
                 line(t, &i18n::t(label), switch).into_any_element()
             }
             Row::Number(n) => self.number(t, n, window, cx).into_any_element(),
+            Row::Text { field, label, value } => self.text_row(t, id, field, label, value, window, cx),
             Row::File { field, label, path, filter } => {
                 let shown = path.as_deref().map(file_name).unwrap_or_else(|| i18n::t("field.noFile"));
                 let (id, field, filter) = (id.to_string(), *field, *filter);
@@ -371,6 +418,60 @@ impl Shell {
                 line(t, &i18n::t(label), button).into_any_element()
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_row(
+        &self,
+        t: &Theme,
+        id: &str,
+        field: &str,
+        label: &str,
+        value: &str,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let key = text_key(id, field);
+        let input = self.fields.get(&key).map(|f| f.input.clone());
+        let focused = input.as_ref().is_some_and(|i| i.focus_handle(cx).is_focused(window));
+        let shown = match input {
+            Some(input) => div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Input::new(&input)
+                        .appearance(false)
+                        .bordered(false)
+                        .focus_bordered(false)
+                        .text_size(px(FS_SMALL))
+                        .p_0(),
+                )
+                .into_any_element(),
+            None => div().min_w_0().truncate().child(value.to_string()).into_any_element(),
+        };
+        let problem = self.inspector.problems.get(&key).cloned();
+        let (rest, lit) = if problem.is_some() { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let field_id = SharedString::from(format!("inspector-text:{key}"));
+        let field = text(t, FS_SMALL)
+            .id(field_id.clone())
+            .flex_1()
+            .min_w(px(120.))
+            .h(px(32.))
+            .px(px(S_3))
+            .flex()
+            .items_center()
+            .rounded(px(FLOAT_CHIP_RADIUS))
+            .bg(t.field_bg)
+            .border_1()
+            .child(shown);
+        let field = motion::toggle(field_id, focused, field, move |d, m| d.border_color(mix(rest, lit, m.on)));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .child(line(t, &i18n::t(label), field))
+            .when_some(problem, |d, p| d.child(text(t, FS_SMALL).text_color(t.error).child(p)))
+            .into_any_element()
     }
 
     fn choice(&self, t: &Theme, id: &str, c: &ChoiceRow, cx: &mut Context<Self>) -> Div {

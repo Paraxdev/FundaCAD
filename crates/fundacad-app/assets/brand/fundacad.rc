@@ -1,0 +1,2 @@
+// GPUI loads its window and taskbar icon as resource 1, Explorer shows the first icon for the exe and its documents.
+1 ICON "icons/fundacad.ico"

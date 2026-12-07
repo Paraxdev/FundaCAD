@@ -2598,6 +2598,7 @@ dependencies = [
  "dirs 6.0.0",
  "earcutr",
  "ed25519-dalek",
+ "embed-resource",
  "flate2",
  "fundacad-client",
  "fundacad-core",

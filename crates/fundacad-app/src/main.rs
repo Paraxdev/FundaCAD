@@ -50,6 +50,9 @@ fn main() -> std::process::ExitCode {
     if let Some(code) = multicall::dispatch() {
         return code;
     }
+    if let Some(code) = files::thumbnail::dispatch() {
+        return code;
+    }
     app();
     std::process::ExitCode::SUCCESS
 }
@@ -69,7 +72,13 @@ fn app() {
         plugins::manager::open_at_start(p);
     }
 
-    gpui_kit::application().with_assets(assets::Assets).run(move |cx| {
+    // macOS hands Finder's documents to a running app as URLs, not on the command line.
+    let (opened_tx, opened_rx) = async_channel::unbounded::<Vec<std::path::PathBuf>>();
+    let application = gpui_kit::application().with_assets(assets::Assets);
+    application.on_open_urls(move |urls| {
+        let _ = opened_tx.try_send(urls.iter().filter_map(|u| files::drop::file_url_path(u)).collect());
+    });
+    application.run(move |cx| {
         gpui_kit::init(cx);
         // FC1 draws grayscale text in WebView2, ClearType subpixel text leaves red and blue fringes on the dark UI.
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
@@ -105,6 +114,7 @@ fn app() {
             window_min_size: Some(size(px(1000.), px(640.))),
             titlebar: Some(TitlebarOptions { title: Some(title.clone()), ..Default::default() }),
             app_id: Some(APP_ID.into()),
+            icon: window_icon(),
             #[cfg(feature = "shot")]
             focus: !shot::active(),
             ..Default::default()
@@ -123,6 +133,12 @@ fn app() {
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         })
         .expect("open the main window");
+        cx.spawn(async move |cx| {
+            while let Ok(paths) = opened_rx.recv().await {
+                let _ = main_window.update(cx, |_, window, cx| files::drop::open_paths(paths, window, cx));
+            }
+        })
+        .detach();
         if let Some(requests) = server {
             cx.spawn(async move |cx| {
                 while let Ok(request) = requests.recv().await {
@@ -138,4 +154,14 @@ fn app() {
         #[cfg(feature = "shot")]
         shot::arm(main_window, cx);
     });
+}
+
+/// X11 takes the window icon from the window, Windows from the exe's icon resource and Wayland and macOS from the
+/// installed app.
+fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    if !cfg!(any(target_os = "linux", target_os = "freebsd")) {
+        return None;
+    }
+    let png = include_bytes!("../assets/brand/icons/fundacad-64.png");
+    image::load_from_memory_with_format(png, image::ImageFormat::Png).ok().map(|i| std::sync::Arc::new(i.into_rgba8()))
 }

@@ -54,6 +54,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     })
     .detach();
     let v = viewport.clone();
+    register(cx, "compute-all", Label::Key("tool.computeAll"), Group::Tools, move |_, cx| {
+        let words = if v.read(cx).compute_all() { "tool.computeAll.running" } else { "tool.openDocumentFirst" };
+        toast(cx, i18n::t(words));
+    });
+    let v = viewport.clone();
     register(cx, "escape", Label::Key("common.cancel"), Group::Edit, move |_, cx| {
         v.update(cx, |v, cx| match v.running().is_some() {
             _ if v.escape_local(cx) => {}
@@ -191,12 +196,20 @@ fn begin(viewport: &Entity<Viewport>, tool: &'static tools::Tool, at_once: bool,
     if boolean && v.body_count() < 2 {
         return toast(cx, tr!("tool.boolean.needTwo", tool = i18n::t(tool.label)));
     }
+    if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
+        return toast(cx, i18n::t(why));
+    }
+    let at_once = at_once || tools::whole::adds_at_once(tool.id);
     let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
     let (id, start) = match tools::started(tool, doc, &sel) {
         Ok(s) => s,
         Err(why) => return toast(cx, why),
     };
-    let tools::Fitted { start, before } = tools::fit(tool.id, start, doc, &sel, &v.shown_bodies());
+    let tools::Fitted { mut start, before } = tools::fit(tool.id, start, doc, &sel, &v.shown_bodies());
+    if tool.id == "thread" && !tools::empty(&start.feature, "face") {
+        let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
+        tools::thread::seat_or_drop(&mut start.feature, round.as_ref());
+    }
     let mut shown = doc.clone();
     let _ = tools::insert(&mut shown, start.feature.clone());
     let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-fundacad">
+    <comment>FundaCAD document</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="dev.fundacad.Experimental"/>
+    <glob pattern="*.funda"/>
+    <glob pattern="*.fundacad"/>
+  </mime-type>
+  <mime-type type="application/x-fundacad-bundle">
+    <comment>FundaCAD binary document</comment>
+    <icon name="dev.fundacad.Experimental"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="FUNDACAD"/>
+    </magic>
+    <glob pattern="*.fundab"/>
+  </mime-type>
+  <mime-type type="application/x-fundacad-plugin">
+    <comment>FundaCAD plugin</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="dev.fundacad.Experimental"/>
+    <glob pattern="*.fplugin"/>
+  </mime-type>
+</mime-info>

@@ -85,6 +85,7 @@ mod refract;
 mod renderer;
 mod resolve;
 mod round_face;
+mod round_pick;
 pub mod scene;
 #[cfg(test)]
 #[path = "scene_aabb_tests.rs"]
@@ -1315,6 +1316,11 @@ impl Viewport {
             }
         }
         cx.notify();
+    }
+
+    /// Rebuilds every feature from scratch with the engine's caches dropped, false with no document open.
+    pub fn compute_all(&self) -> bool {
+        self.session.as_ref().inspect(|s| s.client.compute_all()).is_some()
     }
 
     /// A release ends any drag, so its last edit should not wait behind a stale rebuild.

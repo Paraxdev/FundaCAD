@@ -106,7 +106,7 @@ pub fn slid(start: &Value, pivot: Vec3, n: usize, delta: DVec3, step: f64) -> Va
 pub fn push_tone(kind: Kind, f: &Value) -> (bool, bool) {
     let key = match kind {
         Kind::Split | Kind::Datum => "offset",
-        Kind::OffsetFace | Kind::Extrude => "distance",
+        Kind::OffsetFace | Kind::Extrude => super::push_key(f),
         Kind::Draft => "angle",
         _ => return (false, false),
     };

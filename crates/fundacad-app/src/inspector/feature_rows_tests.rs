@@ -540,3 +540,14 @@ fn the_axis_c_moves_to_the_middle_names_the_world_axis_it_runs_along() {
     picked["axisRef"] = json!({"kind": "edge"});
     assert_eq!(label(picked), Some("Picked".into()));
 }
+
+#[test]
+fn text_on_face_types_its_letters_in_a_text_row() {
+    let d = doc(json!([{"id": "f1", "type": "box"}, {"id": "f2", "type": "textOnFace", "text": "Hi", "height": 8}]));
+    let r = rows(&d, "f2", &[]);
+    assert!(r.contains(&Row::Text { field: "text", label: "tool.text", value: "Hi".into() }), "{r:?}");
+    assert!(!rows(&d, "f1", &[]).iter().any(|r| matches!(r, Row::Text { .. })));
+    let mut d = d;
+    set_option(&mut d, "f2", "text", &json!("Bye")).unwrap();
+    assert_eq!(feature(&d, "f2")["text"], json!("Bye"));
+}

@@ -225,6 +225,8 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "draft" => (Kind::Draft, &["angle"]),
         // pressPullTool.ts pushes its one face along the normal as an offset face does, with the same arrow.
         "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),
+        // faceOffsetTool.ts's thicken mode, the same arrow on the thickness.
+        "thicken" => (Kind::OffsetFace, &["thickness"]),
         "shell" => (Kind::Shell, &["thickness"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
@@ -266,6 +268,14 @@ pub fn handles(kind: Kind) -> Vec<Handle> {
         out.push(Handle::Origin);
     }
     out
+}
+
+/// The value the face arrow pushes: a thicken's thickness, else the distance.
+pub fn push_key(f: &Value) -> &'static str {
+    match f.get("type").and_then(Value::as_str) {
+        Some("thicken") => "thickness",
+        _ => "distance",
+    }
 }
 
 fn num(f: &Value, key: &str) -> f64 {
@@ -517,7 +527,7 @@ pub fn draft_angle(delta: f64, lever: f32) -> f64 {
 pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
     match kind {
         Kind::Split | Kind::Datum => num(f, "offset"),
-        Kind::OffsetFace | Kind::Extrude => num(f, "distance"),
+        Kind::OffsetFace | Kind::Extrude => num(f, push_key(f)),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
         _ => 0.0,
     }
@@ -536,7 +546,10 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
                 _ => f["offset"] = json!(v),
             }
         }
-        Kind::OffsetFace => f["distance"] = json!(snap(num(start, "distance") + travel, step)),
+        Kind::OffsetFace => {
+            let key = push_key(start);
+            f[key] = json!(snap(num(start, key) + travel, step));
+        }
         Kind::Shell => f["thickness"] = json!(snap(num(start, "thickness") + travel, step).max(0.0) + 0.0),
         // extrudeTool.ts drags the depth free, kept to a thousandth as buildFeature writes it.
         Kind::Extrude => f["distance"] = json!(((num(start, "distance") + travel) * 1000.0).round() / 1000.0 + 0.0),

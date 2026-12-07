@@ -291,15 +291,24 @@ impl Viewport {
         let chain = self.blend_pick_chain(&pick, had.as_ref(), single);
         let field = arm.field;
         let picked = pick.clone();
+        let threading = field == "face"
+            && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "thread");
+        let round = threading.then(|| self.round_face(&pick)).flatten();
         let edit = |r: &mut ToolRun, d: &mut tools::Doc| {
             let feature = r.feature.clone();
             if had.is_none() {
                 tools::build::fits(d, &feature, field, &picked)?;
+                if threading && round.is_none() {
+                    return Err(i18n::t("tool.thread.notRoundEsc"));
+                }
             }
             let had_none = super::blend_tool::no_edges(r, d);
             r.pick(d, value.clone(), had.clone())?;
             if had.is_none() {
-                tools::build::after_pick(d, &feature, field, &picked)
+                tools::build::after_pick(d, &feature, field, &picked);
+                if threading {
+                    tools::thread::picked(d, &feature, round.as_ref())?;
+                }
             }
             if let Some(c) = &chain {
                 c.apply(r, d)?;
