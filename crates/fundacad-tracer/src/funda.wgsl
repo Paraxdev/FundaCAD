@@ -3,9 +3,11 @@
 // more than one surface filters only with its own kind, by noise alone, and at a sharp edge is put back together at
 // the end from clean neighbours of each surface by its coverage.
 
+// y0 is the first row of the band a dispatch covers: a pass runs in bands so no single submit trips the GPU watchdog.
 struct P {
   w: u32, h: u32, step: u32, samples: u32,
   sigma: f32, glass_raw: u32, firefly: f32, glass_normal: f32,
+  y0: u32, pad0: u32, pad1: u32, pad2: u32,
 }
 @group(0) @binding(0) var<uniform> p: P;
 // rgb exposed colour, mean squared luminance
@@ -59,7 +61,8 @@ fn index(x: i32, y: i32) -> u32 { return u32(y) * p.w + u32(x); }
 fn inside(x: i32, y: i32) -> bool { return x >= 0 && y >= 0 && x < i32(p.w) && y < i32(p.h); }
 
 @compute @workgroup_size(8, 8)
-fn prep(@builtin(global_invocation_id) gid: vec3u) {
+fn prep(@builtin(global_invocation_id) band: vec3u) {
+  let gid = vec3u(band.x, band.y + p.y0, 0u);
   if (gid.x >= p.w || gid.y >= p.h) { return; }
   let i = gid.y * p.w + gid.x;
   let c = col[i];
@@ -68,7 +71,29 @@ fn prep(@builtin(global_invocation_id) gid: vec3u) {
   let n = f32(max(p.samples, 1u));
   let l = luma(c.rgb);
   let la = max(luma(a), MIN_ALBEDO);
-  let v = max(c.w - l * l, 0.0) / n / (la * la);
+  var v = max(c.w - l * l, 0.0) / n / (la * la);
+  // With few samples a pixel whose samples all missed the light reads as noise free and black, and nothing would be
+  // mixed into it: the noise its surface measured around it stands in, fading out by 64 samples.
+  let spatial = clamp((64.0 - n) / 60.0, 0.0, 1.0);
+  if (spatial > 0.0) {
+    var sv = 0.0;
+    var k = 0.0;
+    for (var dy = -3; dy <= 3; dy++) {
+      for (var dx = -3; dx <= 3; dx++) {
+        let x = i32(gid.x) + dx;
+        let y = i32(gid.y) + dy;
+        if (!inside(x, y)) { continue; }
+        let j = index(x, y);
+        if (!feeds(i, j)) { continue; }
+        let q = col[j];
+        let lq = luma(q.rgb);
+        let aq = max(luma(demod(j)), MIN_ALBEDO);
+        sv += max(q.w - lq * lq, 0.0) / n / (aq * aq);
+        k += 1.0;
+      }
+    }
+    v = max(v, spatial * sv / max(k, 1.0));
+  }
   let id = g2[i].x;
   if (pure(i) && id == ID_BACKDROP) {
     dst[i] = vec4f(c.rgb, 0.0);
@@ -81,7 +106,8 @@ fn prep(@builtin(global_invocation_id) gid: vec3u) {
 // the filter would smear into a blot: it is held down to what its neighbours allow. Below 4 samples the measured
 // noise means little, so the spread of the neighbours stands in for it.
 @compute @workgroup_size(8, 8)
-fn firefly(@builtin(global_invocation_id) gid: vec3u) {
+fn firefly(@builtin(global_invocation_id) band: vec3u) {
+  let gid = vec3u(band.x, band.y + p.y0, 0u);
   if (gid.x >= p.w || gid.y >= p.h) { return; }
   let i = gid.y * p.w + gid.x;
   let s = src[i];
@@ -144,7 +170,8 @@ fn firefly(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 @compute @workgroup_size(8, 8)
-fn atrous(@builtin(global_invocation_id) gid: vec3u) {
+fn atrous(@builtin(global_invocation_id) band: vec3u) {
+  let gid = vec3u(band.x, band.y + p.y0, 0u);
   if (gid.x >= p.w || gid.y >= p.h) { return; }
   let i = gid.y * p.w + gid.x;
   let s = src[i];
@@ -221,7 +248,8 @@ fn clean_colour(j: u32) -> vec3f {
 }
 
 @compute @workgroup_size(8, 8)
-fn compose(@builtin(global_invocation_id) gid: vec3u) {
+fn compose(@builtin(global_invocation_id) band: vec3u) {
+  let gid = vec3u(band.x, band.y + p.y0, 0u);
   if (gid.x >= p.w || gid.y >= p.h) { return; }
   let i = gid.y * p.w + gid.x;
   let g = g2[i];

@@ -338,7 +338,7 @@ pub struct Tracer {
     buffer_limit: u64,
     stalled: bool,
     prof: Option<prof::Prof>,
-    funda: std::sync::OnceLock<Arc<crate::funda::Gpu>>,
+    funda: std::sync::OnceLock<Result<Arc<crate::funda::Gpu>, String>>,
 }
 
 /// The first loss and the first uncaptured error. Not behind the frames
@@ -809,8 +809,13 @@ impl Tracer {
         if q == self.quality {
             return;
         }
+        let guided = self.quality != Quality::Off;
         self.quality = q;
         self.job = None;
+        // The guides are a running mean over the samples, none were kept while the denoise was off.
+        if !guided {
+            self.reset();
+        }
         // Even a raw held frame goes: its denoise was just dropped, and the next frame at the cap starts a new one.
         self.held = None;
     }
@@ -857,8 +862,19 @@ impl Tracer {
             depth: aov.chunks_exact(3).map(|p| if p[1][3] > 0.0 { p[0][3] / p[1][3] } else { 0.0 }).collect(),
             samples: self.sample,
             surface: Some(aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect()),
-            gpu: Some(self.funda.get_or_init(|| crate::funda::Gpu::new(&self.device, &self.queue)).clone()),
+            gpu: self.funda_gpu(),
         }
+    }
+
+    /// The FundaCAD denoise's pipelines, built the first time a denoise may take them.
+    fn funda_gpu(&self) -> Option<Arc<crate::funda::Gpu>> {
+        let engine = self.tuning.engine;
+        let wanted = engine == denoise::Engine::Funda
+            || (engine != denoise::Engine::Filter && crate::oidn::api().is_none());
+        if !wanted {
+            return None;
+        }
+        self.funda.get_or_init(|| crate::funda::Gpu::new(&self.device, &self.queue)).as_ref().ok().cloned()
     }
 
     fn start_denoise(&mut self) {

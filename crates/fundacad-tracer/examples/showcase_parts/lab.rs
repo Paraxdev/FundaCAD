@@ -168,7 +168,9 @@ pub fn run(t: &mut Tracer, out: &Path, name: &str, w: u32, h: u32) {
     std::fs::create_dir_all(&dir).unwrap();
     let spps: Vec<u32> = env("SHOW_LAB_SPP", "16,64").split(',').map(|s| s.parse().unwrap()).collect();
     let ref_spp: u32 = env("SHOW_LAB_REF", "4096").parse().unwrap();
-    t.set_denoise(Quality::Off);
+    // The guides are kept only for a denoised frame, and the FundaCAD pipelines only for a denoise that may take them.
+    t.set_denoise(Quality::High);
+    t.set_denoise_tuning(Tuning { engine: Engine::Funda, ..Tuning::default() });
     let mut snaps = vec![];
     for &spp in &spps {
         trace_to(t, spp);

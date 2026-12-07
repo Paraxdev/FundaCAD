@@ -120,7 +120,9 @@ impl Tracer {
             Estimator::Bsdf => 2,
             Estimator::Mis => 3,
         };
-        let flags = (block == 1) as u32 | est << 1 | block << 3;
+        // The guides cost a write per pixel and sample, so only a frame that will be denoised keeps them.
+        let guides = block == 1 && self.quality != crate::denoise::Quality::Off;
+        let flags = guides as u32 | est << 1 | block << 3;
         let bounces = if self.moving { l.bounces.min(crate::bsdf::MOVING_BOUNCES) } else { l.bounces };
         let ints = [self.w, self.h, self.sample, self.row0, rows, self.n_inst, bounces.max(1), flags];
         let mut data: Vec<f32> = ints.map(f32::from_bits).to_vec();

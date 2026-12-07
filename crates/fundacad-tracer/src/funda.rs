@@ -10,6 +10,8 @@ use crate::gpu::pipeline_at;
 /// funda.wgsl P, padded to a uniform's dynamic offset alignment.
 const SLOT: u64 = 256;
 const MAX_PASSES: usize = 8;
+/// Rows per dispatch, each its own submit, so a slow device never runs one long enough for the OS to reset it.
+const BAND: usize = 256;
 const SIGMA: f32 = 4.0;
 const FIREFLY: f32 = 6.0;
 
@@ -42,7 +44,9 @@ impl Default for Options {
 }
 
 impl Gpu {
-    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Arc<Gpu> {
+    /// The pipelines, or why the device refused them; its errors stay here and never reach the tracer's fault.
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Arc<Gpu>, String> {
+        let scope = Scope::push(device);
         let buf = |binding, ty, dynamic| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -64,7 +68,7 @@ impl Gpu {
         });
         let src = include_str!("funda.wgsl");
         let pipe = |entry: &str| pipeline_at(device, &bgl, src, &format!("tracer-funda-{entry}"), entry);
-        Arc::new(Gpu {
+        let gpu = Gpu {
             prep: pipe("prep"),
             firefly: pipe("firefly"),
             atrous: pipe("atrous"),
@@ -72,17 +76,30 @@ impl Gpu {
             device: device.clone(),
             queue: queue.clone(),
             bgl,
-        })
+        };
+        scope.pop().map(|()| Arc::new(gpu))
     }
 
     /// The denoised exposed colour, rgb per pixel, or why the device gave none.
     pub fn denoise(&self, input: &Input, quality: Quality, opts: Options) -> Result<Vec<f32>, String> {
+        let scope = Scope::push(&self.device);
+        let out = self.run(input, quality, opts);
+        let checked = scope.pop();
+        let out = out?;
+        checked.map(|()| out)
+    }
+
+    fn run(&self, input: &Input, quality: Quality, opts: Options) -> Result<Vec<f32>, String> {
         let (w, h) = (input.width, input.height);
         let n = w * h;
         let Some(surface) = input.surface.as_ref().filter(|s| s.len() == n) else {
             return Err("the tracer wrote no surface guides".into());
         };
-        if input.color.len() != n * 3 || input.albedo.len() != n * 3 || input.normal.len() != n * 3 {
+        if input.color.len() != n * 3
+            || input.albedo.len() != n * 3
+            || input.normal.len() != n * 3
+            || input.depth.len() != n
+        {
             return Err("the denoise guides do not match the picture".into());
         }
         let d = &self.device;
@@ -119,26 +136,36 @@ impl Gpu {
             })
         };
         let bufs = [ping("tracer-funda-a"), ping("tracer-funda-b")];
-        let steps: &[u32] = match quality {
-            Quality::Off => &[],
-            Quality::Standard => &[1, 2, 4, 8],
-            Quality::High => &[1, 2, 4, 8, 16],
+        // Few samples leave too little in a small window to average, so the reach grows by a step.
+        let few = input.samples < 32;
+        let steps: &[u32] = match (quality, few) {
+            (Quality::Off, _) => &[],
+            (Quality::Standard, false) => &[1, 2, 4, 8],
+            (Quality::Standard, true) | (Quality::High, false) => &[1, 2, 4, 8, 16],
+            (Quality::High, true) => &[1, 2, 4, 8, 16, 32],
         };
-        // prep, firefly, the passes, compose: each pass a slot of P.
-        let mut params = vec![0u8; SLOT as usize * MAX_PASSES];
+        // A slot of P per pass and band: the a-trous steps first, prep, firefly and compose share the last pass.
+        let bands = h.div_ceil(BAND);
+        let mut params = vec![0u8; SLOT as usize * MAX_PASSES * bands];
         let mut slot = |k: usize, step: u32| {
-            let words: [u32; 8] = [
-                w as u32,
-                h as u32,
-                step,
-                input.samples,
-                opts.sigma.to_bits(),
-                opts.glass_raw as u32,
-                opts.firefly.to_bits(),
-                opts.glass_normal.to_bits(),
-            ];
-            let at = k * SLOT as usize;
-            params[at..at + 32].copy_from_slice(crate::gpu::bytes(&words));
+            for band in 0..bands {
+                let words: [u32; 12] = [
+                    w as u32,
+                    h as u32,
+                    step,
+                    input.samples,
+                    opts.sigma.to_bits(),
+                    opts.glass_raw as u32,
+                    opts.firefly.to_bits(),
+                    opts.glass_normal.to_bits(),
+                    (band * BAND) as u32,
+                    0,
+                    0,
+                    0,
+                ];
+                let at = (k * bands + band) * SLOT as usize;
+                params[at..at + 48].copy_from_slice(crate::gpu::bytes(&words));
+            }
         };
         for (k, s) in steps.iter().enumerate() {
             slot(k, *s);
@@ -161,7 +188,7 @@ impl Gpu {
                         resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                             buffer: &ubuf,
                             offset: 0,
-                            size: wgpu::BufferSize::new(32),
+                            size: wgpu::BufferSize::new(48),
                         }),
                     },
                     entry(1, &col),
@@ -176,16 +203,21 @@ impl Gpu {
         // prep reads no src; it binds b only to fill the slot.
         let a_to_b = bind(&bufs[0], &bufs[1]);
         let b_to_a = bind(&bufs[1], &bufs[0]);
-        let groups = ((w as u32).div_ceil(8), (h as u32).div_ceil(8), 1);
-        let mut enc = d.create_command_encoder(&Default::default());
+        let run = |pipe: &wgpu::ComputePipeline, bg: &wgpu::BindGroup, k: usize| {
+            for band in 0..bands {
+                let rows = BAND.min(h - band * BAND) as u32;
+                let mut enc = d.create_command_encoder(&Default::default());
+                {
+                    let mut pass = enc.begin_compute_pass(&Default::default());
+                    pass.set_pipeline(pipe);
+                    pass.set_bind_group(0, bg, &[((k * bands + band) as u64 * SLOT) as u32]);
+                    pass.dispatch_workgroups((w as u32).div_ceil(8), rows.div_ceil(8), 1);
+                }
+                self.queue.submit([enc.finish()]);
+            }
+        };
         let mut in_b = true;
         {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            let mut run = |pipe: &wgpu::ComputePipeline, bg: &wgpu::BindGroup, k: usize| {
-                pass.set_pipeline(pipe);
-                pass.set_bind_group(0, bg, &[(k as u64 * SLOT) as u32]);
-                pass.dispatch_workgroups(groups.0, groups.1, groups.2);
-            };
             // prep writes a, firefly a to b, then the passes alternate, compose last into the other one.
             run(&self.prep, &b_to_a, MAX_PASSES - 1);
             run(&self.firefly, &a_to_b, MAX_PASSES - 1);
@@ -204,6 +236,7 @@ impl Gpu {
                 usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            let mut enc = d.create_command_encoder(&Default::default());
             enc.copy_buffer_to_buffer(last, 0, &staging, 0, size);
             self.queue.submit([enc.finish()]);
             let (tx, rx) = std::sync::mpsc::channel();
@@ -225,6 +258,30 @@ impl Gpu {
             }
             Ok(out)
         }
+    }
+}
+
+/// Catches what the device reports while the denoise works, so a failure falls back instead of stopping the tracer.
+/// The scopes are per thread, as is all the work they watch here.
+struct Scope(Vec<wgpu::ErrorScopeGuard>);
+
+impl Scope {
+    fn push(d: &wgpu::Device) -> Scope {
+        Scope(
+            [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::OutOfMemory, wgpu::ErrorFilter::Internal]
+                .map(|f| d.push_error_scope(f))
+                .into(),
+        )
+    }
+
+    fn pop(mut self) -> Result<(), String> {
+        let mut first = None;
+        while let Some(g) = self.0.pop() {
+            if let Some(e) = futures_executor::block_on(g.pop()) {
+                first.get_or_insert_with(|| format!("the FundaCAD denoise failed on the device: {e}"));
+            }
+        }
+        first.map_or(Ok(()), Err)
     }
 }
 
