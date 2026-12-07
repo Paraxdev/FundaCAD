@@ -188,9 +188,15 @@ fn g_voronoi(p: vec3f) -> f32 {
 fn g_dir(angle: f32) -> vec2f {
   return vec2f(cos(angle), sin(angle));
 }
-fn g_wave(p: vec3f, angle: f32) -> f32 {
+// Bands across `angle` in the xy plane, `warp` bending them with a noise stretched along the bands, as grain meanders.
+fn g_wave(p: vec3f, angle: f32, warp: f32) -> f32 {
   let d = g_dir(angle);
-  return 0.5 + 0.5 * sin(G_TAU * (p.x * d.x + p.y * d.y));
+  let s = p.x * d.x + p.y * d.y;
+  var bend = 0.0;
+  if (warp > 0.0) {
+    bend = warp * g_noise(vec3f(s * 0.35, (p.y * d.x - p.x * d.y) * 0.06, p.z * 0.35));
+  }
+  return 0.5 + 0.5 * sin(G_TAU * (s + bend));
 }
 // Sparse thin lines along `angle` in a plane, 1 on a scratch.
 fn g_scratch2(uv: vec2f, angle: f32) -> f32 {
@@ -249,7 +255,7 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 1u: { x = k; }
       case 2u: { x = vec4f(g_fbm(q, k.y, k.z, k.w)); }
       case 3u: { x = vec4f(g_voronoi(q)); }
-      case 4u: { x = vec4f(g_wave(q, k.y)); }
+      case 4u: { x = vec4f(g_wave(q, k.y, k.z)); }
       case 5u: { x = vec4f(g_triplanar(q, n, k.y, false)); }
       case 6u: { x = vec4f(g_triplanar(q, n, k.y, true)); }
       case 7u: { x = vec4f(pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), max(k.x, 0.01))); }

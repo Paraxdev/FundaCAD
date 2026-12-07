@@ -281,3 +281,15 @@ fn a_preview_ends_at_the_node_it_shows() {
     assert!(ops(&super::preview(&g, "m").unwrap()).contains(&4));
     assert!(super::preview(&g, "b").is_none() && super::preview(&g, "bsdf").is_none());
 }
+
+#[test]
+fn a_wave_carries_its_warp_and_an_old_one_has_none() {
+    let wave = |params: serde_json::Value| {
+        let p =
+            compile(&principled(vec![json!({"id": "w", "type": "wave", "params": params})], json!({"roughness": "w"})));
+        let at = (0..p.ops()).find(|i| p.0[1 + 2 * i][0] == 4.0).unwrap();
+        p.0[2 + 2 * at]
+    };
+    assert_eq!(wave(json!({"scale": 5, "angle": 0.1, "distortion": 2})), [5.0, 0.1, 2.0, 0.0]);
+    assert_eq!(wave(json!({"scale": 5})), [5.0, 0.0, 0.0, 0.0]);
+}

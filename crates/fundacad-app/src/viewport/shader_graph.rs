@@ -93,6 +93,12 @@ const PATTERN: &[(&str, Param)] = &[
     ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
     ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
 ];
+/// The wave's rows, its warp bending the bands as wood grain meanders.
+const WAVE: &[(&str, Param)] = &[
+    ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
+    ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
+    ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
+];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
 pub const SPECS: [Spec; 15] = [
@@ -124,7 +130,7 @@ pub const SPECS: [Spec; 15] = [
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
         ],
     },
-    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: WAVE },
     Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec {

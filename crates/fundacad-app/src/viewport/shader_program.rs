@@ -302,7 +302,7 @@ impl<'a> Compiler<'a> {
                     self.out(CELLS, None, None, [param(n, "scale"), metric, feature, 0.0])?
                 }
             }
-            "wave" => self.out(WAVE, None, None, pat)?,
+            "wave" => self.out(WAVE, None, None, [pat[0], pat[1], param(n, "distortion"), 0.0])?,
             "scratches" => self.out(SCRATCHES, None, None, pat)?,
             "brushed" => self.out(BRUSHED, None, None, pat)?,
             "fresnel" => self.out(FRESNEL, None, None, [param(n, "power").max(0.01), 0.0, 0.0, 0.0])?,
