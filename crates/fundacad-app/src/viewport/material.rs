@@ -850,6 +850,11 @@ pub fn has_tint(m: &Value) -> bool {
     m.get(Colour::Tint.key()).and_then(as_hex).is_some()
 }
 
+/// The colour the tint picker shows, [`TINT_COLOUR`] while the entry has no tint so untinted never reads as tinted.
+pub fn shown_tint(m: &Value) -> u32 {
+    m.get(Colour::Tint.key()).and_then(as_hex).unwrap_or(TINT_COLOUR)
+}
+
 fn entry_mut<'a>(doc: &'a mut Doc, material: &str) -> Result<&'a mut Map<String, Value>, String> {
     let lib = library_mut(doc);
     let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);

@@ -672,3 +672,9 @@ fn a_made_up_id_does_not_write_over_a_material_of_the_same_name() {
     let (read, _) = parse_library(r##"[{"id": "m-material", "color": "#333333"}]"##, &library(Some(&d)));
     assert_eq!(id_of(&read[0]), Some("m-material"));
 }
+
+#[test]
+fn an_untinted_material_shows_the_neutral_tint_seed_not_white() {
+    assert_eq!(shown_tint(&json!({"id": "m", "color": "#808080"})), TINT_COLOUR);
+    assert_eq!(shown_tint(&json!({"id": "m", "attenuationColor": "#ff0000"})), 0xff0000);
+}

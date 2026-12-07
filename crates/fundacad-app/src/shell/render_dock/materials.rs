@@ -755,7 +755,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(S_2))
-                    .child(self.picker(id, Colour::Tint, f.absorption_color))
+                    .child(self.picker(id, Colour::Tint, material::shown_tint(m)))
                     .when(tinted, |d| {
                         d.child(text(t, FS_MICRO).text_color(t.text_mute).child(format!("#{:06x}", f.absorption_color)))
                             .child(clear)
