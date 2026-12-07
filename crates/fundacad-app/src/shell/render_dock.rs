@@ -191,9 +191,9 @@ fn tab_now(cx: &App) -> Tab {
     cx.try_global::<DockState>().map(|s| s.tab).unwrap_or_default()
 }
 
-pub(super) fn ensure_search(window: &mut Window, cx: &mut App) {
+pub(super) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if tab_now(cx) == Tab::Material {
-        materials::ensure_search(window, cx);
+        materials::ensure_search(viewport, window, cx);
     }
 }
 

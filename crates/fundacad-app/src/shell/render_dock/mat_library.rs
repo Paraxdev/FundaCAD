@@ -1,0 +1,340 @@
+//! RenderMaterials.vue's library editing: New, Duplicate, the Name field, Delete, Remove from the model, picking
+//! several tiles, the tile menu, and Import and Export of a library file.
+
+#[cfg(test)]
+#[path = "mat_library_tests.rs"]
+mod tests;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use gpui::*;
+use serde_json::Value;
+
+use super::{apply_picks, targets, usage};
+use crate::i18n::{t as t_, tr};
+use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
+use crate::timeline::rows::Rows;
+use crate::viewport::material::{self, Doc, Problem};
+use crate::viewport::Viewport;
+use gpui_kit::component::input::{InputEvent, InputState};
+
+#[derive(Default)]
+struct Picked(Rows);
+
+impl Global for Picked {}
+
+/// The tiles picked, as FundaCAD 1's selectedIds and anchorId.
+pub(super) fn picks(cx: &App) -> Rows {
+    cx.try_global::<Picked>().map(|p| p.0.clone()).unwrap_or_default()
+}
+
+pub(super) fn set_picks(rows: Rows, cx: &mut App) {
+    cx.set_global(Picked(rows));
+    cx.refresh_windows();
+}
+
+pub fn only(id: &str) -> Rows {
+    Rows { keys: vec![id.to_string()], anchor: Some(id.to_string()) }
+}
+
+/// RenderMaterials.vue pick: Ctrl adds or drops one, Shift takes the run from the anchor, and a plain click on the one
+/// material already picked puts it down again.
+pub fn next_picks(now: &Rows, order: &[String], id: &str, toggle: bool, range: bool) -> Rows {
+    if !toggle && !range && now.sole() == Some(id) {
+        return Rows::default();
+    }
+    now.click(order, id, toggle, range)
+}
+
+pub(super) fn click(order: &[String], id: &str, e: &ClickEvent, cx: &mut App) {
+    let m = e.modifiers();
+    set_picks(next_picks(&picks(cx), order, id, m.control || m.platform, m.shift), cx);
+}
+
+/// The ones of `ids` a body or face wears, which Delete asks about and Remove from the model takes off.
+pub fn worn_among(usage: &HashMap<String, (usize, usize)>, ids: &[String]) -> Vec<String> {
+    ids.iter().filter(|id| usage.contains_key(*id)).cloned().collect()
+}
+
+fn worn_now(vp: &Entity<Viewport>, ids: &[String], cx: &App) -> Vec<String> {
+    let v = vp.read(cx);
+    worn_among(&usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str())), ids)
+}
+
+fn edit(
+    vp: &Entity<Viewport>,
+    f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+    cx: &mut App,
+) -> bool {
+    vp.update(cx, |v, cx| match v.edit_step(None, Some(t_("render.tab.material")), f, cx) {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("material library: not edited: {e}");
+            false
+        }
+    })
+}
+
+fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, cx: &mut App) {
+    let entry = material::new_entry(vp.read(cx).doc(), seed, name);
+    let Some(id) = material::id_of(&entry).map(str::to_string) else { return };
+    if edit(vp, move |d| material::add(d, &entry), cx) {
+        set_picks(only(&id), cx);
+    }
+}
+
+/// store.ts addMaterial with nothing to start from.
+pub(super) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
+    let name = material::fresh_name(&material::library(vp.read(cx).doc()), &t_("render.mat.newName"));
+    add(vp, None, &name, cx);
+}
+
+/// RenderMaterials.vue addMaterial seeded from `id`, under its name and a copy mark.
+pub(super) fn duplicate(vp: &Entity<Viewport>, id: &str, cx: &mut App) {
+    let lib = material::library(vp.read(cx).doc());
+    let Some(from) = lib.iter().find(|m| material::id_of(m) == Some(id)) else { return };
+    let name = tr!("render.mat.copyName", name = material::name_of(from));
+    add(vp, Some(from), &name, cx);
+}
+
+fn remove_now(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
+    let removed = move |d: &mut Doc| {
+        material::remove(d, &ids);
+        Ok(())
+    };
+    if edit(vp, removed, cx) {
+        set_picks(Rows::default(), cx);
+    }
+}
+
+/// RenderMaterials.vue deleteSelected: asks first only when something wears one of them, undo brings them back.
+pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Window, cx: &mut App) {
+    if ids.is_empty() {
+        return;
+    }
+    if worn_now(vp, &ids, cx).is_empty() {
+        return remove_now(vp, ids, cx);
+    }
+    let choices = vec![Choice::danger(t_("render.mat.delete")), Choice::plain(t_("common.cancel"))];
+    let answer = overlay::confirm(window, cx, tr!("render.mat.deleteAsk", n = ids.len()), choices);
+    let vp = vp.clone();
+    window
+        .spawn(cx, async move |cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| remove_now(&vp, ids, cx));
+            }
+        })
+        .detach();
+}
+
+pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
+    if !ids.is_empty() {
+        edit(
+            vp,
+            move |d| {
+                material::unassign(d, &ids);
+                Ok(())
+            },
+            cx,
+        );
+    }
+}
+
+/// RenderMaterials.vue newMaterialMenu: a blank one, or one like the material picked.
+pub(super) fn new_menu(
+    vp: &Entity<Viewport>,
+    from: Option<(String, String)>,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let v = vp.clone();
+    let mut rows = vec![MenuRow::Item(MenuItem::call(t_("render.mat.blank"), move |_, cx| add_blank(&v, cx)))];
+    if let Some((id, name)) = from {
+        let v = vp.clone();
+        let label = tr!("render.mat.newFrom", name = name);
+        rows.push(MenuRow::Item(MenuItem::call(label, move |_, cx| duplicate(&v, &id, cx))));
+    }
+    overlay::open_menu(window, cx, at, rows);
+}
+
+/// RenderMaterials.vue openMenu: a right click on a material not picked picks it alone first.
+pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let mut now = picks(cx);
+    if !now.has(id) {
+        now = only(id);
+        set_picks(now.clone(), cx);
+    }
+    let ids = now.keys.clone();
+    let n = ids.len();
+    let mut rows: Vec<MenuRow> = Vec::new();
+    if n == 1 {
+        let tg = targets(vp.read(cx));
+        let (v, mid) = (vp.clone(), id.to_string());
+        let (faces, bodies) = (tg.faces.clone(), tg.bodies.clone());
+        let apply = MenuItem::call(tr!("render.mat.applyTo", what = tg.what, n = tg.n), move |_, cx| {
+            apply_picks(&v, faces.clone(), bodies.clone(), Some(mid.clone()), cx)
+        });
+        rows.push(MenuRow::Item(apply.disabled(tg.n == 0)));
+        let (v, mid) = (vp.clone(), id.to_string());
+        rows.push(MenuRow::Item(MenuItem::call(t_("render.mat.duplicate"), move |_, cx| duplicate(&v, &mid, cx))));
+    }
+    let worn = worn_now(vp, &ids, cx);
+    let v = vp.clone();
+    let none_worn = worn.is_empty();
+    let off = MenuItem::call(tr!("render.mat.unassign", n = n), move |_, cx| unassign(&v, worn.clone(), cx));
+    rows.push(MenuRow::Item(off.disabled(none_worn)));
+    rows.push(MenuRow::Separator);
+    let v = vp.clone();
+    let del =
+        MenuItem::call(tr!("render.mat.deleteMenu", n = n), move |window, cx| delete(&v, ids.clone(), window, cx));
+    rows.push(MenuRow::Item(del));
+    overlay::open_menu(window, cx, at, rows);
+}
+
+struct NameField {
+    input: Entity<InputState>,
+    _events: Subscription,
+    id: Option<String>,
+}
+
+impl Global for NameField {}
+
+/// The Name field's input while it names `id`.
+pub(super) fn name_input(id: &str, cx: &App) -> Option<Entity<InputState>> {
+    let f = cx.try_global::<NameField>()?;
+    (f.id.as_deref() == Some(id)).then(|| f.input.clone())
+}
+
+/// Makes the Name field once, it needs a window, and shows the name of `shown` in it while it is not being typed in.
+pub(super) fn ensure_name(vp: &Entity<Viewport>, shown: Option<(String, String)>, window: &mut Window, cx: &mut App) {
+    if cx.try_global::<NameField>().is_none() {
+        let input = cx.new(|cx| InputState::new(window, cx));
+        let viewport = vp.clone();
+        let events = cx.subscribe(&input, move |input, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                commit_name(&viewport, &input, cx);
+            }
+        });
+        cx.set_global(NameField { input, _events: events, id: None });
+    }
+    let Some((id, name)) = shown else {
+        cx.global_mut::<NameField>().id = None;
+        return;
+    };
+    let field = cx.global::<NameField>();
+    let input = field.input.clone();
+    let same = field.id.as_deref() == Some(id.as_str());
+    let typing = input.focus_handle(cx).is_focused(window);
+    if !same || (!typing && input.read(cx).value() != name.as_str()) {
+        input.update(cx, |s, cx| s.set_value(name, window, cx));
+    }
+    cx.global_mut::<NameField>().id = Some(id);
+}
+
+/// RenderMaterials.vue set('name'): a blank name is not taken, the field shows the old one again once left.
+fn commit_name(vp: &Entity<Viewport>, input: &Entity<InputState>, cx: &mut App) {
+    let Some(id) = cx.try_global::<NameField>().and_then(|f| f.id.clone()) else { return };
+    let typed = input.read(cx).value().trim().to_string();
+    let lib = material::library(vp.read(cx).doc());
+    let now = lib.iter().find(|m| material::id_of(m) == Some(id.as_str())).map(|m| material::name_of(m).to_string());
+    if typed.is_empty() || now.as_deref() == Some(typed.as_str()) {
+        cx.refresh_windows();
+        return;
+    }
+    edit(vp, move |d| material::rename(d, &id, &typed), cx);
+}
+
+/// The name a library file is offered under, the document's own when it has a file, else `fallback`.
+pub fn export_name(doc_path: Option<&Path>, fallback: &str) -> String {
+    let stem = doc_path.and_then(Path::file_stem).map(|s| s.to_string_lossy().to_string());
+    format!("{}.{}", stem.unwrap_or_else(|| fallback.to_string()), material::LIBRARY_FILE_EXT)
+}
+
+/// io/files.ts exportMaterialLibrary.
+pub(super) fn export(vp: &Entity<Viewport>, cx: &mut App) {
+    let Some(doc) = vp.read(cx).doc() else {
+        return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
+    };
+    let text = material::serialize_library(&material::library(Some(doc)));
+    let doc_path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(t_("render.mat.exportTitle"))
+        .add_filter(t_("files.filter.materials"), &["json"])
+        .set_file_name(export_name(doc_path.as_deref(), &t_("render.mat.libraryLabel")));
+    cx.spawn(async move |cx| {
+        let Some(picked) = dialog.save_file().await else { return };
+        let path = picked.path().to_path_buf();
+        let at = path.clone();
+        let written = cx.background_spawn(async move { std::fs::write(&at, text) }).await;
+        if let Err(e) = written {
+            let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
+            let _ = cx.update(|cx| overlay::toast(cx, Toast::error(why)));
+        }
+    })
+    .detach();
+}
+
+/// The panel's words for why a library file read short.
+pub fn problem_text(p: &Problem) -> String {
+    match p {
+        Problem::NotJson => t_("render.mat.import.problem.notJson"),
+        Problem::NoList => tr!("render.mat.import.problem.noList", shape = "{\"materials\": [...]}"),
+        Problem::Skipped { dropped, total } => {
+            tr!("render.mat.import.problem.skipped", dropped = *dropped, total = *total)
+        }
+    }
+}
+
+/// The toast an import ends with, and whether it is an error: nothing usable was in the file.
+pub fn import_said(added: usize, updated: usize, problem: Option<&Problem>) -> (String, bool) {
+    let problem = problem.map(problem_text);
+    if added + updated == 0 {
+        let problem = problem.unwrap_or_else(|| t_("render.mat.import.problem.empty"));
+        return (tr!("render.mat.import.nothingProblem", problem = problem), true);
+    }
+    let said = match problem {
+        Some(p) => tr!("render.mat.import.countsProblem", added = added, updated = updated, problem = p),
+        None => tr!("render.mat.import.counts", added = added, updated = updated),
+    };
+    (said, false)
+}
+
+/// io/files.ts importMaterialLibrary: merged by id into the document's library as one undo step.
+pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
+    if vp.read(cx).doc().is_none() {
+        return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
+    }
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(t_("render.mat.importTitle"))
+        .add_filter(t_("files.filter.materials"), &["json"]);
+    let vp = vp.clone();
+    cx.spawn(async move |cx| {
+        let Some(picked) = dialog.pick_file().await else { return };
+        let path: PathBuf = picked.path().to_path_buf();
+        let at = path.clone();
+        let read = cx.background_spawn(async move { std::fs::read(&at) }).await;
+        let _ = cx.update(|cx| {
+            let text = match read {
+                Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+                Err(e) => {
+                    let why = tr!("files.readFailed", path = path.display().to_string(), error = e.to_string());
+                    return overlay::toast(cx, Toast::error(why));
+                }
+            };
+            let (materials, problem) = material::parse_library(&text);
+            let (added, updated) = material::import_counts(&material::library(vp.read(cx).doc()), &materials);
+            let merge = move |d: &mut Doc| {
+                material::import(d, &materials);
+                Ok(())
+            };
+            if added + updated > 0 && !edit(&vp, merge, cx) {
+                return;
+            }
+            let (said, failed) = import_said(added, updated, problem.as_ref());
+            overlay::toast(cx, if failed { Toast::error(said) } else { Toast::info(said) });
+        });
+    })
+    .detach();
+}

@@ -560,3 +560,96 @@ fn dispersion_goes_to_zero_and_back() {
     set_field(&mut d, "m-glass", Field::Dispersion, 40.0).unwrap();
     assert_eq!(starter_in(&d, "m-glass")["dispersion"], json!(10), "held to its range");
 }
+
+#[test]
+fn ids_are_slugs_of_the_name_made_unique() {
+    assert_eq!(slug_id("Car paint, red"), "m-car-paint-red");
+    assert_eq!(slug_id("  --  "), "m-material");
+    assert_eq!(slug_id("Größe 2"), "m-gr-e-2");
+    assert_eq!(unique_id("m-a", &["m-a", "m-a-2"]), "m-a-3");
+    assert_eq!(unique_id("m-b", &["m-a"]), "m-b");
+}
+
+#[test]
+fn a_fresh_name_counts_past_the_names_taken_in_any_case() {
+    let lib = vec![json!({"id": "a", "name": "material"}), json!({"id": "b", "name": "Material 2"})];
+    assert_eq!(fresh_name(&lib, "Material"), "Material 3");
+    assert_eq!(fresh_name(&lib, "Steel"), "Steel");
+}
+
+#[test]
+fn new_blank_and_duplicate_land_in_the_library_as_one_undoable_edit() {
+    let mut d = doc();
+    let blank = new_entry(Some(&d), None, "Material");
+    assert_eq!(blank, json!({"id": "m-material", "name": "Material", "color": NEW_COLOUR}));
+    add(&mut d, &blank).unwrap();
+    let lib = library(Some(&d));
+    assert_eq!(lib.len(), STARTER.len() + 1);
+    let gold = lib.iter().find(|m| id_of(m) == Some("m-gold")).unwrap().clone();
+    let copy = new_entry(Some(&d), Some(&gold), "Gold copy");
+    assert_eq!(id_of(&copy), Some("m-gold-copy"));
+    assert_eq!(copy["metalness"], gold["metalness"]);
+    add(&mut d, &copy).unwrap();
+    assert!(add(&mut d, &copy).is_err());
+    let again = new_entry(Some(&d), Some(&gold), "Gold copy");
+    assert_eq!(id_of(&again), Some("m-gold-copy-2"));
+}
+
+#[test]
+fn a_rename_trims_and_a_blank_one_is_refused() {
+    let mut d = doc();
+    rename(&mut d, "m-gold", "  Rose gold ").unwrap();
+    let lib = library(Some(&d));
+    assert_eq!(name_of(lib.iter().find(|m| id_of(m) == Some("m-gold")).unwrap()), "Rose gold");
+    assert!(rename(&mut d, "m-gold", "   ").is_err());
+    assert!(rename(&mut d, "m-nope", "X").is_err());
+}
+
+#[test]
+fn delete_takes_the_material_off_what_wears_it_and_unassign_keeps_it() {
+    let mut d = doc();
+    assign(&mut d, &["b1".into(), "b2".into()], Some("m-gold"));
+    assign_faces(&mut d, &[("b3".into(), 4)], Some("m-steel"));
+    d.insert(PRINTS_KEY.into(), json!({ face_key("b3", 4): "print" }));
+    unassign(&mut d, &["m-gold".into()]);
+    assert_eq!(body_material(&d, "b1"), None);
+    assert!(library(Some(&d)).iter().any(|m| id_of(m) == Some("m-gold")));
+    assert_eq!(face_material(&d, "b3", 4).as_deref(), Some("m-steel"));
+    remove(&mut d, &["m-steel".into(), "m-copper".into()]);
+    let lib = library(Some(&d));
+    assert_eq!(lib.len(), STARTER.len() - 2);
+    assert_eq!(face_material(&d, "b3", 4), None);
+    assert!(!d.contains_key(FACE_KEY));
+    assert!(!d.contains_key(PRINTS_KEY));
+}
+
+#[test]
+fn a_library_file_round_trips_and_merges_by_id() {
+    let mut d = doc();
+    let text = serialize_library(&library(Some(&d)));
+    let (back, problem) = parse_library(&text);
+    assert_eq!(problem, None);
+    assert_eq!(back, library(Some(&d)));
+    let incoming = vec![
+        json!({"id": "m-gold", "name": "Gold", "color": "#ffcc00"}),
+        json!({"id": "m-new", "name": "New", "color": "#123456"}),
+    ];
+    assert_eq!(import_counts(&library(Some(&d)), &incoming), (1, 1));
+    import(&mut d, &incoming);
+    let lib = library(Some(&d));
+    assert_eq!(lib.len(), STARTER.len() + 1);
+    assert_eq!(lib.iter().find(|m| id_of(m) == Some("m-gold")).unwrap()["color"], json!("#ffcc00"));
+}
+
+#[test]
+fn a_broken_library_file_says_why() {
+    assert_eq!(parse_library("{").1, Some(Problem::NotJson));
+    assert_eq!(parse_library("{\"x\": 1}").1, Some(Problem::NoList));
+    let (got, problem) = parse_library(
+        r##"[{"name": " Teal ", "colour": "0a8"}, {"name": "No colour"}, {"color": "#fff"}, {"id": "m-teal", "color": "#000"}]"##,
+    );
+    assert_eq!(problem, Some(Problem::Skipped { dropped: 1, total: 4 }));
+    assert_eq!(got[0], json!({"id": "m-teal", "name": "Teal", "color": "#00aa88"}));
+    assert_eq!(got[1], json!({"id": "m-material-3", "name": "m-material-3", "color": "#ffffff"}));
+    assert_eq!(id_of(&got[2]), Some("m-teal-2"));
+}

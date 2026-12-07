@@ -535,6 +535,195 @@ pub fn set_field(doc: &mut Doc, material: &str, field: Field, value: f32) -> Res
     Ok(())
 }
 
+/// The colour store.ts addMaterial gives a blank material.
+pub const NEW_COLOUR: &str = "#9aa7b4";
+
+/// The file suffix FundaCAD 1 writes a material library under.
+pub const LIBRARY_FILE_EXT: &str = "fcmat.json";
+
+/// materials.ts slugId.
+pub fn slug_id(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches('-');
+    format!("m-{}", if slug.is_empty() { "material" } else { slug })
+}
+
+/// materials.ts uniqueId.
+pub fn unique_id(id: &str, taken: &[&str]) -> String {
+    if !taken.contains(&id) {
+        return id.to_string();
+    }
+    (2..).map(|n| format!("{id}-{n}")).find(|next| !taken.contains(&next.as_str())).expect("unbounded")
+}
+
+/// materials.ts freshMaterialName: `base`, or `base 2` and on when a material is already named so, in any case.
+pub fn fresh_name(library: &[Value], base: &str) -> String {
+    let taken: Vec<String> = library.iter().map(|m| name_of(m).to_lowercase()).collect();
+    if !taken.contains(&base.to_lowercase()) {
+        return base.to_string();
+    }
+    (2..).map(|n| format!("{base} {n}")).find(|n| !taken.contains(&n.to_lowercase())).expect("unbounded")
+}
+
+/// store.ts addMaterial's entry: `seed`'s fields under `name`, with an id made fresh from the name. A seed without a
+/// usable colour takes [`NEW_COLOUR`].
+pub fn new_entry(doc: Option<&Doc>, seed: Option<&Value>, name: &str) -> Value {
+    let mut m = seed.and_then(Value::as_object).cloned().unwrap_or_default();
+    m.remove("id");
+    m.insert("name".into(), json!(name));
+    if !["color", "colour", "hex"].iter().any(|k| m.get(*k).and_then(as_hex).is_some()) {
+        m.insert("color".into(), json!(NEW_COLOUR));
+    }
+    let lib = library(doc);
+    let taken: Vec<&str> = lib.iter().filter_map(id_of).collect();
+    let mut out = Map::new();
+    out.insert("id".into(), json!(unique_id(&slug_id(name), &taken)));
+    out.extend(m);
+    Value::Object(out)
+}
+
+/// Adds an entry [`new_entry`] made, refused when its id is taken by then.
+pub fn add(doc: &mut Doc, entry: &Value) -> Result<(), String> {
+    let id = id_of(entry).ok_or("a material needs an id")?;
+    let lib = library_mut(doc);
+    if lib.iter().any(|m| id_of(m) == Some(id)) {
+        return Err("the material id is taken".into());
+    }
+    lib.push(entry.clone());
+    settle_library(doc);
+    Ok(())
+}
+
+/// RenderMaterials.vue set('name'): a blank name changes nothing.
+pub fn rename(doc: &mut Doc, material: &str, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a material needs a name".into());
+    }
+    entry_mut(doc, material)?.insert("name".into(), json!(name));
+    settle_library(doc);
+    Ok(())
+}
+
+/// store.ts dropMaterialUses: bodies and faces wearing one of `ids` wear nothing of their own again.
+fn drop_uses(doc: &mut Doc, ids: &[String]) {
+    let gone = |v: &Value| v.as_str().is_some_and(|id| ids.iter().any(|x| x == id));
+    if let Some(map) = doc.get_mut(ASSIGN_KEY).and_then(Value::as_object_mut) {
+        map.retain(|_, v| !gone(v));
+    }
+    let mut faces: Vec<String> = Vec::new();
+    if let Some(map) = doc.get_mut(FACE_KEY).and_then(Value::as_object_mut) {
+        faces = map.iter().filter(|(_, v)| gone(v)).map(|(k, _)| k.clone()).collect();
+        map.retain(|k, _| !faces.contains(k));
+    }
+    if let Some(prints) = doc.get_mut(PRINTS_KEY).and_then(Value::as_object_mut) {
+        prints.retain(|k, _| !faces.contains(k));
+    }
+}
+
+/// store.ts removeMaterials: what wears one goes back to the default grey.
+pub fn remove(doc: &mut Doc, ids: &[String]) {
+    if !library(Some(doc)).iter().any(|m| id_of(m).is_some_and(|id| ids.iter().any(|x| x == id))) {
+        return;
+    }
+    library_mut(doc).retain(|m| !id_of(m).is_some_and(|id| ids.iter().any(|x| x == id)));
+    drop_uses(doc, ids);
+    settle_library(doc);
+}
+
+/// store.ts unassignMaterials: the materials stay in the library.
+pub fn unassign(doc: &mut Doc, ids: &[String]) {
+    drop_uses(doc, ids);
+    settle_library(doc);
+}
+
+/// How many of `incoming` [`import`] adds and how many it writes over, by id.
+pub fn import_counts(library: &[Value], incoming: &[Value]) -> (usize, usize) {
+    let updated =
+        incoming.iter().filter(|m| library.iter().any(|x| id_of(x).is_some() && id_of(x) == id_of(m))).count();
+    (incoming.len() - updated, updated)
+}
+
+/// store.ts importMaterials: merged by id, not replaced, so no body loses a material the file lacks.
+pub fn import(doc: &mut Doc, incoming: &[Value]) {
+    if incoming.is_empty() {
+        return;
+    }
+    let lib = library_mut(doc);
+    for m in incoming {
+        match lib.iter_mut().find(|x| id_of(x).is_some() && id_of(x) == id_of(m)) {
+            Some(at) => *at = m.clone(),
+            None => lib.push(m.clone()),
+        }
+    }
+    settle_library(doc);
+}
+
+/// Why a library file read short, worded by the panel.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Problem {
+    NotJson,
+    NoList,
+    Skipped { dropped: usize, total: usize },
+}
+
+/// materials.ts normalizeMaterial's checks: an object with a usable colour, which is written as `color`, an id and a
+/// name, trimmed. Its other fields are kept as they are.
+fn normalize(raw: &Value, index: usize) -> Option<Value> {
+    let r = raw.as_object()?;
+    let color = ["color", "colour", "hex"].iter().find_map(|k| r.get(*k).and_then(as_hex))?;
+    let text = |k: &str| r.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let name = text("name");
+    let id = text("id").unwrap_or_else(|| slug_id(name.as_deref().unwrap_or(&format!("material {}", index + 1))));
+    let mut out = Map::new();
+    out.insert("id".into(), json!(id));
+    out.insert("name".into(), json!(name.unwrap_or_else(|| id.clone())));
+    out.insert("color".into(), json!(format!("#{color:06x}")));
+    for (k, v) in r {
+        if !["id", "name", "color", "colour", "hex"].contains(&k.as_str()) {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    Some(Value::Object(out))
+}
+
+/// materials.ts parseLibrary: never fails, a broken file gives the readable materials and why the rest were not. A
+/// bare list is read as well as `{"materials": [...]}`.
+pub fn parse_library(text: &str) -> (Vec<Value>, Option<Problem>) {
+    let Ok(parsed) = serde_json::from_str::<Value>(text) else { return (Vec::new(), Some(Problem::NotJson)) };
+    let rows = match &parsed {
+        Value::Array(rows) => rows,
+        Value::Object(o) => match o.get("materials") {
+            Some(Value::Array(rows)) => rows,
+            _ => return (Vec::new(), Some(Problem::NoList)),
+        },
+        _ => return (Vec::new(), Some(Problem::NoList)),
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let Some(mut m) = normalize(row, i) else { continue };
+        let taken: Vec<&str> = out.iter().filter_map(id_of).collect();
+        let id = unique_id(id_of(&m).unwrap_or_default(), &taken);
+        m["id"] = json!(id);
+        out.push(m);
+    }
+    let dropped = rows.len() - out.len();
+    let problem = (dropped > 0).then_some(Problem::Skipped { dropped, total: rows.len() });
+    (out, problem)
+}
+
+/// materials.ts serializeLibrary, which [`parse_library`] reads back.
+pub fn serialize_library(library: &[Value]) -> String {
+    serde_json::to_string_pretty(&json!({"version": 1, "materials": library})).unwrap_or_default()
+}
+
 /// The body uniform's material rows, see [`gpu`].
 pub type Rows = [[f32; 4]; 5];
 
