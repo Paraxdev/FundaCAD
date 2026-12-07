@@ -115,7 +115,8 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
 /// and `up:` for a held left button, `drag:<x>,<y>,<x2>,<y2>` to sweep with it held (`,hold` keeps it down),
 /// `orbit:<x>,<y>,<x2>,<y2>,<ms>` to sweep with the right button over `ms`, `rclick:<x>,<y>` for a right click, `radial:<x>,<y>[,<hot>]` opens the radial menu there without moving the pointer, `wheel:<x>,<y>,<pixels>`,
 /// `refimage:<path>` to insert a reference image on the selected plane or face without the file dialog,
-/// `select:<picks>` or `light:<picks>` as viewport::shot_pick reads them, `focus-viewport`, or `wait:<ms>`.
+/// `select:<picks>` or `light:<picks>` as viewport::shot_pick reads them, `shader:<material id>` to open the node
+/// editor on a material, `focus-viewport`, or `wait:<ms>`.
 /// The timed ones (click, sweeps, wait) run in the shot loop, the rest here.
 fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
     if let Some(i) = step.strip_prefix("menu:").and_then(|i| i.parse().ok()) {
@@ -163,6 +164,8 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
         crate::viewport::shot_pick::run(spec, true, cx);
     } else if let Some(path) = step.strip_prefix("refimage:") {
         crate::shell::ref_image::insert_path(path.into(), cx);
+    } else if let Some(id) = step.strip_prefix("shader:") {
+        crate::shell::render_dock::shader_editor::open(id.to_string(), cx);
     } else if let Some(question) = step.strip_prefix("ask:") {
         use crate::overlay::Choice;
         let choices = vec![
