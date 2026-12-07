@@ -8,14 +8,17 @@ mod tests;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use super::update::{Asset, Net};
-use super::update_sig::PublicKey;
+use super::update_sig::{Expect, PublicKey};
 
 /// Set on the app an update starts: the process id it waits on before it claims the single instance.
 pub const WAIT_ENV: &str = "FUNDA_UPDATE_WAIT_PID";
 const OLD: &str = "old";
+/// Each download gets its own folder named so, the process id and a time after it, and only those are ever removed.
+const RUN_PREFIX: &str = "fc2-update-";
 /// The programs the Windows installer writes, renamed aside first since a running exe cannot be overwritten.
 const SETUP_FILES: [&str; 3] = ["fundacad-app.exe", "fundacad-engine.exe", "fundacad-mcp.exe"];
 
@@ -93,8 +96,10 @@ pub fn detect_from(p: &Probe) -> Result<Target, Manual> {
     }
 }
 
+/// Worked out once, the Updates page asks on every frame.
 pub fn detect() -> Result<Target, Manual> {
-    Probe::here().map_or(Err(Manual::Folder), |p| detect_from(&p))
+    static HERE: OnceLock<Result<Target, Manual>> = OnceLock::new();
+    HERE.get_or_init(|| Probe::here().map_or(Err(Manual::Folder), |p| detect_from(&p))).clone()
 }
 
 /// This install's key in latest.json's `platforms`. FundaCAD 1's keys are `windows-x86_64` and the like, these carry
@@ -133,38 +138,95 @@ pub fn file_name(url: &str) -> String {
     }
 }
 
-/// Downloads `asset` into `dir` and checks its signature, deleting it when it does not match.
+/// The url's last part as the signer saw the file, which the signature's trusted comment has to name.
+pub fn url_file(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default()
+}
+
+/// What a download of `asset` for `version` has to be signed as.
+pub fn expect<'a>(asset: &'a Asset, version: &'a str) -> Expect<'a> {
+    Expect { file: url_file(&asset.url), version }
+}
+
+/// A new folder under `base` that only this download uses.
+pub fn run_dir(base: &Path) -> Result<PathBuf, String> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let dir = base.join(format!("{RUN_PREFIX}{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// Downloads `asset` into a folder of its own under `base` and checks its signature, deleting it when it does not
+/// match.
 pub fn fetch_verified(
     net: &dyn Net,
     asset: &Asset,
+    version: &str,
     key: &PublicKey,
-    dir: &Path,
+    base: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, Fail> {
-    std::fs::create_dir_all(dir).map_err(|e| Fail::Download(e.to_string()))?;
+    let dir = run_dir(base).map_err(Fail::Download)?;
     let path = dir.join(file_name(&asset.url));
-    let part = path.with_extension("part");
-    let _ = std::fs::remove_file(&part);
+    let part = dir.join("download.part");
+    let dropped = |fail| {
+        let _ = std::fs::remove_dir_all(&dir);
+        Err(fail)
+    };
     if let Err(e) = net.download(&asset.url, &part, progress) {
-        let _ = std::fs::remove_file(&part);
-        return Err(Fail::Download(e));
+        return dropped(Fail::Download(e));
     }
-    if let Err(e) = super::update_sig::verify_file(key, &asset.signature, &part) {
-        let _ = std::fs::remove_file(&part);
-        return Err(Fail::Unverified(e));
+    if let Err(e) = super::update_sig::verify_file(key, &asset.signature, &expect(asset, version), &part) {
+        return dropped(Fail::Unverified(e));
     }
-    std::fs::rename(&part, &path).map_err(|e| Fail::Download(e.to_string()))?;
+    if let Err(e) = std::fs::rename(&part, &path) {
+        return dropped(Fail::Download(e.to_string()));
+    }
     Ok(path)
 }
 
 pub fn download_dir() -> PathBuf {
-    crate::settings::config_dir().unwrap_or_else(std::env::temp_dir).join("updates")
+    match crate::settings::config_dir() {
+        Some(dir) => dir.join("updates"),
+        None => std::env::temp_dir().join("fundacad-updates"),
+    }
+}
+
+/// A copy of `file` in a folder of its own, checked again, so what runs or is swapped in is what was verified even
+/// if the download folder was touched since.
+fn private_copy(file: &Path, check: &dyn Fn(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
+    let dir = run_dir(file.parent().ok_or("the update has no folder")?)?;
+    let copy = dir.join(file.file_name().unwrap_or_default());
+    std::fs::copy(file, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+    check(&copy)?;
+    Ok(copy)
 }
 
 fn aside(p: &Path) -> PathBuf {
     let mut name = p.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{OLD}"));
     p.with_file_name(name)
+}
+
+trait InstallDir {
+    fn install_dir(&mut self, dir: &Path) -> &mut Self;
+}
+
+impl InstallDir for Command {
+    /// NSIS wants /D last and unquoted, spaces and all, which the usual quoting of arguments would break.
+    fn install_dir(&mut self, dir: &Path) -> &mut Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            self.raw_arg(format!("/D={}", dir.display()))
+        }
+        #[cfg(not(windows))]
+        {
+            let mut d = OsString::from("/D=");
+            d.push(dir);
+            self.arg(d)
+        }
+    }
 }
 
 fn hidden(cmd: &mut Command) -> &mut Command {
@@ -177,10 +239,12 @@ fn hidden(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Swaps the verified `file` in. Returns the program to start. On an error what was there before is put back.
-pub fn apply(target: &Target, file: &Path) -> Result<PathBuf, String> {
+/// Swaps the verified `file` in, `check` verifying each copy again right before it is used. Returns the program to
+/// start. On an error what was there before is put back.
+pub fn apply(target: &Target, file: &Path, check: &dyn Fn(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
     match target {
         Target::Setup { dir } => {
+            let setup = private_copy(file, check)?;
             let moved: Vec<(PathBuf, PathBuf)> = SETUP_FILES
                 .iter()
                 .map(|n| dir.join(n))
@@ -197,10 +261,7 @@ pub fn apply(target: &Target, file: &Path) -> Result<PathBuf, String> {
                     let _ = std::fs::rename(old, p);
                 }
             };
-            // NSIS wants /D last and unquoted, spaces and all.
-            let mut d = OsString::from("/D=");
-            d.push(dir);
-            let ran = hidden(Command::new(file).arg("/S").arg(d)).status();
+            let ran = hidden(Command::new(&setup).arg("/S")).install_dir(dir).status();
             match ran {
                 Ok(s) if s.success() && dir.join(SETUP_FILES[0]).is_file() => Ok(dir.join(SETUP_FILES[0])),
                 Ok(s) => {
@@ -214,19 +275,20 @@ pub fn apply(target: &Target, file: &Path) -> Result<PathBuf, String> {
             }
         }
         Target::Portable { exe } => {
-            swap(exe, file)?;
+            swap(exe, file, check)?;
             Ok(exe.clone())
         }
         Target::AppImage { path } => {
-            swap(path, file)?;
+            swap(path, file, check)?;
             Ok(path.clone())
         }
         Target::MacApp { bundle } => {
             let parent = bundle.parent().ok_or("the app has no folder")?;
+            let file = private_copy(file, check)?;
             let unpack = parent.join(".fundacad-update");
             let _ = std::fs::remove_dir_all(&unpack);
             std::fs::create_dir_all(&unpack).map_err(|e| e.to_string())?;
-            let ok = Command::new("tar").arg("-xzf").arg(file).arg("-C").arg(&unpack).status();
+            let ok = Command::new("tar").arg("-xzf").arg(&file).arg("-C").arg(&unpack).status();
             let new_app = std::fs::read_dir(&unpack).ok().and_then(|mut d| {
                 d.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "app")))
             });
@@ -246,13 +308,18 @@ pub fn apply(target: &Target, file: &Path) -> Result<PathBuf, String> {
 
 /// Puts `new` where `at` is, `at` kept beside as .old until the next start, since a running file can be renamed but
 /// not overwritten on Windows.
-fn swap(at: &Path, new: &Path) -> Result<(), String> {
+fn swap(at: &Path, new: &Path, check: &dyn Fn(&Path) -> Result<(), String>) -> Result<(), String> {
     let staged = at.with_extension("new");
+    let _ = std::fs::remove_file(&staged);
     std::fs::copy(new, &staged).map_err(|e| format!("{}: {e}", staged.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = check(&staged) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(e);
     }
     let old = aside(at);
     let _ = std::fs::remove_file(&old);
@@ -332,5 +399,17 @@ pub fn clean_leftovers() {
     for p in set_aside {
         let _ = std::fs::remove_file(p);
     }
-    let _ = std::fs::remove_dir_all(download_dir());
+    clean_runs(&download_dir());
+}
+
+/// Removes the download folders earlier runs left in `base`, never anything else and never this run's own.
+pub fn clean_runs(base: &Path) {
+    let mine = format!("{RUN_PREFIX}{}-", std::process::id());
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with(RUN_PREFIX) && !name.starts_with(&mine) && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }

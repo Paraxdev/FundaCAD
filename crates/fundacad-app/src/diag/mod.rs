@@ -84,7 +84,7 @@ pub fn init(cx: &mut App) {
 
     let shot = std::env::var_os("FUNDA_SHOT").is_some();
     // Debug builds carry a version the feed is always ahead of, so only a fake feed turns the timer on there.
-    if (!cfg!(debug_assertions) || std::env::var_os(update::FEED_ENV).is_some()) && !shot {
+    if (!cfg!(debug_assertions) || update::local_feed().is_some()) && !shot {
         cx.background_executor().spawn(async { update_install::clean_leftovers() }).detach();
         updater::schedule(cx, LAUNCH_DELAY);
     }

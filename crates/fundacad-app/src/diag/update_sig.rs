@@ -23,7 +23,6 @@ pub struct PublicKey {
 }
 
 struct Signature {
-    prehashed: bool,
     id: [u8; 8],
     sig: [u8; 64],
     trusted: String,
@@ -55,16 +54,14 @@ fn parse_sig(wrapped: &str) -> Result<Signature, String> {
     if raw.len() != 74 {
         return Err("the signature has the wrong size".into());
     }
-    let prehashed = match &raw[..2] {
-        b"ED" => true,
-        b"Ed" => false,
-        _ => return Err("the signature is not ed25519".into()),
-    };
+    // Note: the legacy unhashed "Ed" form would have to hold the whole installer in memory, and Tauri never writes it.
+    if &raw[..2] != b"ED" {
+        return Err("the signature is not a prehashed ed25519 one".into());
+    }
     let trusted =
         lines.get(2).and_then(|l| l.strip_prefix(TRUSTED)).ok_or("the signature has no trusted comment")?.to_string();
     let global = b64(lines.get(3).ok_or("the signature has no global signature")?)?;
     Ok(Signature {
-        prehashed,
         id: raw[2..10].try_into().unwrap(),
         sig: raw[10..].try_into().unwrap(),
         trusted,
@@ -72,41 +69,56 @@ fn parse_sig(wrapped: &str) -> Result<Signature, String> {
     })
 }
 
-/// Checks `data` against `signature` (base64 of a `.sig` file). Prehashed signatures stream, plain ones are read whole.
-pub fn verify(key: &PublicKey, signature: &str, data: &mut dyn Read) -> Result<(), String> {
+/// What the signed file must say about itself in its trusted comment: Tauri writes `timestamp:..\tfile:<name>`.
+pub struct Expect<'a> {
+    pub file: &'a str,
+    pub version: &'a str,
+}
+
+/// A signature lifted from another release must not pass for this one, so the comment the key vouches for has to
+/// name this file, and this version when it carries one.
+fn check_comment(trusted: &str, expect: &Expect) -> Result<(), String> {
+    let field = |name: &str| trusted.split('\t').find_map(|f| f.trim().strip_prefix(name)).map(str::trim);
+    if field("file:") != Some(expect.file) {
+        return Err(format!("it was signed for another file than {}", expect.file));
+    }
+    match field("version:") {
+        Some(v) if v.trim_start_matches('v') != expect.version.trim_start_matches('v') => {
+            Err(format!("it was signed for version {v}"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Checks `data` against `signature` (base64 of a `.sig` file), streaming it through BLAKE2b.
+pub fn verify(key: &PublicKey, signature: &str, expect: &Expect, data: &mut dyn Read) -> Result<(), String> {
     let s = parse_sig(signature)?;
     if s.id != key.id {
         return Err("it was signed with another key".into());
     }
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&key.key).map_err(|e| e.to_string())?;
-    let message = if s.prehashed {
-        let mut h = Blake2b512::new();
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            let n = data.read(&mut buf).map_err(|e| e.to_string())?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buf[..n]);
+    let mut h = Blake2b512::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = data.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
         }
-        h.finalize().to_vec()
-    } else {
-        let mut all = Vec::new();
-        data.read_to_end(&mut all).map_err(|e| e.to_string())?;
-        all
-    };
+        h.update(&buf[..n]);
+    }
     let mismatch = || "its signature does not match".to_string();
-    vk.verify_strict(&message, &ed25519_dalek::Signature::from_bytes(&s.sig)).map_err(|_| mismatch())?;
+    vk.verify_strict(&h.finalize(), &ed25519_dalek::Signature::from_bytes(&s.sig)).map_err(|_| mismatch())?;
     let mut global = s.sig.to_vec();
     global.extend_from_slice(s.trusted.as_bytes());
-    vk.verify_strict(&global, &ed25519_dalek::Signature::from_bytes(&s.global)).map_err(|_| mismatch())
+    vk.verify_strict(&global, &ed25519_dalek::Signature::from_bytes(&s.global)).map_err(|_| mismatch())?;
+    check_comment(&s.trusted, expect)
 }
 
 pub fn shipped() -> PublicKey {
     parse_key(PUBLIC_KEY).expect("the shipped update key parses")
 }
 
-pub fn verify_file(key: &PublicKey, signature: &str, path: &std::path::Path) -> Result<(), String> {
+pub fn verify_file(key: &PublicKey, signature: &str, expect: &Expect, path: &std::path::Path) -> Result<(), String> {
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    verify(key, signature, &mut f)
+    verify(key, signature, expect, &mut f)
 }

@@ -4197,5 +4197,6 @@
   "updates.downloadingPct": "Téléchargement de la mise à jour, {pct} %",
   "updates.installFailed": "Impossible d'installer la mise à jour, {why}",
   "updates.installing": "Installation de la mise à jour…",
-  "updates.unverified": "La mise à jour n'a pas passé le contrôle de signature et n'a pas été installée."
+  "updates.unverified": "La mise à jour n'a pas passé le contrôle de signature et n'a pas été installée.",
+  "updates.relaunchFailed": "La mise à jour est installée. Relancez {product} pour l'utiliser."
 }

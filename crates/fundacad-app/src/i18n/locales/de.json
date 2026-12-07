@@ -4197,5 +4197,6 @@
   "updates.downloadingPct": "Das Update wird heruntergeladen, {pct} %",
   "updates.installFailed": "Das Update konnte nicht installiert werden, {why}",
   "updates.installing": "Das Update wird installiert…",
-  "updates.unverified": "Das Update hat die Signaturprüfung nicht bestanden und wurde nicht installiert."
+  "updates.unverified": "Das Update hat die Signaturprüfung nicht bestanden und wurde nicht installiert.",
+  "updates.relaunchFailed": "Das Update ist installiert. Starten Sie {product} neu, um es zu nutzen."
 }

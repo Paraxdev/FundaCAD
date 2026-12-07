@@ -44,6 +44,15 @@ pub struct State {
 
 impl Global for State {}
 
+/// The main window, where the unsaved work prompt shows before an update restarts the app.
+struct Home(AnyWindowHandle);
+
+impl Global for Home {}
+
+pub fn set_home(window: AnyWindowHandle, cx: &mut App) {
+    cx.set_global(Home(window));
+}
+
 pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<State>()
 }
@@ -102,7 +111,7 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
         Outcome::Newer(r) => {
             let r = r.clone();
             Toast::info(tr!("updates.available", product = PRODUCT, version = r.version.as_str()))
-                .with_action(t("updates.restart"), move |w, cx| start_install(r.clone(), w, cx))
+                .with_action(t("updates.restart"), move |_, cx| start_install(r.clone(), cx))
         }
         _ if !interactive => return None,
         Outcome::UpToDate | Outcome::NoRelease => Toast::info(message),
@@ -130,7 +139,10 @@ pub fn check(interactive: bool, cx: &mut App) -> Task<bool> {
         let reached = outcome.reached();
         let _ = cx.update(|cx| {
             let s = cx.default_global::<State>();
-            s.phase = Phase::Idle;
+            // Note: a download may have started from an earlier offer while this check ran, it keeps its phase.
+            if s.phase == Phase::Checking {
+                s.phase = Phase::Idle;
+            }
             s.said = Some(outcome.message(VERSION));
             s.found = match &outcome {
                 Outcome::Newer(r) => Some(r.clone()),
@@ -186,7 +198,7 @@ fn confirm_older(release: Release, window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             if answer.recv().await.ok().flatten() == Some(0) {
-                let _ = cx.update(|w, cx| start_install(release, w, cx));
+                let _ = cx.update(|_, cx| start_install(release, cx));
             }
         })
         .detach();
@@ -198,7 +210,7 @@ pub fn install_found(window: &mut Window, cx: &mut App) {
     if release.downgrade {
         confirm_older(release, window, cx);
     } else {
-        start_install(release, window, cx);
+        start_install(release, cx);
     }
 }
 
@@ -213,86 +225,115 @@ pub fn fail_toast(fail: &Fail) -> Toast {
 }
 
 /// Downloads and checks `release`, asks about unsaved work, installs it and starts the new version.
-pub fn start_install(release: Release, window: &mut Window, cx: &mut App) {
+pub fn start_install(release: Release, cx: &mut App) {
     let (Ok(target), Some(asset)) = (install::detect(), release.asset.clone()) else {
         cx.open_url(update::DOWNLOAD_URL);
         return;
     };
-    if matches!(cx.default_global::<State>().phase, Phase::Downloading(..) | Phase::Installing) {
+    let busy = cx.default_global::<State>().phase.clone();
+    if busy != Phase::Idle {
+        if let Some(text) = phase_text(&busy) {
+            overlay::toast(cx, Toast::info(text));
+        }
         return;
     }
     set_phase(cx, Phase::Downloading(0, NO_SIZE));
     overlay::toast(cx, Toast::info(t("updates.downloading")));
     let (got, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(NO_SIZE)));
     let (g, tl) = (got.clone(), total.clone());
+    let version = release.version.clone();
     let fetched = cx.background_executor().spawn(async move {
         let key = super::update_sig::shipped();
-        install::fetch_verified(&*update::net(), &asset, &key, &install::download_dir(), &mut |n, of| {
+        install::fetch_verified(&*update::net(), &asset, &version, &key, &install::download_dir(), &mut |n, of| {
             g.store(n, Ordering::Relaxed);
             tl.store(of.unwrap_or(NO_SIZE), Ordering::Relaxed);
         })
+        .map(|file| (file, asset, key))
     });
     let ticker = cx.spawn(async move |cx| loop {
         cx.background_executor().timer(Duration::from_millis(400)).await;
         let progress = Phase::Downloading(got.load(Ordering::Relaxed), total.load(Ordering::Relaxed));
         cx.update(|cx| set_phase(cx, progress));
     });
-    window
-        .spawn(cx, async move |cx| {
-            let fetched = fetched.await;
-            drop(ticker);
-            let file = match fetched {
-                Ok(f) => f,
-                Err(fail) => {
-                    log::warn!("update download failed: {fail:?}");
-                    let _ = cx.update(|_, cx| {
-                        set_phase(cx, Phase::Idle);
-                        overlay::toast(cx, fail_toast(&fail));
-                    });
-                    return;
-                }
-            };
-            if !may_leave(cx).await {
-                let _ = cx.update(|_, cx| {
+    cx.spawn(async move |cx| {
+        let fetched = fetched.await;
+        drop(ticker);
+        let (file, asset, key) = match fetched {
+            Ok(f) => f,
+            Err(fail) => {
+                log::warn!("update download failed: {fail:?}");
+                cx.update(|cx| {
                     set_phase(cx, Phase::Idle);
-                    let kept = tr!("updates.kept", help = t("menu.help"), check = t("menu.help.checkUpdates"));
-                    overlay::toast(cx, Toast::warning(kept));
+                    overlay::toast(cx, fail_toast(&fail));
                 });
                 return;
             }
-            let _ = cx.update(|_, cx| {
-                set_phase(cx, Phase::Installing);
-                overlay::toast(cx, Toast::info(t("updates.installing")));
+        };
+        if !may_leave(cx).await {
+            cx.update(|cx| {
+                set_phase(cx, Phase::Idle);
+                let kept = tr!("updates.kept", help = t("menu.help"), check = t("menu.help.checkUpdates"));
+                overlay::toast(cx, Toast::warning(kept));
             });
-            let applied = cx
-                .background_executor()
-                .spawn(async move { install::apply(&target, &file).and_then(|p| install::relaunch(&p)) })
-                .await;
-            let _ = cx.update(|_, cx| match applied {
-                Ok(()) => {
-                    log::info!("updated to {}, restarting", release.version);
-                    crate::recovery::give_up(cx);
-                    cx.quit();
-                }
-                Err(why) => {
-                    log::warn!("update install failed: {why}");
-                    set_phase(cx, Phase::Idle);
-                    overlay::toast(cx, download_page(Toast::error(tr!("updates.installFailed", why = why))));
-                }
-            });
-        })
-        .detach();
+            return;
+        }
+        cx.update(|cx| {
+            set_phase(cx, Phase::Installing);
+            overlay::toast(cx, Toast::info(t("updates.installing")));
+        });
+        let version = release.version.clone();
+        let installed = cx
+            .background_executor()
+            .spawn(async move {
+                let check = |p: &std::path::Path| {
+                    super::update_sig::verify_file(&key, &asset.signature, &install::expect(&asset, &version), p)
+                };
+                let program = install::apply(&target, &file, &check)?;
+                Ok::<_, String>(install::relaunch(&program))
+            })
+            .await;
+        cx.update(|cx| match installed {
+            Ok(Ok(())) => {
+                log::info!("updated to {}, restarting", release.version);
+                crate::recovery::give_up(cx);
+                cx.quit();
+            }
+            Ok(Err(why)) => {
+                log::warn!("updated to {} but could not start it: {why}", release.version);
+                set_phase(cx, Phase::Idle);
+                cx.default_global::<State>().found = None;
+                overlay::toast(cx, Toast::warning(tr!("updates.relaunchFailed", product = PRODUCT)));
+            }
+            Err(why) => {
+                log::warn!("update install failed: {why}");
+                set_phase(cx, Phase::Idle);
+                overlay::toast(cx, download_page(Toast::error(tr!("updates.installFailed", why = why))));
+            }
+        });
+    })
+    .detach();
 }
 
-/// Unsaved work is asked about first, as closing the window does.
-async fn may_leave(cx: &mut AsyncWindowContext) -> bool {
-    let dirty = cx.update(|_, cx| crate::files::current(cx).filter(|f| f.read(cx).dirty())).ok().flatten();
+/// Unsaved work is asked about first, as closing the window does. Anything that stops the question being asked
+/// counts as a no.
+async fn may_leave(cx: &mut AsyncApp) -> bool {
+    let window = cx.update(|cx| {
+        let home = cx.try_global::<Home>()?.0;
+        cx.update_window(home, |_, window, cx| window.to_async(cx)).ok()
+    });
+    let Some(mut cx) = window else {
+        let dirty = cx.update(|cx| crate::files::current(cx).is_some_and(|f| f.read(cx).dirty()));
+        return !dirty;
+    };
+    let Ok(dirty) = cx.update(|_, cx| crate::files::current(cx).filter(|f| f.read(cx).dirty())) else {
+        return false;
+    };
     let Some(files) = dirty else { return true };
     let Ok(question) = cx.update(|_, cx| tr!("unsaved.beforeClose", name = files.read(cx).name().to_string())) else {
         return false;
     };
-    match crate::files::ask_close(question, cx).await {
-        crate::files::Close::Save => crate::files::save_async(&files, false, cx).await,
+    match crate::files::ask_close(question, &mut cx).await {
+        crate::files::Close::Save => crate::files::save_async(&files, false, &mut cx).await,
         crate::files::Close::Discard => true,
         crate::files::Close::Stay => false,
     }

@@ -20,12 +20,14 @@ pub const PERIOD_KEY: &str = "updates.period";
 pub const CHANNEL_KEY: &str = "updates.channel";
 /// Unix seconds of the last automatic check that reached the feed.
 pub const LAST_KEY: &str = "updates.lastCheck";
-/// A local latest.json read in place of the feed, for tests and screenshots. Its download urls may be paths relative
-/// to the file.
+/// A local latest.json read in place of the feed, for tests and screenshots, honoured by debug builds only. Its
+/// download urls may be paths relative to the file.
 pub const FEED_ENV: &str = "FUNDA_UPDATE_FEED";
 
 const MAX_FEED: u64 = 1 << 20;
 const MAX_DOWNLOAD: u64 = 2 << 30;
+/// A download that has not finished by then is given up, so a stalled connection cannot hold the updater forever.
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// A failed automatic check tries again after this long.
 pub const RETRY_SECS: u64 = 3600;
 
@@ -314,8 +316,10 @@ pub fn copy_to(
 pub struct Web;
 
 impl Web {
-    fn agent() -> ureq::Agent {
+    fn agent(whole: Duration) -> ureq::Agent {
         ureq::Agent::config_builder()
+            .https_only(true)
+            .timeout_global(Some(whole))
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
             .build()
@@ -326,7 +330,7 @@ impl Web {
 impl Net for Web {
     fn get(&self, url: &str) -> Fetched {
         let fail = |status, error: String| Fetched { status, body: String::new(), error };
-        match Self::agent().get(url).header("Accept", "application/json").call() {
+        match Self::agent(Duration::from_secs(60)).get(url).header("Accept", "application/json").call() {
             Err(ureq::Error::StatusCode(code)) => fail(Some(code), String::new()),
             Err(e) => fail(None, e.to_string()),
             Ok(resp) => {
@@ -340,7 +344,10 @@ impl Net for Web {
     }
 
     fn download(&self, url: &str, to: &Path, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<(), String> {
-        let resp = Self::agent().get(url).call().map_err(|e| match e {
+        if !url.starts_with("https://") {
+            return Err(format!("{url} is not an https address"));
+        }
+        let resp = Self::agent(DOWNLOAD_LIMIT).get(url).call().map_err(|e| match e {
             ureq::Error::StatusCode(code) => format!("the server answered {code}"),
             other => other.to_string(),
         })?;
@@ -369,10 +376,15 @@ impl Net for LocalFeed {
 }
 
 pub fn net() -> Box<dyn Net> {
-    match std::env::var_os(FEED_ENV) {
-        Some(path) => Box::new(LocalFeed(path.into())),
+    match local_feed() {
+        Some(path) => Box::new(LocalFeed(path)),
         None => Box::new(Web),
     }
+}
+
+/// [`FEED_ENV`], which a release build ignores so nobody can point it at another feed.
+pub fn local_feed() -> Option<PathBuf> {
+    cfg!(debug_assertions).then(|| std::env::var_os(FEED_ENV)).flatten().map(PathBuf::from)
 }
 
 /// Blocks, so it runs on a background thread.

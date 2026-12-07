@@ -4197,5 +4197,6 @@
   "updates.downloadingPct": "正在下载更新（{pct}%）",
   "updates.installFailed": "无法安装更新（{why}）",
   "updates.installing": "正在安装更新…",
-  "updates.unverified": "更新未通过签名校验，因此未安装。"
+  "updates.unverified": "更新未通过签名校验，因此未安装。",
+  "updates.relaunchFailed": "更新已安装。请重新启动 {product} 以使用新版本。"
 }

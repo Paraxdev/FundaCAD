@@ -4197,5 +4197,6 @@
   "updates.downloadingPct": "アップデートをダウンロードしています（{pct}%）",
   "updates.installFailed": "アップデートをインストールできませんでした（{why}）",
   "updates.installing": "アップデートをインストールしています…",
-  "updates.unverified": "アップデートは署名の確認に失敗したため、インストールされませんでした。"
+  "updates.unverified": "アップデートは署名の確認に失敗したため、インストールされませんでした。",
+  "updates.relaunchFailed": "アップデートはインストールされました。使うには {product} をもう一度起動してください。"
 }

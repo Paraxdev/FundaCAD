@@ -4197,5 +4197,6 @@
   "updates.downloadingPct": "Descargando la actualización, {pct} %",
   "updates.installFailed": "No se pudo instalar la actualización, {why}",
   "updates.installing": "Instalando la actualización…",
-  "updates.unverified": "La actualización no pasó la comprobación de firma y no se instaló."
+  "updates.unverified": "La actualización no pasó la comprobación de firma y no se instaló.",
+  "updates.relaunchFailed": "La actualización está instalada. Vuelve a abrir {product} para usarla."
 }

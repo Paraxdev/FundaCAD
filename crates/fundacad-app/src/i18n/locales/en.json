@@ -4197,5 +4197,6 @@
   "updates.downloadingPct": "Downloading the update, {pct}%",
   "updates.installFailed": "Could not install the update, {why}",
   "updates.installing": "Installing the update…",
-  "updates.unverified": "The update failed its signature check and was not installed."
+  "updates.unverified": "The update failed its signature check and was not installed.",
+  "updates.relaunchFailed": "The update is installed. Start {product} again to use it."
 }

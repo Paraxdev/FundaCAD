@@ -137,6 +137,7 @@ fn app() {
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         })
         .expect("open the main window");
+        diag::updater::set_home(main_window.into(), cx);
         cx.spawn(async move |cx| {
             while let Ok(paths) = opened_rx.recv().await {
                 let _ = main_window.update(cx, |_, window, cx| files::drop::open_paths(paths, window, cx));

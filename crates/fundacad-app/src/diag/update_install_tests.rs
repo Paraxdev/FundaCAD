@@ -9,7 +9,7 @@ fn probe(os: &'static str, exe: &str) -> Probe {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fc2-update-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fc2-upd-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -56,6 +56,10 @@ fn a_download_name_stays_in_its_folder() {
     assert_eq!(file_name("https://x/..."), "fundacad-update");
 }
 
+fn ok(_: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 #[test]
 fn only_a_signed_download_is_kept() {
     let sk = SigningKey::from_bytes(&[3; 32]);
@@ -64,20 +68,29 @@ fn only_a_signed_download_is_kept() {
     let mut net = FakeNet::default();
     net.files.insert("https://x/good.exe".into(), payload.clone());
     net.files.insert("https://x/bad.exe".into(), b"tampered".to_vec());
-    let dir = scratch("fetch");
-    let sig = sign(&sk, &payload, true);
+    net.files.insert("https://x/renamed.exe".into(), payload.clone());
+    let base = scratch("fetch");
 
-    let good = Asset { url: "https://x/good.exe".into(), signature: sig.clone() };
-    let got = fetch_verified(&net, &good, &key, &dir, &mut |_, _| {}).unwrap();
+    let good = Asset { url: "https://x/good.exe".into(), signature: sign(&sk, &payload, "good.exe") };
+    let got = fetch_verified(&net, &good, "2.1.0", &key, &base, &mut |_, _| {}).unwrap();
     assert_eq!(std::fs::read(&got).unwrap(), payload);
+    assert!(got.parent().unwrap().starts_with(&base) && got.parent().unwrap() != base);
 
-    let bad = Asset { url: "https://x/bad.exe".into(), signature: sig };
-    assert!(matches!(fetch_verified(&net, &bad, &key, &dir, &mut |_, _| {}), Err(Fail::Unverified(_))));
-    assert!(!dir.join("bad.exe").exists() && !dir.join("bad.part").exists());
+    let bad = Asset { url: "https://x/bad.exe".into(), signature: sign(&sk, &payload, "bad.exe") };
+    assert!(matches!(fetch_verified(&net, &bad, "2.1.0", &key, &base, &mut |_, _| {}), Err(Fail::Unverified(_))));
+    // A good signature made for another file does not vouch for this one.
+    let moved = Asset { url: "https://x/renamed.exe".into(), signature: good.signature.clone() };
+    assert!(matches!(fetch_verified(&net, &moved, "2.1.0", &key, &base, &mut |_, _| {}), Err(Fail::Unverified(_))));
+    assert_eq!(std::fs::read_dir(&base).unwrap().count(), 1, "failed downloads leave nothing");
 
     let gone = Asset { url: "https://x/gone.exe".into(), signature: "x".into() };
-    assert!(matches!(fetch_verified(&net, &gone, &key, &dir, &mut |_, _| {}), Err(Fail::Download(_))));
-    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(fetch_verified(&net, &gone, "2.1.0", &key, &base, &mut |_, _| {}), Err(Fail::Download(_))));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_signed_name_is_the_url_as_published() {
+    assert_eq!(url_file("https://x/r/FundaCAD_2.1.0_x64-setup.exe?a=1#b"), "FundaCAD_2.1.0_x64-setup.exe");
 }
 
 #[test]
@@ -87,10 +100,28 @@ fn a_one_file_install_is_swapped_and_the_old_kept_aside() {
     std::fs::write(&exe, b"old").unwrap();
     let new = dir.join("download.bin");
     std::fs::write(&new, b"new").unwrap();
-    let start = apply(&Target::Portable { exe: exe.clone() }, &new).unwrap();
+    let start = apply(&Target::Portable { exe: exe.clone() }, &new, &ok).unwrap();
     assert_eq!(start, exe);
     assert_eq!(std::fs::read(&exe).unwrap(), b"new");
     assert_eq!(std::fs::read(dir.join("fundacad.exe.old")).unwrap(), b"old");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_copy_that_fails_its_second_check_is_not_swapped_in() {
+    let dir = scratch("recheck");
+    let exe = dir.join("fundacad.exe");
+    std::fs::write(&exe, b"old").unwrap();
+    let new = dir.join("download.bin");
+    std::fs::write(&new, b"new").unwrap();
+    let refuse = |_: &Path| Err("changed since".to_string());
+    assert!(apply(&Target::Portable { exe: exe.clone() }, &new, &refuse).is_err());
+    assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+    assert!(!dir.join("fundacad.exe.old").exists() && !dir.join("fundacad.new").exists());
+
+    std::fs::write(dir.join("fundacad-app.exe"), b"app").unwrap();
+    assert!(apply(&Target::Setup { dir: dir.clone() }, &new, &refuse).is_err());
+    assert_eq!(std::fs::read(dir.join("fundacad-app.exe")).unwrap(), b"app");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -99,10 +130,25 @@ fn an_installer_that_fails_puts_the_programs_back() {
     let dir = scratch("setup");
     std::fs::write(dir.join("fundacad-app.exe"), b"app").unwrap();
     std::fs::write(dir.join("fundacad-engine.exe"), b"engine").unwrap();
-    let missing = dir.join("no-such-setup.exe");
-    assert!(apply(&Target::Setup { dir: dir.clone() }, &missing).is_err());
+    let not_a_program = dir.join("setup.exe");
+    std::fs::write(&not_a_program, b"not a program").unwrap();
+    assert!(apply(&Target::Setup { dir: dir.clone() }, &not_a_program, &ok).is_err());
     assert_eq!(std::fs::read(dir.join("fundacad-app.exe")).unwrap(), b"app");
     assert_eq!(std::fs::read(dir.join("fundacad-engine.exe")).unwrap(), b"engine");
     assert!(!dir.join("fundacad-app.exe.old").exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cleaning_up_removes_only_earlier_download_folders() {
+    let base = scratch("clean");
+    let earlier = base.join("fc2-update-1-5");
+    std::fs::create_dir_all(&earlier).unwrap();
+    let mine = run_dir(&base).unwrap();
+    std::fs::write(base.join("someone-elses.txt"), b"x").unwrap();
+    std::fs::create_dir_all(base.join("other")).unwrap();
+    clean_runs(&base);
+    assert!(!earlier.exists());
+    assert!(mine.exists() && base.join("someone-elses.txt").exists() && base.join("other").exists());
+    let _ = std::fs::remove_dir_all(&base);
 }
