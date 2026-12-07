@@ -120,7 +120,7 @@ pub fn insert(doc: &mut Doc, feature: Value) -> Result<(), String> {
 /// FundaCAD 1's deleteSelectedFace: the face comes off and the engine heals the solid around it.
 pub fn delete_face(doc: &mut Doc, pick: &Pick) -> Result<String, String> {
     let (Pick::Face { body, .. }, Some(face)) = (pick, pick.selector()) else {
-        return Err("Delete Face needs a face".into());
+        return Err(crate::i18n::t("tool.deleteFace.needFace"));
     };
     let id = next_id(doc);
     insert(doc, json!({"id": id, "type": "deleteFace", "face": face, "body": body}))?;

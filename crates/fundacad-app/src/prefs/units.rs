@@ -29,12 +29,8 @@ impl Unit {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Unit::Mm => "Millimeter",
-            Unit::Cm => "Centimeter",
-            Unit::In => "Inch",
-        }
+    pub fn label(self) -> String {
+        crate::i18n::tr!("viewControls.unit", unit = self.id())
     }
 
     pub fn parse(v: Option<&str>) -> Unit {

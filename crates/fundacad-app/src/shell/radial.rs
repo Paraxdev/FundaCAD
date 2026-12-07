@@ -108,7 +108,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     #[cfg(feature = "shot")]
     VIEWPORT.set(Some(viewport.downgrade()));
     let v = viewport.clone();
-    register(cx, ACTION, "Radial menu", Group::View, move |window, cx| {
+    register(cx, ACTION, crate::i18n::Label::Key("navigation.radial.name"), Group::View, move |window, cx| {
         if radial::radial_open(cx) {
             return;
         }

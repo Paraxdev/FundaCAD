@@ -196,7 +196,8 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 fn literal_keys(src: &str) -> Vec<String> {
-    const CALLS: [&str; 6] = ["t(\"", "tr!(\"", "t_with(\"", "Label::Key(\"", "Label::With(\"", "Label::Command(\""];
+    const CALLS: [&str; 7] =
+        ["t(\"", "tx(\"", "tr!(\"", "t_with(\"", "Label::Key(\"", "Label::With(\"", "Label::Command(\""];
     let mut keys = Vec::new();
     for call in CALLS {
         for (at, _) in src.match_indices(call) {
@@ -235,4 +236,40 @@ fn every_literal_key_in_the_source_has_an_english_line() {
         }
     }
     assert!(missing.is_empty(), "keys with no English line: {missing:#?}");
+}
+
+/// The panels moved onto the catalog keep no English of their own: a plain word as a child, tooltip, button or
+/// command label there is a line someone forgot.
+#[test]
+fn the_translated_panels_show_no_english_literals() {
+    const FILES: [&str; 10] = [
+        "shell/view_controls/mod.rs",
+        "shell/stress/verdict.rs",
+        "shell/view_controls/capture.rs",
+        "shell/stress.rs",
+        "shell/stress/setup.rs",
+        "shell/stress/results.rs",
+        "shell/stress/view.rs",
+        "shell/stress/probe.rs",
+        "prefs/shortcuts.rs",
+        "commands/keymap.rs",
+    ];
+    const SHOWN: [&str; 6] =
+        [".child(\"", "Tooltip::new(\"", "Label::Text(\"", "labelled(t, \"", "caption(t, \"", "self.say(\""];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    for file in FILES {
+        let src = std::fs::read_to_string(root.join(file)).unwrap();
+        for call in SHOWN {
+            for (at, _) in src.match_indices(call) {
+                let rest = &src[at + call.len()..];
+                let word = &rest[..rest.find('"').unwrap_or(rest.len())];
+                // Note: a lone letter is a symbol such as the modulus E, not a word.
+                if word.chars().filter(|c| c.is_alphabetic()).count() > 1 && word.starts_with(char::is_alphabetic) {
+                    found.push(format!("{file}: {call}{word}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "English shown without a catalog line: {found:#?}");
 }

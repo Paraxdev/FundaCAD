@@ -67,7 +67,7 @@ The window reads in the language you chose in Preferences. Key names stay as the
 | Ctrl+S, Ctrl+Shift+S | Save, Save As |
 | Ctrl+N, Ctrl+O, Ctrl+E | New, Open, Export |
 | Ctrl+, | Preferences |
-| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Interface size larger, smaller, back to 100 percent |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger Interface, Smaller Interface, Reset Interface Size |
 | Ctrl+Alt+S, Ctrl+Alt+H | Show or hide the items and the history |
 | Home, Shift+Home | Fit view, reset camera |
 | Ctrl+1 to Ctrl+7 | Front, Back, Left, Right, Top, Bottom and Isometric view. They leave a sketch open and work from a value box |

@@ -11,6 +11,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use serde_json::{Map, Value};
 
 use super::StressPanel;
+use crate::i18n::{t as tx, tr};
 use crate::shell::inspect::{button, line};
 use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
@@ -194,9 +195,10 @@ impl StressPanel {
             return col;
         }
         if let Some(def) = d.deform {
-            col = col.child(line(t, "Exaggeration", deform_label(def.scale)));
+            col = col.child(line(t, tx("stress.results.exaggeration"), deform_label(def.scale)));
             let playing = d.animate;
-            let (glyph, word) = if playing { ("pause", "Pause") } else { ("play", "Play") };
+            let (glyph, word) =
+                if playing { ("pause", tx("stress.results.pause")) } else { ("play", tx("stress.results.play")) };
             let frac = if def.max > 0. { (def.scale / def.max).clamp(0., 1.) as f32 } else { 0. };
             let panel = cx.entity().downgrade();
             let max = def.max;
@@ -220,7 +222,7 @@ impl StressPanel {
                     )
                     .child(slider(t, frac, set))
                     .child(
-                        button(t, "stress-true-scale", "True size", false)
+                        button(t, "stress-true-scale", tx("stress.results.trueSize"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.set_deformation(1., cx))),
                     ),
             );
@@ -234,14 +236,14 @@ impl StressPanel {
                 .justify_between()
                 .gap(px(S_2))
                 .child(
-                    widgets::toggle(t, "stress-colours", "Colours", on, true)
+                    widgets::toggle(t, "stress-colours", tx("stress.results.colours"), on, true)
                         .flex_1()
                         .on_click(cx.listener(move |this, _, _, cx| this.set_colours(!on, cx))),
                 )
                 .child(
-                    button(t, "stress-probe", "Read a point", false)
+                    button(t, "stress-probe", tx("stress.results.probe"), false)
                         .when(probing, |b| b.border_color(t.accent).bg(t.accent_wash))
-                        .tooltip(|window, cx| Tooltip::new("Read the stress at a point on the body").build(window, cx))
+                        .tooltip(|window, cx| Tooltip::new(tx("stress.results.probeTip")).build(window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| this.set_probe(!probing, cx))),
                 ),
         );
@@ -252,7 +254,7 @@ impl StressPanel {
                     .flex()
                     .items_center()
                     .gap(px(S_2))
-                    .child(text(t, FS_SMALL).text_color(t.text_mute).child(format!("Point {}", i + 1)))
+                    .child(text(t, FS_SMALL).text_color(t.text_mute).child(tr!("stress.results.point", i = i + 1)))
                     .child(text(t, FS_SMALL).flex_1().text_right().child(p.label.clone()))
                     .child(
                         icon_button(t, format!("stress-remove-pin-{id}"), "close", 22., 12., t.text_mute)
@@ -285,7 +287,7 @@ fn legend(t: &Theme, range: (f64, f64)) -> Div {
                 .flex()
                 .justify_between()
                 .child(text(t, FS_SMALL).child(format!("{lo} MPa")))
-                .child(text(t, FS_SMALL).text_color(t.text_mute).child("Stress"))
+                .child(text(t, FS_SMALL).text_color(t.text_mute).child(tx("stress.frame.title")))
                 .child(text(t, FS_SMALL).child(format!("{hi} MPa"))),
         )
 }

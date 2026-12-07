@@ -30,12 +30,13 @@ pub enum ViewMode {
 impl ViewMode {
     pub const ALL: [ViewMode; 3] = [ViewMode::Matcap, ViewMode::Realtime, ViewMode::Pathtraced];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            ViewMode::Matcap => "Matcap",
-            ViewMode::Realtime => "Realtime",
-            ViewMode::Pathtraced => "Path traced",
-        }
+    pub fn label(self) -> String {
+        let mode = match self {
+            ViewMode::Matcap => "matcap",
+            ViewMode::Realtime => "realtime",
+            ViewMode::Pathtraced => "pathtraced",
+        };
+        crate::i18n::tr!("viewControls.mode", mode = mode)
     }
 
     pub fn icon(self) -> &'static str {
@@ -85,13 +86,17 @@ pub enum Matcap {
 impl Matcap {
     pub const ALL: [Matcap; 4] = [Matcap::Studio, Matcap::Clay, Matcap::Metal, Matcap::Wax];
 
-    pub fn label(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Matcap::Studio => "studio",
             Matcap::Clay => "clay",
             Matcap::Metal => "metal",
             Matcap::Wax => "wax",
         }
+    }
+
+    pub fn label(self) -> String {
+        crate::i18n::tr!("viewControls.matcapStyle", style = self.id())
     }
 
     /// The swatch's lit and shadowed colour, standing in for FundaCAD 1's rendered sphere.
@@ -117,16 +122,20 @@ pub enum Projection {
 impl Projection {
     pub const ALL: [Projection; 3] = [Projection::Persp, Projection::Ortho, Projection::Auto];
 
-    pub fn label(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
-            Projection::Persp => "Perspective",
-            Projection::Ortho => "Orthographic",
-            Projection::Auto => "Automatic",
+            Projection::Persp => "persp",
+            Projection::Ortho => "ortho",
+            Projection::Auto => "auto",
         }
     }
 
-    pub fn hint(self) -> Option<&'static str> {
-        (self == Projection::Auto).then_some("orthographic when looking straight on")
+    pub fn label(self) -> String {
+        crate::i18n::t(&format!("viewControls.projection.{}", self.id()))
+    }
+
+    pub fn hint(self) -> Option<String> {
+        (self == Projection::Auto).then(|| crate::i18n::t("viewControls.projection.autoStraight"))
     }
 
     /// Whether `cam` draws orthographic under this mode.
@@ -198,19 +207,8 @@ impl OverlayKind {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            OverlayKind::Edges => "Edge outlines",
-            OverlayKind::Highlight => "Selection and hover",
-            OverlayKind::Grid => "Grid",
-            OverlayKind::Origin => "Origin and planes",
-            OverlayKind::Sketches => "Sketches",
-            OverlayKind::SketchLabels => "Sketch dimensions",
-            OverlayKind::Handles => "Gizmos and handles",
-            OverlayKind::Stress => "Stress glyphs",
-            OverlayKind::Section => "Section plane",
-            OverlayKind::References => "Reference images",
-        }
+    pub fn label(self) -> String {
+        crate::i18n::tr!("viewControls.overlay", kind = self.id())
     }
 }
 
