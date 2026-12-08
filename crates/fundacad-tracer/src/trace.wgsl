@@ -782,7 +782,9 @@ fn tile_slot(parity: u32, t: u32) -> u32 {
 fn pixel_noise(j: u32) -> f32 {
   let a = accum[j];
   let m = lum(a.rgb) / max(a.w, 1.0);
-  let sigma = sqrt(max(aov[j * 3u + 2u].w - m * m, 0.0)) * u.tone.x / (max(m, 0.0) * u.tone.x + 0.02);
+  // The squared mean is over the samples taken, the mean is weighted by chance, so on a thinned tile they can
+  // disagree either way and the disagreement counts as noise.
+  let sigma = sqrt(abs(aov[j * 3u + 2u].w - m * m)) * u.tone.x / (max(m, 0.0) * u.tone.x + 0.02);
   return min(sigma, 1e9);
 }
 // Adaptive sampling: a tile takes this sample with a chance of the noisiest of the tiles around it over clamps.w,
@@ -801,7 +803,8 @@ fn tile_chance(tx: u32, ty: u32, cur: vec4f) -> f32 {
     }
   }
   let chance = select(clamp(worst / u.clamps.w, ADAPTIVE_FLOOR, 1.0), ADAPTIVE_FLOOR, worst * sqrt(cur.y) < u.clamps.y);
-  return max(chance, 1.0 / f32(u.sample + 1u));
+  // No taken sample moves the mean by more than a quarter of the way.
+  return max(chance, 4.0 / f32(u.sample + 1u));
 }
 // The solid angle pdf a light sample picks an emitter point t away with,
 // seen at cosine c to its face: its area pdf is its luminance over the
@@ -1294,7 +1297,7 @@ fn main(
       write_guides(pix, s.a, s.n, s.id, lum(s.col), cur.z);
       add = select(m + (s.col - m) / chance, s.col, chance >= 1.0);
     }
-    accum[pix] = vec4f(a.rgb + add, a.w + 1.0);
+    accum[pix] = vec4f(max(a.rgb + add, vec3f(0.0)), a.w + 1.0);
     atomicAdd(&tile_noise, u32(min(pixel_noise(pix), NOISE_TOP) * NOISE_FIXED));
   }
   workgroupBarrier();

@@ -83,14 +83,15 @@ impl Picture {
 /// bytes each, or None when it can.
 pub fn picture_refusal(w: u32, h: u32, limit: u64) -> Option<String> {
     let px = w as u64 * h as u64;
-    let need = px * AOV_BYTES;
+    let need = super::aov_bytes(w, h);
     (need > limit).then(|| {
         let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
-        let side = ((limit / AOV_BYTES) as f64 / px as f64).sqrt();
+        // The tile map adds half a byte a pixel, one more leaves room for tiles cut by the edge.
+        let side = ((limit / (AOV_BYTES + 1)) as f64 / px as f64).sqrt();
         format!(
             "a {w}x{h} picture needs a {:.0} MiB buffer ({:.0} MiB in all) and this GPU binds at most {:.0} MiB, take it at {}x{} or smaller",
             mib(need),
-            mib(px * TARGET_BYTES),
+            mib(need + px * (TARGET_BYTES - AOV_BYTES)),
             mib(limit),
             (w as f64 * side).floor() as u32,
             (h as f64 * side).floor() as u32,
@@ -177,6 +178,7 @@ impl Tracer {
             p.input = None;
             let mut enc = self.device.create_command_encoder(&Default::default());
             enc.clear_buffer(&p.target.accum, 0, None);
+            enc.clear_buffer(&p.target.aov, 0, None);
             self.queue.submit([enc.finish()]);
         }
         if p.done() {

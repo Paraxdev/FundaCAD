@@ -113,8 +113,30 @@ fn adaptive_sampling_spends_more_where_the_noise_is() {
     assert!(loud > quiet * 1.3, "adaptive sampling did not favour the noisy pixels: {quiet:.1} vs {loud:.1}");
     assert!(counts.iter().all(|&c| c >= 8.0), "every pixel takes the first samples");
 
-    t.set_adaptive(false);
     let mut plain = scene(16).unwrap();
     plain.render_samples(16);
     assert!(plain.read_counts().iter().all(|&c| c == 16.0), "without it every pixel takes every sample");
+}
+
+#[test]
+fn adaptive_sampling_keeps_the_mean() {
+    let Some(mut long) = scene(1024) else { return };
+    long.render_samples(1024);
+    let reference = long.read_hdr();
+    drop(long);
+    let mut plain = scene(64).unwrap();
+    plain.render_samples(64);
+    let plain = plain.read_hdr();
+    let mut t = scene(64).unwrap();
+    t.set_adaptive(true);
+    t.render_samples(64);
+    let counts = t.read_counts();
+    let adaptive = t.read_hdr();
+    // The thinned pixels are where a stopping rule would bias the mean, the quiet ones it stops early.
+    let thinned: Vec<usize> = (0..counts.len()).filter(|&i| counts[i] < 48.0).collect();
+    assert!(thinned.len() > counts.len() / 8, "too few pixels thinned to judge: {}", thinned.len());
+    let mean = |img: &[[f32; 3]]| thinned.iter().map(|&i| lum(&img[i]) as f64).sum::<f64>() / thinned.len() as f64;
+    let (r, p, a) = (mean(&reference), mean(&plain), mean(&adaptive));
+    println!("mean luminance over {} thinned pixels: reference {r:.5}, plain 64 {p:.5}, adaptive 64 {a:.5}", thinned.len());
+    assert!((a - r).abs() < 0.003 * r, "adaptive sampling moved the mean: {a:.5} against {r:.5}");
 }

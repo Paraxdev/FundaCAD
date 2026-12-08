@@ -920,17 +920,18 @@ impl Tracer {
             aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect();
         let lums: Vec<f32> = color.chunks_exact(3).map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
         let noise: Vec<f32> =
-            surface.iter().zip(&lums).map(|(s, l)| (s[3] - l * l).max(0.0).sqrt() / (l.max(0.0) + 0.02)).collect();
+            surface.iter().zip(&lums).map(|(s, l)| (s[3] - l * l).abs().sqrt() / (l.max(0.0) + 0.02)).collect();
         let tile = self.read_tiles();
         let (w, h) = (self.w as usize, self.h as usize);
         let tw = tiles(self.w, self.h).0 as usize;
         let all = self.sample.max(1) as f32;
         for (i, s) in surface.iter_mut().enumerate() {
             let (x, y) = (i % w, i / w);
-            let [_, mean_var, taken, _] = tile[(y / TILE as usize) * tw + x / TILE as usize];
-            let full = taken >= all;
+            let mean_var = tile[(y / TILE as usize) * tw + x / TILE as usize][1];
+            // A tile that took every sample at chance 1 has a mean's variance of exactly 1 / all of one sample's.
+            let full = mean_var <= 0.0 || mean_var * all <= 1.001;
             // The denoise reads one count for every pixel, so a thinned tile's spread is scaled to its mean's error.
-            let scale = if full || mean_var <= 0.0 { 1.0 } else { (mean_var * all).max(1.0) };
+            let scale = if full { 1.0 } else { mean_var * all };
             // The per sample spread overstates the error of a stratified mean, but only where the noise is smooth.
             let glass = s[0] >= 8_388_608.0 && s[0] as u32 & 1 == 1;
             let smooth = full
@@ -939,7 +940,7 @@ impl Tracer {
                 && (y.saturating_sub(1)..(y + 2).min(h))
                     .all(|v| (x.saturating_sub(1)..(x + 2).min(w)).all(|u| noise[v * w + u] < STRATIFIED_NOISE));
             let l = lums[i];
-            s[3] = l * l + (s[3] - l * l).max(0.0) * scale * if smooth { STRATIFIED } else { 1.0 };
+            s[3] = l * l + (s[3] - l * l).abs() * scale * if smooth { STRATIFIED } else { 1.0 };
         }
         denoise::Input {
             width: self.w as usize,
