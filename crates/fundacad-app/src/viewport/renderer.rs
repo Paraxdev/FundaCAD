@@ -1608,10 +1608,10 @@ impl Renderer {
             (Some(history), Some(accum)) => {
                 // A picture has no later frames, so it blends every one now.
                 let last = if self.still { super::jitter::FRAMES } else { frame_n.map_or(0, |n| n + 1) };
-                let mut drew = false;
+                let mut drew = None;
                 for n in frame_n.into_iter().flat_map(|n| n..last) {
                     // Each frame writes its own uniforms, so a frame before goes in a submit of its own.
-                    if std::mem::replace(&mut drew, true) {
+                    if std::mem::replace(&mut drew, Some(n)).is_some() {
                         let done =
                             std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
                         self.queue.submit(Some(done.finish()));
@@ -1622,12 +1622,16 @@ impl Renderer {
                     self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::Scene);
                     accum.blend(&self.device, &mut encoder, scene_target, history, n);
                 }
-                if drew {
+                if drew.is_some() {
                     let done = std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
                     self.queue.submit(Some(done.finish()));
                     self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
                 }
-                self.draw_overlays(&mut encoder, overlay, &frame, scene_target, accum, history);
+                // The overlays test against the scene's depth, which a jittered frame shifts and a skipped one leaves out.
+                if drew.is_none_or(|n| n > 0) {
+                    self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::Scene);
+                }
+                self.draw_overlays(&mut encoder, overlay, &frame, refracts, scene_target, accum, history);
             }
             _ => self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::All),
         }
@@ -1725,6 +1729,7 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         overlay: &Overlay,
         frame: &Prepared,
+        refracts: bool,
         scene_target: &wgpu::TextureView,
         accum: &super::jitter::AccumGpu,
         history: &wgpu::TextureView,
@@ -1755,7 +1760,9 @@ impl Renderer {
             ..Default::default()
         });
         accum.draw_history(&self.device, &mut pass, history);
-        self.record(&mut pass, overlay, frame, false, Stage::All, Part::Overlays);
+        // Under refracting glass the grid went into the history, so it stays out of the overlays.
+        let stage = if refracts { Stage::Glass } else { Stage::All };
+        self.record(&mut pass, overlay, frame, false, stage, Part::Overlays);
     }
 
     /// The overlays over a trace share the trace layer's MSAA, so a traced frame keeps it.
@@ -1823,10 +1830,9 @@ impl Renderer {
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
         // Over the scene copy the grid goes under the glass, which then covers it like a solid instead of bending it.
-        // Over the Realtime history the overlays all come after the scene, so the grid draws over glass.
         let grid_first = (f.grid_first && !over_trace) || stage == Stage::Glass;
         let planes_first = f.planes_first && !over_trace && stage != Stage::Glass;
-        if overlay.grid.is_some() && grid_first && part == Part::All {
+        if overlay.grid.is_some() && grid_first && part != Part::Overlays {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
@@ -1919,7 +1925,7 @@ impl Renderer {
         if f.stress && !over_trace {
             self.stress.draw(pass, &p.stress, &self.bind_group);
         }
-        if overlay.grid.is_some() && (!grid_first || part == Part::Overlays) {
+        if overlay.grid.is_some() && !grid_first {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
