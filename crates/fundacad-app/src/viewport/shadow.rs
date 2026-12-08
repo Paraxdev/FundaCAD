@@ -40,7 +40,7 @@ pub(crate) const GLASS_LIGHT: wgpu::BlendState = wgpu::BlendState {
 };
 
 const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const CONTACT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+const CONTACT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
 /// A body the bakes draw.
 pub struct Caster<'a> {
@@ -519,7 +519,7 @@ impl StudioGpu {
         bloom_threshold: f32,
         scene: &Scene<'_>,
     ) {
-        if look.shadows && self.key_map.is_none() {
+        if (look.shadows || look.floor) && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let map = square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage);
             self.key_map = Some(map);
@@ -575,7 +575,7 @@ impl StudioGpu {
             depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
             stencil_ops: None,
         };
-        if let Some(map) = self.key_map.as_ref().filter(|_| look.shadows) {
+        if let Some(map) = self.key_map.as_ref().filter(|_| look.shadows || look.floor) {
             let b = Bake { view_proj: u.key_view_proj, floor: [0.0; 4] };
             queue.write_buffer(&self.key_bake.0, 0, bytemuck::bytes_of(&b));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -598,7 +598,8 @@ impl StudioGpu {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        // g is the height of the lowest body over the floor, near the largest half where there is none.
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 65000.0, b: 0.0, a: 0.0 }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

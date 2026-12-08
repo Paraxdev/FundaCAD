@@ -5,7 +5,7 @@
 #[path = "studio_look_tests.rs"]
 mod tests;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::sync::OnceLock;
 
 use super::trace::rooms::{self, Room};
@@ -58,6 +58,34 @@ impl Floor {
     pub fn reach(self) -> f32 {
         self.height.min(self.extent * REACH).max(1e-3)
     }
+
+    /// How far around a floor point [`floor_sky_occlusion`] looks for bodies hiding its sky.
+    pub fn sky_reach(self) -> f32 {
+        self.height.clamp(self.extent * 0.05, self.extent * 0.5)
+    }
+}
+
+/// The share of a cosine weighted sky that bodies hide from the floor at `p`, the CPU twin of studio.wgsl's
+/// `floor_sky`. `under` gives the height of the lowest body over a floor point, None where there is none. Each
+/// direction counts its most hiding body, which hides every elevation above it: d² / (d² + h²) of the sky's light.
+pub fn floor_sky_occlusion(p: Vec2, reach: f32, under: impl Fn(Vec2) -> Option<f32>) -> f32 {
+    if reach <= 0.0 {
+        return 0.0;
+    }
+    let hidden: f32 = (0..16)
+        .map(|i| {
+            let a = (i as f32 + 0.5) * std::f32::consts::TAU / 16.0;
+            let dir = Vec2::new(a.cos(), a.sin());
+            (0..8)
+                .filter_map(|k| {
+                    let t = (k as f32 + 0.5) / 8.0;
+                    let d = t * t * reach;
+                    under(p + dir * d).map(|h| d * d / (d * d + h * h + 1e-12))
+                })
+                .fold(0.0, f32::max)
+        })
+        .sum();
+    hidden / 16.0
 }
 
 /// contactShadow.ts catcherPlane for the model box `lo` to `hi`, None with no model.
@@ -118,7 +146,7 @@ pub fn contact_fit(f: Floor) -> Mat4 {
     let lift = f.extent * 1e-3;
     let eye = Vec3::new(f.centre[0], f.centre[1], f.z - lift);
     let view = Mat4::look_at_rh(eye, eye + Vec3::Z, Vec3::Y);
-    Mat4::orthographic_rh(-h, h, -h, h, 0.0, f.reach() + lift) * view
+    Mat4::orthographic_rh(-h, h, -h, h, 0.0, f.height.max(f.reach()) + lift) * view
 }
 
 /// The nine real spherical harmonic basis functions at a unit direction.
@@ -208,7 +236,7 @@ pub struct StudioUniforms {
     pub fill: [f32; 4],
     /// The floor's middle, height and half side.
     pub floor: [f32; 4],
-    /// x 1 with cast shadows, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
+    /// x 2 with cast shadows, 1 with the key map for the catcher alone, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
     pub params: [f32; 4],
     /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY, z the bloom's threshold.
     pub catcher: [f32; 4],
@@ -237,8 +265,19 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
         key: key.extend(KEY_INTENSITY * rig).into(),
         fill: fill.extend(FILL_INTENSITY * rig).into(),
         floor: [f.centre[0], f.centre[1], f.z, f.extent * 0.5],
-        params: [f32::from(u8::from(look.shadows)), texel, CONTACT_BLUR_TEXELS / CONTACT_MAP as f32, f.reach()],
-        catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, 0.0],
+        params: [
+            if look.shadows {
+                2.0
+            } else if look.floor {
+                1.0
+            } else {
+                0.0
+            },
+            texel,
+            CONTACT_BLUR_TEXELS / CONTACT_MAP as f32,
+            f.reach(),
+        ],
+        catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, if floor.is_some() { f.sky_reach() } else { 0.0 }],
         back: [0.0; 4],
         lamp_count: [0.0; 4],
         lamps: [[0.0; 4]; super::studio_lamps::MAX * 3],

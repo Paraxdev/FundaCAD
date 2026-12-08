@@ -22,5 +22,5 @@ fn vs_bake(@location(0) position: vec3<f32>) -> Out {
 @fragment
 fn fs_contact(in: Out) -> @location(0) vec4<f32> {
   let k = 1.0 - clamp((in.height - bake.floor.x) / max(bake.floor.y, 1e-6), 0.0, 1.0);
-  return vec4<f32>(k, 0.0, 0.0, 1.0);
+  return vec4<f32>(k, in.height - bake.floor.x, 0.0, 1.0);
 }

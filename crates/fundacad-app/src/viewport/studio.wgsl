@@ -62,8 +62,9 @@ fn sh_light(d: vec3<f32>) -> vec3<f32> {
 }
 
 // How much of the key reaches `world`, 3x3 compared taps for a soft edge as scene.ts key.shadow.radius gives.
-fn key_lit(world: vec3<f32>, n: vec3<f32>) -> f32 {
-  if (studio.params.x < 0.5) {
+// params.x is 0 with no key map, 1 with one for the catcher alone and 2 when the bodies cast shadows on each other too.
+fn key_lit(world: vec3<f32>, n: vec3<f32>, need: f32) -> f32 {
+  if (studio.params.x < need) {
     return 1.0;
   }
   // scene.ts normalBias: flat CAD faces need a world space nudge off themselves.
@@ -209,7 +210,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32) -> vec3<f32> {
   let f0 = mix(vec3<f32>(spec), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
-  let lit = select(key_lit(in.world, geo), 1.0, body.selected.z > 0.5);
+  let lit = select(key_lit(in.world, geo, 1.5), 1.0, body.selected.z > 0.5);
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
   // The fill stands in for the room's soft light, so the room's occlusion dims it too.
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w * ao;
@@ -507,6 +508,34 @@ fn vs_floor(@builtin(vertex_index) i: u32) -> Floor {
   return Floor(u.view_proj * vec4<f32>(world, 1.0), world);
 }
 
+fn contact_uv(q: vec2<f32>) -> vec2<f32> {
+  let p = studio.contact_view_proj * vec4<f32>(q, studio.floor.z, 1.0);
+  return p.xy / p.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+}
+
+// The sky the model hides from the floor, studio_look.rs floor_sky_occlusion is the CPU twin. The contact map's g holds
+// the lowest body above each floor point, which hides every elevation over it in that direction.
+fn floor_sky(at: vec2<f32>) -> f32 {
+  let reach = studio.catcher.w;
+  if (reach <= 0.0) {
+    return 0.0;
+  }
+  var hidden = 0.0;
+  for (var i = 0; i < 16; i++) {
+    let a = (f32(i) + 0.5) * 6.2831853 / 16.0;
+    let dir = vec2<f32>(cos(a), sin(a));
+    var most = 0.0;
+    for (var k = 0; k < 8; k++) {
+      let t = (f32(k) + 0.5) / 8.0;
+      let d = t * t * reach;
+      let h = textureSampleLevel(contact_map, contact_smp, contact_uv(at + dir * d), 0.0).g;
+      most = max(most, d * d / (d * d + h * h + 1e-12));
+    }
+    hidden += most;
+  }
+  return hidden / 16.0;
+}
+
 // contactShadow.ts: the catcher shows only the light it does not get, a soft contact darkness under the model and
 // the key's cast shadow at KEY_SHADOW_OPACITY, black over whatever is behind.
 @fragment
@@ -524,9 +553,16 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
     contact += textureSampleLevel(contact_map, contact_smp, uv + vec2<f32>(cos(a), sin(a)) * r, 0.0).r;
   }
   contact = contact / 16.0 * studio.catcher.x;
-  let shadow = (1.0 - key_lit(in.world, vec3<f32>(0.0, 0.0, 1.0))) * studio.catcher.y;
+  // As the tracer's catcher: each light's share of what reaches the open floor goes missing where the model hides it,
+  // the key behind its cast shadow and the room's sky and fill behind the bodies over the floor.
+  let up = vec3<f32>(0.0, 0.0, 1.0);
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let key = max(studio.key.z, 0.0) * studio.key.w / PI;
+  let room = max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum);
+  let share = key / max(key + room, 1e-6);
+  let missing = share * (1.0 - key_lit(in.world, up, 0.5)) + (1.0 - share) * floor_sky(in.world.xy);
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
-  let a = (1.0 - (1.0 - contact) * (1.0 - shadow)) * (1.0 - smoothstep(0.85, 1.0, edge));
+  let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * (1.0 - smoothstep(0.85, 1.0, edge));
   if (a <= 0.002) {
     discard;
   }
