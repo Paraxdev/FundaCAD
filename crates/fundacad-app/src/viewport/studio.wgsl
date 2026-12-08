@@ -21,6 +21,7 @@ struct Studio {
 @group(2) @binding(4) var contact_smp: sampler;
 @group(2) @binding(5) var env_map: texture_2d<f32>;
 @group(2) @binding(6) var env_smp: sampler;
+@group(2) @binding(7) var ao_map: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 // studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
@@ -132,13 +133,24 @@ fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, 
   return c;
 }
 
+// ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.
+fn ao_at(frag: vec2<f32>) -> f32 {
+  let size = vec2<i32>(textureDimensions(ao_map));
+  return textureLoad(ao_map, clamp(vec2<i32>(frag), vec2<i32>(0), size - 1), 0).r;
+}
+
+// Lagarde's specular occlusion: a rough lobe is shadowed like the diffuse, a sharp one only at grazing occlusion.
+fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
+  return clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+}
+
 fn graph_op(i: u32) -> vec4<f32> {
   return body.graph[min(i, 47u)];
 }
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
-fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
+fn studio_light(in: Varying, foot: vec3<f32>, ao: f32) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let v = to_eye(in.world);
@@ -197,7 +209,8 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let fill = studio.fill.xyz;
   let lit = select(key_lit(in.world, geo), 1.0, body.selected.z > 0.5);
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
-  let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
+  // The fill stands in for the room's soft light, so the room's occlusion dims it too.
+  let fill_in = max(dot(n, fill), 0.0) * studio.fill.w * ao;
   var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
   if (print || sss > 0.0) {
     // Light travels a little way under the surface: wrapped diffuse, tinted past the terminator by the scatter colour.
@@ -212,10 +225,10 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   var lamps = lamp_light(n, v, in.world, diffuse, f0, rough);
-  c += diffuse * sh_light(n);
+  c += diffuse * sh_light(n) * ao;
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
-  c += env_light(r, rough) * env_brdf(f0, nv, rough);
+  c += env_light(r, rough) * env_brdf(f0, nv, rough) * spec_occlusion(nv, ao, rough);
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
     let cc = vec3<f32>(0.04);
@@ -237,7 +250,22 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
-  return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
+  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy)))), 1.0);
+}
+
+// ao.rs's prepass: the solid surface's world position, w marking it, and its normal turned to the eye.
+struct AoPrepass {
+  @location(0) position: vec4<f32>,
+  @location(1) normal: vec4<f32>,
+}
+
+@fragment
+fn fs_ao_prepass(in: Varying) -> AoPrepass {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  let n = normalize(in.normal);
+  return AoPrepass(vec4<f32>(in.world, 1.0), vec4<f32>(select(n, -n, dot(n, to_eye(in.world)) < 0.0), 0.0));
 }
 
 // Glass has no refraction here: the tint pass multiplies what lies behind by the share let through, Fresnel and
@@ -280,7 +308,7 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
   let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
-  let lit = studio_light(in, foot) + frost;
+  let lit = studio_light(in, foot, 1.0) + frost;
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
@@ -433,7 +461,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let a = body.optics.w;
   // studio_light holds the room's reflection at full alpha, the rest of it comes back here so clear glass reflects.
   let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
-  let c = neutral(a * studio_light(in, foot) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
+  let c = neutral(a * studio_light(in, foot, 1.0) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
 }
 
@@ -457,7 +485,7 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (body.finish.z <= 0.0 || !worn()) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
-  let c = studio_light(in, foot);
+  let c = studio_light(in, foot, 1.0);
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }

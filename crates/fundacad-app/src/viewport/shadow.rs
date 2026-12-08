@@ -92,6 +92,8 @@ pub struct StudioGpu {
     glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     refract: super::refract::RefractGpu,
+    ao: super::ao::AoGpu,
+    no_map: wgpu::TextureView,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
     contact: wgpu::TextureView,
@@ -172,6 +174,7 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buff
 impl StudioGpu {
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         main: &wgpu::BindGroupLayout,
         body: &wgpu::BindGroupLayout,
         targets: Targets,
@@ -212,6 +215,14 @@ impl StudioGpu {
                     },
                 ),
                 entry(6, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(
+                    7,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
         let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -418,8 +429,22 @@ impl StudioGpu {
             ..Default::default()
         });
         let uniforms = uniform_buffer(device, "studio", std::mem::size_of::<StudioUniforms>());
-        let bind_group =
-            Self::group(device, &layout, &uniforms, &no_map, &compare, &contact, &linear, (&env_view, &env_smp));
+        let ao = super::ao::AoGpu::new(
+            device,
+            queue,
+            super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
+        );
+        let bind_group = Self::group(
+            device,
+            &layout,
+            &uniforms,
+            &no_map,
+            &compare,
+            &contact,
+            &linear,
+            (&env_view, &env_smp),
+            ao.view(),
+        );
         Self {
             layout,
             uniforms,
@@ -432,6 +457,8 @@ impl StudioGpu {
             glass_light,
             floor,
             refract,
+            ao,
+            no_map,
             key_map: None,
             contact,
             contact_depth,
@@ -457,6 +484,7 @@ impl StudioGpu {
         contact: &wgpu::TextureView,
         linear: &wgpu::Sampler,
         (env, env_smp): (&wgpu::TextureView, &wgpu::Sampler),
+        ao: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -469,6 +497,7 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(linear) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(env) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(env_smp) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(ao) },
             ],
         })
     }
@@ -488,17 +517,8 @@ impl StudioGpu {
         if look.shadows && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let map = square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage);
-            self.bind_group = Self::group(
-                device,
-                &self.layout,
-                &self.uniforms,
-                &map,
-                &self.compare,
-                &self.contact,
-                &self.linear,
-                (&self.env_view, &self.env_smp),
-            );
             self.key_map = Some(map);
+            self.regroup(device);
             self.baked = None;
         }
         let want: EnvKey = (look.room, look.pano.filter(|p| super::panorama::held(p.id).is_some()));
@@ -585,6 +605,35 @@ impl StudioGpu {
             draw(&mut pass);
         }
         queue.submit(Some(encoder.finish()));
+    }
+
+    fn regroup(&mut self, device: &wgpu::Device) {
+        self.bind_group = Self::group(
+            device,
+            &self.layout,
+            &self.uniforms,
+            self.key_map.as_ref().unwrap_or(&self.no_map),
+            &self.compare,
+            &self.contact,
+            &self.linear,
+            (&self.env_view, &self.env_smp),
+            self.ao.view(),
+        );
+    }
+
+    /// Sizes the occlusion buffers to the frame.
+    pub fn ao_resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        if self.ao.resize(device, size) {
+            self.regroup(device);
+        }
+    }
+
+    pub fn ao(&self) -> &super::ao::AoGpu {
+        &self.ao
+    }
+
+    pub fn ao_mut(&mut self) -> &mut super::ao::AoGpu {
+        &mut self.ao
     }
 
     /// True while the room's map bakes, so the caller draws again to pick it up.
