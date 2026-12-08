@@ -120,3 +120,27 @@ fn the_background_and_a_tiny_radius_are_open() {
     let tiny = View { radius: 1e-5, ..scene.view };
     assert_eq!(visibility(&tiny, scene.pixel_of(Vec3::ZERO), 0, |x, y| scene.at(x, y)), 1.0);
 }
+
+#[test]
+fn a_body_turning_glass_or_arriving_late_starts_the_history_again() {
+    let draws = vec![vec![(0usize, 0..6u32, false)], vec![(1, 0..6, false)]];
+    let mut glass = draws.clone();
+    glass[1][0].2 = true;
+    let base = shape(2, &draws);
+    assert_ne!(base, shape(2, &glass));
+    assert_ne!(base, shape(3, &draws));
+    let key = |extra| Key::new(Mat4::IDENTITY, SIZE, 1, extra);
+    let mut accum = Accum::default();
+    accum.step(key(base.clone()));
+    accum.step(key(base));
+    assert_eq!(accum.step(key(shape(2, &glass))), Some((1.0, 0)));
+    assert_eq!(accum.step(key(shape(3, &glass))), Some((1.0, 0)));
+}
+
+#[test]
+fn the_buffers_are_capped_and_keep_the_frame_aspect() {
+    assert_eq!(buffer_size((1440, 900)), (1440, 900));
+    assert_eq!(buffer_size((16384, 8192)), (MAX_SIDE, MAX_SIDE / 2));
+    assert_eq!(buffer_size((900, 4096)), (450, MAX_SIDE));
+    assert_eq!(buffer_size((0, 0)), (1, 1));
+}

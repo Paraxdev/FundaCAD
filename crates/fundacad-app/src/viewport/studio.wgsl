@@ -135,8 +135,10 @@ fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, 
 
 // ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.
 fn ao_at(frag: vec2<f32>) -> f32 {
+  // ao.rs caps the buffers' size, so a large frame reads them stretched.
   let size = vec2<i32>(textureDimensions(ao_map));
-  return textureLoad(ao_map, clamp(vec2<i32>(frag), vec2<i32>(0), size - 1), 0).r;
+  let at = vec2<i32>(frag * vec2<f32>(size) / u.line.zw);
+  return textureLoad(ao_map, clamp(at, vec2<i32>(0), size - 1), 0).r;
 }
 
 // Lagarde's specular occlusion: a rough lobe is shadowed like the diffuse, a sharp one only at grazing occlusion.

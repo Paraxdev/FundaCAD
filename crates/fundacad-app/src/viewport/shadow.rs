@@ -92,7 +92,9 @@ pub struct StudioGpu {
     glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     refract: super::refract::RefractGpu,
-    ao: super::ao::AoGpu,
+    /// None when FUNDACAD_REALTIME_AO=0, so a GPU that cannot draw its float buffers never builds them.
+    ao: Option<super::ao::AoGpu>,
+    ao_open: wgpu::TextureView,
     no_map: wgpu::TextureView,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
@@ -429,11 +431,13 @@ impl StudioGpu {
             ..Default::default()
         });
         let uniforms = uniform_buffer(device, "studio", std::mem::size_of::<StudioUniforms>());
-        let ao = super::ao::AoGpu::new(
-            device,
-            queue,
-            super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
-        );
+        let ao = super::ao::enabled().then(|| {
+            super::ao::AoGpu::new(
+                device,
+                super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
+            )
+        });
+        let ao_open = super::ao::open_view(device, queue);
         let bind_group = Self::group(
             device,
             &layout,
@@ -443,7 +447,7 @@ impl StudioGpu {
             &contact,
             &linear,
             (&env_view, &env_smp),
-            ao.view(),
+            ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open),
         );
         Self {
             layout,
@@ -458,6 +462,7 @@ impl StudioGpu {
             floor,
             refract,
             ao,
+            ao_open,
             no_map,
             key_map: None,
             contact,
@@ -617,23 +622,34 @@ impl StudioGpu {
             &self.contact,
             &self.linear,
             (&self.env_view, &self.env_smp),
-            self.ao.view(),
+            self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open),
         );
     }
 
-    /// Sizes the occlusion buffers to the frame.
+    /// Sizes the occlusion buffers to a frame of `size` device pixels.
     pub fn ao_resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
-        if self.ao.resize(device, size) {
+        if self.ao.as_mut().is_some_and(|a| a.resize(device, super::ao::buffer_size(size))) {
             self.regroup(device);
         }
     }
 
-    pub fn ao(&self) -> &super::ao::AoGpu {
-        &self.ao
+    pub fn ao(&self) -> Option<&super::ao::AoGpu> {
+        self.ao.as_ref()
     }
 
-    pub fn ao_mut(&mut self) -> &mut super::ao::AoGpu {
-        &mut self.ao
+    pub fn ao_mut(&mut self) -> Option<&mut super::ao::AoGpu> {
+        self.ao.as_mut()
+    }
+
+    /// Gives a picture occlusion buffers of its own, or with `false` frees them and binds the live ones again.
+    pub fn ao_picture(&mut self, device: &wgpu::Device, on: bool) {
+        let Some(ao) = self.ao.as_mut() else { return };
+        if on {
+            ao.begin_picture();
+        } else {
+            ao.end_picture();
+        }
+        self.regroup(device);
     }
 
     /// True while the room's map bakes, so the caller draws again to pick it up.

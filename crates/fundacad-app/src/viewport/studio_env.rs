@@ -162,7 +162,7 @@ pub fn ready(room: Room) -> Option<&'static [Vec<u16>]> {
     UPLOADS[slot(room)].get().map(Vec::as_slice)
 }
 
-/// Bakes the room on its own thread the first time it is asked for, the bake takes about 150 ms in a debug build.
+/// Bakes the room on its own thread the first time it is asked for, the bake takes up to a few seconds.
 pub fn request(room: Room) {
     if ready(room).is_some() || STARTED[slot(room)].swap(true, Ordering::AcqRel) {
         return;
@@ -170,8 +170,9 @@ pub fn request(room: Room) {
     let spawned = std::thread::Builder::new().name("room bake".into()).spawn(move || {
         uploads(room);
     });
+    // Baking here would freeze the UI, so a failed spawn is tried again on the next request.
     if spawned.is_err() {
-        uploads(room);
+        STARTED[slot(room)].store(false, Ordering::Release);
     }
 }
 

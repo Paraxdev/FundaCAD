@@ -276,7 +276,6 @@ impl Overlay {
             triad: Default::default(),
             sketches: Vec::new(),
             ref_images: if references { self.ref_images.clone() } else { Vec::new() },
-            stress: None,
             ..self.clone()
         }
     }
@@ -1078,7 +1077,13 @@ impl Renderer {
         self.selected_stale = true;
         let overlay = Overlay { selection_revision: self.selected_revision, ..overlay.clone() };
         self.drawn = None;
+        if let Some(studio) = self.studio.as_mut() {
+            studio.ao_picture(&self.device, true);
+        }
         self.render(scene, camera, &overlay, None, &[], size);
+        if let Some(studio) = self.studio.as_mut() {
+            studio.ao_picture(&self.device, false);
+        }
         self.still = false;
         self.targets = kept;
         self.frost = frost;
@@ -1478,7 +1483,7 @@ impl Renderer {
         }
         let device_size = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
         let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
-            (Some(_), Some(studio)) if super::ao::enabled() => {
+            (Some(_), Some(studio)) if studio.ao().is_some() => {
                 studio.ao_resize(&self.device, device_size);
                 let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
                 if let Some((body, offset)) = overlay.stretch {
@@ -1489,14 +1494,18 @@ impl Renderer {
                     extra.extend(m.to_cols_array().map(f32::to_bits));
                 }
                 extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
+                // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
+                extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
                 let key = super::ao::Key::new(view_proj, device_size, scene.revision, extra);
-                let accum = &mut studio.ao_mut().accum;
+                let accum = &mut studio.ao_mut().expect("checked above").accum;
                 // A picture is one frame, so it blends every frame of the history at once.
                 let more = if self.still { super::ao::FRAMES } else { 1 };
                 (0..more).map_while(|_| accum.step(key.clone())).collect()
             }
             (_, Some(studio)) => {
-                studio.ao_mut().accum.reset();
+                if let Some(ao) = studio.ao_mut() {
+                    ao.accum.reset();
+                }
                 Vec::new()
             }
             _ => Vec::new(),
@@ -1505,8 +1514,8 @@ impl Renderer {
         let clear = self.clear();
         let scene_target = bloom_scene.as_ref().unwrap_or(&targets.resolve);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        if let (false, Some(studio), Some((_, group, _))) =
-            (ao_step.is_empty(), self.studio.as_ref(), &self.body_uniforms)
+        if let (false, Some(ao), Some((_, group, _))) =
+            (ao_step.is_empty(), self.studio.as_ref().and_then(|s| s.ao()), &self.body_uniforms)
         {
             let cam = camera.view().inverse();
             let axis = view_axis(camera, projection);
@@ -1519,7 +1528,10 @@ impl Renderer {
                 right: cam.x_axis.truncate(),
                 up: cam.y_axis.truncate(),
                 radius,
-                size: glam::Vec2::new(device_size.0 as f32, device_size.1 as f32),
+                size: {
+                    let (w, h) = super::ao::buffer_size(device_size);
+                    glam::Vec2::new(w as f32, h as f32)
+                },
             };
             let draw = |pass: &mut wgpu::RenderPass<'_>| {
                 pass.set_bind_group(0, &self.bind_group, &[]);
@@ -1541,10 +1553,10 @@ impl Renderer {
             // Each blend writes its own uniforms, so all but the last go in submits of their own.
             for step in earlier {
                 let mut own = self.device.create_command_encoder(&Default::default());
-                studio.ao().encode(&self.queue, &mut own, &view, *step, &draw);
+                ao.encode(&self.queue, &mut own, &view, *step, &draw);
                 self.queue.submit(Some(own.finish()));
             }
-            studio.ao().encode(&self.queue, &mut encoder, &view, *last, &draw);
+            ao.encode(&self.queue, &mut encoder, &view, *last, &draw);
         }
         // Refracting glass reads the solid scene, so the pass stops after the solid bodies, copies them out and goes on.
         let stages: &[Stage] = if refraction.is_some() { &[Stage::Solid, Stage::Glass] } else { &[Stage::All] };
@@ -1872,7 +1884,7 @@ impl Renderer {
 
     /// The Realtime occlusion still blends frames of a view that holds still, so the caller draws again.
     pub fn converging(&self) -> bool {
-        self.studio.as_ref().is_some_and(|s| s.ao().accum.converging())
+        self.studio.as_ref().is_some_and(|s| s.ao().is_some_and(|a| a.accum.converging()))
     }
 
     /// The texture index of the overlays drawn for painting over the trace, while there is a trace.

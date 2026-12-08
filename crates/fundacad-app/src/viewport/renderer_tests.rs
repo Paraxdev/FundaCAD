@@ -302,8 +302,24 @@ fn refracting_splits_the_draws_around_the_copy() {
 }
 
 #[test]
-fn a_rendered_picture_keeps_the_scene_and_drops_every_editing_overlay() {
+fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_overlay() {
     let mark = vec![super::DatumVertex::default(); 3];
+    let mesh = super::super::stress_overlay::StressMesh::new(
+        &[0., 0., 0., 1., 0., 0., 0., 1., 0.],
+        &[0, 1, 2],
+        &[0., 1., 2.],
+        &[],
+        (0., 2.),
+    )
+    .expect("one triangle");
+    let stress = super::super::stress_overlay::StressDraw { mesh: std::sync::Arc::new(mesh), scale: 1.0, paint: None };
+    let image = super::super::refimages::gpu::RefQuad {
+        hash: "ref".into(),
+        corners: [Vec3::ZERO, Vec3::X, Vec3::ONE, Vec3::Y],
+        opacity: 1.0,
+        highlight: None,
+        pixels: None,
+    };
     let shown = Overlay {
         hover: [Some((0, 1, true, 1.0)), None],
         stretch: Some((0, Vec3::X)),
@@ -319,11 +335,22 @@ fn a_rendered_picture_keeps_the_scene_and_drops_every_editing_overlay() {
         clip: Some([0.0, 0.0, 1.0, 2.0]),
         materials: vec![[[0.5; 4]; 5]],
         accent: 7,
+        stress: Some(stress.clone()),
+        ref_images: vec![image.clone()],
         ..Default::default()
     };
     let picture = shown.for_render(false, true);
-    let clean =
-        Overlay { edges: false, clip: shown.clip, materials: shown.materials.clone(), accent: 7, ..Default::default() };
+    let clean = Overlay {
+        edges: false,
+        clip: shown.clip,
+        materials: shown.materials.clone(),
+        accent: 7,
+        stress: Some(stress),
+        ref_images: vec![image],
+        ..Default::default()
+    };
     assert_eq!(picture, clean);
-    assert!(shown.for_render(true, false).edges);
+    let bare = shown.for_render(true, false);
+    assert!(bare.edges);
+    assert!(bare.ref_images.is_empty());
 }

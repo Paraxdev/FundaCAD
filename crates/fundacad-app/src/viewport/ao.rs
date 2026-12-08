@@ -16,9 +16,11 @@ pub const FRAMES: u32 = 32;
 /// Search slices and steps per side a frame.
 pub const SLICES: u32 = 3;
 pub const STEPS: u32 = 8;
-/// The search radius as a share of the model's bounding diagonal, and its cap on screen.
+/// The search radius as a share of the model's bounding diagonal, and its cap as a share of the buffer height.
 pub const RADIUS: f32 = 0.15;
-pub const MAX_RADIUS_PX: f32 = 160.0;
+pub const MAX_RADIUS_SHARE: f32 = 0.18;
+/// The longest side of the occlusion buffers, a larger frame reads them stretched.
+pub const MAX_SIDE: u32 = 2048;
 
 const POSITION: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const NORMAL: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -29,6 +31,41 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("FUNDACAD_REALTIME_AO").map_or(true, |v| v != "0"))
+}
+
+/// The occlusion buffers' size for a frame of `size` device pixels.
+pub fn buffer_size((w, h): (u32, u32)) -> (u32, u32) {
+    let (w, h) = (w.max(1), h.max(1));
+    let long = w.max(h);
+    if long <= MAX_SIDE {
+        return (w, h);
+    }
+    let shrink = |x: u32| ((u64::from(x) * u64::from(MAX_SIDE) + u64::from(long) / 2) / u64::from(long)).max(1) as u32;
+    (shrink(w), shrink(h))
+}
+
+/// The scene's shape as the prepass sees it: how many bodies are uploaded, then each body's slots and whether each is
+/// glass, which the prepass leaves out.
+pub fn shape(bodies: usize, draws: &[Vec<(usize, std::ops::Range<u32>, bool)>]) -> Vec<u32> {
+    let mut out = vec![bodies as u32];
+    for d in draws {
+        out.push(d.len() as u32);
+        out.extend(d.iter().map(|(slot, _, glass)| (*slot as u32) << 1 | u32::from(*glass)));
+    }
+    out
+}
+
+/// A 1x1 fully open occlusion, bound while there is no history.
+pub fn open_view(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let open = texture(device, "studio ao open", (1, 1), OCCLUSION, usage);
+    queue.write_texture(
+        open.as_image_copy(),
+        bytemuck::bytes_of(&0x3c00u16),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2), rows_per_image: Some(1) },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    open.create_view(&Default::default())
 }
 
 /// What the history was blended from; any change starts it again.
@@ -109,7 +146,7 @@ pub fn noise(px: Vec2) -> f32 {
 pub fn visibility(view: &View, px: Vec2, frame: u32, at: impl Fn(i32, i32) -> Option<(Vec3, Vec3)>) -> f32 {
     let Some((p, n)) = at(px.x.floor() as i32, px.y.floor() as i32) else { return 1.0 };
     let v = if view.ortho { view.axis } else { (view.eye - p).normalize() };
-    let r_px = (view.to_px(p + view.right * view.radius) - view.to_px(p)).length().min(MAX_RADIUS_PX);
+    let r_px = (view.to_px(p + view.right * view.radius) - view.to_px(p)).length().min(view.size.y * MAX_RADIUS_SHARE);
     if r_px < 1.0 {
         return 1.0;
     }
@@ -193,9 +230,10 @@ pub struct AoGpu {
     search: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     uniforms: wgpu::Buffer,
-    open: wgpu::TextureView,
     buffers: Option<Buffers>,
     pub accum: Accum,
+    /// The live view's buffers and history while a picture uses buffers of its own.
+    kept: Option<(Option<Buffers>, Accum)>,
 }
 
 /// Where the studio's shader module and its body vertex layout come from.
@@ -226,7 +264,7 @@ fn texture(
 }
 
 impl AoGpu {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, shared: Shared<'_>) -> Self {
+    pub fn new(device: &wgpu::Device, shared: Shared<'_>) -> Self {
         let prepass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("studio ao prepass"),
             bind_group_layouts: &[Some(shared.main), Some(shared.body)],
@@ -324,16 +362,7 @@ impl AoGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-        let open = texture(device, "studio ao open", (1, 1), OCCLUSION, usage);
-        queue.write_texture(
-            open.as_image_copy(),
-            bytemuck::bytes_of(&0x3c00u16),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-        );
-        let open = open.create_view(&Default::default());
-        Self { prepass, search, layout, uniforms, open, buffers: None, accum: Accum::default() }
+        Self { prepass, search, layout, uniforms, buffers: None, accum: Accum::default(), kept: None }
     }
 
     /// Sizes the buffers to the frame, true when the history's view changed and the studio has to bind it again.
@@ -371,9 +400,24 @@ impl AoGpu {
         true
     }
 
-    /// The occlusion studio.wgsl reads: the history, or fully open before there is one.
-    pub fn view(&self) -> &wgpu::TextureView {
-        self.buffers.as_ref().map_or(&self.open, |b| &b.history_view)
+    /// The occlusion studio.wgsl reads, None before there is a history.
+    pub fn view(&self) -> Option<&wgpu::TextureView> {
+        self.buffers.as_ref().map(|b| &b.history_view)
+    }
+
+    /// Sets the live buffers and history aside, so a picture of another size neither frees nor restarts them.
+    pub fn begin_picture(&mut self) {
+        if self.kept.is_none() {
+            self.kept = Some((self.buffers.take(), std::mem::take(&mut self.accum)));
+        }
+    }
+
+    /// Frees the picture's buffers and brings the live ones back.
+    pub fn end_picture(&mut self) {
+        if let Some((buffers, accum)) = self.kept.take() {
+            self.buffers = buffers;
+            self.accum = accum;
+        }
     }
 
     /// Records the prepass, `draw` drawing the solid bodies with group 1 bound per draw, then the search blended into
@@ -393,7 +437,7 @@ impl AoGpu {
             axis: view.axis.extend(if view.ortho { 1.0 } else { 0.0 }).into(),
             right: view.right.extend(view.radius).into(),
             up: view.up.extend(weight).into(),
-            frame: [frame as f32, SLICES as f32, STEPS as f32, MAX_RADIUS_PX],
+            frame: [frame as f32, SLICES as f32, STEPS as f32, b.size.1 as f32 * MAX_RADIUS_SHARE],
         };
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         let clear = |view| {
