@@ -257,15 +257,32 @@ impl Default for Look {
     }
 }
 
-/// The relative error of a pixel's mean adaptive sampling slows a pixel down at, for Standard and High.
+/// The relative error of a tile's mean adaptive sampling slows a tile down at, for Standard and High.
 pub const ADAPTIVE_TARGET: f32 = 0.01;
 pub const ADAPTIVE_FINE: f32 = 0.005;
-/// The relative luminance noise per sample at and above which a pixel takes every sample.
+/// The relative luminance noise per sample at and above which a tile takes every sample.
 pub const ADAPTIVE_FULL: f32 = 0.4;
 /// How much of the per sample variance the blue noise sequence leaves in a pixel's mean, measured on the blotch lab.
+/// Only a pixel that took every sample, has enough of them and smooth, low noise around it keeps that share.
 pub const STRATIFIED: f32 = 0.5;
-/// Samples every pixel takes before its error is trusted.
+pub const STRATIFIED_FROM: u32 = 16;
+/// The relative luminance noise per sample above which a pixel's spread is fireflies or caustics, not smooth noise.
+pub const STRATIFIED_NOISE: f32 = 1.0;
+/// Samples every tile takes before its error is trusted.
 pub const ADAPTIVE_FROM: u32 = 8;
+/// The side of an adaptive sampling tile, the trace kernel's workgroup.
+pub const TILE: u32 = 8;
+
+/// The tiles across and down a frame.
+pub fn tiles(w: u32, h: u32) -> (u32, u32) {
+    (w.div_ceil(TILE), h.div_ceil(TILE))
+}
+
+/// The AOV buffer: three vec4 per pixel, then a vec4 per tile for each sample parity, trace.wgsl tile_slot.
+pub(crate) fn aov_bytes(w: u32, h: u32) -> u64 {
+    let (tw, th) = tiles(w, h);
+    w as u64 * h as u64 * 48 + tw as u64 * th as u64 * 32
+}
 
 pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     // Only ever f32, u32 and arrays of them, which have no padding.
@@ -680,7 +697,7 @@ impl Tracer {
         (self.w, self.h) = (w, h);
         let px = w as u64 * h as u64;
         self.accum = storage(&self.device, px * 16, wgpu::BufferUsages::COPY_SRC);
-        self.aov = storage(&self.device, px * 48, wgpu::BufferUsages::COPY_SRC);
+        self.aov = storage(&self.device, aov_bytes(w, h), wgpu::BufferUsages::COPY_SRC);
         self.out = storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC);
         self.hdr = storage(&self.device, px * 16, wgpu::BufferUsages::empty());
         if self.rows == 0 {
@@ -775,6 +792,7 @@ impl Tracer {
     fn clear_accum(&self) {
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&self.accum, 0, None);
+        enc.clear_buffer(&self.aov, self.w as u64 * self.h as u64 * 48, None);
         self.queue.submit([enc.finish()]);
     }
 
@@ -822,11 +840,15 @@ impl Tracer {
         self.held = Some(h);
     }
 
-    /// The weights the cap is denoised with; a change drops a held result and
-    /// denoises again, keeping the samples.
-    /// Adaptive sampling beside the denoise quality: High always takes it, `on` adds it to Standard.
+    /// Adaptive sampling beside the denoise quality: High always takes it, `on` adds it to Standard. The samples
+    /// held stay, a held denoise of them goes.
     pub fn set_adaptive(&mut self, on: bool) {
+        let was = self.adaptive();
         self.adaptive = on;
+        if self.adaptive() != was {
+            self.job = None;
+            self.held = None;
+        }
     }
 
     pub fn adaptive(&self) -> bool {
@@ -843,6 +865,8 @@ impl Tracer {
         (target, ADAPTIVE_FROM as f32, ADAPTIVE_FULL)
     }
 
+    /// The weights the cap is denoised with; a change drops a held result and
+    /// denoises again, keeping the samples.
     pub fn set_denoise(&mut self, q: Quality) {
         if q == self.quality {
             return;
@@ -894,17 +918,28 @@ impl Tracer {
         let color: Vec<f32> = self.read_hdr().into_iter().flatten().collect();
         let mut surface: Vec<[f32; 4]> =
             aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect();
-        // The per sample spread overstates the error of a stratified mean, the denoise would smooth past the noise.
+        let lums: Vec<f32> = color.chunks_exact(3).map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
+        let noise: Vec<f32> =
+            surface.iter().zip(&lums).map(|(s, l)| (s[3] - l * l).max(0.0).sqrt() / (l.max(0.0) + 0.02)).collect();
+        let tile = self.read_tiles();
+        let (w, h) = (self.w as usize, self.h as usize);
+        let tw = tiles(self.w, self.h).0 as usize;
         let all = self.sample.max(1) as f32;
-        let counts = if self.adaptive() { Some(self.read_counts()) } else { None };
-        for (i, (s, c)) in surface.iter_mut().zip(color.chunks_exact(3)).enumerate() {
-            let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-            let mut var = (s[3] - l * l).max(0.0) * STRATIFIED;
-            // The denoise reads one count for every pixel, so one that took fewer has its spread scaled to match.
-            if let Some(n) = &counts {
-                var *= all / n[i].max(1.0);
-            }
-            s[3] = l * l + var;
+        for (i, s) in surface.iter_mut().enumerate() {
+            let (x, y) = (i % w, i / w);
+            let [_, mean_var, taken, _] = tile[(y / TILE as usize) * tw + x / TILE as usize];
+            let full = taken >= all;
+            // The denoise reads one count for every pixel, so a thinned tile's spread is scaled to its mean's error.
+            let scale = if full || mean_var <= 0.0 { 1.0 } else { (mean_var * all).max(1.0) };
+            // The per sample spread overstates the error of a stratified mean, but only where the noise is smooth.
+            let glass = s[0] >= 8_388_608.0 && s[0] as u32 & 1 == 1;
+            let smooth = full
+                && !glass
+                && self.sample >= STRATIFIED_FROM
+                && (y.saturating_sub(1)..(y + 2).min(h))
+                    .all(|v| (x.saturating_sub(1)..(x + 2).min(w)).all(|u| noise[v * w + u] < STRATIFIED_NOISE));
+            let l = lums[i];
+            s[3] = l * l + (s[3] - l * l).max(0.0) * scale * if smooth { STRATIFIED } else { 1.0 };
         }
         denoise::Input {
             width: self.w as usize,

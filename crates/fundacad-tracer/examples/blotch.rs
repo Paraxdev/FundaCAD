@@ -171,6 +171,7 @@ fn main() {
         let t0 = std::time::Instant::now();
         t.render_samples(spp);
         let mut took = t0.elapsed();
+        let mut passes = spp - 1;
         if adapt {
             // The same time as the plain run, the samples going where the noise is.
             let budget = took;
@@ -184,6 +185,7 @@ fn main() {
                 t.render_samples(t.samples() + 1);
             }
             took = t0.elapsed();
+            passes = t.samples() - 1;
             let counts = t.read_counts();
             let mean = |m: &[bool]| {
                 let v: Vec<f32> = counts.iter().zip(m).filter(|(_, k)| **k).map(|(c, _)| *c).collect();
@@ -222,8 +224,9 @@ fn main() {
         let (lo, hi) = common::blotch(&raw, &reference, &mask, wu, hu, 6);
         let (plo, _) = common::blotch(&raw, &reference, &part, wu, hu, 6);
         println!(
-            "{spp:>4} spp raw     low {lo:.4} fine {hi:.4} part low {plo:.4}  trace {:.0} ms",
-            took.as_secs_f64() * 1e3
+            "{spp:>4} spp raw     low {lo:.4} fine {hi:.4} part low {plo:.4}  trace {:.0} ms, {:.2} ms per pass",
+            took.as_secs_f64() * 1e3,
+            took.as_secs_f64() * 1e3 / passes.max(1) as f64
         );
         png(&out, &format!("{spp}-raw"), w, h, &raw);
         for (name, engine) in &engines {

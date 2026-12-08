@@ -126,10 +126,12 @@ var<private> seed: u32;
 // frequencies. Later dimensions, and the photon pass, use the hash.
 const BLUE_DIMS = 12u;
 var<private> blue_dim: u32 = BLUE_DIMS;
-var<private> blue_px: vec2u;
-var<private> blue_n: u32;
-var<private> blue_x: u32;
-var<private> blue_y: u32;
+var<private> blue_v: array<f32, 12>;
+fn pcg(v: u32) -> u32 {
+  let s = v * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
 fn laine_karras(x0: u32, s: u32) -> u32 {
   var x = x0 + s;
   x ^= x * 0x6c50b47cu;
@@ -150,22 +152,25 @@ fn sobol2(i0: u32) -> u32 {
   }
   return r;
 }
+// Sample n of the pixel at px, all BLUE_DIMS at once so rnd() only indexes them.
+fn blue_set(px: vec2u, n: u32) {
+  for (var pair = 0u; pair < BLUE_DIMS / 2u; pair++) {
+    let ps = pcg(pair + 0x632be5abu);
+    let i = owen(n, ps);
+    let b = textureLoad(blue, vec2i((px + pair * vec2u(23u, 41u)) & vec2u(63u)), 0);
+    let c = (pair * 2u) & 3u;
+    let vx = owen(reverseBits(i), pcg(ps ^ (pair * 2u + 1u))) + u32(b[c] * 4294967040.0);
+    let vy = owen(sobol2(i), pcg(ps ^ (pair * 2u + 2u))) + u32(b[c + 1u] * 4294967040.0);
+    blue_v[pair * 2u] = f32(vx >> 8u) / 16777216.0;
+    blue_v[pair * 2u + 1u] = f32(vy >> 8u) / 16777216.0;
+  }
+  blue_dim = 0u;
+}
 fn rnd() -> f32 {
   if (blue_dim < BLUE_DIMS) {
-    let d = blue_dim;
+    let v = blue_v[blue_dim];
     blue_dim++;
-    let pair = d >> 1u;
-    let ps = (pair + 1u) * 0x9e3779b9u;
-    if ((d & 1u) == 0u) {
-      let i = owen(blue_n, ps);
-      blue_x = reverseBits(i);
-      blue_y = sobol2(i);
-    }
-    var v = owen(select(blue_x, blue_y, (d & 1u) != 0u), ps ^ (d * 0x85ebca6bu + 0x68e31da4u));
-    let q = (blue_px + pair * vec2u(23u, 41u)) & vec2u(63u);
-    let b = textureLoad(blue, vec2i(q), 0)[d & 3u];
-    v += u32(b * 4294967040.0);
-    return f32(v >> 8u) / 16777216.0;
+    return v;
   }
   seed = seed * 747796405u + 2891336453u;
   var w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
@@ -747,12 +752,10 @@ fn surface_id(inst: u32, tri: u32, m: Mat) -> f32 {
 }
 // The denoise guides as means over the pixel's samples, so they blur across an edge as the colour does: albedo and
 // depth (0 for a miss), normal and the share that hit, then the first sample's id, the first other id, the share on
-// the first id and the mean squared luminance.
-fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
+// the first id and the mean squared luminance. `taken` is the samples before this one.
+fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32, taken: f32) {
   let i = pix * 3u;
   let l2 = min(l * l, 1e30);
-  // The pixel's own count, which adaptive sampling lets fall behind u.sample.
-  let taken = accum[pix].w;
   if (taken < 0.5) {
     aov[i] = a;
     aov[i + 1u] = n;
@@ -768,30 +771,37 @@ fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32) {
   g.w += (l2 - g.w) * k;
   aov[i + 2u] = g;
 }
-// A pixel's luminance noise per sample and the standard error of its mean, both as a share of its exposed
-// luminance, from the guides' mean squared luminance.
-fn rel_noise(j: u32) -> vec2f {
-  let a = accum[j];
-  if (a.w < 1.0) { return vec2f(1e9); }
-  let m = lum(a.rgb) / a.w;
-  let sigma = sqrt(max(aov[j * 3u + 2u].w - m * m, 0.0)) * u.tone.x / (m * u.tone.x + 0.02);
-  return vec2f(sigma, sigma / sqrt(a.w));
+// After the guides, per 8 x 8 tile and sample parity: the mean luminance noise per sample over the tile's pixels as
+// a share of their exposed luminance, the variance of their mean over one sample's, and the samples the tile took.
+// A pass reads its sample's parity and writes the other, so no tile reads what another writes in the same pass.
+const ADAPTIVE_FLOOR = 0.125;
+fn tiles_wide() -> u32 { return (u.w + 7u) / 8u; }
+fn tile_slot(parity: u32, t: u32) -> u32 {
+  return u.w * u.h * 3u + (parity & 1u) * tiles_wide() * ((u.h + 7u) / 8u) + t;
 }
-// Adaptive sampling: a pixel takes this sample with a chance of its 3x3 neighbourhood's worst noise over clamps.w,
-// one in eight once its mean is within the clamps.y target, never below one in eight, so samples go where the noise
-// is and a converged pixel slows down instead of stopping on a lucky estimate.
-fn skip_sample(x: u32, y: u32, pix: u32) -> bool {
-  if (u.clamps.y <= 0.0 || f32(u.sample) < u.clamps.z) { return false; }
-  var worst = vec2f(0.0);
+fn pixel_noise(j: u32) -> f32 {
+  let a = accum[j];
+  let m = lum(a.rgb) / max(a.w, 1.0);
+  let sigma = sqrt(max(aov[j * 3u + 2u].w - m * m, 0.0)) * u.tone.x / (max(m, 0.0) * u.tone.x + 0.02);
+  return min(sigma, 1e9);
+}
+// Adaptive sampling: a tile takes this sample with a chance of the noisiest of the tiles around it over clamps.w,
+// ADAPTIVE_FLOOR once its mean is within the clamps.y target, all from earlier samples. Never under 1 / (samples + 1),
+// so the gain below stays at most 1 and the mean never leaves its samples' range.
+fn tile_chance(tx: u32, ty: u32, cur: vec4f) -> f32 {
+  if (u.clamps.y <= 0.0 || f32(u.sample) < max(u.clamps.z, 1.0)) { return 1.0; }
+  let tw = i32(tiles_wide());
+  let th = i32((u.h + 7u) / 8u);
+  var worst = 0.0;
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
-      let q = vec2i(i32(x) + dx, i32(y) + dy);
-      if (q.x < 0 || q.y < 0 || q.x >= i32(u.w) || q.y >= i32(u.h)) { continue; }
-      worst = max(worst, rel_noise(u32(q.y) * u.w + u32(q.x)));
+      let q = vec2i(i32(tx) + dx, i32(ty) + dy);
+      if (q.x < 0 || q.y < 0 || q.x >= tw || q.y >= th) { continue; }
+      worst = max(worst, aov[tile_slot(u.sample, u32(q.y * tw + q.x))].x);
     }
   }
-  let chance = select(clamp(worst.x / u.clamps.w, 0.125, 1.0), 0.125, worst.y < u.clamps.y);
-  return f32(laine_karras(pix * 0x9e3779b9u ^ u.sample, 0x632be5abu) >> 8u) / 16777216.0 >= chance;
+  let chance = select(clamp(worst / u.clamps.w, ADAPTIVE_FLOOR, 1.0), ADAPTIVE_FLOOR, worst * sqrt(cur.y) < u.clamps.y);
+  return max(chance, 1.0 / f32(u.sample + 1u));
 }
 // The solid angle pdf a light sample picks an emitter point t away with,
 // seen at cosine c to its face: its area pdf is its luminance over the
@@ -855,19 +865,13 @@ fn sample_lights(p: vec3f) -> LightSample {
   return LightSample(l, pdf, c.rgb / pdf, 1e30);
 }
 
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let block = u.flags >> 3u;
-  let x = id.x * block;
-  let y = id.y * block + u.row0;
-  if (x >= u.w || y >= u.h || id.y >= u.rows) { return; }
-  let pix = y * u.w + x;
-  if (block == 1u && skip_sample(x, y, pix)) { return; }
+struct Shade { col: vec3f, a: vec4f, n: vec4f, id: f32 }
+
+// One path through the pixel at x, y, its first dimensions from sample n of the blue noise set.
+fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   seed = pix * 9781u + u.sample * 6271u + 1u;
   _ = rnd();
-  blue_px = vec2u(x, y);
-  blue_n = u.sample;
-  blue_dim = 0u;
+  blue_set(vec2u(x, y), n);
   let px = (f32(x) + rnd() * f32(block)) / f32(u.w) * 2.0 - 1.0;
   let py = 1.0 - (f32(y) + rnd() * f32(block)) / f32(u.h) * 2.0;
   var o = u.eye.xyz;
@@ -1231,14 +1235,77 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   // A NaN or infinity would spread through the filter; the exponent test holds where the compiler folds x != x.
   if (any((bitcast<vec3u>(col) & vec3u(0x7f800000u)) == vec3u(0x7f800000u))) { col = vec3f(0.0); }
-  if (block == 1u) {
-    if ((u.flags & 1u) != 0u) { write_guides(pix, g_a, g_n, g_id, lum(col)); }
-    accum[pix] += vec4f(col, 1.0);
+  return Shade(col, g_a, g_n, g_id);
+}
+
+// The tile's noise sum in fixed point, 64 pixels of NOISE_TOP fitting in 32 bits.
+var<workgroup> tile_noise: atomic<u32>;
+const NOISE_TOP = 64.0;
+const NOISE_FIXED = 65536.0;
+
+@compute @workgroup_size(8, 8)
+fn main(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(workgroup_id) wg: vec3u,
+  @builtin(local_invocation_index) li: u32,
+) {
+  let block = u.flags >> 3u;
+  let x = id.x * block;
+  let y = id.y * block + u.row0;
+  let inside = x < u.w && y < u.h && id.y < u.rows;
+  let pix = y * u.w + x;
+  // Bands start on a multiple of 8 rows, so a workgroup is one tile. Every pixel counts every pass and a tile that
+  // takes the sample with chance p moves its mean by (sample - mean) / (p passes): unbiased, as p comes from
+  // earlier samples only, and a skipped tile's whole workgroup traces nothing.
+  let mapped = block == 1u && (u.flags & 1u) != 0u;
+  let tx = wg.x;
+  let ty = (u.row0 >> 3u) + wg.y;
+  let t = ty * tiles_wide() + tx;
+  var cur = vec4f(0.0, 1.0, f32(u.sample), 0.0);
+  var chance = 1.0;
+  var take = true;
+  if (mapped) {
+    cur = aov[tile_slot(u.sample, t)];
+    chance = tile_chance(tx, ty, cur);
+    take = chance >= 1.0 || f32(pcg(pcg(u.sample) ^ t) >> 8u) / 16777216.0 < chance;
+  }
+  // One call site, as the DX12 compiler inlines the whole path at each.
+  var s: Shade;
+  if (inside && take) { s = shade(x, y, pix, block, u32(cur.z)); }
+  if (!mapped) {
+    if (inside) {
+      if (block == 1u) {
+        accum[pix] += vec4f(s.col, 1.0);
+      } else {
+        for (var j = y; j < min(y + block, u.h); j++) {
+          for (var i = x; i < min(x + block, u.w); i++) {
+            accum[j * u.w + i] = vec4f(s.col, 1.0);
+          }
+        }
+      }
+    }
     return;
   }
-  for (var j = y; j < min(y + block, u.h); j++) {
-    for (var i = x; i < min(x + block, u.w); i++) {
-      accum[j * u.w + i] = vec4f(col, 1.0);
+  if (inside) {
+    let a = accum[pix];
+    let m = a.rgb / max(a.w, 1.0);
+    var add = m;
+    if (take) {
+      write_guides(pix, s.a, s.n, s.id, lum(s.col), cur.z);
+      add = select(m + (s.col - m) / chance, s.col, chance >= 1.0);
     }
+    accum[pix] = vec4f(a.rgb + add, a.w + 1.0);
+    atomicAdd(&tile_noise, u32(min(pixel_noise(pix), NOISE_TOP) * NOISE_FIXED));
+  }
+  workgroupBarrier();
+  if (li == 0u) {
+    var g = cur.y;
+    if (take) {
+      let gain = 1.0 / (chance * f32(u.sample + 1u));
+      g = (1.0 - gain) * (1.0 - gain) * g + gain * gain;
+    }
+    let px = min(8u, u.w - tx * 8u) * min(8u, u.h - ty * 8u);
+    let noise = f32(atomicLoad(&tile_noise)) / (NOISE_FIXED * f32(px));
+    aov[tile_slot(u.sample + 1u, t)] = vec4f(noise, g, cur.z + select(0.0, 1.0, take), 0.0);
   }
 }

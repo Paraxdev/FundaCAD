@@ -121,8 +121,10 @@ impl Tracer {
         }
         let px = w as u64 * h as u64;
         let accum = storage(&self.device, px * 16, wgpu::BufferUsages::COPY_SRC);
+        let aov = storage(&self.device, super::aov_bytes(w, h), wgpu::BufferUsages::COPY_SRC);
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&accum, 0, None);
+        enc.clear_buffer(&aov, px * AOV_BYTES, None);
         self.queue.submit([enc.finish()]);
         // The first band traces about what the viewport's does, so a 4K
         // picture never starts with a whole frame in one dispatch.
@@ -130,7 +132,7 @@ impl Tracer {
         let rows = ((paths / w as u64) as u32).clamp(8, h.next_multiple_of(8)).next_multiple_of(8);
         let target = Target {
             accum,
-            aov: storage(&self.device, px * AOV_BYTES, wgpu::BufferUsages::COPY_SRC),
+            aov,
             out: storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC),
             hdr: storage(&self.device, px * 16, wgpu::BufferUsages::empty()),
             w,

@@ -260,7 +260,9 @@ impl Tracer {
         if self.sample >= self.cap {
             return false;
         }
-        let rows = self.rows.min(self.h - self.row0);
+        // Bands start on a multiple of 8 rows, so a trace workgroup is one adaptive tile.
+        let left = self.h - self.row0;
+        let rows = if self.rows < left { (self.rows / super::TILE * super::TILE).max(super::TILE) } else { left };
         self.dispatch(rows, 1);
         self.row0 += rows;
         if self.row0 >= self.h {
@@ -440,15 +442,19 @@ impl Tracer {
     }
 
     fn read(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+        self.read_at(src, 0, size)
+    }
+
+    fn read_at(&self, src: &wgpu::Buffer, offset: u64, size: u64) -> Vec<u8> {
         let started = Instant::now();
-        let v = self.read_raw(src, size);
+        let v = self.read_raw(src, offset, size);
         if let Some(p) = &self.prof {
             p.cpu(Cpu::Readback, started.elapsed());
         }
         v
     }
 
-    fn read_raw(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+    fn read_raw(&self, src: &wgpu::Buffer, offset: u64, size: u64) -> Vec<u8> {
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size,
@@ -456,7 +462,7 @@ impl Tracer {
             mapped_at_creation: false,
         });
         let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(src, 0, &staging, 0, size);
+        enc.copy_buffer_to_buffer(src, offset, &staging, 0, size);
         self.queue.submit([enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         staging.slice(..).map_async(wgpu::MapMode::Read, move |r| {
@@ -569,10 +575,27 @@ impl Tracer {
             .collect()
     }
 
-    /// The samples each pixel holds, which adaptive sampling lets differ.
+    /// The samples each pixel took, which adaptive sampling lets fall behind the passes.
     pub fn read_counts(&self) -> Vec<f32> {
-        let raw = self.read(&self.accum, self.w as u64 * self.h as u64 * 16);
-        raw.chunks_exact(16).map(|c| f32::from_le_bytes(c[12..16].try_into().unwrap())).collect()
+        if self.quality == crate::denoise::Quality::Off {
+            let raw = self.read(&self.accum, self.w as u64 * self.h as u64 * 16);
+            return raw.chunks_exact(16).map(|c| f32::from_le_bytes(c[12..16].try_into().unwrap())).collect();
+        }
+        let tiles = self.read_tiles();
+        let tw = super::tiles(self.w, self.h).0;
+        (0..self.w * self.h).map(|i| tiles[((i / self.w / super::TILE) * tw + i % self.w / super::TILE) as usize][2]).collect()
+    }
+
+    /// Per adaptive tile after the last whole sample, as trace.wgsl tile_slot keeps them: the mean relative noise per
+    /// sample, the variance of the mean over one sample's, the samples taken.
+    pub fn read_tiles(&self) -> Vec<[f32; 4]> {
+        let (tw, th) = super::tiles(self.w, self.h);
+        let n = tw as u64 * th as u64;
+        let at = self.w as u64 * self.h as u64 * 48 + (self.sample & 1) as u64 * n * 16;
+        self.read_at(&self.aov, at, n * 16)
+            .chunks_exact(16)
+            .map(|c| [0, 1, 2, 3].map(|k| f32::from_le_bytes(c[k * 4..k * 4 + 4].try_into().unwrap())))
+            .collect()
     }
 
     /// Three vec4 per pixel, means over the samples as trace.wgsl write_guides keeps them. What the denoiser reads.

@@ -115,8 +115,7 @@ fn a_box_darkens_the_plane_where_the_contact_shadow_is() {
         eprintln!("{:?}: contact {contact} key shadow {key} -x side {side} open {open} outside {outside}", t.path());
         assert!(contact < 0.8 && key < 0.8, "{:?}: no shadow at the box's foot, {contact} {key}", t.path());
         assert!((open - 1.0).abs() < 0.06, "{:?}: the open catcher is {open} of the background", t.path());
-        // Stratified jitter reaches the pixel's far corner, where a sliver of the plane may land.
-        assert!(outside > 0.999, "{:?}: past the square the plane still shows, {outside}", t.path());
+        assert_eq!(outside, 1.0, "{:?}: past the square the plane still shows", t.path());
     }
 }
 
@@ -135,8 +134,7 @@ fn the_room_alone_darkens_the_plane_at_the_box() {
             "{:?}: the room casts no shadow at the box's foot, {contact} against {open}",
             t.path()
         );
-        // Stratified jitter reaches the pixel's far corner, where a sliver of the plane may land.
-        assert!(outside > 0.999, "{:?}: past the square the plane still shows, {outside}", t.path());
+        assert_eq!(outside, 1.0, "{:?}: past the square the plane still shows", t.path());
     }
 }
 
@@ -224,12 +222,12 @@ fn a_low_light_shadow_fades_before_the_catcher_edge() {
             64,
         );
         let at = |p: [f32; 3]| img[pixel(p)][1] / BG;
-        let (shadow, rim, outside) = (at([0.0, 1.2, 0.0]), at([0.0, 1.58, 0.0]), at([0.0, 1.65, 0.0]));
+        // The last probe's pixel is 3 px past the catcher edge, where no jittered sample reaches the plane.
+        let (shadow, rim, outside) = (at([0.0, 1.2, 0.0]), at([0.0, 1.58, 0.0]), at([0.0, 1.9, 0.0]));
         eprintln!("{:?}: low light shadow {shadow} at the rim {rim} past it {outside}", t.path());
         assert!(shadow < 0.8, "{:?}: no long shadow, {shadow}", t.path());
         assert!(rim > 0.95, "{:?}: the shadow ends in a seam at the edge, {rim} inside it", t.path());
-        // Stratified jitter reaches the pixel's far corner, where a sliver of the plane may land.
-        assert!(outside > 0.999, "{:?}: past the square the plane still shows, {outside}", t.path());
+        assert_eq!(outside, 1.0, "{:?}: past the square the plane still shows", t.path());
     }
 }
 

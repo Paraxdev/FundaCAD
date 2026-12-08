@@ -131,8 +131,10 @@ mod tests {
         let mut sorted = t.clone();
         sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
         assert!(sorted.windows(2).all(|w| w[0] < w[1]), "each value appears once");
-        for level in [0.05, 0.1, 0.25] {
-            let on: Vec<usize> = (0..N).filter(|&i| t[i] < level).collect();
+        // Above a half the points left out are the sparse set.
+        for level in [0.05, 0.1, 0.25, 0.75, 0.9, 0.95] {
+            let pick = |v: f32| if level < 0.5 { v < level } else { v >= level };
+            let on: Vec<usize> = (0..N).filter(|&i| pick(t[i])).collect();
             let close = on
                 .iter()
                 .filter(|&&i| {
@@ -140,13 +142,14 @@ mod tests {
                     [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|(dx, dy)| {
                         let j = ((y + dy).rem_euclid(SIZE as i32) * SIZE as i32 + (x + dx).rem_euclid(SIZE as i32))
                             as usize;
-                        t[j] < level
+                        pick(t[j])
                     })
                 })
                 .count() as f32
                 / on.len() as f32;
-            // White noise has a neighbour on of 1 - (1 - level)^4 of its points.
-            let white = 1.0 - (1.0 - level).powi(4);
+            // White noise has a neighbour on of 1 - (1 - share)^4 of its points.
+            let share = on.len() as f32 / N as f32;
+            let white = 1.0 - (1.0 - share).powi(4);
             assert!(close < white * 0.8, "at {level}: {close:.2} of points touch another, white noise {white:.2}");
         }
     }

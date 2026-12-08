@@ -95,13 +95,13 @@ fn adaptive_sampling_spends_more_where_the_noise_is() {
     t.set_adaptive(true);
     t.render_samples(64);
     let counts = t.read_counts();
-    let input = t.denoise_input_now();
-    let surf = input.surface.unwrap();
+    // The spread per sample from the guides, which the denoise input scales on a thinned tile.
+    let (aov, hdr) = (t.read_aovs(), t.read_hdr());
+    let e2 = 1.2f32 * 1.2;
     let noise: Vec<f32> = (0..counts.len())
         .map(|i| {
-            let c = &input.color[i * 3..i * 3 + 3];
-            let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-            (surf[i][3] - l * l).max(0.0).sqrt() / (l + 0.02)
+            let l = lum(&hdr[i]);
+            (aov[i * 3 + 2][3] * e2 - l * l).max(0.0).sqrt() / (l + 0.02)
         })
         .collect();
     let mut order: Vec<usize> = (0..counts.len()).collect();
