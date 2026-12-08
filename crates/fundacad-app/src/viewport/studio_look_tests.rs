@@ -150,12 +150,12 @@ fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
 #[test]
 fn an_open_floor_sees_its_whole_sky() {
     assert_eq!(floor_sky_occlusion(Vec2::ZERO, 5.0, |_| None), 0.0);
-    assert_eq!(floor_sky_occlusion(Vec2::ZERO, 0.0, |_| Some(0.1)), 0.0);
+    assert_eq!(floor_sky_occlusion(Vec2::ZERO, 0.0, |_| Some((0.1, 0.2))), 0.0);
 }
 
 #[test]
 fn the_floor_under_an_overhang_is_darkest_in_the_middle_and_open_far_from_it() {
-    let slab = |q: Vec2| (q.x.abs() < 3.0 && q.y.abs() < 3.0).then_some(1.0);
+    let slab = |q: Vec2| (q.x.abs() < 3.0 && q.y.abs() < 3.0).then_some((1.0, 1.2));
     let middle = floor_sky_occlusion(Vec2::ZERO, 4.0, slab);
     let edge = floor_sky_occlusion(Vec2::new(2.9, 0.0), 4.0, slab);
     let beside = floor_sky_occlusion(Vec2::new(3.5, 0.0), 4.0, slab);
@@ -167,7 +167,31 @@ fn the_floor_under_an_overhang_is_darkest_in_the_middle_and_open_far_from_it() {
 
 #[test]
 fn a_body_standing_on_the_floor_hides_more_sky_than_one_held_high() {
-    let low = floor_sky_occlusion(Vec2::ZERO, 4.0, |q: Vec2| (q.x > 0.5 && q.x < 1.5).then_some(0.0));
-    let high = floor_sky_occlusion(Vec2::ZERO, 4.0, |q: Vec2| (q.x > 0.5 && q.x < 1.5).then_some(2.0));
+    let low = floor_sky_occlusion(Vec2::ZERO, 4.0, |q: Vec2| (q.x > 0.5 && q.x < 1.5).then_some((0.0, 1.0)));
+    let high = floor_sky_occlusion(Vec2::ZERO, 4.0, |q: Vec2| (q.x > 0.5 && q.x < 1.5).then_some((2.0, 3.0)));
     assert!(low > high && high > 0.0, "{low} {high}");
+}
+
+#[test]
+fn a_thin_plate_on_the_floor_hides_only_the_low_sky_beside_it() {
+    let plate = |q: Vec2| (q.x > 0.5 && q.x < 4.0 && q.y.abs() < 4.0).then_some((0.0, 0.02));
+    let block = |q: Vec2| (q.x > 0.5 && q.x < 4.0 && q.y.abs() < 4.0).then_some((0.0, 3.0));
+    let thin = floor_sky_occlusion(Vec2::ZERO, 4.0, plate);
+    let tall = floor_sky_occlusion(Vec2::ZERO, 4.0, block);
+    assert!(thin < 0.01 && tall > 0.2, "{thin} {tall}");
+}
+
+#[test]
+fn rings_that_overlap_in_elevation_count_once() {
+    let wall = |q: Vec2| (q.x > 0.5).then_some((0.0, 100.0));
+    let hidden = floor_sky_occlusion(Vec2::ZERO, 4.0, wall);
+    // A tall wall beside the point hides about half the sky, never more for adding rings behind it.
+    assert!(hidden > 0.3 && hidden <= 0.5001, "{hidden}");
+}
+
+#[test]
+fn the_stored_heights_are_a_share_of_the_model_in_any_unit() {
+    let f = |extent: f32, height: f32| Floor { centre: [0.0; 2], z: 0.0, extent, height };
+    assert_eq!(height_scale(f(48_000.0, 30_000.0)), 30_000.0);
+    assert!(height_scale(f(10.0, 0.0)) > 0.0);
 }

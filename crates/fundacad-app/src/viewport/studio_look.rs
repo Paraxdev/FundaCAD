@@ -19,12 +19,11 @@ pub const FILL_DIRECTION: [f32; 3] = [-50.0, 40.0, 20.0];
 pub const KEY_MAP: u32 = 2048;
 /// The contact bake's side; FundaCAD 1 bakes 512 and blurs it, the floor's wide taps stand in for the blur.
 pub const CONTACT_MAP: u32 = 256;
-/// contactShadow.ts EXTENT_SCALE, MIN_EXTENT, REACH, DARKNESS and KEY_SHADOW_OPACITY.
+/// contactShadow.ts EXTENT_SCALE, MIN_EXTENT, REACH and DARKNESS.
 pub const EXTENT_SCALE: f32 = 1.6;
 pub const MIN_EXTENT: f32 = 1.0;
 pub const REACH: f32 = 0.3;
 pub const DARKNESS: f32 = 0.65;
-pub const KEY_SHADOW_OPACITY: f32 = 0.3;
 /// How far the floor's contact taps reach, in contact texels.
 const CONTACT_BLUR_TEXELS: f32 = 8.0;
 
@@ -65,27 +64,54 @@ impl Floor {
     }
 }
 
-/// The share of a cosine weighted sky that bodies hide from the floor at `p`, the CPU twin of studio.wgsl's
-/// `floor_sky`. `under` gives the height of the lowest body over a floor point, None where there is none. Each
-/// direction counts its most hiding body, which hides every elevation above it: d² / (d² + h²) of the sky's light.
-pub fn floor_sky_occlusion(p: Vec2, reach: f32, under: impl Fn(Vec2) -> Option<f32>) -> f32 {
+/// The sky bake's directions and steps along each, shadow.wgsl SKY_DIRS and SKY_STEPS.
+pub const SKY_DIRS: usize = 16;
+pub const SKY_STEPS: usize = 8;
+/// The side of the baked floor sky map.
+pub const SKY_MAP: u32 = 128;
+
+/// The share of a cosine weighted sky that bodies hide from the floor at `p`, the CPU twin of shadow.wgsl's
+/// `sky_hidden`. `under` gives the lowest and highest body over a floor point, None where there is none. A body over
+/// a ring of the floor hides the elevations between its bottom seen across the ring's far edge and its top seen
+/// across the near edge, d² / (d² + h²) being the light above elevation atan(h / d).
+pub fn floor_sky_occlusion(p: Vec2, reach: f32, under: impl Fn(Vec2) -> Option<(f32, f32)>) -> f32 {
     if reach <= 0.0 {
         return 0.0;
     }
-    let hidden: f32 = (0..16)
+    let steps = SKY_STEPS as f32;
+    let hidden: f32 = (0..SKY_DIRS)
         .map(|i| {
-            let a = (i as f32 + 0.5) * std::f32::consts::TAU / 16.0;
+            let a = (i as f32 + 0.5) * std::f32::consts::TAU / SKY_DIRS as f32;
             let dir = Vec2::new(a.cos(), a.sin());
-            (0..8)
+            let mut spans: Vec<(f32, f32)> = (0..SKY_STEPS)
                 .filter_map(|k| {
-                    let t = (k as f32 + 0.5) / 8.0;
-                    let d = t * t * reach;
-                    under(p + dir * d).map(|h| d * d / (d * d + h * h + 1e-12))
+                    let t = (k as f32 + 0.5) / steps;
+                    let (low, top) = under(p + dir * t * t * reach)?;
+                    let near = (k as f32 / steps).powi(2) * reach;
+                    let far = ((k + 1) as f32 / steps).powi(2) * reach;
+                    let s = near * near / (near * near + top * top + 1e-12);
+                    let e = far * far / (far * far + low * low + 1e-12);
+                    (e > s).then_some((s, e))
                 })
-                .fold(0.0, f32::max)
+                .collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut end = 0.0f32;
+            spans
+                .into_iter()
+                .map(|(s, e)| {
+                    let open = (e - s.max(end)).max(0.0);
+                    end = end.max(e);
+                    open
+                })
+                .sum::<f32>()
         })
         .sum();
-    hidden / 16.0
+    hidden / SKY_DIRS as f32
+}
+
+/// What the stored heights in the contact map are a share of, so they hold in any unit and any size.
+pub fn height_scale(f: Floor) -> f32 {
+    f.height.max(f.extent * 1e-3).max(1e-6)
 }
 
 /// contactShadow.ts catcherPlane for the model box `lo` to `hi`, None with no model.
@@ -238,7 +264,7 @@ pub struct StudioUniforms {
     pub floor: [f32; 4],
     /// x 2 with cast shadows, 1 with the key map for the catcher alone, y a shadow texel's world size, z the contact taps' reach in uv, w the floor's reach.
     pub params: [f32; 4],
-    /// contactShadow.ts DARKNESS and KEY_SHADOW_OPACITY, z the bloom's threshold.
+    /// x contactShadow.ts DARKNESS, z the bloom's threshold, w how far round a floor point the sky bake looks.
     pub catcher: [f32; 4],
     /// The background in linear light, what a holdout body shows.
     pub back: [f32; 4],
@@ -277,7 +303,7 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
             CONTACT_BLUR_TEXELS / CONTACT_MAP as f32,
             f.reach(),
         ],
-        catcher: [DARKNESS, KEY_SHADOW_OPACITY, 0.0, if floor.is_some() { f.sky_reach() } else { 0.0 }],
+        catcher: [DARKNESS, 0.0, 0.0, if floor.is_some() { f.sky_reach() } else { 0.0 }],
         back: [0.0; 4],
         lamp_count: [0.0; 4],
         lamps: [[0.0; 4]; super::studio_lamps::MAX * 3],

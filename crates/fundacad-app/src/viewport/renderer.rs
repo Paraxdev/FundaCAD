@@ -731,6 +731,8 @@ pub struct Renderer {
     bloom: Option<super::bloom::BloomGpu>,
     /// Drawing a picture, which has no later frames to converge over.
     still: bool,
+    /// The adapter draws and blends Rgba16Float.
+    float_targets: bool,
 }
 
 impl Renderer {
@@ -812,6 +814,7 @@ impl Renderer {
             env_pending: false,
             bloom: None,
             still: false,
+            float_targets: super::shadow::float_targets(&context.adapter),
         }
     }
 
@@ -1285,7 +1288,12 @@ impl Renderer {
                     count: b.index_count,
                 })
                 .collect();
-            let targets = super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES };
+            let targets = super::shadow::Targets {
+                format: self.format,
+                depth: DEPTH,
+                samples: SAMPLES,
+                float: self.float_targets,
+            };
             let studio = self.studio.get_or_insert_with(|| {
                 super::shadow::StudioGpu::new(&self.device, &self.queue, &self.layout, &self.body_layout, targets)
             });

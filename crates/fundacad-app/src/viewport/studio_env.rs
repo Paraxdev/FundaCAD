@@ -143,6 +143,7 @@ const ROOM_COUNT: usize = Room::ALL.len();
 static ROOMS: [OnceLock<Vec<Vec<[f32; 4]>>>; ROOM_COUNT] = [const { OnceLock::new() }; ROOM_COUNT];
 static UPLOADS: [OnceLock<Vec<Vec<u16>>>; ROOM_COUNT] = [const { OnceLock::new() }; ROOM_COUNT];
 static STARTED: [AtomicBool; ROOM_COUNT] = [const { AtomicBool::new(false) }; ROOM_COUNT];
+static FAILED: [AtomicBool; ROOM_COUNT] = [const { AtomicBool::new(false) }; ROOM_COUNT];
 
 fn slot(room: Room) -> usize {
     Room::ALL.iter().position(|r| *r == room).unwrap_or(0)
@@ -170,10 +171,16 @@ pub fn request(room: Room) {
     let spawned = std::thread::Builder::new().name("room bake".into()).spawn(move || {
         uploads(room);
     });
-    // Baking here would freeze the UI, so a failed spawn is tried again on the next request.
-    if spawned.is_err() {
-        STARTED[slot(room)].store(false, Ordering::Release);
+    // Baking here would freeze the UI, and trying again each frame would redraw for ever, so the room stays unbaked.
+    if let Err(e) = spawned {
+        log::warn!("room bake: no thread, {e}");
+        FAILED[slot(room)].store(true, Ordering::Release);
     }
+}
+
+/// True once the room's bake could not start, so nothing waits for it.
+pub fn failed(room: Room) -> bool {
+    FAILED[slot(room)].load(Ordering::Acquire)
 }
 
 /// IEEE half floats for an Rgba16Float upload, rounded to nearest and clamped to the largest finite half.

@@ -22,6 +22,8 @@ struct Studio {
 @group(2) @binding(5) var env_map: texture_2d<f32>;
 @group(2) @binding(6) var env_smp: sampler;
 @group(2) @binding(7) var ao_map: texture_2d<f32>;
+// shadow.wgsl fs_sky: the share of the sky the model hides from each floor point, over the contact map's square.
+@group(2) @binding(8) var sky_map: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 // studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
@@ -508,36 +510,7 @@ fn vs_floor(@builtin(vertex_index) i: u32) -> Floor {
   return Floor(u.view_proj * vec4<f32>(world, 1.0), world);
 }
 
-fn contact_uv(q: vec2<f32>) -> vec2<f32> {
-  let p = studio.contact_view_proj * vec4<f32>(q, studio.floor.z, 1.0);
-  return p.xy / p.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
-}
-
-// The sky the model hides from the floor, studio_look.rs floor_sky_occlusion is the CPU twin. The contact map's g holds
-// the lowest body above each floor point, which hides every elevation over it in that direction.
-fn floor_sky(at: vec2<f32>) -> f32 {
-  let reach = studio.catcher.w;
-  if (reach <= 0.0) {
-    return 0.0;
-  }
-  var hidden = 0.0;
-  for (var i = 0; i < 16; i++) {
-    let a = (f32(i) + 0.5) * 6.2831853 / 16.0;
-    let dir = vec2<f32>(cos(a), sin(a));
-    var most = 0.0;
-    for (var k = 0; k < 8; k++) {
-      let t = (f32(k) + 0.5) / 8.0;
-      let d = t * t * reach;
-      let h = textureSampleLevel(contact_map, contact_smp, contact_uv(at + dir * d), 0.0).g;
-      most = max(most, d * d / (d * d + h * h + 1e-12));
-    }
-    hidden += most;
-  }
-  return hidden / 16.0;
-}
-
-// contactShadow.ts: the catcher shows only the light it does not get, a soft contact darkness under the model and
-// the key's cast shadow at KEY_SHADOW_OPACITY, black over whatever is behind.
+// contactShadow.ts: the catcher shows only the light it does not get, black over whatever is behind.
 @fragment
 fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   if (u.eye.z < studio.floor.z) {
@@ -560,7 +533,8 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   let key = max(studio.key.z, 0.0) * studio.key.w / PI;
   let room = max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum);
   let share = key / max(key + room, 1e-6);
-  let missing = share * (1.0 - key_lit(in.world, up, 0.5)) + (1.0 - share) * floor_sky(in.world.xy);
+  let sky = textureSampleLevel(sky_map, contact_smp, uv, 0.0).r;
+  let missing = share * (1.0 - key_lit(in.world, up, 0.5)) + (1.0 - share) * sky;
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
   let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * (1.0 - smoothstep(0.85, 1.0, edge));
   if (a <= 0.002) {
