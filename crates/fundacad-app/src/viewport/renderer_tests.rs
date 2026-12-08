@@ -300,3 +300,30 @@ fn refracting_splits_the_draws_around_the_copy() {
     assert_eq!(of(Stage::Solid), [(0, Draw::Shaded), (1, Draw::Shaded)]);
     assert_eq!(of(Stage::Glass), [(1, Draw::GlassTint)]);
 }
+
+#[test]
+fn a_rendered_picture_keeps_the_scene_and_drops_every_editing_overlay() {
+    let mark = vec![super::DatumVertex::default(); 3];
+    let shown = Overlay {
+        hover: [Some((0, 1, true, 1.0)), None],
+        stretch: Some((0, Vec3::X)),
+        moved: Some((vec![true], glam::Mat4::IDENTITY)),
+        datums: mark.clone(),
+        datum_planes: 1,
+        edges: true,
+        edges_pickable: true,
+        grid: Some(Default::default()),
+        sketch_grid: mark.clone(),
+        triad: [mark.clone(), mark.clone()],
+        sketches: mark.clone(),
+        clip: Some([0.0, 0.0, 1.0, 2.0]),
+        materials: vec![[[0.5; 4]; 5]],
+        accent: 7,
+        ..Default::default()
+    };
+    let picture = shown.for_render(false, true);
+    let clean =
+        Overlay { edges: false, clip: shown.clip, materials: shown.materials.clone(), accent: 7, ..Default::default() };
+    assert_eq!(picture, clean);
+    assert!(shown.for_render(true, false).edges);
+}

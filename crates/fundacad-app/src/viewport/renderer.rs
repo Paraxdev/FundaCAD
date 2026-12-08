@@ -261,6 +261,26 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    /// What a rendered picture shows: the scene alone, none of the editing overlays over it, the edges if asked.
+    pub fn for_render(&self, edges: bool, references: bool) -> Overlay {
+        Overlay {
+            hover: Default::default(),
+            stretch: None,
+            moved: None,
+            datums: Vec::new(),
+            datum_planes: 0,
+            edges,
+            edges_pickable: false,
+            grid: None,
+            sketch_grid: Vec::new(),
+            triad: Default::default(),
+            sketches: Vec::new(),
+            ref_images: if references { self.ref_images.clone() } else { Vec::new() },
+            stress: None,
+            ..self.clone()
+        }
+    }
+
     /// The material rows drawn with `slot` of body `i`, its own slot or one of its dressed faces'.
     fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&super::material::Rows> {
         if slot == i {
@@ -1583,7 +1603,8 @@ impl Renderer {
     fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool, stage: Stage) {
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
-        let grid_first = f.grid_first && !over_trace && stage != Stage::Glass;
+        // Over the scene copy the grid goes under the glass, which then covers it like a solid instead of bending it.
+        let grid_first = (f.grid_first && !over_trace) || stage == Stage::Glass;
         let planes_first = f.planes_first && !over_trace && stage != Stage::Glass;
         if overlay.grid.is_some() && grid_first {
             pass.set_pipeline(&p.grid);
@@ -1636,13 +1657,8 @@ impl Renderer {
                     pass.draw_indexed(range, 0, 0..1);
                 }
             }
+            // The copy refracting glass reads holds the scene alone, the grid and every other overlay draw after it.
             if stage == Stage::Solid {
-                // The grid goes into the copy too, so the glass bends it with the bodies.
-                if overlay.grid.is_some() && !grid_first {
-                    pass.set_pipeline(&p.grid);
-                    pass.set_bind_group(0, &self.bind_group, &[]);
-                    pass.draw(0..6, 0..1);
-                }
                 return;
             }
             if f.glowing.contains(&true) {
@@ -1680,7 +1696,7 @@ impl Renderer {
         if f.stress && !over_trace {
             self.stress.draw(pass, &p.stress, &self.bind_group);
         }
-        if overlay.grid.is_some() && !grid_first && stage != Stage::Glass {
+        if overlay.grid.is_some() && !grid_first {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
