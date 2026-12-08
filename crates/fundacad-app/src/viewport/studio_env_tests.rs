@@ -157,3 +157,46 @@ fn a_room_bakes_off_the_calling_thread_once() {
     assert!(std::ptr::eq(landed, ready(Room::Dusk).unwrap()));
     assert!(ready(Room::Bright).is_none());
 }
+
+/// The split sum's prefiltered radiance: the n.l weighted mean of `radiance` over the GGX lobe with n, v and r made one.
+fn ggx_reference(radiance: impl Fn(Vec3) -> [f32; 3], n: Vec3, alpha: f32) -> [f32; 3] {
+    let t = if n.z.abs() < 0.999 { Vec3::Z.cross(n).normalize() } else { Vec3::X };
+    let b = n.cross(t);
+    let count = 16384;
+    let (mut sum, mut weight) = ([0.0f64; 3], 0.0f64);
+    for i in 0..count {
+        let (a, e) = hammersley(i, count);
+        let phi = 2.0 * PI * a;
+        let cos = ((1.0 - e) / (1.0 + (alpha * alpha - 1.0) * e)).sqrt();
+        let sin = (1.0 - cos * cos).max(0.0).sqrt();
+        let l = 2.0 * cos * Vec3::new(sin * phi.cos(), sin * phi.sin(), cos) - Vec3::Z;
+        if l.z <= 0.0 {
+            continue;
+        }
+        let c = radiance(t * l.x + b * l.y + n * l.z);
+        (0..3).for_each(|k| sum[k] += (c[k] * l.z) as f64);
+        weight += l.z as f64;
+    }
+    sum.map(|v| (v / weight) as f32)
+}
+
+#[test]
+fn prefiltered_levels_match_a_brute_force_ggx_integral() {
+    let sun = Vec3::new(0.3, -0.4, 0.8).normalize();
+    let radiance = move |d: Vec3| {
+        let k = d.dot(sun).max(0.0).powi(6) * 3.0 + 0.2 + 0.1 * d.z;
+        [k, k * 0.8, k * 0.6]
+    };
+    let levels = bake_with(radiance);
+    let dirs = [sun, Vec3::new(-0.5, 0.2, 0.6).normalize(), Vec3::new(0.8, 0.1, -0.3).normalize()];
+    for level in [1, 3, 6] {
+        let alpha = (level as f32 / (MIPS - 1) as f32).powi(2);
+        for n in dirs {
+            let got = sample(&levels[level as usize], level_size(level), n);
+            let want = ggx_reference(radiance, n, alpha);
+            // The last mip is 8x4 texels, so reading it bilinearly costs a few percent on its own.
+            let tol = if level == MIPS - 1 { 0.07 } else { 0.02 };
+            assert!(close(got, want, tol), "level {level} at {n}: {got:?} against {want:?}");
+        }
+    }
+}

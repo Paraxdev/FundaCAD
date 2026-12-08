@@ -17,7 +17,9 @@ use super::trace::rooms::{self, Room};
 pub const SIZE: (u32, u32) = (512, 256);
 /// Mip i holds roughness i / (MIPS - 1); studio.wgsl's ENV_LOD is MIPS - 1.
 pub const MIPS: u32 = 7;
+/// Lobe taps at mip 1, four times as many each level down as the texels quarter, up to the cap.
 const SAMPLES: u32 = 128;
+const MAX_SAMPLES: u32 = 4096;
 
 pub fn level_size(level: u32) -> (u32, u32) {
     ((SIZE.0 >> level).max(1), (SIZE.1 >> level).max(1))
@@ -59,10 +61,10 @@ fn hammersley(i: u32, n: u32) -> (f32, f32) {
 }
 
 /// GGX lobe directions around +Z with the normal, view and reflection made one, and their n.l weights.
-fn lobe(alpha: f32) -> Vec<(Vec3, f32)> {
-    (0..SAMPLES)
+fn lobe(alpha: f32, samples: u32) -> Vec<(Vec3, f32)> {
+    (0..samples)
         .filter_map(|i| {
-            let (a, b) = hammersley(i, SAMPLES);
+            let (a, b) = hammersley(i, samples);
             let phi = 2.0 * PI * a;
             let cos = ((1.0 - b) / (1.0 + (alpha * alpha - 1.0) * b)).sqrt();
             let sin = (1.0 - cos * cos).max(0.0).sqrt();
@@ -73,8 +75,8 @@ fn lobe(alpha: f32) -> Vec<(Vec3, f32)> {
         .collect()
 }
 
-fn prefilter(src: &[[f32; 4]], src_size: (u32, u32), (w, h): (u32, u32), alpha: f32) -> Vec<[f32; 4]> {
-    let lobe = lobe(alpha);
+fn prefilter(src: &[[f32; 4]], src_size: (u32, u32), (w, h): (u32, u32), alpha: f32, samples: u32) -> Vec<[f32; 4]> {
+    let lobe = lobe(alpha, samples);
     let total: f32 = lobe.iter().map(|(_, k)| k).sum();
     let mut out = Vec::with_capacity((w * h) as usize);
     for row in 0..h {
@@ -93,6 +95,19 @@ fn prefilter(src: &[[f32; 4]], src_size: (u32, u32), (w, h): (u32, u32), alpha: 
     out
 }
 
+/// The 2x2 mean of a level, the next size down.
+fn shrink(level: &[[f32; 4]], (w, h): (u32, u32)) -> Vec<[f32; 4]> {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let at = |x: u32, y: u32| level[(y.min(h - 1) * w + x.min(w - 1)) as usize];
+    (0..nh)
+        .flat_map(|y| (0..nw).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let q = [at(2 * x, 2 * y), at(2 * x + 1, 2 * y), at(2 * x, 2 * y + 1), at(2 * x + 1, 2 * y + 1)];
+            [0, 1, 2, 3].map(|c| q.iter().map(|t| t[c]).sum::<f32>() / 4.0)
+        })
+        .collect()
+}
+
 fn bake(room: Room) -> Vec<Vec<[f32; 4]>> {
     bake_with(|d| rooms::radiance(room, d.into()))
 }
@@ -108,11 +123,17 @@ pub fn bake_with(radiance: impl Fn(Vec3) -> [f32; 3]) -> Vec<Vec<[f32; 4]>> {
             [r, g, b, 1.0]
         })
         .collect::<Vec<_>>()];
-    let alpha = |i: u32| (i as f32 / (MIPS - 1) as f32).powi(2);
+    // Each level filters a plain box shrink of the room with its whole lobe, never from coarser than mip 2. Blurring
+    // the level above and adding the lobe width it lacks, as Gaussians add, loses a third of a wide GGX tail.
+    let mut plain = levels[0].clone();
     for i in 1..MIPS {
-        // Each level blurs the one above, so it adds only the lobe width the finer level lacks.
-        let step = (alpha(i).powi(2) - alpha(i - 1).powi(2)).max(1e-6).sqrt();
-        let next = prefilter(&levels[i as usize - 1], level_size(i - 1), level_size(i), step);
+        let alpha = (i as f32 / (MIPS - 1) as f32).powi(2);
+        let source = (i - 1).min(2);
+        let samples = (SAMPLES << (2 * (i - 1))).min(MAX_SAMPLES);
+        let next = prefilter(&plain, level_size(source), level_size(i), alpha, samples);
+        if i - 1 < 2 {
+            plain = shrink(&plain, level_size(i - 1));
+        }
         levels.push(next);
     }
     levels
