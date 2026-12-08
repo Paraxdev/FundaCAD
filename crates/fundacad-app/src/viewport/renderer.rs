@@ -1294,17 +1294,29 @@ impl Renderer {
         let mut studio_changed = false;
         if let Some(look) = overlay.look.studio {
             let bounds = self.model_bounds();
-            let casters: Vec<_> = self
+            let worn = &face_slots(self.bodies.len(), &overlay.face_materials);
+            let tagged: Vec<_> = self
                 .bodies
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
-                .map(|(_, b)| super::shadow::Caster {
-                    vertices: &b.vertices,
-                    indices: &b.indices,
-                    count: b.index_count,
+                .flat_map(|(i, b)| {
+                    face_draws(i, b.index_count, &b.runs, &worn[i]).into_iter().map(move |(slot, r)| {
+                        (
+                            i,
+                            super::shadow::Caster {
+                                vertices: &b.vertices,
+                                indices: &b.indices,
+                                first: r.start,
+                                count: r.end - r.start,
+                                glass: overlay.row(i, slot, &worn[i]).is_some_and(super::material::see_through),
+                            },
+                        )
+                    })
                 })
                 .collect();
+            let glass = tagged.iter().filter(|(_, c)| c.glass).fold(0u64, |bits, (i, _)| bits | 1 << (*i).min(63));
+            let casters: Vec<_> = tagged.into_iter().map(|(_, c)| c).collect();
             let targets = super::shadow::Targets {
                 format: self.format,
                 depth: DEPTH,
@@ -1320,6 +1332,7 @@ impl Renderer {
                 lights: &overlay.lights,
                 background: look::linear(u32::from_be_bytes([0, r, g, b]), 1.0),
                 casters: overlay.caster_bits(self.bodies.len()),
+                glass,
             };
             studio_changed =
                 studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);

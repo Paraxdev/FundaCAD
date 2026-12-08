@@ -68,7 +68,10 @@ const MAX: wgpu::BlendComponent = wgpu::BlendComponent {
 pub struct Caster<'a> {
     pub vertices: &'a wgpu::Buffer,
     pub indices: &'a wgpu::Buffer,
+    pub first: u32,
     pub count: u32,
+    /// Glass lets most of the key through and none of it goes into the floor's contact and sky.
+    pub glass: bool,
 }
 
 /// The main pass's attachments, which the body and floor pipelines draw into.
@@ -101,6 +104,8 @@ pub struct Scene<'a> {
     pub background: [f32; 4],
     /// Bit i set when body i casts shadows.
     pub casters: u64,
+    /// Bit i set when body i has glass faces.
+    pub glass: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -110,6 +115,7 @@ struct Baked {
     shadows: bool,
     floor: bool,
     casters: u64,
+    glass: u64,
 }
 
 pub struct StudioGpu {
@@ -132,6 +138,8 @@ pub struct StudioGpu {
     no_map: wgpu::TextureView,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
+    /// The glass casters' depth from the key, made with the key map.
+    glass_map: Option<wgpu::TextureView>,
     contact: wgpu::TextureView,
     /// The share of the sky the model hides from each floor point, baked from the contact map's heights.
     sky: wgpu::TextureView,
@@ -234,6 +242,14 @@ impl StudioGpu {
                     },
                 ),
                 entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
+                entry(
+                    9,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
                 entry(
                     3,
                     wgpu::BindingType::Texture {
@@ -553,7 +569,7 @@ impl StudioGpu {
             device,
             &layout,
             &uniforms,
-            &no_map,
+            (&no_map, &no_map),
             &compare,
             (&contact, &sky),
             &linear,
@@ -578,6 +594,7 @@ impl StudioGpu {
             ao_open,
             no_map,
             key_map: None,
+            glass_map: None,
             contact,
             sky,
             compare,
@@ -597,7 +614,7 @@ impl StudioGpu {
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         uniforms: &wgpu::Buffer,
-        key: &wgpu::TextureView,
+        (key, glass): (&wgpu::TextureView, &wgpu::TextureView),
         compare: &wgpu::Sampler,
         (contact, sky): (&wgpu::TextureView, &wgpu::TextureView),
         linear: &wgpu::Sampler,
@@ -617,6 +634,7 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(env_smp) },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(ao) },
                 wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky) },
+                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(glass) },
             ],
         })
     }
@@ -637,8 +655,8 @@ impl StudioGpu {
         let mut changed = false;
         if (look.shadows || look.floor) && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-            let map = square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage);
-            self.key_map = Some(map);
+            self.key_map = Some(square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage));
+            self.glass_map = Some(square(device, "studio glass key map", KEY_MAP, MAP_DEPTH, usage));
             self.regroup(device);
             self.baked = None;
         }
@@ -677,19 +695,21 @@ impl StudioGpu {
             shadows: look.shadows,
             floor: look.floor,
             casters: scene.casters,
+            glass: scene.glass,
         };
         if self.baked == Some(baked) {
             return changed;
         }
         self.baked = Some(baked);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let draw = |pass: &mut wgpu::RenderPass<'_>| {
-            for c in casters.iter().filter(|c| c.count > 0) {
+        let draw_some = |pass: &mut wgpu::RenderPass<'_>, glass: bool| {
+            for c in casters.iter().filter(|c| c.count > 0 && c.glass == glass) {
                 pass.set_vertex_buffer(0, c.vertices.slice(..));
                 pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..c.count, 0, 0..1);
+                pass.draw_indexed(c.first..c.first + c.count, 0, 0..1);
             }
         };
+        let draw = |pass: &mut wgpu::RenderPass<'_>| draw_some(pass, false);
         let depth = |view| wgpu::RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
@@ -707,6 +727,17 @@ impl StudioGpu {
             pass.set_pipeline(&self.key_pipeline);
             pass.set_bind_group(0, &self.key_bake.1, &[]);
             draw(&mut pass);
+        }
+        if let Some(map) = self.glass_map.as_ref().filter(|_| look.shadows || look.floor) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio glass key bake"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(depth(map)),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.key_pipeline);
+            pass.set_bind_group(0, &self.key_bake.1, &[]);
+            draw_some(&mut pass, true);
         }
         if look.floor {
             let scale =
@@ -759,7 +790,7 @@ impl StudioGpu {
             device,
             &self.layout,
             &self.uniforms,
-            self.key_map.as_ref().unwrap_or(&self.no_map),
+            (self.key_map.as_ref().unwrap_or(&self.no_map), self.glass_map.as_ref().unwrap_or(&self.no_map)),
             &self.compare,
             (&self.contact, &self.sky),
             &self.linear,

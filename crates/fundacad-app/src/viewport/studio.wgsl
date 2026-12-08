@@ -24,6 +24,10 @@ struct Studio {
 @group(2) @binding(7) var ao_map: texture_2d<f32>;
 // shadow.wgsl fs_sky: the share of the sky the model hides from each floor point, over the contact map's square.
 @group(2) @binding(8) var sky_map: texture_2d<f32>;
+@group(2) @binding(9) var glass_map: texture_depth_2d;
+
+// The share of the key clear glass holds back.
+const GLASS_SHADOW: f32 = 0.25;
 
 const PI: f32 = 3.14159265;
 // studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
@@ -78,13 +82,15 @@ fn key_lit(world: vec3<f32>, n: vec3<f32>, need: f32) -> f32 {
   }
   let texel = 1.0 / vec2<f32>(textureDimensions(key_map));
   var lit = 0.0;
+  var clear = 0.0;
   for (var i = -1; i <= 1; i++) {
     for (var j = -1; j <= 1; j++) {
       let o = vec2<f32>(f32(i), f32(j)) * texel * 1.5;
       lit += textureSampleCompareLevel(key_map, key_cmp, uv + o, ndc.z - 0.0006);
+      clear += textureSampleCompareLevel(glass_map, key_cmp, uv + o, ndc.z - 0.0006);
     }
   }
-  return lit / 9.0;
+  return lit / 9.0 * (1.0 - GLASS_SHADOW * (1.0 - clear / 9.0));
 }
 
 fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
