@@ -33,7 +33,7 @@ const fn b(slot: u32, name: &'static str, owner: &'static str, kind: Kind, path:
 const RO: Kind = Kind::Storage { write: false };
 const RW: Kind = Kind::Storage { write: true };
 
-pub(super) const TRACE: [Binding; 16] = [
+pub(super) const TRACE: [Binding; 17] = [
     b(0, "u", "uniform", Kind::Uniform, None),
     b(1, "accum", "accum", RW, None),
     b(2, "aov", "aov", RW, None),
@@ -51,6 +51,7 @@ pub(super) const TRACE: [Binding; 16] = [
     // The environment's CDFs; the emitter tables go after them.
     b(13, "lights", "env.lights", RO, None),
     b(14, "grid", "caustics.grid", RW, None),
+    b(15, "blue", "blue", Kind::Texture, None),
 ];
 
 pub(super) fn bound(path: Path) -> impl Iterator<Item = &'static Binding> {
@@ -114,6 +115,7 @@ impl Tracer {
                     "env.texture" => wgpu::BindingResource::TextureView(&self.env.texture),
                     "env.lights" => self.env.lights.as_entire_binding(),
                     "caustics.grid" => self.caustics.grid.as_entire_binding(),
+                    "blue" => wgpu::BindingResource::TextureView(&self.blue),
                     o => unreachable!("{} has no owner {o}", b.name),
                 },
             })

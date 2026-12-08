@@ -222,7 +222,8 @@ fn a_low_light_shadow_fades_before_the_catcher_edge() {
             64,
         );
         let at = |p: [f32; 3]| img[pixel(p)][1] / BG;
-        let (shadow, rim, outside) = (at([0.0, 1.2, 0.0]), at([0.0, 1.58, 0.0]), at([0.0, 1.65, 0.0]));
+        // The last probe's pixel is 3 px past the catcher edge, where no jittered sample reaches the plane.
+        let (shadow, rim, outside) = (at([0.0, 1.2, 0.0]), at([0.0, 1.58, 0.0]), at([0.0, 1.9, 0.0]));
         eprintln!("{:?}: low light shadow {shadow} at the rim {rim} past it {outside}", t.path());
         assert!(shadow < 0.8, "{:?}: no long shadow, {shadow}", t.path());
         assert!(rim > 0.95, "{:?}: the shadow ends in a seam at the edge, {rim} inside it", t.path());

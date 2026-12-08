@@ -257,6 +257,33 @@ impl Default for Look {
     }
 }
 
+/// The relative error of a tile's mean adaptive sampling slows a tile down at, for Standard and High.
+pub const ADAPTIVE_TARGET: f32 = 0.01;
+pub const ADAPTIVE_FINE: f32 = 0.005;
+/// The relative luminance noise per sample at and above which a tile takes every sample.
+pub const ADAPTIVE_FULL: f32 = 0.4;
+/// How much of the per sample variance the blue noise sequence leaves in a pixel's mean, measured on the blotch lab.
+/// Only a pixel that took every sample, has enough of them and smooth, low noise around it keeps that share.
+pub const STRATIFIED: f32 = 0.5;
+pub const STRATIFIED_FROM: u32 = 16;
+/// The relative luminance noise per sample above which a pixel's spread is fireflies or caustics, not smooth noise.
+pub const STRATIFIED_NOISE: f32 = 1.0;
+/// Samples every tile takes before its error is trusted.
+pub const ADAPTIVE_FROM: u32 = 8;
+/// The side of an adaptive sampling tile, the trace kernel's workgroup.
+pub const TILE: u32 = 8;
+
+/// The tiles across and down a frame.
+pub fn tiles(w: u32, h: u32) -> (u32, u32) {
+    (w.div_ceil(TILE), h.div_ceil(TILE))
+}
+
+/// The AOV buffer: three vec4 per pixel, then a vec4 per tile for each sample parity, trace.wgsl tile_slot.
+pub(crate) fn aov_bytes(w: u32, h: u32) -> u64 {
+    let (tw, th) = tiles(w, h);
+    w as u64 * h as u64 * 48 + tw as u64 * th as u64 * 32
+}
+
 pub(crate) fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     // Only ever f32, u32 and arrays of them, which have no padding.
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
@@ -299,6 +326,8 @@ pub struct Tracer {
     insts: wgpu::Buffer,
     mats: wgpu::Buffer,
     env: EnvMap,
+    blue: wgpu::TextureView,
+    adaptive: bool,
     emitters: upload::Emitters,
     caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
@@ -552,6 +581,7 @@ impl Tracer {
             accel.tlas = Some(make_tlas(&device, &queue, &[]));
         }
         let env = EnvMap::new(&device, &queue, None);
+        let blue = crate::blue::texture(&device, &queue);
         let caustics = photons::Caustics::new(&device, path, cpu);
         let mut t = Tracer {
             env,
@@ -605,6 +635,8 @@ impl Tracer {
             stalled: false,
             prof,
             funda: std::sync::OnceLock::new(),
+            blue,
+            adaptive: false,
         };
         t.resize(64, 64);
         Ok(t)
@@ -665,7 +697,7 @@ impl Tracer {
         (self.w, self.h) = (w, h);
         let px = w as u64 * h as u64;
         self.accum = storage(&self.device, px * 16, wgpu::BufferUsages::COPY_SRC);
-        self.aov = storage(&self.device, px * 48, wgpu::BufferUsages::COPY_SRC);
+        self.aov = storage(&self.device, aov_bytes(w, h), wgpu::BufferUsages::COPY_SRC);
         self.out = storage(&self.device, px * 4, wgpu::BufferUsages::COPY_SRC);
         self.hdr = storage(&self.device, px * 16, wgpu::BufferUsages::empty());
         if self.rows == 0 {
@@ -760,6 +792,7 @@ impl Tracer {
     fn clear_accum(&self) {
         let mut enc = self.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&self.accum, 0, None);
+        enc.clear_buffer(&self.aov, self.w as u64 * self.h as u64 * 48, None);
         self.queue.submit([enc.finish()]);
     }
 
@@ -805,6 +838,31 @@ impl Tracer {
             h.bloom = self.bloom;
         }
         self.held = Some(h);
+    }
+
+    /// Adaptive sampling beside the denoise quality: High always takes it, `on` adds it to Standard. The samples
+    /// held stay, a held denoise of them goes.
+    pub fn set_adaptive(&mut self, on: bool) {
+        let was = self.adaptive();
+        self.adaptive = on;
+        if self.adaptive() != was {
+            self.job = None;
+            self.held = None;
+        }
+    }
+
+    pub fn adaptive(&self) -> bool {
+        self.quality != Quality::Off && (self.adaptive || self.quality == Quality::High)
+    }
+
+    /// The relative error a pixel's mean aims for, the samples before it is judged and the noise per sample that
+    /// takes every sample, zeros when off. It needs the guides' mean squared luminance.
+    pub(super) fn adaptive_target(&self, guides: bool) -> (f32, f32, f32) {
+        if !guides || !self.adaptive() {
+            return (0.0, 0.0, 0.0);
+        }
+        let target = if self.quality == Quality::High { ADAPTIVE_FINE } else { ADAPTIVE_TARGET };
+        (target, ADAPTIVE_FROM as f32, ADAPTIVE_FULL)
     }
 
     /// The weights the cap is denoised with; a change drops a held result and
@@ -857,15 +915,42 @@ impl Tracer {
     fn denoise_input(&self) -> denoise::Input {
         let aov = self.read_aovs();
         let e2 = self.look.exposure * self.look.exposure;
+        let color: Vec<f32> = self.read_hdr().into_iter().flatten().collect();
+        let mut surface: Vec<[f32; 4]> =
+            aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect();
+        let lums: Vec<f32> = color.chunks_exact(3).map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
+        let noise: Vec<f32> =
+            surface.iter().zip(&lums).map(|(s, l)| (s[3] - l * l).abs().sqrt() / (l.max(0.0) + 0.02)).collect();
+        let tile = self.read_tiles();
+        let (w, h) = (self.w as usize, self.h as usize);
+        let tw = tiles(self.w, self.h).0 as usize;
+        let all = self.sample.max(1) as f32;
+        for (i, s) in surface.iter_mut().enumerate() {
+            let (x, y) = (i % w, i / w);
+            let mean_var = tile[(y / TILE as usize) * tw + x / TILE as usize][1];
+            // A tile that took every sample at chance 1 has a mean's variance of exactly 1 / all of one sample's.
+            let full = mean_var <= 0.0 || mean_var * all <= 1.001;
+            // The denoise reads one count for every pixel, so a thinned tile's spread is scaled to its mean's error.
+            let scale = if full { 1.0 } else { mean_var * all };
+            // The per sample spread overstates the error of a stratified mean, but only where the noise is smooth.
+            let glass = s[0] >= 8_388_608.0 && s[0] as u32 & 1 == 1;
+            let smooth = full
+                && !glass
+                && self.sample >= STRATIFIED_FROM
+                && (y.saturating_sub(1)..(y + 2).min(h))
+                    .all(|v| (x.saturating_sub(1)..(x + 2).min(w)).all(|u| noise[v * w + u] < STRATIFIED_NOISE));
+            let l = lums[i];
+            s[3] = l * l + (s[3] - l * l).abs() * scale * if smooth { STRATIFIED } else { 1.0 };
+        }
         denoise::Input {
             width: self.w as usize,
             height: self.h as usize,
-            color: self.read_hdr().into_iter().flatten().collect(),
+            color,
             albedo: aov.chunks_exact(3).flat_map(|p| [p[0][0], p[0][1], p[0][2]]).collect(),
             normal: aov.chunks_exact(3).flat_map(|p| [p[1][0], p[1][1], p[1][2]]).collect(),
             depth: aov.chunks_exact(3).map(|p| if p[1][3] > 0.0 { p[0][3] / p[1][3] } else { 0.0 }).collect(),
             samples: self.sample,
-            surface: Some(aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect()),
+            surface: Some(surface),
             gpu: self.funda_gpu(),
         }
     }

@@ -353,3 +353,57 @@ pub fn sun_sky() -> Environment {
         }
     })
 }
+
+/// Two box passes of radius `r` along x and y over the pixels in `mask`, each averaged over the masked pixels it
+/// covers, so a face's blur never takes in its neighbour.
+pub fn masked_blur(v: &[f32], mask: &[bool], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let pass = |src: &[f32], horizontal: bool| -> Vec<f32> {
+        let mut out = vec![0.0; src.len()];
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                if !mask[i] {
+                    continue;
+                }
+                let (mut s, mut n) = (0.0f64, 0.0f64);
+                let c = if horizontal { x } else { y };
+                let lim = if horizontal { w } else { h };
+                for k in c.saturating_sub(r)..(c + r + 1).min(lim) {
+                    let j = if horizontal { y * w + k } else { k * w + x };
+                    if mask[j] {
+                        s += src[j] as f64;
+                        n += 1.0;
+                    }
+                }
+                out[i] = (s / n.max(1.0)) as f32;
+            }
+        }
+        out
+    };
+    let mut v = v.to_vec();
+    for _ in 0..2 {
+        v = pass(&v, true);
+        v = pass(&v, false);
+    }
+    v
+}
+
+/// The blotches of `img` against `reference`, both exposed linear rgb: the luminance error blurred over about
+/// 2 r pixels, as an RMS over `mask` relative to the reference's mean luminance there, then the same for what the
+/// blur leaves out (fine grain).
+pub fn blotch(img: &[[f32; 3]], reference: &[[f32; 3]], mask: &[bool], w: usize, h: usize, r: usize) -> (f64, f64) {
+    let l = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let e: Vec<f32> = img.iter().zip(reference).map(|(a, b)| l(a) - l(b)).collect();
+    let low = masked_blur(&e, mask, w, h, r);
+    let (mut lo, mut hi, mut mean, mut n) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for i in 0..e.len() {
+        if mask[i] {
+            lo += (low[i] as f64).powi(2);
+            hi += ((e[i] - low[i]) as f64).powi(2);
+            mean += l(&reference[i]) as f64;
+            n += 1.0;
+        }
+    }
+    let mean = (mean / n).max(1e-6);
+    ((lo / n).sqrt() / mean, (hi / n).sqrt() / mean)
+}

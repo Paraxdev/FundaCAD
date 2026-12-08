@@ -3,6 +3,7 @@
 
 pub mod atrous;
 pub mod bloom;
+pub mod blue;
 pub mod bsdf;
 pub mod bvh;
 pub mod caustics;
