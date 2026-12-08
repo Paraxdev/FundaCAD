@@ -196,7 +196,7 @@ const fn p(
     Preset { id, name, color, fields, extra: &[] }
 }
 
-pub const STARTER: [Preset; 22] = [
+pub const STARTER: [Preset; 33] = [
     p("m-aluminium", "Aluminium", "#b8bcc0", &[("metalness", 0.9), ("roughness", 0.35)]),
     p("m-steel", "Steel", "#8f959b", &[("metalness", 0.95), ("roughness", 0.28)]),
     p("m-brass", "Brass", "#c9a227", &[("metalness", 0.9), ("roughness", 0.3)]),
@@ -265,6 +265,17 @@ pub const STARTER: [Preset; 22] = [
         fields: &[("metalness", 0.0), ("roughness", 0.12), ("subsurfaceWeight", 1.0)],
         extra: &[("subsurfaceRadius", "[0.45, 1, 0.6]"), ("subsurfaceScale", "2")],
     },
+    p("m-oak", "Oak", "#c49a6c", &[("metalness", 0.0), ("roughness", 0.58)]),
+    p("m-walnut", "Walnut", "#5b3a26", &[("metalness", 0.0), ("roughness", 0.5)]),
+    p("m-concrete", "Concrete", "#a3a09a", &[("metalness", 0.0), ("roughness", 0.9)]),
+    p("m-aluminium-brushed", "Aluminium, brushed", "#b4b8bc", &[("metalness", 0.9), ("roughness", 0.3)]),
+    p("m-steel-rusty", "Steel, rusty", "#7a4a30", &[("metalness", 0.5), ("roughness", 0.7)]),
+    p("m-cast-iron", "Cast iron", "#4b4d50", &[("metalness", 0.75), ("roughness", 0.65)]),
+    p("m-granite", "Granite", "#8a837d", &[("metalness", 0.0), ("roughness", 0.17)]),
+    p("m-felt", "Felt, grey", "#6f7378", &[("metalness", 0.0), ("roughness", 1.0)]),
+    p("m-cork", "Cork", "#a87b4f", &[("metalness", 0.0), ("roughness", 0.95)]),
+    p("m-leather", "Leather, brown", "#64402a", &[("metalness", 0.0), ("roughness", 0.6)]),
+    p("m-plastic-textured", "Plastic, textured", "#2a2b2d", &[("metalness", 0.02), ("roughness", 0.7)]),
 ];
 
 fn number(v: f64) -> Value {
@@ -276,7 +287,17 @@ fn number(v: f64) -> Value {
 }
 
 impl Preset {
+    /// The entry with its starter node graph, if it has one.
     pub fn to_json(&self) -> Value {
+        let mut m = self.plain_json();
+        if let (Some(g), Some(o)) = (super::material_graphs::starter_graph(self.id), m.as_object_mut()) {
+            o.insert(super::shader_graph::GRAPH_KEY.into(), g);
+        }
+        m
+    }
+
+    /// The entry as it was before the starter set had node graphs.
+    fn plain_json(&self) -> Value {
         let mut m = Map::new();
         m.insert("id".into(), json!(self.id));
         m.insert("name".into(), json!(self.name));
@@ -297,7 +318,27 @@ impl Preset {
 }
 
 pub fn starter_json() -> Vec<Value> {
-    STARTER.iter().map(Preset::to_json).collect()
+    static SET: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    SET.get_or_init(|| STARTER.iter().map(Preset::to_json).collect()).clone()
+}
+
+/// How many starter rows the set had before it grew node graphs and the patterned materials.
+const PLAIN_STARTER_LEN: usize = 22;
+
+/// The starter set as documents saved before it had node graphs hold it, still read as the starter set.
+fn plain_starter_json() -> Vec<Value> {
+    STARTER[..PLAIN_STARTER_LEN].iter().map(Preset::plain_json).collect()
+}
+
+/// A library saved before the patterned materials, holding every old starter id and none of the new ones, gains
+/// the new ones after its own entries, which stay as stored.
+fn with_new_starters(mut list: Vec<Value>) -> Vec<Value> {
+    let holds = |id: &str| list.iter().any(|m| id_of(m) == Some(id));
+    let (old, new) = STARTER.split_at(PLAIN_STARTER_LEN);
+    if old.iter().all(|p| holds(p.id)) && !new.iter().any(|p| holds(p.id)) {
+        list.extend_from_slice(&starter_json()[PLAIN_STARTER_LEN..]);
+    }
+    list
 }
 
 /// materials.ts asHex: `#rgb`, `rgb` and `#rrggbb` in any case, as a library file typed by hand has them.
@@ -404,7 +445,7 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     if list.is_empty() {
         starter_json()
     } else {
-        list
+        with_new_starters(list)
     }
 }
 
@@ -430,7 +471,9 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
-    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| *l == starter_json());
+    let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
+        *l == starter_json() || *l == plain_starter_json() || *l == with_new_starters(plain_starter_json())
+    });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
     }
@@ -440,6 +483,9 @@ fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
     if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
+    } else if let Some(list) = held.cloned() {
+        let grown = with_new_starters(list);
+        doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
     }
     doc.get_mut(LIBRARY_KEY).and_then(Value::as_array_mut).expect("just written")
 }

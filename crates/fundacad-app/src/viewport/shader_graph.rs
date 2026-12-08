@@ -89,9 +89,18 @@ pub const NOISE_DIMS: [&str; 3] = ["3d", "2d", "4d"];
 pub const NOISE_KINDS: [&str; 5] = ["fractal", "multifractal", "ridged", "hybrid", "hetero"];
 pub const CELL_METRICS: [&str; 3] = ["straight", "block", "axis"];
 pub const CELL_FEATURES: [&str; 4] = ["nearest", "second", "edge", "smooth"];
+/// The wave's shapes: straight bands, or rings around the grain axis that show on its end faces too.
+pub const WAVE_PROFILES: [&str; 2] = ["bands", "rings"];
 const PATTERN: &[(&str, Param)] = &[
     ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
     ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
+];
+/// The wave's rows, its warp bending the bands as wood grain meanders.
+const WAVE: &[(&str, Param)] = &[
+    ("profile", Param::Choice(&WAVE_PROFILES)),
+    ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
+    ("angle", Param::Float { lo: 0.0, hi: 3.15, default: 0.0 }),
+    ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
 ];
 const STOPS: &str = "0:#000000;1:#ffffff";
 
@@ -124,7 +133,7 @@ pub const SPECS: [Spec; 15] = [
             ("scale", Param::Float { lo: 0.1, hi: 50.0, default: 2.0 }),
         ],
     },
-    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: PATTERN },
+    Spec { kind: "wave", output: Some(Socket::Float), inputs: &[], params: WAVE },
     Spec { kind: "scratches", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec { kind: "brushed", output: Some(Socket::Float), inputs: &[], params: PATTERN },
     Spec {

@@ -146,6 +146,6 @@ fn the_material_reaches_the_ball_unchanged() {
 }
 
 #[test]
-fn the_render_is_version_two_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (2, 160, 256));
+fn the_render_is_version_three_at_160_px_and_256_samples() {
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (3, 160, 256));
 }

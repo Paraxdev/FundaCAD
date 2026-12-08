@@ -62,6 +62,7 @@ pub mod lights;
 pub mod look;
 pub mod material;
 pub mod material_drop;
+mod material_graphs;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;

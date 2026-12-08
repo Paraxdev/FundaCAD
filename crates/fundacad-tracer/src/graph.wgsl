@@ -188,13 +188,34 @@ fn g_voronoi(p: vec3f) -> f32 {
 fn g_dir(angle: f32) -> vec2f {
   return vec2f(cos(angle), sin(angle));
 }
-fn g_wave(p: vec3f, angle: f32) -> f32 {
-  let d = g_dir(angle);
-  return 0.5 + 0.5 * sin(G_TAU * (p.x * d.x + p.y * d.y));
+// The grain axis in the xz plane at `angle`, the axis brushed, scratched and ringed patterns share.
+fn g_axis(angle: f32) -> vec3f {
+  return vec3f(cos(angle), 0.0, sin(angle));
 }
-// Sparse thin lines along `angle` in a plane, 1 on a scratch.
-fn g_scratch2(uv: vec2f, angle: f32) -> f32 {
-  let d = g_dir(angle);
+// Bands across `angle` in the xy plane, or with `rings` set, rings around the grain axis whose pith lies off the
+// part, so long faces show bent stripes and end faces arcs. `warp` bends either with a noise stretched along the grain.
+fn g_wave(p: vec3f, angle: f32, warp: f32, rings: bool) -> f32 {
+  var s: f32;
+  var w: vec3f;
+  if (rings) {
+    let ax = g_axis(angle);
+    let side = cross(ax, vec3f(0.0, 1.0, 0.0));
+    let c = vec2f(p.y + 13.0, dot(p, side) + 9.0);
+    s = length(c);
+    w = vec3f(dot(p, ax) * 0.06, c * 0.35);
+  } else {
+    let d = g_dir(angle);
+    s = p.x * d.x + p.y * d.y;
+    w = vec3f(s * 0.35, (p.y * d.x - p.x * d.y) * 0.06, p.z * 0.35);
+  }
+  var bend = 0.0;
+  if (warp > 0.0) {
+    bend = warp * g_noise(w);
+  }
+  return 0.5 + 0.5 * sin(G_TAU * (s + bend));
+}
+// Sparse thin lines along `d` in a plane, 1 on a scratch.
+fn g_scratch2(uv: vec2f, d: vec2f) -> f32 {
   let s = dot(uv, d);
   let t = dot(uv, vec2f(-d.y, d.x)) * 4.0;
   let row = floor(t);
@@ -202,21 +223,30 @@ fn g_scratch2(uv: vec2f, angle: f32) -> f32 {
   let line = 1.0 - smoothstep(0.0, 0.04, abs(fract(t) - r.x));
   return line * step(0.6, r.y);
 }
-// Fine streaks along `angle` in a plane.
-fn g_brushed2(uv: vec2f, angle: f32) -> f32 {
-  let d = g_dir(angle);
+// Fine streaks along `d` in a plane.
+fn g_brushed2(uv: vec2f, d: vec2f) -> f32 {
   let s = dot(uv, d);
   let t = dot(uv, vec2f(-d.y, d.x));
   return clamp(0.5 + 0.5 * g_noise(vec3f(s * 0.08, t * 24.0, 3.0)), 0.0, 1.0);
 }
-// A flat pattern on the three axis planes, blended by how squarely the surface faces each.
+// The grain axis as it runs across one axis plane. A plane square to the axis has none, so it falls back to `angle`
+// in its own coordinates, which keeps angles 0 and a quarter turn as they always drew.
+fn g_plane_dir(along: vec2f, angle: f32) -> vec2f {
+  return normalize(along + 0.05 * g_dir(angle));
+}
+// A flat pattern on the three axis planes, blended by how squarely the surface faces each, its lines following one
+// grain axis so faces sharing it agree.
 fn g_triplanar(p: vec3f, n: vec3f, angle: f32, brushed: bool) -> f32 {
   var w = pow(abs(n), vec3f(4.0));
   w /= max(w.x + w.y + w.z, 1e-6);
+  let ax = g_axis(angle);
+  let dx = g_plane_dir(ax.yz, angle);
+  let dy = g_plane_dir(ax.xz, angle);
+  let dz = g_plane_dir(ax.xy, angle);
   if (brushed) {
-    return w.x * g_brushed2(p.yz, angle) + w.y * g_brushed2(p.xz, angle) + w.z * g_brushed2(p.xy, angle);
+    return w.x * g_brushed2(p.yz, dx) + w.y * g_brushed2(p.xz, dy) + w.z * g_brushed2(p.xy, dz);
   }
-  return w.x * g_scratch2(p.yz, angle) + w.y * g_scratch2(p.xz, angle) + w.z * g_scratch2(p.xy, angle);
+  return w.x * g_scratch2(p.yz, dx) + w.y * g_scratch2(p.xz, dy) + w.z * g_scratch2(p.xy, dz);
 }
 fn g_math(op: u32, a: vec4f, b: vec4f) -> vec4f {
   switch op {
@@ -249,7 +279,7 @@ fn graph_run(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
       case 1u: { x = k; }
       case 2u: { x = vec4f(g_fbm(q, k.y, k.z, k.w)); }
       case 3u: { x = vec4f(g_voronoi(q)); }
-      case 4u: { x = vec4f(g_wave(q, k.y)); }
+      case 4u: { x = vec4f(g_wave(q, k.y, k.z, k.w > 0.5)); }
       case 5u: { x = vec4f(g_triplanar(q, n, k.y, false)); }
       case 6u: { x = vec4f(g_triplanar(q, n, k.y, true)); }
       case 7u: { x = vec4f(pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), max(k.x, 0.01))); }

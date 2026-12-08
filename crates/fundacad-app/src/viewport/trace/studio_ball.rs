@@ -8,7 +8,7 @@ use fundacad_tracer::{
 use std::f32::consts::FRAC_PI_2;
 
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
-pub const RENDER_VERSION: u32 = 2;
+pub const RENDER_VERSION: u32 = 3;
 pub const SIDE: u32 = 160;
 pub const SAMPLES: u32 = 256;
 

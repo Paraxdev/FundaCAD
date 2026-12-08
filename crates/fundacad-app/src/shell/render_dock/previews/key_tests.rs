@@ -46,7 +46,7 @@ fn the_file_name_carries_the_render_version() {
     let k = key_of(&green("m-a", "A", 0.37));
     assert_eq!(file_name(&k), format!("v{RENDER_VERSION}-{k}.jpg"));
     assert_eq!(version_of(&file_name(&k)), Some(RENDER_VERSION));
-    assert_eq!(RENDER_VERSION, 2);
+    assert_eq!(RENDER_VERSION, 3);
 }
 
 #[test]
