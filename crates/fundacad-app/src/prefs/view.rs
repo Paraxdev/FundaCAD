@@ -1050,8 +1050,9 @@ fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement
     use fundacad_tracer::Engine;
     let quality = denoise_quality(cx);
     let engines = [Engine::Auto, Engine::Funda, Engine::Filter, Engine::Oidn];
-    let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e)))));
-    let engine = seg("prefs-x-denoiser", engines, now.denoiser, |e, _, cx| {
+    let engines = engines.map(|e| (e, t(&format!("prefs.experimental.denoiser.{}", engine_id(e))))).to_vec();
+    // Four long labels overflow a segmented row and clip the last choice.
+    let engine = select("prefs-x-denoiser", engines, &now.denoiser, |e, _, cx| {
         limits::set_denoiser(e);
         cx.refresh_windows();
     });
@@ -1062,7 +1063,7 @@ fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement
         limits::set_guides(on);
         cx.refresh_windows();
     });
-    let card = |id: &'static str, key: &str, control: Segmented| {
+    let card = |id: &'static str, key: &str, control: AnyElement| {
         let c = PrefsCard::new(id, t(&format!("prefs.experimental.{key}.title")))
             .control(control)
             .hint(t(&format!("prefs.experimental.{key}.hint")));
@@ -1074,8 +1075,8 @@ fn denoise_cards(now: &limits::Limits, locked: bool, cx: &App) -> Vec<AnyElement
     };
     vec![
         card("pc-x-denoiser", "denoiser", engine),
-        card("pc-x-denoise-quality", "denoiseQuality", quality),
-        card("pc-x-denoise-guides", "denoiseGuides", guides),
+        card("pc-x-denoise-quality", "denoiseQuality", quality.into_any_element()),
+        card("pc-x-denoise-guides", "denoiseGuides", guides.into_any_element()),
     ]
 }
 
