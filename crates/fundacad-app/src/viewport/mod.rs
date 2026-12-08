@@ -57,6 +57,7 @@ mod highlight;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
+mod jitter;
 pub mod key_aim;
 pub mod light_gizmo;
 pub mod lights;
