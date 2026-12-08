@@ -178,13 +178,14 @@ jobs:
       - name: Cache Cargo
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The portable leg shares its OS and arch with the x64 one, so it needs a key of its own.
-          key: ${{ matrix.portable && 'fc2-package-portable' || 'fc2-package' }}
+          key: fc2-package
           cache-on-failure: true
           workspaces: |
             . -> target
             crates/fundacad-app -> ../../${{ env.APP_TARGET }}
-          save-if: ${{ github.ref_type != 'tag' }}
+          # The portable leg only reads the x64 leg's cache: the repo's caches already pass GitHub's 10 GB, and its
+          # own saved little, since the linked engine and the LTO link take most of its time either way.
+          save-if: ${{ github.ref_type != 'tag' && !matrix.portable }}
 
       # Both workspaces build against the one static kernel in target/OCCT (.cargo/config.toml). Kept after rust-cache,
       # which would otherwise restore over it.
