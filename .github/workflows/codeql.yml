@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# The Rust analysis takes over an hour, so a newer dev push or pull request update supersedes an older one.
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+
 jobs:
   analyze:
     runs-on: ubuntu-latest

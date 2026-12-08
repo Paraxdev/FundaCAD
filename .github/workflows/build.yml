@@ -122,7 +122,8 @@ jobs:
           # Harness files the Rust tests read all the same.
           read='tools/harness/fixtures'
           sum=$( {
-            git ls-tree -r HEAD | grep -v -E $'\t(\\.github/workflows|docs|crates/fundacad-app|third_party/gpui|manual|tools/harness|tests/build|tests/manual)/|\tplugins/[^/]+/locales/|\\.md$'
+            # The tracer and packaging/fc2 belong to the app's own workspace, so FundaCAD 2 work alone reuses a green run.
+            git ls-tree -r HEAD | grep -v -E $'\t(\\.github/(workflows|codeql)|docs|crates/fundacad-app|crates/fundacad-tracer|packaging/fc2|third_party/gpui|manual|tools/harness|tests/build|tests/manual)/|\tplugins/[^/]+/locales/|\\.md$'
             git ls-tree -r HEAD -- $read
             # Of the workflows, only these two jobs build and test Rust.
             awk '/^  [a-z][a-z0-9-]*:\r?$/ { on = $1 ~ /^rust-(key|geom):/ } on' .github/workflows/build.yml

@@ -42,6 +42,8 @@ jobs:
       contents: read
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-fc2
+      # The test profile keeps line tables only, so Build at full debug compiled every crate a second time for Tests.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,8 +91,8 @@ jobs:
   # its latest.json is FundaCAD 2's Develop feed, whose fc2-* keys no FundaCAD 1 reads.
   # Each publish is 2.0.0-indev.<run>, so an installed build sees the next as newer.
   # The platforms marked `new` have not shipped a green build yet, so their failure keeps the others' release.
+  # Packaging runs beside fc2-app's tests, fc2-sign and fc2-experimental wait for them to pass.
   fc2-package:
-    needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     strategy:
       fail-fast: false
@@ -99,7 +101,10 @@ jobs:
           - os: windows-latest
             pkg: fundacad-2-experimental-windows-x64.zip
             setup: fundacad-2-experimental-windows-x64-setup.exe
-            portable: fundacad-2-experimental-windows-x64-portable.exe
+          # A leg of its own, since the portable exe is a second full release build of the app.
+          - os: windows-latest
+            pkg: fundacad-2-experimental-windows-x64-portable.exe
+            portable: true
           - os: ubuntu-22.04
             pkg: fundacad-2-experimental-linux-x64.tar.gz
             appimage: FundaCAD-2-experimental-x86_64.AppImage
@@ -173,7 +178,8 @@ jobs:
       - name: Cache Cargo
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: fc2-package
+          # The portable leg shares its OS and arch with the x64 one, so it needs a key of its own.
+          key: ${{ matrix.portable && 'fc2-package-portable' || 'fc2-package' }}
           cache-on-failure: true
           workspaces: |
             . -> target
@@ -191,12 +197,14 @@ jobs:
           key: occt-fc2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/opencascade-rs/crates/occt-sys/src/lib.rs', 'third_party/opencascade-rs/crates/opencascade-sys/build.rs', 'third_party/opencascade-rs/crates/opencascade-sys/Cargo.toml') }}
 
       - name: Build the app, the engine and the MCP server
+        if: ${{ !matrix.portable }}
         shell: bash
         run: |
           CARGO_TARGET_DIR=$APP_TARGET cargo build --locked --release --manifest-path crates/fundacad-app/Cargo.toml
           cargo build --locked --release -p fundacad-cli -p fundacad-mcp
 
       - name: Package
+        if: ${{ !matrix.portable }}
         shell: bash
         run: |
           x=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
@@ -235,15 +243,15 @@ jobs:
           bash packaging/fc2/windows/build-installer.sh "pkg/$DIR" "pkg/${{ matrix.setup }}" "experimental-${GITHUB_SHA::9}"
           ls -lh "pkg/${{ matrix.setup }}"
 
-      # After Package and Installer: it rebuilds fundacad-app in the same target dir, with the engine and the MCP
-      # server linked in (the `portable` feature), so the one exe is all three.
+      # fundacad-app with the engine and the MCP server linked in (the `portable` feature), so the one exe is all three.
       - name: Portable
         if: matrix.portable
         shell: bash
         run: |
           CARGO_TARGET_DIR=$APP_TARGET cargo build --locked --release --features portable --manifest-path crates/fundacad-app/Cargo.toml
-          cp "$APP_TARGET/release/fundacad-app.exe" "pkg/${{ matrix.portable }}"
-          ls -lh "pkg/${{ matrix.portable }}"
+          mkdir -p pkg
+          cp "$APP_TARGET/release/fundacad-app.exe" "pkg/${{ matrix.pkg }}"
+          ls -lh "pkg/${{ matrix.pkg }}"
 
       - name: AppImage
         if: matrix.appimage
@@ -279,13 +287,6 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.portable
-        with:
-          name: ${{ matrix.portable }}
-          path: pkg/${{ matrix.portable }}
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.app
         with:
           name: ${{ matrix.app }}
@@ -312,7 +313,6 @@ jobs:
   # components are rebuilt from source and packed reproducibly, with the index
   # fundacad-2-plugins.json the app reads to offer them.
   fc2-fplugins:
-    needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-22.04
     concurrency:
@@ -364,7 +364,6 @@ jobs:
   # Built from source in the sandbox with no network, the crates come from
   # cargo-sources-*.json, generated from both Cargo.lock files first.
   fc2-flatpak:
-    needs: fc2-app
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     concurrency:
@@ -480,7 +479,7 @@ jobs:
   # environment holds. It builds nothing and runs only the locked tauri CLI, so no build step or crate sees the key.
   # The trusted comment names the file as signed, which the app checks against the url, so files keep their names.
   fc2-sign:
-    needs: [fc2-package, fc2-fplugins, fc2-flatpak]
+    needs: [fc2-app, fc2-package, fc2-fplugins, fc2-flatpak]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -538,9 +537,10 @@ jobs:
 
   # A failed fc2-sign still publishes the downloads, with no latest.json, as FundaCAD 1 does.
   fc2-experimental:
-    needs: [fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
+    needs: [fc2-app, fc2-package, fc2-fplugins, fc2-flatpak, fc2-sign]
     if: >-
-      always() && needs.fc2-package.result == 'success' && needs.fc2-fplugins.result == 'success'
+      always() && needs.fc2-app.result == 'success'
+      && needs.fc2-package.result == 'success' && needs.fc2-fplugins.result == 'success'
       && needs.fc2-flatpak.result == 'success'
       && (needs.fc2-sign.result == 'success' || needs.fc2-sign.result == 'failure')
     runs-on: ubuntu-22.04

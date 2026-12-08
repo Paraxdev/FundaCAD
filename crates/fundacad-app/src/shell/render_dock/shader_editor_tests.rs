@@ -326,8 +326,21 @@ fn a_colour_swatch_stays_inside_its_row_at_every_zoom() {
     }
 }
 
+/// Undo runs in the engine process. The app's CI job builds no `fundacad-engine`, so these tests skip there and run
+/// wherever one sits beside the test binary or FUNDACAD_ENGINE_EXE names it.
+fn no_engine() -> bool {
+    let missing = fundacad_client::WorkerCommand::locate().is_err();
+    if missing {
+        eprintln!("skipped: no fundacad-engine to undo in");
+    }
+    missing
+}
+
 #[test]
 fn picking_an_option_sets_it_as_one_undo_step() {
+    if no_engine() {
+        return;
+    }
     use gpui::{AppContext as _, TestAppContext};
 
     use crate::viewport::material::LIBRARY_KEY;
@@ -359,6 +372,9 @@ fn picking_an_option_sets_it_as_one_undo_step() {
 
 #[test]
 fn a_node_preview_toggle_is_view_state_and_ignored_while_all_are_hidden() {
+    if no_engine() {
+        return;
+    }
     use gpui::{AppContext as _, TestAppContext};
 
     use crate::viewport::material::LIBRARY_KEY;
@@ -442,6 +458,9 @@ fn the_add_menu_fits_the_editor_and_its_list_scrolls_past_the_room() {
 
 #[test]
 fn a_slider_drag_and_a_typed_value_are_one_undo_step_each() {
+    if no_engine() {
+        return;
+    }
     use gpui::{AppContext as _, TestAppContext};
 
     use crate::viewport::material::LIBRARY_KEY;
