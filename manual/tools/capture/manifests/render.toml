@@ -130,5 +130,5 @@ steps = [
   { wait = 600 },
 ]
 show = "The node editor along the bottom with a Noise node wired into Output, the part above it."
-alt = "The node editor with a Noise node wired into Output"
+alt = "The node editor with a Noise pattern node wired into the material"
 uses = ["manual/docs/render/graph.md"]
