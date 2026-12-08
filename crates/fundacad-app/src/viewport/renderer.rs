@@ -125,6 +125,14 @@ pub(crate) enum Stage {
     Glass,
 }
 
+/// Which layers a pass records: all of them, the scene the Realtime history blends, or the overlays drawn over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    All,
+    Scene,
+    Overlays,
+}
+
 impl Stage {
     /// The glass's light pass is folded into the refracting one.
     pub(crate) fn draws(self, draw: Draw) -> bool {
@@ -261,6 +269,25 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    /// What a rendered picture shows: the scene alone, none of the editing overlays over it, the edges if asked.
+    pub fn for_render(&self, edges: bool, references: bool) -> Overlay {
+        Overlay {
+            hover: Default::default(),
+            stretch: None,
+            moved: None,
+            datums: Vec::new(),
+            datum_planes: 0,
+            edges,
+            edges_pickable: false,
+            grid: None,
+            sketch_grid: Vec::new(),
+            triad: Default::default(),
+            sketches: Vec::new(),
+            ref_images: if references { self.ref_images.clone() } else { Vec::new() },
+            ..self.clone()
+        }
+    }
+
     /// The material rows drawn with `slot` of body `i`, its own slot or one of its dressed faces'.
     fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&super::material::Rows> {
         if slot == i {
@@ -274,11 +301,14 @@ impl Overlay {
     fn unseen(&self, i: usize) -> bool {
         self.flags.get(i).is_some_and(|f| !f.camera)
     }
+}
 
-    /// Bit i set when body i casts shadows.
-    fn caster_bits(&self, count: usize) -> u64 {
-        (0..count.min(64)).filter(|&i| self.flags.get(i).is_none_or(|f| f.cast_shadow)).fold(0, |m, i| m | 1 << i)
-    }
+/// One key for what the shadow bakes draw, from each caster range's body, first index, length and glass.
+pub(crate) fn caster_key(ranges: impl IntoIterator<Item = (usize, u32, u32, bool)>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    ranges.into_iter().for_each(|r| r.hash(&mut h));
+    h.finish()
 }
 
 /// A corner of a datum triangle, in world space with a linear colour.
@@ -352,6 +382,8 @@ struct Targets {
     depth: wgpu::TextureView,
     resolve: wgpu::TextureView,
     blur: Chain,
+    /// The Realtime frames blended while the view holds still, made when first drawn.
+    history: Option<wgpu::TextureView>,
 }
 
 struct GpuBody {
@@ -401,6 +433,8 @@ struct Pipelines {
     glow: wgpu::RenderPipeline,
     /// Bodies filling depth, pushed back, and tinting their highlighted faces, for the overlays over the trace.
     mark: wgpu::RenderPipeline,
+    /// The solid bodies and section caps with no colour target, for the plain depth the overlays over the history read.
+    depth: [wgpu::RenderPipeline; 3],
     line: wgpu::RenderPipeline,
     grid: wgpu::RenderPipeline,
     count: wgpu::RenderPipeline,
@@ -557,6 +591,60 @@ impl Pipelines {
             wgpu::ColorWrites::ALL,
             None,
         );
+        let bare = |label, vs, fs: Option<&str>, buffers: &[Option<wgpu::VertexBufferLayout>], depth| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(depth),
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                fragment: fs.map(|fs| wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let depth_pipelines = [
+            bare(
+                "viewport depth",
+                "vs",
+                Some("fs_depth"),
+                &buffers,
+                depth(true, wgpu::CompareFunction::Less, Default::default()),
+            ),
+            bare(
+                "viewport depth section count",
+                "vs",
+                Some("fs_count"),
+                &buffers,
+                depth(
+                    false,
+                    wgpu::CompareFunction::Always,
+                    parity(wgpu::CompareFunction::Always, wgpu::StencilOperation::Invert),
+                ),
+            ),
+            bare(
+                "viewport depth section cap",
+                "vs_cap",
+                None,
+                &[],
+                depth(
+                    true,
+                    wgpu::CompareFunction::Less,
+                    parity(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Zero),
+                ),
+            ),
+        ];
         let datum_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport datums"),
             bind_group_layouts: &[Some(layout)],
@@ -649,6 +737,7 @@ impl Pipelines {
             see_through: see_through_pipeline,
             glow: glow_pipeline,
             mark: mark_pipeline,
+            depth: depth_pipelines,
             line: line_pipeline,
             grid: grid_pipeline,
             count: count_pipeline,
@@ -710,6 +799,12 @@ pub struct Renderer {
     studio: Option<super::shadow::StudioGpu>,
     env_pending: bool,
     bloom: Option<super::bloom::BloomGpu>,
+    /// Drawing a picture, which has no later frames to converge over.
+    still: bool,
+    /// The adapter draws and blends Rgba16Float.
+    float_targets: bool,
+    accum: Option<super::jitter::AccumGpu>,
+    jitter: super::jitter::Counter,
 }
 
 impl Renderer {
@@ -790,6 +885,10 @@ impl Renderer {
             studio: None,
             env_pending: false,
             bloom: None,
+            still: false,
+            float_targets: super::shadow::float_targets(&context.adapter),
+            accum: None,
+            jitter: Default::default(),
         }
     }
 
@@ -1027,6 +1126,7 @@ impl Renderer {
             msaa: (samples > 1).then(|| make("viewport msaa", self.format)),
             depth: make("viewport depth", DEPTH),
             resolve,
+            history: None,
         }
     }
 
@@ -1048,13 +1148,21 @@ impl Renderer {
         let frost = std::mem::take(&mut self.frost);
         let scale = std::mem::replace(&mut self.scale, 1.0);
         let traced = std::mem::replace(&mut self.traced, false);
+        self.still = true;
         // The bodies' selection buffers hold the live fade's `from` levels, which show at a fade of 0, so the picture
         // writes them from no selection and the live frame writes them back after.
         let selection = std::mem::take(&mut self.selection);
         self.selected_stale = true;
         let overlay = Overlay { selection_revision: self.selected_revision, ..overlay.clone() };
         self.drawn = None;
+        if let Some(studio) = self.studio.as_mut() {
+            studio.ao_picture(&self.device, true);
+        }
         self.render(scene, camera, &overlay, None, &[], size);
+        if let Some(studio) = self.studio.as_mut() {
+            studio.ao_picture(&self.device, false);
+        }
+        self.still = false;
         self.targets = kept;
         self.frost = frost;
         self.scale = scale;
@@ -1178,7 +1286,8 @@ impl Renderer {
             tangent: look::Tangent::now(),
             traced: self.traced,
         };
-        if self.drawn.as_ref() == Some(&drawn) {
+        let same = self.drawn.as_ref() == Some(&drawn);
+        if same && !self.converging() && !self.env_pending {
             return self.texture_index;
         }
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
@@ -1242,31 +1351,50 @@ impl Renderer {
             super::trace::feed::realtime_bloom_of(l.bloom, [r, g, b], w, h, glows).map(|b| (b, device, (w, h)))
         });
         self.env_pending = false;
+        let mut studio_changed = false;
         if let Some(look) = overlay.look.studio {
             let bounds = self.model_bounds();
-            let casters: Vec<_> = self
+            let worn = &face_slots(self.bodies.len(), &overlay.face_materials);
+            let tagged: Vec<_> = self
                 .bodies
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
-                .map(|(_, b)| super::shadow::Caster {
-                    vertices: &b.vertices,
-                    indices: &b.indices,
-                    count: b.index_count,
+                .flat_map(|(i, b)| {
+                    face_draws(i, b.index_count, &b.runs, &worn[i]).into_iter().map(move |(slot, r)| {
+                        (
+                            i,
+                            super::shadow::Caster {
+                                vertices: &b.vertices,
+                                indices: &b.indices,
+                                first: r.start,
+                                count: r.end - r.start,
+                                glass: overlay.row(i, slot, &worn[i]).is_some_and(super::material::see_through),
+                            },
+                        )
+                    })
                 })
                 .collect();
-            let targets = super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES };
+            let key = caster_key(tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass)));
+            let casters: Vec<_> = tagged.into_iter().map(|(_, c)| c).collect();
+            let targets = super::shadow::Targets {
+                format: self.format,
+                depth: DEPTH,
+                samples: SAMPLES,
+                float: self.float_targets,
+            };
             let studio = self.studio.get_or_insert_with(|| {
-                super::shadow::StudioGpu::new(&self.device, &self.layout, &self.body_layout, targets)
+                super::shadow::StudioGpu::new(&self.device, &self.queue, &self.layout, &self.body_layout, targets)
             });
             let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
             let [r, g, b] = self.background;
             let extras = super::shadow::Scene {
                 lights: &overlay.lights,
                 background: look::linear(u32::from_be_bytes([0, r, g, b]), 1.0),
-                casters: overlay.caster_bits(self.bodies.len()),
+                casters: key,
             };
-            studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
+            studio_changed =
+                studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
             self.env_pending = studio.env_pending();
         }
         let bloom_scene = match (glow, &self.studio) {
@@ -1451,53 +1579,138 @@ impl Renderer {
         } else if let Some(studio) = self.studio.as_mut() {
             studio.refract_mut().release();
         }
+        let device_size = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
+        let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
+            (Some(_), Some(studio)) if studio.ao().is_some() => {
+                studio.ao_resize(&self.device, device_size);
+                let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
+                if let Some((body, offset)) = overlay.stretch {
+                    extra.extend([body as u32, offset.x.to_bits(), offset.y.to_bits(), offset.z.to_bits()]);
+                }
+                if let Some((bodies, m)) = &overlay.moved {
+                    extra.extend(bodies.iter().map(|&b| u32::from(b)));
+                    extra.extend(m.to_cols_array().map(f32::to_bits));
+                }
+                extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
+                // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
+                extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
+                let key = super::ao::Key::new(view_proj, device_size, scene.revision, extra);
+                let accum = &mut studio.ao_mut().expect("checked above").accum;
+                // A picture is one frame, so it blends every frame of the history at once.
+                let more = if self.still { super::ao::FRAMES } else { 1 };
+                (0..more).map_while(|_| accum.step(key.clone())).collect()
+            }
+            (_, Some(studio)) => {
+                if let Some(ao) = studio.ao_mut() {
+                    ao.accum.reset();
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
+        };
+        let accumulate = overlay.look.studio.is_some()
+            && !self.traced
+            && self.studio().is_some()
+            && self.float_targets
+            && super::jitter::enabled()
+            && self.bodies.iter().any(|b| b.index_count > 0);
+        let frame_n = if accumulate {
+            self.jitter.step(same && !studio_changed)
+        } else {
+            self.jitter.reset();
+            None
+        };
+        if accumulate {
+            let targets = self.targets.as_mut().expect("targets were just ensured");
+            if targets.history.is_none() {
+                targets.history = Some(super::jitter::AccumGpu::history(&self.device, device_size));
+            }
+            if self.accum.is_none() {
+                self.accum = Some(super::jitter::AccumGpu::new(&self.device, self.format, DEPTH, SAMPLES));
+            }
+        } else if overlay.look.studio.is_none() {
+            self.targets.as_mut().expect("targets were just ensured").history = None;
+        }
         let targets = self.targets.as_ref().expect("targets were just ensured");
-        let clear = self.clear();
         let scene_target = bloom_scene.as_ref().unwrap_or(&targets.resolve);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        // Refracting glass reads the solid scene, so the pass stops after the solid bodies, copies them out and goes on.
-        let stages: &[Stage] = if refraction.is_some() { &[Stage::Solid, Stage::Glass] } else { &[Stage::All] };
-        for (k, stage) in stages.iter().enumerate() {
-            if *stage == Stage::Glass {
-                let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
-                refract.copy(&self.device, &mut encoder, scene_target);
-                if let Some(mut pass) = refract.begin_back(&mut encoder) {
-                    self.record_back(&mut pass, overlay, &frame);
+        if let (false, Some(ao), Some((_, group, _))) =
+            (ao_step.is_empty(), self.studio.as_ref().and_then(|s| s.ao()), &self.body_uniforms)
+        {
+            let cam = camera.view().inverse();
+            let axis = view_axis(camera, projection);
+            let radius = self.model_bounds().map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3)) * super::ao::RADIUS;
+            let view = super::ao::View {
+                view_proj,
+                eye: camera.eye(),
+                axis: Vec3::new(axis[0], axis[1], axis[2]),
+                ortho: axis[3] > 0.5,
+                right: cam.x_axis.truncate(),
+                up: cam.y_axis.truncate(),
+                radius,
+                size: {
+                    let (w, h) = super::ao::buffer_size(device_size);
+                    glam::Vec2::new(w as f32, h as f32)
+                },
+            };
+            let draw = |pass: &mut wgpu::RenderPass<'_>| {
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                for (i, body) in self.bodies.iter().enumerate() {
+                    if body.index_count == 0 || overlay.unseen(i) {
+                        continue;
+                    }
+                    pass.set_vertex_buffer(0, body.vertices.slice(..));
+                    pass.set_vertex_buffer(1, body.mask.slice(..));
+                    pass.set_vertex_buffer(2, body.selected.slice(..));
+                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    for (slot, range, _) in frame.draws[i].iter().filter(|(_, _, glass)| !glass) {
+                        pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
                 }
+            };
+            let (last, earlier) = ao_step.split_last().expect("not empty");
+            // Each blend writes its own uniforms, so all but the last go in submits of their own.
+            for step in earlier {
+                let mut own = self.device.create_command_encoder(&Default::default());
+                ao.encode(&self.queue, &mut own, &view, *step, &draw);
+                self.queue.submit(Some(own.finish()));
             }
-            let load = if k == 0 { wgpu::LoadOp::Clear(clear) } else { wgpu::LoadOp::Load };
-            let last = k + 1 == stages.len();
-            let store = if last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("viewport"),
-                color_attachments: &[Some(match &targets.msaa {
-                    Some(msaa) => wgpu::RenderPassColorAttachment {
-                        view: msaa,
-                        depth_slice: None,
-                        resolve_target: Some(scene_target),
-                        ops: wgpu::Operations { load, store },
-                    },
-                    None => wgpu::RenderPassColorAttachment {
-                        view: scene_target,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &targets.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: if k == 0 { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
-                        store,
-                    }),
-                    stencil_ops: Some(wgpu::Operations {
-                        load: if k == 0 { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
-                        store,
-                    }),
-                }),
-                ..Default::default()
-            });
-            self.record(&mut pass, overlay, &frame, false, *stage);
+            ao.encode(&self.queue, &mut encoder, &view, *last, &draw);
+        }
+        let refracts = refraction.is_some();
+        match (targets.history.as_ref().filter(|_| accumulate), self.accum.as_ref()) {
+            (Some(history), Some(accum)) => {
+                // A picture has no later frames, so it blends every one now.
+                let last = if self.still { super::jitter::FRAMES } else { frame_n.map_or(0, |n| n + 1) };
+                let depth = self.overlays_read_depth(overlay, &frame, refracts);
+                // Only a lone plain frame leaves the depth the overlays read, a jittered one's is shifted.
+                let plain = depth && frame_n == Some(0) && last == 1;
+                let mut drew = None;
+                for n in frame_n.into_iter().flat_map(|n| n..last) {
+                    // Each frame writes its own uniforms, so a frame before goes in a submit of its own.
+                    if std::mem::replace(&mut drew, Some(n)).is_some() {
+                        let done =
+                            std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
+                        self.queue.submit(Some(done.finish()));
+                    }
+                    let moved = super::jitter::jittered(view_proj, super::jitter::offset(n), device_size);
+                    let jittered = Uniforms { view_proj: moved.to_cols_array_2d(), ..uniforms };
+                    self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&jittered));
+                    self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::Scene, plain);
+                    accum.blend(&self.device, &mut encoder, scene_target, history, n);
+                }
+                if drew.is_some() {
+                    let done = std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
+                    self.queue.submit(Some(done.finish()));
+                    self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
+                }
+                if depth && !plain {
+                    self.draw_depth(&mut encoder, overlay, &frame);
+                }
+                self.draw_overlays(&mut encoder, overlay, &frame, refracts, scene_target, accum, history);
+            }
+            _ => self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::All, false),
         }
         if let (Some(bloom), Some(studio), true) = (&self.bloom, &self.studio, bloom_scene.is_some()) {
             bloom.encode(&mut encoder, &targets.resolve, |pass, pipeline| {
@@ -1525,6 +1738,179 @@ impl Renderer {
         self.queue.submit(Some(encoder.finish()));
         self.drawn = Some(drawn);
         self.texture_index
+    }
+
+    /// The scene's passes, stopping round the copy refracting glass reads.
+    fn draw_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        overlay: &Overlay,
+        frame: &Prepared,
+        refracts: bool,
+        scene_target: &wgpu::TextureView,
+        part: Part,
+        keep_depth: bool,
+    ) {
+        let targets = self.targets.as_ref().expect("targets were just ensured");
+        let clear = self.clear();
+        // Refracting glass reads the solid scene, so the pass stops after the solid bodies, copies them out and goes on.
+        let stages: &[Stage] = if refracts { &[Stage::Solid, Stage::Glass] } else { &[Stage::All] };
+        for (k, stage) in stages.iter().enumerate() {
+            if *stage == Stage::Glass {
+                let refract = self.studio.as_ref().expect("refraction needs the studio").refract();
+                refract.copy(&self.device, encoder, scene_target);
+                if let Some(mut pass) = refract.begin_back(encoder) {
+                    self.record_back(&mut pass, overlay, frame);
+                }
+            }
+            let load = if k == 0 { wgpu::LoadOp::Clear(clear) } else { wgpu::LoadOp::Load };
+            let last = k + 1 == stages.len();
+            let store = if last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+            let kept = if last && keep_depth { wgpu::StoreOp::Store } else { store };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewport"),
+                color_attachments: &[Some(match &targets.msaa {
+                    Some(msaa) => wgpu::RenderPassColorAttachment {
+                        view: msaa,
+                        depth_slice: None,
+                        resolve_target: Some(scene_target),
+                        ops: wgpu::Operations { load, store },
+                    },
+                    None => wgpu::RenderPassColorAttachment {
+                        view: scene_target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &targets.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if k == 0 { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                        store: kept,
+                    }),
+                    stencil_ops: Some(wgpu::Operations {
+                        load: if k == 0 { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
+                        store: kept,
+                    }),
+                }),
+                ..Default::default()
+            });
+            self.record(&mut pass, overlay, frame, false, *stage, part);
+        }
+    }
+
+    /// The blended history under the overlays, which test against the last scene frame's depth.
+    fn draw_overlays(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        overlay: &Overlay,
+        frame: &Prepared,
+        refracts: bool,
+        scene_target: &wgpu::TextureView,
+        accum: &super::jitter::AccumGpu,
+        history: &wgpu::TextureView,
+    ) {
+        let targets = self.targets.as_ref().expect("targets were just ensured");
+        let load = wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("viewport overlays"),
+            color_attachments: &[Some(match &targets.msaa {
+                Some(msaa) => wgpu::RenderPassColorAttachment {
+                    view: msaa,
+                    depth_slice: None,
+                    resolve_target: Some(scene_target),
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(self.clear()), store: wgpu::StoreOp::Discard },
+                },
+                None => wgpu::RenderPassColorAttachment {
+                    view: scene_target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(self.clear()), store: wgpu::StoreOp::Store },
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(load),
+                stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
+            }),
+            ..Default::default()
+        });
+        accum.draw_history(&self.device, &mut pass, history);
+        // Under refracting glass the grid went into the history, so it stays out of the overlays.
+        let stage = if refracts { Stage::Glass } else { Stage::All };
+        self.record(&mut pass, overlay, frame, false, stage, Part::Overlays);
+    }
+
+    /// The section caps, each body's clipped triangles counted into the stencil and the cap drawn where it is odd.
+    fn draw_caps(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        f: &Prepared,
+        group: &wgpu::BindGroup,
+        (count, cap): (&wgpu::RenderPipeline, &wgpu::RenderPipeline),
+    ) {
+        if !f.capped.contains(&true) {
+            return;
+        }
+        pass.set_stencil_reference(1);
+        for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| f.capped[*i] && b.index_count > 0) {
+            pass.set_pipeline(count);
+            pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
+            pass.set_vertex_buffer(0, body.vertices.slice(..));
+            pass.set_vertex_buffer(1, body.mask.slice(..));
+            pass.set_vertex_buffer(2, body.selected.slice(..));
+            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..body.index_count, 0, 0..1);
+            pass.set_pipeline(cap);
+            pass.draw(0..6, 0..1);
+        }
+    }
+
+    /// The plain view's depth and stencil alone, as the scene leaves them, for the overlays over the history.
+    fn draw_depth(&self, encoder: &mut wgpu::CommandEncoder, overlay: &Overlay, f: &Prepared) {
+        let targets = self.targets.as_ref().expect("targets were just ensured");
+        let Some((_, group, _)) = &self.body_uniforms else { return };
+        let p = self.pipes();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("viewport overlay depth"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+            }),
+            ..Default::default()
+        });
+        pass.set_pipeline(&p.depth[0]);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        for (i, body) in self.bodies.iter().enumerate() {
+            if body.index_count == 0 || overlay.unseen(i) {
+                continue;
+            }
+            pass.set_vertex_buffer(0, body.vertices.slice(..));
+            pass.set_vertex_buffer(1, body.mask.slice(..));
+            pass.set_vertex_buffer(2, body.selected.slice(..));
+            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (slot, range, _) in f.draws[i].iter().filter(|(_, _, glass)| !glass) {
+                pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
+        }
+        self.draw_caps(&mut pass, f, group, (&p.depth[1], &p.depth[2]));
+    }
+
+    /// Whether an overlay drawn over the history tests against the scene's depth.
+    fn overlays_read_depth(&self, overlay: &Overlay, f: &Prepared, refracts: bool) -> bool {
+        let lines = (overlay.look.wire() || overlay.edges) && self.bodies.iter().any(|b| b.edge_count > 0);
+        f.stress
+            || (overlay.grid.is_some() && !f.grid_first && !refracts)
+            || f.pictures.is_some()
+            || f.sketch_grid.is_some()
+            || lines
+            || (f.sketches.is_some() && !overlay.sketches_on_top)
+            || (f.datums.is_some() && !overlay.datums.is_empty() && !overlay.datums_on_top)
+            || f.triad[1].is_some()
     }
 
     /// The overlays over a trace share the trace layer's MSAA, so a traced frame keeps it.
@@ -1580,24 +1966,33 @@ impl Renderer {
 
     /// Records the frame's draws. Over the trace the bodies only fill depth, pushed back as FundaCAD 1's depthOnly
     /// material is, and tint their highlighted faces, all but a stretched one, which the trace does not show yet.
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared, over_trace: bool, stage: Stage) {
+    fn record(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        overlay: &Overlay,
+        f: &Prepared,
+        over_trace: bool,
+        stage: Stage,
+        part: Part,
+    ) {
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
-        let grid_first = f.grid_first && !over_trace && stage != Stage::Glass;
+        // Over the scene copy the grid goes under the glass, which then covers it like a solid instead of bending it.
+        let grid_first = (f.grid_first && !over_trace) || stage == Stage::Glass;
         let planes_first = f.planes_first && !over_trace && stage != Stage::Glass;
-        if overlay.grid.is_some() && grid_first {
+        if overlay.grid.is_some() && grid_first && part != Part::Overlays {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
         }
         let datum_pipeline = &p.datums[usize::from(overlay.datums_on_top)];
-        if let Some(buffer) = f.datums.as_ref().filter(|_| planes_first && f.planes > 0) {
+        if let Some(buffer) = f.datums.as_ref().filter(|_| planes_first && f.planes > 0 && part == Part::All) {
             pass.set_pipeline(datum_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..f.planes, 0..1);
         }
-        if let Some((_, group, _)) = &self.body_uniforms {
+        if let Some((_, group, _)) = self.body_uniforms.as_ref().filter(|_| part != Part::Overlays) {
             let studio = self.studio().filter(|_| overlay.look.studio.is_some() && !over_trace);
             let shaded = match studio {
                 Some(s) => s.bodies(pass),
@@ -1636,13 +2031,8 @@ impl Renderer {
                     pass.draw_indexed(range, 0, 0..1);
                 }
             }
+            // The copy refracting glass reads holds the scene alone, the grid and every other overlay draw after it.
             if stage == Stage::Solid {
-                // The grid goes into the copy too, so the glass bends it with the bodies.
-                if overlay.grid.is_some() && !grid_first {
-                    pass.set_pipeline(&p.grid);
-                    pass.set_bind_group(0, &self.bind_group, &[]);
-                    pass.draw(0..6, 0..1);
-                }
                 return;
             }
             if f.glowing.contains(&true) {
@@ -1657,19 +2047,8 @@ impl Renderer {
                     pass.draw_indexed(0..body.index_count, 0, 0..1);
                 }
             }
-            if f.capped.contains(&true) && !over_trace {
-                pass.set_stencil_reference(1);
-                for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| f.capped[*i] && b.index_count > 0) {
-                    pass.set_pipeline(&p.count);
-                    pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-                    pass.set_vertex_buffer(0, body.vertices.slice(..));
-                    pass.set_vertex_buffer(1, body.mask.slice(..));
-                    pass.set_vertex_buffer(2, body.selected.slice(..));
-                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..body.index_count, 0, 0..1);
-                    pass.set_pipeline(&p.cap);
-                    pass.draw(0..6, 0..1);
-                }
+            if !over_trace {
+                self.draw_caps(pass, f, group, (&p.count, &p.cap));
             }
             let floor = overlay.look.studio.is_some_and(|l| l.floor) && self.bodies.iter().any(|b| b.index_count > 0);
             if let Some(s) = studio.filter(|_| floor) {
@@ -1677,10 +2056,13 @@ impl Renderer {
                 s.draw_floor(pass);
             }
         }
+        if part == Part::Scene {
+            return;
+        }
         if f.stress && !over_trace {
             self.stress.draw(pass, &p.stress, &self.bind_group);
         }
-        if overlay.grid.is_some() && !grid_first && stage != Stage::Glass {
+        if overlay.grid.is_some() && !grid_first {
             pass.set_pipeline(&p.grid);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
@@ -1720,7 +2102,7 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..overlay.sketches.len() as u32, 0..1);
         }
-        let skip = if planes_first { f.planes } else { 0 };
+        let skip = if planes_first && part == Part::All { f.planes } else { 0 };
         if let Some(buffer) = f.datums.as_ref().filter(|_| overlay.datums.len() as u32 > skip) {
             pass.set_pipeline(datum_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
@@ -1766,7 +2148,7 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            self.record(&mut pass, overlay, f, true, Stage::All);
+            self.record(&mut pass, overlay, f, true, Stage::All, Part::All);
         }
         if let Some(over) = &self.over_trace {
             over.resolve(encoder);
@@ -1781,6 +2163,11 @@ impl Renderer {
 
     pub fn env_pending(&self) -> bool {
         self.env_pending
+    }
+
+    /// The Realtime occlusion or history still blends frames of a view that holds still, so the caller draws again.
+    pub fn converging(&self) -> bool {
+        self.jitter.converging() || self.studio.as_ref().is_some_and(|s| s.ao().is_some_and(|a| a.accum.converging()))
     }
 
     /// The texture index of the overlays drawn for painting over the trace, while there is a trace.

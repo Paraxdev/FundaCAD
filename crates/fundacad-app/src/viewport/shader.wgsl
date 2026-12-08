@@ -502,6 +502,13 @@ fn fs_glow(in: Varying) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_depth(in: Varying) {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+}
+
+@fragment
 fn fs_count(in: Varying) {
   if (cut(in.world)) {
     discard;

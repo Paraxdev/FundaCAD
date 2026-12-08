@@ -121,18 +121,7 @@ impl Viewport {
         if w < 1. || h < 1. {
             return None;
         }
-        let mut overlay = self.overlay(accent);
-        overlay.hover = Default::default();
-        overlay.edges = edges;
-        overlay.edges_pickable = false;
-        overlay.grid = None;
-        overlay.sketch_grid.clear();
-        overlay.triad = Default::default();
-        overlay.datums.clear();
-        overlay.datum_planes = 0;
-        if !references {
-            overlay.ref_images.clear();
-        }
+        let overlay = self.overlay(accent).for_render(edges, references);
         let background = self.background;
         self.renderer()?;
         let renderer = self.renderer.as_mut()?;

@@ -2,7 +2,7 @@ use bytemuck::Zeroable;
 use glam::Vec3;
 
 use super::{
-    body_cap, cap_quad, face_draws, face_runs, face_slots, hatch, pack_body_uniform, straddles, stretched,
+    body_cap, cap_quad, caster_key, face_draws, face_runs, face_slots, hatch, pack_body_uniform, straddles, stretched,
     BodyUniforms, Overlay, Uniforms,
 };
 
@@ -186,7 +186,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
 }
 
 #[test]
-fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
+fn the_overlay_reads_unseen_bodies_from_the_flags() {
     use crate::viewport::lights::Flags;
     let o = Overlay {
         flags: vec![
@@ -196,8 +196,16 @@ fn the_overlay_reads_casters_and_unseen_bodies_from_the_flags() {
         ],
         ..Default::default()
     };
-    assert_eq!(o.caster_bits(4), 0b1101);
     assert!(o.unseen(2) && !o.unseen(0) && !o.unseen(9));
+}
+
+#[test]
+fn the_shadow_bake_key_follows_each_face_and_every_body() {
+    let solid = [(0, 0, 30, false), (0, 30, 6, false)];
+    assert_eq!(caster_key(solid), caster_key(solid));
+    assert_ne!(caster_key(solid), caster_key([(0, 0, 30, false), (0, 30, 6, true)]));
+    assert_ne!(caster_key([(64, 0, 6, false)]), caster_key([(65, 0, 6, false)]));
+    assert_ne!(caster_key([(70, 0, 6, false)]), caster_key([(70, 0, 6, false), (71, 0, 6, false)]));
 }
 
 #[test]
@@ -299,4 +307,58 @@ fn refracting_splits_the_draws_around_the_copy() {
     assert_eq!(of(Stage::All), list);
     assert_eq!(of(Stage::Solid), [(0, Draw::Shaded), (1, Draw::Shaded)]);
     assert_eq!(of(Stage::Glass), [(1, Draw::GlassTint)]);
+}
+
+#[test]
+fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_overlay() {
+    let mark = vec![super::DatumVertex::default(); 3];
+    let mesh = super::super::stress_overlay::StressMesh::new(
+        &[0., 0., 0., 1., 0., 0., 0., 1., 0.],
+        &[0, 1, 2],
+        &[0., 1., 2.],
+        &[],
+        (0., 2.),
+    )
+    .expect("one triangle");
+    let stress = super::super::stress_overlay::StressDraw { mesh: std::sync::Arc::new(mesh), scale: 1.0, paint: None };
+    let image = super::super::refimages::gpu::RefQuad {
+        hash: "ref".into(),
+        corners: [Vec3::ZERO, Vec3::X, Vec3::ONE, Vec3::Y],
+        opacity: 1.0,
+        highlight: None,
+        pixels: None,
+    };
+    let shown = Overlay {
+        hover: [Some((0, 1, true, 1.0)), None],
+        stretch: Some((0, Vec3::X)),
+        moved: Some((vec![true], glam::Mat4::IDENTITY)),
+        datums: mark.clone(),
+        datum_planes: 1,
+        edges: true,
+        edges_pickable: true,
+        grid: Some(Default::default()),
+        sketch_grid: mark.clone(),
+        triad: [mark.clone(), mark.clone()],
+        sketches: mark.clone(),
+        clip: Some([0.0, 0.0, 1.0, 2.0]),
+        materials: vec![[[0.5; 4]; 5]],
+        accent: 7,
+        stress: Some(stress.clone()),
+        ref_images: vec![image.clone()],
+        ..Default::default()
+    };
+    let picture = shown.for_render(false, true);
+    let clean = Overlay {
+        edges: false,
+        clip: shown.clip,
+        materials: shown.materials.clone(),
+        accent: 7,
+        stress: Some(stress),
+        ref_images: vec![image],
+        ..Default::default()
+    };
+    assert_eq!(picture, clean);
+    let bare = shown.for_render(true, false);
+    assert!(bare.edges);
+    assert!(bare.ref_images.is_empty());
 }

@@ -21,6 +21,13 @@ struct Studio {
 @group(2) @binding(4) var contact_smp: sampler;
 @group(2) @binding(5) var env_map: texture_2d<f32>;
 @group(2) @binding(6) var env_smp: sampler;
+@group(2) @binding(7) var ao_map: texture_2d<f32>;
+// shadow.wgsl fs_sky: the share of the sky the model hides from each floor point, over the contact map's square.
+@group(2) @binding(8) var sky_map: texture_2d<f32>;
+@group(2) @binding(9) var glass_map: texture_depth_2d;
+
+// The share of the key clear glass holds back.
+const GLASS_SHADOW: f32 = 0.25;
 
 const PI: f32 = 3.14159265;
 // studio_env.rs MIPS - 1: the env map's last mip holds roughness 1.
@@ -61,8 +68,9 @@ fn sh_light(d: vec3<f32>) -> vec3<f32> {
 }
 
 // How much of the key reaches `world`, 3x3 compared taps for a soft edge as scene.ts key.shadow.radius gives.
-fn key_lit(world: vec3<f32>, n: vec3<f32>) -> f32 {
-  if (studio.params.x < 0.5) {
+// params.x is 0 with no key map, 1 with one for the catcher alone and 2 when the bodies cast shadows on each other too.
+fn key_lit(world: vec3<f32>, n: vec3<f32>, need: f32) -> f32 {
+  if (studio.params.x < need) {
     return 1.0;
   }
   // scene.ts normalBias: flat CAD faces need a world space nudge off themselves.
@@ -74,13 +82,15 @@ fn key_lit(world: vec3<f32>, n: vec3<f32>) -> f32 {
   }
   let texel = 1.0 / vec2<f32>(textureDimensions(key_map));
   var lit = 0.0;
+  var clear = 0.0;
   for (var i = -1; i <= 1; i++) {
     for (var j = -1; j <= 1; j++) {
       let o = vec2<f32>(f32(i), f32(j)) * texel * 1.5;
       lit += textureSampleCompareLevel(key_map, key_cmp, uv + o, ndc.z - 0.0006);
+      clear += textureSampleCompareLevel(glass_map, key_cmp, uv + o, ndc.z - 0.0006);
     }
   }
-  return lit / 9.0;
+  return lit / 9.0 * (1.0 - GLASS_SHADOW * (1.0 - clear / 9.0));
 }
 
 fn ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -132,13 +142,26 @@ fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, 
   return c;
 }
 
+// ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.
+fn ao_at(frag: vec2<f32>) -> f32 {
+  // ao.rs caps the buffers' size, so a large frame reads them stretched.
+  let size = vec2<i32>(textureDimensions(ao_map));
+  let at = vec2<i32>(frag * vec2<f32>(size) / u.line.zw);
+  return textureLoad(ao_map, clamp(at, vec2<i32>(0), size - 1), 0).r;
+}
+
+// Lagarde's specular occlusion: a rough lobe is shadowed like the diffuse, a sharp one only at grazing occlusion.
+fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
+  return clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+}
+
 fn graph_op(i: u32) -> vec4<f32> {
   return body.graph[min(i, 47u)];
 }
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
-fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
+fn studio_light(in: Varying, foot: vec3<f32>, ao: f32) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let v = to_eye(in.world);
@@ -195,9 +218,10 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   let f0 = mix(vec3<f32>(spec), albedo, metal);
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
-  let lit = select(key_lit(in.world, geo), 1.0, body.selected.z > 0.5);
+  let lit = select(key_lit(in.world, geo, 1.5), 1.0, body.selected.z > 0.5);
   let key_in = max(dot(n, key), 0.0) * studio.key.w * lit;
-  let fill_in = max(dot(n, fill), 0.0) * studio.fill.w;
+  // The fill stands in for the room's soft light, so the room's occlusion dims it too.
+  let fill_in = max(dot(n, fill), 0.0) * studio.fill.w * ao;
   var c = ggx(n, v, key, f0, rough) * key_in + ggx(n, v, fill, f0, rough) * fill_in;
   if (print || sss > 0.0) {
     // Light travels a little way under the surface: wrapped diffuse, tinted past the terminator by the scatter colour.
@@ -212,10 +236,10 @@ fn studio_light(in: Varying, foot: vec3<f32>) -> vec3<f32> {
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   var lamps = lamp_light(n, v, in.world, diffuse, f0, rough);
-  c += diffuse * sh_light(n);
+  c += diffuse * sh_light(n) * ao;
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
-  c += env_light(r, rough) * env_brdf(f0, nv, rough);
+  c += env_light(r, rough) * env_brdf(f0, nv, rough) * spec_occlusion(nv, ao, rough);
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
     let cc = vec3<f32>(0.04);
@@ -237,7 +261,22 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
-  return vec4<f32>(encode(neutral(studio_light(in, foot))), 1.0);
+  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy)))), 1.0);
+}
+
+// ao.rs's prepass: the solid surface's world position, w marking it, and its normal turned to the eye.
+struct AoPrepass {
+  @location(0) position: vec4<f32>,
+  @location(1) normal: vec4<f32>,
+}
+
+@fragment
+fn fs_ao_prepass(in: Varying) -> AoPrepass {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  let n = normalize(in.normal);
+  return AoPrepass(vec4<f32>(in.world, 1.0), vec4<f32>(select(n, -n, dot(n, to_eye(in.world)) < 0.0), 0.0));
 }
 
 // Glass has no refraction here: the tint pass multiplies what lies behind by the share let through, Fresnel and
@@ -280,7 +319,7 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
   let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
-  let lit = studio_light(in, foot) + frost;
+  let lit = studio_light(in, foot, 1.0) + frost;
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
@@ -433,7 +472,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let a = body.optics.w;
   // studio_light holds the room's reflection at full alpha, the rest of it comes back here so clear glass reflects.
   let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
-  let c = neutral(a * studio_light(in, foot) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
+  let c = neutral(a * studio_light(in, foot, 1.0) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
 }
 
@@ -457,7 +496,7 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (body.finish.z <= 0.0 || !worn()) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
-  let c = studio_light(in, foot);
+  let c = studio_light(in, foot, 1.0);
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }
@@ -477,8 +516,7 @@ fn vs_floor(@builtin(vertex_index) i: u32) -> Floor {
   return Floor(u.view_proj * vec4<f32>(world, 1.0), world);
 }
 
-// contactShadow.ts: the catcher shows only the light it does not get, a soft contact darkness under the model and
-// the key's cast shadow at KEY_SHADOW_OPACITY, black over whatever is behind.
+// contactShadow.ts: the catcher shows only the light it does not get, black over whatever is behind.
 @fragment
 fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   if (u.eye.z < studio.floor.z) {
@@ -494,9 +532,17 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
     contact += textureSampleLevel(contact_map, contact_smp, uv + vec2<f32>(cos(a), sin(a)) * r, 0.0).r;
   }
   contact = contact / 16.0 * studio.catcher.x;
-  let shadow = (1.0 - key_lit(in.world, vec3<f32>(0.0, 0.0, 1.0))) * studio.catcher.y;
+  // As the tracer's catcher: each light's share of what reaches the open floor goes missing where the model hides it,
+  // the key behind its cast shadow and the room's sky and fill behind the bodies over the floor.
+  let up = vec3<f32>(0.0, 0.0, 1.0);
+  let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+  let key = max(studio.key.z, 0.0) * studio.key.w / PI;
+  let room = max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum);
+  let share = key / max(key + room, 1e-6);
+  let sky = textureSampleLevel(sky_map, contact_smp, uv, 0.0).r;
+  let missing = share * (1.0 - key_lit(in.world, up, 0.5)) + (1.0 - share) * sky;
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
-  let a = (1.0 - (1.0 - contact) * (1.0 - shadow)) * (1.0 - smoothstep(0.85, 1.0, edge));
+  let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * (1.0 - smoothstep(0.85, 1.0, edge));
   if (a <= 0.002) {
     discard;
   }

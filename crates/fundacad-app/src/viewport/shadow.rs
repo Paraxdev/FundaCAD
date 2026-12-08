@@ -10,7 +10,7 @@ use super::panorama::PanoLook;
 use super::scene::Vertex;
 use super::studio_env;
 use super::studio_lamps;
-use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP};
+use super::studio_look::{self, StudioLook, StudioUniforms, CONTACT_MAP, KEY_MAP, SKY_MAP};
 use super::trace::rooms::Room;
 
 const KEEP: wgpu::BlendComponent = wgpu::BlendComponent {
@@ -40,13 +40,38 @@ pub(crate) const GLASS_LIGHT: wgpu::BlendState = wgpu::BlendState {
 };
 
 const MAP_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const CONTACT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+
+/// The contact and sky maps hold shares from 0 to 1, so eight bits stand in where half floats cannot be drawn and
+/// max blended.
+fn map_format(float: bool) -> wgpu::TextureFormat {
+    if float {
+        wgpu::TextureFormat::Rgba16Float
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    }
+}
+
+/// True when the adapter draws, blends and filters Rgba16Float, which GL and downlevel adapters may not.
+pub fn float_targets(adapter: &wgpu::Adapter) -> bool {
+    let f = adapter.get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
+    f.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
+        && f.flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE | wgpu::TextureFormatFeatureFlags::BLENDABLE)
+}
+
+const MAX: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::One,
+    dst_factor: wgpu::BlendFactor::One,
+    operation: wgpu::BlendOperation::Max,
+};
 
 /// A body the bakes draw.
 pub struct Caster<'a> {
     pub vertices: &'a wgpu::Buffer,
     pub indices: &'a wgpu::Buffer,
+    pub first: u32,
     pub count: u32,
+    /// Glass lets most of the key through and none of it goes into the floor's contact and sky.
+    pub glass: bool,
 }
 
 /// The main pass's attachments, which the body and floor pipelines draw into.
@@ -54,6 +79,8 @@ pub struct Targets {
     pub format: wgpu::TextureFormat,
     pub depth: wgpu::TextureFormat,
     pub samples: u32,
+    /// [`float_targets`] for the adapter.
+    pub float: bool,
 }
 
 #[repr(C)]
@@ -63,11 +90,19 @@ struct Bake {
     floor: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SkyBake {
+    contact_view_proj: [[f32; 4]; 4],
+    inverse: [[f32; 4]; 4],
+    floor: [f32; 4],
+}
+
 /// What the frame adds to the room's light: the lights, the background and which bodies cast.
 pub struct Scene<'a> {
     pub lights: &'a [Light],
     pub background: [f32; 4],
-    /// Bit i set when body i casts shadows.
+    /// [`caster_key`](super::renderer::caster_key) of the casters, so a face turning glass or solid bakes again.
     pub casters: u64,
 }
 
@@ -87,15 +122,24 @@ pub struct StudioGpu {
     contact_bake: (wgpu::Buffer, wgpu::BindGroup),
     key_pipeline: wgpu::RenderPipeline,
     contact_pipeline: wgpu::RenderPipeline,
+    sky_bake: (wgpu::Buffer, wgpu::BindGroup),
+    sky_pipeline: wgpu::RenderPipeline,
     body: wgpu::RenderPipeline,
     glass_tint: wgpu::RenderPipeline,
     glass_light: wgpu::RenderPipeline,
     floor: wgpu::RenderPipeline,
     refract: super::refract::RefractGpu,
+    /// None when FUNDACAD_REALTIME_AO=0, so a GPU that cannot draw its float buffers never builds them.
+    ao: Option<super::ao::AoGpu>,
+    ao_open: wgpu::TextureView,
+    no_map: wgpu::TextureView,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
+    /// The glass casters' depth from the key, made with the key map.
+    glass_map: Option<wgpu::TextureView>,
     contact: wgpu::TextureView,
-    contact_depth: wgpu::TextureView,
+    /// The share of the sky the model hides from each floor point, baked from the contact map's heights.
+    sky: wgpu::TextureView,
     compare: wgpu::Sampler,
     linear: wgpu::Sampler,
     env: wgpu::Texture,
@@ -172,6 +216,7 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buff
 impl StudioGpu {
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         main: &wgpu::BindGroupLayout,
         body: &wgpu::BindGroupLayout,
         targets: Targets,
@@ -195,6 +240,14 @@ impl StudioGpu {
                 ),
                 entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
                 entry(
+                    9,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
                     3,
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -212,8 +265,25 @@ impl StudioGpu {
                     },
                 ),
                 entry(6, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(
+                    7,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    8,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
+        let maps = map_format(targets.float);
         let bake_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("studio bake"),
             entries: &[entry(0, uniform)],
@@ -244,42 +314,97 @@ impl StudioGpu {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3],
         })];
-        let bake_pipeline = |label, fragment: Option<&str>, bias| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&bake_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &bake_module,
-                    entry_point: Some("vs_bake"),
-                    compilation_options: Default::default(),
-                    buffers: &positions,
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: MAP_DEPTH,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias,
-                }),
-                multisample: Default::default(),
-                fragment: fragment.map(|fs| wgpu::FragmentState {
-                    module: &bake_module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: CONTACT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let key_pipeline =
-            bake_pipeline("studio key bake", None, wgpu::DepthBiasState { constant: 0, slope_scale: 1.5, clamp: 0.0 });
-        let contact_pipeline = bake_pipeline("studio contact bake", Some("fs_contact"), Default::default());
+        let key_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("studio key bake"),
+            layout: Some(&bake_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &bake_module,
+                entry_point: Some("vs_bake"),
+                compilation_options: Default::default(),
+                buffers: &positions,
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: MAP_DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: 0, slope_scale: 1.5, clamp: 0.0 },
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let contact_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("studio contact bake"),
+            layout: Some(&bake_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &bake_module,
+                entry_point: Some("vs_bake"),
+                compilation_options: Default::default(),
+                buffers: &positions,
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &bake_module,
+                entry_point: Some("fs_contact"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: maps,
+                    blend: Some(wgpu::BlendState { color: MAX, alpha: MAX }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("studio sky bake"),
+            entries: &[
+                entry(1, uniform),
+                entry(
+                    2,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+            ],
+        });
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("studio sky bake"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("studio sky bake"),
+                bind_group_layouts: &[Some(&sky_layout)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState {
+                module: &bake_module,
+                entry_point: Some("vs_sky"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &bake_module,
+                entry_point: Some("fs_sky"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: maps,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let source = super::renderer::studio_source();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -376,9 +501,8 @@ impl StudioGpu {
 
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let no_map = square(device, "studio no key map", 1, MAP_DEPTH, wgpu::TextureUsages::TEXTURE_BINDING);
-        let contact = square(device, "studio contact", CONTACT_MAP, CONTACT, sampled);
-        let contact_depth =
-            square(device, "studio contact depth", CONTACT_MAP, MAP_DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let contact = square(device, "studio contact", CONTACT_MAP, maps, sampled);
+        let sky = square(device, "studio floor sky", SKY_MAP, maps, sampled);
         let clamp = wgpu::AddressMode::ClampToEdge;
         let compare = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("studio key"),
@@ -418,8 +542,37 @@ impl StudioGpu {
             ..Default::default()
         });
         let uniforms = uniform_buffer(device, "studio", std::mem::size_of::<StudioUniforms>());
-        let bind_group =
-            Self::group(device, &layout, &uniforms, &no_map, &compare, &contact, &linear, (&env_view, &env_smp));
+        let sky_bake = {
+            let buffer = uniform_buffer(device, "studio sky bake", std::mem::size_of::<SkyBake>());
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("studio sky bake"),
+                layout: &sky_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 1, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&contact) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&linear) },
+                ],
+            });
+            (buffer, group)
+        };
+        let ao = super::ao::enabled().then(|| {
+            super::ao::AoGpu::new(
+                device,
+                super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
+            )
+        });
+        let ao_open = super::ao::open_view(device, queue);
+        let bind_group = Self::group(
+            device,
+            &layout,
+            &uniforms,
+            (&no_map, &no_map),
+            &compare,
+            (&contact, &sky),
+            &linear,
+            (&env_view, &env_smp),
+            ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open),
+        );
         Self {
             layout,
             uniforms,
@@ -427,14 +580,20 @@ impl StudioGpu {
             contact_bake,
             key_pipeline,
             contact_pipeline,
+            sky_bake,
+            sky_pipeline,
             body: body_pipeline,
             glass_tint,
             glass_light,
             floor,
             refract,
+            ao,
+            ao_open,
+            no_map,
             key_map: None,
+            glass_map: None,
             contact,
-            contact_depth,
+            sky,
             compare,
             linear,
             env,
@@ -452,11 +611,12 @@ impl StudioGpu {
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         uniforms: &wgpu::Buffer,
-        key: &wgpu::TextureView,
+        (key, glass): (&wgpu::TextureView, &wgpu::TextureView),
         compare: &wgpu::Sampler,
-        contact: &wgpu::TextureView,
+        (contact, sky): (&wgpu::TextureView, &wgpu::TextureView),
         linear: &wgpu::Sampler,
         (env, env_smp): (&wgpu::TextureView, &wgpu::Sampler),
+        ao: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -469,11 +629,15 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(linear) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(env) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(env_smp) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(ao) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky) },
+                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(glass) },
             ],
         })
     }
 
     /// Writes the light and bakes the maps again when what they show changed, ahead of the frame on the same queue.
+    /// True when any of it changed.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -484,21 +648,13 @@ impl StudioGpu {
         casters: &[Caster<'_>],
         bloom_threshold: f32,
         scene: &Scene<'_>,
-    ) {
-        if look.shadows && self.key_map.is_none() {
+    ) -> bool {
+        let mut changed = false;
+        if (look.shadows || look.floor) && self.key_map.is_none() {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-            let map = square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage);
-            self.bind_group = Self::group(
-                device,
-                &self.layout,
-                &self.uniforms,
-                &map,
-                &self.compare,
-                &self.contact,
-                &self.linear,
-                (&self.env_view, &self.env_smp),
-            );
-            self.key_map = Some(map);
+            self.key_map = Some(square(device, "studio key map", KEY_MAP, MAP_DEPTH, usage));
+            self.glass_map = Some(square(device, "studio glass key map", KEY_MAP, MAP_DEPTH, usage));
+            self.regroup(device);
             self.baked = None;
         }
         let want: EnvKey = (look.room, look.pano.filter(|p| super::panorama::held(p.id).is_some()));
@@ -509,14 +665,17 @@ impl StudioGpu {
         };
         let step = env_step(self.env_room, want, levels.is_some());
         match (step, levels) {
-            (EnvStep::Upload, Some(levels)) => self.write_env(queue, want, levels),
+            (EnvStep::Upload, Some(levels)) => {
+                self.write_env(queue, want, levels);
+                changed = true;
+            }
             (EnvStep::Wait, _) => match want.1 {
                 Some(p) => studio_env::request_pano(p),
                 None => studio_env::request(look.room),
             },
             _ => {}
         }
-        self.env_waiting = step == EnvStep::Wait;
+        self.env_waiting = step == EnvStep::Wait && (want.1.is_some() || !studio_env::failed(look.room));
         let mut u = studio_look::uniforms(look, bounds);
         u.catcher[2] = bloom_threshold;
         u.back = scene.background;
@@ -525,6 +684,7 @@ impl StudioGpu {
         if self.written != Some(u) {
             queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
             self.written = Some(u);
+            changed = true;
         }
         let baked = Baked {
             scene_revision,
@@ -534,23 +694,24 @@ impl StudioGpu {
             casters: scene.casters,
         };
         if self.baked == Some(baked) {
-            return;
+            return changed;
         }
         self.baked = Some(baked);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let draw = |pass: &mut wgpu::RenderPass<'_>| {
-            for c in casters.iter().filter(|c| c.count > 0) {
+        let draw_some = |pass: &mut wgpu::RenderPass<'_>, glass: bool| {
+            for c in casters.iter().filter(|c| c.count > 0 && c.glass == glass) {
                 pass.set_vertex_buffer(0, c.vertices.slice(..));
                 pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..c.count, 0, 0..1);
+                pass.draw_indexed(c.first..c.first + c.count, 0, 0..1);
             }
         };
+        let draw = |pass: &mut wgpu::RenderPass<'_>| draw_some(pass, false);
         let depth = |view| wgpu::RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
             stencil_ops: None,
         };
-        if let Some(map) = self.key_map.as_ref().filter(|_| look.shadows) {
+        if let Some(map) = self.key_map.as_ref().filter(|_| look.shadows || look.floor) {
             let b = Bake { view_proj: u.key_view_proj, floor: [0.0; 4] };
             queue.write_buffer(&self.key_bake.0, 0, bytemuck::bytes_of(&b));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -563,28 +724,101 @@ impl StudioGpu {
             pass.set_bind_group(0, &self.key_bake.1, &[]);
             draw(&mut pass);
         }
-        if look.floor {
-            let b = Bake { view_proj: u.contact_view_proj, floor: [u.floor[2], u.params[3], 0.0, 0.0] };
-            queue.write_buffer(&self.contact_bake.0, 0, bytemuck::bytes_of(&b));
+        if let Some(map) = self.glass_map.as_ref().filter(|_| look.shadows || look.floor) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("studio contact bake"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.contact,
+                label: Some("studio glass key bake"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(depth(map)),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.key_pipeline);
+            pass.set_bind_group(0, &self.key_bake.1, &[]);
+            draw_some(&mut pass, true);
+        }
+        if look.floor {
+            let scale =
+                bounds.and_then(|(lo, hi)| studio_look::floor_of(lo, hi)).map_or(1.0, studio_look::height_scale);
+            let b = Bake { view_proj: u.contact_view_proj, floor: [u.floor[2], u.params[3], scale, 0.0] };
+            queue.write_buffer(&self.contact_bake.0, 0, bytemuck::bytes_of(&b));
+            let target = |view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
-                })],
-                depth_stencil_attachment: Some(depth(&self.contact_depth)),
+                })
+            };
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("studio contact bake"),
+                    color_attachments: &[target(&self.contact)],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.contact_pipeline);
+                pass.set_bind_group(0, &self.contact_bake.1, &[]);
+                draw(&mut pass);
+            }
+            let contact = glam::Mat4::from_cols_array_2d(&u.contact_view_proj);
+            let sky = SkyBake {
+                contact_view_proj: u.contact_view_proj,
+                inverse: contact.inverse().to_cols_array_2d(),
+                floor: [u.floor[2], u.catcher[3], scale, SKY_MAP as f32],
+            };
+            queue.write_buffer(&self.sky_bake.0, 0, bytemuck::bytes_of(&sky));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio sky bake"),
+                color_attachments: &[target(&self.sky)],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.contact_pipeline);
-            pass.set_bind_group(0, &self.contact_bake.1, &[]);
-            draw(&mut pass);
+            pass.set_pipeline(&self.sky_pipeline);
+            pass.set_bind_group(0, &self.sky_bake.1, &[]);
+            pass.draw(0..3, 0..1);
         }
         queue.submit(Some(encoder.finish()));
+        true
+    }
+
+    fn regroup(&mut self, device: &wgpu::Device) {
+        self.bind_group = Self::group(
+            device,
+            &self.layout,
+            &self.uniforms,
+            (self.key_map.as_ref().unwrap_or(&self.no_map), self.glass_map.as_ref().unwrap_or(&self.no_map)),
+            &self.compare,
+            (&self.contact, &self.sky),
+            &self.linear,
+            (&self.env_view, &self.env_smp),
+            self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open),
+        );
+    }
+
+    /// Sizes the occlusion buffers to a frame of `size` device pixels.
+    pub fn ao_resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        if self.ao.as_mut().is_some_and(|a| a.resize(device, super::ao::buffer_size(size))) {
+            self.regroup(device);
+        }
+    }
+
+    pub fn ao(&self) -> Option<&super::ao::AoGpu> {
+        self.ao.as_ref()
+    }
+
+    pub fn ao_mut(&mut self) -> Option<&mut super::ao::AoGpu> {
+        self.ao.as_mut()
+    }
+
+    /// Gives a picture occlusion buffers of its own, or with `false` frees them and binds the live ones again.
+    pub fn ao_picture(&mut self, device: &wgpu::Device, on: bool) {
+        let Some(ao) = self.ao.as_mut() else { return };
+        if on {
+            ao.begin_picture();
+        } else {
+            ao.end_picture();
+        }
+        self.regroup(device);
     }
 
     /// True while the room's map bakes, so the caller draws again to pick it up.

@@ -1,5 +1,6 @@
 mod ambient;
 mod anchor;
+mod ao;
 mod area;
 mod blend;
 mod blend_chain;
@@ -56,6 +57,7 @@ mod highlight;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
+mod jitter;
 pub mod key_aim;
 pub mod light_gizmo;
 pub mod lights;
@@ -1752,7 +1754,11 @@ impl Render for Viewport {
                             if this.paint(bounds, [accent, error, pick_line], window) {
                                 cx.notify();
                             }
-                            if this.renderer.as_ref().is_some_and(|r| r.env_pending() || r.uploading()) {
+                            if this
+                                .renderer
+                                .as_ref()
+                                .is_some_and(|r| r.env_pending() || r.uploading() || r.converging())
+                            {
                                 let id = cx.entity_id();
                                 window.on_next_frame(move |_, cx| cx.notify(id));
                             }
