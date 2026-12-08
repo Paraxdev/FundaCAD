@@ -102,10 +102,8 @@ struct SkyBake {
 pub struct Scene<'a> {
     pub lights: &'a [Light],
     pub background: [f32; 4],
-    /// Bit i set when body i casts shadows.
+    /// [`caster_key`](super::renderer::caster_key) of the casters, so a face turning glass or solid bakes again.
     pub casters: u64,
-    /// Bit i set when body i has glass faces.
-    pub glass: u64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -115,7 +113,6 @@ struct Baked {
     shadows: bool,
     floor: bool,
     casters: u64,
-    glass: u64,
 }
 
 pub struct StudioGpu {
@@ -695,7 +692,6 @@ impl StudioGpu {
             shadows: look.shadows,
             floor: look.floor,
             casters: scene.casters,
-            glass: scene.glass,
         };
         if self.baked == Some(baked) {
             return changed;
