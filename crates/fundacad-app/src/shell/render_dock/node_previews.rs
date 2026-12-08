@@ -15,7 +15,7 @@ use gpui::{App, Global, RenderImage};
 
 use crate::viewport::shader_graph::{layout, Graph, Node};
 use crate::viewport::shader_program::{self, Program};
-use crate::viewport::trace::avail::{self, Avail};
+use crate::viewport::trace::avail;
 
 #[cfg(test)]
 #[path = "node_previews_tests.rs"]
@@ -25,8 +25,8 @@ mod tests;
 pub const SIDE: u32 = 96;
 pub const SPAN: f32 = 20.0;
 const CAP: usize = 256;
-/// The longest the device waits for the path trace probe, past its GPU and software adapter limits.
-const PROBE_WAIT: Duration = Duration::from_secs(150);
+/// The longest the device waits for the path trace probe, past the software adapter's kernel compile on a slow CPU.
+const PROBE_WAIT: Duration = Duration::from_secs(600);
 
 /// The program's identity: what it computes, not which node asked.
 pub fn key(p: &Program) -> u64 {
@@ -156,7 +156,7 @@ impl NodePreviews {
     fn ask(&self, k: u64, program: Vec<[f32; 4]>) -> bool {
         if let Some((jobs, out)) = self.idle.borrow_mut().take() {
             let make = || {
-                let probed = after_probe(|| avail::get() == Avail::Probing, PROBE_WAIT, Duration::from_millis(200));
+                let probed = after_probe(|| avail::get().starting(), PROBE_WAIT, Duration::from_millis(200));
                 device(probed, || GraphPreview::new(avail::adapter().as_deref()))
             };
             let spawned = std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out));

@@ -20,6 +20,13 @@ pub enum Avail {
     Fault,
 }
 
+impl Avail {
+    /// While the tracer is still making or preparing its device.
+    pub fn starting(&self) -> bool {
+        matches!(self, Avail::Probing | Avail::Preparing)
+    }
+}
+
 static AVAIL: Mutex<Avail> = Mutex::new(Avail::Probing);
 /// The adapter the probe settled on, as the tracer labels it.
 static ADAPTER: Mutex<Option<String>> = Mutex::new(None);
