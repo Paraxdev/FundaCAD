@@ -496,8 +496,15 @@ impl Loop {
             Ok(t) => {
                 self.note_adapter(&t);
                 // The software adapter compiles the kernels at their first dispatch, so the check runs here, where
-                // the mode still reads as probing, and the first trace starts at once.
-                let t = if t.on_cpu() { self.check(t) } else { Some(t) };
+                // the mode reads as preparing, and the first trace starts at once.
+                let t = if t.on_cpu() {
+                    if avail::get() != Avail::Ready {
+                        avail::set(Avail::Preparing);
+                    }
+                    self.check(t)
+                } else {
+                    Some(t)
+                };
                 if let Some(t) = t {
                     self.spare = Some(t);
                     avail::set(Avail::Ready);

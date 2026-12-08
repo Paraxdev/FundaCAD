@@ -5,6 +5,7 @@ fn each_refusal_greys_path_traced_with_its_own_reason() {
     let refused = |class, storage| Avail::Refused { class, storage, text: String::new() };
     assert_eq!(block_of(&Avail::Ready), None);
     assert_eq!(block_of(&Avail::Probing), Some(("viewMode.blocked.probing", None)));
+    assert_eq!(block_of(&Avail::Preparing), Some(("viewMode.blocked.preparing", None)));
     assert_eq!(block_of(&Avail::Fault), Some(("viewMode.blocked.fault", None)));
     assert_eq!(block_of(&refused(Some("noadapter"), None)), Some(("viewMode.blocked.noAdapter", None)));
     assert_eq!(block_of(&refused(Some("cpu"), None)), Some(("viewMode.blocked.cpu", None)));
