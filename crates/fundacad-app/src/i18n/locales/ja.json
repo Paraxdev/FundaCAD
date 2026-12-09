@@ -4156,6 +4156,7 @@
   "viewport.fps.tip": "直近 {ms, number} ms で {n, plural, other {# フレーム}}を描画しました。ビューポートは必要なときだけ描画するため、実際に描画されたフレームだけを数えています。",
   "viewport.pushNeedsDocument": "面を押すには FundaCAD ドキュメントを開いてください",
   "viewport.push.ask": "ドラッグ時に {name} を変える値を選びます: {vars}",
+  "viewport.push.cancelFailed": "ドラッグを取り消しましたが、モデルは戻りませんでした: {why}",
   "viewport.push.cancelled": "ドラッグを取り消しました。モデルは元のままです",
   "viewport.push.change": "{var} を変更",
   "viewport.push.chosen": "{name} のドラッグは {var} を変更します。もう一度ドラッグしてください",

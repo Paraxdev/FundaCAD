@@ -4156,6 +4156,7 @@
   "viewport.fps.tip": "最近 {ms, number} 毫秒内绘制了 {n, plural, other {# 帧}}。视口按需渲染，因此只统计实际绘制的帧。",
   "viewport.pushNeedsDocument": "请打开 FundaCAD 文档以推拉面",
   "viewport.push.ask": "拖动时会询问由哪个参数改变 {name}：{vars}",
+  "viewport.push.cancelFailed": "拖动已取消，但模型未能恢复：{why}",
   "viewport.push.cancelled": "已取消拖动，模型保持原样",
   "viewport.push.change": "更改 {var}",
   "viewport.push.chosen": "拖动 {name} 将更改 {var}，请再次拖动",

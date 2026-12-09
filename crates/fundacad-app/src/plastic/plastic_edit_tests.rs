@@ -588,7 +588,7 @@ fn the_far_end_of_a_revolve_turns_its_angle() {
     let g = grip(&d, "r", B1, -Vec3::X, Vec3::new(0.0, 10.0, 5.0)).unwrap();
     assert_eq!((g.driver.clone(), g.start, g.motion), (field("r", "angle"), 90.0, Motion::Turn));
     assert!(near(g.rate, 18.0 / std::f64::consts::PI));
-    assert_eq!(g.value(1000.0), 360.0);
+    assert_eq!(g.value(1000.0), 359.9);
     let back = grip(&turned(json!(-90)), "r", B1, -Vec3::X, Vec3::new(0.0, -10.0, 5.0)).unwrap();
     assert!(near(back.rate, -18.0 / std::f64::consts::PI));
     assert!(grip(&d, "r", B1, -Vec3::Y, Vec3::new(10.0, 0.0, 5.0)).unwrap_err().contains("sketch"));
@@ -651,4 +651,40 @@ fn a_fillet_face_drags_its_radius_and_the_middle_stays_put() {
     assert!(near(outside.rate, -k));
     let inside = grip_shaped(&d, "f1", B1, Vec3::X, Vec3::ZERO, Shape::Curved { convex: false }).unwrap();
     assert!(near(inside.rate, k));
+}
+
+#[test]
+fn a_cut_primitive_face_moves_its_size_the_other_way() {
+    let d = boxed(json!([
+        {"id": "b", "type": "box", "length": 10, "width": 6, "height": 2, "operation": "cut"},
+        {"id": "c", "type": "cylinder", "radius": 2, "height": 8, "operation": "cut"},
+        {"id": "i", "type": "sphere", "radius": 3, "operation": "intersect"}
+    ]));
+    let face = grip(&d, "b", B1, -Vec3::X, Vec3::new(5.0, 0.0, 0.0)).unwrap();
+    assert_eq!((face.driver, face.rate, face.mirror), (field("b", "length"), -2.0, Some(Vec3::ZERO)));
+    let wall = grip_shaped(&d, "c", B1, -Vec3::X, Vec3::new(2.0, 0.0, 1.0), round(Some(Vec3::Z), 2.0, false)).unwrap();
+    assert_eq!((wall.driver, wall.rate), (field("c", "radius"), -1.0));
+    let sphere = grip_shaped(&d, "i", B1, Vec3::X, Vec3::new(3.0, 0.0, 0.0), round(None, 3.0, true));
+    assert!(sphere.unwrap_err().contains("intersect"));
+}
+
+#[test]
+fn a_counterbore_wall_drags_only_a_diameter_it_sits_at() {
+    let wall = |hole: Value, radius: f32| {
+        let d = holed(hole);
+        let shape = round(Some(Vec3::Z), radius, false);
+        grip_shaped(&d, "h", B1, -Vec3::X, Vec3::new(radius, 0.0, 8.0), shape).map(|g| g.driver)
+    };
+    let sized = json!({"id": "h", "type": "hole", "holeType": "counterbore", "diameter": 5, "depth": 8});
+    assert!(wall(sized.clone(), 4.5).unwrap_err().contains("comes from its size"));
+    assert_eq!(wall(sized, 2.5), Ok(field("h", "diameter")));
+    let set = json!({"id": "h", "type": "hole", "holeType": "counterbore", "diameter": 5, "cbDiameter": 9});
+    assert!(wall(set, 3.7).unwrap_err().contains("does not sit"));
+}
+
+#[test]
+fn a_curved_extrude_end_still_drags_its_distance() {
+    let d = doc(json!(12));
+    let g = grip_shaped(&d, "ex1", B1, Vec3::Z, Vec3::new(1.0, 1.0, 12.0), Shape::Curved { convex: true }).unwrap();
+    assert_eq!(g.driver, field("ex1", "distance"));
 }

@@ -4156,6 +4156,7 @@
   "viewport.fps.tip": "{n, plural, one {# Bild} other {# Bilder}} in den letzten {ms, number} ms gezeichnet. Die 3D-Ansicht rendert nur bei Bedarf, daher zählt dies nur tatsächlich gezeichnete Bilder.",
   "viewport.pushNeedsDocument": "Öffnen Sie ein FundaCAD-Dokument, um Flächen zu schieben",
   "viewport.push.ask": "beim Ziehen wird gefragt, was {name} ändert: {vars}",
+  "viewport.push.cancelFailed": "Ziehen abgebrochen, aber das Modell kam nicht zurück: {why}",
   "viewport.push.cancelled": "Ziehen abgebrochen, das Modell ist wie vorher",
   "viewport.push.change": "{var} ändern",
   "viewport.push.chosen": "Ziehen an {name} ändert {var}, erneut ziehen",

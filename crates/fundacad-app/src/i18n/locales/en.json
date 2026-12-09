@@ -4156,6 +4156,7 @@
   "viewport.fps.tip": "{n, plural, one {# frame} other {# frames}} drawn in the last {ms, number}ms. The viewport renders on demand, so this only counts frames that were actually drawn.",
   "viewport.pushNeedsDocument": "open a FundaCAD document to push faces",
   "viewport.push.ask": "drag asks what changes {name}: {vars}",
+  "viewport.push.cancelFailed": "drag cancelled, but the model did not go back: {why}",
   "viewport.push.cancelled": "drag cancelled, the model is as it was",
   "viewport.push.change": "Change {var}",
   "viewport.push.chosen": "drags of {name} change {var}, drag again",

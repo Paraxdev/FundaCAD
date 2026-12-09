@@ -56,7 +56,7 @@ fn round_and_turning_faces_only_take_round_values() {
     let turn = grip(90.0, 5.0, Motion::Turn);
     let s = Snaps { step: 5.0, ..snaps() };
     assert_eq!(value(&turn, 0.0, 3.1, &s), (105.0, Snapped::Round));
-    assert_eq!(value(&turn, 0.0, 100.0, &s), (360.0, Snapped::Round));
+    assert_eq!(value(&turn, 0.0, 100.0, &s), (359.9, Snapped::Round));
 }
 
 #[test]

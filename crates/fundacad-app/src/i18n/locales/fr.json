@@ -4156,6 +4156,7 @@
   "viewport.fps.tip": "{n, plural, one {# image dessinée} other {# images dessinées}} au cours des dernières {ms, number} ms. La vue 3D effectue le rendu à la demande, ceci ne compte donc que les images réellement dessinées.",
   "viewport.pushNeedsDocument": "ouvrez un document FundaCAD pour pousser des faces",
   "viewport.push.ask": "le glissement demande ce qui change {name} : {vars}",
+  "viewport.push.cancelFailed": "glissement annulé, mais le modèle n'est pas revenu : {why}",
   "viewport.push.cancelled": "glissement annulé, le modèle est comme avant",
   "viewport.push.change": "Changer {var}",
   "viewport.push.chosen": "glisser {name} change {var}, glissez à nouveau",

@@ -4156,6 +4156,7 @@
   "viewport.fps.tip": "{n, plural, one {# fotograma dibujado} other {# fotogramas dibujados}} en los últimos {ms, number} ms. La vista 3D renderiza solo cuando hace falta, así que esto solo cuenta los fotogramas que se dibujaron de verdad.",
   "viewport.pushNeedsDocument": "abra un documento de FundaCAD para empujar caras",
   "viewport.push.ask": "al arrastrar se pregunta qué cambia {name}: {vars}",
+  "viewport.push.cancelFailed": "arrastre cancelado, pero el modelo no volvió: {why}",
   "viewport.push.cancelled": "arrastre cancelado, el modelo está como antes",
   "viewport.push.change": "Cambiar {var}",
   "viewport.push.chosen": "arrastrar {name} cambia {var}, arrastre de nuevo",

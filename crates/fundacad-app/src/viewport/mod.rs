@@ -515,6 +515,7 @@ impl Viewport {
         self.issues.clear();
         self.undo = UndoStack::default();
         self.push = None;
+        self.free_picks.clear();
         self.blend_drop();
         self.hover = None;
         self.tool = None;
@@ -1369,8 +1370,15 @@ impl Viewport {
         let (origin, dir) = self.ray_at(position);
         let Some(p) = &mut self.push else { return };
         let Some(t) = drag::axis_travel(p.anchor, p.axis, origin, dir) else { return };
-        let snaps = if fine { p.snaps.fine() } else { p.snaps.clone() };
-        let (value, snapped) = plastic::snap::value(&p.grip, p.anchor.dot(p.axis), t - p.grabbed, &snaps);
+        let fine_snaps;
+        let snaps = match fine {
+            true => {
+                fine_snaps = p.snaps.fine();
+                &fine_snaps
+            }
+            false => &p.snaps,
+        };
+        let (value, snapped) = plastic::snap::value(&p.grip, p.anchor.dot(p.axis), t - p.grabbed, snaps);
         let snapped = (snapped != plastic::snap::Snapped::Round).then_some(snapped);
         if p.snapped != snapped {
             p.snapped = snapped;
