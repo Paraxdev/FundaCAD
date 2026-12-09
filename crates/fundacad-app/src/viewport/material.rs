@@ -805,8 +805,8 @@ pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<
 pub type Rows = [[f32; 4]; 5];
 
 /// The body uniform's material rows: linear colour with w 1 when it wears one, then metallic, roughness, emission
-/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint, then the glass's linear
-/// absorption colour and its distance, 0 for none. Zero rows draw the plain body.
+/// strength and coat, then transmission, IOR, subsurface and alpha, then the scatter tint with w 1 when a glow lights
+/// nothing else, then the glass's linear absorption colour and its distance, 0 for none. Zero rows draw the plain body.
 pub fn gpu(f: Option<&Finish>) -> Rows {
     match f {
         None => [[0.0; 4]; 5],
@@ -817,7 +817,7 @@ pub fn gpu(f: Option<&Finish>) -> Rows {
                 [r, g, b, 1.0],
                 [f.metallic, f.roughness, f.emission_strength, f.coat_weight],
                 [f.transmission_weight * (1.0 - f.metallic), f.ior, f.subsurface_weight, f.alpha],
-                [sr, sg, sb, 0.0],
+                [sr, sg, sb, if f.casts_light { 0.0 } else { 1.0 }],
                 absorb_row(f),
             ]
         }
@@ -961,6 +961,11 @@ pub fn see_through(rows: &Rows) -> bool {
 /// GlowMask's rule: only a face with Emission blooms in the realtime view.
 pub fn glows(rows: &Rows) -> bool {
     rows[0][3] > 0.5 && rows[1][2] > 0.0
+}
+
+/// A glow that lights the scene around it, as the tracer's `no_light` leaves out the rest.
+pub fn lights_others(rows: &Rows) -> bool {
+    glows(rows) && rows[3][3] < 0.5
 }
 
 #[derive(Default)]

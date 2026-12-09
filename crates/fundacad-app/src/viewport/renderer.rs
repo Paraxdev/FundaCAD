@@ -2386,7 +2386,7 @@ type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes) -> Boxes {
     use std::hash::{Hash, Hasher};
     let glow = |rows: &super::material::Rows| {
-        super::material::glows(rows).then(|| Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2])
+        super::material::lights_others(rows).then(|| Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2])
     };
     let bits = |g: Vec3| g.to_array().map(f32::to_bits);
     let faces_of = |i: usize| overlay.face_materials.get(i).map_or(&[][..], Vec::as_slice);
