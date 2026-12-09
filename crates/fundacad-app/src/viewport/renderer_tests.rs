@@ -2,8 +2,8 @@ use bytemuck::Zeroable;
 use glam::Vec3;
 
 use super::{
-    body_cap, cap_quad, caster_key, face_draws, face_runs, face_slots, hatch, pack_body_uniform, straddles, stretched,
-    BodyUniforms, Overlay, Uniforms,
+    body_cap, cap_quad, caster_key, face_draws, face_runs, face_slots, hatch, pack_body_uniform, rough_key, straddles,
+    stretched, BodyUniforms, Overlay, Uniforms,
 };
 
 #[test]
@@ -361,4 +361,33 @@ fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_o
     let bare = shown.for_render(true, false);
     assert!(bare.edges);
     assert!(bare.ref_images.is_empty());
+}
+
+#[test]
+fn the_occlusion_restarts_when_a_slot_turns_rougher_but_not_when_it_is_hovered() {
+    let size = std::mem::size_of::<BodyUniforms>();
+    let stride = size.next_multiple_of(256);
+    let u = Uniforms::zeroed();
+    let mut body = BodyUniforms::zeroed();
+    body.paint = [0.5, 0.5, 0.5, 1.0];
+    body.finish = [0.0, 0.2, 0.0, 0.0];
+    let key = |b: &BodyUniforms, u: &Uniforms| {
+        let mut bytes = vec![0; stride * 2];
+        pack_body_uniform(&mut bytes, stride, 1, b);
+        rough_key(&bytes, stride, u)
+    };
+    let before = key(&body, &u);
+    let mut rougher = body;
+    rougher.finish[1] = 0.6;
+    assert_ne!(key(&rougher, &u), before);
+    let mut graphed = body;
+    graphed.graph[0][0] = 1.0;
+    assert_ne!(key(&graphed, &u), before);
+    let mut shaded = u;
+    shaded.shade = [1.0, 0.0, 0.0, 0.0];
+    assert_ne!(key(&body, &shaded), before);
+    let mut hovered = body;
+    hovered.hover = [3, 1, -1, 0];
+    hovered.fade = [0.5, 0.0, 1.0, 0.0];
+    assert_eq!(key(&hovered, &u), before);
 }

@@ -409,7 +409,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32, ssr: vec4<f32>) -> vec3<f
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
   let room = env_light(r, rough) * spec_occlusion(nv, ao, rough);
-  c += mix(room, ssr.rgb, ssr.a) * env_brdf(f0, nv, rough);
+  c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough);
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
     let cc = vec3<f32>(0.04);
@@ -441,6 +441,9 @@ struct AoPrepass {
   @location(1) normal: vec4<f32>,
 }
 
+// ao.rs sets it off when reflect.rs is, so the prepass skips the material graph nothing would read.
+override REFLECT_ROUGH: bool = true;
+
 @fragment
 fn fs_ao_prepass(in: Varying) -> AoPrepass {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
@@ -450,7 +453,7 @@ fn fs_ao_prepass(in: Varying) -> AoPrepass {
   let v = to_eye(in.world);
   let n = select(raw, -raw, dot(raw, v) < 0.0);
   var rough = 1.0;
-  if (worn() && body.selected.w < 0.5) {
+  if (REFLECT_ROUGH && worn() && body.selected.w < 0.5) {
     rough = body.finish.y;
     if (body.graph[0].x > 0.0) {
       let go = graph_run(in.world, n, v);
@@ -748,7 +751,7 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
     m += textureSampleLevel(mirror_map, contact_smp, in.clip.xy / u.line.zw + o, 0.0);
   }
   m = m / f32(FLOOR_TAPS);
-  let fr = (FLOOR_F0 + (1.0 - FLOOR_F0) * pow(1.0 - max(to_eye(in.world).z, 0.0), 5.0)) * keep;
+  let fr = select((FLOOR_F0 + (1.0 - FLOOR_F0) * pow(1.0 - max(to_eye(in.world).z, 0.0), 5.0)) * keep, 0.0, print_on());
   let cover = 1.0 - (1.0 - a) * (1.0 - fr * m.a);
   if (cover <= 0.002) {
     discard;

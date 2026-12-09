@@ -305,7 +305,10 @@ impl AoGpu {
             fragment: Some(wgpu::FragmentState {
                 module: shared.module,
                 entry_point: Some("fs_ao_prepass"),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("REFLECT_ROUGH", if super::reflect::enabled() { 1.0 } else { 0.0 })],
+                    ..Default::default()
+                },
                 targets: &[target(POSITION), target(NORMAL)],
             }),
             multiview_mask: None,

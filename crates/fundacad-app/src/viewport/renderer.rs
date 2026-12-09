@@ -59,6 +59,27 @@ struct Uniforms {
     print: [f32; 4],
 }
 
+/// shader.wgsl print_on.
+fn print_on(u: &Uniforms) -> bool {
+    u.print[0] > 0.0 && u.shade[..3] == [0.0; 3]
+}
+
+/// What the occlusion prepass reads to write each packed slot's roughness: shader.wgsl worn's switches, the finish,
+/// the holdout flag and the material graph. Hover and selection stay out, so they do not restart the occlusion.
+fn rough_key(bytes: &[u8], stride: usize, u: &Uniforms) -> [u32; 2] {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    u.shade.map(f32::to_bits).hash(&mut h);
+    u.light[2].to_bits().hash(&mut h);
+    for slot in bytes.chunks_exact(stride.max(1)) {
+        let b: BodyUniforms = bytemuck::pod_read_unaligned(&slot[..std::mem::size_of::<BodyUniforms>()]);
+        [b.paint[3], b.finish[1], b.selected[3]].map(f32::to_bits).hash(&mut h);
+        b.graph.as_flattened().iter().map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
+    }
+    let h = h.finish();
+    [h as u32, (h >> 32) as u32]
+}
+
 /// The uniforms of the camera seen in the floor at height `z`.
 fn mirrored(u: &Uniforms, z: f32) -> Uniforms {
     let m = super::reflect::mirror(z);
@@ -1619,6 +1640,9 @@ impl Renderer {
                 extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
                 // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
                 extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
+                if super::reflect::enabled() {
+                    extra.extend(rough_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms));
+                }
                 let key = super::ao::Key::new(view_proj, device_size, scene.revision, extra);
                 let accum = &mut studio.ao_mut().expect("checked above").accum;
                 // A picture is one frame, so it blends every frame of the history at once.
@@ -1659,6 +1683,7 @@ impl Renderer {
         }
         let reflect_on = overlay.look.studio.is_some()
             && !self.traced
+            && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.reflect().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
         let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).and(self.model_bounds());
