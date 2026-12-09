@@ -245,7 +245,9 @@ impl Viewport {
         // As a body's free drag: on whole steps, Ctrl exactly under the cursor.
         let step = (!free::loose(&e.modifiers))
             .then(|| feel::step(gizmo::Kind::Move, self.world_per_px(origin).unwrap_or(0.1), false));
-        let now = origin + free::snapped_travel(origin.as_dvec3(), (now - origin).as_dvec3(), step).as_vec3();
+        let view = self.camera.view();
+        let (right, up) = (view.row(0).truncate().normalize(), view.row(1).truncate().normalize());
+        let now = origin + free::snapped_in_plane(now - origin, right, up, step);
         let (centre, _) = self.model_centre();
         let key = Some(format!("light:{id}:move"));
         self.edit_light(&id, key, t("light.move"), move |l| *l = moved(l, now, centre), cx);

@@ -5,11 +5,14 @@
 #[path = "gizmo_free_tests.rs"]
 mod tests;
 
+use std::sync::Arc;
+
 use glam::{DVec3, Vec2, Vec3};
 use gpui::{Context, Modifiers, Pixels, Point};
 use serde_json::{json, Value};
 
 use super::{clean, decompose, feel, parts, snap, Handle, Kind};
+use crate::viewport::scene::Body;
 use crate::viewport::Viewport;
 
 /// Which drag a press on the centre starts. Read once at the press, a Shift pressed or let go mid drag changes nothing,
@@ -20,6 +23,42 @@ pub fn centre_grab(shift: bool) -> Handle {
     } else {
         Handle::Free
     }
+}
+
+/// The handle a body move's values run along once `handle` is pressed. A press on the centre leaves the one before
+/// armed until the drag moves, so a click on it never loses the arrow a value was about to be typed along.
+pub fn last_at_press(prev: Option<Handle>, handle: Handle) -> Option<Handle> {
+    match handle {
+        Handle::Origin | Handle::Free => prev,
+        h => Some(h),
+    }
+}
+
+/// The ids of the bodies a move carries: the ones it names, else those the features it names made, else the last one
+/// shown, as sources_extent reaches them.
+pub fn carried(f: &Value, shown: &[Arc<Body>]) -> Vec<String> {
+    let list = |field: &str| -> Vec<&str> {
+        f.get(field).and_then(Value::as_array).map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect())
+    };
+    let (owners, named) = (list("features"), list("bodies"));
+    if !owners.is_empty() {
+        let made = |b: &&Arc<Body>| b.face_owners.iter().flatten().any(|o| owners.contains(&o.as_str()));
+        return shown.iter().filter(made).map(|b| b.id.clone()).collect();
+    }
+    if !named.is_empty() {
+        return named.into_iter().map(str::to_string).collect();
+    }
+    shown.last().map(|b| vec![b.id.clone()]).unwrap_or_default()
+}
+
+/// `travel` held in the plane spanned by the view's `right` and `up`, each landing on whole `step`s, so a snapped
+/// light still rides the view plane and moves by whole steps from where it was grabbed.
+pub fn snapped_in_plane(travel: Vec3, right: Vec3, up: Vec3, step: Option<f64>) -> Vec3 {
+    let along = |axis: Vec3| {
+        let v = f64::from(travel.dot(axis));
+        step.filter(|s| *s > 0.0).map_or(v, |s| snap(v, s)) as f32
+    };
+    right * along(right) + up * along(up)
 }
 
 /// Whether a free drag skips every snap and follows the cursor exactly.
@@ -64,7 +103,8 @@ impl Viewport {
 
     /// The model's corners and edge middles a free drag may land the pivot on, none of the bodies it carries.
     pub(super) fn free_points(&self, f: &Value) -> Vec<(Vec3, parts::PointKind)> {
-        let carried = super::super::move_preview::bodies(f);
+        let shown: Vec<Arc<Body>> = self.scene.bodies.iter().map(|b| b.source.clone()).collect();
+        let carried = carried(f, &shown);
         self.scene
             .bodies
             .iter()
@@ -76,7 +116,8 @@ impl Viewport {
     /// The bodies carried with the cursor: the pivot lands on a model point near it, else on whole steps, else with
     /// Ctrl exactly where the cursor takes it.
     pub(super) fn free_drag(&mut self, position: Point<Pixels>, mods: &Modifiers, cx: &mut Context<Self>) {
-        let Some(drag) = &self.gizmo.drag else { return };
+        // Under the slop a press is a click, which must leave the move and the armed handle as they were.
+        let Some(drag) = self.gizmo.drag.as_ref().filter(|d| d.moved) else { return };
         let (o, d) = self.ray_at(position);
         let Some(p) = view_plane_point(o, d, drag.point, self.facing()) else { return };
         let (start, at, mut travel) = (drag.start.clone(), drag.at, p - drag.point);
@@ -95,7 +136,10 @@ impl Viewport {
         if let Some(drag) = &mut self.gizmo.drag {
             drag.snapped = landed.is_some();
         }
-        if let Some(dir) = travel.as_dvec3().try_normalize() {
+        self.gizmo.last = Some(Handle::Free);
+        // From what was written, so the number the chip shows types back to the same place.
+        let pivot = self.gizmo.pivot.as_dvec3();
+        if let Some(dir) = (decompose(&next, pivot).1 - decompose(&start, pivot).1).try_normalize() {
             self.gizmo.free_dir = Some(dir);
         }
         self.gizmo_step(&start, &next, cx);

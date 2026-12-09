@@ -1,7 +1,7 @@
 //! Move's popup values, as moveTool.ts types them: MOVE runs along the arrow last grabbed, or the way the centre was
-//! last dragged, ANGLE turns about the ring
-//! last grabbed, SCALE stretches along the cube last grabbed. MOVE and ANGLE count from the last Enter or drag let
-//! go, where moveTool.ts commits and reopens, so the tool stays one undo step and Esc goes back to there.
+//! last dragged, ANGLE turns about the ring last grabbed, SCALE stretches along the cube last grabbed. MOVE and ANGLE
+//! count from the last Enter or drag let go, where moveTool.ts commits and reopens, so the tool stays one undo step
+//! and Esc goes back to there.
 
 #[cfg(test)]
 #[path = "gizmo_typed_tests.rs"]

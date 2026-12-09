@@ -187,6 +187,8 @@ struct Drag {
     snapped: bool,
     /// The pivot at the press, which Esc puts back after an origin drag.
     pivot: Vec3,
+    /// The armed handle, the free drag's way and the origin's snap as the press found them, which Esc puts back.
+    kept: (Option<Handle>, Option<DVec3>, bool),
 }
 
 /// extrudeTool.ts's 3 px, under which a press on the taper is a click and not a drag.
@@ -1045,9 +1047,11 @@ impl Viewport {
         };
         let points = if handle == Handle::Free { self.free_points(&f) } else { Vec::new() };
         let resize = matches!(handle, Handle::Cube(_)).then(|| self.resize_start(&f)).flatten();
-        let step = Self::step_label(kind, handle, self.world_per_px(at).unwrap_or(0.1), free::loose(mods));
-        if kind == Kind::Move && handle != Handle::Origin {
-            self.gizmo.last = Some(handle);
+        let loose = handle == Handle::Free && free::loose(mods);
+        let step = Self::step_label(kind, handle, self.world_per_px(at).unwrap_or(0.1), loose);
+        let kept = (self.gizmo.last, self.gizmo.free_dir, self.gizmo.snapped);
+        if kind == Kind::Move {
+            self.gizmo.last = free::last_at_press(self.gizmo.last, handle);
         }
         let down = Vec2::new(position.x.as_f32(), position.y.as_f32());
         self.gizmo.drag = Some(Drag {
@@ -1070,6 +1074,7 @@ impl Viewport {
             points,
             snapped: false,
             pivot: self.gizmo.pivot,
+            kept,
         });
         cx.notify();
         true
@@ -1360,6 +1365,7 @@ impl Viewport {
             return false;
         };
         let (handle, pivot, start) = (drag.handle, drag.pivot, drag.start.clone());
+        (self.gizmo.last, self.gizmo.free_dir, self.gizmo.snapped) = drag.kept;
         self.gizmo.drag = None;
         match handle {
             // A copy previews nothing, each step was written.
@@ -1394,7 +1400,7 @@ impl Viewport {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?;
         let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
-        (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.idle", resize = !copy))
+        (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.bodyIdle", resize = !copy))
     }
 }
 
