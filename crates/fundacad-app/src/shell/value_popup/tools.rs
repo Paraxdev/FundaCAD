@@ -330,7 +330,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             let sym = if f.get("symmetric").and_then(Value::as_bool) == Some(true) { "on" } else { "off" };
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "thickness", sym = sym)
         }
-        "move" | "duplicate" => tr!("tool.move.idle", resize = ty(f) == "move"),
+        "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
         "split" => i18n::t("tool.planeOffset.prompt"),
         "thread" => return crate::tools::thread::prompt(f),
         "textOnFace" => {
