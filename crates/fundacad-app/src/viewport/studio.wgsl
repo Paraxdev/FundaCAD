@@ -36,6 +36,10 @@ struct LampShadows {
 
 @group(2) @binding(10) var<uniform> lamp_shadow: LampShadows;
 @group(2) @binding(11) var lamp_maps: texture_depth_2d_array;
+// reflect.rs: what this pixel's reflected ray met, pre gain, and how far to trust it in w.
+@group(2) @binding(12) var ssr_map: texture_2d<f32>;
+// reflect.rs: the model seen through the catcher floor, as the target holds it.
+@group(2) @binding(13) var mirror_map: texture_2d<f32>;
 
 // The share of the key clear glass holds back.
 const GLASS_SHADOW: f32 = 0.25;
@@ -296,6 +300,12 @@ fn ao_at(frag: vec2<f32>) -> f32 {
   return textureLoad(ao_map, clamp(at, vec2<i32>(0), size - 1), 0).r;
 }
 
+fn ssr_at(frag: vec2<f32>) -> vec4<f32> {
+  let size = vec2<i32>(textureDimensions(ssr_map));
+  let at = vec2<i32>(frag * vec2<f32>(size) / u.line.zw);
+  return textureLoad(ssr_map, clamp(at, vec2<i32>(0), size - 1), 0);
+}
+
 // Lagarde's specular occlusion: a rough lobe is shadowed like the diffuse, a sharp one only at grazing occlusion.
 fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
   return clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
@@ -307,7 +317,7 @@ fn graph_op(i: u32) -> vec4<f32> {
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
-fn studio_light(in: Varying, foot: vec3<f32>, ao: f32) -> vec3<f32> {
+fn studio_light(in: Varying, foot: vec3<f32>, ao: f32, ssr: vec4<f32>) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let v = to_eye(in.world);
@@ -385,7 +395,8 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32) -> vec3<f32> {
   c += diffuse * sh_light(n) * ao;
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
-  c += env_light(r, rough) * env_brdf(f0, nv, rough) * spec_occlusion(nv, ao, rough);
+  let room = env_light(r, rough) * spec_occlusion(nv, ao, rough);
+  c += mix(room, ssr.rgb, ssr.a) * env_brdf(f0, nv, rough);
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a smooth dielectric layer at clearcoatRoughness 0 over the base.
     let cc = vec3<f32>(0.04);
@@ -407,10 +418,11 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
-  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy)))), 1.0);
+  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy)))), 1.0);
 }
 
-// ao.rs's prepass: the solid surface's world position, w marking it, and its normal turned to the eye.
+// ao.rs's prepass: the solid surface's world position, w marking it, and its normal turned to the eye with the
+// roughness reflect.rs marches by in w.
 struct AoPrepass {
   @location(0) position: vec4<f32>,
   @location(1) normal: vec4<f32>,
@@ -421,8 +433,19 @@ fn fs_ao_prepass(in: Varying) -> AoPrepass {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
-  let n = normalize(in.normal);
-  return AoPrepass(vec4<f32>(in.world, 1.0), vec4<f32>(select(n, -n, dot(n, to_eye(in.world)) < 0.0), 0.0));
+  let raw = normalize(in.normal);
+  let v = to_eye(in.world);
+  let n = select(raw, -raw, dot(raw, v) < 0.0);
+  var rough = 1.0;
+  if (worn() && body.selected.w < 0.5) {
+    rough = body.finish.y;
+    if (body.graph[0].x > 0.0) {
+      let go = graph_run(in.world, n, v);
+      rough = mix(rough, go.rough.x, go.rough.y);
+    }
+    rough = max(rough, 0.0525);
+  }
+  return AoPrepass(vec4<f32>(in.world, 1.0), vec4<f32>(n, rough));
 }
 
 // Glass has no refraction here: the tint pass multiplies what lies behind by the share let through, Fresnel and
@@ -465,7 +488,7 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
   let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
-  let lit = studio_light(in, foot, 1.0) + frost;
+  let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0)) + frost;
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
@@ -618,7 +641,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let a = body.optics.w;
   // studio_light holds the room's reflection at full alpha, the rest of it comes back here so clear glass reflects.
   let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
-  let c = neutral(a * studio_light(in, foot, 1.0) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
+  let c = neutral(a * studio_light(in, foot, 1.0, vec4<f32>(0.0)) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
 }
 
@@ -642,7 +665,7 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (body.finish.z <= 0.0 || !worn()) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
-  let c = studio_light(in, foot, 1.0);
+  let c = studio_light(in, foot, 1.0, vec4<f32>(0.0));
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }
@@ -661,6 +684,10 @@ fn vs_floor(@builtin(vertex_index) i: u32) -> Floor {
   let world = vec3<f32>(studio.floor.xy + corners[i] * studio.floor.w, studio.floor.z);
   return Floor(u.view_proj * vec4<f32>(world, 1.0), world);
 }
+
+const FLOOR_F0: f32 = 0.04;
+const FLOOR_TAPS: i32 = 6;
+const FLOOR_BLUR: f32 = 0.003;
 
 // contactShadow.ts: the catcher shows only the light it does not get, black over whatever is behind.
 @fragment
@@ -698,9 +725,20 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   }
   let missing = select(sky, gone / total, total > 1e-6);
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
-  let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * (1.0 - smoothstep(0.85, 1.0, edge));
-  if (a <= 0.002) {
+  let keep = 1.0 - smoothstep(0.85, 1.0, edge);
+  let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * keep;
+  // A glossy dielectric floor: the mirror's colour by its Fresnel share over the shadowed backdrop, a few turning
+  // taps for its blur. The mirror holds premultiplied coverage, transparent where no body is.
+  var m = vec4<f32>(0.0);
+  for (var i = 0; i < FLOOR_TAPS; i++) {
+    let o = lamp_tap(i, FLOOR_TAPS, spin) * FLOOR_BLUR;
+    m += textureSampleLevel(mirror_map, contact_smp, in.clip.xy / u.line.zw + o, 0.0);
+  }
+  m = m / f32(FLOOR_TAPS);
+  let fr = (FLOOR_F0 + (1.0 - FLOOR_F0) * pow(1.0 - max(to_eye(in.world).z, 0.0), 5.0)) * keep;
+  let cover = 1.0 - (1.0 - a) * (1.0 - fr * m.a);
+  if (cover <= 0.002) {
     discard;
   }
-  return vec4<f32>(0.0, 0.0, 0.0, a);
+  return vec4<f32>(fr * m.rgb / cover, cover);
 }

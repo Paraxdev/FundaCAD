@@ -159,6 +159,11 @@ pub struct StudioGpu {
     lamp_bakes: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     lamp_written: Option<LampShadowUniforms>,
     lamp_baked: Option<lamp_shadows::Baked>,
+    /// None when FUNDACAD_REALTIME_REFLECTIONS=0 or its pipelines did not build.
+    reflect: Option<super::reflect::ReflectGpu>,
+    reflect_none: wgpu::TextureView,
+    /// The light the floor's mirror draws with: no occlusion, march or mirror of the main view.
+    mirror_group: wgpu::BindGroup,
 }
 
 struct LampMaps {
@@ -339,6 +344,22 @@ impl StudioGpu {
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    12,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    13,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
                 ),
@@ -616,6 +637,22 @@ impl StudioGpu {
             });
             (buffer, group)
         };
+        let reflect = super::reflect::enabled()
+            .then(|| {
+                super::reflect::ReflectGpu::new(
+                    device,
+                    super::reflect::Shared {
+                        module: &module,
+                        main,
+                        body,
+                        studio: &layout,
+                        body_buffers: &body_buffers,
+                        format: targets.format,
+                    },
+                )
+            })
+            .flatten();
+        let reflect_none = super::reflect::none_view(device, queue);
         let ao = super::ao::enabled()
             .then(|| {
                 super::ao::AoGpu::new(
@@ -642,18 +679,22 @@ impl StudioGpu {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
-        let bind_group = Self::group(
-            device,
-            &layout,
-            &uniforms,
-            (&no_map, &no_map),
-            &compare,
-            (&contact, &sky),
-            &linear,
-            (&env_view, &env_smp),
-            ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open),
-            (&lamp_uniforms, &lamp_none),
-        );
+        let group = |ao, reflections| {
+            Self::group(
+                device,
+                &layout,
+                &uniforms,
+                (&no_map, &no_map),
+                &compare,
+                (&contact, &sky),
+                &linear,
+                (&env_view, &env_smp),
+                (ao, reflections),
+                (&lamp_uniforms, &lamp_none),
+            )
+        };
+        let bind_group = group(ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open), (&reflect_none, &reflect_none));
+        let mirror_group = group(&ao_open, (&reflect_none, &reflect_none));
         Self {
             layout,
             uniforms,
@@ -692,6 +733,9 @@ impl StudioGpu {
             lamp_bakes: Vec::new(),
             lamp_written: None,
             lamp_baked: None,
+            reflect,
+            reflect_none,
+            mirror_group,
         }
     }
 
@@ -704,7 +748,7 @@ impl StudioGpu {
         (contact, sky): (&wgpu::TextureView, &wgpu::TextureView),
         linear: &wgpu::Sampler,
         (env, env_smp): (&wgpu::TextureView, &wgpu::Sampler),
-        ao: &wgpu::TextureView,
+        (ao, (ssr, mirror)): (&wgpu::TextureView, (&wgpu::TextureView, &wgpu::TextureView)),
         (lamp_uniforms, lamp_maps): (&wgpu::Buffer, &wgpu::TextureView),
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -723,6 +767,8 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(glass) },
                 wgpu::BindGroupEntry { binding: 10, resource: lamp_uniforms.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(lamp_maps) },
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(ssr) },
+                wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(mirror) },
             ],
         })
     }
@@ -937,18 +983,61 @@ impl StudioGpu {
     }
 
     fn regroup(&mut self, device: &wgpu::Device) {
-        self.bind_group = Self::group(
-            device,
-            &self.layout,
-            &self.uniforms,
-            (self.key_map.as_ref().unwrap_or(&self.no_map), self.glass_map.as_ref().unwrap_or(&self.no_map)),
-            &self.compare,
-            (&self.contact, &self.sky),
-            &self.linear,
-            (&self.env_view, &self.env_smp),
-            self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open),
-            (&self.lamp_uniforms, self.lamp_maps.as_ref().map_or(&self.lamp_none, |m| &m.array)),
-        );
+        let none = &self.reflect_none;
+        let group = |ao, reflections| {
+            Self::group(
+                device,
+                &self.layout,
+                &self.uniforms,
+                (self.key_map.as_ref().unwrap_or(&self.no_map), self.glass_map.as_ref().unwrap_or(&self.no_map)),
+                &self.compare,
+                (&self.contact, &self.sky),
+                &self.linear,
+                (&self.env_view, &self.env_smp),
+                (ao, reflections),
+                (&self.lamp_uniforms, self.lamp_maps.as_ref().map_or(&self.lamp_none, |m| &m.array)),
+            )
+        };
+        let r = self.reflect.as_ref();
+        let reflections =
+            (r.and_then(|r| r.ssr_view()).unwrap_or(none), r.and_then(|r| r.mirror_view()).unwrap_or(none));
+        self.bind_group = group(self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open), reflections);
+        self.mirror_group = group(&self.ao_open, (none, none));
+    }
+
+    pub fn reflect(&self) -> Option<&super::reflect::ReflectGpu> {
+        self.reflect.as_ref()
+    }
+
+    /// Sizes the march's buffer and the floor's mirror, each kept as it is for None, and the mirror's camera to a
+    /// group 0 of `main` bytes.
+    pub fn reflect_resize(
+        &mut self,
+        device: &wgpu::Device,
+        ssr: Option<(u32, u32)>,
+        mirror: Option<(u32, u32)>,
+        main: usize,
+    ) {
+        let Some(r) = self.reflect.as_mut() else { return };
+        if mirror.is_some() {
+            r.mirror_camera(device, main);
+        }
+        if r.resize(device, ssr, mirror) {
+            self.regroup(device);
+        }
+    }
+
+    /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes.
+    pub fn mirror(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        main: &[u8],
+        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+    ) {
+        if let Some(r) = &self.reflect {
+            r.mirror(queue, encoder, main, &self.mirror_group, draw);
+        }
     }
 
     /// Sizes the occlusion buffers to a frame of `size` device pixels.

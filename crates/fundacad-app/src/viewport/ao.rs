@@ -264,7 +264,7 @@ fn texture(
 }
 
 /// A popped error scope's error, which native wgpu reports at once.
-fn popped(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
+pub(crate) fn popped(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
     let mut pop = std::pin::pin!(scope.pop());
     match std::future::Future::poll(pop.as_mut(), &mut std::task::Context::from_waker(std::task::Waker::noop())) {
         std::task::Poll::Ready(error) => error,
@@ -415,6 +415,11 @@ impl AoGpu {
         self.buffers = Some(Buffers { size, position, normal, depth, fresh, fresh_view, history, history_view, group });
         self.accum.reset();
         true
+    }
+
+    /// The prepass's world position and normal with roughness, which reflect.rs marches over.
+    pub fn prepass(&self) -> Option<(&wgpu::TextureView, &wgpu::TextureView)> {
+        self.buffers.as_ref().map(|b| (&b.position, &b.normal))
     }
 
     /// The occlusion studio.wgsl reads, None before there is a history.
