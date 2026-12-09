@@ -2,6 +2,7 @@ mod ambient;
 mod anchor;
 mod ao;
 mod area;
+mod area_lights;
 mod blend;
 mod blend_chain;
 mod blend_faces;

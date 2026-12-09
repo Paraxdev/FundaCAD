@@ -290,7 +290,17 @@ fn lamp_light(
 ) -> vec3<f32> {
   var c = vec3<f32>(0.0);
   let shaded = body.selected.z < 0.5;
+  let lt = ltc_setup(n, v, rough, f0);
   for (var i = 0; i < i32(studio.lamp_count.x); i++) {
+    let sized = area_lamp(i, world, lt, diffuse);
+    if (sized.w > 0.5) {
+      if (shaded && max(sized.r, max(sized.g, sized.b)) > 0.0) {
+        c += sized.rgb * lamp_lit(i, world, geo, 1.5, spin);
+      } else {
+        c += sized.rgb;
+      }
+      continue;
+    }
     let li = lamp_in(i, world);
     let nl = max(dot(n, li.l), 0.0);
     if (nl <= 0.0 || max(li.e.r, max(li.e.g, li.e.b)) <= 0.0) {
@@ -302,7 +312,7 @@ fn lamp_light(
     }
     c += (ggx(n, v, li.l, f0, rough) + diffuse / PI) * li.e * nl * lit;
   }
-  return c;
+  return c + emitters_light(world, lt, diffuse);
 }
 
 // ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.

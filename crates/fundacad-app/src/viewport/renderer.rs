@@ -216,7 +216,12 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
 
 /// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
 pub(crate) fn studio_source() -> String {
-    let parts = [include_str!("shader.wgsl"), include_str!("studio.wgsl"), fundacad_tracer::GRAPH_WGSL];
+    studio_source_with(super::area_lights::shader_on())
+}
+
+pub(crate) fn studio_source_with(area_lights: bool) -> String {
+    let area = if area_lights { include_str!("area_lights.wgsl") } else { include_str!("area_lights_off.wgsl") };
+    let parts = [include_str!("shader.wgsl"), include_str!("studio.wgsl"), area, fundacad_tracer::GRAPH_WGSL];
     parts.join("\n")
 }
 
@@ -842,6 +847,8 @@ pub struct Renderer {
     over_trace: Option<super::over_trace::OverTrace>,
     layout: wgpu::BindGroupLayout,
     studio: Option<super::shadow::StudioGpu>,
+    /// The glowing bodies' boxes and the key of what they were built from.
+    emitters: (u64, Vec<super::area_lights::Emitter>),
     env_pending: bool,
     bloom: Option<super::bloom::BloomGpu>,
     /// Drawing a picture, which has no later frames to converge over.
@@ -928,6 +935,7 @@ impl Renderer {
             over_trace: None,
             layout,
             studio: None,
+            emitters: (0, Vec::new()),
             env_pending: false,
             bloom: None,
             still: false,
@@ -1434,10 +1442,14 @@ impl Renderer {
             });
             let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
             let [r, g, b] = self.background;
+            if studio.area_lit() {
+                self.emitters = emitters_of(&self.bodies, overlay, std::mem::take(&mut self.emitters));
+            }
             let extras = super::shadow::Scene {
                 lights: &overlay.lights,
                 background: look::linear(u32::from_be_bytes([0, r, g, b]), 1.0),
                 casters: key,
+                emitters: &self.emitters.1,
             };
             studio_changed =
                 studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
@@ -2363,6 +2375,59 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
         }
     }
     out
+}
+
+/// The glowing bodies' boxes, built again only when a body or what glows on it changed.
+fn emitters_of(
+    bodies: &[GpuBody],
+    overlay: &Overlay,
+    kept: (u64, Vec<super::area_lights::Emitter>),
+) -> (u64, Vec<super::area_lights::Emitter>) {
+    use std::hash::{Hash, Hasher};
+    let glow = |rows: &super::material::Rows| {
+        super::material::glows(rows).then(|| Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2])
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut any = false;
+    for (i, b) in bodies.iter().enumerate().filter(|(_, b)| b.index_count > 0) {
+        let body = overlay.materials.get(i).and_then(glow);
+        let faces: Vec<(u32, Option<Vec3>)> =
+            overlay.face_materials.get(i).into_iter().flatten().map(|(f, rows)| (*f, glow(rows))).collect();
+        if body.is_none() && faces.iter().all(|(_, g)| g.is_none()) {
+            continue;
+        }
+        any = true;
+        (i, Arc::as_ptr(&b.source) as usize).hash(&mut hasher);
+        body.map(|g| g.to_array().map(f32::to_bits)).hash(&mut hasher);
+        for (f, g) in &faces {
+            (f, g.map(|g| g.to_array().map(f32::to_bits))).hash(&mut hasher);
+        }
+    }
+    if !any {
+        return (0, Vec::new());
+    }
+    let key = hasher.finish() | 1;
+    if kept.0 == key {
+        return kept;
+    }
+    let boxes = bodies
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.index_count > 0)
+        .map(|(i, b)| {
+            let body = overlay.materials.get(i).and_then(glow);
+            let faces = overlay.face_materials.get(i).map_or(&[][..], Vec::as_slice);
+            let s = &*b.source;
+            let tris = super::area_lights::glowing(&s.positions, &s.indices, &s.face_ids, |f| {
+                match faces.iter().find(|(face, _)| *face == f) {
+                    Some((_, rows)) => glow(rows),
+                    None => body,
+                }
+            });
+            super::area_lights::proxy(&tris)
+        })
+        .collect();
+    (key, super::area_lights::strongest(boxes))
 }
 
 /// The uniform slot of each face that wears its own material, placed after the bodies' own slots.

@@ -5,6 +5,7 @@
 use glam::Vec3;
 use gpui_wgpu::wgpu;
 
+use super::area_lights::{self, AreaUniforms, Emitter};
 use super::lamp_shadows::{self, LampShadowUniforms};
 use super::lights::Light;
 use super::panorama::PanoLook;
@@ -105,6 +106,7 @@ pub struct Scene<'a> {
     pub background: [f32; 4],
     /// [`caster_key`](super::renderer::caster_key) of the casters, so a face turning glass or solid bakes again.
     pub casters: u64,
+    pub emitters: &'a [Emitter],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -164,6 +166,11 @@ pub struct StudioGpu {
     reflect_none: wgpu::TextureView,
     /// The light the floor's mirror draws with: no occlusion, march or mirror of the main view.
     mirror_group: wgpu::BindGroup,
+    area_uniforms: wgpu::Buffer,
+    ltc: wgpu::TextureView,
+    /// The shader and the tables built with the area lights.
+    area_lit: bool,
+    area_written: Option<AreaUniforms>,
 }
 
 struct LampMaps {
@@ -255,6 +262,45 @@ fn square(
             view_formats: &[],
         })
         .create_view(&Default::default())
+}
+
+/// The LTC tables as a two layer array, or a blank one and false when they did not build.
+fn ltc_tables(device: &wgpu::Device, queue: &wgpu::Queue, on: bool) -> (wgpu::TextureView, bool) {
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let side = if on { area_lights::LTC_SIZE } else { 1 };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("realtime ltc"),
+        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 2 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    if on {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            area_lights::LTC,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 8), rows_per_image: Some(side) },
+            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 2 },
+        );
+    }
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    if let Some(error) = super::ao::popped(internal).or(super::ao::popped(validation)) {
+        log::warn!("realtime area lights are off, their tables did not build: {error}");
+        return if on { ltc_tables(device, queue, false) } else { (view, false) };
+    }
+    (view, on)
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -360,6 +406,15 @@ impl StudioGpu {
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(14, uniform),
+                entry(
+                    15,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                 ),
@@ -488,11 +543,20 @@ impl StudioGpu {
             cache: None,
         });
 
-        let source = super::renderer::studio_source();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("studio"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+        let area_on = area_lights::shader_on();
+        let scopes = area_on.then(|| {
+            (
+                device.push_error_scope(wgpu::ErrorFilter::Validation),
+                device.push_error_scope(wgpu::ErrorFilter::Internal),
+            )
         });
+        let studio_module = |area| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("studio"),
+                source: wgpu::ShaderSource::Wgsl(super::renderer::studio_source_with(area).into()),
+            })
+        };
+        let mut module = studio_module(area_on);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("studio"),
             bind_group_layouts: &[Some(main), Some(body), Some(&layout)],
@@ -515,12 +579,19 @@ impl StudioGpu {
                 attributes: &wgpu::vertex_attr_array![4 => Float32x2],
             }),
         ];
-        let lit = |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout>], write, bias, blend| {
+        let lit = |module: &wgpu::ShaderModule,
+                   label,
+                   vs,
+                   fs,
+                   buffers: &[Option<wgpu::VertexBufferLayout>],
+                   write,
+                   bias,
+                   blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
-                    module: &module,
+                    module,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers,
@@ -539,7 +610,7 @@ impl StudioGpu {
                 }),
                 multisample: wgpu::MultisampleState { count: targets.samples, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
-                    module: &module,
+                    module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
@@ -552,12 +623,29 @@ impl StudioGpu {
                 cache: None,
             })
         };
-        let body_pipeline = lit("studio bodies", "vs", "fs_studio", &body_buffers, true, Default::default(), None);
-        let glass = |label, fs, blend| lit(label, "vs", fs, &body_buffers, false, Default::default(), Some(blend));
+        let bodies = |module: &wgpu::ShaderModule| {
+            lit(module, "studio bodies", "vs", "fs_studio", &body_buffers, true, Default::default(), None)
+        };
+        let mut body_pipeline = bodies(&module);
+        // The lit bodies build first: should the area lights not build on this device, the whole studio is built
+        // without them, as AoGpu::new gives up its occlusion.
+        let mut area_lit = area_on;
+        if let Some((validation, internal)) = scopes {
+            if let Some(error) = super::ao::popped(internal).or(super::ao::popped(validation)) {
+                log::warn!("realtime area lights are off, the studio did not build with them: {error}");
+                area_lights::fail();
+                area_lit = false;
+                module = studio_module(false);
+                body_pipeline = bodies(&module);
+            }
+        }
+        let glass =
+            |label, fs, blend| lit(&module, label, "vs", fs, &body_buffers, false, Default::default(), Some(blend));
         let glass_tint = glass("studio glass tint", "fs_studio_glass_tint", GLASS_TINT);
         let glass_light = glass("studio glass light", "fs_studio_glass_light", GLASS_LIGHT);
         // contactShadow.ts polygonOffset: the catcher gives way to faces lying on the floor.
         let floor = lit(
+            &module,
             "studio floor",
             "vs_floor",
             "fs_floor",
@@ -679,6 +767,10 @@ impl StudioGpu {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
+        let area_uniforms = uniform_buffer(device, "realtime area lights", std::mem::size_of::<AreaUniforms>());
+        queue.write_buffer(&area_uniforms, 0, bytemuck::bytes_of(&AreaUniforms::default()));
+        let (ltc, tables) = ltc_tables(device, queue, area_lit);
+        let area_lit = area_lit && tables;
         let group = |ao, reflections| {
             Self::group(
                 device,
@@ -691,6 +783,7 @@ impl StudioGpu {
                 (&env_view, &env_smp),
                 (ao, reflections),
                 (&lamp_uniforms, &lamp_none),
+                (&area_uniforms, &ltc),
             )
         };
         let bind_group = group(ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open), (&reflect_none, &reflect_none));
@@ -736,6 +829,10 @@ impl StudioGpu {
             reflect,
             reflect_none,
             mirror_group,
+            area_uniforms,
+            ltc,
+            area_lit,
+            area_written: None,
         }
     }
 
@@ -750,6 +847,7 @@ impl StudioGpu {
         (env, env_smp): (&wgpu::TextureView, &wgpu::Sampler),
         (ao, (ssr, mirror)): (&wgpu::TextureView, (&wgpu::TextureView, &wgpu::TextureView)),
         (lamp_uniforms, lamp_maps): (&wgpu::Buffer, &wgpu::TextureView),
+        (area_uniforms, ltc): (&wgpu::Buffer, &wgpu::TextureView),
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -769,6 +867,8 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(lamp_maps) },
                 wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(ssr) },
                 wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(mirror) },
+                wgpu::BindGroupEntry { binding: 14, resource: area_uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(ltc) },
             ],
         })
     }
@@ -824,6 +924,12 @@ impl StudioGpu {
             changed = true;
         }
         changed |= self.prepare_lamps(device, queue, look, bounds, scene_revision, casters, scene);
+        let area = area_lights::uniforms(self.area_lit, scene.lights, scene.emitters);
+        if self.area_written != Some(area) {
+            queue.write_buffer(&self.area_uniforms, 0, bytemuck::bytes_of(&area));
+            self.area_written = Some(area);
+            changed = true;
+        }
         let baked = Baked {
             scene_revision,
             key: look.key.map(f32::to_bits),
@@ -996,6 +1102,7 @@ impl StudioGpu {
                 (&self.env_view, &self.env_smp),
                 (ao, reflections),
                 (&self.lamp_uniforms, self.lamp_maps.as_ref().map_or(&self.lamp_none, |m| &m.array)),
+                (&self.area_uniforms, &self.ltc),
             )
         };
         let r = self.reflect.as_ref();
@@ -1038,6 +1145,11 @@ impl StudioGpu {
         if let Some(r) = &self.reflect {
             r.mirror(queue, encoder, main, &self.mirror_group, draw);
         }
+    }
+
+    /// True when lamps with a size and glowing bodies light as areas.
+    pub fn area_lit(&self) -> bool {
+        self.area_lit
     }
 
     /// Sizes the occlusion buffers to a frame of `size` device pixels.
