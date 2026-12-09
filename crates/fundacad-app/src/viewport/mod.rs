@@ -137,6 +137,7 @@ mod studio_env;
 pub mod studio_lamps;
 pub mod studio_look;
 mod sweep_outline;
+mod taa;
 mod thickness;
 pub mod thumbnail;
 #[cfg(test)]

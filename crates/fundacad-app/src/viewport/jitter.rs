@@ -64,6 +64,13 @@ impl Counter {
         Some(self.frames - 1)
     }
 
+    /// After a moving frame the temporal filter (taa.rs) resolved, so a still view goes on from `from` and keeps
+    /// the history at that many frames' weight.
+    pub fn warm(&mut self, from: u32) {
+        self.live = true;
+        self.frames = from.min(FRAMES);
+    }
+
     pub fn converging(&self) -> bool {
         self.live && self.frames < FRAMES
     }
@@ -159,7 +166,9 @@ impl AccumGpu {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: HISTORY,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
             .create_view(&Default::default())

@@ -539,6 +539,33 @@ struct Drawn {
     traced: bool,
 }
 
+/// Whether `next` differs from `last` only in what the temporal filter follows, the camera and a Move drag, or in the
+/// overlays drawn over the history.
+fn moved_only(last: &mut Drawn, next: &mut Drawn) -> bool {
+    let swap = |a: &mut Drawn, b: &mut Drawn| {
+        std::mem::swap(&mut a.camera, &mut b.camera);
+        let (a, b) = (&mut a.overlay, &mut b.overlay);
+        std::mem::swap(&mut a.moved, &mut b.moved);
+        std::mem::swap(&mut a.datums, &mut b.datums);
+        std::mem::swap(&mut a.datum_planes, &mut b.datum_planes);
+        std::mem::swap(&mut a.datums_on_top, &mut b.datums_on_top);
+        std::mem::swap(&mut a.edges, &mut b.edges);
+        std::mem::swap(&mut a.edges_pickable, &mut b.edges_pickable);
+        std::mem::swap(&mut a.thin_edges, &mut b.thin_edges);
+        std::mem::swap(&mut a.grid, &mut b.grid);
+        std::mem::swap(&mut a.sketch_grid, &mut b.sketch_grid);
+        std::mem::swap(&mut a.triad, &mut b.triad);
+        std::mem::swap(&mut a.sketches, &mut b.sketches);
+        std::mem::swap(&mut a.sketches_on_top, &mut b.sketches_on_top);
+        std::mem::swap(&mut a.ref_images, &mut b.ref_images);
+        std::mem::swap(&mut a.stress, &mut b.stress);
+    };
+    swap(last, next);
+    let same = last == next;
+    swap(last, next);
+    same
+}
+
 /// The main pass's pipelines for one sample count.
 struct Pipelines {
     body: wgpu::RenderPipeline,
@@ -923,6 +950,7 @@ pub struct Renderer {
     /// Counts the studio's light changes, which the probes' bake key holds.
     bounce_epoch: u64,
     bounce_settle: super::bounce::Settle,
+    taa: super::taa::State,
 }
 
 impl Renderer {
@@ -1010,6 +1038,7 @@ impl Renderer {
             jitter: Default::default(),
             bounce_epoch: 0,
             bounce_settle: Default::default(),
+            taa: Default::default(),
         }
     }
 
@@ -1396,7 +1425,7 @@ impl Renderer {
         if let (Some((body, _)), Some(mask)) = (overlay.stretch, mask) {
             self.set_mask(body, mask, overlay.mask_revision);
         }
-        let drawn = Drawn {
+        let mut drawn = Drawn {
             camera: camera.clone(),
             size,
             scene_revision: scene.revision,
@@ -1412,6 +1441,7 @@ impl Renderer {
         if same && !self.converging() && !self.env_pending {
             return self.texture_index;
         }
+        let motion = !same && self.drawn.as_mut().is_some_and(|last| moved_only(last, &mut drawn));
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
         let projection = camera.projection(aspect);
         let view_proj = projection * camera.view();
@@ -1726,6 +1756,7 @@ impl Renderer {
         } else {
             Vec::new()
         };
+        let spin = self.taa.on() && !self.still;
         let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
             (Some(_), Some(studio)) if studio.ao().is_some() => {
                 studio.ao_resize(&self.device, device_size);
@@ -1735,6 +1766,7 @@ impl Renderer {
                 }
                 let key = super::ao::Key::new(view_proj, device_size, scene.revision, extra);
                 let accum = &mut studio.ao_mut().expect("checked above").accum;
+                accum.spin = spin;
                 // A picture is one frame, so it blends every frame of the history at once.
                 let more = if self.still { super::ao::FRAMES } else { 1 };
                 (0..more).map_while(|_| accum.step(key.clone())).collect()
@@ -1822,6 +1854,39 @@ impl Renderer {
         } else if overlay.look.studio.is_none() {
             self.targets.as_mut().expect("targets were just ensured").history = None;
         }
+        let prepass_size = self.studio().and_then(|s| s.ao()).and_then(|a| a.prepass()).map(|(p, _)| {
+            let s = p.texture().size();
+            (s.width, s.height)
+        });
+        let history_view = self.targets.as_ref().and_then(|t| t.history.as_ref().and(t.history_view.get()));
+        // A moving frame resolves through the last view where only the camera or a Move drag changed and the prepass
+        // the history's view drew is still there to tell what it saw.
+        let taa_frame = match (frame_n, history_view, prepass_size) {
+            (Some(0), Some(prev), Some(prepass))
+                if motion
+                    && accumulate
+                    && !self.still
+                    && !ao_step.is_empty()
+                    && self.taa.prepass_view == Some(prev)
+                    && self.taa.ready(&self.device) =>
+            {
+                self.taa.gpu.as_mut().expect("ready").resize(&self.device, device_size, prepass);
+                let axis = view_axis(camera, projection);
+                let floor = overlay.look.studio.filter(|l| l.floor).and(self.model_bounds());
+                Some(super::taa::View {
+                    view_proj,
+                    prev_view_proj: prev,
+                    eye: camera.eye(),
+                    axis: Vec3::new(axis[0], axis[1], axis[2]),
+                    ortho: axis[3] > 0.5,
+                    floor: floor
+                        .and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi))
+                        .map(|f| [f.z, f.centre[0], f.centre[1], f.extent * 0.5]),
+                    size: device_size,
+                })
+            }
+            _ => None,
+        };
         let reflect_on = overlay.look.studio.is_some()
             && !self.traced
             && !print_on(&uniforms)
@@ -1870,6 +1935,13 @@ impl Renderer {
         let targets = self.targets.as_ref().expect("targets were just ensured");
         let scene_target = bloom_scene.as_ref().unwrap_or(&targets.resolve);
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        if let (Some(_), Some(taa), Some((position, _))) =
+            (&taa_frame, &self.taa.gpu, self.studio().and_then(|s| s.ao()).and_then(|a| a.prepass()))
+        {
+            taa.keep_prepass(&mut encoder, position);
+        }
+        let prepassed =
+            !ao_step.is_empty() && self.studio.as_ref().and_then(|s| s.ao()).is_some() && self.body_uniforms.is_some();
         if let (false, Some(ao), Some(_)) =
             (ao_step.is_empty(), self.studio.as_ref().and_then(|s| s.ao()), &self.body_uniforms)
         {
@@ -1887,6 +1959,9 @@ impl Renderer {
             }
             ao.encode(&self.queue, &mut encoder, &view, *last, &draw);
         }
+        if prepassed && !self.still {
+            self.taa.prepass_view = Some(view_proj);
+        }
         let refracts = refraction.is_some();
         match (targets.history.as_ref().filter(|_| accumulate), self.accum.as_ref()) {
             (Some(history), Some(accum)) => {
@@ -1894,7 +1969,7 @@ impl Renderer {
                 let last = if self.still { super::jitter::FRAMES } else { frame_n.map_or(0, |n| n + 1) };
                 let depth = self.overlays_read_depth(overlay, &frame, refracts);
                 // Only a lone plain frame leaves the depth the overlays read, a jittered one's is shifted.
-                let plain = depth && frame_n == Some(0) && last == 1;
+                let plain = depth && frame_n == Some(0) && last == 1 && taa_frame.is_none();
                 let mut drew = None;
                 let mut seen = targets.history_view.get();
                 for n in frame_n.into_iter().flat_map(|n| n..last) {
@@ -1904,19 +1979,34 @@ impl Renderer {
                             std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
                         self.queue.submit(Some(done.finish()));
                     }
-                    let moved = super::jitter::jittered(view_proj, super::jitter::offset(n), device_size);
+                    // A moving frame turns the noise of every stage on, so the filter averages it as a still view does.
+                    let (offset, index) = match taa_frame {
+                        Some(_) => (super::taa::offset(self.taa.seq), super::taa::noise(self.taa.seq)),
+                        None => (super::jitter::offset(n), n),
+                    };
+                    let moved = super::jitter::jittered(view_proj, offset, device_size);
                     let [gain, zebra, colours, _] = uniforms.light;
-                    let light = [gain, zebra, colours, n as f32];
+                    let light = [gain, zebra, colours, index as f32];
                     let jittered = Uniforms { view_proj: moved.to_cols_array_2d(), light, ..uniforms };
                     self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&jittered));
                     let read = seen.map(|v| (history, v));
-                    self.reflections(&mut encoder, overlay, &frame, &reflections, &jittered, n, read);
-                    self.bounce(&mut encoder, gather.zip(read), reflections.gain, n);
+                    self.reflections(&mut encoder, overlay, &frame, &reflections, &jittered, index, read);
+                    self.bounce(&mut encoder, gather.zip(read), reflections.gain, index);
                     self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::Scene, plain);
-                    accum.blend(&self.device, &mut encoder, scene_target, history, n);
+                    let prepass = self.studio().and_then(|s| s.ao()).and_then(|a| a.prepass());
+                    match (&taa_frame, &self.taa.gpu, prepass) {
+                        (Some(view), Some(taa), Some(prepass)) => {
+                            taa.resolve(&self.device, &self.queue, &mut encoder, view, scene_target, history, prepass)
+                        }
+                        _ => accum.blend(&self.device, &mut encoder, scene_target, history, n),
+                    }
                     seen = Some(view_proj);
                 }
                 targets.history_view.set(seen);
+                if taa_frame.is_some() {
+                    self.jitter.warm(super::taa::WARM);
+                    self.taa.seq = self.taa.seq.wrapping_add(1);
+                }
                 if drew.is_some() {
                     let done = std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
                     self.queue.submit(Some(done.finish()));

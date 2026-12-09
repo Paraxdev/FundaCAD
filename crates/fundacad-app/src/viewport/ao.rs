@@ -88,12 +88,17 @@ impl Key {
 pub struct Accum {
     key: Option<Key>,
     frames: u32,
+    /// Carries the frame index on across a change of key, so a moving view turns the slices every frame for the
+    /// temporal filter (taa.rs) to average.
+    pub spin: bool,
+    turned: u32,
 }
 
 impl Accum {
     /// The weight of this frame's occlusion and its index, or None once the history converged for this key.
     pub fn step(&mut self, key: Key) -> Option<(f32, u32)> {
         if self.key.as_ref() != Some(&key) {
+            self.turned = if self.spin { (self.turned + self.frames.max(1)) % 1024 } else { 0 };
             self.key = Some(key);
             self.frames = 0;
         }
@@ -102,7 +107,7 @@ impl Accum {
         }
         let n = self.frames;
         self.frames += 1;
-        Some((1.0 / (n + 1) as f32, n))
+        Some((1.0 / (n + 1) as f32, n + self.turned))
     }
 
     pub fn converging(&self) -> bool {
@@ -112,6 +117,7 @@ impl Accum {
     pub fn reset(&mut self) {
         self.key = None;
         self.frames = 0;
+        self.turned = 0;
     }
 }
 
@@ -393,7 +399,8 @@ impl AoGpu {
         }
         let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let position = view(&texture(device, "studio ao position", size, POSITION, drawn));
+        let position =
+            view(&texture(device, "studio ao position", size, POSITION, drawn | wgpu::TextureUsages::COPY_SRC));
         let normal = view(&texture(device, "studio ao normal", size, NORMAL, drawn));
         let depth = view(&texture(device, "studio ao depth", size, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT));
         let fresh = texture(device, "studio ao fresh", size, OCCLUSION, drawn | wgpu::TextureUsages::COPY_SRC);
