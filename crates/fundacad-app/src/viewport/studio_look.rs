@@ -138,10 +138,8 @@ fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
     })
 }
 
-/// The key light's orthographic view, fitted round the model box and the floor so neither is clipped and a small
-/// part still gets a crisp shadow, as scene.ts frameKeyShadow. Also the world size of one shadow texel.
-pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32) {
-    let dir = toward.try_normalize().unwrap_or(Vec3::Z);
+/// The model box's corners and the floor's, what a light's map has to cover.
+pub fn fit_points(lo: Vec3, hi: Vec3, floor: Option<Floor>) -> Vec<Vec3> {
     let mut points = corners(lo, hi).to_vec();
     if let Some(f) = floor {
         let h = f.extent * 0.5;
@@ -149,6 +147,20 @@ pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4,
             (Vec3::new(f.centre[0] - h, f.centre[1] - h, f.z), Vec3::new(f.centre[0] + h, f.centre[1] + h, f.z));
         points.extend_from_slice(&corners(lo, hi)[..4]);
     }
+    points
+}
+
+/// The key light's orthographic view, fitted round the model box and the floor so neither is clipped and a small
+/// part still gets a crisp shadow, as scene.ts frameKeyShadow. Also the world size of one shadow texel.
+pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32) {
+    let (m, side, _) = ortho_fit(lo, hi, floor, toward);
+    (m, side / KEY_MAP as f32)
+}
+
+/// [`key_fit`]'s view with the world side of the square it covers and the depth from its near plane to its far one.
+pub fn ortho_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4, f32, f32) {
+    let dir = toward.try_normalize().unwrap_or(Vec3::Z);
+    let points = fit_points(lo, hi, floor);
     let centre = (lo + hi) * 0.5;
     let radius = points.iter().map(|p| p.distance(centre)).fold(1e-3, f32::max);
     let up = if dir.z.abs() > 0.99 { Vec3::Y } else { Vec3::Z };
@@ -163,7 +175,7 @@ pub fn key_fit(lo: Vec3, hi: Vec3, floor: Option<Floor>, toward: Vec3) -> (Mat4,
     let (near, far) = (-max.z - pad * 2.0, -min.z + pad * 2.0);
     let projection = Mat4::orthographic_rh(min.x - pad, max.x + pad, min.y - pad, max.y + pad, near, far);
     let side = (max.x - min.x).max(max.y - min.y) + pad * 2.0;
-    (projection * view, side / KEY_MAP as f32)
+    (projection * view, side, far - near)
 }
 
 /// The contact bake's view: from the floor looking up, as far as the reach.

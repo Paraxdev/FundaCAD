@@ -60,6 +60,7 @@ pub mod inspecting;
 mod issues;
 mod jitter;
 pub mod key_aim;
+mod lamp_shadows;
 pub mod light_gizmo;
 pub mod lights;
 pub mod look;

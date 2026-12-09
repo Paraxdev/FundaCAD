@@ -5,6 +5,7 @@
 use glam::Vec3;
 use gpui_wgpu::wgpu;
 
+use super::lamp_shadows::{self, LampShadowUniforms};
 use super::lights::Light;
 use super::panorama::PanoLook;
 use super::scene::Vertex;
@@ -150,6 +151,58 @@ pub struct StudioGpu {
     bind_group: wgpu::BindGroup,
     written: Option<StudioUniforms>,
     baked: Option<Baked>,
+    bake_layout: wgpu::BindGroupLayout,
+    lamp_uniforms: wgpu::Buffer,
+    lamp_none: wgpu::TextureView,
+    lamp_maps: Option<LampMaps>,
+    /// A bake uniform per layer, as all the layers draw in one submit.
+    lamp_bakes: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    lamp_written: Option<LampShadowUniforms>,
+    lamp_baked: Option<lamp_shadows::Baked>,
+}
+
+/// The lamps' shadow maps, one depth layer per view.
+struct LampMaps {
+    array: wgpu::TextureView,
+    layers: Vec<wgpu::TextureView>,
+}
+
+impl LampMaps {
+    fn new(device: &wgpu::Device, count: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("realtime lamp maps"),
+            size: wgpu::Extent3d { width: lamp_shadows::MAP, height: lamp_shadows::MAP, depth_or_array_layers: count },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: MAP_DEPTH,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let array = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let layers = (0..count)
+            .map(|i| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: i,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        Self { array, layers }
+    }
+}
+
+fn draw_casters(pass: &mut wgpu::RenderPass<'_>, casters: &[Caster<'_>], glass: bool) {
+    for c in casters.iter().filter(|c| c.count > 0 && c.glass == glass) {
+        pass.set_vertex_buffer(0, c.vertices.slice(..));
+        pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(c.first..c.first + c.count, 0, 0..1);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,6 +331,15 @@ impl StudioGpu {
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(10, uniform),
+                entry(
+                    11,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                 ),
@@ -562,6 +624,23 @@ impl StudioGpu {
             )
         });
         let ao_open = super::ao::open_view(device, queue);
+        let lamp_uniforms = uniform_buffer(device, "realtime lamp shadows", std::mem::size_of::<LampShadowUniforms>());
+        queue.write_buffer(&lamp_uniforms, 0, bytemuck::bytes_of(&lamp_shadows::uniforms(&[], 0.0)));
+        let lamp_none = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("realtime no lamp map"),
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: MAP_DEPTH,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            });
         let bind_group = Self::group(
             device,
             &layout,
@@ -572,6 +651,7 @@ impl StudioGpu {
             &linear,
             (&env_view, &env_smp),
             ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open),
+            (&lamp_uniforms, &lamp_none),
         );
         Self {
             layout,
@@ -604,6 +684,13 @@ impl StudioGpu {
             bind_group,
             written: None,
             baked: None,
+            bake_layout,
+            lamp_uniforms,
+            lamp_none,
+            lamp_maps: None,
+            lamp_bakes: Vec::new(),
+            lamp_written: None,
+            lamp_baked: None,
         }
     }
 
@@ -617,6 +704,7 @@ impl StudioGpu {
         linear: &wgpu::Sampler,
         (env, env_smp): (&wgpu::TextureView, &wgpu::Sampler),
         ao: &wgpu::TextureView,
+        (lamp_uniforms, lamp_maps): (&wgpu::Buffer, &wgpu::TextureView),
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -632,6 +720,8 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(ao) },
                 wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky) },
                 wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(glass) },
+                wgpu::BindGroupEntry { binding: 10, resource: lamp_uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(lamp_maps) },
             ],
         })
     }
@@ -686,6 +776,7 @@ impl StudioGpu {
             self.written = Some(u);
             changed = true;
         }
+        changed |= self.prepare_lamps(device, queue, look, bounds, scene_revision, casters, scene);
         let baked = Baked {
             scene_revision,
             key: look.key.map(f32::to_bits),
@@ -698,13 +789,7 @@ impl StudioGpu {
         }
         self.baked = Some(baked);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let draw_some = |pass: &mut wgpu::RenderPass<'_>, glass: bool| {
-            for c in casters.iter().filter(|c| c.count > 0 && c.glass == glass) {
-                pass.set_vertex_buffer(0, c.vertices.slice(..));
-                pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(c.first..c.first + c.count, 0, 0..1);
-            }
-        };
+        let draw_some = |pass: &mut wgpu::RenderPass<'_>, glass: bool| draw_casters(pass, casters, glass);
         let draw = |pass: &mut wgpu::RenderPass<'_>| draw_some(pass, false);
         let depth = |view| wgpu::RenderPassDepthStencilAttachment {
             view,
@@ -781,6 +866,76 @@ impl StudioGpu {
         true
     }
 
+    /// The lamps' maps and their uniform, baked again only when the casting lamps, their views or the casters change.
+    /// Glass stays out of them, as it does of the contact and sky bakes.
+    fn prepare_lamps(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        look: StudioLook,
+        bounds: Option<(Vec3, Vec3)>,
+        scene_revision: u64,
+        casters: &[Caster<'_>],
+        scene: &Scene<'_>,
+    ) -> bool {
+        let on = lamp_shadows::enabled() && (look.shadows || look.floor);
+        let plan = if on { lamp_shadows::plan(scene.lights, bounds, look.floor) } else { Vec::new() };
+        let count = lamp_shadows::layers(&plan);
+        let mut changed = false;
+        if count == 0 && self.lamp_maps.is_some() {
+            self.lamp_maps = None;
+            self.lamp_baked = None;
+            self.regroup(device);
+        } else if count > self.lamp_maps.as_ref().map_or(0, |m| m.layers.len()) {
+            self.lamp_maps = Some(LampMaps::new(device, count as u32));
+            self.lamp_baked = None;
+            self.regroup(device);
+        }
+        let mode = if look.shadows { 2.0 } else { 1.0 };
+        let u = lamp_shadows::uniforms(&plan, mode);
+        if self.lamp_written != Some(u) {
+            queue.write_buffer(&self.lamp_uniforms, 0, bytemuck::bytes_of(&u));
+            self.lamp_written = Some(u);
+            changed = true;
+        }
+        let Some(maps) = self.lamp_maps.as_ref() else { return changed };
+        let baked = lamp_shadows::baked(&plan, scene_revision, scene.casters);
+        if self.lamp_baked.as_ref() == Some(&baked) {
+            return changed;
+        }
+        while self.lamp_bakes.len() < count {
+            let buffer = uniform_buffer(device, "realtime lamp bake", std::mem::size_of::<Bake>());
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("realtime lamp bake"),
+                layout: &self.bake_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+            });
+            self.lamp_bakes.push((buffer, group));
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let views = plan.iter().flat_map(|s| s.views.iter());
+        for ((view, target), (buffer, group)) in views.zip(&maps.layers).zip(&self.lamp_bakes) {
+            let b = Bake { view_proj: view.to_cols_array_2d(), floor: [0.0; 4] };
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&b));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("realtime lamp bake"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: target,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.key_pipeline);
+            pass.set_bind_group(0, group, &[]);
+            draw_casters(&mut pass, casters, false);
+        }
+        queue.submit(Some(encoder.finish()));
+        self.lamp_baked = Some(baked);
+        true
+    }
+
     fn regroup(&mut self, device: &wgpu::Device) {
         self.bind_group = Self::group(
             device,
@@ -792,6 +947,7 @@ impl StudioGpu {
             &self.linear,
             (&self.env_view, &self.env_smp),
             self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open),
+            (&self.lamp_uniforms, self.lamp_maps.as_ref().map_or(&self.lamp_none, |m| &m.array)),
         );
     }
 

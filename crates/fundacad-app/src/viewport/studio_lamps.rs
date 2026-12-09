@@ -11,13 +11,18 @@ pub const MAX: usize = 8;
 
 pub type Packed = [[f32; 4]; MAX * 3];
 
+/// The lights [`pack`] takes, in its order.
+pub fn packed(lights: &[Light]) -> Vec<&Light> {
+    lights.iter().filter(|l| l.visible).take(MAX).collect()
+}
+
 /// Per lamp, in order:
 /// 0. xyz the position in mm, or toward a sun, w the kind (0 point, 1 spot, 2 area, 3 sun)
 /// 1. rgb the colour times its intensity (W/sr, or W/m² for a sun), w the spot's outer cosine
 /// 2. xyz the way it shines, w the spot's inner cosine
 pub fn pack(lights: &[Light]) -> (f32, Packed) {
     let mut out = [[0.0; 4]; MAX * 3];
-    let used: Vec<&Light> = lights.iter().filter(|l| l.visible).take(MAX).collect();
+    let used = packed(lights);
     for (i, l) in used.iter().enumerate() {
         let dir = l.direction.map(|x| x as f32);
         let [r, g, b, _] = look::linear(l.color, 1.0);

@@ -46,7 +46,7 @@ struct Uniforms {
     edge_faint: [f32; 4],
     /// wire::uniform.
     line: [f32; 4],
-    /// Look::light.
+    /// Look::light, w the still frame the accumulation blends, which turns the soft shadow taps.
     light: [f32; 4],
     /// highlight::HOVER and SELECT, linear, the hover's w: highlight::FACE_OVER_GLOW.
     hover_colour: [f32; 4],
@@ -1695,7 +1695,9 @@ impl Renderer {
                         self.queue.submit(Some(done.finish()));
                     }
                     let moved = super::jitter::jittered(view_proj, super::jitter::offset(n), device_size);
-                    let jittered = Uniforms { view_proj: moved.to_cols_array_2d(), ..uniforms };
+                    let [gain, zebra, colours, _] = uniforms.light;
+                    let light = [gain, zebra, colours, n as f32];
+                    let jittered = Uniforms { view_proj: moved.to_cols_array_2d(), light, ..uniforms };
                     self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&jittered));
                     self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::Scene, plain);
                     accum.blend(&self.device, &mut encoder, scene_target, history, n);

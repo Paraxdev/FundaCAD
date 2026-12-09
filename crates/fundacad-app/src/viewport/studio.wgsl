@@ -26,6 +26,17 @@ struct Studio {
 @group(2) @binding(8) var sky_map: texture_2d<f32>;
 @group(2) @binding(9) var glass_map: texture_depth_2d;
 
+// lamp_shadows.rs LampShadowUniforms.
+struct LampShadows {
+  view_proj: array<mat4x4<f32>, 12>,
+  slot: array<vec4<f32>, 8>,
+  fit: array<vec4<f32>, 8>,
+  info: vec4<f32>,
+}
+
+@group(2) @binding(10) var<uniform> lamp_shadow: LampShadows;
+@group(2) @binding(11) var lamp_maps: texture_depth_2d_array;
+
 // The share of the key clear glass holds back.
 const GLASS_SHADOW: f32 = 0.25;
 
@@ -116,28 +127,167 @@ fn emission() -> vec3<f32> {
   return body.paint.rgb * body.finish.z;
 }
 
-// The scene's lights, W/sr over mm squared turned to metres squared, a sun as its W/m². No shadows.
-fn lamp_light(n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
-  var c = vec3<f32>(0.0);
-  for (var i = 0; i < i32(studio.lamp_count.x); i++) {
-    let a = studio.lamps[i * 3];
-    let b = studio.lamps[i * 3 + 1];
-    let aim = studio.lamps[i * 3 + 2];
-    var l = a.xyz;
-    var e = b.rgb;
-    if (a.w < 2.5) {
-      let to = a.xyz - world;
-      let d = max(length(to) * 0.001, 0.001);
-      l = to / max(length(to), 1e-4);
-      e = e / (d * d);
-      if (a.w > 0.5 && a.w < 1.5) {
-        e = e * smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-l, aim.xyz));
-      } else if (a.w > 1.5) {
-        e = e * max(dot(-l, aim.xyz), 0.0);
+struct LampIn {
+  l: vec3<f32>,
+  e: vec3<f32>,
+}
+
+// Lamp i at `world`: the way to it and its irradiance square to that way, W/sr over mm squared turned to metres
+// squared, a sun as its W/m².
+fn lamp_in(i: i32, world: vec3<f32>) -> LampIn {
+  let a = studio.lamps[i * 3];
+  let b = studio.lamps[i * 3 + 1];
+  let aim = studio.lamps[i * 3 + 2];
+  var l = a.xyz;
+  var e = b.rgb;
+  if (a.w < 2.5) {
+    let to = a.xyz - world;
+    let d = max(length(to) * 0.001, 0.001);
+    l = to / max(length(to), 1e-4);
+    e = e / (d * d);
+    if (a.w > 0.5 && a.w < 1.5) {
+      e = e * smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-l, aim.xyz));
+    } else if (a.w > 1.5) {
+      e = e * max(dot(-l, aim.xyz), 0.0);
+    }
+  }
+  return LampIn(l, e);
+}
+
+// Tap k of n on a golden angle spiral over the unit disc, turned by `spin`. An array of taps indexed in a loop
+// fails to compile under FXC on DX12.
+fn lamp_tap(k: i32, n: i32, spin: f32) -> vec2<f32> {
+  let a = f32(k) * 2.39996 + spin;
+  return vec2<f32>(cos(a), sin(a)) * sqrt((f32(k) + 0.5) / f32(n));
+}
+
+const LAMP_SEARCH: i32 = 6;
+const LAMP_TAPS: i32 = 12;
+// The widest a blocker search or penumbra reaches across a map, so a huge lamp cannot sample the whole of it.
+const LAMP_REACH: f32 = 0.08;
+
+// A turn for the soft shadow taps, new per pixel and per still frame (u.light.w counts them) so the accumulation
+// averages the noise away.
+fn lamp_spin(frag: vec2<f32>) -> f32 {
+  let ign = fract(52.9829189 * fract(dot(floor(frag), vec2<f32>(0.06711056, 0.00583715))));
+  return 6.2831853 * fract(ign + u.light.w * 0.618034);
+}
+
+// A map depth as mm from the lamp, from a sun's near plane.
+fn lamp_depth(z: f32, fit: vec4<f32>, ortho: bool) -> f32 {
+  if (ortho) {
+    return z * fit.y;
+  }
+  return fit.x * fit.y / (fit.y - z * (fit.y - fit.x));
+}
+
+fn lamp_ndc(d: f32, fit: vec4<f32>, ortho: bool) -> f32 {
+  if (ortho) {
+    return d / fit.y;
+  }
+  return fit.y * (d - fit.x) / ((fit.y - fit.x) * max(d, 1e-6));
+}
+
+// lamp_shadows.rs CUBE_AXES: the face a direction from the lamp lies on.
+fn cube_face(d: vec3<f32>) -> i32 {
+  let a = abs(d);
+  if (a.x >= a.y && a.x >= a.z) {
+    return select(1, 0, d.x > 0.0);
+  }
+  if (a.y >= a.z) {
+    return select(3, 2, d.y > 0.0);
+  }
+  return select(5, 4, d.z > 0.0);
+}
+
+// How much of lamp i reaches `world`: a blocker search, then a penumbra as wide as the lamp's size makes it at
+// that blocker's distance, as percentage closer soft shadows have it. lamp_shadow.info.x as key_lit's params.x.
+fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32 {
+  let slot = lamp_shadow.slot[i];
+  if (lamp_shadow.info.x < need || slot.x < 0.0) {
+    return 1.0;
+  }
+  let fit = lamp_shadow.fit[i];
+  let ortho = slot.w > 0.5;
+  var layer = i32(slot.x);
+  if (slot.y > 1.5) {
+    layer += cube_face(world - studio.lamps[i * 3].xyz);
+  }
+  let m = lamp_shadow.view_proj[layer];
+  let texel = fit.w * select((m * vec4<f32>(world, 1.0)).w, 1.0, ortho);
+  let p = m * vec4<f32>(world + n * texel * 1.5, 1.0);
+  if (p.w <= 0.0) {
+    return 1.0;
+  }
+  let ndc = p.xyz / p.w;
+  let uv = ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 || ndc.z < 0.0) {
+    return 1.0;
+  }
+  let dr = lamp_depth(ndc.z, fit, ortho);
+  let zref = lamp_ndc(dr - texel, fit, ortho);
+  let side = textureDimensions(lamp_maps).x;
+  let one = 1.0 / f32(side);
+  let size = slot.z;
+  var radius = one * 1.5;
+  if (size > 0.0) {
+    var search = size * dr * fit.z;
+    if (!ortho) {
+      search = size * (dr - fit.x) / (dr * max(fit.x, 1e-6)) * fit.z;
+    }
+    search = clamp(search, one * 2.0, LAMP_REACH);
+    var sum = 0.0;
+    var count = 0.0;
+    for (var k = 0; k < LAMP_SEARCH; k++) {
+      let t = uv + lamp_tap(k, LAMP_SEARCH, spin) * search;
+      let at = clamp(vec2<i32>(t * f32(side)), vec2<i32>(0), vec2<i32>(i32(side) - 1));
+      let z = textureLoad(lamp_maps, at, layer, 0);
+      if (z < zref) {
+        sum += lamp_depth(z, fit, ortho);
+        count += 1.0;
       }
     }
-    let nl = max(dot(n, l), 0.0);
-    c += (ggx(n, v, l, f0, rough) + diffuse / PI) * e * nl;
+    if (count == 0.0) {
+      return 1.0;
+    }
+    let db = sum / count;
+    var pen = (dr - db) * size * fit.z;
+    if (!ortho) {
+      pen = size * (dr - db) / max(db, 1e-6) * fit.z / dr;
+    }
+    radius = clamp(pen, one * 1.5, LAMP_REACH);
+  }
+  var lit = 0.0;
+  for (var k = 0; k < LAMP_TAPS; k++) {
+    lit += textureSampleCompareLevel(lamp_maps, key_cmp, uv + lamp_tap(k, LAMP_TAPS, spin) * radius, layer, zref);
+  }
+  return lit / f32(LAMP_TAPS);
+}
+
+// The scene's lights, each of the strongest behind its own shadow unless the body receives none.
+fn lamp_light(
+  n: vec3<f32>,
+  v: vec3<f32>,
+  world: vec3<f32>,
+  geo: vec3<f32>,
+  diffuse: vec3<f32>,
+  f0: vec3<f32>,
+  rough: f32,
+  spin: f32,
+) -> vec3<f32> {
+  var c = vec3<f32>(0.0);
+  let shaded = body.selected.z < 0.5;
+  for (var i = 0; i < i32(studio.lamp_count.x); i++) {
+    let li = lamp_in(i, world);
+    let nl = max(dot(n, li.l), 0.0);
+    if (nl <= 0.0 || max(li.e.r, max(li.e.g, li.e.b)) <= 0.0) {
+      continue;
+    }
+    var lit = 1.0;
+    if (shaded) {
+      lit = lamp_lit(i, world, geo, 1.5, spin);
+    }
+    c += (ggx(n, v, li.l, f0, rough) + diffuse / PI) * li.e * nl * lit;
   }
   return c;
 }
@@ -235,7 +385,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32) -> vec3<f32> {
     c += diffuse / PI * (key_in + fill_in);
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
-  var lamps = lamp_light(n, v, in.world, diffuse, f0, rough);
+  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
   c += diffuse * sh_light(n) * ao;
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
@@ -533,14 +683,24 @@ fn fs_floor(in: Floor) -> @location(0) vec4<f32> {
   }
   contact = contact / 16.0 * studio.catcher.x;
   // As the tracer's catcher: each light's share of what reaches the open floor goes missing where the model hides it,
-  // the key behind its cast shadow and the room's sky and fill behind the bodies over the floor.
+  // the key and the lamps behind their cast shadows and the room's sky and fill behind the bodies over the floor.
   let up = vec3<f32>(0.0, 0.0, 1.0);
   let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
-  let key = max(studio.key.z, 0.0) * studio.key.w / PI;
-  let room = max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum);
-  let share = key / max(key + room, 1e-6);
+  let key = max(studio.key.z, 0.0) * studio.key.w / PI * u.light.x;
+  let room = (max(studio.fill.z, 0.0) * studio.fill.w / PI + dot(sh_light(up), lum)) * u.light.x;
   let sky = textureSampleLevel(sky_map, contact_smp, uv, 0.0).r;
-  let missing = share * (1.0 - key_lit(in.world, up, 0.5)) + (1.0 - share) * sky;
+  var total = key + room;
+  var gone = key * (1.0 - key_lit(in.world, up, 0.5)) + room * sky;
+  let spin = lamp_spin(in.clip.xy);
+  for (var i = 0; i < i32(studio.lamp_count.x); i++) {
+    let li = lamp_in(i, in.world);
+    let w = dot(li.e, lum) * max(li.l.z, 0.0) / PI;
+    if (w > 0.0) {
+      total += w;
+      gone += w * (1.0 - lamp_lit(i, in.world, up, 0.5, spin));
+    }
+  }
+  let missing = select(sky, gone / total, total > 1e-6);
   let edge = max(abs(in.world.x - studio.floor.x), abs(in.world.y - studio.floor.y)) / studio.floor.w;
   let a = (1.0 - (1.0 - contact) * (1.0 - missing)) * (1.0 - smoothstep(0.85, 1.0, edge));
   if (a <= 0.002) {
