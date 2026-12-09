@@ -1558,6 +1558,10 @@ impl Renderer {
                 samples: SAMPLES,
                 float: self.float_targets,
             };
+            if self.studio.is_none() && self.float_targets {
+                // Built with the studio, so the first orbit does not wait on its compile.
+                self.taa.ready(&self.device);
+            }
             let studio = self.studio.get_or_insert_with(|| {
                 super::shadow::StudioGpu::new(&self.device, &self.queue, &self.layout, &self.body_layout, targets)
             });
