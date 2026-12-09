@@ -164,7 +164,8 @@ pub struct StudioGpu {
     /// None when FUNDACAD_REALTIME_REFLECTIONS=0 or its pipelines did not build.
     reflect: Option<super::reflect::ReflectGpu>,
     reflect_none: wgpu::TextureView,
-    /// The light the floor's mirror draws with: no occlusion, march or mirror of the main view.
+    /// The light the floor's mirror and the probes' capture draw with: no occlusion, march, gather or mirror of the
+    /// main view.
     mirror_group: wgpu::BindGroup,
     area_uniforms: wgpu::Buffer,
     ltc: wgpu::TextureView,
@@ -172,6 +173,9 @@ pub struct StudioGpu {
     area_lit: bool,
     area_written: Option<AreaUniforms>,
     area_lamps: Option<(Vec<Light>, area_lights::LampRows)>,
+    /// None when FUNDACAD_REALTIME_BOUNCE=0 or its pipelines did not build.
+    bounce: Option<super::bounce::BounceGpu>,
+    probe_grid: wgpu::Buffer,
 }
 
 struct LampMaps {
@@ -419,6 +423,23 @@ impl StudioGpu {
                         multisampled: false,
                     },
                 ),
+                entry(
+                    16,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    17,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(18, uniform),
             ],
         });
         let maps = map_format(targets.float);
@@ -742,6 +763,16 @@ impl StudioGpu {
             })
             .flatten();
         let reflect_none = super::reflect::none_view(device, queue);
+        let bounce = super::bounce::enabled()
+            .then(|| {
+                super::bounce::BounceGpu::new(
+                    device,
+                    super::bounce::Shared { module: &module, main, body, studio: &layout, body_buffers: &body_buffers },
+                )
+            })
+            .flatten();
+        let probe_grid = super::bounce::grid_buffer(device);
+        queue.write_buffer(&probe_grid, 0, bytemuck::bytes_of(&super::bounce::GridUniform::default()));
         let ao = super::ao::enabled()
             .then(|| {
                 super::ao::AoGpu::new(
@@ -785,6 +816,7 @@ impl StudioGpu {
                 (ao, reflections),
                 (&lamp_uniforms, &lamp_none),
                 (&area_uniforms, &ltc),
+                (&reflect_none, &reflect_none, &probe_grid),
             )
         };
         let bind_group = group(ao.as_ref().and_then(|a| a.view()).unwrap_or(&ao_open), (&reflect_none, &reflect_none));
@@ -835,6 +867,8 @@ impl StudioGpu {
             area_lit,
             area_written: None,
             area_lamps: None,
+            bounce,
+            probe_grid,
         }
     }
 
@@ -850,6 +884,7 @@ impl StudioGpu {
         (ao, (ssr, mirror)): (&wgpu::TextureView, (&wgpu::TextureView, &wgpu::TextureView)),
         (lamp_uniforms, lamp_maps): (&wgpu::Buffer, &wgpu::TextureView),
         (area_uniforms, ltc): (&wgpu::Buffer, &wgpu::TextureView),
+        (bounce, probes, grid): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::Buffer),
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("studio"),
@@ -871,6 +906,9 @@ impl StudioGpu {
                 wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(mirror) },
                 wgpu::BindGroupEntry { binding: 14, resource: area_uniforms.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(ltc) },
+                wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(bounce) },
+                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(probes) },
+                wgpu::BindGroupEntry { binding: 18, resource: grid.as_entire_binding() },
             ],
         })
     }
@@ -1096,7 +1134,9 @@ impl StudioGpu {
 
     fn regroup(&mut self, device: &wgpu::Device) {
         let none = &self.reflect_none;
-        let group = |ao, reflections| {
+        let b = self.bounce.as_ref();
+        let probes = b.and_then(|b| b.volume_view()).unwrap_or(none);
+        let group = |ao, reflections, screen| {
             Self::group(
                 device,
                 &self.layout,
@@ -1109,13 +1149,64 @@ impl StudioGpu {
                 (ao, reflections),
                 (&self.lamp_uniforms, self.lamp_maps.as_ref().map_or(&self.lamp_none, |m| &m.array)),
                 (&self.area_uniforms, &self.ltc),
+                (screen, probes, &self.probe_grid),
             )
         };
         let r = self.reflect.as_ref();
         let reflections =
             (r.and_then(|r| r.ssr_view()).unwrap_or(none), r.and_then(|r| r.mirror_view()).unwrap_or(none));
-        self.bind_group = group(self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open), reflections);
-        self.mirror_group = group(&self.ao_open, (none, none));
+        let screen = b.and_then(|b| b.screen_view()).unwrap_or(none);
+        self.bind_group = group(self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open), reflections, screen);
+        self.mirror_group = group(&self.ao_open, (none, none), none);
+    }
+
+    pub fn bounce(&self) -> Option<&super::bounce::BounceGpu> {
+        self.bounce.as_ref()
+    }
+
+    /// Sizes the gather's buffer, kept as it is for None, and the probes' cameras to a group 0 of `main` bytes.
+    pub fn bounce_resize(&mut self, device: &wgpu::Device, screen: Option<(u32, u32)>, main: usize) {
+        if self.bounce.as_mut().is_some_and(|b| b.resize(device, screen, main)) {
+            self.regroup(device);
+        }
+    }
+
+    /// Bakes the next batch of probes for the scene `key` on `grid`, `camera` making each face's group 0 bytes from
+    /// its view_proj and eye. True when the volume is whole and swapped in, so the caller rebinds.
+    pub fn bounce_bake(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        (key, grid, size): (u64, super::bounce::Grid, u32),
+        camera: impl Fn(glam::Mat4, glam::Vec3) -> Vec<u8>,
+        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+    ) -> bool {
+        let Some(b) = self.bounce.as_ref() else { return false };
+        let Some((grid, first, n)) = b.next_batch(key, grid, size) else { return false };
+        let (near, far) = grid.depth_range();
+        let cameras: Vec<Vec<u8>> = (first..first + n)
+            .flat_map(|i| {
+                let eye = grid.position(i);
+                (0..6).map(move |f| (super::bounce::face_view_proj(eye, f, near, far), eye))
+            })
+            .map(|(vp, eye)| camera(vp, eye))
+            .collect();
+        b.capture(queue, encoder, first, &cameras, &self.mirror_group, draw);
+        b.finish(queue, &self.probe_grid)
+    }
+
+    /// Binds the views again after the probes' volume swapped.
+    pub fn rebind(&mut self, device: &wgpu::Device) {
+        self.regroup(device);
+    }
+
+    /// Stops showing the probes, so the look that turned them off draws without them.
+    pub fn bounce_off(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        if self.bounce.as_ref().is_some_and(|b| b.drop_volume(queue, &self.probe_grid)) {
+            self.regroup(device);
+            return true;
+        }
+        false
     }
 
     pub fn reflect(&self) -> Option<&super::reflect::ReflectGpu> {

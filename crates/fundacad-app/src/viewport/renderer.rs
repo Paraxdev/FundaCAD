@@ -80,6 +80,41 @@ fn rough_key(bytes: &[u8], stride: usize, u: &Uniforms) -> [u32; 2] {
     [h as u32, (h >> 32) as u32]
 }
 
+/// What the probes' capture draws with: the light, the look's switches and each packed slot's material, place and
+/// holdout flag. The hover, the selection and the glow stay out, so they do not bake the volume again.
+fn bounce_key(bytes: &[u8], stride: usize, u: &Uniforms, extra: &[u32]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    extra.hash(&mut h);
+    [u.shade, u.clip, u.light, u.print].as_flattened().iter().map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
+    for slot in bytes.chunks_exact(stride.max(1)) {
+        let b: BodyUniforms = bytemuck::pod_read_unaligned(&slot[..std::mem::size_of::<BodyUniforms>()]);
+        let parts = [
+            b.offset,
+            b.cap,
+            b.paint,
+            b.finish,
+            b.optics,
+            b.scatter,
+            b.absorb,
+            [0.0, 0.0, b.selected[2], b.selected[3]],
+        ];
+        parts.as_flattened().iter().chain(b.place.as_flattened()).for_each(|v| v.to_bits().hash(&mut h));
+        b.graph.as_flattened().iter().for_each(|v| v.to_bits().hash(&mut h));
+    }
+    h.finish()
+}
+
+/// The uniforms of a probe's cube face seen from `eye` through `view_proj`.
+fn probe_camera(u: &Uniforms, view_proj: Mat4, eye: Vec3) -> Uniforms {
+    Uniforms {
+        view_proj: view_proj.to_cols_array_2d(),
+        eye: [eye.x, eye.y, eye.z, u.eye[3]],
+        view_axis: [0.0; 4],
+        ..*u
+    }
+}
+
 /// The uniforms of the camera seen in the floor at height `z`.
 fn mirrored(u: &Uniforms, z: f32) -> Uniforms {
     let m = super::reflect::mirror(z);
@@ -100,6 +135,29 @@ struct Reflections {
     march: Option<super::reflect::View>,
     mirror: Option<f32>,
     gain: f32,
+}
+
+/// The camera as the occlusion's search and the bounce gather see it, for a model of `bounds`.
+fn ao_view(
+    camera: &Camera,
+    projection: Mat4,
+    view_proj: Mat4,
+    device_size: (u32, u32),
+    bounds: Option<(Vec3, Vec3)>,
+) -> super::ao::View {
+    let cam = camera.view().inverse();
+    let axis = view_axis(camera, projection);
+    let (w, h) = super::ao::buffer_size(device_size);
+    super::ao::View {
+        view_proj,
+        eye: camera.eye(),
+        axis: Vec3::new(axis[0], axis[1], axis[2]),
+        ortho: axis[3] > 0.5,
+        right: cam.x_axis.truncate(),
+        up: cam.y_axis.truncate(),
+        radius: bounds.map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3)) * super::ao::RADIUS,
+        size: glam::Vec2::new(w as f32, h as f32),
+    }
 }
 
 pub(crate) fn view_axis(camera: &Camera, projection: Mat4) -> [f32; 4] {
@@ -856,6 +914,8 @@ pub struct Renderer {
     float_targets: bool,
     accum: Option<super::jitter::AccumGpu>,
     jitter: super::jitter::Counter,
+    /// Counts the studio's light changes, which the probes' bake key holds.
+    bounce_epoch: u64,
 }
 
 impl Renderer {
@@ -941,6 +1001,7 @@ impl Renderer {
             float_targets: super::shadow::float_targets(&context.adapter),
             accum: None,
             jitter: Default::default(),
+            bounce_epoch: 0,
         }
     }
 
@@ -1641,20 +1702,24 @@ impl Renderer {
             studio.refract_mut().release();
         }
         let device_size = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
+        let scene_extra = {
+            let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
+            if let Some((body, offset)) = overlay.stretch {
+                extra.extend([body as u32, offset.x.to_bits(), offset.y.to_bits(), offset.z.to_bits()]);
+            }
+            if let Some((bodies, m)) = &overlay.moved {
+                extra.extend(bodies.iter().map(|&b| u32::from(b)));
+                extra.extend(m.to_cols_array().map(f32::to_bits));
+            }
+            extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
+            // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
+            extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
+            extra
+        };
         let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
             (Some(_), Some(studio)) if studio.ao().is_some() => {
                 studio.ao_resize(&self.device, device_size);
-                let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
-                if let Some((body, offset)) = overlay.stretch {
-                    extra.extend([body as u32, offset.x.to_bits(), offset.y.to_bits(), offset.z.to_bits()]);
-                }
-                if let Some((bodies, m)) = &overlay.moved {
-                    extra.extend(bodies.iter().map(|&b| u32::from(b)));
-                    extra.extend(m.to_cols_array().map(f32::to_bits));
-                }
-                extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
-                // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
-                extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
+                let mut extra = scene_extra.clone();
                 if super::reflect::enabled() {
                     extra.extend(rough_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms));
                 }
@@ -1672,6 +1737,51 @@ impl Renderer {
             }
             _ => Vec::new(),
         };
+        let bounce_on = overlay.look.studio.is_some()
+            && !self.traced
+            && !print_on(&uniforms)
+            && self.studio().is_some_and(|s| s.bounce().is_some())
+            && self.bodies.iter().any(|b| b.index_count > 0);
+        if let (true, Some((lo, hi))) = (bounce_on, self.model_bounds()) {
+            if studio_changed {
+                self.bounce_epoch += 1;
+            }
+            let grid = super::bounce::Grid::around(lo, hi);
+            let mut extra = scene_extra.clone();
+            extra.extend([scene.revision as u32, (scene.revision >> 32) as u32, self.bounce_epoch as u32]);
+            extra.extend([grid.lo, grid.step].iter().flat_map(|v| v.to_array()).map(f32::to_bits));
+            let key = bounce_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms, &extra);
+            let triangles: u64 = (self.bodies.iter().enumerate())
+                .filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i))
+                .map(|(_, b)| u64::from(b.index_count / 3))
+                .sum();
+            let size = super::bounce::batch(triangles);
+            if let Some(studio) = self.studio.as_mut() {
+                studio.bounce_resize(&self.device, None, std::mem::size_of::<Uniforms>());
+            }
+            let studio = self.studio.as_ref().expect("checked above");
+            let swapped = loop {
+                let mut own = self.device.create_command_encoder(&Default::default());
+                let swapped = studio.bounce_bake(
+                    &self.queue,
+                    &mut own,
+                    (key, grid, size),
+                    |vp, eye| bytemuck::bytes_of(&probe_camera(&uniforms, vp, eye)).to_vec(),
+                    |pass| self.record_solid(pass, overlay, &frame),
+                );
+                self.queue.submit(Some(own.finish()));
+                // A picture has no later frames, so it bakes the whole volume now.
+                if swapped || !self.still || !studio.bounce().is_some_and(|b| b.baking()) {
+                    break swapped;
+                }
+            };
+            if swapped {
+                self.studio.as_mut().expect("checked above").rebind(&self.device);
+                studio_changed = true;
+            }
+        } else if let Some(studio) = self.studio.as_mut() {
+            studio_changed |= studio.bounce_off(&self.device, &self.queue);
+        }
         let accumulate = overlay.look.studio.is_some()
             && !self.traced
             && self.studio().is_some()
@@ -1723,6 +1833,16 @@ impl Renderer {
             mirror: floor.and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi)).map(|f| f.z),
             gain: uniforms.light[0],
         };
+        let gather =
+            (bounce_on && accumulate && self.studio().and_then(|s| s.ao()).is_some_and(|a| a.prepass().is_some()))
+                .then(|| ao_view(camera, projection, view_proj, device_size, self.model_bounds()));
+        if let Some(studio) = self.studio.as_mut().filter(|_| bounce_on) {
+            studio.bounce_resize(
+                &self.device,
+                gather.map(|_| super::ao::buffer_size(device_size)),
+                std::mem::size_of::<Uniforms>(),
+            );
+        }
         if let Some(studio) = self.studio.as_mut().filter(|_| reflect_on) {
             studio.reflect_resize(
                 &self.device,
@@ -1737,22 +1857,7 @@ impl Renderer {
         if let (false, Some(ao), Some(_)) =
             (ao_step.is_empty(), self.studio.as_ref().and_then(|s| s.ao()), &self.body_uniforms)
         {
-            let cam = camera.view().inverse();
-            let axis = view_axis(camera, projection);
-            let radius = self.model_bounds().map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3)) * super::ao::RADIUS;
-            let view = super::ao::View {
-                view_proj,
-                eye: camera.eye(),
-                axis: Vec3::new(axis[0], axis[1], axis[2]),
-                ortho: axis[3] > 0.5,
-                right: cam.x_axis.truncate(),
-                up: cam.y_axis.truncate(),
-                radius,
-                size: {
-                    let (w, h) = super::ao::buffer_size(device_size);
-                    glam::Vec2::new(w as f32, h as f32)
-                },
-            };
+            let view = ao_view(camera, projection, view_proj, device_size, self.model_bounds());
             let draw = |pass: &mut wgpu::RenderPass<'_>| {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 self.record_solid(pass, overlay, &frame);
@@ -1790,6 +1895,7 @@ impl Renderer {
                     self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&jittered));
                     let read = seen.map(|v| (history, v));
                     self.reflections(&mut encoder, overlay, &frame, &reflections, &jittered, n, read);
+                    self.bounce(&mut encoder, gather.zip(read), reflections.gain, n);
                     self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::Scene, plain);
                     accum.blend(&self.device, &mut encoder, scene_target, history, n);
                     seen = Some(view_proj);
@@ -1807,6 +1913,7 @@ impl Renderer {
             }
             _ => {
                 self.reflections(&mut encoder, overlay, &frame, &reflections, &uniforms, 0, None);
+                self.bounce(&mut encoder, None, reflections.gain, 0);
                 self.draw_scene(&mut encoder, overlay, &frame, refracts, scene_target, Part::All, false);
             }
         }
@@ -2100,6 +2207,34 @@ impl Renderer {
         }
     }
 
+    /// A frame's bounce gather ahead of its scene, given the view and the history with the view it was blended from,
+    /// or else a clear of what an earlier frame left.
+    fn bounce(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        plan: Option<(super::ao::View, (&wgpu::TextureView, Mat4))>,
+        gain: f32,
+        frame: u32,
+    ) {
+        let Some(b) = self.studio().and_then(|s| s.bounce()) else { return };
+        match (plan, self.studio().and_then(|s| s.ao()).and_then(|a| a.prepass())) {
+            (Some((view, (history, prev_view_proj))), Some((position, normal))) => {
+                let trace = super::bounce::Trace {
+                    view,
+                    prev_view_proj,
+                    frame,
+                    gain,
+                    decode: !self.format.is_srgb(),
+                    position,
+                    normal,
+                    history,
+                };
+                b.trace(&self.device, &self.queue, encoder, &trace);
+            }
+            _ => b.clear(encoder),
+        }
+    }
+
     /// The glass bodies' nearest back faces, for the refracting glass to find its thickness.
     fn record_back(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
         let Some((_, group, _)) = &self.body_uniforms else { return };
@@ -2326,7 +2461,11 @@ impl Renderer {
 
     /// The Realtime occlusion or history still blends frames of a view that holds still, so the caller draws again.
     pub fn converging(&self) -> bool {
-        self.jitter.converging() || self.studio.as_ref().is_some_and(|s| s.ao().is_some_and(|a| a.accum.converging()))
+        self.jitter.converging()
+            || self
+                .studio
+                .as_ref()
+                .is_some_and(|s| s.ao().is_some_and(|a| a.accum.converging()) || s.bounce().is_some_and(|b| b.baking()))
     }
 
     /// The texture index of the overlays drawn for painting over the trace, while there is a trace.

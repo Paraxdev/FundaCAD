@@ -40,6 +40,19 @@ struct LampShadows {
 @group(2) @binding(12) var ssr_map: texture_2d<f32>;
 // reflect.rs: the model seen through the catcher floor, as the target holds it.
 @group(2) @binding(13) var mirror_map: texture_2d<f32>;
+// bounce.rs: the light the surfaces near this pixel send it, pre gain.
+@group(2) @binding(16) var bounce_map: texture_2d<f32>;
+// bounce.rs: the probes' L1 SH, a column each, rows red, green, blue and the room's visibility.
+@group(2) @binding(17) var probe_map: texture_2d<f32>;
+
+// bounce.rs GridUniform.
+struct ProbeGrid {
+  lo: vec4<f32>,
+  step: vec4<f32>,
+  dims: vec4<f32>,
+}
+
+@group(2) @binding(18) var<uniform> probe_grid: ProbeGrid;
 
 // The share of the key clear glass holds back.
 const GLASS_SHADOW: f32 = 0.25;
@@ -329,6 +342,61 @@ fn ssr_at(frag: vec2<f32>) -> vec4<f32> {
   return textureLoad(ssr_map, clamp(at, vec2<i32>(0), size - 1), 0);
 }
 
+fn bounce_at(frag: vec2<f32>) -> vec3<f32> {
+  let size = vec2<i32>(textureDimensions(bounce_map));
+  let at = vec2<i32>(frag * vec2<f32>(size) / u.line.zw);
+  return textureLoad(bounce_map, clamp(at, vec2<i32>(0), size - 1), 0).rgb;
+}
+
+fn probe_sh(c: vec4<f32>, n: vec3<f32>) -> f32 {
+  return 0.282095 * c.x + 0.325735 * (c.y * n.y + c.z * n.z + c.w * n.x);
+}
+
+// bounce.rs `sample`: the probes' light round `n` at `p`, irradiance over pi, the room's visibility in w.
+fn volume_light(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+  if (probe_grid.lo.w < 0.5) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  let dims = vec3<i32>(probe_grid.dims.xyz);
+  let at = (p + n * probe_grid.step.w - probe_grid.lo.xyz) / probe_grid.step.xyz;
+  let base = clamp(vec3<i32>(floor(at)), vec3<i32>(0), dims - 2);
+  let f = clamp(at - vec3<f32>(base), vec3<f32>(0.0), vec3<f32>(1.0));
+  var sum = vec4<f32>(0.0);
+  var weights = 0.0;
+  for (var k = 0u; k < 8u; k++) {
+    let o = vec3<i32>(vec3<u32>(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u));
+    let c = base + o;
+    let i = c.x + dims.x * (c.y + dims.y * c.z);
+    let vis = textureLoad(probe_map, vec2<i32>(i, 3), 0);
+    if (vis.x < 0.0) {
+      continue;
+    }
+    let t = select(vec3<f32>(1.0) - f, f, o == vec3<i32>(1));
+    let to = probe_grid.lo.xyz + vec3<f32>(c) * probe_grid.step.xyz - p;
+    var facing = 1.0;
+    if (length(to) > 1e-6) {
+      facing = (dot(normalize(to), n) + 1.0) * 0.5;
+    }
+    let w = max(t.x * t.y * t.z, 1e-3) * (facing * facing + 0.05);
+    let light = vec4<f32>(
+      probe_sh(textureLoad(probe_map, vec2<i32>(i, 0), 0), n),
+      probe_sh(textureLoad(probe_map, vec2<i32>(i, 1), 0), n),
+      probe_sh(textureLoad(probe_map, vec2<i32>(i, 2), 0), n),
+      probe_sh(vis, n),
+    );
+    sum += light * w;
+    weights += w;
+  }
+  if (weights <= 1e-5) {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  }
+  let s = sum / weights;
+  return vec4<f32>(max(s.rgb, vec3<f32>(0.0)), clamp(s.w, 0.0, 1.0));
+}
+
+// bounce.rs sets it on for the probes' own capture, which sees no hover and no probes.
+override BOUNCE_CAPTURE: bool = false;
+
 // Lagarde's specular occlusion: a rough lobe is shadowed like the diffuse, a sharp one only at grazing occlusion.
 fn spec_occlusion(nv: f32, ao: f32, rough: f32) -> f32 {
   return clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
@@ -340,7 +408,7 @@ fn graph_op(i: u32) -> vec4<f32> {
 
 // materials.ts FINISH, metalness 0.1 and roughness 0.55, or the body's material, lit by lightRig.ts's key and fill
 // and the room's diffuse light, then three's NeutralToneMapping as FundaCAD 1's canvas has it.
-fn studio_light(in: Varying, foot: vec3<f32>, ao: f32, ssr: vec4<f32>) -> vec3<f32> {
+fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: vec3<f32>) -> vec3<f32> {
   let raw = normalize(in.normal);
   var n = raw;
   let v = to_eye(in.world);
@@ -349,7 +417,10 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32, ssr: vec4<f32>) -> vec3<f
     n = -n;
   }
   let geo = n;
-  let paint = painted(in.face, in.selected);
+  var paint = vec4<f32>(0.0);
+  if (!BOUNCE_CAPTURE) {
+    paint = painted(in.face, in.selected);
+  }
   var base = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
   var metal = 0.1;
   var rough = 0.55;
@@ -395,6 +466,15 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32, ssr: vec4<f32>) -> vec3<f
     spec = k * k;
   }
   let f0 = mix(vec3<f32>(spec), albedo, metal);
+  // bounce.rs `ambient`: the room through the closer of the occlusion and the probes, the gather and the probes'
+  // light in the share they hide.
+  var far = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  if (!BOUNCE_CAPTURE && !print) {
+    far = volume_light(in.world, geo);
+  }
+  let ao = min(ao_in, far.w);
+  let rest = clamp((ao_in - ao) / max(1.0 - far.w, 1e-3), 0.0, 1.0);
+  let near = select(bounce, vec3<f32>(0.0), print) + far.rgb * rest;
   let key = studio.key.xyz;
   let fill = studio.fill.xyz;
   let lit = select(key_lit(in.world, geo, 1.5), 1.0, body.selected.z > 0.5);
@@ -415,7 +495,7 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao: f32, ssr: vec4<f32>) -> vec3<f
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
-  c += diffuse * sh_light(n) * ao;
+  c += diffuse * (sh_light(n) * ao + near);
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
   let room = env_light(r, rough) * spec_occlusion(nv, ao, rough);
@@ -441,7 +521,22 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   if (body.selected.w > 0.5) {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
-  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy)))), 1.0);
+  return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
+}
+
+// bounce.rs's probe capture: the light a solid surface sends a probe, pre gain, w 1 for a front face and 2 for the
+// back of one, which marks a probe inside a body.
+@fragment
+fn fs_bounce_capture(in: Varying) -> @location(0) vec4<f32> {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    discard;
+  }
+  if (body.selected.w > 0.5) {
+    discard;
+  }
+  let back = dot(in.normal, to_eye(in.world)) < 0.0;
+  let c = studio_light(in, print_foot(in.world), 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / max(u.light.x, 1e-3);
+  return vec4<f32>(c, select(1.0, 2.0, back));
 }
 
 // ao.rs's prepass: the solid surface's world position, w marking it, and its normal turned to the eye with the
@@ -514,7 +609,7 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(encode(studio.back.rgb), 1.0);
   }
   let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
-  let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0)) + frost;
+  let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) + frost;
   return vec4<f32>(encode(neutral(body.optics.w * lit)), 1.0);
 }
 
@@ -667,7 +762,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let a = body.optics.w;
   // studio_light holds the room's reflection at full alpha, the rest of it comes back here so clear glass reflects.
   let mirror = (1.0 - a) * fr * env_light(reflect(-v, n), rough) * u.light.x;
-  let c = neutral(a * studio_light(in, foot, 1.0, vec4<f32>(0.0)) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
+  let c = neutral(a * studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) + mirror) + a * body.optics.x * through + (1.0 - a) * straight;
   return vec4<f32>(encode(c), 1.0);
 }
 
@@ -691,7 +786,7 @@ fn fs_studio_bright(in: Varying) -> @location(0) vec4<f32> {
   if (body.finish.z <= 0.0 || !worn()) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
   }
-  let c = studio_light(in, foot, 1.0, vec4<f32>(0.0));
+  let c = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
   let l = dot(c, vec3<f32>(0.2126729, 0.7151522, 0.0721750));
   return vec4<f32>(c * smoothstep(studio.catcher.z, studio.catcher.z + 0.01, l), 1.0);
 }

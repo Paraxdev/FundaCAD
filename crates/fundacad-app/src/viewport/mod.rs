@@ -53,6 +53,7 @@ pub use gizmo::feel::move_step;
 #[cfg(test)]
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
+mod bounce;
 mod bvh;
 mod ground;
 mod highlight;
