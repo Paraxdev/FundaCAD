@@ -540,29 +540,53 @@ struct Drawn {
 }
 
 /// Whether `next` differs from `last` only in what the temporal filter follows, the camera and a Move drag, or in the
-/// overlays drawn over the history.
-fn moved_only(last: &mut Drawn, next: &mut Drawn) -> bool {
-    let swap = |a: &mut Drawn, b: &mut Drawn| {
-        std::mem::swap(&mut a.camera, &mut b.camera);
-        let (a, b) = (&mut a.overlay, &mut b.overlay);
-        std::mem::swap(&mut a.moved, &mut b.moved);
-        std::mem::swap(&mut a.datums, &mut b.datums);
-        std::mem::swap(&mut a.datum_planes, &mut b.datum_planes);
-        std::mem::swap(&mut a.datums_on_top, &mut b.datums_on_top);
-        std::mem::swap(&mut a.edges, &mut b.edges);
-        std::mem::swap(&mut a.edges_pickable, &mut b.edges_pickable);
-        std::mem::swap(&mut a.thin_edges, &mut b.thin_edges);
-        std::mem::swap(&mut a.grid, &mut b.grid);
-        std::mem::swap(&mut a.sketch_grid, &mut b.sketch_grid);
-        std::mem::swap(&mut a.triad, &mut b.triad);
-        std::mem::swap(&mut a.sketches, &mut b.sketches);
-        std::mem::swap(&mut a.sketches_on_top, &mut b.sketches_on_top);
-        std::mem::swap(&mut a.ref_images, &mut b.ref_images);
-        std::mem::swap(&mut a.stress, &mut b.stress);
-    };
-    swap(last, next);
+/// overlays drawn over the history. The grid counts as scene where it draws into the history.
+fn moved_only(last: &mut Drawn, next: &mut Drawn, grid_in_scene: bool) -> bool {
+    // Each side's followed fields are taken out, both left at their defaults for the compare, then put back.
+    #[derive(Default)]
+    struct Taken {
+        camera: Camera,
+        moved: Option<(Vec<bool>, Mat4)>,
+        datums: Vec<DatumVertex>,
+        datum_planes: usize,
+        datums_on_top: bool,
+        edges: bool,
+        edges_pickable: bool,
+        thin_edges: f32,
+        grid: Option<super::ground::Grid>,
+        sketch_grid: Vec<DatumVertex>,
+        triad: [Vec<DatumVertex>; 2],
+        sketches: Vec<DatumVertex>,
+        sketches_on_top: bool,
+        ref_images: Vec<super::refimages::gpu::RefQuad>,
+        stress: Option<super::stress_overlay::StressDraw>,
+    }
+    fn swap(d: &mut Drawn, t: &mut Taken, grid: bool) {
+        std::mem::swap(&mut d.camera, &mut t.camera);
+        let o = &mut d.overlay;
+        std::mem::swap(&mut o.moved, &mut t.moved);
+        std::mem::swap(&mut o.datums, &mut t.datums);
+        std::mem::swap(&mut o.datum_planes, &mut t.datum_planes);
+        std::mem::swap(&mut o.datums_on_top, &mut t.datums_on_top);
+        std::mem::swap(&mut o.edges, &mut t.edges);
+        std::mem::swap(&mut o.edges_pickable, &mut t.edges_pickable);
+        std::mem::swap(&mut o.thin_edges, &mut t.thin_edges);
+        if grid {
+            std::mem::swap(&mut o.grid, &mut t.grid);
+        }
+        std::mem::swap(&mut o.sketch_grid, &mut t.sketch_grid);
+        std::mem::swap(&mut o.triad, &mut t.triad);
+        std::mem::swap(&mut o.sketches, &mut t.sketches);
+        std::mem::swap(&mut o.sketches_on_top, &mut t.sketches_on_top);
+        std::mem::swap(&mut o.ref_images, &mut t.ref_images);
+        std::mem::swap(&mut o.stress, &mut t.stress);
+    }
+    let (mut a, mut b) = (Taken::default(), Taken::default());
+    swap(last, &mut a, !grid_in_scene);
+    swap(next, &mut b, !grid_in_scene);
     let same = last == next;
-    swap(last, next);
+    swap(last, &mut a, !grid_in_scene);
+    swap(next, &mut b, !grid_in_scene);
     same
 }
 
@@ -1441,7 +1465,6 @@ impl Renderer {
         if same && !self.converging() && !self.env_pending {
             return self.texture_index;
         }
-        let motion = !same && self.drawn.as_mut().is_some_and(|last| moved_only(last, &mut drawn));
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
         let projection = camera.projection(aspect);
         let view_proj = projection * camera.view();
@@ -1859,6 +1882,8 @@ impl Renderer {
             (s.width, s.height)
         });
         let history_view = self.targets.as_ref().and_then(|t| t.history.as_ref().and(t.history_view.get()));
+        let grid_in_scene = refraction.is_some() || frame.grid_first;
+        let motion = !same && self.drawn.as_mut().is_some_and(|last| moved_only(last, &mut drawn, grid_in_scene));
         // A moving frame resolves through the last view where only the camera or a Move drag changed and the prepass
         // the history's view drew is still there to tell what it saw.
         let taa_frame = match (frame_n, history_view, prepass_size) {

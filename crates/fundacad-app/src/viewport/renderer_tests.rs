@@ -415,3 +415,81 @@ fn the_bounce_key_ignores_the_view_but_not_the_material() {
     red.paint = [0.8, 0.1, 0.1, 1.0];
     assert_ne!(key(&red, &u), before);
 }
+
+fn drawn(camera: super::super::camera::Camera, overlay: Overlay) -> super::Drawn {
+    super::Drawn {
+        camera,
+        size: gpui::Size { width: gpui::DevicePixels(640), height: gpui::DevicePixels(480) },
+        scene_revision: 3,
+        uploaded: 2,
+        overlay,
+        background: [20, 30, 40],
+        frost: Vec::new(),
+        scale: 1.0,
+        tangent: super::look::Tangent::now(),
+        traced: false,
+    }
+}
+
+#[test]
+fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion() {
+    use super::super::camera::Camera;
+    use super::DatumVertex;
+    let base = Overlay::default();
+    let grid = Some(super::super::ground::Grid { half: 10.0, cell: 1.0, ..Default::default() });
+    let vertex = DatumVertex::default();
+    let overlay = |f: &dyn Fn(&mut Overlay)| {
+        let mut o = base.clone();
+        f(&mut o);
+        o
+    };
+    let turned = Camera { yaw: 1.0, ..Camera::default() };
+    let cases: Vec<(&str, Camera, Overlay, bool, bool)> = vec![
+        ("nothing", Camera::default(), base.clone(), false, true),
+        ("camera", turned.clone(), base.clone(), false, true),
+        (
+            "moved",
+            Camera::default(),
+            overlay(&|o| o.moved = Some((vec![true], Mat4::from_translation(Vec3::X)))),
+            false,
+            true,
+        ),
+        ("datums", Camera::default(), overlay(&|o| o.datums = vec![vertex]), false, true),
+        ("datum planes", Camera::default(), overlay(&|o| o.datum_planes = 4), false, true),
+        ("datums on top", Camera::default(), overlay(&|o| o.datums_on_top = true), false, true),
+        ("edges", Camera::default(), overlay(&|o| o.edges = !o.edges), false, true),
+        ("pickable edges", Camera::default(), overlay(&|o| o.edges_pickable = true), false, true),
+        ("thin edges", Camera::default(), overlay(&|o| o.thin_edges = 1.0), false, true),
+        ("sketch grid", Camera::default(), overlay(&|o| o.sketch_grid = vec![vertex]), false, true),
+        ("triad", Camera::default(), overlay(&|o| o.triad[0] = vec![vertex]), false, true),
+        ("sketches", Camera::default(), overlay(&|o| o.sketches = vec![vertex]), false, true),
+        ("sketches on top", Camera::default(), overlay(&|o| o.sketches_on_top = true), false, true),
+        ("grid over the history", Camera::default(), overlay(&|o| o.grid = grid), false, true),
+        ("grid in the scene", Camera::default(), overlay(&|o| o.grid = grid), true, false),
+        ("camera with the grid in the scene", turned.clone(), base.clone(), true, true),
+        ("clip", Camera::default(), overlay(&|o| o.clip = Some([0.0, 0.0, 1.0, 0.5])), false, false),
+        ("look", Camera::default(), overlay(&|o| o.look.zebra = true), false, false),
+        (
+            "lights",
+            Camera::default(),
+            overlay(&|o| {
+                o.lights = vec![super::super::lights::Light::new(super::super::lights::Kind::Point, "a", "A")]
+            }),
+            false,
+            false,
+        ),
+        ("materials", Camera::default(), overlay(&|o| o.materials = vec![[[0.5; 4]; 5]]), false, false),
+        ("hover", Camera::default(), overlay(&|o| o.hover[0] = Some((0, 1, false, 1.0))), false, false),
+        ("stretch", Camera::default(), overlay(&|o| o.stretch = Some((0, Vec3::Z))), false, false),
+        ("shade", Camera::default(), overlay(&|o| o.shade = Some([1.0; 4])), false, false),
+        ("accent", Camera::default(), overlay(&|o| o.accent = 0xff0000), false, false),
+        ("selection", Camera::default(), overlay(&|o| o.selection_revision = 9), false, false),
+    ];
+    for (name, camera, next, grid_in_scene, want) in cases {
+        let mut last = drawn(Camera::default(), base.clone());
+        let mut next = drawn(camera, next);
+        let kept = next.overlay.clone();
+        assert_eq!(super::moved_only(&mut last, &mut next, grid_in_scene), want, "{name}");
+        assert!(last.overlay == base && next.overlay == kept, "{name}: the swap is undone");
+    }
+}
