@@ -25,6 +25,9 @@ pub const REACH: f32 = 1.0;
 pub const THICKNESS: f32 = 0.015;
 /// The share of the screen at each edge over which a hit fades to the room.
 pub const EDGE: f32 = 0.06;
+/// The brightest tone mapped peak [`unneutral`] undoes: a clipped highlight would come back near 58 times the light,
+/// this caps it near 3.4.
+pub const TOP: f32 = 0.98;
 
 const SSR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MIRROR_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -68,7 +71,7 @@ pub fn unneutral(o: Vec3) -> Vec3 {
     let mut c = o;
     let peak = c.max_element();
     if peak >= start {
-        let np = peak.min(0.999);
+        let np = peak.min(TOP);
         c *= (d * d / (1.0 - np) - d + start) / peak;
     }
     let x = c.min_element();

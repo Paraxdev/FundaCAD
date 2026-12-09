@@ -17,6 +17,8 @@ struct Reflect {
 @group(0) @binding(3) var history: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
+// reflect.rs TOP.
+const TOP: f32 = 0.98;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -60,7 +62,7 @@ fn unneutral(o: vec3<f32>) -> vec3<f32> {
   var c = o;
   let peak = max(c.r, max(c.g, c.b));
   if (peak >= start) {
-    let np = min(peak, 0.999);
+    let np = min(peak, TOP);
     c = c * ((d * d / (1.0 - np) - d + start) / peak);
   }
   let x = min(c.r, min(c.g, c.b));

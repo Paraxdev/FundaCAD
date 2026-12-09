@@ -16,8 +16,21 @@ fn unneutral_gives_back_the_light_a_tone_mapped_colour_came_from() {
         let back = unneutral(neutral(c));
         assert!((back - c).length() < 1e-3 * (1.0 + c.length()), "{c} came back {back}");
     }
-    let bright = unneutral(neutral(Vec3::new(2.0, 1.0, 0.5)));
-    assert!(bright.x > 1.5 && bright.x > bright.y && bright.y > bright.z, "{bright}");
+    // Above the shoulder the tone map also desaturates, which unneutral leaves in: the peak comes back, the other
+    // channels come back no darker and still in order.
+    for c in [Vec3::new(2.0, 1.0, 0.5), Vec3::new(0.2, 1.4, 0.6), Vec3::new(0.85, 0.3, 0.1)] {
+        let back = unneutral(neutral(c));
+        assert!((back.max_element() - c.max_element()).abs() < 2e-3 * c.max_element(), "{c} came back {back}");
+        assert!((back - c).min_element() > -2e-3, "{c} came back darker {back}");
+        assert!((back - c).max_element() < 0.35 * c.max_element(), "{c} came back washed out {back}");
+        assert_eq!(back.max_position(), c.max_position());
+    }
+}
+
+#[test]
+fn a_clipped_highlight_comes_back_capped() {
+    let back = unneutral(Vec3::ONE).max_element();
+    assert!(back > 2.0 && back < 4.0, "{back}");
 }
 
 #[test]
