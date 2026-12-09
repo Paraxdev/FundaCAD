@@ -1708,7 +1708,7 @@ impl Renderer {
             studio.refract_mut().release();
         }
         let device_size = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
-        let scene_extra = {
+        let scene_extra = if overlay.look.studio.is_some() && !self.traced {
             let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
             if let Some((body, offset)) = overlay.stretch {
                 extra.extend([body as u32, offset.x.to_bits(), offset.y.to_bits(), offset.z.to_bits()]);
@@ -1721,6 +1721,8 @@ impl Renderer {
             // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
             extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
             extra
+        } else {
+            Vec::new()
         };
         let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
             (Some(_), Some(studio)) if studio.ao().is_some() => {
