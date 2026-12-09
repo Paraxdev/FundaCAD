@@ -154,12 +154,21 @@ pub struct ValuePopup {
     pub fields: Vec<Field>,
     pub chips: Vec<Chip>,
     problem: Option<SharedString>,
+    following: bool,
 }
 
 impl ValuePopup {
     /// `id` names the showing, a new id is a new popup that takes focus again.
     pub fn new(id: impl Into<SharedString>) -> Self {
-        ValuePopup { id: id.into(), at: None, beside: None, fields: Vec::new(), chips: Vec::new(), problem: None }
+        ValuePopup {
+            id: id.into(),
+            at: None,
+            beside: None,
+            fields: Vec::new(),
+            chips: Vec::new(),
+            problem: None,
+            following: false,
+        }
     }
 
     pub fn id(&self) -> &SharedString {
@@ -169,6 +178,12 @@ impl ValuePopup {
     /// The window point of the popup's top left, kept inside the window. None puts it at a fixed spot.
     pub fn at(mut self, at: Option<Point<Pixels>>) -> Self {
         self.at = at;
+        self
+    }
+
+    /// Riding along with a drag's cursor, so the chip lets the drag's moves through when the cursor runs onto it.
+    pub fn following(mut self, following: bool) -> Self {
+        self.following = following;
         self
     }
 
@@ -342,7 +357,7 @@ impl ValuePopup {
             .bg(t.float_chip_bg)
             .shadow(t.float_shadow.clone())
             .when_some(cap, |d, w| d.flex_wrap().max_w(px(w)))
-            .occlude()
+            .when(!self.following, |d| d.occlude())
             .children(fields)
             .children(opts)
             .child(tick)

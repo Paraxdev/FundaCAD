@@ -220,29 +220,41 @@ pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (
     (Point { x: px(s.x), y: px(s.y) }, s.cap)
 }
 
+/// A box to keep a following popup clear of, as left, top, right and bottom.
+pub type Rect = (f32, f32, f32, f32);
+
 /// The popup's top left during a drag: `gap` right of and below the cursor, flipped to its left or above it where it
-/// would run past `right` or `bottom`, then held inside the box, so it stays clear of the cursor wherever the box has
-/// room for it.
+/// would run past the box's edges or onto an `avoid` box, then held inside the box, so it stays clear of the cursor
+/// wherever the box has room for it.
 pub fn follow(
     cursor: (f32, f32),
     size: (f32, f32),
-    (left, top, right, bottom): (f32, f32, f32, f32),
+    (left, top, right, bottom): Rect,
     gap: f32,
+    avoid: &[Rect],
 ) -> (f32, f32) {
-    let axis = |c: f32, len: f32, lo: f32, hi: f32| {
+    let axis = |c: f32, len: f32, lo: f32, hi: f32, before: bool| {
         let after = c + gap;
-        let at = if after + len > hi { c - gap - len } else { after };
+        let at = if before || after + len > hi { c - gap - len } else { after };
         at.min(hi - len).max(lo)
     };
-    (axis(cursor.0, size.0, left, right), axis(cursor.1, size.1, top, bottom))
+    let at = |bx: bool, by: bool| (axis(cursor.0, size.0, left, right, bx), axis(cursor.1, size.1, top, bottom, by));
+    let clear =
+        |(x, y): (f32, f32)| avoid.iter().all(|&(l, t, r, b)| x >= r || x + size.0 <= l || y >= b || y + size.1 <= t);
+    let tries = [at(false, false), at(true, false), at(false, true), at(true, true)];
+    tries.into_iter().find(|p| clear(*p)).unwrap_or(tries[0])
 }
 
-/// Where the popup follows the cursor at `cursor` in `view`, kept off the left cards and the view controls as `fit`
-/// keeps it.
+/// Where the popup follows the cursor at `cursor` in `view`, kept off the left cards, the view controls, the view
+/// cube, the inspect card and the rail's foot as `fit` keeps it.
 pub fn follow_at(cursor: glam::Vec2, view: Bounds<Pixels>, gap: f32, margin: f32) -> Point<Pixels> {
     let left = view.left().as_f32().max(PANEL_RIGHT.get()) + margin;
     let right = RAIL_LEFT.get().unwrap_or(view.right().as_f32()) - margin;
     let edges = (left, view.top().as_f32() + margin, right, view.bottom().as_f32() - margin);
-    let (x, y) = follow((cursor.x, cursor.y), SIZE.get(), edges, gap);
+    let cards = CUBE.get().into_iter().chain(CARD.get());
+    let mut avoid: Vec<Rect> =
+        cards.map(|c| (c.left - margin, c.top - margin, f32::INFINITY, c.bottom + margin)).collect();
+    avoid.extend(FOOT.get().map(|f| (f32::NEG_INFINITY, f.top - margin, f.right + margin, f.bottom + margin)));
+    let (x, y) = follow((cursor.x, cursor.y), SIZE.get(), edges, gap, &avoid);
     Point { x: px(x), y: px(y) }
 }

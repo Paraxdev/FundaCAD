@@ -106,22 +106,40 @@ fn covers(at: (f32, f32), size: (f32, f32), cursor: (f32, f32)) -> bool {
 
 #[test]
 fn a_dragged_chip_rides_below_and_right_of_the_cursor() {
-    assert_eq!(follow((400., 300.), (220., 34.), VIEW, 16.), (416., 316.));
+    assert_eq!(follow((400., 300.), (220., 34.), VIEW, 16., &[]), (416., 316.));
 }
 
 #[test]
 fn a_dragged_chip_flips_to_the_cursors_other_side_at_the_view_edges_and_never_covers_it() {
     let size = (220., 34.);
     for cursor in [(890., 300.), (400., 640.), (895., 645.), (105., 55.), (700., 630.)] {
-        let at = follow(cursor, size, VIEW, 16.);
+        let at = follow(cursor, size, VIEW, 16., &[]);
         assert!(at.0 >= VIEW.0 && at.0 + size.0 <= VIEW.2, "{cursor:?} put it at {at:?}");
         assert!(at.1 >= VIEW.1 && at.1 + size.1 <= VIEW.3, "{cursor:?} put it at {at:?}");
         assert!(!covers(at, size, cursor), "{cursor:?} is under the chip at {at:?}");
     }
-    assert_eq!(follow((890., 640.), size, VIEW, 16.), (654., 590.));
+    assert_eq!(follow((890., 640.), size, VIEW, 16., &[]), (654., 590.));
 }
 
 #[test]
 fn a_dragged_chip_wider_than_the_view_starts_at_its_left() {
-    assert_eq!(follow((500., 300.), (1000., 34.), VIEW, 16.).0, 100.);
+    assert_eq!(follow((500., 300.), (1000., 34.), VIEW, 16., &[]).0, 100.);
+}
+
+#[test]
+fn a_dragged_chip_steps_to_another_side_of_the_cursor_off_the_inspect_card_and_the_rail_foot() {
+    let size = (220., 34.);
+    let card = (700., 100., f32::INFINITY, 500.);
+    let at = follow((600., 300.), size, VIEW, 16., &[card]);
+    assert_eq!(at, (364., 316.));
+    let foot = (f32::NEG_INFINITY, 560., 300., 660.);
+    let at = follow((200., 520.), size, VIEW, 16., &[foot]);
+    assert_eq!(at, (216., 470.));
+    assert!(!covers(at, size, (200., 520.)));
+}
+
+#[test]
+fn a_dragged_chip_with_no_clear_side_keeps_right_of_and_below_the_cursor() {
+    let everywhere = (f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY);
+    assert_eq!(follow((400., 300.), (220., 34.), VIEW, 16., &[everywhere]), (416., 316.));
 }
