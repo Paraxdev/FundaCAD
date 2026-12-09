@@ -1,5 +1,6 @@
 // Appended to studio.wgsl: lamps with a size and glowing bodies as area lights (area_lights.rs), shaded with linearly
-// transformed cosines. No arrays: FXC cannot unroll a loop that writes one at a dynamic index.
+// transformed cosines ("Real-Time Polygonal-Light Shading with Linearly Transformed Cosines", Heitz, Dupuy, Hill and
+// Neubelt 2016). No arrays: FXC cannot unroll a loop that writes one at a dynamic index.
 
 // area_lights.rs AreaUniforms.
 struct AreaLights {
