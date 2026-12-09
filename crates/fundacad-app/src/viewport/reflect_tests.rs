@@ -61,31 +61,37 @@ fn hits_fade_toward_the_screen_edge() {
 struct Scene {
     view: View,
     inverse: Mat4,
+    size: (u32, u32),
 }
 
 impl Scene {
     fn new() -> Self {
+        Self::sized(SIZE)
+    }
+
+    fn sized(size: (u32, u32)) -> Self {
         let eye = Vec3::new(-3.0, -4.0, 3.0);
         let look = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
-        let proj = Mat4::perspective_rh(50f32.to_radians(), SIZE.0 as f32 / SIZE.1 as f32, 0.1, 100.0);
+        let proj = Mat4::perspective_rh(50f32.to_radians(), size.0 as f32 / size.1 as f32, 0.1, 100.0);
         let view_proj = proj * look;
         let view = View {
             view_proj,
             eye,
             axis: eye.normalize(),
             ortho: false,
-            size: Vec2::new(SIZE.0 as f32, SIZE.1 as f32),
+            size: Vec2::new(size.0 as f32, size.1 as f32),
             reach: 8.0,
             thickness: 0.08,
         };
-        Self { view, inverse: view_proj.inverse() }
+        Self { view, inverse: view_proj.inverse(), size }
     }
 
     fn at(&self, x: i32, y: i32) -> Option<(Vec3, Vec3)> {
-        if x < 0 || y < 0 || x >= SIZE.0 as i32 || y >= SIZE.1 as i32 {
+        let (w, h) = self.size;
+        if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
             return None;
         }
-        let ndc = Vec2::new((x as f32 + 0.5) / SIZE.0 as f32 * 2.0 - 1.0, 1.0 - (y as f32 + 0.5) / SIZE.1 as f32 * 2.0);
+        let ndc = Vec2::new((x as f32 + 0.5) / w as f32 * 2.0 - 1.0, 1.0 - (y as f32 + 0.5) / h as f32 * 2.0);
         let eye = self.view.eye;
         let d = (self.inverse.project_point3(ndc.extend(0.9)) - eye).normalize();
         let mut best: Option<(f32, Vec3, Vec3)> = None;
@@ -244,4 +250,108 @@ fn the_reflections_build_and_draw_on_every_backend() {
         ran += 1;
     }
     assert!(ran > 0, "no adapter");
+}
+
+/// Times the march at 1440x900 over the floor and wall scene, every pixel a surface, on the first adapter found.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_march_cost_at_1440_by_900() {
+    use super::super::shadow::{StudioGpu, Targets};
+    let size = (1440, 900);
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = now(instance.request_adapter(&Default::default())).expect("adapter");
+    let (device, queue) = now(adapter.request_device(&Default::default())).expect("device");
+    let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+        binding: 0,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: dynamic,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let main =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
+    let body =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+    let targets = Targets {
+        format: wgpu::TextureFormat::Bgra8UnormSrgb,
+        depth: wgpu::TextureFormat::Depth24PlusStencil8,
+        samples: 4,
+        float: super::super::shadow::float_targets(&adapter),
+    };
+    let mut studio = StudioGpu::new(&device, &queue, &main, &body, targets);
+    studio.reflect_resize(&device, Some(size), None, 384);
+    let scene = Scene::sized(size);
+    let mut pos = Vec::with_capacity((size.0 * size.1) as usize * 4);
+    let mut nor = Vec::with_capacity(pos.capacity());
+    for y in 0..size.1 as i32 {
+        for x in 0..size.0 as i32 {
+            match scene.at(x, y) {
+                Some((p, n)) => {
+                    pos.extend([p.x, p.y, p.z, 1.0]);
+                    nor.extend([n.x, n.y, n.z, 0.05]);
+                }
+                None => {
+                    pos.extend([0.0; 4]);
+                    nor.extend([0.0; 4]);
+                }
+            }
+        }
+    }
+    let texture = |data: &[f32]| {
+        let t = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            t.as_image_copy(),
+            bytemuck::cast_slice(data),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 16), rows_per_image: None },
+            t.size(),
+        );
+        t.create_view(&Default::default())
+    };
+    let (position, normal) = (texture(&pos), texture(&nor));
+    let history = super::super::jitter::AccumGpu::history(&device, size);
+    let r = studio.reflect().expect("built");
+    let run = |count: u32| {
+        let start = std::time::Instant::now();
+        for frame in 0..count {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let trace = Trace {
+                view: scene.view,
+                prev_view_proj: scene.view.view_proj,
+                frame: frame + 1,
+                gain: 1.0,
+                decode: false,
+                position: &position,
+                normal: &normal,
+                history: &history,
+            };
+            r.trace(&device, &queue, &mut encoder, &trace);
+            queue.submit(Some(encoder.finish()));
+            device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        }
+        start.elapsed().as_secs_f64() * 1000.0 / count as f64
+    };
+    run(8);
+    let empty = || {
+        let start = std::time::Instant::now();
+        for _ in 0..32 {
+            queue.submit(Some(device.create_command_encoder(&Default::default()).finish()));
+            device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        }
+        start.elapsed().as_secs_f64() * 1000.0 / 32.0
+    };
+    let base = empty();
+    let ms = run(64);
+    eprintln!("march at 1440x900 on {}: {ms:.3} ms a frame, {base:.3} ms for an empty submit", adapter.get_info().name);
 }
