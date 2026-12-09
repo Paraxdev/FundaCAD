@@ -23,16 +23,18 @@ pub(super) fn settle(polled: Result<wgpu::PollStatus, wgpu::PollError>, limit: D
 }
 
 /// Scaled towards `target`, at most doubling per step so one fast band over the sky cannot jump to a full frame over
-/// the model, in multiples of 8 rows. Never under MIN_BAND_PATHS: on a shared GPU a band mostly waits its turn.
-pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Duration) -> u32 {
+/// the model, in multiples of 8 rows. Never under `floor_paths`: on a shared GPU a band mostly waits its turn.
+pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Duration, floor_paths: u32) -> u32 {
     let ratio = (target.as_secs_f64() / took.as_secs_f64().max(1e-6)).clamp(0.25, 2.0);
     let want = (rows as f64 * ratio).round() as u32;
     let top = height.next_multiple_of(8).max(8);
-    let floor = (MIN_BAND_PATHS / width.max(1)).clamp(8, top);
+    let floor = (floor_paths / width.max(1)).clamp(8, top);
     want.clamp(floor, top).next_multiple_of(8)
 }
 
 pub const MIN_BAND_PATHS: u32 = 65_536;
+/// A software adapter shares no GPU and a slow CPU takes seconds over a GPU's band, so its bands start smaller.
+pub const CPU_MIN_BAND_PATHS: u32 = 4_096;
 
 const MAX_BATCH: u32 = 16;
 
@@ -301,7 +303,7 @@ impl Tracer {
         }
         let took = t.elapsed() / batch;
         self.time_band(took);
-        self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET);
+        self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET, self.min_band_paths());
         true
     }
 
@@ -362,7 +364,7 @@ impl Tracer {
         self.clear_accum();
         self.coarse_out = true;
         // The rows of the full size with this many paths, so the bands keep following the adapter while none runs.
-        self.rows = adapt_rows(self.h / (block * block), self.w, self.h, took, BAND_TARGET);
+        self.rows = adapt_rows(self.h / (block * block), self.w, self.h, took, BAND_TARGET, self.min_band_paths());
         Some(pixels)
     }
 
@@ -406,12 +408,56 @@ impl Tracer {
         self.rows
     }
 
+    /// One workgroup of each kernel, waited on for up to `limit`. WARP compiles a kernel at its first dispatch, for
+    /// minutes on one core, and a frame's wait would give up on it. The size, samples and scene stay as they were.
+    pub fn warm_up(&mut self, limit: Duration) -> Result<Duration, String> {
+        let started = Instant::now();
+        let (w, h) = (self.w, self.h);
+        self.resize(8, 8);
+        let photons = self.write_uniform(8, 1);
+        let bind = self.bind_group();
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&self.pipes.trace);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+            // No glass, so every photon returns at once.
+            if !photons.live {
+                pass.set_pipeline(&self.pipes.photons);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
+        }
+        self.queue.submit([enc.finish()]);
+        let polled = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(limit) });
+        let r = settle(polled, limit).inspect_err(|e| {
+            let mut f = self.fault.lock().unwrap_or_else(|p| p.into_inner());
+            f.lost.get_or_insert_with(|| e.clone());
+        });
+        if r.is_ok() {
+            self.resolve();
+        }
+        self.resize(w, h);
+        self.reset_untimed();
+        r?;
+        self.warm = true;
+        self.fault().map_or(Ok(started.elapsed()), Err)
+    }
+
     /// Stops early on a fault, which `fault()` then names.
     pub fn render_samples(&mut self, n: u32) {
         while self.sample < n.min(self.cap) && self.fault().is_none() && self.step() {
             if self.wait().is_err() {
                 break;
             }
+        }
+    }
+
+    pub(super) fn min_band_paths(&self) -> u32 {
+        if self.cpu {
+            CPU_MIN_BAND_PATHS
+        } else {
+            MIN_BAND_PATHS
         }
     }
 

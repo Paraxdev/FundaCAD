@@ -60,8 +60,8 @@ fn the_software_kernels_compile_for_dx12_fxc() {
     let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
     let funda = include_str!("../funda.wgsl");
     for (name, src, entry) in [
-        ("trace", trace_source(Path::Software), "main"),
-        ("photons", trace_source(Path::Software), "photons"),
+        ("trace", trace_source(Path::Software, false), "main"),
+        ("photons", trace_source(Path::Software, false), "photons"),
         ("resolve", resolve.to_string(), "main"),
         ("glow", glow, "main_bloom"),
         ("funda-prep", funda.into(), "prep"),
@@ -75,5 +75,5 @@ fn the_software_kernels_compile_for_dx12_fxc() {
 
 #[test]
 fn the_ray_query_kernel_writes_hlsl() {
-    assert!(to_hlsl(&trace_source(Path::RayQuery), hlsl::ShaderModel::V6_5).contains("RayQuery"));
+    assert!(to_hlsl(&trace_source(Path::RayQuery, false), hlsl::ShaderModel::V6_5).contains("RayQuery"));
 }

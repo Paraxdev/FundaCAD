@@ -13,7 +13,9 @@ pub(super) struct Pipelines {
 
 /// The trace kernel for a path: its `trace` function, then the shared body.
 /// The software walk sizes its stack by the depth the BVH build allows.
-pub(super) fn trace_source(path: Path) -> String {
+/// Note: WARP draws every sample black once the blue noise sampler is in the kernel (driver 10.0.26100.9818), while
+/// the same sampler alone runs right on it, so a software adapter samples with the hash only.
+pub(super) fn trace_source(path: Path, cpu: bool) -> String {
     let walk = match path {
         Path::RayQuery => include_str!("../rq.wgsl").to_string(),
         Path::Software => format!("const STACK: u32 = {}u;\n{}", crate::bvh::STACK, include_str!("../sw.wgsl")),
@@ -23,18 +25,21 @@ pub(super) fn trace_source(path: Path) -> String {
         crate::caustics::BUCKETS,
         crate::caustics::SLOTS,
         crate::caustics::REGIONS,
-        include_str!("../trace.wgsl"),
+        if cpu { TRACE.replace(BLUE_DIMS, "const BLUE_DIMS = 0u;") } else { TRACE.to_string() },
         include_str!("../photon.wgsl"),
         crate::GRAPH_WGSL
     )
 }
 
+const TRACE: &str = include_str!("../trace.wgsl");
+const BLUE_DIMS: &str = "const BLUE_DIMS = 12u;";
+
 impl Pipelines {
-    pub(super) fn new(device: &wgpu::Device, path: Path) -> Pipelines {
+    pub(super) fn new(device: &wgpu::Device, path: Path, cpu: bool) -> Pipelines {
         let (uni, ro, rw) = (Kind::Uniform, Kind::Storage { write: false }, Kind::Storage { write: true });
         let e = bindings::entry;
         let trace_bgl = bindings::trace_layout(device, path);
-        let src = trace_source(path);
+        let src = trace_source(path, cpu);
         let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
         let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
         let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -80,6 +85,15 @@ pub(crate) fn pipeline_at(
         compilation_options: Default::default(),
         cache: None,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn a_software_adapter_kernel_leaves_the_blue_noise_out() {
+    assert!(TRACE.contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, false).contains(BLUE_DIMS));
+    assert!(trace_source(Path::Software, true).contains("const BLUE_DIMS = 0u;"));
+    assert!(!trace_source(Path::Software, true).contains(BLUE_DIMS));
 }
 
 #[cfg(test)]

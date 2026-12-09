@@ -137,7 +137,7 @@ mod tests {
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {
-        let m = naga::front::wgsl::parse_str(&trace_source(path)).expect("the trace kernel parses");
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false)).expect("the trace kernel parses");
         let mut v: Vec<_> = m
             .global_variables
             .iter()
@@ -180,7 +180,7 @@ mod tests {
     }
 
     fn span(path: Path, name: &str) -> u32 {
-        let m = naga::front::wgsl::parse_str(&trace_source(path)).unwrap();
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false)).unwrap();
         let mut l = naga::proc::Layouter::default();
         l.update(m.to_ctx()).unwrap();
         let (h, _) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some(name)).expect(name);

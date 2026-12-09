@@ -109,8 +109,10 @@ pub const MAX_LIGHTS: usize = 4;
 /// Windows resets a GPU that runs one dispatch past about 2 s, so a band that
 /// has not finished by this is stuck behind another process or a lost device.
 pub const WAIT_LIMIT: Duration = Duration::from_secs(10);
-/// A software adapter compiles each kernel at its first dispatch, which can take a minute.
+/// A software adapter's band, after `warm_up` compiled the kernels.
 pub const CPU_WAIT_LIMIT: Duration = Duration::from_secs(120);
+/// WARP compiles the trace kernel at its first dispatch on one core, over four minutes on a fast desktop.
+pub const CPU_WARM_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Up to MAX_LIGHTS lights, held inline so a Look stays Copy. A longer list
 /// keeps its strongest; a dark light or one with no direction is left out,
@@ -314,6 +316,8 @@ pub struct Tracer {
     queue: wgpu::Queue,
     path: Path,
     adapter: String,
+    driver: String,
+    warm: bool,
     cpu: bool,
     scene: Scene<GpuAccel>,
     pipes: Pipelines,
@@ -494,6 +498,24 @@ fn dxc_path() -> Option<std::path::PathBuf> {
     beside.into_iter().chain(on_path).chain(sdk).find(|p| p.is_file() && p.with_file_name("dxil.dll").is_file())
 }
 
+pub(crate) fn check_key(adapter: &str, driver: &str, path: Path, cpu: bool) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for part in [
+        adapter,
+        driver,
+        env!("CARGO_PKG_VERSION"),
+        &pipelines::trace_source(path, cpu),
+        include_str!("../resolve.wgsl"),
+        include_str!("../resolve_bloom.wgsl"),
+        &format!("{} {} {}", crate::selfcheck::W, crate::selfcheck::H, crate::selfcheck::CPU_SPP),
+    ] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part.as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 impl Tracer {
     pub fn new(opts: TracerOptions) -> Result<Tracer, Refusal> {
         let adapter = if opts.cpu {
@@ -541,7 +563,7 @@ impl Tracer {
             f.error.get_or_insert_with(|| e.to_string());
         }));
 
-        let pipes = Pipelines::new(&device, path);
+        let pipes = Pipelines::new(&device, path, cpu);
         let prof = profiled.then(|| prof::Prof::new(&device, &queue));
 
         let glow_uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -595,6 +617,8 @@ impl Tracer {
             queue,
             path,
             adapter: adapter_label(&info.name, info.backend, info.device_type),
+            warm: false,
+            driver: format!("{} {}", info.driver, info.driver_info).trim().to_string(),
             cpu,
             scene: Scene::new(accel),
             pipes,
@@ -615,7 +639,8 @@ impl Tracer {
             h: 0,
             sample: 0,
             row0: 0,
-            rows: 0,
+            // A software adapter's first band is small, its later ones follow adapt_rows.
+            rows: if cpu { 8 } else { 0 },
             coarse_out: false,
             moving: false,
             sample_cost: None,
@@ -673,6 +698,18 @@ impl Tracer {
     }
     pub fn adapter(&self) -> &str {
         &self.adapter
+    }
+    /// The driver's name and version as the adapter reports them, empty when it reports none.
+    pub fn driver(&self) -> &str {
+        &self.driver
+    }
+    /// Each kernel has run once, see `warm_up`.
+    pub fn warm(&self) -> bool {
+        self.warm
+    }
+    /// What a passed self check holds for: this adapter, its driver, this tracer and its kernels.
+    pub fn check_key(&self) -> String {
+        check_key(&self.adapter, &self.driver, self.path, self.cpu)
     }
     pub fn samples(&self) -> u32 {
         self.sample
@@ -934,7 +971,9 @@ impl Tracer {
             let scale = if full { 1.0 } else { mean_var * all };
             // The per sample spread overstates the error of a stratified mean, but only where the noise is smooth.
             let glass = s[0] >= 8_388_608.0 && s[0] as u32 & 1 == 1;
+            // The software adapter's kernel has no blue noise, see trace_source.
             let smooth = full
+                && !self.cpu
                 && !glass
                 && self.sample >= STRATIFIED_FROM
                 && (y.saturating_sub(1)..(y + 2).min(h))
@@ -1038,6 +1077,16 @@ impl Tracer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_check_key_changes_with_the_adapter_and_the_driver() {
+        let k = check_key("WARP (Dx12, software)", "10.0.26100.9818", Path::Software, true);
+        assert_eq!(k, check_key("WARP (Dx12, software)", "10.0.26100.9818", Path::Software, true));
+        assert_eq!(k.len(), 64);
+        assert_ne!(k, check_key("llvmpipe (Vulkan, software)", "10.0.26100.9818", Path::Software, true));
+        assert_ne!(k, check_key("WARP (Dx12, software)", "10.0.26100.9819", Path::Software, true));
+        assert_ne!(k, check_key("WARP (Dx12, software)", "10.0.26100.9818", Path::RayQuery, true));
+    }
 
     #[test]
     fn a_poll_that_times_out_names_the_limit() {

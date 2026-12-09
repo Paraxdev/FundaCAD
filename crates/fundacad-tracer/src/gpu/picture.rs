@@ -7,7 +7,6 @@ use std::time::Duration;
 use crate::bloom::{Bloom, Chain};
 use crate::denoise::{self, Denoiser, Quality, Tuning};
 
-use super::frame::MIN_BAND_PATHS;
 use super::{storage, Camera, Held, Job, Look, Tracer};
 
 /// Bytes per pixel in the largest buffer a trace binds: the AOVs, three vec4.
@@ -129,7 +128,7 @@ impl Tracer {
         self.queue.submit([enc.finish()]);
         // The first band traces about what the viewport's does, so a 4K
         // picture never starts with a whole frame in one dispatch.
-        let paths = (self.rows as u64 * self.w as u64).max(MIN_BAND_PATHS as u64);
+        let paths = (self.rows as u64 * self.w as u64).max(self.min_band_paths() as u64);
         let rows = ((paths / w as u64) as u32).clamp(8, h.next_multiple_of(8)).next_multiple_of(8);
         let target = Target {
             accum,

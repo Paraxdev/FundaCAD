@@ -8,14 +8,14 @@ fn ms(n: u64) -> Duration {
 
 #[test]
 fn a_software_band_follows_the_dispatch_time() {
-    assert_eq!(adapt_rows(272, 1920, 1080, ms(30), ms(10)), 96);
-    assert_eq!(adapt_rows(96, 1920, 1080, ms(10), ms(10)), 96);
-    assert_eq!(adapt_rows(96, 1920, 1080, ms(1), ms(10)), 192);
-    assert_eq!(adapt_rows(1080, 1920, 1080, ms(1), ms(10)), 1080);
-    assert_eq!(adapt_rows(100, 1920, 1080, Duration::ZERO, ms(10)), 200);
+    assert_eq!(adapt_rows(272, 1920, 1080, ms(30), ms(10), MIN_BAND_PATHS), 96);
+    assert_eq!(adapt_rows(96, 1920, 1080, ms(10), ms(10), MIN_BAND_PATHS), 96);
+    assert_eq!(adapt_rows(96, 1920, 1080, ms(1), ms(10), MIN_BAND_PATHS), 192);
+    assert_eq!(adapt_rows(1080, 1920, 1080, ms(1), ms(10), MIN_BAND_PATHS), 1080);
+    assert_eq!(adapt_rows(100, 1920, 1080, Duration::ZERO, ms(10), MIN_BAND_PATHS), 200);
     // 65536 paths at 1920 wide is 34 rows, 40 on the workgroup grid.
-    assert_eq!(adapt_rows(48, 1920, 1080, ms(400), ms(10)), 40);
-    assert_eq!(adapt_rows(8, 64, 48, ms(400), ms(10)), 48);
+    assert_eq!(adapt_rows(48, 1920, 1080, ms(400), ms(10), MIN_BAND_PATHS), 40);
+    assert_eq!(adapt_rows(8, 64, 48, ms(400), ms(10), MIN_BAND_PATHS), 48);
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn a_coarse_picture_needs_two_bands_and_a_sample_timed_at_40_ms_or_more() {
 /// The floor keeps a band at 104 rows of 360 however long it takes, so only the time tells these two apart.
 #[test]
 fn a_small_canvas_on_a_slow_adapter_keeps_its_coarse_picture() {
-    let rows = adapt_rows(104, 640, 360, ms(50), ms(10));
+    let rows = adapt_rows(104, 640, 360, ms(50), ms(10), MIN_BAND_PATHS);
     assert_eq!(rows, 104);
     assert_eq!(coarse_block(rows, 360, Some(ms(175))), Some(2));
     assert_eq!(coarse_block(rows, 360, Some(ms(15))), None);
