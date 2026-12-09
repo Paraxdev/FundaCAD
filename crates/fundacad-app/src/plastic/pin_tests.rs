@@ -216,9 +216,12 @@ fn a_move_that_follows_the_size_unevenly_refuses() {
 }
 
 #[test]
-fn a_parameter_that_is_an_expression_does_not_drag() {
-    let d = placed("5", "2 * w");
-    assert!(grip(&d, "b", B1, -Vec3::X, Vec3::ZERO).unwrap_err().contains("L is 2 * w"));
+fn a_parameter_that_is_an_expression_drags_the_one_it_rests_on() {
+    let mut d = placed("5", "2 * w");
+    let g = grip(&d, "b", B1, -Vec3::X, Vec3::ZERO).unwrap();
+    assert_eq!(g.driver, Driver::Free { name: "w".into(), target: "L".into(), choices: Vec::new() });
+    g.apply(&mut d, 14.0).unwrap();
+    assert_eq!((expr(&d, "w"), expr(&d, "L")), ("7", "2 * w"));
     let mut d = extrude(json!(12));
     d.insert(
         "paramDefs".into(),

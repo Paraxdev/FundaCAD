@@ -23,7 +23,9 @@ use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::viewport::lights::{self, Flag};
-use crate::viewport::{CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, ProfileExtrude, SketchMenu, Viewport};
+use crate::viewport::{
+    CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, FreeChoice, ProfileExtrude, SketchMenu, Viewport,
+};
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
 
@@ -34,6 +36,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     })
     .detach();
     cx.subscribe_in(viewport, window, |this, _, e: &EdgeChoice, window, cx| edge_choice(&this.viewport, e, window, cx))
+        .detach();
+    cx.subscribe_in(viewport, window, |this, _, e: &FreeChoice, window, cx| free_choice(&this.viewport, e, window, cx))
         .detach();
     cx.subscribe_in(viewport, window, |this, _, e: &CanvasOpen, window, cx| this.canvas_open(&e.id, window, cx))
         .detach();
@@ -65,6 +69,20 @@ fn edge_choice(v: &Entity<Viewport>, e: &EdgeChoice, window: &mut Window, cx: &m
             let _ = lit.update(cx, |v, cx| v.light_edge_choice(row, cx));
         }),
     );
+}
+
+/// Which parameter a face drag changes, when the size it drags follows an expression of more than one.
+fn free_choice(v: &Entity<Viewport>, e: &FreeChoice, window: &mut Window, cx: &mut App) {
+    let rows = e
+        .names
+        .iter()
+        .map(|name| {
+            let (v, target, name) = (v.clone(), e.target.clone(), name.clone());
+            let label = tr!("viewport.push.change", var = name.as_str());
+            MenuRow::Item(MenuItem::call(label, move |_, cx| v.update(cx, |v, cx| v.choose_free(&target, &name, cx))))
+        })
+        .collect();
+    overlay::open_menu(window, cx, e.at, rows);
 }
 
 /// A command's row, its key hint and greying kept, `pick` selected alone first so the command acts on it.

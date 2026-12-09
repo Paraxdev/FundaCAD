@@ -46,6 +46,7 @@ mod gizmo;
 mod gizmo_revolve;
 mod move_preview;
 mod pin;
+mod push_drag;
 #[cfg(test)]
 pub use gizmo::feel::move_step;
 #[cfg(test)]
@@ -165,6 +166,7 @@ pub use combs::COMB_COLOR;
 pub use context::{CanvasClick, CanvasTarget, SketchMenu};
 pub use display::{Display, Matcap, OverlayKind, Projection, ViewMode};
 pub use profiles::ProfileExtrude;
+pub use push_drag::FreeChoice;
 pub use radial_drag::RoundSize;
 
 /// True once after the start fell back to Realtime because the last run died starting the tracer.
@@ -232,6 +234,8 @@ struct Push {
     alt: Option<Grip>,
     /// The feature the grip edits and the one that owns its faces in the mesh, a later fillet for a trimmed cap.
     faces: (String, String),
+    snaps: plastic::snap::Snaps,
+    snapped: Option<plastic::snap::Snapped>,
 }
 
 impl Push {
@@ -292,6 +296,8 @@ pub struct Viewport {
     repick: bool,
     material_aim: Option<(usize, u32)>,
     push: Option<Push>,
+    /// The parameter a face drag changes, by the parameter whose expression rests on more than one, as last asked.
+    free_picks: std::collections::HashMap<String, String>,
     move_preview: Option<move_preview::MovePreview>,
     reach: Option<reach::Reach>,
     chip: Option<drag_chip::DragChip>,
@@ -411,6 +417,7 @@ impl Viewport {
             repick: false,
             material_aim: None,
             push: None,
+            free_picks: Default::default(),
             move_preview: None,
             reach: None,
             chip: None,
@@ -776,7 +783,8 @@ impl Viewport {
     pub fn prompt(&self) -> Option<String> {
         let mut parts = Vec::new();
         match (&self.push, &self.hover) {
-            (Some(p), _) => parts.push(format!("{} {:.1} mm", p.grip.label(), p.value)),
+            (Some(p), _) => parts.push(push_drag::readout(p, self.doc())),
+            (None, Some((_, Ok(g)))) if g.ask().is_some() => parts.push(push_drag::asking(g)),
             (None, Some((_, Ok(g)))) if g.adds() && self.tool.is_none() => {
                 parts.push(i18n::t("viewport.status.pressPull"))
             }
@@ -969,6 +977,9 @@ impl Viewport {
         p.shown = revision;
         if p.settled() {
             self.push = None;
+            return;
+        }
+        if p.grip.motion != plastic::Motion::Slide && !p.grip.adds() {
             return;
         }
         let expected = p.plane_at(p.value_at(revision));
@@ -1268,9 +1279,14 @@ impl Viewport {
         }
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
-        let flat = drag::flat(body, hit.face, hit.normal);
+        let shape = drag::shape(body, hit.face, hit.normal, hit.point);
         let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
-        plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, flat)
+        let mut grip = plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
+        let chosen = grip.ask().and_then(|(target, _)| self.free_picks.get(target)).cloned();
+        if let Some(name) = chosen {
+            grip.choose(&name);
+        }
+        Ok(grip)
     }
 
     fn press(&mut self, position: Point<Pixels>, single: bool, cx: &mut Context<Self>) {
@@ -1291,6 +1307,9 @@ impl Viewport {
             self.undo.close();
             return;
         };
+        if self.ask_free(&grip, position, cx) {
+            return;
+        }
         let (origin, dir) = self.ray_at(position);
         let grabbed = drag::axis_travel(hit.point, hit.normal, origin, dir).unwrap_or(0.0);
         self.begin(hit, grip, grabbed);
@@ -1302,12 +1321,16 @@ impl Viewport {
         let axis = hit.normal;
         let tol = self.radius * 1e-4;
         let owner = body.owner(hit.face).filter(|_| !grip.adds()).unwrap_or(&grip.feature).to_string();
-        let found = match grip.adds() {
-            true => drag::face_plane(body, hit.face, axis)
+        let found = match (grip.adds(), grip.motion) {
+            (true, _) => drag::face_plane(body, hit.face, axis)
                 .map(|plane| (plane, drag::face_mask(body, hit.face, axis, plane, tol * 0.1))),
-            false => drag::cap(body, &owner, axis, hit.point.dot(axis), grip.mirror, tol),
+            (false, plastic::Motion::Slide) => drag::cap(body, &owner, axis, hit.point.dot(axis), grip.mirror, tol),
+            // A round face or a turning end does not move rigidly along one axis, the engine's meshes show it.
+            (false, _) => Some((hit.point.dot(axis), Vec::new())),
         };
         let Some((plane, mask)) = found else { return false };
+        let lost = mask.is_empty();
+        let snaps = self.push_snaps(&grip, hit.point, axis);
         let Some(before) = self.session.as_ref().map(|s| s.doc.clone()) else { return false };
         // Adding 0.0 turns -0.0 into 0.0, so a face hit from the other side keys the same.
         let r = |v: f32| (v * 100.0).round() / 100.0 + 0.0;
@@ -1322,7 +1345,7 @@ impl Viewport {
             mask,
             mask_body: hit.body,
             mesh_plane: plane,
-            lost: false,
+            lost,
             sent: Vec::new(),
             shown: 0,
             grip,
@@ -1334,16 +1357,25 @@ impl Viewport {
             key,
             alt,
             faces: (grip_feature, owner),
+            snaps,
+            snapped: None,
         });
         self.mask_revision += 1;
         true
     }
 
-    fn push_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    /// Moves the held face under the cursor, snapped unless `fine`, which steps a tenth as far and snaps to nothing.
+    fn push_to(&mut self, position: Point<Pixels>, fine: bool, cx: &mut Context<Self>) {
         let (origin, dir) = self.ray_at(position);
-        let Some(p) = &self.push else { return };
+        let Some(p) = &mut self.push else { return };
         let Some(t) = drag::axis_travel(p.anchor, p.axis, origin, dir) else { return };
-        let value = p.grip.value(t - p.grabbed);
+        let snaps = if fine { p.snaps.fine() } else { p.snaps.clone() };
+        let (value, snapped) = plastic::snap::value(&p.grip, p.anchor.dot(p.axis), t - p.grabbed, &snaps);
+        let snapped = (snapped != plastic::snap::Snapped::Round).then_some(snapped);
+        if p.snapped != snapped {
+            p.snapped = snapped;
+            cx.notify();
+        }
         self.set_value(value, cx);
     }
 
@@ -1450,7 +1482,7 @@ impl Viewport {
                     self.area_begin(at, mods);
                     self.area_to(event.position, cx);
                 } else {
-                    self.push_to(event.position, cx);
+                    self.push_to(event.position, event.modifiers.shift, cx);
                     self.blend_to(event.position, event.modifiers.shift, cx);
                 }
             }
@@ -1468,7 +1500,7 @@ impl Viewport {
             }
         } else if self.push.as_ref().is_some_and(|p| !p.released) {
             if event.pressed_button == Some(MouseButton::Left) {
-                self.push_to(event.position, cx);
+                self.push_to(event.position, event.modifiers.shift, cx);
             } else {
                 self.release(cx);
             }
@@ -1540,7 +1572,8 @@ impl Render for Viewport {
             .track_focus(&focus)
             .when(self.typing(), |d| d.key_context("Input"))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
-                if !this.area_key(e, cx)
+                if !this.push_key(e, cx)
+                    && !this.area_key(e, cx)
                     && !this.blend_key(e, cx)
                     && !this.pattern_tab(&e.keystroke, w, cx)
                     && !this.hook_key(&e.keystroke, w, cx)

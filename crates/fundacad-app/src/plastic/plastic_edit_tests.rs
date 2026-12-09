@@ -38,6 +38,7 @@ fn the_far_cap_grips_the_distance() {
         mirror: None,
         press_pull: None,
         through: None,
+        motion: Motion::Slide,
     };
     assert_eq!(g, want);
     assert!(grip(&d, "ex1", B1, -Vec3::Z, Vec3::new(1.0, 1.0, 0.0)).is_err());
@@ -162,7 +163,7 @@ fn a_face_that_does_not_push_press_pulls_at_the_rollback_marker() {
     d["features"][1]["operation"] = json!("cut");
     d.insert("rollback".into(), json!(2));
     let at = Vec3::new(1.0, 1.0, 12.0);
-    let g = pick(&d, Some("ex1"), B1, Vec3::Z, at, true).unwrap();
+    let g = pick(&d, Some("ex1"), B1, Vec3::Z, at, Shape::Flat).unwrap();
     assert!(g.adds());
     assert_eq!((g.feature.as_str(), g.start, g.label().as_str()), ("pp1", 0.0, "pp1 distance"));
     let mut e = d.clone();
@@ -178,8 +179,8 @@ fn a_face_that_does_not_push_press_pulls_at_the_rollback_marker() {
     assert_eq!(e["features"][2]["operation"], "join");
     g.apply(&mut e, g.value(0.02)).unwrap();
     assert_eq!(e, d, "back at zero the press-pull is gone and the marker is where it was");
-    assert!(pick(&d, Some("ex1"), B1, Vec3::Z, at, false).is_err());
-    assert!(pick(&d, None, B1, Vec3::Z, at, true).is_ok());
+    assert!(pick(&d, Some("ex1"), B1, Vec3::Z, at, Shape::Curved { convex: true }).is_err());
+    assert!(pick(&d, None, B1, Vec3::Z, at, Shape::Flat).is_ok());
 }
 
 #[test]
@@ -189,14 +190,14 @@ fn a_second_drag_edits_the_press_pull_and_skips_zero() {
     assert_eq!(g.press_pull.as_ref().unwrap().index, 3);
     g.apply(&mut d, 2.0).unwrap();
     assert_eq!(press_pull(&d, "body1", Vec3::X, Vec3::ZERO).unwrap().feature, "pp2");
-    let again = pick(&d, Some("pp1"), B1, Vec3::X, Vec3::new(7.0, 1.0, 6.0), true).unwrap();
+    let again = pick(&d, Some("pp1"), B1, Vec3::X, Vec3::new(7.0, 1.0, 6.0), Shape::Flat).unwrap();
     assert!(!again.adds());
     assert_eq!((again.feature.as_str(), again.start, again.label()), ("pp1", 2.0, g.label()));
     assert_eq!((again.value(-1.98), again.value(-2.02)), (0.1, -0.1), "an older press-pull steps over zero");
     again.apply(&mut d, -1.5).unwrap();
     assert_eq!(ids(&d), ["sk1", "ex1", "f1", "pp1"]);
     assert_eq!(d["features"][3]["operation"], "cut");
-    let wall = pick(&d, Some("pp1"), B1, Vec3::Y, Vec3::new(6.0, 3.0, 6.0), true).unwrap();
+    let wall = pick(&d, Some("pp1"), B1, Vec3::Y, Vec3::new(6.0, 3.0, 6.0), Shape::Flat).unwrap();
     assert!(wall.adds(), "a wall of the press-pull gets its own");
 }
 
@@ -212,12 +213,12 @@ fn a_float_marker_comes_back_equal_and_new_or_intersect_modes_do_not_push() {
     assert_eq!(e, d);
     g.apply(&mut e, 3.0).unwrap();
     e["features"][2]["mode"] = json!("new");
-    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, false).is_err());
+    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
     e["features"][2]["mode"] = json!("intersect");
-    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, false).is_err());
+    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
     e["features"][2]["mode"] = json!("auto");
     e["features"][2]["taper"] = json!(5);
-    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, false).is_err());
+    assert!(pick(&e, Some("pp1"), B1, Vec3::Z, Vec3::ZERO, Shape::Curved { convex: true }).is_err());
 }
 
 fn bossed(distance: f64) -> Doc {
@@ -347,7 +348,7 @@ fn a_trimmed_face_off_every_earlier_cap_is_refused() {
     let off = grip(&d, "corner", body, Vec3::Y, Vec3::new(30.0, 7.0, 58.0)).unwrap_err();
     assert!(off.contains("fillet"), "{off}");
     assert!(grip(&d, "corner", body, Vec3::X, Vec3::new(5.0, 0.0, 30.0)).is_err());
-    let p = pick(&d, Some("corner"), body, Vec3::Y, Vec3::new(30.0, 7.0, 58.0), true).unwrap();
+    let p = pick(&d, Some("corner"), body, Vec3::Y, Vec3::new(30.0, 7.0, 58.0), Shape::Flat).unwrap();
     assert!(p.adds());
 }
 
@@ -480,7 +481,7 @@ fn face_boss() -> Doc {
 fn a_boss_on_a_face_cuts_on_from_its_top() {
     let d = face_boss();
     let top = Vec3::new(1.0, 1.0, 9.0);
-    let g = pick(&d, Some("ex2"), B1, Vec3::Z, top, true).unwrap();
+    let g = pick(&d, Some("ex2"), B1, Vec3::Z, top, Shape::Flat).unwrap();
     assert_eq!((g.feature.as_str(), g.through.is_some()), ("ex2", true));
     let mut e = d.clone();
     g.apply(&mut e, g.value(-7.0)).unwrap();
@@ -494,11 +495,11 @@ fn a_boss_on_a_face_cuts_on_from_its_top() {
 #[test]
 fn the_floor_of_a_pushed_in_boss_top_moves_its_cut_again() {
     let d = face_boss();
-    let g = pick(&d, Some("ex2"), B1, Vec3::Z, Vec3::new(1.0, 1.0, 9.0), true).unwrap();
+    let g = pick(&d, Some("ex2"), B1, Vec3::Z, Vec3::new(1.0, 1.0, 9.0), Shape::Flat).unwrap();
     let mut e = d.clone();
     g.apply(&mut e, g.value(-7.0)).unwrap();
     let floor = Vec3::new(1.0, 1.0, 2.0);
-    let g = pick(&e, Some("pp1"), B1, Vec3::Z, floor, true).unwrap();
+    let g = pick(&e, Some("pp1"), B1, Vec3::Z, floor, Shape::Flat).unwrap();
     assert_eq!((g.feature.as_str(), g.adds()), ("pp1", false));
     let pp = |e: &Doc| (e["features"][4]["distance"].as_f64(), e["features"][4]["mode"].clone());
     g.apply(&mut e, g.value(2.0)).unwrap();
@@ -513,7 +514,7 @@ fn the_floor_of_a_pushed_in_boss_top_moves_its_cut_again() {
 fn a_wall_of_a_boss_on_a_face_press_pulls_in_as_a_cut() {
     let d = face_boss();
     assert!(grip(&d, "ex2", B1, Vec3::X, Vec3::new(2.0, 0.0, 7.0)).is_err());
-    let g = pick(&d, Some("ex2"), B1, Vec3::X, Vec3::new(2.0, 0.0, 7.0), true).unwrap();
+    let g = pick(&d, Some("ex2"), B1, Vec3::X, Vec3::new(2.0, 0.0, 7.0), Shape::Flat).unwrap();
     assert!(g.adds());
     let mut e = d.clone();
     g.apply(&mut e, g.value(-1.5)).unwrap();
@@ -533,4 +534,121 @@ fn the_base_of_a_boss_on_a_face_is_not_its_cap() {
     assert!(err.contains("sits on the sketch"), "{err}");
     let err = grip(&d, "ex2", B1, Vec3::Z, Vec3::new(8.0, 1.0, 5.0)).unwrap_err();
     assert!(err.contains("sits on the sketch"), "the top of the box around the boss is no cap of it: {err}");
+}
+
+fn round(axis: Option<Vec3>, radius: f32, convex: bool) -> Shape {
+    Shape::Round { axis, radius, convex }
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+#[test]
+fn a_round_primitive_face_drags_its_radius() {
+    let d = boxed(json!([
+        {"id": "c", "type": "cylinder", "radius": 2, "height": 8},
+        {"id": "s", "type": "sphere", "radius": 3},
+        {"id": "t", "type": "torus", "majorRadius": 10, "minorRadius": 1.5}
+    ]));
+    let side = round(Some(Vec3::Z), 2.0, true);
+    let g = grip_shaped(&d, "c", B1, Vec3::X, Vec3::new(2.0, 0.0, 1.0), side).unwrap();
+    assert_eq!((g.driver, g.start, g.rate, g.motion), (field("c", "radius"), 2.0, 1.0, Motion::Radial));
+    let g = grip_shaped(&d, "s", B1, Vec3::Y, Vec3::new(0.0, 3.0, 0.0), round(None, 3.0, true)).unwrap();
+    assert_eq!((g.driver, g.rate), (field("s", "radius"), 1.0));
+    let g = grip_shaped(&d, "t", B1, Vec3::Z, Vec3::new(10.0, 0.0, 1.5), Shape::Curved { convex: true }).unwrap();
+    assert_eq!((g.driver, g.start), (field("t", "minorRadius"), 1.5));
+}
+
+#[test]
+fn a_cone_side_drags_the_nearer_end_and_keeps_the_point_under_the_cursor() {
+    let d = boxed(json!([{"id": "k", "type": "cone", "bottomRadius": 4, "topRadius": 2, "height": 10}]));
+    let side = Shape::Curved { convex: true };
+    let cos = 10.0 / 104f64.sqrt();
+    let low = grip_shaped(&d, "k", B1, Vec3::X, Vec3::new(3.5, 0.0, -2.5), side).unwrap();
+    assert_eq!(low.driver, field("k", "bottomRadius"));
+    assert!(near(low.rate, 1.0 / (0.75 * cos)));
+    let high = grip_shaped(&d, "k", B1, Vec3::X, Vec3::new(2.5, 0.0, 2.5), side).unwrap();
+    assert_eq!(high.driver, field("k", "topRadius"));
+    assert!(near(high.rate, 1.0 / (0.75 * cos)));
+    let cap = grip(&d, "k", B1, Vec3::Z, Vec3::new(0.0, 0.0, 5.0)).unwrap();
+    assert_eq!((cap.driver, cap.rate), (field("k", "height"), 2.0));
+}
+
+fn turned(angle: Value) -> Doc {
+    boxed(json!([
+        {"id": "sk", "type": "sketch", "plane": "XZ", "entities": []},
+        {"id": "r", "type": "revolve", "sketch": "sk", "axis": "Z", "angle": angle, "operation": "new"}
+    ]))
+}
+
+#[test]
+fn the_far_end_of_a_revolve_turns_its_angle() {
+    let d = turned(json!(90));
+    let g = grip(&d, "r", B1, -Vec3::X, Vec3::new(0.0, 10.0, 5.0)).unwrap();
+    assert_eq!((g.driver.clone(), g.start, g.motion), (field("r", "angle"), 90.0, Motion::Turn));
+    assert!(near(g.rate, 18.0 / std::f64::consts::PI));
+    assert_eq!(g.value(1000.0), 360.0);
+    let back = grip(&turned(json!(-90)), "r", B1, -Vec3::X, Vec3::new(0.0, -10.0, 5.0)).unwrap();
+    assert!(near(back.rate, -18.0 / std::f64::consts::PI));
+    assert!(grip(&d, "r", B1, -Vec3::Y, Vec3::new(10.0, 0.0, 5.0)).unwrap_err().contains("sketch"));
+    assert!(grip(&d, "r", B1, Vec3::Z, Vec3::new(5.0, 5.0, 8.0)).is_err());
+    assert!(grip(&turned(json!(360)), "r", B1, -Vec3::X, Vec3::new(0.0, 10.0, 5.0)).is_err());
+    let round_side = grip_shaped(&d, "r", B1, Vec3::X, Vec3::new(7.0, 7.0, 5.0), round(Some(Vec3::Z), 10.0, true));
+    assert!(round_side.is_err());
+}
+
+fn holed(hole: Value) -> Doc {
+    boxed(json!([
+        {"id": "sk", "type": "sketch", "plane": "XY", "entities": []},
+        {"id": "ex", "type": "extrude", "sketch": "sk", "distance": 10, "operation": "new"},
+        hole
+    ]))
+}
+
+#[test]
+fn a_hole_wall_drags_its_diameter_and_its_floor_its_depth() {
+    let d = holed(json!({"id": "h", "type": "hole", "diameter": 5, "depth": 8, "points": [[0, 0, 10]]}));
+    let body = Faces { id: "body1", owners: &owned(&["ex", "h"]) };
+    let wall =
+        grip_shaped(&d, "h", body, -Vec3::X, Vec3::new(2.5, 0.0, 6.0), round(Some(Vec3::Z), 2.5, false)).unwrap();
+    assert_eq!((wall.driver, wall.rate, wall.motion), (field("h", "diameter"), -2.0, Motion::Radial));
+    let floor = grip(&d, "h", body, Vec3::Z, Vec3::new(1.0, 0.0, 2.0)).unwrap();
+    assert_eq!((floor.driver, floor.rate, floor.motion), (field("h", "depth"), -1.0, Motion::Slide));
+    let top = grip(&d, "h", body, Vec3::Z, Vec3::new(4.0, 4.0, 10.0)).unwrap();
+    assert_eq!((top.feature.as_str(), top.driver), ("ex", field("ex", "distance")));
+}
+
+#[test]
+fn a_counterbore_wall_drags_the_diameter_it_sits_at() {
+    let d = holed(json!({"id": "h", "type": "hole", "holeType": "counterbore", "diameter": 5, "depth": 8,
+        "cbDiameter": 9, "cbDepth": 3, "points": [[0, 0, 10]]}));
+    let body = Faces { id: "body1", owners: &owned(&["ex", "h"]) };
+    let wide =
+        grip_shaped(&d, "h", body, -Vec3::X, Vec3::new(4.5, 0.0, 8.0), round(Some(Vec3::Z), 4.5, false)).unwrap();
+    assert_eq!(wide.driver, field("h", "cbDiameter"));
+    let shelf = grip(&d, "h", body, Vec3::Z, Vec3::new(4.0, 0.0, 7.0)).unwrap();
+    assert_eq!(shelf.driver, field("h", "cbDepth"));
+}
+
+#[test]
+fn a_hole_without_a_floor_or_a_set_size_is_refused() {
+    let through = holed(json!({"id": "h", "type": "hole", "diameter": 5, "extent": "through", "points": [[0, 0, 10]]}));
+    assert!(grip(&through, "h", B1, Vec3::Z, Vec3::new(0.0, 0.0, 2.0)).unwrap_err().contains("through"));
+    let sized = holed(json!({"id": "h", "type": "hole", "size": "M5", "depth": 8}));
+    let wall = grip_shaped(&sized, "h", B1, -Vec3::X, Vec3::new(2.5, 0.0, 6.0), round(Some(Vec3::Z), 2.5, false));
+    assert!(wall.unwrap_err().contains("comes from its size"));
+    let insert = holed(json!({"id": "h", "type": "hole", "holeType": "insert", "diameter": 5}));
+    assert!(grip(&insert, "h", B1, Vec3::Z, Vec3::ZERO).is_err());
+}
+
+#[test]
+fn a_fillet_face_drags_its_radius_and_the_middle_stays_put() {
+    let d = doc(json!(12));
+    let k = 1.0 / (std::f64::consts::SQRT_2 - 1.0);
+    let outside = grip_shaped(&d, "f1", B1, Vec3::X, Vec3::ZERO, round(Some(Vec3::Y), 1.0, true)).unwrap();
+    assert_eq!((outside.driver, outside.motion), (field("f1", "radius"), Motion::Radial));
+    assert!(near(outside.rate, -k));
+    let inside = grip_shaped(&d, "f1", B1, Vec3::X, Vec3::ZERO, Shape::Curved { convex: false }).unwrap();
+    assert!(near(inside.rate, k));
 }

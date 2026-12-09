@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
-use glam::{IVec3, Vec3};
+use glam::{DVec3, IVec3, Vec3};
 
+use super::round_face::Round;
 use super::scene::{SceneBody, Vertex};
 
 /// Faces whose normals are this close to the push axis count as caps.
@@ -46,6 +47,34 @@ pub fn face_plane(body: &SceneBody, face: u32, axis: Vec3) -> Option<f32> {
 /// Whether every vertex of `face` faces `normal`.
 pub fn flat(body: &SceneBody, face: u32, normal: Vec3) -> bool {
     body.vertices.iter().filter(|v| v.face == face).all(|v| v.normal().dot(normal) > PARALLEL)
+}
+
+/// The shape of `face` around the picked `at` facing `normal`: flat, a fitted round, or curved toward or away.
+pub fn shape(body: &SceneBody, face: u32, normal: Vec3, at: Vec3) -> crate::plastic::Shape {
+    use crate::plastic::Shape;
+    if flat(body, face, normal) {
+        return Shape::Flat;
+    }
+    let (points, normals): (Vec<DVec3>, Vec<DVec3>) = body
+        .vertices
+        .iter()
+        .filter(|v| v.face == face)
+        .map(|v| (v.position().as_dvec3(), v.normal().as_dvec3()))
+        .unzip();
+    match super::round_face::fit(&points, &normals) {
+        Some(fit) => {
+            let (axis, radius) = match fit.round {
+                Round::Cylinder { axis, radius, .. } => (Some(axis.as_vec3()), radius),
+                Round::Sphere { radius, .. } => (None, radius),
+            };
+            Shape::Round { axis, radius: radius as f32, convex: fit.solid_inside }
+        }
+        None => {
+            // The face bends away behind its tangent plane at the pick where the solid is inside it.
+            let behind: f32 = points.iter().map(|p| (p.as_vec3() - at).dot(normal)).sum();
+            Shape::Curved { convex: behind <= 0.0 }
+        }
+    }
 }
 
 fn mask(body: &SceneBody, axis: Vec3, plane: f32, tolerance: f32, picked: impl Fn(&Vertex) -> bool) -> Vec<f32> {

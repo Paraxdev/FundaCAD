@@ -58,14 +58,27 @@ impl DragChip {
             None if self.first.adds() => {
                 tr!("viewport.chip.added", feature = name_of(now, &self.first.feature), mm = self.value)
             }
-            None => tr!("viewport.chip.edited", what = self.what(now), from = self.first.start, to = self.value),
+            None => {
+                let (from, to) = self.span(now);
+                tr!("viewport.chip.edited", what = self.what(now), from = from, to = to)
+            }
+        }
+    }
+
+    /// The edited number before and after: the face's value, or the parameter an expression rests on.
+    fn span(&self, now: &Doc) -> (f64, f64) {
+        let Driver::Free { name, .. } = &self.first.driver else { return (self.first.start, self.value) };
+        let read = |d: &Doc| d.get("paramDefs").and_then(|p| p.get(name)?.get("value")?.as_f64());
+        match (read(&self.before), read(now)) {
+            (Some(a), Some(b)) => (a, b),
+            _ => (self.first.start, self.value),
         }
     }
 
     fn what(&self, now: &Doc) -> String {
         match &self.first.driver {
             Driver::Field { feature, field } => format!("{} {field}", name_of(now, feature)),
-            Driver::Param(name) | Driver::Pinned { name, .. } => name.clone(),
+            Driver::Param(name) | Driver::Pinned { name, .. } | Driver::Free { name, .. } => name.clone(),
         }
     }
 
