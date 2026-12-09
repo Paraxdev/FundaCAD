@@ -396,6 +396,80 @@ struct Bake {
     next: u32,
 }
 
+/// Which scene's volume is shown and which one bakes, batch by batch.
+#[derive(Default)]
+pub struct Baker {
+    shown: Option<u64>,
+    baking: Option<Bake>,
+}
+
+impl Baker {
+    pub fn baking(&self) -> bool {
+        self.baking.is_some()
+    }
+
+    pub fn shown(&self) -> Option<u64> {
+        self.shown
+    }
+
+    /// The next batch to bake for the scene `key` with probes on `grid`: the grid, the first probe and how many, of at
+    /// most `size`. None when the volume shown is that scene's.
+    pub fn next_batch(&mut self, key: u64, grid: Grid, size: u32) -> Option<(Grid, u32, u32)> {
+        if self.shown == Some(key) {
+            self.baking = None;
+            return None;
+        }
+        if self.baking.as_ref().is_none_or(|b| b.key != key || b.grid != grid) {
+            self.baking = Some(Bake { key, grid, next: 0 });
+        }
+        let b = self.baking.as_mut().expect("just set");
+        let n = size.clamp(1, MAX_BATCH).min(grid.count() - b.next);
+        let first = b.next;
+        b.next += n;
+        Some((b.grid, first, n))
+    }
+
+    /// The grid of the volume whose last batch is drawn, shown from now on.
+    pub fn finish(&mut self) -> Option<Grid> {
+        let b = self.baking.take_if(|b| b.next >= b.grid.count())?;
+        self.shown = Some(b.key);
+        Some(b.grid)
+    }
+
+    /// Forgets the volume shown and any bake, true when one was shown.
+    pub fn forget(&mut self) -> bool {
+        self.baking = None;
+        self.shown.take().is_some()
+    }
+}
+
+/// Holds a bake back until the scene's key has stayed the same for `SETTLE` frames, so a Move, Stretch or section
+/// drag does not restart it every frame.
+#[derive(Default)]
+pub struct Settle {
+    key: Option<u64>,
+    held: u32,
+}
+
+pub const SETTLE: u32 = 3;
+
+impl Settle {
+    /// True once `key` has held for `SETTLE` frames before this one.
+    pub fn step(&mut self, key: u64) -> bool {
+        if self.key == Some(key) {
+            self.held = self.held.saturating_add(1);
+        } else {
+            *self = Self { key: Some(key), held: 0 };
+        }
+        self.held >= SETTLE
+    }
+
+    /// True while a key waits to settle, so the caller draws again.
+    pub fn waiting(&self) -> bool {
+        self.key.is_some() && self.held < SETTLE
+    }
+}
+
 pub struct BounceGpu {
     gather: wgpu::RenderPipeline,
     gather_layout: wgpu::BindGroupLayout,
@@ -415,8 +489,7 @@ pub struct BounceGpu {
     volumes: [(wgpu::Texture, wgpu::TextureView); 2],
     /// The volume studio.wgsl reads, the other one baking.
     front: Cell<usize>,
-    shown: Cell<Option<u64>>,
-    baking: RefCell<Option<Bake>>,
+    baker: RefCell<Baker>,
 }
 
 fn texture(
@@ -629,8 +702,7 @@ impl BounceGpu {
             cameras: Vec::new(),
             volumes,
             front: Cell::new(0),
-            shown: Cell::new(None),
-            baking: RefCell::new(None),
+            baker: RefCell::new(Baker::default()),
         })
     }
 
@@ -663,17 +735,17 @@ impl BounceGpu {
 
     /// The volume studio.wgsl reads, None before one is whole.
     pub fn volume_view(&self) -> Option<&wgpu::TextureView> {
-        self.shown.get().map(|_| &self.volumes[self.front.get()].1)
+        self.baker.borrow().shown().map(|_| &self.volumes[self.front.get()].1)
     }
 
     #[cfg(test)]
     pub fn volume_texture(&self) -> Option<&wgpu::Texture> {
-        self.shown.get().map(|_| &self.volumes[self.front.get()].0)
+        self.baker.borrow().shown().map(|_| &self.volumes[self.front.get()].0)
     }
 
     /// True while a volume for the scene as it stands still bakes.
     pub fn baking(&self) -> bool {
-        self.baking.borrow().is_some()
+        self.baker.borrow().baking()
     }
 
     /// Gathers this frame's bounce into the buffer studio.wgsl reads.
@@ -744,22 +816,9 @@ impl BounceGpu {
         }
     }
 
-    /// The next batch to bake for the scene `key` with probes on `grid`: the grid, the first probe and how many, of at
-    /// most `size`. None when the volume shown is that scene's.
+    /// `Baker::next_batch`.
     pub fn next_batch(&self, key: u64, grid: Grid, size: u32) -> Option<(Grid, u32, u32)> {
-        if self.shown.get() == Some(key) {
-            *self.baking.borrow_mut() = None;
-            return None;
-        }
-        let mut baking = self.baking.borrow_mut();
-        if baking.as_ref().is_none_or(|b| b.key != key || b.grid != grid) {
-            *baking = Some(Bake { key, grid, next: 0 });
-        }
-        let b = baking.as_mut().expect("just set");
-        let n = size.clamp(1, MAX_BATCH).min(grid.count() - b.next);
-        let first = b.next;
-        b.next += n;
-        Some((b.grid, first, n))
+        self.baker.borrow_mut().next_batch(key, grid, size)
     }
 
     /// Draws a batch's cube faces, `cameras` holding each face's group 0 bytes probe by probe, `studio` the light
@@ -840,19 +899,15 @@ impl BounceGpu {
     /// Swaps the baked volume in once its last batch is drawn, writing where its probes stand into `grid`. True when
     /// it did, so the studio binds it and the still frames start again.
     pub fn finish(&self, queue: &wgpu::Queue, grid: &wgpu::Buffer) -> bool {
-        let mut baking = self.baking.borrow_mut();
-        let Some(b) = baking.as_ref().filter(|b| b.next >= b.grid.count()) else { return false };
-        queue.write_buffer(grid, 0, bytemuck::bytes_of(&b.grid.uniform()));
+        let Some(done) = self.baker.borrow_mut().finish() else { return false };
+        queue.write_buffer(grid, 0, bytemuck::bytes_of(&done.uniform()));
         self.front.set(1 - self.front.get());
-        self.shown.set(Some(b.key));
-        *baking = None;
         true
     }
 
     /// Forgets the volume shown, so studio.wgsl stops reading it, with `grid` written off.
     pub fn drop_volume(&self, queue: &wgpu::Queue, grid: &wgpu::Buffer) -> bool {
-        *self.baking.borrow_mut() = None;
-        if self.shown.take().is_none() {
+        if !self.baker.borrow_mut().forget() {
             return false;
         }
         queue.write_buffer(grid, 0, bytemuck::bytes_of(&GridUniform::default()));

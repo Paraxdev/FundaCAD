@@ -125,6 +125,50 @@ fn a_cavity_bounces_no_more_than_open_space() {
 }
 
 #[test]
+fn a_bake_waits_for_its_key_to_hold_still() {
+    let mut settle = Settle::default();
+    assert!(!settle.waiting());
+    // A drag changes the key every frame, so it never bakes.
+    for key in 0..20 {
+        assert!(!settle.step(key));
+        assert!(settle.waiting());
+    }
+    let held = (0..=SETTLE).map(|_| settle.step(99)).collect::<Vec<_>>();
+    assert_eq!(held.iter().filter(|&&b| b).count(), 1, "{held:?}");
+    assert!(held[SETTLE as usize]);
+    assert!(!settle.waiting());
+    assert!(settle.step(99));
+    assert!(!settle.step(100));
+}
+
+#[test]
+fn a_picture_bakes_every_probe_once_and_shows_the_volume() {
+    let grid = Grid::around(Vec3::ZERO, Vec3::new(3.0, 2.0, 1.0));
+    let mut baker = Baker::default();
+    let mut seen = vec![0; grid.count() as usize];
+    let mut batches = 0;
+    let done = loop {
+        let (g, first, n) = baker.next_batch(7, grid, 5).expect("not shown yet");
+        assert_eq!(g, grid);
+        assert!(n >= 1 && n <= 5);
+        (first..first + n).for_each(|i| seen[i as usize] += 1);
+        batches += 1;
+        assert!(batches <= grid.count(), "the bake ends");
+        if let Some(g) = baker.finish() {
+            break g;
+        }
+    };
+    assert_eq!(done, grid);
+    assert!(seen.iter().all(|&c| c == 1), "{seen:?}");
+    assert!(!baker.baking());
+    assert_eq!(baker.shown(), Some(7));
+    assert_eq!(baker.next_batch(7, grid, 5), None);
+    // A new key starts over from the first probe.
+    assert_eq!(baker.next_batch(8, grid, 5).map(|b| b.1), Some(0));
+    assert!(baker.forget());
+}
+
+#[test]
 fn the_grid_wraps_the_model_in_near_cubes() {
     let (lo, hi) = (Vec3::new(-1.0, -0.5, 0.0), Vec3::new(3.0, 0.5, 1.0));
     let g = Grid::around(lo, hi);

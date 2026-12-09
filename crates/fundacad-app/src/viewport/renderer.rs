@@ -922,6 +922,7 @@ pub struct Renderer {
     jitter: super::jitter::Counter,
     /// Counts the studio's light changes, which the probes' bake key holds.
     bounce_epoch: u64,
+    bounce_settle: super::bounce::Settle,
 }
 
 impl Renderer {
@@ -1008,6 +1009,7 @@ impl Renderer {
             accum: None,
             jitter: Default::default(),
             bounce_epoch: 0,
+            bounce_settle: Default::default(),
         }
     }
 
@@ -1767,28 +1769,34 @@ impl Renderer {
             if let Some(studio) = self.studio.as_mut() {
                 studio.bounce_resize(&self.device, None, std::mem::size_of::<Uniforms>());
             }
+            // A picture has no later frames to wait through.
+            let settled = self.bounce_settle.step(key) || self.still;
             let studio = self.studio.as_ref().expect("checked above");
-            let swapped = loop {
-                let mut own = self.device.create_command_encoder(&Default::default());
-                let swapped = studio.bounce_bake(
-                    &self.queue,
-                    &mut own,
-                    (key, grid, size),
-                    |vp, eye| bytemuck::bytes_of(&probe_camera(&uniforms, vp, eye)).to_vec(),
-                    |pass| self.record_solid(pass, overlay, &frame),
-                );
-                self.queue.submit(Some(own.finish()));
-                // A picture has no later frames, so it bakes the whole volume now.
-                if swapped || !self.still || !studio.bounce().is_some_and(|b| b.baking()) {
-                    break swapped;
-                }
-            };
+            let swapped = settled
+                && loop {
+                    let mut own = self.device.create_command_encoder(&Default::default());
+                    let swapped = studio.bounce_bake(
+                        &self.queue,
+                        &mut own,
+                        (key, grid, size),
+                        |vp, eye| bytemuck::bytes_of(&probe_camera(&uniforms, vp, eye)).to_vec(),
+                        |pass| self.record_solid(pass, overlay, &frame),
+                    );
+                    self.queue.submit(Some(own.finish()));
+                    // A picture has no later frames, so it bakes the whole volume now.
+                    if swapped || !self.still || !studio.bounce().is_some_and(|b| b.baking()) {
+                        break swapped;
+                    }
+                };
             if swapped {
                 self.studio.as_mut().expect("checked above").rebind(&self.device);
                 studio_changed = true;
             }
         } else if let Some(studio) = self.studio.as_mut() {
+            self.bounce_settle = Default::default();
             studio_changed |= studio.bounce_off(&self.device, &self.queue);
+        } else {
+            self.bounce_settle = Default::default();
         }
         let accumulate = overlay.look.studio.is_some()
             && !self.traced
@@ -2470,6 +2478,7 @@ impl Renderer {
     /// The Realtime occlusion or history still blends frames of a view that holds still, so the caller draws again.
     pub fn converging(&self) -> bool {
         self.jitter.converging()
+            || self.bounce_settle.waiting()
             || self
                 .studio
                 .as_ref()
