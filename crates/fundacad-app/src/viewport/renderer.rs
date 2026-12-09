@@ -847,8 +847,7 @@ pub struct Renderer {
     over_trace: Option<super::over_trace::OverTrace>,
     layout: wgpu::BindGroupLayout,
     studio: Option<super::shadow::StudioGpu>,
-    /// The glowing bodies' boxes and the key of what they were built from.
-    emitters: (u64, Vec<super::area_lights::Emitter>),
+    emitters: Boxes,
     env_pending: bool,
     bloom: Option<super::bloom::BloomGpu>,
     /// Drawing a picture, which has no later frames to converge over.
@@ -1442,14 +1441,18 @@ impl Renderer {
             });
             let threshold = glow.map_or(f32::MAX, |(b, ..)| b.threshold);
             let [r, g, b] = self.background;
-            if studio.area_lit() {
-                self.emitters = emitters_of(&self.bodies, overlay, std::mem::take(&mut self.emitters));
-            }
+            let emitters = if studio.area_lit() {
+                self.emitters = emitters_of(&self.bodies, overlay, scene.revision, std::mem::take(&mut self.emitters));
+                let stretch = overlay.stretch.map(|(b, _)| b);
+                super::area_lights::placed(&self.emitters.1, stretch, overlay.moved.as_ref())
+            } else {
+                Vec::new()
+            };
             let extras = super::shadow::Scene {
                 lights: &overlay.lights,
                 background: look::linear(u32::from_be_bytes([0, r, g, b]), 1.0),
                 casters: key,
-                emitters: &self.emitters.1,
+                emitters: &emitters,
             };
             studio_changed =
                 studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
@@ -2377,30 +2380,29 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
     out
 }
 
-/// The glowing bodies' boxes, built again only when a body or what glows on it changed.
-fn emitters_of(
-    bodies: &[GpuBody],
-    overlay: &Overlay,
-    kept: (u64, Vec<super::area_lights::Emitter>),
-) -> (u64, Vec<super::area_lights::Emitter>) {
+type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
+
+/// The glowing bodies' boxes by body, built again only when the scene or what glows on it changed.
+fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes) -> Boxes {
     use std::hash::{Hash, Hasher};
     let glow = |rows: &super::material::Rows| {
         super::material::glows(rows).then(|| Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2])
     };
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut any = false;
-    for (i, b) in bodies.iter().enumerate().filter(|(_, b)| b.index_count > 0) {
+    let bits = |g: Vec3| g.to_array().map(f32::to_bits);
+    let faces_of = |i: usize| overlay.face_materials.get(i).map_or(&[][..], Vec::as_slice);
+    let lit = |i: usize| {
         let body = overlay.materials.get(i).and_then(glow);
-        let faces: Vec<(u32, Option<Vec3>)> =
-            overlay.face_materials.get(i).into_iter().flatten().map(|(f, rows)| (*f, glow(rows))).collect();
-        if body.is_none() && faces.iter().all(|(_, g)| g.is_none()) {
-            continue;
-        }
+        (body.is_some() || faces_of(i).iter().any(|(_, rows)| glow(rows).is_some())).then_some(body)
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    revision.hash(&mut hasher);
+    let mut any = false;
+    for i in (0..bodies.len()).filter(|i| bodies[*i].index_count > 0) {
+        let Some(body) = lit(i) else { continue };
         any = true;
-        (i, Arc::as_ptr(&b.source) as usize).hash(&mut hasher);
-        body.map(|g| g.to_array().map(f32::to_bits)).hash(&mut hasher);
-        for (f, g) in &faces {
-            (f, g.map(|g| g.to_array().map(f32::to_bits))).hash(&mut hasher);
+        (i, body.map(bits)).hash(&mut hasher);
+        for (f, rows) in faces_of(i) {
+            (f, glow(rows).map(bits)).hash(&mut hasher);
         }
     }
     if !any {
@@ -2410,24 +2412,21 @@ fn emitters_of(
     if kept.0 == key {
         return kept;
     }
-    let boxes = bodies
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| b.index_count > 0)
-        .map(|(i, b)| {
-            let body = overlay.materials.get(i).and_then(glow);
-            let faces = overlay.face_materials.get(i).map_or(&[][..], Vec::as_slice);
-            let s = &*b.source;
+    let boxes = (0..bodies.len())
+        .filter(|i| bodies[*i].index_count > 0)
+        .filter_map(|i| {
+            let body = lit(i)?;
+            let faces: std::collections::HashMap<u32, Option<Vec3>> =
+                faces_of(i).iter().map(|(f, rows)| (*f, glow(rows))).collect();
+            let s = &*bodies[i].source;
             let tris = super::area_lights::glowing(&s.positions, &s.indices, &s.face_ids, |f| {
-                match faces.iter().find(|(face, _)| *face == f) {
-                    Some((_, rows)) => glow(rows),
-                    None => body,
-                }
+                faces.get(&f).copied().unwrap_or(body)
             });
-            super::area_lights::proxy(&tris)
+            let boxes = super::area_lights::proxy(&tris);
+            (!boxes.is_empty()).then_some((i, boxes))
         })
         .collect();
-    (key, super::area_lights::strongest(boxes))
+    (key, boxes)
 }
 
 /// The uniform slot of each face that wears its own material, placed after the bodies' own slots.

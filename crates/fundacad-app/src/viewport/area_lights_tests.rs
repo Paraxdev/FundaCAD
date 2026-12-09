@@ -426,3 +426,18 @@ fn the_area_lights_build_on_every_backend() {
     }
     assert!(ran > 0, "no adapter");
 }
+
+#[test]
+fn a_moved_body_lights_from_where_the_drag_carries_it() {
+    let panel = Emitter { centre: Vec3::new(1.0, 0.0, 0.0), u: Vec3::X, v: Vec3::Y, radiance: Vec3::ONE };
+    let boxes = vec![(0, vec![panel]), (2, vec![panel])];
+    let m = glam::Mat4::from_translation(Vec3::new(0.0, 0.0, 50.0)) * glam::Mat4::from_rotation_x(PI);
+    let moved = (vec![false, false, true], m);
+    let out = placed(&boxes, None, Some(&moved));
+    assert_eq!(out[0], panel, "body 0 stays");
+    assert!((out[1].centre - Vec3::new(1.0, 0.0, 50.0)).length() < 1e-4);
+    assert!(out[1].u.cross(out[1].v).dot(Vec3::Z) < -0.999, "turned over it shines down");
+    let mirror = placed(&boxes, None, Some(&(vec![true], glam::Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0)))));
+    assert!(mirror[0].u.cross(mirror[0].v).dot(Vec3::Z) < -0.999, "a mirror keeps the face shining out");
+    assert_eq!(placed(&boxes, Some(2), None), vec![panel], "a stretched body is left out");
+}

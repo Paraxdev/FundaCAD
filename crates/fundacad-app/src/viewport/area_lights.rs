@@ -9,7 +9,7 @@ mod tests;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Mat4, Vec3};
 
 use super::lights::{Kind, Light};
 use super::studio_lamps;
@@ -79,6 +79,31 @@ impl Emitter {
     fn power(&self) -> f32 {
         lum(self.radiance) * 4.0 * self.u.length() * self.v.length()
     }
+
+    pub fn placed(&self, m: Mat4) -> Emitter {
+        let (u, v) = (m.transform_vector3(self.u), m.transform_vector3(self.v));
+        // A mirroring matrix turns u cross v inward, swapping them keeps the face shining out.
+        let (u, v) = if m.determinant() < 0.0 { (v, u) } else { (u, v) };
+        Emitter { centre: m.transform_point3(self.centre), u, v, radiance: self.radiance }
+    }
+}
+
+/// The bodies' boxes where a Move drag carries them, strongest first. The body a face drag stretches is left out,
+/// its box no longer fits it.
+pub fn placed(
+    boxes: &[(usize, Vec<Emitter>)],
+    stretch: Option<usize>,
+    moved: Option<&(Vec<bool>, Mat4)>,
+) -> Vec<Emitter> {
+    let bodies = boxes
+        .iter()
+        .filter(|(i, _)| stretch != Some(*i))
+        .map(|(i, b)| match moved.filter(|(m, _)| m.get(*i) == Some(&true)) {
+            Some((_, m)) => b.iter().map(|e| e.placed(*m)).collect(),
+            None => b.clone(),
+        })
+        .collect();
+    strongest(bodies)
 }
 
 fn lum(c: Vec3) -> f32 {
