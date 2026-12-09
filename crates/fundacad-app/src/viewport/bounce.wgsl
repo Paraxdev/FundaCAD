@@ -1,6 +1,6 @@
 // bounce.rs: ao.wgsl's horizon search, each surface that raises a horizon lighting the pixel by the share of the
 // cosine weighted hemisphere it newly hides, its light read from the still frame history.
-// `gather` mirrors bounce.rs's CPU twin and `unneutral` reflect.wgsl's, keep them alike.
+// `gather` mirrors bounce.rs's CPU twin, keep them alike. hdr.wgsl is appended.
 
 struct Bounce {
   view_proj: mat4x4<f32>,
@@ -19,7 +19,6 @@ struct Bounce {
 @group(0) @binding(3) var history: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
-const TOP: f32 = 0.98;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -45,24 +44,6 @@ fn at(q: vec2<f32>) -> vec4<f32> {
   return textureLoad(pos_map, i, 0);
 }
 
-fn unneutral(o: vec3<f32>) -> vec3<f32> {
-  let start = 0.76;
-  let d = 0.24;
-  var c = o;
-  let peak = max(c.r, max(c.g, c.b));
-  if (peak >= start) {
-    let np = min(peak, TOP);
-    c = c * ((d * d / (1.0 - np) - d + start) / peak);
-  }
-  let x = min(c.r, min(c.g, c.b));
-  var offset = 0.04;
-  if (x < 0.04) {
-    let m = max(x, 0.0);
-    offset = sqrt(m / 6.25) - m;
-  }
-  return c + vec3<f32>(offset);
-}
-
 // What the history holds for world point `q` before the gain, zero off its screen.
 fn light(q: vec3<f32>) -> vec3<f32> {
   let c = b.prev_view_proj * vec4<f32>(q, 1.0);
@@ -74,11 +55,12 @@ fn light(q: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.0);
   }
   let hs = vec2<i32>(textureDimensions(history));
-  var col = textureLoad(history, clamp(vec2<i32>(uv * vec2<f32>(hs)), vec2<i32>(0), hs - 1), 0).rgb;
+  let seen = textureLoad(history, clamp(vec2<i32>(uv * vec2<f32>(hs)), vec2<i32>(0), hs - 1), 0).rgb;
+  var col = clamp(finite(seen), vec3<f32>(0.0), vec3<f32>(1.0));
   if (b.params.x > 0.5) {
-    col = pow(max(col, vec3<f32>(0.0)), vec3<f32>(2.2));
+    col = pow(col, vec3<f32>(2.2));
   }
-  return unneutral(col) / max(b.up.w, 1e-3);
+  return finite(unneutral(col)) / max(b.up.w, 1e-3);
 }
 
 fn arc(h: f32, cos_n: f32, ang_n: f32) -> f32 {
@@ -170,7 +152,7 @@ fn gather(px: vec2<f32>) -> vec3<f32> {
   if (open <= 0.0) {
     return vec3<f32>(0.0);
   }
-  return sum / open;
+  return finite(sum / open);
 }
 
 @fragment

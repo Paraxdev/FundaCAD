@@ -1,5 +1,5 @@
 // reflect.rs: one ray a pixel marched over the occlusion prepass, what it meets read from the still frame history.
-// `march`, `lobe` and `unneutral` mirror reflect.rs's CPU twins, keep them alike.
+// `march` and `lobe` mirror reflect.rs's CPU twins, keep them alike. hdr.wgsl is appended.
 
 struct Reflect {
   view_proj: mat4x4<f32>,
@@ -17,8 +17,6 @@ struct Reflect {
 @group(0) @binding(3) var history: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
-// reflect.rs TOP.
-const TOP: f32 = 0.98;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -53,25 +51,6 @@ fn clip_px(c: vec4<f32>) -> vec2<f32> {
 fn edge_fade(uv: vec2<f32>) -> f32 {
   let e = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
   return smoothstep(0.0, r.march.z, e);
-}
-
-// The light a tone mapped colour came from, shader.wgsl's `neutral` undone but for its desaturation.
-fn unneutral(o: vec3<f32>) -> vec3<f32> {
-  let start = 0.76;
-  let d = 0.24;
-  var c = o;
-  let peak = max(c.r, max(c.g, c.b));
-  if (peak >= start) {
-    let np = min(peak, TOP);
-    c = c * ((d * d / (1.0 - np) - d + start) / peak);
-  }
-  let x = min(c.r, min(c.g, c.b));
-  var offset = 0.04;
-  if (x < 0.04) {
-    let m = max(x, 0.0);
-    offset = sqrt(m / 6.25) - m;
-  }
-  return c + vec3<f32>(offset);
 }
 
 // A GGX distributed half vector for `xi`, the direction it reflects the eye into, zero below the surface.

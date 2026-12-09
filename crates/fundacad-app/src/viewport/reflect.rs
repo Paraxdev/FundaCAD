@@ -65,7 +65,7 @@ pub fn neutral(c: Vec3) -> Vec3 {
     c + (Vec3::splat(new_peak) - c) * g
 }
 
-/// The CPU twin of reflect.wgsl's `unneutral`: the light a tone mapped colour came from, its desaturation left in.
+/// The CPU twin of hdr.wgsl's `unneutral`: the light a tone mapped colour came from, its desaturation left in.
 pub fn unneutral(o: Vec3) -> Vec3 {
     let (start, d) = (0.76, 0.24);
     let mut c = o;
@@ -361,7 +361,7 @@ impl ReflectGpu {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("realtime reflections"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("reflect.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("reflect.wgsl"), include_str!("hdr.wgsl")).into()),
         });
         let trace_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("realtime reflections"),
