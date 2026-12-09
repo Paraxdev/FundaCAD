@@ -20,6 +20,9 @@ struct Ltc {
 }
 
 fn ltc_setup(n: vec3<f32>, v: vec3<f32>, rough: f32, f0: vec3<f32>) -> Ltc {
+  if (area.info.z < 0.5) {
+    return Ltc(mat3x3<f32>(), mat3x3<f32>(), vec3<f32>(0.0));
+  }
   let nv = clamp(dot(n, v), 0.0, 1.0);
   let uv = vec2<f32>(rough, sqrt(1.0 - nv)) * (63.0 / 64.0) + vec2<f32>(0.5 / 64.0);
   let t1 = textureSampleLevel(ltc_map, contact_smp, uv, 0, 0.0);

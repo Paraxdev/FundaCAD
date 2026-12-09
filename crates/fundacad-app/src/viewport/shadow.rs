@@ -171,6 +171,7 @@ pub struct StudioGpu {
     /// The shader and the tables built with the area lights.
     area_lit: bool,
     area_written: Option<AreaUniforms>,
+    area_lamps: Option<(Vec<Light>, area_lights::LampRows)>,
 }
 
 struct LampMaps {
@@ -833,6 +834,7 @@ impl StudioGpu {
             ltc,
             area_lit,
             area_written: None,
+            area_lamps: None,
         }
     }
 
@@ -924,7 +926,11 @@ impl StudioGpu {
             changed = true;
         }
         changed |= self.prepare_lamps(device, queue, look, bounds, scene_revision, casters, scene);
-        let area = area_lights::uniforms(self.area_lit, scene.lights, scene.emitters);
+        if self.area_lamps.as_ref().is_none_or(|(l, _)| l.as_slice() != scene.lights) {
+            self.area_lamps = Some((scene.lights.to_vec(), area_lights::lamp_rows(scene.lights)));
+        }
+        let lamps = self.area_lamps.as_ref().map_or([[0.0; 4]; studio_lamps::MAX * 3], |(_, r)| *r);
+        let area = area_lights::uniforms(self.area_lit, &lamps, scene.emitters);
         if self.area_written != Some(area) {
             queue.write_buffer(&self.area_uniforms, 0, bytemuck::bytes_of(&area));
             self.area_written = Some(area);
@@ -1147,7 +1153,6 @@ impl StudioGpu {
         }
     }
 
-    /// True when lamps with a size and glowing bodies light as areas.
     pub fn area_lit(&self) -> bool {
         self.area_lit
     }

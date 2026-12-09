@@ -180,10 +180,18 @@ fn off_and_bad_input_give_uniforms_that_equal_themselves() {
     let mut l = Light::new(Kind::Area, "a", "a");
     l.size = [f64::NAN, 5.0];
     let bad = Emitter { centre: Vec3::NAN, u: Vec3::X, v: Vec3::Y, radiance: Vec3::ONE };
-    let u = uniforms(true, &[l.clone()], &[bad]);
+    let u = uniforms(true, &lamp_rows(&[l.clone()]), &[bad]);
     assert_eq!(u, u);
     assert_eq!(u.info[1], 0.0);
-    assert_eq!(uniforms(false, &[l], &[]), AreaUniforms::default());
+    assert_eq!(uniforms(false, &lamp_rows(&[l]), &[]), AreaUniforms::default());
+    let dot = Light { radius: 0.0, ..Light::new(Kind::Point, "d", "d") };
+    let ball = Light { radius: 5.0, ..dot.clone() };
+    assert_eq!(
+        uniforms(true, &lamp_rows(&[dot]), &[]).info[2],
+        0.0,
+        "no area to light by, the shader skips its tables"
+    );
+    assert_eq!(uniforms(true, &lamp_rows(&[ball]), &[]).info[2], 1.0);
 }
 
 fn cube(at: Vec3, half: f32, turn: f32) -> Vec<[Vec3; 3]> {

@@ -51,7 +51,7 @@ pub fn retry() {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct AreaUniforms {
-    /// x 1 with the area lights on, y the emitters.
+    /// x 1 with the area lights on, y the emitters, z 1 when any lamp has a size or any emitter is there.
     pub info: [f32; 4],
     /// Per packed lamp: xyz a rect's half width, w the shape (0 a point, [`RECT`], [`SPHERE`] or [`SUN`]); xyz a
     /// rect's half height, w a sphere's radius in mm or the tangent of a sun's angular radius; rgb the radiance.
@@ -66,7 +66,6 @@ impl Default for AreaUniforms {
     }
 }
 
-/// A one sided glowing rect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Emitter {
     pub centre: Vec3,
@@ -110,8 +109,10 @@ fn lum(c: Vec3) -> f32 {
     0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
 }
 
+pub type LampRows = [[f32; 4]; studio_lamps::MAX * 3];
+
 /// The shape rows of each packed lamp, from the tracer's own packing so both read the same sizes and radiance.
-pub fn lamp_rows(lights: &[Light]) -> [[f32; 4]; studio_lamps::MAX * 3] {
+pub fn lamp_rows(lights: &[Light]) -> LampRows {
     let mut out = [[0.0; 4]; studio_lamps::MAX * 3];
     for (i, l) in studio_lamps::packed(lights).iter().enumerate() {
         let p = fundacad_tracer::lamps::pack(&[l.lamp()], [0.0; 3]);
@@ -120,7 +121,7 @@ pub fn lamp_rows(lights: &[Light]) -> [[f32; 4]; studio_lamps::MAX * 3] {
             Kind::Area => [[p[3][0], p[3][1], p[3][2], RECT], [p[4][0], p[4][1], p[4][2], 0.0], e],
             Kind::Point | Kind::Spot if p[1][3] > 0.0 => [[0.0, 0.0, 0.0, SPHERE], [0.0, 0.0, 0.0, p[1][3]], e],
             Kind::Sun if p[3][3] > 0.0 => {
-                let half = (1.0 - p[3][3]).clamp(-1.0, 1.0).acos().min(MAX_HALF_ANGLE);
+                let half = (l.angle.clamp(0.0, 180.0) * 0.5).to_radians().min(f64::from(MAX_HALF_ANGLE)) as f32;
                 [[0.0, 0.0, 0.0, SUN], [0.0, 0.0, 0.0, half.tan()], e]
             }
             _ => continue,
@@ -132,12 +133,12 @@ pub fn lamp_rows(lights: &[Light]) -> [[f32; 4]; studio_lamps::MAX * 3] {
     out
 }
 
-pub fn uniforms(on: bool, lights: &[Light], emitters: &[Emitter]) -> AreaUniforms {
+pub fn uniforms(on: bool, lamps: &LampRows, emitters: &[Emitter]) -> AreaUniforms {
     let mut u = AreaUniforms::default();
     if !on {
         return u;
     }
-    u.lamps = lamp_rows(lights);
+    u.lamps = *lamps;
     let mut n = 0;
     for e in emitters.iter().take(MAX_EMITTERS) {
         let rows = [e.centre, e.u, e.v, e.radiance].map(|v| [v.x, v.y, v.z, 0.0]);
@@ -146,7 +147,8 @@ pub fn uniforms(on: bool, lights: &[Light], emitters: &[Emitter]) -> AreaUniform
             n += 1;
         }
     }
-    u.info = [1.0, n as f32, 0.0, 0.0];
+    let sized = lamps.iter().step_by(3).any(|r| r[3] > 0.5);
+    u.info = [1.0, n as f32, if sized || n > 0 { 1.0 } else { 0.0 }, 0.0];
     u
 }
 
@@ -224,7 +226,6 @@ pub fn proxy(tris: &[Glow]) -> Vec<Emitter> {
             if lum(p) <= 0.0 {
                 continue;
             }
-            // u cross v is the face's outward normal.
             let (u, v) = if sign > 0.0 { (u, v) } else { (v, u) };
             out.push(Emitter { centre: centre + axes[k] * half[k] * sign, u, v, radiance: p / face });
         }
@@ -395,7 +396,6 @@ pub fn ltc(n: Vec3, v: Vec3, rough: f32) -> Ltc {
     Ltc { spec: inv * frame, diffuse: frame, fresnel: [t2[0], t2[1]] }
 }
 
-/// Into the frame with z along `n` and x toward `v`.
 fn frame(n: Vec3, v: Vec3) -> Mat3 {
     let t = v - n * n.dot(v);
     let t = if t.length_squared() > 1e-8 { t.normalize() } else { n.any_orthonormal_vector() };
