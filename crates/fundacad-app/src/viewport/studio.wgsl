@@ -132,8 +132,7 @@ struct LampIn {
   e: vec3<f32>,
 }
 
-// Lamp i at `world`: the way to it and its irradiance square to that way, W/sr over mm squared turned to metres
-// squared, a sun as its W/m².
+// W/sr over mm squared turned to metres squared, a sun as its W/m².
 fn lamp_in(i: i32, world: vec3<f32>) -> LampIn {
   let a = studio.lamps[i * 3];
   let b = studio.lamps[i * 3 + 1];
@@ -163,11 +162,10 @@ fn lamp_tap(k: i32, n: i32, spin: f32) -> vec2<f32> {
 
 const LAMP_SEARCH: i32 = 6;
 const LAMP_TAPS: i32 = 12;
-// The widest a blocker search or penumbra reaches across a map, so a huge lamp cannot sample the whole of it.
+// Caps how far a huge lamp's taps spread across a map.
 const LAMP_REACH: f32 = 0.08;
 
-// A turn for the soft shadow taps, new per pixel and per still frame (u.light.w counts them) so the accumulation
-// averages the noise away.
+// u.light.w is the still frame index, so the accumulation averages the tap noise away.
 fn lamp_spin(frag: vec2<f32>) -> f32 {
   let ign = fract(52.9829189 * fract(dot(floor(frag), vec2<f32>(0.06711056, 0.00583715))));
   return 6.2831853 * fract(ign + u.light.w * 0.618034);
@@ -188,7 +186,7 @@ fn lamp_ndc(d: f32, fit: vec4<f32>, ortho: bool) -> f32 {
   return fit.y * (d - fit.x) / ((fit.y - fit.x) * max(d, 1e-6));
 }
 
-// lamp_shadows.rs CUBE_AXES: the face a direction from the lamp lies on.
+// Faces in lamp_shadows.rs CUBE_AXES order.
 fn cube_face(d: vec3<f32>) -> i32 {
   let a = abs(d);
   if (a.x >= a.y && a.x >= a.z) {
@@ -200,8 +198,7 @@ fn cube_face(d: vec3<f32>) -> i32 {
   return select(5, 4, d.z > 0.0);
 }
 
-// How much of lamp i reaches `world`: a blocker search, then a penumbra as wide as the lamp's size makes it at
-// that blocker's distance, as percentage closer soft shadows have it. lamp_shadow.info.x as key_lit's params.x.
+// lamp_shadow.info.x means what key_lit's params.x does.
 fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32 {
   let slot = lamp_shadow.slot[i];
   if (lamp_shadow.info.x < need || slot.x < 0.0) {
@@ -264,7 +261,6 @@ fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32
   return lit / f32(LAMP_TAPS);
 }
 
-// The scene's lights, each of the strongest behind its own shadow unless the body receives none.
 fn lamp_light(
   n: vec3<f32>,
   v: vec3<f32>,

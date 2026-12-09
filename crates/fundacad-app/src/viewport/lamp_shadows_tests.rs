@@ -186,3 +186,35 @@ fn the_shadow_uniform_matches_the_shader_field_for_field() {
     let src = include_str!("studio.wgsl");
     assert!(src.contains(&format!("array<mat4x4<f32>, {LAYERS}>")));
 }
+
+#[test]
+fn a_zero_degree_spot_still_has_a_finite_map() {
+    let mut spot = lamp(Kind::Spot, [0.0, -100.0, 100.0], 10.0);
+    spot.spot_angle = 0.0;
+    let plan = plan(&[spot], Some(BOX), false);
+    assert_eq!(plan.len(), 1);
+    let Projection::Perspective { tan_half, .. } = plan[0].projection else { panic!("a spot is perspective") };
+    assert!(tan_half > 0.0);
+    assert!(plan[0].views.iter().all(|m| m.is_finite()));
+    let u = uniforms(&plan, 2.0);
+    assert!(u.fit.iter().flatten().all(|x| x.is_finite()));
+}
+
+#[test]
+fn nan_sizes_and_angles_give_uniforms_that_equal_themselves() {
+    let mut sun = lamp(Kind::Sun, [0.0, -200.0, 200.0], 3.0);
+    sun.angle = f64::NAN;
+    let mut spot = lamp(Kind::Spot, [0.0, -100.0, 100.0], 10.0);
+    spot.spot_angle = f64::NAN;
+    spot.radius = f64::INFINITY;
+    let mut area = lamp(Kind::Area, [0.0, -200.0, 200.0], 10.0);
+    area.size = [f64::NAN, 5.0];
+    let lights = [sun, spot, area];
+    for l in &lights {
+        assert_eq!(size(l), 0.0);
+    }
+    let plan = plan(&lights, Some(BOX), false);
+    assert_eq!(plan.len(), 3);
+    let u = uniforms(&plan, 2.0);
+    assert_eq!(u, u, "a NaN would make every frame look changed");
+}

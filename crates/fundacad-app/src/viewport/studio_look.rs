@@ -138,7 +138,6 @@ fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
     })
 }
 
-/// The model box's corners and the floor's, what a light's map has to cover.
 pub fn fit_points(lo: Vec3, hi: Vec3, floor: Option<Floor>) -> Vec<Vec3> {
     let mut points = corners(lo, hi).to_vec();
     if let Some(f) = floor {

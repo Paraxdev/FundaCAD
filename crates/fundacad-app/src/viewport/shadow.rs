@@ -161,7 +161,6 @@ pub struct StudioGpu {
     lamp_baked: Option<lamp_shadows::Baked>,
 }
 
-/// The lamps' shadow maps, one depth layer per view.
 struct LampMaps {
     array: wgpu::TextureView,
     layers: Vec<wgpu::TextureView>,
@@ -866,8 +865,7 @@ impl StudioGpu {
         true
     }
 
-    /// The lamps' maps and their uniform, baked again only when the casting lamps, their views or the casters change.
-    /// Glass stays out of them, as it does of the contact and sky bakes.
+    /// Glass stays out of the lamp maps, as it does of the contact and sky bakes.
     fn prepare_lamps(
         &mut self,
         device: &wgpu::Device,

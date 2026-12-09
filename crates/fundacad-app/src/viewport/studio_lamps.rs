@@ -11,7 +11,6 @@ pub const MAX: usize = 8;
 
 pub type Packed = [[f32; 4]; MAX * 3];
 
-/// The lights [`pack`] takes, in its order.
 pub fn packed(lights: &[Light]) -> Vec<&Light> {
     lights.iter().filter(|l| l.visible).take(MAX).collect()
 }

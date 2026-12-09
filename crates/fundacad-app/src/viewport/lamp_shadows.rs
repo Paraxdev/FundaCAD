@@ -1,6 +1,5 @@
-//! Shadow maps for the scene's lamps in the Realtime view. The strongest few lamps get depth maps from where they
-//! stand, an orthographic one for a sun, and studio.wgsl lamp_lit softens each edge by the lamp's size as the
-//! tracer's lamps.rs sizes it: a point or spot's radius, an area's extent, a sun's angular diameter.
+//! Shadow maps for the strongest scene lamps in the Realtime view, softened in studio.wgsl by the lamp's size as
+//! the tracer's lamps.rs sizes it.
 
 #[cfg(test)]
 #[path = "lamp_shadows_tests.rs"]
@@ -13,17 +12,16 @@ use super::look;
 use super::studio_lamps;
 use super::studio_look::{self, Floor};
 
-/// The most lamps that cast shadows, the strongest on the model; the rest light without.
 pub const MAX_SHADOWED: usize = 4;
-/// The map layers there is room for, so at most two lamps take six faces.
 pub const LAYERS: usize = 12;
 pub const MAP: u32 = 1024;
-/// A lamp whose casters fit in a cone this wide takes one map, a wider one takes six.
 const MAX_HALF: f32 = 60.0 * std::f32::consts::PI / 180.0;
+/// A spot of 0 degrees would make tan_half 0 and the uv scale infinite.
+const MIN_SPOT_HALF: f32 = 0.5 * std::f32::consts::PI / 180.0;
+const MAX_SPOT_HALF: f32 = 89.5 * std::f32::consts::PI / 180.0;
 /// The six faces reach a little past 90 degrees, so soft taps near a face's edge still land on it.
 pub const CUBE_TAN: f32 = 1.1;
 
-/// FUNDACAD_REALTIME_LAMP_SHADOWS=0 turns them off, for measuring.
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("FUNDACAD_REALTIME_LAMP_SHADOWS").map_or(true, |v| v != "0"))
@@ -35,10 +33,9 @@ pub enum Projection {
     Ortho { side: f32, depth: f32 },
 }
 
-/// A lamp that casts, and the layers it draws into.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shadowed {
-    /// Its place among the lamps [`studio_lamps::pack`] takes.
+    /// Index into [`studio_lamps::packed`].
     pub lamp: usize,
     pub first: usize,
     /// One view, or six in the order +x, -x, +y, -y, +z, -z.
@@ -48,8 +45,7 @@ pub struct Shadowed {
     pub size: f32,
 }
 
-/// What lamp `l` gives the model's middle `at`, a rough irradiance to rank the lamps by; 0 for one that misses
-/// the sphere of `radius` round it.
+/// A rough irradiance at `at` to rank the lamps by, 0 for one that misses the sphere of `radius` round it.
 pub fn weight(l: &Light, at: Vec3, radius: f32) -> f32 {
     let [r, g, b, _] = look::linear(l.color, 1.0);
     let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -62,7 +58,7 @@ pub fn weight(l: &Light, at: Vec3, radius: f32) -> f32 {
     let d_m = d * 0.001;
     let w = match l.kind {
         Kind::Point => power / (4.0 * std::f32::consts::PI) / (d_m * d_m),
-        Kind::Spot if off - reach > (l.spot_angle as f32).to_radians() * 0.5 => 0.0,
+        Kind::Spot if off - reach > spot_half(l) => 0.0,
         Kind::Spot => power / (4.0 * std::f32::consts::PI) / (d_m * d_m),
         Kind::Area if off - reach >= std::f32::consts::FRAC_PI_2 => 0.0,
         Kind::Area => power / std::f32::consts::PI / (d_m * d_m),
@@ -79,12 +75,28 @@ fn dir(l: &Light) -> Vec3 {
     Vec3::from(l.direction.map(|x| x as f32)).try_normalize().unwrap_or(Vec3::NEG_Z)
 }
 
-/// How wide the light that casts is, as [`Shadowed::size`] holds it.
+/// Always finite and at least 0: a NaN here would make the uniforms differ from themselves, so every frame would
+/// count as a change and the still frame accumulation would never settle.
 pub fn size(l: &Light) -> f32 {
-    match l.kind {
-        Kind::Point | Kind::Spot => l.radius.max(0.0) as f32,
+    let s = match l.kind {
+        Kind::Point | Kind::Spot => l.radius as f32,
         Kind::Area => ((l.size[0] * l.size[1]).max(0.0) / std::f64::consts::PI).sqrt() as f32,
-        Kind::Sun => (l.angle.clamp(0.0, 179.0).to_radians() * 0.5).tan() as f32,
+        Kind::Sun if l.angle.is_finite() => (l.angle.clamp(0.0, 179.0).to_radians() * 0.5).tan() as f32,
+        Kind::Sun => 0.0,
+    };
+    if s.is_finite() {
+        s.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn spot_half(l: &Light) -> f32 {
+    let half = (l.spot_angle as f32).to_radians() * 0.5;
+    if half.is_finite() {
+        half.clamp(MIN_SPOT_HALF, MAX_SPOT_HALF)
+    } else {
+        MAX_SPOT_HALF
     }
 }
 
@@ -98,8 +110,7 @@ fn up_for(axis: Vec3) -> Vec3 {
 
 pub const CUBE_AXES: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
 
-/// The views of a lamp at `at` that cover `points`: one aimed at them, or down a spot's cone, when either fits in
-/// [`MAX_HALF`], else the six faces round it.
+/// One view aimed at `points` or down a spot's cone when either fits in [`MAX_HALF`], else six cube faces.
 pub fn perspective_fit(at: Vec3, points: &[Vec3], centre: Vec3, spot: Option<(Vec3, f32)>) -> (Vec<Mat4>, Projection) {
     let radius = points.iter().map(|p| p.distance(centre)).fold(1e-3, f32::max);
     let to = centre - at;
@@ -134,7 +145,6 @@ pub fn perspective_fit(at: Vec3, points: &[Vec3], centre: Vec3, spot: Option<(Ve
     }
 }
 
-/// Which of the packed lamps cast and their maps, for the model box and, with `floor`, the catcher under it.
 pub fn plan(lights: &[Light], bounds: Option<(Vec3, Vec3)>, floor: bool) -> Vec<Shadowed> {
     let Some((lo, hi)) = bounds.filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo.cmple(*hi).all()) else {
         return Vec::new();
@@ -160,13 +170,11 @@ pub fn plan(lights: &[Light], bounds: Option<(Vec3, Vec3)>, floor: bool) -> Vec<
                 let (m, side, depth) = studio_look::ortho_fit(lo, hi, f, -dir(l));
                 (vec![m], Projection::Ortho { side, depth })
             }
-            Kind::Spot => {
-                let half = (l.spot_angle as f32).to_radians() * 0.5;
-                perspective_fit(pos(l), &points, centre, Some((dir(l), half)))
-            }
+            Kind::Spot => perspective_fit(pos(l), &points, centre, Some((dir(l), spot_half(l)))),
             Kind::Point | Kind::Area => perspective_fit(pos(l), &points, centre, None),
         };
-        if first + views.len() > LAYERS {
+        let finite = views.iter().all(|m| m.is_finite());
+        if !finite || first + views.len() > LAYERS {
             continue;
         }
         let n = views.len();
@@ -216,7 +224,6 @@ pub fn uniforms(plan: &[Shadowed], mode: f32) -> LampShadowUniforms {
     u
 }
 
-/// What the maps hold: they bake again only when this changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Baked {
     pub scene_revision: u64,
