@@ -106,6 +106,25 @@ fn a_probe_looking_at_back_faces_stands_inside_a_body() {
 }
 
 #[test]
+fn a_cavity_bounces_no_more_than_open_space() {
+    // Walls lit by the shadowed sun alone, plus what the room they face adds. In the open that room part is whole, a
+    // probe sees each wall texel at most as bright as the wall stands in open space, and as the room it sees shrinks
+    // so does the room part, down to the sun's alone when shut in.
+    let (sun, room) = (Vec3::splat(0.2), Vec3::splat(0.5));
+    let wall = Seen::Lit(sun, room);
+    let in_open = project(RES, |_, _, _| Seen::Front(sun + room));
+    let cup = project(RES, |f, _, _| if f == 4 { Seen::Room } else { wall });
+    let shut = project(RES, |_, _, _| wall);
+    for n in dirs() {
+        let (open, cupped, closed) = (irradiance(in_open.r, n), irradiance(cup.r, n), irradiance(shut.r, n));
+        assert!(cupped <= open + 1e-4, "at {n} cup {cupped}, open {open}");
+        assert!((closed - sun.x).abs() < 1e-3, "at {n} shut {closed}");
+    }
+    let down = irradiance(cup.r, -Vec3::Z);
+    assert!(down < 0.5 * irradiance(in_open.r, -Vec3::Z), "a cup's floor keeps a sixth of the room: {down}");
+}
+
+#[test]
 fn the_grid_wraps_the_model_in_near_cubes() {
     let (lo, hi) = (Vec3::new(-1.0, -0.5, 0.0), Vec3::new(3.0, 0.5, 1.0));
     let g = Grid::around(lo, hi);
@@ -275,7 +294,7 @@ fn a_floor_by_a_red_wall_takes_its_light_as_a_brute_force_hemisphere_does() {
     }
     got /= frames as f32;
     hidden /= frames as f32;
-    let (mut want, n) = (Vec3::ZERO, 2048);
+    let (mut want, mut wall, n) = (Vec3::ZERO, 0.0, 2048);
     for i in 0..n {
         for j in 0..64 {
             // Cosine weighted directions, so the mean of what they meet is irradiance over pi.
@@ -287,16 +306,19 @@ fn a_floor_by_a_red_wall_takes_its_light_as_a_brute_force_hemisphere_does() {
                 let at = q + d * t;
                 if at.x > 1.0 - 1e-3 {
                     want += room.colour(at);
+                    wall += 1.0;
                 }
             }
         }
     }
     want /= (n * 64) as f32;
+    wall /= (n * 64) as f32;
     assert!(want.x > 0.05, "the wall lights the floor: {want}");
     // The light is the wall's over the share the occlusion's horizons hide, so the gather is as close to the truth as
     // the occlusion is: its few samples a slice find the wall's top short, a third low here.
     assert!((got.x - 0.9 * hidden).abs() < 0.05 * got.x, "got {got} for {hidden} hidden");
     assert!(got.x > 0.6 * want.x && got.x < 1.1 * want.x, "got {got}, brute force {want}");
+    assert!(hidden > 0.6 * wall && hidden < 1.1 * wall, "{hidden} hidden, the wall covers {wall}");
     assert!(got.x > 4.0 * got.z, "the bounce takes the wall's red: {got}");
 }
 

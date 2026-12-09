@@ -96,11 +96,13 @@ pub fn texel_angle(s: Vec2, res: u32) -> f32 {
     side * side / (1.0 + s.length_squared()).powf(1.5)
 }
 
-/// What a cube texel of a capture saw.
+/// What a cube texel of a capture saw. `Lit` is a front face whose second part comes from the room light, scaled by
+/// the share of the room the probe sees, so a pocket does not bounce the light of a room it hides.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seen {
     Room,
     Front(Vec3),
+    Lit(Vec3, Vec3),
     Back(Vec3),
 }
 
@@ -117,29 +119,40 @@ pub struct Probe {
 /// The CPU twin of probes.wgsl `fs_project`: the cube a probe captured, `seen(face, x, y)`, as SH.
 pub fn project(res: u32, seen: impl Fn(usize, u32, u32) -> Seen) -> Probe {
     let mut p = Probe::default();
-    let (mut back, mut total) = (0.0, 0.0);
+    let (mut back, mut total, mut open_sum) = (0.0, 0.0, 0.0);
+    let mut room = [Vec4::ZERO; 3];
     for f in 0..6 {
         for y in 0..res {
             for x in 0..res {
                 let s = texel(x, y, res);
                 let w = texel_angle(s, res);
                 let y4 = basis(face_dir(f, s)) * w;
-                let (light, open) = match seen(f, x, y) {
-                    Seen::Room => (Vec3::ZERO, 1.0),
-                    Seen::Front(c) => (c, 0.0),
+                let (light, lit, open) = match seen(f, x, y) {
+                    Seen::Room => (Vec3::ZERO, Vec3::ZERO, 1.0),
+                    Seen::Front(c) => (c, Vec3::ZERO, 0.0),
+                    Seen::Lit(c, r) => (c, r, 0.0),
                     Seen::Back(c) => {
                         back += w;
-                        (c, 0.0)
+                        (c, Vec3::ZERO, 0.0)
                     }
                 };
+                let (light, lit) = (light.max(Vec3::ZERO), lit.max(Vec3::ZERO));
                 p.r += y4 * light.x;
                 p.g += y4 * light.y;
                 p.b += y4 * light.z;
+                room[0] += y4 * lit.x;
+                room[1] += y4 * lit.y;
+                room[2] += y4 * lit.z;
                 p.vis += y4 * open;
+                open_sum += w * open;
                 total += w;
             }
         }
     }
+    let open = open_sum / total;
+    p.r += room[0] * open;
+    p.g += room[1] * open;
+    p.b += room[2] * open;
     p.valid = back / total <= BACK_LIMIT;
     p
 }
@@ -394,6 +407,7 @@ pub struct BounceGpu {
     project_group: wgpu::BindGroup,
     project_uniforms: wgpu::Buffer,
     atlas: wgpu::TextureView,
+    atlas_room: wgpu::TextureView,
     atlas_depth: wgpu::TextureView,
     main: wgpu::BindGroupLayout,
     /// Each face's camera in a batch, sized on the first write.
@@ -519,7 +533,7 @@ impl BounceGpu {
         let gather = full_screen(device, "realtime bounce", &gather_module, &gather_layout, "fs_gather", SCREEN);
         let project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("realtime probes"),
-            entries: &[uniform_entry(0), texture_entry(1)],
+            entries: &[uniform_entry(0), texture_entry(1), texture_entry(2)],
         });
         let project_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("realtime probes"),
@@ -556,11 +570,10 @@ impl BounceGpu {
                     constants: &[("BOUNCE_CAPTURE", 1.0)],
                     ..Default::default()
                 },
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: CAPTURE,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[
+                    Some(wgpu::ColorTargetState { format: CAPTURE, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                    Some(wgpu::ColorTargetState { format: CAPTURE, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ],
             }),
             multiview_mask: None,
             cache: None,
@@ -568,6 +581,7 @@ impl BounceGpu {
         let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let atlas_size = (6 * RES, MAX_BATCH * RES);
         let atlas = texture(device, "realtime probe capture", atlas_size, CAPTURE, drawn);
+        let atlas_room = texture(device, "realtime probe room light", atlas_size, CAPTURE, drawn);
         let atlas_depth = texture(device, "realtime probe depth", atlas_size, CAPTURE_DEPTH, drawn);
         let volumes = [0, 1].map(|_| {
             let t = device.create_texture(&wgpu::TextureDescriptor {
@@ -590,6 +604,7 @@ impl BounceGpu {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: project_uniforms.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&atlas) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&atlas_room) },
             ],
         });
         let gather_uniforms = buffer(device, "realtime bounce", std::mem::size_of::<GatherUniforms>());
@@ -608,6 +623,7 @@ impl BounceGpu {
             project_group,
             project_uniforms,
             atlas,
+            atlas_room,
             atlas_depth,
             main: shared.main.clone(),
             cameras: Vec::new(),
@@ -771,15 +787,17 @@ impl BounceGpu {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("realtime probe capture"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.atlas,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[&self.atlas, &self.atlas_room].map(|view| {
+                    Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })
+                }),
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.atlas_depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),

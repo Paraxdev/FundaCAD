@@ -279,7 +279,13 @@ pub(crate) fn studio_source() -> String {
 
 pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let area = if area_lights { include_str!("area_lights.wgsl") } else { include_str!("area_lights_off.wgsl") };
-    let parts = [include_str!("shader.wgsl"), include_str!("studio.wgsl"), area, fundacad_tracer::GRAPH_WGSL];
+    let parts = [
+        include_str!("shader.wgsl"),
+        include_str!("studio.wgsl"),
+        area,
+        include_str!("hdr.wgsl"),
+        fundacad_tracer::GRAPH_WGSL,
+    ];
     parts.join("\n")
 }
 

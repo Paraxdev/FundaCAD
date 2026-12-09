@@ -525,10 +525,25 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
   return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
 }
 
-// bounce.rs's probe capture: the light a solid surface sends a probe, pre gain, w 1 for a front face and 2 for the
-// back of one, which marks a probe inside a body.
+// The brightest luminance a captured texel keeps, pre gain, so a hot spot or a NaN does not spread through the volume.
+const CAPTURE_CAP: f32 = 32.0;
+
+fn capture_cap(c: vec3<f32>) -> vec3<f32> {
+  let f = max(finite(c), vec3<f32>(0.0));
+  let l = dot(f, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return f * min(1.0, CAPTURE_CAP / max(l, 1e-6));
+}
+
+struct Capture {
+  @location(0) lit: vec4<f32>,
+  @location(1) room: vec4<f32>,
+}
+
+// bounce.rs's probe capture: the light a solid surface sends a probe, pre gain, without the room's in `lit` and the
+// room's own share in `room`, which probes.wgsl darkens by how much of the room the probe sees. w 1 for a front face
+// and 2 for the back of one, which marks a probe inside a body.
 @fragment
-fn fs_bounce_capture(in: Varying) -> @location(0) vec4<f32> {
+fn fs_bounce_capture(in: Varying) -> Capture {
   if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
@@ -536,8 +551,11 @@ fn fs_bounce_capture(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   let back = dot(in.normal, to_eye(in.world)) < 0.0;
-  let c = studio_light(in, print_foot(in.world), 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / max(u.light.x, 1e-3);
-  return vec4<f32>(c, select(1.0, 2.0, back));
+  let gain = max(u.light.x, 1e-3);
+  let foot = print_foot(in.world);
+  let open = capture_cap(studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain);
+  let shut = min(capture_cap(studio_light(in, foot, 0.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain), open);
+  return Capture(vec4<f32>(shut, select(1.0, 2.0, back)), vec4<f32>(open - shut, 1.0));
 }
 
 // ao.rs's prepass: the solid surface's world position, w marking it, and its normal turned to the eye with the
