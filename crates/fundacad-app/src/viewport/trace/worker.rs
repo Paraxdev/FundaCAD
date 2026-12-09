@@ -755,6 +755,9 @@ impl Loop {
             }
         };
         let Some(mut t) = self.warm(t).and_then(|t| self.check(t)) else { return false };
+        if avail::get() == Avail::Preparing {
+            avail::set(Avail::Ready);
+        }
         self.note_adapter(&t);
         let w = &self.wanted;
         t.set_cap(w.cap);
@@ -829,6 +832,7 @@ impl Loop {
         if !t.on_cpu() || t.warm() {
             return Some(t);
         }
+        avail::set(Avail::Preparing);
         match t.warm_up(CPU_WARM_LIMIT) {
             Ok(took) => {
                 log::info!("tracer: the software adapter compiled its kernels in {:.0} s", took.as_secs_f64());
@@ -841,7 +845,7 @@ impl Loop {
                 );
                 log::warn!("tracer: {why}");
                 avail::notice(crate::i18n::t_with("render.trace.couldNotStart", &[("reason", why.clone().into())]));
-                avail::set(Avail::Refused { class: None, storage: None, text: why });
+                avail::set(Avail::Refused { class: Some("warmup"), storage: None, text: why });
                 None
             }
         }

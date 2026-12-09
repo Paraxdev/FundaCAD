@@ -4137,6 +4137,7 @@
   "viewMode.blocked.probing": "Comprobando si este sistema puede hacer trazado de trayectorias",
   "viewMode.blocked.selfCheck": "Esta tarjeta gráfica dibujó mal la escena de prueba del trazado de trayectorias, así que el trazado de trayectorias está desactivado",
   "viewMode.blocked.then": "{first} {then}",
+  "viewMode.blocked.warmUp": "El trazado de trayectorias en la CPU no estuvo listo a tiempo, así que queda desactivado hasta que FundaCAD se reinicie",
   "viewport.chip.added": "{feature} añadido, {mm, number} mm",
   "viewport.chip.edited": "{what} de {from, number} a {to, number} mm",
   "viewport.chip.noDirect": "este arrastre no tiene edición directa a la que cambiar",

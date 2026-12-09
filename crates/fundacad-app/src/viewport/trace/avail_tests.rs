@@ -12,6 +12,7 @@ fn each_refusal_greys_path_traced_with_its_own_reason() {
     assert_eq!(block_of(&refused(Some("cpu"), None)), Some(("viewMode.blocked.cpu", None)));
     assert_eq!(block_of(&refused(Some("limits"), Some(8))), Some(("viewMode.blocked.limits", Some(8))));
     assert_eq!(block_of(&refused(Some("selfcheck"), None)), Some(("viewMode.blocked.selfCheck", None)));
+    assert_eq!(block_of(&refused(Some("warmup"), None)), Some(("viewMode.blocked.warmUp", None)));
     assert_eq!(block_of(&refused(None, None)), Some(("viewMode.blocked.noGpu", None)));
 }
 

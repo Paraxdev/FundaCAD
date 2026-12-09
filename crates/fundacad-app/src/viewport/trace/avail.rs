@@ -7,7 +7,7 @@ use std::sync::Mutex;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Avail {
     Probing,
-    /// Only the software adapter was found, and it compiles its kernels, minutes on each start.
+    /// Only the software adapter was found, and it compiles its kernels, a minute or two on each start.
     Preparing,
     Ready,
     /// `class` is noadapter, cpu, limits or selfcheck, None for a device that failed or took too long.
@@ -65,6 +65,7 @@ pub fn block_of(a: &Avail) -> Option<(&'static str, Option<u32>)> {
             Some("cpu") => ("viewMode.blocked.cpu", None),
             Some("limits") => ("viewMode.blocked.limits", Some(storage.unwrap_or(0))),
             Some("selfcheck") => ("viewMode.blocked.selfCheck", None),
+            Some("warmup") => ("viewMode.blocked.warmUp", None),
             _ => ("viewMode.blocked.noGpu", None),
         }),
     }

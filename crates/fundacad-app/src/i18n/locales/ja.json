@@ -4137,6 +4137,7 @@
   "viewMode.blocked.probing": "このシステムでパストレースが使えるか確認しています",
   "viewMode.blocked.selfCheck": "このグラフィックカードはパストレースのテストシーンを正しく描画できなかったため、パストレースはオフです",
   "viewMode.blocked.then": "{first}{then}",
+  "viewMode.blocked.warmUp": "CPU でのパストレースの準備が時間内に終わらなかったため、FundaCAD を再起動するまでオフのままです",
   "viewport.chip.added": "{feature} を追加、{mm, number} mm",
   "viewport.chip.edited": "{what} {from, number} → {to, number} mm",
   "viewport.chip.noDirect": "このドラッグには切り替え先の直接編集がありません",

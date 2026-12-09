@@ -4137,6 +4137,7 @@
   "viewMode.blocked.probing": "正在检查此系统能否进行路径追踪",
   "viewMode.blocked.selfCheck": "此显卡未能正确绘制路径追踪的测试场景，因此路径追踪已关闭",
   "viewMode.blocked.then": "{first}{then}",
+  "viewMode.blocked.warmUp": "CPU 上的路径追踪未能及时准备好，在 FundaCAD 重启前保持关闭",
   "viewport.chip.added": "已添加 {feature}，{mm, number} mm",
   "viewport.chip.edited": "{what} 从 {from, number} 到 {to, number} mm",
   "viewport.chip.noDirect": "此拖动没有可切换的直接编辑",

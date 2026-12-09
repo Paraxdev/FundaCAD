@@ -4137,6 +4137,7 @@
   "viewMode.blocked.probing": "Es wird geprüft, ob dieses System Pfadverfolgung kann",
   "viewMode.blocked.selfCheck": "Diese Grafikkarte hat die Testszene der Pfadverfolgung falsch gezeichnet, daher ist die Pfadverfolgung aus",
   "viewMode.blocked.then": "{first} {then}",
+  "viewMode.blocked.warmUp": "Die Pfadverfolgung auf der CPU wurde nicht rechtzeitig bereit und bleibt bis zum Neustart von FundaCAD aus",
   "viewport.chip.added": "{feature} hinzugefügt, {mm, number} mm",
   "viewport.chip.edited": "{what} {from, number} auf {to, number} mm",
   "viewport.chip.noDirect": "dieser Zug hat keine direkte Bearbeitung zum Umschalten",
