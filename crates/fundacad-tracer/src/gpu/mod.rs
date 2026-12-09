@@ -111,7 +111,7 @@ pub const MAX_LIGHTS: usize = 4;
 pub const WAIT_LIMIT: Duration = Duration::from_secs(10);
 /// A software adapter's band, after `warm_up` compiled the kernels.
 pub const CPU_WAIT_LIMIT: Duration = Duration::from_secs(120);
-/// WARP compiles the trace kernel at its first dispatch on one core, over four minutes on a fast desktop.
+/// WARP compiles the trace kernel at its first dispatch on one core, about 85 s on a fast desktop.
 pub const CPU_WARM_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Up to MAX_LIGHTS lights, held inline so a Look stays Copy. A longer list

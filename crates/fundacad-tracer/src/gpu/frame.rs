@@ -409,7 +409,8 @@ impl Tracer {
     }
 
     /// One workgroup of each kernel, waited on for up to `limit`. WARP compiles a kernel at its first dispatch, for
-    /// minutes on one core, and a frame's wait would give up on it. The size, samples and scene stay as they were.
+    /// a minute or more on one core, and a frame's wait would give up on it. The size and scene stay, the samples and
+    /// the accumulation start over.
     pub fn warm_up(&mut self, limit: Duration) -> Result<Duration, String> {
         let started = Instant::now();
         let (w, h) = (self.w, self.h);

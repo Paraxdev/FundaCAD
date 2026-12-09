@@ -62,6 +62,8 @@ fn the_software_kernels_compile_for_dx12_fxc() {
     for (name, src, entry) in [
         ("trace", trace_source(Path::Software, false), "main"),
         ("photons", trace_source(Path::Software, false), "photons"),
+        ("cpu-trace", trace_source(Path::Software, true), "main"),
+        ("cpu-photons", trace_source(Path::Software, true), "photons"),
         ("resolve", resolve.to_string(), "main"),
         ("glow", glow, "main_bloom"),
         ("funda-prep", funda.into(), "prep"),
