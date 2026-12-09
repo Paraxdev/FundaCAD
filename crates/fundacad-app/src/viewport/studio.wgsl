@@ -165,6 +165,7 @@ fn lamp_tap(k: i32, n: i32, spin: f32) -> vec2<f32> {
 }
 
 const LAMP_SEARCH: i32 = 6;
+const LAMP_BISECT: i32 = 5;
 const LAMP_TAPS: i32 = 12;
 // Caps how far a huge lamp's taps spread across a map.
 const LAMP_REACH: f32 = 0.08;
@@ -242,9 +243,21 @@ fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32
     for (var k = 0; k < LAMP_SEARCH; k++) {
       let t = uv + lamp_tap(k, LAMP_SEARCH, spin) * search;
       let at = clamp(vec2<i32>(t * f32(side)), vec2<i32>(0), vec2<i32>(i32(side) - 1));
-      let z = textureLoad(lamp_maps, at, layer, 0);
-      if (z < zref) {
-        sum += lamp_depth(z, fit, ortho);
+      // GLSL can neither load a depth texture nor give it a second sampler, so the blocker depth is bisected with
+      // compares at the texel centre.
+      let st = (vec2<f32>(at) + 0.5) / f32(side);
+      if (textureSampleCompareLevel(lamp_maps, key_cmp, st, layer, zref) < 0.5) {
+        var lo = lamp_depth(0.0, fit, ortho);
+        var hi = dr - texel;
+        for (var b = 0; b < LAMP_BISECT; b++) {
+          let mid = 0.5 * (lo + hi);
+          if (textureSampleCompareLevel(lamp_maps, key_cmp, st, layer, lamp_ndc(mid, fit, ortho)) < 0.5) {
+            hi = mid;
+          } else {
+            lo = mid;
+          }
+        }
+        sum += 0.5 * (lo + hi);
         count += 1.0;
       }
     }
