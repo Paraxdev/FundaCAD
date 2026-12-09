@@ -29,6 +29,9 @@ thread_local! {
 }
 
 /// A click on the view that commits the popup tool enters what its fields hold first, as the tick does.
+/// How far right of and below the cursor the popup rides during a drag, DimInput.position's cursor offset.
+const FOLLOW_GAP: f32 = 16.;
+
 pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Context<Shell>) {
     cx.subscribe_in(viewport, window, |this, _, _: &PopupCommit, window, cx| this.popup_commit(false, window, cx))
         .detach();
@@ -59,7 +62,10 @@ impl Shell {
             return None;
         }
         let id = run.feature.clone();
-        let (at, beside) = v.popup_place().unzip();
+        let (at, beside) = match v.move_drag_cursor() {
+            Some((cursor, view)) => (Some(super::room::follow_at(cursor, view, FOLLOW_GAP, crate::theme::S_3)), None),
+            None => v.popup_place().unzip(),
+        };
         let rows = self.source.as_ref().map(|d| self.tool_rows(d, &id, cx)).unwrap_or_default();
         let mut popup = ValuePopup::new(format!("tool:{id}")).at(at).beside(beside);
         let mut keys = Vec::new();

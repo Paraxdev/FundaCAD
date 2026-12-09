@@ -219,3 +219,30 @@ pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (
     let s = place(anchor, dx, at.y.as_f32(), SIZE.get(), NATURAL.get(), room, margin);
     (Point { x: px(s.x), y: px(s.y) }, s.cap)
 }
+
+/// The popup's top left during a drag: `gap` right of and below the cursor, flipped to its left or above it where it
+/// would run past `right` or `bottom`, then held inside the box, so it stays clear of the cursor wherever the box has
+/// room for it.
+pub fn follow(
+    cursor: (f32, f32),
+    size: (f32, f32),
+    (left, top, right, bottom): (f32, f32, f32, f32),
+    gap: f32,
+) -> (f32, f32) {
+    let axis = |c: f32, len: f32, lo: f32, hi: f32| {
+        let after = c + gap;
+        let at = if after + len > hi { c - gap - len } else { after };
+        at.min(hi - len).max(lo)
+    };
+    (axis(cursor.0, size.0, left, right), axis(cursor.1, size.1, top, bottom))
+}
+
+/// Where the popup follows the cursor at `cursor` in `view`, kept off the left cards and the view controls as `fit`
+/// keeps it.
+pub fn follow_at(cursor: glam::Vec2, view: Bounds<Pixels>, gap: f32, margin: f32) -> Point<Pixels> {
+    let left = view.left().as_f32().max(PANEL_RIGHT.get()) + margin;
+    let right = RAIL_LEFT.get().unwrap_or(view.right().as_f32()) - margin;
+    let edges = (left, view.top().as_f32() + margin, right, view.bottom().as_f32() - margin);
+    let (x, y) = follow((cursor.x, cursor.y), SIZE.get(), edges, gap);
+    Point { x: px(x), y: px(y) }
+}

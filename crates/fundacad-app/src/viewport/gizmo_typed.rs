@@ -1,4 +1,5 @@
-//! Move's popup values, as moveTool.ts types them: MOVE runs along the arrow last grabbed, ANGLE turns about the ring
+//! Move's popup values, as moveTool.ts types them: MOVE runs along the arrow last grabbed, or the way the centre was
+//! last dragged, ANGLE turns about the ring
 //! last grabbed, SCALE stretches along the cube last grabbed. MOVE and ANGLE count from the last Enter or drag let
 //! go, where moveTool.ts commits and reopens, so the tool stays one undo step and Esc goes back to there.
 
@@ -28,12 +29,21 @@ fn since(f: &Value, base: Option<&Value>, pivot: DVec3) -> (DQuat, DVec3, DQuat)
     (rot * from.inverse(), t - at, from)
 }
 
-/// What MOVE, ANGLE and SCALE show: the slide along the last arrow and the turn about the last ring since `base`, the
-/// factor along the last cube, 0, 0 and the X factor while none was grabbed.
-pub fn shown(f: &Value, base: Option<&Value>, pivot: DVec3, factors: [f64; 3], last: Option<Handle>) -> [f64; 3] {
+/// What MOVE, ANGLE and SCALE show: the slide along the last arrow, or along `free` the way the centre last ran, and
+/// the turn about the last ring since `base`, the factor along the last cube, 0, 0 and the X factor while none was
+/// grabbed.
+pub fn shown(
+    f: &Value,
+    base: Option<&Value>,
+    pivot: DVec3,
+    factors: [f64; 3],
+    last: Option<Handle>,
+    free: Option<DVec3>,
+) -> [f64; 3] {
     let (rot, t, _) = since(f, base, pivot);
-    let slide = match last {
-        Some(Handle::Arrow(k)) => t[k],
+    let slide = match (last, free) {
+        (Some(Handle::Arrow(k)), _) => t[k],
+        (Some(Handle::Free), Some(dir)) => t.dot(dir),
         _ => 0.0,
     };
     let turn = match last {
@@ -53,12 +63,13 @@ fn euler(rot: DQuat) -> [f64; 3] {
 }
 
 /// The move with MOVE or ANGLE typed as `v` past `base`, or why it means nothing yet: a value only runs along a
-/// handle.
+/// handle, or along `free` after a free drag.
 pub fn typed(
     f: &Value,
     base: Option<&Value>,
     pivot: DVec3,
     last: Option<Handle>,
+    free: Option<DVec3>,
     which: Typed,
     v: f64,
 ) -> Result<Value, String> {
@@ -69,6 +80,13 @@ pub fn typed(
         (Typed::Move, Some(Handle::Arrow(k))) => {
             let key = ["dx", "dy", "dz"][k];
             out[key] = json!(super::clean(num(f, key) + v - t[k]));
+        }
+        (Typed::Move, Some(Handle::Free)) => {
+            let Some(dir) = free else { return Err(crate::i18n::t("tool.move.needArrow")) };
+            let by = dir * v - t;
+            for (k, key) in ["dx", "dy", "dz"].iter().enumerate() {
+                out[*key] = json!(super::clean(num(f, key) + by[k]));
+            }
         }
         (Typed::Move, Some(Handle::Cube(_))) => return Err(crate::i18n::t("tool.move.needScale")),
         (Typed::Move, _) => return Err(crate::i18n::t("tool.move.needArrow")),
@@ -118,7 +136,8 @@ impl Viewport {
         let f = &self.live_feature(&tool.feature)?;
         (super::kind(f)? == Kind::Move).then_some(())?;
         let factors = self.move_factors().unwrap_or([1.0; 3]);
-        Some(shown(f, self.move_base(&tool.feature), self.gizmo.pivot.as_dvec3(), factors, self.gizmo.last))
+        let base = self.move_base(&tool.feature);
+        Some(shown(f, base, self.gizmo.pivot.as_dvec3(), factors, self.gizmo.last, self.gizmo.free_dir))
     }
 
     fn move_base(&self, id: &str) -> Option<&Value> {
@@ -186,7 +205,8 @@ impl Viewport {
         let f = crate::tools::feature(self.doc().ok_or("no document is open")?, &tool.feature)
             .ok_or("the move is gone")?
             .clone();
-        let next = typed(&f, self.move_base(&tool.feature), self.gizmo.pivot.as_dvec3(), last, which, v)?;
+        let (base, free) = (self.move_base(&tool.feature), self.gizmo.free_dir);
+        let next = typed(&f, base, self.gizmo.pivot.as_dvec3(), last, free, which, v)?;
         if next != f {
             self.gizmo_apply(&next, cx);
         }

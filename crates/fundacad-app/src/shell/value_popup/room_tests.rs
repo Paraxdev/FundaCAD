@@ -1,4 +1,4 @@
-use super::{place, Card, Foot, Room, Spot};
+use super::{follow, place, Card, Foot, Room, Spot};
 
 const M: f32 = 12.;
 
@@ -96,4 +96,32 @@ fn dropped_below_the_inspect_card_under_the_view_cube_the_popup_has_the_full_wid
     let s = place(500., 113., 60., (367., 30.), 367., r, M);
     assert_eq!(s.y, 312.);
     assert_eq!(s.cap, Some(341.), "{s:?}");
+}
+
+const VIEW: (f32, f32, f32, f32) = (100., 50., 900., 650.);
+
+fn covers(at: (f32, f32), size: (f32, f32), cursor: (f32, f32)) -> bool {
+    cursor.0 >= at.0 && cursor.0 <= at.0 + size.0 && cursor.1 >= at.1 && cursor.1 <= at.1 + size.1
+}
+
+#[test]
+fn a_dragged_chip_rides_below_and_right_of_the_cursor() {
+    assert_eq!(follow((400., 300.), (220., 34.), VIEW, 16.), (416., 316.));
+}
+
+#[test]
+fn a_dragged_chip_flips_to_the_cursors_other_side_at_the_view_edges_and_never_covers_it() {
+    let size = (220., 34.);
+    for cursor in [(890., 300.), (400., 640.), (895., 645.), (105., 55.), (700., 630.)] {
+        let at = follow(cursor, size, VIEW, 16.);
+        assert!(at.0 >= VIEW.0 && at.0 + size.0 <= VIEW.2, "{cursor:?} put it at {at:?}");
+        assert!(at.1 >= VIEW.1 && at.1 + size.1 <= VIEW.3, "{cursor:?} put it at {at:?}");
+        assert!(!covers(at, size, cursor), "{cursor:?} is under the chip at {at:?}");
+    }
+    assert_eq!(follow((890., 640.), size, VIEW, 16.), (654., 590.));
+}
+
+#[test]
+fn a_dragged_chip_wider_than_the_view_starts_at_its_left() {
+    assert_eq!(follow((500., 300.), (1000., 34.), VIEW, 16.).0, 100.);
 }

@@ -21,6 +21,8 @@ mod edge_on;
 pub mod feel;
 #[path = "gizmo_follow.rs"]
 pub mod follow;
+#[path = "gizmo_free.rs"]
+pub mod free;
 #[path = "gizmo_outline.rs"]
 mod outline;
 #[path = "gizmo_paint.rs"]
@@ -97,6 +99,9 @@ pub enum Handle {
     Push(usize),
     /// An extrude's taper, dragged against the sketch's +X to lean the walls in.
     Taper,
+    /// Move's centre dragged without Shift, carrying the bodies in the view plane. Never hit, a press on the centre
+    /// turns into it.
+    Free,
 }
 
 impl Handle {
@@ -104,7 +109,7 @@ impl Handle {
     fn rank(self) -> u8 {
         match self {
             // extrudeTool.ts tests the taper first, it floats beside the depth arrow.
-            Handle::Origin | Handle::Taper => 0,
+            Handle::Origin | Handle::Taper | Handle::Free => 0,
             Handle::Arrow(_) | Handle::Push(_) => 1,
             Handle::Plane(_) => 2,
             Handle::Cube(_) => 3,
@@ -143,6 +148,8 @@ pub struct Gizmo {
     entered: Option<crate::tools::Doc>,
     /// Counts each time `entered` is taken, so the shell shows MOVE and ANGLE again from 0.
     based: u64,
+    /// The way the last free drag ran, what a typed MOVE runs along after it.
+    free_dir: Option<DVec3>,
     /// Each Press/Pull face selector's edge rings, read off the mesh before the preview moved it.
     push_rings: Vec<(Value, Option<Vec<super::sweep_outline::Ring>>)>,
     /// The swept outline this frame's depth tested pass drew, for the through pass.
@@ -173,6 +180,13 @@ struct Drag {
     /// Where the press was, and whether the pointer has since left it by more than `DRAG_SLOP_PX`.
     down: Vec2,
     moved: bool,
+    /// The cursor now, which a body move's value chip follows.
+    cursor: Vec2,
+    /// What a free drag may land the pivot on, and whether it is on one now.
+    points: Vec<(Vec3, parts::PointKind)>,
+    snapped: bool,
+    /// The pivot at the press, which Esc puts back after an origin drag.
+    pivot: Vec3,
 }
 
 /// extrudeTool.ts's 3 px, under which a press on the taper is a click and not a drag.
@@ -375,7 +389,7 @@ pub fn outline(kind: Kind, at: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3
                 }
                 Handle::Plane(n) => parts::plane_quad(at, n, world_per_px),
                 Handle::Cube(k) => parts::cube_corners(at, k, world_per_px),
-                Handle::Origin | Handle::Push(_) | Handle::Taper => vec![at],
+                Handle::Origin | Handle::Push(_) | Handle::Taper | Handle::Free => vec![at],
             };
             (h, line)
         })
@@ -897,7 +911,7 @@ impl Viewport {
             Handle::Arrow(k) => (AXES[k], kind == Kind::Circular),
             Handle::Ring(k) => (AXES[k], true),
             Handle::Cube(k) => (AXES[k], false),
-            Handle::Plane(_) | Handle::Origin | Handle::Push(_) => return None,
+            Handle::Plane(_) | Handle::Origin | Handle::Push(_) | Handle::Free => return None,
         };
         if !angular {
             return super::drag::axis_travel(at, axis, o, d).map(f64::from);
@@ -917,6 +931,9 @@ impl Viewport {
         let turn = if fine { 1.0 } else { TURN_STEP };
         match (kind, handle) {
             (_, Handle::Origin) | (Kind::Datum, Handle::Ring(_)) => None,
+            // `fine` is Ctrl here, Shift picked the origin at the press, and Ctrl drops the snap.
+            (_, Handle::Free) if fine => None,
+            (_, Handle::Free) => Some(crate::edgedrag::fmt_length(feel::step(kind, world_per_px, false))),
             (Kind::Move, Handle::Ring(_)) | (Kind::Circular, _) => Some(feel::format_turn(turn)),
             (Kind::Extrude, Handle::Push(_)) => None,
             (Kind::Draft, _) | (Kind::Extrude, Handle::Taper) => {
@@ -976,6 +993,10 @@ impl Viewport {
         }
         let Some(shapes) = self.gizmo_shapes(kind, &f, at) else { return false };
         let Some(handle) = self.gizmo_hit(kind, &shapes, at, position) else { return false };
+        let handle = match handle {
+            Handle::Origin if kind == Kind::Move => free::centre_grab(mods.shift),
+            h => h,
+        };
         let turned = match (kind, handle) {
             (Kind::Circular, Handle::Arrow(k)) => Some(grabbed_axis(&f, k)),
             (Kind::Linear, Handle::Arrow(k)) => {
@@ -1016,13 +1037,19 @@ impl Viewport {
         };
         let point = match handle {
             Handle::Plane(n) => self.plane_point(at, AXES[n], position).unwrap_or(at),
+            Handle::Free => {
+                let (o, d) = self.ray_at(position);
+                free::view_plane_point(o, d, at, self.facing()).unwrap_or(at)
+            }
             _ => at,
         };
+        let points = if handle == Handle::Free { self.free_points(&f) } else { Vec::new() };
         let resize = matches!(handle, Handle::Cube(_)).then(|| self.resize_start(&f)).flatten();
-        let step = Self::step_label(kind, handle, self.world_per_px(at).unwrap_or(0.1), false);
+        let step = Self::step_label(kind, handle, self.world_per_px(at).unwrap_or(0.1), free::loose(mods));
         if kind == Kind::Move && handle != Handle::Origin {
             self.gizmo.last = Some(handle);
         }
+        let down = Vec2::new(position.x.as_f32(), position.y.as_f32());
         self.gizmo.drag = Some(Drag {
             handle,
             start: f,
@@ -1037,8 +1064,12 @@ impl Viewport {
             resize,
             pressed: if kind == Kind::Move { self.doc().cloned() } else { None },
             edge_on: edge_on.map(|(e, _)| e),
-            down: Vec2::new(position.x.as_f32(), position.y.as_f32()),
+            down,
             moved: false,
+            cursor: down,
+            points,
+            snapped: false,
+            pivot: self.gizmo.pivot,
         });
         cx.notify();
         true
@@ -1090,13 +1121,13 @@ impl Viewport {
         let Some(kind) = kind(&drag.start) else { return false };
         let (handle, at) = (drag.handle, drag.at);
         let cursor = Vec2::new(e.position.x.as_f32(), e.position.y.as_f32());
-        if !drag.moved && cursor.distance(drag.down) > DRAG_SLOP_PX {
-            if let Some(drag) = &mut self.gizmo.drag {
-                drag.moved = true;
-            }
+        let moved = drag.moved || cursor.distance(drag.down) > DRAG_SLOP_PX;
+        if let Some(drag) = &mut self.gizmo.drag {
+            drag.moved = moved;
+            drag.cursor = cursor;
         }
         let wpp = self.world_per_px(at).unwrap_or(0.1);
-        let fine = e.modifiers.shift;
+        let fine = if handle == Handle::Free { free::loose(&e.modifiers) } else { e.modifiers.shift };
         let label = Self::step_label(kind, handle, wpp, fine);
         if let Some(drag) = &mut self.gizmo.drag {
             if drag.step != label {
@@ -1108,6 +1139,10 @@ impl Viewport {
         match handle {
             Handle::Origin => {
                 self.origin_drag(e.position, cx);
+                return true;
+            }
+            Handle::Free => {
+                self.free_drag(e.position, &e.modifiers, cx);
                 return true;
             }
             Handle::Plane(n) => {
@@ -1318,10 +1353,43 @@ impl Viewport {
         cx.notify();
     }
 
+    /// Esc while the centre is held: a free drag drops its preview and leaves the bodies where the press found them,
+    /// an origin drag puts the pivot back. False for any other drag, whose Esc ends the tool as before.
+    pub(in crate::viewport) fn gizmo_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(drag) = self.gizmo.drag.as_ref().filter(|d| matches!(d.handle, Handle::Free | Handle::Origin)) else {
+            return false;
+        };
+        let (handle, pivot, start) = (drag.handle, drag.pivot, drag.start.clone());
+        self.gizmo.drag = None;
+        match handle {
+            // A copy previews nothing, each step was written.
+            Handle::Free if !super::move_preview::previews(&start) => drop(self.gizmo_apply(&start, cx)),
+            Handle::Free => {
+                // A preview still waiting on an earlier write shows `now` until that write lands.
+                if let Some(p) = self.move_preview.as_mut().filter(|p| p.dragging) {
+                    p.now = start;
+                }
+                self.move_preview_release(false, cx);
+            }
+            _ => self.gizmo.pivot = pivot,
+        }
+        cx.notify();
+        true
+    }
+
+    /// The cursor while a body move's handle is dragged, which its value chip follows, and the view it stays inside.
+    pub fn move_drag_cursor(&self) -> Option<(Vec2, gpui::Bounds<Pixels>)> {
+        let d = self.gizmo.drag.as_ref().filter(|d| d.moved && kind(&d.start) == Some(Kind::Move))?;
+        Some((d.cursor, self.bounds))
+    }
+
     /// The tool card's line for the gizmo: the step a drag snaps to, or what Move's handles do.
     pub fn gizmo_prompt(&self) -> Option<String> {
         if let Some(d) = &self.gizmo.drag {
-            return d.step.as_ref().map(|s| crate::i18n::tr!("tool.move.step", step = s));
+            return d.step.as_ref().map(|s| match d.handle {
+                Handle::Free => crate::i18n::tr!("tool.move.freeStep", step = s),
+                _ => crate::i18n::tr!("tool.move.step", step = s),
+            });
         }
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?;

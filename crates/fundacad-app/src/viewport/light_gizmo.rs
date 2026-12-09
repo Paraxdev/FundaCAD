@@ -8,6 +8,7 @@ mod tests;
 use glam::{Vec2, Vec3};
 use gpui::{point, px, rgb, Context, Hsla, MouseButton, MouseMoveEvent, PathBuilder, Pixels, Point, Window};
 
+use super::gizmo::{self, feel, free};
 use super::lights::{self, Kind, Light};
 use super::Viewport;
 use crate::i18n::t;
@@ -240,12 +241,11 @@ impl Viewport {
         let (id, (origin, normal)) = (drag.id.clone(), drag.plane);
         let target = e.position - point(px(drag.grab.x), px(drag.grab.y));
         let (o, d) = self.ray_at(target);
-        let denom = d.dot(normal);
-        let along = (origin - o).dot(normal) / denom;
-        if denom.abs() < 1e-6 || along <= 0.0 {
-            return true;
-        }
-        let now = o + d * along;
+        let Some(now) = free::view_plane_point(o, d, origin, normal) else { return true };
+        // As a body's free drag: on whole steps, Ctrl exactly under the cursor.
+        let step = (!free::loose(&e.modifiers))
+            .then(|| feel::step(gizmo::Kind::Move, self.world_per_px(origin).unwrap_or(0.1), false));
+        let now = origin + free::snapped_travel(origin.as_dvec3(), (now - origin).as_dvec3(), step).as_vec3();
         let (centre, _) = self.model_centre();
         let key = Some(format!("light:{id}:move"));
         self.edit_light(&id, key, t("light.move"), move |l| *l = moved(l, now, centre), cx);
