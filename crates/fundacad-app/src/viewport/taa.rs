@@ -16,7 +16,8 @@ use gpui_wgpu::wgpu;
 pub const ALPHA: f32 = 0.1;
 /// How many standard deviations of the neighbourhood the history may stray from its mean.
 pub const GAMMA: f32 = 1.25;
-/// The still frame the 1/(n+1) blend starts at after moving frames, so the history weighs as that many frames.
+/// The still frame the 1/(n+1) blend starts at after moving frames, so the history weighs as that many frames: the
+/// converged still carries the filtered history at WARM / jitter::FRAMES, 4/32.
 pub const WARM: u32 = 4;
 /// The jitter offsets a moving view cycles through.
 const CYCLE: u32 = 8;
@@ -203,7 +204,7 @@ impl TaaGpu {
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("realtime taa"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("taa.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("taa.wgsl"), include_str!("hdr.wgsl")).into()),
         });
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,

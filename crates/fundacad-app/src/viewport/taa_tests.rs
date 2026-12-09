@@ -198,7 +198,8 @@ fn the_occlusion_turns_its_slices_across_moving_frames_only_when_asked() {
 #[test]
 fn the_filter_shader_validates() {
     use gpui_wgpu::wgpu::naga;
-    let module = naga::front::wgsl::parse_str(include_str!("taa.wgsl")).expect("parses");
+    let module =
+        naga::front::wgsl::parse_str(concat!(include_str!("taa.wgsl"), include_str!("hdr.wgsl"))).expect("parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .expect("validates");

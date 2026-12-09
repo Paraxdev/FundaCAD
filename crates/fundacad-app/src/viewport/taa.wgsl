@@ -1,5 +1,6 @@
 // taa.rs: the moving frame resolve, the history reprojected through the last view, clipped to this frame's
-// neighbourhood in YCoCg and blended in. The helpers mirror taa.rs's CPU twins, keep the two alike.
+// neighbourhood in YCoCg and blended in. The helpers mirror taa.rs's CPU twins, keep the two alike. hdr.wgsl is
+// appended for `finite`.
 
 struct Taa {
   view_proj: mat4x4<f32>,
@@ -114,14 +115,15 @@ fn same_surface(here: vec3<f32>, n: vec3<f32>, v: vec3<f32>, before: vec3<f32>, 
 @fragment
 fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   let px = vec2<i32>(floor(frag.xy));
-  let now = textureLoad(scene, px, 0);
+  let raw = textureLoad(scene, px, 0);
+  let now = vec4<f32>(finite(raw.rgb), raw.a);
   var m1 = vec3<f32>(0.0);
   var m2 = vec3<f32>(0.0);
   var lo = vec3<f32>(1e9);
   var hi = vec3<f32>(-1e9);
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
-      let c = ycocg(load_clamped(scene, px + vec2<i32>(dx, dy)).rgb);
+      let c = ycocg(finite(load_clamped(scene, px + vec2<i32>(dx, dy)).rgb));
       m1 += c;
       m2 += c * c;
       lo = min(lo, c);
@@ -163,6 +165,6 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
       return now;
     }
   }
-  let h = clip_box(ycocg(history_at(uv * t.size.xy)), box_lo, box_hi);
+  let h = clip_box(ycocg(finite(history_at(uv * t.size.xy))), box_lo, box_hi);
   return vec4<f32>(mix(rgb(h), now.rgb, t.params.x), now.a);
 }
