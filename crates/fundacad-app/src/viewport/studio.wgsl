@@ -495,7 +495,8 @@ fn studio_light(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
-  c += diffuse * (sh_light(n) * ao + near);
+  c += diffuse * sh_light(n) * ao;
+  c += diffuse * near;
   let nv = max(dot(n, v), 0.0);
   let r = reflect(-v, n);
   let room = env_light(r, rough) * spec_occlusion(nv, ao, rough);
