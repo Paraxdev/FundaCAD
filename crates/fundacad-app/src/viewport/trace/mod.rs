@@ -2,6 +2,7 @@
 //! the Realtime picture while the view rests, after FundaCAD 1's pathtrace host.
 
 pub mod avail;
+pub mod checked;
 pub mod feed;
 pub mod limits;
 pub mod picture;
@@ -16,6 +17,8 @@ pub mod worker;
 mod avail_tests;
 #[cfg(test)]
 mod cameras_tests;
+#[cfg(test)]
+mod checked_tests;
 #[cfg(test)]
 mod feed_tests;
 #[cfg(test)]

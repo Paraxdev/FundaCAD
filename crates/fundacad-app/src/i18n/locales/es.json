@@ -4133,7 +4133,7 @@
   "viewMode.blocked.noAdapter": "El trazado de trayectorias necesita una tarjeta gráfica, y FundaCAD no ha encontrado ninguna en este equipo",
   "viewMode.blocked.noGpu": "El trazado de trayectorias necesita un trazador por GPU, que este sistema no tiene",
   "viewMode.blocked.off": "Para evitar bloqueos o congelaciones involuntarias, el trazado de trayectorias se ha desactivado. Para volver a activarlo, desactive el modo de rendimiento.",
-  "viewMode.blocked.preparing": "El trazado de trayectorias funciona aquí en la CPU y se está preparando, lo que tarda unos minutos tras cada inicio",
+  "viewMode.blocked.preparing": "El trazado de trayectorias funciona aquí en la CPU y se está preparando, lo que tarda uno o dos minutos tras cada inicio",
   "viewMode.blocked.probing": "Comprobando si este sistema puede hacer trazado de trayectorias",
   "viewMode.blocked.selfCheck": "Esta tarjeta gráfica dibujó mal la escena de prueba del trazado de trayectorias, así que el trazado de trayectorias está desactivado",
   "viewMode.blocked.then": "{first} {then}",

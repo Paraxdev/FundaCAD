@@ -8,7 +8,7 @@ use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions, Tuning};
+use fundacad_tracer::{Bloom, Camera, Denoiser, Look, Quality, Refusal, Tracer, TracerOptions, Tuning, CPU_WARM_LIMIT};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -25,7 +25,7 @@ const SLICE_GAP: Duration = Duration::from_millis(4);
 pub const CREATE_LIMIT: Duration = Duration::from_secs(60);
 /// FundaCAD 1's probeNative gives up after 8 s, so a stuck driver greys the mode for no longer.
 const PROBE_LIMIT: Duration = Duration::from_secs(8);
-/// The software adapter compiles the kernels on the CPU, which takes half a minute on a fast machine.
+/// Making a software tracer takes seconds, its kernels compile later in `warm`.
 const CPU_LIMIT: Duration = Duration::from_secs(120);
 const DENOISE_POLL: Duration = Duration::from_millis(16);
 /// A Save picture's slice, longer than the view's as nothing waits on its frames.
@@ -495,13 +495,13 @@ impl Loop {
         match create(PROBE_LIMIT, self.pref) {
             Ok(t) => {
                 self.note_adapter(&t);
-                // The software adapter compiles the kernels at their first dispatch, so the check runs here, where
-                // the mode reads as preparing, and the first trace starts at once.
+                // The software adapter compiles the kernels at their first dispatch, so they run and the check runs
+                // here, where the mode reads as preparing, and the first trace starts at once.
                 let t = if t.on_cpu() {
                     if avail::get() != Avail::Ready {
                         avail::set(Avail::Preparing);
                     }
-                    self.check(t)
+                    self.warm(t).and_then(|t| self.check(t))
                 } else {
                     Some(t)
                 };
@@ -531,7 +531,7 @@ impl Loop {
                 self.off_since = None;
                 let retry = self.use_cpu && self.gpu_fails < 2;
                 let on_cpu = self.tracer.as_ref().or(self.spare.as_ref()).is_some_and(Tracer::on_cpu);
-                // A new software tracer would compile its kernels again for half a minute, so it is kept.
+                // A new software tracer would compile its kernels again for minutes, so it is kept.
                 if on_cpu && !retry {
                     return;
                 }
@@ -754,7 +754,7 @@ impl Loop {
                 return false;
             }
         };
-        let Some(mut t) = self.check(t) else { return false };
+        let Some(mut t) = self.warm(t).and_then(|t| self.check(t)) else { return false };
         self.note_adapter(&t);
         let w = &self.wanted;
         t.set_cap(w.cap);
@@ -780,36 +780,69 @@ impl Loop {
     }
 
     /// The self check, once a probe and again when the GPU is retried. Under Auto a GPU that fails it gives way to
-    /// the CPU. A software tracer checks on itself, so its kernels compile once. None when refused.
+    /// the CPU. A software tracer checks on itself, so its kernels compile once, and a pass is remembered for its
+    /// adapter, driver, kernels and this build. A check that errors refuses as a failed one does. None when refused.
     fn check(&mut self, mut t: Tracer) -> Option<Tracer> {
         if self.checked {
             return Some(t);
         }
         self.checked = true;
+        let remembered = t.on_cpu().then(|| super::checked::key(&t));
+        if let Some(key) = &remembered {
+            if super::checked::passed(key) {
+                log::info!("tracer: the self check passed before on {}", t.adapter());
+                return Some(t);
+            }
+        }
         let c = if t.on_cpu() { t.self_check_here() } else { t.self_check() };
-        match c {
-            Ok(c) if !c.passed && cpu_after_self_check(self.pref, &t) => {
-                log::warn!("tracer: self check failed on the GPU, {} over {}, trying the CPU", c.diff, c.threshold);
-                drop(t);
-                self.gpu_fails += 1;
-                match create(CREATE_LIMIT, TracerPref::Cpu) {
-                    Ok(cpu) => {
-                        self.use_cpu = true;
-                        self.checked = false;
-                        self.note_adapter(&cpu);
-                        self.check(cpu)
-                    }
-                    Err(_) => self.refuse_self_check(),
+        let why = match c {
+            Ok(c) if c.passed => {
+                if let Some(key) = &remembered {
+                    super::checked::remember(key);
                 }
+                return Some(t);
             }
-            Ok(c) if !c.passed => {
-                log::warn!("tracer: self check failed, {} over {}", c.diff, c.threshold);
-                self.refuse_self_check()
-            }
-            Ok(_) => Some(t),
-            Err(e) => {
-                log::warn!("tracer: no self check, {e}");
+            Ok(c) => format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold),
+            Err(e) => e,
+        };
+        if cpu_after_self_check(self.pref, &t) {
+            log::warn!("tracer: self check failed on the GPU, {why}, trying the CPU");
+            drop(t);
+            self.gpu_fails += 1;
+            return match create(CREATE_LIMIT, TracerPref::Cpu) {
+                Ok(cpu) => {
+                    self.use_cpu = true;
+                    self.checked = false;
+                    self.note_adapter(&cpu);
+                    self.warm(cpu).and_then(|cpu| self.check(cpu))
+                }
+                Err(_) => self.refuse_self_check(why),
+            };
+        }
+        log::warn!("tracer: self check failed, {why}");
+        self.refuse_self_check(why)
+    }
+
+    /// A software tracer's kernels run once with a limit of their own, as WARP compiles them for minutes at their
+    /// first dispatch, longer than a frame may wait. None when refused.
+    fn warm(&self, mut t: Tracer) -> Option<Tracer> {
+        if !t.on_cpu() || t.warm() {
+            return Some(t);
+        }
+        match t.warm_up(CPU_WARM_LIMIT) {
+            Ok(took) => {
+                log::info!("tracer: the software adapter compiled its kernels in {:.0} s", took.as_secs_f64());
                 Some(t)
+            }
+            Err(e) => {
+                let why = format!(
+                    "the software adapter did not compile the kernels within {} minutes, {e}",
+                    CPU_WARM_LIMIT.as_secs() / 60
+                );
+                log::warn!("tracer: {why}");
+                avail::notice(crate::i18n::t_with("render.trace.couldNotStart", &[("reason", why.clone().into())]));
+                avail::set(Avail::Refused { class: None, storage: None, text: why });
+                None
             }
         }
     }
@@ -825,8 +858,7 @@ impl Loop {
         });
     }
 
-    fn refuse_self_check(&self) -> Option<Tracer> {
-        let why = "the self check failed".to_string();
+    fn refuse_self_check(&self, why: String) -> Option<Tracer> {
         avail::notice(crate::i18n::t_with("render.trace.couldNotStart", &[("reason", why.clone().into())]));
         avail::set(Avail::Refused { class: Some("selfcheck"), storage: None, text: why });
         None

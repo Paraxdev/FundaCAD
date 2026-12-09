@@ -4133,7 +4133,7 @@
   "viewMode.blocked.noAdapter": "Die Pfadverfolgung braucht eine Grafikkarte, und FundaCAD hat auf diesem Computer keine gefunden",
   "viewMode.blocked.noGpu": "Die Pfadverfolgung braucht einen GPU-Verfolger, den dieses System nicht hat",
   "viewMode.blocked.off": "Um Abstürze oder unbeabsichtigtes Einfrieren zu vermeiden, wurde die Pfadverfolgung ausgeschaltet. Schalten Sie den Leistungsmodus aus, um sie wieder einzuschalten.",
-  "viewMode.blocked.preparing": "Die Pfadverfolgung läuft hier auf der CPU und wird vorbereitet, das dauert nach jedem Start einige Minuten",
+  "viewMode.blocked.preparing": "Die Pfadverfolgung läuft hier auf der CPU und wird vorbereitet, das dauert nach jedem Start ein bis zwei Minuten",
   "viewMode.blocked.probing": "Es wird geprüft, ob dieses System Pfadverfolgung kann",
   "viewMode.blocked.selfCheck": "Diese Grafikkarte hat die Testszene der Pfadverfolgung falsch gezeichnet, daher ist die Pfadverfolgung aus",
   "viewMode.blocked.then": "{first} {then}",

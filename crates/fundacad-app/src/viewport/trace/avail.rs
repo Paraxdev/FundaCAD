@@ -7,7 +7,7 @@ use std::sync::Mutex;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Avail {
     Probing,
-    /// Only the software adapter was found, and it compiles its kernels for the self check, minutes on a slow CPU.
+    /// Only the software adapter was found, and it compiles its kernels, minutes on each start.
     Preparing,
     Ready,
     /// `class` is noadapter, cpu, limits or selfcheck, None for a device that failed or took too long.

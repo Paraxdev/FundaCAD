@@ -4133,7 +4133,7 @@
   "viewMode.blocked.noAdapter": "路径追踪需要显卡，但 FundaCAD 在此计算机上未找到",
   "viewMode.blocked.noGpu": "路径追踪需要 GPU 追踪器，而此系统没有",
   "viewMode.blocked.off": "为避免崩溃或意外卡死，路径追踪已关闭。要重新启用，请关闭性能模式。",
-  "viewMode.blocked.preparing": "此系统在 CPU 上进行路径追踪，正在准备，每次启动后需要几分钟",
+  "viewMode.blocked.preparing": "此系统在 CPU 上进行路径追踪，正在准备，每次启动后需要一到两分钟",
   "viewMode.blocked.probing": "正在检查此系统能否进行路径追踪",
   "viewMode.blocked.selfCheck": "此显卡未能正确绘制路径追踪的测试场景，因此路径追踪已关闭",
   "viewMode.blocked.then": "{first}{then}",

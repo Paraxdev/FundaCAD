@@ -4133,7 +4133,7 @@
   "viewMode.blocked.noAdapter": "パストレースにはグラフィックカードが必要ですが、FundaCAD はこのコンピューターで見つけられませんでした",
   "viewMode.blocked.noGpu": "パストレースには GPU トレーサーが必要ですが、このシステムにはありません",
   "viewMode.blocked.off": "クラッシュや意図しないフリーズを避けるため、パストレースはオフになっています。再びオンにするには、パフォーマンスモードをオフにしてください。",
-  "viewMode.blocked.preparing": "このシステムではパストレースを CPU で実行します。起動のたびに準備に数分かかります",
+  "viewMode.blocked.preparing": "このシステムではパストレースを CPU で実行します。起動のたびに準備に1〜2分かかります",
   "viewMode.blocked.probing": "このシステムでパストレースが使えるか確認しています",
   "viewMode.blocked.selfCheck": "このグラフィックカードはパストレースのテストシーンを正しく描画できなかったため、パストレースはオフです",
   "viewMode.blocked.then": "{first}{then}",
