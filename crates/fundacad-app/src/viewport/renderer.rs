@@ -1864,6 +1864,7 @@ impl Renderer {
         let taa_frame = match (frame_n, history_view, prepass_size) {
             (Some(0), Some(prev), Some(prepass))
                 if motion
+                    && !studio_changed
                     && accumulate
                     && !self.still
                     && !ao_step.is_empty()
