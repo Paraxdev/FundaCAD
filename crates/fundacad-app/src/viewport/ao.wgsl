@@ -41,6 +41,23 @@ fn at(q: vec2<f32>) -> vec4<f32> {
   return textureLoad(pos_map, i, 0);
 }
 
+// One side's horizon cosine after the sample at `q`. A helper per side instead of an inner loop indexing `hc[side]`:
+// FXC cannot write a vector component by a dynamic index, so it tried to unroll the whole search and gave up.
+fn horizon(q: vec2<f32>, p: vec3<f32>, axis: vec3<f32>, v: vec3<f32>, radius: f32, low: f32, best: f32) -> f32 {
+  let s = at(q);
+  if (s.w < 0.5) {
+    return best;
+  }
+  var d = s.xyz - p;
+  d = d - axis * dot(d, axis);
+  let dist = length(d);
+  if (dist < 1e-6) {
+    return best;
+  }
+  let fall = clamp(1.0 - dist * dist / (radius * radius), 0.0, 1.0);
+  return max(best, low + (dot(d, v) / dist - low) * fall);
+}
+
 fn arc(h: f32, cos_n: f32, ang_n: f32) -> f32 {
   return (cos_n + 2.0 * h * sin(ang_n) - cos(2.0 * h - ang_n)) / 4.0;
 }
@@ -83,21 +100,8 @@ fn visibility(px: vec2<f32>) -> f32 {
     for (var k = 0u; k < steps; k++) {
       let t = (f32(k) + jitter) / f32(steps);
       let off = omega * max(t * t * r_px, f32(k) + 1.0);
-      for (var side = 0; side < 2; side++) {
-        let q = at(px + off * select(-1.0, 1.0, side == 0));
-        if (q.w < 0.5) {
-          continue;
-        }
-        var d = q.xyz - p;
-        d = d - axis * dot(d, axis);
-        let dist = length(d);
-        if (dist < 1e-6) {
-          continue;
-        }
-        let fall = clamp(1.0 - dist * dist / (radius * radius), 0.0, 1.0);
-        let c = low[side] + (dot(d, v) / dist - low[side]) * fall;
-        hc[side] = max(hc[side], c);
-      }
+      hc.x = horizon(px + off, p, axis, v, radius, low.x, hc.x);
+      hc.y = horizon(px - off, p, axis, v, radius, low.y, hc.y);
     }
     let h0 = ang_n + clamp(-acos(clamp(hc.y, -1.0, 1.0)) - ang_n, -PI * 0.5, PI * 0.5);
     let h1 = ang_n + clamp(acos(clamp(hc.x, -1.0, 1.0)) - ang_n, -PI * 0.5, PI * 0.5);

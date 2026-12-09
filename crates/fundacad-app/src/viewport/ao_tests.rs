@@ -144,3 +144,77 @@ fn the_buffers_are_capped_and_keep_the_frame_aspect() {
     assert_eq!(buffer_size((900, 4096)), (450, MAX_SIDE));
     assert_eq!(buffer_size((0, 0)), (1, 1));
 }
+
+fn now<F: std::future::Future>(f: F) -> F::Output {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// Builds the studio with its occlusion and blends a frame on every backend found, DX12 once with FXC and once with
+/// the compiler wgpu picks itself.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_occlusion_builds_and_blends_on_every_backend() {
+    use super::super::shadow::{StudioGpu, Targets};
+    let mut ran = 0;
+    for (backends, fxc) in [
+        (wgpu::Backends::VULKAN, false),
+        (wgpu::Backends::DX12, true),
+        (wgpu::Backends::DX12, false),
+        (wgpu::Backends::GL, false),
+    ] {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = backends;
+        if fxc {
+            desc.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
+        }
+        let instance = wgpu::Instance::new(desc);
+        let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
+        let info = adapter.get_info();
+        let Ok((device, queue)) = now(adapter.request_device(&Default::default())) else { continue };
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: dynamic,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let main = device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
+        let body = device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+        let targets = Targets {
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            depth: wgpu::TextureFormat::Depth24PlusStencil8,
+            samples: 4,
+            float: super::super::shadow::float_targets(&adapter),
+        };
+        let mut studio = StudioGpu::new(&device, &queue, &main, &body, targets);
+        let built = studio.ao().is_some();
+        if built {
+            studio.ao_resize(&device, (64, 48));
+            let view = Scene::new(true).view;
+            let mut encoder = device.create_command_encoder(&Default::default());
+            studio.ao().expect("built").encode(&queue, &mut encoder, &view, (1.0, 0), |_| {});
+            queue.submit(Some(encoder.finish()));
+            device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        }
+        let error = now(internal.pop()).or(now(validation.pop()));
+        assert!(error.is_none(), "{:?} fxc {fxc}: {error}", info.backend, error = error.unwrap());
+        assert!(built, "{:?} fxc {fxc}: the occlusion did not build", info.backend);
+        eprintln!("occlusion blended on {:?} {} fxc {fxc}", info.backend, info.name);
+        ran += 1;
+    }
+    assert!(ran > 0, "no adapter");
+}
