@@ -616,12 +616,14 @@ impl StudioGpu {
             });
             (buffer, group)
         };
-        let ao = super::ao::enabled().then(|| {
-            super::ao::AoGpu::new(
-                device,
-                super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
-            )
-        });
+        let ao = super::ao::enabled()
+            .then(|| {
+                super::ao::AoGpu::new(
+                    device,
+                    super::ao::Shared { module: &module, main, body, body_buffers: &body_buffers },
+                )
+            })
+            .flatten();
         let ao_open = super::ao::open_view(device, queue);
         let lamp_uniforms = uniform_buffer(device, "realtime lamp shadows", std::mem::size_of::<LampShadowUniforms>());
         queue.write_buffer(&lamp_uniforms, 0, bytemuck::bytes_of(&lamp_shadows::uniforms(&[], 0.0)));

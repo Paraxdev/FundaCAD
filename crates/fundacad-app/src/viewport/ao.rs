@@ -263,8 +263,21 @@ fn texture(
     })
 }
 
+/// A popped error scope's error, which native wgpu reports at once.
+fn popped(scope: wgpu::ErrorScopeGuard) -> Option<wgpu::Error> {
+    let mut pop = std::pin::pin!(scope.pop());
+    match std::future::Future::poll(pop.as_mut(), &mut std::task::Context::from_waker(std::task::Waker::noop())) {
+        std::task::Poll::Ready(error) => error,
+        std::task::Poll::Pending => None,
+    }
+}
+
 impl AoGpu {
-    pub fn new(device: &wgpu::Device, shared: Shared<'_>) -> Self {
+    /// None, with a log line, when a pipeline does not build on this device, so the studio draws without occlusion
+    /// rather than losing every frame that would use it.
+    pub fn new(device: &wgpu::Device, shared: Shared<'_>) -> Option<Self> {
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let prepass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("studio ao prepass"),
             bind_group_layouts: &[Some(shared.main), Some(shared.body)],
@@ -362,7 +375,11 @@ impl AoGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Self { prepass, search, layout, uniforms, buffers: None, accum: Accum::default(), kept: None }
+        if let Some(error) = popped(internal).or(popped(validation)) {
+            log::warn!("realtime ambient occlusion is off, its pipelines did not build: {error}");
+            return None;
+        }
+        Some(Self { prepass, search, layout, uniforms, buffers: None, accum: Accum::default(), kept: None })
     }
 
     /// Sizes the buffers to the frame, true when the history's view changed and the studio has to bind it again.
