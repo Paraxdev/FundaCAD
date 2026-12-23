@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 #[path = "point_pick_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 use glam::{Vec2, Vec3};
 use gpui::{

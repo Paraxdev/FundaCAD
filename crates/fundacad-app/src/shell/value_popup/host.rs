@@ -11,6 +11,7 @@ use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
 use crate::i18n;
 use crate::inspector::Row;
+use crate::prefs::units;
 use crate::shell::Shell;
 use crate::theme::Theme;
 use crate::tools;
@@ -268,7 +269,7 @@ impl Shell {
     }
 
     fn sketch_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let popup = self.sketch_popup(cx)?;
+        let Some(popup) = self.sketch_popup(cx) else { return self.section_popup_card(t, window, cx) };
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
             t,
@@ -279,6 +280,30 @@ impl Shell {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| v.sketch_box_cancel(cx));
+            },
+        ))
+    }
+
+    /// The offset of the cut whose arrow shows. Its tick and its cross both keep the cut, as Enter and Esc do.
+    fn section_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let r = self.viewport.read(cx).section_readout()?;
+        let field = Field::new(i18n::t("field.offset"), units::current().id())
+            .icon(Some("offsetPlane"))
+            .text(r.text)
+            .keyed(true)
+            .active(true)
+            .held(r.held);
+        let popup = ValuePopup::new("section").at(Some(r.at)).beside(Some(r.beside)).field(field);
+        let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.keep_section(cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| v.keep_section(cx));
             },
         ))
     }

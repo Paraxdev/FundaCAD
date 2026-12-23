@@ -532,6 +532,16 @@ fn vs_cap(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   return u.view_proj * vec4<f32>(body.cap.xyz + s * c.x + t * c.y, 1.0);
 }
 
+// The half a section cuts away, blended by the blend constant.
+@fragment
+fn fs_ghost(in: Varying) -> @location(0) vec4<f32> {
+  if (!cut(in.world)) {
+    discard;
+  }
+  let facing = abs(dot(normalize(in.normal), to_eye(in.world)));
+  return vec4<f32>(encode(vec3<f32>(0.3239, 0.3864, 0.4564) * (0.55 + 0.45 * facing)), 1.0);
+}
+
 // FundaCAD 1's section cap, unlit 45 degree stripes at a fixed pixel pitch.
 @fragment
 fn fs_cap(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {

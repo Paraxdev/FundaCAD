@@ -844,6 +844,7 @@ impl Viewport {
         self.point_pick_escape(cx)
             || self.gizmo_escape(cx)
             || self.push_escape(cx)
+            || self.section_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)
             || self.carry_cancel(cx)
@@ -1163,7 +1164,7 @@ impl Viewport {
     pub(super) fn sketch_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sketch_sync(cx);
         let t = crate::theme::ActiveTheme::theme(&**cx).clone();
-        if self.sketch_ui.picking {
+        if self.sketch_ui.picking || self.section_aiming() {
             let hex = |c: crate::theme::color::Rgb| {
                 let ch = |v: f32| ((v * 255.0).round() as u32).min(255);
                 (ch(c.r) << 16) | (ch(c.g) << 8) | ch(c.b)

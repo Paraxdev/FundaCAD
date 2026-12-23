@@ -1074,7 +1074,6 @@
   "inspect.print.summary": "{n, plural, =0 {Nothing to look at} one {# thing to look at} other {# things to look at}}",
   "inspect.printEstimate": "Print estimate",
   "inspect.printability": "Printability",
-  "inspect.section.pickFace": "Click the face to cut along",
   "interference.apart": "{distance} apart",
   "interference.apartSaid": "{pair}, {apart}",
   "interference.clashes": "Clashes",

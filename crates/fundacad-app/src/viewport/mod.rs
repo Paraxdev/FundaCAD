@@ -111,6 +111,7 @@ mod scene_index_tests;
 #[path = "scene_set_tests.rs"]
 mod scene_set_tests;
 mod screw;
+pub mod section_tool;
 mod select;
 mod session;
 pub mod shader_graph;
@@ -830,6 +831,10 @@ impl Viewport {
 
     /// FundaCAD 1's prompt banner: what the armed tool or the face under the pointer wants next.
     pub fn prompt(&self) -> Option<String> {
+        if let Some(section) = self.section_prompt() {
+            let said = self.message.iter().chain(&self.said).cloned();
+            return Some([section].into_iter().chain(said).collect::<Vec<_>>().join(" · "));
+        }
         let mut parts = Vec::new();
         match (&self.push, &self.hover) {
             (Some(p), _) => parts.push(push_drag::readout(p, self.doc())),
@@ -1005,6 +1010,9 @@ impl Viewport {
         if busy || self.picking.area.is_some() || self.blend_held() {
             return;
         }
+        if self.section_aiming() {
+            return self.section_aim_hover(at, cx);
+        }
         self.hover_all(at, self.picking.mirror_keep, cx);
     }
 
@@ -1078,6 +1086,7 @@ impl Viewport {
             selection_revision: self.picking.revision.wrapping_mul(2) | u64::from(!highlight),
             selection_fade: ease(self.select_fade.t),
             clip: self.clip_plane(),
+            ghost: self.inspect.section.map_or(0.0, |s| s.ghost_alpha()),
             shade: self.shade_uniform(),
             datums,
             datum_planes,
@@ -1616,6 +1625,10 @@ impl Render for Viewport {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         self.sync_sketch_chrome(cx);
+        if self.section_watch() {
+            let id = cx.entity_id();
+            cx.defer(move |cx| cx.notify(id));
+        }
         self.project_unlight(cx);
         let focus = self.sketch_focus(cx);
         let layer = self.sketch_layer(cx);
@@ -1655,7 +1668,10 @@ impl Render for Viewport {
                     if e.modifiers.alt && this.nav_down(MouseButton::Left, e) {
                         return;
                     }
-                    if this.key_aim_press(e.position, cx) || this.point_pick_press(e.position) {
+                    if this.key_aim_press(e.position, cx)
+                        || this.point_pick_press(e.position)
+                        || this.section_press(e.position, cx)
+                    {
                         return;
                     }
                     if !this.arrow_press(e.position, cx)
@@ -1694,6 +1710,7 @@ impl Render for Viewport {
                     }
                     if this.key_aim_release(e.position, cx)
                         || this.point_pick_release(e.position, cx)
+                        || this.section_release(cx)
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
                         || this.light_release()
@@ -1755,6 +1772,7 @@ impl Render for Viewport {
                     this.hook_pointer(plugin_view::Pointer::Up, e.position, cx);
                     this.key_aim_release(e.position, cx);
                     this.point_pick_up_out();
+                    this.section_release(cx);
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
@@ -1770,6 +1788,7 @@ impl Render for Viewport {
                 if this.hook_pointer(plugin_view::Pointer::Move { shift: e.modifiers.shift }, e.position, cx)
                     || this.key_aim_move(e, cx)
                     || this.point_pick_move(e, cx)
+                    || this.section_move(e, cx)
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.light_move(e, cx)
@@ -1796,6 +1815,7 @@ impl Render for Viewport {
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
+                    this.section_left(cx);
                 }
             }))
             .when(self.stress_rim_cursor(), |d| d.cursor(CursorStyle::ResizeLeftRight))
@@ -1804,6 +1824,7 @@ impl Render for Viewport {
             .when_some(self.radial_cursor(), |d, c| d.cursor(c))
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
+            .when_some(self.section_cursor(), |d, c| d.cursor(c))
             .when(self.point_picking(), |d| d.cursor(CursorStyle::Crosshair))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
@@ -1872,6 +1893,7 @@ impl Render for Viewport {
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
+                            this.paint_section([picked, hover, bg], window);
                             this.paint_hooks(window);
                             this.motion.painted(began.elapsed());
                             if began.elapsed().as_millis() >= SLOW_MS {

@@ -18,16 +18,16 @@ const LO: Vec3 = Vec3::new(-6.0, -4.0, -3.0);
 const HI: Vec3 = Vec3::new(6.0, 4.0, 3.0);
 const SHIFT: Vec3 = Vec3::new(3.0, -2.0, 5.0);
 
-fn turn() -> Quat {
+pub(in crate::viewport) fn turn() -> Quat {
     Quat::from_rotation_z(0.4) * Quat::from_rotation_x(0.3)
 }
 
-fn place(p: Vec3) -> Vec3 {
+pub(in crate::viewport) fn place(p: Vec3) -> Vec3 {
     turn() * p + SHIFT
 }
 
 /// A box off the origin and slanted, with its twelve edges.
-fn slanted() -> Arc<Body> {
+pub(in crate::viewport) fn slanted() -> Arc<Body> {
     let mut b = block(LO, HI, "ex1");
     for p in b.positions.chunks_exact_mut(3) {
         p.copy_from_slice(&place(Vec3::new(p[0], p[1], p[2])).to_array());
@@ -198,7 +198,7 @@ fn a_clipped_corner_is_not_offered(app: &mut TestAppContext) {
             let (near, _) = front_and_back(v);
             let at = screen(v, place(near));
             let out = (place(near) - place(Vec3::ZERO)).normalize();
-            let mut cut = Section::on_face(place(near) - out, out).unwrap();
+            let mut cut = Section::on_plane(place(near) - out, out, place(Vec3::ZERO)).unwrap();
             cut.flip = false;
             if cut.keeps(place(near)) {
                 cut.flip = true;

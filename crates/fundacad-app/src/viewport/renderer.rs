@@ -340,6 +340,8 @@ pub struct Overlay {
     pub selection_revision: u64,
     pub selection_fade: f32,
     pub clip: Option<[f32; 4]>,
+    /// How strongly the half `clip` takes away still shows, 0 for not at all.
+    pub ghost: f32,
     pub shade: Option<[f32; 4]>,
     pub datums: Vec<DatumVertex>,
     /// How many of the first datum vertices are plane squares.
@@ -387,6 +389,7 @@ impl Overlay {
             hover: Default::default(),
             stretch: None,
             moved: None,
+            ghost: 0.0,
             datums: Vec::new(),
             datum_planes: 0,
             edges,
@@ -604,6 +607,7 @@ struct Pipelines {
     grid: wgpu::RenderPipeline,
     count: wgpu::RenderPipeline,
     cap: wgpu::RenderPipeline,
+    ghost: wgpu::RenderPipeline,
     /// Datums tested against the model's depth, and over it.
     datums: [wgpu::RenderPipeline; 2],
     sketch: wgpu::RenderPipeline,
@@ -756,6 +760,20 @@ impl Pipelines {
             wgpu::ColorWrites::ALL,
             None,
         );
+        let ghosted = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Constant,
+            dst_factor: wgpu::BlendFactor::OneMinusConstant,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let ghost_pipeline = make(
+            "viewport section ghost",
+            "vs",
+            "fs_ghost",
+            &buffers,
+            depth(false, wgpu::CompareFunction::Less, Default::default()),
+            wgpu::ColorWrites::ALL,
+            Some(wgpu::BlendState { color: ghosted, alpha: ghosted }),
+        );
         let bare = |label, vs, fs: Option<&str>, buffers: &[Option<wgpu::VertexBufferLayout>], depth| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -907,6 +925,7 @@ impl Pipelines {
             grid: grid_pipeline,
             count: count_pipeline,
             cap: cap_pipeline,
+            ghost: ghost_pipeline,
             datums: datum_pipelines,
             sketch: sketch_pipeline,
             additive: additive_pipeline,
@@ -2208,6 +2227,30 @@ impl Renderer {
         }
     }
 
+    /// The half a section cuts away, see through and with no depth of its own.
+    fn draw_ghosts(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        overlay: &Overlay,
+        group: &wgpu::BindGroup,
+        pipeline: &wgpu::RenderPipeline,
+    ) {
+        if overlay.clip.is_none() || overlay.ghost <= 0.0 {
+            return;
+        }
+        let a = f64::from(overlay.ghost);
+        pass.set_pipeline(pipeline);
+        pass.set_blend_constant(wgpu::Color { r: a, g: a, b: a, a });
+        for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i)) {
+            pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
+            pass.set_vertex_buffer(0, body.vertices.slice(..));
+            pass.set_vertex_buffer(1, body.mask.slice(..));
+            pass.set_vertex_buffer(2, body.selected.slice(..));
+            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..body.index_count, 0, 0..1);
+        }
+    }
+
     /// The plain view's depth and stencil alone, as the scene leaves them, for the overlays over the history.
     fn draw_depth(&self, encoder: &mut wgpu::CommandEncoder, overlay: &Overlay, f: &Prepared) {
         let targets = self.targets.as_ref().expect("targets were just ensured");
@@ -2479,6 +2522,7 @@ impl Renderer {
             }
             if !over_trace {
                 self.draw_caps(pass, f, group, (&p.count, &p.cap));
+                self.draw_ghosts(pass, overlay, group, &p.ghost);
             }
             let floor = overlay.look.studio.is_some_and(|l| l.floor) && self.bodies.iter().any(|b| b.index_count > 0);
             if let Some(s) = studio.filter(|_| floor) {

@@ -163,7 +163,7 @@ pub(crate) fn ambient_step(running: Option<(&str, bool)>, tool: &str) -> Step {
 }
 
 /// Claims or commits an ambient run ahead of a tool start or an Items selection.
-fn settle_ambient(viewport: &Entity<Viewport>, tool: Option<&str>, cx: &mut App) -> Step {
+pub(super) fn settle_ambient(viewport: &Entity<Viewport>, tool: Option<&str>, cx: &mut App) -> Step {
     let step = {
         let v = viewport.read(cx);
         let running = v.running().map(|r| {
@@ -367,6 +367,9 @@ impl Shell {
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
         let picks = item_picks(doc, &self.items.selection.keys);
+        if self.viewport.update(cx, |v, cx| v.section_take_row(picks.last(), cx)) {
+            return;
+        }
         settle_ambient(&self.viewport, None, cx);
         self.viewport.update(cx, |v, cx| {
             if v.running().is_none() {

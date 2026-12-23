@@ -1074,7 +1074,6 @@
   "inspect.print.summary": "{n, plural, =0 {確認項目なし} other {確認項目 # 件}}",
   "inspect.printEstimate": "印刷の見積もり",
   "inspect.printability": "印刷適性",
-  "inspect.section.pickFace": "切断する面をクリック",
   "interference.apart": "間隔 {distance}",
   "interference.apartSaid": "{pair}、{apart}",
   "interference.clashes": "干渉",

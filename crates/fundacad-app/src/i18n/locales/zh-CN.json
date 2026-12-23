@@ -1074,7 +1074,6 @@
   "inspect.print.summary": "{n, plural, =0 {无需关注} one {# 处需要关注} other {# 处需要关注}}",
   "inspect.printEstimate": "打印估算",
   "inspect.printability": "可打印性",
-  "inspect.section.pickFace": "单击要沿其剖切的面",
   "interference.apart": "相距 {distance}",
   "interference.apartSaid": "{pair}，{apart}",
   "interference.clashes": "干涉",

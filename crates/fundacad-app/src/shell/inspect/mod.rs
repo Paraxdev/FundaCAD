@@ -2,6 +2,7 @@
 //! Properties, Overhang, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
 
 mod cards;
+mod section;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -11,7 +12,6 @@ use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::inspect::filament::Prefs as Filament;
 use crate::inspect::printcheck::Settings;
-use crate::inspect::section::Section;
 use crate::inspect::{bedfit, isolate, Row};
 use crate::motion::{glass_in, pop_in};
 use crate::overlay::{self, Toast};
@@ -62,18 +62,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         register(cx, id, Label::Key(label), Group::Tools, move |_, cx| open(&v, card, cx));
     }
     let v = viewport.clone();
-    register(cx, "section", Label::Key("rail.sectionView"), Group::Tools, move |_, cx| {
-        v.update(cx, |v, cx| {
-            if v.doc().is_none() {
-                return;
-            }
-            if v.inspecting().section.is_none() {
-                let centre = v.extent().map_or(glam::Vec3::ZERO, |(c, _)| c);
-                v.set_section(Some(Section::along(2, centre)), cx);
-            }
-            v.open_card(Some(Card::Section), cx);
-        })
+    register(cx, "section", Label::Key("rail.sectionView"), Group::Tools, move |window, cx| {
+        section::run(&v, window, cx);
     });
+    section::install_keys(viewport, cx);
     let v = viewport.clone();
     register(cx, "isolate", Label::Key("rail.isolate"), Group::Tools, move |_, cx| {
         let view = v.read(cx);
@@ -248,12 +240,7 @@ impl Shell {
 
     pub(super) fn rail_tool(&mut self, label: &str, window: &mut Window, cx: &mut Context<Self>) {
         match foot_act(label, self.rail_foot(cx)) {
-            Some(FootAct::SectionOff) => self.viewport.update(cx, |v, cx| {
-                v.set_section(None, cx);
-                if v.inspecting().card == Some(Card::Section) {
-                    v.open_card(None, cx);
-                }
-            }),
+            Some(FootAct::SectionOff) => self.viewport.update(cx, |v, cx| v.stop_section(cx)),
             Some(FootAct::Run(command)) => crate::commands::run(command, window, cx),
             None => {}
         }
@@ -286,33 +273,7 @@ impl Shell {
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .when(section, |d| {
-                d.child(
-                    bar(i18n::t("shell.section.on")).child(
-                        div()
-                            .flex()
-                            .gap(px(S_1))
-                            .child(button(t, "section:edit", i18n::t("shell.section.edit"), false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.viewport.update(cx, |v, cx| v.open_card(Some(Card::Section), cx));
-                                }),
-                            ))
-                            .child(button(t, "section:flip", i18n::t("shell.section.flip"), false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.viewport.update(cx, |v, cx| {
-                                        let s = v.inspecting().section.map(|s| Section { flip: !s.flip, ..s });
-                                        v.set_section(s, cx);
-                                    });
-                                }),
-                            ))
-                            .child(button(t, "section:off", i18n::t("shell.section.off"), false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.viewport.update(cx, |v, cx| v.set_section(None, cx));
-                                }),
-                            )),
-                    ),
-                )
-            })
+            .when(section, |d| d.child(bar(i18n::t("shell.section.on")).child(self.section_buttons(t, cx))))
             .when_some(isolate, |d, n| {
                 let label = tr!("inspect.isolated", n = n);
                 d.child(bar(label).child(button(t, "isolate:off", i18n::t("shell.section.off"), false).on_click(

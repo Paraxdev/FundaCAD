@@ -327,7 +327,7 @@ pub fn compose(f: &mut Value, pivot: DVec3, rot: DQuat, travel: DVec3) {
     }
 }
 
-fn snap(v: f64, step: f64) -> f64 {
+pub(super) fn snap(v: f64, step: f64) -> f64 {
     clean((v / step).round() * step)
 }
 
@@ -398,7 +398,7 @@ pub fn outline(kind: Kind, at: Vec3, world_per_px: f32) -> Vec<(Handle, Vec<Vec3
         .collect()
 }
 
-fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+pub(super) fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
     let t = if ab.length_squared() < 1e-6 { 0.0 } else { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) };
     p.distance(a + ab * t)

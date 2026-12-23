@@ -1074,7 +1074,6 @@
   "inspect.print.summary": "{n, plural, =0 {Nada que revisar} one {# cosa que revisar} other {# cosas que revisar}}",
   "inspect.printEstimate": "Estimación de impresión",
   "inspect.printability": "Imprimibilidad",
-  "inspect.section.pickFace": "Haga clic en la cara por la que cortar",
   "interference.apart": "{distance} de separación",
   "interference.apartSaid": "{pair}, {apart}",
   "interference.clashes": "Interferencias",

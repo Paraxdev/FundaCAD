@@ -1074,7 +1074,6 @@
   "inspect.print.summary": "{n, plural, =0 {Rien à examiner} one {# point à examiner} other {# points à examiner}}",
   "inspect.printEstimate": "Estimation d'impression",
   "inspect.printability": "Imprimabilité",
-  "inspect.section.pickFace": "Cliquez sur la face à couper",
   "interference.apart": "{distance} d'écart",
   "interference.apartSaid": "{pair}, {apart}",
   "interference.clashes": "Interférences",
