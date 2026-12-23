@@ -301,7 +301,7 @@ impl Shell {
     /// body move a value keeps it running, as moveTool.ts settleTyped reopens.
     fn popup_commit(&mut self, step: bool, window: &mut Window, cx: &mut Context<Self>) {
         let carry = self.viewport.update(cx, |v, _| v.take_carry_on());
-        let Some((_, keys)) = self.popup_parts(cx) else { return };
+        let keys = self.popup_parts(cx).map(|(_, keys)| keys).unwrap_or_default();
         let before = self.viewport.read(cx).doc().cloned();
         for key in &keys {
             self.commit(key, window, cx);

@@ -146,9 +146,10 @@ const CLICK_COMMITS: [&str; 13] = [
 ];
 
 /// Whether a click commits a running `ty` tool, `on_model` when it lands on the part: a circular pattern keeps those
-/// for its axis, FC1's "click an edge or face to turn about it".
+/// for its axis, FC1's "click an edge or face to turn about it". A click on nothing ends every tool, primitives and a
+/// plugin's parts too, which have only the card's OK otherwise.
 pub fn click_commits(ty: &str, on_model: bool) -> bool {
-    CLICK_COMMITS.contains(&ty) && !(ty == "patternCircular" && on_model)
+    !on_model || (CLICK_COMMITS.contains(&ty) && ty != "patternCircular")
 }
 
 /// Whether the click that commits `ty` still selects what it lands on, as moveTool.ts replays it through.

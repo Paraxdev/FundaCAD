@@ -391,14 +391,15 @@ impl Viewport {
                 }
                 return;
             }
+            let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
-                PickKind::Edge if arm.field == "axisRef" => edge.or(face),
+                PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
                 PickKind::Edge => edge,
-                PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or(face),
-                PickKind::Face | PickKind::Point => face,
+                PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
+                PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,
                 PickKind::Area => self.area_pick(position),
-                PickKind::Plane => self.plane_pick(position).or(face),
+                PickKind::Plane => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Sketch => self.sketch_curve_pick(position),
             };
             match pick {
@@ -415,8 +416,8 @@ impl Viewport {
                         self.set_arm(None, cx);
                     }
                 }
-                None if arm.kind == PickKind::Area => {
-                    self.popup_click(false, cx);
+                None if arm.kind == PickKind::Area || (!on_model && self.holds_targets()) => {
+                    self.popup_click(on_model, cx);
                 }
                 None => {}
             }
