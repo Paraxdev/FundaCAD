@@ -401,6 +401,54 @@ fn the_remove_button_takes_the_picked_stop_and_delete_after_it_spares_the_node(a
 }
 
 #[gpui::test]
+fn keys_typed_in_the_add_menu_never_reach_the_picked_stop(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    for k in ["shift-a", "m", "a", "backspace"] {
+        r.keys(k);
+    }
+    assert_eq!((r.ed().menu.map(|m| m.query).as_deref(), r.places()), (Some("m"), vec![0, 50, 100]));
+    r.keys("escape");
+    assert!(r.ed().menu.is_none());
+    r.keys("backspace");
+    assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 100]), "the stop has the keys again");
+}
+
+#[gpui::test]
+fn delete_while_a_stop_is_dragged_does_nothing(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let right = r.on(&c, "bar", 0.7);
+    for k in ["delete", "backspace"] {
+        r.down(half);
+        r.held(right);
+        r.keys(k);
+        assert_eq!((r.has("colorramp"), r.stops().len()), (true, 3), "{k}");
+        r.up(right);
+        assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 70, 100]), "{k}, let go");
+        r.undo();
+        assert_eq!(r.places(), [0, 50, 100], "{k}, the drag is one step");
+    }
+}
+
+#[gpui::test]
+fn esc_takes_the_keys_from_a_picked_stop(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let wants = |r: &mut Rig| r.cx.update(|_, cx| super::super::ramp_editor::wants_keys(cx));
+    assert!(wants(&mut r));
+    r.keys("escape");
+    assert!(!wants(&mut r));
+    assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 50, 100]));
+}
+
+#[gpui::test]
 fn delete_goes_back_to_the_nodes_after_a_press_on_another_one(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     let c = r.node_control();

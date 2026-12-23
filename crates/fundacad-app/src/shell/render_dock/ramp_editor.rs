@@ -169,7 +169,7 @@ pub fn sweep(cx: &mut App) {
 }
 
 pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, cx: &mut App) -> bool {
-    if !wants_keys(cx) || colour_picker::any_open(cx) || ks.modifiers.modified() {
+    if !wants_keys(cx) || colour_picker::any_open(cx) || shader_editor::menu_open(cx) || ks.modifiers.modified() {
         return false;
     }
     let pick = cx.global::<Pick>().clone();
@@ -179,7 +179,13 @@ pub fn key(ks: &Keystroke, vp: &Entity<Viewport>, cx: &mut App) -> bool {
             vp.update(cx, |v, cx| v.revert_step("graph:", cx));
             release(vp, cx);
         }
-        "delete" | "backspace" if !pick.dragging => remove_picked(vp, &pick.at, cx),
+        "escape" => {
+            cx.global_mut::<Pick>().keys = false;
+            cx.refresh_windows();
+        }
+        // Used up during a drag too, or the node editor would delete the node.
+        "delete" | "backspace" if pick.dragging => {}
+        "delete" | "backspace" => remove_picked(vp, &pick.at, cx),
         _ => return false,
     }
     true

@@ -301,6 +301,12 @@ pub fn wants_keys(cx: &App) -> bool {
             .is_some_and(|e| e.hovered || e.drag != Drag::None || e.menu.is_some() || e.choice.is_some())
 }
 
+/// Whether the add menu or a choice list is open, which then takes every key.
+pub fn menu_open(cx: &App) -> bool {
+    cx.try_global::<Editor>()
+        .is_some_and(|e| e.shown && e.material.is_some() && (e.menu.is_some() || e.choice.is_some()))
+}
+
 fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, Finish)> {
     let v = vp.read(cx);
     let doc = v.doc();
