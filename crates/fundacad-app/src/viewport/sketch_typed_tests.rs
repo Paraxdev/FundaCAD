@@ -254,3 +254,28 @@ fn a_click_elsewhere_sets_the_typed_number(app: &mut TestAppContext) {
     click_on(&v, cx, -30.0, 18.0);
     assert_eq!((field(&v, cx), features(&v, cx)), (None, held), "an emptied field sets nothing");
 }
+
+#[gpui::test]
+fn a_press_on_the_open_fields_own_label_keeps_the_dimension_and_its_number_one_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    keys(cx, "escape d");
+    let label = |cx: &mut VisualTestContext| {
+        let c = read(&v, cx, |v| v.placed_dims()[0].pill.c);
+        point(px(c.x as f32), px(c.y as f32))
+    };
+    for (before, after) in [("4 5", ""), ("", "4 5"), ("4", "5")] {
+        click_on(&v, cx, -14.0, -1.5);
+        keys(cx, before);
+        let at = label(cx);
+        super::polish_tests::click(cx, at);
+        keys(cx, after);
+        assert_eq!(field(&v, cx), Some(("45".into(), false)), "{before:?} {after:?}");
+        keys(cx, "enter");
+        assert_eq!(values(&v, cx).last(), Some(&Some(45.0)));
+        keys(cx, "ctrl-z");
+        assert_eq!(features(&v, cx), drawn, "{before:?} {after:?}");
+    }
+}

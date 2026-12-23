@@ -420,8 +420,12 @@ impl Viewport {
         }
         if let Some(key) = self.dim_at(position) {
             let mm_per_px = 1. / ppm;
+            // The open field's own label leaves the dimension fresh, its number still belongs to the same step.
+            let own = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == key);
             let e = self.sketch.as_mut().expect("checked above");
-            e.end_dim();
+            if !own {
+                e.end_dim();
+            }
             if let Some(d) = e.dims(annot::STANDOFF_PX * mm_per_px).into_iter().find(|d| d.key == key) {
                 let base = annot::shown_place(&d, mm_per_px);
                 let stored = d.place_at.as_ref().and_then(|at| place::read(&e.entities, &e.constraints, at));
