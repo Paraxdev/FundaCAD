@@ -1,4 +1,4 @@
-use fundacad_client::transfer::export::{BodyScope, ExportFormat, FlatSource};
+use fundacad_client::transfer::export::{BodyScope, ExportFormat, ExportStart, FlatSource};
 use fundacad_client::transfer::insert::{InsertError, StaleLinks};
 use fundacad_client::{Doc, Refused};
 use serde_json::{json, Value};
@@ -30,9 +30,17 @@ fn every_sketch_is_a_flat_source_named_by_its_name_or_id() {
 
 #[test]
 fn selected_scopes_need_a_selection() {
-    let scopes = |s| scope_choices(s).into_iter().map(|(s, _)| s).collect::<Vec<_>>();
-    assert_eq!(scopes(0), [BodyScope::All, BodyScope::Separate]);
-    assert_eq!(scopes(2).len(), 4);
+    let scopes = |selected: &[&str]| {
+        let selected = selected.iter().map(|s| s.to_string()).collect();
+        let start = ExportStart { scope: BodyScope::All, selected, base: "Lid".into() };
+        scope_choices(&start)
+    };
+    let kinds = |s: &[&str]| scopes(s).into_iter().map(|(s, _)| s).collect::<Vec<_>>();
+    assert_eq!(kinds(&[]), [BodyScope::All, BodyScope::Separate]);
+    assert_eq!(kinds(&["body2"]), [BodyScope::All, BodyScope::Separate, BodyScope::Body("body2".into())]);
+    assert_eq!(scopes(&["body2"])[2].1, "Lid");
+    let both = [BodyScope::All, BodyScope::Separate, BodyScope::Selected, BodyScope::SelectedSeparate];
+    assert_eq!(kinds(&["body2", "body5"]), both);
 }
 
 #[test]

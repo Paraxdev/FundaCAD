@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use fundacad_client::transfer::export::{
     clamp_tolerance, export_dir_of, export_fields, export_file_name, export_warnings, scope_from_selection,
-    written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, FlatSource, Refinement, FORMATS,
-    UNITS,
+    written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, FlatSource, NamedBody, Refinement,
+    TreeGroup, FORMATS, UNITS,
 };
 use fundacad_client::Refused;
 use gpui::prelude::FluentBuilder as _;
@@ -17,14 +17,16 @@ use super::logic::{flat_sources, scope_choices, stamp_now, typed_number, with_ex
 use super::modal::{button, choice, note, row};
 use super::{picker, prefs, Modal, Shell};
 use crate::i18n::{self, tr};
+use crate::items;
 use crate::overlay::{self, Toast};
+use crate::shell::render_dock::selected_bodies;
 use crate::theme::{Theme, FS_SMALL};
 
 pub(super) struct ExportDialog {
     settings: ExportSettings,
     before: ExportSettings,
-    start: ExportStart,
-    scope: BodyScope,
+    pub(super) start: ExportStart,
+    pub(super) scope: BodyScope,
     sources: Vec<FlatSource>,
     source: usize,
     tolerance: Entity<InputState>,
@@ -97,8 +99,7 @@ impl Shell {
         if let Some(format) = format {
             settings.format = format;
         }
-        // The app has no body selection yet, so Export starts from the whole document.
-        let start = scope_from_selection(&[], &[], &[], &self.doc.name);
+        let start = self.export_start(cx);
         let input = |v: f64, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).default_value(number(v)))
         };
@@ -116,6 +117,22 @@ impl Shell {
             source: 0,
         };
         self.open_modal(Modal::Export(Box::new(dialog)), window, cx);
+    }
+
+    /// Where Export starts from the bodies selected in the view, named as the Items list names them.
+    fn export_start(&self, cx: &App) -> ExportStart {
+        let v = self.viewport.read(cx);
+        let selected = selected_bodies(&v.selection().picks);
+        let empty = fundacad_client::Doc::new();
+        let doc = v.doc().unwrap_or(&empty);
+        let bodies = items::body_list(doc, &self.built(cx));
+        let labels = items::body_labels(&bodies, |id| items::user_body_name(doc, id));
+        let named: Vec<NamedBody<'_>> =
+            bodies.iter().map(|b| NamedBody { id: &b.id, name: labels.get(&b.id).map_or(&b.name, |l| l) }).collect();
+        let tree =
+            items::body_tree(&bodies, &items::import_trees(doc), &items::elements_of(doc), &items::body_elements(doc));
+        let folders: Vec<TreeGroup> = tree.groups.iter().map(export_group).collect();
+        scope_from_selection(&selected, &named, &folders, &self.doc.name)
     }
 
     fn edit_export(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ExportDialog)) {
@@ -178,7 +195,7 @@ impl Shell {
                 field(t, &d.tolerance, "mm"),
             ));
         } else {
-            let scopes = scope_choices(d.start.selected.len()).into_iter().enumerate().map(|(i, (scope, label))| {
+            let scopes = scope_choices(&d.start).into_iter().enumerate().map(|(i, (scope, label))| {
                 let on = d.scope == scope;
                 choice(t, ("export-scope", i), label, on, true).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
@@ -315,6 +332,14 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+fn export_group(g: &items::TreeGroup) -> TreeGroup {
+    TreeGroup {
+        label: g.label.clone(),
+        bodies: g.bodies.iter().map(|b| b.id.clone()).collect(),
+        children: g.children.iter().map(export_group).collect(),
     }
 }
 

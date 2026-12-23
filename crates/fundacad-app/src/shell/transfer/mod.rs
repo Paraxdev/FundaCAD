@@ -11,6 +11,9 @@ mod picker;
 #[cfg(test)]
 mod busy_tests;
 #[cfg(test)]
+#[path = "dialog_tests.rs"]
+mod dialog_tests;
+#[cfg(test)]
 mod dropped_tests;
 #[cfg(test)]
 mod logic_tests;
