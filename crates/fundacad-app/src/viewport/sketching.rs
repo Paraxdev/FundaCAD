@@ -704,10 +704,9 @@ impl Viewport {
             .collect()
     }
 
-    /// The glyph a click would delete. The Dimension tool takes clicks on shapes under a glyph, as FundaCAD 1's
-    /// passive glyphs there.
+    /// The glyph a click would delete. Only in Select, under any other tool the click is the tool's, as in FundaCAD 1.
     fn glyph_at(&self, position: Point<Pixels>) -> Option<usize> {
-        if self.sketch.as_ref().is_none_or(|e| e.tool == Tool::Dimension) {
+        if self.sketch.as_ref().is_none_or(|e| e.tool != Tool::Select) {
             return None;
         }
         let screen: Vec<_> =
@@ -1247,6 +1246,7 @@ impl Viewport {
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
         let shadow = t.float_shadow.clone();
+        let badges_live = self.sketch.as_ref().is_some_and(|e| e.tool == Tool::Select);
         let mut seen: Vec<usize> = Vec::new();
         for (g, s) in self.glyphs_on_screen() {
             let hovered = self.sketch_ui.glyph_hover == Some(g.index);
@@ -1278,10 +1278,9 @@ impl Viewport {
                     .border_color(line)
                     .when(soft, |d| d.border_dashed())
                     .shadow(shadow.clone())
-                    .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
                     .child(crate::ui::icon(g.icon, 12., ink))
-                    .tooltip(crate::ui::tooltip::text(tip)),
+                    .when(badges_live, |d| d.cursor_pointer().tooltip(crate::ui::tooltip::text(tip))),
             );
         }
         let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));

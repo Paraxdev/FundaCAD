@@ -121,3 +121,25 @@ fn undo_in_a_sketch_stops_where_it_was_opened(app: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(read(&v, cx, |v| v.sketch.is_none() && !v.can_undo() && !v.can_redo()));
 }
+
+#[gpui::test]
+fn a_badge_takes_the_click_only_in_select(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let at = spot(&v, cx, 3.0, 9.0);
+    let constraints = editor(&v, cx, |e| e.constraints.clone());
+    assert_eq!(editor(&v, cx, |e| e.tool), Tool::Line);
+    assert_eq!(read(&v, cx, |v| v.glyph_at(at)), None);
+    click(cx, at);
+    assert_eq!(editor(&v, cx, |e| (e.clicks.len(), e.constraints.clone())), (1, constraints.clone()));
+
+    keys(cx, "escape escape");
+    assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select);
+    let badge = read(&v, cx, |v| v.glyph_at(at));
+    assert!(badge.is_some(), "a badge sits on the corner");
+    click(cx, at);
+    assert_ne!(editor(&v, cx, |e| e.constraints.clone()), constraints);
+    keys(cx, "ctrl-z");
+    assert_eq!(editor(&v, cx, |e| e.constraints.clone()), constraints);
+}
