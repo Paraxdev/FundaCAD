@@ -142,3 +142,28 @@ fn enter_runs_export_once_it_can() {
     enter(cx);
     assert_eq!((up(cx), asked()), (false, 2), "Enter in a number field exports too");
 }
+
+#[test]
+fn an_import_picked_over_home_asks_where_it_goes() {
+    if no_engine() {
+        return;
+    }
+    let mut app = TestAppContext::single();
+    let (vp, shell, cx) = shell(&mut app);
+    open(&vp, cx);
+    cx.update(|_, cx| crate::home::init(cx, true));
+    let pick = |cx: &mut VisualTestContext| {
+        let opened = cx.read(|cx| vp.read(cx).opened());
+        let paths = vec!["D:/nowhere/bracket.stl".to_owned()];
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.import_picked(paths, opened, false, window, cx)));
+        cx.run_until_parked();
+    };
+    pick(cx);
+    let (question, choices) = cx.read(crate::overlay::asking).expect("a question");
+    assert!(question.contains("bracket.stl"), "{question}");
+    assert_eq!(choices.len(), 3);
+    assert!(cx.read(crate::home::is_shown), "Home stays until it is answered");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.read(|cx| crate::home::is_shown(cx) && crate::overlay::asking(cx).is_none()));
+}
