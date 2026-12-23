@@ -165,6 +165,9 @@ impl Viewport {
             self.pre_sketch = Some((heading.yaw, heading.pitch));
             self.sketch_navigated = false;
         }
+        if self.sketch.as_ref().is_none_or(|e| e.feature != editor.feature) {
+            self.undo.hold();
+        }
         self.look_at_plane(&editor.plane, super::power::snap(cx));
         self.sketch = Some(editor);
         self.sync_plane_edges();
@@ -234,6 +237,7 @@ impl Viewport {
             }
         }
         let was_open = self.sketch.take().is_some();
+        self.undo.release();
         self.flat_pending = false;
         self.motion.unlock();
         super::display::set_sketch_flat(false);
@@ -1697,3 +1701,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         });
     });
 }
+
+#[cfg(test)]
+#[path = "sketch_polish_tests.rs"]
+mod polish_tests;

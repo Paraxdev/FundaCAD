@@ -18,6 +18,13 @@ pub struct UndoStack {
     undone: Vec<Step>,
     /// The key the last step can still take more changes under.
     open: Option<String>,
+    mark: Option<Mark>,
+}
+
+/// How deep both lists were when a session began, neither undo nor redo goes past it.
+struct Mark {
+    done: usize,
+    undone: usize,
 }
 
 impl UndoStack {
@@ -28,10 +35,26 @@ impl UndoStack {
         }
         if self.done.len() == LIMIT {
             self.done.remove(0);
+            if let Some(m) = &mut self.mark {
+                m.done = m.done.saturating_sub(1);
+            }
         }
         self.done.push(Step { doc: before, key: key.clone(), label });
         self.undone.clear();
+        if let Some(m) = &mut self.mark {
+            m.undone = 0;
+        }
         self.open = key;
+    }
+
+    /// Starts a session undo cannot leave.
+    pub fn hold(&mut self) {
+        self.mark = Some(Mark { done: self.done.len(), undone: self.undone.len() });
+        self.open = None;
+    }
+
+    pub fn release(&mut self) {
+        self.mark = None;
     }
 
     /// The key the last step still folds changes into.
@@ -56,6 +79,9 @@ impl UndoStack {
 
     /// The document to go back to, given the one shown now.
     pub fn undo(&mut self, now: Doc) -> Option<Doc> {
+        if !self.can_undo() {
+            return None;
+        }
         let step = self.done.pop()?;
         self.undone.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
@@ -63,6 +89,9 @@ impl UndoStack {
     }
 
     pub fn redo(&mut self, now: Doc) -> Option<Doc> {
+        if !self.can_redo() {
+            return None;
+        }
         let step = self.undone.pop()?;
         self.done.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
@@ -71,7 +100,11 @@ impl UndoStack {
 
     /// The words of the step an undo or a redo would take, given the document shown now, as "Fillet 2".
     pub fn label(&self, undo: bool, now: &Doc) -> Option<String> {
-        let step = if undo { self.done.last() } else { self.undone.last() }?;
+        let step = if undo {
+            self.done.last().filter(|_| self.can_undo())
+        } else {
+            self.undone.last().filter(|_| self.can_redo())
+        }?;
         Some(step.label.clone().unwrap_or_else(|| {
             let (before, after) = if undo { (&step.doc, now) } else { (now, &step.doc) };
             crate::timeline::labels::step_label(before, after)
@@ -79,11 +112,11 @@ impl UndoStack {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.done.is_empty()
+        self.done.len() > self.mark.as_ref().map_or(0, |m| m.done)
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.undone.is_empty()
+        self.undone.len() > self.mark.as_ref().map_or(0, |m| m.undone)
     }
 }
 

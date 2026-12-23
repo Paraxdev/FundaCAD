@@ -798,12 +798,13 @@ impl Viewport {
 
     #[allow(dead_code, reason = "fc2/shell greys its undo button with it")]
     pub fn can_undo(&self) -> bool {
-        self.undo.can_undo()
+        // Stays on in a sketch so the command reaches the line saying there is nothing left.
+        self.sketch.is_some() || self.undo.can_undo()
     }
 
     #[allow(dead_code, reason = "fc2/shell greys its redo button with it")]
     pub fn can_redo(&self) -> bool {
-        self.undo.can_redo()
+        self.sketch.is_some() || self.undo.can_redo()
     }
 
     /// "Undo Fillet 2" for the undo or redo button's tooltip.
@@ -832,6 +833,12 @@ impl Viewport {
                 self.move_forget_entered();
                 self.finish(false, cx);
             }
+            return;
+        }
+        let at_start = if undo { !self.undo.can_undo() } else { !self.undo.can_redo() };
+        if self.sketch.is_some() && at_start {
+            let key = if undo { "sketch.mode.nothingToUndo" } else { "sketch.mode.nothingToRedo" };
+            self.say(i18n::t(key), cx);
             return;
         }
         let Some(session) = self.session.as_mut() else { return };
