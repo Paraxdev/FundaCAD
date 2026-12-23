@@ -386,6 +386,8 @@ fn toast_card(
                     .focus_visible(|s| s.shadow(ring))
                     .cursor_pointer()
                     .tooltip(crate::ui::tooltip::text(crate::i18n::t("toast.dismiss")))
+                    // Else the press takes the focus out of a field being typed in.
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     // The press goes on to the card, which closes the toast; a key press ends here.
                     .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx)))
             }))

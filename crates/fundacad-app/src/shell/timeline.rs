@@ -752,7 +752,8 @@ impl Shell {
         if !self.focus.is_focused(window) || self.source.is_none() || self.view_ctl.history_hidden {
             return;
         }
-        if key != "f2" {
+        // The sketch palette takes History's place.
+        if key != "f2" || self.viewport.read(cx).sketching() {
             return;
         }
         let Ok([id]) = <[String; 1]>::try_from(self.picked_steps(cx)) else { return };

@@ -149,7 +149,14 @@ fn a_toast_without_a_timer_closes_by_its_button_and_by_keyboard() {
     cx.executor().advance_clock(Duration::from_millis(9_000));
     cx.run_until_parked();
     let button = raise(cx, "until-dismissed").expect("a close button");
+    let typing = cx.update(|window, cx| {
+        let field = cx.focus_handle();
+        window.focus(&field, cx);
+        field
+    });
     cx.simulate_click(button.center(), Modifiers::default());
+    assert!(cx.update(|window, _| typing.is_focused(window)), "the caret stays where it was");
+    cx.update(|window, cx| window.blur(cx));
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| toasts(cx).len()), 0);
 

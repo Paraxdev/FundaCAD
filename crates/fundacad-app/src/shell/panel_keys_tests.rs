@@ -643,5 +643,44 @@ fn a_repeated_delete_in_items_leaves_the_step_picked_earlier(app: &mut TestAppCo
     assert_eq!(r.steps(), left);
 }
 
+#[gpui::test]
+fn a_repeated_delete_of_a_light_leaves_the_step_picked_earlier(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let steps = r.steps();
+    r.click("step-f4");
+    r.click("row-l:l2");
+    r.keys("delete delete delete");
+    assert_eq!((r.lights(), r.steps()), (vec!["l1".to_string()], steps.clone()));
+
+    r.click("step-f4");
+    let v = r.v.clone();
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.select_light(Some("l1".into()), cx)));
+    r.redraw();
+    r.keys("delete delete delete");
+    assert_eq!((r.doc().get("renderLights").cloned(), r.steps()), (None, steps));
+}
+
+#[gpui::test]
+fn f2_waits_while_the_sketch_palette_covers_history(app: &mut TestAppContext) {
+    let sketch = json!([{"id": "s1", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "rectangle", "x": 3.5, "y": -2.0, "width": 7.0, "height": 4.0}]}]);
+    let Some(mut r) = rig(app, sketch) else { return };
+    r.click("step-s1");
+    r.keys("f2");
+    assert!(r.cx.update(|_, cx| r.s.read(cx).timeline.field.is_some()));
+    r.keys("escape");
+    let (v, s) = (r.v.clone(), r.s.clone());
+    r.cx.update(|window, cx| {
+        v.update(cx, |v, cx| v.edit_sketch("s1", cx));
+        s.update(cx, |s, cx| {
+            s.timeline.rows.keys = vec!["s1".into()];
+            window.focus(&s.focus, cx);
+        });
+    });
+    r.redraw();
+    r.keys("f2");
+    assert!(r.cx.update(|_, cx| r.s.read(cx).timeline.field.is_none()));
+}
+
 #[path = "panel_polish_tests.rs"]
 mod polish;

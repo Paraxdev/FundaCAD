@@ -42,8 +42,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         if super::render_dock::delete_picked(&v, window, cx) || v.update(cx, |v, cx| v.delete_in_editor(cx)) {
             return;
         }
-        let done = shell.update(cx, |s, cx| s.delete_items_picked(window, cx)).unwrap_or(false);
-        if done || v.update(cx, |v, cx| v.delete_selected_light(cx)) {
+        if shell.update(cx, |s, cx| s.delete_items_picked(window, cx)).unwrap_or(false) {
+            return;
+        }
+        if v.update(cx, |v, cx| v.delete_selected_light(cx)) {
+            let _ = shell.update(cx, |s, cx| s.drop_history_picks(cx));
             return;
         }
         let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(cx));
@@ -54,6 +57,12 @@ impl Shell {
     /// A running tool keeps the panels' rows from Delete, as FundaCAD 1's toolBusy, and the home page covers them.
     fn delete_waits(&self, cx: &App) -> bool {
         crate::home::is_shown(cx) || self.viewport.read(cx).running().is_some_and(|r| !r.ambient)
+    }
+
+    /// After Delete took something else: a held key repeats, and must not go on to the step picked earlier.
+    fn drop_history_picks(&mut self, cx: &mut Context<Self>) {
+        self.timeline.rows = Default::default();
+        cx.notify();
     }
 
     /// True when the Items tree has the keys and a picked row, whether or not that row can be deleted.
@@ -70,12 +79,11 @@ impl Shell {
             }
         } else {
             self.delete_rows_of_items(keys, lights, cx);
-            if self.items.selection.keys.is_empty() {
-                // A held key repeats, and must not go on to the step picked earlier.
-                self.timeline.rows = Default::default();
-            }
-            cx.notify();
         }
+        if self.items.selection.keys.is_empty() {
+            self.drop_history_picks(cx);
+        }
+        cx.notify();
         true
     }
 
@@ -86,8 +94,7 @@ impl Shell {
             return false;
         }
         if self.timeline_edit(None, move |d| crate::tools::delete_faces(d, &picks), cx) {
-            // A held key repeats, and must not go on to the step picked earlier.
-            self.timeline.rows = Default::default();
+            self.drop_history_picks(cx);
             self.viewport.update(cx, |v, cx| {
                 v.clear_selection(cx);
                 v.say(crate::i18n::t("edit.deletingFace"), cx);
