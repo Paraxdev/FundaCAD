@@ -128,6 +128,27 @@ pub fn delete_face(doc: &mut Doc, pick: &Pick) -> Result<String, String> {
     Ok(id)
 }
 
+/// Every face in `picks`, a step for each body, as a step's faces are all looked up on its one body.
+pub fn delete_faces(doc: &mut Doc, picks: &[Pick]) -> Result<(), String> {
+    let mut bodies: Vec<(&str, Vec<Value>)> = Vec::new();
+    for pick in picks {
+        let (Pick::Face { body, .. }, Some(face)) = (pick, pick.selector()) else { continue };
+        match bodies.iter_mut().find(|(b, _)| b == body) {
+            Some((_, faces)) => faces.push(face),
+            None => bodies.push((body, vec![face])),
+        }
+    }
+    if bodies.is_empty() {
+        return Err(crate::i18n::t("tool.deleteFace.needFace"));
+    }
+    for (body, mut faces) in bodies {
+        let face = if faces.len() == 1 { faces.remove(0) } else { Value::Array(faces) };
+        let id = next_id(doc);
+        insert(doc, json!({"id": id, "type": "deleteFace", "face": face, "body": body}))?;
+    }
+    Ok(())
+}
+
 /// FundaCAD 1's duplicateBody, shifted in X so the copy is not hidden inside the original.
 pub fn duplicate_body(doc: &mut Doc, body: &str) -> Result<String, String> {
     let id = next_id(doc);

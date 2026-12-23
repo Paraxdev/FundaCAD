@@ -9,6 +9,7 @@ use super::items::Act;
 use super::Shell;
 use crate::commands::{register, Group, MODAL};
 use crate::i18n::Label;
+use crate::selection::Pick;
 use crate::viewport::Viewport;
 
 thread_local! {
@@ -41,7 +42,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         if done || v.update(cx, |v, cx| v.delete_selected_light(cx)) {
             return;
         }
-        let _ = shell.update(cx, |s, cx| s.delete_history_picked(cx));
+        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(cx));
     });
 }
 
@@ -64,13 +65,32 @@ impl Shell {
         true
     }
 
-    fn delete_history_picked(&mut self, cx: &mut Context<Self>) {
+    /// The faces picked in the view go before any History step, as in FundaCAD 1. True when a face is picked.
+    fn delete_faces_picked(&mut self, cx: &mut Context<Self>) -> bool {
+        let picks = self.viewport.read(cx).selection().picks.clone();
+        if !picks.iter().any(|p| matches!(p, Pick::Face { .. })) || self.delete_waits(cx) {
+            return false;
+        }
+        if self.timeline_edit(None, move |d| crate::tools::delete_faces(d, &picks), cx) {
+            // A held key repeats, and must not go on to the step picked earlier.
+            self.timeline.rows = Default::default();
+            self.viewport.update(cx, |v, cx| {
+                v.clear_selection(cx);
+                v.say(crate::i18n::t("edit.deletingFace"), cx);
+            });
+        }
+        cx.notify();
+        true
+    }
+
+    fn delete_history_picked(&mut self, cx: &mut Context<Self>) -> bool {
         let picked = self.timeline.rows.keys.clone();
         if picked.is_empty() || self.source.is_none() || self.delete_waits(cx) {
-            return;
+            return false;
         }
         self.delete_rows(picked, cx);
         cx.notify();
+        true
     }
 
     /// Closes the topmost open menu or list of the panels, true when there was one.

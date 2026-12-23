@@ -188,6 +188,29 @@ fn delete_in_a_field_leaves_the_picked_step(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn delete_takes_the_face_picked_in_the_view_before_an_older_history_step(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f4");
+    let at = r.spot(Some("body1"));
+    r.press(at, MouseButton::Left, Modifiers::none());
+    r.cx.executor().advance_clock(std::time::Duration::from_secs(2));
+    r.press(at, MouseButton::Left, Modifiers::none());
+    let picks = r.picks();
+    let [face @ Pick::Face { body, .. }] = &picks[..] else { panic!("a face is picked: {picks:?}") };
+    assert_eq!((body.as_str(), r.rows()), ("body1", vec!["f4".to_string()]));
+    r.keys("delete");
+    let mut want = features();
+    let made = json!({"id": "f5", "type": "deleteFace", "face": face.selector(), "body": "body1"});
+    want.as_array_mut().unwrap().push(made);
+    assert_eq!(r.doc()["features"], want);
+    assert_eq!((r.picks(), r.rows()), (vec![], vec![]));
+    r.keys("delete");
+    assert_eq!(r.doc()["features"], want, "a second press finds nothing picked");
+    r.undo();
+    assert_eq!(r.doc()["features"], features(), "one undo step");
+}
+
+#[gpui::test]
 fn delete_waits_while_a_tool_runs(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     r.click("step-f4");
