@@ -388,6 +388,20 @@ impl Shell {
         shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
     }
 
+    /// `ids` without the steps the related filter hides, which no key or menu may change unseen.
+    fn only_drawn(&self, mut ids: Vec<String>, cx: &App) -> Vec<String> {
+        if !ids.is_empty() {
+            let drawn = self.shown_rows(&self.selection_seeds(cx).all());
+            ids.retain(|id| drawn.contains(id));
+        }
+        ids
+    }
+
+    /// The picked steps History draws.
+    pub(super) fn picked_steps(&self, cx: &App) -> Vec<String> {
+        self.only_drawn(self.timeline.rows.keys.clone(), cx)
+    }
+
     /// Called from sync once the document changed.
     pub(super) fn timeline_synced(&mut self, doc: &Doc, same_document: bool) {
         let have = steps::ids(doc);
@@ -568,14 +582,15 @@ impl Shell {
         if self.source.is_none() || self.timeline.field.is_some() {
             return;
         }
-        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.act_on(id));
+        let targets = self.only_drawn(self.timeline.rows.act_on(id), cx);
+        let targets = steps::in_order(&self.timeline.doc, &targets);
         self.timeline.menu = Some(Menu { at, targets });
         cx.notify();
     }
 
     /// Edit > Suppress / Unsuppress on the History rows picked: all of them back on when every one is off.
     pub(super) fn suppress_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.keys);
+        let targets = steps::in_order(&self.timeline.doc, &self.picked_steps(cx));
         if self.source.is_none() || targets.is_empty() {
             return;
         }
@@ -729,7 +744,7 @@ impl Shell {
         if key != "f2" {
             return;
         }
-        let Some(id) = self.timeline.rows.sole().map(str::to_owned) else { return };
+        let Ok([id]) = <[String; 1]>::try_from(self.picked_steps(cx)) else { return };
         self.open_field(id, FieldKind::Rename, window, cx);
         cx.stop_propagation();
         cx.notify();

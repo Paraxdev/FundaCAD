@@ -417,7 +417,7 @@ impl Render for Shell {
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
         self.ensure_fields(window, cx);
-        self.suppressible.set(!self.timeline.rows.keys.is_empty());
+        self.suppressible.set(!self.picked_steps(cx).is_empty());
         self.viewport.update(cx, |v, cx| {
             v.set_background(crate::prefs::viewport_bg(t), cx);
             v.set_env_behind(v.backdrop() == crate::prefs::Background::Environment, cx);

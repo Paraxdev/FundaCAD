@@ -94,7 +94,7 @@ impl Shell {
     }
 
     fn delete_history_picked(&mut self, cx: &mut Context<Self>) -> bool {
-        let picked = self.timeline.rows.keys.clone();
+        let picked = self.picked_steps(cx);
         if picked.is_empty() || self.view_ctl.history_hidden || self.source.is_none() || self.delete_waits(cx) {
             return false;
         }

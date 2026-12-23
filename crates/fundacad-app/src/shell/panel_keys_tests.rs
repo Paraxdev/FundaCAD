@@ -551,5 +551,42 @@ fn the_items_menu_takes_the_keys_while_it_is_open(app: &mut TestAppContext) {
     assert_eq!(r.doc()["features"].as_array().unwrap().len(), 5, "the tree has the keys again");
 }
 
+#[gpui::test]
+fn steps_the_related_filter_hides_are_left_alone(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let body1 = r.spot(Some("body1"));
+    r.click("step-f4");
+    r.press(body1, MouseButton::Left, Modifiers::none());
+    assert!(r.cx.debug_bounds("step-f2").is_some() && r.cx.debug_bounds("step-f4").is_none());
+    assert_eq!(r.rows(), ["f4"]);
+    let before = r.doc();
+    r.keys("delete f2");
+    r.cx.update(|window, cx| crate::commands::run("suppress", window, cx));
+    r.redraw();
+    assert_eq!(r.doc(), before);
+    assert!(r.cx.update(|_, cx| r.s.read(cx).timeline.field.is_none()));
+
+    r.cx.update(|_, cx| r.s.update(cx, |s, _| s.timeline.rows.keys = vec!["f2".into(), "f4".into()]));
+    r.redraw();
+    r.right_click("step-f2");
+    assert_eq!(r.cx.update(|_, cx| r.s.read(cx).timeline.menu.as_ref().unwrap().targets.clone()), ["f2"]);
+    r.keys("escape");
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f3", "f4"], "only the drawn one goes");
+    r.undo();
+
+    r.cx.update(|_, cx| {
+        r.s.update(cx, |s, cx| {
+            s.timeline.rows.keys = vec!["f4".into()];
+            s.timeline.related_off = true;
+            cx.notify();
+        })
+    });
+    r.redraw();
+    assert!(r.cx.debug_bounds("step-f4").is_some());
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f2", "f3"], "drawn again, it goes");
+}
+
 #[path = "panel_polish_tests.rs"]
 mod polish;
