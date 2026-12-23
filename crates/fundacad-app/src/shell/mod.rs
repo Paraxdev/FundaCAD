@@ -271,22 +271,25 @@ impl Shell {
         if self.source.as_ref() == Some(doc) {
             return self.sync_move_typed(window, cx);
         }
+        let params_were = self.param_texts(cx);
         self.doc = Document::from_funda(self.doc.name.clone(), doc);
         self.source = Some(doc.clone());
         self.source_gen += 1;
         self.based = viewport.move_based();
         self.timeline_synced(doc, same_document);
-        self.forget_param_problems(window, cx);
         let mut texts: HashMap<String, String> = self.texts();
         texts.extend(self.factor_texts(cx));
-        texts.extend(self.param_texts(cx));
+        let params = self.param_texts(cx);
         texts.extend(self.total_texts(cx));
         texts.extend(self.radial_texts(cx));
         texts.extend(self.text_row_texts(cx));
-        let stale: Vec<String> = self.fields.keys().filter(|k| !texts.contains_key(*k)).cloned().collect();
+        let stale: Vec<String> =
+            self.fields.keys().filter(|k| !texts.contains_key(*k) && !params.contains_key(*k)).cloned().collect();
         for key in stale {
             self.fields.remove(&key);
+            self.forget_problem(&key);
         }
+        self.sync_param_boxes(&params_were, &params, window, cx);
         let following = self.viewport.read(cx).extrude_follow_key();
         for (key, text) in texts {
             let Some(field) = self.fields.get(&key) else { continue };

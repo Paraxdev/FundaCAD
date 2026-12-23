@@ -1,6 +1,8 @@
 //! The Parameters section of the Items panel, FundaCAD 1's ExtraParameters ParametersSection.vue: a folder with the
 //! count of user parameters, a box for each plain number and an fx row for each one an expression drives.
 
+use std::collections::HashMap;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::Input;
@@ -197,11 +199,7 @@ impl Shell {
             let key = format!("{FIELD}{}", r.name);
             let shown = model::spell(r.value);
             let input = self.field(&key, &shown, window, cx);
-            let focused = input.read(cx).focus_handle(cx).is_focused(window);
             let problem = self.inspector_problem(&key);
-            if !focused && problem.is_none() && input.read(cx).value() != shown {
-                input.update(cx, |i, cx| i.set_value(shown, window, cx));
-            }
             div()
                 .flex_1()
                 .min_w_0()
@@ -209,7 +207,7 @@ impl Shell {
                 .items_center()
                 .gap(px(6.))
                 .child(
-                    div().flex_1().min_w_0().child(
+                    div().debug_selector(|| format!("param-box-{}", r.name)).flex_1().min_w_0().child(
                         Input::new(&input)
                             .text_size(px(FS_SMALL))
                             .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
@@ -262,12 +260,36 @@ impl Shell {
         }
     }
 
-    /// The boxes' texts, so a document change keeps them rather than dropping them as stale.
-    pub(super) fn param_texts(&self, cx: &App) -> Vec<(String, String)> {
-        if !crate::plugins::enabled(cx, extra_params::ID) {
-            return Vec::new();
+    /// Shows the values a document change made in their boxes. What was typed or refused stays while its own value is
+    /// the same: a click can change the document, or draw again, before the box it left hears its blur.
+    pub(super) fn sync_param_boxes(
+        &mut self,
+        was: &HashMap<String, String>,
+        now: &HashMap<String, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (key, text) in now {
+            let Some(input) = self.fields.get(key).map(|f| f.input.clone()) else { continue };
+            let held = input.read(cx).value().to_string();
+            let old = was.get(key);
+            let typed = old != Some(&held);
+            if typed && (old == Some(text) || input.focus_handle(cx).is_focused(window)) {
+                continue;
+            }
+            self.forget_problem(key);
+            if held != *text {
+                input.update(cx, |i, cx| i.set_value(text.clone(), window, cx));
+            }
         }
-        let Some(doc) = self.source.as_ref() else { return Vec::new() };
+    }
+
+    /// The boxes' texts, so a document change keeps them rather than dropping them as stale.
+    pub(super) fn param_texts(&self, cx: &App) -> HashMap<String, String> {
+        if !crate::plugins::enabled(cx, extra_params::ID) {
+            return HashMap::new();
+        }
+        let Some(doc) = self.source.as_ref() else { return HashMap::new() };
         model::tune_groups(doc)
             .into_iter()
             .flat_map(|g| g.rows)

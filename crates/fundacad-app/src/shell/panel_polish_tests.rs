@@ -70,6 +70,10 @@ impl Rig<'_> {
         });
         self.keys("enter");
     }
+    fn click_box(&mut self, name: &str) {
+        let at = self.at(format!("param-box-{name}").leak());
+        self.press(at, MouseButton::Left, Modifiers::none());
+    }
     fn problem(&mut self, key: &str) -> Option<String> {
         self.cx.update(|_, cx| self.s.read(cx).inspector_problem(key))
     }
@@ -181,6 +185,71 @@ fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppCo
     r.redraw();
     assert_eq!((r.text(key).as_str(), r.problem(key)), ("2.5", None), "another document");
     r.keys("escape");
+}
+
+#[gpui::test]
+fn leaving_a_parameter_box_by_a_click_enters_what_was_typed(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let before = r.doc();
+    let (wall, gap) = ("param:wall", "param:gap");
+    for to in ["history", "items", "box", "view"] {
+        let leave = |r: &mut Rig| match to {
+            "history" => r.click("step-f3"),
+            "items" => r.click("row-b:body2"),
+            "box" => r.click_box("gap"),
+            _ => {
+                let at = r.spot(None);
+                r.press(at, MouseButton::Left, Modifiers::none());
+            }
+        };
+        r.click_box("wall");
+        r.keys("ctrl-a 1 0 + 2");
+        leave(&mut r);
+        assert_eq!(r.text(wall), "10+2", "{to}");
+        assert!(r.problem(wall).is_some() && r.drawn("param-problem"), "{to}");
+        assert_eq!(r.doc()["paramDefs"], before["paramDefs"], "{to}");
+
+        r.click_box("wall");
+        r.keys("ctrl-a 9");
+        leave(&mut r);
+        assert_eq!(r.doc()["paramDefs"]["wall"]["value"], json!(9), "{to}");
+        assert_eq!((r.text(wall).as_str(), r.problem(wall)), ("9", None), "{to}");
+        r.open(features());
+        r.wait_built();
+    }
+
+    r.click_box("wall");
+    r.keys("ctrl-a 9");
+    r.click("eye-b:body2");
+    assert_eq!((r.text(wall).as_str(), r.typing(wall)), ("9", true), "an eye leaves the box being typed in");
+    r.keys("escape");
+    assert_eq!(r.doc()["paramDefs"], before["paramDefs"]);
+
+    r.click_box("wall");
+    r.keys("ctrl-a 1 0 + 2 escape");
+    r.click_box("gap");
+    assert_eq!((r.text(wall).as_str(), r.problem(wall)), ("2.5", None), "Escape gives the value back");
+    assert_eq!(r.text(gap), "4");
+}
+
+#[gpui::test]
+fn a_refused_parameter_stays_until_its_own_value_changes(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    let (wall, gap) = ("param:wall", "param:gap");
+    r.set_text(wall, "7");
+    r.set_text(wall, "10+2");
+    r.set_text(gap, "9");
+    assert_eq!(r.doc()["paramDefs"]["gap"]["value"], json!(9));
+    assert_eq!(r.text(wall), "10+2");
+    assert!(r.problem(wall).is_some() && r.drawn("param-problem"));
+
+    r.undo();
+    assert_eq!((r.text(gap).as_str(), r.text(wall).as_str()), ("4", "10+2"), "a box with the caret follows undo");
+    r.undo();
+    assert_eq!((r.text(wall).as_str(), r.problem(wall)), ("2.5", None), "undo changed the wall itself");
+    let undone = r.doc();
+    r.click("step-f3");
+    assert_eq!(r.doc(), undone, "leaving the boxes enters nothing again");
 }
 
 #[gpui::test]
