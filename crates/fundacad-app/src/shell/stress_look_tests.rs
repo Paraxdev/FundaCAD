@@ -140,3 +140,32 @@ fn escape_closes_the_colour_map_list_before_the_panel() {
     key(cx, "escape");
     assert!(!open(cx));
 }
+
+#[test]
+fn the_shortcuts_work_again_once_the_panel_closes_with_bands_focused() {
+    let mut app = TestAppContext::single();
+    let Some((_, viewport, cx)) = crate::shell::test_app::open(&mut app, None) else { return };
+    let panel = cx.update(|_, cx| cx.global::<super::Panel>().0.clone());
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            let reply = json!({"body": "body1", "surface": {
+                "positions": [5, 7, 0, 35, 47, 2, 5, 47, 1], "indices": [0, 1, 2], "vonMises": [3, 8, 13],
+            }});
+            p.open = true;
+            p.setup = Some(Setup::new(Some("body1".into())));
+            p.step = Step::Results;
+            p.result =
+                Some(verdict::format_result(&Default::default(), crate::shell::view_controls::units::unit(), &[]));
+            p.drawn = view::Drawn::from_reply(reply.as_object().unwrap());
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let bands = cx.debug_bounds("stress-bands").expect("the switch is drawn").center();
+    cx.simulate_click(bands, gpui::Modifiers::none());
+    cx.run_until_parked();
+    key(cx, "escape");
+    assert!(!cx.update(|_, cx| panel.read(cx).open));
+    key(cx, "r");
+    assert!(cx.update(|_, cx| viewport.read(cx).sketching()), "R starts a sketch");
+}

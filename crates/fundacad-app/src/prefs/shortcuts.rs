@@ -225,7 +225,6 @@ impl ShortcutsWindow {
             if self.pending.take().is_some() {
             } else if !self.query(cx).is_empty() {
                 self.search.update(cx, |s, cx| s.set_value("", window, cx));
-                window.focus(&self.focus, cx);
             } else {
                 // close() reads this entity, which is being updated here.
                 window.defer(cx, close);

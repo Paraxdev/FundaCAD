@@ -312,6 +312,16 @@ impl super::Overlay {
     }
 }
 
+impl super::Overlay {
+    fn dismiss_toast(&mut self, id: u64, cx: &mut gpui::Context<Self>) {
+        if self.toasts.dismiss_fading(id, Some(&**cx)) {
+            let arms = self.toasts.resume_due();
+            self.arm_toasts(arms, cx);
+            cx.notify();
+        }
+    }
+}
+
 /// A card on its way out is not `live`: it keeps its look and lets clicks through.
 fn toast_card(
     t: &crate::theme::Theme,
@@ -320,6 +330,7 @@ fn toast_card(
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
     use crate::theme::{FS_BODY, R_LG, R_MD, S_2, S_3, S_4};
+    use crate::ui::tokens::{css_shadow, Fc1Colors as _, FOCUS_GAP, FOCUS_RING};
     use gpui::prelude::FluentBuilder as _;
     use gpui::*;
     let id = item.id;
@@ -365,13 +376,19 @@ fn toast_card(
             });
             d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
         })
-        .when(live, |d| {
-            d.on_click(cx.listener(move |this, _, _, cx| {
-                if this.toasts.dismiss_fading(id, Some(&**cx)) {
-                    let arms = this.toasts.resume_due();
-                    this.arm_toasts(arms, cx);
-                    cx.notify();
-                }
+        .when(item.toast.hold().is_none(), |d| {
+            let ring =
+                vec![css_shadow(0., 0., 0., FOCUS_GAP, t.panel_2), css_shadow(0., 0., 0., FOCUS_RING, t.accent_glow())];
+            let close = crate::ui::icon_button(t, ("toast-dismiss", id), "close", 24., 12., t.text_dim)
+                .debug_selector(|| "toast-dismiss".into());
+            d.child(close.when(live, |b| {
+                b.tab_index(0)
+                    .focus_visible(|s| s.shadow(ring))
+                    .cursor_pointer()
+                    .tooltip(crate::ui::tooltip::text(crate::i18n::t("toast.dismiss")))
+                    // The press goes on to the card, which closes the toast; a key press ends here.
+                    .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx)))
             }))
         })
+        .when(live, |d| d.on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx))))
 }

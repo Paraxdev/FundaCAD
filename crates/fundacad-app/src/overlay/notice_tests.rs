@@ -122,3 +122,41 @@ fn a_notice_without_a_timer_has_a_button_that_only_closes_it() {
     cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
     assert_eq!(state(cx), (false, false), "by keyboard");
 }
+
+#[test]
+fn a_toast_without_a_timer_closes_by_its_button_and_by_keyboard() {
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+    });
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let overlay = super::new(cx);
+        gpui_kit::base::Root::new(overlay, window, cx)
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    let raise = |cx: &mut VisualTestContext, time: &str| {
+        crate::settings::write(super::NOTICE_TIME_KEY, &time);
+        cx.update(|window, cx| {
+            toast(cx, Toast::info(time.to_string()));
+            window.refresh();
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("toast-dismiss")
+    };
+    assert_eq!(raise(cx, "normal"), None);
+    cx.executor().advance_clock(Duration::from_millis(9_000));
+    cx.run_until_parked();
+    let button = raise(cx, "until-dismissed").expect("a close button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| toasts(cx).len()), 0);
+
+    cx.executor().advance_clock(Duration::from_millis(2_000));
+    raise(cx, "until-dismissed").expect("a close button");
+    cx.simulate_keystrokes("tab enter");
+    cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| toasts(cx).len()), 0, "by keyboard");
+}

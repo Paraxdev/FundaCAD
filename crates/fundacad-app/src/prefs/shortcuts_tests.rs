@@ -81,6 +81,9 @@ fn the_window_opens_ready_to_search_and_escape_clears_then_closes() {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(query(cx), "");
+    cx.simulate_input("z");
+    assert_eq!(query(cx), "z", "the box keeps the caret");
+    cx.simulate_keystrokes("escape");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(cx.read(|cx| super::view(cx).is_none()));
