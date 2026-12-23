@@ -3816,6 +3816,7 @@
   "tool.pressPull.dragRound": "{q, select, radius {Arrastre o escriba un radio} diameter {Arrastre o escriba un diámetro} other {Arrastre o escriba cuánto se mueve, + es más grande}} · Arriba o Abajo avanza por pasos{full, select, yes { · {removal} la elimina} other {}} · Esc",
   "tool.pressPull.dragSlant": "Arrastre o escriba cuánto se mueve, negativo corta · Arriba o Abajo avanza por pasos · Esc",
   "tool.pressPull.followTip": "Activado, las caras que se funden con esta se mueven con ella si hace falta, desactivado, se rechazan los tamaños imposibles",
+  "tool.pressPull.leftOut": "Se omitieron las caras de otros cuerpos, un empuje mueve caras de un solo cuerpo",
   "tool.pressPull.many": "{n, number} caras · arrastre o escriba una distancia · Arriba o Abajo avanza por pasos · T se detiene en una cara · clic para confirmar{carry, select, yes { · {profile}} other {}} · Esc",
   "tool.pressPull.modeNew": "Nuevo",
   "tool.pressPull.modeTip": "Auto agranda o reduce la cara; Unir, Cortar, Cuerpo nuevo e Intersecar la extruyen y la combinan con cualquier cuerpo que alcance",

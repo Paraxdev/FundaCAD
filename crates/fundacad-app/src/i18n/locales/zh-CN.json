@@ -3816,6 +3816,7 @@
   "tool.pressPull.dragRound": "{q, select, radius {拖动或输入半径} diameter {拖动或输入直径} other {拖动或输入移动量，+ 表示变大}} · 按上下方向键逐步调整{full, select, yes { · {removal}时该面会被移除} other {}} · Esc",
   "tool.pressPull.dragSlant": "拖动或输入移动量，负值为切除 · 按上下方向键逐步调整 · Esc",
   "tool.pressPull.followTip": "开启时，与此面平滑相接的面会在需要时一起移动，关闭时无法达到的尺寸会被拒绝",
+  "tool.pressPull.leftOut": "已忽略其他实体的面，一次推拉只能移动同一实体的面",
   "tool.pressPull.many": "{n, number} 个面 · 拖动或输入距离 · 按上下方向键逐步调整 · 按 T 停在某个面 · 点击确认{carry, select, yes { · {profile}} other {}} · Esc",
   "tool.pressPull.modeNew": "新建",
   "tool.pressPull.modeTip": "“自动”会放大或缩小该面；“合并”“切除”“新建”和“相交”会将其拉伸，并与它触及的任何实体组合",

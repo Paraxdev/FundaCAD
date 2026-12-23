@@ -3816,6 +3816,7 @@
   "tool.pressPull.dragRound": "{q, select, radius {Ziehen Sie oder geben Sie einen Radius ein} diameter {Ziehen Sie oder geben Sie einen Durchmesser ein} other {Ziehen Sie oder geben Sie ein, wie weit sie sich bewegt, + ist größer}} · Pfeil hoch oder runter schaltet schrittweise{full, select, yes { · {removal} entfernt sie} other {}} · Esc",
   "tool.pressPull.dragSlant": "Ziehen Sie oder geben Sie ein, wie weit sie sich bewegt, negativ schneidet · Pfeil hoch oder runter schaltet schrittweise · Esc",
   "tool.pressPull.followTip": "Ein, angrenzende glatte Flächen bewegen sich bei Bedarf mit, aus, Größen, die sie nicht erreichen, werden abgelehnt",
+  "tool.pressPull.leftOut": "Flächen anderer Körper wurden ausgelassen, ein Schieben bewegt Flächen eines Körpers",
   "tool.pressPull.many": "{n, number} Flächen · ziehen oder einen Abstand eingeben · Pfeil hoch oder runter schaltet schrittweise · T stoppt an einer Fläche · Klick bestätigt{carry, select, yes { · {profile}} other {}} · Esc",
   "tool.pressPull.modeNew": "Neu",
   "tool.pressPull.modeTip": "Auto vergrößert oder verkleinert die Fläche; Vereinigen, Schneiden, Neuer Körper und Schnittmenge extrudieren sie und verbinden sie mit jedem Körper, den sie erreicht",

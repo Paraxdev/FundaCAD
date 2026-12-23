@@ -257,6 +257,7 @@ fn begin_with(
     let _ = tools::insert(&mut shown, start.feature.clone());
     let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
     let feature = start.feature.clone();
+    let pushes = feature["type"] == "press-pull";
     let offered = tools::offer(tool.id, &sel);
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
@@ -288,8 +289,12 @@ fn begin_with(
         }
         Ok::<(), String>(())
     });
-    if let Err(why) = begun {
-        toast(cx, why);
+    match begun {
+        Err(why) => toast(cx, why),
+        Ok(()) if pushes && tools::build::leaves_faces_out(&sel) => {
+            viewport.update(cx, |v, cx| v.say(i18n::t("tool.pressPull.leftOut"), cx))
+        }
+        Ok(()) => {}
     }
 }
 

@@ -3816,6 +3816,7 @@
   "tool.pressPull.dragRound": "{q, select, radius {ドラッグするか半径を入力} diameter {ドラッグするか直径を入力} other {ドラッグするか移動量を入力、+ で大きくなります}} · ↑↓ キーで刻み移動{full, select, yes { · {removal}で面が消えます} other {}} · Esc",
   "tool.pressPull.dragSlant": "ドラッグするか移動量を入力、負の値で切り取り · ↑↓ キーで刻み移動 · Esc",
   "tool.pressPull.followTip": "オンにすると、滑らかにつながる面も必要に応じて一緒に動きます。オフでは届かない寸法は拒否されます",
+  "tool.pressPull.leftOut": "別のボディの面は除外しました。1 回のプッシュで動かせるのは 1 つのボディの面だけです",
   "tool.pressPull.many": "{n, number} 個の面 · ドラッグするか距離を入力 · ↑↓ キーで刻み移動 · T で面まで · クリックで確定{carry, select, yes { · {profile}} other {}} · Esc",
   "tool.pressPull.modeNew": "新規",
   "tool.pressPull.modeTip": "「自動」は面を拡大または縮小します。「結合」「切り取り」「新規」「交差」は面を押し出し、届いたボディと組み合わせます",

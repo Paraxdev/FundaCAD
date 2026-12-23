@@ -3816,6 +3816,7 @@
   "tool.pressPull.dragRound": "{q, select, radius {Faites glisser ou saisissez un rayon} diameter {Faites glisser ou saisissez un diamètre} other {Faites glisser ou saisissez de combien elle se déplace, + agrandit}} · Haut ou Bas change par pas{full, select, yes { · {removal} la supprime} other {}} · Échap",
   "tool.pressPull.dragSlant": "Faites glisser ou saisissez de combien elle se déplace, négatif coupe · Haut ou Bas change par pas · Échap",
   "tool.pressPull.followTip": "Activé, les faces qui se raccordent à celle-ci la suivent si besoin, désactivé, les tailles impossibles sont refusées",
+  "tool.pressPull.leftOut": "Les faces des autres corps ont été laissées de côté, une poussée déplace les faces d’un seul corps",
   "tool.pressPull.many": "{n, number} faces · faites glisser ou saisissez une distance · Haut ou Bas change par pas · T s'arrête à une face · clic pour valider{carry, select, yes { · {profile}} other {}} · Échap",
   "tool.pressPull.modeNew": "Nouveau",
   "tool.pressPull.modeTip": "Auto agrandit ou réduit la face ; Joindre, Couper, Nouveau corps et Intersection l'extrudent et la combinent avec tout corps qu'elle atteint",

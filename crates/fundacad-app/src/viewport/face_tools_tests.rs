@@ -214,3 +214,26 @@ fn a_shell_refuses_its_inner_walls_and_drops_an_opened_face_by_its_rim(app: &mut
     assert!(!running(&v, cx));
     assert_eq!(step(&v, cx, "shell"), None);
 }
+
+#[gpui::test]
+fn a_push_takes_every_selected_face_of_the_first_body(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    boxes(&v, cx);
+    let plain = mesh(&v, cx);
+    let (_, top) = spot(&v, cx, "body1", TOP);
+    let (_, front) = spot(&v, cx, "body1", FRONT);
+    let (_, other) = spot(&v, cx, "body2", TOP);
+    let three = vec![top.clone(), other, front.clone()];
+    for tool in ["presspull", "extrude"] {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(three.clone(), cx)));
+        start(&v, cx, tool);
+        let f = step(&v, cx, "press-pull").unwrap();
+        assert_eq!((&f["face"], &f["body"]), (&json!([top.selector(), front.selector()]), &json!("body1")));
+        let said = cx.update(|_, cx| v.read(cx).said.clone());
+        assert_eq!(said.as_deref(), Some("Faces on other bodies were left out, one push moves faces of one body"));
+        cx.simulate_keystrokes("escape");
+        assert_eq!(step(&v, cx, "press-pull"), None);
+        settled("the cancel", &v, cx);
+        assert_eq!(mesh(&v, cx), plain);
+    }
+}
