@@ -927,6 +927,7 @@ impl Editor {
                     .filter(|(_, b)| !self.exact || *b == at.p)
                     .map_or((None, at.p), |(k, b)| (Some(k), b));
                 if a.p.distance(b) < 1e-6 {
+                    self.too_small();
                     return None;
                 }
                 let r = |v: f64| r3(v);
@@ -956,11 +957,13 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Rectangle => {
-                let a = self.clicks.remove(0);
+                let a = self.clicks[0].clone();
                 let (c, s) = ((a.p + at.p) / 2.0, (at.p - a.p).abs());
                 if s.x < 1e-6 || s.y < 1e-6 {
+                    self.too_small();
                     return None;
                 }
+                self.clicks.clear();
                 let id = self.add_entity(
                     "rect",
                     json!({"type": "rectangle", "x": r3(c.x), "y": r3(c.y), "width": r3(s.x), "height": r3(s.y)}),
@@ -979,11 +982,13 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Circle | Tool::Polygon => {
-                let a = self.clicks.remove(0);
+                let a = self.clicks[0].clone();
                 let rad = a.p.distance(at.p);
                 if rad < 1e-6 {
+                    self.too_small();
                     return None;
                 }
+                self.clicks.clear();
                 let id = if self.tool == Tool::Circle {
                     let id = self.add_entity(
                         "circle",
@@ -1000,13 +1005,20 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Arc if self.clicks.len() == 1 => {
-                (self.clicks[0].p.distance(at.p) > 1e-6).then(|| self.clicks.push(at));
+                if self.clicks[0].p.distance(at.p) > 1e-6 {
+                    self.clicks.push(at);
+                } else {
+                    self.too_small();
+                }
                 None
             }
             Tool::Arc => {
                 let (a, b) = (self.clicks[0].clone(), self.clicks[1].clone());
                 let v = |p: DVec2| fundacad_sketch::geom::v(p.x, p.y);
-                fundacad_sketch::geom::circumcenter(v(a.p), v(b.p), v(at.p))?;
+                if fundacad_sketch::geom::circumcenter(v(a.p), v(b.p), v(at.p)).is_none() {
+                    self.notice = Some(t("sketch.keys.straight"));
+                    return None;
+                }
                 self.clicks.clear();
                 let r = r3;
                 let e = json!({"type": "arc", "x1": r(a.p.x), "y1": r(a.p.y), "x2": r(b.p.x), "y2": r(b.p.y), "mx": r(at.p.x), "my": r(at.p.y)});
@@ -1018,6 +1030,10 @@ impl Editor {
             }
             _ => None,
         }
+    }
+
+    fn too_small(&mut self) {
+        self.notice = Some(t("sketch.keys.tooSmall"));
     }
 
     /// FC1 lockTypedDims: a size typed or Tab locked while drawing `id` from `from` stays on it as a dimension.

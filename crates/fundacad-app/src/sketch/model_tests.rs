@@ -2,6 +2,7 @@ use glam::{DVec2, DVec3, Vec3};
 use serde_json::{json, Map, Value};
 
 use super::*;
+use crate::i18n::t;
 
 fn doc() -> Map<String, Value> {
     let mut d = json!({"features": [], "parameters": {"w": 40}}).as_object().cloned().unwrap();
@@ -487,4 +488,52 @@ fn a_line_chain_runs_through_other_shapes_and_ends_on_its_own_start() {
     e.click(p(-7.0, -11.0), 10.0);
     assert!(e.clicks.is_empty());
     assert_eq!(e.entities.len(), 6);
+}
+
+#[test]
+fn a_shape_with_no_size_is_refused_aloud_and_keeps_its_clicks() {
+    let a = (-13.0, 8.0);
+    let tools = [
+        (Tool::Line, 1),
+        (Tool::Rectangle, 1),
+        (Tool::Circle, 1),
+        (Tool::Polygon, 1),
+        (Tool::CenterRectangle, 1),
+        (Tool::Circle2, 1),
+        (Tool::Circle3, 1),
+        (Tool::Rectangle3, 1),
+        (Tool::Slot, 1),
+        (Tool::Arc, 1),
+    ];
+    for (tool, kept) in tools {
+        let e = drawing(tool, &[a, a]);
+        assert_eq!(e.notice, Some(t("sketch.keys.tooSmall")), "{tool:?}");
+        assert_eq!((e.clicks.len(), e.entities.len()), (kept, 0), "{tool:?}");
+    }
+}
+
+#[test]
+fn three_points_in_a_row_are_refused_aloud_and_the_third_can_move_off() {
+    let line = [(23.0, 8.0), (37.0, 15.0), (51.0, 22.0)];
+    for (tool, why) in [(Tool::Arc, "straight"), (Tool::Circle3, "straight"), (Tool::Rectangle3, "tooSmall")] {
+        let mut e = drawing(tool, &line);
+        assert_eq!(e.notice.take(), Some(t(&format!("sketch.keys.{why}"))), "{tool:?}");
+        assert_eq!((e.clicks.len(), e.entities.len()), (2, 0), "{tool:?}");
+        e.click(p(45.0, -24.0), 10.0);
+        assert_eq!((e.clicks.len(), e.entities.len()), (0, 1), "{tool:?}");
+    }
+}
+
+#[test]
+fn lines_without_a_corner_say_so_and_let_go() {
+    let mut e = drawing(Tool::Line, &[(2.0, 3.0), (22.0, 9.0)]);
+    e.escape();
+    e.click(p(2.0, 23.0), 10.0);
+    e.click(p(22.0, 29.0), 10.0);
+    e.set_tool(Tool::Fillet);
+    e.click(p(12.0, 6.0), 10.0);
+    e.click(p(12.0, 26.0), 10.0);
+    assert!(e.entry.is_some());
+    assert_eq!(e.entry_key("enter", None), None);
+    assert_eq!((e.notice.clone(), e.entry.is_some()), (Some(t("sketch.keys.noCorner")), false));
 }

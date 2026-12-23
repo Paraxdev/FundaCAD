@@ -242,3 +242,52 @@ fn a_tool_key_with_a_face_selected_sketches_on_that_face(app: &mut TestAppContex
     assert_eq!((&made[2]["plane"]["normal"], &made[2]["face"]), (&want["normal"], &want["face"]));
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Rectangle);
 }
+
+fn type_size(cx: &mut VisualTestContext, size: &str) {
+    for c in size.chars() {
+        keys(cx, &c.to_string());
+    }
+    keys(cx, "enter");
+}
+
+#[gpui::test]
+fn a_refused_fillet_says_why_and_keeps_the_two_lines(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = editor(&v, cx, |e| e.entities.clone());
+    for (tool, id) in [("fillet-sketch", "arc"), ("chamfer-sketch", "line")] {
+        run(cx, tool);
+        click_on(&v, cx, -14.0, -1.5);
+        click_on(&v, cx, 15.0, -3.5);
+        assert!(editor(&v, cx, |e| e.entry.is_some()), "{tool}");
+        for (size, why) in [("999", "sketch.keys.tooLarge"), ("0", "sketch.keys.needSize")] {
+            type_size(cx, size);
+            assert_eq!(read(&v, cx, |v| v.said.clone()), Some(i18n::t(why)), "{tool} {size}");
+            assert_eq!(editor(&v, cx, |e| (e.entities.clone(), e.entry.is_some())), (drawn.clone(), true));
+            for _ in size.chars() {
+                keys(cx, "backspace");
+            }
+        }
+        type_size(cx, "3");
+        assert_eq!(shapes(&v, cx), 3, "{tool}");
+        assert_eq!(editor(&v, cx, |e| e.entities[2]["type"].clone()), json!(id));
+        keys(cx, "ctrl-z");
+        assert_eq!(editor(&v, cx, |e| e.entities.clone()), drawn);
+    }
+}
+
+#[gpui::test]
+fn a_size_too_small_says_so_and_keeps_the_first_click(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    keys(cx, "r");
+    click_on(&v, cx, -13.0, 8.0);
+    click_on(&v, cx, -13.0, 8.0);
+    assert_eq!(read(&v, cx, |v| v.said.clone()), Some(i18n::t("sketch.keys.tooSmall")));
+    assert_eq!(editor(&v, cx, |e| (e.clicks.len(), e.entities.len())), (1, 0));
+    click_on(&v, cx, 11.0, -9.0);
+    assert_eq!(shapes(&v, cx), 1);
+    keys(cx, "escape ctrl-z");
+    assert_eq!(shapes(&v, cx), 0);
+}

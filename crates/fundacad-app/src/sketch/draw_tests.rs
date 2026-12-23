@@ -152,7 +152,7 @@ fn three_points_in_line_make_no_circle() {
     for x in [0.0, 5.0, 10.0] {
         assert_eq!(e.click(p(x, 0.0), PPM), None);
     }
-    assert!(e.entities.is_empty() && e.clicks.is_empty());
+    assert_eq!((e.entities.len(), e.clicks.len()), (0, 2), "the two good points stay for another third");
 }
 
 #[test]

@@ -656,13 +656,37 @@ impl Editor {
         self.done()
     }
 
-    fn apply_fillet(&mut self, r: f64) -> Option<String> {
-        let (a, b) = self.fillet.take()?;
-        self.first = None;
+    #[allow(clippy::type_complexity)]
+    fn corner_of(&self, a: &str, b: &str) -> Option<((DVec2, DVec2), (DVec2, DVec2))> {
         let seg = |id: &str| {
             self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)))
         };
-        let f = modify::fillet(seg(&a)?, seg(&b)?, r)?;
+        Some((seg(a)?, seg(b)?))
+    }
+
+    /// A size can be retyped, two lines without a corner can only be picked again.
+    fn refuse_corner(&mut self, a: &str, b: &str) {
+        let corner = self.corner_of(a, b).is_some_and(|(p, q)| modify::chamfer(p, q, 0.0).is_some());
+        if !corner {
+            self.close_corner();
+        }
+        self.notice = Some(t(if corner { "sketch.keys.tooLarge" } else { "sketch.keys.noCorner" }));
+    }
+
+    /// Ends the two picks and their number field once the corner is taken.
+    fn close_corner(&mut self) {
+        self.fillet = None;
+        self.first = None;
+        self.entry = None;
+    }
+
+    fn apply_fillet(&mut self, r: f64) -> Option<String> {
+        let (a, b) = self.fillet.clone()?;
+        let Some(f) = self.corner_of(&a, &b).and_then(|(p, q)| modify::fillet(p, q, r)) else {
+            self.refuse_corner(&a, &b);
+            return None;
+        };
+        self.close_corner();
         let line = |(p, q): (DVec2, DVec2)| json!({"x1": p.x, "y1": p.y, "x2": q.x, "y2": q.y});
         self.set_shape(&a, &line(f.a));
         self.set_shape(&b, &line(f.b));
@@ -674,12 +698,12 @@ impl Editor {
     }
 
     fn apply_chamfer(&mut self, d: f64) -> Option<String> {
-        let (a, b) = self.fillet.take()?;
-        self.first = None;
-        let seg = |id: &str| {
-            self.solved_of(id).and_then(Entity::as_line_seg).map(|(p, q)| (DVec2::new(p.x, p.y), DVec2::new(q.x, q.y)))
+        let (a, b) = self.fillet.clone()?;
+        let Some((na, nb, bevel)) = self.corner_of(&a, &b).and_then(|(p, q)| modify::chamfer(p, q, d)) else {
+            self.refuse_corner(&a, &b);
+            return None;
         };
-        let (na, nb, bevel) = modify::chamfer(seg(&a)?, seg(&b)?, d)?;
+        self.close_corner();
         let line = |(p, q): (DVec2, DVec2)| json!({"x1": p.x, "y1": p.y, "x2": q.x, "y2": q.y});
         self.set_shape(&a, &line(na));
         self.set_shape(&b, &line(nb));
@@ -816,13 +840,16 @@ impl Editor {
                 if matches!(self.tool, Tool::Rotate | Tool::Scale) {
                     return self.commit_transform();
                 }
-                let typed = text.trim().parse::<f64>().ok().filter(|r| *r > 0.0);
-                self.entry = None;
-                if self.tool == Tool::Chamfer {
-                    return self.apply_chamfer(typed.unwrap_or(CHAMFER_DISTANCE));
-                }
-                let r = typed.unwrap_or(FILLET_RADIUS);
-                return self.apply_fillet(r);
+                let chamfer = self.tool == Tool::Chamfer;
+                let typed = match text.trim() {
+                    "" => Some(if chamfer { CHAMFER_DISTANCE } else { FILLET_RADIUS }),
+                    s => s.parse::<f64>().ok().filter(|r| *r > 0.0 && r.is_finite()),
+                };
+                let Some(size) = typed else {
+                    self.notice = Some(t("sketch.keys.needSize"));
+                    return None;
+                };
+                return if chamfer { self.apply_chamfer(size) } else { self.apply_fillet(size) };
             }
             "escape" => {
                 self.cancel_modify();
