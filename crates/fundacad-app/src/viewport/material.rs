@@ -384,11 +384,31 @@ fn radius(m: &Map<String, Value>) -> [f32; 3] {
 /// `transmissionWeight` they read as the glass they stand for.
 const LEGACY_GLASS: [&str; 5] = ["m-glass", "m-glass-frosted", "m-glass-tinted", "m-diamond", "m-acrylic"];
 
+/// The program of `id`'s stored graph, compiled again only when the graph is another one than at the last call, as
+/// the panel reads every finish of the library several times a frame.
+fn program_of(id: &str, graph: &Value) -> super::shader_program::Program {
+    type Seen = HashMap<String, (Value, super::shader_program::Program)>;
+    thread_local! {
+        static SEEN: std::cell::RefCell<Seen> = Default::default();
+    }
+    SEEN.with_borrow_mut(|seen| {
+        if let Some((g, p)) = seen.get(id) {
+            if g == graph {
+                return *p;
+            }
+        }
+        let p = super::shader_graph::Graph::of_json(graph).map(|g| super::shader_program::compile(&g));
+        let p = p.unwrap_or_default();
+        seen.insert(id.to_string(), (graph.clone(), p));
+        p
+    })
+}
+
 /// materials.ts finishOf, None for an entry without a usable colour, which assigns but changes nothing.
 pub fn finish_of(m: &Value) -> Option<Finish> {
     let id = id_of(m);
-    let graph = m.get(super::shader_graph::GRAPH_KEY).and_then(super::shader_graph::Graph::of_json);
-    let graph = graph.map(|g| super::shader_program::compile(&g)).unwrap_or_default();
+    let graph =
+        m.get(super::shader_graph::GRAPH_KEY).map(|g| program_of(id.unwrap_or_default(), g)).unwrap_or_default();
     let m = m.as_object()?;
     let color = ["color", "colour", "hex"].iter().find_map(|k| m.get(*k).and_then(as_hex))?;
     let mut alpha = unit(m, "opacity", 1.0);
@@ -447,6 +467,13 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     } else {
         with_new_starters(list)
     }
+}
+
+/// One material of the library, read without copying the others.
+pub fn entry(doc: Option<&Doc>, id: &str) -> Option<Value> {
+    let held = doc.and_then(|d| d.get(LIBRARY_KEY)).and_then(Value::as_array);
+    let found = held.into_iter().flatten().find(|m| id_of(m) == Some(id)).cloned();
+    found.or_else(|| library(doc).into_iter().find(|m| id_of(m) == Some(id)))
 }
 
 /// store.ts bodyMaterialOf: an assignment naming a material that is gone is the same as none.

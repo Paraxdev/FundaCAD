@@ -1,0 +1,599 @@
+//! The node editor and its gradient bar driven by pointer and key events in a window of the whole shell.
+
+use gpui::{
+    point, px, AppContext as _, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
+};
+use serde_json::json;
+
+use super::{field_id, graph_of, to_window, Drag, Editor};
+use crate::shell::render_dock::materials::mat_library;
+use crate::viewport::material::{Doc, LIBRARY_KEY};
+use crate::viewport::shader_graph::{self, layout, Edit, Graph};
+use crate::viewport::shader_ramp::Stops;
+use crate::viewport::Viewport;
+
+const MATERIAL: &str = "m-a";
+
+/// A noise feeding a gradient feeding the material, and a math node wired to nothing.
+fn doc() -> Doc {
+    let mut d = crate::files::new_document();
+    d.insert(LIBRARY_KEY.into(), json!([{"id": MATERIAL, "name": "A", "color": "#808080"}]));
+    for (kind, pos) in [("noise", (-700.0, 35.0)), ("colorramp", (-350.0, 0.0)), ("math", (-690.0, 420.0))] {
+        shader_graph::apply(&mut d, MATERIAL, &Edit::Add { kind: kind.into(), pos }).unwrap();
+    }
+    let g = shader_graph::of_doc(Some(&d), MATERIAL).unwrap();
+    let id = |k: &str| g.nodes.iter().find(|n| n.kind == k).unwrap().id.clone();
+    let links =
+        [(id("noise"), id("colorramp"), "t"), (id("colorramp"), g.principled().unwrap().id.clone(), "baseColor")];
+    for (from, to, input) in links {
+        shader_graph::apply(&mut d, MATERIAL, &Edit::Link { from, to, input: input.into() }).unwrap();
+    }
+    d
+}
+
+struct Rig<'a> {
+    cx: &'a mut VisualTestContext,
+    vp: Entity<Viewport>,
+}
+
+/// None where there is no engine to open a document in.
+fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
+    if super::tests::no_engine() {
+        return None;
+    }
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::settings::init(cx);
+        crate::i18n::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        crate::theme::kit::bind(cx);
+        crate::overlay::init(cx);
+        crate::prefs::install(cx);
+        crate::commands::bind(cx);
+        crate::diag::init(cx);
+        crate::home::init(cx, false);
+        crate::files::set_startup(cx, None);
+        // No pictures over the cards, so no test asks for a GPU device.
+        cx.set_global(Editor { hide_previews: true, ..Editor::default() });
+    });
+    let vp = app.new(|_| Viewport::new());
+    let shown = vp.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        crate::shell::Shell::new(shown, crate::document::Document::named("nodes".into()), window, cx)
+    });
+    cx.simulate_resize(gpui::size(px(1600.), px(1100.)));
+    let mut r = Rig { cx, vp };
+    r.open(doc());
+    r.show_editor();
+    Some(r)
+}
+
+impl Rig<'_> {
+    fn redraw(&mut self) {
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+    }
+    fn run(&mut self, command: &str) {
+        self.cx.update(|window, cx| crate::commands::run(command, window, cx));
+        self.redraw();
+    }
+    fn open(&mut self, d: Doc) {
+        let vp = self.vp.clone();
+        self.cx.update(|_, cx| {
+            vp.update(cx, |v, cx| {
+                v.open_doc(d, cx).unwrap();
+                v.ignore_builds();
+            })
+        });
+        self.redraw();
+    }
+    /// The Render workspace with the material in the editor, which opening a document leaves.
+    fn show_editor(&mut self) {
+        self.run("workspace-render");
+        self.cx.update(|_, cx| super::open(MATERIAL.into(), cx));
+        self.redraw();
+        self.redraw();
+    }
+    fn show_panel(&mut self) {
+        self.run("render-tab-material");
+        self.cx.update(|_, cx| mat_library::set_picks(mat_library::only(MATERIAL), cx));
+        self.redraw();
+        self.redraw();
+    }
+    fn ed(&mut self) -> Editor {
+        self.cx.update(|_, cx| cx.global::<Editor>().clone())
+    }
+    fn graph(&mut self) -> Graph {
+        let vp = self.vp.clone();
+        self.cx.update(|_, cx| graph_of(&vp, MATERIAL, cx).unwrap().0)
+    }
+    fn doc(&mut self) -> Doc {
+        let vp = self.vp.clone();
+        self.cx.update(|_, cx| vp.read(cx).doc().cloned().unwrap())
+    }
+    fn undo(&mut self) {
+        let vp = self.vp.clone();
+        self.cx.update(|_, cx| vp.update(cx, |v, cx| v.undo(cx)));
+        self.redraw();
+    }
+    fn id(&mut self, kind: &str) -> String {
+        self.graph().nodes.iter().find(|n| n.kind == kind).unwrap().id.clone()
+    }
+    fn has(&mut self, kind: &str) -> bool {
+        self.graph().nodes.iter().any(|n| n.kind == kind)
+    }
+    fn at(&mut self, p: (f32, f32)) -> Point<Pixels> {
+        let e = self.ed();
+        to_window(&e, e.area.origin, p)
+    }
+    fn header(&mut self, kind: &str) -> Point<Pixels> {
+        let id = self.id(kind);
+        let g = self.graph();
+        let n = g.node(&id).unwrap();
+        let (x, y, w, _) = layout::rect(n);
+        self.at((x + w / 3.0, y + layout::top(n) + layout::HEADER / 2.0))
+    }
+    fn output(&mut self, kind: &str) -> Point<Pixels> {
+        let id = self.id(kind);
+        let a = layout::output_socket(self.graph().node(&id).unwrap()).unwrap();
+        self.at(a)
+    }
+    /// How far, in graph units, the math node is from lying with its middle on the wire into the gradient.
+    fn off_wire(&mut self) -> (f32, f32) {
+        let g = self.graph();
+        let (noise, ramp, math) = (self.id("noise"), self.id("colorramp"), self.id("math"));
+        let a = layout::output_socket(g.node(&noise).unwrap()).unwrap();
+        let b = layout::input_socket(g.node(&ramp).unwrap(), "t").unwrap();
+        let mid = layout::curve(a, b, 2)[1];
+        let (x, y, w, h) = layout::rect(g.node(&math).unwrap());
+        (mid.0 - x - w / 2.0, mid.1 - y - h / 2.0)
+    }
+    /// A press on the math node dragged onto the wire and still held.
+    fn over_wire(&mut self) -> Point<Pixels> {
+        let (from, (dx, dy), z) = (self.header("math"), self.off_wire(), self.ed().zoom);
+        let to = from + point(px(dx * z), px(dy * z));
+        self.down(from);
+        self.held(to);
+        assert!(self.ed().into.is_some(), "the wire under the node is lit");
+        to
+    }
+    /// A wire pulled from the math node's output and still held.
+    fn pull(&mut self) -> Point<Pixels> {
+        let from = self.output("math");
+        let to = from + point(px(60.), px(-37.));
+        self.down(from);
+        self.held(to);
+        assert!(matches!(self.ed().drag, Drag::Link { .. }));
+        to
+    }
+    fn down(&mut self, p: Point<Pixels>) {
+        self.bare(p);
+        self.cx.simulate_mouse_down(p, MouseButton::Left, Modifiers::default());
+        self.redraw();
+    }
+    fn held(&mut self, p: Point<Pixels>) {
+        self.cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::default());
+        self.redraw();
+    }
+    fn bare(&mut self, p: Point<Pixels>) {
+        self.cx.simulate_mouse_move(p, None, Modifiers::default());
+        self.redraw();
+    }
+    fn up(&mut self, p: Point<Pixels>) {
+        self.cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::default());
+        self.redraw();
+    }
+    fn click(&mut self, p: Point<Pixels>) {
+        self.down(p);
+        self.up(p);
+    }
+    fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        self.down(from);
+        self.held(to);
+        self.up(to);
+    }
+    fn keys(&mut self, k: &str) {
+        self.cx.simulate_keystrokes(k);
+        self.redraw();
+    }
+    /// The id of the gradient's control in the node.
+    fn node_control(&mut self) -> String {
+        field_id(&self.id("colorramp"), "stops")
+    }
+    /// The point `f` along the gradient control's `part`, its bar, its row or its remove button.
+    fn on(&mut self, control: &str, part: &str, f: f32) -> Point<Pixels> {
+        let name: &'static str = format!("{control}-{part}").leak();
+        let b = self.cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} drawn"));
+        point(b.origin.x + b.size.width * f, b.center().y)
+    }
+    fn stops(&mut self) -> Stops {
+        let id = self.id("colorramp");
+        shader_graph::stops(self.graph().node(&id).unwrap().text("stops"))
+    }
+    /// The stops' places in hundredths.
+    fn places(&mut self) -> Vec<i32> {
+        self.stops().iter().map(|s| (s.0 * 100.0).round() as i32).collect()
+    }
+}
+
+const PANEL: &str = "rd-sub-baseColor-stops";
+
+#[gpui::test]
+fn a_node_let_go_over_a_wire_is_spliced_in_one_step_and_esc_leaves_the_graph(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let before = r.doc();
+    let to = r.over_wire();
+    r.keys("escape");
+    assert_eq!((r.ed().drag, r.ed().into), (Drag::None, None));
+    r.up(to);
+    assert_eq!(r.doc(), before);
+    let to = r.over_wire();
+    r.up(to);
+    let (ramp, math) = (r.id("colorramp"), r.id("math"));
+    assert_eq!(r.graph().node(&ramp).unwrap().links.get("t"), Some(&math));
+    r.undo();
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn a_pulled_wire_ends_on_release_on_esc_and_on_a_lost_mouse_up(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let before = r.doc();
+    let to = r.pull();
+    r.up(to);
+    assert_eq!(r.ed().drag, Drag::None);
+    let to = r.pull();
+    r.keys("escape");
+    assert_eq!(r.ed().drag, Drag::None);
+    r.up(to);
+    let to = r.pull();
+    r.bare(to + point(px(5.), px(0.)));
+    assert_eq!(r.ed().drag, Drag::None, "the release was lost");
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn a_wire_pulled_off_its_input_is_back_after_a_lost_mouse_up(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let before = r.doc();
+    let ramp = r.id("colorramp");
+    let b = layout::input_socket(r.graph().node(&ramp).unwrap(), "t").unwrap();
+    let from = r.at(b);
+    r.down(from);
+    r.held(from + point(px(-40.), px(50.)));
+    assert_ne!(r.doc(), before, "the wire is off its input");
+    r.bare(from + point(px(-45.), px(50.)));
+    assert_eq!(r.ed().drag, Drag::None);
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn a_node_whose_mouse_up_was_lost_stays_where_it_was_dragged_without_a_splice(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (links, before, math) = (r.graph().links(), r.doc(), r.id("math"));
+    let to = r.over_wire();
+    let at = r.graph().node(&math).unwrap().pos;
+    r.bare(to + point(px(90.), px(70.)));
+    let e = r.ed();
+    assert_eq!((e.drag, e.into, e.live), (Drag::None, None, vec![]));
+    let g = r.graph();
+    let now = g.node(&math).unwrap().pos;
+    assert!((now.0 - at.0).abs() < 1.0 && (now.1 - at.1).abs() < 1.0, "{now:?} is where it was let go, {at:?}");
+    assert_eq!(g.links(), links);
+    r.undo();
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn esc_ends_a_drag_whose_pointer_left_the_editor(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let before = r.doc();
+    let from = r.output("math");
+    r.down(from);
+    r.held(point(from.x, px(100.)));
+    assert!(!r.ed().hovered);
+    r.keys("escape");
+    assert_eq!(r.ed().drag, Drag::None);
+    r.up(point(from.x, px(100.)));
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn a_click_that_jitters_on_a_node_over_a_wire_only_picks_it(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (math, by, vp) = (r.id("math"), r.off_wire(), r.vp.clone());
+    let pos = r.graph().node(&math).unwrap().pos;
+    let put = Edit::Place(vec![(math.clone(), (pos.0 + by.0, pos.1 + by.1))]);
+    r.cx.update(|_, cx| super::edit(&vp, MATERIAL, put, None, cx));
+    r.redraw();
+    let before = r.doc();
+    let h = r.header("math");
+    r.drag(h, h + point(px(1.), px(-1.)));
+    assert_eq!(r.doc(), before);
+    assert_eq!(r.ed().selected, vec![math]);
+    r.drag(h, h + point(px(6.), px(-2.)));
+    assert_ne!(r.doc(), before, "a real drag still moves it");
+}
+
+#[gpui::test]
+fn stops_are_added_dragged_and_removed_on_the_node_each_as_one_step(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let bar = |r: &mut Rig, f| r.on(&c, "bar", f);
+    let (half, right) = (bar(&mut r, 0.5), bar(&mut r, 0.7));
+    r.click(half);
+    assert_eq!(r.places(), [0, 50, 100]);
+    r.undo();
+    assert_eq!(r.places(), [0, 100]);
+    r.click(half);
+    r.drag(half, right);
+    assert_eq!(r.places(), [0, 70, 100]);
+    r.undo();
+    assert_eq!(r.places(), [0, 50, 100]);
+    r.down(half);
+    r.held(right);
+    r.keys("escape");
+    r.up(right);
+    assert_eq!(r.places(), [0, 50, 100], "Esc takes the drag back");
+    r.click(half);
+    r.keys("delete");
+    assert_eq!(r.places(), [0, 100]);
+    r.keys("delete");
+    assert_eq!(r.places(), [0, 100], "the last two stay");
+    assert!(r.has("colorramp"));
+}
+
+#[gpui::test]
+fn a_stop_drag_follows_the_bar_it_was_pressed_on_while_both_are_shown(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.show_panel();
+    for control in [PANEL.to_string(), r.node_control()] {
+        let half = r.on(&control, "bar", 0.5);
+        r.click(half);
+        let left = r.on(&control, "bar", 0.3);
+        r.drag(half, left);
+        assert_eq!(r.places(), [0, 30, 100], "{control}");
+        r.keys("delete");
+        assert_eq!(r.places(), [0, 100], "{control}");
+    }
+}
+
+#[gpui::test]
+fn delete_after_a_press_in_the_stop_row_removes_the_stop_and_keeps_the_node(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.show_panel();
+    for control in [r.node_control(), PANEL.to_string()] {
+        // The label, then the swatch, whose picker closes with Esc.
+        for (f, esc) in [(0.4, false), (0.05, true)] {
+            let half = r.on(&control, "bar", 0.5);
+            r.click(half);
+            assert_eq!(r.places(), [0, 50, 100]);
+            let row = r.on(&control, "row", f);
+            r.click(row);
+            assert_eq!(r.cx.update(|_, cx| crate::ui::colour_picker::any_open(cx)), esc);
+            if esc {
+                r.cx.update(|_, cx| crate::ui::colour_picker::close_open(cx));
+                r.redraw();
+            }
+            // Over the editor, where a Delete of its own would take the picked node.
+            let over = r.header("math");
+            r.bare(over);
+            r.keys("delete");
+            assert!(r.has("colorramp"), "{control} at {f}");
+            assert_eq!(r.places(), [0, 100], "{control} at {f}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_remove_button_takes_the_picked_stop_and_delete_after_it_spares_the_node(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let remove = r.on(&c, "remove", 0.5);
+    r.click(remove);
+    assert_eq!(r.places(), [0, 100]);
+    r.keys("delete");
+    assert!(r.has("colorramp"));
+    r.undo();
+    assert_eq!(r.places(), [0, 50, 100]);
+}
+
+#[gpui::test]
+fn keys_typed_in_the_add_menu_never_reach_the_picked_stop(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    for k in ["shift-a", "m", "a", "backspace"] {
+        r.keys(k);
+    }
+    assert_eq!((r.ed().menu.map(|m| m.query).as_deref(), r.places()), (Some("m"), vec![0, 50, 100]));
+    r.keys("escape");
+    assert!(r.ed().menu.is_none());
+    r.keys("backspace");
+    assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 100]), "the stop has the keys again");
+}
+
+#[gpui::test]
+fn delete_while_a_stop_is_dragged_does_nothing(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let right = r.on(&c, "bar", 0.7);
+    for k in ["delete", "backspace"] {
+        r.down(half);
+        r.held(right);
+        r.keys(k);
+        assert_eq!((r.has("colorramp"), r.stops().len()), (true, 3), "{k}");
+        r.up(right);
+        assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 70, 100]), "{k}, let go");
+        r.undo();
+        assert_eq!(r.places(), [0, 50, 100], "{k}, the drag is one step");
+    }
+}
+
+#[gpui::test]
+fn esc_takes_the_keys_from_a_picked_stop(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let wants = |r: &mut Rig| r.cx.update(|_, cx| super::super::ramp_editor::wants_keys(cx));
+    assert!(wants(&mut r));
+    r.keys("escape");
+    assert!(!wants(&mut r));
+    assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 50, 100]));
+}
+
+#[gpui::test]
+fn delete_goes_back_to_the_nodes_after_a_press_on_another_one(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    let half = r.on(&c, "bar", 0.5);
+    r.click(half);
+    let math = r.header("math");
+    r.click(math);
+    r.keys("delete");
+    assert!(!r.has("math") && r.has("colorramp"));
+    assert_eq!(r.places(), [0, 50, 100]);
+}
+
+#[gpui::test]
+fn another_document_opened_in_the_middle_of_a_drag_is_left_alone(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let c = r.node_control();
+    for what in 0..3 {
+        let to = match what {
+            0 => r.over_wire(),
+            1 => r.pull(),
+            _ => {
+                let (from, to) = (r.on(&c, "bar", 0.0), r.on(&c, "bar", 0.8));
+                r.down(from);
+                r.held(to);
+                to
+            }
+        };
+        r.open(doc());
+        let fresh = r.doc();
+        r.bare(to);
+        r.up(to);
+        assert_eq!(r.doc(), fresh, "drag {what}");
+        r.show_editor();
+        assert_eq!((r.ed().drag, r.doc()), (Drag::None, fresh), "drag {what}");
+    }
+}
+
+impl Rig<'_> {
+    /// A stop added in the middle of the node's bar and picked.
+    fn pick_half(&mut self) -> (String, Point<Pixels>) {
+        let c = self.node_control();
+        let half = self.on(&c, "bar", 0.5);
+        self.click(half);
+        assert_eq!(self.places(), [0, 50, 100]);
+        (c, half)
+    }
+    fn dialog_open(&mut self) -> bool {
+        self.cx.update(|window, _| window.context_stack().iter().any(|c| c.contains(crate::commands::MODAL)))
+    }
+}
+
+#[gpui::test]
+fn no_plain_key_reaches_the_node_while_a_stop_is_dragged(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (c, half) = r.pick_half();
+    let right = r.on(&c, "bar", 0.7);
+    for k in ["x", "m", "shift-a"] {
+        let before = r.doc();
+        r.down(half);
+        r.held(right);
+        r.keys(k);
+        assert!(r.has("colorramp") && r.ed().menu.is_none(), "{k}");
+        r.up(right);
+        assert_eq!(r.places(), [0, 70, 100], "{k}, let go");
+        r.undo();
+        assert_eq!(r.doc(), before, "{k}, the drag is one step");
+    }
+}
+
+#[gpui::test]
+fn x_removes_the_picked_stop_as_delete_does(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.pick_half();
+    r.keys("x");
+    assert!(r.has("colorramp"));
+    assert_eq!(r.places(), [0, 100]);
+}
+
+#[gpui::test]
+fn delete_and_x_leave_the_graph_alone_while_a_colour_picker_is_open(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let (c, _) = r.pick_half();
+    let swatch = r.on(&c, "row", 0.05);
+    r.click(swatch);
+    let before = r.doc();
+    for keys in [true, false] {
+        for k in ["delete", "x", "backspace"] {
+            r.keys(k);
+            assert!(r.cx.update(|_, cx| crate::ui::colour_picker::any_open(cx)), "{k}");
+            assert!(r.ed().hovered && r.doc() == before, "{k}, the stop has the keys: {keys}");
+        }
+        r.cx.update(|_, cx| super::super::ramp_editor::let_go(cx));
+    }
+}
+
+#[gpui::test]
+fn delete_after_a_node_was_added_by_keyboard_takes_that_node(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.pick_half();
+    let before = r.doc();
+    let count = r.graph().nodes.len();
+    for k in ["shift-a", "m", "a", "t", "h", "enter"] {
+        r.keys(k);
+    }
+    assert_eq!(r.graph().nodes.len(), count + 1);
+    r.keys("delete");
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
+fn an_undo_during_a_stop_drag_ends_the_drag(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    // With the drag's last write in the document already, then with it still waiting for the next frame.
+    for (landed, places) in [(true, vec![0, 50, 100]), (false, vec![0, 100])] {
+        let (c, half) = r.pick_half();
+        let right = r.on(&c, "bar", 0.7);
+        r.down(half);
+        r.held(right);
+        if landed {
+            r.cx.update(|_, cx| super::flush(cx));
+            assert_eq!(r.places(), [0, 70, 100]);
+        }
+        r.keys("ctrl-z");
+        assert_eq!(r.places(), places);
+        let undone = r.doc();
+        r.held(right + point(px(3.), px(0.)));
+        r.held(right + point(px(-20.), px(0.)));
+        r.up(right);
+        assert_eq!(r.doc(), undone);
+        if landed {
+            r.undo();
+        }
+    }
+}
+
+#[gpui::test]
+fn a_dialog_keeps_its_keys_from_the_picked_stop(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.pick_half();
+    r.run("export");
+    assert!(r.dialog_open());
+    for k in ["delete", "x"] {
+        r.keys(k);
+        assert_eq!((r.has("colorramp"), r.places()), (true, vec![0, 50, 100]), "{k}");
+    }
+    r.keys("escape");
+    assert!(!r.dialog_open());
+}

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use fundacad_tracer::graph_preview::{self, Failure, GraphPreview};
@@ -25,6 +25,9 @@ mod tests;
 pub const SIDE: u32 = 96;
 pub const SPAN: f32 = 20.0;
 const CAP: usize = 256;
+/// How often a program the GPU was too busy for is asked again, and the wait before the first time, doubled each time.
+const BUSY_TRIES: u32 = 6;
+const BUSY_WAIT: Duration = Duration::from_secs(1);
 /// The longest the device waits for the path trace probe, past the software adapter's kernel compile on a slow CPU.
 const PROBE_WAIT: Duration = Duration::from_secs(600);
 
@@ -38,7 +41,7 @@ pub fn key(p: &Program) -> u64 {
 }
 
 /// What decides the graph's programs: kinds, params, links and mutes, not where the cards sit.
-fn revision(g: &Graph) -> u64 {
+pub(super) fn revision(g: &Graph) -> u64 {
     let mut h = DefaultHasher::new();
     for n in &g.nodes {
         (&n.id, &n.kind, &n.links, n.muted).hash(&mut h);
@@ -77,6 +80,10 @@ fn hash_value(v: &serde_json::Value, h: &mut DefaultHasher) {
 enum Out {
     Landed(u64, Vec<u8>),
     Failed(u64, String),
+    /// Not rendered as no node shows it any more, so it is asked again once one does.
+    Dropped(u64),
+    /// The GPU was too busy to finish it.
+    Busy(u64),
     Dead(String),
 }
 
@@ -91,6 +98,8 @@ struct Cache {
     asked: HashSet<u64>,
     /// Programs the device could not render, never asked again so one bad program does not end every preview.
     failed: HashSet<u64>,
+    /// How often in a row the GPU was too busy for a program.
+    busy: HashMap<u64, u32>,
     /// The last picture each node showed, kept up while its new one renders so a drag does not flash.
     held: HashMap<At, u64>,
     /// Each node's preview program and the graph revision it was compiled at.
@@ -102,6 +111,7 @@ impl Cache {
     /// Keeps a landed picture, giving back the ones it put out of use so their atlas space can be freed.
     fn land(&mut self, k: u64, image: Arc<RenderImage>) -> Vec<Arc<RenderImage>> {
         self.asked.remove(&k);
+        self.busy.remove(&k);
         let mut gone = vec![];
         match self.images.insert(k, image) {
             Some(old) => gone.push(old),
@@ -116,7 +126,19 @@ impl Cache {
 
     fn fail(&mut self, k: u64) {
         self.asked.remove(&k);
+        self.busy.remove(&k);
         self.failed.insert(k);
+    }
+
+    /// How long `k` stays unasked after the GPU was too busy for it, None once it has failed for good.
+    fn wait(&mut self, k: u64) -> Option<Duration> {
+        let n = self.busy.entry(k).or_default();
+        *n += 1;
+        if *n > BUSY_TRIES {
+            self.fail(k);
+            return None;
+        }
+        Some(BUSY_WAIT * 2u32.pow(*n - 1))
     }
 
     fn forget(&mut self, k: u64) -> Option<Arc<RenderImage>> {
@@ -140,11 +162,15 @@ impl Cache {
     }
 }
 
+/// The programs the cards on screen show now, the only ones worth the GPU.
+type Wanted = Arc<Mutex<HashSet<u64>>>;
+
 type Jobs = (Receiver<(u64, Vec<[f32; 4]>)>, async_channel::Sender<Out>);
 
 struct NodePreviews {
     cache: RefCell<Cache>,
     tx: Sender<(u64, Vec<[f32; 4]>)>,
+    wanted: Wanted,
     /// The worker's ends until the first picture is asked for, when its thread and device start.
     idle: RefCell<Option<Jobs>>,
 }
@@ -155,11 +181,13 @@ impl NodePreviews {
     /// Sends a program to the worker, false when its thread could not start.
     fn ask(&self, k: u64, program: Vec<[f32; 4]>) -> bool {
         if let Some((jobs, out)) = self.idle.borrow_mut().take() {
+            let wanted = self.wanted.clone();
             let make = || {
                 let probed = after_probe(|| avail::get().starting(), PROBE_WAIT, Duration::from_millis(200));
                 device(probed, || GraphPreview::new(avail::adapter().as_deref()))
             };
-            let spawned = std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out));
+            let spawned =
+                std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out, wanted));
             if let Err(e) = spawned {
                 log::warn!("node previews: no thread, {e}");
                 return false;
@@ -187,7 +215,12 @@ fn init(cx: &mut App) {
     }
     let (out, rx) = async_channel::unbounded();
     let (tx, jobs) = mpsc::channel();
-    cx.set_global(NodePreviews { cache: RefCell::new(Cache::default()), tx, idle: RefCell::new(Some((jobs, out))) });
+    cx.set_global(NodePreviews {
+        cache: RefCell::new(Cache::default()),
+        tx,
+        wanted: Wanted::default(),
+        idle: RefCell::new(Some((jobs, out))),
+    });
     cx.spawn(async move |cx| {
         while let Ok(out) = rx.recv().await {
             let _ = cx.update(|cx| {
@@ -197,6 +230,16 @@ fn init(cx: &mut App) {
                     Out::Failed(k, e) => {
                         log::info!("node previews: {e}");
                         c.fail(k);
+                        vec![]
+                    }
+                    Out::Dropped(k) => {
+                        c.asked.remove(&k);
+                        vec![]
+                    }
+                    Out::Busy(k) => {
+                        if let Some(wait) = c.wait(k) {
+                            ask_again(k, wait, cx);
+                        }
                         vec![]
                     }
                     Out::Dead(e) => {
@@ -210,6 +253,17 @@ fn init(cx: &mut App) {
                 cx.refresh_windows();
             });
         }
+    })
+    .detach();
+}
+
+fn ask_again(k: u64, wait: Duration, cx: &App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(wait).await;
+        cx.update(|cx| {
+            cx.global::<NodePreviews>().cache.borrow_mut().asked.remove(&k);
+            cx.refresh_windows();
+        });
     })
     .detach();
 }
@@ -260,8 +314,9 @@ fn run<R: Render>(
     make: impl FnOnce() -> Result<R, String>,
     jobs: Receiver<(u64, Vec<[f32; 4]>)>,
     out: async_channel::Sender<Out>,
+    wanted: Wanted,
 ) {
-    let why = match panic::catch_unwind(AssertUnwindSafe(|| work(make, &jobs, &out))) {
+    let why = match panic::catch_unwind(AssertUnwindSafe(|| work(make, &jobs, &out, &wanted))) {
         Ok(None) => return,
         Ok(Some(e)) => e,
         Err(p) => {
@@ -276,6 +331,7 @@ fn work<R: Render>(
     make: impl FnOnce() -> Result<R, String>,
     jobs: &Receiver<(u64, Vec<[f32; 4]>)>,
     out: &async_channel::Sender<Out>,
+    wanted: &Mutex<HashSet<u64>>,
 ) -> Option<String> {
     let gpu = match make() {
         Ok(g) => g,
@@ -290,10 +346,17 @@ fn work<R: Render>(
             if !seen.insert(k) {
                 continue;
             }
+            if !wanted.lock().unwrap_or_else(|p| p.into_inner()).contains(&k) {
+                if out.send_blocking(Out::Dropped(k)).is_err() {
+                    return None;
+                }
+                continue;
+            }
             let span = graph_preview::span(&program, SPAN);
             let sent = match gpu.render(&program, SIDE, span) {
                 Ok(rgba) => out.send_blocking(Out::Landed(k, rgba)),
                 Err(Failure::Lost(e)) => return Some(e),
+                Err(Failure::Busy) => out.send_blocking(Out::Busy(k)),
                 Err(Failure::Failed(e)) => out.send_blocking(Out::Failed(k, e)),
             };
             if sent.is_err() {
@@ -317,6 +380,8 @@ pub fn pictures(
     let np = cx.global::<NodePreviews>();
     let mut c = np.cache.borrow_mut();
     let mut gone = vec![];
+    let mut wanted = HashSet::new();
+    let mut asks = vec![];
     let out = g
         .nodes
         .iter()
@@ -336,12 +401,19 @@ pub fn pictures(
             let k = key(&p);
             let (pic, ask, dropped) = c.show(at, k);
             gone.extend(dropped);
-            if ask && !np.ask(k, p.used().to_vec()) {
-                c.dead = true;
+            wanted.insert(k);
+            if ask {
+                asks.push((k, p.used().to_vec()));
             }
             pic
         })
         .collect();
+    *np.wanted.lock().unwrap_or_else(|p| p.into_inner()) = wanted;
+    for (k, program) in asks {
+        if !np.ask(k, program) {
+            c.dead = true;
+        }
+    }
     drop(c);
     drop_images(gone, cx);
     out

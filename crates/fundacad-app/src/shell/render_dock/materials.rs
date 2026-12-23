@@ -6,7 +6,7 @@
 mod tests;
 
 #[path = "mat_library.rs"]
-mod mat_library;
+pub(super) mod mat_library;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -19,6 +19,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::previews::{self, key::appearance_key, Scope, Shown};
+use super::ramp_editor;
 use super::{
     chip, edit, field_row, head, hint, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
 };
@@ -36,6 +37,7 @@ use crate::ui::{button::Button, icon, text};
 use crate::viewport::material::{self, Colour, Finish, TINT_DEPTH_RANGE};
 use crate::viewport::material_drop::{self, MaterialCarried};
 use crate::viewport::shader_graph::{self, Edit, Graph, Node, Param, Socket, Store};
+use crate::viewport::shader_guide;
 use crate::viewport::shader_program;
 use crate::viewport::studio::{LAYER_HEIGHT_STEP, MAX_LAYER_HEIGHT, MIN_LAYER_HEIGHT};
 use crate::viewport::trace::feed::page_material;
@@ -834,8 +836,11 @@ impl Shell {
     ) -> AnyElement {
         let fold_key = format!("{material}:{input}");
         let open = !cx.try_global::<Folded>().is_some_and(|f| f.0.contains(&fold_key));
-        let title =
-            format!("{} {label}: {}", if open { "\u{25be}" } else { "\u{25b8}" }, shader_editor::node_name(&src.kind));
+        let title = format!(
+            "{} {label}: {}",
+            if open { "\u{25be}" } else { "\u{25b8}" },
+            shader_guide::name_of(g, &src.id, shader_editor::node_name)
+        );
         let title = text(t, FS_SMALL)
             .id(SharedString::from(format!("rd-sub-{input}")))
             .flex_1()
@@ -906,13 +911,28 @@ impl Shell {
                         });
                         row(t, label, c, None)
                     }
-                    Param::Stops => continue,
+                    Param::Stops => {
+                        let id = format!("rd-sub-{input}-{key}");
+                        let bar = ramp_editor::bar(t, 1.0, &id, &self.viewport, material, src, cx);
+                        let stop = ramp_editor::stop_row(t, 1.0, &id, &self.viewport, material, src, cx);
+                        div()
+                            .flex()
+                            .flex_col()
+                            .mb(px(S_1))
+                            .child(div().flex().child(bar))
+                            .child(div().flex().child(stop))
+                            .into_any_element()
+                    }
                 };
                 body = body.child(el);
             }
             for (k, from) in &src.links {
                 let Some(from) = g.node(from) else { continue };
-                let line = format!("{}: {}", shader_editor::input_label(k), shader_editor::node_name(&from.kind));
+                let line = format!(
+                    "{}: {}",
+                    shader_editor::input_label(k),
+                    shader_guide::name_of(g, &from.id, shader_editor::node_name)
+                );
                 body = body.child(hint(t, line));
             }
         }

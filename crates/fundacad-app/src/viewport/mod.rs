@@ -119,7 +119,9 @@ pub mod section_tool;
 mod select;
 mod session;
 pub mod shader_graph;
+pub mod shader_guide;
 pub mod shader_program;
+pub mod shader_ramp;
 mod shadow;
 #[cfg(test)]
 #[path = "shadow_tests.rs"]
@@ -613,6 +615,13 @@ impl Viewport {
             }
         }
         cx.notify();
+    }
+
+    /// Stops listening to the engine's builds. Its thread waking a task fails gpui's test scheduler, so call it in
+    /// the update that opened the document.
+    #[cfg(test)]
+    pub fn ignore_builds(&mut self) {
+        self._wake = None;
     }
 
     /// The folder the open document's imported geometry is published to, which a save embeds from.

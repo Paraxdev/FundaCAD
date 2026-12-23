@@ -1,11 +1,11 @@
 use std::cell::Cell;
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use fundacad_tracer::graph_preview::Failure;
 use gpui::RenderImage;
 
-use super::{after_probe, device, revision, run, Cache, Out, Render, CAP, SIDE};
+use super::{after_probe, device, revision, run, Cache, Out, Render, BUSY_TRIES, CAP, SIDE};
 use crate::viewport::shader_graph::Graph;
 
 fn image() -> Arc<RenderImage> {
@@ -79,13 +79,21 @@ fn drive<F: Fn(usize) -> Result<Vec<u8>, Failure>>(
     make: impl FnOnce() -> Result<Fake<F>, String>,
     asks: u64,
 ) -> Vec<Out> {
+    drive_wanting(make, asks, 0..asks)
+}
+
+fn drive_wanting<F: Fn(usize) -> Result<Vec<u8>, Failure>>(
+    make: impl FnOnce() -> Result<Fake<F>, String>,
+    asks: u64,
+    wanted: std::ops::Range<u64>,
+) -> Vec<Out> {
     let (tx, jobs) = mpsc::channel();
     let (out, rx) = async_channel::unbounded();
     for k in 0..asks {
         tx.send((k, vec![[0.0; 4]])).unwrap();
     }
     drop(tx);
-    run(make, jobs, out);
+    run(make, jobs, out, Arc::new(Mutex::new(wanted.collect())));
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
 }
 
@@ -129,6 +137,49 @@ fn a_program_that_keeps_failing_never_ends_the_other_previews() {
     let got = drive(move || Ok(fake), 40);
     assert!(!got.iter().any(|o| matches!(o, Out::Dead(_))), "{got:?}");
     assert_eq!(got.iter().filter(|o| matches!(o, Out::Landed(..))).count(), 20);
+}
+
+#[test]
+fn a_queue_of_passed_over_values_costs_one_render() {
+    let calls = std::rc::Rc::new(Cell::new(0));
+    let seen = calls.clone();
+    let answer = move |n| {
+        seen.set(seen.get() + 1);
+        ok(n)
+    };
+    let got = drive_wanting(move || Ok(Fake { calls: Cell::new(0), answer }), 60, 59..60);
+    assert_eq!(calls.get(), 1);
+    assert_eq!(got.iter().filter(|o| matches!(o, Out::Dropped(_))).count(), 59);
+    assert!(matches!(got.first(), Some(Out::Landed(59, _))), "the newest value comes first");
+}
+
+#[test]
+fn a_busy_gpu_says_so_and_does_not_fail_the_program() {
+    let fake = Fake { calls: Cell::new(0), answer: |_| Err(Failure::Busy) };
+    let got = drive(move || Ok(fake), 1);
+    assert!(matches!(&got[..], [Out::Busy(0)]), "{got:?}");
+}
+
+#[test]
+fn a_program_the_gpu_is_always_too_busy_for_waits_longer_each_time_and_then_fails() {
+    let mut c = Cache::default();
+    assert!(c.show(at("m", "a"), 7).1);
+    let waits: Vec<u64> = (0..BUSY_TRIES).map(|_| c.wait(7).unwrap().as_secs()).collect();
+    assert_eq!(waits, [1, 2, 4, 8, 16, 32]);
+    assert!(!c.show(at("m", "a"), 7).1, "not asked while it waits");
+    c.asked.remove(&7);
+    assert!(c.show(at("m", "a"), 7).1, "asked again after the wait");
+    assert_eq!(c.wait(7), None);
+    assert!(!c.show(at("m", "a"), 7).1, "never again");
+}
+
+#[test]
+fn a_picture_that_lands_after_a_busy_spell_starts_the_waits_over() {
+    let mut c = Cache::default();
+    let first = c.wait(7);
+    assert!(c.wait(7) > first);
+    c.land(7, image());
+    assert_eq!(c.wait(7), first);
 }
 
 #[test]

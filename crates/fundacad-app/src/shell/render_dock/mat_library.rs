@@ -29,7 +29,7 @@ pub(super) fn picks(cx: &App) -> Rows {
     cx.try_global::<Picked>().map(|p| p.0.clone()).unwrap_or_default()
 }
 
-pub(super) fn set_picks(rows: Rows, cx: &mut App) {
+pub(in crate::shell::render_dock) fn set_picks(rows: Rows, cx: &mut App) {
     cx.set_global(Picked(rows));
     cx.refresh_windows();
 }
