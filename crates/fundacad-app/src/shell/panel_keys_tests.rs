@@ -619,5 +619,29 @@ fn a_panel_hidden_with_the_caret_in_it_gives_the_keys_back(app: &mut TestAppCont
     assert!(r.cx.debug_bounds("step-f1").is_some());
 }
 
+#[gpui::test]
+fn f2_waits_while_history_is_hidden(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f2");
+    r.keys("ctrl-shift-2");
+    r.keys("f2");
+    assert!(r.cx.update(|_, cx| r.s.read(cx).timeline.field.is_none()));
+    r.keys("ctrl-shift-2");
+    r.right_click("step-f3");
+    assert!(r.cx.update(|_, cx| r.s.read(cx).timeline.menu.is_some()));
+}
+
+#[gpui::test]
+fn a_repeated_delete_in_items_leaves_the_step_picked_earlier(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f4");
+    r.click("row-b:body1");
+    r.keys("delete");
+    let left = r.steps();
+    assert!(left.contains(&"f4".to_string()));
+    r.keys("delete delete");
+    assert_eq!(r.steps(), left);
+}
+
 #[path = "panel_polish_tests.rs"]
 mod polish;

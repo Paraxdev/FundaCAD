@@ -738,7 +738,7 @@ impl Shell {
             }
             return;
         }
-        if !self.focus.is_focused(window) || self.source.is_none() {
+        if !self.focus.is_focused(window) || self.source.is_none() || self.view_ctl.history_hidden {
             return;
         }
         if key != "f2" {

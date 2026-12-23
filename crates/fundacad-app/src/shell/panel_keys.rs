@@ -70,6 +70,10 @@ impl Shell {
             }
         } else {
             self.delete_rows_of_items(keys, lights, cx);
+            if self.items.selection.keys.is_empty() {
+                // A held key repeats, and must not go on to the step picked earlier.
+                self.timeline.rows = Default::default();
+            }
             cx.notify();
         }
         true
