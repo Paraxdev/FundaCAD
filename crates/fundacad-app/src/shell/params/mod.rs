@@ -61,13 +61,14 @@ impl ParamsPanel {
         });
         // Before dispatch and without stopping it, as FundaCAD 1's panels did: Esc closes whatever has focus.
         let panel = cx.entity().downgrade();
-        let escape = cx.intercept_keystrokes(move |e, _, cx| {
+        let escape = cx.intercept_keystrokes(move |e, window, cx| {
             if e.keystroke.key == "escape"
                 && !e.keystroke.modifiers.modified()
                 && !crate::shell::panel_keys::escape_kept()
             {
                 let _ = panel.update(cx, |p, cx| {
                     if p.open {
+                        p.drop_typed(window, cx);
                         p.toggle(cx);
                     }
                 });
@@ -96,6 +97,16 @@ impl ParamsPanel {
             self.leave.start(cx);
         }
         cx.notify();
+    }
+
+    /// Drops the row field being typed in, so the blur once the panel has faded enters nothing. The next draw makes it
+    /// again with the stored text.
+    fn drop_typed(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let held = |(k, f): &(&Key, &Field)| matches!(k, Key::Row(..)) && f.input.focus_handle(cx).is_focused(window);
+        let Some(key) = self.fields.iter().find(held).map(|(k, _)| k.clone()) else { return };
+        self.fields.remove(&key);
+        self.notes.problems.remove(&key);
+        self.notes.preview.remove(&key);
     }
 
     /// Reads the rows again when the document changed, true when it did.
@@ -238,6 +249,7 @@ impl ParamsPanel {
         let id = SharedString::from(format!("param-field:{key:?}"));
         let el = div()
             .id(id.clone())
+            .debug_selector(|| id.to_string())
             .h(px(FIELD_H))
             .min_w_0()
             .px(px(S_2))
@@ -454,3 +466,7 @@ impl Render for ParamsPanel {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "escape_tests.rs"]
+mod escape_tests;
