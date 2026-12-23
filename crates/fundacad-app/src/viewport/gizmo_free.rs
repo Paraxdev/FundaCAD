@@ -98,7 +98,7 @@ pub fn free_moved(start: &Value, pivot: Vec3, travel: DVec3, step: Option<f64>) 
 impl Viewport {
     /// The view's forward direction, the normal of the plane a free drag runs in.
     pub(in crate::viewport) fn facing(&self) -> Vec3 {
-        self.camera.view().row(2).truncate().normalize()
+        self.win.camera.view().row(2).truncate().normalize()
     }
 
     /// The model's corners and edge middles a free drag may land the pivot on, none of the bodies it carries.

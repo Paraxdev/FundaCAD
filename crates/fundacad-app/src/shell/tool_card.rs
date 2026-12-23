@@ -321,6 +321,10 @@ pub(super) fn prompt(arm: &Target) -> String {
     tr!("tool.target.click", many = if arm.many { "yes" } else { "no" }, kind = tools::run::noun(arm.kind, false))
 }
 
+pub(super) fn forget_committing() {
+    COMMITTING.set(None);
+}
+
 impl Shell {
     /// Selects the step a toolbox tool added once its run is over, and forgets a cancelled one.
     pub(super) fn select_committed(&mut self, cx: &App) {

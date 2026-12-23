@@ -216,13 +216,14 @@ impl Viewport {
         }
         let Some(client) = self.session.as_ref().map(|s| s.client.clone()) else { return };
         self.sketch_text.fonts_asked = true;
+        let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("listFonts", Map::new()) }).await;
             let families: Option<Vec<String>> = answer.ok().and_then(|m| {
                 let list = m.get("families")?.as_array()?;
                 Some(list.iter().filter_map(|f| f.as_str().map(str::to_string)).collect())
             });
-            let wait = this.update(cx, |v, cx| match families {
+            let wait = Self::while_open(&this, opened, cx, |v, cx| match families {
                 Some(families) => {
                     v.sketch_text.backoff.ok(FONTS);
                     v.sketch_text.fonts = families;
@@ -234,9 +235,9 @@ impl Viewport {
                     Some(v.sketch_text.backoff.fail(FONTS, Instant::now()))
                 }
             });
-            if let Ok(Some(wait)) = wait {
+            if let Some(Some(wait)) = wait {
                 cx.background_executor().timer(wait).await;
-                let _ = this.update(cx, |v, cx| {
+                Self::while_open(&this, opened, cx, |v, cx| {
                     if v.sketch_text.form.is_some() {
                         v.text_fonts(cx);
                     }
@@ -284,10 +285,11 @@ impl Viewport {
                 fields.insert("pathEntity".into(), path.clone());
             }
             let client = client.clone();
+            let opened = self.win.opened;
             cx.spawn(async move |this, cx| {
                 let answer = cx.background_spawn(async move { client.request("tessellateText", fields) }).await;
                 let polys = answer.map(|m| text::outlines(&Value::Object(m)));
-                let wait = this.update(cx, |v, cx| {
+                let wait = Self::while_open(&this, opened, cx, |v, cx| {
                     v.sketch_text.asked.remove(&key);
                     match polys {
                         Ok(polys) => {
@@ -299,7 +301,7 @@ impl Viewport {
                         Err(_) => Some(v.sketch_text.backoff.fail(&key, Instant::now())),
                     }
                 });
-                if let Ok(Some(wait)) = wait {
+                if let Some(Some(wait)) = wait {
                     cx.background_executor().timer(wait).await;
                     let _ = this.update(cx, |_, cx| cx.notify());
                 }

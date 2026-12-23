@@ -34,6 +34,16 @@ pub(in crate::shell::render_dock) fn set_picks(rows: Rows, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The library belongs to the document, so its picks and the name being typed go with it.
+pub(super) fn forget_document(cx: &mut App) {
+    if cx.has_global::<Picked>() {
+        cx.set_global(Picked(Rows::default()));
+    }
+    if cx.has_global::<NameField>() {
+        cx.remove_global::<NameField>();
+    }
+}
+
 pub fn only(id: &str) -> Rows {
     Rows { keys: vec![id.to_string()], anchor: Some(id.to_string()) }
 }
@@ -129,11 +139,16 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
     }
     let choices = vec![Choice::danger(t_("render.mat.delete")), Choice::plain(t_("common.cancel"))];
     let answer = overlay::confirm(window, cx, tr!("render.mat.deleteAsk", n = ids.len()), choices);
+    let opened = vp.read(cx).opened();
     let vp = vp.clone();
     window
         .spawn(cx, async move |cx| {
             if answer.recv().await.ok().flatten() == Some(0) {
-                let _ = cx.update(|_, cx| remove_now(&vp, ids, cx));
+                let _ = cx.update(|_, cx| {
+                    if vp.read(cx).opened() == opened {
+                        remove_now(&vp, ids, cx);
+                    }
+                });
             }
         })
         .detach();
@@ -342,12 +357,16 @@ pub(super) fn import(vp: &Entity<Viewport>, cx: &mut App) {
         .set_title(t_("render.mat.importTitle"))
         .add_filter(t_("files.filter.materials"), &["json"]);
     let vp = vp.clone();
+    let opened = vp.read(cx).opened();
     cx.spawn(async move |cx| {
         let Some(picked) = dialog.pick_file().await else { return };
         let path: PathBuf = picked.path().to_path_buf();
         let at = path.clone();
         let read = cx.background_spawn(async move { std::fs::read(&at) }).await;
         let _ = cx.update(|cx| {
+            if vp.read(cx).opened() != opened {
+                return;
+            }
             let text = match read {
                 Ok(b) => String::from_utf8_lossy(&b).into_owned(),
                 Err(e) => {

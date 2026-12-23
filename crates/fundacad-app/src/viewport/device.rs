@@ -44,13 +44,13 @@ impl Viewport {
             return;
         }
         if n.zoom != 0.0 {
-            let b = self.bounds;
+            let b = self.win.bounds;
             let centre = b.origin + gpui::point(b.size.width * 0.5, b.size.height * 0.5);
             self.zoom_by(-n.zoom, centre, cx);
         }
         if n.pan != Vec2::ZERO || n.turn != Vec2::ZERO {
             let locked = self.sketch_locked();
-            let goal = self.motion.goal(&self.camera);
+            let goal = self.win.motion.goal(&self.win.camera);
             *goal = nudged(goal, n, locked);
         }
         cx.notify();

@@ -110,7 +110,7 @@ impl Viewport {
         if self.key_aim.is_some() {
             return;
         }
-        let s = self.display.studio;
+        let s = self.win.display.studio;
         self.key_aim = Some(KeyAim { before: (s.key_azimuth, s.key_elevation), ..Default::default() });
         cx.notify();
     }
@@ -123,7 +123,7 @@ impl Viewport {
 
     pub fn cancel_key_aim(&mut self, cx: &mut Context<Self>) {
         if let Some(aim) = self.key_aim.take() {
-            let s = self.display.studio;
+            let s = self.win.display.studio;
             if aim.wrote == Some((s.key_azimuth, s.key_elevation)) {
                 self.set_key(aim.before, cx);
             }
@@ -132,7 +132,7 @@ impl Viewport {
     }
 
     fn set_key(&mut self, (azimuth, elevation): (f32, f32), cx: &mut Context<Self>) {
-        let mut d = self.display.clone();
+        let mut d = self.win.display.clone();
         (d.studio.key_azimuth, d.studio.key_elevation) = (azimuth, elevation);
         self.set_display(d, cx);
     }
@@ -141,8 +141,8 @@ impl Viewport {
     fn stalk(&self) -> Option<(Vec3, f32, Vec2)> {
         let aim = self.key_aim.as_ref()?;
         let foot = if aim.drag.is_some() { aim.foot } else { self.model_centre().0 };
-        let r = STALK_PX * self.camera.per_pixel(self.bounds.size.height.as_f32());
-        let s = self.display.studio;
+        let r = STALK_PX * self.win.camera.per_pixel(self.win.bounds.size.height.as_f32());
+        let s = self.win.display.studio;
         let dir = Vec3::from_array(key_direction(s.key_azimuth, s.key_elevation));
         Some((foot, r, vec2(self.to_screen(foot + dir * r)?)))
     }
@@ -151,7 +151,7 @@ impl Viewport {
         let Some((foot, r, sun)) = self.stalk() else { return false };
         let at = vec2(position);
         let on = sun.distance(at) <= HIT;
-        let s = self.display.studio;
+        let s = self.win.display.studio;
         let (o, d) = self.ray_at(position);
         let Some(aim) = self.key_aim.as_mut() else { return false };
         aim.down = Some(at);

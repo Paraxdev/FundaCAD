@@ -58,20 +58,20 @@ impl Viewport {
         }
         let pivot = match crate::prefs::navigation::current().pivot {
             PivotPref::Origin => Vec3::ZERO,
-            PivotPref::Selection => self.selection_centre().unwrap_or(self.camera.target),
-            PivotPref::Auto => self.camera.target,
+            PivotPref::Selection => self.selection_centre().unwrap_or(self.win.camera.target),
+            PivotPref::Auto => self.win.camera.target,
         };
         let held = self.held_nav();
-        let from = self.camera.clone();
-        self.camera = stepped(&from, pivot, dir, fine);
+        let from = self.win.camera.clone();
+        self.win.camera = stepped(&from, pivot, dir, fine);
         let orbit = match held {
             Some(Held::Orbit(p)) => Some(p),
             _ => None,
         };
-        self.motion.turned(&from, &self.camera, orbit);
+        self.win.motion.turned(&from, &self.win.camera, orbit);
         if let Some(Held::Pan(grab, cursor)) = held {
             let size = self.view_size();
-            self.motion.pan_to(&self.camera, grab, cursor, size);
+            self.win.motion.pan_to(&self.win.camera, grab, cursor, size);
         }
         cx.notify();
     }

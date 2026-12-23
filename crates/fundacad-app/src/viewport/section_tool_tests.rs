@@ -128,7 +128,7 @@ fn a_click_on_a_slanted_face_arms_the_cut_there_with_its_arrow(app: &mut TestApp
 fn a_drag_slides_the_cut_live_in_steps_that_shift_makes_finer(app: &mut TestAppContext) {
     let (v, cx) = mounted(app);
     act(&v, cx, |v, cx| v.section_across(0, cx));
-    let changes = on(&v, cx, |v| v.changes);
+    let changes = on(&v, cx, |v| v.win.changes);
     let (from, to) = on(&v, cx, |v| grip(v, -3.37));
     hover(cx, from);
     assert_eq!(on(&v, cx, |v| v.section_cursor()), Some(gpui::CursorStyle::OpenHand));
@@ -150,10 +150,10 @@ fn a_drag_slides_the_cut_live_in_steps_that_shift_makes_finer(app: &mut TestAppC
     assert!((drawn + section(&v, cx).offset()).abs() < 1e-4, "the picture follows before the button is let go");
     cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::shift());
     near(section(&v, cx).slide, fine);
-    assert_eq!(on(&v, cx, |v| v.changes), changes);
+    assert_eq!(on(&v, cx, |v| v.win.changes), changes);
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
-    assert_eq!(on(&v, cx, |v| v.changes), changes + 1, "one drag, one change to save");
+    assert_eq!(on(&v, cx, |v| v.win.changes), changes + 1, "one drag, one change to save");
 
     let kept = section(&v, cx);
     hover(cx, from);
@@ -161,7 +161,7 @@ fn a_drag_slides_the_cut_live_in_steps_that_shift_makes_finer(app: &mut TestAppC
     let (held, _) = on(&v, cx, |v| grip(v, 0.0));
     click(cx, held);
     assert_eq!(section(&v, cx), kept, "a click on the arrow moves nothing");
-    assert!(on(&v, cx, |v| !v.can_undo() && v.changes == changes + 1));
+    assert!(on(&v, cx, |v| !v.can_undo() && v.win.changes == changes + 1));
 }
 
 fn keys(v: &Entity<Viewport>, cx: &mut VisualTestContext, keys: &str) -> Vec<bool> {
@@ -302,7 +302,7 @@ fn a_click_selects_the_body_behind_what_the_cut_takes_away(app: &mut TestAppCont
         v.built = bodies.to_vec();
         v.show(&bodies);
         cx.notify();
-        let side = v.camera.view().row(0).truncate().normalize();
+        let side = v.win.camera.view().row(0).truncate().normalize();
         v.to_screen(MID + side * 2.5).unwrap()
     });
     let picked = |cx: &mut VisualTestContext| {
@@ -340,7 +340,7 @@ fn a_curved_face_is_refused_and_the_tool_waits_on(app: &mut TestAppContext) {
     click(cx, at);
     assert_eq!(on(&v, cx, |v| (v.section_aiming(), v.inspect.section)), (true, None));
     assert_eq!(on(&v, cx, |v| v.said.clone()).as_deref(), Some("That face is curved, pick a flat face or a plane"));
-    let nothing = on(&v, cx, |v| v.bounds.origin + point(px(3.0), px(3.0)));
+    let nothing = on(&v, cx, |v| v.win.bounds.origin + point(px(3.0), px(3.0)));
     click(cx, nothing);
     assert!(on(&v, cx, |v| v.section_aiming()));
 }
@@ -371,7 +371,7 @@ fn the_arrow_hides_with_the_section_overlay_and_comes_to_a_far_saved_cut(app: &m
     });
     on(&v, cx, |v| {
         assert!((v.section_handle().unwrap().at - (MID + n * 1.5)).length() < 1e-3);
-        v.display.overlays.set(OverlayKind::Section, false);
+        v.win.display.overlays.set(OverlayKind::Section, false);
         assert!(v.section_handle().is_none() && v.section_editing());
     });
 }

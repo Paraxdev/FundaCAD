@@ -220,6 +220,20 @@ impl Host {
         self.was_ready = ready;
     }
 
+    /// Lets go of the bodies and the picture of a document that closed. A Save picture under way keeps its own.
+    pub fn forget(&mut self) {
+        if self.sent.revision.is_none() {
+            return;
+        }
+        self.mark += 1;
+        worker().send(Cmd::All(vec![Cmd::Bodies(Vec::new()), Cmd::Mark(self.mark)]));
+        self.sent = Sent::default();
+        self.seen_revision = None;
+        self.awaiting = None;
+        self.latched = None;
+        self.cameras.clear();
+    }
+
     /// Steps the trace by a frame; true while it has more to show.
     pub fn update(&mut self, v: &View) -> bool {
         let now = self.now();

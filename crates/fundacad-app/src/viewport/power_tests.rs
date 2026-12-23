@@ -104,10 +104,10 @@ fn a_flight_snaps_with_reduced_motion_or_in_potato() {
 fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     let app = TestAppContext::single();
     let mut vp = Viewport::new();
-    vp.display = render_display();
-    let full = Look::of(&vp.display);
+    vp.win.display = render_display();
+    let full = Look::of(&vp.win.display);
     let frame = |vp: &Viewport| {
-        let mut o = Overlay { look: Look::of(&vp.display), ..Default::default() };
+        let mut o = Overlay { look: Look::of(&vp.win.display), ..Default::default() };
         let p = vp.power_overlay(&mut o);
         (p.ratio(1.5), o.look.studio.map(|s| (s.shadows, s.floor, s.bloom)), o.thin_edges == 1.0, o.aliased)
     };
@@ -115,10 +115,10 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     assert_eq!(frame(&vp), (1.5, Some((true, true, 0.65)), false, false));
     app.update(|cx| render_mode::set(RenderMode::Performance, cx));
     assert_eq!(frame(&vp), (1.0, Some((false, false, 0.65)), false, false));
-    let (mut cam, mut to) = (vp.camera.clone(), vp.camera.clone());
+    let (mut cam, mut to) = (vp.win.camera.clone(), vp.win.camera.clone());
     to.yaw += 0.9;
-    vp.motion.fly(&mut cam, to, false);
-    assert!(vp.motion.moving());
+    vp.win.motion.fly(&mut cam, to, false);
+    assert!(vp.win.motion.moving());
     assert_eq!(frame(&vp), (1.0, Some((false, false, 0.0)), true, false));
     app.update(|cx| render_mode::set(RenderMode::Potato, cx));
     assert_eq!(frame(&vp), (0.5, None, true, true));
@@ -127,7 +127,7 @@ fn a_mode_change_lowers_the_next_frame_and_leaves_captures_full() {
     vp.power_overlay(&mut pickable);
     assert_eq!(pickable.thin_edges, 0.0, "edges a tool aims at stay wide");
     // Note: the key direction can come back a last bit off on Linux runners, so it is compared within a tolerance.
-    let (mut now, mut was) = (Look::of(&vp.display), full);
+    let (mut now, mut was) = (Look::of(&vp.win.display), full);
     let keys = (now.studio.map(|s| s.key), was.studio.map(|s| s.key));
     if let (Some(a), Some(b)) = keys {
         assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5), "the key light is untouched");

@@ -217,17 +217,26 @@ pub(super) struct ItemsState {
 
 impl ItemsState {
     pub(super) fn new(cx: &mut Context<Shell>) -> Self {
+        Self::showing(Filter::All, cx.focus_handle())
+    }
+
+    fn showing(filter: Filter, focus: FocusHandle) -> Self {
         Self {
             nodes: Memo::default(),
             collapse: items::Collapse::default(),
-            filter: Filter::All,
+            filter,
             selection: Selection::default(),
             solo: items::Solo::default(),
             menu: None,
             renaming: None,
-            focus: cx.focus_handle(),
+            focus,
             geo: GeoState::default(),
         }
+    }
+
+    pub(super) fn forget(&mut self) {
+        let (filter, focus) = (self.filter, self.focus.clone());
+        *self = Self::showing(filter, focus);
     }
 }
 

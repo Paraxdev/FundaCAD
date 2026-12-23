@@ -257,7 +257,7 @@ impl Viewport {
         let s = self.sketch.as_ref()?.gizmo?;
         let out = f64::from(feel::RING + feel::DIAL_LABEL_OUT) * d.mm_per_px;
         let p = self.to_screen(self.sketch.as_ref()?.plane.to_3d(d.pivot + s.t + DVec2::new(out, -out)).as_vec3())?;
-        Some(paint::readout(p - self.bounds.origin, reading(d.handle, &s, crate::prefs::units::current()), cx))
+        Some(paint::readout(p - self.win.bounds.origin, reading(d.handle, &s, crate::prefs::units::current()), cx))
     }
 }
 

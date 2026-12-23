@@ -91,12 +91,22 @@ fn waiting_stage(w: &Waiting) -> Option<(String, i64)> {
 }
 
 impl Shell {
+    /// True, with a word on it, when another document was opened since `opened`.
+    fn left_behind(&self, opened: u64, why: String, cx: &mut Context<Self>) -> bool {
+        let gone = self.viewport.read(cx).opened() != opened;
+        if gone {
+            overlay::toast(cx, Toast::info(why));
+        }
+        gone
+    }
+
     pub(super) fn start_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fresh = self.nothing_to_import_into(cx);
         if !fresh && self.transfer_link(cx).is_none() {
             return;
         }
         let files = self.bench.files.clone();
+        let opened = self.viewport.read(cx).opened();
         let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
@@ -104,6 +114,9 @@ impl Shell {
                 return;
             }
             let _ = this.update_in(cx, |s, window, cx| {
+                if !fresh && s.left_behind(opened, tr!("import.stopped"), cx) {
+                    return;
+                }
                 let into = if fresh { ImportInto::New { light: None } } else { ImportInto::Open };
                 if !fresh {
                     crate::home::set(cx, false);
@@ -130,6 +143,7 @@ impl Shell {
         if !ready {
             return;
         }
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let asking: Vec<&str> =
                 paths.iter().filter(|p| asks_for_unit(import_format(p))).map(|p| base_name(p)).collect();
@@ -151,7 +165,11 @@ impl Shell {
                 prefs().import_unit = unit;
                 Some(unit)
             };
-            let _ = this.update_in(cx, |s, window, cx| s.run_import(paths, unit, into, window, cx));
+            let _ = this.update_in(cx, |s, window, cx| {
+                if !s.left_behind(opened, tr!("import.stopped"), cx) {
+                    s.run_import(paths, unit, into, window, cx);
+                }
+            });
         })
         .detach();
     }
@@ -184,6 +202,7 @@ impl Shell {
             many => tr!("import.busyMany", n = many.len()),
         };
         let (token, stop) = self.set_busy(label, link.client.clone(), window, cx);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let mut landed = Landed::default();
             let mut read = Vec::new();
@@ -227,6 +246,10 @@ impl Shell {
                         continue;
                     }
                 };
+                if !this.update(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
+                    stop.set();
+                    break;
+                }
                 let file = Read { reply, format, path };
                 if !into_new {
                     if this.update(cx, |s, cx| s.land(&file, &mut landed, cx)).is_err() {
@@ -237,6 +260,9 @@ impl Shell {
                 } else {
                     read.push(file);
                 }
+            }
+            if into_new && !this.update(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
+                stop.set();
             }
             if let Some((waiting, light)) = fresh.take().filter(|_| !stop.is_set() && !read.is_empty()) {
                 let shown = this.update_in(cx, |s, window, cx| {
@@ -342,6 +368,7 @@ impl Shell {
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.transfer_link(cx) else { return };
+        let opened = self.viewport.read(cx).opened();
         let pick = picker::pick_open_paths(&DOC_EXTS, false);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = pick.await.into_iter().next() else { return };
@@ -361,7 +388,11 @@ impl Shell {
                 Some(1) => InsertMode::Link,
                 _ => return,
             };
-            let _ = this.update_in(cx, |s, window, cx| s.run_insert(path, mode, window, cx));
+            let _ = this.update_in(cx, |s, window, cx| {
+                if !s.left_behind(opened, tr!("insert.cancelled"), cx) {
+                    s.run_insert(path, mode, window, cx);
+                }
+            });
         })
         .detach();
     }
@@ -370,13 +401,15 @@ impl Shell {
         let Some(link) = self.transfer_link(cx) else { return };
         let (token, stop) =
             self.set_busy(tr!("insert.busy.inserting", name = base_name(&path)), link.client.clone(), window, cx);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let (client, blob_dir, read, task) =
                 (link.client.clone(), link.blob_dir.clone(), path.clone(), stop.clone());
             let baked = cx.background_spawn(async move { read_and_bake(&client, &read, &blob_dir, &task) }).await;
             let _ = this.update_in(cx, |s, w, cx| {
                 s.end_busy(token, w, cx);
-                let baked = baked.and_then(|b| if stop.is_set() { Err(stopped()) } else { Ok(b) });
+                let gone = stop.is_set() || s.viewport.read(cx).opened() != opened;
+                let baked = baked.and_then(|b| if gone { Err(stopped()) } else { Ok(b) });
                 let added = baked.map_err(|e| insert_error_text(&e)).and_then(|(text, stat, baked)| {
                     let feature = {
                         let doc = s.viewport.read(cx).doc().ok_or_else(|| Some(tr!("field.problem.noDocument")))?;
@@ -422,9 +455,11 @@ impl Shell {
         choices.push(Choice::plain(tr!("updates.later")));
         let unlink_at = choices.len() - 2;
         let asked = overlay::confirm(window, cx, stale_summary(&stale), choices);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let pick = asked.recv().await.ok().flatten();
             let _ = this.update_in(cx, |s, window, cx| match pick {
+                _ if s.viewport.read(cx).opened() != opened => {}
                 Some(i) if i == unlink_at => s.unlink_links(stale, cx),
                 Some(0) if !refresh.is_empty() => s.refresh_links(refresh, window, cx),
                 _ => {}
@@ -455,6 +490,7 @@ impl Shell {
         let targets: Vec<(String, String)> =
             ids.into_iter().filter_map(|id| Some((link_path(doc, &id)?, id))).collect();
         let (token, stop) = self.set_busy(tr!("insert.busy.refreshing"), link.client.clone(), window, cx);
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let (mut done, mut failed) = (0, Vec::new());
             for (path, id) in targets {
@@ -474,9 +510,16 @@ impl Shell {
                     let source = Source { path: &path, text: &text, stat };
                     refresh_link(d, &id, &source, &baked).map_err(|e| insert_error_text(&e).unwrap_or_default())
                 };
-                match this.update(cx, |s, cx| s.viewport.update(cx, |v, cx| v.edit(edit, cx))) {
-                    Ok(Ok(_)) => done += 1,
-                    Ok(Err(e)) => failed.push(e),
+                let edited = this.update(cx, |s, cx| {
+                    s.viewport.update(cx, |v, cx| (v.opened() == opened).then(|| v.edit(edit, cx)))
+                });
+                match edited {
+                    Ok(Some(Ok(_))) => done += 1,
+                    Ok(Some(Err(e))) => failed.push(e),
+                    Ok(None) => {
+                        stop.set();
+                        break;
+                    }
                     Err(_) => return,
                 }
             }

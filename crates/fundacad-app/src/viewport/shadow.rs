@@ -665,7 +665,6 @@ impl StudioGpu {
             |label, fs, blend| lit(&module, label, "vs", fs, &body_buffers, false, Default::default(), Some(blend));
         let glass_tint = glass("studio glass tint", "fs_studio_glass_tint", GLASS_TINT);
         let glass_light = glass("studio glass light", "fs_studio_glass_light", GLASS_LIGHT);
-        // contactShadow.ts polygonOffset: the catcher gives way to faces lying on the floor.
         let floor = lit(
             &module,
             "studio floor",
@@ -673,7 +672,7 @@ impl StudioGpu {
             "fs_floor",
             &[],
             false,
-            wgpu::DepthBiasState { constant: 2, slope_scale: 1.0, clamp: 0.0 },
+            Default::default(),
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
 
@@ -1331,7 +1330,7 @@ impl StudioGpu {
         pass.set_bind_group(2, &self.bind_group, &[]);
     }
 
-    /// The catcher, drawn after the solid bodies with group 0 and a body group 1 still bound.
+    /// The catcher, drawn before the bodies with group 0 and a body group 1 bound.
     pub fn draw_floor(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.floor);
         pass.set_bind_group(2, &self.bind_group, &[]);

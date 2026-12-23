@@ -107,7 +107,7 @@ impl Viewport {
     pub fn set_section(&mut self, section: Option<Section>, cx: &mut Context<Self>) {
         if self.inspect.section != section {
             // Saved with the document, so Files looks again at whether it differs from the file.
-            self.changes += 1;
+            self.win.changes += 1;
         }
         if let Some(s) = section {
             self.inspect.cutting.ghost = Some(s.ghost);
@@ -248,7 +248,7 @@ impl Viewport {
     }
 
     fn section_handle(&self) -> Option<Handle> {
-        if !self.section_editing() || !self.display.shows(OverlayKind::Section) {
+        if !self.section_editing() || !self.win.display.shows(OverlayKind::Section) {
             return None;
         }
         let s = self.inspect.section?;
@@ -305,7 +305,7 @@ impl Viewport {
             return false;
         }
         if self.section_aiming() {
-            self.pointer = Some(e.position);
+            self.win.pointer = Some(e.position);
             self.section_aim_hover(e.position, cx);
             return true;
         }
@@ -342,7 +342,7 @@ impl Viewport {
     pub(super) fn section_release(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(drag) = self.inspect.cutting.edit.as_mut().and_then(|e| e.drag.take()) else { return false };
         if self.inspect.section != Some(drag.before) {
-            self.changes += 1;
+            self.win.changes += 1;
         }
         cx.notify();
         true
@@ -432,7 +432,7 @@ impl Viewport {
         let gap = super::popup_spot::CURSOR;
         let x = h.root.x.max(h.tip.x);
         let at = point(px(x + gap), px(h.root.y + gap));
-        Some(Readout { text, held, at, beside: (x, gap, self.bounds.origin.x.as_f32()) })
+        Some(Readout { text, held, at, beside: (x, gap, self.win.bounds.origin.x.as_f32()) })
     }
 
     pub(super) fn section_cursor(&self) -> Option<CursorStyle> {

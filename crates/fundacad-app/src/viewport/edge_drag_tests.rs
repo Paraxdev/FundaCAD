@@ -69,7 +69,7 @@ fn without_a_document_no_edge_starts_a_drag() {
     let mut v = Viewport::new();
     v.show(&[Arc::new(cube())]);
     v.scene.bodies[0].warm_sharpness();
-    let centre = v.bounds.origin;
+    let centre = v.win.bounds.origin;
     assert!(v.drag_edge_at(centre).is_none());
 }
 
@@ -81,13 +81,13 @@ fn until_its_sharpness_is_built_no_edge_drags() {
 }
 
 fn pixel(v: &Viewport, s: Vec2) -> Point<Pixels> {
-    v.bounds.origin + point(px(s.x), px(s.y))
+    v.win.bounds.origin + point(px(s.x), px(s.y))
 }
 
 #[test]
 fn a_press_just_off_the_silhouette_starts_no_edge_drag_but_one_just_inside_does() {
     let mut v = Viewport::new();
-    v.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
+    v.win.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
     v.show(&[Arc::new(cube())]);
     v.scene.bodies[0].warm_sharpness();
     let lines = v.picking.lines()[0].clone();

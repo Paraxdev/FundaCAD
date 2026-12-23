@@ -145,6 +145,20 @@ impl Transfer {
     pub fn new(cx: &mut App) -> Self {
         Self { modal: None, focus: cx.focus_handle(), tokens: busy::Tokens::default() }
     }
+
+    /// Closes the Export dialog, whose list is of the last document's bodies. A task under way keeps its own.
+    pub(super) fn forget(&mut self) -> bool {
+        let export = matches!(self.modal, Some(Modal::Export(_)));
+        if export {
+            self.modal = None;
+        }
+        export
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(self.modal, Some(Modal::Busy { .. }))
+    }
 }
 
 type Start = fn(&mut Shell, &mut Window, &mut Context<Shell>);

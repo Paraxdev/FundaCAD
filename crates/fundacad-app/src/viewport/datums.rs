@@ -106,7 +106,7 @@ impl Viewport {
             return (out, 0, on_top);
         }
         let half = self.datum_half();
-        let view = draw::View::new(&self.camera, self.bounds.size.height.as_f32());
+        let view = draw::View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         for m in &marks {
             let lit = self.lit_datum(m.id());
             match m {
