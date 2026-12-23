@@ -292,6 +292,28 @@ fn a_size_too_small_says_so_and_keeps_the_first_click(app: &mut TestAppContext) 
     assert_eq!(shapes(&v, cx), 0);
 }
 
+#[gpui::test]
+fn three_clicks_in_a_slanted_row_draw_nothing_and_keep_two(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    for (tool, why) in [("arc", "straight"), ("circle3", "straight"), ("rectangle3", "tooSmall")] {
+        for grid in [true, false] {
+            cx.update(|_, cx| v.update(cx, |v, _| v.sketch.as_mut().unwrap().snap_grid = grid));
+            run(cx, tool);
+            for (x, y) in [(-10.0, -4.0), (6.0, 4.0), (22.0, 12.0)] {
+                click_on(&v, cx, x, y);
+            }
+            let said = Some(i18n::t(&format!("sketch.keys.{why}")));
+            assert_eq!(read(&v, cx, |v| v.said.clone()), said, "{tool} {grid}");
+            assert_eq!(editor(&v, cx, |e| (e.clicks.len(), e.entities.clone())), (2, vec![]), "{tool} {grid}");
+            click_on(&v, cx, 17.0, -9.0);
+            assert_eq!(shapes(&v, cx), 1, "{tool} {grid}");
+            keys(cx, "escape ctrl-z");
+            assert_eq!(shapes(&v, cx), 0);
+        }
+    }
+}
+
 /// The last side back to the start runs within 3 degrees of an axis, which squaring would pull off the start.
 #[gpui::test]
 fn a_chain_clicked_back_on_its_start_closes_beside_an_axis(app: &mut TestAppContext) {

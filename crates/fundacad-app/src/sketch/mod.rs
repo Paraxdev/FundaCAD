@@ -946,7 +946,7 @@ impl Editor {
                     .line_axis(a.p, at.p, step)
                     .filter(|(_, b)| !self.exact || *b == at.p)
                     .map_or((None, at.p), |(k, b)| (Some(k), b));
-                if a.p.distance(b) < 1e-6 {
+                if a.p.distance(b) < draw::SMALLEST {
                     self.too_small();
                     return None;
                 }
@@ -979,7 +979,7 @@ impl Editor {
             Tool::Rectangle => {
                 let a = self.clicks[0].clone();
                 let (c, s) = ((a.p + at.p) / 2.0, (at.p - a.p).abs());
-                if s.x < 1e-6 || s.y < 1e-6 {
+                if s.x < draw::SMALLEST || s.y < draw::SMALLEST {
                     self.too_small();
                     return None;
                 }
@@ -1004,7 +1004,7 @@ impl Editor {
             Tool::Circle | Tool::Polygon => {
                 let a = self.clicks[0].clone();
                 let rad = a.p.distance(at.p);
-                if rad < 1e-6 {
+                if rad < draw::SMALLEST {
                     self.too_small();
                     return None;
                 }
@@ -1025,7 +1025,7 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Arc if self.clicks.len() == 1 => {
-                if self.clicks[0].p.distance(at.p) > 1e-6 {
+                if self.clicks[0].p.distance(at.p) >= draw::SMALLEST {
                     self.clicks.push(at);
                 } else {
                     self.too_small();
@@ -1034,8 +1034,7 @@ impl Editor {
             }
             Tool::Arc => {
                 let (a, b) = (self.clicks[0].clone(), self.clicks[1].clone());
-                let v = |p: DVec2| fundacad_sketch::geom::v(p.x, p.y);
-                if fundacad_sketch::geom::circumcenter(v(a.p), v(b.p), v(at.p)).is_none() {
+                if draw::circle3(a.p, b.p, at.p).is_none() {
                     self.notice = Some(t("sketch.keys.straight"));
                     return None;
                 }

@@ -8,7 +8,20 @@ use serde_json::{json, Value};
 use super::snap::{Ref, Snap};
 use super::{r3, Editor, Tool};
 
-const EPS: f64 = 1e-4;
+/// Sketch numbers are stored to a thousandth of a mm, anything shorter would be stored as nothing.
+pub(super) const SMALLEST: f64 = 9.99e-4;
+/// Three points this close to one line draw no arc. Clicks carry noise, and rounding can take more than a thousandth.
+const FLAT: f64 = 2e-3;
+
+/// How far the three points are from lying on one line, the least height of their triangle.
+fn bend(a: DVec2, b: DVec2, c: DVec2) -> f64 {
+    let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+    if longest > 0.0 {
+        (b - a).perp_dot(c - a).abs() / longest
+    } else {
+        0.0
+    }
+}
 
 /// The full width and height of the rectangle centred on `c` with a corner at `corner`.
 pub fn center_rect(c: DVec2, corner: DVec2) -> DVec2 {
@@ -20,13 +33,13 @@ pub fn center_rect(c: DVec2, corner: DVec2) -> DVec2 {
 pub fn rect3(a: DVec2, b: DVec2, c: DVec2) -> Option<(DVec2, f64, f64, f64)> {
     let d = b - a;
     let width = d.length();
-    if width <= 1e-9 {
+    if width < SMALLEST {
         return None;
     }
     let u = d / width;
     let n = DVec2::new(-u.y, u.x);
     let h = (c - a).dot(n);
-    if h.abs() <= 1e-9 {
+    if h.abs() < SMALLEST {
         return None;
     }
     Some(((a + b) / 2.0 + n * (h / 2.0), width, h.abs(), d.y.atan2(d.x).to_degrees()))
@@ -39,6 +52,9 @@ pub fn circle2(a: DVec2, b: DVec2) -> (DVec2, f64) {
 
 /// The circle through three points, None when they are in line.
 pub fn circle3(a: DVec2, b: DVec2, c: DVec2) -> Option<(DVec2, f64)> {
+    if bend(a, b, c) < FLAT {
+        return None;
+    }
     let v = |p: DVec2| fundacad_sketch::geom::v(p.x, p.y);
     let o = fundacad_sketch::geom::circumcenter(v(a), v(b), v(c))?;
     let o = DVec2::new(o.x, o.y);
@@ -128,7 +144,8 @@ pub fn tangent_arc_mid(a: DVec2, dir: DVec2, b: DVec2) -> Option<DVec2> {
     let n = DVec2::new(-dir.y, dir.x);
     let ab = b - a;
     let den = 2.0 * n.dot(ab);
-    if den.abs() < 1e-9 * ab.length_squared().max(1.0) {
+    // The arc bends a quarter as far as its end lies beside the tangent.
+    if den.abs() < 8.0 * FLAT {
         return None;
     }
     let k = ab.length_squared() / den;
@@ -273,7 +290,7 @@ impl Editor {
             Tool::CenterRectangle => {
                 let c = self.clicks[0].p;
                 let s = center_rect(c, p);
-                if s.x < EPS || s.y < EPS {
+                if s.x < SMALLEST || s.y < SMALLEST {
                     self.too_small();
                     return Some(None);
                 }
@@ -283,7 +300,7 @@ impl Editor {
                 self.finish(&id)
             }
             Tool::Rectangle3 | Tool::Circle3 | Tool::Slot if n == 1 => {
-                if self.clicks[0].p.distance(p) < EPS {
+                if self.clicks[0].p.distance(p) < SMALLEST {
                     self.too_small();
                     return Some(None);
                 }
@@ -306,7 +323,7 @@ impl Editor {
             }
             Tool::Circle2 => {
                 let a = self.clicks[0].p;
-                if a.distance(p) < 2.0 * EPS {
+                if a.distance(p) < 2.0 * SMALLEST {
                     self.too_small();
                     return Some(None);
                 }
@@ -335,7 +352,7 @@ impl Editor {
     }
 
     fn add_circle(&mut self, (c, r): (DVec2, f64)) -> Option<String> {
-        if r < EPS {
+        if r < SMALLEST {
             return None;
         }
         let id = self.add_entity("circle", json!({"type": "circle", "x": r3(c.x), "y": r3(c.y), "radius": r3(r)}));

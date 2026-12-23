@@ -525,6 +525,44 @@ fn three_points_in_a_row_are_refused_aloud_and_the_third_can_move_off() {
 }
 
 #[test]
+fn points_nearly_in_a_row_are_refused_and_a_real_bend_is_kept() {
+    let (a, b) = (p(-10.3, -4.1), p(5.9, 4.2));
+    let (along, side) = ((b - a).normalize(), (b - a).normalize().perp());
+    let third = |off: f64| a + along * 41.7 + side * off;
+    for tool in [Tool::Arc, Tool::Circle3, Tool::Rectangle3] {
+        let noise = if tool == Tool::Rectangle3 { 9e-4 } else { 1.9e-3 };
+        for off in [1e-6, -1e-6, noise, -noise] {
+            let e = drawing(tool, &[(a.x, a.y), (b.x, b.y), third(off).into()]);
+            assert_eq!((e.notice.is_some(), e.clicks.len(), e.entities.len()), (true, 2, 0), "{tool:?} {off}");
+        }
+        let e = drawing(tool, &[(a.x, a.y), (b.x, b.y), third(-0.01).into()]);
+        assert_eq!((e.notice, e.entities.len()), (None, 1), "{tool:?}");
+    }
+}
+
+#[test]
+fn a_shape_that_would_be_stored_with_no_size_is_refused() {
+    let a = (-13.2, 8.4);
+    let tools = [
+        Tool::Line,
+        Tool::Rectangle,
+        Tool::Circle,
+        Tool::Polygon,
+        Tool::CenterRectangle,
+        Tool::Circle2,
+        Tool::Circle3,
+        Tool::Rectangle3,
+        Tool::Slot,
+        Tool::Arc,
+    ];
+    for tool in tools {
+        let e = drawing(tool, &[a, (a.0 + 3e-4, a.1 - 2e-4)]);
+        assert_eq!(e.notice, Some(t("sketch.keys.tooSmall")), "{tool:?}");
+        assert_eq!((e.clicks.len(), e.entities.len()), (1, 0), "{tool:?}");
+    }
+}
+
+#[test]
 fn lines_without_a_corner_say_so_and_let_go() {
     let mut e = drawing(Tool::Line, &[(2.0, 3.0), (22.0, 9.0)]);
     e.escape();
