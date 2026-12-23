@@ -749,7 +749,7 @@ impl Viewport {
                 self.changes += 1;
             }
             Ok(None) => {}
-            Err(e) => self.message = Some(e),
+            Err(e) => self.refuse(e, cx),
         }
         cx.notify();
     }

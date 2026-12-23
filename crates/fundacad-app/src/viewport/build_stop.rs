@@ -60,7 +60,7 @@ impl Viewport {
     }
 
     /// The engine stopped the build of `revision`, for History's Cancel or for an import that was cancelled.
-    pub(super) fn build_stopped(&mut self, revision: u64) {
+    pub(super) fn build_stopped(&mut self, revision: u64, cx: &mut Context<Self>) {
         if self.computing.is_some_and(|c| revision >= c) {
             self.computing = None;
         }
@@ -71,6 +71,6 @@ impl Viewport {
         let report = self.build_seen.report.filter(|(r, _)| *r >= revision).map(|(_, report)| report);
         let ids = self.doc().map(|d| crate::timeline::ids(&fundacad_client::built(d))).unwrap_or_default();
         self.build_seen.unbuilt = Some((revision, not_built(report.as_ref(), &ids)));
-        self.said = Some(i18n::t("history.build.cancelled"));
+        self.say(i18n::t("history.build.cancelled"), cx);
     }
 }

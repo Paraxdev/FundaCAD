@@ -59,7 +59,7 @@ impl Viewport {
         if let Some(next) = next {
             self.push_rings_take(&next);
             if let Err(e) = self.edit(move |d| tools::replace(d, &id, next.clone()), cx) {
-                self.message = Some(e);
+                self.refuse(e, cx);
             }
         }
         true

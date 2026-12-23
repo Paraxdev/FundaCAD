@@ -1213,7 +1213,7 @@ impl Viewport {
             return;
         }
         if let Err(e) = self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
-            self.message = Some(e);
+            self.refuse(e, cx);
         }
     }
 
@@ -1299,7 +1299,7 @@ impl Viewport {
         }
         let f = f.clone();
         self.edit(move |d| tools::replace(d, &id, f.clone()), cx).unwrap_or_else(|e| {
-            self.message = Some(e);
+            self.refuse(e, cx);
             None
         })
     }
@@ -1325,7 +1325,7 @@ impl Viewport {
         match session.edit(move |d| parts::set_companion(d, &id, &sid, [1.0; 3], Vec3::ZERO)) {
             Ok(Some(_)) => self.changes += 1,
             Ok(None) => {}
-            Err(e) => self.message = Some(e),
+            Err(e) => self.refuse(e, cx),
         }
         cx.notify();
     }

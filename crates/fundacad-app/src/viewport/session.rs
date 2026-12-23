@@ -204,7 +204,7 @@ impl Viewport {
             }) {
                 Ok(Some(_)) => self.changes += 1,
                 Ok(None) => {}
-                Err(e) => self.message = Some(e),
+                Err(e) => self.refuse(e, cx),
             }
         }
         self.picking.revision += 1;

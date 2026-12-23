@@ -127,6 +127,9 @@ mod sketch_project;
 mod sketch_start;
 mod sketch_text;
 mod sketching;
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod status_tests;
 mod stream;
 #[cfg(test)]
 #[path = "stream_tests.rs"]
@@ -194,6 +197,8 @@ use scene::Scene;
 
 /// A UI thread step over this is logged, the stream's frame target.
 const SLOW_MS: u128 = 50;
+/// How long the status keeps a line that nothing later would clear.
+const STATUS_HOLD: std::time::Duration = std::time::Duration::from_secs(6);
 pub use session::ToolRun;
 pub(crate) use undo::UndoStack;
 pub use view_step::StepDir;
@@ -373,6 +378,8 @@ pub struct Viewport {
     trace_scale: f32,
     _wake: Option<Task<()>>,
     _demo: Option<Task<()>>,
+    _refused: Option<Task<()>>,
+    _said: Option<Task<()>>,
 }
 
 impl Viewport {
@@ -481,6 +488,8 @@ impl Viewport {
             trace_scale: 1.0,
             _wake: None,
             _demo: None,
+            _refused: None,
+            _said: None,
         }
     }
 
@@ -507,8 +516,7 @@ impl Viewport {
             Ok(opened) => opened,
             Err(e) => {
                 log::error!("{e}");
-                self.message = Some(e.clone());
-                cx.notify();
+                self.refuse(e.clone(), cx);
                 return Err(e);
             }
         };
@@ -699,9 +707,37 @@ impl Viewport {
         true
     }
 
-    /// Puts a line in the status until the next change, for what a panel refused or warned of.
+    /// Puts a line in the status until the next change or a few seconds pass, for what a panel refused or warned of.
     pub fn say(&mut self, line: String, cx: &mut Context<Self>) {
         self.said = Some(line);
+        self.fade_said(cx);
+    }
+
+    /// Why an edit was not taken, in the status for a few seconds.
+    fn refuse(&mut self, why: String, cx: &mut Context<Self>) {
+        self.message = Some(why.clone());
+        self._refused = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STATUS_HOLD).await;
+            let _ = this.update(cx, |v, cx| {
+                v.message.take_if(|m| *m == why);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Clears what `said` holds now after a few seconds, unless it changed since.
+    fn fade_said(&mut self, cx: &mut Context<Self>) {
+        let line = self.said.clone();
+        self._said = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STATUS_HOLD).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.said == line {
+                    v.said = None;
+                    cx.notify();
+                }
+            });
+        }));
         cx.notify();
     }
 
@@ -754,6 +790,7 @@ impl Viewport {
         }) {
             self.message = Some(e);
         }
+        self.fade_said(cx);
         self.changes += 1;
         self.follow_edited_faces();
         self.push = None;
@@ -886,7 +923,7 @@ impl Viewport {
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
-                    self.message = Some(tr!("viewport.engineRestarted", cause = cause))
+                    self.refuse(tr!("viewport.engineRestarted", cause = cause), cx)
                 }
                 Event::WorkerStartFailed(e) => {
                     (self.stop_asked, self.computing) = (None, None);
@@ -901,7 +938,7 @@ impl Viewport {
                 Event::Stopped { revision } => {
                     log::info!("rebuild r{revision} stopped");
                     self.build_seen.stopped = self.build_seen.stopped.max(revision);
-                    self.build_stopped(revision);
+                    self.build_stopped(revision, cx);
                     self.reach_stopped(revision);
                     self.stream_drop(Some(revision));
                 }
@@ -1406,7 +1443,7 @@ impl Viewport {
                     self.changes += 1;
                 }
                 Ok(None) => {}
-                Err(e) => self.message = Some(e),
+                Err(e) => self.refuse(e, cx),
             }
         }
         cx.notify();
