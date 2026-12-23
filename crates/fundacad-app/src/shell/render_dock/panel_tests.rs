@@ -83,6 +83,7 @@ fn a_picked_material_and_a_new_one_come_into_view(app: &mut TestAppContext) {
     click(first, cx);
     assert_eq!(cx.read(|cx| mat_library::picks(cx).keys), [ids(cx)[2].clone()]);
     assert_eq!(shown(first, cx), before, "the tile stays under a double click");
+    assert_eq!(shown("rd-library", cx), library, "so do the tiles at its lower edge");
     let (details, apply) = (shown("rd-details", cx), shown("rd-apply", cx));
     assert!(details.top() >= library.top() && details.size.height > gpui::px(200.), "{details:?}");
     assert!(apply.top() >= details.bottom() && apply.bottom() < gpui::px(1000.), "{apply:?}");
@@ -141,6 +142,31 @@ fn delete_takes_the_materials_picked_until_the_view_is_clicked(app: &mut TestApp
     cx.simulate_keystrokes("delete");
     cx.run_until_parked();
     assert_eq!(left(cx), (vec!["m-d".into()], 0), "the light goes once the view has the keys");
+}
+
+#[gpui::test]
+fn a_right_click_elsewhere_keeps_the_name_being_typed(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let mut doc = crate::files::new_document();
+    let own = |id: &str| serde_json::json!({"id": id, "name": id, "color": "#336699"});
+    doc.insert("materials".into(), serde_json::json!([own("m-a"), own("m-b")]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    run("materials", cx);
+    click("rd-mat-m-a", cx);
+    let input = cx.read(|cx| mat_library::name_input("m-a", cx)).unwrap();
+    cx.update(|window, cx| {
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.set_value("Brushed steel", window, cx);
+        })
+    });
+    let at = cx.debug_bounds("rd-mat-m-b").unwrap().center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    let names: Vec<String> =
+        cx.read(|cx| material::library(vp.read(cx).doc()).iter().map(|m| material::name_of(m).to_string()).collect());
+    assert_eq!(names, ["Brushed steel", "m-b"]);
 }
 
 #[gpui::test]

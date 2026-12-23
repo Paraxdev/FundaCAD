@@ -232,6 +232,10 @@ pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, wind
     }
     let mut now = picks(cx);
     if !now.has(id) {
+        // The Name field shows the new pick before its blur would keep what was typed for the old one.
+        if let Some(input) = cx.try_global::<NameField>().map(|f| f.input.clone()) {
+            commit_name(vp, &input, cx);
+        }
         now = only(id);
         set_picks(now.clone(), cx);
     }
@@ -271,7 +275,7 @@ struct NameField {
 impl Global for NameField {}
 
 /// The Name field's input while it names `id`.
-pub(super) fn name_input(id: &str, cx: &App) -> Option<Entity<InputState>> {
+pub fn name_input(id: &str, cx: &App) -> Option<Entity<InputState>> {
     let f = cx.try_global::<NameField>()?;
     (f.id.as_deref() == Some(id)).then(|| f.input.clone())
 }

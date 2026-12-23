@@ -198,7 +198,7 @@ fn the_experimental_limits_show_what_is_stored() {
     assert!(shows(cx, "prefs-experimental-reset"));
     // The pane scrolls, and Reset sits below its fold in the test window.
     let pane = cx.debug_bounds("prefs-x-sampleCap").expect("a limit drawn").center();
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
         position: pane,
         delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2000.))),
         ..Default::default()

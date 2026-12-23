@@ -4182,7 +4182,7 @@
   "viewport.status.rebuildWaiting": "reconstrucción ...",
   "viewport.status.renderIdle": "render inactivo",
   "viewport.status.fps": "{fps, number} fps · {ms} ms",
-  "viewport.status.selected": "{what} seleccionado",
+  "viewport.status.selected": "Selección: {what}",
   "viewport.status.triangles": "{n, plural, one {# triángulo} other {# triángulos}}",
   "whatsNew.open": "Novedades",
   "whatsNew.updated": "FundaCAD se ha actualizado.",

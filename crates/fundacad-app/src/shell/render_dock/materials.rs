@@ -582,11 +582,15 @@ impl Shell {
         } else {
             clear.disabled(true)
         };
-        let delete = picked.clone().map(|id| {
-            let vp = self.viewport.clone();
-            Button::new("rd-mat-delete", t_("render.mat.delete"))
-                .on_click(move |_, window, cx| mat_library::delete(&vp, vec![id.clone()], window, cx))
-        });
+        // Always there, a row that grew at a pick would move the tile under the pointer.
+        let mut delete = Button::new("rd-mat-delete", t_("render.mat.delete"));
+        delete = match picked.clone() {
+            Some(id) => {
+                let vp = self.viewport.clone();
+                delete.on_click(move |_, window, cx| mat_library::delete(&vp, vec![id.clone()], window, cx))
+            }
+            None => delete.disabled(true),
+        };
         let apply_row = div()
             .debug_selector(|| "rd-apply".into())
             .flex_none()
@@ -603,7 +607,7 @@ impl Shell {
                     .gap(px(S_1))
                     .child(div().flex_auto().child(apply_button))
                     .child(clear)
-                    .children(delete.map(|b| div().debug_selector(|| "rd-mat-delete".into()).child(b))),
+                    .child(delete),
             )
             .children(apply_reason(n, picked.is_some()).map(|key| hint(t, t_(key))));
         let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());
@@ -627,8 +631,6 @@ impl Shell {
             .debug_selector(|| "rd-details".into())
             .border_t_1()
             .border_color(t.line)
-            // With nothing to edit the library gets the room.
-            .when(picked.is_none(), |d| d.flex_none().max_h(relative(0.5)))
             .children(out);
         vec![library_pane, details.into_any_element(), apply_row.into_any_element()]
     }
