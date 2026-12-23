@@ -378,6 +378,7 @@ impl Render for Shell {
         let t = &t;
         let gap = px(FLOAT_GAP);
         render_dock::value_field::sweep(cx);
+        render_dock::ramp_editor::sweep(cx);
         self.ensure_fields(window, cx);
         self.suppressible.set(!self.timeline.rows.keys.is_empty());
         self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));
@@ -532,6 +533,7 @@ impl Render for Shell {
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if render_dock::value_field::key(&ev.keystroke, cx)
+                    || render_dock::ramp_editor::key(&ev.keystroke, &this.viewport, cx)
                     || render_dock::shader_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)

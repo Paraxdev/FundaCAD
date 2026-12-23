@@ -827,6 +827,8 @@ pub mod layout {
     pub enum Row {
         Output,
         Param(&'static str),
+        /// The picked stop of a gradient, under its bar.
+        Stop,
         Input(&'static str),
     }
 
@@ -864,7 +866,12 @@ pub mod layout {
             out.push(Row::Output);
         }
         if let Some(s) = n.spec() {
-            out.extend(s.params.iter().filter(|p| n.shows(p.0)).map(|p| Row::Param(p.0)));
+            for p in s.params.iter().filter(|p| n.shows(p.0)) {
+                out.push(Row::Param(p.0));
+                if p.1 == super::Param::Stops {
+                    out.push(Row::Stop);
+                }
+            }
         }
         out.extend(n.inputs().into_iter().filter(|i| !folded(n, i.key)).map(|i| Row::Input(i.key)));
         out
