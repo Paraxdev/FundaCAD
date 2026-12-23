@@ -6,6 +6,8 @@ mod materials;
 #[cfg(test)]
 mod node_perf_tests;
 mod node_previews;
+#[cfg(test)]
+mod panel_tests;
 pub(super) mod previews;
 pub(crate) mod ramp_editor;
 pub(crate) mod shader_editor;
@@ -93,7 +95,8 @@ impl Tab {
 pub fn command_target(id: &str) -> Option<(Workspace, Option<Tab>)> {
     match id {
         "workspace-model" => Some((Workspace::Model, None)),
-        "workspace-render" | "materials" => Some((Workspace::Render, None)),
+        "workspace-render" => Some((Workspace::Render, None)),
+        "materials" => Some((Workspace::Render, Some(Tab::Material))),
         _ => Tab::ALL.into_iter().find(|t| t.command() == id).map(|t| (Workspace::Render, Some(t))),
     }
 }
@@ -419,8 +422,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         let Some((workspace, tab)) = command_target(id) else { continue };
         let label = match (workspace, tab) {
             (Workspace::Model, _) => Label::Key("shell.main"),
-            (_, Some(t)) => t.command_label(),
             _ if id == "materials" => Label::Key("tool.materials"),
+            (_, Some(t)) => t.command_label(),
             _ => Label::Key("render.dock.label"),
         };
         let v = viewport.clone();
