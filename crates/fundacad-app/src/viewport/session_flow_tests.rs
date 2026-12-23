@@ -292,3 +292,34 @@ fn the_text_popup_sets_alignment_and_style(app: &mut TestAppContext) {
     click(&v, cx, at);
     other_document_ends_the_tool(&v, cx);
 }
+
+fn undo_label(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        v.undo.label(true, v.doc().unwrap()).map(|l| l.to_string())
+    })
+}
+
+fn datum() -> Value {
+    json!({"id": "d1", "type": "datumPlane", "plane": plane(), "offset": 5.0, "name": "P"})
+}
+
+#[gpui::test]
+fn esc_on_a_step_opened_from_items_throws_the_typed_value_away(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[datum()]));
+    let (was, label) = (features(&v, cx), undo_label(&v, cx));
+    let at = cx.debug_bounds("row-p:d1").expect("the datum's row").center();
+    double_click(&v, cx, at);
+    assert_eq!(running(&v, cx), Some(("d1".into(), None)));
+    keys(&v, cx, "9");
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx), undo_label(&v, cx)), (None, was.clone(), label));
+
+    let at = cx.debug_bounds("row-p:d1").expect("the datum's row").center();
+    double_click(&v, cx, at);
+    keys(&v, cx, "9 enter");
+    assert_eq!((running(&v, cx), step(&v, cx, "d1")["offset"].as_f64()), (None, Some(9.0)));
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}
