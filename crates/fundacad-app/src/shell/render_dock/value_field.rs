@@ -12,6 +12,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::i18n::t as t_;
+use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{Theme, R_SM, S_0, S_2};
 use crate::ui::look::{Look, Status};
 use crate::ui::tokens::{Fc1Colors as _, FS_11};
@@ -178,15 +179,17 @@ pub fn look(t: &Theme, hover: bool, typing: bool) -> Look {
 }
 
 /// The field at zoom `z`, `w` by `h` before zoom, showing `shown` or the text typed into it.
-pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx: &App) -> Stateful<Div> {
+pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx: &App) -> Transition<Stateful<Div>> {
     let typing = active(cx).filter(|e| e.id == id).cloned();
     if let Some(e) = active(cx).filter(|e| e.id == id) {
         e.drawn.set(true);
     }
-    let edge = look(t, true, false).edge;
     let l = look(t, false, typing.is_some());
-    let el = div()
-        .id(SharedString::from(id.to_string()))
+    let wash = match typing {
+        Some(_) => Wash::default(),
+        None => Wash { edge: Some(look(t, true, false).edge), ..Wash::default() },
+    };
+    let el = hover_wash(SharedString::from(format!("{id}-wash")), div().id(SharedString::from(id.to_string())), wash)
         .flex_none()
         .w(px(w * z))
         .h(px(h * z))
@@ -211,6 +214,6 @@ pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx:
                 .child(div().flex_none().w(px(CARET_W)).h(px(l.text * z)).bg(t.accent))
                 .on_mouse_down_out(|_, _, cx| commit(cx))
         }
-        None => el.hover(move |d| d.border_color(edge)).tooltip(tooltip::text(t_("render.value.tip"))).child(shown),
+        None => el.tooltip(tooltip::text(t_("render.value.tip"))).child(shown),
     }
 }

@@ -13,6 +13,7 @@ use gpui::*;
 
 use super::{shader_editor, value_field};
 use crate::i18n::t as t_;
+use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{Rgb, Theme, R_SM, S_0, S_1, S_2};
 use crate::ui::colour_picker::{self, ColourPicker};
 use crate::ui::look::Status;
@@ -226,9 +227,17 @@ fn strips(stops: &[(f32, u32)]) -> impl Iterator<Item = Div> + '_ {
     })
 }
 
-fn handle(t: &Theme, z: f32, id: &str, k: usize, (at, rgb): (f32, u32), on: bool, keys: bool) -> Stateful<Div> {
+fn handle(
+    t: &Theme,
+    z: f32,
+    id: &str,
+    k: usize,
+    (at, rgb): (f32, u32),
+    on: bool,
+    keys: bool,
+) -> Transition<Stateful<Div>> {
     let ring = if on { t.accent } else { t.text };
-    div()
+    let el = div()
         .id(SharedString::from(format!("{id}-handle-{k}")))
         .absolute()
         .top(px((ROW - HANDLE.1) / 2.0 * z))
@@ -242,8 +251,9 @@ fn handle(t: &Theme, z: f32, id: &str, k: usize, (at, rgb): (f32, u32), on: bool
         .border_color(ring)
         .shadow(vec![crate::ui::tokens::css_shadow(0., 0., 0., BORDER, t.viewport_bg)])
         .when(on && keys, |d| d.shadow(vec![crate::ui::tokens::css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.3))]))
-        .cursor_ew_resize()
-        .hover(|d| d.border_color(t.accent_hot))
+        .cursor_ew_resize();
+    let wash = Wash { edge: Some(t.accent_hot), ..Wash::default() };
+    hover_wash(SharedString::from(format!("{id}-handle-wash-{k}")), el, wash)
 }
 
 /// The bar and its handles, as wide as its row but for half a handle at each end.
@@ -380,8 +390,9 @@ pub fn stop_row(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &s
         });
     let can = stops.len() > shader_ramp::MIN_STOPS;
     let (vr, ar, row_id) = (vp.clone(), at.clone(), id.to_string());
-    let remove = div()
-        .id(SharedString::from(format!("{id}-remove")))
+    let wash = if can { Wash::bg(t.float_line()) } else { Wash::default() };
+    let el = div().id(SharedString::from(format!("{id}-remove")));
+    let remove = hover_wash(SharedString::from(format!("{id}-remove-wash")), el, wash)
         .debug_selector(|| format!("{id}-remove"))
         .flex_none()
         .size(px(height * z))
@@ -394,7 +405,6 @@ pub fn stop_row(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &s
         .map(|d| match can {
             true => d
                 .cursor_pointer()
-                .hover(|d| d.bg(t.float_line()))
                 .active(|d| d.bg(t.accent_mix(0.2)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| remove_picked(&vr, &ar, cx)),

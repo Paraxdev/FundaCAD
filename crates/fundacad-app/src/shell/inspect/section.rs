@@ -77,12 +77,7 @@ impl Shell {
         let v = self.viewport.read(cx);
         let editing = v.section_editing();
         let blocked = !editing && v.section_blocked();
-        let tip = |key: &str| {
-            let words = i18n::t(key);
-            move |window: &mut Window, cx: &mut App| {
-                gpui_kit::component::tooltip::Tooltip::new(words.clone()).build(window, cx)
-            }
-        };
+        let tip = |key: &str| crate::ui::tooltip::text(i18n::t(key));
         let edit_tip = match (editing, blocked) {
             (true, _) => "shell.section.keepTip",
             (_, true) => "shell.section.blockedTip",

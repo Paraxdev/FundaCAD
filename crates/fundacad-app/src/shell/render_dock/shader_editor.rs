@@ -1282,10 +1282,11 @@ fn row_label(t: &Theme, label: String) -> Div {
 
 /// The value box of a row, drawn as the inspector's number field. A press or drag across the row still sets the
 /// value by where it lands, see [`slider_value`].
-fn value_box(t: &Theme, z: f32, id: String, value: impl IntoElement) -> Stateful<Div> {
+fn value_box(t: &Theme, z: f32, id: String, value: impl IntoElement) -> motion::Transition<Stateful<Div>> {
     let (rest, hot) = (field_look(t, false), field_look(t, true));
-    let edge = hot.edge;
-    zoomed(&rest, z, div().id(SharedString::from(id)))
+    let wash = motion::Wash { edge: Some(hot.edge), ..Default::default() };
+    let el = zoomed(&rest, z, div().id(SharedString::from(id.clone())));
+    motion::hover_wash(SharedString::from(format!("{id}-wash")), el, wash)
         .flex_none()
         .w(px(VALUE_W * z))
         .h(px(FIELD_H * z))
@@ -1295,7 +1296,6 @@ fn value_box(t: &Theme, z: f32, id: String, value: impl IntoElement) -> Stateful
         .gap(px(S_1 * z))
         .overflow_hidden()
         .whitespace_nowrap()
-        .hover(move |d| d.border_color(edge))
         .child(value)
 }
 
@@ -1638,14 +1638,14 @@ fn menu_box(t: &Theme, e: &Editor, menu: &Menu, vp: &Entity<Viewport>) -> Div {
         for kind in kinds {
             let (vp, kind_s) = (vp.clone(), kind.to_string());
             let l = kit_menu::dense_item_look(t, false, Status::REST.with_on(k == menu.pick));
-            let (hot_bg, hot_fg) = (hot.bg, hot.fg);
+            let wash = motion::Wash::bg(hot.bg).fg(hot.fg);
+            let row = l.apply(div().id(SharedString::from(format!("sh-add-{kind}"))));
             list.push(
-                l.apply(div().id(SharedString::from(format!("sh-add-{kind}"))))
+                motion::hover_wash(SharedString::from(format!("sh-add-wash-{kind}")), row, wash)
                     .flex_none()
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .hover(move |d| d.bg(hot_bg).text_color(hot_fg))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                         cx.stop_propagation();
                         add_from_menu(&vp, &kind_s, cx);

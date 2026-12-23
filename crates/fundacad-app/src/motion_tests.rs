@@ -86,7 +86,7 @@ fn native_hovers(dir: &Path, root: &Path, out: &mut Vec<String>) {
         } else if path.extension().is_some_and(|e| e == "rs") {
             let text = std::fs::read_to_string(&path).unwrap();
             for (n, line) in text.lines().enumerate() {
-                if line.contains(concat!(".hover", "(|")) {
+                if line.contains(concat!(".hover", "(|")) || line.contains(concat!(".hover", "(move |")) {
                     let file = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
                     out.push(format!("{file}:{}", n + 1));
                 }
