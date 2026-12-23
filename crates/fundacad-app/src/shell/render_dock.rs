@@ -425,6 +425,14 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         };
         let v = viewport.clone();
         crate::commands::register(cx, id, label, crate::commands::Group::View, move |_, cx| {
+            // The sketch is finished first, render_dock() would put a sketching Render straight back to Model.
+            if workspace == Workspace::Render && v.read(cx).sketching() {
+                v.update(cx, |v, cx| v.end_editing(cx));
+                if v.read(cx).sketching() {
+                    let why = t_("document.version.finishFirst");
+                    return crate::overlay::toast(cx, crate::overlay::Toast::warning(why));
+                }
+            }
             if let Some(tab) = tab {
                 cx.default_global::<DockState>().tab = tab;
             }
