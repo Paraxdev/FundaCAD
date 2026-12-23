@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use fundacad_core::schema::sketch::SketchEntity;
 use fundacad_sketch::compile::constraint_index_of;
-use fundacad_sketch::geom::v;
+use fundacad_sketch::geom::{rect_corners, v};
 use fundacad_sketch::solver::SolveError;
 use fundacad_sketch::{
     compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragRefused,
@@ -75,8 +75,11 @@ pub fn solve(
     how: How,
     freedom: bool,
 ) -> (Vec<Value>, Solved) {
-    let resolved = resolve(entities, params);
+    let mut resolved = resolve(entities, params);
     let constraints = constraints(cs);
+    if matches!(how, How::Typed(_)) {
+        size_turned(&mut resolved, entities, &constraints);
+    }
     let run = |mask: &[usize]| {
         let cs: Vec<Constraint> = (constraints.iter().enumerate())
             .map(|(i, c)| if mask.contains(&i) { Constraint::Unknown } else { c.clone() })
@@ -139,6 +142,43 @@ pub fn solve(
         refused: pass.drag_refused,
     };
     (out, solved)
+}
+
+/// The solver keeps a turned rectangle rigid and refuses every dimension that would change it, so one between its own
+/// corners and sides sets its width or height here. The corner the dimension starts at stays.
+fn size_turned(resolved: &mut [Entity], doc: &[Value], cs: &[Constraint]) {
+    for c in cs.iter().filter(|c| !c.is_driven()) {
+        let (line, value) = match c {
+            Constraint::Distance { line, value, .. } | Constraint::P2lDistance { line, value, .. } => (line, *value),
+            _ => continue,
+        };
+        let Some((rect, side)) = super::dims::edge(line).filter(|(_, k)| *k < 4) else { continue };
+        let (corner, wide) = match c {
+            Constraint::P2lDistance { e, p, .. } => {
+                let Some(k) = (0..4).find(|k| e == rect && *p == *k as f64) else { continue };
+                if k == side || k == (side + 1) % 4 {
+                    continue;
+                }
+                (k, side % 2 == 1)
+            }
+            _ => (side, side % 2 == 0),
+        };
+        let field = if wide { "width" } else { "height" };
+        if doc.iter().any(|d| d["id"] == rect && d[field].is_string()) {
+            continue;
+        }
+        for e in resolved.iter_mut().filter(|e| e.id() == rect) {
+            let Entity::Rectangle { x, y, width, height, angle, .. } = e else { continue };
+            let size = if wide { &mut *width } else { &mut *height };
+            if *angle == 0.0 || angle.is_nan() || (*size - value).abs() < 1e-9 {
+                continue;
+            }
+            let was = rect_corners(*x, *y, *width, *height, *angle)[corner];
+            *(if wide { &mut *width } else { &mut *height }) = value;
+            let now = rect_corners(*x, *y, *width, *height, *angle)[corner];
+            (*x, *y) = (*x + was.x - now.x, *y + was.y - now.y);
+        }
+    }
 }
 
 /// A drag tries this many soft relations one at a time before all of them, it solves again on every frame.

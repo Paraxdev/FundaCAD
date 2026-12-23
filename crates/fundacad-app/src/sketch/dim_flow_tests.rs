@@ -173,3 +173,66 @@ fn rectangle_sides_facing_each_other_measure_without_an_extra_parallel() {
     let height: Vec<&Value> = e.entities.iter().filter(|x| x["id"] == "r1").map(|x| &x["height"]).collect();
     assert!((height[0].as_f64().unwrap() - 20.0).abs() < 1e-6);
 }
+
+fn turned(more: Value) -> Editor {
+    let mut e = editor();
+    e.entities =
+        vec![json!({"id": "r1", "type": "rectangle", "x": 12, "y": -7, "width": 30, "height": 18, "angle": 20})];
+    e.entities.extend(more.as_array().unwrap().clone());
+    e.resolve(false);
+    e
+}
+
+/// The rectangle's corners as solved, and its numbers as stored.
+fn box_of(e: &Editor) -> ([DVec2; 4], [f64; 3]) {
+    let r = &e.entities[0];
+    let [x, y, w, h, a] = ["x", "y", "width", "height", "angle"].map(|k| r[k].as_f64().unwrap());
+    (fundacad_sketch::geom::rect_corners(x, y, w, h, a).map(|q| p(q.x, q.y)), [w, h, a])
+}
+
+#[test]
+fn a_typed_distance_between_two_sides_of_a_turned_rectangle_sizes_it() {
+    for (pair, size) in [([0, 2], [30.0, 25.0, 20.0]), ([1, 3], [25.0, 18.0, 20.0])] {
+        for pair in [pair, [pair[1], pair[0]]] {
+            let mut e = turned(json!([]));
+            let (was, _) = box_of(&e);
+            let mid = |k: usize| (was[k] + was[(k + 1) % 4]) / 2.0;
+            click(&mut e, mid(pair[0]));
+            assert_eq!(click(&mut e, mid(pair[1])), asks("d1", DimStep::Swap));
+            let start = e.dims(0.0)[0].from;
+            e.set_dim("constraints.d1.value", 25.0).unwrap();
+            let (now, sizes) = box_of(&e);
+            assert_eq!(sizes, size, "{pair:?}");
+            assert!((e.dims(0.0)[0].value - 25.0).abs() < 1e-9 && e.solved.conflicts.is_empty());
+            assert!(now.iter().any(|q| q.distance(start) < 1e-6), "{pair:?} the first side stays");
+        }
+    }
+}
+
+#[test]
+fn a_typed_side_length_sizes_a_turned_rectangle_and_what_hangs_on_it_follows() {
+    let mut e = turned(json!([{"id": "l1", "type": "line", "x1": 50, "y1": 3, "x2": 70, "y2": 21}]));
+    let (was, _) = box_of(&e);
+    e.constraints = vec![json!({"type": "coincident", "e1": "l1", "p1": 0, "e2": "r1", "p2": 2})];
+    e.resolve(false);
+    click(&mut e, (was[0] + was[1]) / 2.0);
+    e.set_dim("constraints.d1.value", 41.5).unwrap();
+    let (now, sizes) = box_of(&e);
+    assert_eq!(sizes, [41.5, 18.0, 20.0]);
+    assert!(now[0].distance(was[0]) < 1e-6);
+    let l = &e.entities[1];
+    assert!(p(l["x1"].as_f64().unwrap(), l["y1"].as_f64().unwrap()).distance(now[2]) < 1e-6);
+}
+
+#[test]
+fn a_turned_rectangle_two_distances_disagree_on_refuses_and_stays() {
+    let mut e = turned(json!([]));
+    e.constraints = vec![
+        json!({"type": "distance", "id": "d1", "line": "r1~1", "value": 18}),
+        json!({"type": "p2lDistance", "id": "d2", "e": "r1", "p": 0, "line": "r1~2", "value": 18}),
+    ];
+    e.resolve(false);
+    let was = (e.entities.clone(), e.constraints.clone());
+    assert_eq!(e.set_dim("constraints.d2.value", 22.0), Err(t("sketch.problem.conflicts")));
+    assert_eq!((e.entities.clone(), e.constraints.clone()), was);
+}
