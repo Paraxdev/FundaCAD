@@ -215,7 +215,7 @@ fn thicken_types_its_thickness_and_flips_symmetric() {
 fn text_on_face_types_its_depth_and_switches_to_engrave() {
     use super::tools::value_prompt;
     let (fields, chip) = spec("textOnFace").unwrap();
-    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["text", "depth"]);
+    assert_eq!(fields.iter().map(|f| f.field).collect::<Vec<_>>(), ["text", "height", "depth", "angle"]);
     assert_eq!(fields[0].label, super::tools::Label::Key("tool.text"));
     assert_eq!(chip, Some(ChipSpec::Engrave));
     let f = json!({"type": "textOnFace", "text": " Hi ", "depth": 1, "operation": "join"});

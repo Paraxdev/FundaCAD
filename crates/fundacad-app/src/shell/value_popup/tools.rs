@@ -55,6 +55,10 @@ pub enum ChipSpec {
     Hand,
     /// Text on Face's Engrave, cutting the letters in instead of standing them up.
     Engrave,
+    /// Text on Face's alignment about the clicked point, a press walks left, centre and right.
+    Align,
+    /// Text on Face's letter style, a press walks regular, bold, italic and both.
+    Style,
     /// Split's side to keep, a press walks both, top and bottom.
     Keep,
 }
@@ -81,9 +85,17 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
         // threadTool.ts: P and L, the hand beside them.
         "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
-        "textOnFace" => {
-            (const { &[f("text", Key("tool.text"), None), f("depth", Letter("D"), None)] }, Some(ChipSpec::Engrave))
-        }
+        "textOnFace" => (
+            const {
+                &[
+                    f("text", Key("tool.text"), None),
+                    f("height", Key("textTool.size"), None),
+                    f("depth", Letter("D"), None),
+                    f("angle", Key("field.angle"), ANGLE),
+                ]
+            },
+            Some(ChipSpec::Engrave),
+        ),
         "draft" => (const { &[f("angle", Key("field.angle"), ANGLE)] }, None),
         "patternLinear" => {
             (const { &[f("spacing", Key("field.spacing"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
@@ -127,6 +139,7 @@ pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
     match ty {
         "fillet" => &[ChipSpec::Continuity],
         "offsetFace" => &[ChipSpec::Total],
+        "textOnFace" => &[ChipSpec::Align, ChipSpec::Style],
         _ => &[],
     }
 }
@@ -137,6 +150,8 @@ fn ty(f: &Value) -> &str {
 
 /// pressPullTool.ts MODES, the order a press of the switch walks.
 const MODES: [&str; 5] = ["auto", "join", "cut", "new", "intersect"];
+const ALIGNS: [&str; 3] = ["left", "center", "right"];
+const STYLES: [&str; 4] = ["regular", "bold", "italic", "bolditalic"];
 const KEEPS: [&str; 3] = ["both", "top", "bottom"];
 
 fn after(f: &Value, key: &str, all: &[&'static str], absent: &str) -> &'static str {
@@ -174,6 +189,25 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             (i18n::t(if left { "field.option.left" } else { "field.option.right" }), left)
         }
         ChipSpec::Engrave => (i18n::t("field.option.engrave"), engraved(f)),
+        ChipSpec::Align => {
+            let align = f.get("align").and_then(Value::as_str).unwrap_or("center");
+            let word = match align {
+                "left" => "textTool.align.left",
+                "right" => "textTool.align.right",
+                _ => "textTool.align.center",
+            };
+            (i18n::t(word), align != "center")
+        }
+        ChipSpec::Style => {
+            let style = f.get("style").and_then(Value::as_str).unwrap_or("regular");
+            let word = match style {
+                "bold" => i18n::t("textTool.bold"),
+                "italic" => i18n::t("textTool.italic"),
+                "bolditalic" => format!("{} {}", i18n::t("textTool.bold"), i18n::t("textTool.italic")),
+                _ => i18n::t("textTool.regular"),
+            };
+            (word, style != "regular")
+        }
         ChipSpec::Keep => {
             let keep = f.get("keep").and_then(Value::as_str).unwrap_or("both");
             let word = match keep {
@@ -196,6 +230,7 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
+        ChipSpec::Align => Some(i18n::t("textTool.alignment")),
         ChipSpec::Keep => Some(i18n::t("field.keep")),
         _ => None,
     }
@@ -247,6 +282,8 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
             ("hand", json!(if left { "right" } else { "left" }))
         }
         ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
+        ChipSpec::Align => ("align", json!(after(f, "align", &ALIGNS, "center"))),
+        ChipSpec::Style => ("style", json!(after(f, "style", &STYLES, "regular"))),
         ChipSpec::Keep => ("keep", json!(after(f, "keep", &KEEPS, "both"))),
     })
 }

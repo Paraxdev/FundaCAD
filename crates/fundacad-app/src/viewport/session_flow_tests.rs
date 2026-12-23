@@ -5,7 +5,7 @@ use gpui::{
 };
 use serde_json::{json, Value};
 
-use crate::selection::Pick;
+use crate::selection::{Pick, PickKind};
 use crate::shell::test_app::{open, wait};
 use crate::viewport::Viewport;
 
@@ -269,5 +269,26 @@ fn the_split_chip_picks_the_side_to_keep(app: &mut TestAppContext) {
     keys(&v, cx, "escape");
     assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
     start(&v, cx, "split");
+    other_document_ends_the_tool(&v, cx);
+}
+
+#[gpui::test]
+fn the_text_popup_sets_alignment_and_style(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    let (at, pick) = spot(&v, cx, top_of("body1"));
+    assert_eq!(pick.kind(), PickKind::Face);
+    start(&v, cx, "text-on-face");
+    click(&v, cx, at);
+    let id = running(&v, cx).unwrap().0;
+    chip(&v, cx, "popup-chip-1");
+    chip(&v, cx, "popup-chip-2");
+    let f = step(&v, cx, &id);
+    assert_eq!((&f["align"], &f["style"]), (&json!("right"), &json!("bold")));
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+    start(&v, cx, "text-on-face");
+    click(&v, cx, at);
     other_document_ends_the_tool(&v, cx);
 }
