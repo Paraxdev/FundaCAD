@@ -71,3 +71,12 @@ fn a_click_on_the_search_box_or_beside_the_row_ends_the_key_capture() {
     cx.run_until_parked();
     assert_eq!(capturing(cx), None, "a chip still takes the next key");
 }
+
+#[test]
+fn escape_closes_the_window() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.read(|cx| super::view(cx).is_none()));
+}

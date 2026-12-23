@@ -226,7 +226,8 @@ impl ShortcutsWindow {
                 self.search.update(cx, |s, cx| s.set_value("", window, cx));
                 window.focus(&self.focus, cx);
             } else {
-                close(window, cx);
+                // close() reads this entity, which is being updated here.
+                window.defer(cx, close);
             }
             cx.notify();
         }
