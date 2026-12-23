@@ -55,6 +55,8 @@ fn the_environment_backdrop_is_fundacad_1s_switch_and_keeps_the_last_colour() {
         assert_eq!(crate::settings::read::<bool>("envBackground"), Some(true));
         assert_eq!(crate::settings::read::<String>("background").as_deref(), Some("grey"));
         assert!(crate::viewport::trace::TracePrefs::load().behind);
+        super::set_backdrop_colour(Background::Light, cx);
+        assert_eq!((super::background(), super::backdrop_colour()), (Background::Environment, Background::Light));
         super::set_background(Background::Theme, cx);
         assert_eq!(super::background(), Background::Theme);
         assert_eq!(crate::settings::read::<bool>("envBackground"), Some(false));

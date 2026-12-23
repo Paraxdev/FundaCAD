@@ -2226,7 +2226,7 @@
   "render.graph.port.roughness": "粗糙度",
   "render.graph.title": "表面节点图 · {name}",
   "render.graph.value": "数值",
-  "render.ground.hint": "模型后方的颜色或环境，以及模型下方一个只显示模型阴影的不可见地面。轻量渲染下地面关闭。",
+  "render.ground.hint": "模型后方的颜色或环境，以及模型下方一个只显示模型阴影的不可见地面。轻量渲染不显示环境和地面。",
   "render.ground.none": "无",
   "render.ground.shadow": "阴影接收面",
   "render.ground.title": "背景和地面",

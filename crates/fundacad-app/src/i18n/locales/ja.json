@@ -2226,7 +2226,7 @@
   "render.graph.port.roughness": "粗さ",
   "render.graph.title": "サーフェスグラフ · {name}",
   "render.graph.value": "値",
-  "render.ground.hint": "モデルの背後の色または環境と、モデルの影だけを映す、モデルの下の見えない床です。軽量描画では床はオフになります。",
+  "render.ground.hint": "モデルの背後の色または環境と、モデルの影だけを映す、モデルの下の見えない床です。軽量描画では環境も床も表示されません。",
   "render.ground.none": "なし",
   "render.ground.shadow": "シャドウキャッチャー",
   "render.ground.title": "背景と床",

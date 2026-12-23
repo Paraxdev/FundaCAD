@@ -2226,7 +2226,7 @@
   "render.graph.port.roughness": "roughness",
   "render.graph.title": "Surface graph · {name}",
   "render.graph.value": "value",
-  "render.ground.hint": "The colour or environment behind the model, and an invisible floor that only shows its shadow. The lightweight render has no floor.",
+  "render.ground.hint": "What is behind the model, and an invisible floor that only shows its shadow. The lightweight render has no environment or floor.",
   "render.ground.none": "None",
   "render.ground.shadow": "Shadow catcher",
   "render.ground.title": "Backdrop and floor",

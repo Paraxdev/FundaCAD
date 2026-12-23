@@ -75,6 +75,9 @@ impl Background {
     pub const ALL: [Background; 5] =
         [Background::Theme, Background::Dark, Background::Grey, Background::Light, Background::Environment];
 
+    /// What Preferences offers, the environment shows in the Render workspace alone.
+    pub const COLOURS: [Background; 4] = [Background::Theme, Background::Dark, Background::Grey, Background::Light];
+
     pub fn id(self) -> &'static str {
         match self {
             Background::Theme => "theme",

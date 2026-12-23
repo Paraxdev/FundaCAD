@@ -2226,7 +2226,7 @@
   "render.graph.port.roughness": "rugosité",
   "render.graph.title": "Graphe de surface · {name}",
   "render.graph.value": "valeur",
-  "render.ground.hint": "La couleur ou l'environnement derrière le modèle, et un sol invisible qui ne montre que son ombre. Le rendu léger n'a pas de sol.",
+  "render.ground.hint": "La couleur ou l'environnement derrière le modèle, et un sol invisible qui ne montre que son ombre. Le rendu léger n'affiche ni environnement ni sol.",
   "render.ground.none": "Aucun",
   "render.ground.shadow": "Récepteur d'ombre",
   "render.ground.title": "Arrière-plan et sol",

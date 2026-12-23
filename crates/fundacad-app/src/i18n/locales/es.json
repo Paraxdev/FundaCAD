@@ -2226,7 +2226,7 @@
   "render.graph.port.roughness": "rugosidad",
   "render.graph.title": "Grafo de superficie · {name}",
   "render.graph.value": "valor",
-  "render.ground.hint": "El color o entorno detrás del modelo y un suelo invisible que solo muestra su sombra. El renderizado ligero no tiene suelo.",
+  "render.ground.hint": "El color o entorno detrás del modelo y un suelo invisible que solo muestra su sombra. El renderizado ligero no muestra ni entorno ni suelo.",
   "render.ground.none": "Ninguno",
   "render.ground.shadow": "Receptor de sombras",
   "render.ground.title": "Fondo y suelo",

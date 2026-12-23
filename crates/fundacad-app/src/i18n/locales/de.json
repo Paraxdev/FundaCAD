@@ -2226,7 +2226,7 @@
   "render.graph.port.roughness": "Rauheit",
   "render.graph.title": "Oberflächengraph · {name}",
   "render.graph.value": "Wert",
-  "render.ground.hint": "Die Farbe oder Umgebung hinter dem Modell und ein unsichtbarer Boden, der nur seinen Schatten zeigt. Die leichte Darstellung hat keinen.",
+  "render.ground.hint": "Die Farbe oder Umgebung hinter dem Modell und ein unsichtbarer Boden, der nur seinen Schatten zeigt. Die leichte Darstellung zeigt weder Umgebung noch Boden.",
   "render.ground.none": "Keiner",
   "render.ground.shadow": "Schattenfänger",
   "render.ground.title": "Hintergrund und Boden",
