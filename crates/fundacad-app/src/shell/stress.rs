@@ -4,6 +4,9 @@
 
 mod arrows;
 mod drag;
+#[cfg(test)]
+#[path = "stress_look_tests.rs"]
+mod look_tests;
 mod model;
 mod pins;
 mod probe;
@@ -115,6 +118,7 @@ pub struct StressPanel {
     arrow: Option<model::Load>,
     /// The setup and the body the load arrows were last worked out for, and the arrows.
     glyphs_for: Option<(Setup, Arc<Body>, probe::Glyphs)>,
+    bands_focus: FocusHandle,
     _escape: Subscription,
 }
 
@@ -276,6 +280,7 @@ impl StressPanel {
             save_refused: false,
             rim: None,
             arrow: None,
+            bands_focus: cx.focus_handle().tab_stop(true),
             _escape: escape,
         }
     }
@@ -699,7 +704,7 @@ impl Render for StressPanel {
                     .when(has_result, |d| d.on_click(cx.listener(|this, _, _, cx| this.show_step(Step::Results, cx)))),
             );
         let body = match self.step {
-            Step::Results if has_result => self.results(t, cx).into_any_element(),
+            Step::Results if has_result => self.results(t, window, cx).into_any_element(),
             _ => self.setup_step(t, window, cx).into_any_element(),
         };
         let foot = (self.step == Step::Setup).then(|| {

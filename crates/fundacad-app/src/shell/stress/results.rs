@@ -15,7 +15,7 @@ use crate::ui::{icon, text};
 const STALE: f32 = 0.55;
 
 impl StressPanel {
-    pub(super) fn results(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn results(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Some(r) = self.result.as_ref().map(|r| super::verdict::format_result(&r.reply, unit(), &r.kinds)) else {
             return div();
         };
@@ -77,7 +77,7 @@ impl StressPanel {
         if let Some(ran) = &self.ran {
             col = col.child(fade(text(t, FS_SMALL).text_color(t.text_mute).child(ran.setup.summary())));
         }
-        col = col.child(self.view_rows(t, model_changed, cx));
+        col = col.child(self.view_rows(t, model_changed, window, cx));
 
         for (i, (k, val)) in r.rows.iter().enumerate() {
             let yields = i == 0 && r.yields;
