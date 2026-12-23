@@ -1305,6 +1305,7 @@ impl Viewport {
             camera: &self.win.camera,
             prefs: self.win.display.trace,
             brightness: self.win.display.studio.brightness,
+            key: self.win.display.studio.key(),
             background: self.win.background,
             floor: self.win.display.studio.ground == studio::Ground::Shadow,
             sectioned: self.clip_plane().is_some(),

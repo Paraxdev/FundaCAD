@@ -156,7 +156,14 @@ fn traced(p: &TracePrefs, cam: &Camera, ball: bool) -> Vec<u8> {
         }
     }
     t.set_camera(feed::camera_of(cam, W as f32 / H as f32));
-    t.set_look(feed::look_of(1.0, [0.02; 3], None, Default::default(), feed::Env::of(p)));
+    t.set_look(feed::look_of(
+        1.0,
+        crate::viewport::studio::Studio::default().key(),
+        [0.02; 3],
+        None,
+        Default::default(),
+        feed::Env::of(p),
+    ));
     let pano = p.pano.map(PanoLook::unturned);
     t.set_environment(Some(feed::environment_of((p.room, pano, p.behind && pano.is_none()))));
     t.apply();

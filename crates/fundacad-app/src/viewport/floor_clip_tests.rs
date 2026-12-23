@@ -137,7 +137,14 @@ fn traced(c: &Case, cam: &Camera, floor: bool) -> Vec<u8> {
     t.set_camera(feed::camera_of(cam, W as f32 / H as f32));
     let floor = floor_of(lo, hi).filter(|_| floor);
     let env = feed::Env::of(&TracePrefs::default());
-    t.set_look(feed::look_of(1.0, feed::background_of(GROUND), floor, Default::default(), env));
+    t.set_look(feed::look_of(
+        1.0,
+        crate::viewport::studio::Studio::default().key(),
+        feed::background_of(GROUND),
+        floor,
+        Default::default(),
+        env,
+    ));
     t.set_environment(Some(feed::environment_of((Room::Softbox, None, false))));
     t.apply();
     t.render_samples(64);
