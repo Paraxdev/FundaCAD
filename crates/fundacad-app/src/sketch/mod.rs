@@ -229,6 +229,8 @@ pub struct Editor {
     /// The next shape is drawn as construction.
     pub construction: bool,
     pub clicks: Vec<Snap>,
+    /// Where the line chain began, the only landing that ends it.
+    chain_start: DVec2,
     pub cursor: Option<Snap>,
     pub solved: Solved,
     /// The selected shapes, a rectangle side as `rect~k`.
@@ -445,6 +447,7 @@ impl Editor {
             tool: Tool::Select,
             construction: false,
             clicks: Vec::new(),
+            chain_start: DVec2::ZERO,
             cursor: None,
             solved: Solved::default(),
             selected: Vec::new(),
@@ -913,6 +916,7 @@ impl Editor {
                 self.modify_click(raw, hit, tol)
             }
             _ if self.clicks.is_empty() => {
+                self.chain_start = at.p;
                 self.clicks.push(at);
                 None
             }
@@ -937,7 +941,7 @@ impl Editor {
                 if let Some(k) = axis {
                     self.push_soft(json!({"type": k, "line": id}));
                 }
-                let closes = at.r.is_some();
+                let closes = b.distance(self.chain_start) < 1e-3;
                 self.clicks = if closes {
                     Vec::new()
                 } else {

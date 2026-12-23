@@ -464,3 +464,27 @@ fn a_face_plane_takes_the_engines_origin_wherever_the_face_was_clicked() {
     let stored = Plane { origin: DVec3::new(30.0, -20.0, 5.0), ..face };
     assert_eq!(stored.following_face(), face);
 }
+
+fn drawing(tool: Tool, at: &[(f64, f64)]) -> Editor {
+    let mut e = editor();
+    e.snap_grid = false;
+    e.set_tool(tool);
+    for &(x, y) in at {
+        e.click(p(x, y), 10.0);
+    }
+    e
+}
+
+#[test]
+fn a_line_chain_runs_through_other_shapes_and_ends_on_its_own_start() {
+    let mut e = drawing(Tool::Rectangle, &[(10.0, 5.0), (50.0, 35.0)]);
+    e.set_tool(Tool::Line);
+    // A free start, then the rectangle's edge, its corner and a midpoint.
+    for to in [(-7.0, -11.0), (10.0, 17.0), (50.0, 35.0), (30.0, 5.0), (63.0, -40.0)] {
+        e.click(p(to.0, to.1), 10.0);
+        assert_eq!(e.clicks.len(), 1, "{to:?}");
+    }
+    e.click(p(-7.0, -11.0), 10.0);
+    assert!(e.clicks.is_empty());
+    assert_eq!(e.entities.len(), 6);
+}
