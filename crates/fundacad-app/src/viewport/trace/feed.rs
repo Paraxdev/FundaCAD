@@ -315,13 +315,18 @@ pub const MAX_HALF: f32 = 65504.0;
 pub type Lighting = (rooms::Room, Option<crate::viewport::panorama::PanoLook>, bool);
 
 pub fn environment_of((room, pano, show): Lighting) -> fundacad_tracer::Environment {
-    use crate::viewport::panorama;
+    use crate::viewport::panorama::{self, PanoLook};
     use fundacad_tracer::env::{self, Environment, Up};
-    let Some((look, held)) = pano.and_then(|p| Some((p, panorama::held(p.id)?))) else {
-        return if show { rooms::environment_at(room, panorama::ROOM_WIDTH) } else { rooms::environment(room) };
+    let held = pano.and_then(|p| Some((p, panorama::held(p.id)?)));
+    let shown;
+    let (p, look, key) = match &held {
+        Some((look, h)) => (&h.full, *look, format!("pano|{:016x}|{}", look.id, look.exposure)),
+        None if show => {
+            shown = panorama::of_room(room);
+            (&*shown, PanoLook { id: 0, turn: 0.0, exposure: 0.0 }, format!("{}|hemi|shown", room.id()))
+        }
+        None => return rooms::environment(room),
     };
-    let p = &held.full;
-    let key = format!("pano|{:016x}|{}", look.id, look.exposure);
     Environment::from_rgb(&key, p.width, p.height, Up::Z, |col, row| {
         let d = env::direction(Up::Z, (col as f32 + 0.5) / p.width as f32, (row as f32 + 0.5) / p.height as f32);
         panorama::radiance(p, look, d.into()).map(|c| c.min(MAX_HALF))

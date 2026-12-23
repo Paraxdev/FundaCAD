@@ -428,19 +428,46 @@ pub fn import_bytes(bytes: &[u8], blob_dir: &Path) -> Result<Imported, Refusal> 
     Ok(Imported { pano, hash, shrunk_from })
 }
 
-/// A room shown behind the model, wide enough that the panels' edges stay sharp.
 pub const ROOM_WIDTH: u32 = 2048;
+/// The panels have hard edges, which stair step behind the model unless a texel averages this many looks a side.
+const ROOM_TAPS: u32 = 3;
 
-/// The room as a panorama laid out as an imported one, for showing it.
-pub fn of_room(room: Room) -> Pano {
-    let (width, height) = (ROOM_WIDTH, ROOM_WIDTH / 2);
-    let mut rgb = Vec::with_capacity((width * height) as usize);
-    for row in 0..height {
-        let (st, ct) = ((row as f32 + 0.5) / height as f32 * PI).sin_cos();
-        for col in 0..width {
-            let (sa, ca) = ((0.5 - (col as f32 + 0.5) / width as f32) * 2.0 * PI).sin_cos();
-            rgb.push(rooms::radiance(room, [st * ca, st * sa, ct]));
-        }
+/// The room as a panorama laid out as an imported one, for showing it. The last one made is kept for the other view.
+pub fn of_room(room: Room) -> Arc<Pano> {
+    static LAST: Mutex<Option<(Room, Arc<Pano>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, p)) = last.as_ref().filter(|(r, _)| *r == room) {
+        return p.clone();
     }
+    let p = Arc::new(drawn_room(room, ROOM_WIDTH));
+    *last = Some((room, p.clone()));
+    p
+}
+
+fn drawn_room(room: Room, width: u32) -> Pano {
+    let height = width / 2;
+    let fine = |i: u32, tap: u32, n: u32| (i as f32 + (tap as f32 + 0.5) / ROOM_TAPS as f32) / n as f32;
+    let texel = |col: u32, row: u32| {
+        let mut sum = [0.0; 3];
+        for (i, j) in (0..ROOM_TAPS).flat_map(|j| (0..ROOM_TAPS).map(move |i| (i, j))) {
+            let (st, ct) = (fine(row, j, height) * PI).sin_cos();
+            let (sa, ca) = ((0.5 - fine(col, i, width)) * 2.0 * PI).sin_cos();
+            let c = rooms::radiance(room, [st * ca, st * sa, ct]);
+            (0..3).for_each(|k| sum[k] += c[k]);
+        }
+        sum.map(|c| c / (ROOM_TAPS * ROOM_TAPS) as f32)
+    };
+    let mut rgb = vec![[0.0; 3]; (width * height) as usize];
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let rows = (height as usize).div_ceil(threads);
+    std::thread::scope(|s| {
+        for (part, out) in rgb.chunks_mut(rows * width as usize).enumerate() {
+            s.spawn(move || {
+                for (i, c) in out.iter_mut().enumerate() {
+                    *c = texel(i as u32 % width, (part * rows) as u32 + i as u32 / width);
+                }
+            });
+        }
+    });
     Pano { width, height, rgb }
 }

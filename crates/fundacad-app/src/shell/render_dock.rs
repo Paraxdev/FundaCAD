@@ -765,7 +765,7 @@ impl Shell {
                 t,
                 "render.environment.label",
                 vec![
-                    self.env_turn_row(t, cx),
+                    custom_env::env_turn_row(&self.viewport, t, cx),
                     row(
                         t,
                         t_("render.brightness"),

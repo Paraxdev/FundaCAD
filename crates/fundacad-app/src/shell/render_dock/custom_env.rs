@@ -1,6 +1,10 @@
 //! RenderEnvironment.vue's own environments: Import an .hdr or .exr panorama, turn it and set its exposure, and Save
 //! as keeps the look as a tile for every document.
 
+#[cfg(test)]
+#[path = "custom_env_tests.rs"]
+mod tests;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -268,20 +272,20 @@ fn set_turn(v: &mut Viewport, turn: f32, cx: &mut Context<Viewport>) {
     }
 }
 
-impl Shell {
-    /// The Environment section's Rotation row, for the built in rooms and the imported panoramas alike.
-    pub(super) fn env_turn_row(&self, t: &Theme, cx: &App) -> AnyElement {
-        let vp = self.viewport.read(cx);
-        let turn = vp.doc_env().filter(|_| !vp.env_missing()).map_or(vp.display().trace.turn, |e| e.turn);
-        let v = self.viewport.clone();
-        let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
-            let turn = slider_value(0., 360., TURN_STEP, f) % 360.;
-            v.update(cx, |v, cx| set_turn(v, turn, cx));
-        });
-        let track = slider(t, "rd-env-turn", slider_frac(0., 360., turn), Some(set));
-        row(t, t_("render.rotation"), track, Some(turn_text(turn)))
-    }
+/// The Environment section's Rotation row, for the built in rooms and the imported panoramas alike.
+pub(super) fn env_turn_row(viewport: &Entity<Viewport>, t: &Theme, cx: &App) -> AnyElement {
+    let vp = viewport.read(cx);
+    let turn = vp.doc_env().filter(|_| !vp.env_missing()).map_or(vp.display().trace.turn, |e| e.turn);
+    let v = viewport.clone();
+    let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+        let turn = slider_value(0., 360., TURN_STEP, f) % 360.;
+        v.update(cx, |v, cx| set_turn(v, turn, cx));
+    });
+    let track = slider(t, "rd-env-turn", slider_frac(0., 360., turn), Some(set));
+    row(t, t_("render.rotation"), track, Some(turn_text(turn)))
+}
 
+impl Shell {
     /// The Your environments section's rows.
     pub(super) fn custom_env_rows(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
         let vp = self.viewport.read(cx);
