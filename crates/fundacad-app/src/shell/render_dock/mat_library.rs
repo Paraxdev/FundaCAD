@@ -226,6 +226,10 @@ pub(super) fn new_menu(
 
 /// RenderMaterials.vue openMenu: a right click on a material not picked picks it alone first.
 pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    // The right press stops short of the pane, which would take the focus.
+    if let Some(focus) = cx.try_global::<Pane>().map(|p| p.focus.clone()) {
+        focus.focus(window, cx);
+    }
     let mut now = picks(cx);
     if !now.has(id) {
         now = only(id);

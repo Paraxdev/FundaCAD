@@ -596,7 +596,15 @@ impl Shell {
             .p(px(S_3))
             .border_t_1()
             .border_color(t.line)
-            .child(div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(S_1))
+                    .child(div().flex_auto().child(apply_button))
+                    .child(clear)
+                    .children(delete.map(|b| div().debug_selector(|| "rd-mat-delete".into()).child(b))),
+            )
             .children(apply_reason(n, picked.is_some()).map(|key| hint(t, t_(key))));
         let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());
         out.push(
@@ -619,6 +627,8 @@ impl Shell {
             .debug_selector(|| "rd-details".into())
             .border_t_1()
             .border_color(t.line)
+            // With nothing to edit the library gets the room.
+            .when(picked.is_none(), |d| d.flex_none().max_h(relative(0.5)))
             .children(out);
         vec![library_pane, details.into_any_element(), apply_row.into_any_element()]
     }
