@@ -141,9 +141,9 @@ impl Tracer {
             v4(c.eye, aperture),
             v4(fwd, focus),
             v4(right.map(|x| x * th * aspect), 0.0),
-            v4(up.map(|x| x * th), 0.0),
+            v4(up.map(|x| x * th), if ortho > 0.0 { (c.fov.to_radians() * 0.5).tan() / th.max(1e-9) } else { 0.0 }),
             v4(l.sky_top, l.env_intensity),
-            v4(l.sky_bottom, 0.0),
+            v4(l.sky_bottom, (l.env_turn / 360.0).rem_euclid(1.0)),
             [l.exposure, ortho, pull, off(l.firefly)],
         ] {
             data.extend(v);
@@ -630,7 +630,9 @@ impl Tracer {
         }
         let tiles = self.read_tiles();
         let tw = super::tiles(self.w, self.h).0;
-        (0..self.w * self.h).map(|i| tiles[((i / self.w / super::TILE) * tw + i % self.w / super::TILE) as usize][2]).collect()
+        (0..self.w * self.h)
+            .map(|i| tiles[((i / self.w / super::TILE) * tw + i % self.w / super::TILE) as usize][2])
+            .collect()
     }
 
     /// Per adaptive tile after the last whole sample, as trace.wgsl tile_slot keeps them: the mean relative noise per

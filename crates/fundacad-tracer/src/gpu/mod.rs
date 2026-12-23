@@ -172,6 +172,8 @@ pub struct Look {
     pub lights: Option<Lights>,
     /// What camera rays that miss show, linear. Absent, they show the sky.
     pub background: Option<[f32; 3]>,
+    /// Degrees a Z up environment map is turned, azimuth a showing what it held at a + env_turn.
+    pub env_turn: f32,
     /// Camera misses show the environment map over the background.
     pub environment_behind: bool,
     pub ground: Option<Ground>,
@@ -252,6 +254,7 @@ impl Default for Look {
             roulette_start: 3,
             lights: None,
             background: None,
+            env_turn: 0.0,
             environment_behind: false,
             ground: None,
             lamps: Default::default(),
