@@ -237,3 +237,64 @@ fn a_push_takes_every_selected_face_of_the_first_body(app: &mut TestAppContext) 
         assert_eq!(mesh(&v, cx), plain);
     }
 }
+
+fn picked(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Vec<Pick> {
+    cx.update(|_, cx| v.read(cx).selection().picks.clone())
+}
+
+#[gpui::test]
+fn a_cancel_gives_the_selection_back_and_a_commit_does_not(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    boxes(&v, cx);
+    let two = vec![spot(&v, cx, "body1", TOP).1, spot(&v, cx, "body1", FRONT).1];
+    let same = |got: Vec<Pick>| got.len() == 2 && got.iter().zip(&two).all(|(a, b)| a.same(b));
+    for (tool, ty) in FACE_TOOLS {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(two.clone(), cx)));
+        start(&v, cx, tool);
+        assert_eq!(picked(&v, cx), vec![], "{ty}");
+        settled(ty, &v, cx);
+        cx.simulate_keystrokes("escape");
+        settled("the cancel", &v, cx);
+        assert!(same(picked(&v, cx)), "{ty} gives back {:?}", picked(&v, cx));
+        // Undo cancels a running tool as Esc does.
+        start(&v, cx, tool);
+        settled(ty, &v, cx);
+        cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+        settled("the undo", &v, cx);
+        assert!(same(picked(&v, cx)), "{ty} gives back {:?}", picked(&v, cx));
+    }
+    start(&v, cx, "offset-face");
+    settled("the offset", &v, cx);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
+    settled("the commit", &v, cx);
+    assert_eq!(picked(&v, cx), vec![]);
+
+    // Another step opening next, and another document, leave nothing selected.
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    settled("the undo", &v, cx);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(two.clone(), cx)));
+    start(&v, cx, "offset-face");
+    boxes(&v, cx);
+    assert!(!running(&v, cx));
+    assert_eq!(picked(&v, cx), vec![]);
+    assert!(cx.update(|_, cx| v.read(cx).before_model.is_none()));
+}
+
+#[gpui::test]
+fn a_carry_or_another_step_opening_leaves_the_selection_empty(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    boxes(&v, cx);
+    let (_, top) = spot(&v, cx, "body1", TOP);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![top.clone()], cx)));
+    start(&v, cx, "presspull");
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish_for_carry(cx)));
+    assert!(!running(&v, cx));
+    assert_eq!(picked(&v, cx), vec![]);
+
+    // A tool still waiting for a target is dropped by the step that opens.
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![Pick::Body { body: "body1".into() }], cx)));
+    start(&v, cx, "shell");
+    assert!(running(&v, cx));
+    assert!(cx.update(|_, cx| v.update(cx, |v, cx| v.end_editing(cx))));
+    assert_eq!(picked(&v, cx), vec![]);
+}

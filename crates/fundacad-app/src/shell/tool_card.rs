@@ -273,7 +273,7 @@ fn begin_with(
             cx,
         )?;
         if !keep_selection {
-            v.clear_selection(cx);
+            v.lend_selection(cx);
         }
         if at_once {
             COMMITTING.set(Some(id.clone()));

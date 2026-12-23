@@ -100,6 +100,9 @@ impl Viewport {
         }
         if self.tool.is_some() {
             let missing = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| t.missing(d).is_some());
+            if missing {
+                self.keep_lent();
+            }
             self.finish(!missing, cx);
             if self.tool.is_some() {
                 return false;
@@ -109,6 +112,22 @@ impl Viewport {
             self.finish_sketch(cx);
         }
         self.editing_step().is_none()
+    }
+
+    /// Hands the selection to the running tool, for a cancel to put back.
+    pub fn lend_selection(&mut self, cx: &mut Context<Self>) {
+        let picks = self.picking.selection.picks.clone();
+        if let Some(t) = self.tool.as_mut() {
+            t.lent = picks;
+        }
+        self.clear_selection(cx);
+    }
+
+    /// Another step opens next, so a cancel of this one leaves the selection alone.
+    pub(super) fn keep_lent(&mut self) {
+        if let Some(t) = self.tool.as_mut() {
+            t.lent.clear();
+        }
     }
 
     pub fn mark_ambient(&mut self, on: bool) {
@@ -359,7 +378,7 @@ impl Viewport {
             Some(Ok(Some((before, label)))) => self.undo.record(before, None, Some(label)),
             Some(Ok(None)) => {}
         }
-        self.tool = None;
+        let lent = self.tool.take().filter(|_| !ok).map(|t| t.lent).unwrap_or_default();
         self.before_model = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
@@ -370,6 +389,9 @@ impl Viewport {
         self.hover = None;
         self.drop_held(cx);
         self.show_built();
+        if !lent.is_empty() && self.picking.selection.picks.is_empty() {
+            self.set_selection(lent, cx);
+        }
         cx.notify();
     }
 
