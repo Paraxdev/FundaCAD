@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{button, choice, frame, line, rows, stepper, swatch, Prefs};
+use super::{button, choice, frame, line, remembered, rows, stepper, swatch, Prefs};
 use crate::i18n::{self, tr};
 use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
@@ -16,7 +16,10 @@ fn selected_bodies(v: &Viewport) -> Vec<String> {
 }
 
 fn prefs(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
-    cx.update_global::<Prefs, _>(|p, _| f(p));
+    cx.update_global::<Prefs, _>(|p, _| {
+        f(p);
+        remembered::write(p);
+    });
     cx.refresh_windows();
 }
 
@@ -128,7 +131,10 @@ impl Shell {
                     i18n::t("properties.density"),
                     format!("{} g/cm³", spell(f.custom_density)),
                     |dir, cx| {
-                        prefs(cx, |p| p.filament.custom_density = (p.filament.custom_density + 0.01 * dir).max(0.01))
+                        prefs(cx, |p| {
+                            let next = p.filament.custom_density + 0.01 * dir;
+                            p.filament.custom_density = next.clamp(0.01, remembered::MAX_DENSITY)
+                        })
                     },
                 ))
             })
@@ -144,7 +150,11 @@ impl Shell {
                 "wall",
                 i18n::t("properties.wallThickness"),
                 format!("{} mm", spell(f.wall_mm)),
-                |dir, cx| prefs(cx, |p| p.filament.wall_mm = (p.filament.wall_mm + 0.4 * dir).max(0.0)),
+                |dir, cx| {
+                    prefs(cx, |p| {
+                        p.filament.wall_mm = (p.filament.wall_mm + 0.4 * dir).clamp(0.0, remembered::MAX_WALL)
+                    })
+                },
             ))
             .child(rows(t, &filament::rows(found.volume, found.area, &f)))
     }
@@ -359,7 +369,11 @@ impl Shell {
                         &format!("bed{i}"),
                         i18n::t(name),
                         format!("{} mm", spell(custom[i])),
-                        move |dir, cx| prefs(cx, |p| p.custom_bed[i] = (p.custom_bed[i] + 10.0 * dir).max(10.0)),
+                        move |dir, cx| {
+                            prefs(cx, |p| {
+                                p.custom_bed[i] = (p.custom_bed[i] + 10.0 * dir).clamp(10.0, remembered::MAX_BED)
+                            })
+                        },
                     ));
                 }
                 d

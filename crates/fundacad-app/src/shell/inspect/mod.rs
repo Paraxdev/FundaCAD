@@ -2,6 +2,7 @@
 //! Properties, Overhang, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
 
 mod cards;
+mod remembered;
 mod section;
 
 use gpui::prelude::FluentBuilder as _;
@@ -20,7 +21,7 @@ use crate::ui::{chip, text};
 use crate::viewport::inspecting::Card;
 use crate::viewport::Viewport;
 
-/// What the cards remember between openings, for the session.
+/// What the cards remember between openings. The print estimate and the bed are kept in the settings too.
 pub(super) struct Prefs {
     pub filament: Filament,
     pub bed: &'static str,
@@ -48,7 +49,7 @@ fn toast(cx: &mut App, words: &str) {
 }
 
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
-    cx.set_global(Prefs::default());
+    cx.set_global(remembered::read());
     let cards = [
         ("measure", "tool.measure", Card::Measure),
         ("properties", "tool.properties", Card::Properties),
