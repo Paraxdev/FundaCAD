@@ -177,9 +177,9 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
         });
         ShortcutsWindow { focus: cx.focus_handle(), restore, search, capturing: None, pending: None, _events: events }
     });
-    let focus = entity.read(cx).focus.clone();
+    let search = entity.read(cx).search.clone();
     cx.set_global(Open(Some(entity)));
-    window.focus(&focus, cx);
+    search.update(cx, |s, cx| s.focus(window, cx));
     cx.refresh_windows();
 }
 

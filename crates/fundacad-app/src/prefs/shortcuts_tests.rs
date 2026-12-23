@@ -73,9 +73,14 @@ fn a_click_on_the_search_box_or_beside_the_row_ends_the_key_capture() {
 }
 
 #[test]
-fn escape_closes_the_window() {
+fn the_window_opens_ready_to_search_and_escape_clears_then_closes() {
     let mut app = TestAppContext::single();
     let cx = shortcuts(&mut app);
+    cx.simulate_input("ex");
+    assert_eq!(query(cx), "ex");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(query(cx), "");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(cx.read(|cx| super::view(cx).is_none()));
