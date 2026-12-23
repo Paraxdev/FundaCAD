@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{chip, chips, hint, row, slider, slider_frac, slider_value, Shell};
+use super::{chip, chips, hint, row, slider, slider_frac, slider_value, tile_wash, Shell};
 use crate::i18n::{t as t_, tr};
+use crate::motion::{self, Transition};
 use crate::overlay::{self, Toast};
 use crate::theme::{Theme, FLOAT_TILE_RADIUS, S_1, S_2};
 use crate::ui::text;
@@ -36,10 +37,10 @@ pub(super) fn pano_tile(
     label: String,
     note: String,
     selected: bool,
-) -> Stateful<Div> {
+) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(180., linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    div()
-        .id(id)
+    let el = div()
+        .id(id.clone())
         .flex()
         .flex_col()
         .gap(px(2.))
@@ -64,7 +65,8 @@ pub(super) fn pano_tile(
                 ),
         )
         .child(text(t, 11.5).px(px(S_1)).truncate().child(label))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note))
+        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(note));
+    motion::hover_wash(id, el, tile_wash(t, selected))
 }
 
 pub fn turn_text(deg: f32) -> String {

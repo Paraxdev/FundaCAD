@@ -31,6 +31,11 @@ impl Viewport {
         })
     }
 
+    /// An imported panorama lights the model on its own, with no key light to aim.
+    pub fn lit_by_panorama(&self) -> bool {
+        self.win.display.trace.pano.is_some_and(|p| panorama::held(p.id).is_some())
+    }
+
     /// What stands behind the model in the Render workspace: a panorama's document says it for itself once it has a
     /// choice, a built in room goes by the setting.
     pub fn backdrop(&self) -> Background {
@@ -62,6 +67,9 @@ impl Viewport {
         let want = env.as_ref().map(DocEnv::look).filter(|l| panorama::held(l.id).is_some());
         if self.win.display.trace.pano != want {
             self.win.display.trace.pano = want;
+            if want.is_some() {
+                self.cancel_key_aim(cx);
+            }
             cx.notify();
         }
         self.env_state.missing.retain(|m| panorama::held(*m).is_none());

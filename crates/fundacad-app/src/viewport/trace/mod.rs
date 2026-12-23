@@ -59,6 +59,8 @@ pub struct View<'a> {
     pub camera: &'a ViewCamera,
     pub prefs: TracePrefs,
     pub brightness: f32,
+    /// Toward the key light.
+    pub key: [f32; 3],
     pub background: [u8; 3],
     /// The shadow catcher floor under the model.
     pub floor: bool,
@@ -344,7 +346,7 @@ impl Host {
         let background = feed::background_of(v.background);
         let floor = v.scene.aabb().filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
         let look = feed::traced_look(
-            feed::look_of(v.brightness, background, floor, v.lamps, feed::Env::of(&v.prefs)),
+            feed::look_of(v.brightness, v.key, background, floor, v.lamps, feed::Env::of(&v.prefs)),
             &v.limits,
         );
         if self.sent.look != Some(look) {

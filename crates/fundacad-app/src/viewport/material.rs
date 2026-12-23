@@ -15,6 +15,9 @@ use super::look;
 pub type Doc = Map<String, Value>;
 
 pub const LIBRARY_KEY: &str = "materials";
+/// Which starter set the stored library has had the chance to hold, so a starter deleted from it stays deleted.
+const SET_KEY: &str = "materialsSet";
+const STARTER_SET: u32 = 2;
 pub const ASSIGN_KEY: &str = "bodyMaterial";
 pub const FACE_KEY: &str = "faceMaterials";
 /// Where FundaCAD 1 last found each dressed face, kept by key beside [`FACE_KEY`].
@@ -330,6 +333,11 @@ fn plain_starter_json() -> Vec<Value> {
     STARTER[..PLAIN_STARTER_LEN].iter().map(Preset::plain_json).collect()
 }
 
+/// The stored library was written since the patterned materials joined the starter set.
+fn has_whole_set(doc: &Doc) -> bool {
+    doc.get(SET_KEY).and_then(Value::as_u64).is_some_and(|n| n >= STARTER_SET.into())
+}
+
 /// A library saved before the patterned materials, holding every old starter id and none of the new ones, gains
 /// the new ones after its own entries, which stay as stored.
 fn with_new_starters(mut list: Vec<Value>) -> Vec<Value> {
@@ -464,6 +472,8 @@ pub fn library(doc: Option<&Doc>) -> Vec<Value> {
     let list: Vec<Value> = held.into_iter().flatten().filter(|m| id_of(m).is_some()).cloned().collect();
     if list.is_empty() {
         starter_json()
+    } else if doc.is_some_and(has_whole_set) {
+        list
     } else {
         with_new_starters(list)
     }
@@ -498,11 +508,17 @@ fn settle_library(doc: &mut Doc) {
         }
     }
     let worn = |k: &str| doc.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
+    let untouched = !has_whole_set(doc);
     let default = doc.get(LIBRARY_KEY).and_then(Value::as_array).is_some_and(|l| {
-        *l == starter_json() || *l == plain_starter_json() || *l == with_new_starters(plain_starter_json())
+        *l == starter_json()
+            || (untouched && *l == plain_starter_json())
+            || *l == with_new_starters(plain_starter_json())
     });
     if default && !(worn(ASSIGN_KEY) || worn(FACE_KEY)) {
         doc.remove(LIBRARY_KEY);
+    }
+    if !doc.contains_key(LIBRARY_KEY) {
+        doc.remove(SET_KEY);
     }
 }
 
@@ -510,10 +526,11 @@ fn library_mut(doc: &mut Doc) -> &mut Vec<Value> {
     let held = doc.get(LIBRARY_KEY).and_then(Value::as_array);
     if !held.is_some_and(|l| l.iter().any(|m| id_of(m).is_some())) {
         doc.insert(LIBRARY_KEY.into(), Value::Array(starter_json()));
-    } else if let Some(list) = held.cloned() {
+    } else if let Some(list) = held.filter(|_| !has_whole_set(doc)).cloned() {
         let grown = with_new_starters(list);
         doc.insert(LIBRARY_KEY.into(), Value::Array(grown));
     }
+    doc.insert(SET_KEY.into(), json!(STARTER_SET));
     doc.get_mut(LIBRARY_KEY).and_then(Value::as_array_mut).expect("just written")
 }
 

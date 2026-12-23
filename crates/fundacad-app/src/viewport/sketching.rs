@@ -841,7 +841,9 @@ impl Viewport {
 
     /// Esc's carried part and sketch layers, true when one took the press. The shell's escape command asks this first.
     pub fn escape_local(&mut self, cx: &mut Context<Self>) -> bool {
-        self.point_pick_escape(cx)
+        self.aim_escape(cx)
+            || self.cancel_cube_pick(cx)
+            || self.point_pick_escape(cx)
             || self.gizmo_escape(cx)
             || self.push_escape(cx)
             || self.section_escape(cx)
@@ -850,6 +852,12 @@ impl Viewport {
             || self.carry_cancel(cx)
             || self.hook_escape(cx)
             || self.sketch_escape(cx)
+    }
+
+    fn aim_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let aiming = self.key_aiming();
+        self.cancel_key_aim(cx);
+        aiming
     }
 
     /// Esc ends a Press/Pull's stop face pick and keeps the tool, as pressPullTool.ts endStopPick.
@@ -1686,7 +1694,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         cx,
     );
     let v = viewport.clone();
-    commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
+    commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |window, cx| {
+        if crate::shell::render_dock::delete_picked(&v, window, cx) {
+            return;
+        }
         v.update(cx, |v, cx| {
             if v.sketch.is_none() && v.hook_delete(cx) {
                 return;
