@@ -16,7 +16,7 @@ nav = [
     { "Repeating" = ["sketch/patterns.md", "sketch/hole-patterns.md"] },
   ] },
   { "Modelling" = [
-    { "Create" = ["model/extrude.md", "model/primitives.md", "model/revolve.md", "model/loft-sweep.md"] },
+    { "Create" = ["model/extrude.md", "model/primitives.md", "model/revolve.md", "model/loft-sweep.md", "model/rib-web.md"] },
     { "Modify" = [
       "model/press-pull.md",
       "model/drag.md",

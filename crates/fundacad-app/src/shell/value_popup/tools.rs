@@ -53,6 +53,9 @@ pub enum ChipSpec {
     Total,
     /// A thread's hand, right or left.
     Hand,
+    /// Which side of its line a rib or web lies on.
+    WallSide,
+    Flip,
     /// Text on Face's Engrave, cutting the letters in instead of standing them up.
     Engrave,
 }
@@ -77,6 +80,7 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "shell" => (const { &[f("thickness", Letter("T"), None)] }, None),
         "offsetFace" => (const { &[f("distance", Letter("D"), None)] }, None),
         "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
+        "rib" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::WallSide)),
         // threadTool.ts: P and L, the hand beside them.
         "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
         "textOnFace" => {
@@ -125,6 +129,7 @@ pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
     match ty {
         "fillet" => &[ChipSpec::Continuity],
         "offsetFace" => &[ChipSpec::Total],
+        "rib" => &[ChipSpec::Flip],
         _ => &[],
     }
 }
@@ -166,7 +171,27 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             (i18n::t(if left { "field.option.left" } else { "field.option.right" }), left)
         }
         ChipSpec::Engrave => (i18n::t("field.option.engrave"), engraved(f)),
+        ChipSpec::WallSide => {
+            let word = match wall_side(f) {
+                "inside" => "field.option.inside",
+                "outside" => "field.option.outside",
+                _ => "field.option.centered",
+            };
+            (i18n::t(word), wall_side(f) != "center")
+        }
+        ChipSpec::Flip => (i18n::t("shell.section.flip"), flipped(f)),
     }
+}
+
+/// The order a press of the side switch walks.
+const WALL_SIDES: [&str; 3] = ["center", "inside", "outside"];
+
+fn wall_side(f: &Value) -> &str {
+    f.get("side").and_then(Value::as_str).unwrap_or(WALL_SIDES[0])
+}
+
+fn flipped(f: &Value) -> bool {
+    f.get("flip").and_then(Value::as_bool) == Some(true)
 }
 
 fn engraved(f: &Value) -> bool {
@@ -179,6 +204,8 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
+        ChipSpec::WallSide => Some(i18n::t("field.wallSide")),
+        ChipSpec::Flip => Some(i18n::t("tool.rib.flipTip")),
         _ => None,
     }
 }
@@ -228,6 +255,11 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
             let left = f.get("hand").and_then(Value::as_str) == Some("left");
             ("hand", json!(if left { "right" } else { "left" }))
         }
+        ChipSpec::WallSide => {
+            let at = WALL_SIDES.iter().position(|s| *s == wall_side(f)).unwrap_or(0);
+            ("side", json!(WALL_SIDES[(at + 1) % WALL_SIDES.len()]))
+        }
+        ChipSpec::Flip => ("flip", json!(!flipped(f))),
         ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
     })
 }
@@ -332,6 +364,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         }
         "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
         "split" => i18n::t("tool.planeOffset.prompt"),
+        "rib" => i18n::t("tool.rib.prompt"),
         "thread" => return crate::tools::thread::prompt(f),
         "textOnFace" => {
             let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();

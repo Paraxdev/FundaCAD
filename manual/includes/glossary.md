@@ -70,10 +70,13 @@
 *[Press/Pull]: Moving a face in or out.
 *[Revolve]: Spinning a profile around an axis.
 *[revolve]: Spinning a profile around an axis.
+*[Rib]: A thin wall filled between an open sketch line and the part.
+*[rib]: A thin wall filled between an open sketch line and the part.
 *[Sweep]: Pulling a profile along a path.
 *[sweep]: Pulling a profile along a path.
 *[Thicken]: Giving a face a wall of its own.
 *[thicken]: Giving a face a wall of its own.
+*[Web]: Thin walls that run from sketch lines down to the part.
 *[Interference]: Where two bodies overlap.
 *[interference]: Where two bodies overlap.
 *[Joint]: A rule that places one body against another.

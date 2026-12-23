@@ -129,8 +129,9 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 13] = [
+const CLICK_COMMITS: [&str; 14] = [
     "extrude",
+    "rib",
     "thread",
     "press-pull",
     "shell",
@@ -215,6 +216,12 @@ impl Viewport {
         // dimInput.ts position: the blend's popup stands by its handle's root.
         if let Some(h) = self.blend_handle_frame() {
             return Some((self.to_screen(h.anchor)?, [CURSOR, CURSOR]));
+        }
+        if let Some((o, n)) =
+            (f.get("type").and_then(Value::as_str) == Some("rib")).then(|| tools::rib::frame(self.doc()?, f)).flatten()
+        {
+            let at = o + n * gizmo::along(gizmo::Kind::Rib, f, 0.0) as f32;
+            return Some((self.to_screen(at)?, [28., 28.]));
         }
         let shown = self.shown_bodies();
         let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;

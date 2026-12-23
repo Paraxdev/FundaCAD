@@ -105,6 +105,9 @@ mod reflect;
 mod refract;
 mod renderer;
 mod resolve;
+#[cfg(test)]
+#[path = "rib_tool_tests.rs"]
+mod rib_tool_tests;
 mod round_face;
 mod round_pick;
 pub mod scene;

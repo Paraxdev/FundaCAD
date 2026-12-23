@@ -84,6 +84,8 @@ const THIN_SIDES: &[Opt] = &[
     ("outside", "field.option.outside"),
     ("twoSides", "field.option.twoSides"),
 ];
+const RIB_SIDES: &[Opt] =
+    &[("center", "field.option.centered"), ("inside", "field.option.inside"), ("outside", "field.option.outside")];
 const HOLE_SIZE_OPTIONS: &[Opt] = &{
     let mut out = [("", ""); HOLE_SIZES.len()];
     let mut i = 0;
@@ -155,6 +157,14 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                         ],
                         "center",
                     ),
+                ]
+            }
+        }
+        "rib" => {
+            const {
+                &[
+                    choice("kind", "field.type", &[("rib", "tool.rib"), ("web", "tool.web")], "rib"),
+                    choice("side", "field.wallSide", RIB_SIDES, "center"),
                 ]
             }
         }
@@ -299,6 +309,7 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
             }
         }
         "thicken" => const { &[toggle("symmetric", "field.symmetric", false)] },
+        "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
         "press-pull" | "offsetFace" => const { &[toggle("followTangent", "field.tangentFacesFollow", true)] },

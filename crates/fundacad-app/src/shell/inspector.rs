@@ -123,25 +123,27 @@ impl Shell {
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.
-    /// The running extrude's depth or taper row behind `key`, with the field's name: the values FC1's value box
+    /// The running extrude's depth or taper row, or a rib's thickness, behind `key`, with the field's name: the values FC1's value box
     /// previews while typed and steps with Up and Down.
-    fn extrude_row(&self, key: &str, cx: &App) -> Option<(NumRow, String)> {
+    fn live_row(&self, key: &str, cx: &App) -> Option<(NumRow, String)> {
         let id = self.tool_feature(cx)?;
         let v = self.viewport.read(cx);
         let f = crate::tools::feature(v.doc()?, &id)?;
         let thin = f.get("thin").and_then(Value::as_bool) == Some(true);
-        if f.get("type").and_then(Value::as_str) != Some("extrude") || thin {
-            return None;
-        }
+        let live: &[&str] = match f.get("type").and_then(Value::as_str) {
+            Some("extrude") if !thin => &["distance", "taper"],
+            Some("rib") => &["thickness"],
+            _ => return None,
+        };
         let n = self.open_number(key, cx)?;
         let Some(crate::document::Target::Field { feature, key: field }) = n.target.clone() else { return None };
-        (feature == id && matches!(field.as_str(), "distance" | "taper")).then_some((n, field))
+        (feature == id && live.contains(&field.as_str())).then_some((n, field))
     }
 
     /// As extrudeTool.ts onTypedDistance, an extrude's depth and taper show on the model while they are typed, before
     /// Enter. A value that does not read yet leaves the last one standing.
     pub(super) fn typed_live(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some((n, _)) = self.extrude_row(key, cx) else { return };
+        let Some((n, _)) = self.live_row(key, cx) else { return };
         let (Some(input), Some(target)) = (self.fields.get(key), n.target.clone()) else { return };
         let typed = input.input.read(cx).value().to_string();
         let Ok(value) = model::parse(n.kind, &typed) else { return };
@@ -161,7 +163,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some((n, field)) = self.extrude_row(key, cx) else { return false };
+        let Some((n, field)) = self.live_row(key, cx) else { return false };
         let step = match field.as_str() {
             "distance" => match self.viewport.read(cx).extrude_depth_step(fine) {
                 Some(s) => s,

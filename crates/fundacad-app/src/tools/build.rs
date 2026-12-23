@@ -260,6 +260,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     match (f.get("type").and_then(Value::as_str), arm.field) {
         (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
+        (Some("rib"), "sketch") => Some(t("tool.rib.pick")),
         _ => None,
     }
 }
@@ -403,6 +404,10 @@ pub fn fits(doc: &Doc, id: &str, field: &str, pick: &Pick) -> Result<(), String>
             Pick::Sketch { feature: k } if feature(doc, id).and_then(|f| f.get("profile")) == Some(&json!(k)) => {
                 Err(t("tool.sweep.needPath"))
             }
+            _ => Ok(()),
+        },
+        ("rib", "sketch") => match pick {
+            Pick::Sketch { feature: k } => super::rib::refusal(doc, k).map_or(Ok(()), Err),
             _ => Ok(()),
         },
         _ => Ok(()),

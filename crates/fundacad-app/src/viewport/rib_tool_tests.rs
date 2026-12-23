@@ -1,0 +1,241 @@
+//! Rib and Web through the whole shell with a real engine: started, dragged, typed, kept, thrown away, reopened.
+
+use gpui::{px, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use serde_json::{json, Value};
+
+use super::{gizmo, Viewport};
+use crate::selection::Pick;
+use crate::shell::test_app::{open, wait};
+
+fn slanted() -> Value {
+    json!({"origin": [-21.0, 33.0, 12.0], "normal": [2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0],
+        "xdir": [1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0]})
+}
+
+fn line(id: &str, a: [f64; 2], b: [f64; 2]) -> Value {
+    json!({"id": id, "type": "line", "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]})
+}
+
+fn sketch(id: &str, ents: Value) -> Value {
+    json!({"id": id, "type": "sketch", "plane": slanted(), "entities": ents})
+}
+
+/// An L bracket 40 wide with a gusset line of legs 30, its ends 1 mm short, or an open box with a cross above.
+fn features(web: bool) -> Value {
+    if web {
+        let rect = |w: f64, h: f64| json!([{"id": "a", "type": "rectangle", "x": 0, "y": 0, "width": w, "height": h}]);
+        return json!([
+            sketch("s1", rect(80.0, 60.0)),
+            {"id": "x1", "type": "extrude", "sketch": "s1", "distance": -30, "operation": "new"},
+            sketch("s3", rect(70.0, 50.0)),
+            {"id": "x3", "type": "extrude", "sketch": "s3", "distance": -26, "operation": "cut"},
+            sketch("s2", json!([line("h", [-34.0, 3.0], [34.0, 3.0]), line("v", [6.0, -24.0], [6.0, 24.0])])),
+        ]);
+    }
+    let pts = [[-5., -5.], [50., -5.], [50., 0.], [0., 0.], [0., 45.], [-5., 45.]];
+    let ents: Vec<Value> = (0..6).map(|i| line(&format!("e{i}"), pts[i], pts[(i + 1) % 6])).collect();
+    json!([
+        sketch("s1", json!(ents)),
+        {"id": "x1", "type": "extrude", "sketch": "s1", "distance": 20, "symmetric": true, "operation": "new"},
+        sketch("s2", json!([line("g", [1.0, 29.0], [29.0, 1.0])])),
+    ])
+}
+
+fn volume(v: &Viewport) -> f64 {
+    let mut six = 0.0;
+    for b in v.shown_bodies() {
+        let p = |i: u32| {
+            let i = i as usize * 3;
+            glam::DVec3::new(b.positions[i].into(), b.positions[i + 1].into(), b.positions[i + 2].into())
+        };
+        six += b.indices.chunks_exact(3).map(|t| p(t[0]).dot(p(t[1]).cross(p(t[2])))).sum::<f64>();
+    }
+    six / 6.0
+}
+
+struct Bench<'a> {
+    v: gpui::Entity<Viewport>,
+    cx: &'a mut VisualTestContext,
+    bare: f64,
+}
+
+impl<'a> Bench<'a> {
+    fn new(app: &'a mut TestAppContext, web: bool, params: Value) -> Option<Self> {
+        let (_files, v, cx) = open(app, None)?;
+        let mut doc = crate::files::new_document();
+        doc.insert("parameters".into(), params);
+        doc.insert("features".into(), features(web));
+        cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+        let bare = if web { 80. * 60. * 30. - 70. * 50. * 26. } else { (55. * 5. + 45. * 5.) * 40. };
+        let mut b = Bench { v, cx, bare };
+        b.adds(0.0);
+        Some(b)
+    }
+
+    /// Waits until the model has `more` than the bare part, exact to the mesh's single precision.
+    fn adds(&mut self, more: f64) {
+        let (v, want) = (self.v.clone(), self.bare + more);
+        wait(&format!("{more} mm3 added"), self.cx, |cx| (volume(v.read(cx)) - want).abs() < 0.2);
+        self.cx.read(|cx| assert!(self.v.read(cx).feature_issues().is_empty()));
+    }
+
+    fn read<R>(&self, f: impl FnOnce(&Viewport) -> R) -> R {
+        self.cx.read(|cx| f(self.v.read(cx)))
+    }
+
+    fn run(&mut self, tool: &str, pick: Option<&str>) {
+        let (v, picks) = (self.v.clone(), pick.map(|s| Pick::Sketch { feature: s.into() }));
+        self.cx.update(|window, cx| {
+            v.update(cx, |v, cx| v.set_selection(picks.into_iter().collect(), cx));
+            crate::commands::run(tool, window, cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn last(&self) -> Value {
+        self.read(|v| v.doc().unwrap()["features"].as_array().unwrap().last().unwrap().clone())
+    }
+
+    fn set(&mut self, key: &'static str, value: Value) {
+        let v = self.v.clone();
+        self.cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let id = v.running().unwrap().feature.clone();
+                v.run_edit(
+                    |_, d| {
+                        let f = d["features"].as_array_mut().unwrap().iter_mut().find(|f| f["id"] == json!(id));
+                        f.unwrap()[key] = value;
+                    },
+                    cx,
+                );
+            })
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn undo(&mut self) {
+        let v = self.v.clone();
+        self.cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+        self.cx.run_until_parked();
+    }
+}
+
+/// The triangle of legs 30 a line at 45 degrees closes off in the bracket's corner.
+const GUSSET: f64 = 450.0;
+
+#[gpui::test]
+fn a_gusset_is_dragged_flipped_kept_in_one_step_and_undone(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, false, json!({})) else { return };
+    let before = b.read(|v| v.doc().unwrap().clone());
+    b.run("rib", Some("s2"));
+    b.adds(GUSSET * 2.0);
+
+    let (from, to) = b.v.clone().update(b.cx, |v, _| {
+        let (kind, f, at) = v.gizmo_target().expect("the thickness arrow");
+        assert_eq!(kind, gizmo::Kind::Rib);
+        let shapes = v.gizmo_shapes(kind, &f, at).unwrap();
+        let mid = shapes[0].1.iter().sum::<glam::Vec2>() / shapes[0].1.len() as f32;
+        let n = crate::tools::rib::frame(v.doc().unwrap(), &f).unwrap().1;
+        let d = v.to_screen(at + n * 4.0).unwrap() - v.to_screen(at).unwrap();
+        let from = gpui::point(px(mid.x), px(mid.y));
+        (from, from + d)
+    });
+    b.cx.simulate_mouse_move(from, None, Modifiers::none());
+    b.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    assert!(b.read(|v| v.gizmo_dragging()), "the press took the arrow");
+    b.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    b.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    b.cx.run_until_parked();
+    let t = b.last()["thickness"].as_f64().unwrap();
+    assert!((8.0..=12.0).contains(&t), "4 mm more on each side, got {t}");
+    b.adds(GUSSET * t);
+    assert!(b.read(|v| v.running().is_some()), "letting go only ends the drag");
+
+    for side in ["inside", "outside"] {
+        b.set("side", json!(side));
+        b.adds(GUSSET * t);
+    }
+    b.cx.simulate_keystrokes("enter");
+    b.cx.run_until_parked();
+    assert!(b.read(|v| v.running().is_none()));
+    let kept = b.last();
+    assert_eq!((&kept["type"], &kept["kind"], &kept["side"]), (&json!("rib"), &json!("rib"), &json!("outside")));
+    b.adds(GUSSET * t);
+    b.undo();
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), before["features"], "one step, one undo");
+    b.adds(0.0);
+}
+
+#[gpui::test]
+fn a_typed_thickness_shows_live_esc_writes_nothing_and_a_parameter_drives_it(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, false, json!({"wall": 6})) else { return };
+    let before = b.read(|v| v.doc().unwrap().clone());
+    b.run("rib", Some("s2"));
+    b.cx.simulate_input("5");
+    b.cx.run_until_parked();
+    b.adds(GUSSET * 5.0);
+    b.cx.simulate_keystrokes("escape");
+    b.cx.run_until_parked();
+    assert!(b.read(|v| v.running().is_none()));
+    assert_eq!(b.read(|v| v.doc().unwrap()["features"].clone()), before["features"]);
+    b.adds(0.0);
+
+    for wall in [6.0, 3.0] {
+        let v = b.v.clone();
+        let rib = json!({"id": "r9", "type": "rib", "kind": "rib", "sketch": "s2", "thickness": "wall"});
+        b.cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.edit(
+                    move |d| {
+                        d["parameters"]["wall"] = json!(wall);
+                        let list = d["features"].as_array_mut().unwrap();
+                        list.retain(|f| f["id"] != "r9");
+                        list.push(rib.clone());
+                        Ok(())
+                    },
+                    cx,
+                )
+            })
+            .unwrap()
+        });
+        b.cx.run_until_parked();
+        b.adds(GUSSET * wall);
+    }
+}
+
+#[gpui::test]
+fn a_web_cross_waits_for_its_line_and_its_rows_change_it(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, true, json!({})) else { return };
+    let cross = |t: f64| (70.0 * t + 50.0 * t - t * t) * 26.0;
+    b.run("web", None);
+    assert_eq!(b.read(|v| v.arm()), Some(crate::tools::rib::LINE));
+    let v = b.v.clone();
+    let pick = |b: &mut Bench, s: &str| {
+        let p = Pick::Sketch { feature: s.into() };
+        b.cx.update(|_, cx| v.update(cx, |v, cx| v.pick_target(p, true, cx)));
+        b.cx.run_until_parked();
+    };
+    pick(&mut b, "s1");
+    assert_eq!(b.last().get("sketch"), None, "closed areas are refused");
+    pick(&mut b, "s2");
+    b.adds(cross(2.0));
+    b.cx.simulate_input("4");
+    b.adds(cross(4.0));
+    b.cx.simulate_keystrokes("enter");
+    b.cx.run_until_parked();
+    let id = b.last()["id"].as_str().unwrap().to_owned();
+    assert_eq!(b.last()["kind"], json!("web"));
+    let edit = |b: &mut Bench, f: fn(&mut crate::tools::Doc, &str) -> Result<(), String>| {
+        let id = id.clone();
+        b.cx.update(|_, cx| v.update(cx, |v, cx| v.edit(move |d| f(d, &id), cx)).unwrap());
+        b.cx.run_until_parked();
+    };
+    edit(&mut b, |d, id| {
+        let depth = crate::document::Target::Field { feature: id.into(), key: "depth".into() };
+        crate::inspector::set_number(d, &depth, 10.0)
+    });
+    b.adds(cross(4.0) / 2.6);
+    edit(&mut b, |d, id| crate::inspector::set_option(d, id, "kind", &json!("rib")));
+    let v = b.v.clone();
+    wait("the refusal of a rib from two crossing lines", b.cx, |cx| !v.read(cx).feature_issues().is_empty());
+}

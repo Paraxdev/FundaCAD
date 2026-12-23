@@ -58,6 +58,8 @@ pub const MODEL: &[Group] = &[
             one("revolve", "tool.revolve", "revolve"),
             one("sweep", "tool.sweep", "sweep"),
             one("loft", "tool.loft", "loft"),
+            one("rib", "tool.rib", "rib"),
+            one("web", "tool.web", "web"),
             Item::Gap,
             Item::Family {
                 id: "primitive",
