@@ -447,8 +447,9 @@ impl Shell {
         }
         // Letters typed into a text field are the text, not the tool's keys.
         let held = held.filter(|at| !keys.get(*at).is_some_and(|k| k.starts_with("text:")));
-        // The flip ran in the shell's interceptor, before the root's Tab binding walks focus away.
-        if ks.key == "tab" && popup_blend(self, cx) {
+        // The shell's interceptor already answered Tab, and the hook still sees the key after it.
+        let m = ks.modifiers;
+        if ks.key == "tab" && !(m.control || m.alt || m.platform || m.function) {
             return true;
         }
         if ks.modifiers.alt && ks.key == "s" {

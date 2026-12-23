@@ -26,8 +26,9 @@ pub fn row_labels(resolved: &[bool]) -> Vec<String> {
         .collect()
 }
 
-/// Tab flips a running fillet or chamfer. It is caught before dispatch, as the root binds Tab to walk focus and a
-/// field's own binding passes it on there, so the shell's key hook never sees it.
+/// Tab flips a running fillet or chamfer and walks any other popup's fields, unless it lights the extrude's profiles.
+/// It is caught before dispatch, as the root binds Tab to walk focus and a field's own binding passes it on there, so
+/// the shell's key hook never sees it.
 pub(super) fn install(cx: &mut Context<Shell>) {
     let shell = cx.entity().downgrade();
     cx.intercept_keystrokes(move |e, window, cx| {
@@ -37,7 +38,7 @@ pub(super) fn install(cx: &mut Context<Shell>) {
             return;
         }
         let stack = window.context_stack();
-        let flipped = shell.update(cx, |s, cx| {
+        let taken = shell.update(cx, |s, cx| {
             if s.viewport.read(cx).area_open() {
                 return false;
             }
@@ -47,9 +48,10 @@ pub(super) fn install(cx: &mut Context<Shell>) {
             if flip {
                 s.popup_flip(window, cx);
             }
-            flip
+            let walks = reach && !s.viewport.read(cx).walks_profiles();
+            flip || (walks && popup.key(&e.keystroke, window, cx).is_some())
         });
-        if flipped.unwrap_or(false) {
+        if taken.unwrap_or(false) {
             cx.stop_propagation();
         }
     })

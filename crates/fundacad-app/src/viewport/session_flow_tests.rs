@@ -393,3 +393,38 @@ fn no_handle_drags_a_value_a_parameter_drives(app: &mut TestAppContext) {
         assert_eq!((running(&v, cx), features(&v, cx)), (None, was), "{id} {field}");
     }
 }
+
+#[gpui::test]
+fn tab_after_a_typed_value_goes_on_to_the_next_field(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let (at, _) = spot(&v, cx, top_of("body1"));
+    for fresh in [true, false] {
+        if fresh {
+            start(&v, cx, "datum-plane");
+            click(&v, cx, at);
+        } else {
+            load(&v, cx, doc(&[datum()]));
+            assert!(open_step(&v, cx, "d1"));
+        }
+        let id = running(&v, cx).unwrap().0;
+        for k in ["9", "tab", "7", "tab", "8", "enter"] {
+            keys(&v, cx, k);
+        }
+        let f = step(&v, cx, &id);
+        let got = ["offset", "tiltX", "tiltY", "spin"].map(|k| f[k].as_f64());
+        assert_eq!((running(&v, cx), got), (None, [Some(9.0), Some(7.0), Some(8.0), None]), "fresh {fresh}");
+    }
+
+    load(&v, cx, doc(&[]));
+    start(&v, cx, "text-on-face");
+    click(&v, cx, at);
+    let id = running(&v, cx).unwrap().0;
+    cx.simulate_input("Ok");
+    for k in ["tab", "5", "tab", "2", "tab", "3", "0", "enter"] {
+        keys(&v, cx, k);
+    }
+    let f = step(&v, cx, &id);
+    assert_eq!((running(&v, cx), f["text"].as_str()), (None, Some("Ok")));
+    assert_eq!(["height", "depth", "angle"].map(|k| f[k].as_f64()), [Some(5.0), Some(2.0), Some(30.0)]);
+}

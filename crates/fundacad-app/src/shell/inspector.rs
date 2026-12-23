@@ -191,6 +191,17 @@ impl Shell {
         true
     }
 
+    /// What each number row of the open step or running tool that takes typing shows, by its field key.
+    pub(super) fn number_row_texts(&self, cx: &App) -> Vec<(String, String)> {
+        let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        rows.iter()
+            .filter_map(|r| match r {
+                Row::Number(n) => Some((typed_key(n)?, shown(n))),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What each text row of the open step or running tool holds, by its field key.
     pub(super) fn text_row_texts(&self, cx: &App) -> Vec<(String, String)> {
         let Some((id, rows)) = self.open_rows(cx) else { return Vec::new() };
