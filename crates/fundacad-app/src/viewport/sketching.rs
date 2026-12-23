@@ -274,14 +274,22 @@ impl Viewport {
     }
 
     pub(super) fn to_screen(&self, w: Vec3) -> Option<Point<Pixels>> {
+        self.projector()(w)
+    }
+
+    /// `to_screen` for many points of one frame, with the camera's matrix worked out once.
+    pub(super) fn projector(&self) -> impl Fn(Vec3) -> Option<Point<Pixels>> {
         let b = self.bounds;
         let (wd, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
-        let clip = self.camera.projection(wd / h) * self.camera.view() * w.extend(1.0);
-        if clip.w <= 1e-6 {
-            return None;
+        let matrix = self.camera.projection(wd / h) * self.camera.view();
+        move |w| {
+            let clip = matrix * w.extend(1.0);
+            if clip.w <= 1e-6 {
+                return None;
+            }
+            let ndc = Vec2::new(clip.x / clip.w, clip.y / clip.w);
+            Some(point(b.origin.x + px((ndc.x + 1.0) * 0.5 * wd), b.origin.y + px((1.0 - ndc.y) * 0.5 * h)))
         }
-        let ndc = Vec2::new(clip.x / clip.w, clip.y / clip.w);
-        Some(point(b.origin.x + px((ndc.x + 1.0) * 0.5 * wd), b.origin.y + px((1.0 - ndc.y) * 0.5 * h)))
     }
 
     pub(super) fn sketch_point(&self, position: Point<Pixels>) -> Option<DVec2> {

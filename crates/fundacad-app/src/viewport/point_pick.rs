@@ -12,7 +12,7 @@ use gpui::{
 use serde_json::json;
 
 use super::datums::geom::Mark;
-use super::gizmo::parts::{pick_point, PointKind};
+use super::gizmo::parts::PointKind;
 use super::key_aim::stroke;
 use super::Viewport;
 use crate::i18n;
@@ -32,7 +32,7 @@ pub(super) struct PointPick {
     tool: &'static str,
     need: usize,
     taken: Vec<Spot>,
-    live: Option<Spot>,
+    live: Option<(Spot, PointKind)>,
     down: Option<Point<Pixels>>,
 }
 
@@ -41,7 +41,7 @@ enum Source {
     Edge(usize, usize, &'static str),
     Face(usize, u32, Vec3, Vec3),
     Datum(String),
-    Surface,
+    Bare,
 }
 
 fn vec2(p: Point<Pixels>) -> Vec2 {
@@ -121,7 +121,7 @@ impl Viewport {
             return false;
         }
         let navigating = self.nav.is_some() || e.pressed_button.is_some_and(|b| b != MouseButton::Left);
-        let live = if navigating { None } else { self.point_snap(e.position) };
+        let live = if navigating { None } else { self.point_snap_kind(e.position) };
         self.point_pick_show(live, cx);
         !navigating
     }
@@ -130,7 +130,7 @@ impl Viewport {
         self.point_pick_show(None, cx);
     }
 
-    fn point_pick_show(&mut self, live: Option<Spot>, cx: &mut Context<Self>) {
+    fn point_pick_show(&mut self, live: Option<(Spot, PointKind)>, cx: &mut Context<Self>) {
         if let Some(pick) = self.point_pick.as_mut().filter(|p| p.live != live) {
             pick.live = live;
             cx.notify();
@@ -170,21 +170,27 @@ impl Viewport {
         self.pick_ray(o, d).is_some_and(|h| (h.point - o).dot(d) < (p - o).dot(d) - slack)
     }
 
-    /// pointSnap.ts: a corner, edge middle, datum point or face centre near the cursor, else the surface under it.
     pub(super) fn point_snap(&self, position: Point<Pixels>) -> Option<Spot> {
-        let reach = super::placing::SNAP_PX;
+        self.point_snap_kind(position).map(|(spot, _)| spot)
+    }
+
+    /// pointSnap.ts: a corner, edge middle, datum point or face centre near the cursor, else the surface under it.
+    fn point_snap_kind(&self, position: Point<Pixels>) -> Option<(Spot, PointKind)> {
         let cursor = vec2(position);
-        let to = |p: Vec3| self.to_screen(p).map(vec2);
-        let near = |p: Vec3| to(p).is_some_and(|s| s.distance(cursor) <= reach) && !self.clipped(p);
-        let mut found: Vec<((Vec3, PointKind), Source)> = Vec::new();
+        let to = self.projector();
+        let near = |p: Vec3| {
+            let away = vec2(to(p)?).distance(cursor);
+            (away <= super::placing::SNAP_PX && !self.clipped(p)).then_some(away)
+        };
+        let mut found: Vec<(PointKind, f32, Vec3, Source)> = Vec::new();
         for (bi, lines) in self.picking.lines().iter().enumerate() {
             for (ei, line) in lines.iter().enumerate() {
                 let (Some(a), Some(b)) = (line.first(), line.last()) else { continue };
                 let mid = super::edges::midpoint(line).filter(|_| line.len() >= 2);
                 let ends = [(Some(*a), PointKind::Corner, "start"), (Some(*b), PointKind::Corner, "end")];
                 for (p, kind, end) in ends.into_iter().chain([(mid, PointKind::Middle, "mid")]) {
-                    if let Some(p) = p.filter(|p| near(*p) && !self.behind_model(*p)) {
-                        found.push(((p, kind), Source::Edge(bi, ei, end)));
+                    if let Some((p, away)) = p.and_then(|p| Some((p, near(p)?))) {
+                        found.push((kind, away, p, Source::Edge(bi, ei, end)));
                     }
                 }
             }
@@ -192,24 +198,24 @@ impl Viewport {
         for m in self.datum_marks() {
             if let Mark::Point { id, at } = m {
                 let p = at.as_vec3();
-                if near(p) && !self.behind_model(p) {
-                    found.push(((p, PointKind::Corner), Source::Datum(id)));
+                if let Some(away) = near(p) {
+                    found.push((PointKind::Corner, away, p, Source::Datum(id)));
                 }
             }
         }
         let (o, d) = self.ray_at(position);
         if let Some(h) = self.pick_ray(o, d) {
-            // A round face's centre lies inside the body, so it is not held to the sight test.
             let centre = self.scene.bodies.get(h.body).and_then(|b| super::gizmo::face_centre(b, h.face));
-            if let Some(c) = centre.filter(|c| near(*c)) {
-                found.push(((c, PointKind::Centre), Source::Face(h.body, h.face, h.point, h.normal)));
+            if let Some((c, away)) = centre.and_then(|c| Some((c, near(c)?))) {
+                found.push((PointKind::Centre, away, c, Source::Face(h.body, h.face, h.point, h.normal)));
             }
-            found.push(((h.point, PointKind::Surface), Source::Surface));
+            found.push((PointKind::Surface, 0.0, h.point, Source::Bare));
         }
-        let cands: Vec<(Vec3, PointKind)> = found.iter().map(|f| f.0).collect();
-        let best = pick_point(&cands, to, cursor, reach)?;
-        let (_, source) = found.into_iter().find(|f| f.0 == best)?;
-        let at = best.0;
+        // Ranked as pick_point does, and the sight test is a ray cast, so it stops at the first point in sight.
+        found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+        // A round face's centre lies inside the body, so it is not held to the sight test.
+        let (kind, _, at, source) =
+            found.into_iter().find(|(kind, _, p, _)| *kind <= PointKind::Centre || !self.behind_model(*p))?;
         let by = match source {
             Source::Edge(bi, ei, end) => {
                 self.edge_pick(bi, ei).and_then(|p| p.selector()).map(|edge| edge_at(edge, end, at.to_array()))
@@ -220,9 +226,9 @@ impl Viewport {
                 pick.selector().map(|face| json!({ "face": face }))
             }
             Source::Datum(id) => Some(json!({ "datum": id })),
-            Source::Surface => None,
+            Source::Bare => None,
         };
-        Some(Spot { at, by })
+        Some((Spot { at, by }, kind))
     }
 
     pub(super) fn point_pick_prompt(&self) -> Option<String> {
@@ -240,7 +246,7 @@ impl Viewport {
         let Some(pick) = &self.point_pick else { return };
         let on = |s: &Spot| self.to_screen(s.at).map(vec2);
         let taken: Vec<Vec2> = pick.taken.iter().filter_map(on).collect();
-        let live = pick.live.as_ref().and_then(|s| Some((on(s)?, s.by.is_some())));
+        let live = pick.live.as_ref().and_then(|(s, kind)| Some((on(s)?, *kind != PointKind::Surface)));
         let line = |window: &mut Window, a: Vec2, b: Vec2, color: Hsla| {
             stroke(window, &[a, b], 3.5, bg.opacity(0.7));
             stroke(window, &[a, b], 1.5, color);
