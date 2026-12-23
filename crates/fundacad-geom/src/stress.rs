@@ -1527,6 +1527,7 @@ fn analyse(
             MeshParams {
                 linear: deflection,
                 angular: SURFACE_ANGLE,
+                interior: 1.0,
                 relative: false,
                 display: false,
                 force_remesh: true,

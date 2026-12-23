@@ -7,7 +7,10 @@ use std::path::Path;
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
+use fundacad_geom::cache::RebuildCache;
 use fundacad_geom::kernel;
+use fundacad_geom::mesh::{mesh_result, DRAFT};
+use fundacad_geom::reply::mesh_body;
 use serde_json::{json, Value};
 
 fn built() -> bool {
@@ -173,6 +176,106 @@ fn a_long_span_meshes_whole() {
     let brep = kernel::area(&r.bodies[0].shape);
     let mesh = mesh_area(&r, 0.05);
     assert!((mesh - brep).abs() < 0.01 * brep, "mesh {mesh} vs {brep}");
+}
+
+/// A limb winding through `n` slanted nodes.
+fn winding(n: usize) -> Value {
+    let nodes = (0..n).map(|i| {
+        let t = i as f64;
+        let (at, r) =
+            ([7.0 + 14.0 * t, 3.0 + 9.0 * (t * 0.7).sin(), -5.0 + 6.0 * (t * 0.45).cos()], 5.0 + (i % 3) as f64);
+        let mut n = node(&format!("n{}", i + 1), at, [r, r * 0.8, r * 1.1]);
+        n["ry"] = json!(12);
+        n["rz"] = json!(20);
+        n
+    });
+    let ids: Vec<String> = (1..=n).map(|i| format!("n{i}")).collect();
+    body(nodes.collect(), json!([ids]))
+}
+
+/// Documents saved before nodes had shown names, and before drafts, with what they built then.
+#[test]
+fn a_saved_body_keeps_its_volume_and_bounds() {
+    if !built() {
+        return;
+    }
+    for (n, volume, lo, hi) in [
+        (2, 1926.309, [2.086, -1.126, -6.217], [26.897, 13.750, 7.081]),
+        (10, 14328.894, [2.086, -10.738, -18.132], [137.913, 17.574, 6.973]),
+    ] {
+        let r = build(vec![winding(n)]);
+        let v = one_solid(&r);
+        assert!((v - volume).abs() < 0.01, "{n} nodes: {v}");
+        let b = kernel::bbox(&r.bodies[0].shape).expect("a box");
+        for (got, want) in [(&b[..3], lo), (&b[3..], hi)] {
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 0.002, "{n} nodes: {got:?} is not {want:?}");
+            }
+        }
+    }
+}
+
+fn triangles(m: &fundacad_protocol::MeshResult) -> usize {
+    let fundacad_protocol::WireBody::Full(b) = &m.bodies[0] else { panic!("a stub") };
+    b.indices.len() / 3
+}
+
+#[test]
+fn a_heavy_body_is_drafted_only_when_asked_and_then_meshed_as_if_never_drafted() {
+    if !built() {
+        return;
+    }
+    let known = serde_json::Map::new();
+    let build = |cache: &mut RebuildCache, f: Value| {
+        let raw = json!({"parameters": {}, "features": [f]});
+        let typed: CadDocument = serde_json::from_value(raw.clone()).expect("parses");
+        cache.rebuild(&typed, &raw, &NoWatch).expect("not cancelled")
+    };
+    let mut cache = RebuildCache::new(None);
+    let r = build(&mut cache, winding(10));
+    let mut mesh = |r: &Rebuild, draft: bool| {
+        cache.draft = draft;
+        cache.mesh(r, 0.1, &known, &mut |_, _| {})
+    };
+    let draft = mesh(&r, true);
+    let full = mesh(&r, false);
+    let kept = mesh(&r, true);
+    let fresh = mesh_result(&[mesh_body(&build_with(json!({}), vec![winding(10)]).bodies[0])], 0.1, &known);
+    assert_eq!(draft.fields.get(DRAFT), Some(&json!(true)));
+    assert_eq!((full.fields.get(DRAFT), kept.fields.get(DRAFT)), (None, None), "a full mesh made is kept");
+    assert!(triangles(&draft) * 3 < triangles(&full), "{} and {}", triangles(&draft), triangles(&full));
+    assert_eq!((triangles(&full), triangles(&kept)), (triangles(&fresh), triangles(&fresh)));
+
+    let mut cache = RebuildCache::new(None);
+    let r =
+        build(&mut cache, json!({"id": "b1", "type": "box", "width": 7, "height": 5, "depth": 9, "operation": "new"}));
+    cache.draft = true;
+    assert_eq!(cache.mesh(&r, 0.1, &known, &mut |_, _| {}).fields.get(DRAFT), None, "a light body needs none");
+}
+
+#[test]
+fn a_cancel_stops_the_mesh_of_a_heavy_body_and_the_next_one_is_whole() {
+    if !built() {
+        return;
+    }
+    let r = build(vec![winding(10)]);
+    let bodies = [mesh_body(&r.bodies[0])];
+    let known = serde_json::Map::new();
+    let token = fundacad_protocol::CancelToken::default();
+    let cancel = fundacad_geom::cancel::install(Some(token.clone()));
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        token.cancel();
+        std::time::Instant::now()
+    });
+    let stopped = mesh_result(&bodies, 0.1, &known);
+    let late = std::time::Instant::now().saturating_duration_since(canceller.join().unwrap());
+    drop(cancel);
+    assert!(stopped.bodies.is_empty(), "the mesh finished before the cancel, the test proves nothing");
+    assert!(late < std::time::Duration::from_millis(400), "it ran on for {late:?}");
+    let again = mesh_result(&bodies, 0.1, &known);
+    let fresh = mesh_result(&[mesh_body(&build(vec![winding(10)]).bodies[0])], 0.1, &known);
+    assert_eq!(triangles(&again), triangles(&fresh));
 }
 
 #[test]

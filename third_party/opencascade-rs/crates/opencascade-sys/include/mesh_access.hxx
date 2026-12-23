@@ -17,8 +17,12 @@
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
+#include <IMeshData_Status.hxx>
+#include <IMeshTools_Parameters.hxx>
+#include <Message_ProgressRange.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Poly_TriangulationParameters.hxx>
 #include <TopAbs.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -166,13 +170,58 @@ inline std::unique_ptr<MeshAccess> mesh_access_new(const TopoDS_Shape &shape) {
   return m;
 }
 
+// The knot spans of the shape's spline faces, all together.
+inline int32_t mesh_access_spline_spans(const TopoDS_Shape &shape) {
+  int32_t spans = 0;
+  try {
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+      const BRepAdaptor_Surface s(TopoDS::Face(it.Current()), false);
+      if (s.GetType() == GeomAbs_BSplineSurface) {
+        spans += (s.NbUKnots() - 1) * (s.NbVKnots() - 1);
+      }
+    }
+  } catch (...) {
+  }
+  return spans;
+}
+
+// The coarsest angle a stored face mesh was made at, 0 without one. BRepMesh keeps a stored mesh by its deflection
+// alone, so a coarser angle would stay.
+inline double mesh_access_stored_angle(const MeshAccess &m) {
+  double most = 0.0;
+  for (const TopoDS_Face &f : m.faces) {
+    TopLoc_Location at;
+    const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(f, at);
+    if (!t.IsNull() && !t->Parameters().IsNull() && t->Parameters()->HasAngle()) {
+      most = std::max(most, t->Parameters()->Angle());
+    }
+  }
+  return most;
+}
+
 inline bool mesh_access_mesh(const MeshAccess &m, double linear, bool relative, double angular, bool parallel,
-                             bool clean_first) {
+                             double interior, bool clean_first, const Message_ProgressRange &progress) {
   try {
     if (clean_first) {
       BRepTools::Clean(m.shape);
     }
-    BRepMesh_IncrementalMesh mesher(m.shape, linear, relative, angular, parallel);
+    IMeshTools_Parameters params;
+    params.Deflection = linear;
+    params.Relative = relative;
+    params.Angle = angular;
+    params.InParallel = parallel;
+    if (interior != 1.0) {
+      params.DeflectionInterior = linear * interior;
+    }
+    BRepMesh_IncrementalMesh mesher;
+    mesher.SetShape(m.shape);
+    mesher.ChangeParameters() = params;
+    mesher.Perform(progress);
+    if ((mesher.GetStatusFlags() & IMeshData_UserBreak) != 0) {
+      // Some faces are meshed and some are not, and the next run would keep the former.
+      BRepTools::Clean(m.shape);
+      return false;
+    }
     return mesher.IsDone();
   } catch (...) {
     return false;

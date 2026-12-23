@@ -45,7 +45,12 @@ pub struct MeshBody<'a> {
     /// The content key of the checkpoint blob this shape was stored under.
     pub mesh_key: Option<String>,
     pub scan: bool,
+    /// A coarse mesh will do for now, see [`DRAFT`].
+    pub draft: bool,
 }
+
+/// Set on a reply that holds a draft, so the client asks again for the full mesh.
+pub const DRAFT: &str = "draft";
 
 /// A store of built payloads, consulted before a body is meshed. What it
 /// returns and stores has the envelope keys stripped.
@@ -163,6 +168,7 @@ fn body_payload_for(
         MeshParams {
             linear: effective_tolerance(tolerance, profile.size_scale),
             angular: profile.angular,
+            interior: profile.interior(),
             relative: true,
             // A displaced face's shading lives in its normals, so a pass keeps
             // them even on the coarse large-document tiers.
@@ -549,16 +555,25 @@ fn built_payloads(
     profile: ViewportProfile,
     cache: &mut dyn PayloadCache,
     on_body: &mut dyn FnMut(usize, usize),
-) -> Vec<Option<Built>> {
+) -> (Vec<Option<Built>>, bool) {
     let mut out: Vec<Option<Built>> = Vec::with_capacity(bodies.len());
     let mut misses: Vec<usize> = Vec::new();
     let ticked = std::sync::atomic::AtomicUsize::new(0);
     let faces: Vec<usize> =
         bodies.iter().map(|b| b.shape.map_or(0, |s| crate::kernel::count(s, crate::kernel::Kind::Face))).collect();
     // A fitted payload is cached under its body's starting guess, the profile known before meshing.
-    let profiles: Vec<ViewportProfile> = faces.iter().map(|&n| profile.for_faces(n)).collect();
+    let mut profiles: Vec<ViewportProfile> = faces.iter().map(|&n| profile.for_faces(n)).collect();
+    let mut drafted = vec![false; bodies.len()];
     for (i, body) in bodies.iter().enumerate() {
-        let cached = body.shape.and_then(|_| cache.get(body, tolerance, profiles[i])).map(Built::Hit);
+        let mut cached = body.shape.and_then(|_| cache.get(body, tolerance, profiles[i]));
+        if let (None, true, Some(shape), Some(p)) = (&cached, body.draft, body.shape, profiles[i].draft()) {
+            if opencascade::mesh_access::spline_spans(shape) >= profile::DRAFT_SPANS {
+                profiles[i] = p;
+                drafted[i] = true;
+                cached = cache.get(body, tolerance, p);
+            }
+        }
+        let cached = cached.map(Built::Hit);
         if cached.is_none() && body.shape.is_some() {
             misses.push(i);
         } else {
@@ -588,6 +603,7 @@ fn built_payloads(
         let shape = body.shape.expect("a miss has a shape");
         let began = std::time::Instant::now();
         let full = crate::bench::phase("body_payload", || {
+            let profile = if drafted[i] { profiles[i] } else { profile };
             fitted(body, shape, faces[i], tolerance, profile, profile::SINGLE_BODY_BUDGET, &stopped)
         });
         let done = ticked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -608,7 +624,7 @@ fn built_payloads(
     };
     // A body meshed past a cancel may hold faces a pass left flat, which must not be cached.
     if stopped() {
-        return out.iter().map(|_| None).collect();
+        return (out.iter().map(|_| None).collect(), false);
     }
     for (k, (full, took)) in made.into_iter().filter_map(|(k, m)| Some((k, m?))) {
         let i = misses[k];
@@ -616,7 +632,7 @@ fn built_payloads(
         cache.put(&bodies[i], tolerance, profiles[i], strip_envelope(&full), tag, took);
         out[i] = Some(Built::Fresh(full));
     }
-    out
+    (out, drafted.contains(&true))
 }
 
 /// The payload loop, over `cache` and reporting each body to `on_body`.
@@ -631,7 +647,7 @@ pub fn mesh_result_full(
     let profile = viewport_profile(bodies.len());
     let mut out = Vec::new();
     let mut boxes = Vec::new();
-    let mut built = built_payloads(bodies, tolerance, profile, cache, on_body);
+    let (mut built, drafted) = built_payloads(bodies, tolerance, profile, cache, on_body);
     let mut failed = Vec::new();
     for (i, body) in bodies.iter().enumerate() {
         let mut full = match built[i].take() {
@@ -669,6 +685,9 @@ pub fn mesh_result_full(
     fields.insert("bbox".into(), union_bbox(&boxes));
     if !failed.is_empty() {
         fields.insert(PASS_ERRORS.into(), Value::Array(failed));
+    }
+    if drafted {
+        fields.insert(DRAFT.into(), Value::Bool(true));
     }
     MeshResult { fields, bodies: out }
 }
