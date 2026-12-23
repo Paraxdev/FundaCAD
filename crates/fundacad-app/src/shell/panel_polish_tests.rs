@@ -253,6 +253,23 @@ fn a_refused_parameter_stays_until_its_own_value_changes(app: &mut TestAppContex
 }
 
 #[gpui::test]
+fn another_decimal_mark_rewrites_the_parameter_boxes(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, features()) else { return };
+    let (wall, gap) = ("param:wall", "param:gap");
+    r.set_text(gap, "10+2");
+    r.click("step-f3");
+    r.cx.update(|window, cx| {
+        r.s.update(cx, |s, cx| {
+            s.inspector.mark = Some(',');
+            let input = s.fields[wall].input.clone();
+            input.update(cx, |i, cx| i.set_value("2,5", window, cx));
+        })
+    });
+    r.redraw();
+    assert_eq!((r.text(wall).as_str(), r.text(gap).as_str()), ("2.5", "10+2"), "a refused text stays as typed");
+}
+
+#[gpui::test]
 fn long_names_and_eyes_have_tooltips(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     assert!(r.tip("name-b:body1"));

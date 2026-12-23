@@ -24,7 +24,7 @@ pub(super) struct Ui {
     /// Why a typed value was refused, by `Target::key`.
     problems: HashMap<String, String>,
     /// The decimal mark the fields were last written with.
-    mark: Option<char>,
+    pub(super) mark: Option<char>,
 }
 
 /// Before a document is open the step's own values stand in, edited by the shell's plain commit.
@@ -131,6 +131,14 @@ impl Shell {
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
         let mark = crate::i18n::decimal_mark();
         let remark = self.inspector.mark.replace(mark).is_some_and(|m| m != mark);
+        if remark {
+            for (key, text) in self.param_texts(cx) {
+                let Some(f) = self.fields.get(&key).filter(|_| !self.inspector.problems.contains_key(&key)) else {
+                    continue;
+                };
+                f.input.update(cx, |i, cx| i.set_value(text, window, cx));
+            }
+        }
         let mut keys = HashSet::new();
         for row in rows {
             let Row::Number(n) = row else { continue };

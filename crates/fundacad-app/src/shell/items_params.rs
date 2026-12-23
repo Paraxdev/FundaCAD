@@ -29,9 +29,14 @@ pub(super) fn insert_at(nodes: &[items::Node]) -> usize {
     nodes.iter().position(|n| n.depth == 0 && !BEFORE.contains(&n.k.as_str())).unwrap_or(nodes.len())
 }
 
+/// A value as its box shows it in a language that writes `mark`.
+pub(super) fn shown(value: f64, mark: char) -> String {
+    i18n::show_stored(&model::spell(value), mark)
+}
+
 /// The fx row's figure: four places at most, trailing zeros dropped, as `Number(v.toFixed(4))`.
 pub(super) fn fx_text(value: f64, unit: &str) -> String {
-    let v = model::spell((value * 1e4).round() / 1e4);
+    let v = shown((value * 1e4).round() / 1e4, i18n::decimal_mark());
     if unit.is_empty() {
         format!("fx {v}")
     } else {
@@ -197,8 +202,7 @@ impl Shell {
                 .into_any_element()
         } else {
             let key = format!("{FIELD}{}", r.name);
-            let shown = model::spell(r.value);
-            let input = self.field(&key, &shown, window, cx);
+            let input = self.field(&key, &shown(r.value, i18n::decimal_mark()), window, cx);
             let problem = self.inspector_problem(&key);
             div()
                 .flex_1()
@@ -290,11 +294,12 @@ impl Shell {
             return HashMap::new();
         }
         let Some(doc) = self.source.as_ref() else { return HashMap::new() };
+        let mark = i18n::decimal_mark();
         model::tune_groups(doc)
             .into_iter()
             .flat_map(|g| g.rows)
             .filter(|r| r.editable && r.control != model::Control::Toggle)
-            .map(|r| (format!("{FIELD}{}", r.name), model::spell(r.value)))
+            .map(|r| (format!("{FIELD}{}", r.name), shown(r.value, mark)))
             .collect()
     }
 
@@ -312,10 +317,7 @@ impl Shell {
             "°" => Kind::Angle,
             _ => Kind::Count,
         };
-        // The box's own spelling is not typing, a comma decimal mark would read its point another way.
-        let parsed =
-            if typed == model::spell(row.value) { Ok(row.value) } else { crate::inspector::parse(kind, &typed) };
-        match parsed {
+        match crate::inspector::parse(kind, &typed) {
             Ok(v) if v != row.value => self.param_set(name.to_owned(), v, cx),
             Ok(_) => {}
             Err(why) => {
@@ -332,7 +334,7 @@ impl Shell {
             .find(|r| r.name == name)
             .map_or(row.value, |r| r.value);
         if let Some(f) = self.fields.get(key) {
-            f.input.update(cx, |i, cx| i.set_value(model::spell(now), window, cx));
+            f.input.update(cx, |i, cx| i.set_value(shown(now, i18n::decimal_mark()), window, cx));
         }
         true
     }
