@@ -42,6 +42,8 @@ pub struct At {
 #[derive(Clone, Debug, Default)]
 pub struct Pick {
     pub at: At,
+    /// The id of the control that took the press, as the node and the Material tab may both show the gradient.
+    pub control: SharedString,
     pub stop: usize,
     pub dragging: bool,
     /// Whether Delete goes to the picked stop: from a press on the control until one anywhere else.
@@ -51,6 +53,12 @@ pub struct Pick {
 }
 
 impl Global for Pick {}
+
+impl Pick {
+    fn is_on(&self, at: &At, control: &str) -> bool {
+        self.at == *at && self.control == control
+    }
+}
 
 /// The stop shown as picked, the first one until a press picks another.
 pub fn picked(pick: Option<&Pick>, at: &At, count: usize) -> usize {
@@ -100,7 +108,7 @@ fn place(b: Bounds<Pixels>, x: Pixels, z: f32) -> Option<(f32, f32)> {
     (w > 0.0).then(|| (((x - b.origin.x).as_f32() / w).clamp(0.0, 1.0), HANDLE.0 * z * 0.75 / w))
 }
 
-fn press(vp: &Entity<Viewport>, at: &At, (x, reach): (f32, f32), cx: &mut App) {
+fn press(vp: &Entity<Viewport>, at: &At, control: &str, (x, reach): (f32, f32), cx: &mut App) {
     shader_editor::press_in(&at.node, cx);
     let Some(stops) = stops_of(vp, at, cx) else { return };
     close_step(vp, cx);
@@ -115,7 +123,7 @@ fn press(vp: &Entity<Viewport>, at: &At, (x, reach): (f32, f32), cx: &mut App) {
         },
     };
     let p = cx.default_global::<Pick>();
-    (p.at, p.stop, p.dragging, p.keys) = (at.clone(), stop, true, true);
+    (p.at, p.control, p.stop, p.dragging, p.keys) = (at.clone(), control.to_string().into(), stop, true, true);
     p.drawn.set(true);
     cx.refresh_windows();
 }
@@ -197,7 +205,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
     let at = At { material: material.into(), node: n.id.clone() };
     let stops = shader_graph::stops(n.text(KEY));
     let pick = cx.try_global::<Pick>();
-    if let Some(p) = pick.filter(|p| p.at == at) {
+    if let Some(p) = pick.filter(|p| p.is_on(&at, id)) {
         p.drawn.set(true);
     }
     let on = picked(pick, &at, stops.len());
@@ -208,9 +216,9 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
             move |b, _, _| bounds.set(b)
         },
         {
-            let (vp, at) = (vp.clone(), at.clone());
+            let (vp, at, id) = (vp.clone(), at.clone(), id.to_string());
             move |b, _, window, cx| {
-                if !cx.try_global::<Pick>().is_some_and(|p| p.dragging && p.at == at) {
+                if !cx.try_global::<Pick>().is_some_and(|p| p.dragging && p.is_on(&at, &id)) {
                     return;
                 }
                 let (vm, am, vu) = (vp.clone(), at.clone(), vp.clone());
@@ -246,12 +254,17 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
         .h(px(ROW * z))
         .px(px(HANDLE.0 / 2.0 * z))
         .tooltip(tooltip::text(tip))
-        .on_mouse_down_out(|_, _, cx| {
-            if cx.try_global::<Pick>().is_some_and(|p| p.keys && !p.dragging) {
-                cx.global_mut::<Pick>().keys = false;
+        .on_mouse_down_out({
+            let (at, id) = (at.clone(), id.to_string());
+            move |_, _, cx| {
+                let mine = cx.try_global::<Pick>().is_some_and(|p| p.keys && !p.dragging && p.is_on(&at, &id));
+                if mine {
+                    cx.global_mut::<Pick>().keys = false;
+                }
             }
         })
         .on_mouse_down(MouseButton::Left, {
+            let id = id.to_string();
             move |e, _, cx| {
                 if colour_picker::any_open(cx) {
                     return;
@@ -259,7 +272,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
                 cx.stop_propagation();
                 value_field::commit(cx);
                 if let Some(p) = place(bounds.get(), e.position.x, z) {
-                    press(&vp, &at, p, cx);
+                    press(&vp, &at, &id, p, cx);
                 }
             }
         })

@@ -344,6 +344,21 @@ fn stops_are_added_dragged_and_removed_on_the_node_each_as_one_step(app: &mut Te
 }
 
 #[gpui::test]
+fn a_stop_drag_follows_the_bar_it_was_pressed_on_while_both_are_shown(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.show_panel();
+    for control in [PANEL.to_string(), r.node_control()] {
+        let half = r.on(&control, "bar", 0.5);
+        r.click(half);
+        let left = r.on(&control, "bar", 0.3);
+        r.drag(half, left);
+        assert_eq!(r.places(), [0, 30, 100], "{control}");
+        r.keys("delete");
+        assert_eq!(r.places(), [0, 100], "{control}");
+    }
+}
+
+#[gpui::test]
 fn delete_goes_back_to_the_nodes_after_a_press_on_another_one(app: &mut TestAppContext) {
     let Some(mut r) = rig(app) else { return };
     let c = r.node_control();
