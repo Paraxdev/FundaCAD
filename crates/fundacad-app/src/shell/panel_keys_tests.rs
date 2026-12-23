@@ -501,5 +501,40 @@ fn escape_closes_a_choice_list_first(app: &mut TestAppContext) {
     assert_eq!(r.rows(), Vec::<String>::new());
 }
 
+#[gpui::test]
+fn keys_with_the_history_menu_open_act_on_its_step(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let menu = |r: &mut Rig| r.cx.update(|_, cx| r.s.read(cx).timeline.menu.is_some());
+    for key in ["delete", "backspace"] {
+        r.click("step-f4");
+        r.right_click("step-f2");
+        r.keys(key);
+        assert_eq!((r.steps(), menu(&mut r)), (vec!["f1".into(), "f3".into(), "f4".into()], false), "{key}");
+        assert_eq!(r.rows(), ["f4"], "the picked step stays picked");
+        r.undo();
+        r.keys("escape");
+    }
+    r.click("row-b:body1");
+    r.right_click("step-f2");
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f3", "f4"], "the Items row picked before stays");
+    r.undo();
+    r.keys("escape");
+    r.click("step-f2");
+    r.ctrl_click("step-f4");
+    r.right_click("step-f4");
+    r.keys("delete");
+    assert_eq!(r.steps(), ["f1", "f3"], "a menu on several takes them all");
+    r.undo();
+
+    r.click("step-f4");
+    r.right_click("step-f2");
+    r.keys("f2");
+    let field = r.cx.update(|_, cx| r.s.read(cx).timeline.field.as_ref().map(|f| f.id.clone()));
+    assert_eq!((field.as_deref(), menu(&mut r)), (Some("f2"), false));
+    r.keys("escape");
+    assert_eq!(r.doc()["features"], features());
+}
+
 #[path = "panel_polish_tests.rs"]
 mod polish;

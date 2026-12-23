@@ -5,7 +5,8 @@ use std::cell::Cell;
 
 use gpui::*;
 
-use super::items::Act;
+use super::items;
+use super::timeline::Act;
 use super::Shell;
 use crate::commands::{register, Group, MODAL};
 use crate::i18n::Label;
@@ -35,6 +36,9 @@ fn plain_escape(k: &Keystroke) -> bool {
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     let v = viewport.clone();
     register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |window, cx| {
+        if shell.update(cx, |s, cx| s.history_menu_act(Act::Delete, window, cx)).unwrap_or(false) {
+            return;
+        }
         if super::render_dock::delete_picked(&v, window, cx) || v.update(cx, |v, cx| v.delete_in_editor(cx)) {
             return;
         }
@@ -62,7 +66,7 @@ impl Shell {
         let (steps, bodies, elements) = crate::items::delete_targets(&keys);
         if steps.is_empty() && bodies.is_empty() && elements.is_empty() {
             if !lights.is_empty() {
-                self.act(Act::DeleteLights(None), window, cx);
+                self.act(items::Act::DeleteLights(None), window, cx);
             }
         } else {
             self.delete_rows_of_items(keys, lights, cx);
@@ -97,6 +101,20 @@ impl Shell {
         self.delete_rows(picked, cx);
         cx.notify();
         true
+    }
+
+    /// A key the open History menu names acts on the steps the menu is for, not on the picked ones. False when no menu
+    /// is open.
+    fn history_menu_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.timeline.menu.take() else { return false };
+        self.run(act, menu.targets, window, cx);
+        true
+    }
+
+    /// F2 with the History menu open, which offers Rename for one step only.
+    pub(super) fn history_menu_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let one = self.timeline.menu.as_ref().is_some_and(|m| m.targets.len() == 1);
+        k.key == "f2" && !k.modifiers.modified() && one && self.history_menu_act(Act::Rename, window, cx)
     }
 
     /// Closes the topmost open menu or list of the panels, true when there was one.

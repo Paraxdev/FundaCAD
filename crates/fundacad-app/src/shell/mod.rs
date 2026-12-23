@@ -578,6 +578,7 @@ impl Render for Shell {
                     || this.walk_key(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
                     || this.field_escape(&ev.keystroke, window, cx)
+                    || this.history_menu_key(&ev.keystroke, window, cx)
                 {
                     cx.stop_propagation();
                 }
