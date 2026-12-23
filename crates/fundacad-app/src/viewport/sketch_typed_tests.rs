@@ -160,3 +160,42 @@ fn the_dimension_tool_opens_its_field_and_a_second_shape_makes_it_a_pair(app: &m
     cx.run_until_parked();
     assert!(read(&v, cx, |v| v.sketch.is_none() && !v.sketch_typing()));
 }
+
+fn toggle(v: &super::polish_tests::View, cx: &mut VisualTestContext, which: crate::sketch::palette::Toggle, on: bool) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_sketch_toggle(which, on, cx)));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let id = editor(&v, cx, |e| e.entities[1]["id"].as_str().unwrap().to_string());
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.sketch_do(cx, |e| {
+                e.constraints.push(serde_json::json!({"type": "fix", "e": id, "p": 1}));
+                Some("fix".into())
+            })
+        })
+    });
+    keys(cx, "escape d");
+    click_on(&v, cx, -14.0, -1.5);
+    assert_eq!(kinds(&v, cx), ["coincident", "fix", "distance"]);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.delete_sketch_constraint(1, cx)));
+    let held = features(&v, cx);
+    click_on(&v, cx, 15.0, -3.5);
+    assert_eq!(kinds(&v, cx), ["coincident", "distance", "distance"]);
+    assert_eq!(features(&v, cx)[0]["constraints"].as_array().map(Vec::len), Some(3));
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), held, "the second click is a step of its own");
+
+    click_on(&v, cx, 15.0, -3.5);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.select_sketch_shape(Some(id.clone()), cx)));
+    toggle(&v, cx, crate::sketch::palette::Toggle::Construction, true);
+    assert!(editor(&v, cx, |e| e.is_construction(&id)));
+    click_on(&v, cx, -14.0, -1.5);
+    assert!(editor(&v, cx, |e| e.is_construction(&id)));
+    assert_eq!(kinds(&v, cx), ["coincident", "distance", "distance"]);
+}

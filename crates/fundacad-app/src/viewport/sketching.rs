@@ -435,8 +435,10 @@ impl Viewport {
             return true;
         }
         let typed = self.sketch_ui.typing.take().is_some() && !self.sketch_ui.typing_all;
+        // Any other edit since closes the step, and swapping the dimension out would take that edit back.
+        let settled = typed || self.undo.open_key() != Some(DIM_STEP);
         let e = self.sketch.as_mut().expect("checked above");
-        if typed {
+        if settled && e.dim_fresh.is_some() {
             e.end_dim();
         }
         let tol = crate::sketch::snap::PIXEL_TOL / ppm;
