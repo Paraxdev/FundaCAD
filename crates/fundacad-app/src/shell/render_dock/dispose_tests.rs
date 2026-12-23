@@ -121,3 +121,66 @@ fn a_menu_and_a_ring_close_with_their_document() {
     open(6.75, &vp, cx);
     assert!(!cx.read(overlay::radial::radial_open));
 }
+
+fn answer(keys: &[&str], cx: &mut VisualTestContext) {
+    assert!(cx.read(overlay::asking).is_some());
+    cx.update(|window, cx| keys.iter().for_each(|k| overlay::press(window, cx, k)));
+    cx.run_until_parked();
+    assert!(cx.read(overlay::asking).is_none());
+}
+
+#[test]
+fn a_material_is_deleted_only_from_the_document_the_question_was_asked_in() {
+    if no_engine() {
+        return;
+    }
+    let worn = json!({
+        "features": [],
+        "materials": [{"id": "m1", "name": "Slate"}, {"id": "m2", "name": "Clay"}],
+        "faceMaterials": {"b1#3": "m1"},
+    });
+    let worn = worn.as_object().unwrap();
+    let mut app = TestAppContext::single();
+    let (vp, _shell, cx) = shell(&mut app);
+    let held = |cx: &VisualTestContext| {
+        let lib = cx.read(|cx| vp.read(cx).doc().unwrap()["materials"].clone());
+        lib.as_array().unwrap().iter().any(|m| m["id"] == "m1")
+    };
+    for other_opened in [false, true] {
+        cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(worn.clone(), cx).unwrap()));
+        cx.update(|window, cx| mat_library::delete(&vp, vec!["m1".into()], window, cx));
+        if other_opened {
+            cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(worn.clone(), cx).unwrap()));
+        }
+        answer(&["left", "enter"], cx);
+        assert_eq!(held(cx), other_opened);
+    }
+}
+
+#[test]
+fn an_import_asked_about_one_document_is_not_made_in_the_next() {
+    if no_engine() {
+        return;
+    }
+    for (home, file) in [(false, "nowhere/rib.glb"), (true, "nowhere/rib.step")] {
+        for other_opened in [false, true] {
+            let mut app = TestAppContext::single();
+            let (vp, shell, cx) = shell(&mut app);
+            cx.update(|_, cx| crate::home::init(cx, false));
+            open(4.5, &vp, cx);
+            cx.update(|window, cx| {
+                crate::home::set(cx, home);
+                let plan = crate::files::drop::plan(&[file.into()]);
+                crate::shell::take_drop(plan, None, window, cx);
+            });
+            cx.run_until_parked();
+            if other_opened {
+                open(-8.25, &vp, cx);
+            }
+            answer(&["enter"], cx);
+            assert_eq!(cx.update(|_, cx| shell.update(cx, |s, _| s.transfer.is_busy())), !other_opened, "{file}");
+            let said = cx.read(overlay::toasts);
+            assert_eq!(said.iter().any(|m| *m == crate::i18n::t("import.stopped")), other_opened, "{file}: {said:?}");
+        }
+    }
+}

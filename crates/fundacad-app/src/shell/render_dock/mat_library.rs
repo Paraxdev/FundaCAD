@@ -139,11 +139,16 @@ pub(super) fn delete(vp: &Entity<Viewport>, ids: Vec<String>, window: &mut Windo
     }
     let choices = vec![Choice::danger(t_("render.mat.delete")), Choice::plain(t_("common.cancel"))];
     let answer = overlay::confirm(window, cx, tr!("render.mat.deleteAsk", n = ids.len()), choices);
+    let opened = vp.read(cx).opened();
     let vp = vp.clone();
     window
         .spawn(cx, async move |cx| {
             if answer.recv().await.ok().flatten() == Some(0) {
-                let _ = cx.update(|_, cx| remove_now(&vp, ids, cx));
+                let _ = cx.update(|_, cx| {
+                    if vp.read(cx).opened() == opened {
+                        remove_now(&vp, ids, cx);
+                    }
+                });
             }
         })
         .detach();

@@ -52,14 +52,28 @@ fn read_and_bake(client: &Client, path: &str, blob_dir: &Path, stop: &Stop) -> R
 const BUILD_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Shell {
+    /// True, with a word on it, when another document was opened since `opened`.
+    fn left_behind(&self, opened: u64, why: String, cx: &mut Context<Self>) -> bool {
+        let gone = self.viewport.read(cx).opened() != opened;
+        if gone {
+            overlay::toast(cx, Toast::info(why));
+        }
+        gone
+    }
+
     pub(super) fn start_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.transfer_link(cx).is_none() {
             return;
         }
+        let opened = self.viewport.read(cx).opened();
         let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
-            let _ = this.update_in(cx, |s, window, cx| s.import_paths(paths, window, cx));
+            let _ = this.update_in(cx, |s, window, cx| {
+                if !paths.is_empty() && !s.left_behind(opened, tr!("import.stopped"), cx) {
+                    s.import_paths(paths, window, cx);
+                }
+            });
         })
         .detach();
     }
@@ -69,6 +83,7 @@ impl Shell {
         if paths.is_empty() || self.transfer_link(cx).is_none() {
             return;
         }
+        let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let asking: Vec<&str> =
                 paths.iter().filter(|p| asks_for_unit(import_format(p))).map(|p| base_name(p)).collect();
@@ -90,7 +105,11 @@ impl Shell {
                 prefs().import_unit = unit;
                 Some(unit)
             };
-            let _ = this.update_in(cx, |s, window, cx| s.run_import(paths, unit, window, cx));
+            let _ = this.update_in(cx, |s, window, cx| {
+                if !s.left_behind(opened, tr!("import.stopped"), cx) {
+                    s.run_import(paths, unit, window, cx);
+                }
+            });
         })
         .detach();
     }
@@ -236,6 +255,7 @@ impl Shell {
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.transfer_link(cx) else { return };
+        let opened = self.viewport.read(cx).opened();
         let pick = picker::pick_open_paths(&DOC_EXTS, false);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = pick.await.into_iter().next() else { return };
@@ -255,7 +275,11 @@ impl Shell {
                 Some(1) => InsertMode::Link,
                 _ => return,
             };
-            let _ = this.update_in(cx, |s, window, cx| s.run_insert(path, mode, window, cx));
+            let _ = this.update_in(cx, |s, window, cx| {
+                if !s.left_behind(opened, tr!("insert.cancelled"), cx) {
+                    s.run_insert(path, mode, window, cx);
+                }
+            });
         })
         .detach();
     }

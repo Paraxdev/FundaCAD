@@ -154,6 +154,11 @@ impl Transfer {
         }
         export
     }
+
+    #[cfg(test)]
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(self.modal, Some(Modal::Busy { .. }))
+    }
 }
 
 type Start = fn(&mut Shell, &mut Window, &mut Context<Shell>);
