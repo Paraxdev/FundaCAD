@@ -800,3 +800,39 @@ fn a_library_of_its_own_or_one_that_already_has_a_new_material_gains_nothing() {
     d.insert(LIBRARY_KEY.into(), Value::Array(trimmed.clone()));
     assert_eq!(library(Some(&d)), trimmed, "a removed new material stays removed");
 }
+
+#[test]
+fn deleting_every_patterned_starter_keeps_them_deleted() {
+    let gone: Vec<String> = new_starters().iter().filter_map(id_of).map(str::to_string).collect();
+    let mut customised = plain_starter();
+    customised[12]["color"] = json!("#123456");
+    for stored in [None, Some(plain_starter()), Some(customised), Some(starter_json())] {
+        let kept = stored.as_ref().map_or_else(|| starter_json()[..22].to_vec(), |l| l[..22].to_vec());
+        let mut d = doc();
+        if let Some(l) = stored {
+            d.insert(LIBRARY_KEY.into(), Value::Array(l));
+        }
+        assert_eq!(library(Some(&d)).len(), 33);
+        remove(&mut d, &gone);
+        assert_eq!(library(Some(&d)), kept);
+        assign(&mut d, &["b7".into()], Some("m-gold"));
+        assert_eq!(library(Some(&d)), kept, "the next edit does not bring them back either");
+        unassign(&mut d, &["m-gold".into()]);
+        assert_eq!(library(Some(&d)), kept);
+    }
+    let mut one_by_one = doc();
+    for id in &gone {
+        remove(&mut one_by_one, std::slice::from_ref(id));
+    }
+    assert_eq!(library(Some(&one_by_one)), starter_json()[..22]);
+}
+
+#[test]
+fn the_starter_set_mark_leaves_with_the_library() {
+    let mut d = doc();
+    let clean = d.clone();
+    assign(&mut d, &["b2".into()], Some("m-gold"));
+    assert_eq!(d["materialsSet"], json!(2));
+    assign(&mut d, &["b2".into()], None);
+    assert_eq!(d, clean);
+}
