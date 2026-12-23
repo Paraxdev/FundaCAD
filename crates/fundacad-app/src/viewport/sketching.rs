@@ -1657,6 +1657,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         commands::register(cx, id, Label::Key(label), Group::Sketch, move |_, cx| {
             let keyed = commands::keyed();
             v.update(cx, |v, cx| {
+                v.sketch_ui.typing = None;
                 if v.sketch.is_none() {
                     v.new_sketch(json!("XY"), cx);
                 }
@@ -1673,13 +1674,19 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     for &kind in crate::sketch::rules::ONE_LINE.iter().chain(crate::sketch::rules::TWO_LINES) {
         let v = viewport.clone();
         commands::register(cx, kind, Label::Key(crate::sketch::rules::label(kind)), Group::Sketch, move |_, cx| {
-            v.update(cx, |v, cx| v.sketch_do(cx, |e| e.rule_key(kind)))
+            v.update(cx, |v, cx| {
+                v.sketch_ui.typing = None;
+                v.sketch_do(cx, |e| e.rule_key(kind))
+            })
         });
     }
     for &kind in crate::sketch::picks::KINDS {
         let v = viewport.clone();
         commands::register(cx, kind, Label::Key(crate::sketch::picks::label(kind)), Group::Sketch, move |_, cx| {
-            v.update(cx, |v, cx| v.sketch_do(cx, |e| e.pick_key(kind)))
+            v.update(cx, |v, cx| {
+                v.sketch_ui.typing = None;
+                v.sketch_do(cx, |e| e.pick_key(kind))
+            })
         });
     }
     on(

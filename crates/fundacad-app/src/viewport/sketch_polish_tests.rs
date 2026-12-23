@@ -143,3 +143,21 @@ fn a_badge_takes_the_click_only_in_select(app: &mut TestAppContext) {
     keys(cx, "ctrl-z");
     assert_eq!(editor(&v, cx, |e| e.constraints.clone()), constraints);
 }
+
+#[gpui::test]
+fn changing_the_tool_drops_the_open_dimension_field(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    keys(cx, "escape");
+    for command in ["line", "horizontal", "midpoint"] {
+        let key = editor(&v, cx, |e| e.dims(0.0).first().map(|d| d.key.clone())).unwrap_or_else(|| "d".into());
+        cx.update(|_, cx| v.update(cx, |v, _| v.sketch_ui.typing = Some((key, "25".into()))));
+        assert!(read(&v, cx, Viewport::sketch_typing));
+        run(cx, command);
+        assert!(!read(&v, cx, Viewport::sketch_typing), "{command}");
+    }
+    run(cx, "line");
+    keys(cx, "r");
+    assert_eq!(editor(&v, cx, |e| e.tool), Tool::Rectangle);
+}
