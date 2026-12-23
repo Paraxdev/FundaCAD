@@ -388,7 +388,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             tr!("tool.offsetFace.prompt", many = many, n = faces, drag = "yes", q = "thickness", sym = sym)
         }
         "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
-        "split" => i18n::t("tool.planeOffset.prompt"),
+        "split" => tr!("tool.offsetFace.prompt", many = "no", n = 0, drag = "yes", q = "distance", sym = "none"),
         "thread" => return crate::tools::thread::prompt(f),
         "textOnFace" => {
             let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();

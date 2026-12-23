@@ -44,6 +44,6 @@ fn the_prompts_are_fc1s() {
     assert!(!value_prompt(&json!({"type": "duplicate"}), false).unwrap().contains("cube"));
     assert_eq!(
         value_prompt(&json!({"type": "split"}), false).as_deref(),
-        Some("Drag or type an offset · Enter to sketch on it · Esc")
+        Some("Drag or type a distance · click to commit · Esc")
     );
 }
