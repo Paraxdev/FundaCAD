@@ -25,6 +25,9 @@ mod tests;
 pub const SIDE: u32 = 96;
 pub const SPAN: f32 = 20.0;
 const CAP: usize = 256;
+/// How often a program the GPU was too busy for is asked again, and the wait before the first time, doubled each time.
+const BUSY_TRIES: u32 = 6;
+const BUSY_WAIT: Duration = Duration::from_secs(1);
 /// The longest the device waits for the path trace probe, past the software adapter's kernel compile on a slow CPU.
 const PROBE_WAIT: Duration = Duration::from_secs(600);
 
@@ -77,8 +80,10 @@ fn hash_value(v: &serde_json::Value, h: &mut DefaultHasher) {
 enum Out {
     Landed(u64, Vec<u8>),
     Failed(u64, String),
-    /// Not rendered: no node shows it any more, or the GPU was too busy, so it is asked again when still shown.
+    /// Not rendered as no node shows it any more, so it is asked again once one does.
     Dropped(u64),
+    /// The GPU was too busy to finish it.
+    Busy(u64),
     Dead(String),
 }
 
@@ -93,6 +98,8 @@ struct Cache {
     asked: HashSet<u64>,
     /// Programs the device could not render, never asked again so one bad program does not end every preview.
     failed: HashSet<u64>,
+    /// How often in a row the GPU was too busy for a program.
+    busy: HashMap<u64, u32>,
     /// The last picture each node showed, kept up while its new one renders so a drag does not flash.
     held: HashMap<At, u64>,
     /// Each node's preview program and the graph revision it was compiled at.
@@ -104,6 +111,7 @@ impl Cache {
     /// Keeps a landed picture, giving back the ones it put out of use so their atlas space can be freed.
     fn land(&mut self, k: u64, image: Arc<RenderImage>) -> Vec<Arc<RenderImage>> {
         self.asked.remove(&k);
+        self.busy.remove(&k);
         let mut gone = vec![];
         match self.images.insert(k, image) {
             Some(old) => gone.push(old),
@@ -118,7 +126,19 @@ impl Cache {
 
     fn fail(&mut self, k: u64) {
         self.asked.remove(&k);
+        self.busy.remove(&k);
         self.failed.insert(k);
+    }
+
+    /// How long `k` stays unasked after the GPU was too busy for it, None once it has failed for good.
+    fn wait(&mut self, k: u64) -> Option<Duration> {
+        let n = self.busy.entry(k).or_default();
+        *n += 1;
+        if *n > BUSY_TRIES {
+            self.fail(k);
+            return None;
+        }
+        Some(BUSY_WAIT * 2u32.pow(*n - 1))
     }
 
     fn forget(&mut self, k: u64) -> Option<Arc<RenderImage>> {
@@ -216,6 +236,12 @@ fn init(cx: &mut App) {
                         c.asked.remove(&k);
                         vec![]
                     }
+                    Out::Busy(k) => {
+                        if let Some(wait) = c.wait(k) {
+                            ask_again(k, wait, cx);
+                        }
+                        vec![]
+                    }
                     Out::Dead(e) => {
                         log::warn!("node previews: {e}");
                         c.dead = true;
@@ -227,6 +253,17 @@ fn init(cx: &mut App) {
                 cx.refresh_windows();
             });
         }
+    })
+    .detach();
+}
+
+fn ask_again(k: u64, wait: Duration, cx: &App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(wait).await;
+        cx.update(|cx| {
+            cx.global::<NodePreviews>().cache.borrow_mut().asked.remove(&k);
+            cx.refresh_windows();
+        });
     })
     .detach();
 }
@@ -319,7 +356,7 @@ fn work<R: Render>(
             let sent = match gpu.render(&program, SIDE, span) {
                 Ok(rgba) => out.send_blocking(Out::Landed(k, rgba)),
                 Err(Failure::Lost(e)) => return Some(e),
-                Err(Failure::Busy) => out.send_blocking(Out::Dropped(k)),
+                Err(Failure::Busy) => out.send_blocking(Out::Busy(k)),
                 Err(Failure::Failed(e)) => out.send_blocking(Out::Failed(k, e)),
             };
             if sent.is_err() {
