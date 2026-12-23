@@ -17,7 +17,7 @@ use crate::diag::logfile::{self, Level as LogLevel};
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{self, t, tr};
 use crate::motion::{self, mix, Transition};
-use crate::overlay::{self, Choice, Toast};
+use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
 use crate::ui::button::{Button, Size, Variant};
@@ -483,6 +483,19 @@ impl PrefsWindow {
         let contrast =
             seg("prefs-contrast", contrasts, s.contrast, |c, _, cx| super::set_theme(cx, |s| s.contrast = c));
         let (motion, targets) = (s.motion, s.large_targets);
+        let times = NoticeTime::ALL.map(|n| {
+            let key = match n {
+                NoticeTime::Normal => "prefs.notice.normal",
+                NoticeTime::Longer => "prefs.notice.longer",
+                NoticeTime::UntilDismissed => "prefs.notice.untilDismissed",
+            };
+            (n.id(), t(key))
+        });
+        // A select and not a segmented row, which takes no keys.
+        let notice = select("prefs-notice-time", times.to_vec(), &NoticeTime::saved().id(), |id, _, cx| {
+            crate::settings::set(cx, NOTICE_TIME_KEY, &id);
+            cx.refresh_windows();
+        });
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
         let last = (DWELLS.len() - 1) as f32;
@@ -515,6 +528,9 @@ impl PrefsWindow {
                 single,
                 move |cx| commands::set_single_keys(cx, !single),
             )),
+            wide(
+                PrefsCard::new("pc-notice-time", t("prefs.notice.title")).control(notice).hint(t("prefs.notice.hint")),
+            ),
         ]
     }
 

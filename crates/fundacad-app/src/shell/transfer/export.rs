@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use fundacad_client::transfer::export::{
     clamp_tolerance, export_dir_of, export_fields, export_file_name, export_warnings, scope_from_selection,
-    written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, FlatSource, Refinement, FORMATS,
-    UNITS,
+    written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, FlatSource, NamedBody, Refinement,
+    TreeGroup, FORMATS, UNITS,
 };
 use fundacad_client::Refused;
 use gpui::prelude::FluentBuilder as _;
@@ -17,14 +17,16 @@ use super::logic::{flat_sources, scope_choices, stamp_now, typed_number, with_ex
 use super::modal::{button, choice, note, row};
 use super::{picker, prefs, Modal, Shell};
 use crate::i18n::{self, tr};
+use crate::items;
 use crate::overlay::{self, Toast};
+use crate::shell::render_dock::selected_bodies;
 use crate::theme::{Theme, FS_SMALL};
 
 pub(super) struct ExportDialog {
     settings: ExportSettings,
     before: ExportSettings,
-    start: ExportStart,
-    scope: BodyScope,
+    pub(super) start: ExportStart,
+    pub(super) scope: BodyScope,
     sources: Vec<FlatSource>,
     source: usize,
     tolerance: Entity<InputState>,
@@ -68,6 +70,26 @@ impl ExportDialog {
         problem.map_or(Ok(()), Err)
     }
 
+    #[cfg(test)]
+    pub(super) fn pick_format(&mut self, format: ExportFormat) {
+        self.settings.format = format;
+    }
+
+    #[cfg(test)]
+    pub(super) fn show_advanced(&mut self) {
+        self.settings.show_advanced = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn focus_deviation(&self, window: &mut Window, cx: &mut App) {
+        self.surface.update(cx, |i, cx| i.focus(window, cx));
+    }
+
+    /// A drawing needs something to draw.
+    pub(super) fn ready(&self) -> bool {
+        !self.settings.format.is_flat() || self.flat().is_some()
+    }
+
     fn flat(&self) -> Option<&FlatSource> {
         self.sources.get(self.source)
     }
@@ -97,8 +119,7 @@ impl Shell {
         if let Some(format) = format {
             settings.format = format;
         }
-        // The app has no body selection yet, so Export starts from the whole document.
-        let start = scope_from_selection(&[], &[], &[], &self.doc.name);
+        let start = self.export_start(cx);
         let input = |v: f64, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).default_value(number(v)))
         };
@@ -116,6 +137,22 @@ impl Shell {
             source: 0,
         };
         self.open_modal(Modal::Export(Box::new(dialog)), window, cx);
+    }
+
+    /// Where Export starts from the bodies selected in the view, named as the Items list names them.
+    fn export_start(&self, cx: &App) -> ExportStart {
+        let v = self.viewport.read(cx);
+        let selected = selected_bodies(&v.selection().picks);
+        let empty = fundacad_client::Doc::new();
+        let doc = v.doc().unwrap_or(&empty);
+        let bodies = items::body_list(doc, &self.built(cx));
+        let labels = items::body_labels(&bodies, |id| items::user_body_name(doc, id));
+        let named: Vec<NamedBody<'_>> =
+            bodies.iter().map(|b| NamedBody { id: &b.id, name: labels.get(&b.id).map_or(&b.name, |l| l) }).collect();
+        let tree =
+            items::body_tree(&bodies, &items::import_trees(doc), &items::elements_of(doc), &items::body_elements(doc));
+        let folders: Vec<TreeGroup> = tree.groups.iter().map(export_group).collect();
+        scope_from_selection(&selected, &named, &folders, &self.doc.name)
     }
 
     fn edit_export(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ExportDialog)) {
@@ -178,7 +215,7 @@ impl Shell {
                 field(t, &d.tolerance, "mm"),
             ));
         } else {
-            let scopes = scope_choices(d.start.selected.len()).into_iter().enumerate().map(|(i, (scope, label))| {
+            let scopes = scope_choices(&d.start).into_iter().enumerate().map(|(i, (scope, label))| {
                 let on = d.scope == scope;
                 choice(t, ("export-scope", i), label, on, true).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
@@ -240,13 +277,13 @@ impl Shell {
                     .child(row(t, tr!("export.maxEdge"), field(t, &d.edge, "mm, 0 is none")));
             }
         }
-        let ready = !s.format.is_flat() || d.flat().is_some();
+        let ready = d.ready();
         let ok = button(t, "export-run", tr!("export.confirm"), true, ready)
             .when(ready, |b| b.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_export(window, cx))));
         (body.into_any_element(), ok.into_any_element())
     }
 
-    fn run_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Modal::Export(d)) = &mut self.transfer.modal else { return };
         if let Err(why) = d.read_inputs(cx) {
             overlay::toast(cx, Toast::error(why));
@@ -263,13 +300,10 @@ impl Shell {
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
         let name = export_file_name(base, settings.format.ext(), stamp_now());
         let base_name = name.clone();
-        let dir = prefs()
-            .export_dir
-            .clone()
-            .map(PathBuf::from)
-            .or_else(|| link.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
-            .unwrap_or_else(std::env::temp_dir);
-        let pick = picker::pick_save_path(&dir, &name);
+        let stored = prefs().export_dir.clone();
+        let folder = self.bench.files.read(cx).save_folder();
+        let dir = start_dir(stored.as_deref(), link.path.as_deref(), folder, dirs::document_dir());
+        let pick = picker::pick_save_path(dir.as_deref(), &name);
         self.transfer.modal = None;
         window.focus(&self.focus, cx);
         cx.notify();
@@ -315,6 +349,24 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+/// Where the save dialog opens: the last export's folder, else where Save would, else Documents.
+pub(super) fn start_dir(
+    stored: Option<&str>,
+    doc: Option<&Path>,
+    folder: Option<&Path>,
+    documents: Option<PathBuf>,
+) -> Option<PathBuf> {
+    stored.map(PathBuf::from).or_else(|| crate::files::save_dir(doc, folder)).or(documents)
+}
+
+fn export_group(g: &items::TreeGroup) -> TreeGroup {
+    TreeGroup {
+        label: g.label.clone(),
+        bodies: g.bodies.iter().map(|b| b.id.clone()).collect(),
+        children: g.children.iter().map(export_group).collect(),
     }
 }
 

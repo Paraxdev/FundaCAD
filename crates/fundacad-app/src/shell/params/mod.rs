@@ -67,6 +67,7 @@ impl ParamsPanel {
             if e.keystroke.key == "escape"
                 && !e.keystroke.modifiers.modified()
                 && !crate::shell::panel_keys::escape_kept()
+                && !crate::ui::select::is_open(cx)
             {
                 let _ = panel.update(cx, |p, cx| {
                     if p.open {

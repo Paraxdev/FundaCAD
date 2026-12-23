@@ -226,6 +226,11 @@ impl Files {
         self.path.as_deref()
     }
 
+    /// The folder a document not yet saved is meant for.
+    pub fn save_folder(&self) -> Option<&Path> {
+        self.save_folder.as_deref()
+    }
+
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let viewport = self.viewport.read(cx);
         let changes = viewport.changes();

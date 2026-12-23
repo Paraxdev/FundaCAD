@@ -258,6 +258,15 @@ pub fn workspace_predicate() -> &'static str {
     "Workspace && !Modal"
 }
 
+/// The key context of a focused list control, which answers the arrows and types ahead with letters.
+pub const TYPES_AHEAD: &str = "TypesAhead";
+
+/// FundaCAD 1's widgetOwnsKey: chords, Esc, Delete and the F keys pass a list control.
+fn typed_ahead(c: &keys::Combo) -> bool {
+    let named = ["home", "end", "pageup", "pagedown", "enter", "space"].contains(&c.key.as_str());
+    !c.ctrl && (named || c.key.starts_with("arrow") || c.key.chars().count() == 1)
+}
+
 fn predicate(row: &Shortcut) -> String {
     let ctx = match row.context {
         Ctx::Model => "Model",
@@ -267,7 +276,8 @@ fn predicate(row: &Shortcut) -> String {
     let combo = row.combo.as_ref();
     // A focused field keeps every key but the fixed Ctrl ones (save, palette) and the Ctrl digit views, as in FundaCAD 1.
     let through = combo.is_some_and(|c| c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())));
-    format!("{ctx}{} && !{MODAL}", if through { "" } else { " && !Input" })
+    let list = if combo.is_some_and(typed_ahead) { format!(" && !{TYPES_AHEAD}") } else { String::new() };
+    format!("{ctx}{}{list} && !{MODAL}", if through { "" } else { " && !Input" })
 }
 
 /// The settings key that turns single key shortcuts off, false for off (WCAG 2.1.4).

@@ -47,7 +47,7 @@ pub fn home_import(home_shown: bool, opens_one: bool, imports: usize, blank: boo
 }
 
 impl Shell {
-    fn take_drop(&mut self, plan: Plan, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn take_drop(&mut self, plan: Plan, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.transfer.modal.is_some() {
             overlay::toast(cx, Toast::info(t("files.drop.queued")));
         }

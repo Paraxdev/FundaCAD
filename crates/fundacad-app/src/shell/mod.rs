@@ -29,6 +29,9 @@ mod radial_size;
 pub(crate) mod rail;
 mod rail_menu;
 pub(crate) mod ref_image;
+#[cfg(test)]
+#[path = "remembered_tests.rs"]
+mod remembered_tests;
 pub(crate) mod render_dock;
 mod safe_banner;
 mod sketch;
@@ -191,11 +194,10 @@ impl Shell {
                 crate::commands::Group::View,
                 move |_, cx| {
                     let _ = me.update(cx, |s, cx| {
-                        let hidden = match id {
-                            "toggle-items" => &mut s.view_ctl.items_hidden,
-                            _ => &mut s.view_ctl.history_hidden,
-                        };
-                        *hidden = !*hidden;
+                        match id {
+                            "toggle-items" => s.view_ctl.toggle_items(),
+                            _ => s.view_ctl.toggle_history(),
+                        }
                         cx.notify();
                     });
                 },
@@ -242,13 +244,13 @@ impl Shell {
             inspector: Default::default(),
             items_tab: 0,
             items: items::ItemsState::new(cx),
-            timeline: timeline::Timeline::default(),
+            timeline: timeline::Timeline::restored(),
             focus: cx.focus_handle(),
             bench,
             params,
             transfer: transfer::Transfer::new(cx),
             rail: Default::default(),
-            view_ctl: Default::default(),
+            view_ctl: view_controls::State::restored(),
             cube: Default::default(),
             cube_bounds: Default::default(),
             ref_ui: Default::default(),

@@ -19,6 +19,7 @@ use crate::items::{
 use crate::motion::{hover_bg, pop_in, row_bg, Transition};
 use crate::overlay::{self, MenuRow};
 use crate::selection::Pick;
+use crate::settings;
 use crate::theme::{
     ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, S_6, W_SEMIBOLD,
 };
@@ -205,6 +206,14 @@ fn build_nodes(doc: &Doc, key: &NodesKey) -> Vec<Node> {
     items::nodes(&Inputs { doc, bodies: &built, collapse: &key.collapse, filter: key.filter, errors: &key.errors })
 }
 
+const FILTER_KEY: &str = "items.filter";
+
+/// The filter picked last, not one widened to show a new element.
+fn saved_filter() -> Filter {
+    let saved = settings::read::<String>(FILTER_KEY);
+    items::FILTERS.into_iter().find(|f| Some(f.key()) == saved.as_deref()).unwrap_or_default()
+}
+
 pub(super) struct ItemsState {
     nodes: Memo<NodesKey, Vec<Node>>,
     pub(super) collapse: items::Collapse,
@@ -226,7 +235,7 @@ pub(super) struct ItemsState {
 
 impl ItemsState {
     pub(super) fn new(cx: &mut Context<Shell>) -> Self {
-        Self::showing(Filter::All, cx.focus_handle())
+        Self::showing(saved_filter(), cx.focus_handle())
     }
 
     fn showing(filter: Filter, focus: FocusHandle) -> Self {
@@ -505,7 +514,10 @@ impl Shell {
             Act::Edit(id) => {
                 self.open_step_after_edit(&id, window, cx);
             }
-            Act::Filter(f) => self.items.filter = f,
+            Act::Filter(f) => {
+                self.items.filter = f;
+                settings::write(FILTER_KEY, &f.key());
+            }
             Act::Plugin(run) => run(window, cx),
             Act::DeleteLights(anchor) => {
                 let ids = items::light_targets(&self.items.selection.keys, anchor.as_deref());

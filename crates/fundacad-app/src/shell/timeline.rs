@@ -15,6 +15,8 @@ use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels, ops};
 
+const RELATED_KEY: &str = "history.related";
+
 #[derive(Default)]
 pub(super) struct Timeline {
     pub rows: Rows,
@@ -41,6 +43,15 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
+    pub fn restored() -> Self {
+        Self { related_off: !crate::settings::read(RELATED_KEY).unwrap_or(true), ..Self::default() }
+    }
+
+    pub fn toggle_related(&mut self) {
+        self.related_off = !self.related_off;
+        crate::settings::write(RELATED_KEY, &!self.related_off);
+    }
+
     /// The related filter and the busy clock are the window's, the rest starts anew with a document.
     pub fn forget(&mut self) {
         *self = Self {

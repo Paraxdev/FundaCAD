@@ -1,0 +1,142 @@
+//! The Colour map select and the Bands switch under the legend, worked by keyboard with every shortcut bound.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{
+    div, prelude::*, Context, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Render, TestAppContext, VisualTestContext,
+    Window,
+};
+use serde_json::json;
+
+use super::model::Setup;
+use super::{verdict, view, Step, StressPanel};
+use crate::commands;
+use crate::i18n::Label;
+use crate::viewport::stress_overlay::colouring::{Colouring, Ramp};
+use crate::viewport::Viewport;
+
+/// The panel under the root the shell gives it, where the shortcuts live.
+struct Host(Entity<StressPanel>);
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().key_context(commands::key_context(cx)).on_action(commands::on_run).child(self.0.clone())
+    }
+}
+
+fn key(cx: &mut VisualTestContext, name: &'static str) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let mut keystroke = Keystroke::parse(name).unwrap();
+    if name.chars().count() == 1 {
+        keystroke.key_char = Some(name.into());
+    }
+    cx.simulate_event(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+type Ran = Rc<RefCell<Vec<&'static str>>>;
+
+/// Results with a legend up, the first Tab stop being its Colour map, and the shortcuts that ran.
+fn results(app: &mut TestAppContext) -> (Entity<StressPanel>, Ran, &mut VisualTestContext) {
+    let ran = Ran::default();
+    let log = ran.clone();
+    app.update(move |cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        crate::theme::kit::bind(cx);
+        commands::bind(cx);
+        for id in ["undo", "rectangle", "view-step-up", "view-step-down", "fit"] {
+            let log = log.clone();
+            commands::register(cx, id, Label::Key("common.cancel"), commands::Group::Edit, move |_, _| {
+                log.borrow_mut().push(id)
+            });
+        }
+    });
+    let mut made = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let v = cx.new(|_| Viewport::new());
+        let panel = cx.new(|cx| StressPanel::new(v, window, cx));
+        made = Some(panel.clone());
+        gpui_kit::base::Root::new(cx.new(|_| Host(panel)), window, cx)
+    });
+    let panel = made.unwrap();
+    cx.update(|window, cx| {
+        window.activate_window();
+        panel.update(cx, |p, cx| {
+            let reply = json!({"body": "body1", "surface": {
+                "positions": [5, 7, 0, 35, 47, 2, 5, 47, 1], "indices": [0, 1, 2], "vonMises": [3, 8, 13],
+            }});
+            p.open = true;
+            p.setup = Some(Setup::new(Some("body1".into())));
+            p.step = Step::Results;
+            p.result =
+                Some(verdict::format_result(&Default::default(), crate::shell::view_controls::units::unit(), &[]));
+            p.drawn = view::Drawn::from_reply(reply.as_object().unwrap());
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    (panel, ran, cx)
+}
+
+#[test]
+fn the_look_rows_change_the_colours_by_keyboard_and_are_kept() {
+    let mut app = TestAppContext::single();
+    let (panel, _, cx) = results(&mut app);
+    let colours = |cx: &mut VisualTestContext| cx.update(|_, cx| panel.read(cx).drawn.mesh().unwrap().colors[0]);
+    let perceptual = colours(cx);
+
+    key(cx, "tab");
+    key(cx, "enter");
+    key(cx, "down");
+    key(cx, "enter");
+    assert_eq!(Colouring::saved(), Colouring { ramp: Ramp::Rainbow, bands: false });
+    let rainbow = colours(cx);
+    assert_ne!(rainbow, perceptual);
+
+    key(cx, "tab");
+    key(cx, "space");
+    assert_eq!(Colouring::saved(), Colouring { ramp: Ramp::Rainbow, bands: true });
+    assert_ne!(colours(cx), rainbow);
+}
+
+#[test]
+fn the_colour_map_keeps_the_keys_it_answers_from_the_shortcuts() {
+    let mut app = TestAppContext::single();
+    let (_, ran, cx) = results(&mut app);
+    key(cx, "tab");
+    for (keys, want) in [
+        (&["enter", "r", "enter"][..], Ramp::Rainbow),
+        (&["enter", "home", "enter"], Ramp::Perceptual),
+        (&["down", "end", "up", "enter"], Ramp::Rainbow),
+        (&["g", "enter"], Ramp::Greyscale),
+    ] {
+        for k in keys {
+            key(cx, k);
+        }
+        assert_eq!((Colouring::saved().ramp, ran.borrow().as_slice()), (want, &[][..]), "{keys:?}");
+    }
+    key(cx, "ctrl-z");
+    assert_eq!(*ran.borrow(), ["undo"], "a chord passes the closed select");
+    key(cx, "tab");
+    key(cx, "r");
+    assert_eq!(*ran.borrow(), ["undo", "rectangle"], "off the select the letter is a shortcut again");
+}
+
+#[test]
+fn escape_closes_the_colour_map_list_before_the_panel() {
+    let mut app = TestAppContext::single();
+    let (panel, _, cx) = results(&mut app);
+    let open = |cx: &mut VisualTestContext| cx.update(|_, cx| panel.read(cx).open);
+    key(cx, "tab");
+    key(cx, "enter");
+    key(cx, "end");
+    key(cx, "escape");
+    assert!(open(cx));
+    assert_eq!(Colouring::saved().ramp, Ramp::Perceptual);
+    key(cx, "escape");
+    assert!(!open(cx));
+}
