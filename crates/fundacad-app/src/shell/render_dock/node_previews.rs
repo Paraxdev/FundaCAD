@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use fundacad_tracer::graph_preview::{self, Failure, GraphPreview};
@@ -38,7 +38,7 @@ pub fn key(p: &Program) -> u64 {
 }
 
 /// What decides the graph's programs: kinds, params, links and mutes, not where the cards sit.
-fn revision(g: &Graph) -> u64 {
+pub(super) fn revision(g: &Graph) -> u64 {
     let mut h = DefaultHasher::new();
     for n in &g.nodes {
         (&n.id, &n.kind, &n.links, n.muted).hash(&mut h);
@@ -77,6 +77,8 @@ fn hash_value(v: &serde_json::Value, h: &mut DefaultHasher) {
 enum Out {
     Landed(u64, Vec<u8>),
     Failed(u64, String),
+    /// Not rendered: no node shows it any more, or the GPU was too busy, so it is asked again when still shown.
+    Dropped(u64),
     Dead(String),
 }
 
@@ -140,11 +142,15 @@ impl Cache {
     }
 }
 
+/// The programs the cards on screen show now, the only ones worth the GPU.
+type Wanted = Arc<Mutex<HashSet<u64>>>;
+
 type Jobs = (Receiver<(u64, Vec<[f32; 4]>)>, async_channel::Sender<Out>);
 
 struct NodePreviews {
     cache: RefCell<Cache>,
     tx: Sender<(u64, Vec<[f32; 4]>)>,
+    wanted: Wanted,
     /// The worker's ends until the first picture is asked for, when its thread and device start.
     idle: RefCell<Option<Jobs>>,
 }
@@ -155,11 +161,13 @@ impl NodePreviews {
     /// Sends a program to the worker, false when its thread could not start.
     fn ask(&self, k: u64, program: Vec<[f32; 4]>) -> bool {
         if let Some((jobs, out)) = self.idle.borrow_mut().take() {
+            let wanted = self.wanted.clone();
             let make = || {
                 let probed = after_probe(|| avail::get().starting(), PROBE_WAIT, Duration::from_millis(200));
                 device(probed, || GraphPreview::new(avail::adapter().as_deref()))
             };
-            let spawned = std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out));
+            let spawned =
+                std::thread::Builder::new().name("node previews".into()).spawn(move || run(make, jobs, out, wanted));
             if let Err(e) = spawned {
                 log::warn!("node previews: no thread, {e}");
                 return false;
@@ -187,7 +195,12 @@ fn init(cx: &mut App) {
     }
     let (out, rx) = async_channel::unbounded();
     let (tx, jobs) = mpsc::channel();
-    cx.set_global(NodePreviews { cache: RefCell::new(Cache::default()), tx, idle: RefCell::new(Some((jobs, out))) });
+    cx.set_global(NodePreviews {
+        cache: RefCell::new(Cache::default()),
+        tx,
+        wanted: Wanted::default(),
+        idle: RefCell::new(Some((jobs, out))),
+    });
     cx.spawn(async move |cx| {
         while let Ok(out) = rx.recv().await {
             let _ = cx.update(|cx| {
@@ -197,6 +210,10 @@ fn init(cx: &mut App) {
                     Out::Failed(k, e) => {
                         log::info!("node previews: {e}");
                         c.fail(k);
+                        vec![]
+                    }
+                    Out::Dropped(k) => {
+                        c.asked.remove(&k);
                         vec![]
                     }
                     Out::Dead(e) => {
@@ -260,8 +277,9 @@ fn run<R: Render>(
     make: impl FnOnce() -> Result<R, String>,
     jobs: Receiver<(u64, Vec<[f32; 4]>)>,
     out: async_channel::Sender<Out>,
+    wanted: Wanted,
 ) {
-    let why = match panic::catch_unwind(AssertUnwindSafe(|| work(make, &jobs, &out))) {
+    let why = match panic::catch_unwind(AssertUnwindSafe(|| work(make, &jobs, &out, &wanted))) {
         Ok(None) => return,
         Ok(Some(e)) => e,
         Err(p) => {
@@ -276,6 +294,7 @@ fn work<R: Render>(
     make: impl FnOnce() -> Result<R, String>,
     jobs: &Receiver<(u64, Vec<[f32; 4]>)>,
     out: &async_channel::Sender<Out>,
+    wanted: &Mutex<HashSet<u64>>,
 ) -> Option<String> {
     let gpu = match make() {
         Ok(g) => g,
@@ -290,10 +309,17 @@ fn work<R: Render>(
             if !seen.insert(k) {
                 continue;
             }
+            if !wanted.lock().unwrap_or_else(|p| p.into_inner()).contains(&k) {
+                if out.send_blocking(Out::Dropped(k)).is_err() {
+                    return None;
+                }
+                continue;
+            }
             let span = graph_preview::span(&program, SPAN);
             let sent = match gpu.render(&program, SIDE, span) {
                 Ok(rgba) => out.send_blocking(Out::Landed(k, rgba)),
                 Err(Failure::Lost(e)) => return Some(e),
+                Err(Failure::Busy) => out.send_blocking(Out::Dropped(k)),
                 Err(Failure::Failed(e)) => out.send_blocking(Out::Failed(k, e)),
             };
             if sent.is_err() {
@@ -317,6 +343,8 @@ pub fn pictures(
     let np = cx.global::<NodePreviews>();
     let mut c = np.cache.borrow_mut();
     let mut gone = vec![];
+    let mut wanted = HashSet::new();
+    let mut asks = vec![];
     let out = g
         .nodes
         .iter()
@@ -336,12 +364,19 @@ pub fn pictures(
             let k = key(&p);
             let (pic, ask, dropped) = c.show(at, k);
             gone.extend(dropped);
-            if ask && !np.ask(k, p.used().to_vec()) {
-                c.dead = true;
+            wanted.insert(k);
+            if ask {
+                asks.push((k, p.used().to_vec()));
             }
             pic
         })
         .collect();
+    *np.wanted.lock().unwrap_or_else(|p| p.into_inner()) = wanted;
+    for (k, program) in asks {
+        if !np.ask(k, program) {
+            c.dead = true;
+        }
+    }
     drop(c);
     drop_images(gone, cx);
     out

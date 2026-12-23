@@ -94,6 +94,8 @@ struct Fault {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failure {
     Lost(String),
+    /// The GPU did not answer in time, as while the path trace fills it, so the same render may work later.
+    Busy,
     Failed(String),
 }
 
@@ -118,6 +120,10 @@ impl Scope {
         }
         first.map_or(Ok(()), Err)
     }
+}
+
+fn failed(e: &dyn std::fmt::Display) -> Failure {
+    Failure::Failed(format!("node preview: {e}"))
 }
 
 impl GraphPreview {
@@ -205,10 +211,10 @@ impl GraphPreview {
         if let Some(e) = error {
             return Err(Failure::Failed(e));
         }
-        done.map_err(Failure::Failed)
+        done
     }
 
-    fn run(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, String> {
+    fn run(&self, program: &[[f32; 4]], side: u32, span: f32) -> Result<Vec<u8>, Failure> {
         let mut ops = [[0.0f32; 4]; PROGRAM_LEN];
         for (o, p) in ops.iter_mut().zip(program) {
             *o = *p;
@@ -265,11 +271,12 @@ impl GraphPreview {
         });
         self.device
             .poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(5)) })
-            .map_err(|e| format!("node preview: {e}"))?;
-        rx.recv_timeout(Duration::from_secs(5))
-            .map_err(|e| format!("node preview: {e}"))?
-            .map_err(|e| format!("node preview: {e}"))?;
-        let bytes = staging.slice(..).get_mapped_range().map_err(|e| format!("node preview: {e}"))?.to_vec();
+            .map_err(|e| match e {
+                wgpu::PollError::Timeout => Failure::Busy,
+                e => failed(&e),
+            })?;
+        rx.recv_timeout(Duration::from_secs(5)).map_err(|_| Failure::Busy)?.map_err(|e| failed(&e))?;
+        let bytes = staging.slice(..).get_mapped_range().map_err(|e| failed(&e))?.to_vec();
         staging.unmap();
         Ok(bytes)
     }
