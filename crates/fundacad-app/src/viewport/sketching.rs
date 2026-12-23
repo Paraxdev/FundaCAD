@@ -1234,12 +1234,7 @@ impl Viewport {
         }
         if let (Some(text), Some(c)) = (&e.entry, &e.cursor) {
             if let Some(s) = self.to_screen(e.plane.to_3d(c.p).as_vec3()) {
-                let what = match e.tool {
-                    _ if e.offset.is_some() => i18n::t("tool.offset"),
-                    Tool::Rotate => i18n::t("tool.rotate"),
-                    Tool::Scale => i18n::t("tool.scale"),
-                    _ => "R".to_string(),
-                };
+                let what = e.entry_tag();
                 layer = layer.child(
                     div()
                         .absolute()

@@ -823,3 +823,20 @@ fn a_comma_key_stays_a_comma_only_where_the_language_writes_one() {
     assert_eq!([super::number_typed(",", ','), super::number_typed(",", '.')], [",", "."]);
     assert_eq!([super::number_typed("7", ','), super::number_typed("m", '.')], ["7", ""]);
 }
+
+#[test]
+fn a_typed_number_is_named_by_what_it_sets() {
+    let tag = |tool: Tool| {
+        let mut e = editor(elbow());
+        e.selected = vec!["a".into()];
+        e.arm(tool);
+        e.click(p(-10.0, 7.0), PPM);
+        e.click(p(13.0, 30.0), PPM);
+        e.entry_tag()
+    };
+    assert_eq!([tag(Tool::Chamfer), tag(Tool::Fillet)], ["D", "R"]);
+    let mut e = editor(elbow());
+    e.arm(Tool::Offset);
+    e.click(p(-10.0, 7.0), PPM);
+    assert_eq!(e.entry_tag(), crate::i18n::t("tool.offset"));
+}

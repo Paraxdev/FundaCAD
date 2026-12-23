@@ -436,6 +436,17 @@ impl Editor {
         }
     }
 
+    /// What the number being typed stands for, shown before it.
+    pub fn entry_tag(&self) -> String {
+        match self.tool {
+            _ if self.offset.is_some() => t("tool.offset"),
+            Tool::Rotate => t("tool.rotate"),
+            Tool::Scale => t("tool.scale"),
+            Tool::Chamfer => "D".to_string(),
+            _ => "R".to_string(),
+        }
+    }
+
     /// The number being typed, in mm, degrees or as a factor, or why it is none. None while nothing is typed.
     pub(super) fn typed(&self) -> Option<Result<f64, String>> {
         use crate::inspector::{parse_in, Kind};
