@@ -231,6 +231,7 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
         ChipSpec::Align => Some(i18n::t("textTool.alignment")),
+        ChipSpec::Style => Some(i18n::t("textTool.style")),
         ChipSpec::Keep => Some(i18n::t("field.keep")),
         _ => None,
     }

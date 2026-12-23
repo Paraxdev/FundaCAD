@@ -109,6 +109,7 @@ fn total_says_what_it_does_on_hover_as_fc1s_toggle_title() {
         Some("Sweep both ways off the sketch plane, this depth each way (Alt+S)")
     );
     assert_eq!(chip_tip(ChipSpec::Mode, "press-pull"), None);
+    assert_eq!(chip_tip(ChipSpec::Style, "textOnFace").as_deref(), Some("Style"));
     assert_eq!(chip_icon(ChipSpec::Symmetric), Some("symmetric"));
     let popup = super::ValuePopup::new("p").chip("A", false, |_, _| {}).chip("B", true, |_, _| {}).tip("why");
     assert_eq!(popup.chips[0].tip, None);
