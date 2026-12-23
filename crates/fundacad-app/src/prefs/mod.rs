@@ -67,10 +67,13 @@ pub enum Background {
     Dark,
     Grey,
     Light,
+    /// The room or panorama that lights the model, before the colour chosen last outside the Render workspace.
+    Environment,
 }
 
 impl Background {
-    pub const ALL: [Background; 4] = [Background::Theme, Background::Dark, Background::Grey, Background::Light];
+    pub const ALL: [Background; 5] =
+        [Background::Theme, Background::Dark, Background::Grey, Background::Light, Background::Environment];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -78,6 +81,7 @@ impl Background {
             Background::Dark => "dark",
             Background::Grey => "grey",
             Background::Light => "light",
+            Background::Environment => "environment",
         }
     }
 
@@ -88,7 +92,7 @@ impl Background {
     /// FundaCAD 1's BACKGROUND_COLOR, None for the theme's own.
     pub fn rgb(self) -> Option<[u8; 3]> {
         match self {
-            Background::Theme => None,
+            Background::Theme | Background::Environment => None,
             Background::Dark => Some([0x0e, 0x10, 0x13]),
             Background::Grey => Some([0x4a, 0x4f, 0x57]),
             Background::Light => Some([0xd8, 0xdb, 0xe0]),
@@ -96,18 +100,32 @@ impl Background {
     }
 }
 
+/// FundaCAD 1's own key for showing the environment, beside the colour it stands in front of.
+const ENV_BACKGROUND_KEY: &str = "envBackground";
+
 pub fn background() -> Background {
+    if settings::read::<bool>(ENV_BACKGROUND_KEY).unwrap_or(false) {
+        return Background::Environment;
+    }
+    backdrop_colour()
+}
+
+/// The colour chosen last, which still stands behind the model outside the Render workspace.
+fn backdrop_colour() -> Background {
     Background::parse(settings::read::<String>(BACKGROUND_KEY).as_deref())
 }
 
 pub fn set_background(b: Background, cx: &mut App) {
-    settings::write(BACKGROUND_KEY, &b.id());
+    settings::write(ENV_BACKGROUND_KEY, &(b == Background::Environment));
+    if b != Background::Environment {
+        settings::write(BACKGROUND_KEY, &b.id());
+    }
     cx.refresh_windows();
 }
 
 /// What the viewport is drawn against.
 pub fn viewport_bg(t: &Theme) -> [u8; 3] {
-    background().rgb().unwrap_or_else(|| t.viewport_bg.bytes())
+    backdrop_colour().rgb().unwrap_or_else(|| t.viewport_bg.bytes())
 }
 
 pub fn tangent_id(t: Tangent) -> &'static str {

@@ -55,6 +55,7 @@ pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod bounce;
 mod bvh;
+mod env_backdrop;
 mod ground;
 mod highlight;
 pub mod inertia;
@@ -380,6 +381,14 @@ impl Viewport {
     pub fn set_background(&mut self, rgb: [u8; 3], cx: &mut Context<Self>) {
         if self.background != rgb {
             self.background = rgb;
+            cx.notify();
+        }
+    }
+
+    /// Whether the Render workspace shows the environment behind the model instead of that colour.
+    pub fn set_env_behind(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.display.trace.behind != on {
+            self.display.trace.behind = on;
             cx.notify();
         }
     }

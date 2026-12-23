@@ -934,7 +934,8 @@ impl StudioGpu {
             self.regroup(device);
             self.baked = None;
         }
-        let want: EnvKey = (look.room, look.pano.filter(|p| super::panorama::held(p.id).is_some()));
+        let want: EnvKey =
+            (look.room, look.pano.map(PanoLook::unturned).filter(|p| super::panorama::held(p.id).is_some()));
         let pano = want.1.and_then(studio_env::pano_ready);
         let levels = match want.1 {
             Some(_) => pano.as_deref().map(Vec::as_slice),
@@ -955,7 +956,8 @@ impl StudioGpu {
         self.env_waiting = step == EnvStep::Wait && (want.1.is_some() || !studio_env::failed(look.room));
         let mut u = studio_look::uniforms(look, bounds);
         u.catcher[2] = bloom_threshold;
-        u.back = scene.background;
+        let [r, g, b, _] = scene.background;
+        u.back = [r, g, b, (super::camera::fov_y() * 0.5).tan()];
         (u.lamp_count[0], u.lamps) = studio_lamps::pack(scene.lights);
         u.lamp_count[1] = if env_stands_in(self.env_room, want) { 1.0 } else { 0.0 };
         if self.written != Some(u) {

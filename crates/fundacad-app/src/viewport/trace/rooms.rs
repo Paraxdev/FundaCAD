@@ -212,9 +212,14 @@ pub fn radiance(room: Room, dir: [f32; 3]) -> [f32; 3] {
 }
 
 pub fn environment(room: Room) -> Environment {
-    let key = format!("{}|hemi", room.id());
-    Environment::from_rgb(&key, WIDTH, HEIGHT, Up::Z, |col, row| {
-        let dir = env::direction(Up::Z, (col as f32 + 0.5) / WIDTH as f32, (row as f32 + 0.5) / HEIGHT as f32);
+    environment_at(room, WIDTH)
+}
+
+pub fn environment_at(room: Room, width: u32) -> Environment {
+    let height = width / 2;
+    let key = format!("{}|hemi|{width}", room.id());
+    Environment::from_rgb(&key, width, height, Up::Z, |col, row| {
+        let dir = env::direction(Up::Z, (col as f32 + 0.5) / width as f32, (row as f32 + 0.5) / height as f32);
         radiance(room, dir)
     })
 }

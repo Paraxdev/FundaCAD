@@ -44,3 +44,19 @@ fn a_theme_change_leaves_animations_unstored_and_only_the_toggle_stores_them() {
         assert!(crate::settings::read::<String>(super::ANIMATIONS_KEY).is_some());
     });
 }
+
+#[test]
+fn the_environment_backdrop_is_fundacad_1s_switch_and_keeps_the_last_colour() {
+    let app = gpui::TestAppContext::single();
+    app.update(|cx| {
+        super::set_background(Background::Grey, cx);
+        super::set_background(Background::Environment, cx);
+        assert_eq!(super::background(), Background::Environment);
+        assert_eq!(crate::settings::read::<bool>("envBackground"), Some(true));
+        assert_eq!(crate::settings::read::<String>("background").as_deref(), Some("grey"));
+        assert!(crate::viewport::trace::TracePrefs::load().behind);
+        super::set_background(Background::Theme, cx);
+        assert_eq!(super::background(), Background::Theme);
+        assert_eq!(crate::settings::read::<bool>("envBackground"), Some(false));
+    });
+}

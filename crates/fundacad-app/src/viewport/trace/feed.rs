@@ -210,12 +210,29 @@ pub fn background_of(srgb: [u8; 3]) -> [f32; 3] {
     inverse_neutral(linear(u32::from_be_bytes([0, srgb[0], srgb[1], srgb[2]])))
 }
 
+/// How the environment takes part: its turn in degrees, whether it shows behind the model, and whether it is an
+/// imported panorama, which lights alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Env {
+    pub turn: f32,
+    pub behind: bool,
+    pub alone: bool,
+}
+
+impl Env {
+    pub fn of(p: &super::TracePrefs) -> Self {
+        let pano = p.pano.filter(|l| crate::viewport::panorama::held(l.id).is_some());
+        Env { turn: pano.map_or(p.turn, |l| l.turn), behind: p.behind, alone: pano.is_some() }
+    }
+}
+
 /// FundaCAD 1's light rig at `brightness`: key and fill, the hemisphere folded into the environment.
 pub fn look_of(
     brightness: f32,
     background: [f32; 3],
     floor: Option<crate::viewport::studio_look::Floor>,
     lamps: fundacad_tracer::Lamps,
+    env: Env,
 ) -> Look {
     let light =
         |direction, k: f32| LightDesc { direction, color: [k * brightness; 3], angular_radius: SUN_ANGULAR_RADIUS };
@@ -227,9 +244,15 @@ pub fn look_of(
         sun_dir: key.direction,
         sun_color: key.color,
         exposure: 1.0,
-        lights: Some(Lights::new(&[key, light(fill_direction(), FILL_INTENSITY)])),
+        // An imported panorama lights on its own, as in the Realtime view and FundaCAD 1's hdrAlone.
+        lights: Some(if env.alone {
+            Lights::new(&[])
+        } else {
+            Lights::new(&[key, light(fill_direction(), FILL_INTENSITY)])
+        }),
         background: Some(background),
-        environment_behind: false,
+        env_turn: env.turn,
+        environment_behind: env.behind,
         ground: floor.map(|f| fundacad_tracer::Ground {
             mode: fundacad_tracer::GroundMode::Shadow,
             z: f.z,
@@ -288,17 +311,17 @@ fn settings(amount: f32, background: [f32; 3], width: u32, height: u32) -> Optio
 /// The largest finite half float, what a bright sun texel is held to so the tracer's tables stay finite.
 pub const MAX_HALF: f32 = 65504.0;
 
-/// The room, or the imported panorama that lights in its place.
-pub type Lighting = (rooms::Room, Option<crate::viewport::panorama::PanoLook>);
+/// The room, or the imported panorama that lights in its place, unturned, and whether it shows behind the model.
+pub type Lighting = (rooms::Room, Option<crate::viewport::panorama::PanoLook>, bool);
 
-pub fn environment_of((room, pano): Lighting) -> fundacad_tracer::Environment {
+pub fn environment_of((room, pano, show): Lighting) -> fundacad_tracer::Environment {
     use crate::viewport::panorama;
     use fundacad_tracer::env::{self, Environment, Up};
     let Some((look, held)) = pano.and_then(|p| Some((p, panorama::held(p.id)?))) else {
-        return rooms::environment(room);
+        return if show { rooms::environment_at(room, panorama::ROOM_WIDTH) } else { rooms::environment(room) };
     };
     let p = &held.full;
-    let key = format!("pano|{:016x}|{}|{}", look.id, look.turn, look.exposure);
+    let key = format!("pano|{:016x}|{}", look.id, look.exposure);
     Environment::from_rgb(&key, p.width, p.height, Up::Z, |col, row| {
         let d = env::direction(Up::Z, (col as f32 + 0.5) / p.width as f32, (row as f32 + 0.5) / p.height as f32);
         panorama::radiance(p, look, d.into()).map(|c| c.min(MAX_HALF))

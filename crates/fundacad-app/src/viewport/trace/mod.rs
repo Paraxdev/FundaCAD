@@ -329,13 +329,18 @@ impl Host {
         }
         let background = feed::background_of(v.background);
         let floor = v.scene.aabb().filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
-        let look = feed::traced_look(feed::look_of(v.brightness, background, floor, v.lamps), &v.limits);
+        let look = feed::traced_look(
+            feed::look_of(v.brightness, background, floor, v.lamps, feed::Env::of(&v.prefs)),
+            &v.limits,
+        );
         if self.sent.look != Some(look) {
             self.sent.look = Some(look);
             out.push(Cmd::Look(look));
             changed = true;
         }
-        let lighting = (v.prefs.room, v.prefs.pano);
+        let pano = v.prefs.pano.map(|p| p.unturned());
+        // A panorama is kept at one size, only a room is drawn finer to be shown.
+        let lighting = (v.prefs.room, pano, v.prefs.behind && pano.is_none());
         if self.sent.room != Some(lighting) {
             self.sent.room = Some(lighting);
             out.push(Cmd::Room(lighting));

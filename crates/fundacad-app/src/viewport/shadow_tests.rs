@@ -197,6 +197,8 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let look = StudioLook {
             room: Room::Studio,
             pano: None,
+            turn: 0.0,
+            behind: false,
             key: [0.4, -0.6, 1.0],
             shadows: true,
             floor: true,

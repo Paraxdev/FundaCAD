@@ -67,8 +67,24 @@ fn env_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
   if (studio.lamp_count.y < 0.5) {
     return sh_light(d);
   }
-  let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);
+  let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5 + studio.lamp_count.z, acos(clamp(d.z, -1.0, 1.0)) / PI);
   return textureSampleLevel(env_map, env_smp, uv, rough * ENV_LOD).rgb;
+}
+
+// What shows behind the model at a point on the screen. An orthographic view has one ray direction, so it looks
+// through the lens env_backdrop.rs gives it.
+fn behind_pixel(world: vec3<f32>) -> vec3<f32> {
+  if (studio.lamp_count.w < 0.5) {
+    return studio.back.rgb;
+  }
+  var d = -to_eye(world);
+  if (u.view_axis.w > 0.5) {
+    let m = transpose(u.view_proj);
+    let c = u.view_proj * vec4<f32>(world, 1.0);
+    let across = length(m[1].xyz) / length(m[0].xyz);
+    d += studio.back.w * (c.x * across * normalize(m[0].xyz) + c.y * normalize(m[1].xyz));
+  }
+  return neutral(env_light(normalize(d), 0.0) * u.light.x);
 }
 
 // three's DFGApprox (Karis), MeshPhysicalMaterial's scale and bias of f0 for the environment's reflection.
@@ -520,7 +536,7 @@ fn fs_studio(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   if (body.selected.w > 0.5) {
-    return vec4<f32>(encode(studio.back.rgb), 1.0);
+    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
   }
   return vec4<f32>(encode(neutral(studio_light(in, foot, ao_at(in.clip.xy), ssr_at(in.clip.xy), bounce_at(in.clip.xy)))), 1.0);
 }
@@ -625,7 +641,7 @@ fn fs_studio_glass_light(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   if (body.selected.w > 0.5) {
-    return vec4<f32>(encode(studio.back.rgb), 1.0);
+    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
   }
   let frost = body.paint.rgb * sh_light(glass_normal(in)) * 0.6 * body.finish.y * body.optics.x * u.light.x;
   let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) + frost;
@@ -700,7 +716,7 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
     discard;
   }
   if (body.selected.w > 0.5) {
-    return vec4<f32>(encode(studio.back.rgb), 1.0);
+    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
   }
   let raw = normalize(in.normal);
   let v = to_eye(in.world);
@@ -760,9 +776,10 @@ fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
   let lod = min(max(log2(f32(textureDimensions(behind).x)) * rough * bend, bend), levels - 1.0);
   let room = neutral(env_light(out_dir, rough) * u.light.x);
   // The viewport background is the world behind the glass, the full room would turn clear glass milky over it.
-  let empty_bg = studio.back.rgb + 0.15 * room;
+  let shown = studio.lamp_count.w > 0.5;
+  let empty_bg = select(studio.back.rgb + 0.15 * room, room, shown);
   // Past the critical angle the ray bounces back through the body, still reading the screen along it but brighter.
-  let empty = select(empty_bg, studio.back.rgb + 0.4 * room, inside);
+  let empty = select(empty_bg, studio.back.rgb + 0.4 * room, inside && !shown);
   var seen = empty;
   if (all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
     let s = textureSampleLevel(behind, behind_smp, at, lod);

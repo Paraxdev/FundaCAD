@@ -161,6 +161,7 @@ pub fn backdrop_key(b: Background) -> &'static str {
         Background::Dark => "prefs.background.dark",
         Background::Grey => "render.background.grey",
         Background::Light => "prefs.background.light",
+        Background::Environment => "prefs.background.environment",
     }
 }
 
@@ -762,11 +763,12 @@ impl Shell {
             section(t, "render.custom.title", self.custom_env_rows(t, cx)),
             section(
                 t,
-                "prefs.brightness.title",
+                "render.environment.label",
                 vec![
+                    self.env_turn_row(t, cx),
                     row(
                         t,
-                        t_("render.amount"),
+                        t_("render.brightness"),
                         slider(
                             t,
                             "rd-brightness",

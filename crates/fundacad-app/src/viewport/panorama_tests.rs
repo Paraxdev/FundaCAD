@@ -163,3 +163,12 @@ fn a_blob_name_that_is_not_a_hash_is_not_read() {
     doc.insert(KEY.into(), json!({"settings": {"environment": "hdr:0123456789abcdef"}}));
     assert_eq!(read(&doc), None, "16 hex is neither a blob hash nor a sha256");
 }
+
+#[test]
+fn a_thumbnail_shows_the_picture_and_not_one_colour() {
+    let t = thumbnail(&gradient(1024, 512));
+    assert_eq!(t.dimensions(), (THUMB_WIDTH, THUMB_WIDTH / 2));
+    let (left, right) = (t.get_pixel(10, 60).0, t.get_pixel(THUMB_WIDTH - 10, 60).0);
+    assert!(right[2] > left[2] + 60, "red grows to the right: {left:?} {right:?}");
+    assert_eq!((left[3], right[3]), (255, 255));
+}

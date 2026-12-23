@@ -964,6 +964,7 @@ pub struct Renderer {
     studio: Option<super::shadow::StudioGpu>,
     emitters: Boxes,
     env_pending: bool,
+    env_backdrop: Option<super::env_backdrop::EnvBackdrop>,
     bloom: Option<super::bloom::BloomGpu>,
     /// Drawing a picture, which has no later frames to converge over.
     still: bool,
@@ -1055,6 +1056,7 @@ impl Renderer {
             studio: None,
             emitters: (0, Vec::new()),
             env_pending: false,
+            env_backdrop: None,
             bloom: None,
             still: false,
             float_targets: super::shadow::float_targets(&context.adapter),
@@ -1583,6 +1585,16 @@ impl Renderer {
             studio_changed =
                 studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
             self.env_pending = studio.env_pending();
+        }
+        if let Some(l) = overlay.look.studio.filter(|l| l.behind) {
+            use super::env_backdrop::{source_of, uniforms, EnvBackdrop};
+            let pass = self.env_backdrop.get_or_insert_with(|| EnvBackdrop::new(&self.device));
+            let u = uniforms(camera, aspect, &l, overlay.look.brightness, !self.format.is_srgb());
+            let target = (self.format, DEPTH, self.samples);
+            studio_changed |= pass.prepare(&self.device, &self.queue, source_of(&l), &u, target, self.still);
+            self.env_pending |= pass.pending();
+        } else {
+            self.env_backdrop = None;
         }
         let bloom_scene = match (glow, &self.studio) {
             (Some((b, device, css)), Some(studio)) => {
@@ -2405,6 +2417,11 @@ impl Renderer {
         stage: Stage,
         part: Part,
     ) {
+        if !over_trace && stage != Stage::Glass && part != Part::Overlays {
+            if let Some(b) = self.env_backdrop.as_ref().filter(|_| overlay.look.studio.is_some_and(|l| l.behind)) {
+                b.record(pass, self.samples);
+            }
+        }
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
         // Over the scene copy the grid goes under the glass, which then covers it like a solid instead of bending it.

@@ -33,6 +33,10 @@ pub struct StudioLook {
     pub room: Room,
     /// An imported panorama lights in place of the room, on its own as FundaCAD 1's hdrAlone: no key and no fill.
     pub pano: Option<super::panorama::PanoLook>,
+    /// The room's turn in degrees, a panorama carries its own.
+    pub turn: f32,
+    /// The environment shows behind the model.
+    pub behind: bool,
     /// Toward the key light.
     pub key: [f32; 3],
     pub shadows: bool,
@@ -40,6 +44,16 @@ pub struct StudioLook {
     /// renderPrefs.ts bloom, the slider's 0 to 1.
     pub bloom: f32,
     pub refraction: super::refract::Refraction,
+}
+
+impl StudioLook {
+    /// Degrees the environment is turned.
+    pub fn env_turn(&self) -> f32 {
+        match self.pano.filter(|p| super::panorama::held(p.id).is_some()) {
+            Some(p) => p.turn,
+            None => self.turn,
+        }
+    }
 }
 
 /// contactShadow.ts CatcherPlane: a square under the model's footprint, on its lowest point.
@@ -237,6 +251,20 @@ pub fn eval_sh(sh: &[[f32; 3]; 9], d: Vec3) -> [f32; 3] {
     [0, 1, 2].map(|i| (0..9).map(|k| sh[k][i] * y[k]).sum())
 }
 
+/// The light of `sh` turned as [`super::panorama::uv`] turns a picture: azimuth a gets what a + `turn` had.
+pub fn turned_sh(sh: [[f32; 3]; 9], turn: f32) -> [[f32; 3]; 9] {
+    let mut out = sh;
+    // Each pair's sine and cosine terms in the azimuth, and how many times they go round.
+    for (sine, cosine, m) in [(1, 3, 1.0), (5, 7, 1.0), (4, 8, 2.0f32)] {
+        let (s, c) = (m * turn.to_radians()).sin_cos();
+        for i in 0..3 {
+            out[cosine][i] = sh[cosine][i] * c + sh[sine][i] * s;
+            out[sine][i] = sh[sine][i] * c - sh[cosine][i] * s;
+        }
+    }
+    out
+}
+
 /// A room's diffuse light, the same radiance the tracer reflects, worked out once per room.
 pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
     static ROOMS: OnceLock<Vec<[[f32; 3]; 9]>> = OnceLock::new();
@@ -248,6 +276,7 @@ pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
 
 /// The panorama's diffuse light, worked out again only when its look changes. None while it is not decoded.
 pub fn pano_sh(look: super::panorama::PanoLook) -> Option<[[f32; 3]; 9]> {
+    let look = look.unturned();
     static LAST: std::sync::Mutex<Option<(super::panorama::PanoLook, [[f32; 3]; 9])>> = std::sync::Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((l, sh)) = *last {
@@ -277,9 +306,10 @@ pub struct StudioUniforms {
     pub params: [f32; 4],
     /// x contactShadow.ts DARKNESS, z the bloom's threshold, w how far round a floor point the sky bake looks.
     pub catcher: [f32; 4],
-    /// The background in linear light, what a holdout body shows.
+    /// The background in linear light, what a holdout body shows, w half the lens's height at unit distance.
     pub back: [f32; 4],
-    /// x the number of lamps, [`super::studio_lamps::pack`]; y is 1 once the room's env map is uploaded.
+    /// x the number of lamps, [`super::studio_lamps::pack`]; y is 1 once the room's env map is uploaded,
+    /// z its turn in revolutions and w 1 when it shows behind the model.
     pub lamp_count: [f32; 4],
     pub lamps: super::studio_lamps::Packed,
 }
@@ -287,7 +317,7 @@ pub struct StudioUniforms {
 /// Everything the studio pipelines read, for the model box `lo` to `hi`.
 pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniforms {
     let alone = look.pano.and_then(pano_sh);
-    let sh = alone.unwrap_or(*room_sh(look.room)).map(|[r, g, b]| [r, g, b, 0.0]);
+    let sh = turned_sh(alone.unwrap_or(*room_sh(look.room)), look.env_turn()).map(|[r, g, b]| [r, g, b, 0.0]);
     let rig = if alone.is_some() { 0.0 } else { 1.0 };
     let fill = Vec3::from(FILL_DIRECTION).normalize();
     let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
@@ -316,7 +346,7 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
         ],
         catcher: [DARKNESS, 0.0, 0.0, if floor.is_some() { f.sky_reach() } else { 0.0 }],
         back: [0.0; 4],
-        lamp_count: [0.0; 4],
+        lamp_count: [0.0, 0.0, look.env_turn() / 360.0, f32::from(look.behind)],
         lamps: [[0.0; 4]; super::studio_lamps::MAX * 3],
     }
 }

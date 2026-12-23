@@ -15,6 +15,8 @@ use glam::Vec3;
 use serde_json::{json, Map, Value};
 use std::f32::consts::PI;
 
+use super::trace::rooms::{self, Room};
+
 pub const KEY: &str = "environment";
 /// FundaCAD 1's hdrStoredWidth.
 pub const STORED_WIDTH: u32 = 2048;
@@ -71,6 +73,11 @@ pub struct PanoLook {
 }
 
 impl PanoLook {
+    /// What a map of it is kept by, its turn is applied where the map is read.
+    pub fn unturned(self) -> Self {
+        PanoLook { turn: 0.0, ..self }
+    }
+
     pub fn gain(self) -> f32 {
         self.exposure.exp2()
     }
@@ -224,6 +231,24 @@ pub fn id_of(hash: &str) -> u64 {
     let h = hash.get(..16).and_then(|s| u64::from_str_radix(s, 16).ok());
     h.unwrap_or_else(|| {
         hash.bytes().fold(0xcbf2_9ce4_8422_2325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    })
+}
+
+pub const THUMB_WIDTH: u32 = 256;
+
+/// The picture small and evened out for a tile, BGRA as GPUI's images take it.
+pub fn thumbnail(p: &Pano) -> image::RgbaImage {
+    let small = fit(p, THUMB_WIDTH);
+    let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let logs: f32 = small.rgb.iter().map(|c| (luma(c) + 1e-4).ln()).sum();
+    let k = 0.3 / (logs / small.rgb.len().max(1) as f32).exp();
+    let byte = |v: f32| {
+        let v = v * k;
+        ((v / (1.0 + v)).powf(1.0 / 2.2) * 255.0).round() as u8
+    };
+    image::RgbaImage::from_fn(small.width, small.height, |x, y| {
+        let [r, g, b] = small.rgb[(y * small.width + x) as usize];
+        image::Rgba([byte(b), byte(g), byte(r), 255])
     })
 }
 
@@ -401,4 +426,21 @@ pub fn import_bytes(bytes: &[u8], blob_dir: &Path) -> Result<Imported, Refusal> 
     let rgbe = encode(&pano)?;
     let hash = crate::refimage::store_blob(blob_dir, &rgbe).map_err(|_| Refusal::NotSaved)?;
     Ok(Imported { pano, hash, shrunk_from })
+}
+
+/// A room shown behind the model, wide enough that the panels' edges stay sharp.
+pub const ROOM_WIDTH: u32 = 2048;
+
+/// The room as a panorama laid out as an imported one, for showing it.
+pub fn of_room(room: Room) -> Pano {
+    let (width, height) = (ROOM_WIDTH, ROOM_WIDTH / 2);
+    let mut rgb = Vec::with_capacity((width * height) as usize);
+    for row in 0..height {
+        let (st, ct) = ((row as f32 + 0.5) / height as f32 * PI).sin_cos();
+        for col in 0..width {
+            let (sa, ca) = ((0.5 - (col as f32 + 0.5) / width as f32) * 2.0 * PI).sin_cos();
+            rgb.push(rooms::radiance(room, [st * ca, st * sa, ct]));
+        }
+    }
+    Pano { width, height, rgb }
 }
