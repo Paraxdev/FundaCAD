@@ -96,7 +96,6 @@ impl Toast {
         self
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn lasting(mut self, time: Duration) -> Self {
         self.own = Some(time);
         self

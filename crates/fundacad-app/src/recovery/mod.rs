@@ -185,7 +185,7 @@ fn recover(autosave: &Entity<Autosave>, first: &Leftover, window: &mut Window, c
 
 fn adopt(autosave: &Entity<Autosave>, id: String, cx: &mut App) {
     autosave.update(cx, |a, _| a.clock.adopted = Some(id));
-    overlay::toast(cx, Toast::info(t("recovery.recovered")));
+    overlay::toast(cx, Toast::info(t("recovery.recovered")).lasting(Duration::from_secs(8)));
 }
 
 fn offer_leftover(autosave: Entity<Autosave>, dir: PathBuf, window: &mut Window, cx: &mut App) {

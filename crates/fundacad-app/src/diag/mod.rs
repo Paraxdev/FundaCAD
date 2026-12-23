@@ -236,7 +236,7 @@ impl Diag {
         cx.write_to_clipboard(ClipboardItem::new_string(built.text));
         cx.open_url(&link.url);
         let message = if link.report_in { i18n::t("diag.reportOpened") } else { i18n::t("diag.reportTooLong") };
-        overlay::toast(cx, Toast::info(message));
+        overlay::toast(cx, Toast::info(message).lasting(std::time::Duration::from_secs(15)));
         self.close_report(cx);
     }
 
