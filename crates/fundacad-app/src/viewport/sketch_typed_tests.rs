@@ -1,8 +1,9 @@
 use gpui::{point, px, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 
-use super::polish_tests::{click_on, corner, editor, keys, read, run, shapes, sketch_on_xy, spot, type_size};
+use super::polish_tests::{click_on, corner, editor, features, keys, read, run, shapes, sketch_on_xy, spot, type_size};
 use crate::i18n;
 use crate::shell::test_app::open;
+use crate::sketch::Tool;
 
 #[gpui::test]
 fn a_chamfer_typed_in_inches_is_set_in_inches(app: &mut TestAppContext) {
@@ -94,4 +95,68 @@ fn dragging_a_fixed_corner_says_it_is_fixed(app: &mut TestAppContext) {
     cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
     cx.run_until_parked();
     assert!(read(&v, cx, |v| v.sketch.is_none()));
+}
+/// The open field: its text, and whether the next key replaces it.
+fn field(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Option<(String, bool)> {
+    read(v, cx, |v| v.sketch_ui.typing.as_ref().map(|(_, t)| (t.clone(), v.sketch_ui.typing_all)))
+}
+
+fn kinds(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Vec<String> {
+    editor(v, cx, |e| e.constraints.iter().map(|c| c["type"].as_str().unwrap().to_string()).collect())
+}
+
+#[gpui::test]
+fn the_dimension_tool_opens_its_field_and_a_second_shape_makes_it_a_pair(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let tied = kinds(&v, cx);
+    let drawn = features(&v, cx);
+    let with = |ty: &str| tied.iter().cloned().chain([ty.to_string()]).collect::<Vec<_>>();
+    keys(cx, "escape d");
+
+    click_on(&v, cx, -14.0, -1.5);
+    let (text, all) = field(&v, cx).expect("the field is open");
+    let long = |e: &crate::sketch::Editor| {
+        let at = |k: &str| e.entities[0][k].as_f64().unwrap();
+        (at("x2") - at("x1")).hypot(at("y2") - at("y1"))
+    };
+    assert!(all && (text.parse::<f64>().unwrap() - editor(&v, cx, long)).abs() < 1e-2, "{text}");
+    keys(cx, "5 0 enter");
+    assert_eq!(field(&v, cx), None);
+    assert!((editor(&v, cx, long) - 50.0).abs() < 1e-6);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn, "the dimension and its value are one step");
+    keys(cx, "ctrl-y");
+    assert!((editor(&v, cx, long) - 50.0).abs() < 1e-6);
+    keys(cx, "ctrl-z");
+
+    click_on(&v, cx, -14.0, -1.5);
+    assert_eq!(kinds(&v, cx), with("distance"));
+    click_on(&v, cx, 15.0, -3.5);
+    assert_eq!(kinds(&v, cx), with("angle"));
+    assert!(field(&v, cx).is_some_and(|(_, all)| all));
+    keys(cx, "9 0 enter");
+    assert_eq!(editor(&v, cx, |e| e.constraints.last().unwrap()["value"].as_f64()), Some(90.0));
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn, "so are the pair and its value");
+
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "escape");
+    assert_eq!((field(&v, cx), editor(&v, cx, |e| (e.tool, e.first.clone()))), (None, (Tool::Dimension, None)));
+    assert_eq!(kinds(&v, cx), with("distance"));
+    let held = features(&v, cx);
+    click_on(&v, cx, -14.0, -1.5);
+    assert!(field(&v, cx).is_some(), "a dimensioned line opens its dimension");
+    keys(cx, "backspace");
+    assert_eq!(field(&v, cx), Some((String::new(), false)));
+    keys(cx, "escape");
+    assert_eq!(features(&v, cx), held);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+
+    click_on(&v, cx, -14.0, -1.5);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    cx.run_until_parked();
+    assert!(read(&v, cx, |v| v.sketch.is_none() && !v.sketch_typing()));
 }

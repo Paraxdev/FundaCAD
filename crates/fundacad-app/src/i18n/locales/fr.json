@@ -2861,7 +2861,7 @@
   "sketch.hint.collinear": "Cliquez sur deux lignes · Esc",
   "sketch.hint.concentric": "Cliquez sur deux cercles ou arcs · Esc",
   "sketch.hint.copy": "Sélectionnez des éléments, puis cliquez sur le départ et l'arrivée · Esc",
-  "sketch.hint.dimension": "Cliquez sur une ligne ou un cercle, saisissez une valeur · Entrée · Esc",
+  "sketch.hint.dimension": "Cliquez sur une ou deux formes, saisissez une valeur · Entrée · Esc",
   "sketch.hint.equal": "Cliquez sur deux lignes, ou deux cercles/arcs · Esc",
   "sketch.hint.extend": "Cliquez sur une ligne ou un arc près d'une extrémité · Esc",
   "sketch.hint.fillet": "Cliquez sur deux lignes, saisissez un rayon · Entrée · Esc",

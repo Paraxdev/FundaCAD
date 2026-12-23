@@ -74,7 +74,7 @@ fn of(label: &str, subject: String) -> String {
 }
 
 /// The base of a rectangle edge id, `r1~0` is edge 0 of `r1`.
-fn edge(id: &str) -> Option<(&str, usize)> {
+pub(super) fn edge(id: &str) -> Option<(&str, usize)> {
     let (r, k) = id.split_once('~')?;
     Some((r, k.parse().ok()?))
 }
@@ -116,9 +116,61 @@ pub fn anchor_of(look: Look, from: DVec2, to: DVec2, gap: f64) -> DVec2 {
     }
 }
 
+/// The two shapes a distance between shapes names and the span it measures.
+fn pair_span<'a>(solved: &[Entity], c: &'a Value) -> Option<(&'a str, &'a str, DVec2, DVec2)> {
+    let s = |k: &str| c.get(k).and_then(Value::as_str);
+    let entity = |k: &str| solved.iter().find(|e| Some(e.id()) == s(k));
+    let point = |k: &str, p: &str| {
+        let q = entity(k)?.ref_point(c.get(p).and_then(Value::as_i64).unwrap_or(0))?;
+        Some(d2(q.x, q.y))
+    };
+    let round = |k: &str| entity(k)?.as_round().map(|(q, r)| (d2(q.x, q.y), r));
+    let foot = |p: DVec2| {
+        let (a, b) = span_of(solved, s("line")?)?;
+        let dir = (b - a).try_normalize()?;
+        Some(a + dir * (p - a).dot(dir))
+    };
+    let toward = |a: DVec2, b: DVec2| (b - a).try_normalize().unwrap_or(DVec2::X);
+    let (a, b, from, to) = match c.get("type").and_then(Value::as_str)? {
+        "p2pDistance" => ("e1", "e2", point("e1", "p1")?, point("e2", "p2")?),
+        "p2lDistance" => {
+            let p = point("e", "p")?;
+            ("e", "line", p, foot(p)?)
+        }
+        "c2lDistance" => {
+            let (q, r) = round("circle")?;
+            let f = foot(q)?;
+            ("circle", "line", q + toward(q, f) * r, f)
+        }
+        "p2cDistance" => {
+            let (p, (q, r)) = (point("e", "p")?, round("circle")?);
+            ("e", "circle", p, q + toward(q, p) * r)
+        }
+        "c2cDistance" => {
+            let ((p, r1), (q, r2)) = (round("c1")?, round("c2")?);
+            let dir = toward(p, q);
+            // One inside the other is measured where the rims come closest, past the inner one's centre.
+            let (from, to) = if p.distance(q) >= (r1 - r2).abs() {
+                (p + dir * r1, q - dir * r2)
+            } else if r1 < r2 {
+                (p - dir * r1, q - dir * r2)
+            } else {
+                (p + dir * r1, q + dir * r2)
+            };
+            ("c1", "c2", from, to)
+        }
+        "radialGap" => {
+            let ((p, r1), (q, r2)) = (round("inner")?, round("outer")?);
+            ("inner", "outer", p + DVec2::X * r1, q + DVec2::X * r2)
+        }
+        _ => return None,
+    };
+    Some((s(a)?, s(b)?, from, to))
+}
+
 const DIAGONAL: DVec2 = DVec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
 
-fn line_name(entities: &[Value], line: &str) -> String {
+pub(super) fn line_name(entities: &[Value], line: &str) -> String {
     match edge(line) {
         Some((r, k)) => tr!("sketch.name.edge", name = shape_name(entities, r), n = k + 1),
         None => shape_name(entities, line),
@@ -208,7 +260,12 @@ pub fn dims(
                     )
                 })
             }
-            _ => None,
+            _ => pair_span(solved, c).map(|(a, b, from, to)| {
+                place_at = Some(PlaceAt::Constraint { id: id.into() });
+                let subjects = tr!("interference.pair", a = line_name(entities, a), b = line_name(entities, b));
+                let label = tr!("sketch.name.between", label = t("sketch.dim.distance"), subjects = subjects);
+                (label, from, to, Look::Linear { normal: left_of(from, to) })
+            }),
         };
         if let Some((label, from, to, look)) = found {
             let angle = matches!(look, Look::Angle { .. });

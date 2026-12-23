@@ -2861,7 +2861,7 @@
   "sketch.hint.collinear": "Click two lines · Esc",
   "sketch.hint.concentric": "Click two circles or arcs · Esc",
   "sketch.hint.copy": "Select entities, then click from and to · Esc",
-  "sketch.hint.dimension": "Click a line or circle, type a value · Enter · Esc",
+  "sketch.hint.dimension": "Click one or two shapes, type a value · Enter · Esc",
   "sketch.hint.equal": "Click two lines, or two circles/arcs · Esc",
   "sketch.hint.extend": "Click a line or arc near an end · Esc",
   "sketch.hint.fillet": "Click two lines, type a radius · Enter · Esc",

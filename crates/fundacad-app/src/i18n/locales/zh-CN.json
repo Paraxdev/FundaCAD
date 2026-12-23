@@ -2861,7 +2861,7 @@
   "sketch.hint.collinear": "单击两条直线 · Esc",
   "sketch.hint.concentric": "单击两个圆或圆弧 · Esc",
   "sketch.hint.copy": "选择图元，再单击起点和终点 · Esc",
-  "sketch.hint.dimension": "单击直线或圆，输入数值 · Enter · Esc",
+  "sketch.hint.dimension": "单击一个或两个形状，输入数值 · Enter · Esc",
   "sketch.hint.equal": "单击两条直线，或两个圆/圆弧 · Esc",
   "sketch.hint.extend": "在靠近端点处单击直线或圆弧 · Esc",
   "sketch.hint.fillet": "单击两条直线，输入半径 · Enter · Esc",

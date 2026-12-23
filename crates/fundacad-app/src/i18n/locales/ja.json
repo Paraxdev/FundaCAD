@@ -2861,7 +2861,7 @@
   "sketch.hint.collinear": "2本の線をクリック · Esc",
   "sketch.hint.concentric": "2つの円または円弧をクリック · Esc",
   "sketch.hint.copy": "要素を選択してから、移動元と移動先をクリック · Esc",
-  "sketch.hint.dimension": "線または円をクリックして値を入力 · Enter · Esc",
+  "sketch.hint.dimension": "形状を 1 つまたは 2 つクリックして値を入力 · Enter · Esc",
   "sketch.hint.equal": "2本の線、または2つの円/円弧をクリック · Esc",
   "sketch.hint.extend": "線または円弧の端の近くをクリック · Esc",
   "sketch.hint.fillet": "2本の線をクリックして半径を入力 · Enter · Esc",

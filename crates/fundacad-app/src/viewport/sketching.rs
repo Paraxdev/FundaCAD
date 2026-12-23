@@ -13,6 +13,7 @@ use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
 use crate::shell::tool_chrome::{self, ToolChrome};
 use crate::sketch::annot::{self, Rect};
+use crate::sketch::dim_flow::DimStep;
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
 use crate::sketch::palette::{Palette, Toggle};
@@ -48,6 +49,8 @@ const GLYPH: (f32, f32) = (20., 16.);
 const INFER_TAG: (f32, f32) = (14., 34.);
 /// FC1's snap tag sits this far right of and above the cursor.
 const SNAP_TAG: (f32, f32) = (12., 26.);
+/// The undo step a new dimension keeps open until its value is typed.
+const DIM_STEP: &str = "sketch-dim";
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -60,6 +63,8 @@ pub(super) struct Ui {
     pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
     typing: Option<(String, String)>,
+    /// The text is still the number the field opened with, the first key replaces it.
+    typing_all: bool,
     /// The tool to arm once the plane pick has opened a sketch.
     pub(super) armed: Option<Tool>,
     focus: Option<FocusHandle>,
@@ -272,11 +277,15 @@ impl Viewport {
     }
 
     pub(super) fn commit_sketch(&mut self, label: String, cx: &mut Context<Self>) {
+        self.commit_sketch_as(None, label, cx);
+    }
+
+    fn commit_sketch_as(&mut self, key: Option<String>, label: String, cx: &mut Context<Self>) {
         self.sketch_notice(cx);
         let Some(e) = &self.sketch else { return };
         let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
         let r = self.edit_step(
-            None,
+            key,
             Some(label),
             move |d| sketch::write(d, &id, &es, &cs).and_then(|_| sketch::write_patterns(d, &id, &ps)),
             cx,
@@ -409,6 +418,7 @@ impl Viewport {
         if let Some(key) = self.dim_at(position) {
             let mm_per_px = 1. / ppm;
             let e = self.sketch.as_mut().expect("checked above");
+            e.end_dim();
             if let Some(d) = e.dims(annot::STANDOFF_PX * mm_per_px).into_iter().find(|d| d.key == key) {
                 let base = annot::shown_place(&d, mm_per_px);
                 let stored = d.place_at.as_ref().and_then(|at| place::read(&e.entities, &e.constraints, at));
@@ -424,8 +434,11 @@ impl Viewport {
             }
             return true;
         }
-        self.sketch_ui.typing = None;
+        let typed = self.sketch_ui.typing.take().is_some() && !self.sketch_ui.typing_all;
         let e = self.sketch.as_mut().expect("checked above");
+        if typed {
+            e.end_dim();
+        }
         let tol = crate::sketch::snap::PIXEL_TOL / ppm;
         if e.tool == Tool::Select {
             if click_count >= 2 {
@@ -450,11 +463,34 @@ impl Viewport {
             self.offset_edges_request(chain, cx);
         }
         self.sketch_notice(cx);
-        if let Some(label) = label {
+        if let Some(label) = self.dim_asked(label, cx) {
             self.commit_sketch(label, cx);
         }
         cx.notify();
         true
+    }
+
+    /// Commits the dimension the editor just made and opens its field, the label when it is left to commit.
+    fn dim_asked(&mut self, label: Option<String>, cx: &mut Context<Self>) -> Option<String> {
+        let Some(ask) = self.sketch.as_mut().and_then(|e| e.dim_ask.take()) else { return label };
+        let label = match ask.step {
+            DimStep::Same => label,
+            step => {
+                if step == DimStep::New {
+                    self.close_step();
+                } else {
+                    self.revert_step(DIM_STEP, cx);
+                }
+                if let Some(label) = label {
+                    self.commit_sketch_as(Some(DIM_STEP.into()), label, cx);
+                }
+                None
+            }
+        };
+        if self.display.sketch.dimensions {
+            self.open_dim(ask.key);
+        }
+        label
     }
 
     /// A click on a label opens its number for typing. A driven label is measured, it does not open.
@@ -466,6 +502,7 @@ impl Viewport {
         }
         let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
         self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
+        self.sketch_ui.typing_all = true;
     }
 
     /// A pressed label follows the pointer once it moves, its placement written live and committed on release.
@@ -571,6 +608,11 @@ impl Viewport {
             self.finish_sketch(cx);
             return;
         }
+        if let (Some((key, _)), Some(e)) = (&self.sketch_ui.typing, &self.sketch) {
+            if !e.dims(0.0).iter().any(|d| d.key == *key) {
+                self.sketch_ui.typing = None;
+            }
+        }
         self.sync_plane_edges();
     }
 
@@ -675,6 +717,10 @@ impl Viewport {
             "enter" => {
                 let (key, text) = (key.clone(), text.clone());
                 self.sketch_ui.typing = None;
+                let fresh = self.sketch.as_ref().and_then(|e| e.dim_fresh.as_ref()).is_some_and(|f| f.key == key);
+                if let Some(e) = &mut self.sketch {
+                    e.end_dim();
+                }
                 let unit = crate::prefs::units::current();
                 let Some(dim) = self.sketch.as_ref().and_then(|e| e.dims(0.0).into_iter().find(|d| d.key == key))
                 else {
@@ -689,14 +735,27 @@ impl Viewport {
                 let r = annot::typed_value(&text, dim.angle, unit)
                     .and_then(|v| self.sketch.as_mut().ok_or_else(|| "no sketch".to_string())?.set_dim(&key, v));
                 match r {
-                    Ok(label) => self.commit_sketch(label, cx),
+                    Ok(label) => self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx),
                     Err(e) => self.say(e, cx),
                 }
             }
-            "escape" => self.sketch_ui.typing = None,
-            "backspace" => drop(text.pop()),
+            "escape" => {
+                self.sketch_ui.typing = None;
+                if let Some(e) = &mut self.sketch {
+                    e.end_dim();
+                }
+            }
+            "backspace" => {
+                if std::mem::take(&mut self.sketch_ui.typing_all) {
+                    text.clear();
+                }
+                text.pop();
+            }
             _ => {
                 if let Some(ch) = event.keystroke.key_char.as_deref().filter(|c| c.chars().all(|c| !c.is_control())) {
+                    if std::mem::take(&mut self.sketch_ui.typing_all) {
+                        text.clear();
+                    }
                     text.push_str(ch);
                 }
             }
@@ -774,7 +833,9 @@ impl Viewport {
         let (lo, hi, cards) = self.label_area();
         let mut out = Vec::new();
         for dim in e.dims(annot::STANDOFF_PX * mm_per_px) {
-            let typing = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}|"));
+            let caret = if self.sketch_ui.typing_all { "" } else { "|" };
+            let typing =
+                self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}{caret}"));
             let fx = annot::is_formula(dim.expr.as_deref());
             let text = typing.unwrap_or_else(|| annot::fmt_dim(dim.value, dim.angle, dim.driven, fx, unit));
             let mut drawn = annot::draw(&dim, mm_per_px, 0.);
@@ -936,7 +997,9 @@ impl Viewport {
         if e.drag.is_some() {
             self.said = None;
         }
-        if self.sketch_ui.typing.take().is_none() && !e.escape() {
+        if self.sketch_ui.typing.take().is_some() {
+            e.end_dim();
+        } else if !e.escape() {
             self.finish_sketch(cx);
         }
         cx.notify();
@@ -950,6 +1013,7 @@ impl Viewport {
             self.sketch_ui.lit.clear();
         }
         self.sketch_notice(cx);
+        let label = self.dim_asked(label, cx);
         if let Some(label) = label {
             self.commit_sketch(label, cx);
         }
@@ -1233,7 +1297,7 @@ impl Viewport {
                     .text_size(px(11.))
                     .font_weight(FontWeight(550.))
                     .text_color(ink)
-                    .child(p.text),
+                    .child(div().when(typing && self.sketch_ui.typing_all, |d| d.bg(t.accent_wash)).child(p.text)),
             );
         }
         if let (Some(text), Some(c)) = (&e.entry, &e.cursor) {

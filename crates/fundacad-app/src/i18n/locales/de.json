@@ -2861,7 +2861,7 @@
   "sketch.hint.collinear": "Zwei Linien anklicken · Esc",
   "sketch.hint.concentric": "Zwei Kreise oder Bögen anklicken · Esc",
   "sketch.hint.copy": "Elemente auswählen, dann Start- und Zielpunkt anklicken · Esc",
-  "sketch.hint.dimension": "Eine Linie oder einen Kreis anklicken, einen Wert eingeben · Enter · Esc",
+  "sketch.hint.dimension": "Eine oder zwei Formen anklicken, einen Wert eingeben · Enter · Esc",
   "sketch.hint.equal": "Zwei Linien oder zwei Kreise/Bögen anklicken · Esc",
   "sketch.hint.extend": "Eine Linie oder einen Bogen nahe einem Ende anklicken · Esc",
   "sketch.hint.fillet": "Zwei Linien anklicken, einen Radius eingeben · Enter · Esc",

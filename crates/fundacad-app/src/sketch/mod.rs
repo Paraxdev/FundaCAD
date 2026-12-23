@@ -7,6 +7,7 @@ pub mod areas;
 pub mod arrange;
 pub mod curves;
 pub mod dim_fields;
+pub mod dim_flow;
 pub mod dim_seed;
 pub mod dims;
 pub mod draw;
@@ -248,8 +249,11 @@ pub struct Editor {
     pub snap_grid: bool,
     /// New dimensions measure instead of drive.
     pub reference: bool,
-    /// A constraint tool's or Fillet's first pick.
+    /// A constraint tool's, Fillet's or Dimension's first pick.
     pub first: Option<String>,
+    /// The field the view is to open, taken by it.
+    pub dim_ask: Option<dim_flow::DimAsk>,
+    pub dim_fresh: Option<dim_flow::DimFresh>,
     /// The point picks of Coincident, Midpoint and Symmetric so far, as (shape, point index).
     pub points: Vec<(String, i64)>,
     /// The number a modify tool is waiting for, as typed so far.
@@ -460,6 +464,8 @@ impl Editor {
             snap_grid: true,
             reference: false,
             first: None,
+            dim_ask: None,
+            dim_fresh: None,
             points: Vec::new(),
             entry: None,
             point_box: None,
@@ -514,6 +520,7 @@ impl Editor {
             (self.entities, self.constraints, self.params) = (es, cs, params);
             self.clicks.clear();
             self.pole = None;
+            self.end_dim();
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
@@ -662,6 +669,7 @@ impl Editor {
         self.clicks.clear();
         self.dims_in = None;
         self.first = None;
+        self.dim_fresh = None;
         self.points.clear();
         self.selected.clear();
         self.hot = None;
@@ -705,6 +713,7 @@ impl Editor {
             escape::Action::CancelPending => {
                 self.clicks.clear();
                 self.first = None;
+                self.dim_fresh = None;
                 self.points.clear();
                 self.cancel_modify();
                 self.dims_in = None;
@@ -900,10 +909,7 @@ impl Editor {
                 self.select_click(hit, shift);
                 None
             }
-            Tool::Dimension => {
-                let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
-                self.dimension(&id)
-            }
+            Tool::Dimension => self.dim_click(raw, snap::PIXEL_TOL / px_per_mm),
             Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
             Tool::Project | Tool::Text => None,
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
@@ -1157,17 +1163,17 @@ impl Editor {
         };
         let key = c.get("line").or(c.get("circle")).or(c.get("e")).cloned();
         let ty = c["type"].clone();
-        if self
-            .constraints
-            .iter()
-            .any(|o| o["type"] == ty && (o.get("line").or(o.get("circle")).or(o.get("e")).cloned() == key))
-        {
+        let same = |o: &Value| o["type"] == ty && o.get("line").or(o.get("circle")).or(o.get("e")).cloned() == key;
+        if let Some(i) = self.constraints.iter().position(same) {
+            self.dim_round = None;
+            self.ask_same(i);
             return None;
         }
         if self.reference {
             c["driven"] = json!(true);
         }
         self.constraints.push(c);
+        self.ask_new();
         self.dim_round = None;
         self.resolve(true);
         Some(tr!("sketch.step.dimension", name = dims::shape_name(&self.entities, base)))
