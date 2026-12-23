@@ -272,6 +272,26 @@ fn set_turn(v: &mut Viewport, turn: f32, cx: &mut Context<Viewport>) {
     }
 }
 
+/// `track` with each press on it starting an undo step of its own, else a second drag folds into the first.
+fn own_step(viewport: &Entity<Viewport>, track: Stateful<Div>) -> Stateful<Div> {
+    let v = viewport.clone();
+    track.capture_any_mouse_down(move |_, _, cx| v.update(cx, |v, _| v.close_step()))
+}
+
+fn exposure_row(viewport: &Entity<Viewport>, t: &Theme, exposure: f32) -> AnyElement {
+    let v = viewport.clone();
+    let set: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
+        let exposure = slider_value(MIN_EXPOSURE, MAX_EXPOSURE, EXPOSURE_STEP, f);
+        v.update(cx, |v, cx| {
+            if let Some(d) = v.doc_env() {
+                let _ = v.set_env(Some(DocEnv { exposure, ..d }), None, Some("exposure"), cx);
+            }
+        });
+    });
+    let track = slider(t, "rd-env-exposure", slider_frac(MIN_EXPOSURE, MAX_EXPOSURE, exposure), Some(set));
+    row(t, t_("render.exposure"), own_step(viewport, track), Some(exposure_text(exposure)))
+}
+
 /// The Environment section's Rotation row, for the built in rooms and the imported panoramas alike.
 pub(super) fn env_turn_row(viewport: &Entity<Viewport>, t: &Theme, cx: &App) -> AnyElement {
     let vp = viewport.read(cx);
@@ -282,7 +302,7 @@ pub(super) fn env_turn_row(viewport: &Entity<Viewport>, t: &Theme, cx: &App) -> 
         v.update(cx, |v, cx| set_turn(v, turn, cx));
     });
     let track = slider(t, "rd-env-turn", slider_frac(0., 360., turn), Some(set));
-    row(t, t_("render.rotation"), track, Some(turn_text(turn)))
+    row(t, t_("render.rotation"), own_step(viewport, track), Some(turn_text(turn)))
 }
 
 impl Shell {
@@ -338,21 +358,7 @@ impl Shell {
         }
         out.push(chips(row_chips).into_any_element());
         let Some(env) = env.filter(|_| !missing) else { return out };
-        let v = self.viewport.clone();
-        let set_exposure: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
-            let exposure = slider_value(MIN_EXPOSURE, MAX_EXPOSURE, EXPOSURE_STEP, f);
-            v.update(cx, |v, cx| {
-                if let Some(d) = v.doc_env() {
-                    let _ = v.set_env(Some(DocEnv { exposure, ..d }), None, Some("exposure"), cx);
-                }
-            });
-        });
-        out.push(row(
-            t,
-            t_("render.exposure"),
-            slider(t, "rd-env-exposure", slider_frac(MIN_EXPOSURE, MAX_EXPOSURE, env.exposure), Some(set_exposure)),
-            Some(exposure_text(env.exposure)),
-        ));
+        out.push(exposure_row(&self.viewport, t, env.exposure));
         out.push(hint(t, t_("render.exposure.hint")).into_any_element());
         out
     }
