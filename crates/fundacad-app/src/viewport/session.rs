@@ -15,6 +15,10 @@ pub use crate::tools::run::Run as ToolRun;
 #[path = "session_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "session_flow_tests.rs"]
+mod flow_tests;
+
 /// FundaCAD 1's labelFor: a body by its name, a face or an edge by its body, and an entry this build cannot place
 /// marked rather than hidden, or a set of four shown as three would lose one on the next OK.
 pub(super) fn row_label(
@@ -206,6 +210,25 @@ impl Viewport {
         self.blend_seed_faces(cx);
         cx.notify();
         Ok(())
+    }
+
+    /// Opens an extrude, revolve, hole or datum plane step in its own tool again, with its handles and picks.
+    pub fn open_tool_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(doc) = self.doc().filter(|d| super::canvas_open::openable(d, id)) else { return false };
+        let Some(f) = tools::feature(doc, id) else { return false };
+        let Some((title, need, arm)) = tools::build::reopen(f) else { return false };
+        // A depth a parameter drives stays with the value rows.
+        if f["type"] == "extrude" && crate::inspector::binding(doc, id, "distance").is_some() {
+            return false;
+        }
+        let label = tr!("step.label.editStep", step = crate::timeline::labels::name_of(doc, id));
+        if let Err(why) = self.begin_tool(i18n::t(title), label, id.to_owned(), need, |_| Ok(()), cx) {
+            self.say(why, cx);
+            return false;
+        }
+        self.lend_selection(cx);
+        self.set_arm(arm, cx);
+        true
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.

@@ -1,0 +1,184 @@
+use glam::{DVec3, Vec3};
+use gpui::{
+    point, px, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext,
+    VisualTestContext,
+};
+use serde_json::{json, Value};
+
+use crate::selection::Pick;
+use crate::shell::test_app::{open, wait};
+use crate::viewport::Viewport;
+
+const ORIGIN: [f64; 3] = [10.0, -20.0, 30.0];
+
+fn plane() -> Value {
+    let normal = DVec3::new(0.0, -0.6, 0.8);
+    json!({"origin": ORIGIN, "normal": [normal.x, normal.y, normal.z], "xdir": [1.0, 0.0, 0.0]})
+}
+
+/// A turned box "body1", a slanted sketch beside it, then `more`.
+fn doc(more: &[Value]) -> crate::tools::Doc {
+    let mut features = vec![
+        json!({"id": "f1", "type": "box", "length": 30.0, "width": 24.0, "height": 20.0}),
+        json!({"id": "f2", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0, "rz": 12.0}),
+        json!({"id": "s1", "type": "sketch", "plane": plane(), "entities":
+            [{"id": "a", "type": "rectangle", "x": 12.0, "y": 3.0, "width": 14.0, "height": 9.0}]}),
+    ];
+    features.extend_from_slice(more);
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), Value::Array(features));
+    doc
+}
+
+fn settled(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    wait("the engine", cx, |cx| {
+        let v = v.read(cx);
+        v.shows_model() && !v.building()
+    });
+}
+
+fn load(v: &Entity<Viewport>, cx: &mut VisualTestContext, doc: crate::tools::Doc) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    settled(v, cx);
+}
+
+fn features(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Value {
+    cx.update(|_, cx| v.read(cx).doc().unwrap()["features"].clone())
+}
+
+fn step(v: &Entity<Viewport>, cx: &mut VisualTestContext, id: &str) -> Value {
+    features(v, cx).as_array().unwrap().iter().find(|f| f["id"] == id).cloned().unwrap()
+}
+
+fn running(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Option<(String, Option<&'static str>)> {
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        v.running().map(|r| (r.feature.clone(), v.arm().map(|a| a.field)))
+    })
+}
+
+fn keys(v: &Entity<Viewport>, cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    settled(v, cx);
+}
+
+fn undo(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    settled(v, cx);
+}
+
+fn click(v: &Entity<Viewport>, cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    settled(v, cx);
+}
+
+fn double_click(v: &Entity<Viewport>, cx: &mut VisualTestContext, at: Point<Pixels>) {
+    click(v, cx, at);
+    let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+    cx.simulate_event(MouseDownEvent { position: at, button, modifiers, click_count: 2, first_mouse: false });
+    cx.simulate_event(MouseUpEvent { position: at, button, modifiers, click_count: 2 });
+    settled(v, cx);
+}
+
+/// A spot whose pick passes `want`, away from the edges of what it names.
+fn spot(v: &Entity<Viewport>, cx: &mut VisualTestContext, want: impl Fn(&Pick) -> bool) -> (Point<Pixels>, Pick) {
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        let b = v.bounds;
+        let at = |at| match v.picks_ranked(at, v.edge_reach()) {
+            (Some(p), None) if want(&p) => Some(p),
+            _ => None,
+        };
+        (10..70)
+            .flat_map(|j| (10..70).map(move |i| (i, j)))
+            .map(|(i, j)| b.origin + point(b.size.width * (i as f32 / 80.), b.size.height * (j as f32 / 80.)))
+            .filter(|p| {
+                [(-6., 0.), (6., 0.), (0., -6.), (0., 6.)].iter().all(|(x, y)| at(*p + point(px(*x), px(*y))).is_some())
+            })
+            .find_map(|p| at(p).map(|pick| (p, pick)))
+            .expect("a spot")
+    })
+}
+
+fn top_of(body: &'static str) -> impl Fn(&Pick) -> bool {
+    move |p| matches!(p, Pick::Face { body: b, normal, .. } if b == body && normal[2] > 0.9)
+}
+
+fn start(v: &Entity<Viewport>, cx: &mut VisualTestContext, tool: &str) {
+    cx.update(|_, cx| crate::shell::start_tool(v, crate::tools::tool(tool).unwrap(), cx));
+    settled(v, cx);
+}
+
+fn open_step(v: &Entity<Viewport>, cx: &mut VisualTestContext, id: &str) -> bool {
+    let opened = cx.update(|window, cx| v.update(cx, |v, cx| v.open_step(id, window, cx)));
+    settled(v, cx);
+    opened
+}
+
+fn other_document_ends_the_tool(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    cx.run_until_parked();
+    assert_eq!(running(v, cx), None);
+    assert_eq!(features(v, cx), json!([]));
+}
+
+#[gpui::test]
+fn a_double_clicked_extrude_opens_its_tool_again(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[json!({"id": "e1", "type": "extrude", "sketch": "s1", "distance": 6.0, "operation": "new"})]));
+    let was = features(&v, cx);
+    let (at, _) = spot(&v, cx, |p| matches!(p, Pick::Face { body, .. } if body == "body2"));
+    double_click(&v, cx, at);
+    assert_eq!(running(&v, cx), Some(("e1".into(), None)));
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+
+    assert!(open_step(&v, cx, "e1"));
+    keys(&v, cx, "9 enter");
+    assert_eq!((running(&v, cx), step(&v, cx, "e1")["distance"].as_f64()), (None, Some(9.0)));
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+
+    assert!(open_step(&v, cx, "e1"));
+    other_document_ends_the_tool(&v, cx);
+}
+
+#[gpui::test]
+fn a_revolve_a_datum_plane_and_a_hole_open_their_tools_again(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let (_, face) = spot(&v, cx, top_of("body1"));
+    let Pick::Face { point: on, .. } = face else { unreachable!() };
+    let more = [
+        json!({"id": "r1", "type": "revolve", "sketch": "s1", "angle": 200.0, "operation": "new",
+            "axis": {"origin": ORIGIN, "dir": [1.0, 0.0, 0.0]}}),
+        json!({"id": "d1", "type": "datumPlane", "plane": plane(), "offset": 5.0}),
+        json!({"id": "h1", "type": "hole", "holeType": "simple", "standard": "clearance", "size": "M3",
+            "fit": "normal", "extent": "through", "depth": 10, "face": face.selector().unwrap(), "points": [on]}),
+    ];
+    load(&v, cx, doc(&more));
+    let was = features(&v, cx);
+    for (id, arm) in [("r1", None), ("d1", None), ("h1", Some("points"))] {
+        assert!(open_step(&v, cx, id), "{id}");
+        assert_eq!(running(&v, cx), Some((id.into(), arm)));
+        keys(&v, cx, "escape");
+        assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()), "{id}");
+    }
+    assert!(open_step(&v, cx, "h1"));
+    let (at, _) = spot(&v, cx, |p| {
+        matches!(p, Pick::Face { body, point, normal, .. }
+        if body == "body1" && normal[2] > 0.9 && Vec3::from(*point).distance(Vec3::from(on)) > 8.0)
+    });
+    click(&v, cx, at);
+    assert_eq!(step(&v, cx, "h1")["points"].as_array().unwrap().len(), 2);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
+    settled(&v, cx);
+    assert_eq!(running(&v, cx), None);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+    assert!(open_step(&v, cx, "d1"));
+    other_document_ends_the_tool(&v, cx);
+}

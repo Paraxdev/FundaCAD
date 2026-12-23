@@ -281,11 +281,24 @@ pub fn hole(_: &Doc, s: &Selection) -> Result<Start, String> {
         f["face"] = p.selector().unwrap_or_default();
         f["points"] = json!([round(*point)]);
     }
-    let need = vec![
-        Target { field: "face", kind: PickKind::Face, many: false },
-        Target { field: "points", kind: PickKind::Point, many: true },
-    ];
-    Ok(Start { feature: f, need })
+    Ok(Start { feature: f, need: vec![HOLE_FACE, HOLE_POINTS] })
+}
+
+const HOLE_FACE: Target = Target { field: "face", kind: PickKind::Face, many: false };
+const HOLE_POINTS: Target = Target { field: "points", kind: PickKind::Point, many: true };
+
+/// The tool a History step opens again: its title, what OK waits for and the pick it arms. None for a step without
+/// one, or one the tool cannot hold, as FundaCAD 1's startEdit refuses them.
+pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> {
+    let has = |k: &str| f.get(k).is_some_and(|v| !v.is_null());
+    let areas = || if has("regions") { vec![REGIONS] } else { Vec::new() };
+    Some(match f.get("type").and_then(Value::as_str)? {
+        "extrude" if f.get("distance").is_some_and(Value::is_number) => ("tool.extrude", areas(), None),
+        "revolve" => ("tool.revolve", areas(), None),
+        "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
+        "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
+        _ => return None,
+    })
 }
 
 /// The point of `held` nearest `at` within `reach`, which a click there drops, as FundaCAD 1's hole pointNear.

@@ -94,7 +94,7 @@ fn type_of(f: &Feature) -> &str {
 }
 
 /// The parameter that drives `features[id].key`, by name.
-fn binding<'a>(doc: &'a Map<String, Value>, id: &str, key: &str) -> Option<(&'a String, &'a Value)> {
+pub(crate) fn binding<'a>(doc: &'a Map<String, Value>, id: &str, key: &str) -> Option<(&'a String, &'a Value)> {
     doc.get("paramDefs")?.as_object()?.iter().find(|(_, d)| {
         let t = d.get("target");
         let s = |k: &str| t.and_then(|t| t.get(k)).and_then(Value::as_str);
