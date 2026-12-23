@@ -356,3 +356,25 @@ fn opening_a_document_ends_the_plane_pick_and_forgets_its_tool(app: &mut TestApp
     cx.run_until_parked();
     assert!(read(&v, cx, |v| !v.sketch_ui.picking && v.sketch_ui.armed.is_none()));
 }
+
+#[gpui::test]
+fn a_comma_typed_in_a_fillet_size_is_a_decimal_mark(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let mut arcs = Vec::new();
+    for size in ["2,5", "2.5"] {
+        run(cx, "fillet-sketch");
+        click_on(&v, cx, -14.0, -1.5);
+        click_on(&v, cx, 15.0, -3.5);
+        type_size(cx, size);
+        arcs.push(editor(&v, cx, |e| e.entities[2].clone()));
+        let arc = &arcs[arcs.len() - 1];
+        let p = |x: &str, y: &str| DVec2::new(arc[x].as_f64().unwrap(), arc[y].as_f64().unwrap());
+        let (a, b, m) = (p("x1", "y1"), p("x2", "y2"), p("mx", "my"));
+        let r = a.distance(b) * b.distance(m) * m.distance(a) / (2.0 * (b - a).perp_dot(m - a).abs());
+        assert!((r - 2.5).abs() < 0.02, "{size} made {r}");
+        keys(cx, "ctrl-z");
+    }
+    assert_eq!(arcs[0], arcs[1]);
+}

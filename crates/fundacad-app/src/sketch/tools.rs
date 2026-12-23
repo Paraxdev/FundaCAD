@@ -860,8 +860,8 @@ impl Editor {
             "backspace" => drop(text.pop()),
             "c" if self.offset.is_some() => self.toggle_offset_chain(),
             _ => {
-                if let Some(c) = ch.filter(|c| c.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-')) {
-                    text.push_str(c);
+                if let Some(c) = ch.filter(|c| c.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))) {
+                    text.push_str(&c.replace(',', "."));
                 }
             }
         }
