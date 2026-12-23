@@ -70,6 +70,26 @@ impl ExportDialog {
         problem.map_or(Ok(()), Err)
     }
 
+    #[cfg(test)]
+    pub(super) fn pick_format(&mut self, format: ExportFormat) {
+        self.settings.format = format;
+    }
+
+    #[cfg(test)]
+    pub(super) fn show_advanced(&mut self) {
+        self.settings.show_advanced = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn focus_deviation(&self, window: &mut Window, cx: &mut App) {
+        self.surface.update(cx, |i, cx| i.focus(window, cx));
+    }
+
+    /// A drawing needs something to draw.
+    pub(super) fn ready(&self) -> bool {
+        !self.settings.format.is_flat() || self.flat().is_some()
+    }
+
     fn flat(&self) -> Option<&FlatSource> {
         self.sources.get(self.source)
     }
@@ -257,13 +277,13 @@ impl Shell {
                     .child(row(t, tr!("export.maxEdge"), field(t, &d.edge, "mm, 0 is none")));
             }
         }
-        let ready = !s.format.is_flat() || d.flat().is_some();
+        let ready = d.ready();
         let ok = button(t, "export-run", tr!("export.confirm"), true, ready)
             .when(ready, |b| b.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_export(window, cx))));
         (body.into_any_element(), ok.into_any_element())
     }
 
-    fn run_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Modal::Export(d)) = &mut self.transfer.modal else { return };
         if let Err(why) = d.read_inputs(cx) {
             overlay::toast(cx, Toast::error(why));

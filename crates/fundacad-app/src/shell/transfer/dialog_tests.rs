@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use fundacad_client::transfer::export::BodyScope;
+use fundacad_client::transfer::export::{BodyScope, ExportFormat};
 use gpui::{px, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 use super::export::start_dir;
+use super::picker::SAVE_ASKS;
 use super::Modal;
 use crate::selection::Pick;
 use crate::shell::Shell;
@@ -90,4 +91,54 @@ fn a_first_export_starts_where_save_would_never_in_the_temp_folder() {
     assert_eq!(dir(None, None, Some("D:/home")), Some("D:/home".into()));
     assert_eq!(dir(None, None, None), documents());
     assert_eq!(start_dir(None, None, None, None), None);
+}
+
+#[test]
+fn enter_runs_export_once_it_can() {
+    if no_engine() {
+        return;
+    }
+    let mut app = TestAppContext::single();
+    let (vp, shell, cx) = shell(&mut app);
+    open(&vp, cx);
+    let asked = || SAVE_ASKS.get();
+    let up = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).transfer.modal.is_some());
+    let enter = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+
+    export_scope(&shell, cx);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            let Some(Modal::Export(d)) = &mut s.transfer.modal else { panic!("Export is open") };
+            d.pick_format(ExportFormat::Dxf);
+            cx.notify();
+        })
+    });
+    enter(cx);
+    assert_eq!((up(cx), asked()), (true, 0), "no sketch to draw");
+    cx.simulate_keystrokes("escape");
+
+    export_scope(&shell, cx);
+    cx.run_until_parked();
+    enter(cx);
+    assert_eq!((up(cx), asked()), (false, 1));
+    enter(cx);
+    assert_eq!(asked(), 1, "no dialog, nothing to run");
+
+    export_scope(&shell, cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            let Some(Modal::Export(d)) = &mut s.transfer.modal else { panic!("Export is open") };
+            d.show_advanced();
+            d.focus_deviation(window, cx);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    enter(cx);
+    assert_eq!((up(cx), asked()), (false, 2), "Enter in a number field exports too");
 }

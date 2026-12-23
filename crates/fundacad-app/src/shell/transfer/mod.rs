@@ -216,7 +216,18 @@ impl Shell {
                 (label.clone().into(), body.into_any_element(), vec![cancel("busy-cancel", cx)])
             }
         };
-        Some(modal::modal(t, &self.transfer.focus, title, body, buttons, close))
+        let card = modal::modal(t, &self.transfer.focus, title, body, buttons, close);
+        Some(card.on_key_down(cx.listener(Self::modal_key)))
+    }
+
+    /// Enter runs Export from anywhere in the dialog, its text fields included.
+    fn modal_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        let ready = matches!(&self.transfer.modal, Some(Modal::Export(d)) if d.ready());
+        if ready && k.key == "enter" && !k.modifiers.modified() && !e.is_held {
+            cx.stop_propagation();
+            self.run_export(window, cx);
+        }
     }
 
     fn open_modal(&mut self, m: Modal, window: &mut Window, cx: &mut Context<Self>) {
