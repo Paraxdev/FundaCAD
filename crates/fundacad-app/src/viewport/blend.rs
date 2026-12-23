@@ -464,6 +464,19 @@ impl Viewport {
         true
     }
 
+    /// Whether an entered value still waits for the engine's answer before it commits.
+    pub fn commit_waits(&self) -> bool {
+        self.blend.as_ref().is_some_and(|b| b.awaiting.is_some())
+    }
+
+    /// Gives the keys back to the value box of a blend that stays open, as after a refused value.
+    pub fn focus_value_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blend_editing().is_some() {
+            let focus = self.sketch_focus(cx);
+            window.focus(&focus, cx);
+        }
+    }
+
     /// Opens the fillet or chamfer `id` from History for a drag, as FundaCAD 1's startEdit: the model rolls back to
     /// just before it to show the sharp edges, then the blend goes back on top with its value box open. True when it
     /// opened, a refusal is said in the status and the History rows stay the way to change it.
