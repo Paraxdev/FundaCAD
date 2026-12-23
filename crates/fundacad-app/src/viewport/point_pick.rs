@@ -14,6 +14,7 @@ use serde_json::json;
 use super::datums::geom::Mark;
 use super::gizmo::parts::PointKind;
 use super::key_aim::stroke;
+use super::scene::SceneBody;
 use super::Viewport;
 use crate::i18n;
 use crate::selection::Pick;
@@ -42,6 +43,22 @@ enum Source {
     Face(usize, u32, Vec3, Vec3),
     Datum(String),
     Bare,
+}
+
+/// Whether every corner of face `face` of `b` lies on one plane through `centre`.
+fn level(b: &SceneBody, face: u32, centre: Vec3) -> bool {
+    let on: Vec<Vec3> = b.vertices.iter().filter(|v| v.face == face).map(|v| v.position()).collect();
+    let normal: Vec3 = b
+        .indices
+        .chunks_exact(3)
+        .map(|t| [0, 1, 2].map(|k| &b.vertices[t[k] as usize]))
+        .filter(|t| t[0].face == face)
+        .map(|[p, q, r]| (q.position() - p.position()).cross(r.position() - p.position()))
+        .sum();
+    let normal = normal.normalize_or_zero();
+    // Room for the rounding of f32 places, which grows with the distance from the origin.
+    let slack = 1e-5 * on.iter().fold(0.0, |m: f32, p| m.max(p.abs().max_element()));
+    normal != Vec3::ZERO && on.iter().all(|p| (*p - centre).dot(normal).abs() <= slack)
 }
 
 fn vec2(p: Point<Pixels>) -> Vec2 {
@@ -205,9 +222,15 @@ impl Viewport {
         }
         let (o, d) = self.ray_at(position);
         if let Some(h) = self.pick_ray(o, d) {
-            let centre = self.scene.bodies.get(h.body).and_then(|b| super::gizmo::face_centre(b, h.face));
-            if let Some((c, away)) = centre.and_then(|c| Some((c, near(c)?))) {
-                found.push((PointKind::Centre, away, c, Source::Face(h.body, h.face, h.point, h.normal)));
+            let body = self.scene.bodies.get(h.body);
+            let centre = body.and_then(|b| Some((b, super::gizmo::face_centre(b, h.face)?)));
+            if let Some((b, c, away)) = centre.and_then(|(b, c)| Some((b, c, near(c)?))) {
+                // The engine puts a curved face's reference at its UV middle, away from this centre.
+                let source = match level(b, h.face, c) {
+                    true => Source::Face(h.body, h.face, h.point, h.normal),
+                    false => Source::Bare,
+                };
+                found.push((PointKind::Centre, away, c, source));
             }
             found.push((PointKind::Surface, 0.0, h.point, Source::Bare));
         }

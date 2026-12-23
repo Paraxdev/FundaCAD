@@ -146,6 +146,50 @@ fn the_snap_takes_a_face_centre_a_bare_spot_and_nothing_off_the_model(app: &mut 
     });
 }
 
+/// A strip of a cylinder of radius `r`, `sweep` wide, whose middle touches `place(LO)` and faces `eye`, with no edges.
+fn strip(r: f32, sweep: f32, eye: Vec3) -> Body {
+    const N: u32 = 48;
+    let axis = eye.cross(turn() * Vec3::Y).normalize();
+    let side = axis.cross(eye);
+    let mut b = Body { id: "body1".into(), face_owners: vec![Some("ex1".into())], ..Default::default() };
+    let normals = b.normals.insert(Vec::new());
+    for i in 0..=N {
+        let a = sweep * (i as f32 / N as f32 - 0.5);
+        let n = eye * a.cos() + side * a.sin();
+        for h in [-9.0, 9.0] {
+            b.positions.extend((place(LO) + (n - eye) * r + axis * h).to_array());
+            normals.extend(n.to_array());
+        }
+    }
+    for i in 0..N {
+        let k = i * 2;
+        b.indices.extend([k, k + 1, k + 3, k, k + 3, k + 2]);
+        b.face_ids.extend([0, 0]);
+    }
+    b
+}
+
+#[gpui::test]
+fn the_centre_of_a_round_face_carries_no_reference(app: &mut TestAppContext) {
+    let (cx, v) = viewport(app);
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let (_, d) = v.ray_at(screen(v, place(LO)));
+            // A whole cylinder has its centre on the axis, the shallow strip bends too little for its normals to tell.
+            for (r, sweep) in [(5.0, std::f32::consts::TAU), (200.0, 0.06)] {
+                let body = Arc::new(strip(r, sweep, -d));
+                v.built = vec![body.clone()];
+                v.show(&[body]);
+                let centre = place(LO) + d * r * (1.0 - (sweep / 2.0).sin() / (sweep / 2.0));
+                let spot = v.point_snap(screen(v, centre) + point(px(4.0), px(2.0))).unwrap();
+                assert!(spot.at.distance(centre) < 0.02, "{sweep}: {spot:?} is not {centre}");
+                assert_eq!(spot.by, None, "{sweep}");
+                assert_eq!(v.point_snap_kind(screen(v, centre)).unwrap().1, PointKind::Centre, "{sweep}: still a snap");
+            }
+        })
+    });
+}
+
 #[gpui::test]
 fn a_clipped_corner_is_not_offered(app: &mut TestAppContext) {
     let (cx, v) = viewport(app);
