@@ -293,6 +293,29 @@ fn a_size_too_small_says_so_and_keeps_the_first_click(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_zero_typed_for_the_shape_in_flight_says_why_and_keeps_the_click(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    let zero = Some(i18n::tr!("sketch.problem.notSize", value = 0));
+    for tool in ["r", "c", "l"] {
+        keys(cx, tool);
+        click_on(&v, cx, -13.0, 8.0);
+        let to = spot(&v, cx, 11.0, -9.0);
+        cx.simulate_mouse_move(to, None, gpui::Modifiers::none());
+        keys(cx, "0 enter");
+        assert_eq!(read(&v, cx, |v| v.said.clone()), zero, "{tool}");
+        assert_eq!(editor(&v, cx, |e| (e.clicks.len(), e.entities.len())), (1, 0), "{tool}");
+        keys(cx, "backspace 0 . 0 0 0 2 enter");
+        assert_eq!(read(&v, cx, |v| v.said.clone()), Some(i18n::t("sketch.keys.tooSmall")), "{tool}");
+        assert_eq!(editor(&v, cx, |e| (e.clicks.len(), e.entities.len())), (1, 0), "{tool}");
+        keys(cx, "backspace backspace backspace backspace backspace backspace 7 enter");
+        assert_eq!(shapes(&v, cx), 1, "{tool}");
+        keys(cx, "escape ctrl-z");
+        assert_eq!(shapes(&v, cx), 0, "{tool}");
+    }
+}
+
+#[gpui::test]
 fn three_clicks_in_a_slanted_row_draw_nothing_and_keep_two(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
