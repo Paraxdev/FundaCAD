@@ -1,9 +1,6 @@
-//! The Realtime view's temporal filter while the view moves. The still frame history (jitter.rs) used to start over
-//! on every change, so orbiting showed one frame's grain. A frame that differs from the last only by the camera or a
-//! Move drag now reprojects the history through the last view and the occlusion prepass's world positions, clips it
-//! to this frame's 3x3 neighbourhood in YCoCg and blends this frame in at `ALPHA`. Where the last view saw another
-//! surface at the reprojected pixel (a disocclusion, or a body a Move drag carries) the history is dropped. Once the
-//! view holds still the 1/(n+1) blend takes over from frame `WARM`, so the filtered history is kept.
+//! The Realtime view's temporal filter while the view or a Move drag moves: the still frame history (jitter.rs) is
+//! reprojected through the last view, clipped to this frame's 3x3 neighbourhood in YCoCg and blended at `ALPHA`. Where
+//! the last view saw another surface the history is dropped, and from still frame `WARM` the 1/(n+1) blend takes over.
 
 #[cfg(test)]
 #[path = "taa_tests.rs"]

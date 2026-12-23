@@ -1,10 +1,7 @@
-//! Realtime indirect diffuse. Near the surface the occlusion's horizon search (ao.rs) gathers the light of what it
-//! meets from the still frame history (jitter.rs), so each still frame adds one estimate and the history converges.
-//! Farther off, and behind what the screen shows, a coarse grid of L1 SH probes around the model holds the light the
-//! model sends each probe and how much of the room it hides. Each probe is six small cube faces drawn with the
-//! studio's own shading, so materials, shadows and lamps match the frame, then projected to SH. The probes bake a
-//! few a frame into a second volume, which is swapped in once it is whole. studio.wgsl reads the gather as
-//! `bounce_map`, the probes as `probe_map` and where they stand as `probe_grid`.
+//! Realtime indirect diffuse. The occlusion's horizon search (ao.rs) gathers near light from the still frame history
+//! (jitter.rs), a coarse grid of L1 SH probes around the model holds the far light and how much of the room it hides.
+//! Probes bake a few a frame into a second volume, swapped in once whole. studio.wgsl reads the gather as `bounce_map`,
+//! the probes as `probe_map` and where they stand as `probe_grid`.
 
 #[cfg(test)]
 #[path = "bounce_tests.rs"]
