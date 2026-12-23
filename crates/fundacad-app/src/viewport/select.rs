@@ -62,6 +62,8 @@ pub struct Picking {
     groups: Vec<std::sync::Arc<Vec<edges::Group>>>,
     pub ghosts: super::blend_tool::Ghosts,
     pub revision: u64,
+    /// How many of those changes a rebuild made, by hiding or taking what was picked.
+    dropped: u64,
     screen: RefCell<ScreenCache>,
     /// The last ray `pick_ray` cast and its hit, since a hover asks the same ray for the face and again for the edges.
     pub(super) last_ray: Cell<Option<(RayKey, Option<super::pick::Hit>)>>,
@@ -110,6 +112,7 @@ impl Picking {
         });
         if self.selection.picks != before {
             self.revision += 1;
+            self.dropped += 1;
         }
     }
 
@@ -160,6 +163,16 @@ impl Viewport {
 
     pub fn selection(&self) -> &Selection {
         &self.picking.selection
+    }
+
+    /// Bumped by every change of the selection but a rebuild's, and by a click on nothing.
+    pub fn selection_revision(&self) -> u64 {
+        self.picking.revision - self.picking.dropped
+    }
+
+    /// Bumped when a rebuild changes the selection, as when a picked body is hidden or gone.
+    pub fn dropped_revision(&self) -> u64 {
+        self.picking.dropped
     }
 
     pub fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
@@ -459,8 +472,10 @@ impl Viewport {
             return;
         }
         let before = self.picking.selection.clone();
+        // Counted even with nothing picked, as an Items row the view cannot show clears by it too.
+        let cleared = pick.is_none() && !additive;
         self.picking.selection.click(pick, mods);
-        if before != self.picking.selection {
+        if cleared || before != self.picking.selection {
             self.picking.revision += 1;
             cx.notify();
         }

@@ -1107,6 +1107,7 @@
   "items.empty.sketches": "Aucune esquisse pour l'instant",
   "items.eye.help": "Afficher ou masquer · faites glisser sur les yeux pour en afficher ou masquer plusieurs · Alt+clic n'affiche que celui-ci",
   "items.eye.name": "{hidden, select, yes {Afficher {label}} other {Masquer {label}}}",
+  "items.eye.tip": "Cliquez pour afficher ou masquer · Alt+clic n'affiche que celui-ci",
   "items.filter.all": "Tous les éléments",
   "items.filter.bodies": "Corps",
   "items.filter.label": "Afficher un seul type d'élément",

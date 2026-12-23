@@ -144,7 +144,19 @@ fn unit_of(def_unit: &str) -> &'static str {
 /// The forge icon and the English name of a feature type, as featureMeta in src/ui/featureMeta.ts.
 pub(crate) fn meta(f: &Map<String, Value>) -> (&'static str, String) {
     let ty = f.get("type").and_then(Value::as_str).unwrap_or("");
-    let (glyph, label) = match ty {
+    if let Some((glyph, label)) = built_in(f) {
+        return (glyph, label.to_string());
+    }
+    match crate::plugins::features::kind(ty) {
+        Some(k) => (k.glyph, crate::i18n::t(k.name)),
+        None => ("dot", ty.to_string()),
+    }
+}
+
+/// The glyph and name of a step the app itself makes, None for a plugin's or an unknown type.
+pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static str)> {
+    let ty = f.get("type").and_then(Value::as_str).unwrap_or("");
+    Some(match ty {
         "sketch" => ("sketch", "Sketch"),
         "extrude" if f.get("thin") == Some(&Value::Bool(true)) => ("extrude", "Thin extrude"),
         "extrude" => ("extrude", "Extrude"),
@@ -192,12 +204,8 @@ pub(crate) fn meta(f: &Map<String, Value>) -> (&'static str, String) {
         "joint" => ("assembly", "Joint"),
         "mechanism" => ("mechanism", "Mechanism"),
         "removeBody" => ("removeBody", "Remove Body"),
-        other => match crate::plugins::features::kind(other) {
-            Some(k) => return (k.glyph, crate::i18n::t(k.name)),
-            None => ("dot", other),
-        },
-    };
-    (glyph, label.to_string())
+        _ => return None,
+    })
 }
 
 fn is_plain_number(expr: &str) -> bool {

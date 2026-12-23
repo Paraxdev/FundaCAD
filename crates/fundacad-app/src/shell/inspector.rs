@@ -20,11 +20,11 @@ use crate::ui::{icon, text};
 #[derive(Default)]
 pub(super) struct Ui {
     /// The choice whose options are listed, as `feature:field`.
-    open_choice: Option<String>,
+    pub(super) open_choice: Option<String>,
     /// Why a typed value was refused, by `Target::key`.
     problems: HashMap<String, String>,
     /// The decimal mark the fields were last written with.
-    mark: Option<char>,
+    pub(super) mark: Option<char>,
 }
 
 /// Before a document is open the step's own values stand in, edited by the shell's plain commit.
@@ -86,6 +86,28 @@ impl Shell {
         })
     }
 
+    pub(super) fn set_problem(&mut self, key: &str, why: String) {
+        self.inspector.problems.insert(key.to_string(), why);
+    }
+
+    pub(super) fn forget_problem(&mut self, key: &str) {
+        self.inspector.problems.remove(key);
+    }
+
+    /// Closes the choice list drawn now, false when none is: one left open on a folded step shows nothing.
+    pub(super) fn close_choice(&mut self, cx: &App) -> bool {
+        let Some(key) = self.inspector.open_choice.as_deref() else { return false };
+        let history = !self.view_ctl.history_hidden && self.viewport.read(cx).sketch_rail().is_none();
+        let shown = (history || self.tool_feature(cx).is_some())
+            && self.open_rows(cx).is_some_and(|(id, rows)| {
+                rows.iter().any(|r| matches!(r, Row::Choice(c) if format!("{id}:{}", c.field) == key))
+            });
+        if shown {
+            self.inspector.open_choice = None;
+        }
+        shown
+    }
+
     pub(super) fn ensure_inspector_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(feature = "shot")]
         {
@@ -105,6 +127,14 @@ impl Shell {
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
         let mark = crate::i18n::decimal_mark();
         let remark = self.inspector.mark.replace(mark).is_some_and(|m| m != mark);
+        if remark {
+            for (key, text) in self.param_texts(cx) {
+                let Some(f) = self.fields.get(&key).filter(|_| !self.inspector.problems.contains_key(&key)) else {
+                    continue;
+                };
+                f.input.update(cx, |i, cx| i.set_value(text, window, cx));
+            }
+        }
         let mut keys = HashSet::new();
         for row in rows {
             let Row::Number(n) = row else { continue };
@@ -119,7 +149,7 @@ impl Shell {
             }
             keys.insert(key);
         }
-        self.inspector.problems.retain(|k, _| keys.contains(k));
+        self.inspector.problems.retain(|k, _| keys.contains(k) || super::items_params::is_param(k));
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.
@@ -487,6 +517,7 @@ impl Shell {
         let flip = key.clone();
         let button = text(t, FS_SMALL)
             .id(ElementId::Name(format!("choice:{key}").into()))
+            .debug_selector(|| format!("choice:{key}"))
             .w(px(120.))
             .h(px(32.))
             .flex_none()
@@ -574,6 +605,7 @@ impl Shell {
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
+            .debug_selector(|| field_id.to_string())
             .w(px(120.))
             .h(px(32.))
             .flex_none()

@@ -125,6 +125,11 @@ fn change(k: &str, v: Value) -> Map<String, Value> {
     m
 }
 
+/// Whether `key` is the box asking for the calibrated distance.
+pub(super) fn calibrates(key: &str) -> bool {
+    key.starts_with("ri:") && key.ends_with(CALIB)
+}
+
 /// The opacity under `x` on a track spanning `left` to `left + width`.
 pub(super) fn opacity_at(x: f32, left: f32, width: f32) -> f64 {
     let f = ((x - left) / width.max(1.)).clamp(0., 1.) as f64;
@@ -156,7 +161,7 @@ impl Shell {
             Some((id, Calibrating::Distance(..))) => Some(field_key(&id, CALIB)),
             _ => None,
         };
-        self.fields.retain(|k, _| !(k.starts_with("ri:") && k.ends_with(CALIB)) || Some(k) == asking.as_ref());
+        self.fields.retain(|k, _| !calibrates(k) || Some(k) == asking.as_ref());
         if let Some(key) = asking.filter(|k| !self.fields.contains_key(k)) {
             let input = self.field(&key, "", window, cx);
             input.update(cx, |i, cx| i.focus(window, cx));

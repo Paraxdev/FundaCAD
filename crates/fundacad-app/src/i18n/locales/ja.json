@@ -1107,6 +1107,7 @@
   "items.empty.sketches": "スケッチはまだありません",
   "items.eye.help": "表示と非表示 · 目のアイコンをまたいでドラッグすると複数を表示または非表示 · Alt+クリックでこれだけを表示",
   "items.eye.name": "{hidden, select, yes {{label}を表示} other {{label}を非表示}}",
+  "items.eye.tip": "クリックで表示と非表示 · Alt+クリックでこれだけを表示",
   "items.filter.all": "すべてのアイテム",
   "items.filter.bodies": "ボディ",
   "items.filter.label": "1 種類のアイテムだけを表示",

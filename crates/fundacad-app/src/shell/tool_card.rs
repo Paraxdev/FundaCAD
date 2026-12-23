@@ -22,7 +22,7 @@ use crate::tools::{self, Target};
 use crate::ui::{chip, text};
 use crate::viewport::{GizmoGrab, PointsPicked, Viewport};
 
-pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
+pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
         let v = viewport.clone();
         register(cx, tool.id, Label::Key(tool.label), Group::Tools, move |_, cx| start(&v, tool, cx));
@@ -75,10 +75,17 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         if !free || super::render_dock::escape_picture(&v, cx) {
             return;
         }
-        v.update(cx, |v, cx| match v.inspecting().card.is_some() {
-            true => v.open_card(None, cx),
-            false => v.clear_selection(cx),
-        })
+        let card = v.update(cx, |v, cx| {
+            let card = v.inspecting().card.is_some();
+            match card {
+                true => v.open_card(None, cx),
+                false => v.clear_selection(cx),
+            }
+            card
+        });
+        if !card {
+            let _ = shell.update(cx, |s, cx| s.clear_picked(cx));
+        }
     });
 }
 

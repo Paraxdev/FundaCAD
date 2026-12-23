@@ -106,9 +106,9 @@ fn off(label: &str) -> Entry {
     Entry::Item { act: None, label: label.into(), keys: "", danger: false }
 }
 
-/// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. Edit and Repick wait for
-/// the inspector.
-pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
+/// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. `edits` says
+/// whether a plugin's step type can be edited. Repick is still to come.
+pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) -> Vec<Entry> {
     let suppressed = |id: &String| {
         doc.get("suppressed").and_then(|s| s.as_array()).is_some_and(|s| s.iter().any(|v| v.as_str() == Some(id)))
     };
@@ -120,7 +120,10 @@ pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
             let named = step.and_then(labels::own_name);
             let note = ops::note(doc, id);
             let mut out = Vec::new();
-            if step.and_then(|f| f.get("type")?.as_str()).is_some_and(crate::plugins::reopens) {
+            let editable = |f: &crate::timeline::Feature| {
+                crate::document::built_in(f).is_some() || f.get("type").and_then(|t| t.as_str()).is_some_and(&edits)
+            };
+            if step.is_some_and(editable) {
                 out.push(item(Act::Edit, t("history.menu.edit")));
             }
             out.push(Entry::Item {
@@ -385,10 +388,30 @@ impl Shell {
         shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
     }
 
+    /// `ids` without the steps the related filter hides, which no key or menu may change unseen.
+    fn only_drawn(&self, mut ids: Vec<String>, cx: &App) -> Vec<String> {
+        if !ids.is_empty() {
+            let drawn = self.shown_rows(&self.selection_seeds(cx).all());
+            ids.retain(|id| drawn.contains(id));
+        }
+        ids
+    }
+
+    /// The picked steps History draws.
+    pub(super) fn picked_steps(&self, cx: &App) -> Vec<String> {
+        self.only_drawn(self.timeline.rows.keys.clone(), cx)
+    }
+
     /// Called from sync once the document changed.
-    pub(super) fn timeline_synced(&mut self, doc: &Doc) {
-        self.timeline.doc = Rc::new(doc.clone());
+    pub(super) fn timeline_synced(&mut self, doc: &Doc, same_document: bool) {
         let have = steps::ids(doc);
+        if same_document {
+            let had: std::collections::HashSet<String> = steps::ids(&self.timeline.doc).into_iter().collect();
+            if let Some(added) = have.iter().rev().find(|id| !had.contains(*id)) {
+                self.timeline.reveal.set(Some(added.clone()));
+            }
+        }
+        self.timeline.doc = Rc::new(doc.clone());
         self.timeline.rows.keep(&have);
         if self.timeline.menu.as_ref().is_some_and(|m| m.targets.iter().any(|id| !have.contains(id))) {
             self.timeline.menu = None;
@@ -512,6 +535,12 @@ impl Shell {
                 let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
+                // Delete takes a selected light before the rows, so the light must be the later pick of the two.
+                self.viewport.update(cx, |v, cx| {
+                    if v.selected_light().is_some() {
+                        v.select_light(None, cx);
+                    }
+                });
             }
         }
         self.timeline.menu = None;
@@ -553,14 +582,15 @@ impl Shell {
         if self.source.is_none() || self.timeline.field.is_some() {
             return;
         }
-        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.act_on(id));
+        let targets = self.only_drawn(self.timeline.rows.act_on(id), cx);
+        let targets = steps::in_order(&self.timeline.doc, &targets);
         self.timeline.menu = Some(Menu { at, targets });
         cx.notify();
     }
 
     /// Edit > Suppress / Unsuppress on the History rows picked: all of them back on when every one is off.
     pub(super) fn suppress_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let targets = steps::in_order(&self.timeline.doc, &self.timeline.rows.keys);
+        let targets = steps::in_order(&self.timeline.doc, &self.picked_steps(cx));
         if self.source.is_none() || targets.is_empty() {
             return;
         }
@@ -575,7 +605,8 @@ impl Shell {
         let at = steps::ids(&doc).iter().position(|id| *id == first).unwrap_or(0);
         match act {
             Act::Edit => {
-                self.viewport.update(cx, |v, cx| v.open_hook_step(&first, cx));
+                window.focus(&self.focus, cx);
+                self.canvas_open(&first, window, cx);
             }
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),
@@ -674,6 +705,8 @@ impl Shell {
     /// Ends the rename or note field, writing what was typed when `keep`.
     pub(super) fn close_field(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = self.timeline.field.take() else { return };
+        // A blur arrives after what was clicked has the focus, which it keeps.
+        let held = field.input.focus_handle(cx).is_focused(window);
         let typed = field.input.read(cx).value().to_string();
         let edit = typed_edit(&self.timeline.doc, field.kind, &field.id, &typed).filter(|_| keep);
         if let Some(text) = edit {
@@ -689,11 +722,13 @@ impl Shell {
                 return cx.notify();
             }
         }
-        window.focus(&self.focus, cx);
+        if held {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
-    /// F2, Delete and Escape on the History selection, while no field has the keys.
+    /// Escape in the rename or note field, and F2 on the History selection.
     pub(super) fn history_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
         if self.timeline.field.is_some() {
@@ -706,19 +741,11 @@ impl Shell {
         if !self.focus.is_focused(window) || self.source.is_none() {
             return;
         }
-        match key {
-            "escape" if self.timeline.menu.is_some() => self.timeline.menu = None,
-            "escape" if !self.timeline.rows.keys.is_empty() => self.timeline.rows = Rows::default(),
-            "f2" => match self.timeline.rows.sole().map(str::to_owned) {
-                Some(id) => self.open_field(id, FieldKind::Rename, window, cx),
-                None => return,
-            },
-            "delete" if !self.timeline.rows.keys.is_empty() => {
-                let picked = self.timeline.rows.keys.clone();
-                self.delete_rows(picked, cx);
-            }
-            _ => return,
+        if key != "f2" {
+            return;
         }
+        let Ok([id]) = <[String; 1]>::try_from(self.picked_steps(cx)) else { return };
+        self.open_field(id, FieldKind::Rename, window, cx);
         cx.stop_propagation();
         cx.notify();
     }

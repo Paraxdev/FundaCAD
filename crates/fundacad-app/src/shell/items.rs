@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -23,6 +24,7 @@ use crate::theme::{
 };
 use crate::ui::{float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
+use crate::viewport::Viewport;
 
 pub(super) const WIDTH: f32 = 264.;
 const ROW: f32 = 33.;
@@ -211,8 +213,15 @@ pub(super) struct ItemsState {
     solo: items::Solo,
     menu: Option<Menu>,
     renaming: Option<Renaming>,
+    list: ScrollHandle,
+    /// The row the list scrolls to when it next draws.
+    reveal: Cell<Option<String>>,
     focus: FocusHandle,
     pub(super) geo: GeoState,
+    /// The view's picks the rows last followed, its selection's revision and its light.
+    followed: (u64, Option<String>),
+    /// The view's `dropped_revision` the rows last answered.
+    dropped: u64,
 }
 
 impl ItemsState {
@@ -229,15 +238,55 @@ impl ItemsState {
             solo: items::Solo::default(),
             menu: None,
             renaming: None,
+            list: ScrollHandle::new(),
+            reveal: Cell::new(None),
             focus,
             geo: GeoState::default(),
+            followed: Default::default(),
+            dropped: 0,
         }
     }
 
-    pub(super) fn forget(&mut self) {
-        let (filter, focus) = (self.filter, self.focus.clone());
-        *self = Self::showing(filter, focus);
+    #[cfg(test)]
+    pub(super) fn is_renaming(&self) -> bool {
+        self.renaming.is_some()
     }
+
+    pub(super) fn has_keys(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
+    /// Closes the open dropdown of the shown tab, true when there was one.
+    pub(super) fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some() | self.geo.menu.take().is_some()
+    }
+
+    /// Row keys such as b:body1 repeat across documents, so all but the filter starts anew with one.
+    pub(super) fn forget(&mut self, v: &Viewport) {
+        *self = Self {
+            followed: view_picks(v),
+            dropped: v.dropped_revision(),
+            ..Self::showing(self.filter, self.focus.clone())
+        };
+    }
+}
+
+fn view_picks(v: &Viewport) -> (u64, Option<String>) {
+    (v.selection_revision(), v.selected_light().map(str::to_owned))
+}
+
+/// The row of each pick that has one. A face, an edge or a sketch's area has none.
+pub(super) fn pick_keys(picks: &[Pick]) -> Vec<String> {
+    picks
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Body { body } => Some(format!("b:{body}")),
+            Pick::Sketch { feature } => Some(format!("s:{feature}")),
+            Pick::Plane { id } if matches!(id.as_str(), "XY" | "XZ" | "YZ") => Some(format!("o:{id}")),
+            Pick::Plane { id } => Some(format!("p:{id}")),
+            Pick::Face { .. } | Pick::Edge { .. } | Pick::Area { .. } => None,
+        })
+        .collect()
 }
 
 fn mods(m: &Modifiers) -> Mods {
@@ -305,7 +354,9 @@ pub(crate) fn menu_row(
 
 /// A field-like chip that opens a dropdown, used by the filter and the Geometry pickers.
 pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    let id = id.into();
     text(t, FS_MICRO)
+        .debug_selector(|| id.to_string())
         .id(id)
         .font_weight(W_SEMIBOLD)
         .h(px(30.))
@@ -323,6 +374,38 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
 }
 
 impl Shell {
+    /// Lights the rows of what the view has picked once that changed. Rows picked here stand while they still say what
+    /// the view does, and while a tool runs the view's picks are the tool's.
+    pub(super) fn items_follow_view(&mut self, cx: &App) {
+        let v = self.viewport.read(cx);
+        // A hidden body leaves the view's selection, yet its row still names what was hidden.
+        if self.items.dropped != v.dropped_revision() {
+            self.items.dropped = v.dropped_revision();
+            let there = |id: &str| v.bodies().iter().any(|b| b.id == id);
+            self.items.selection.keys.retain(|k| k.strip_prefix("b:").is_none_or(there));
+        }
+        let now = view_picks(v);
+        if now == self.items.followed || v.running().is_some_and(|r| !r.ambient) {
+            return;
+        }
+        let picks = &v.selection().picks;
+        let sel = &self.items.selection;
+        let light = now.1.as_ref().map(|id| format!("l:{id}"));
+        let stands = match &light {
+            Some(key) => sel.has(key),
+            None => {
+                let doc = self.source.as_ref();
+                !picks.is_empty() && doc.is_some_and(|d| super::tool_card::item_picks(d, &sel.keys) == *picks)
+            }
+        };
+        if !stands {
+            let keys = light.map_or_else(|| pick_keys(picks), |key| vec![key]);
+            let anchor = keys.last().cloned();
+            self.items.selection = Selection { keys, anchor };
+        }
+        self.items.followed = now;
+    }
+
     pub(super) fn built(&self, cx: &App) -> Vec<BodyRef> {
         self.viewport.read(cx).bodies().iter().map(|b| BodyRef::of(b)).collect()
     }
@@ -426,11 +509,7 @@ impl Shell {
             Act::Plugin(run) => run(window, cx),
             Act::DeleteLights(anchor) => {
                 let ids = items::light_targets(&self.items.selection.keys, anchor.as_deref());
-                self.viewport.update(cx, |v, cx| {
-                    for id in &ids {
-                        v.delete_light(id, cx);
-                    }
-                });
+                self.viewport.update(cx, |v, cx| v.delete_lights(&ids, cx));
                 self.items.selection = Selection::default();
             }
             Act::NewElement { parent, bodies } => self.new_element(parent, bodies, window, cx),
@@ -444,7 +523,7 @@ impl Shell {
                 let label = tr!("items.undo.moveElement", name = name);
                 self.element_edit(label, move |d| items::set_element_parent(d, &id, to.as_deref()), cx);
             }
-            Act::Delete(keys) => self.delete_rows_of_items(keys, cx),
+            Act::Delete(keys) => self.delete_rows_of_items(keys, Vec::new(), cx),
             Act::ExportSketch(id, format) => {
                 let sources = self.source.as_ref().map(super::transfer::logic::flat_sources).unwrap_or_default();
                 let found =
@@ -510,8 +589,9 @@ impl Shell {
         }
     }
 
-    /// Deletes the bodies, elements and steps behind `keys` as one undo step, a step being edited ended first.
-    fn delete_rows_of_items(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
+    /// Deletes the bodies, elements and steps behind `keys`, and with them `lights`, as one undo step, a step being
+    /// edited ended first.
+    pub(super) fn delete_rows_of_items(&mut self, keys: Vec<String>, lights: Vec<String>, cx: &mut Context<Self>) {
         let (steps, bodies, elements) = items::delete_targets(&keys);
         let n = steps.len() + bodies.len() + elements.len();
         if n == 0 || !self.end_edit_for(&steps, cx) {
@@ -519,12 +599,20 @@ impl Shell {
         }
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
         let gone = crate::timeline::in_order(&doc, &steps);
-        let label = tr!("items.undo.delete", n = n);
-        if !self.element_edit(label, move |d| items::delete_rows(d, &keys), cx) {
+        let label = tr!("items.undo.delete", n = n + lights.len());
+        let edit = move |d: &mut Doc| {
+            items::delete_rows(d, &keys)?;
+            lights.iter().for_each(|id| crate::viewport::lights::remove(d, id));
+            Ok(())
+        };
+        if !self.element_edit(label, edit, cx) {
             return;
         }
         self.items.selection = Selection::default();
-        self.viewport.update(cx, |v, cx| v.clear_selection(cx));
+        self.viewport.update(cx, |v, cx| {
+            v.clear_selection(cx);
+            v.select_light(None, cx);
+        });
         if !gone.is_empty() {
             let line =
                 crate::timeline::labels::deleted_line(&doc, &gone, &crate::timeline::deps::dependents(&doc, &gone));
@@ -610,9 +698,19 @@ impl Shell {
             Kind::Empty => {}
         }
         self.picks_from_items(cx);
-        if let Some(id) = node.k.strip_prefix("l:") {
-            let id = id.to_string();
-            self.viewport.update(cx, |v, cx| v.select_light(Some(id), cx));
+        // The view shows one light, so a light clicked out of several hands over to the last one still picked.
+        let mut lights = items::light_targets(&self.items.selection.keys, None);
+        let light = node.k.strip_prefix("l:").and_then(|id| match lights.iter().position(|l| l == id) {
+            Some(at) => Some(lights.swap_remove(at)),
+            None => lights.pop(),
+        });
+        self.viewport.update(cx, |v, cx| {
+            if v.selected_light() != light.as_deref() {
+                v.select_light(light, cx);
+            }
+        });
+        if self.viewport.read(cx).running().is_none() {
+            self.items.followed = view_picks(self.viewport.read(cx));
         }
         cx.notify();
     }
@@ -732,6 +830,7 @@ impl Shell {
             self.items.filter = Filter::All;
         }
         let key = format!("b:{body}");
+        self.items.reveal.set(Some(key.clone()));
         loop {
             let nodes = self.item_nodes(cx);
             if nodes.iter().any(|n| n.k == key) {
@@ -781,6 +880,8 @@ impl Shell {
 
     fn commit_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(r) = self.items.renaming.take() else { return };
+        // A blur arrives after what was clicked has the focus, which it keeps.
+        let held = r.input.focus_handle(cx).is_focused(window);
         let name = r.input.read(cx).value().to_string();
         if name.trim() != r.before.trim() {
             let target = r.target.clone();
@@ -792,7 +893,9 @@ impl Shell {
                 log::info!("the rename was not applied: {why}");
             }
         }
-        window.focus(&self.items.focus, cx);
+        if held {
+            window.focus(&self.items.focus, cx);
+        }
         cx.notify();
     }
 
@@ -804,33 +907,12 @@ impl Shell {
     }
 
     fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match ev.keystroke.key.as_str() {
-            "f2" if self.items.renaming.is_none() => {
-                let nodes = self.item_nodes(cx);
-                let Some(key) = items::f2_rename(&self.items.selection, &nodes).map(|n| n.k.clone()) else { return };
-                self.start_rename(&key, window, cx);
-            }
-            "delete" | "backspace" if self.items.renaming.is_none() && self.items.focus.is_focused(window) => {
-                let keys = self.items.selection.keys.clone();
-                if !items::light_targets(&keys, None).is_empty() {
-                    self.act(Act::DeleteLights(None), window, cx);
-                }
-                let (steps, bodies, elements) = items::delete_targets(&keys);
-                if !(steps.is_empty() && bodies.is_empty() && elements.is_empty()) {
-                    cx.stop_propagation();
-                    self.act(Act::Delete(keys), window, cx);
-                }
-            }
-            "escape" if self.items.menu.is_some() => {
-                self.items.menu = None;
-                cx.notify();
-            }
-            "escape" => {
-                self.items.selection = Selection::default();
-                cx.notify();
-            }
-            _ => {}
+        if ev.keystroke.key != "f2" || self.items.renaming.is_some() {
+            return;
         }
+        let nodes = self.item_nodes(cx);
+        let Some(key) = items::f2_rename(&self.items.selection, &nodes).map(|n| n.k.clone()) else { return };
+        self.start_rename(&key, window, cx);
     }
 
     /// The name box on row `key` while it is being renamed.
@@ -903,12 +985,15 @@ impl Shell {
         let label: AnyElement = match self.rename_box(t, &node.k, cx) {
             Some(b) => b,
             None => text(t, FS_BODY)
+                .id(SharedString::from(format!("name-{}", node.k)))
+                .debug_selector(|| format!("name-{}", node.k))
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_color(color)
                 .when(folder, |d| d.font_weight(W_SEMIBOLD))
                 .when(node.suppressed, |d| d.line_through())
+                .tooltip(crate::ui::tooltip::text(node.label.clone()))
                 .child(node.label.clone())
                 .into_any_element(),
         };
@@ -953,12 +1038,14 @@ impl Shell {
             let eye_nodes = nodes.clone();
             let eye = div()
                 .id(SharedString::from(format!("eye-{}", node.k)))
+                .debug_selector(|| format!("eye-{}", node.k))
                 .size(px(20.))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(FLOAT_CHIP_RADIUS))
+                .tooltip(crate::ui::tooltip::text(i18n::t("items.eye.tip")))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -974,6 +1061,7 @@ impl Shell {
         let (click_nodes, menu_nodes) = (nodes.clone(), nodes.clone());
         let row = div()
             .id(SharedString::from(format!("row-{}", node.k)))
+            .debug_selector(|| format!("row-{}", node.k))
             .flex_none()
             .h(px(ROW))
             .flex()
@@ -990,6 +1078,8 @@ impl Shell {
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     window.focus(&this.items.focus, cx);
                     this.row_menu(&menu_nodes[i], ev.position, &menu_nodes, window, cx);
+                    // Else the tree under the row takes the focus back from the menu on this same press.
+                    window.prevent_default();
                 }),
             )
             .children(caret)
@@ -1117,14 +1207,18 @@ impl Shell {
             (0..nodes.len()).map(|i| self.item_row(t, &nodes, i, &picked, &elements, cx)).collect();
         let params = self.param_section(t, window, cx);
         let at = super::items_params::insert_at(&nodes);
+        if let Some(i) = self.items.reveal.take().and_then(|key| nodes.iter().position(|n| n.k == key)) {
+            self.items.list.scroll_to_item(if i < at { i } else { i + params.len() });
+        }
         rows.splice(at..at, params);
         rows.extend(self.ref_image_rows(t, cx));
-        let more = icon_button(t, "items-more", "more", 24., 15., t.text_mute).on_click(cx.listener(
-            |this, ev: &ClickEvent, _, cx| {
+        let more = icon_button(t, "items-more", "more", 24., 15., t.text_mute)
+            .debug_selector(|| "items-more".into())
+            .tooltip(crate::ui::tooltip::text(i18n::t("items.more.tip")))
+            .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
                 this.items.menu = Some(Menu::More(ev.position()));
                 cx.notify();
-            },
-        ));
+            }));
         let menu = self.items_menu(t, cx);
         card.track_focus(&self.items.focus)
             .on_key_down(cx.listener(Self::key_down))
@@ -1132,9 +1226,11 @@ impl Shell {
             .child(
                 div()
                     .id("items-groups")
+                    .debug_selector(|| "items-groups".into())
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.items.list)
                     .pt(px(14.))
                     .px(px(S_2))
                     .flex()
