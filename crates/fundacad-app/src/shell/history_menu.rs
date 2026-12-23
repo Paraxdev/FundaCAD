@@ -47,6 +47,7 @@ impl Shell {
                     let targets = menu.targets.clone();
                     text(t, FS_BODY)
                         .id(("history-menu-item", i))
+                        .debug_selector(|| format!("history-menu:{label}"))
                         .flex()
                         .items_center()
                         .gap(px(S_3))

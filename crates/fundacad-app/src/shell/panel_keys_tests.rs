@@ -500,3 +500,6 @@ fn escape_closes_a_choice_list_first(app: &mut TestAppContext) {
     r.keys("escape");
     assert_eq!(r.rows(), Vec::<String>::new());
 }
+
+#[path = "panel_polish_tests.rs"]
+mod polish;

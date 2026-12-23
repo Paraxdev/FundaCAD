@@ -102,8 +102,7 @@ fn off(label: &str) -> Entry {
     Entry::Item { act: None, label: label.into(), keys: "", danger: false }
 }
 
-/// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. Edit and Repick wait for
-/// the inspector.
+/// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. Repick is still to come.
 pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
     let suppressed = |id: &String| {
         doc.get("suppressed").and_then(|s| s.as_array()).is_some_and(|s| s.iter().any(|v| v.as_str() == Some(id)))
@@ -116,7 +115,12 @@ pub(super) fn menu(doc: &Doc, targets: &[String]) -> Vec<Entry> {
             let named = step.and_then(labels::own_name);
             let note = ops::note(doc, id);
             let mut out = Vec::new();
-            if step.and_then(|f| f.get("type")?.as_str()).is_some_and(crate::plugins::reopens) {
+            // A plugin's step without its package has nothing to open it.
+            let reopens = |f: &crate::timeline::Feature| {
+                crate::document::built_in(f).is_some()
+                    || f.get("type").and_then(|t| t.as_str()).is_some_and(crate::plugins::reopens)
+            };
+            if step.is_some_and(reopens) {
                 out.push(item(Act::Edit, t("history.menu.edit")));
             }
             out.push(Entry::Item {
@@ -577,7 +581,8 @@ impl Shell {
         let at = steps::ids(&doc).iter().position(|id| *id == first).unwrap_or(0);
         match act {
             Act::Edit => {
-                self.viewport.update(cx, |v, cx| v.open_hook_step(&first, cx));
+                window.focus(&self.focus, cx);
+                self.canvas_open(&first, window, cx);
             }
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),

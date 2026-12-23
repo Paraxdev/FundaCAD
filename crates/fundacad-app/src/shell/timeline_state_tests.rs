@@ -21,6 +21,7 @@ fn one_plain_step_gets_the_full_menu_without_reset_or_remove() {
     assert_eq!(
         menu(&d, &strings(&["bore"])),
         vec![
+            on(Act::Edit, "Edit"),
             Entry::Item { act: Some(Act::Rename), label: "Rename".into(), keys: "F2", danger: false },
             on(Act::Suppress(true), "Suppress"),
             on(Act::RollBefore, "Roll back before this"),
@@ -47,6 +48,7 @@ fn a_named_suppressed_step_with_a_note_offers_reset_unsuppress_and_remove() {
     assert_eq!(
         labels,
         strings(&[
+            "Edit",
             "Rename",
             "Reset name",
             "Unsuppress",
@@ -135,7 +137,7 @@ fn a_node_body_step_offers_edit_only_while_its_package_runs() {
     let d = json!({"features": [{"id": "nb", "type": "organic", "nodes": [], "chains": []}]});
     let m = menu(d.as_object().unwrap(), &strings(&["nb"]));
     assert!(!m.contains(&on(Act::Edit, "Edit")));
-    assert!(!menu(&doc(), &strings(&["bore"])).contains(&on(Act::Edit, "Edit")));
+    assert!(menu(&doc(), &strings(&["bore"])).contains(&on(Act::Edit, "Edit")), "the app's own step always does");
 }
 
 /// One click as gpui delivers it: the press reaches the card's capture first and stops there when it opens a row,

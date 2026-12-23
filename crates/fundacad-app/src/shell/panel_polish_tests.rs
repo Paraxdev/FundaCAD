@@ -1,0 +1,96 @@
+//! The History and Items cards' small promises, driven through a test window.
+
+use std::time::Duration;
+
+use gpui::{point, px, size, Modifiers, MouseButton, TestAppContext};
+use serde_json::{json, Value};
+
+use super::{built, features, rig, Rig};
+
+fn sketch(n: usize) -> Value {
+    json!({"id": format!("s{n}"), "type": "sketch", "plane": "XZ",
+        "entities": [{"type": "rectangle", "id": "r1", "x": 12, "y": 4, "width": 10, "height": 6}]})
+}
+
+fn sketches(n: usize) -> Value {
+    Value::Array((1..=n).map(sketch).collect())
+}
+
+impl Rig<'_> {
+    fn drawn(&mut self, selector: &str) -> bool {
+        let selector: &'static str = selector.to_owned().leak();
+        self.cx.debug_bounds(selector).is_some()
+    }
+    /// Whether `inner` shows whole inside the list `outer`.
+    fn within(&mut self, inner: &'static str, outer: &'static str) -> bool {
+        let Some(i) = self.cx.debug_bounds(inner) else { return false };
+        let o = self.cx.debug_bounds(outer).expect("the list is drawn");
+        i.top() >= o.top() && i.bottom() <= o.bottom()
+    }
+    fn tip(&mut self, selector: &'static str) -> bool {
+        self.cx.simulate_mouse_move(point(px(800.), px(500.)), None, Modifiers::none());
+        self.redraw();
+        let at = self.at(selector);
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.cx.executor().advance_clock(Duration::from_secs(1));
+        self.redraw();
+        self.drawn("tooltip-box")
+    }
+    fn add_step(&mut self, step: Value, at: Option<usize>) {
+        self.cx.update(|_, cx| {
+            self.v
+                .update(cx, |v, cx| {
+                    let add = move |d: &mut serde_json::Map<String, Value>| {
+                        let list = d["features"].as_array_mut().unwrap();
+                        let at = at.unwrap_or(list.len());
+                        list.insert(at, step.clone());
+                        Ok(())
+                    };
+                    v.edit_step(None, None, add, cx).map(|_| ())
+                })
+                .unwrap()
+        });
+        self.redraw();
+        self.redraw();
+    }
+    fn settle(&mut self) {
+        let v = self.v.clone();
+        super::wait("the build", self.cx, |cx| !v.read(cx).building());
+        self.redraw();
+    }
+    fn field_of(&mut self, name: &str) -> String {
+        let end = format!(":{name}");
+        self.cx.update(|_, cx| self.s.read(cx).fields.keys().find(|k| k.ends_with(&end)).cloned()).expect("a field")
+    }
+    fn set_text(&mut self, key: &str, text: &str) {
+        self.enter(key);
+        self.cx.update(|window, cx| {
+            let input = self.s.read(cx).fields[key].input.clone();
+            input.update(cx, |i, cx| i.set_value(text.to_owned(), window, cx));
+        });
+        self.keys("enter");
+    }
+    fn problem(&mut self, key: &str) -> Option<String> {
+        self.cx.update(|_, cx| self.s.read(cx).inspector_problem(key))
+    }
+}
+
+#[gpui::test]
+fn history_edit_opens_a_sketch_and_shows_a_plain_steps_values(app: &mut TestAppContext) {
+    let mut list = features();
+    list.as_array_mut().unwrap().push(sketch(1));
+    let Some(mut r) = rig(app, list) else { return };
+    r.right_click("step-f2");
+    r.click("history-menu:Edit");
+    assert_eq!(r.rows(), ["f2"]);
+    assert!(r.drawn("inspector-field:dx"), "its values show");
+    r.keys("escape");
+    assert_eq!(r.rows(), Vec::<String>::new(), "keys still work");
+
+    r.right_click("step-s1");
+    r.click("history-menu:Edit");
+    let editing = |r: &mut Rig| r.cx.update(|_, cx| r.v.read(cx).editing_step().map(str::to_owned));
+    assert_eq!(editing(&mut r).as_deref(), Some("s1"));
+    r.keys("escape");
+    assert_eq!(editing(&mut r), None);
+}
