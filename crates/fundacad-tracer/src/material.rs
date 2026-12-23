@@ -74,6 +74,12 @@ impl GpuMaterial {
     pub fn flags(&self) -> u32 {
         self.emission[3].to_bits()
     }
+    /// It needs the kernel that samples the lights at rough glass. A graph may roughen glass the numbers leave smooth.
+    pub fn rich(&self) -> bool {
+        let rough = |r: f32| r * r >= 1e-3;
+        let glass = self.pbr[2] > 0.0 && (self.pbr[0] < 1.0 || self.graph[1] > 0.0);
+        glass && (rough(self.pbr[1]) || self.graph[1] > 0.0 || (self.coat[0] > 0.0 && rough(self.coat[1])))
+    }
     pub fn emits(&self) -> bool {
         self.emission[..3].iter().any(|c| *c > 0.0)
     }

@@ -229,12 +229,14 @@ impl Tracer {
             );
             mats.extend(body);
         }
+        let own = mats.len();
         append_graphs(&mut mats, &graphs);
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         let any_glass = insts.iter().any(|i| i.body.ray_mask() & crate::scene::RAY_GLASS != 0);
         self.n_inst = insts.len() as u32;
         self.set_glass(glass, any_glass);
+        self.pipes.set_rich(&self.device, mats[..own].iter().any(GpuMaterial::rich));
         // A runtime array binding needs room for one element even when the
         // loop traces before the first mesh lands; n_inst keeps it unread.
         if rows.is_empty() {

@@ -243,6 +243,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     if (m.coat.x > 0.0 && rnd() < m.coat.x * schlick(vec3f(0.04), 1.0, nv).x) {
       d = reflect(d, vndf(ns, v, max(m.coat.y * m.coat.y, 1e-4)));
       if (dot(d, ng) <= 0.0) { return; }
+      thr *= g1(dot(ns, d), max(m.coat.y * m.coat.y, 1e-4));
       o = p + ng * eps;
       continue;
     }
@@ -252,7 +253,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
         hue = rnd();
         thr *= hue_rgb(hue);
       }
-      ior = hue_ior(ior, m.coat.z, hue);
+      ior = hue_iors(ior, m.coat.z, vec4f(hue)).x;
     }
     let thin = (flags & THIN) != 0u;
     let eta = select(select(ior, 1.0 / ior, sf.front), 1.0 / ior, thin);
@@ -268,7 +269,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
       thr *= albedo;
       touch_o = p + ng * eps;
       touch_inst = h.inst;
-      touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+      touch_t = touch_reach(d, ng, eps);
     } else {
       d = refract(d, hm, eta);
       if (dot(d, d) < 1e-8) {
@@ -279,7 +280,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
         if (sf.front) { thr *= albedo; } else {
           touch_o = p + ng * eps;
           touch_inst = h.inst;
-          touch_t = 3.0 * eps / max(abs(dot(d, ng)), 0.1);
+          touch_t = touch_reach(d, ng, eps);
         }
       }
     }
