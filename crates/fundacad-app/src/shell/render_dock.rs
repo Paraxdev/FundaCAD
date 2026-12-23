@@ -757,6 +757,7 @@ impl Shell {
         });
         let v = self.viewport.clone();
         let shadows = chip(t, "rd-shadows", t_(shadows_key(studio.shadows)), studio.shadows, true)
+            .debug_selector(|| "rd-shadows".into())
             .on_click(move |_, _, cx| edit(&v, cx, |d| d.studio.shadows = !d.studio.shadows));
         let v = self.viewport.clone();
         let reset = chip(t, "rd-key-reset", t_("render.keyLight.reset"), false, !studio.key_is_default()).when(
@@ -771,14 +772,22 @@ impl Shell {
         );
         let aiming = self.viewport.read(cx).key_aiming();
         let v = self.viewport.clone();
-        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true).on_click(move |_, _, cx| {
-            v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
-        });
+        let aim = chip(t, "rd-key-aim", t_("render.keyLight.aim"), aiming, true)
+            .debug_selector(|| "rd-key-aim".into())
+            .on_click(move |_, _, cx| {
+                v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
+            });
         let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
         let angles = crate::i18n::t_with(
             "render.keyLight.angles",
             &[("azimuth", crate::i18n::Arg::Text(azimuth)), ("elevation", crate::i18n::Arg::Text(elevation))],
         );
+        let (key_rows, shadows_hint) = if self.viewport.read(cx).lit_by_panorama() {
+            (vec![hint(t, t_("render.keyLight.hdr")).into_any_element()], "render.shadows.hintHdr")
+        } else {
+            let rows = vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()];
+            (rows, "render.shadows.hint")
+        };
         vec![
             section(
                 t,
@@ -817,11 +826,7 @@ impl Shell {
                     hint(t, t_("render.ground.hint")).into_any_element(),
                 ],
             ),
-            section(
-                t,
-                "render.keyLight.title",
-                vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()],
-            ),
+            section(t, "render.keyLight.title", key_rows),
             section(
                 t,
                 "prefs.bloom.title",
@@ -843,7 +848,7 @@ impl Shell {
             section(
                 t,
                 "render.shadows.title",
-                vec![chips([shadows]).into_any_element(), hint(t, t_("render.shadows.hint")).into_any_element()],
+                vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
         ]
     }
