@@ -25,7 +25,7 @@ pub use starters::TOOLS;
 pub use starters::{edge_at, from_points, points_needed, points_plane, Spot};
 pub use starters::{fit, sources_extent, Fitted};
 pub use starters::{offer, place, places, MIRROR_BODIES, PLANE_PICK};
-pub use starters::{press, replace};
+pub use starters::{press, pull_axis, replace};
 
 use crate::selection::{Pick, PickKind, Selection};
 

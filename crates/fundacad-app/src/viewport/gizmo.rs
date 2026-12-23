@@ -828,10 +828,15 @@ impl Viewport {
         }
         let first = first_face(f)?;
         let point = vec3(first.get("point"))?;
-        let Some(crate::selection::Pick::Face { normal, .. }) = super::resolve::resolve(&self.scene, &[], first) else {
-            return None;
+        // The preview may have moved or opened the face already.
+        let normal = match self.before_model.as_deref().and_then(|m| super::push_faces::normal_before(m, first)) {
+            Some(n) => n,
+            None => match super::resolve::resolve(&self.scene, &[], first)? {
+                crate::selection::Pick::Face { normal, .. } => Vec3::from(normal),
+                _ => return None,
+            },
         };
-        Some((point, face_arrow(kind, Vec3::from(normal).try_normalize()?)))
+        Some((point, face_arrow(kind, normal.try_normalize()?)))
     }
 
     /// A draft face's height above the low side of its body along `axis`.

@@ -3772,6 +3772,7 @@
   "tool.offset": "Versetzen",
   "tool.offsetFace": "Fläche versetzen",
   "tool.offsetFace.inside": "Das liegt innerhalb der Öffnung, keine Fläche zum Hinzufügen · Esc",
+  "tool.offsetFace.oneBody": "Diese Fläche gehört zu einem anderen Körper, dieser Schritt nimmt Flächen eines Körpers",
   "tool.offsetFace.pick": "Klicken Sie auf eine Fläche zum {mode, select, thicken {Verdicken} shell {Aushöhlen} other {Versetzen}} · Ctrl+Klick fügt weitere hinzu",
   "tool.offsetFace.prompt": "{many, select, yes {{n, number} Flächen, } other {}}{drag, select, yes {ziehen oder {q, select, radius {einen Radius} diameter {einen Durchmesser} thickness {eine Dicke} other {einen Abstand}} eingeben} other {{q, select, radius {einen Radius} diameter {einen Durchmesser} thickness {eine Dicke} other {einen Abstand}} eingeben}}{sym, select, on { · S = symmetrisch (ein)} off { · S = symmetrisch} other {}} · Klick bestätigt · Esc",
   "tool.offsetFace.total": "Gesamt",

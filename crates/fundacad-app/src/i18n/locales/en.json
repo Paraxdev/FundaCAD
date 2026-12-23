@@ -3772,6 +3772,7 @@
   "tool.offset": "Offset",
   "tool.offsetFace": "Offset Face",
   "tool.offsetFace.inside": "That's inside the opening, not a face to add · Esc",
+  "tool.offsetFace.oneBody": "That face is on another body, this step takes faces of one body",
   "tool.offsetFace.pick": "Click a face to {mode, select, thicken {thicken} shell {shell} other {offset face}} · Ctrl-click adds more",
   "tool.offsetFace.prompt": "{many, select, yes {{n, number} faces, } other {}}{drag, select, yes {drag or type} other {type}} {q, select, radius {a radius} diameter {a diameter} thickness {a thickness} other {a distance}}{sym, select, on { · S = symmetric (on)} off { · S = symmetric} other {}} · click to commit · Esc",
   "tool.offsetFace.total": "Total",

@@ -9,6 +9,7 @@ pub mod whole;
 pub use modify::fit::{fit, sources_extent, Fitted};
 pub use modify::keys::{press, replace};
 pub use modify::place::{offer, place, places, MIRROR_BODIES, PLANE as PLANE_PICK};
+pub use modify::pull_axis;
 
 use serde_json::{json, Value};
 

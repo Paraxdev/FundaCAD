@@ -3772,6 +3772,7 @@
   "tool.offset": "偏移",
   "tool.offsetFace": "偏移面",
   "tool.offsetFace.inside": "这在开口内部，不是可添加的面 · Esc",
+  "tool.offsetFace.oneBody": "该面属于另一个实体，此步骤只能使用同一实体的面",
   "tool.offsetFace.pick": "点击要{mode, select, thicken {加厚} shell {抽壳} other {偏移}}的面 · Ctrl+点击可添加更多",
   "tool.offsetFace.prompt": "{many, select, yes {{n, number} 个面，} other {}}{drag, select, yes {拖动或} other {}}输入{q, select, radius {半径} diameter {直径} thickness {厚度} other {距离}}{sym, select, on { · S = 对称 (已开启)} off { · S = 对称} other {}} · 点击确认 · Esc",
   "tool.offsetFace.total": "总计",

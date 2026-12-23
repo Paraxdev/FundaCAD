@@ -59,6 +59,9 @@ mod bvh;
 #[path = "empty_click_tests.rs"]
 mod empty_click_tests;
 mod env_backdrop;
+#[cfg(test)]
+#[path = "face_tools_tests.rs"]
+mod face_tools_tests;
 mod ground;
 mod highlight;
 pub mod inertia;
@@ -352,6 +355,8 @@ pub struct Viewport {
     point_pick: Option<point_pick::PointPick>,
     /// The latest mesh's bodies, hidden ones included.
     built: Vec<Arc<scene::Body>>,
+    /// The bodies as they stood before the running tool's feature, which its picks name.
+    before_model: Option<Vec<Arc<scene::Body>>>,
     faces: face_follow::FaceFollow,
     stream: Option<stream::Stream>,
     stream_token: u64,
@@ -476,6 +481,7 @@ impl Viewport {
             key_aim: None,
             point_pick: None,
             built: Vec::new(),
+            before_model: None,
             faces: Default::default(),
             stream: None,
             stream_token: 0,
@@ -565,6 +571,7 @@ impl Viewport {
         self.blend_drop();
         self.hover = None;
         self.tool = None;
+        self.before_model = None;
         self.move_forget_entered();
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;

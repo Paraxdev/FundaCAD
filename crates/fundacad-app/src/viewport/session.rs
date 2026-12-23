@@ -176,6 +176,7 @@ impl Viewport {
         session.signed = tools::build::SignedOp::for_run(&before, &opened, &feature);
         self.changes += 1;
         self.undo.close();
+        self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         self.tool = Some(ToolRun::new(before, title, label, feature, need));
         self.point_pick = None;
         self.gizmo_reset();
@@ -197,7 +198,11 @@ impl Viewport {
         self.drop_hint();
         let (tool, session) = (self.tool.as_mut()?, self.session.as_mut()?);
         let mut doc = session.doc.clone();
+        let armed = tool.arm.is_some();
         let out = f(tool, &mut doc);
+        if armed && tool.arm.is_none() && self.before_model.is_none() {
+            self.before_model = Some(self.built.clone());
+        }
         super::mirror::preview(tool, &mut doc);
         if doc != session.doc {
             match session.edit(move |d| {
@@ -305,6 +310,7 @@ impl Viewport {
                 }
             }
             let had_none = super::blend_tool::no_edges(r, d);
+            let first_face = super::push_faces::awaits_first(r, d);
             r.pick(d, value.clone(), had.clone())?;
             if had.is_none() {
                 tools::build::after_pick(d, &feature, field, &picked);
@@ -316,6 +322,9 @@ impl Viewport {
                 c.apply(r, d)?;
             }
             super::blend_tool::first_edge_picked(r, d, had_none);
+            if first_face {
+                super::push_faces::first_face_picked(r, d, &picked);
+            }
             Ok(())
         };
         match self.run_edit(edit, cx) {
@@ -351,6 +360,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         self.tool = None;
+        self.before_model = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
         }

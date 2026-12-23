@@ -3772,6 +3772,7 @@
   "tool.offset": "Décaler",
   "tool.offsetFace": "Décaler la face",
   "tool.offsetFace.inside": "C'est à l'intérieur de l'ouverture, pas une face à ajouter · Échap",
+  "tool.offsetFace.oneBody": "Cette face est sur un autre corps, cette étape prend les faces d’un seul corps",
   "tool.offsetFace.pick": "Cliquez sur une face à {mode, select, thicken {épaissir} shell {évider} other {décaler}} · Ctrl+clic en ajoute d'autres",
   "tool.offsetFace.prompt": "{many, select, yes {{n, number} faces, } other {}}{drag, select, yes {faites glisser ou saisissez} other {saisissez}} {q, select, radius {un rayon} diameter {un diamètre} thickness {une épaisseur} other {une distance}}{sym, select, on { · S = symétrique (activé)} off { · S = symétrique} other {}} · clic pour valider · Échap",
   "tool.offsetFace.total": "Total",

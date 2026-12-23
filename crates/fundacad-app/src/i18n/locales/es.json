@@ -3772,6 +3772,7 @@
   "tool.offset": "Desfasar",
   "tool.offsetFace": "Desfasar cara",
   "tool.offsetFace.inside": "Eso está dentro de la abertura, no es una cara que añadir · Esc",
+  "tool.offsetFace.oneBody": "Esa cara está en otro cuerpo, este paso toma caras de un solo cuerpo",
   "tool.offsetFace.pick": "Haga clic en una cara para {mode, select, thicken {engrosar} shell {vaciar} other {desfasar}} · Ctrl+clic añade más",
   "tool.offsetFace.prompt": "{many, select, yes {{n, number} caras, } other {}}{drag, select, yes {arrastre o escriba} other {escriba}} {q, select, radius {un radio} diameter {un diámetro} thickness {un grosor} other {una distancia}}{sym, select, on { · S = simétrico (activado)} off { · S = simétrico} other {}} · clic para confirmar · Esc",
   "tool.offsetFace.total": "Total",

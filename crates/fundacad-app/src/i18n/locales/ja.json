@@ -3772,6 +3772,7 @@
   "tool.offset": "オフセット",
   "tool.offsetFace": "面オフセット",
   "tool.offsetFace.inside": "これは開口部の内側にあり、追加できる面ではありません · Esc",
+  "tool.offsetFace.oneBody": "その面は別のボディにあります。このステップで使えるのは 1 つのボディの面だけです",
   "tool.offsetFace.pick": "{mode, select, thicken {厚み付け} shell {シェル} other {面オフセット}}する面をクリック · Ctrl+クリックでさらに追加",
   "tool.offsetFace.prompt": "{many, select, yes {{n, number} 個の面、} other {}}{drag, select, yes {ドラッグするか} other {}}{q, select, radius {半径} diameter {直径} thickness {厚み} other {距離}}を入力{sym, select, on { · S で対称 (オン)} off { · S で対称} other {}} · クリックで確定 · Esc",
   "tool.offsetFace.total": "合計",
