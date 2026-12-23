@@ -2260,6 +2260,7 @@
   "render.mat.addTint": "添加色调",
   "render.mat.advanced": "高级",
   "render.mat.anisotropy": "各向异性",
+  "render.mat.applyPick": "请先选择一种材质",
   "render.mat.applyReason": "请先选择实体或面",
   "render.mat.applyTo": "{what, select, face {{n, plural, other {应用到 # 个面}}} body {{n, plural, other {应用到 # 个实体}}} other {应用到所选内容}}",
   "render.mat.auto": "自动",

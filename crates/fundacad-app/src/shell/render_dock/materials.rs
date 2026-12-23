@@ -238,6 +238,15 @@ fn apply_picks(
     }
 }
 
+/// Why Apply cannot be pressed, None while it can.
+pub fn apply_reason(targets: usize, picked: bool) -> Option<&'static str> {
+    match (targets, picked) {
+        (0, _) => Some("render.mat.applyReason"),
+        (_, false) => Some("render.mat.applyPick"),
+        _ => None,
+    }
+}
+
 /// The material every selected body wears, None when they differ or wear none.
 pub fn worn_by(doc: Option<&material::Doc>, bodies: &[String]) -> Option<String> {
     let doc = doc?;
@@ -567,7 +576,7 @@ impl Shell {
                 .child(
                     div().flex().gap(px(S_1)).child(div().flex_1().child(apply_button)).child(clear).children(delete),
                 )
-                .when(n == 0, |d| d.child(hint(t, t_("render.mat.applyReason"))))
+                .children(apply_reason(n, picked.is_some()).map(|key| hint(t, t_(key))))
                 .into_any_element(),
         );
         let (vp_in, vp_out) = (self.viewport.clone(), self.viewport.clone());

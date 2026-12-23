@@ -2260,6 +2260,7 @@
   "render.mat.addTint": "Tönung hinzufügen",
   "render.mat.advanced": "Erweitert",
   "render.mat.anisotropy": "Anisotropie",
+  "render.mat.applyPick": "Wählen Sie zuerst ein einzelnes Material",
   "render.mat.applyReason": "Wählen Sie zuerst einen Körper oder eine Fläche aus",
   "render.mat.applyTo": "{what, select, face {{n, plural, one {Auf # Fläche anwenden} other {Auf # Flächen anwenden}}} body {{n, plural, one {Auf # Körper anwenden} other {Auf # Körper anwenden}}} other {Auf die Auswahl anwenden}}",
   "render.mat.auto": "Auto",

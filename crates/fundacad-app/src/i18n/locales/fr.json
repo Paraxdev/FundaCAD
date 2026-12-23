@@ -2260,6 +2260,7 @@
   "render.mat.addTint": "Ajouter une teinte",
   "render.mat.advanced": "Avancé",
   "render.mat.anisotropy": "Anisotropie",
+  "render.mat.applyPick": "Choisissez d'abord un seul matériau",
   "render.mat.applyReason": "Sélectionnez d'abord un corps ou une face",
   "render.mat.applyTo": "{what, select, face {{n, plural, one {Appliquer à # face} other {Appliquer à # faces}}} body {{n, plural, one {Appliquer à # corps} other {Appliquer à # corps}}} other {Appliquer à la sélection}}",
   "render.mat.auto": "Auto",

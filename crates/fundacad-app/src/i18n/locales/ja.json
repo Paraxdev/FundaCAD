@@ -2260,6 +2260,7 @@
   "render.mat.addTint": "色味を追加",
   "render.mat.advanced": "詳細設定",
   "render.mat.anisotropy": "異方性",
+  "render.mat.applyPick": "先に材質を 1 つ選んでください",
   "render.mat.applyReason": "先にボディまたは面を選択してください",
   "render.mat.applyTo": "{what, select, face {{n, plural, other {# 面に適用}}} body {{n, plural, other {# ボディに適用}}} other {選択に適用}}",
   "render.mat.auto": "自動",
