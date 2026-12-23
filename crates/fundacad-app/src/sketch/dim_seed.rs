@@ -192,7 +192,8 @@ impl Editor {
             self.constraints.push(c);
         }
         self.constraints.push(dim);
-        self.resolve(true);
+        // The measured value is rounded, held sizes keep a circle from taking up the difference.
+        self.resolve_how(true, super::solve::How::Typed(None));
         let names: Vec<String> = ids.iter().map(|i| dims::line_name(&self.entities, i)).collect();
         let name = tr!("interference.pair", a = names[0].clone(), b = names[1].clone());
         Some(tr!("sketch.step.dimension", name = name))

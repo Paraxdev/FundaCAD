@@ -531,7 +531,11 @@ impl Editor {
 
     /// Solves the sketch, keeping the solved positions when `keep`.
     pub fn resolve(&mut self, keep: bool) {
-        let (out, mut solved) = solve::solve(&self.entities, &self.constraints, &self.params, How::Plain, true);
+        self.resolve_how(keep, How::Plain);
+    }
+
+    fn resolve_how(&mut self, keep: bool, how: How) {
+        let (out, mut solved) = solve::solve(&self.entities, &self.constraints, &self.params, how, true);
         if keep && solved.ok {
             self.entities = out;
         }

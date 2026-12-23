@@ -236,3 +236,20 @@ fn a_turned_rectangle_two_distances_disagree_on_refuses_and_stays() {
     assert_eq!(e.set_dim("constraints.d2.value", 22.0), Err(t("sketch.problem.conflicts")));
     assert_eq!((e.entities.clone(), e.constraints.clone()), was);
 }
+
+#[test]
+fn a_typed_distance_moves_circles_and_keeps_their_size() {
+    for (a, b) in [(C2, C1), (P1, C1), (C1, L1)] {
+        for to in [9.0, 40.0] {
+            let mut e = editor();
+            click(&mut e, a);
+            let (key, _) = click(&mut e, b).unwrap();
+            e.set_dim(&key, to).unwrap();
+            let dim = e.dims(0.0).into_iter().find(|d| d.key == key).unwrap();
+            assert!((dim.from.distance(dim.to) - to).abs() < 1e-6, "{key} {to}");
+            for (i, r) in [(3, 8.0), (4, 5.0)] {
+                assert!((e.entities[i]["radius"].as_f64().unwrap() - r).abs() < 1e-6, "{} {to}", e.entities[i]);
+            }
+        }
+    }
+}
