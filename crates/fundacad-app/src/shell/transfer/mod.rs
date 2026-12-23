@@ -257,6 +257,12 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether an import has no document to land in, as with a mesh opened only to look at.
+    fn nothing_to_import_into(&self, cx: &App) -> bool {
+        let path = self.bench.files.read(cx).path();
+        self.transfer.modal.is_none() && self.viewport.read(cx).session_link(path).is_none()
+    }
+
     /// The open document's engine link, or a toast saying there is none. Nothing starts while a dialog is open.
     fn transfer_link(&mut self, cx: &mut Context<Self>) -> Option<Link> {
         if self.transfer.modal.is_some() {

@@ -53,13 +53,21 @@ const BUILD_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Shell {
     pub(super) fn start_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.transfer_link(cx).is_none() {
+        let fresh = self.nothing_to_import_into(cx);
+        if !fresh && self.transfer_link(cx).is_none() {
             return;
         }
+        let files = self.bench.files.clone();
         let pick = picker::pick_open_paths(&IMPORT_EXTS, true);
         cx.spawn_in(window, async move |this, cx| {
             let paths = pick.await;
-            let _ = this.update_in(cx, |s, window, cx| s.import_paths(paths, window, cx));
+            if paths.is_empty() || (fresh && !crate::files::new_guarded(&files, cx).await) {
+                return;
+            }
+            let _ = this.update_in(cx, |s, window, cx| {
+                crate::home::set(cx, false);
+                s.import_paths(paths, window, cx);
+            });
         })
         .detach();
     }

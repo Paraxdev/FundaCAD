@@ -268,3 +268,14 @@ fn a_copy_opened_at_a_version_is_clean_and_saves_beside_the_original() {
         assert!(!f.dirty());
     });
 }
+
+#[test]
+fn open_offers_cad_files_and_routes_a_step_to_an_import() {
+    use fundacad_client::transfer::files::{route_dropped_name, DropAction};
+    let offered = super::openable();
+    for ext in ["funda", "step", "stp", "iges", "stl", "3mf", crate::plugins::package::EXT] {
+        assert!(offered.contains(&ext), "{ext}");
+    }
+    assert_eq!(route_dropped_name("D:/parts/Bracket.STEP"), DropAction::Import);
+    assert_eq!(route_dropped_name("D:/parts/Bracket.funda"), DropAction::Open);
+}

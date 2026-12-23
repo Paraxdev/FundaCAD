@@ -13,6 +13,7 @@ mod thumbnail_tests;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EXTS};
 use fundacad_client::Doc;
 use gpui::*;
 use serde_json::{json, Value};
@@ -480,8 +481,9 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             }
             let mut dialog = rfd::AsyncFileDialog::new()
                 .set_title(Label::Command("command.open").text().to_string())
+                .add_filter(t("files.filter.allSupported"), &openable())
                 .add_filter(t("files.filter.document"), &DOC_EXTS)
-                .add_filter(t("files.filter.stl"), &["stl"])
+                .add_filter(t("files.filter.meshCad"), &IMPORT_EXTS)
                 .add_filter(t("plugins.bundleFilter"), &[crate::plugins::package::EXT]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
@@ -492,9 +494,29 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
                 let _ = cx.update(|window, cx| crate::plugins::open_package(&path, window, cx));
                 return;
             }
+            if route_dropped_name(&path.to_string_lossy()) == DropAction::Import {
+                import_as_new(&files, path, cx);
+                return;
+            }
             let _ = cx.update(|window, cx| opened(files.update(cx, |f, cx| f.open_now(&path, window, cx)), cx));
         })
         .detach();
+}
+
+/// Every extension Open takes, the first filter of its dialog.
+fn openable() -> Vec<&'static str> {
+    DOC_EXTS.iter().chain(&IMPORT_EXTS).copied().chain([crate::plugins::package::EXT]).collect()
+}
+
+/// A mesh or CAD file as a new document of its own, once unsaved changes may go.
+fn import_as_new(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) {
+    let _ = cx.update(|window, cx| {
+        let ok = files.update(cx, |f, cx| f.new_now(None, window, cx));
+        opened(ok, cx);
+        if ok {
+            drop::open_paths(vec![path], window, cx);
+        }
+    });
 }
 
 /// Opens a recent file. One that is gone stays in the list until the person removes it, it may be on a drive that is
