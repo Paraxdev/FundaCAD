@@ -36,7 +36,7 @@ use crate::theme::{
     Rgb, Theme, DOCK_LABEL_W, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_SMALL, R_MD, R_PILL, R_SM, S_0, S_1, S_2, S_3,
     S_4, S_6, W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
-use crate::ui::{icon, solid_card, text};
+use crate::ui::{icon, solid_card, text, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
@@ -611,10 +611,11 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
 }
 
 /// `.rd-tile` with its `.rd-ball`.
-fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Stateful<Div> {
+fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
-    div()
-        .id(SharedString::from(format!("rd-env-{id}")))
+    let name = SharedString::from(format!("rd-env-{id}"));
+    let el = div()
+        .id(name.clone())
         .debug_selector(move || format!("rd-env-{id}"))
         .flex()
         .flex_col()
@@ -628,7 +629,17 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
         .cursor_pointer()
         .child(div().w_full().aspect_square().rounded(px(FLOAT_TILE_RADIUS - S_2)).squircle().bg(fill))
         .child(text(t, 11.5).px(px(S_1)).truncate().child(t_(&format!("prefs.env.{id}"))))
-        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))))
+        .child(text(t, 10.).px(px(S_1)).truncate().text_color(t.text_mute).child(t_(&format!("prefs.env.{id}.note"))));
+    motion::hover_wash(name, el, tile_wash(t, selected))
+}
+
+/// `.rd-tile:hover`, which a selected tile does not take.
+fn tile_wash(t: &Theme, selected: bool) -> motion::Wash {
+    if selected {
+        motion::Wash::default()
+    } else {
+        motion::Wash::bg(t.raised)
+    }
 }
 
 impl Shell {
@@ -939,22 +950,8 @@ impl Shell {
                 .child(text(t, 11.).flex_none().text_color(t.text_mute).child(progress_text(&j)))
         });
         let v = self.viewport.clone();
-        let save = text(t, FS_SMALL)
-            .id("rd-take-picture")
-            .mt(px(S_3))
-            .h(px(28.))
-            .px(px(S_4))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(R_MD))
-            .squircle()
-            .bg(t.accent)
-            .text_color(t.on_accent)
-            .font_weight(W_MEDIUM)
-            .when(saving && idle, |d| d.opacity(DISABLED))
-            .when(!saving || !idle, |d| d.cursor_pointer().on_click(move |_, _, cx| save_picture(&v, cx)))
-            .child(t_(button_key(saving, !idle)));
+        let mut save = Button::new("rd-take-picture", t_(button_key(saving, !idle))).primary();
+        save = if saving && idle { save.disabled(true) } else { save.on_click(move |_, _, cx| save_picture(&v, cx)) };
         let mut picture =
             vec![chips(scales).mb(px(S_1)).into_any_element(), hint(t, pixels).mb(px(S_2)).into_any_element()];
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
@@ -963,7 +960,7 @@ impl Shell {
             picture.push(edge_toggle.into_any_element());
             picture.extend(references.map(IntoElement::into_any_element));
         }
-        picture.push(div().flex().child(save).into_any_element());
+        picture.push(div().flex().mt(px(S_3)).child(save).into_any_element());
         picture.extend(progress.map(IntoElement::into_any_element));
         if traced {
             picture.push(hint(t, t_("render.camera.tracedHint")).mt(px(S_2)).into_any_element());

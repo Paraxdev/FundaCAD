@@ -190,3 +190,10 @@ fn the_traced_picture_lines_are_in_all_six_languages() {
         }
     }
 }
+
+#[test]
+fn a_tile_lifts_under_the_pointer_unless_it_is_the_selected_one() {
+    let t = crate::ui::tokens::tests::theme(crate::theme::palette::NOIR_ID);
+    assert_eq!(super::tile_wash(&t, false), crate::motion::Wash::bg(t.raised));
+    assert_eq!(super::tile_wash(&t, true), crate::motion::Wash::default());
+}

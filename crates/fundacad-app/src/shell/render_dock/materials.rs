@@ -24,9 +24,11 @@ use serde_json::Value;
 use super::previews::{self, key::appearance_key, Scope, Shown};
 use super::ramp_editor;
 use super::{
-    chip, edit, field_row, head, hint, pane, row, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
+    chip, edit, field_row, head, hint, pane, row, shader_editor, slider, slider_frac, slider_value, tile_wash,
+    value_field, Shell,
 };
 use crate::i18n::{t as t_, t_with};
+use crate::motion;
 use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::shell::view_controls::widgets;
@@ -404,9 +406,11 @@ impl Shell {
             let (vp, apply_to, apply_faces_to) = (self.viewport.clone(), target.bodies.clone(), target.faces.clone());
             let carried = MaterialCarried { id: id.clone(), name: name.clone().into(), color: f.base_color };
             let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), shown_ids.clone());
-            Some(
+            let tile_id = SharedString::from(format!("rd-mat-{id}"));
+            Some(motion::hover_wash(
+                tile_id.clone(),
                 div()
-                    .id(SharedString::from(format!("rd-mat-{id}")))
+                    .id(tile_id)
                     .debug_selector(|| format!("rd-mat-{id}"))
                     .relative()
                     .flex()
@@ -443,7 +447,8 @@ impl Shell {
                             mat_library::click(&order, &id, e, cx);
                         }
                     }),
-            )
+                tile_wash(t, on),
+            ))
         });
         let grid = div().grid().grid_cols(2).gap(px(S_2)).children(tiles);
         let vp = self.viewport.clone();
@@ -489,28 +494,33 @@ impl Shell {
                     .child(text(t, FS_SMALL).truncate().child(material::name_of(m).to_string()))
                     .child(text(t, FS_MICRO).truncate().text_color(t.text_mute).child(finish_words(&f)));
                 let (menu_vp, menu_id, order) = (self.viewport.clone(), id.clone(), used_ids.clone());
+                let row_id = SharedString::from(format!("rd-used-{id}"));
                 Some(
-                    div()
-                        .id(SharedString::from(format!("rd-used-{id}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(S_2))
-                        .px(px(S_1))
-                        .py(px(S_0))
-                        .rounded(px(FLOAT_CHIP_RADIUS))
-                        .squircle()
-                        .when(on, |d| d.bg(t.accent_tint_2))
-                        .cursor_pointer()
-                        .child(preview(shown, f.base_color, S_7, S_4))
-                        .child(text_col)
-                        .child(text(t, FS_MICRO).child(counts))
-                        .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
-                        .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                            cx.stop_propagation();
-                            mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
-                        })
-                        .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx))
-                        .into_any_element(),
+                    motion::hover_wash(
+                        row_id.clone(),
+                        div()
+                            .id(row_id)
+                            .flex()
+                            .items_center()
+                            .gap(px(S_2))
+                            .px(px(S_1))
+                            .py(px(S_0))
+                            .rounded(px(FLOAT_CHIP_RADIUS))
+                            .squircle()
+                            .when(on, |d| d.bg(t.accent_tint_2))
+                            .cursor_pointer()
+                            .child(preview(shown, f.base_color, S_7, S_4))
+                            .child(text_col)
+                            .child(text(t, FS_MICRO).child(counts))
+                            .on_drag(carried, |c, _, _, cx| material_drop::ghost(c, cx))
+                            .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                                cx.stop_propagation();
+                                mat_library::tile_menu(&menu_vp, &menu_id, e.position, window, cx)
+                            })
+                            .on_click(move |e, _, cx| mat_library::click(&order, &id, e, cx)),
+                        tile_wash(t, on),
+                    )
+                    .into_any_element(),
                 )
             })
             .collect();
