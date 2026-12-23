@@ -60,6 +60,11 @@ pub fn node<'a>(f: &'a Map<String, Value>, id: &str) -> Option<&'a Value> {
     nodes(f).iter().find(|n| id_of(n) == Some(id))
 }
 
+/// Where the node stands in the list from 1, the number a person knows it by.
+pub fn place(f: &Map<String, Value>, id: &str) -> Option<usize> {
+    nodes(f).iter().position(|n| id_of(n) == Some(id)).map(|i| i + 1)
+}
+
 pub fn centre(n: &Value) -> DVec3 {
     DVec3::new(num_of(n.get("x"), 0.), num_of(n.get("y"), 0.), num_of(n.get("z"), 0.))
 }

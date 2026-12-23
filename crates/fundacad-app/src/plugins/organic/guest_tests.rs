@@ -473,13 +473,154 @@ fn the_node_list_says_the_geometrys_error_in_the_packages_words() {
         }
         found
     };
-    let out = view_event(&mut l, &s, "issue", &f1, json!({"issue": "Node body: node n1 sx must be greater than 0"}));
+    let out =
+        view_event(&mut l, &s, "issue", &f1, json!({"issue": "Node body: node 1 radius X must be greater than 0"}));
     assert!(out.invalidated.contains("nodes"));
     assert_eq!(line(&mut l).as_deref(), Some("A radius must be greater than 0"));
-    view_event(&mut l, &s, "issue", &f1, json!({"issue": "Node body: the chain n1 > n2: no limb"}));
+    view_event(&mut l, &s, "issue", &f1, json!({"issue": "Node body: the chain of nodes 1, 2: no limb"}));
     let said = line(&mut l).unwrap();
-    assert_eq!(said, "Error: Node body: the chain n1 > n2: no limb");
+    assert_eq!(said, "Error: Node body: the chain of nodes 1, 2: no limb");
     let out = view_event(&mut l, &s, "issue", &f1, json!({"issue": null}));
     assert!(out.invalidated.contains("nodes"));
     assert_eq!(line(&mut l), None);
+}
+
+fn press(l: &mut Logic, node: &str, action: &str, value: Value) -> Outbox {
+    let e = UiEvent { surface: "nodes".into(), node: node.into(), action: action.into(), value: value.to_string() };
+    l.on_event(&Event::Ui(e)).unwrap();
+    l.take_outbox()
+}
+
+/// Every text a person reads in a panel, filled with its data.
+fn said(l: &mut Logic, strings: &crate::plugins::ui_tree::Strings) -> Vec<String> {
+    use crate::plugins::ui_tree::{parse, Kind};
+    let tree = parse(&l.render("nodes").unwrap()).unwrap();
+    let mut out = Vec::new();
+    let mut walk = vec![&tree];
+    while let Some(n) = walk.pop() {
+        out.extend(n.label.as_deref().map(|k| strings.fill(k, &n.label_args)));
+        match &n.kind {
+            Kind::Label { text, .. } | Kind::Help { text, .. } => out.push(strings.fill(text, &n.label_args)),
+            Kind::List { items, .. } => {
+                for i in items {
+                    out.push(strings.fill(&i.label, &i.label_args));
+                    out.extend(i.detail.as_deref().map(|d| strings.fill(d, &i.label_args)));
+                }
+            }
+            _ => {}
+        }
+        walk.extend(n.children());
+    }
+    out
+}
+
+fn shuffled() -> Map<String, Value> {
+    let f = json!({"type": "organic", "blend": 0, "operation": "new", "nodes": [
+        {"id": "n7", "x": -20, "y": 6, "z": 11, "sx": 4, "sy": 5, "sz": 6},
+        {"id": "n2", "x": 9, "y": -4, "z": 13, "sx": 5},
+        {"id": "n11", "x": 33, "y": 14, "z": 2, "sx": 3}],
+        "chains": [["n11", "n7"], ["n7", "n2"]]});
+    f.as_object().unwrap().clone()
+}
+
+#[test]
+fn a_node_is_called_by_its_place_everywhere_and_never_by_its_id_in_any_locale() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let f = shuffled();
+    view_event(&mut l, &s, "start", &f, json!({}));
+    let mut names = BTreeSet::new();
+    for locale in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+        let strings = crate::plugins::ui_tree::Strings::read(&package(), locale);
+        let o = press(&mut l, "nodes", "select", json!("n11")).overlay.expect("the pick is drawn at once");
+        let tag = strings.fill(&o.labels[0].text, &o.labels[0].args);
+        let mut all = said(&mut l, &strings);
+        let name = strings.fill("panel.node", &[("place".into(), "3".into())]);
+        assert!(all.contains(&name) && tag.starts_with(&name), "{locale}: {tag} {all:?}");
+        all.push(tag);
+        for t in &all {
+            assert!(!["n7", "n2", "n11", "{", "panel."].iter().any(|raw| t.contains(raw)), "{locale}: {t}");
+        }
+        names.insert(name);
+        if locale == "en" {
+            for want in ["Node 1", "Node 2", "Node 3", "Chain 1", "Nodes 3 \u{2192} 1", "Chain 2", "Nodes 1 \u{2192} 2"]
+            {
+                assert!(all.iter().any(|t| t == want), "{want}: {all:?}");
+            }
+            assert_eq!(all.last().unwrap(), "Node 3 \u{b7} \u{2300} 6 mm");
+        }
+    }
+    assert_eq!(names.len(), 6, "each locale has its own word");
+}
+
+#[test]
+fn removing_a_node_leaves_no_gap_in_the_names_and_no_other_id_changed() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let f = shuffled();
+    view_event(&mut l, &s, "start", &f, json!({}));
+    let out = press(&mut l, "nodes", "remove", json!("n7"));
+    let left = out.tool_edit.unwrap();
+    assert_eq!(form::nodes(&left).iter().filter_map(form::id_of).collect::<Vec<_>>(), ["n2", "n11"]);
+    let strings = crate::plugins::ui_tree::Strings::read(&package(), "en");
+    let all = said(&mut l, &strings);
+    assert!(all.contains(&"Node 1".into()) && all.contains(&"Node 2".into()) && !all.contains(&"Node 3".into()));
+}
+
+#[test]
+fn a_picked_row_lights_its_node_or_its_chain_in_the_view() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let f = shuffled();
+    view_event(&mut l, &s, "start", &f, json!({}));
+    let lit = |o: &crate::plugins::view_hook::Overlay| {
+        let dots = o.points.iter().filter(|p| p.radius == 6. && p.tone == Tone::Accent).map(|p| p.at[0]).collect();
+        (dots, o.lines.iter().filter(|l| l.width == 3.).map(|l| l.points.len()).collect())
+    };
+    let o = press(&mut l, "nodes", "select", json!("n2")).overlay.unwrap();
+    assert_eq!(lit(&o), (vec![9.], vec![]));
+    let o = press(&mut l, "chains", "select", json!("c0")).overlay.unwrap();
+    assert_eq!(lit(&o), (vec![-20., 9., 33.], vec![2]), "the picked chain's two nodes beside the picked node");
+    let o = press(&mut l, "nodes", "select", json!("n11")).overlay.unwrap();
+    assert_eq!(lit(&o), (vec![33.], vec![]), "picking a node lets go of the chain");
+}
+
+#[test]
+fn a_failed_build_is_said_until_the_edit_that_mends_it() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let f = shuffled();
+    let strings = crate::plugins::ui_tree::Strings::read(&package(), "en");
+    view_event(&mut l, &s, "start", &f, json!({}));
+    view_event(&mut l, &s, "issue", &f, json!({"issue": "Node body: join produced an invalid solid"}));
+    let text = "Error: Node body: join produced an invalid solid".to_owned();
+    assert!(said(&mut l, &strings).contains(&text));
+    let from = s.screen(form::centre(form::node(&f, "n2").unwrap()));
+    let moved = drag(&mut l, &s, from, [from[0] + 22., from[1] - 9.], false, &f);
+    assert_ne!(form::node(&moved, "n2"), form::node(&f, "n2"), "the body still edits while it does not build");
+    view_event(&mut l, &s, "issue", &moved, json!({"issue": null}));
+    assert!(!said(&mut l, &strings).contains(&text));
+}
+
+#[test]
+fn a_view_event_on_thirty_nodes_stays_far_inside_its_budget() {
+    let (s, mut l) = (scene(), load(&["document.read", "document.write"]).unwrap());
+    let mut f = start();
+    let mut from = None;
+    for i in 0..30 {
+        let a = f64::from(i) * 0.5;
+        let at = DVec3::new(-30. + 2.5 * f64::from(i), 12. * a.sin(), 9. * a.cos());
+        from = Some(form::add_node(&mut f, at, None, 4., from.as_deref()));
+    }
+    view_event(&mut l, &s, "start", &f, json!({}));
+    let at = s.screen(form::centre(form::node(&f, &from.unwrap()).unwrap()));
+    send(&mut l, &s, "down", at, None, (false, false), &f);
+    let mut took: Vec<_> = (1..60)
+        .map(|i| {
+            let from = std::time::Instant::now();
+            let out = send(&mut l, &s, "drag", [at[0] + i as f32, at[1]], None, (false, false), &f);
+            assert!(out.tool_edit.is_some() || i < 5);
+            from.elapsed()
+        })
+        .collect();
+    took.sort();
+    println!("30 nodes: median {:?}, longest {:?}", took[29], took[58]);
+    assert!(took[29] < crate::plugins::logic::VIEW_BUDGET, "{took:?}");
+    assert!(l.dead().is_none());
 }

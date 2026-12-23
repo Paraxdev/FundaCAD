@@ -201,8 +201,8 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
             .children(items.iter().map(|it| {
                 let on = selected.as_deref() == Some(it.id.as_str());
                 let f = send("select", json!(it.id));
-                let text = s.strings.t(&it.label).to_owned();
-                let detail = it.detail.as_deref().map(|d| s.strings.t(d).to_owned());
+                let text = s.strings.fill(&it.label, &it.label_args);
+                let detail = it.detail.as_deref().map(|d| s.strings.fill(d, &it.label_args));
                 let row = Button::new(eid(s, node, &format!("item-{}", it.id)), text.clone())
                     .variant(if on { Variant::Primary } else { Variant::Plain })
                     .full_width()

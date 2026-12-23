@@ -360,7 +360,17 @@ fn bad_chains_are_named() {
         return;
     }
     let r = build(vec![body(vec![node("a", [0.0; 3], [5.0; 3])], json!([["a", "zz"]]))]);
-    assert!(r.errors[0].message.contains("zz"), "{}", r.errors[0].message);
+    let said = &r.errors[0].message;
+    assert!(said.contains("chain 1 runs through a node that is not in the list") && !said.contains("zz"), "{said}");
+    let mut flat = node("n9", [31.0, -4.0, 7.0], [5.0; 3]);
+    flat["sy"] = json!(0);
+    let r = build(vec![body(vec![node("n4", [2.0, 1.0, 3.0], [5.0; 3]), flat], json!([]))]);
+    let said = &r.errors[0].message;
+    assert!(said.contains("node 2 radius Y must be greater than 0") && !said.contains("n9"), "{said}");
+    let twin = |id: &str| node(id, [12.0, -7.0, 4.0], [5.0; 3]);
+    let r = build(vec![body(vec![twin("n8"), twin("n3")], json!([["n8", "n3"]]))]);
+    let said = &r.errors[0].message;
+    assert!(said.contains("nodes 1 and 2 sit on the same point"), "{said}");
     let r = build(vec![body(vec![], json!([]))]);
     assert!(r.errors[0].message.contains("node"), "{}", r.errors[0].message);
 }
