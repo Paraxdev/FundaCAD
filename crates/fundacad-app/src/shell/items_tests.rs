@@ -129,12 +129,15 @@ fn a_second_document_keeps_nothing_of_the_first() {
 fn a_document_change_alone_rebuilds_the_rows() {
     let mut doc = Doc::new();
     lights::put(&mut doc, &Light::new(Kind::Point, "light1", "Fill"));
+    // One catalog for all keys, as a test beside this one may load the languages again.
+    let language = i18n::current();
+    let key = |doc| NodesKey { language: Same(vec![language.clone()]), ..plain_key(doc, vec![]) };
     let memo: Memo<NodesKey, Vec<Node>> = Memo::default();
-    let before = memo.get(plain_key(6, vec![]), |k| build_nodes(&doc, k));
+    let before = memo.get(key(6), |k| build_nodes(&doc, k));
     lights::put(&mut doc, &Light::new(Kind::Sun, "light2", "Sky"));
-    let stale = memo.get(plain_key(6, vec![]), |k| build_nodes(&doc, k));
+    let stale = memo.get(key(6), |k| build_nodes(&doc, k));
     assert!(std::rc::Rc::ptr_eq(&before, &stale));
-    let after = memo.get(plain_key(7, vec![]), |k| build_nodes(&doc, k));
+    let after = memo.get(key(7), |k| build_nodes(&doc, k));
     assert_eq!(*after, direct(&doc, &[]));
     assert_eq!(after.iter().filter(|n| n.k.starts_with("l:")).count(), 2);
 }

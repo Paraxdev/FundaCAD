@@ -41,6 +41,8 @@ fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
     if super::tests::no_engine() {
         return None;
     }
+    // The engine's replies wake the app from a thread of their own.
+    app.executor().allow_parking();
     app.update(|cx| {
         gpui_kit::init(cx);
         crate::settings::init(cx);
