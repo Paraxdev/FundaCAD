@@ -14,7 +14,7 @@ use gpui::*;
 
 use super::{chip, chips, hint, row, slider, slider_frac, slider_value, Shell};
 use crate::i18n::{t as t_, tr};
-use crate::overlay::{self, Toast};
+use crate::overlay::{self, Choice, Toast};
 use crate::theme::{Theme, FLOAT_TILE_RADIUS, S_1, S_2};
 use crate::ui::text;
 use crate::viewport::env_library::{self, Saved};
@@ -211,6 +211,23 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
     .detach();
 }
 
+/// The library has no undo, so it asks first.
+fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx: &mut App) {
+    let choices = vec![
+        Choice::danger(t_("render.delete.action")).hint(t_("render.delete.body")),
+        Choice::plain(t_("common.cancel")),
+    ];
+    let answer = overlay::confirm(window, cx, tr!("render.delete.title", name = &name), choices);
+    let viewport = viewport.clone();
+    window
+        .spawn(cx, async move |cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| delete(&viewport, &name, cx));
+            }
+        })
+        .detach();
+}
+
 fn delete(viewport: &Entity<Viewport>, name: &str, cx: &mut App) {
     let Some(lib) = env_library::dir() else { return };
     if env_library::remove(&lib, name).is_err() {
@@ -220,7 +237,7 @@ fn delete(viewport: &Entity<Viewport>, name: &str, cx: &mut App) {
     env_library::forget_shown();
     overlay::toast(cx, Toast::info(tr!("render.delete.done", name = name)));
     viewport.update(cx, |v, cx| {
-        if let Some(d) = v.doc_env() {
+        if let Some(d) = v.doc_env().filter(|d| d.saved.as_deref() == Some(name)) {
             let _ = v.set_env(Some(DocEnv { saved: None, ..d }), None, None, cx);
         }
     });
@@ -360,7 +377,8 @@ impl Shell {
             let v = self.viewport.clone();
             row_chips.push(
                 chip(t, "rd-env-delete", t_("render.delete.action"), false, true)
-                    .on_click(move |_, _, cx| delete(&v, &saved.name, cx)),
+                    .map(|c| c.debug_selector(|| "rd-env-delete".into()))
+                    .on_click(move |_, window, cx| ask_delete(&v, saved.name.clone(), window, cx)),
             );
         }
         out.push(chips(row_chips).into_any_element());
