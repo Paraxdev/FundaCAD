@@ -142,6 +142,7 @@ fn use_saved(viewport: &Entity<Viewport>, saved: Saved, cx: &mut App) {
         return;
     };
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     let name = saved.name.clone();
     cx.spawn(async move |cx| {
         let got = cx
@@ -158,6 +159,7 @@ fn use_saved(viewport: &Entity<Viewport>, saved: Saved, cx: &mut App) {
             })
             .await;
         let _ = cx.update(|cx| match got {
+            _ if viewport.read(cx).opened() != opened => {}
             Ok((env, size)) => {
                 if let Err(why) = viewport.update(cx, |v, cx| v.set_env(Some(env), Some(size), None, cx)) {
                     overlay::toast(cx, Toast::error(why));
@@ -183,6 +185,7 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
     let dir = vp.blob_dir().map(PathBuf::from);
     let tint = panorama::held(env.look().id).map_or((0x8a8f98, 0x3a3d42), |h| h.tint);
     let viewport = viewport.clone();
+    let opened = viewport.read(cx).opened();
     cx.spawn(async move |cx| {
         let keep = env.clone();
         let saved = cx
@@ -197,7 +200,9 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
             match saved {
                 Ok(s) => {
                     let named = DocEnv { saved: Some(s.name.clone()), ..env };
-                    let _ = viewport.update(cx, |v, cx| v.set_env(Some(named), None, None, cx));
+                    if viewport.read(cx).opened() == opened {
+                        let _ = viewport.update(cx, |v, cx| v.set_env(Some(named), None, None, cx));
+                    }
                     overlay::toast(cx, Toast::info(tr!("render.saved.done", name = s.name)));
                 }
                 Err(why) => {

@@ -3,7 +3,7 @@ use gpui::{
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window,
 };
 
-use super::{env_turn_row, exposure_row};
+use super::{env_turn_row, exposure_row, save_as, use_saved};
 use crate::prefs::render_mode::{self, RenderMode};
 use crate::theme::ActiveTheme as _;
 use crate::viewport::env_library;
@@ -288,4 +288,43 @@ fn delete_of_a_saved_environment_asks_first() {
     cx.run_until_parked();
     assert_eq!(lib.names(), Vec::<String>::new());
     assert_eq!(cx.read(|cx| vp.read(cx).doc_env().and_then(|e| e.saved)), None);
+}
+
+#[test]
+fn a_saved_look_still_being_read_or_written_stays_off_the_next_document() {
+    if no_engine() {
+        return;
+    }
+    let lib = Library::new("5a11000000000205");
+    let mut app = TestAppContext::single();
+    let (vp, cx) = environment_tab(&mut app);
+    light_with_a_panorama(&vp, "5a11000000000205", cx);
+    let env = cx.read(|cx| vp.read(cx).doc_env()).unwrap();
+    let rgbe = panorama::encode(&Pano { width: 16, height: 8, rgb: vec![[0.5, 0.25, 1.0]; 128] }).unwrap();
+    let saved = env_library::save(&lib.0, &env, &rgbe, (1, 2)).unwrap();
+    let next = |cx: &mut gpui::App| {
+        vp.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx).unwrap());
+    };
+    cx.update(|_, cx| {
+        use_saved(&vp, saved.clone(), cx);
+        next(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env()), None);
+
+    cx.update(|_, cx| {
+        use_saved(&vp, saved.clone(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env().and_then(|e| e.saved)), Some(saved.name.clone()));
+    // FundaCAD 1's inline panorama still saves after the document's blob folder is gone.
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(fundacad_1_document(), cx).unwrap()));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        save_as(&vp, cx);
+        next(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(lib.names().len(), 2, "the look itself is kept");
+    assert_eq!(cx.read(|cx| vp.read(cx).doc_env()), None);
 }
