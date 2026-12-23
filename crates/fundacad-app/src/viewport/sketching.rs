@@ -553,6 +553,7 @@ impl Viewport {
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
                 e.drag_snapped(p, ppm, event.modifiers.control);
+                self.sketch_notice(cx);
             } else if let Some(label) = e.drag_end() {
                 self.commit_sketch(label, cx);
             }
@@ -931,6 +932,9 @@ impl Viewport {
             }
             cx.notify();
             return true;
+        }
+        if e.drag.is_some() {
+            self.said = None;
         }
         if self.sketch_ui.typing.take().is_none() && !e.escape() {
             self.finish_sketch(cx);

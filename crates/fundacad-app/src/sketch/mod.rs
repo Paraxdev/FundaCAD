@@ -45,7 +45,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use fundacad_sketch::Entity;
+use fundacad_sketch::{DragRefused, Entity};
 use glam::DVec2;
 use serde_json::{json, Map, Value};
 
@@ -214,6 +214,8 @@ pub struct Drag {
     pub constraints: Vec<Value>,
     pub from: DVec2,
     pub moved: bool,
+    /// Whether this drag already said that its point is fixed.
+    pub told: bool,
     /// Snap anchors less those on shapes holding the grabbed point, which move with it.
     pub anchors: Vec<snap::Cand>,
 }
@@ -1354,7 +1356,7 @@ impl Editor {
             .collect();
         let anchors = snap::candidates(&still, &self.plane);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, anchors });
+        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors });
         true
     }
 
@@ -1373,6 +1375,13 @@ impl Editor {
         d.moved = true;
         let how = How::Drag(d.from, p, self.pick_tol);
         let (out, mut solved) = solve::solve(&d.entities, &self.constraints, &self.params, how, false);
+        if let (Some(why), false) = (solved.refused, d.told) {
+            d.told = true;
+            self.notice = Some(match why {
+                DragRefused::Fix => t("sketch.mode.pointFixed"),
+                DragRefused::Projected => t("sketch.projectedFixed"),
+            });
+        }
         if solved.ok {
             self.entities = out;
             self.let_go(&mut solved);

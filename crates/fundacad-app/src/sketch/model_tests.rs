@@ -537,3 +537,34 @@ fn lines_without_a_corner_say_so_and_let_go() {
     assert_eq!(e.entry_key("enter", None), None);
     assert_eq!((e.notice.clone(), e.entry.is_some()), (Some(t("sketch.keys.noCorner")), false));
 }
+
+#[test]
+fn a_dragged_fixed_point_says_so_once_per_drag() {
+    let mut e = editor();
+    (e.entities, e.constraints) = match (
+        json!([
+            {"id": "l1", "type": "line", "x1": 4, "y1": -3, "x2": 25, "y2": 8},
+            {"id": "pr", "type": "projected", "source": {"kind": "edge", "body": "b1", "sel": {"kind": "edge", "by": "nearest", "point": [0, 0, 0]}},
+             "curve": {"kind": "line", "x1": -40, "y1": 11, "x2": -22, "y2": 30}}
+        ]),
+        json!([{"type": "fix", "e": "l1", "p": 0}]),
+    ) {
+        (Value::Array(es), Value::Array(cs)) => (es, cs),
+        _ => unreachable!(),
+    };
+    e.resolve(false);
+    let before = e.entities.clone();
+    for (at, why) in [(p(4.0, -3.0), "sketch.mode.pointFixed"), (p(-22.0, 30.0), "sketch.projectedFixed")] {
+        for _ in 0..2 {
+            assert!(e.drag_start(at, 1.0), "{why}");
+            e.drag_to(at + p(3.0, 2.0));
+            assert_eq!(e.notice.take(), Some(crate::i18n::t(why)));
+            e.drag_to(at + p(6.0, 4.0));
+            assert_eq!((e.notice.take(), e.drag_end()), (None, None), "{why}");
+        }
+    }
+    assert_eq!(e.entities, before);
+    assert!(e.drag_start(p(25.0, 8.0), 1.0));
+    e.drag_to(p(29.0, 13.0));
+    assert_eq!((e.notice.take(), e.drag_end().is_some()), (None, true));
+}

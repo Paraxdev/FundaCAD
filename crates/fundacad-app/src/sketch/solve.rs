@@ -7,8 +7,8 @@ use fundacad_sketch::compile::constraint_index_of;
 use fundacad_sketch::geom::v;
 use fundacad_sketch::solver::SolveError;
 use fundacad_sketch::{
-    compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragReq, Entity,
-    Freedom, SolveOpts, SolvePass,
+    compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragRefused,
+    DragReq, Entity, Freedom, SolveOpts, SolvePass,
 };
 use glam::DVec2;
 use serde_json::{Map, Value};
@@ -24,6 +24,8 @@ pub struct Solved {
     pub freedom: Option<HashMap<String, Freedom>>,
     /// Soft relations this solve let go of, as indices into the constraints it was given.
     pub released: Vec<usize>,
+    /// Why the grabbed point of a drag cannot move.
+    pub refused: Option<DragRefused>,
 }
 
 /// A relation a snap implied while drawing: kept while it holds, let go when an edit or a drag would break it.
@@ -134,6 +136,7 @@ pub fn solve(
         entities: pass.entities,
         freedom,
         released,
+        refused: pass.drag_refused,
     };
     (out, solved)
 }
