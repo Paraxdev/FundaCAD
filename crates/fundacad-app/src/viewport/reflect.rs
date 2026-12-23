@@ -418,7 +418,7 @@ impl ReflectGpu {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shared.module,
-                entry_point: Some("fs_studio"),
+                entry_point: Some("fs_mirror"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: shared.format,

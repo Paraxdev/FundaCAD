@@ -980,8 +980,19 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
-        let device = context.device.clone();
-        let format = context.color_texture_format();
+        let gpu = (context.device.clone(), context.queue.clone());
+        let float = super::shadow::float_targets(&context.adapter);
+        Self::on(gpu, float, context.color_texture_format(), context_generation, texture_index)
+    }
+
+    /// A renderer on a bare device, `float` being [`super::shadow::float_targets`] of its adapter.
+    pub(crate) fn on(
+        (device, queue): (Arc<wgpu::Device>, Arc<wgpu::Queue>),
+        float: bool,
+        format: wgpu::TextureFormat,
+        context_generation: u64,
+        texture_index: u32,
+    ) -> Self {
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("viewport uniforms"),
             size: std::mem::size_of::<Uniforms>() as u64,
@@ -1014,11 +1025,12 @@ impl Renderer {
         let ref_images = super::refimages::gpu::RefGpu::new(&device);
         let stress = super::stress_overlay::gpu::StressGpu::new(&device);
         let full = Pipelines::new(&device, &layout, &body_layout, &ref_images, &stress, format, SAMPLES);
+        let blur = Blur::new(&device, queue.clone(), format);
         let align = device.limits().min_uniform_buffer_offset_alignment as u64;
         let body_stride = (std::mem::size_of::<BodyUniforms>() as u64).div_ceil(align) * align;
         Self {
             device,
-            queue: context.queue.clone(),
+            queue,
             format,
             full,
             single: None,
@@ -1047,7 +1059,7 @@ impl Renderer {
             context_generation,
             texture_index,
             background: [23, 26, 31],
-            blur: Blur::new(&context.device, context.queue.clone(), format),
+            blur,
             frost: Vec::new(),
             scale: 1.0,
             traced: false,
@@ -1059,7 +1071,7 @@ impl Renderer {
             env_backdrop: None,
             bloom: None,
             still: false,
-            float_targets: super::shadow::float_targets(&context.adapter),
+            float_targets: float,
             accum: None,
             jitter: Default::default(),
             bounce_epoch: 0,
@@ -2421,6 +2433,13 @@ impl Renderer {
             if let Some(b) = self.env_backdrop.as_ref().filter(|_| overlay.look.studio.is_some_and(|l| l.behind)) {
                 b.record(pass, self.samples);
             }
+            // The catcher shades only the backdrop, so it goes under all that is drawn and hides no body beneath it.
+            let floor = overlay.look.studio.is_some_and(|l| l.floor) && self.bodies.iter().any(|b| b.index_count > 0);
+            if let (Some(s), Some((_, group, _))) = (self.studio().filter(|_| floor), &self.body_uniforms) {
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(1, group, &[0]);
+                s.draw_floor(pass);
+            }
         }
         let p = self.pipes();
         // The layer has no traced bodies under it to blend with, so it keeps to the solid look's order.
@@ -2496,11 +2515,6 @@ impl Renderer {
             }
             if !over_trace {
                 self.draw_caps(pass, f, group, (&p.count, &p.cap));
-            }
-            let floor = overlay.look.studio.is_some_and(|l| l.floor) && self.bodies.iter().any(|b| b.index_count > 0);
-            if let Some(s) = studio.filter(|_| floor) {
-                pass.set_bind_group(1, group, &[0]);
-                s.draw_floor(pass);
             }
         }
         if part == Part::Scene {

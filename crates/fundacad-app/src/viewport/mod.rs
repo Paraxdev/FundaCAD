@@ -38,6 +38,9 @@ pub mod env_library;
 mod environment;
 mod face_follow;
 mod face_sets;
+#[cfg(test)]
+#[path = "floor_clip_tests.rs"]
+mod floor_clip_tests;
 pub mod fps;
 #[cfg(test)]
 #[path = "fps_tests.rs"]
