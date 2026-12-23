@@ -221,6 +221,10 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn importing(&self) -> bool {
+        matches!(self.transfer.modal, Some(Modal::Busy { .. }))
+    }
+
     /// Opens the busy dialog, the task keeps its token to end it and the stop to see Cancel.
     fn set_busy(
         &mut self,

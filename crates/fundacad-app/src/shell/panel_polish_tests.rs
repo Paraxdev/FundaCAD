@@ -240,3 +240,18 @@ fn the_small_buttons_have_tooltips_and_disabled_ones_are_plain(app: &mut TestApp
     assert!(r.tip("items-more"));
     assert!(r.tip("params-setup"));
 }
+
+#[gpui::test]
+fn an_empty_document_says_how_to_start(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, json!([])) else { return };
+    r.settle();
+    assert!(r.drawn("history-empty"));
+    assert!(!r.drawn("history-marker"));
+    r.add_step(sketch(1), None);
+    r.settle();
+    assert!(!r.drawn("history-empty"));
+    assert!(r.drawn("history-marker"));
+    r.undo();
+    r.settle();
+    assert!(r.drawn("history-empty"));
+}

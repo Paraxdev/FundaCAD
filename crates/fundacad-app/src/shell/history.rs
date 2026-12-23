@@ -10,7 +10,9 @@ use super::Shell;
 use crate::document::{Feature, Health};
 use crate::i18n::{self, tr};
 use crate::motion::row_bg;
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD};
+use crate::theme::{
+    Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_0, S_1, S_2, S_3, S_4, W_SEMIBOLD,
+};
 use crate::timeline::chips::{self, Marks};
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels};
@@ -110,6 +112,9 @@ impl Shell {
             .pb(px(S_4));
         let reveal = self.timeline.reveal.take();
         let mut drawn = 0;
+        // Not for a mesh opened to look at, which has no document to start in.
+        let v = self.viewport.read(cx);
+        let empty = fc && self.doc.features.is_empty() && v.doc().is_some() && !v.building() && !self.importing();
         for (i, f) in self.doc.features.iter().enumerate() {
             if i == m {
                 list = list.child(marker(t));
@@ -141,7 +146,16 @@ impl Shell {
                 drawn += 1;
             }
         }
-        if m >= self.doc.features.len() {
+        if empty {
+            let hint = tr!("history.empty", sketch = i18n::t("tool.sketch"));
+            list = list.child(
+                text(t, FS_SMALL)
+                    .debug_selector(|| "history-empty".into())
+                    .px(px(S_2))
+                    .text_color(t.text_mute)
+                    .child(hint),
+            );
+        } else if m >= self.doc.features.len() {
             list = list.child(marker(t));
         }
         let list = list.track_scroll(&self.timeline.list);
@@ -380,6 +394,7 @@ fn row_field(t: &Theme, input: &Entity<InputState>, cx: &mut Context<Shell>) -> 
 /// The rollback marker, between the last step that is played and the first that is not.
 fn marker(t: &Theme) -> Div {
     div()
+        .debug_selector(|| "history-marker".into())
         .h(px(14.))
         .flex_none()
         .relative()
