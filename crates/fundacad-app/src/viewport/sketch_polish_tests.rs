@@ -345,3 +345,14 @@ fn a_chain_closed_exactly_on_an_axis_keeps_it(app: &mut TestAppContext) {
     assert!(rules.iter().any(|c| c["type"] == "horizontal" && c["line"] == last), "{rules:?}");
     assert!(rules.iter().any(|c| c["type"] == "coincident" && c["e1"] == last && c["p1"] == 1), "{rules:?}");
 }
+
+#[gpui::test]
+fn opening_a_document_ends_the_plane_pick_and_forgets_its_tool(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+    keys(cx, "l");
+    assert!(read(&v, cx, |v| v.sketch_ui.picking && v.sketch_ui.armed == Some(Tool::Line)));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    cx.run_until_parked();
+    assert!(read(&v, cx, |v| !v.sketch_ui.picking && v.sketch_ui.armed.is_none()));
+}

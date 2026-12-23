@@ -568,6 +568,7 @@ impl Viewport {
         self.move_forget_entered();
         crate::shell::tool_chrome::clear(cx);
         self.sketch_chrome = false;
+        self.end_plane_pick();
         self.picking = Default::default();
         self.light = None;
         self.light_drag = None;
