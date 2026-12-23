@@ -61,7 +61,7 @@ impl Viewport {
     }
 
     /// World units per tile pixel at the origin, None when the view gives no usable size.
-    fn tile_unit(&self) -> Option<f32> {
+    pub(super) fn tile_unit(&self) -> Option<f32> {
         let view = View::new(&self.camera, self.bounds.size.height.as_f32());
         let per_px = view.px(Vec3::ZERO);
         (per_px.is_finite() && per_px > 0.0).then(|| {
@@ -183,6 +183,7 @@ impl Viewport {
     pub(super) fn end_plane_pick(&mut self) {
         let ui = &mut self.sketch_ui;
         ui.picking = false;
+        ui.armed = None;
         ui.plane_hover = None;
         ui.refused = false;
         ui.datum_hover = None;

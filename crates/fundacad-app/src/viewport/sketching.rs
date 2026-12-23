@@ -60,6 +60,8 @@ pub(super) struct Ui {
     pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
     typing: Option<(String, String)>,
+    /// The tool to arm once the plane pick has opened a sketch.
+    pub(super) armed: Option<Tool>,
     focus: Option<FocusHandle>,
     left_down: bool,
     /// The shapes a hovered Relations row acts on.
@@ -143,10 +145,16 @@ impl Viewport {
             },
             cx,
         );
+        let armed = self.sketch_ui.armed.take();
         self.end_plane_pick();
         let id = made.lock().expect("one writer").clone();
         match (r, id) {
-            (Ok(_), Some(id)) => self.edit_sketch(&id, cx),
+            (Ok(_), Some(id)) => {
+                self.edit_sketch(&id, cx);
+                if let Some(tool) = armed {
+                    self.sketch_do(cx, |e| e.arm_command(tool, false));
+                }
+            }
             (Err(e), _) => self.say(e, cx),
             _ => {}
         }
@@ -175,6 +183,7 @@ impl Viewport {
         self.flat_pending = true;
         self.apply_sketch_switches();
         self.sketch_ui.picking = false;
+        self.sketch_ui.armed = None;
         self.hover = None;
         commands::set_mode(cx, Mode::Sketch);
         cx.notify();
@@ -1659,7 +1668,13 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             v.update(cx, |v, cx| {
                 v.sketch_ui.typing = None;
                 if v.sketch.is_none() {
-                    v.new_sketch(json!("XY"), cx);
+                    if !v.sketch_ui.picking {
+                        v.begin_sketch(cx);
+                    }
+                    if v.sketch.is_none() {
+                        v.sketch_ui.armed = v.sketch_ui.picking.then_some(tool);
+                        return;
+                    }
                 }
                 v.sketch_do(cx, |e| e.arm_command(tool, keyed));
             })

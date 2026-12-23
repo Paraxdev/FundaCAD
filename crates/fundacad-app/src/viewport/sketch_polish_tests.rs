@@ -1,4 +1,4 @@
-use gpui::{point, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui::{point, px, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use glam::DVec2;
@@ -159,5 +159,86 @@ fn changing_the_tool_drops_the_open_dimension_field(app: &mut TestAppContext) {
     }
     run(cx, "line");
     keys(cx, "r");
+    assert_eq!(editor(&v, cx, |e| e.tool), Tool::Rectangle);
+}
+
+fn xy_tile(v: &View, cx: &mut VisualTestContext) -> Point<Pixels> {
+    read(v, cx, |v| {
+        let unit = v.tile_unit().expect("tiles show while picking") as f64;
+        v.to_screen((crate::viewport::origin_tiles::tile_pose(0).centre * unit).as_vec3()).expect("on screen")
+    })
+}
+
+#[gpui::test]
+fn a_tool_key_outside_a_sketch_asks_for_the_plane_and_arms_after_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    // Slanted, so no side is square to the eye and the pick has to run.
+    cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+    for first in ["l", "s l"] {
+        keys(cx, first);
+        assert!(read(&v, cx, |v| v.sketch.is_none() && v.sketch_ui.picking), "{first}");
+        assert!(features(&v, cx).is_empty(), "{first}");
+        let tile = xy_tile(&v, cx);
+        click(cx, tile);
+        assert_eq!(editor(&v, cx, |e| e.tool), Tool::Line, "{first}");
+        keys(cx, "escape escape");
+        keys(cx, "ctrl-z");
+        run(cx, "finish-sketch");
+        keys(cx, "ctrl-z");
+        assert!(features(&v, cx).is_empty());
+        cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+        settle(&v, cx);
+    }
+    // Esc and a plain S both forget the tool.
+    for forget in ["escape s", "s"] {
+        keys(cx, "r");
+        keys(cx, forget);
+        let tile = xy_tile(&v, cx);
+        click(cx, tile);
+        assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select, "{forget}");
+        run(cx, "finish-sketch");
+        keys(cx, "ctrl-z");
+        cx.update(|_, cx| v.update(cx, |v, _| (v.camera.yaw, v.camera.pitch) = (0.6, 0.5)));
+        settle(&v, cx);
+    }
+}
+
+#[gpui::test]
+fn a_tool_key_with_a_face_selected_sketches_on_that_face(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        "features".into(),
+        json!([{"id": "f1", "type": "box", "length": 30.0, "width": 18.0, "height": 12.0},
+            {"id": "f2", "type": "move", "bodies": ["body1"], "dx": 7.0, "dy": -4.0, "dz": 3.0,
+             "rx": 10.0, "ry": 20.0, "rz": 35.0}]),
+    );
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    wait("the box", cx, |cx| v.read(cx).shows_model() && v.read(cx).message.is_none());
+    settle(&v, cx);
+    let face = read(&v, cx, |v| {
+        let b = v.bounds;
+        (50..150)
+            .flat_map(|j| (50..150).map(move |i| (i, j)))
+            .map(|(i, j)| b.origin + point(b.size.width * (i as f32 / 200.), b.size.height * (j as f32 / 200.)))
+            .find(|at| {
+                [(0., 0.), (-40., 0.), (40., 0.), (0., -40.), (0., 40.)]
+                    .iter()
+                    .all(|(x, y)| v.surface_hit(*at + point(px(*x), px(*y))).is_some())
+                    && matches!(v.picks_ranked(*at, v.edge_reach()), (Some(_), None))
+            })
+            .expect("a face away from every edge")
+    });
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let picked = v.picks_ranked(face, v.edge_reach()).0.expect("a face");
+            v.picking.selection.picks = vec![picked];
+        })
+    });
+    let want = read(&v, cx, |v| v.selected_face_plane()).expect("a flat face is selected");
+    keys(cx, "r");
+    let made = features(&v, cx);
+    assert_eq!(made.len(), 3);
+    assert_eq!((&made[2]["plane"]["normal"], &made[2]["face"]), (&want["normal"], &want["face"]));
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Rectangle);
 }
