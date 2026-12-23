@@ -223,6 +223,33 @@ fn delete_leaves_a_picked_step_while_history_is_hidden(app: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn delete_takes_lights_and_bodies_as_one_undo_step(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let before = r.doc();
+    r.click("row-l:l1");
+    r.ctrl_click("row-b:body2");
+    assert_eq!(r.items(), ["l:l1", "b:body2"]);
+    r.keys("delete");
+    assert_eq!(r.lights(), ["l2"]);
+    assert_ne!(r.doc()["features"], before["features"], "the body went too");
+    assert_eq!(r.items(), Vec::<String>::new());
+    r.undo();
+    assert_eq!(r.doc(), before);
+
+    r.wait_built();
+    r.click("row-o:XZ");
+    r.keys("delete");
+    assert_eq!((r.doc(), r.items()), (before.clone(), vec!["o:XZ".to_string()]), "an origin plane stays");
+
+    r.click("row-l:l1");
+    r.ctrl_click("row-l:l2");
+    r.keys("delete");
+    assert_eq!(r.doc().get("renderLights"), None);
+    r.undo();
+    assert_eq!(r.doc(), before);
+}
+
+#[gpui::test]
 fn delete_waits_while_a_tool_runs(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     r.click("step-f4");

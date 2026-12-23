@@ -484,11 +484,7 @@ impl Shell {
             Act::Plugin(run) => run(window, cx),
             Act::DeleteLights(anchor) => {
                 let ids = items::light_targets(&self.items.selection.keys, anchor.as_deref());
-                self.viewport.update(cx, |v, cx| {
-                    for id in &ids {
-                        v.delete_light(id, cx);
-                    }
-                });
+                self.viewport.update(cx, |v, cx| v.delete_lights(&ids, cx));
                 self.items.selection = Selection::default();
             }
             Act::NewElement { parent, bodies } => self.new_element(parent, bodies, window, cx),
@@ -502,7 +498,7 @@ impl Shell {
                 let label = tr!("items.undo.moveElement", name = name);
                 self.element_edit(label, move |d| items::set_element_parent(d, &id, to.as_deref()), cx);
             }
-            Act::Delete(keys) => self.delete_rows_of_items(keys, cx),
+            Act::Delete(keys) => self.delete_rows_of_items(keys, Vec::new(), cx),
             Act::ExportSketch(id, format) => {
                 let sources = self.source.as_ref().map(super::transfer::logic::flat_sources).unwrap_or_default();
                 let found =
@@ -568,8 +564,9 @@ impl Shell {
         }
     }
 
-    /// Deletes the bodies, elements and steps behind `keys` as one undo step, a step being edited ended first.
-    fn delete_rows_of_items(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
+    /// Deletes the bodies, elements and steps behind `keys`, and with them `lights`, as one undo step, a step being
+    /// edited ended first.
+    pub(super) fn delete_rows_of_items(&mut self, keys: Vec<String>, lights: Vec<String>, cx: &mut Context<Self>) {
         let (steps, bodies, elements) = items::delete_targets(&keys);
         let n = steps.len() + bodies.len() + elements.len();
         if n == 0 || !self.end_edit_for(&steps, cx) {
@@ -577,12 +574,20 @@ impl Shell {
         }
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
         let gone = crate::timeline::in_order(&doc, &steps);
-        let label = tr!("items.undo.delete", n = n);
-        if !self.element_edit(label, move |d| items::delete_rows(d, &keys), cx) {
+        let label = tr!("items.undo.delete", n = n + lights.len());
+        let edit = move |d: &mut Doc| {
+            items::delete_rows(d, &keys)?;
+            lights.iter().for_each(|id| crate::viewport::lights::remove(d, id));
+            Ok(())
+        };
+        if !self.element_edit(label, edit, cx) {
             return;
         }
         self.items.selection = Selection::default();
-        self.viewport.update(cx, |v, cx| v.clear_selection(cx));
+        self.viewport.update(cx, |v, cx| {
+            v.clear_selection(cx);
+            v.select_light(None, cx);
+        });
         if !gone.is_empty() {
             let line =
                 crate::timeline::labels::deleted_line(&doc, &gone, &crate::timeline::deps::dependents(&doc, &gone));

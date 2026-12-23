@@ -58,10 +58,16 @@ impl Shell {
         if keys.is_empty() || !self.items.has_keys(window) || self.delete_waits(cx) {
             return false;
         }
-        if !crate::items::light_targets(&keys, None).is_empty() {
-            self.act(Act::DeleteLights(None), window, cx);
+        let lights = crate::items::light_targets(&keys, None);
+        let (steps, bodies, elements) = crate::items::delete_targets(&keys);
+        if steps.is_empty() && bodies.is_empty() && elements.is_empty() {
+            if !lights.is_empty() {
+                self.act(Act::DeleteLights(None), window, cx);
+            }
+        } else {
+            self.delete_rows_of_items(keys, lights, cx);
+            cx.notify();
         }
-        self.act(Act::Delete(keys), window, cx);
         true
     }
 
