@@ -118,9 +118,23 @@ fn shader_texel(d: Vec3) -> (u32, u32) {
 }
 
 #[test]
+fn the_shaders_turn_goes_the_way_a_panorama_turns() {
+    use crate::viewport::panorama;
+    let turn = 70.0_f32;
+    for d in [Vec3::new(1.0, 0.2, 0.1), Vec3::new(-0.4, -0.9, 0.3), Vec3::Y] {
+        let a = d.y.atan2(d.x) + turn.to_radians();
+        let read = Vec3::new(a.cos() * d.truncate().length(), a.sin() * d.truncate().length(), d.z);
+        let (got, want) = (panorama::uv(read, 0.0), panorama::uv(d, turn));
+        let gap = (got.0 - want.0 + 0.5).rem_euclid(1.0) - 0.5;
+        assert!(gap.abs() < 1e-5 && (got.1 - want.1).abs() < 1e-5, "{d}: {got:?} {want:?}");
+    }
+}
+
+#[test]
 fn the_softbox_panels_land_where_the_shader_looks() {
-    assert!(include_str!("studio.wgsl")
-        .contains("let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5, acos(clamp(d.z, -1.0, 1.0)) / PI);"));
+    assert!(include_str!("studio.wgsl").contains(
+        "let uv = vec2<f32>(atan2(d.y, d.x) / (2.0 * PI) + 0.5 + studio.lamp_count.z, acos(clamp(d.z, -1.0, 1.0)) / PI);"
+    ));
     let top = &baked(Room::Softbox)[0];
     let at = |(col, row): (u32, u32)| top[(row * SIZE.0 + col) as usize];
     // Key panel at (-4, -3, 8) intensity 9, side panel at (6, 2, 1) intensity 1.1, floor panel under (1, -2, -8) 0.5.

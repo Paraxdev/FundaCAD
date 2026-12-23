@@ -346,9 +346,10 @@ impl PrefsWindow {
     }
 
     fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let backgrounds = Background::ALL.map(|b| (b, t(&format!("prefs.background.{}", b.id()))));
-        let background =
-            seg("prefs-background", backgrounds, super::background(), |b, _, cx| super::set_background(b, cx));
+        let backgrounds = Background::COLOURS.map(|b| (b, t(&format!("prefs.background.{}", b.id()))));
+        let background = seg("prefs-background", backgrounds, super::backdrop_colour(), |b, _, cx| {
+            super::set_backdrop_colour(b, cx)
+        });
         let tangents = Tangent::ALL.map(|g| (g, t(&format!("prefs.tangent.{}", super::tangent_id(g)))));
         let tangent = seg("prefs-tangent-edges", tangents, super::tangent(), |g, _, cx| super::set_tangent(g, cx));
         let fov = crate::viewport::stored_fov();

@@ -380,7 +380,10 @@ impl Render for Shell {
         render_dock::value_field::sweep(cx);
         self.ensure_fields(window, cx);
         self.suppressible.set(!self.timeline.rows.keys.is_empty());
-        self.viewport.update(cx, |v, cx| v.set_background(crate::prefs::viewport_bg(t), cx));
+        self.viewport.update(cx, |v, cx| {
+            v.set_background(crate::prefs::viewport_bg(t), cx);
+            v.set_env_behind(v.backdrop() == crate::prefs::Background::Environment, cx);
+        });
         if self.workspace(cx) == crate::viewport::studio::Workspace::Render {
             render_dock::ensure_search(&self.viewport.clone(), window, cx);
         }

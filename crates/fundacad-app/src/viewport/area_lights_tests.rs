@@ -412,6 +412,8 @@ fn the_area_lights_build_on_every_backend() {
         let look = super::super::studio_look::StudioLook {
             room: super::super::trace::rooms::Room::Studio,
             pano: None,
+            turn: 0.0,
+            behind: false,
             key: [0.4, -0.6, 1.0],
             shadows: true,
             floor: true,

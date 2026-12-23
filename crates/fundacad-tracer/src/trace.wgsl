@@ -15,7 +15,9 @@ struct U {
   // flags: bit 0 writes the AOVs, bits 1 and 2 pick the estimator, above them the side of a coarse block
   rows: u32, n_inst: u32, bounces: u32, flags: u32,
   // eye.w the lens aperture radius, fwd.w its focus distance; fwd is unit
+  // up.w scales an ortho view plane to the lens its backdrop is seen through, else 0
   eye: vec4f, fwd: vec4f, right: vec4f, up: vec4f,
+  // sky_bottom.w a Z up map's turn, in revolutions
   sky_top: vec4f, sky_bottom: vec4f,
   // tone.y 1 for ortho, tone.z how far behind the eye ortho rays start, tone.w the firefly clamp
   tone: vec4f,
@@ -229,7 +231,7 @@ fn env_uv(d: vec3f) -> vec2f {
   if (u.n_lights.y == 1u) {
     return vec2f(fract(atan2(d.z, d.x) / (2.0 * PI) + 0.5), 1.0 - acos(clamp(d.y, -1.0, 1.0)) / PI);
   }
-  return vec2f(fract(atan2(-d.y, d.x) / (2.0 * PI)), acos(clamp(d.z, -1.0, 1.0)) / PI);
+  return vec2f(fract(atan2(-d.y, d.x) / (2.0 * PI) - u.sky_bottom.w), acos(clamp(d.z, -1.0, 1.0)) / PI);
 }
 fn env_dir(uv: vec2f) -> vec3f {
   if (u.n_lights.y == 1u) {
@@ -238,7 +240,7 @@ fn env_dir(uv: vec2f) -> vec3f {
     return vec3f(sin(p) * cos(t), cos(p), sin(p) * sin(t));
   }
   let th = uv.y * PI;
-  let az = -2.0 * PI * uv.x;
+  let az = -2.0 * PI * (uv.x + u.sky_bottom.w);
   return vec3f(sin(th) * cos(az), sin(th) * sin(az), cos(th));
 }
 fn env_texel(uv: vec2f) -> vec2u {
@@ -881,6 +883,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   var d = normalize(u.fwd.xyz + px * u.right.xyz + py * u.up.xyz);
   // The view plane, tone.z behind the eye so bodies behind it still show.
   let plane = u.eye.xyz - u.fwd.xyz * u.tone.z;
+  // Ortho rays are parallel and would all see one texel, so the backdrop is looked up as a lens there would see it.
+  let fan = (px * u.right.xyz + py * u.up.xyz) * u.up.w;
   if (u.tone.y > 0.0) {
     o = plane + px * u.right.xyz + py * u.up.xyz;
     d = u.fwd.xyz;
@@ -957,7 +961,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       && all(abs(gq.xy - u.ground0.xy) <= vec2f(u.ground0.w)) && (!h.ok || gt < h.t);
     if (!h.ok || on_ground) {
       if (view) {
-        let bg = backdrop(d);
+        let bg = backdrop(normalize(d + fan));
         // Straight from the camera the backdrop is exact, through glass it is light like any other.
         let raw = last_pdf == 0.0;
         // The discs are not in the backdrop; seen in or through glass they are its highlights.
@@ -996,8 +1000,9 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     }
     let it = insts[h.inst];
     if (b == 0u && (it.extra.z & INST_HOLDOUT) != 0u) {
-      col += backdrop(d);
-      g_a = vec4f(backdrop(d), 0.0);
+      let bg = backdrop(normalize(d + fan));
+      col += bg;
+      g_a = vec4f(bg, 0.0);
       break;
     }
     let tri = h.prim;

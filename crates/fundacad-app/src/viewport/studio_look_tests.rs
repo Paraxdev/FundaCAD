@@ -102,6 +102,8 @@ fn the_uniform_carries_the_switches_and_lights() {
     let look = StudioLook {
         room: Room::Studio,
         pano: None,
+        turn: 0.0,
+        behind: false,
         key: [0.0, 0.0, 2.0],
         shadows: true,
         floor: true,
@@ -130,6 +132,8 @@ fn an_imported_panorama_lights_alone_with_its_own_diffuse_light() {
     let look = StudioLook {
         room: Room::Studio,
         pano: Some(pano),
+        turn: 0.0,
+        behind: false,
         key: [0.0, 0.0, 1.0],
         shadows: true,
         floor: true,
@@ -194,4 +198,38 @@ fn the_stored_heights_are_a_share_of_the_model_in_any_unit() {
     let f = |extent: f32, height: f32| Floor { centre: [0.0; 2], z: 0.0, extent, height };
     assert_eq!(height_scale(f(48_000.0, 30_000.0)), 30_000.0);
     assert!(height_scale(f(10.0, 0.0)) > 0.0);
+}
+
+#[test]
+fn turned_coefficients_are_those_of_the_turned_light() {
+    use crate::viewport::panorama::uv;
+    let of = |turn: f32| {
+        move |d: Vec3| {
+            let (u, v) = uv(d, turn);
+            let a = u * std::f32::consts::TAU;
+            [1.0 + a.cos() * (1.0 - v), 1.0 + a.sin() * v, 1.0 + (2.0 * a).sin()]
+        }
+    };
+    let (got, want) = (turned_sh(irradiance_sh(of(0.0)), 70.0), irradiance_sh(of(70.0)));
+    for k in 0..9 {
+        (0..3).for_each(|i| assert!((got[k][i] - want[k][i]).abs() < 1e-2, "{k} {i}: {got:?} {want:?}"));
+    }
+}
+
+#[test]
+fn a_room_turns_by_its_setting_and_the_shader_is_told() {
+    let look = StudioLook {
+        room: Room::Warm,
+        pano: None,
+        turn: 90.0,
+        behind: true,
+        key: [0.0, 0.0, 1.0],
+        shadows: false,
+        floor: false,
+        bloom: 0.0,
+        refraction: Default::default(),
+    };
+    let u = uniforms(look, None);
+    assert_eq!(&u.lamp_count[2..], &[0.25, 1.0]);
+    assert_ne!(u.sh, uniforms(StudioLook { turn: 0.0, ..look }, None).sh);
 }

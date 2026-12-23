@@ -71,6 +71,10 @@ pub struct TracePrefs {
     pub aperture: f32,
     /// The open document's imported panorama once decoded, which lights in place of the room. Never saved.
     pub pano: Option<crate::viewport::panorama::PanoLook>,
+    /// Degrees a built in room is turned, a panorama keeps its own in the document.
+    pub turn: f32,
+    /// The environment shows behind the model. Written by the backdrop choice, prefs::set_background.
+    pub behind: bool,
 }
 
 /// renderPrefs.ts APERTURE_STOPS.
@@ -95,11 +99,14 @@ impl Default for TracePrefs {
             focus_blur: 0.0,
             aperture: DEFAULT_APERTURE,
             pano: None,
+            turn: 0.0,
+            behind: false,
         }
     }
 }
 
 const ENVIRONMENT_KEY: &str = "environment";
+const TURN_KEY: &str = "envRotation";
 const BLOOM_KEY: &str = "bloom";
 const DENOISE_KEY: &str = "denoise";
 const TRACER_KEY: &str = "tracer";
@@ -119,11 +126,16 @@ impl TracePrefs {
             focus_blur: settings::read::<f64>(FOCUS_BLUR_KEY).map_or(d.focus_blur, |b| (b as f32).clamp(0.0, 1.0)),
             aperture: settings::read::<f64>(APERTURE_KEY).filter(|f| f.is_finite()).map_or(d.aperture, aperture_of),
             pano: None,
+            turn: settings::read::<f64>(TURN_KEY)
+                .filter(|t| t.is_finite())
+                .map_or(d.turn, |t| crate::viewport::panorama::turn_of(t as f32)),
+            behind: crate::prefs::background() == crate::prefs::Background::Environment,
         }
     }
 
     pub fn save(&self) {
         settings::write(ENVIRONMENT_KEY, &self.room);
+        settings::write(TURN_KEY, &self.turn);
         settings::write(BLOOM_KEY, &self.bloom);
         settings::write(DENOISE_KEY, &self.denoise);
         settings::write(TRACER_KEY, &self.tracer);

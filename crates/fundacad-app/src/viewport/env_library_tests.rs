@@ -7,7 +7,7 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 fn env(hash: &str) -> DocEnv {
-    DocEnv { hash: hash.into(), name: "sky.hdr".into(), turn: 30.0, exposure: 0.5, saved: None }
+    DocEnv { hash: hash.into(), name: "sky.hdr".into(), turn: 30.0, exposure: 0.5, saved: None, behind: None }
 }
 
 #[test]

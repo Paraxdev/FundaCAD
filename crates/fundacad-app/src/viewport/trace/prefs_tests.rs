@@ -51,3 +51,13 @@ fn a_stored_aperture_reads_as_the_nearest_stop() {
     assert_eq!(aperture_of(3.0), 2.8);
     assert_eq!(aperture_of(100.0), 22.0);
 }
+
+#[test]
+fn a_rooms_turn_is_saved_and_read_back_within_one_turn() {
+    use super::TracePrefs;
+    TracePrefs { turn: 135.0, ..Default::default() }.save();
+    assert_eq!(crate::settings::read::<f64>("envRotation"), Some(135.0));
+    assert_eq!(TracePrefs::load().turn, 135.0);
+    crate::settings::write("envRotation", &-90.0);
+    assert_eq!(TracePrefs::load().turn, 270.0);
+}

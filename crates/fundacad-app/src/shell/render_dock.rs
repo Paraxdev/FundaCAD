@@ -24,6 +24,7 @@ use super::view_controls::widgets;
 use super::Shell;
 use crate::i18n::{t as t_, Label};
 use crate::motion::{self, tinted, Paint, Transition};
+use crate::prefs::render_mode::{self, RenderMode};
 use crate::prefs::Background;
 use crate::theme::ActiveTheme as _;
 use crate::theme::{
@@ -161,6 +162,7 @@ pub fn backdrop_key(b: Background) -> &'static str {
         Background::Dark => "prefs.background.dark",
         Background::Grey => "render.background.grey",
         Background::Light => "prefs.background.light",
+        Background::Environment => "prefs.background.environment",
     }
 }
 
@@ -581,6 +583,7 @@ fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), select
     let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
     div()
         .id(SharedString::from(format!("rd-env-{id}")))
+        .debug_selector(move || format!("rd-env-{id}"))
         .flex()
         .flex_col()
         .gap(px(2.))
@@ -691,7 +694,12 @@ impl Shell {
             let v = self.viewport.clone();
             tile(t, e, r == trace.room && !own).on_click(move |_, _, cx| {
                 edit(&v, cx, |d| d.trace.room = r);
-                let _ = v.update(cx, |v, cx| v.set_env(None, None, None, cx));
+                v.update(cx, |v, cx| {
+                    let shown = v.backdrop();
+                    if v.set_env(None, None, None, cx).is_ok() {
+                        v.choose_backdrop(shown, cx);
+                    }
+                });
             })
         });
         let v = self.viewport.clone();
@@ -713,10 +721,14 @@ impl Shell {
                 edit(&v, cx, |d| d.studio.brightness = b);
             }
         });
-        let now = crate::prefs::background();
+        let env_shown = path_traced(&self.viewport, cx) || render_mode::current() != RenderMode::Potato;
+        let now = if env_shown { self.viewport.read(cx).backdrop() } else { crate::prefs::backdrop_colour() };
         let backdrops = Background::ALL.map(|b| {
-            chip(t, ("rd-bg", b as usize), t_(backdrop_key(b)), b == now, true)
-                .on_click(move |_, _, cx| crate::prefs::set_background(b, cx))
+            let v = self.viewport.clone();
+            let enabled = env_shown || b != Background::Environment;
+            chip(t, ("rd-bg", b as usize), t_(backdrop_key(b)), b == now, enabled)
+                .map(|c| c.debug_selector(move || format!("rd-bg-{}", b.id())))
+                .when(enabled, |c| c.on_click(move |_, _, cx| v.update(cx, |v, cx| v.choose_backdrop(b, cx))))
         });
         let floors = Ground::ALL.map(|g| {
             let v = self.viewport.clone();
@@ -762,11 +774,12 @@ impl Shell {
             section(t, "render.custom.title", self.custom_env_rows(t, cx)),
             section(
                 t,
-                "prefs.brightness.title",
+                "render.environment.label",
                 vec![
+                    custom_env::env_turn_row(&self.viewport, t, cx),
                     row(
                         t,
-                        t_("render.amount"),
+                        t_("render.brightness"),
                         slider(
                             t,
                             "rd-brightness",
