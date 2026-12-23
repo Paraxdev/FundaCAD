@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use fundacad_core::schema::sketch::SketchEntity;
 use fundacad_sketch::compile::constraint_index_of;
-use fundacad_sketch::geom::{rect_corners, v};
+use fundacad_sketch::geom::{coinc_key, rect_corners, v};
 use fundacad_sketch::solver::SolveError;
 use fundacad_sketch::{
     compile_and_solve, resolve_entities, shape_freedom, solve_keeping_axes, write_back, Constraint, DragRefused,
@@ -145,8 +145,10 @@ pub fn solve(
 }
 
 /// The solver keeps a turned rectangle rigid and refuses every dimension that would change it, so one between its own
-/// corners and sides sets its width or height here. The corner the dimension starts at stays.
+/// corners and sides sets its width or height here. A fixed corner stays, else the one the dimension starts at, and with
+/// fixed corners on both sides the size is left for the solver to refuse.
 fn size_turned(resolved: &mut [Entity], doc: &[Value], cs: &[Constraint]) {
+    let pinned = pinned_corners(resolved, cs);
     for c in cs.iter().filter(|c| !c.is_driven()) {
         let (line, value) = match c {
             Constraint::Distance { line, value, .. } | Constraint::P2lDistance { line, value, .. } => (line, *value),
@@ -173,12 +175,39 @@ fn size_turned(resolved: &mut [Entity], doc: &[Value], cs: &[Constraint]) {
             if *angle == 0.0 || angle.is_nan() || (*size - value).abs() < 1e-9 {
                 continue;
             }
+            // Corners 0 and 3 share one end of the width, 0 and 1 one end of the height.
+            let far = |k: usize| if wide { k == 1 || k == 2 } else { k >= 2 };
+            let held: Vec<usize> = (0..4).filter(|k| pinned.contains(&(rect.to_string(), *k))).collect();
+            if held.iter().any(|k| far(*k)) && held.iter().any(|k| !far(*k)) {
+                continue;
+            }
+            let corner = held.first().copied().unwrap_or(corner);
             let was = rect_corners(*x, *y, *width, *height, *angle)[corner];
             *(if wide { &mut *width } else { &mut *height }) = value;
             let now = rect_corners(*x, *y, *width, *height, *angle)[corner];
             (*x, *y) = (*x + was.x - now.x, *y + was.y - now.y);
         }
     }
+}
+
+/// Rectangle corners that lie on a fixed point or an end of projected geometry, the solver merges those by position.
+fn pinned_corners(resolved: &[Entity], cs: &[Constraint]) -> HashSet<(String, usize)> {
+    let mut at: HashSet<(i64, i64)> = HashSet::new();
+    for c in cs {
+        let Constraint::Fix { e, p } = c else { continue };
+        let points = resolved.iter().find(|r| r.id() == e).map(Entity::dim_ref_points).unwrap_or_default();
+        at.extend(points.iter().filter(|(k, _)| *k as f64 == *p).map(|(_, q)| coinc_key(q.x, q.y)));
+    }
+    for e in resolved.iter().filter(|e| matches!(e, Entity::Projected { .. })) {
+        at.extend(e.dim_ref_points().iter().map(|(_, q)| coinc_key(q.x, q.y)));
+    }
+    let mut out = HashSet::new();
+    for e in resolved {
+        let Entity::Rectangle { id, x, y, width, height, angle } = e else { continue };
+        let corners = rect_corners(*x, *y, *width, *height, *angle);
+        out.extend((0..4).filter(|k| at.contains(&coinc_key(corners[*k].x, corners[*k].y))).map(|k| (id.clone(), k)));
+    }
+    out
 }
 
 /// A drag tries this many soft relations one at a time before all of them, it solves again on every frame.

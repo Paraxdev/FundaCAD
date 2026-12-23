@@ -253,3 +253,53 @@ fn a_typed_distance_moves_circles_and_keeps_their_size() {
         }
     }
 }
+
+/// The turned rectangle with `cs` and a distance of its size across the sides facing along `side`.
+fn sized_turned(side: usize, more: Value, cs: Value) -> Editor {
+    let mut e = turned(more);
+    e.constraints = cs.as_array().unwrap().clone();
+    let size = if side == 1 { 18 } else { 30 };
+    e.constraints.push(json!({"type": "distance", "id": "d1", "line": format!("r1~{side}"), "value": size}));
+    e.resolve(false);
+    e
+}
+
+#[test]
+fn a_typed_distance_keeps_a_fixed_corner_of_a_turned_rectangle() {
+    let at = box_of(&turned(json!([]))).0;
+    for (side, size) in [(1, [30.0, 25.5, 20.0]), (2, [25.5, 18.0, 20.0])] {
+        for k in 0..4 {
+            let end = json!([{"id": "l1", "type": "line", "x1": 70, "y1": 21, "x2": at[k].x, "y2": at[k].y}]);
+            for (more, cs) in [
+                (json!([]), json!([{"type": "fix", "e": "r1", "p": k}])),
+                (end.clone(), json!([{"type": "fix", "e": "l1", "p": 1}])),
+            ] {
+                let mut e = sized_turned(side, more, cs);
+                e.set_dim("constraints.d1.value", 25.5).unwrap();
+                let (now, sizes) = box_of(&e);
+                assert!(now[k].distance(at[k]) < 1e-6, "side {side} corner {k} moved to {}", now[k]);
+                assert_eq!(sizes, size, "side {side} corner {k}");
+                assert!((e.dims(0.0)[0].value - 25.5).abs() < 1e-9);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_typed_distance_between_two_fixed_corners_of_a_turned_rectangle_refuses() {
+    for (a, b, side, free) in [(0, 2, 1, false), (0, 2, 2, false), (1, 2, 1, false), (1, 2, 2, true), (3, 2, 1, true)] {
+        let cs = json!([{"type": "fix", "e": "r1", "p": a}, {"type": "fix", "e": "r1", "p": b}]);
+        let mut e = sized_turned(side, json!([]), cs);
+        let (was, _) = box_of(&e);
+        let held = (e.entities.clone(), e.constraints.clone());
+        let r = e.set_dim("constraints.d1.value", 25.5);
+        if free {
+            r.unwrap();
+            let (now, _) = box_of(&e);
+            assert!([a, b].iter().all(|&k| now[k].distance(was[k]) < 1e-6), "{a} {b} side {side}");
+        } else {
+            assert_eq!(r, Err(t("sketch.problem.conflicts")), "{a} {b} side {side}");
+            assert_eq!((e.entities.clone(), e.constraints.clone()), held);
+        }
+    }
+}
