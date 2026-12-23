@@ -221,3 +221,25 @@ fn an_extrude_accepted_with_no_depth_records_nothing(app: &mut TestAppContext) {
     area(&v, cx);
     other_document_ends_the_tool(&v, cx);
 }
+
+#[gpui::test]
+fn a_move_accepted_where_it_began_records_nothing(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    let (at, _) = spot(&v, cx, top_of("body1"));
+    click(&v, cx, at);
+    start(&v, cx, "move");
+    assert!(running(&v, cx).is_some());
+    keys(&v, cx, "enter");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+
+    click(&v, cx, at);
+    start(&v, cx, "move");
+    keys(&v, cx, "escape");
+    assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()));
+    start(&v, cx, "move");
+    other_document_ends_the_tool(&v, cx);
+}

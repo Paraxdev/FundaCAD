@@ -43,9 +43,14 @@ pub(super) fn row_label(
     }
 }
 
-/// An ambient Move that moved nothing and scaled nothing finishes as Cancel, as FC1 wrote nothing then.
-pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -> bool {
-    ok && !(ambient && still && !companion)
+/// A Move that moved nothing and scaled nothing finishes as Cancel when it is ambient or this run added it, as FC1
+/// wrote nothing then.
+pub(super) fn finish_ok(ok: bool, ambient: bool, added: bool, still: bool, companion: bool) -> bool {
+    ok && !((ambient || added) && still && !companion)
+}
+
+fn unscaled(f: &serde_json::Value) -> bool {
+    f.get("scale").and_then(serde_json::Value::as_f64).is_none_or(|s| (s - 1.0).abs() <= 1e-9)
 }
 
 /// Whether a tool opening `after` from `before` only added a Move that moves and scales nothing, which builds the
@@ -53,12 +58,11 @@ pub(super) fn finish_ok(ok: bool, ambient: bool, still: bool, companion: bool) -
 pub(super) fn opens_still(before: &tools::Doc, after: &tools::Doc, feature: &str) -> bool {
     let count = |d: &tools::Doc| d.get("features").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
     let Some(f) = tools::feature(after, feature) else { return false };
-    let unscaled = f.get("scale").and_then(serde_json::Value::as_f64).is_none_or(|s| (s - 1.0).abs() <= 1e-9);
     count(after) == count(before) + 1
         && tools::feature(before, feature).is_none()
         && super::move_preview::previews(f)
         && super::gizmo::still_move(f)
-        && unscaled
+        && unscaled(f)
 }
 
 pub(super) fn click_settles(run: Option<&ToolRun>) -> bool {
@@ -141,12 +145,14 @@ impl Viewport {
         }
     }
 
-    /// Whether the running tool is ambient, its feature a still move, and a scale companion was written.
-    fn unmoved_facts(&self) -> (bool, bool, bool) {
-        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return (false, false, false) };
-        let still = tools::feature(doc, &tool.feature).is_some_and(super::gizmo::still_move);
+    /// Whether the running tool is ambient, this run added its feature, that is a still move, and a scale companion was
+    /// written.
+    fn unmoved_facts(&self) -> (bool, bool, bool, bool) {
+        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return (false, false, false, false) };
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        let still = tools::feature(doc, &tool.feature).is_some_and(|f| super::gizmo::still_move(f) && unscaled(f));
         let companion = super::gizmo::parts::companion(doc, &tool.before, &tool.feature).is_some();
-        (tool.ambient, still, companion)
+        (tool.ambient, added, still, companion)
     }
 
     pub fn pin_operation(&mut self) {
@@ -411,8 +417,8 @@ impl Viewport {
         self.move_preview_release(ok, cx);
         self.reach = None;
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
-        let (ambient, still, companion) = self.unmoved_facts();
-        let ok = finish_ok(ok, ambient, still, companion);
+        let (ambient, added, still, companion) = self.unmoved_facts();
+        let ok = finish_ok(ok, ambient, added, still, companion);
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
