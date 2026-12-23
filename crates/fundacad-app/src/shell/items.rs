@@ -876,6 +876,8 @@ impl Shell {
 
     fn commit_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(r) = self.items.renaming.take() else { return };
+        // A blur arrives after what was clicked has the focus, which it keeps.
+        let held = r.input.focus_handle(cx).is_focused(window);
         let name = r.input.read(cx).value().to_string();
         if name.trim() != r.before.trim() {
             let target = r.target.clone();
@@ -887,7 +889,9 @@ impl Shell {
                 log::info!("the rename was not applied: {why}");
             }
         }
-        window.focus(&self.items.focus, cx);
+        if held {
+            window.focus(&self.items.focus, cx);
+        }
         cx.notify();
     }
 

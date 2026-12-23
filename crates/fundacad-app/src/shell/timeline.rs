@@ -687,6 +687,8 @@ impl Shell {
     /// Ends the rename or note field, writing what was typed when `keep`.
     pub(super) fn close_field(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = self.timeline.field.take() else { return };
+        // A blur arrives after what was clicked has the focus, which it keeps.
+        let held = field.input.focus_handle(cx).is_focused(window);
         let typed = field.input.read(cx).value().to_string();
         let edit = typed_edit(&self.timeline.doc, field.kind, &field.id, &typed).filter(|_| keep);
         if let Some(text) = edit {
@@ -702,7 +704,9 @@ impl Shell {
                 return cx.notify();
             }
         }
-        window.focus(&self.focus, cx);
+        if held {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 

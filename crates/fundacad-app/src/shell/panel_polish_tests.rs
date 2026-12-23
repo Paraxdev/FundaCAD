@@ -190,3 +190,40 @@ fn long_names_and_eyes_have_tooltips(app: &mut TestAppContext) {
     assert!(r.tip("eye-b:body1"));
     assert!(r.tip("param-name-wall"));
 }
+
+#[gpui::test]
+fn a_rename_finished_by_clicking_a_field_leaves_focus_there(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("step-f1");
+    let length = r.field_of("length");
+
+    r.click("row-b:body1");
+    r.keys("f2");
+    r.keys("l i d");
+    r.click("inspector-field:length");
+    assert!(!r.renaming());
+    assert!(r.doc().to_string().contains("\"lid\""), "committed");
+    r.redraw();
+    assert!(r.typing(&length), "the clicked field keeps focus");
+    r.keys("escape");
+    r.undo();
+
+    r.click("step-f1");
+    r.click("step-f1");
+    if r.rows().is_empty() {
+        r.click("step-f1");
+    }
+    r.cx.executor().advance_clock(Duration::from_secs(2));
+    r.keys("f2");
+    r.keys("p a d");
+    r.click("inspector-field:length");
+    r.redraw();
+    assert!(r.typing(&length));
+    assert_eq!(r.doc()["features"][0]["name"], json!("pad"));
+    r.keys("escape");
+
+    r.click("row-b:body1");
+    r.keys("f2 enter");
+    let has_keys = |r: &mut Rig| r.cx.update(|window, cx| r.s.read(cx).items.has_keys(window));
+    assert!(has_keys(&mut r), "Enter gives the keys back to the panel");
+}
