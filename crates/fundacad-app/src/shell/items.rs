@@ -216,6 +216,8 @@ pub(super) struct ItemsState {
     pub(super) geo: GeoState,
     /// The view's picks the rows last followed, its selection's revision and its light.
     followed: (u64, Option<String>),
+    /// The view's `dropped_revision` the rows last answered.
+    dropped: u64,
 }
 
 impl ItemsState {
@@ -231,6 +233,7 @@ impl ItemsState {
             focus: cx.focus_handle(),
             geo: GeoState::default(),
             followed: Default::default(),
+            dropped: 0,
         }
     }
 
@@ -249,6 +252,7 @@ impl ItemsState {
         self.renaming = None;
         self.close_menu();
         self.followed = view_picks(v);
+        self.dropped = v.dropped_revision();
     }
 }
 
@@ -359,6 +363,12 @@ impl Shell {
     /// the view does, and while a tool runs the view's picks are the tool's.
     pub(super) fn items_follow_view(&mut self, cx: &App) {
         let v = self.viewport.read(cx);
+        // A hidden body leaves the view's selection, yet its row still names what was hidden.
+        if self.items.dropped != v.dropped_revision() {
+            self.items.dropped = v.dropped_revision();
+            let there = |id: &str| v.bodies().iter().any(|b| b.id == id);
+            self.items.selection.keys.retain(|k| k.strip_prefix("b:").is_none_or(there));
+        }
         let now = view_picks(v);
         if now == self.items.followed || v.running().is_some_and(|r| !r.ambient) {
             return;

@@ -379,6 +379,28 @@ fn items_rows_light_for_what_the_view_has_picked(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_hidden_body_keeps_its_items_row_lit_and_a_removed_one_does_not(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let off = r.spot(None);
+    r.click("row-b:body2");
+    r.keys("h");
+    assert_eq!((r.picks(), r.items()), (vec![], vec!["b:body2".to_string()]));
+    r.press(off, MouseButton::Left, Modifiers::none());
+    assert_eq!(r.items(), Vec::<String>::new(), "a click on nothing still clears it");
+
+    r.click("row-b:body1");
+    let v = r.v.clone();
+    let cut = |d: &mut fundacad_client::Doc| {
+        d["features"].as_array_mut().unwrap().push(json!({"id": "f5", "type": "removeBody", "bodies": ["body1"]}));
+        Ok(())
+    };
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.edit(cut, cx)).unwrap());
+    wait("the body to go", r.cx, |cx| v.read(cx).bodies().len() == 1);
+    r.redraw();
+    assert_eq!((r.picks(), r.items()), (vec![], vec![]));
+}
+
+#[gpui::test]
 fn a_selected_light_lights_its_row_alone(app: &mut TestAppContext) {
     let Some(mut r) = built(app) else { return };
     r.click("row-b:body1");
