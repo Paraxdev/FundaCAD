@@ -6,7 +6,7 @@
 mod tests;
 
 #[path = "mat_library.rs"]
-mod mat_library;
+pub(super) mod mat_library;
 
 use std::collections::HashMap;
 use std::rc::Rc;

@@ -6,6 +6,10 @@
 #[path = "shader_editor_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "node_pointer_tests.rs"]
+mod pointer_tests;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{json, Value};
@@ -291,7 +295,8 @@ pub fn wants_keys(cx: &App) -> bool {
         || ramp_editor::wants_keys(cx)
         || cx
             .try_global::<Editor>()
-            .is_some_and(|e| e.shown && e.material.is_some() && (e.hovered || e.menu.is_some() || e.choice.is_some()))
+            .filter(|e| e.shown && e.material.is_some())
+            .is_some_and(|e| e.hovered || e.drag != Drag::None || e.menu.is_some() || e.choice.is_some())
 }
 
 fn graph_of(vp: &Entity<Viewport>, material: &str, cx: &App) -> Option<(Graph, Finish)> {
@@ -650,6 +655,9 @@ fn node_drag(g: &Graph, selected: &[String], start: (f32, f32)) -> Drag {
 }
 
 fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    if ev.pressed_button.is_none() {
+        lost_up(vp, cx);
+    }
     let Some(e) = cx.try_global::<Editor>().cloned() else { return };
     let Some(material) = e.material.clone() else { return };
     let local = e.local(ev.position);
@@ -718,13 +726,44 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
     cx.refresh_windows();
 }
 
+/// Takes back what the drag wrote and ends it.
+fn cancel_drag(vp: &Entity<Viewport>, cx: &mut App) {
+    drop_pending();
+    if matches!(cx.default_global::<Editor>().drag, Drag::Value { .. } | Drag::Field { .. } | Drag::Link { .. }) {
+        vp.update(cx, |v, cx| v.revert_step("graph:", cx) || v.revert_step("material:", cx));
+    }
+    close_step(vp, cx);
+    cx.global_mut::<Editor>().stop_drag();
+    cx.refresh_windows();
+}
+
+/// Ends a drag whose release never came, as over another window. Where it was let go is unknown, so moved nodes and
+/// values stay as last shown but no wire is made, cut or spliced.
+fn lost_up(vp: &Entity<Viewport>, cx: &mut App) {
+    let Some(e) = cx.try_global::<Editor>() else { return };
+    let last = e.to_graph(e.mouse);
+    match e.drag {
+        Drag::None => {}
+        Drag::Link { .. } | Drag::Cut(_) | Drag::Field { moved: false, .. } => cancel_drag(vp, cx),
+        _ => {
+            cx.global_mut::<Editor>().into = None;
+            let_go(last, vp, cx);
+        }
+    }
+}
+
 fn on_up(ev: &MouseUpEvent, vp: &Entity<Viewport>, cx: &mut App) {
+    let Some(e) = cx.try_global::<Editor>() else { return };
+    let_go(e.to_graph(e.local(ev.position)), vp, cx);
+}
+
+/// Ends the drag at `p` in graph units.
+fn let_go(p: (f32, f32), vp: &Entity<Viewport>, cx: &mut App) {
     let Some(e) = cx.try_global::<Editor>().cloned() else { return };
     let Some(material) = e.material.clone() else { return };
     if e.drag == Drag::None {
         return;
     }
-    let p = e.to_graph(e.local(ev.position));
     flush(cx);
     match &e.drag {
         Drag::Nodes { from, .. } if !e.live.is_empty() => {
@@ -863,7 +902,7 @@ pub fn typed_elsewhere(stack: &[KeyContext]) -> bool {
     stack.iter().any(|c| !c.contains("Workspace") && (c.contains("Input") || c.contains(crate::commands::MODAL)))
 }
 
-/// The editor's keys while the pointer is over it, or while its add menu is open. True when used.
+/// The editor's keys while the pointer is over it or drags from it, or while its add menu is open. True when used.
 pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut App) -> bool {
     let Some(e) = cx.try_global::<Editor>().cloned() else { return false };
     let Some(material) = e.material.clone().filter(|_| e.shown) else { return false };
@@ -932,7 +971,14 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
         cx.refresh_windows();
         return true;
     }
-    if !e.hovered || m.control || m.alt || m.platform {
+    if m.control || m.alt || m.platform {
+        return false;
+    }
+    if ks.key == "escape" && !m.shift && e.drag != Drag::None {
+        cancel_drag(vp, cx);
+        return true;
+    }
+    if !e.hovered {
         return false;
     }
     match (ks.key.as_str(), m.shift) {
@@ -957,14 +1003,6 @@ pub fn key(ks: &Keystroke, stack: &[KeyContext], vp: &Entity<Viewport>, cx: &mut
                 let size = (e.area.size.width.as_f32(), e.area.size.height.as_f32());
                 cx.global_mut::<Editor>().frame(&g, size);
             }
-        }
-        ("escape", false) if e.drag != Drag::None => {
-            drop_pending();
-            if matches!(e.drag, Drag::Value { .. } | Drag::Field { .. } | Drag::Link { .. }) {
-                vp.update(cx, |v, cx| v.revert_step("graph:", cx) || v.revert_step("material:", cx));
-            }
-            close_step(vp, cx);
-            cx.global_mut::<Editor>().stop_drag();
         }
         _ => return false,
     }

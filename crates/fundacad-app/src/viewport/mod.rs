@@ -578,6 +578,13 @@ impl Viewport {
         Ok(())
     }
 
+    /// Stops listening to the engine's builds. Its thread waking a task fails gpui's test scheduler, so call it in
+    /// the update that opened the document.
+    #[cfg(test)]
+    pub fn ignore_builds(&mut self) {
+        self._wake = None;
+    }
+
     /// The folder the open document's imported geometry is published to, which a save embeds from.
     pub fn blob_dir(&self) -> Option<&Path> {
         self.session.as_ref().map(|s| s.blob_dir.as_path())

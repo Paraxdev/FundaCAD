@@ -265,6 +265,7 @@ pub fn bar(t: &Theme, z: f32, id: &str, vp: &Entity<Viewport>, material: &str, n
         })
         .child(
             div()
+                .debug_selector(|| format!("{id}-bar"))
                 .relative()
                 .size_full()
                 .child(

@@ -328,7 +328,7 @@ fn a_colour_swatch_stays_inside_its_row_at_every_zoom() {
 
 /// Undo runs in the engine process. The app's CI job builds no `fundacad-engine`, so these tests skip there and run
 /// wherever one sits beside the test binary or FUNDACAD_ENGINE_EXE names it.
-fn no_engine() -> bool {
+pub(super) fn no_engine() -> bool {
     let missing = fundacad_client::WorkerCommand::locate().is_err();
     if missing {
         eprintln!("skipped: no fundacad-engine to undo in");
