@@ -594,7 +594,12 @@ impl Shell {
     pub(super) fn delete_rows_of_items(&mut self, keys: Vec<String>, lights: Vec<String>, cx: &mut Context<Self>) {
         let (steps, bodies, elements) = items::delete_targets(&keys);
         let n = steps.len() + bodies.len() + elements.len();
-        if n == 0 || !self.end_edit_for(&steps, cx) {
+        // Remove Body goes in at the marker, which an open edit holds rolled back, so that edit ends first.
+        let mut touched = steps.clone();
+        if !bodies.is_empty() {
+            touched.extend(self.viewport.read(cx).editing_step().map(str::to_owned));
+        }
+        if n == 0 || !self.end_edit_for(&touched, cx) {
             return;
         }
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
@@ -814,7 +819,12 @@ impl Shell {
             let keys = if node.kind == Kind::Row { picked } else { vec![node.k.clone()] };
             let (steps, bodies, elements) = items::delete_targets(&keys);
             if !(steps.is_empty() && bodies.is_empty() && elements.is_empty()) {
-                rows.push(row(i18n::t("items.row.delete"), Act::Delete(keys)));
+                let only_bodies = steps.is_empty() && elements.is_empty();
+                let label = match only_bodies {
+                    true => tr!("ctx.body.delete", n = bodies.len()),
+                    false => i18n::t("items.row.delete"),
+                };
+                rows.push(row(label, Act::Delete(keys)));
             }
         }
         let rows = tidy(rows);

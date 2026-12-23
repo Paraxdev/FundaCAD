@@ -128,7 +128,7 @@
   "ctx.body.fillet": "Verrundung…",
   "ctx.body.holdout": "Ausstanzen",
   "ctx.body.receiveShadow": "Empfängt Schatten",
-  "ctx.body.remove": "Körper entfernen",
+  "ctx.body.delete": "{n, plural, one {Körper löschen} other {# Körper löschen}}",
   "ctx.body.rename": "Umbenennen…",
   "ctx.busy": "Beenden Sie zuerst das aktive Werkzeug (Esc bricht es ab)",
   "ctx.edge.planeAngle": "Ebene im Winkel",

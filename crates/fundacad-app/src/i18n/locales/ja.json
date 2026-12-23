@@ -128,7 +128,7 @@
   "ctx.body.fillet": "フィレット…",
   "ctx.body.holdout": "ホールドアウト",
   "ctx.body.receiveShadow": "影を受ける",
-  "ctx.body.remove": "ボディを除去",
+  "ctx.body.delete": "{n, plural, =1 {ボディを削除} other {# 個のボディを削除}}",
   "ctx.body.rename": "名前を変更…",
   "ctx.busy": "先に実行中のツールを終了してください（Esc で取り消せます）",
   "ctx.edge.planeAngle": "角度付き平面",

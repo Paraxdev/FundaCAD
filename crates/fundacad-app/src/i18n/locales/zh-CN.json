@@ -128,7 +128,7 @@
   "ctx.body.fillet": "圆角…",
   "ctx.body.holdout": "抠除",
   "ctx.body.receiveShadow": "接收阴影",
-  "ctx.body.remove": "移除实体",
+  "ctx.body.delete": "{n, plural, =1 {删除实体} other {删除 # 个实体}}",
   "ctx.body.rename": "重命名…",
   "ctx.busy": "请先完成当前工具（按 Esc 可取消）",
   "ctx.edge.planeAngle": "角度平面",
