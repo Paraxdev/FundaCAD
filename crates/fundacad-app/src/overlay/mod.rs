@@ -178,6 +178,20 @@ pub fn close_menu_lit(window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Closes the open menu or ring, whose rows name what the document they were opened over holds.
+pub fn close_menus(window: &mut Window, cx: &mut App) {
+    let Some(overlay) = handle(cx) else { return };
+    overlay.update(cx, |o, cx| {
+        o.close_menu(window, cx);
+        o.close_radial(window, cx);
+    });
+}
+
+#[cfg(test)]
+pub fn menu_open(cx: &App) -> bool {
+    handle(cx).is_some_and(|o| o.read(cx).menu.is_some())
+}
+
 /// Opens the menu bar's menu at `i`, File first.
 #[cfg_attr(not(feature = "shot"), allow(dead_code, reason = "the shot feature drives it"))]
 pub fn open_bar(window: &mut Window, cx: &mut App, i: usize) {

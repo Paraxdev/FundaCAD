@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::super::{shader_editor, value_field};
 use super::mat_library;
+use crate::overlay;
 use crate::shell::Shell;
 use crate::timeline::rows::Rows;
 use crate::viewport::Viewport;
@@ -36,10 +37,17 @@ fn open(distance: f64, vp: &Entity<Viewport>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+fn no_engine() -> bool {
+    let missing = fundacad_client::WorkerCommand::locate().is_err();
+    if missing {
+        eprintln!("skipped: no fundacad-engine to open a document in");
+    }
+    missing
+}
+
 #[test]
 fn the_panels_start_anew_with_a_second_document() {
-    if fundacad_client::WorkerCommand::locate().is_err() {
-        eprintln!("skipped: no fundacad-engine to open a document in");
+    if no_engine() {
         return;
     }
     let mut app = TestAppContext::single();
@@ -89,4 +97,27 @@ fn the_panels_start_anew_with_a_second_document() {
         let editor = cx.global::<shader_editor::Editor>();
         assert!(editor.material.is_none() && editor.hide_previews);
     });
+}
+
+#[test]
+fn a_menu_and_a_ring_close_with_their_document() {
+    if no_engine() {
+        return;
+    }
+    let mut app = TestAppContext::single();
+    let (vp, _shell, cx) = shell(&mut app);
+    open(4.5, &vp, cx);
+    let at = gpui::point(px(301.), px(287.));
+    let item = || overlay::MenuItem::call("Hide", |_, _| panic!("run on the new document"));
+    cx.update(|window, cx| overlay::open_menu(window, cx, at, vec![overlay::MenuRow::Item(item())]));
+    assert!(cx.read(overlay::menu_open));
+    open(-8.25, &vp, cx);
+    assert!(!cx.read(overlay::menu_open));
+    cx.update(|window, cx| {
+        let items = vec![overlay::radial::RadialItem::new(item(), None)];
+        overlay::radial::open_radial(window, cx, at, items, None);
+    });
+    assert!(cx.read(overlay::radial::radial_open));
+    open(6.75, &vp, cx);
+    assert!(!cx.read(overlay::radial::radial_open));
 }

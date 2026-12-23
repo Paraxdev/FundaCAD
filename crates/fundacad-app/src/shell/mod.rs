@@ -303,6 +303,7 @@ impl Shell {
 
     /// Starts the panels anew for a document just opened, before anything of the last one can commit into it.
     fn forget_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::overlay::close_menus(window, cx);
         self.source = None;
         self.fields.clear();
         self.inspector = Default::default();
