@@ -43,6 +43,7 @@ change the day it lands. It is the bleeding edge and can be broken.
 
 FundaCAD 2 is a native app. The first build compiles the Open CASCADE kernel and takes about twenty minutes.
 These commands make one executable that holds the app, the engine and the MCP server.
+It lands in `crates/fundacad-app/target/release`, named `fundacad-app.exe` on Windows and `fundacad-app` elsewhere.
 
 ```
 # Windows (PowerShell), open a new terminal after the installs

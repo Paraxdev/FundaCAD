@@ -30,7 +30,10 @@ impl Tooltip {
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme().clone();
-        crate::motion::tip_in("tooltip-in", look(&t).apply(div()).child(self.0.clone()))
+        // The box sits in an outer div, GPUI ignores a margin on the root and would draw the hint under the pointer.
+        let tip =
+            div().child(look(&t).apply(div()).m_3().debug_selector(|| "tooltip-box".into()).child(self.0.clone()));
+        crate::motion::tip_in("tooltip-in", tip)
     }
 }
 

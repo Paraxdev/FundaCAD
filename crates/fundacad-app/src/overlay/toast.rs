@@ -237,7 +237,7 @@ impl super::Overlay {
         let mut leaving: Vec<(usize, AnyElement)> = Vec::new();
         self.toasts.leaving.retain_mut(|(at, item, leave)| match leave.opacity(T_TOAST_OUT, window, cx) {
             Some(o) => {
-                leaving.push((*at, toast_card(t, item, None, cx).opacity(o).into_any_element()));
+                leaving.push((*at, toast_card(t, item, false, cx).opacity(o).into_any_element()));
                 true
             }
             None => false,
@@ -247,9 +247,8 @@ impl super::Overlay {
             .items
             .iter()
             .map(|item| {
-                let action = item.toast.action.clone();
                 let id = item.id;
-                let el = toast_card(t, item, action, cx).on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                let el = toast_card(t, item, true, cx).on_hover(cx.listener(move |this, on: &bool, _, cx| {
                     let arms = this.toasts.hover(id, *on);
                     this.arm_toasts(arms, cx);
                 }));
@@ -265,10 +264,11 @@ impl super::Overlay {
     }
 }
 
+/// A card on its way out is not `live`: it keeps its look and lets clicks through.
 fn toast_card(
     t: &crate::theme::Theme,
     item: &Item,
-    action: Option<ToastAction>,
+    live: bool,
     cx: &mut gpui::Context<super::Overlay>,
 ) -> gpui::Stateful<gpui::Div> {
     use crate::theme::{FS_BODY, R_LG, R_MD, S_2, S_3, S_4};
@@ -283,7 +283,7 @@ fn toast_card(
     let bg: Hsla = if item.toast.kind == Kind::Error { t.error_tint.into() } else { t.panel_2.into() };
     crate::ui::text(t, FS_BODY)
         .id(("toast", id))
-        .occlude()
+        .when(live, |d| d.occlude())
         .flex()
         .items_center()
         .gap(px(S_4))
@@ -296,7 +296,7 @@ fn toast_card(
         .border_color(border)
         .shadow(t.shadow_3.clone())
         .child(div().flex_1().min_w_0().child(item.toast.message.clone()))
-        .when_some(action, |d, a| {
+        .when_some(item.toast.action.clone(), |d, a| {
             let wash = t.accent_wash;
             let link = div()
                 .id(("toast-action", id))
@@ -304,23 +304,27 @@ fn toast_card(
                 .px(px(S_2))
                 .rounded(px(R_MD))
                 .text_color(t.accent)
-                .cursor_pointer()
-                .child(a.label.clone())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.toasts.dismiss_fading(id, Some(&**cx));
-                    let arms = this.toasts.resume_due();
-                    this.arm_toasts(arms, cx);
-                    cx.notify();
-                    let run = a.run.clone();
-                    window.defer(cx, move |window, cx| run(window, cx));
-                }));
-            d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
-        })
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if this.toasts.dismiss_fading(id, Some(&**cx)) {
+                .child(a.label.clone());
+            if !live {
+                return d.child(link);
+            }
+            let link = link.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+                this.toasts.dismiss_fading(id, Some(&**cx));
                 let arms = this.toasts.resume_due();
                 this.arm_toasts(arms, cx);
                 cx.notify();
-            }
-        }))
+                let run = a.run.clone();
+                window.defer(cx, move |window, cx| run(window, cx));
+            }));
+            d.child(crate::motion::hover_bg(("toast-action-bg", id), link, crate::theme::Rgb::TRANSPARENT, wash))
+        })
+        .when(live, |d| {
+            d.on_click(cx.listener(move |this, _, _, cx| {
+                if this.toasts.dismiss_fading(id, Some(&**cx)) {
+                    let arms = this.toasts.resume_due();
+                    this.arm_toasts(arms, cx);
+                    cx.notify();
+                }
+            }))
+        })
 }

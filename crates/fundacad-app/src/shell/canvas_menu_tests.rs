@@ -113,4 +113,14 @@ fn hide_selected_hides_the_selected_bodies_in_one_undo_step_and_asks_for_some_wh
     cx.update(|_, cx| vp.update(cx, |v, cx| v.undo(cx)));
     cx.run_until_parked();
     assert!(hidden(cx).is_empty(), "one undo brings both back");
+
+    cx.update(|_, cx| {
+        vp.update(cx, |v, cx| {
+            v.new_sketch(serde_json::json!("XY"), cx);
+            v.set_selection(vec![body("body1")], cx);
+            assert!(v.busy());
+        })
+    });
+    hide(cx);
+    assert!(hidden(cx).is_empty(), "an open sketch keeps the edit out, it would not be a step of its own");
 }

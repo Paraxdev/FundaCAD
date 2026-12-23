@@ -58,6 +58,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
 
 impl Shell {
     fn hide_selected_bodies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Edits made while a tool or a sketch is open are not undo steps of their own.
+        if self.viewport.read(cx).busy() {
+            return;
+        }
         let bodies = selected_bodies(&self.viewport.read(cx).selection().picks);
         if bodies.is_empty() {
             overlay::toast(cx, overlay::Toast::info(i18n::t("tool.hide.selectBodies")));

@@ -40,3 +40,27 @@ fn screens_build_tooltips_through_the_shared_helper() {
     hits.sort();
     assert_eq!(hits, Vec::<(String, usize)>::new(), "use crate::ui::tooltip::text, it fades the tip in");
 }
+
+#[test]
+fn a_hint_opens_clear_of_the_pointer() {
+    use gpui::*;
+    struct Hinted;
+    impl Render for Hinted {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(div().id("hinted").size(px(100.)).tooltip(super::text("Hide")))
+        }
+    }
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+    });
+    let (_, cx) = app.add_window_view(|_, _| Hinted);
+    let at = point(px(40.), px(40.));
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let tip = cx.debug_bounds("tooltip-box").expect("the hint is drawn");
+    assert!(tip.left() >= at.x + px(12.) && tip.top() >= at.y + px(12.), "{tip:?}");
+}

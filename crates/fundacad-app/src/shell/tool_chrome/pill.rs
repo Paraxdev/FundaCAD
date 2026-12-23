@@ -92,9 +92,9 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .child(measure)
 }
 
-/// `prompt-in` plays again for a new tool or a new step of its prompt.
+/// `prompt-in` plays again for a new tool only, a line that counts picks would blink on each one.
 pub(in crate::shell) fn entrance_id(c: &ToolChrome) -> SharedString {
-    format!("tool-pill:{}:{}", c.name, c.prompt.line()).into()
+    format!("tool-pill:{}", c.name).into()
 }
 
 thread_local! {
