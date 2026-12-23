@@ -1694,7 +1694,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         cx,
     );
     let v = viewport.clone();
-    commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |_, cx| {
+    commands::register(cx, "delete", Label::Key("menu.edit.delete"), Group::Edit, move |window, cx| {
+        if crate::shell::render_dock::delete_picked(&v, window, cx) {
+            return;
+        }
         v.update(cx, |v, cx| {
             if v.sketch.is_none() && v.hook_delete(cx) {
                 return;

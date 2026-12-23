@@ -233,6 +233,21 @@ pub(super) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx
     }
 }
 
+fn library_shown(viewport: &Entity<Viewport>, cx: &App) -> bool {
+    let v = viewport.read(cx);
+    tab_now(cx) == Tab::Material && dock_open(v.display().workspace, crate::home::is_shown(cx), v.sketching())
+}
+
+/// The library kept the focus after it left the window, where no key reaches the shell's bindings.
+pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App) -> bool {
+    materials::mat_library::has_focus(window, cx) && !library_shown(viewport, cx)
+}
+
+/// The delete command's first taker, true when it took the materials picked in the library.
+pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
+    library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
+}
+
 fn dock_state(cx: &mut App) -> &mut DockState {
     cx.default_global::<DockState>()
 }

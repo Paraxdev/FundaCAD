@@ -547,7 +547,7 @@ impl Render for Shell {
         };
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
-        if window.focused(cx).is_none() {
+        if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
             window.focus(&self.focus, cx);
         }
         let params = self.params.clone();

@@ -97,3 +97,55 @@ fn a_picked_material_and_a_new_one_come_into_view(app: &mut TestAppContext) {
     let (new, library) = (shown(tile(&new), cx), shown("rd-library", cx));
     assert!(new.top() >= library.top() && new.bottom() <= library.bottom(), "{new:?} in {library:?}");
 }
+
+#[gpui::test]
+fn delete_takes_the_materials_picked_until_the_view_is_clicked(app: &mut TestAppContext) {
+    let Some((vp, cx)) = open(app) else { return };
+    let mut doc = crate::files::new_document();
+    let light = serde_json::json!([{"id": "light1", "kind": "point", "position": [40.0, -25.0, 60.0]}]);
+    doc.insert("renderLights".into(), light);
+    let own = |id: &str| serde_json::json!({"id": id, "name": id, "color": "#336699"});
+    doc.insert("materials".into(), serde_json::json!([own("m-a"), own("m-b"), own("m-c"), own("m-d")]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    run("materials", cx);
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.select_light(Some("light1".into()), cx)));
+    let left = |cx: &VisualTestContext| -> (Vec<String>, usize) {
+        cx.read(|cx| {
+            let d = vp.read(cx).doc().unwrap();
+            let ids = material::library(Some(d)).iter().filter_map(material::id_of).map(Into::into).collect();
+            (ids, d.get("renderLights").and_then(|l| l.as_array()).map_or(0, Vec::len))
+        })
+    };
+    click("rd-mat-m-a", cx);
+    let at = cx.debug_bounds("rd-mat-m-c").unwrap().center();
+    cx.simulate_click(at, if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("delete");
+    cx.run_until_parked();
+    assert_eq!(left(cx), (vec!["m-b".into(), "m-d".into()], 1), "the selected light stays");
+    click("rd-mat-m-b", cx);
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    assert_eq!(left(cx), (vec!["m-d".into()], 1));
+
+    click("rd-mat-m-d", cx);
+    let library = cx.debug_bounds("rd-library").unwrap();
+    cx.simulate_click(library.origin - gpui::point(gpui::px(300.), gpui::px(-300.)), Modifiers::none());
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.select_light(Some("light1".into()), cx)));
+    cx.simulate_keystrokes("delete");
+    cx.run_until_parked();
+    assert_eq!(left(cx), (vec!["m-d".into()], 0), "the light goes once the view has the keys");
+}
+
+#[gpui::test]
+fn the_keys_come_back_when_the_library_leaves_with_the_focus(app: &mut TestAppContext) {
+    let Some((_vp, cx)) = open(app) else { return };
+    run("materials", cx);
+    let first = material::library(None).first().and_then(material::id_of).map(|id| format!("rd-mat-{id}")).unwrap();
+    click(first.leak(), cx);
+    assert!(cx.update(|window, cx| mat_library::has_focus(window, cx)));
+    run("render-tab-camera", cx);
+    assert!(!cx.update(|window, cx| mat_library::has_focus(window, cx)));
+    run("materials", cx);
+    assert_eq!(cx.read(tab_now), Tab::Material);
+}

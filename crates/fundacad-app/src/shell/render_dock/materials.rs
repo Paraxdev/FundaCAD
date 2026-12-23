@@ -64,7 +64,7 @@ pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut 
         m.and_then(|m| Some((material::id_of(m)?.to_string(), material::name_of(m).to_string())))
     };
     mat_library::ensure_name(viewport, shown, window, cx);
-    cx.default_global::<mat_library::Pane>();
+    mat_library::ensure_pane(cx);
     let language = crate::i18n::language();
     if let Some(s) = cx.try_global::<Search>() {
         if s.2 != language {
@@ -535,7 +535,7 @@ impl Shell {
             out.push(hint(t, t_(empty)).into_any_element());
         }
         let library_pane = pane("rd-library")
-            .when_some(cx.try_global::<mat_library::Pane>(), |d, p| d.track_scroll(&p.scroll))
+            .when_some(cx.try_global::<mat_library::Pane>(), |d, p| d.track_scroll(&p.scroll).track_focus(&p.focus))
             .children(out)
             .into_any_element();
 
