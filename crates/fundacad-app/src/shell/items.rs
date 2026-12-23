@@ -1078,6 +1078,8 @@ impl Shell {
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     window.focus(&this.items.focus, cx);
                     this.row_menu(&menu_nodes[i], ev.position, &menu_nodes, window, cx);
+                    // Else the tree under the row takes the focus back from the menu on this same press.
+                    window.prevent_default();
                 }),
             )
             .children(caret)

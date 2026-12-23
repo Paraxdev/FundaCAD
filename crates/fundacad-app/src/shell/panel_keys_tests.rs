@@ -536,5 +536,20 @@ fn keys_with_the_history_menu_open_act_on_its_step(app: &mut TestAppContext) {
     assert_eq!(r.doc()["features"], features());
 }
 
+#[gpui::test]
+fn the_items_menu_takes_the_keys_while_it_is_open(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    let before = r.doc();
+    let open = |r: &mut Rig| r.cx.read(crate::overlay::menu_open);
+    r.click("row-b:body2");
+    r.right_click("row-b:body1");
+    r.keys("delete");
+    assert_eq!((r.doc(), open(&mut r)), (before, true), "the menu names no key for Delete");
+    r.keys("escape");
+    assert_eq!((open(&mut r), r.items()), (false, vec!["b:body1".to_string()]), "Escape closes it alone");
+    r.keys("delete");
+    assert_eq!(r.doc()["features"].as_array().unwrap().len(), 5, "the tree has the keys again");
+}
+
 #[path = "panel_polish_tests.rs"]
 mod polish;
